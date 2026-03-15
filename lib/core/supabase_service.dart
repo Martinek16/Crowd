@@ -1,0 +1,263 @@
+import 'dart:io';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+import 'logger.dart';
+
+/// Supabase client — structured business data (crash stack traces, feedback,
+/// remote config, beta testers, ads).
+///
+/// PostHog handles behavioural analytics; Supabase handles everything else.
+/// All methods are fire-and-forget — errors are swallowed silently so they
+/// never affect the user experience.
+abstract final class SupabaseService {
+  static String get _url => const String.fromEnvironment(
+      'SUPABASE_URL',
+      defaultValue: 'https://opgnspbhyatctxbtwpkx.supabase.co');
+  static String get _anonKey => const String.fromEnvironment('SUPABASE_KEY',
+      defaultValue: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9wZ25zcGJoeWF0Y3R4YnR3cGt4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4OTMxMTYsImV4cCI6MjA4ODQ2OTExNn0.qhLgtdl4o4AM4g1rLmgMd0lmuAiKnH4VLkF70hvTHqs');
+
+  static SupabaseClient get _db => Supabase.instance.client;
+
+  // ── Init ──────────────────────────────────────────────────────────────────
+
+  static Future<void> init() async {
+    await Supabase.initialize(url: _url, anonKey: _anonKey);
+  }
+
+  // ── Anonymous device ID ───────────────────────────────────────────────────
+  // Generated once per install, stored in SharedPreferences.
+  // Never linked to personal identity.
+
+  static String? _deviceId;
+
+  static Future<String> getDeviceId() async {
+    if (_deviceId != null) return _deviceId!;
+    final prefs = await SharedPreferences.getInstance();
+    _deviceId = prefs.getString('device_id');
+    if (_deviceId == null) {
+      _deviceId = const Uuid().v4();
+      await prefs.setString('device_id', _deviceId!);
+    }
+    return _deviceId!;
+  }
+
+  // ── Beta testers ──────────────────────────────────────────────────────────
+
+  /// Call when user opts in to the beta improvement programme.
+  static Future<void> upsertBetaTester({required String appVersion}) async {
+    try {
+      final deviceId = await getDeviceId();
+      await _db.from('beta_testers').upsert(
+        {
+          'device_id': deviceId,
+          'platform': Platform.isAndroid ? 'android' : 'ios',
+          'app_version': appVersion,
+          'opted_in_at': DateTime.now().toIso8601String(),
+        },
+        onConflict: 'device_id',
+      );
+    } catch (e) {
+      AppLogger.w('Supabase', 'upsertBetaTester failed: $e');
+    }
+  }
+
+  // ── Crash reports ─────────────────────────────────────────────────────────
+
+  /// Send full stack trace to Supabase (PostHog only receives the message).
+  static Future<void> sendCrashReport({
+    required String screen,
+    required String error,
+    required String stackTrace,
+    required String appVersion,
+    String? sessionId,
+  }) async {
+    try {
+      final deviceId = await getDeviceId();
+      await _db.from('crash_reports').insert({
+        'device_id': deviceId,
+        if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
+        'screen': screen,
+        'error': error,
+        'stack_trace': stackTrace,
+        'app_version': appVersion,
+        'platform': Platform.isAndroid ? 'android' : 'ios',
+        // created_at handled by DEFAULT now() in DB
+      });
+    } catch (e) {
+      AppLogger.w('Supabase', 'sendCrashReport failed: $e');
+    }
+  }
+
+  // ── Feedback ──────────────────────────────────────────────────────────────
+
+  /// [category]: 'bug' | 'feature' | 'audio' | 'group' | 'other'
+  /// Returns true on success, false on any error (caller can show failure state).
+  static Future<bool> sendFeedback({
+    required String message,
+    required String category,
+    required String appVersion,
+    String? sessionId,
+  }) async {
+    try {
+      final deviceId = await getDeviceId();
+      await _db.from('feedback').insert({
+        'device_id': deviceId,
+        'message': message,
+        'category': category,
+        'app_version': appVersion,
+        'platform': Platform.isAndroid ? 'android' : 'ios',
+        if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
+      });
+      return true;
+    } catch (e) {
+      AppLogger.w('Supabase', 'sendFeedback failed: $e');
+      return false;
+    }
+  }
+
+  // ── App sessions ──────────────────────────────────────────────────────────
+
+  /// Insert a new session row when the visualizer opens.
+  /// [sessionId] is the PostHog session UUID so both systems can be correlated.
+  /// [eventCode] is the org event code when hosting an organised event, null otherwise.
+  static Future<void> insertAppSession({
+    required String sessionId,
+    required String role,
+    required String effect,
+    required String paletteColors,
+    required String appVersion,
+    String? eventCode,
+  }) async {
+    try {
+      final deviceId = await getDeviceId();
+      await _db.from('app_sessions').insert({
+        'device_id': deviceId,
+        'session_id': sessionId,
+        'role': role,
+        'effect_style': effect,
+        'palette': paletteColors,
+        'platform': Platform.isAndroid ? 'android' : 'ios',
+        'app_version': appVersion,
+        if (eventCode != null && eventCode.isNotEmpty) 'event_code': eventCode,
+      });
+    } catch (e) {
+      AppLogger.w('Supabase', 'insertAppSession failed: $e');
+    }
+  }
+
+  /// Update the session row when the visualizer closes.
+  static Future<void> updateAppSession({
+    required String sessionId,
+    required int durationS,
+    required int peakMembers,
+  }) async {
+    if (sessionId.isEmpty) return;
+    try {
+      await _db.from('app_sessions').update({
+        'ended_at': DateTime.now().toIso8601String(),
+        'duration_s': durationS,
+        'peak_members': peakMembers,
+      }).eq('session_id', sessionId);
+    } catch (e) {
+      AppLogger.w('Supabase', 'updateAppSession failed: $e');
+    }
+  }
+
+  // ── Beta telemetry ────────────────────────────────────────────────────────
+
+  /// Upsert DSP time-series into beta_dsp_log as a single row per session.
+  /// Column-oriented layout (one array per metric) is far more space-efficient
+  /// than one row per 2-second snapshot.
+  static Future<void> sendBetaDspBatch({
+    required String sessionId,
+    required List<Map<String, dynamic>> snapshots,
+  }) async {
+    if (snapshots.isEmpty) return;
+    try {
+      await _db.from('beta_dsp_log').upsert({
+        'session_id': sessionId,
+        't_s':         [for (final s in snapshots) s['t_s']],
+        'bpm':         [for (final s in snapshots) s['bpm']],
+        'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
+        'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
+        'energy':      [for (final s in snapshots) s['energy']],
+        'rms':         [for (final s in snapshots) s['rms']],
+        'bands':       [for (final s in snapshots) s['bands']],
+        'centroid':    [for (final s in snapshots) s['centroid']],
+        'agc_gain':    [for (final s in snapshots) s['agc_gain']],
+      }, onConflict: 'session_id');
+    } catch (e) {
+      AppLogger.w('Supabase', 'sendBetaDspBatch failed: $e');
+    }
+  }
+
+  /// Insert a post-session quality rating from a beta tester.
+  static Future<void> sendSessionRating({
+    required String sessionId,
+    required int rating,
+    String? comment,
+  }) async {
+    try {
+      final deviceId = await getDeviceId();
+      await _db.from('beta_session_ratings').insert({
+        'session_id': sessionId,
+        'device_id': deviceId,
+        'rating': rating,
+        if (comment != null && comment.isNotEmpty) 'comment': comment,
+      });
+    } catch (e) {
+      AppLogger.w('Supabase', 'sendSessionRating failed: $e');
+    }
+  }
+
+  // ── Organised events ──────────────────────────────────────────────────────
+
+  /// Fetch an organised event by its code.
+  ///
+  /// Returns the event row as a Map when found, or null when the code does not
+  /// exist in the database.  Throws on network / Supabase errors so the caller
+  /// can distinguish "not found" from "could not reach server".
+  static Future<Map<String, dynamic>?> fetchEvent(String code) async {
+    return await _db
+        .from('events')
+        .select()
+        .eq('code', code.toUpperCase())
+        .maybeSingle()
+        .timeout(const Duration(seconds: 6));
+  }
+
+  // ── Remote config ─────────────────────────────────────────────────────────
+
+  /// Fetch all remote_config rows as a flat Map.
+  /// Returns empty map on network error (fail open).
+  static Future<Map<String, dynamic>> fetchRemoteConfig() async {
+    try {
+      final rows = await _db
+          .from('remote_config')
+          .select()
+          .timeout(const Duration(seconds: 5));
+      return {for (final row in rows) row['key'] as String: row['value']};
+    } catch (e) {
+      AppLogger.w('Supabase', 'fetchRemoteConfig failed: $e');
+      return {};
+    }
+  }
+
+  /// Compare semantic version strings.
+  /// Returns true if [current] is strictly below [minimum].
+  static bool isVersionBelow(String current, String minimum) {
+    List<int> parse(String v) => v
+        .split('.')
+        .map((s) => int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
+    final c = parse(current);
+    final m = parse(minimum);
+    for (var i = 0; i < m.length; i++) {
+      final cv = i < c.length ? c[i] : 0;
+      if (cv < m[i]) return true;
+      if (cv > m[i]) return false;
+    }
+    return false;
+  }
+}

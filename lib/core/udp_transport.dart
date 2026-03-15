@@ -1,0 +1,220 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+import 'logger.dart';
+import 'binary_protocol.dart';
+
+// Commands sent to the isolate
+enum TransportCommand {
+  startHost,
+  startClient,
+  send,
+  stop,
+}
+
+// Events received from the isolate
+enum TransportEvent {
+  started,
+  stopped,
+  packetReceived,
+  error,
+}
+
+class UdpTransport {
+  Isolate? _isolate;
+  SendPort? _sendPort;
+  ReceivePort? _receivePort;
+  StreamSubscription? _subscription;
+  Completer<void>? _stopCompleter;
+
+  final StreamController<BinaryPacket> _packetController = StreamController.broadcast();
+  Stream<BinaryPacket> get packets => _packetController.stream;
+
+  bool get isRunning => _isolate != null;
+
+  Future<void> startHost(int port) async {
+    await _spawnResponseIsolate();
+    _sendPort?.send({'cmd': TransportCommand.startHost, 'port': port});
+  }
+
+  Future<void> startClient({int port = 4444}) async {
+    await _spawnResponseIsolate();
+    _sendPort?.send({'cmd': TransportCommand.startClient, 'port': port});
+  }
+
+  void send(BinaryPacket packet, InternetAddress address, int port) {
+    _sendPort?.send({
+      'cmd': TransportCommand.send,
+      'bytes': packet.toBytes(),
+      'address': address.address,
+      'port': port,
+    });
+  }
+
+  Future<void> stop() async {
+    if (_isolate == null) return;
+
+    _stopCompleter = Completer<void>();
+    _sendPort?.send({'cmd': TransportCommand.stop});
+
+    try {
+      await _stopCompleter!.future.timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Timeout - force cleanup below
+    } finally {
+      _stopCompleter = null;
+      _cleanup();
+    }
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _packetController.close();
+  }
+
+  Future<void> _spawnResponseIsolate() async {
+    if (_isolate != null) return;
+
+    _receivePort = ReceivePort();
+    _isolate = await Isolate.spawn(_isolateEntryPoint, _receivePort!.sendPort);
+    
+    final Completer<void> readyCompleter = Completer();
+
+    _subscription = _receivePort!.listen((message) {
+      if (message is SendPort) {
+        _sendPort = message;
+        readyCompleter.complete();
+      } else if (message is Map) {
+        final event = message['event'] as TransportEvent;
+        switch (event) {
+          case TransportEvent.packetReceived:
+             final bytes = message['bytes'] as Uint8List;
+             final packet = BinaryPacket.fromBytes(
+               bytes,
+               sourceAddress: message['address'] as String?,
+               sourcePort: message['port'] as int?,
+             );
+             if (packet != null) {
+               _packetController.add(packet);
+             }
+             break;
+          case TransportEvent.stopped:
+             _stopCompleter?.complete();
+             break;
+          case TransportEvent.error:
+             AppLogger.e('UDP', message['error'].toString());
+             break;
+          default:
+             break;
+        }
+      }
+    });
+
+    await readyCompleter.future;
+  }
+
+  void _cleanup() {
+    _subscription?.cancel();
+    _receivePort?.close();
+    _isolate?.kill();
+    _isolate = null;
+    _sendPort = null;
+    _receivePort = null;
+  }
+
+  // --- Isolate Logic ---
+  static void _isolateEntryPoint(SendPort mainSendPort) async {
+    final ReceivePort isolateReceivePort = ReceivePort();
+    mainSendPort.send(isolateReceivePort.sendPort);
+
+    RawDatagramSocket? socket;
+
+    await for (final message in isolateReceivePort) {
+      if (message is Map) {
+        final cmd = message['cmd'] as TransportCommand;
+        
+        try {
+          switch (cmd) {
+            case TransportCommand.startHost:
+              final port = message['port'] as int;
+              socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, port);
+              socket.broadcastEnabled = true;
+              mainSendPort.send({'event': TransportEvent.started});
+              
+              socket.listen(
+                (event) {
+                  if (event == RawSocketEvent.read) {
+                    final datagram = socket?.receive();
+                    if (datagram != null) {
+                      mainSendPort.send({
+                        'event': TransportEvent.packetReceived,
+                        'bytes': datagram.data,
+                        'address': datagram.address.address,
+                        'port': datagram.port,
+                      });
+                    }
+                  }
+                },
+                onError: (e) => mainSendPort.send({
+                  'event': TransportEvent.error,
+                  'error': 'host socket: $e',
+                }),
+                cancelOnError: false,
+              );
+              break;
+
+            case TransportCommand.startClient:
+              final clientPort = (message['port'] as int?) ?? 4444;
+              socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, clientPort);
+              socket.broadcastEnabled = true;
+              mainSendPort.send({'event': TransportEvent.started});
+
+              socket.listen(
+                (event) {
+                  if (event == RawSocketEvent.read) {
+                    final datagram = socket?.receive();
+                    if (datagram != null) {
+                      mainSendPort.send({
+                        'event': TransportEvent.packetReceived,
+                        'bytes': datagram.data,
+                        'address': datagram.address.address,
+                        'port': datagram.port,
+                      });
+                    }
+                  }
+                },
+                onError: (e) => mainSendPort.send({
+                  'event': TransportEvent.error,
+                  'error': 'client socket: $e',
+                }),
+                cancelOnError: false,
+              );
+              break;
+
+            case TransportCommand.send:
+              if (socket != null) {
+                final bytes = message['bytes'] as List<int>;
+                final address = InternetAddress(message['address'] as String);
+                final port = message['port'] as int;
+                socket.send(bytes, address, port);
+              }
+              break;
+
+            case TransportCommand.stop:
+              socket?.close();
+              socket = null;
+              mainSendPort.send({'event': TransportEvent.stopped});
+              break;
+          }
+        } catch (e, stack) {
+          mainSendPort.send({
+            'event': TransportEvent.error,
+            'error': e.toString(),
+            'stack': stack.toString(),
+          });
+        }
+      }
+    }
+  }
+}

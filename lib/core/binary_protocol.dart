@@ -1,0 +1,87 @@
+import 'dart:typed_data';
+
+enum PacketType {
+  joinRequest(0x10),
+  joinAck(0x13),
+  joinReject(0x14),
+  syncTick(0x20),
+  settingsSync(0x21), // host → clients: palette + style update
+  showPhase(0x22),    // host → clients: show phase change (0=waiting, 1=live, 2=ended)
+  heartbeat(0x30),
+  unknown(0xFF);
+
+  final int id;
+  const PacketType(this.id);
+
+  static PacketType fromId(int id) {
+    return PacketType.values.firstWhere(
+      (e) => e.id == id,
+      orElse: () => PacketType.unknown,
+    );
+  }
+}
+
+class BinaryPacket {
+  final PacketType type;
+  final int sequence;
+  final Uint8List payload;
+
+  /// Source address of the sender (populated on receive, null on send).
+  final String? sourceAddress;
+
+  /// Source port of the sender (populated on receive).
+  final int? sourcePort;
+
+  /// NAN peer ID — set when packet arrived via a NAN message (not UDP).
+  /// Used to route the ACK back via NAN message to the correct peer.
+  final String? nanPeerId;
+
+  BinaryPacket({
+    required this.type,
+    this.sequence = 0,
+    required this.payload,
+    this.sourceAddress,
+    this.sourcePort,
+    this.nanPeerId,
+  });
+
+  /// Serializes packet to bytes: [Type:1][Seq:4][Length:2][Payload:N]
+  Uint8List toBytes() {
+    final payloadLen = payload.length;
+    final totalLen = 1 + 4 + 2 + payloadLen;
+    final buffer = ByteData(totalLen);
+    
+    buffer.setUint8(0, type.id);
+    buffer.setUint32(1, sequence, Endian.little);
+    buffer.setUint16(5, payloadLen, Endian.little);
+    
+    final list = buffer.buffer.asUint8List();
+    list.setRange(7, 7 + payloadLen, payload);
+    
+    return list;
+  }
+
+  /// Parses packet from bytes. Returns null if invalid or incomplete.
+  static BinaryPacket? fromBytes(Uint8List bytes, {String? sourceAddress, int? sourcePort, String? nanPeerId}) {
+    if (bytes.length < 7) return null; // Header size
+
+    final view = ByteData.sublistView(bytes);
+    final typeId = view.getUint8(0);
+    final sequence = view.getUint32(1, Endian.little);
+    final payloadLen = view.getUint16(5, Endian.little);
+
+    final totalNeeded = 7 + payloadLen; // payloadLen is uint16 (max 65535), so max 65542 — no overflow
+    if (bytes.length < totalNeeded) return null;
+
+    final payload = Uint8List.sublistView(bytes, 7, totalNeeded);
+
+    return BinaryPacket(
+      type: PacketType.fromId(typeId),
+      sequence: sequence,
+      payload: payload,
+      sourceAddress: sourceAddress,
+      sourcePort: sourcePort,
+      nanPeerId: nanPeerId,
+    );
+  }
+}

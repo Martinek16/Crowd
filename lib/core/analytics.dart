@@ -1,0 +1,261 @@
+import 'package:flutter/foundation.dart';
+import 'package:posthog_flutter/posthog_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+/// PostHog analytics — only events that appear in our dashboards.
+///
+/// All methods are no-ops in debug builds or when user has not opted in.
+/// Call [init] once in main(), [startSession] when visualizer opens,
+/// [endSession] when it closes.
+abstract final class Analytics {
+  static String get _apiKey => const String.fromEnvironment('POSTHOG_KEY',
+      defaultValue: 'phc_DGt0mecwY1p78hfJ3upNEie3rh9j36dNzu0B1GVzI52');
+  static const _host = 'https://eu.i.posthog.com';
+
+  static bool _optedIn = false;
+  static String _sessionId = '';
+  static const _uuid = Uuid();
+
+  /// Returns the current session ID (empty string if no active session).
+  /// Use this to attach a session ID to crash reports.
+  static String get currentSessionId => _sessionId;
+
+  // ---------------------------------------------------------------------------
+  // Init & session
+  // ---------------------------------------------------------------------------
+
+  static Future<void> init({bool optIn = false}) async {
+    _optedIn = optIn;
+    final config = PostHogConfig(_apiKey)
+      ..host = _host
+      ..debug = false
+      ..captureApplicationLifecycleEvents = optIn
+      ..optOut = kDebugMode || !optIn;
+    await Posthog().setup(config);
+  }
+
+  static void setOptIn(bool value) => _optedIn = value;
+
+  /// Call when the visualizer opens. Returns the generated session ID.
+  static String startSession() {
+    _sessionId = _uuid.v4();
+    return _sessionId;
+  }
+
+  /// Call when the visualizer disposes.
+  static void endSession() => _sessionId = '';
+
+  // ---------------------------------------------------------------------------
+  // Low-level capture
+  // ---------------------------------------------------------------------------
+
+  static void capture(String event, {Map<String, Object>? properties}) {
+    if (kDebugMode || !_optedIn) return;
+    final props = <String, Object>{
+      if (_sessionId.isNotEmpty) 'session_id': _sessionId,
+      ...?properties,
+    };
+    try {
+      Posthog()
+          .capture(eventName: event, properties: props)
+          .catchError((_) {});
+    } catch (_) {}
+  }
+
+  static void screen(String screenName) {
+    if (kDebugMode || !_optedIn) return;
+    try {
+      Posthog().screen(screenName: screenName).catchError((_) {});
+    } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // Session (User Behavior — Session behavior)
+  // ---------------------------------------------------------------------------
+
+  /// Fire when visualizer opens. PostHog auto-adds geoIP from IP address.
+  static void sessionStarted() => capture('session_started');
+
+  /// Fire when visualizer closes.
+  /// [peakDeviceCount] = 1 for solo, >1 for group.
+  /// [effect]: final effect style used.
+  /// [paletteColors]: final palette as hex e.g. '#FF6F61,#008080'.
+  /// [stylesUsed]: all effect styles used during the session.
+  static void sessionEnded({
+    required double durationMinutes,
+    required int peakDeviceCount,
+    required String effect,
+    required String paletteColors,
+    required List<String> stylesUsed,
+  }) {
+    capture('session_ended', properties: {
+      'duration_minutes': durationMinutes,
+      'peak_device_count': peakDeviceCount,
+      'effect': effect,
+      'palette_colors': paletteColors,
+      'styles_used': stylesUsed.join(','),
+    });
+  }
+
+  static void appBackgrounded({required bool wasInGroup}) =>
+      capture('app_backgrounded', properties: {'was_in_group': wasInGroup});
+
+  // ---------------------------------------------------------------------------
+  // Visualizations (User Behavior — Vizualizacije & Palete)
+  // ---------------------------------------------------------------------------
+
+  /// Fire once when the user commits to starting the visualizer.
+  /// [effect]: 'basic' | 'pulse' | 'flow' | 'flash'
+  /// [paletteColors]: comma-separated hex values e.g. '#FF6F61,#008080'
+  /// [role]: 'solo' | 'host' | 'client'
+  static void setupCompleted({
+    required String effect,
+    required String paletteColors,
+    required String role,
+  }) {
+    capture('setup_completed', properties: {
+      'effect': effect,
+      'palette_colors': paletteColors,
+      'role': role,
+    });
+  }
+
+  static void visualizationDuration({
+    required String style,
+    required int durationSeconds,
+  }) {
+    capture('visualization_duration', properties: {
+      'style': style,
+      'duration_seconds': durationSeconds,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Group Mode (User Behavior — Group Sync)
+  // ---------------------------------------------------------------------------
+
+  /// [method]: 'qr' | 'nearby' | 'code'
+  ///   qr      = user scanned QR code
+  ///   nearby  = user tapped a discovered room (NAN/mDNS)
+  ///   code    = user typed event code manually
+  static void groupJoinAttempted({required String method}) =>
+      capture('group_join_attempted', properties: {'method': method});
+
+  static void groupJoinSuccess() => capture('group_join_success');
+
+  /// [reason]: 'wrong_pin' | 'not_found' | 'full' | 'timeout' | 'unknown'
+  static void groupJoinFailed({required String reason}) =>
+      capture('group_join_failed', properties: {'reason': reason});
+
+  /// Fire when host starts broadcasting (group sync session begins).
+  static void groupSyncStarted() => capture('group_sync_started');
+
+  static void groupSyncEnded({required int peakDeviceCount}) =>
+      capture('group_sync_ended', properties: {
+        'peak_device_count': peakDeviceCount,
+      });
+
+  /// [reason]: 'manual' | 'disconnect' | 'background'
+  static void deviceLeftGroup({required String reason}) =>
+      capture('device_left_group', properties: {'reason': reason});
+
+  // ---------------------------------------------------------------------------
+  // Onboarding & Lifecycle (User Behavior — Tehnično & Onboarding)
+  // ---------------------------------------------------------------------------
+
+  static void appFirstOpen({
+    required String osVersion,
+    required String deviceModel,
+    required String appVersion,
+  }) {
+    capture('app_first_open', properties: {
+      'os_version': osVersion,
+      'device_model': deviceModel,
+      'app_version': appVersion,
+    });
+  }
+
+  /// [permission]: 'microphone' | 'camera' | 'nearby_devices' | 'location'
+  static void permissionsRequested({
+    required String permission,
+    required bool granted,
+  }) {
+    capture('permissions_requested', properties: {
+      'permission': permission,
+      'granted': granted,
+    });
+  }
+
+  static void appCrashed({
+    required String screen,
+    required String errorMessage,
+  }) {
+    capture('app_crashed', properties: {
+      'screen': screen,
+      'error_message': errorMessage,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Audio (User Behavior — Tehnično, throttled to 30s in visualizer_screen)
+  // ---------------------------------------------------------------------------
+
+  /// [intensity]: 'low' | 'medium' | 'high'
+  static void beatDetected({
+    required double bpmEstimate,
+    required String intensity,
+  }) {
+    capture('beat_detected', properties: {
+      'bpm_estimate': bpmEstimate,
+      'intensity': intensity,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ads (Advertising dashboard)
+  // ---------------------------------------------------------------------------
+
+  static final Map<String, DateTime> _adImpressionTimes = {};
+
+  /// [adType]: 'splash' | 'color_takeover' | 'between_songs'
+  static void adImpression({
+    required String adId,
+    required String adType,
+    required String advertiserCity,
+    required String eventName,
+  }) {
+    _adImpressionTimes[adId] = DateTime.now();
+    capture('ad_impression', properties: {
+      'ad_id': adId,
+      'ad_type': adType,
+      'advertiser_city': advertiserCity,
+      'event_name': eventName,
+    });
+  }
+
+  /// [dismissedBy]: 'user' | 'timeout'
+  static void adDismissed({
+    required String adId,
+    required String dismissedBy,
+  }) {
+    final impressionTime = _adImpressionTimes.remove(adId);
+    final secondsVisible = impressionTime != null
+        ? DateTime.now().difference(impressionTime).inSeconds
+        : 0;
+    capture('ad_dismissed', properties: {
+      'ad_id': adId,
+      'seconds_visible': secondsVisible,
+      'dismissed_by': dismissedBy,
+    });
+  }
+
+  static void adReceived({
+    required String adId,
+    required int deliveryLatencyMs,
+  }) {
+    capture('ad_received', properties: {
+      'ad_id': adId,
+      'delivery_latency_ms': deliveryLatencyMs,
+    });
+  }
+}

@@ -1,0 +1,118 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
+import 'audio_features.dart';
+import '../performance/performance_metrics.dart';
+
+/// Bridge to native audio processing via MethodChannel and EventChannel.
+class AudioReactiveBridge {
+  static const _methodChannel = MethodChannel('crowd/audio_reactive');
+  static const _eventChannel = EventChannel('crowd/audio_reactive_stream');
+
+  Stream<dynamic>? _eventStream;
+
+  /// Get the event stream (lazy initialization).
+  Stream<dynamic> get eventStream {
+    _eventStream ??= _eventChannel.receiveBroadcastStream();
+    return _eventStream!;
+  }
+
+  /// Invalidate cached event stream so next access creates a fresh one.
+  void _resetStream() {
+    _eventStream = null;
+  }
+
+  /// Start audio capture with the given configuration.
+  Future<void> start(Map<String, dynamic> config) async {
+    try {
+      await _methodChannel
+          .invokeMethod('start', config)
+          .timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      throw AudioBridgeException(
+        'Native audio not available (timeout). Platform may not support audio capture.',
+      );
+    } on PlatformException catch (e) {
+      throw AudioBridgeException('Failed to start audio: ${e.message}');
+    }
+  }
+
+  /// Stop audio capture.
+  Future<void> stop() async {
+    try {
+      await _methodChannel.invokeMethod('stop');
+    } on PlatformException catch (e) {
+      throw AudioBridgeException('Failed to stop audio: ${e.message}');
+    } finally {
+      // Invalidate cached stream so restart creates a fresh EventChannel subscription
+      _resetStream();
+    }
+  }
+
+  /// Update configuration while running.
+  Future<void> setConfig(Map<String, dynamic> config) async {
+    try {
+      await _methodChannel.invokeMethod('setConfig', config);
+    } on PlatformException catch (e) {
+      throw AudioBridgeException('Failed to set config: ${e.message}');
+    }
+  }
+
+  /// Get platform information for device profiling.
+  Future<PlatformInfo> getPlatformInfo() async {
+    try {
+      final result = await _methodChannel
+          .invokeMethod('getPlatformInfo')
+          .timeout(const Duration(seconds: 2));
+      return PlatformInfo.fromMap(result as Map<dynamic, dynamic>);
+    } on TimeoutException {
+      throw AudioBridgeException(
+        'Platform info not available (timeout). Using fallback mode.',
+      );
+    } on PlatformException catch (e) {
+      throw AudioBridgeException('Failed to get platform info: ${e.message}');
+    }
+  }
+
+  /// Parse event stream data into typed events.
+  Stream<AudioEvent> get audioEventStream {
+    return eventStream.map((data) {
+      if (data is! Map) {
+        throw AudioBridgeException('Invalid event data format');
+      }
+
+      final type = data['type'] as String?;
+      switch (type) {
+        case 'features':
+          return FeatureEvent(AudioFeatures.fromMap(data));
+        case 'telemetry':
+          return TelemetryEvent(TelemetryData.fromMap(data));
+        default:
+          throw AudioBridgeException('Unknown event type: $type');
+      }
+    });
+  }
+}
+
+/// Base class for audio events.
+sealed class AudioEvent {}
+
+/// Feature event containing audio features.
+class FeatureEvent extends AudioEvent {
+  final AudioFeatures features;
+  FeatureEvent(this.features);
+}
+
+/// Telemetry event containing performance metrics.
+class TelemetryEvent extends AudioEvent {
+  final TelemetryData telemetry;
+  TelemetryEvent(this.telemetry);
+}
+
+/// Exception thrown by audio bridge operations.
+class AudioBridgeException implements Exception {
+  final String message;
+  AudioBridgeException(this.message);
+
+  @override
+  String toString() => 'AudioBridgeException: $message';
+}

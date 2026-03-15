@@ -1,0 +1,144 @@
+import 'dart:typed_data';
+
+/// Audio feature data extracted from microphone input.
+///
+/// All values are normalized to the range [0, 1] for consistent use in visuals.
+class AudioFeatures {
+  /// Smoothed energy envelope (attack/release filtered).
+  final double env;
+
+  /// Onset/transient indicator (combined envelope delta + spectral flux).
+  /// Spikes when there's a sudden attack in the audio.
+  final double onset;
+
+  /// 6-band energy distribution: [sub_bass, bass, low_mid, mid, high_mid, treble].
+  /// sub_bass: 20-60 Hz (kick drum isolation)
+  /// bass: 60-250 Hz
+  /// low_mid: 250-600 Hz
+  /// mid: 600-2000 Hz
+  /// high_mid: 2-6 kHz
+  /// treble: 6-20 kHz
+  /// Each value is 0..1.
+  final List<double> bands;
+
+  /// Root-mean-square energy level.
+  final double rms;
+
+  /// Peak amplitude in the current frame.
+  final double peak;
+
+  /// Timestamp in milliseconds since epoch.
+  final int timestamp;
+
+  /// Spectral centroid — brightness of sound, computed on raw FFT bins.
+  /// 0.0 = bass heavy, 1.0 = treble heavy. Log-normalized.
+  /// Null if not available (legacy 3-band path).
+  final double? spectralCentroid;
+
+  /// Spectral flux — half-wave rectified change in spectrum.
+  /// More robust onset detection in reverberant environments.
+  /// Null if not available.
+  final double? spectralFlux;
+
+  const AudioFeatures({
+    required this.env,
+    required this.onset,
+    required this.bands,
+    required this.rms,
+    required this.peak,
+    required this.timestamp,
+    this.spectralCentroid,
+    this.spectralFlux,
+  });
+
+  factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
+    return AudioFeatures(
+      env: (map['env'] as num?)?.toDouble() ?? 0.0,
+      onset: (map['onset'] as num?)?.toDouble() ?? 0.0,
+      bands: (map['bands'] as List<dynamic>?)
+              ?.map((e) => (e as num).toDouble())
+              .toList() ??
+          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      rms: (map['rms'] as num?)?.toDouble() ?? 0.0,
+      peak: (map['peak'] as num?)?.toDouble() ?? 0.0,
+      timestamp: (map['t'] as num?)?.toInt() ?? 0,
+      spectralCentroid: (map['spectralCentroid'] as num?)?.toDouble(),
+      spectralFlux: (map['spectralFlux'] as num?)?.toDouble(),
+    );
+  }
+
+  /// Silent/zero features for initialization.
+  factory AudioFeatures.zero() {
+    return AudioFeatures(
+      env: 0.0,
+      onset: 0.0,
+      bands: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      rms: 0.0,
+      peak: 0.0,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  /// Helper to get 3-band summary [low, mid, high] for backward compatibility.
+  /// low = sub_bass + bass, mid = low_mid + mid, high = high_mid + treble.
+  List<double> get bands3 {
+    if (bands.length < 6) return bands;
+    return [
+      ((bands[0] + bands[1]) / 2).clamp(0.0, 1.0),
+      ((bands[2] + bands[3]) / 2).clamp(0.0, 1.0),
+      ((bands[4] + bands[5]) / 2).clamp(0.0, 1.0),
+    ];
+  }
+
+  /// Serialize to raw bytes for high-frequency sync (UDP).
+  /// Format [44 bytes]: [Env:F32][Onset:F32][Band0-5:F32×6][RMS:F32][Peak:F32][Centroid:F32]
+  Uint8List toRawBytes() {
+    final list = Float32List(11);
+    _writeFloats(list);
+    return list.buffer.asUint8List();
+  }
+
+  /// Zero-allocation variant — writes 44 bytes into [dest] starting at offset 0.
+  /// [dest] must have length ≥ 44.
+  void toRawBytesInto(Uint8List dest) {
+    final view = Float32List.sublistView(dest, 0, 44);
+    _writeFloats(view);
+  }
+
+  void _writeFloats(Float32List list) {
+    list[0] = env;
+    list[1] = onset;
+    final blen = bands.length;
+    for (int i = 0; i < 6; i++) {
+      list[2 + i] = i < blen ? bands[i] : 0.0;
+    }
+    list[8] = rms;
+    list[9] = peak;
+    list[10] = spectralCentroid ?? 0.5;
+  }
+
+  /// Parse from raw bytes. Expects the current 44-byte format.
+  static AudioFeatures fromRawBytes(Uint8List bytes) {
+    if (bytes.length < 44) return AudioFeatures.zero();
+    final list = Float32List.sublistView(bytes);
+    return AudioFeatures(
+      env: list[0],
+      onset: list[1],
+      bands: [list[2], list[3], list[4], list[5], list[6], list[7]],
+      rms: list[8],
+      peak: list[9],
+      spectralCentroid: list[10],
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  @override
+  String toString() {
+    return 'AudioFeatures(env: ${env.toStringAsFixed(2)}, '
+        'onset: ${onset.toStringAsFixed(2)}, '
+        'bands: ${bands.map((b) => b.toStringAsFixed(2)).toList()}, '
+        'rms: ${rms.toStringAsFixed(2)}, '
+        'peak: ${peak.toStringAsFixed(2)}, '
+        'centroid: ${spectralCentroid?.toStringAsFixed(2) ?? "n/a"})';
+  }
+}
