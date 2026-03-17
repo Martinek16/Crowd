@@ -6,11 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
-import '../../common/models.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/analytics.dart';
-import '../../common/color_palettes.dart';
-import '../settings/settings_screen.dart';
 import '../visualizer/visualizer_screen.dart';
 import '../../core/connectivity_checker.dart';
 import 'discovered_room.dart';
@@ -20,9 +17,15 @@ import 'recent_rooms.dart';
 class EventInfoScreen extends ConsumerStatefulWidget {
   final DiscoveredRoom? room;
   final String? directCode;
+  /// True when the code was obtained by scanning a QR code (not manually typed).
+  final bool isQrScan;
 
-  const EventInfoScreen({super.key, this.room, this.directCode})
-      : assert(
+  const EventInfoScreen({
+    super.key,
+    this.room,
+    this.directCode,
+    this.isQrScan = false,
+  }) : assert(
           room != null || directCode != null,
           'Provide either room or directCode',
         );
@@ -54,6 +57,9 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   }
 
   bool get _isLocked => widget.room?.isLocked ?? false;
+
+  bool get _isOrganized =>
+      widget.room?.txtData['organized'] == 'true';
 
   @override
   void dispose() {
@@ -103,7 +109,11 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     if (widget.room != null) {
       groupController.joinRoom(widget.room!, pin: pin);
     } else {
-      groupController.joinByCode(_eventCode, pin: pin);
+      groupController.joinByCode(
+        _eventCode,
+        pin: pin,
+        method: widget.isQrScan ? 'qr' : 'code',
+      );
     }
 
     _joinAckSubscription = groupRepo.packets.listen((packet) {
@@ -113,14 +123,16 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         if (!mounted) return;
 
         // Parse host settings from ack payload
-        bool flashWarning = true;
-        int initialPhase   = 0;
-        int holdingEffect  = 1;
+        bool flashWarning   = true;
+        int  initialPhase   = 0;
+        int  holdingEffect  = 1;
+        int? scheduledStartMs;
         try {
           final ackData = jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
-          flashWarning   = ackData['flashWarning']  as bool? ?? true;
-          initialPhase   = ackData['phase']         as int?  ?? 0;
-          holdingEffect  = ackData['holdingEffect'] as int?  ?? 1;
+          flashWarning      = ackData['flashWarning']     as bool? ?? true;
+          initialPhase      = ackData['phase']            as int?  ?? 0;
+          holdingEffect     = ackData['holdingEffect']    as int?  ?? 1;
+          scheduledStartMs  = ackData['scheduledStartMs'] as int?;
         } catch (_) {}
 
         Analytics.groupJoinSuccess();
@@ -141,6 +153,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           flashWarning:      flashWarning,
           holdingEffect:     holdingEffect,
           initialGuestPhase: initialPhase,
+          scheduledStartMs:  scheduledStartMs,
         );
         Navigator.push(
           context,
@@ -158,6 +171,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           0x02 => 'not_found',
           0x03 => 'full',
           0x04 => 'late_join',
+          0x05 => 'qr_only',
           _ => 'rejected',
         });
         final (String msg, bool showRetry) = switch (reason) {
@@ -165,6 +179,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           0x02 => ('Group not found — check the code', true),
           0x03 => ('Group is full', true),
           0x04 => ('Show already started — late join is disabled', false),
+          0x05 => ('QR code required — scan the code at the venue', false),
           _ => ('Could not join — please try again', true),
         };
         if (reason == 0x01) {
@@ -182,7 +197,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       }
     });
 
-    _joinTimeoutTimer = Timer(const Duration(seconds: 5), () {
+    _joinTimeoutTimer = Timer(const Duration(seconds: 30), () {
       _joinAckSubscription?.cancel();
       if (!mounted) return;
       setState(() => _isConnecting = false);
@@ -201,7 +216,6 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final settings = ref.watch(appStateProvider).settings;
 
     final members = widget.room?.txtData['members'];
     final description = widget.room?.txtData['description'];
@@ -248,20 +262,52 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
                     // Icon
                     Container(
-                      width: 60,
-                      height: 60,
+                      width: 64,
+                      height: 64,
                       decoration: BoxDecoration(
-                        color: colorScheme.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(18),
+                        color: colorScheme.primary.withValues(
+                          alpha: _isOrganized ? 0.15 : 0.1,
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        border: _isOrganized
+                            ? Border.all(
+                                color: colorScheme.primary.withValues(alpha: 0.3),
+                                width: 1.5,
+                              )
+                            : null,
                       ),
                       child: Icon(
-                        Icons.spatial_audio_off_rounded,
+                        _isOrganized
+                            ? Icons.confirmation_number_rounded
+                            : Icons.spatial_audio_off_rounded,
                         color: colorScheme.primary,
-                        size: 30,
+                        size: 32,
                       ),
                     ),
 
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
+
+                    // Organized badge
+                    if (_isOrganized) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: colorScheme.primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'ORGANIZED EVENT',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
 
                     // Event name
                     Text(
@@ -277,7 +323,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
                     const SizedBox(height: 6),
 
-                    // Event code — prominent under title
+                    // Event code
                     Text(
                       _eventCode,
                       style: const TextStyle(
@@ -343,10 +389,6 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                         },
                       ),
                     ],
-
-                    // Your settings — always shown
-                    const SizedBox(height: 28),
-                    _SettingsCard(settings: settings),
 
                     const SizedBox(height: 16),
                   ],
@@ -435,145 +477,6 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Settings card — always shown, with per-effect description
-// ---------------------------------------------------------------------------
-
-class _SettingsCard extends ConsumerWidget {
-  final VisualizerSettings settings;
-
-  const _SettingsCard({required this.settings});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    final (IconData effectIcon, String effectName, String effectDesc) =
-        switch (settings.style) {
-      EffectStyle.basic => (
-          Icons.auto_awesome_rounded,
-          'Basic',
-          'Screen color syncs to the beat',
-        ),
-      EffectStyle.pulse => (
-          Icons.radio_button_on_rounded,
-          'Pulse',
-          'Color waves ripple from the center',
-        ),
-      EffectStyle.flow => (
-          Icons.equalizer_rounded,
-          'Flow',
-          'Frequency bands flow across the screen',
-        ),
-      EffectStyle.flash => (
-          Icons.flash_on_rounded,
-          'Flash',
-          'Camera torch fires with every beat',
-        ),
-    };
-
-    final List<Color> paletteColors;
-    if (settings.palette == ColorPalette.custom) {
-      paletteColors = [
-        settings.customColor1 ?? const Color(0xFFFFFFFF),
-        settings.customColor2 ?? const Color(0xFFFFFFFF),
-      ];
-    } else {
-      paletteColors = ColorPalettes.all[settings.palette.index].colors;
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'YOUR SETTINGS',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.4,
-                color: AppColors.textHint,
-              ),
-            ),
-            GestureDetector(
-              onTap: () => Navigator.push(
-                context,
-                appRoute(const SettingsScreen(returnToVisualizer: true)),
-              ),
-              child: Text(
-                'Change',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.primary,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Icon(effectIcon, size: 18, color: colorScheme.primary),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          effectName,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          effectDesc,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Row(
-                    children: paletteColors.take(5).map((c) => Container(
-                          margin: const EdgeInsets.only(left: 3),
-                          width: 13,
-                          height: 13,
-                          decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border:
-                                Border.all(color: Colors.black12, width: 0.5),
-                          ),
-                        )).toList(),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 // ---------------------------------------------------------------------------
 // PIN entry

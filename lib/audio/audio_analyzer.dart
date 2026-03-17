@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'audio_features.dart';
 import 'beat_detector.dart';
 import 'auto_gain.dart';
+import 'venue_calibrator.dart';
 
 /// Energy profile classification for the current audio.
 enum EnergyProfile { calm, moderate, intense }
@@ -55,6 +56,14 @@ class AnalyzedAudio {
   /// Used by the debug overlay to show IOI detection progress.
   final int onsetBufferCount;
 
+  /// Noise-floor-gated onset (0–1).
+  ///
+  /// Same as [normalizedOnset] but multiplied by the venue noise-floor
+  /// gating mask so values below the ambient noise floor are suppressed.
+  /// Effects should prefer this over [normalizedOnset] for fallback triggers
+  /// to avoid false positives from crowd chatter and HVAC rumble.
+  final double gatedOnset;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -69,6 +78,7 @@ class AnalyzedAudio {
     required this.energyProfile,
     required this.gainFactor,
     this.onsetBufferCount = 0,
+    this.gatedOnset = 0.0,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -99,6 +109,7 @@ class AnalyzedAudio {
 class AudioAnalyzer {
   final BeatDetector _beatDetector = BeatDetector();
   final AutoGain _autoGain = AutoGain();
+  final VenueCalibrator _venueCalibrator = VenueCalibrator();
 
   // Energy level smoothing
   double _smoothEnergy = 0.0;
@@ -128,6 +139,22 @@ class AudioAnalyzer {
       features.onset,
     );
 
+    // 1b. Venue calibration — samples ambient noise for the first ~5 s and
+    //     auto-tunes AutoGain target, onset sensitivity, and BPM decay base.
+    //     Zero user interaction required: calibration runs silently on startup.
+    if (_venueCalibrator.process(features.rms)) {
+      _applyCalibration(_venueCalibrator.settings);
+    }
+
+    // 1c. Noise floor gate — smooth 0→1 ramp that suppresses onset signal
+    //     below the ambient noise floor.  Reduces false BPM detections from
+    //     sustained crowd chatter or HVAC rumble. Gate formula:
+    //       mask = ((rms / noiseFloor) - 0.8) / 0.5   clamped [0, 1]
+    //     Opens fully once signal is 1.3× the noise floor (~2 dB SNR).
+    final nf = _venueCalibrator.settings.noiseFloor;
+    final snr = features.rms / (nf + 0.001);
+    final gatingMask = ((snr - 0.8) / 0.5).clamp(0.0, 1.0);
+
     // 2. Beat detection — reinforce onset with sub-bass energy (bands[0]).
     // Kick drums live in sub-bass (20–80 Hz) and are the most reliable tempo
     // signal in dance music. Adding a fraction of bands[0] to the onset makes
@@ -137,7 +164,7 @@ class AudioAnalyzer {
         ? (features.bands[0] * 0.45).clamp(0.0, 0.5)
         : 0.0;
     final combinedOnset =
-        (agResult.normalizedOnset + subBassBoost).clamp(0.0, 1.0);
+        ((agResult.normalizedOnset + subBassBoost) * gatingMask).clamp(0.0, 1.0);
     _beatDetector.process(
       combinedOnset,
       agResult.normalizedEnv,
@@ -203,6 +230,7 @@ class AudioAnalyzer {
       energyProfile: _currentProfile,
       gainFactor: agResult.gain,
       onsetBufferCount: _beatDetector.onsetBufferCount,
+      gatedOnset: (agResult.normalizedOnset * gatingMask).clamp(0.0, 1.0),
     );
   }
 
@@ -258,10 +286,29 @@ class AudioAnalyzer {
     }
   }
 
+  // ── Venue calibration API ──────────────────────────────────────────────────
+
+  /// Calibration progress from 0.0 (started) to 1.0 (complete).
+  double get calibrationProgress => _venueCalibrator.calibrationProgress;
+
+  /// True once the 5-second ambient noise scan has finished.
+  bool get isCalibrated => _venueCalibrator.isCalibrated;
+
+  /// Detected venue loudness profile. Meaningful only after [isCalibrated].
+  VenueProfile get venueProfile => _venueCalibrator.venueProfile;
+
+  /// Apply calibrated settings to AutoGain and BeatDetector.
+  void _applyCalibration(CalibrationSettings s) {
+    _autoGain.setTargetRms(s.gainTarget);
+    _beatDetector.setSensitivity(s.onsetSensitivityMultiplier);
+    _beatDetector.setBpmDecayBase(s.bpmDecayBase);
+  }
+
   /// Reset all state (e.g. when audio restarts).
   void reset() {
     _beatDetector.reset();
     _autoGain.reset();
+    _venueCalibrator.reset();
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;
     _currentProfile = EnergyProfile.calm;

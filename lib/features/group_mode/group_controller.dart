@@ -78,12 +78,13 @@ class GroupController extends StateNotifier<GroupState> {
   }
 
   /// Client: join by event code.
-  void joinByCode(String eventCode, {String? pin}) {
+  /// [method]: 'qr' = scanned QR code, 'code' = manually typed.
+  void joinByCode(String eventCode, {String? pin, String method = 'code'}) {
     state = state.copyWith(
       status: GroupConnectionStatus.connecting,
       role: VisualizerRole.client,
     );
-    _repository.sendJoinRequestByCode(eventCode, pin: pin);
+    _repository.sendJoinRequestByCode(eventCode, pin: pin, method: method);
   }
 
   Future<void> stop() async {

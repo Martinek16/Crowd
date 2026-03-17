@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' as dart_convert;
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -183,6 +184,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _guestPhase = 0;
   /// Holding effect override from a live showPhase packet (null = use session value).
   int? _liveHoldingEffect;
+
+  // ── Audience interaction overlay ──────────────────────────────────────────
+  Map<String, dynamic>? _audienceOverlay;
+  Timer? _overlayTimer;
+  /// Poll: option index → vote count (for live result display)
+  Map<int, int> _guestPollVotes = {};
+  /// Whether the guest has already voted in the current poll
+  bool _hasVoted = false;
 
   // ── Group status (host: connected count; client: signal quality) ──────────
   /// Host: cached connected client count (polls every 2 s).
@@ -605,6 +614,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _tapTimer?.cancel();
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
+    _overlayTimer?.cancel();
     _repaintNotifier.dispose();
     _activeColorsNotifier.dispose();
     // Ensure torch is off when leaving
@@ -775,7 +785,58 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           }
         });
       }
+    } else if (packet.type == PacketType.audienceCmd &&
+        widget.role == VisualizerRole.client) {
+      _handleAudienceCmd(packet.payload);
     }
+  }
+
+  void _handleAudienceCmd(Uint8List payload) {
+    try {
+      final map = dart_convert.jsonDecode(
+          dart_convert.utf8.decode(payload)) as Map<String, dynamic>;
+      final t = map['t'] as String?;
+      if (t == 'pollResult') {
+        // Live vote update — only update counts, no overlay change
+        final raw = map['counts'] as Map<String, dynamic>?;
+        if (raw != null && mounted) {
+          setState(() {
+            _guestPollVotes = raw.map(
+                (k, v) => MapEntry(int.tryParse(k) ?? 0, v as int));
+          });
+        }
+        return;
+      }
+      _overlayTimer?.cancel();
+      final dur = (map['dur'] as int?) ?? 10;
+      setState(() {
+        _audienceOverlay = map;
+        if (t == 'poll') {
+          _guestPollVotes = {};
+          _hasVoted       = false;
+        }
+      });
+      if (dur > 0) {
+        _overlayTimer = Timer(Duration(seconds: dur), () {
+          if (mounted) setState(() => _audienceOverlay = null);
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _sendPollVote(String pollId, int optIdx) {
+    if (_hasVoted) return;
+    setState(() { _hasVoted = true; });
+    final session = widget.session;
+    if (session == null) return;
+    try {
+      final bytes = dart_convert.utf8.encode(
+          dart_convert.jsonEncode({'t': 'vote', 'id': pollId, 'opt': optIdx}));
+      ref.read(groupRepositoryProvider).sendSyncPacket(BinaryPacket(
+        type:    PacketType.audienceCmd,
+        payload: Uint8List.fromList(bytes),
+      ));
+    } catch (_) {}
   }
 
   /// Smooth incoming sync features to reduce network jitter.
@@ -1306,6 +1367,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                         eventName: widget.session?.eventName ?? '',
                         holdingEffect: _liveHoldingEffect ??
                             (widget.session?.holdingEffect ?? 1),
+                        scheduledStartMs: widget.session?.scheduledStartMs,
                         onExit: _exitVisualizer,
                       ),
                     ),
@@ -1517,6 +1579,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                       ),
                     ),
                   ),
+                ),
+
+              // Audience interaction overlay (client only)
+              if (_audienceOverlay != null &&
+                  widget.role == VisualizerRole.client)
+                _AudienceOverlay(
+                  data:       _audienceOverlay!,
+                  pollVotes:  _guestPollVotes,
+                  hasVoted:   _hasVoted,
+                  onVote:     _sendPollVote,
+                  onDismiss:  () {
+                    _overlayTimer?.cancel();
+                    setState(() => _audienceOverlay = null);
+                  },
                 ),
 
               // Debug overlay — toggle with long press
@@ -1834,10 +1910,11 @@ class _ClientSignalBadge extends StatelessWidget {
 // the show has ended (phase=2). Fades out when the show goes live (phase=1).
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _GuestPhaseOverlay extends StatelessWidget {
-  final int phase;          // 0=waiting, 2=ended
+class _GuestPhaseOverlay extends StatefulWidget {
+  final int phase;           // 0=waiting, 2=ended
   final String eventName;
-  final int holdingEffect;  // 0=Dark, 1=Branding
+  final int holdingEffect;   // 0=Dark, 1=Branding
+  final int? scheduledStartMs;
   final VoidCallback onExit;
 
   const _GuestPhaseOverlay({
@@ -1845,14 +1922,71 @@ class _GuestPhaseOverlay extends StatelessWidget {
     required this.eventName,
     required this.holdingEffect,
     required this.onExit,
+    this.scheduledStartMs,
   });
 
   @override
+  State<_GuestPhaseOverlay> createState() => _GuestPhaseOverlayState();
+}
+
+class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.scheduledStartMs != null && widget.phase == 0) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(_GuestPhaseOverlay old) {
+    super.didUpdateWidget(old);
+    if (widget.scheduledStartMs != null && widget.phase == 0 && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (widget.phase != 0) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _formatCountdown() {
+    final ms = widget.scheduledStartMs;
+    if (ms == null) return '';
+    final remaining = DateTime.fromMillisecondsSinceEpoch(ms)
+        .difference(DateTime.now());
+    if (remaining.isNegative) return '';
+    final h = remaining.inHours;
+    final m = remaining.inMinutes.remainder(60);
+    final s = remaining.inSeconds.remainder(60);
+    if (h > 0) {
+      return '${h.toString().padLeft(2, '0')}:'
+          '${m.toString().padLeft(2, '0')}:'
+          '${s.toString().padLeft(2, '0')}';
+    }
+    return '${m.toString().padLeft(2, '0')}:'
+        '${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isEnded = phase == 2;
+    final isEnded   = widget.phase == 2;
+    final countdown = isEnded ? '' : _formatCountdown();
+    final hasCountdown = countdown.isNotEmpty;
 
     // Dark mode (waiting only): pure black, no content
-    if (!isEnded && holdingEffect == 0) {
+    if (!isEnded && widget.holdingEffect == 0) {
       return const ColoredBox(color: Color(0xFF060606));
     }
 
@@ -1862,11 +1996,11 @@ class _GuestPhaseOverlay extends StatelessWidget {
         child: Column(
           children: [
             const Spacer(),
-            if (eventName.isNotEmpty)
+            if (widget.eventName.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 40),
                 child: Text(
-                  eventName,
+                  widget.eventName,
                   textAlign: TextAlign.center,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
@@ -1879,19 +2013,33 @@ class _GuestPhaseOverlay extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 12),
-            Text(
-              isEnded ? 'Show ended' : 'Starting soon',
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF555555),
+            if (hasCountdown) ...[
+              Text(
+                countdown,
+                style: const TextStyle(
+                  fontSize: 36,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFCCCCCC),
+                  letterSpacing: 2,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
+              const SizedBox(height: 6),
+              const Text(
+                'until show starts',
+                style: TextStyle(fontSize: 12, color: Color(0xFF444444)),
+              ),
+            ] else
+              Text(
+                isEnded ? 'Show ended' : 'Starting soon',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF555555)),
+              ),
             const Spacer(),
             if (isEnded)
               Padding(
                 padding: const EdgeInsets.only(bottom: 32),
                 child: TextButton(
-                  onPressed: onExit,
+                  onPressed: widget.onExit,
                   child: const Text(
                     'Exit',
                     style: TextStyle(
@@ -1906,5 +2054,194 @@ class _GuestPhaseOverlay extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Audience interaction overlay (guest side)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AudienceOverlay extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final Map<int, int> pollVotes;
+  final bool hasVoted;
+  final void Function(String pollId, int optIdx) onVote;
+  final VoidCallback onDismiss;
+
+  const _AudienceOverlay({
+    required this.data,
+    required this.pollVotes,
+    required this.hasVoted,
+    required this.onVote,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF1FA2AD);
+    final t = data['t'] as String? ?? '';
+    final totalVotes = pollVotes.values.fold(0, (a, b) => a + b);
+
+    Widget card(Widget child) => Positioned(
+      left: 20, right: 20,
+      bottom: MediaQuery.of(context).padding.bottom + 24,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF111111).withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          padding: const EdgeInsets.all(18),
+          child: child,
+        ),
+      ),
+    );
+
+    if (t == 'raffle') {
+      final winner = data['winner'] as int?;
+      final label  = data['label'] as String? ?? 'Winner';
+      return card(Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('🎰  $label',
+              style: const TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w600,
+                color: Colors.white70, letterSpacing: 0.4)),
+          const SizedBox(height: 8),
+          if (winner != null)
+            Text('#$winner',
+                style: const TextStyle(
+                  fontSize: 52, fontWeight: FontWeight.w900,
+                  color: Colors.white)),
+          const SizedBox(height: 4),
+          const Text('is the winner!',
+              style: TextStyle(fontSize: 13, color: Colors.white60)),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: onDismiss,
+            child: const Text('Dismiss',
+                style: TextStyle(fontSize: 12, color: Colors.white38)),
+          ),
+        ],
+      ));
+    }
+
+    if (t == 'msg') {
+      final title = data['title'] as String?;
+      final body  = data['body']  as String? ?? '';
+      return card(Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title != null && title.isNotEmpty) ...[
+            Text(title,
+                style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700,
+                  color: Colors.white)),
+            const SizedBox(height: 6),
+          ],
+          Text(body,
+              style: const TextStyle(
+                fontSize: 14, color: Colors.white70, height: 1.4)),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: onDismiss,
+            child: const Text('Dismiss',
+                style: TextStyle(fontSize: 12, color: Colors.white38)),
+          ),
+        ],
+      ));
+    }
+
+    if (t == 'poll') {
+      final pollId = data['id'] as String? ?? '';
+      final q      = data['q']  as String? ?? '';
+      final opts   = (data['opts'] as List<dynamic>?)
+                         ?.map((e) => e as String).toList() ?? [];
+      return card(Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('📊  $q',
+              style: const TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w700,
+                color: Colors.white)),
+          const SizedBox(height: 12),
+          ...opts.asMap().entries.map((e) {
+            final idx   = e.key;
+            final opt   = e.value;
+            final votes = pollVotes[idx] ?? 0;
+            final frac  = hasVoted && totalVotes > 0
+                ? votes / totalVotes : 0.0;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: GestureDetector(
+                onTap: hasVoted ? null : () => onVote(pollId, idx),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  decoration: BoxDecoration(
+                    color: hasVoted
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : accent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: hasVoted
+                            ? Colors.white12
+                            : accent.withValues(alpha: 0.5)),
+                  ),
+                  clipBehavior: Clip.hardEdge,
+                  child: Stack(
+                    children: [
+                      if (hasVoted && frac > 0)
+                        Positioned.fill(
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: frac,
+                            child: Container(
+                                color: accent.withValues(alpha: 0.25)),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(opt,
+                                  style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600,
+                                    color: Colors.white)),
+                            ),
+                            if (hasVoted)
+                              Text('$votes',
+                                  // ignore: prefer_const_constructors
+                                  style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700,
+                                    color: accent)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+          if (hasVoted)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: GestureDetector(
+                onTap: onDismiss,
+                child: const Text('Dismiss',
+                    style: TextStyle(fontSize: 12, color: Colors.white38)),
+              ),
+            ),
+        ],
+      ));
+    }
+
+    return const SizedBox.shrink();
   }
 }

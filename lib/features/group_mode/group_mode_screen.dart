@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/di.dart';
@@ -55,7 +56,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
       appRoute(const QRScannerScreen()),
     );
     if (code != null && code.isNotEmpty && mounted) {
-      _openEventInfo(code);
+      _openEventInfo(code, isQrScan: true);
     }
   }
 
@@ -63,7 +64,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
     Navigator.push(context, appRoute(EventInfoScreen(room: room)));
   }
 
-  void _openEventInfo(String code) {
+  void _openEventInfo(String code, {bool isQrScan = false}) {
     if (code.isEmpty) return;
     final searchCode = code.toUpperCase();
 
@@ -78,7 +79,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
 
     Navigator.push(
       context,
-      appRoute(EventInfoScreen(directCode: searchCode)),
+      appRoute(EventInfoScreen(directCode: searchCode, isQrScan: isQrScan)),
     );
   }
 
@@ -92,7 +93,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
               child: Row(
                 children: [
                   IconButton(
@@ -118,7 +119,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
 
             // Code input + QR scan
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
               child: Row(
                 children: [
                   Expanded(
@@ -233,6 +234,10 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
   void initState() {
     super.initState();
     _loadRecent();
+    if (kDebugMode) {
+      _rooms.addAll(_mockRooms);
+      _isSearching = false;
+    }
     _subscription =
         ref.read(groupRepositoryProvider).discoveredRooms.listen((room) {
       if (!mounted) return;
@@ -248,9 +253,24 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
     });
 
     // Stop the "searching" spinner after 4s even if nothing found
-    Future.delayed(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _isSearching = false);
-    });
+    if (!kDebugMode) {
+      Future.delayed(const Duration(seconds: 4), () {
+        if (mounted) setState(() => _isSearching = false);
+      });
+    }
+  }
+
+  // Called on every hot reload — refreshes mock data without restarting
+  @override
+  void reassemble() {
+    super.reassemble();
+    if (kDebugMode) {
+      setState(() {
+        _rooms.clear();
+        _rooms.addAll(_mockRooms);
+        _isSearching = false;
+      });
+    }
   }
 
   Future<void> _loadRecent() async {
@@ -266,12 +286,14 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
 
   @override
   Widget build(BuildContext context) {
-    // Filter recent rooms: hide those already visible in live Nearby list
     final liveIds = _rooms.map((r) => r.roomId).toSet();
     final filteredRecent =
         _recentRooms.where((r) => !liveIds.contains(r.code)).toList();
 
-    final hasContent = _rooms.isNotEmpty || filteredRecent.isNotEmpty;
+    final organizedRooms =
+        _rooms.where((r) => r.txtData['organized'] == 'true').toList();
+    final nearbyRooms =
+        _rooms.where((r) => r.txtData['organized'] != 'true').toList();
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -288,10 +310,35 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Recently section
+            // ── ORGANIZED EVENTS ────────────────────────────────────────────
+            if (organizedRooms.isNotEmpty) ...[
+              const _SectionLabel('Organized events'),
+              const SizedBox(height: 8),
+              ...organizedRooms.map((room) => Padding(
+                    key: ValueKey(room.roomId),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GroupCard(
+                      group: Group(
+                        id: room.roomId,
+                        name: room.name,
+                        memberCount:
+                            int.tryParse(room.txtData['members'] ?? '') ?? 0,
+                        isActive: true,
+                        isLocked: room.isLocked,
+                      ),
+                      isOrganized: true,
+                      onTap: () => widget.onJoinGroup(room),
+                    ),
+                  )),
+              const SizedBox(height: 6),
+              const Divider(height: 1, color: AppColors.border),
+              const SizedBox(height: 10),
+            ],
+
+            // ── RECENTLY ────────────────────────────────────────────────────
             if (filteredRecent.isNotEmpty) ...[
               const _SectionLabel('Recently'),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               ...filteredRecent.map((r) => Padding(
                     key: ValueKey('recent_${r.code}'),
                     padding: const EdgeInsets.only(bottom: 8),
@@ -306,30 +353,27 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
                       onTap: () => widget.onCodeJoin(r.code),
                     ),
                   )),
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
             ],
 
-            // Live events section
+            // ── LIVE EVENTS NEARBY ──────────────────────────────────────────
             const _SectionLabel('Live events'),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
 
-            if (_isSearching && _rooms.isEmpty)
+            if (_isSearching && nearbyRooms.isEmpty)
               _SearchingIndicator()
-            else if (_rooms.isEmpty && !hasContent)
+            else if (nearbyRooms.isEmpty && _rooms.isEmpty && filteredRecent.isEmpty)
               _EmptyState()
-            else if (_rooms.isEmpty)
+            else if (nearbyRooms.isEmpty)
               const Padding(
-                padding: EdgeInsets.only(top: 8, bottom: 4),
+                padding: EdgeInsets.only(top: 4, bottom: 4),
                 child: Text(
                   'No live events nearby right now',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textHint,
-                  ),
+                  style: TextStyle(fontSize: 13, color: AppColors.textHint),
                 ),
               )
             else
-              ..._rooms.map((room) => Padding(
+              ...nearbyRooms.map((room) => Padding(
                     key: ValueKey(room.roomId),
                     padding: const EdgeInsets.only(bottom: 8),
                     child: GroupCard(
@@ -396,6 +440,70 @@ class _SearchingIndicator extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Mock events — debug only
+// ---------------------------------------------------------------------------
+
+final _mockNow = DateTime(2026, 3, 15);
+
+final List<DiscoveredRoom> _mockRooms = [
+  // Organized events (shown at top)
+  DiscoveredRoom(
+    roomId: 'room_DEMO02',
+    name: 'Techno Night @ Club K4',
+    hostAddress: '192.168.1.101',
+    port: 4444,
+    isLocked: false,
+    isListable: true,
+    lastSeen: _mockNow,
+    isNanPeer: false,
+    txtData: const {
+      'organized': 'true',
+      'members': '156',
+      'description':
+          'Official light show for Techno Night. Turn on your screen and become part of the experience.',
+    },
+  ),
+  DiscoveredRoom(
+    roomId: 'room_DEMO04',
+    name: 'Opening Night — Circus',
+    hostAddress: '192.168.1.103',
+    port: 4444,
+    isLocked: true,
+    isListable: true,
+    lastSeen: _mockNow,
+    isNanPeer: false,
+    txtData: const {
+      'organized': 'true',
+      'members': '42',
+      'description': 'Exclusive opening night. PIN is printed on your ticket.',
+    },
+  ),
+  // Nearby public events (shown below)
+  DiscoveredRoom(
+    roomId: 'room_DEMO01',
+    name: 'Summer Party',
+    hostAddress: '192.168.1.100',
+    port: 4444,
+    isLocked: false,
+    isListable: true,
+    lastSeen: _mockNow,
+    isNanPeer: false,
+    txtData: const {'members': '24'},
+  ),
+  DiscoveredRoom(
+    roomId: 'room_DEMO03',
+    name: 'VIP After Party',
+    hostAddress: '192.168.1.102',
+    port: 4444,
+    isLocked: true,
+    isListable: true,
+    lastSeen: _mockNow,
+    isNanPeer: false,
+    txtData: const {'members': '18'},
+  ),
+];
 
 class _EmptyState extends StatelessWidget {
   @override

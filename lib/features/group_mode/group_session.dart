@@ -15,12 +15,18 @@ class GroupSession {
   final bool allowGuestEffects;
   /// Whether guests can join after the show (visualization) has started.
   final bool allowLateJoin;
+  /// Whether guests can join by typing a code (false = QR only).
+  final bool allowCodeJoin;
+  /// Whether host must manually approve each join request.
+  final bool requireApproval;
   /// Whether guests should see a photosensitivity flash warning.
   final bool flashWarning;
   /// Waiting screen style: 0=Dark, 1=Branding. Sent to clients in joinAck + showPhase.
   final int holdingEffect;
   /// Initial show phase for the client: 0=waiting, 1=live. Set from joinAck.
   final int initialGuestPhase;
+  /// Unix ms of scheduled start time; null = no schedule (manual start).
+  final int? scheduledStartMs;
 
   GroupSession({
     required this.roomId,
@@ -33,9 +39,12 @@ class GroupSession {
     this.maxGuests,
     this.allowGuestEffects = false,
     this.allowLateJoin = true,
+    this.allowCodeJoin = true,
+    this.requireApproval = false,
     this.flashWarning = true,
     this.holdingEffect = 1,
     this.initialGuestPhase = 0,
+    this.scheduledStartMs,
   });
 
   bool get isHost => role == VisualizerRole.host;

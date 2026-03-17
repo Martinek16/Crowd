@@ -68,6 +68,19 @@ class BeatDetector {
   // Dynamic onset gap: base 40ms, adapts to beat interval
   double _minOnsetGapMs = 40.0;
 
+  // ── Venue calibration inputs ──────────────────────────────────────────────
+  // Set by AudioAnalyzer once VenueCalibrator finishes. Kept at safe defaults
+  // until then so the detector works correctly before calibration completes.
+
+  /// Multiplier on the adaptive onset threshold.
+  /// Loud venues get > 1.0 (harder to trigger) to suppress crowd noise.
+  /// Quiet venues get < 1.0 (easier to trigger) to catch soft transients.
+  double _sensitivityMultiplier = 1.0;
+
+  /// Exponential decay base for BPM confidence when beats are missed.
+  /// Range 0.75–0.97. Lower = confidence falls faster.
+  double _bpmDecayBase = 0.88;
+
   double get bpm => _bpm;
   double get bpmConfidence => _bpmConfidence;
   double get beatPhase => _beatPhase;
@@ -75,6 +88,16 @@ class BeatDetector {
 
   /// Number of onset timestamps currently in the IOI buffer (max 24).
   int get onsetBufferCount => _onsetRingCount;
+
+  /// Apply venue calibration: onset sensitivity multiplier (VenueCalibrator output).
+  void setSensitivity(double multiplier) {
+    _sensitivityMultiplier = multiplier.clamp(0.5, 2.0);
+  }
+
+  /// Apply venue calibration: BPM confidence decay base (VenueCalibrator output).
+  void setBpmDecayBase(double base) {
+    _bpmDecayBase = base.clamp(0.75, 0.97);
+  }
 
   /// Process a new audio frame. Call at feature rate (30-60Hz).
   void process(double onset, double env, int timestampMs) {
@@ -128,8 +151,9 @@ class BeatDetector {
       // Sort only the filled portion via a view that shares the same buffer (no allocation)
       Float64List.view(_sortScratch.buffer, 0, _recentOnsetCount).sort();
       final median = _sortScratch[_recentOnsetCount ~/ 2];
-      // Lower multiplier — threshold was too high for loud compressed DJ music
-      final newThreshold = (median * 1.5 + 0.05).clamp(0.04, 0.6);
+      // Scale by venue calibration: loud venues raise the bar to suppress noise.
+      final rawThreshold = (median * 1.5 + 0.05).clamp(0.04, 0.6);
+      final newThreshold = (rawThreshold * _sensitivityMultiplier).clamp(0.04, 0.75);
       _adaptiveOnsetThreshold = _adaptiveOnsetThreshold * _thresholdSmoothing +
           newThreshold * (1 - _thresholdSmoothing);
     }
@@ -251,9 +275,11 @@ class BeatDetector {
 
     _beatInterval = 60000.0 / _bpm;
 
-    // Confidence with decay for unconfirmed predictions
+    // Confidence with decay for unconfirmed predictions.
+    // _bpmDecayBase is venue-calibrated: quiet venues decay slower (0.92),
+    // loud venues decay faster (0.83) to flush bad locks quickly.
     final decayFactor = _predictedBeatsWithoutOnset > 2
-        ? pow(0.85, _predictedBeatsWithoutOnset - 2).toDouble()
+        ? pow(_bpmDecayBase, _predictedBeatsWithoutOnset - 2).toDouble()
         : 1.0;
     _bpmConfidence = (confidence * decayFactor).clamp(0.0, 1.0);
   }
@@ -348,5 +374,7 @@ class BeatDetector {
     _phaseError = 0.0;
     _suppressNextBeat = false;
     _minOnsetGapMs = 50.0;
+    _sensitivityMultiplier = 1.0;
+    _bpmDecayBase = 0.88;
   }
 }

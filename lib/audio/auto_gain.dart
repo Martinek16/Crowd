@@ -37,7 +37,7 @@ class AutoGain {
   // Configuration
   static const double _minGain = 0.5;
   static const double _maxGain = 8.0;
-  static const double _targetRms = 0.25; // Desired average RMS level
+  double _targetRms = 0.25; // Desired average RMS level — adjustable by VenueCalibrator
   static const double _gainRelease = 0.94; // Volume decreasing — gain goes up
   static const double _gainAttack = 0.65; // Volume increasing — gain goes down (faster, prevents initial explosion)
   static const double _maxGainChangePerFrame = 0.04; // Tighter rate limit (prevents gain pumping)
@@ -46,6 +46,12 @@ class AutoGain {
   static const double _peakClipThreshold = 1.2; // If normalized > this, force reduce gain
 
   double get gain => _gain;
+
+  /// Override the gain target RMS after venue calibration.
+  /// [AudioAnalyzer] calls this once when [VenueCalibrator] finishes.
+  void setTargetRms(double targetRms) {
+    _targetRms = targetRms.clamp(0.10, 0.45);
+  }
 
   /// Process a new audio frame — returns the gain-adjusted values.
   AutoGainResult process(double rms, double peak, double env, double onset) {

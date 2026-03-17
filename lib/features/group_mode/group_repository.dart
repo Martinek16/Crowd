@@ -11,6 +11,22 @@ import '../../domain/models/wifi_aware_state.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
 
+/// A guest who is waiting for host approval to join.
+class PendingApproval {
+  final String id;
+  final BinaryPacket packet;
+  /// Human-readable label — source IP or NAN peer ID.
+  final String displayName;
+  final DateTime arrivedAt;
+
+  const PendingApproval({
+    required this.id,
+    required this.packet,
+    required this.displayName,
+    required this.arrivedAt,
+  });
+}
+
 /// Transport abstraction for group sync.
 ///
 /// Data path priority (best → fallback):
@@ -60,6 +76,12 @@ class GroupRepository {
   // Member count stream — emits whenever _memberCount changes
   final StreamController<int> _memberCountController = StreamController<int>.broadcast();
 
+  // Approval queue — populated when session.requireApproval == true
+  final List<PendingApproval> _pendingApprovals = [];
+  final StreamController<List<PendingApproval>> _pendingApprovalController =
+      StreamController<List<PendingApproval>>.broadcast();
+  int _approvalIdCounter = 0;
+
   // Rate limiting for join requests: source → list of timestamps
   final Map<String, List<DateTime>> _joinAttempts = {};
   static const int _maxJoinAttempts = 5;
@@ -87,6 +109,11 @@ class GroupRepository {
 
   /// Stream of member count updates (emits on every join/leave).
   Stream<int> get memberCountStream => _memberCountController.stream;
+
+  /// Stream of pending join-approval requests (requireApproval sessions only).
+  /// Emits the full list on every change.
+  Stream<List<PendingApproval>> get approvalRequests =>
+      _pendingApprovalController.stream;
 
   /// Pre-built UDP client addresses for sync delivery (UDP unicast).
   List<InternetAddress> get clientAddresses => List.unmodifiable(_clientAddresses);
@@ -451,10 +478,18 @@ class GroupRepository {
 
       final pin = data['pin'] as String?;
       final eventCode = data['eventCode'] as String?;
+      final method = data['method'] as String? ?? 'code';
 
       if (eventCode != null && eventCode != session.eventCode) {
         AppLogger.d('GroupRepo', 'Join rejected: wrong event code');
         _sendJoinReject(packet, 0x02);
+        return;
+      }
+      // QR-only restriction: reject manual code joins when allowCodeJoin == false.
+      // 'nearby' (NAN discovery) and 'qr' joins are always permitted.
+      if (!session.allowCodeJoin && method == 'code') {
+        AppLogger.d('GroupRepo', 'Join rejected: QR-only mode ($source)');
+        _sendJoinReject(packet, 0x05);
         return;
       }
       if (session.isLocked && (pin == null || pin != session.lockPin)) {
@@ -471,6 +506,28 @@ class GroupRepository {
         AppLogger.d('GroupRepo', 'Join rejected: late join not allowed');
         _sendJoinReject(packet, 0x04);
         return;
+      }
+
+      // Host-approval gate: queue new clients and wait for host action.
+      // Already-accepted sources (rejoins) bypass the queue so reconnects work.
+      if (session.requireApproval && !_acceptedSources.contains(source)) {
+        final alreadyQueued = _pendingApprovals.any((a) =>
+            (a.packet.sourceAddress != null &&
+                a.packet.sourceAddress == packet.sourceAddress) ||
+            (a.packet.nanPeerId != null &&
+                a.packet.nanPeerId == packet.nanPeerId));
+        if (!alreadyQueued) {
+          final pending = PendingApproval(
+            id: 'approval_${_approvalIdCounter++}',
+            packet: packet,
+            displayName: packet.sourceAddress ?? packet.nanPeerId ?? 'Guest',
+            arrivedAt: DateTime.now(),
+          );
+          _pendingApprovals.add(pending);
+          _pendingApprovalController.add(List.unmodifiable(_pendingApprovals));
+          AppLogger.i('GroupRepo', 'Join queued for approval from $source');
+        }
+        return; // Hold — don't send ACK until host approves
       }
 
       // Only increment member count for genuinely new clients (not rejoins).
@@ -494,6 +551,8 @@ class GroupRepository {
         'flashWarning': session.flashWarning,
         'phase': _showStarted ? 1 : 0,
         'holdingEffect': session.holdingEffect,
+        if (session.scheduledStartMs != null)
+          'scheduledStartMs': session.scheduledStartMs,
       };
       final ackPayload =
           Uint8List.fromList(utf8.encode(jsonEncode(ackData)));
@@ -523,6 +582,70 @@ class GroupRepository {
     } catch (e) {
       AppLogger.e('GroupRepo', 'Failed to parse join request', e);
     }
+  }
+
+  // ─── Host: approval queue actions ────────────────────────────────────────
+
+  /// Approve a pending guest by approval ID. Sends JOIN_ACK and adds them.
+  void approveGuest(String approvalId) {
+    final index = _pendingApprovals.indexWhere((a) => a.id == approvalId);
+    if (index < 0) return;
+    final approval = _pendingApprovals.removeAt(index);
+    _pendingApprovalController.add(List.unmodifiable(_pendingApprovals));
+
+    final session = _hostSession;
+    if (session == null) return;
+
+    final source = approval.packet.sourceAddress ??
+        approval.packet.nanPeerId ??
+        'unknown';
+    final isNewClient = _acceptedSources.add(source);
+    if (isNewClient) {
+      _memberCount++;
+      _memberCountController.add(_memberCount);
+    }
+    _registerClientAddress(approval.packet.sourceAddress);
+    if (approval.packet.nanPeerId != null) {
+      _nanJoinedPeerIds.add(approval.packet.nanPeerId!);
+    }
+
+    final ackData = {
+      'status': 'accepted',
+      'roomId': session.roomId,
+      'eventName': session.eventName,
+      'flashWarning': session.flashWarning,
+      'phase': _showStarted ? 1 : 0,
+      'holdingEffect': session.holdingEffect,
+      if (session.scheduledStartMs != null)
+        'scheduledStartMs': session.scheduledStartMs,
+    };
+    final ackPayload = Uint8List.fromList(utf8.encode(jsonEncode(ackData)));
+    final ackPacket = BinaryPacket(type: PacketType.joinAck, payload: ackPayload);
+
+    if (approval.packet.nanPeerId != null) {
+      _wifiAware.sendNanMessageNoWait(
+          approval.packet.nanPeerId!, ackPacket.toBytes());
+    } else {
+      final addr = approval.packet.sourceAddress;
+      final port = approval.packet.sourcePort ?? 4444;
+      if (addr != null && addr.isNotEmpty) {
+        _transport.send(ackPacket, InternetAddress(addr), port);
+      } else {
+        _transport.send(ackPacket, InternetAddress('255.255.255.255'), 4444);
+      }
+    }
+    AppLogger.i('GroupRepo',
+        'Approved guest $approvalId. Members: $_memberCount');
+  }
+
+  /// Reject a pending guest by approval ID. Sends JOIN_REJECT and removes them.
+  void rejectGuest(String approvalId) {
+    final index = _pendingApprovals.indexWhere((a) => a.id == approvalId);
+    if (index < 0) return;
+    final approval = _pendingApprovals.removeAt(index);
+    _pendingApprovalController.add(List.unmodifiable(_pendingApprovals));
+    _sendJoinReject(approval.packet, 0x00); // 0x00 = general reject by host
+    AppLogger.i('GroupRepo', 'Rejected guest $approvalId');
   }
 
   /// Send a join rejection back to the requester with a reason code.
@@ -556,6 +679,7 @@ class GroupRepository {
       'eventCode': room.roomId.startsWith('room_')
           ? room.roomId.substring(5)
           : room.roomId,
+      'method': 'nearby', // NAN/discovered — always allowed by allowCodeJoin
     };
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
@@ -580,8 +704,10 @@ class GroupRepository {
 
   /// Send join request by event code only (QR / manual entry).
   /// Uses UDP broadcast — requires shared LAN.
-  void sendJoinRequestByCode(String eventCode, {String? pin}) {
-    final joinData = <String, String>{'eventCode': eventCode};
+  /// [method]: 'qr' = scanned QR code, 'code' = manually typed code.
+  void sendJoinRequestByCode(String eventCode,
+      {String? pin, String method = 'code'}) {
+    final joinData = <String, String>{'eventCode': eventCode, 'method': method};
     if (pin != null) joinData['pin'] = pin;
     final payload =
         Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
@@ -710,6 +836,10 @@ class GroupRepository {
     _nanJoinedPeerIds.clear();
     _acceptedSources.clear();
     _lastNanMsgSyncMs = 0;
+    _pendingApprovals.clear();
+    if (!_pendingApprovalController.isClosed) {
+      _pendingApprovalController.add(const []);
+    }
 
     try { await _wifiAware.stop(); } catch (_) {}
     if (Platform.isAndroid) {
@@ -731,5 +861,6 @@ class GroupRepository {
     _discoveryController.close();
     _mergedController.close();
     _memberCountController.close();
+    _pendingApprovalController.close();
   }
 }

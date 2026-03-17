@@ -8,6 +8,7 @@ enum PacketType {
   settingsSync(0x21), // host → clients: palette + style update
   showPhase(0x22),    // host → clients: show phase change (0=waiting, 1=live, 2=ended)
   heartbeat(0x30),
+  audienceCmd(0x40), // host → guests: raffle/message/poll; guests → host: poll vote
   unknown(0xFF);
 
   final int id;

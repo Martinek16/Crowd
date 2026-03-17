@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
 import '../../common/constants.dart';
 import '../../audio/audio_features.dart';
@@ -30,18 +32,15 @@ abstract class VisualizerEffect {
 }
 
 // ──────────────────────────────────────────────────────────────
-// SWAP — Beat-synced crossfade between two colors
+// SWAP — Instant color snap on beat, hold color, brief glow
 // ──────────────────────────────────────────────────────────────
 
 class SwapEffect extends VisualizerEffect {
-  // Always animate forward (0→1). On each beat, swap which color is "incoming"
-  // and reset blend to 0 so the new color always fades IN, never reverses out.
-  double _blend = 1.0;        // starts at 1.0 (fully showing color A)
-  double _blendTarget = 1.0;
-  bool _showingA = true;      // which color is the current target (blend=1)
+  bool _showingA = true;       // which color is currently displayed
   int _lastTriggerMs = 0;
-  double _beatEnergy = 0.0;   // energy at last beat trigger (drives glow intensity)
-  double _glowIntensity = 0.0; // decays per frame
+  double _beatEnergy = 0.0;    // energy at last beat (drives glow intensity)
+  double _glowIntensity = 0.0; // decays per frame (~115ms half-life)
+  double _centroid = 0.5;      // smoothed spectral centroid (drives glow spread)
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
@@ -50,10 +49,8 @@ class SwapEffect extends VisualizerEffect {
     final trigger = f.onset >= onsetT || f.env >= envT;
     if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
       _showingA = !_showingA;
-      _blend = 0.0;
-      _blendTarget = 1.0;
       _beatEnergy = f.env.clamp(0.2, 1.0);
-      _glowIntensity = _beatEnergy * 0.35;
+      _glowIntensity = _beatEnergy * 0.55;
       _lastTriggerMs = nowMs;
     }
   }
@@ -62,22 +59,21 @@ class SwapEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) return;
 
-    if (a.isBeat && a.bpmConfidence > 0.40 && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
+    // Smooth centroid — bright (treble) audio = wider glow spread
+    _centroid += (a.spectralCentroid - _centroid) * 0.15;
+
+    if (a.isBeat && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
       _showingA = !_showingA;
-      _blend = 0.0;
-      _blendTarget = 1.0;
       _beatEnergy = a.energyLevel.clamp(0.2, 1.0);
-      _glowIntensity = _beatEnergy * 0.55;
+      // Glow scales with energy AND centroid: loud + bright = more visible
+      _glowIntensity = (_beatEnergy * (0.4 + _centroid * 0.3)).clamp(0.1, 0.85);
       _lastTriggerMs = nowMs;
-    } else if (a.bpmConfidence < 0.3) {
-      // Higher fallback thresholds — event crowd noise needs stronger signal to trigger
-      final trigger = a.normalizedOnset >= 0.40 || a.normalizedEnv >= 0.45;
-      if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
+    } else if (!a.isBeat) {
+      // Fallback: noise-gated transient (clap, snap)
+      if (a.gatedOnset >= 0.35 && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
         _showingA = !_showingA;
-        _blend = 0.0;
-        _blendTarget = 1.0;
         _beatEnergy = a.normalizedEnv.clamp(0.2, 1.0);
-        _glowIntensity = _beatEnergy * 0.55;
+        _glowIntensity = (_beatEnergy * 0.4).clamp(0.1, 0.55);
         _lastTriggerMs = nowMs;
       }
     }
@@ -85,7 +81,7 @@ class SwapEffect extends VisualizerEffect {
 
   int _bpmCooldown(double bpm) {
     if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    // Full beat interval — prevents double-trigger from double kicks or phase jitter
+    // Full beat interval — prevents double-trigger from phase jitter
     return (60000 / bpm).round().clamp(350, 1200);
   }
 
@@ -93,25 +89,18 @@ class SwapEffect extends VisualizerEffect {
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
 
-    // Always animate blend forward (0→1). _showingA determines which color is "to".
-    final fromColor = _showingA ? b : a;
-    final toColor   = _showingA ? a : b;
-
-    // Crossfade speed scales with beat energy: louder beat = snappier cut (k 10→18)
-    final k = 10.0 + _beatEnergy * 8.0;
-    _blend += (_blendTarget - _blend) * (1.0 - _expDecay(k, dt));
-
-    // Decay glow (~200ms half-life)
-    _glowIntensity *= _expDecay(5.0, dt);
-
-    final bgColor = Color.lerp(fromColor, toColor, _blend.clamp(0.0, 1.0))!;
+    // Instant snap: no blend, solid current color
+    final bgColor   = _showingA ? a : b;
+    final glowColor = _showingA ? b : a;
     c.drawRect(Offset.zero & s, Paint()..color = bgColor);
 
-    // Radial glow at beat impact — incoming color glows in
+    // Glow decays with ~115ms half-life (k = ln(2)/0.115 ≈ 6.0)
+    _glowIntensity *= _expDecay(6.0, dt);
+
     if (_glowIntensity > 0.005) {
-      final glowColor = toColor;
       final center = Offset(s.width * 0.5, s.height * 0.45);
-      final radius = s.longestSide * (0.4 + _beatEnergy * 0.35);
+      // Spread: loud + bright audio = wider glow
+      final radius = s.longestSide * (0.30 + _beatEnergy * 0.25 + _centroid * 0.15);
       final paint = Paint()
         ..shader = ui.Gradient.radial(
           center, radius,
@@ -126,20 +115,18 @@ class SwapEffect extends VisualizerEffect {
 
   @override
   void reset() {
-    _blend = 1.0;
-    _blendTarget = 1.0;
     _showingA = true;
     _lastTriggerMs = 0;
     _beatEnergy = 0.0;
     _glowIntensity = 0.0;
+    _centroid = 0.5;
   }
 }
 
 // ──────────────────────────────────────────────────────────────
 // PULSE — Sonar-style concentric circles that expand out then
-//         contract back in on each beat. Layers appear staggered
-//         (outermost first, inner follows). Completely still
-//         when no audio — 100% live reactive.
+//         contract back in on each beat. Ring count scales with
+//         BPM: faster music = more rings visible at once.
 // ──────────────────────────────────────────────────────────────
 
 class _PulseWave {
@@ -150,10 +137,11 @@ class _PulseWave {
 
 class PulseEffectV2 extends VisualizerEffect {
   final List<_PulseWave> _waves = [];
-  static const int _maxWaves = 5;
+  int _maxWaves = 5; // dynamic — scales with BPM (90BPM→3, 160BPM→6)
   int _lastWaveMs = 0;
   int _lifetimeMs = 800; // ~1.6× beat at 120 BPM → 2 rings visible at once
   double _impactFlash = 0.0; // brief center circle on beat
+  double _centroid = 0.5;    // smoothed spectral centroid (bass=thick rings, treble=thin)
 
   void _spawnWave(int nowMs, double intensity) {
     if (_waves.length >= _maxWaves) _waves.removeAt(0);
@@ -164,6 +152,8 @@ class PulseEffectV2 extends VisualizerEffect {
 
   int _bpmCooldown(double bpm) {
     if (bpm <= 0) return AppConstants.cooldownSwapMs;
+    // Quarter-beat cooldown at fast BPM allows denser ring spawning
+    if (bpm > 130) return (15000 / bpm).round().clamp(100, 450);
     return (30000 / bpm).round().clamp(180, 800);
   }
 
@@ -180,8 +170,12 @@ class PulseEffectV2 extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) return;
 
-    // Lifetime = 1.6× beat interval so you see ~2 rings expanding simultaneously
+    // Smooth centroid — bass (low) = thick rings, treble (high) = thin rings
+    _centroid += (a.spectralCentroid - _centroid) * 0.12;
+
+    // Dynamic ring count and lifetime scale with BPM
     if (a.bpm > 0 && a.bpmConfidence > 0.2) {
+      _maxWaves = (a.bpm / 28).round().clamp(3, 8);
       _lifetimeMs = ((60000 / a.bpm) * 1.6).round().clamp(600, 1100);
     }
 
@@ -189,11 +183,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
     if (a.isBeat && (nowMs - _lastWaveMs) >= _bpmCooldown(a.bpm)) {
       _spawnWave(nowMs, intensity);
-    } else if (a.bpmConfidence < 0.3) {
-      if ((a.normalizedOnset >= 0.40 || a.normalizedEnv >= 0.45) &&
-          (nowMs - _lastWaveMs) >= AppConstants.cooldownSwapMs) {
-        _spawnWave(nowMs, intensity);
-      }
+    } else if (!a.isBeat &&
+        (a.gatedOnset >= 0.35 || a.normalizedEnv >= 0.45) &&
+        (nowMs - _lastWaveMs) >= AppConstants.cooldownSwapMs) {
+      _spawnWave(nowMs, intensity);
     }
   }
 
@@ -230,8 +223,10 @@ class PulseEffectV2 extends VisualizerEffect {
       final alpha = (fade * wave.intensity).clamp(0.0, 1.0);
       if (alpha < 0.01) return false;
 
-      // Stroke: thick at spawn, tapers as it expands
-      final stroke = (8.0 + wave.intensity * 24.0) * fade.clamp(0.15, 1.0);
+      // Stroke width: thick at spawn, tapers as it expands.
+      // Low centroid (bass) = thicker rings; high centroid (treble) = thinner.
+      final centroidScale = 1.0 - _centroid * 0.4;
+      final stroke = (8.0 + wave.intensity * 24.0) * fade.clamp(0.15, 1.0) * centroidScale;
 
       // Glow halo
       c.drawCircle(center, r, Paint()
@@ -253,17 +248,17 @@ class PulseEffectV2 extends VisualizerEffect {
   void reset() {
     _waves.clear();
     _lastWaveMs = 0;
+    _maxWaves = 5;
     _lifetimeMs = 800;
     _impactFlash = 0.0;
+    _centroid = 0.5;
   }
 }
 
 // ──────────────────────────────────────────────────────────────
 // FLOW — Three colored light orbs drifting in organic Lissajous
-//        paths across a dark canvas. Audio energy speeds them up
-//        and expands their glow. On every confirmed beat the two
-//        colors swap, creating a dramatic shift without any hard
-//        geometric edges.
+//        paths. Color cycles slowly via phase (not hard beat swap).
+//        Phone tilt (accelerometer) drifts all blob positions.
 // ──────────────────────────────────────────────────────────────
 
 class BarsEffect extends VisualizerEffect {
@@ -276,9 +271,32 @@ class BarsEffect extends VisualizerEffect {
 
   // Beat state
   double _beatPulse = 0.0;
-  double _colorSwap = 0.0;        // 0 = A primary / B secondary, 1 = swapped
-  double _colorSwapTarget = 0.0;
   int _lastBeatMs = 0;
+
+  // Spectral / energy profile
+  double _centroid = 0.5;    // drives blob drift speed (treble = faster)
+  double _energyScale = 1.0; // calm=0.75, moderate=1.0, intense=1.25
+
+  // Slow organic color cycle (replaces hard beat color swap)
+  // Advances continuously: silent ~20s/cycle, loud ~5s/cycle
+  double _colorPhase = 0.0;
+
+  // Accelerometer tilt state (lazy exponential smoothing)
+  double _tiltX = 0.0; // phone left/right lean
+  double _tiltZ = 0.0; // phone forward/back tilt
+  StreamSubscription<AccelerometerEvent>? _sensorSub;
+
+  BarsEffect() {
+    try {
+      _sensorSub = accelerometerEventStream().listen((event) {
+        // Heavy smoothing (α=0.04) for a lazy, floating drift feel
+        _tiltX += (event.x - _tiltX) * 0.04;
+        _tiltZ += (event.z - _tiltZ) * 0.04;
+      });
+    } catch (_) {
+      // Sensors unavailable (emulator, desktop, or permission denied)
+    }
+  }
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
@@ -293,17 +311,25 @@ class BarsEffect extends VisualizerEffect {
     }
     _energy += (a.normalizedEnv * 0.6 + a.normalizedRms * 0.4 - _energy) * 0.18;
 
-    if (a.isBeat && a.energyLevel > 0.40 &&
-        (nowMs - _lastBeatMs) >= _bpmCooldown(a.bpm)) {
+    // Spectral centroid — blob drift speed tracks audio brightness
+    _centroid += (a.spectralCentroid - _centroid) * 0.12;
+
+    // Energy profile — scale blob size and pulse intensity to venue loudness
+    _energyScale = switch (a.energyProfile) {
+      EnergyProfile.calm     => 0.75,
+      EnergyProfile.moderate => 1.00,
+      EnergyProfile.intense  => 1.25,
+    };
+
+    // Soft beat pulse only (no color swap trigger)
+    if (a.isBeat && (nowMs - _lastBeatMs) >= _bpmCooldown(a.bpm)) {
       _beatPulse = a.energyLevel;
-      _colorSwapTarget = _colorSwapTarget < 0.5 ? 1.0 : 0.0;
       _lastBeatMs = nowMs;
-    } else if (a.bpmConfidence < 0.3) {
-      if ((a.normalizedOnset >= 0.40 || a.normalizedEnv >= 0.45) &&
-          (nowMs - _lastBeatMs) >= AppConstants.cooldownSwapMs) {
-        _beatPulse = a.normalizedEnv * 0.75;
-        _lastBeatMs = nowMs;
-      }
+    } else if (!a.isBeat &&
+        (a.gatedOnset >= 0.35 || a.normalizedEnv >= 0.45) &&
+        (nowMs - _lastBeatMs) >= AppConstants.cooldownSwapMs) {
+      _beatPulse = a.normalizedEnv * 0.75;
+      _lastBeatMs = nowMs;
     }
   }
 
@@ -317,63 +343,65 @@ class BarsEffect extends VisualizerEffect {
       VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
 
-    // Phase advances — barely moves when silent, sweeps faster at loud peaks
-    _phase += dt * (0.18 + _energy * 0.55);
+    // Phase advances — barely moves when silent, sweeps faster at loud peaks.
+    _phase += dt * (0.18 + _energy * 0.55) * (0.8 + _centroid * 0.5);
 
-    // Smooth color swap (~80 ms, k=14)
-    _colorSwap += (_colorSwapTarget - _colorSwap) * (1.0 - _expDecay(14.0, dt));
-
-    // Beat pulse decay (~140 ms half-life)
+    // Beat pulse decay (~140ms half-life)
     _beatPulse *= _expDecay(5.0, dt);
+
+    // Color phase: slow organic cycle (silent ~20s, loud ~5s per cycle)
+    _colorPhase = (_colorPhase + dt * (0.05 + _energy * 0.15)) % 1.0;
+    final colorBlend = (sin(_colorPhase * 2 * pi) + 1) / 2; // smooth 0→1→0
 
     final cx = s.width / 2;
     final cy = s.height / 2;
 
-    // Current primary / secondary colors (swap on beat)
-    final colA = Color.lerp(colorA, colorB, _colorSwap)!;
-    final colB = Color.lerp(colorB, colorA, _colorSwap)!;
+    // Current primary / secondary colors (smooth phase-driven cycle)
+    final colA = Color.lerp(colorA, colorB, colorBlend)!;
+    final colB = Color.lerp(colorB, colorA, colorBlend)!;
 
     // Very dark background — tinted slightly by the blended palette
-    // so the screen never feels completely dead even at silence.
     final tint = Color.lerp(colA, colB, 0.5)!;
     c.drawRect(Offset.zero & s,
         Paint()..color = Color.lerp(Colors.black, tint, 0.08 + _energy * 0.06)!);
 
-    // Blob radius scales with energy — grows meaningfully on loud passages
-    final baseR = s.longestSide * (0.52 + _energy * 0.24);
+    // Blob radius scales with energy AND energy profile
+    final baseR = s.longestSide * (0.52 + _energy * 0.24) * _energyScale;
+
+    // Tilt drift: phone lean shifts all blobs as a group
+    final driftX = (_tiltX / 9.8) * s.width  * 0.15;
+    final driftY = (_tiltZ / 9.8) * s.height * 0.10;
 
     // ── Blob A — primary color, wide slow arc ─────────────────
-    // x: 0.73 rad/phase, y: 0.51 rad/phase → irrational ratio, never repeats
     final aPos = Offset(
-      cx + sin(_phase * 0.73) * s.width  * 0.36,
-      cy + cos(_phase * 0.51) * s.height * 0.40,
+      cx + sin(_phase * 0.73) * s.width  * 0.36 + driftX,
+      cy + cos(_phase * 0.51) * s.height * 0.40 + driftY,
     );
     _blob(c, s, aPos, baseR,        colA, 0.70 + _energy * 0.22);
 
     // ── Blob B — secondary color, offset by 2π/3 in phase ────
     final bPos = Offset(
-      cx + sin(_phase * 0.67 + 2.09) * s.width  * 0.38,
-      cy + cos(_phase * 0.89 + 1.15) * s.height * 0.36,
+      cx + sin(_phase * 0.67 + 2.09) * s.width  * 0.38 + driftX,
+      cy + cos(_phase * 0.89 + 1.15) * s.height * 0.36 + driftY,
     );
     _blob(c, s, bPos, baseR * 0.90, colB, 0.65 + _energy * 0.24);
 
     // ── Blob C — mix color, smaller, adds depth in overlap ───
-    // Faster frequency gives it independent character
     final mPos = Offset(
-      cx + sin(_phase * 1.13 + 4.19) * s.width  * 0.26,
-      cy + cos(_phase * 0.61 + 2.80) * s.height * 0.30,
+      cx + sin(_phase * 1.13 + 4.19) * s.width  * 0.26 + driftX,
+      cy + cos(_phase * 0.61 + 2.80) * s.height * 0.30 + driftY,
     );
     _blob(c, s, mPos, baseR * 0.55,
         Color.lerp(colA, colB, 0.5)!, 0.50 + _energy * 0.28);
 
-    // ── Beat pulse — radial white burst from center ───────────
+    // ── Beat pulse — radial white burst, α×0.5 for calm look ─
     if (_beatPulse > 0.015) {
       c.drawRect(Offset.zero & s, Paint()
         ..shader = ui.Gradient.radial(
           Offset(cx, cy),
           s.longestSide * (0.28 + _beatPulse * 0.38),
           [
-            Colors.white.withValues(alpha: _beatPulse * 0.30),
+            Colors.white.withValues(alpha: (_beatPulse * 0.15 * _energyScale).clamp(0.0, 1.0)),
             Colors.white.withValues(alpha: 0.0),
           ],
         ));
@@ -390,18 +418,30 @@ class BarsEffect extends VisualizerEffect {
   }
 
   @override
+  void dispose() {
+    _sensorSub?.cancel();
+    _sensorSub = null;
+  }
+
+  @override
   void reset() {
     _phase = 0.0;
     _energy = 0.0;
     _beatPulse = 0.0;
-    _colorSwap = 0.0;
-    _colorSwapTarget = 0.0;
+    _colorPhase = 0.0;
+    _tiltX = 0.0;
+    _tiltZ = 0.0;
     _lastBeatMs = 0;
+    _centroid = 0.5;
+    _energyScale = 1.0;
   }
 }
 
 // ──────────────────────────────────────────────────────────────
-// FLASH — BPM-aware physical torch + on-screen flash
+// FLASH — Phase-driven torch metronome
+//         Torch is ON for the first 40% of each beat cycle,
+//         OFF for the remaining 60%. At >140 BPM, half-time
+//         (only every other beat) prevents rapid strobing.
 // ──────────────────────────────────────────────────────────────
 
 class FlashEffect extends VisualizerEffect {
@@ -409,9 +449,11 @@ class FlashEffect extends VisualizerEffect {
   int _lastTriggerMs = 0;
   double _screenFlash = 0.0;  // brief white screen flash on beat (decays fast)
   int _beatCount = 0;         // counts eligible beats for half-time logic
+  double _energyScale = 1.0;  // calm=0.75, moderate=1.0, intense=1.25
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
+    // No BPM info: simple onset-triggered toggle (fallback behavior)
     final onsetT = AppConstants.onsetForSensitivity(0.5);
     final envT = AppConstants.envForSensitivity(0.5);
     final trigger = f.onset >= onsetT || f.env >= envT;
@@ -426,23 +468,33 @@ class FlashEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) return;
 
-    if (a.isBeat && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
-      _beatCount++;
-      // Half-time at fast BPM (>128): only flash every other beat.
-      // Prevents overly rapid strobing that looks chaotic at events.
-      final halfTime = a.bpm > 128 && _beatCount % 2 != 0;
-      if (!halfTime) {
-        active = !active;
-        // Full energy range — strobe effect must be felt, not just seen
-        if (active) _screenFlash = (0.35 + a.energyLevel * 0.65).clamp(0.35, 1.0);
+    _energyScale = switch (a.energyProfile) {
+      EnergyProfile.calm     => 0.75,
+      EnergyProfile.moderate => 1.00,
+      EnergyProfile.intense  => 1.25,
+    };
+
+    if (a.bpmConfidence > 0.35) {
+      // Count confirmed beats (throttled to one per beat interval)
+      if (a.isBeat && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
+        _beatCount++;
+        _lastTriggerMs = nowMs;
+        // Screen flash on each active beat
+        final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
+        if (isActiveBeat) {
+          _screenFlash = ((0.35 + a.energyLevel * 0.65) * _energyScale).clamp(0.25, 1.0);
+        }
       }
-      _lastTriggerMs = nowMs;
-    } else if (a.bpmConfidence < 0.3) {
-      // Higher fallback thresholds — event noise must not fake a strobe trigger
-      final trigger = a.normalizedOnset >= 0.50 || a.normalizedEnv >= 0.50;
+      // Torch on/off driven continuously by beat phase:
+      // ON for first 40% of active beat cycles, OFF otherwise.
+      final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
+      active = isActiveBeat && a.beatPhase < 0.40;
+    } else {
+      // No BPM: onset-triggered toggle (higher threshold to avoid false strobing)
+      final trigger = a.gatedOnset >= 0.45 || a.normalizedEnv >= 0.50;
       if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
         active = !active;
-        if (active) _screenFlash = 0.6;
+        if (active) _screenFlash = (0.6 * _energyScale).clamp(0.25, 1.0);
         _lastTriggerMs = nowMs;
       }
     }
@@ -450,9 +502,8 @@ class FlashEffect extends VisualizerEffect {
 
   int _bpmCooldown(double bpm) {
     if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    // Half-time cooldown doubles at fast BPM so timing stays locked
-    final base = (30000 / bpm).round().clamp(200, 1000);
-    return bpm > 128 ? base * 2 : base;
+    // Full beat interval — prevents double-counting the same beat
+    return (60000 / bpm).round().clamp(300, 1200);
   }
 
   @override
@@ -473,5 +524,6 @@ class FlashEffect extends VisualizerEffect {
     _lastTriggerMs = 0;
     _screenFlash = 0.0;
     _beatCount = 0;
+    _energyScale = 1.0;
   }
 }
