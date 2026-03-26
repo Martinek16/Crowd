@@ -11,11 +11,10 @@ import 'logger.dart';
 /// All methods are fire-and-forget — errors are swallowed silently so they
 /// never affect the user experience.
 abstract final class SupabaseService {
-  static String get _url => const String.fromEnvironment(
-      'SUPABASE_URL',
-      defaultValue: 'https://opgnspbhyatctxbtwpkx.supabase.co');
-  static String get _anonKey => const String.fromEnvironment('SUPABASE_KEY',
-      defaultValue: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9wZ25zcGJoeWF0Y3R4YnR3cGt4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4OTMxMTYsImV4cCI6MjA4ODQ2OTExNn0.qhLgtdl4o4AM4g1rLmgMd0lmuAiKnH4VLkF70hvTHqs');
+  // Credentials injected at build time via --dart-define-from-file=dart_defines/dev.json
+  // Never hardcode values here — see dart_defines/dev.example.json for the required keys.
+  static String get _url => const String.fromEnvironment('SUPABASE_URL');
+  static String get _anonKey => const String.fromEnvironment('SUPABASE_KEY');
 
   static SupabaseClient get _db => Supabase.instance.client;
 

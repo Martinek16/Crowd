@@ -46,6 +46,7 @@ app.*.map.json
 
 # Local secrets / dart-define environment variables
 .dart_defines
+dart_defines/dev.json
 
 # Release signing secrets
 android/key.properties

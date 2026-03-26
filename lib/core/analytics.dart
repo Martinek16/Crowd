@@ -8,8 +8,9 @@ import 'package:uuid/uuid.dart';
 /// Call [init] once in main(), [startSession] when visualizer opens,
 /// [endSession] when it closes.
 abstract final class Analytics {
-  static String get _apiKey => const String.fromEnvironment('POSTHOG_KEY',
-      defaultValue: 'phc_DGt0mecwY1p78hfJ3upNEie3rh9j36dNzu0B1GVzI52');
+  // Credentials injected at build time via --dart-define-from-file=dart_defines/dev.json
+  // Never hardcode values here — see dart_defines/dev.example.json for the required keys.
+  static String get _apiKey => const String.fromEnvironment('POSTHOG_KEY');
   static const _host = 'https://eu.i.posthog.com';
 
   static bool _optedIn = false;

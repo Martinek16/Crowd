@@ -96,6 +96,12 @@ class GroupRepository {
   // the client will retry on next JOIN_ACK and not block forever.
   Timer? _nanDataPathTimer;
 
+  // Approval queue expiry timer — runs every 60 s while hosting.
+  // Pending approvals older than 5 minutes are auto-rejected so the queue
+  // never accumulates stale requests from guests who already left.
+  Timer? _approvalExpiryTimer;
+  static const Duration _approvalTimeout = Duration(minutes: 5);
+
   static const int _nanPort = 4445;
 
   GroupRepository(this._transport, this._wifiAware, this._ble);
@@ -210,6 +216,12 @@ class GroupRepository {
     await _wifiAwareSubscription?.cancel();
     _wifiAwareSubscription =
         _wifiAware.stateChanges.listen(_onWifiAwareStateChange);
+
+    // Approval queue expiry — auto-reject pending requests older than 5 minutes.
+    _approvalExpiryTimer?.cancel();
+    _approvalExpiryTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _expireOldApprovals();
+    });
 
     // Publish via Wi-Fi Aware (auto-starts NAN host responder on Android)
     try {
@@ -648,6 +660,20 @@ class GroupRepository {
     AppLogger.i('GroupRepo', 'Rejected guest $approvalId');
   }
 
+  /// Auto-reject pending approvals that have been waiting longer than [_approvalTimeout].
+  /// Called every 60 s by [_approvalExpiryTimer] while hosting.
+  void _expireOldApprovals() {
+    final cutoff = DateTime.now().subtract(_approvalTimeout);
+    final expired = _pendingApprovals.where((a) => a.arrivedAt.isBefore(cutoff)).toList();
+    if (expired.isEmpty) return;
+    for (final a in expired) {
+      _pendingApprovals.remove(a);
+      _sendJoinReject(a.packet, 0x06); // 0x06 = timed out
+      AppLogger.i('GroupRepo', 'Approval request from ${a.displayName} expired after 5 min');
+    }
+    _pendingApprovalController.add(List.unmodifiable(_pendingApprovals));
+  }
+
   /// Send a join rejection back to the requester with a reason code.
   /// 0x01 = wrong PIN, 0x02 = not found, 0x03 = full.
   void _sendJoinReject(BinaryPacket request, int reasonCode) {
@@ -826,6 +852,8 @@ class GroupRepository {
     _bleSubscription = null;
     _nanDataPathTimer?.cancel();
     _nanDataPathTimer = null;
+    _approvalExpiryTimer?.cancel();
+    _approvalExpiryTimer = null;
     _hostSession = null;
     _memberCount = 1;
     _showStarted = false;
@@ -853,6 +881,7 @@ class GroupRepository {
 
   void dispose() {
     _nanDataPathTimer?.cancel();
+    _approvalExpiryTimer?.cancel();
     _packetSubscription?.cancel();
     _udpMergeSubscription?.cancel();
     _nanDataSubscription?.cancel();
