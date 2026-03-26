@@ -116,7 +116,6 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   // ── Audience extras ────────────────────────────────────────────────────────
   late final TextEditingController _welcomeMsgController;
-  String _welcomeMessage   = '';
   bool _showGuestCount     = true;
   bool _guestTorchSync     = false;
   bool _allowReactions     = true;
@@ -791,7 +790,6 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         _allowReactions    = audience['allow_reactions']     as bool? ?? true;
         _vibrationOnBeat   = audience['vibration_on_beat']   as bool? ?? false;
         final wm = audience['welcome_message'] as String? ?? '';
-        _welcomeMessage = wm;
         _welcomeMsgController.text = wm;
       }
       if (controls != null) {

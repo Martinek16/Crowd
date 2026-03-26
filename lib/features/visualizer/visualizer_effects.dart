@@ -7,6 +7,7 @@ import '../../common/models.dart';
 import '../../common/constants.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../audio/signal_memory.dart';
 import 'visual_state_machine.dart';
 
 // Shared exponential approximation helper (avoids import of dart:math exp everywhere)
@@ -94,6 +95,12 @@ class SwapEffect extends VisualizerEffect {
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 150, decayK: 5.5);
 
+  /// Tracks BPM stability over the last ~2 seconds.
+  /// When [SignalMemory.isInSteadyState] is true, only the PLL beat edge
+  /// triggers color swaps — heuristic pulses are suppressed so that stable
+  /// music produces consistent, beat-locked color alternation.
+  final SignalMemory _signalMemory = SignalMemory();
+
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
     final onsetT = AppConstants.onsetForSensitivity(0.5);
@@ -142,22 +149,14 @@ class SwapEffect extends VisualizerEffect {
         : (a.pulseConfidence > 0 ? a.pulseConfidence : a.energyLevel)
             .clamp(0.4, 1.0);
 
-    // ── Two-tier swap gate ────────────────────────────────────────────────────
-    //
-    // Why two tiers?
-    // The single-gap approach has a failure mode: if a heuristic pulse fires
-    // 100–150ms BEFORE the actual PLL beat (e.g. a snare anticipation), it
-    // starts the _dynamicMinGap timer and then BLOCKS the real beat event that
-    // arrives shortly after. The result is a missed swap visible for one beat
-    // cycle (~500ms at 120 BPM) — exactly the 30% error the user observes.
-    //
-    // Solution: treat PLL beat events and heuristic pulses with different gaps.
-    //
-    //   beatEdge (direct PLL crossing)  → only needs 200ms hard minimum
-    //   pulse heuristics (isPulse, kick) → need full _dynamicMinGap (350ms+)
-    //
-    // This ensures the PLL beat ALWAYS gets through even if a pulse fired
-    // shortly before, while pulses are still throttled to prevent spam.
+    // ── Signal stability gate ─────────────────────────────────────────────────
+    // Track BPM consistency over the last ~2 seconds. When the tempo has been
+    // stable and confident (steady state), suppress the heuristic pulse path
+    // entirely — only the PLL beat edge triggers swaps. This eliminates the
+    // random-looking color changes that occur when heuristic pulses (snare,
+    // hi-hat anticipations) fire at different phases than the real beat edge.
+    _signalMemory.update(a.bpm, a.bpmConfidence);
+    final inSteadyState = _signalMemory.isInSteadyState;
 
     final elapsedMs = nowMs - _lastColorSwapMs;
 
@@ -166,8 +165,12 @@ class SwapEffect extends VisualizerEffect {
     // are spaced correctly, so the 200ms shortcut is no longer needed.
     final wantsBeatSwap = beatEdge && elapsedMs >= _dynamicMinGap;
 
-    // Heuristic pulse path: full dynamic gap (prevents early pulses blocking beats).
-    final wantsPulseSwap = _swapPulseTrigger(a, isKick: isKick)
+    // Heuristic pulse path: suppressed in steady state so only the PLL beat
+    // edge triggers. isFallbackPulse (silence / no real pulse for >1s) still
+    // passes through so the effect stays alive during musical breakdowns.
+    final wantsPulseSwap = (!inSteadyState
+            ? _swapPulseTrigger(a, isKick: isKick)
+            : a.isFallbackPulse)
         && elapsedMs >= _dynamicMinGap;
 
     if ((wantsBeatSwap || wantsPulseSwap) && _vsm.trigger(peakIntensity)) {
@@ -253,6 +256,7 @@ class SwapEffect extends VisualizerEffect {
     _bpm = 0.0;
     _bpmConfidence = 0.0;
     _vsm.reset();
+    _signalMemory.reset();
   }
 }
 

@@ -1,12 +1,12 @@
-/// Continuous flywheel BPM clock with hysteresis-based confidence states.
-///
-/// Runs independently of onset detection — phase advances every frame
-/// so beat events fire even during musical breakdowns with no transients.
-///
-/// Three confidence states with asymmetric hysteresis:
-/// - [BeatConfidence.locked]:    tight phase lock (3 missed → drifting)
-/// - [BeatConfidence.drifting]:  loose tracking  (5 confirmed → locked, 8 missed → searching)
-/// - [BeatConfidence.searching]: lost tempo      (4 confirmed → drifting)
+// Continuous flywheel BPM clock with hysteresis-based confidence states.
+//
+// Runs independently of onset detection — phase advances every frame
+// so beat events fire even during musical breakdowns with no transients.
+//
+// Three confidence states with asymmetric hysteresis:
+//   locked:    tight phase lock (3 missed → drifting)
+//   drifting:  loose tracking  (5 confirmed → locked, 8 missed → searching)
+//   searching: lost tempo      (4 confirmed → drifting)
 
 /// Confidence level of the [BeatClock]'s tempo lock.
 enum BeatConfidence {
