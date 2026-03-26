@@ -10,49 +10,56 @@ class AudienceInteraction {
   final String id;
   final AudienceInteractionType type;
 
-  /// Raffle: label shown on screen. Message: subject line. Poll: question text.
+  /// Raffle: label shown on screen. Poll: question text. (Unused for message.)
   final String title;
 
   /// Message body (message type only).
   final String body;
 
-  /// How long to show on guests' screens in seconds (0 = until dismissed).
-  final int durationSecs;
+  /// Raffle: how many winners to pick (default 1).
+  final int winnerCount;
 
   /// Poll answer options (poll type only, 2–4 entries).
   final List<String> options;
+
+  /// Whether this interaction is pinned to the dashboard quick bar.
+  final bool pinned;
 
   const AudienceInteraction({
     required this.id,
     required this.type,
     required this.title,
     this.body = '',
-    this.durationSecs = 10,
+    this.winnerCount = 1,
     this.options = const [],
+    this.pinned = true,
   });
 
   AudienceInteraction copyWith({
     String? title,
     String? body,
-    int? durationSecs,
+    int? winnerCount,
     List<String>? options,
+    bool? pinned,
   }) =>
       AudienceInteraction(
-        id:           id,
-        type:         type,
-        title:        title ?? this.title,
-        body:         body ?? this.body,
-        durationSecs: durationSecs ?? this.durationSecs,
-        options:      options ?? this.options,
+        id:          id,
+        type:        type,
+        title:       title       ?? this.title,
+        body:        body        ?? this.body,
+        winnerCount: winnerCount ?? this.winnerCount,
+        options:     options     ?? this.options,
+        pinned:      pinned      ?? this.pinned,
       );
 
   Map<String, dynamic> toJson() => {
-    'id':   id,
-    'type': type.name,
+    'id':    id,
+    'type':  type.name,
     'title': title,
     if (body.isNotEmpty) 'body': body,
-    if (durationSecs != 10) 'dur': durationSecs,
+    if (winnerCount != 1) 'wc': winnerCount,
     if (options.isNotEmpty) 'opts': options,
+    if (!pinned) 'pinned': false,
   };
 
   factory AudienceInteraction.fromJson(Map<String, dynamic> j) =>
@@ -62,13 +69,14 @@ class AudienceInteraction {
           (t) => t.name == j['type'],
           orElse: () => AudienceInteractionType.message,
         ),
-        title:        j['title'] as String? ?? '',
-        body:         j['body']  as String? ?? '',
-        durationSecs: j['dur']   as int?    ?? 10,
-        options:      (j['opts'] as List<dynamic>?)
-                          ?.map((e) => e as String)
-                          .toList() ??
-                      [],
+        title:       j['title']  as String? ?? '',
+        body:        j['body']   as String? ?? '',
+        winnerCount: j['wc']     as int?    ?? 1,
+        options:     (j['opts']  as List<dynamic>?)
+                         ?.map((e) => e as String)
+                         .toList() ??
+                     [],
+        pinned: j['pinned'] as bool? ?? true,
       );
 
   /// JSON payload sent over UDP to guests.
@@ -78,16 +86,13 @@ class AudienceInteraction {
       case AudienceInteractionType.raffle:
         map['label']  = title.isEmpty ? 'Winner' : title;
         if (raffleWinner != null) map['winner'] = raffleWinner;
-        map['dur'] = durationSecs;
+        map['wc'] = winnerCount;
       case AudienceInteractionType.message:
-        if (title.isNotEmpty) map['title'] = title;
         map['body'] = body;
-        map['dur']  = durationSecs;
       case AudienceInteractionType.poll:
         map['id']   = id;
         map['q']    = title;
         map['opts'] = options;
-        map['dur']  = durationSecs;
     }
     return map;
   }
@@ -107,14 +112,15 @@ class AudienceInteraction {
 // ── Persistent store ───────────────────────────────────────────────────────────
 
 class AudienceInteractionStore {
-  static const _key  = 'audience_interactions_v1';
   static const _uuid = Uuid();
+
+  static String _key(String eventId) => 'audience_interactions_v1_$eventId';
 
   static String newId() => _uuid.v4();
 
-  static Future<List<AudienceInteraction>> load() async {
+  static Future<List<AudienceInteraction>> load(String eventId) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw   = prefs.getString(_key);
+    final raw   = prefs.getString(_key(eventId));
     if (raw == null) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
@@ -126,10 +132,10 @@ class AudienceInteractionStore {
     }
   }
 
-  static Future<void> save(List<AudienceInteraction> items) async {
+  static Future<void> save(String eventId, List<AudienceInteraction> items) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _key,
+      _key(eventId),
       jsonEncode(items.map((i) => i.toJson()).toList()),
     );
   }

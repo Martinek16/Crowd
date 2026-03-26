@@ -129,7 +129,9 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         int? scheduledStartMs;
         try {
           final ackData = jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
-          flashWarning      = ackData['flashWarning']     as bool? ?? true;
+          // Safety: never let a network packet suppress the photosensitivity
+          // warning — an attacker could send flashWarning:false via a fake joinAck.
+          // flashWarning = ackData['flashWarning'] as bool? ?? true; // intentionally ignored
           initialPhase      = ackData['phase']            as int?  ?? 0;
           holdingEffect     = ackData['holdingEffect']    as int?  ?? 1;
           scheduledStartMs  = ackData['scheduledStartMs'] as int?;
@@ -154,6 +156,8 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           holdingEffect:     holdingEffect,
           initialGuestPhase: initialPhase,
           scheduledStartMs:  scheduledStartMs,
+          // Record host's source address so VisualizerScreen can filter packets.
+          hostAddress:       packet.sourceAddress ?? packet.nanPeerId,
         );
         Navigator.push(
           context,

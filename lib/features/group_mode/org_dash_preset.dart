@@ -64,14 +64,15 @@ class OrgPreset {
 }
 
 class OrgPresetStore {
-  static const _key = 'org_presets_v1';
   static const _uuid = Uuid();
+
+  static String _key(String eventId) => 'org_presets_v1_$eventId';
 
   static String newId() => _uuid.v4();
 
-  static Future<List<OrgPreset>> load() async {
+  static Future<List<OrgPreset>> load(String eventId) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
+    final raw = prefs.getString(_key(eventId));
     if (raw == null) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
@@ -83,10 +84,10 @@ class OrgPresetStore {
     }
   }
 
-  static Future<void> save(List<OrgPreset> presets) async {
+  static Future<void> save(String eventId, List<OrgPreset> presets) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _key,
+      _key(eventId),
       jsonEncode(presets.map((p) => p.toJson()).toList()),
     );
   }

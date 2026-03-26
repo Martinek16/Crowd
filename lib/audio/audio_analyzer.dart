@@ -1,8 +1,13 @@
+import 'dart:math';
 import 'dart:typed_data';
 import 'audio_features.dart';
+import 'beat_clock.dart';
 import 'beat_detector.dart';
 import 'auto_gain.dart';
+import 'pulse_detector.dart';
 import 'venue_calibrator.dart';
+
+export 'beat_clock.dart' show BeatConfidence;
 
 /// Energy profile classification for the current audio.
 enum EnergyProfile { calm, moderate, intense }
@@ -64,6 +69,69 @@ class AnalyzedAudio {
   /// to avoid false positives from crowd chatter and HVAC rumble.
   final double gatedOnset;
 
+  /// Smooth tempo pulse derived purely from PLL beat phase — no onset dependency.
+  ///
+  /// Value: sin²(beatPhase × π) → 1.0 exactly on the beat, 0.0 halfway between beats.
+  /// Zero when BPM is not yet established (bpmConfidence < 0.15).
+  ///
+  /// Unlike [isBeat] (a discrete event that can fire on noisy transients), this
+  /// is a continuous 0–1 oscillator that follows the detected tempo even in loud
+  /// or reverberant venues. Effects in noisy environments should prefer this
+  /// over [isBeat] to drive tempo-locked animations without random flashing.
+  final double phaseIntensity;
+
+  // ── PulseDetector outputs ─────────────────────────────────────────────────
+
+  /// Raw energy delta: normalizedRms − shortMovingAvg(normalizedRms, ~0.5s).
+  /// Positive = audio is getting louder. Drives [isPulse] detection.
+  final double energyDelta;
+
+  /// Weighted pulse confidence 0–1 from [PulseDetector].
+  /// Combines energy delta strength, spectral flux strength, and timing consistency.
+  final double pulseConfidence;
+
+  /// True when [PulseDetector] detected a confident pulse (dual-condition gate +
+  /// anti-spam cleared). Use alongside [isBeat] for visual triggers.
+  final bool isPulse;
+
+  /// True when the fallback timer synthesises a pulse because no real pulse
+  /// has arrived for >1 s. Intensity should be scaled by [energyLevel].
+  final bool isFallbackPulse;
+
+  /// Median inter-pulse interval from [PulseDetector] in milliseconds.
+  /// Defaults to 500ms until at least two pulses have been seen.
+  final double medianPulseIntervalMs;
+
+  // ── Beat-aligned pulse filter ─────────────────────────────────────────────
+
+  /// True when [isPulse] is detected AND it falls within the beat-alignment window.
+  ///
+  /// Unlike [isPulse] (which fires on any rhythmic transient), this is filtered
+  /// by proximity to the predicted beat time so pre-beat and post-beat instruments
+  /// do not trigger effects at the wrong moment.
+  ///
+  /// The alignment window narrows as [bpmConfidence] increases:
+  ///   conf > 0.65 → ±85ms,  conf > 0.35 → ±130ms,  conf < 0.35 → ±220ms.
+  ///
+  /// Use [isOnBeatPulse] instead of [isPulse] in effects when BPM is established.
+  final bool isOnBeatPulse;
+
+  /// Milliseconds until the next predicted beat. 0.0 when BPM is unknown.
+  /// 0.0 also means "a beat is happening right now".
+  final double msToNextBeat;
+
+  /// Flywheel clock confidence state — how reliably the continuous phase
+  /// oscillator is locked to the music tempo.
+  ///
+  /// [BeatConfidence.locked]:    5+ consecutive confirmed beats, tight lock.
+  /// [BeatConfidence.drifting]:  tracking with some missed beats or drift.
+  /// [BeatConfidence.searching]: tempo lost, resetting aggressively.
+  final BeatConfidence beatClockState;
+
+  /// Flywheel clock phase (0–1). Advances continuously, even during breakdowns.
+  /// Supplements [beatPhase] with hysteresis-filtered confidence states.
+  final double flywheelPhase;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -79,6 +147,16 @@ class AnalyzedAudio {
     required this.gainFactor,
     this.onsetBufferCount = 0,
     this.gatedOnset = 0.0,
+    this.phaseIntensity = 0.0,
+    this.energyDelta = 0.0,
+    this.pulseConfidence = 0.0,
+    this.isPulse = false,
+    this.isFallbackPulse = false,
+    this.medianPulseIntervalMs = 500.0,
+    this.isOnBeatPulse = false,
+    this.msToNextBeat = 0.0,
+    this.beatClockState = BeatConfidence.searching,
+    this.flywheelPhase = 0.0,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -97,19 +175,25 @@ class AnalyzedAudio {
       energyProfile: EnergyProfile.calm,
       gainFactor: 1.0,
       onsetBufferCount: 0,
+      phaseIntensity: 0.0,
     );
   }
 }
 
 /// Central audio analysis brain.
 ///
-/// Combines [BeatDetector] and [AutoGain] with spectral centroid
-/// and energy classification to produce [AnalyzedAudio] from raw
+/// Combines [BeatDetector], [AutoGain], and [PulseDetector] with spectral
+/// centroid and energy classification to produce [AnalyzedAudio] from raw
 /// [AudioFeatures].
 class AudioAnalyzer {
   final BeatDetector _beatDetector = BeatDetector();
   final AutoGain _autoGain = AutoGain();
+  final PulseDetector _pulseDetector = PulseDetector();
   final VenueCalibrator _venueCalibrator = VenueCalibrator();
+  final BeatClock _beatClock = BeatClock();
+
+  // Previous beat phase — used to detect phase crossings (isBeat fallback).
+  double _prevPhase = 0.0;
 
   // Energy level smoothing
   double _smoothEnergy = 0.0;
@@ -128,6 +212,13 @@ class AudioAnalyzer {
   int _energyRingCount = 0;
   double _rollingEnergySum = 0.0;
   double _rollingEnergyAvg = 0.2;
+
+  // ── Fallback timer ────────────────────────────────────────────────────────
+  // Tracks ms elapsed since the last confident pulse. When >1000ms, synthetic
+  // fallback pulses fire at medianPulseIntervalMs (or 500ms default).
+  int _msSinceLastPulse = 0;
+  double _fallbackAccumulatorMs = 0.0;
+  int _lastTimestampMs = 0;
 
   /// Process raw audio features and produce enriched analysis.
   AnalyzedAudio analyze(AudioFeatures features) {
@@ -155,18 +246,23 @@ class AudioAnalyzer {
     final snr = features.rms / (nf + 0.001);
     final gatingMask = ((snr - 0.8) / 0.5).clamp(0.0, 1.0);
 
-    // 2. Beat detection — reinforce onset with sub-bass energy (bands[0]).
-    // Kick drums live in sub-bass (20–80 Hz) and are the most reliable tempo
-    // signal in dance music. Adding a fraction of bands[0] to the onset makes
-    // the detector pick up kick hits even when the overall onset is suppressed
-    // by a loud sustained mix (reverb, pads, crowd noise).
-    final subBassBoost = features.bands.isNotEmpty
-        ? (features.bands[0] * 0.45).clamp(0.0, 0.5)
-        : 0.0;
-    final combinedOnset =
-        ((agResult.normalizedOnset + subBassBoost) * gatingMask).clamp(0.0, 1.0);
+    // 2. Beat detection — use native mel-weighted OSF when available (more accurate
+    // than spectral flux: bass/kick weighted 4×, pink-noise treble decay, running-max
+    // normalized). Fall back to sub-bass-boosted onset for older builds / simulator.
+    final double onsetForDetector;
+    if (features.nativeOsf != null) {
+      // Native OSF is already mel-weighted and normalized; apply gating mask only.
+      onsetForDetector = (features.nativeOsf! * gatingMask).clamp(0.0, 1.0);
+    } else {
+      // Fallback: reinforce onset with sub-bass energy (bands[0]).
+      final subBassBoost = features.bands.isNotEmpty
+          ? (features.bands[0] * 0.45).clamp(0.0, 0.5)
+          : 0.0;
+      onsetForDetector =
+          ((agResult.normalizedOnset + subBassBoost) * gatingMask).clamp(0.0, 1.0);
+    }
     _beatDetector.process(
-      combinedOnset,
+      onsetForDetector,
       agResult.normalizedEnv,
       features.timestamp,
     );
@@ -216,21 +312,173 @@ class AudioAnalyzer {
     // 6. Classify energy profile with hysteresis (relative thresholds)
     _currentProfile = _classifyEnergyWithHysteresis(_smoothEnergy);
 
+    // ── Prefer native DSP tempo fields when available ─────────────────────────
+    // Native resonant filter bank + PLL are more stable than Dart IOI histogram,
+    // especially during musical breakdowns where no discrete onsets are present.
+    // Threshold lowered from 0.25 → 0.12 so the native filter bank is preferred
+    // ~2× earlier in a session, before the Dart IOI histogram has enough onsets.
+    final nativeBpm = features.nativeTempoBpm;
+    final nativeConf = features.nativeTempoConf;
+
+    final double effectiveBpm;
+    final double effectiveConf;
+    if (nativeBpm != null && nativeConf != null && nativeConf > 0.12) {
+      // Native confidence is usable — prefer resonant filter bank result.
+      effectiveBpm = nativeBpm;
+      effectiveConf = nativeConf;
+    } else if (nativeBpm != null &&
+        nativeConf != null &&
+        _beatDetector.bpmConfidence > nativeConf) {
+      // Dart IOI is more confident (e.g. early warmup); keep it.
+      effectiveBpm = _beatDetector.bpm;
+      effectiveConf = _beatDetector.bpmConfidence;
+    } else {
+      // Fallback: Dart IOI only.
+      effectiveBpm = _beatDetector.bpm;
+      effectiveConf = _beatDetector.bpmConfidence;
+    }
+
+    // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
+    final effectivePhase =
+        features.nativeBeatPhase ?? _beatDetector.beatPhase;
+
+    // ── Phase-crossing beat detection ──────────────────────────────────────────
+    // When BPM is established, derive isBeat from the phase oscillator crossing 0
+    // rather than from onset events. This decouples beat events from noisy
+    // transients so loud venues with crowd chatter cannot trigger false flashes.
+    //
+    // Priority:
+    //   1. nativeIsBeat (PLL hardware event)        — always used on device
+    //   2. phaseCrossed (Dart phase wrap detection)  — when BPM conf ≥ 0.15
+    //   3. _beatDetector.isBeat                      — last resort fallback
+    // Note: BeatClock flywheel (computed below) provides beatClockState and
+    // flywheelPhase for confidence-aware filtering in effects; it does not
+    // override nativeIsBeat on device (nativeIsBeat is always non-null there).
+    final phaseCrossed = _prevPhase > 0.75 && effectivePhase < 0.25;
+    _prevPhase = effectivePhase;
+
+    final effectiveIsBeat = features.nativeIsBeat ??
+        (effectiveBpm > 0 && effectiveConf > 0.15
+            ? phaseCrossed
+            : _beatDetector.isBeat);
+
+    // ── Phase intensity — smooth tempo oscillator, zero onset dependency ───────
+    // cos²(phase × π): peaks at 1.0 exactly on the beat (phase=0), falls to
+    // 0.0 at mid-cycle (phase=0.5). Provides effects with a noise-immune
+    // continuous tempo pulse.
+    final phaseIntensity = effectiveConf > 0.15 && effectiveBpm > 0
+        ? pow(cos(effectivePhase * pi), 2).toDouble()
+        : 0.0;
+
+    // ── PulseDetector ─────────────────────────────────────────────────────────
+    // Feed low-band-weighted energy (kick/bass focused) instead of flat RMS.
+    // bands[0]=sub-bass(20-60Hz), [1]=bass(60-250Hz), [2]=low-mid(250-600Hz)
+    // Weighting: 50% sub-bass, 30% bass, 20% low-mid → hi-hats barely register.
+    final bands = features.bands;
+    final lowBandEnergy = bands.length >= 3
+        ? (bands[0] * 0.50 + bands[1] * 0.30 + bands[2] * 0.20).clamp(0.0, 1.0)
+        : agResult.normalizedRms;
+
+    // spectralFlux may be null on old builds / simulator — fall back to gatedOnset.
+    final double fluxForDetector = features.spectralFlux != null
+        ? features.spectralFlux!.clamp(0.0, 1.0)
+        : (agResult.normalizedOnset * gatingMask).clamp(0.0, 1.0);
+
+    final pulseResult = _pulseDetector.detect(
+      lowBandEnergy,
+      fluxForDetector,
+      features.timestamp,
+      beatPhase: effectivePhase,
+      bpmConfidence: effectiveConf,
+    );
+
+    // ── Fallback timer ────────────────────────────────────────────────────────
+    // Compute elapsed ms since last analyze() call (bounded to avoid huge jumps).
+    final deltaMs = (_lastTimestampMs > 0)
+        ? (features.timestamp - _lastTimestampMs).clamp(0, 200).toDouble()
+        : 0.0;
+    _lastTimestampMs = features.timestamp;
+
+    if (pulseResult.isPulse) {
+      _msSinceLastPulse = 0;
+      _fallbackAccumulatorMs = 0.0;
+    } else {
+      _msSinceLastPulse += deltaMs.round();
+    }
+
+    bool isFallbackPulse = false;
+    if (_msSinceLastPulse > 1000) {
+      _fallbackAccumulatorMs += deltaMs;
+      final interval =
+          pulseResult.medianIntervalMs > 0 ? pulseResult.medianIntervalMs : 500.0;
+      if (_fallbackAccumulatorMs >= interval) {
+        isFallbackPulse = true;
+        _fallbackAccumulatorMs -= interval;
+      }
+    } else {
+      _fallbackAccumulatorMs = 0.0;
+    }
+
+    // ── BeatClock flywheel ────────────────────────────────────────────────────
+    // Continuous phase oscillator with hysteresis-based confidence states.
+    // Supplements the native PLL — provides stable beat confidence even when
+    // native tempo confidence is still warming up.
+    _beatClock.update(
+      dtMs: deltaMs.clamp(1.0, 200.0),
+      onsetStrength: features.nativeOsf ?? onsetForDetector,
+      nativePhaseHint: features.nativeBeatPhase,
+      nativeIsBeat: features.nativeIsBeat ?? false,
+      ioiBpm: _beatDetector.bpm,
+      ioisConf: _beatDetector.bpmConfidence,
+      nowMs: features.timestamp,
+    );
+
+    // ── Beat-aligned pulse filter ─────────────────────────────────────────────
+    // isOnBeatPulse: a pulse that lands within the beat-alignment window.
+    // The window shrinks as confidence grows so only truly on-beat transients
+    // pass through — pre/post-beat instruments are filtered out at the source.
+    final beatIntervalCalc =
+        effectiveBpm > 0 ? (60000.0 / effectiveBpm) : 0.0;
+    final msToNextBeatCalc = beatIntervalCalc > 0
+        ? ((1.0 - effectivePhase) * beatIntervalCalc)
+        : 0.0;
+    final msSinceBeatCalc = beatIntervalCalc > 0
+        ? (effectivePhase * beatIntervalCalc)
+        : 0.0;
+    // Window: 85ms at high confidence, 130ms at medium, 220ms at low.
+    final beatWindowMs = effectiveConf > 0.65
+        ? 85.0
+        : (effectiveConf > 0.35 ? 130.0 : 220.0);
+    final isOnBeatPulse = pulseResult.isPulse &&
+        (effectiveBpm == 0 ||
+            msSinceBeatCalc < beatWindowMs ||
+            msToNextBeatCalc < beatWindowMs * 0.65);
+
     return AnalyzedAudio(
       raw: features,
       normalizedEnv: agResult.normalizedEnv,
       normalizedOnset: agResult.normalizedOnset,
       normalizedRms: agResult.normalizedRms,
-      bpm: _beatDetector.bpm,
-      bpmConfidence: _beatDetector.bpmConfidence,
-      beatPhase: _beatDetector.beatPhase,
-      isBeat: _beatDetector.isBeat,
+      bpm: effectiveBpm,
+      bpmConfidence: effectiveConf,
+      beatPhase: effectivePhase,
+      isBeat: effectiveIsBeat,
       spectralCentroid: centroid.clamp(0.0, 1.0),
       energyLevel: _smoothEnergy.clamp(0.0, 1.0),
       energyProfile: _currentProfile,
       gainFactor: agResult.gain,
       onsetBufferCount: _beatDetector.onsetBufferCount,
       gatedOnset: (agResult.normalizedOnset * gatingMask).clamp(0.0, 1.0),
+      phaseIntensity: phaseIntensity,
+      energyDelta: pulseResult.energyDelta,
+      pulseConfidence: pulseResult.confidence,
+      isPulse: pulseResult.isPulse,
+      isFallbackPulse: isFallbackPulse,
+      medianPulseIntervalMs: pulseResult.medianIntervalMs,
+      isOnBeatPulse: isOnBeatPulse,
+      msToNextBeat: msToNextBeatCalc,
+      beatClockState: _beatClock.confidence,
+      flywheelPhase: _beatClock.phase,
     );
   }
 
@@ -308,14 +556,20 @@ class AudioAnalyzer {
   void reset() {
     _beatDetector.reset();
     _autoGain.reset();
+    _pulseDetector.reset();
     _venueCalibrator.reset();
+    _beatClock.reset();
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;
+    _prevPhase = 0.0;
     _currentProfile = EnergyProfile.calm;
     _energyRing.fillRange(0, _energyHistorySize, 0.0);
     _energyRingHead = 0;
     _energyRingCount = 0;
     _rollingEnergySum = 0.0;
     _rollingEnergyAvg = 0.2;
+    _msSinceLastPulse = 0;
+    _fallbackAccumulatorMs = 0.0;
+    _lastTimestampMs = 0;
   }
 }

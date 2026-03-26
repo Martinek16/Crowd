@@ -7,9 +7,41 @@ import '../../common/models.dart';
 import '../../common/constants.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
+import 'visual_state_machine.dart';
 
 // Shared exponential approximation helper (avoids import of dart:math exp everywhere)
 double _expDecay(double k, double dt) => exp(-k * dt);
+
+/// Central beat trigger selector — single place that decides when an effect fires.
+///
+/// Three confidence tiers ensure effects are always on-beat:
+///
+/// **High confidence (>0.52)**: Only time-based phase crossings trigger.
+///   Pre/post-beat instruments are completely ignored. Visual is precisely on-beat.
+///
+/// **Medium confidence (0.28–0.52)**: Phase crossings OR pulses that are within
+///   the beat-alignment window ([AnalyzedAudio.isOnBeatPulse]).
+///   Works well during warmup or when music has less prominent beats.
+///
+/// **Low confidence (<0.28)**: All trigger sources used to find the groove.
+///   [isKick] only active here — ghost kicks don't pollute high-confidence mode.
+///
+/// [isFallbackPulse] always passes in all tiers (synthetic pulse during silence).
+bool _beatTrigger(AnalyzedAudio a, {bool beatEdge = false, bool isKick = false}) {
+  // a.isBeat is already a one-shot phase crossing (fires once per beat cycle).
+  final edge = beatEdge || a.isBeat;
+  // Flywheel locked during warmup (bpmConf 0.28–0.52) → use high-confidence
+  // filtering immediately, without waiting for native confidence to climb.
+  final highConf = a.bpmConfidence > 0.52 ||
+      (a.beatClockState == BeatConfidence.locked && a.bpmConfidence > 0.28);
+  if (highConf) {
+    return edge || a.isFallbackPulse;
+  } else if (a.bpmConfidence > 0.28) {
+    return edge || a.isOnBeatPulse || a.isFallbackPulse;
+  } else {
+    return a.isPulse || edge || a.isFallbackPulse || isKick;
+  }
+}
 
 abstract class VisualizerEffect {
   /// Legacy: called with raw audio features.
@@ -36,22 +68,44 @@ abstract class VisualizerEffect {
 // ──────────────────────────────────────────────────────────────
 
 class SwapEffect extends VisualizerEffect {
-  bool _showingA = true;       // which color is currently displayed
-  int _lastTriggerMs = 0;
-  double _beatEnergy = 0.0;    // energy at last beat (drives glow intensity)
+  bool _showingA = true;
+  double _beatEnergy = 0.0;    // energy at last beat (drives glow size)
   double _glowIntensity = 0.0; // decays per frame (~115ms half-life)
   double _centroid = 0.5;      // smoothed spectral centroid (drives glow spread)
+  double _smoothSubBass = 0.0; // rolling avg of bands[0] for kick detection
+
+  /// One rising edge per beat cycle — avoids counting the same PLL beat across
+  /// many consecutive feature frames as multiple swaps.
+  bool _beatHeld = false;
+
+  /// BPM-aware dynamic minimum gap between color swaps.
+  /// Set in onAnalyzedAudio to 78% of the beat interval so only one swap
+  /// per beat is physically possible (replaces the old static 220ms floor).
+  /// Floor is 350ms (≈ 2.86 Hz) to stay below the WCAG 2.3.1 3 Hz limit.
+  int _dynamicMinGap = 350;
+
+  /// Last color swap timestamp for gap enforcement.
+  int _lastColorSwapMs = 0;
+
+  /// Tracked for dynamic min gap and trigger-mode selection.
+  double _bpm = 0.0;
+  double _bpmConfidence = 0.0;
+
+  final VisualStateMachine _vsm =
+      VisualStateMachine(minHoldMs: 150, decayK: 5.5);
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
     final onsetT = AppConstants.onsetForSensitivity(0.5);
     final envT = AppConstants.envForSensitivity(0.5);
     final trigger = f.onset >= onsetT || f.env >= envT;
-    if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
+    final peakIntensity = f.env.clamp(0.2, 1.0) * 0.55;
+    final gapOk = nowMs - _lastColorSwapMs >= _dynamicMinGap;
+    if (trigger && gapOk && _vsm.trigger(peakIntensity)) {
+      _lastColorSwapMs = nowMs;
       _showingA = !_showingA;
       _beatEnergy = f.env.clamp(0.2, 1.0);
-      _glowIntensity = _beatEnergy * 0.55;
-      _lastTriggerMs = nowMs;
+      _glowIntensity = _vsm.intensity;
     }
   }
 
@@ -59,47 +113,120 @@ class SwapEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) return;
 
-    // Smooth centroid — bright (treble) audio = wider glow spread
+    _bpm = a.bpm;
+    _bpmConfidence = a.bpmConfidence;
     _centroid += (a.spectralCentroid - _centroid) * 0.15;
 
-    if (a.isBeat && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
+    // Sub-bass kick detector — only active at low confidence as fallback.
+    // At high confidence, kick IS the beat and isBeat handles it cleanly.
+    _smoothSubBass = _smoothSubBass * 0.90 + a.raw.bands[0] * 0.10;
+    final isKick = a.raw.bands[0] > _smoothSubBass * 1.8 && a.raw.bands[0] > 0.10;
+
+    // Beat as one shot per 0→1 edge so the same beat does not toggle twice.
+    final beatEdge = a.isBeat && !_beatHeld;
+    _beatHeld = a.isBeat;
+
+    // BPM-aware minimum gap: 78% of beat interval → at most one swap per beat.
+    // Floor is 350ms (≈ 2.86 Hz, below WCAG 2.3.1 3 Hz limit).
+    // Flywheel not-searching → use BPM even during native confidence warmup.
+    final useBpmForGap = (_bpm > 0 && _bpmConfidence > 0.28) ||
+        (_bpm > 0 && a.beatClockState != BeatConfidence.searching);
+    final beatIntervalMs = useBpmForGap ? (60000.0 / _bpm) : 450.0;
+    _dynamicMinGap = (beatIntervalMs * 0.78).clamp(350.0, 900.0).toInt();
+
+    // BPM-aware VSM hold: ensures VSM also blocks re-triggers within the beat.
+    _vsm.updateBpmHold(_bpm, _bpmConfidence);
+
+    final peakIntensity = a.isFallbackPulse
+        ? a.energyLevel.clamp(0.2, 0.5)
+        : (a.pulseConfidence > 0 ? a.pulseConfidence : a.energyLevel)
+            .clamp(0.4, 1.0);
+
+    // ── Two-tier swap gate ────────────────────────────────────────────────────
+    //
+    // Why two tiers?
+    // The single-gap approach has a failure mode: if a heuristic pulse fires
+    // 100–150ms BEFORE the actual PLL beat (e.g. a snare anticipation), it
+    // starts the _dynamicMinGap timer and then BLOCKS the real beat event that
+    // arrives shortly after. The result is a missed swap visible for one beat
+    // cycle (~500ms at 120 BPM) — exactly the 30% error the user observes.
+    //
+    // Solution: treat PLL beat events and heuristic pulses with different gaps.
+    //
+    //   beatEdge (direct PLL crossing)  → only needs 200ms hard minimum
+    //   pulse heuristics (isPulse, kick) → need full _dynamicMinGap (350ms+)
+    //
+    // This ensures the PLL beat ALWAYS gets through even if a pulse fired
+    // shortly before, while pulses are still throttled to prevent spam.
+
+    final elapsedMs = nowMs - _lastColorSwapMs;
+
+    // Beat path uses the same gap as pulse path — both paths are equally
+    // throttled. Native refractory (280ms+) already ensures beat events
+    // are spaced correctly, so the 200ms shortcut is no longer needed.
+    final wantsBeatSwap = beatEdge && elapsedMs >= _dynamicMinGap;
+
+    // Heuristic pulse path: full dynamic gap (prevents early pulses blocking beats).
+    final wantsPulseSwap = _swapPulseTrigger(a, isKick: isKick)
+        && elapsedMs >= _dynamicMinGap;
+
+    if ((wantsBeatSwap || wantsPulseSwap) && _vsm.trigger(peakIntensity)) {
+      _lastColorSwapMs = nowMs;
       _showingA = !_showingA;
       _beatEnergy = a.energyLevel.clamp(0.2, 1.0);
-      // Glow scales with energy AND centroid: loud + bright = more visible
-      _glowIntensity = (_beatEnergy * (0.4 + _centroid * 0.3)).clamp(0.1, 0.85);
-      _lastTriggerMs = nowMs;
-    } else if (!a.isBeat) {
-      // Fallback: noise-gated transient (clap, snap)
-      if (a.gatedOnset >= 0.35 && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
-        _showingA = !_showingA;
-        _beatEnergy = a.normalizedEnv.clamp(0.2, 1.0);
-        _glowIntensity = (_beatEnergy * 0.4).clamp(0.1, 0.55);
-        _lastTriggerMs = nowMs;
-      }
+      _glowIntensity = (_vsm.intensity * (0.4 + _centroid * 0.3)).clamp(0.1, 0.85);
     }
   }
 
-  int _bpmCooldown(double bpm) {
-    if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    // Full beat interval — prevents double-trigger from phase jitter
-    return (60000 / bpm).round().clamp(350, 1200);
+  /// Heuristic pulse triggers for when the PLL beat edge is absent.
+  ///
+  /// At high confidence (> 0.52): PLL beats handle everything; only
+  ///   isFallbackPulse (silence) passes through here.
+  ///
+  /// At medium confidence (0.28–0.52): restrict to pulses within ±60ms of
+  ///   the predicted beat (beatPhase < 0.12 or > 0.88 at the current BPM).
+  ///   The ±130ms window of [isOnBeatPulse] is intentionally NOT used here
+  ///   because pre/post-beat instruments (snare anticipations, claps) within
+  ///   that wider window cause early swaps that then block the real beat.
+  ///
+  /// At low confidence (< 0.28): all pulse sources, including kick detector.
+  bool _swapPulseTrigger(AnalyzedAudio a, {bool isKick = false}) {
+    // When the flywheel is locked AND BPM is at least partially known, treat
+    // as high confidence. This tightens filtering during the warmup window
+    // (native bpmConfidence 0.28–0.52) without changing fully-locked behavior.
+    final flywheelLocked = a.beatClockState == BeatConfidence.locked;
+    final highConf = a.bpmConfidence > 0.52 ||
+        (flywheelLocked && a.bpmConfidence > 0.28);
+
+    if (highConf) {
+      // PLL + flywheel locked — only fallback pulse (silence) passes through.
+      return a.isFallbackPulse;
+    }
+    if (a.bpmConfidence > 0.28) {
+      // Tight ±60ms window: beatPhase < 12% (just after beat) or > 88% (just
+      // before next beat). Equivalent to ±60ms at 120 BPM, ±80ms at 90 BPM.
+      final nearBeat = a.beatPhase < 0.12 || a.beatPhase > 0.88;
+      return (a.isPulse && nearBeat) || a.isFallbackPulse;
+    }
+    // Low confidence: all sources (finding the groove).
+    return a.isPulse || a.isFallbackPulse || isKick;
   }
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
 
-    // Instant snap: no blend, solid current color
     final bgColor   = _showingA ? a : b;
     final glowColor = _showingA ? b : a;
     c.drawRect(Offset.zero & s, Paint()..color = bgColor);
 
+    // Advance VSM (manages hold → idle transition for anti-spam timing).
+    _vsm.advance(deltaTimeMs);
     // Glow decays with ~115ms half-life (k = ln(2)/0.115 ≈ 6.0)
     _glowIntensity *= _expDecay(6.0, dt);
 
     if (_glowIntensity > 0.005) {
       final center = Offset(s.width * 0.5, s.height * 0.45);
-      // Spread: loud + bright audio = wider glow
       final radius = s.longestSide * (0.30 + _beatEnergy * 0.25 + _centroid * 0.15);
       final paint = Paint()
         ..shader = ui.Gradient.radial(
@@ -116,10 +243,16 @@ class SwapEffect extends VisualizerEffect {
   @override
   void reset() {
     _showingA = true;
-    _lastTriggerMs = 0;
     _beatEnergy = 0.0;
     _glowIntensity = 0.0;
     _centroid = 0.5;
+    _smoothSubBass = 0.0;
+    _beatHeld = false;
+    _lastColorSwapMs = 0;
+    _dynamicMinGap = 350;
+    _bpm = 0.0;
+    _bpmConfidence = 0.0;
+    _vsm.reset();
   }
 }
 
@@ -138,31 +271,25 @@ class _PulseWave {
 class PulseEffectV2 extends VisualizerEffect {
   final List<_PulseWave> _waves = [];
   int _maxWaves = 5; // dynamic — scales with BPM (90BPM→3, 160BPM→6)
-  int _lastWaveMs = 0;
   int _lifetimeMs = 800; // ~1.6× beat at 120 BPM → 2 rings visible at once
   double _impactFlash = 0.0; // brief center circle on beat
   double _centroid = 0.5;    // smoothed spectral centroid (bass=thick rings, treble=thin)
+
+  final VisualStateMachine _vsm =
+      VisualStateMachine(minHoldMs: 220, decayK: 5.5);
 
   void _spawnWave(int nowMs, double intensity) {
     if (_waves.length >= _maxWaves) _waves.removeAt(0);
     _waves.add(_PulseWave(nowMs, intensity));
     _impactFlash = intensity;
-    _lastWaveMs = nowMs;
-  }
-
-  int _bpmCooldown(double bpm) {
-    if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    // Quarter-beat cooldown at fast BPM allows denser ring spawning
-    if (bpm > 130) return (15000 / bpm).round().clamp(100, 450);
-    return (30000 / bpm).round().clamp(180, 800);
   }
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
-    if ((f.onset >= AppConstants.onsetForSensitivity(0.5) ||
-            f.env >= AppConstants.envForSensitivity(0.5)) &&
-        (nowMs - _lastWaveMs) >= 300) {
-      _spawnWave(nowMs, f.env.clamp(0.3, 1.0));
+    final hasTrigger = f.onset >= AppConstants.onsetForSensitivity(0.5) ||
+        f.env >= AppConstants.envForSensitivity(0.5);
+    if (hasTrigger && _vsm.trigger(f.env.clamp(0.3, 1.0))) {
+      _spawnWave(nowMs, _vsm.intensity);
     }
   }
 
@@ -180,19 +307,24 @@ class PulseEffectV2 extends VisualizerEffect {
     }
 
     final intensity = (a.normalizedEnv * 0.55 + a.normalizedRms * 0.45).clamp(0.3, 1.0);
+    final peakIntensity = a.isFallbackPulse
+        ? (intensity * 0.6).clamp(0.2, 0.7)
+        : (a.pulseConfidence > 0 ? a.pulseConfidence : intensity).clamp(0.3, 1.0);
 
-    if (a.isBeat && (nowMs - _lastWaveMs) >= _bpmCooldown(a.bpm)) {
-      _spawnWave(nowMs, intensity);
-    } else if (!a.isBeat &&
-        (a.gatedOnset >= 0.35 || a.normalizedEnv >= 0.45) &&
-        (nowMs - _lastWaveMs) >= AppConstants.cooldownSwapMs) {
-      _spawnWave(nowMs, intensity);
+    // BPM-aware hold prevents multiple waves spawning from the same beat.
+    _vsm.updateBpmHold(a.bpm, a.bpmConfidence);
+
+    // Beat-priority trigger: at high confidence only confirmed beats spawn waves.
+    // This prevents a kick + snare + hi-hat from spawning 3 waves per beat.
+    if (_beatTrigger(a) && _vsm.trigger(peakIntensity)) {
+      _spawnWave(nowMs, _vsm.intensity);
     }
   }
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
+    _vsm.advance(deltaTimeMs); // advance hold → idle for anti-spam timing
     _impactFlash *= _expDecay(14.0, dt); // ~50ms half-life
 
     // Background: solid color A
@@ -247,11 +379,11 @@ class PulseEffectV2 extends VisualizerEffect {
   @override
   void reset() {
     _waves.clear();
-    _lastWaveMs = 0;
     _maxWaves = 5;
     _lifetimeMs = 800;
     _impactFlash = 0.0;
     _centroid = 0.5;
+    _vsm.reset();
   }
 }
 
@@ -269,13 +401,17 @@ class BarsEffect extends VisualizerEffect {
   // Smoothed audio energy
   double _energy = 0.0;
 
-  // Beat state
+  // Beat state — VSM-triggered, then decays at its own rate in paint()
   double _beatPulse = 0.0;
-  int _lastBeatMs = 0;
 
   // Spectral / energy profile
   double _centroid = 0.5;    // drives blob drift speed (treble = faster)
   double _energyScale = 1.0; // calm=0.75, moderate=1.0, intense=1.25
+
+  // Continuous phase drive — smooth "breathing" with the detected tempo
+  // between discrete beat pops. Tracked from AnalyzedAudio.phaseIntensity.
+  double _phaseIntensity = 0.0;
+  double _bpmConfidence = 0.0;
 
   // Slow organic color cycle (replaces hard beat color swap)
   // Advances continuously: silent ~20s/cycle, loud ~5s/cycle
@@ -285,6 +421,9 @@ class BarsEffect extends VisualizerEffect {
   double _tiltX = 0.0; // phone left/right lean
   double _tiltZ = 0.0; // phone forward/back tilt
   StreamSubscription<AccelerometerEvent>? _sensorSub;
+
+  final VisualStateMachine _vsm =
+      VisualStateMachine(minHoldMs: 180, decayK: 5.5);
 
   BarsEffect() {
     try {
@@ -321,21 +460,18 @@ class BarsEffect extends VisualizerEffect {
       EnergyProfile.intense  => 1.25,
     };
 
-    // Soft beat pulse only (no color swap trigger)
-    if (a.isBeat && (nowMs - _lastBeatMs) >= _bpmCooldown(a.bpm)) {
-      _beatPulse = a.energyLevel;
-      _lastBeatMs = nowMs;
-    } else if (!a.isBeat &&
-        (a.gatedOnset >= 0.35 || a.normalizedEnv >= 0.45) &&
-        (nowMs - _lastBeatMs) >= AppConstants.cooldownSwapMs) {
-      _beatPulse = a.normalizedEnv * 0.75;
-      _lastBeatMs = nowMs;
-    }
-  }
+    _phaseIntensity = a.phaseIntensity;
+    _bpmConfidence = a.bpmConfidence;
 
-  int _bpmCooldown(double bpm) {
-    if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    return (30000 / bpm).round().clamp(200, 1000);
+    final peakIntensity = a.isFallbackPulse
+        ? a.energyLevel.clamp(0.2, 0.5)
+        : a.energyLevel.clamp(0.3, 1.0);
+
+    // BPM-aware hold + beat-priority trigger.
+    _vsm.updateBpmHold(a.bpm, a.bpmConfidence);
+    if (_beatTrigger(a) && _vsm.trigger(peakIntensity)) {
+      _beatPulse = _vsm.intensity;
+    }
   }
 
   @override
@@ -346,7 +482,9 @@ class BarsEffect extends VisualizerEffect {
     // Phase advances — barely moves when silent, sweeps faster at loud peaks.
     _phase += dt * (0.18 + _energy * 0.55) * (0.8 + _centroid * 0.5);
 
-    // Beat pulse decay (~140ms half-life)
+    // Advance VSM (manages hold → idle for anti-spam timing).
+    _vsm.advance(deltaTimeMs);
+    // Beat pulse decays at its own rate (~140ms half-life)
     _beatPulse *= _expDecay(5.0, dt);
 
     // Color phase: slow organic cycle (silent ~20s, loud ~5s per cycle)
@@ -394,14 +532,20 @@ class BarsEffect extends VisualizerEffect {
     _blob(c, s, mPos, baseR * 0.55,
         Color.lerp(colA, colB, 0.5)!, 0.50 + _energy * 0.28);
 
-    // ── Beat pulse — radial white burst, α×0.5 for calm look ─
-    if (_beatPulse > 0.015) {
+    // ── Beat visualization — discrete pop + continuous phase breathing ─
+    // phaseIntensity provides a smooth sin²(phase·π) pulse that peaks on
+    // every beat even between discrete triggers — blobs "breathe" with the tempo.
+    // The discrete _beatPulse overlays a stronger flash when the beat fires.
+    final continuousPhase = _phaseIntensity * _bpmConfidence * 0.30;
+    final beatVisualization =
+        _beatPulse > continuousPhase ? _beatPulse : continuousPhase;
+    if (beatVisualization > 0.015) {
       c.drawRect(Offset.zero & s, Paint()
         ..shader = ui.Gradient.radial(
           Offset(cx, cy),
-          s.longestSide * (0.28 + _beatPulse * 0.38),
+          s.longestSide * (0.28 + beatVisualization * 0.38),
           [
-            Colors.white.withValues(alpha: (_beatPulse * 0.15 * _energyScale).clamp(0.0, 1.0)),
+            Colors.white.withValues(alpha: (beatVisualization * 0.15 * _energyScale).clamp(0.0, 1.0)),
             Colors.white.withValues(alpha: 0.0),
           ],
         ));
@@ -431,9 +575,11 @@ class BarsEffect extends VisualizerEffect {
     _colorPhase = 0.0;
     _tiltX = 0.0;
     _tiltZ = 0.0;
-    _lastBeatMs = 0;
     _centroid = 0.5;
     _energyScale = 1.0;
+    _phaseIntensity = 0.0;
+    _bpmConfidence = 0.0;
+    _vsm.reset();
   }
 }
 
@@ -445,11 +591,13 @@ class BarsEffect extends VisualizerEffect {
 // ──────────────────────────────────────────────────────────────
 
 class FlashEffect extends VisualizerEffect {
-  bool active = false;        // torch state (on/off)
-  int _lastTriggerMs = 0;
+  bool active = false;        // torch state (on/off) — phase-driven
   double _screenFlash = 0.0;  // brief white screen flash on beat (decays fast)
   int _beatCount = 0;         // counts eligible beats for half-time logic
   double _energyScale = 1.0;  // calm=0.75, moderate=1.0, intense=1.25
+
+  final VisualStateMachine _vsm =
+      VisualStateMachine(minHoldMs: 180, decayK: 5.5);
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
@@ -457,10 +605,9 @@ class FlashEffect extends VisualizerEffect {
     final onsetT = AppConstants.onsetForSensitivity(0.5);
     final envT = AppConstants.envForSensitivity(0.5);
     final trigger = f.onset >= onsetT || f.env >= envT;
-    if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
+    if (trigger && _vsm.trigger(0.7)) {
       active = !active;
-      if (active) _screenFlash = 0.7;
-      _lastTriggerMs = nowMs;
+      if (active) _screenFlash = _vsm.intensity;
     }
   }
 
@@ -474,41 +621,37 @@ class FlashEffect extends VisualizerEffect {
       EnergyProfile.intense  => 1.25,
     };
 
-    if (a.bpmConfidence > 0.35) {
-      // Count confirmed beats (throttled to one per beat interval)
-      if (a.isBeat && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
-        _beatCount++;
-        _lastTriggerMs = nowMs;
-        // Screen flash on each active beat
-        final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
-        if (isActiveBeat) {
-          _screenFlash = ((0.35 + a.energyLevel * 0.65) * _energyScale).clamp(0.25, 1.0);
-        }
+    // Screen flash: unified trigger through VSM — 300ms hold prevents flash-spam.
+    final flashIntensity = a.isFallbackPulse
+        ? (0.4 * _energyScale).clamp(0.2, 0.6)
+        : ((0.35 + a.energyLevel * 0.65) * _energyScale).clamp(0.25, 1.0);
+
+    // BPM-aware hold prevents flash-spam from multiple instruments per beat.
+    _vsm.updateBpmHold(a.bpm, a.bpmConfidence);
+
+    if (_beatTrigger(a) && _vsm.trigger(flashIntensity)) {
+      _beatCount++;
+      final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
+      if (isActiveBeat || a.bpmConfidence < 0.35) {
+        _screenFlash = _vsm.intensity;
       }
-      // Torch on/off driven continuously by beat phase:
-      // ON for first 40% of active beat cycles, OFF otherwise.
+    }
+
+    // Torch on/off: phase-driven when BPM is established (unchanged).
+    // ON for the first 40% of active beat cycles, OFF for the rest.
+    if (a.bpmConfidence > 0.35) {
       final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
       active = isActiveBeat && a.beatPhase < 0.40;
     } else {
-      // No BPM: onset-triggered toggle (higher threshold to avoid false strobing)
-      final trigger = a.gatedOnset >= 0.45 || a.normalizedEnv >= 0.50;
-      if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
-        active = !active;
-        if (active) _screenFlash = (0.6 * _energyScale).clamp(0.25, 1.0);
-        _lastTriggerMs = nowMs;
-      }
+      // No BPM: torch mirrors screen flash state
+      active = _screenFlash > 0.1;
     }
-  }
-
-  int _bpmCooldown(double bpm) {
-    if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    // Full beat interval — prevents double-counting the same beat
-    return (60000 / bpm).round().clamp(300, 1200);
   }
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
+    _vsm.advance(deltaTimeMs); // advance hold → idle for anti-spam timing
     _screenFlash *= _expDecay(18.0, dt); // ~55ms half-life — fast, punchy
     // Always paint solid black first so the canvas is never transparent.
     // Without this the previous frame leaks through on Impeller (Vulkan/GL).
@@ -521,9 +664,9 @@ class FlashEffect extends VisualizerEffect {
   @override
   void reset() {
     active = false;
-    _lastTriggerMs = 0;
     _screenFlash = 0.0;
     _beatCount = 0;
     _energyScale = 1.0;
+    _vsm.reset();
   }
 }

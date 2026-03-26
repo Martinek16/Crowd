@@ -81,6 +81,16 @@ class BeatDetector {
   /// Range 0.75–0.97. Lower = confidence falls faster.
   double _bpmDecayBase = 0.88;
 
+  // BPM memory: holds last confident tempo for fast re-lock after breakdown.
+  // When confidence is lost and new onsets appear, checked for period match.
+  double _memorizedBpm = 0.0;
+  int _memorizedOnsetCount = 0;
+
+  // Adaptive phase snap window.
+  // Normally 0.15 (15% of beat). Widened to 0.30 after a BPM snap so the
+  // phase grid re-locks faster when the new tempo starts playing.
+  double _currentSnapWindow = _phaseSnapWindow;
+
   double get bpm => _bpm;
   double get bpmConfidence => _bpmConfidence;
   double get beatPhase => _beatPhase;
@@ -118,6 +128,32 @@ class BeatDetector {
         timeSinceLastOnset >= _minOnsetGapMs;
 
     if (isOnset) {
+      // BPM memory re-lock: before updating _lastOnsetTime, check if this
+      // onset matches the memorized BPM (fast re-lock after breakdown).
+      if (_bpmConfidence < 0.25 && _memorizedBpm > 0.0 && _lastOnsetTime > 0) {
+        final interval = timestampMs - _lastOnsetTime;
+        final expected = 60000.0 / _memorizedBpm;
+        final ratio = interval / expected;
+        // Match 1×, 2×, or ½× beat interval (handles syncopation/half-time)
+        final matches = (ratio - 1.0).abs() < 0.12 ||
+            (ratio - 2.0).abs() < 0.12 ||
+            (ratio - 0.5).abs() < 0.08;
+        if (matches) {
+          _memorizedOnsetCount++;
+          if (_memorizedOnsetCount >= 2) {
+            // 2 matching onsets → restore from memory
+            _bpm = _memorizedBpm;
+            _beatInterval = expected;
+            _bpmConfidence = 0.58;
+            _memorizedOnsetCount = 0;
+            _lastBeatTime = timestampMs.toDouble();
+            _beatPhase = 0.0;
+          }
+        } else {
+          _memorizedOnsetCount = 0;
+        }
+      }
+
       _lastOnsetTime = timestampMs.toDouble();
 
       // Record onset timestamp into O(1) ring buffer
@@ -270,10 +306,18 @@ class BeatDetector {
         // Phase grid is now wrong — suppress next predicted beat until an
         // onset re-locks the phase, preventing a spurious color swap.
         _suppressNextBeat = true;
+        // Widen snap window so the first onset at the new tempo re-locks fast.
+        _currentSnapWindow = 0.30;
       }
     }
 
     _beatInterval = 60000.0 / _bpm;
+
+    // Persist tempo to memory when confidence is reliable.
+    // Used to fast re-lock after a breakdown section.
+    if (_bpmConfidence > 0.65) {
+      _memorizedBpm = _bpm;
+    }
 
     // Confidence with decay for unconfirmed predictions.
     // _bpmDecayBase is venue-calibrated: quiet venues decay slower (0.92),
@@ -320,20 +364,24 @@ class BeatDetector {
       }
     }
 
-    // Phase correction from onset events
+    // Phase correction from onset events.
+    // Onsets only adjust the phase grid — they do NOT emit beat events.
+    // Beat events come exclusively from the time-based prediction block above
+    // so that noisy transients in loud venues cannot trigger false flashes.
     if (isOnset) {
       final phaseToNext = 1.0 - _beatPhase;
       final phaseToPrev = _beatPhase;
 
-      if (phaseToNext < _phaseSnapWindow) {
+      if (phaseToNext < _currentSnapWindow) {
         _lastBeatTime = timestampMs.toDouble();
         _beatPhase = 0.0;
-        _isBeat = true;
+        // _isBeat intentionally NOT set — phase is corrected but no beat event fired.
         _predictedBeatsWithoutOnset = 0;
         _phaseError = 0.0;
         _suppressNextBeat = false; // onset confirmed phase — re-enable prediction
-      } else if (phaseToPrev < _phaseSnapWindow) {
-        _isBeat = true;
+        _currentSnapWindow = _phaseSnapWindow; // reset to normal after re-lock
+      } else if (phaseToPrev < _currentSnapWindow) {
+        // _isBeat intentionally NOT set — phase correction only.
         _predictedBeatsWithoutOnset = 0;
         final correction =
             phaseToPrev * _beatInterval * _phaseCorrectionStrength;
@@ -376,5 +424,8 @@ class BeatDetector {
     _minOnsetGapMs = 50.0;
     _sensitivityMultiplier = 1.0;
     _bpmDecayBase = 0.88;
+    _memorizedBpm = 0.0;
+    _memorizedOnsetCount = 0;
+    _currentSnapWindow = _phaseSnapWindow;
   }
 }

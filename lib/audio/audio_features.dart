@@ -40,6 +40,26 @@ class AudioFeatures {
   /// Null if not available.
   final double? spectralFlux;
 
+  // ── Native tempo fields (populated by native DSP, null on older builds) ──
+
+  /// Native resonant filter bank tempo estimate (BPM). 0 = not yet detected.
+  /// More stable than Dart IOI histogram — works during musical breakdowns.
+  final double? nativeTempoBpm;
+
+  /// Native tempo confidence (0–1). Low ≠ no tempo; may just be weak signal.
+  final double? nativeTempoConf;
+
+  /// Native PLL beat phase (0–1). Continuous oscillator — never freezes.
+  /// 0.0 = on the beat, 0.5 = halfway between beats.
+  final double? nativeBeatPhase;
+
+  /// Beat event from native PLL (not IOI-driven). Reliable during breakdowns.
+  final bool? nativeIsBeat;
+
+  /// Mel-weighted OSF value (onset strength function). Replaces raw spectral
+  /// flux for onset detection: bass/kick weighted 4× higher than hi-hat.
+  final double? nativeOsf;
+
   const AudioFeatures({
     required this.env,
     required this.onset,
@@ -49,6 +69,11 @@ class AudioFeatures {
     required this.timestamp,
     this.spectralCentroid,
     this.spectralFlux,
+    this.nativeTempoBpm,
+    this.nativeTempoConf,
+    this.nativeBeatPhase,
+    this.nativeIsBeat,
+    this.nativeOsf,
   });
 
   factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
@@ -64,6 +89,11 @@ class AudioFeatures {
       timestamp: (map['t'] as num?)?.toInt() ?? 0,
       spectralCentroid: (map['spectralCentroid'] as num?)?.toDouble(),
       spectralFlux: (map['spectralFlux'] as num?)?.toDouble(),
+      nativeTempoBpm: (map['nativeTempoBpm'] as num?)?.toDouble(),
+      nativeTempoConf: (map['nativeTempoConf'] as num?)?.toDouble(),
+      nativeBeatPhase: (map['nativeBeatPhase'] as num?)?.toDouble(),
+      nativeIsBeat: map['nativeIsBeat'] as bool?,
+      nativeOsf: (map['nativeOsf'] as num?)?.toDouble(),
     );
   }
 

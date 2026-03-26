@@ -73,6 +73,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   VisualizerEffect? _currentEffect;
   EffectStyle? _currentStyle;
 
+  /// Recreate cached effects when their implementation changes (hot restart
+  /// is ideal; this invalidates stale instances after hot reload / schema bump).
+  static const int _kEffectCacheSchemaVersion = 4;
+  int _effectCacheSchemaApplied = 0;
+
   // Permission error state
   bool _hasPermissionError = false;
 
@@ -106,6 +111,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   bool _isConnectionLost = false;
   bool _isHostGone = false;
   int _lastPacketReceivedMs = 0; // tracks last host packet for accurate resume detection
+
+  // Security: source-allowlisting for group client mode.
+  // Set from session.hostAddress (joinAck source); only packets from this
+  // address (or from an unknown source when no address is available) are
+  // processed as syncTick / settingsSync / showPhase.
+  String? _allowedHostAddress;
+
   static const _heartbeatInterval = Duration(seconds: 3);
   static const _heartbeatTimeout = Duration(seconds: 10);
   static const _hostGoneTimeout = Duration(minutes: 2);
@@ -218,6 +230,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     super.initState();
     _guestEffectsAllowed = widget.session?.allowGuestEffects ?? false;
     _guestPhase = widget.session?.initialGuestPhase ?? 0;
+    _allowedHostAddress = widget.session?.hostAddress;
     // Cache provider references before any async work
     _audioController = ref.read(audioControllerProvider);
     _udpTransport = ref.read(udpTransportProvider);
@@ -745,6 +758,29 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   void _onUdpPacket(BinaryPacket packet) {
     if (!mounted) return;
+
+    // Security: source allowlisting for client mode.
+    // Once we have an allowed host address, reject any syncTick/settingsSync/
+    // showPhase/audienceCmd that arrives from a different source to prevent
+    // injection attacks from other devices on the same network.
+    if (widget.role == VisualizerRole.client) {
+      final src = packet.sourceAddress ?? packet.nanPeerId;
+      if (_allowedHostAddress != null && src != null && src != _allowedHostAddress) {
+        // Allow joinAck/joinReject through regardless — needed for rejoin flow.
+        if (packet.type != PacketType.joinAck &&
+            packet.type != PacketType.joinReject) {
+          return;
+        }
+      }
+      // Opportunistically learn the host address from the first syncTick if not
+      // already set (covers NAN data path where no IP was in the joinAck).
+      if (_allowedHostAddress == null &&
+          src != null &&
+          packet.type == PacketType.syncTick) {
+        _allowedHostAddress = src;
+      }
+    }
+
     if (packet.type == PacketType.syncTick) {
       _resetHeartbeatTimeout();
 
@@ -769,6 +805,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     } else if (packet.type == PacketType.joinAck &&
         widget.role == VisualizerRole.client) {
       // Host accepted our rejoin request — clear the disconnected overlay.
+      // Refresh allowed host address in case the host's IP changed (e.g. restart).
+      final rejoinSrc = packet.sourceAddress ?? packet.nanPeerId;
+      if (rejoinSrc != null) _allowedHostAddress = rejoinSrc;
       _resetHeartbeatTimeout();
     } else if (packet.type == PacketType.showPhase &&
         widget.role == VisualizerRole.client) {
@@ -1037,7 +1076,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     );
   }
 
+  void _invalidateStaleEffectCacheIfNeeded() {
+    if (_effectCacheSchemaApplied >= _kEffectCacheSchemaVersion) return;
+    for (final e in _effectCache.values) {
+      e.dispose();
+    }
+    _effectCache.clear();
+    _currentEffect = null;
+    _effectCacheSchemaApplied = _kEffectCacheSchemaVersion;
+  }
+
   void _updateActiveEffect(EffectStyle style) {
+    _invalidateStaleEffectCacheIfNeeded();
     // Analytics: fire visualization_duration for the outgoing style
     if (_analyticsLastStyle != null && _analyticsLastStyle != style) {
       final secs = DateTime.now().difference(_analyticsVizStart).inSeconds;

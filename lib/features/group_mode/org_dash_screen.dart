@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:convert' as dart_convert;
+import 'dart:io';
 import 'dart:math' show sin, cos, pi;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../app/di.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/audio_reactive_controller.dart';
+import '../org_event/org_event.dart';
+import '../org_event/org_event_repository.dart';
 import '../../common/app_colors.dart';
 import '../../common/color_palettes.dart';
 import '../../common/models.dart';
@@ -18,6 +22,7 @@ import '../../core/analytics.dart';
 import '../../core/app_info.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/binary_protocol.dart';
+import '../../core/org_session_logger.dart';
 import '../../core/supabase_service.dart';
 import '../../platform/channels/wifi_aware_channel.dart';
 import 'group_repository.dart' show PendingApproval;
@@ -28,8 +33,8 @@ import 'org_env_test.dart';
 import 'org_interaction.dart';
 
 class OrgDashScreen extends ConsumerStatefulWidget {
-  final Map<String, dynamic> event;
-  const OrgDashScreen({super.key, required this.event});
+  final OrgEvent orgEvent;
+  const OrgDashScreen({super.key, required this.orgEvent});
 
   @override
   ConsumerState<OrgDashScreen> createState() => _OrgDashScreenState();
@@ -42,6 +47,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   bool _permissionError = false;
   String _supabaseSessionId = '';
   DateTime? _hostingStartedAt;
+
+  // ── Org-event session tracking ─────────────────────────────────────────────
+  String? _orgSessionId;
+  int _peakMembers = 0;
+  final _sessionLogger = OrgSessionLogger();
 
   // ── Audio ──────────────────────────────────────────────────────────────────
   late final AudioReactiveController _audioController;
@@ -87,12 +97,55 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   Timer? _uiTimer;
 
   // ── Event ──────────────────────────────────────────────────────────────────
-  late final String _name;
-  late final String _code;
-  late final String _icon;
+  late String _name;
+  late String _code;
+  late String _icon;
+  String? _eventImagePath;
+  late final TextEditingController _eventNameController;
+  late final TextEditingController _eventDescController;
+  String _eventDescription = '';
+
+  // ── Access extras ──────────────────────────────────────────────────────────
+  bool _capacityWarning    = true;
+  int  _capacityWarningPct = 80;
+  int  _rejoinLimit        = 0;   // 0 = unlimited (legacy, not shown)
+  bool _allowRejoin        = true;
+  bool _autoKickIdle       = false;
+  int  _autoKickMinutes    = 10;
+  bool _allowGuestNickname = true;
+
+  // ── Audience extras ────────────────────────────────────────────────────────
+  late final TextEditingController _welcomeMsgController;
+  String _welcomeMessage   = '';
+  bool _showGuestCount     = true;
+  bool _guestTorchSync     = false;
+  bool _allowReactions     = true;
+  bool _vibrationOnBeat    = false;
+
+  // ── Controls extras ────────────────────────────────────────────────────────
+  double _beatSensitivity  = 0.5;
+  bool   _bpmLock          = false;
+  int    _bpmLockValue     = 128;
+  bool   _effectAutoCycle  = false;
+  int    _autoCycleBeats   = 16;
+  int    _autoCycleBeatCount = 0;
+  bool   _isBlackedOut     = false;
+  bool   _strobeMode       = false;
+  int    _strobeHz         = 4;
+  Timer? _strobeTimer;
+
+  // ── Flow extras ────────────────────────────────────────────────────────────
+  bool _autoEndEnabled     = false;
+  int  _autoEndHours       = 2;
+  bool _countdownToGuests  = true;
+  int  _fadeInSecs         = 2;
+  int  _fadeOutSecs        = 2;
+  bool _showTimerToGuests  = false;
+
 
   // ── Phase & UI ─────────────────────────────────────────────────────────────
   EventPhase _phase          = EventPhase.idle;
+  bool       _showStartScreen = false; // shown briefly when show starts
   bool       _showEndScreen  = false; // guests see ending screen (hold + end overlay)
   bool       _showSettings   = false; // settings page open
   String?    _activeGroup;            // which category is open (null = list)
@@ -126,22 +179,19 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   @override
   void initState() {
     super.initState();
-    _name     = (widget.event['name'] as String?) ?? 'Event';
-    _code     = (widget.event['code'] as String?) ?? '';
-    _icon     = (widget.event['icon'] as String?) ?? '🎉';
-    _isLocked   = widget.event['is_locked'] == true;
-    _isPublic   = widget.event['is_public'] != false;
-    _maxGuests  = (widget.event['max_guests'] as int?) ?? 100;
-    _lockPinController = TextEditingController(
-      text: (widget.event['pin'] as String?) ?? '',
-    );
+    _name = widget.orgEvent.name;
+    _code = widget.orgEvent.code;
+    _icon = widget.orgEvent.icon;
+    _eventNameController = TextEditingController(text: _name);
+    _lockPinController    = TextEditingController(text: '');
+    _eventDescController  = TextEditingController(text: '');
+    _welcomeMsgController = TextEditingController(text: '');
     _audioController = ref.read(audioControllerProvider);
-    final s = ref.read(appStateProvider).settings;
-    _effect          = s.style;
-    _palette         = s.palette;
 
     _loadPresets();
     _loadInteractions();
+    _loadSettings();
+    _loadScreenPaths();
   }
 
   // ── Scheduled countdown ────────────────────────────────────────────────────
@@ -194,7 +244,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     _interactionSub?.cancel();
     _uiTimer?.cancel();
     _countdownTimer?.cancel();
+    _strobeTimer?.cancel();
     _audioSub?.cancel();
+    _eventNameController.dispose();
+    _eventDescController.dispose();
+    _welcomeMsgController.dispose();
     _lockPinController.dispose();
     if (_isHosting) {
       if (_phase == EventPhase.live) _audioController.stop();
@@ -205,10 +259,28 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       unawaited(SupabaseService.updateAppSession(
         sessionId:   _supabaseSessionId,
         durationS:   durationS,
-        peakMembers: 0,
+        peakMembers: _peakMembers,
       ));
       unawaited(BetaTelemetryService.stopSession());
       Analytics.endSession();
+      // Save session log on unexpected dispose
+      final sessionId = _orgSessionId;
+      if (sessionId != null && _sessionLogger.isStarted) {
+        final payload = _sessionLogger.finish(peakMembersOverride: _peakMembers);
+        unawaited(OrgEventRepository.endSession(
+          sessionId,
+          peakMembers: payload.peakMembers,
+          totalJoins:  payload.totalJoins,
+        ));
+        unawaited(OrgEventRepository.saveSessionLog(
+          eventId:     widget.orgEvent.id,
+          sessionId:   sessionId,
+          peakMembers: payload.peakMembers,
+          totalJoins:  payload.totalJoins,
+          durationS:   payload.durationS,
+          logData:     payload.logData,
+        ));
+      }
     }
     super.dispose();
   }
@@ -262,6 +334,17 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       eventCode:     _code,
     ));
 
+    // ── Org-event session record + logger ─────────────────────────────────
+    _peakMembers = 0;
+    _sessionLogger.start(settingsSnapshot: {
+      'effect':  _effect.name,
+      'palette': _palette.name,
+      'locked':  _isLocked,
+      'max_guests': _maxGuests,
+      'start_mode': _startMode,
+    });
+    _orgSessionId = await OrgEventRepository.startSession(widget.orgEvent.id);
+
     _uiTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -286,7 +369,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       _onAnalyzedData, onError: (_) {}, cancelOnError: false,
     );
 
-    setState(() => _phase = EventPhase.live);
+    setState(() { _phase = EventPhase.live; _showStartScreen = true; });
+    _sessionLogger.logPhaseChange('live');
     final repo = ref.read(groupRepositoryProvider);
     repo.setShowStarted(true);
     repo.sendShowPhase(1, _holdingEffect);
@@ -301,9 +385,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     final repo = ref.read(groupRepositoryProvider);
     repo.setShowStarted(false);
     repo.sendShowPhase(0, _holdingEffect);
+    _sessionLogger.logPhaseChange('warmup');
     setState(() {
-      _phase     = EventPhase.warmup;
-      _lastAudio = null;
+      _phase            = EventPhase.warmup;
+      _showStartScreen  = false;
+      _lastAudio        = null;
     });
   }
 
@@ -333,14 +419,35 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     unawaited(BetaTelemetryService.stopSession());
     Analytics.endSession();
 
+    // ── Org-event session finalisation ────────────────────────────────────
+    final sessionId = _orgSessionId;
+    if (sessionId != null) {
+      final payload = _sessionLogger.finish(peakMembersOverride: _peakMembers);
+      unawaited(OrgEventRepository.endSession(
+        sessionId,
+        peakMembers: payload.peakMembers,
+        totalJoins:  payload.totalJoins,
+      ));
+      unawaited(OrgEventRepository.saveSessionLog(
+        eventId:     widget.orgEvent.id,
+        sessionId:   sessionId,
+        peakMembers: payload.peakMembers,
+        totalJoins:  payload.totalJoins,
+        durationS:   payload.durationS,
+        logData:     payload.logData,
+      ));
+    }
+    _orgSessionId = null;
+
     _approvalSubscription?.cancel();
     _approvalSubscription = null;
     setState(() {
-      _pendingApprovals = [];
-      _isHosting      = false;
-      _phase          = EventPhase.idle;
-      _showEndScreen  = false;
-      _lastAudio      = null;
+      _pendingApprovals  = [];
+      _isHosting         = false;
+      _phase             = EventPhase.idle;
+      _showStartScreen   = false;
+      _showEndScreen     = false;
+      _lastAudio         = null;
     });
   }
 
@@ -389,11 +496,12 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Audio frame ────────────────────────────────────────────────────────────
 
   void _onAnalyzedData(AnalyzedAudio analyzed) {
+    final effectiveBpm = _bpmLock ? _bpmLockValue.toDouble() : analyzed.bpm;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastSyncMs >= _syncIntervalMs) {
       _lastSyncMs = nowMs;
       analyzed.raw.toRawBytesInto(_syncPayloadBuf);
-      _syncPayloadFloat[0] = analyzed.bpm;
+      _syncPayloadFloat[0] = effectiveBpm;
       _syncPayloadFloat[1] = analyzed.beatPhase;
       _syncPayloadFloat[2] = analyzed.bpmConfidence;
       _syncPayloadFloat[3] = analyzed.energyLevel;
@@ -405,6 +513,15 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         payload:  _syncPayloadBuf,
       ));
     }
+    if (analyzed.isBeat && _effectAutoCycle && _isHosting) {
+      _autoCycleBeatCount++;
+      if (_autoCycleBeatCount >= _autoCycleBeats) {
+        _autoCycleBeatCount = 0;
+        final effects = EffectStyle.values;
+        _setEffect(effects[(effects.indexOf(_effect) + 1) % effects.length]);
+      }
+    }
+    _sessionLogger.sampleAudio(bpm: analyzed.bpm, isBeat: analyzed.isBeat);
     BetaTelemetryService.onAudioFrame(analyzed);
     if (mounted) setState(() => _lastAudio = analyzed);
   }
@@ -414,12 +531,14 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   void _setEffect(EffectStyle style) {
     setState(() => _effect = style);
     ref.read(appStateProvider.notifier).setStyle(style);
+    _saveControlsSettings();
     if (_isHosting) _sendSettingsSync();
   }
 
   void _setPalette(ColorPalette palette) {
     setState(() => _palette = palette);
     ref.read(appStateProvider.notifier).setPalette(palette);
+    _saveControlsSettings();
     if (_isHosting) _sendSettingsSync();
   }
 
@@ -510,10 +629,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     );
   }
 
+
   void _showShareSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -523,28 +643,312 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     );
   }
 
+  // ── Reset event code ────────────────────────────────────────────────────────
+
+  Future<void> _resetEventCode() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Reset join code?'),
+        content: const Text(
+          'This generates a new 6-character code and QR.\n\n'
+          'Guests with the old code or QR will no longer be able to join.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD94040)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset code'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final newCode = await OrgEventRepository.resetEventCode(widget.orgEvent.id);
+      if (mounted) setState(() => _code = newCode);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to reset code. Check your connection.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  // ── Event image ─────────────────────────────────────────────────────────────
+
+  Future<void> _pickEventImage() async {
+    final XFile? file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 90,
+      maxWidth: 1080,
+    );
+    if (file == null || !mounted) return;
+    setState(() => _eventImagePath = file.path);
+    await OrgEventRepository.saveScreenPath(
+        widget.orgEvent.id, 'event_icon', file.path);
+  }
+
+  // ── Blackout ────────────────────────────────────────────────────────────────
+
+  void _toggleBlackout() {
+    setState(() => _isBlackedOut = !_isBlackedOut);
+    _sendAudienceCmd({'t': 'blackout', 'on': _isBlackedOut});
+    HapticFeedback.heavyImpact();
+  }
+
+  // ── Strobe ──────────────────────────────────────────────────────────────────
+
+  void _startStrobeTimer() {
+    _strobeTimer?.cancel();
+    _strobeTimer = Timer.periodic(
+      Duration(milliseconds: (1000 / _strobeHz).round()),
+      (_) => _sendManualBeat(),
+    );
+  }
+
+  void _stopStrobeTimer() {
+    _strobeTimer?.cancel();
+    _strobeTimer = null;
+  }
+
   // ── Presets ────────────────────────────────────────────────────────────────
 
   Future<void> _loadPresets() async {
-    final loaded = await OrgPresetStore.load();
+    final loaded = await OrgPresetStore.load(widget.orgEvent.id);
     if (mounted) setState(() => _presets = loaded);
   }
 
   Future<void> _loadInteractions() async {
-    final loaded = await AudienceInteractionStore.load();
+    final loaded = await AudienceInteractionStore.load(widget.orgEvent.id);
     if (mounted) setState(() => _savedInteractions = loaded);
+  }
+
+  Future<void> _loadSettings() async {
+    final results = await Future.wait([
+      OrgEventRepository.loadSettings(widget.orgEvent.id, 'access'),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, 'flow'),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, 'audience'),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, 'controls'),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, 'event'),
+    ]);
+    final access   = results[0];
+    final flow     = results[1];
+    final audience = results[2];
+    final controls = results[3];
+    final eventExt = results[4];
+    if (!mounted) return;
+    setState(() {
+      if (access != null) {
+        _isPublic            = access['is_public']            as bool? ?? true;
+        _isLocked            = access['is_locked']            as bool? ?? false;
+        _maxGuests           = access['max_guests']           as int?  ?? 100;
+        _allowLateJoin       = access['allow_late_join']      as bool? ?? true;
+        _allowCodeJoin       = access['allow_code_join']      as bool? ?? true;
+        _requireApproval     = access['require_approval']     as bool? ?? false;
+        _capacityWarning     = access['capacity_warning']     as bool? ?? true;
+        _capacityWarningPct  = access['capacity_warning_pct'] as int?  ?? 80;
+        _rejoinLimit         = access['rejoin_limit']         as int?  ?? 0;
+        _allowRejoin         = access['allow_rejoin']         as bool? ?? true;
+        _autoKickIdle        = access['auto_kick_idle']       as bool? ?? false;
+        _autoKickMinutes     = access['auto_kick_minutes']    as int?  ?? 10;
+        _allowGuestNickname  = access['allow_guest_nickname'] as bool? ?? true;
+        _lockPinController.text = access['pin'] as String? ?? '';
+      }
+      if (flow != null) {
+        _startMode         = flow['start_mode']          as int?  ?? 0;
+        _autoEndEnabled    = flow['auto_end_enabled']    as bool? ?? false;
+        _autoEndHours      = flow['auto_end_hours']      as int?  ?? 2;
+        _countdownToGuests = flow['countdown_to_guests'] as bool? ?? true;
+        _fadeInSecs        = flow['fade_in_secs']        as int?  ?? 2;
+        _fadeOutSecs       = flow['fade_out_secs']       as int?  ?? 2;
+        _showTimerToGuests = flow['show_timer_to_guests'] as bool? ?? false;
+        final timeStr = flow['scheduled_time'] as String?;
+        if (timeStr != null) {
+          final parts = timeStr.split(':');
+          _scheduledTime = TimeOfDay(
+            hour:   int.parse(parts[0]),
+            minute: int.parse(parts[1]),
+          );
+        }
+      }
+      if (audience != null) {
+        _allowGuestEffects = audience['allow_guest_effects'] as bool? ?? false;
+        _flashWarning      = audience['flash_warning']       as bool? ?? true;
+        _showGuestCount    = audience['show_guest_count']    as bool? ?? true;
+        _guestTorchSync    = audience['guest_torch_sync']    as bool? ?? false;
+        _allowReactions    = audience['allow_reactions']     as bool? ?? true;
+        _vibrationOnBeat   = audience['vibration_on_beat']   as bool? ?? false;
+        final wm = audience['welcome_message'] as String? ?? '';
+        _welcomeMessage = wm;
+        _welcomeMsgController.text = wm;
+      }
+      if (controls != null) {
+        _manualBeatMode   = controls['manual_beat_mode']  as bool?   ?? false;
+        _showLiveStats    = controls['show_live_stats']   as bool?   ?? false;
+        _beatSensitivity  = (controls['beat_sensitivity'] as num?)?.toDouble() ?? 0.5;
+        _bpmLock          = controls['bpm_lock']          as bool?   ?? false;
+        _bpmLockValue     = controls['bpm_lock_value']    as int?    ?? 128;
+        _effectAutoCycle  = controls['effect_auto_cycle'] as bool?   ?? false;
+        _autoCycleBeats   = controls['auto_cycle_beats']  as int?    ?? 16;
+        _strobeMode       = controls['strobe_mode']       as bool?   ?? false;
+        _strobeHz         = controls['strobe_hz']         as int?    ?? 4;
+        final effName = controls['effect'] as String?;
+        if (effName != null) {
+          final eff = EffectStyle.values.where((e) => e.name == effName).firstOrNull;
+          if (eff != null) {
+            _effect = eff;
+            ref.read(appStateProvider.notifier).setStyle(eff);
+          }
+        }
+        final palName = controls['palette'] as String?;
+        if (palName != null) {
+          final pal = ColorPalette.values.where((p) => p.name == palName).firstOrNull;
+          if (pal != null) {
+            _palette = pal;
+            ref.read(appStateProvider.notifier).setPalette(pal);
+          }
+        }
+      }
+      if (eventExt != null) {
+        _eventDescription = eventExt['description'] as String? ?? '';
+        _eventDescController.text = _eventDescription;
+      }
+    });
+  }
+
+  Future<void> _loadScreenPaths() async {
+    final paths = await OrgEventRepository.loadScreenPaths(widget.orgEvent.id);
+    if (!mounted) return;
+    setState(() {
+      _startScreenImage = paths['start'];
+      _holdScreenImage  = paths['hold'];
+      _endScreenImage   = paths['end'];
+      _eventImagePath   = paths['event_icon'];
+    });
+  }
+
+  void _saveEventExtras() {
+    setState(() => _eventDescription = _eventDescController.text.trim());
+    OrgEventRepository.saveSettings(widget.orgEvent.id, 'event', {
+      'description': _eventDescController.text.trim(),
+    });
+  }
+
+  void _saveAccessSettings() {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, 'access', {
+      'is_public':            _isPublic,
+      'is_locked':            _isLocked,
+      'pin':                  _lockPinController.text,
+      'max_guests':           _maxGuests,
+      'allow_late_join':      _allowLateJoin,
+      'allow_code_join':      _allowCodeJoin,
+      'require_approval':     _requireApproval,
+      'capacity_warning':     _capacityWarning,
+      'capacity_warning_pct': _capacityWarningPct,
+      'rejoin_limit':         _rejoinLimit,
+      'allow_rejoin':         _allowRejoin,
+      'auto_kick_idle':       _autoKickIdle,
+      'auto_kick_minutes':    _autoKickMinutes,
+      'allow_guest_nickname': _allowGuestNickname,
+    });
+  }
+
+  void _saveFlowSettings() {
+    final t = _scheduledTime;
+    OrgEventRepository.saveSettings(widget.orgEvent.id, 'flow', {
+      'start_mode':          _startMode,
+      'auto_end_enabled':    _autoEndEnabled,
+      'auto_end_hours':      _autoEndHours,
+      'countdown_to_guests': _countdownToGuests,
+      'fade_in_secs':        _fadeInSecs,
+      'fade_out_secs':       _fadeOutSecs,
+      'show_timer_to_guests': _showTimerToGuests,
+      if (t != null)
+        'scheduled_time':
+            '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}',
+    });
+  }
+
+  void _saveAudienceSettings() {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, 'audience', {
+      'allow_guest_effects': _allowGuestEffects,
+      'flash_warning':       _flashWarning,
+      'show_guest_count':    _showGuestCount,
+      'guest_torch_sync':    _guestTorchSync,
+      'allow_reactions':     _allowReactions,
+      'vibration_on_beat':   _vibrationOnBeat,
+      'welcome_message':     _welcomeMsgController.text.trim(),
+    });
+  }
+
+  void _saveControlsSettings() {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, 'controls', {
+      'manual_beat_mode':  _manualBeatMode,
+      'show_live_stats':   _showLiveStats,
+      'beat_sensitivity':  _beatSensitivity,
+      'bpm_lock':          _bpmLock,
+      'bpm_lock_value':    _bpmLockValue,
+      'effect_auto_cycle': _effectAutoCycle,
+      'auto_cycle_beats':  _autoCycleBeats,
+      'strobe_mode':       _strobeMode,
+      'strobe_hz':         _strobeHz,
+      'effect':            _effect.name,
+      'palette':           _palette.name,
+    });
+  }
+
+  Future<void> _saveEventName() async {
+    final name = _eventNameController.text.trim();
+    if (name.isEmpty || name == _name) return;
+    try {
+      await OrgEventRepository.updateEvent(
+        widget.orgEvent.id,
+        name: name,
+        icon: _icon,
+      );
+      if (mounted) setState(() => _name = name);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to save name. Check your connection.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _saveInteraction(AudienceInteraction item) async {
     final updated = [..._savedInteractions, item];
     setState(() => _savedInteractions = updated);
-    await AudienceInteractionStore.save(updated);
+    await AudienceInteractionStore.save(widget.orgEvent.id, updated);
   }
 
   Future<void> _deleteInteraction(String id) async {
     final updated = _savedInteractions.where((i) => i.id != id).toList();
     setState(() => _savedInteractions = updated);
-    await AudienceInteractionStore.save(updated);
+    await AudienceInteractionStore.save(widget.orgEvent.id, updated);
+  }
+
+  Future<void> _togglePinInteraction(String id) async {
+    final updated = _savedInteractions
+        .map((i) => i.id == id ? i.copyWith(pinned: !i.pinned) : i)
+        .toList();
+    setState(() => _savedInteractions = updated);
+    await AudienceInteractionStore.save(widget.orgEvent.id, updated);
   }
 
   void _sendAudienceCmd(Map<String, dynamic> payload) {
@@ -613,7 +1017,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     );
     final updated = [..._presets, preset];
     setState(() => _presets = updated);
-    await OrgPresetStore.save(updated);
+    await OrgPresetStore.save(widget.orgEvent.id, updated);
   }
 
   Future<void> _updatePreset(OrgPreset updated) async {
@@ -622,20 +1026,33 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     final list = List<OrgPreset>.from(_presets);
     list[idx] = updated;
     setState(() => _presets = list);
-    await OrgPresetStore.save(list);
+    await OrgPresetStore.save(widget.orgEvent.id, list);
   }
 
   Future<void> _deletePreset(String id) async {
     final updated = _presets.where((p) => p.id != id).toList();
     setState(() => _presets = updated);
-    await OrgPresetStore.save(updated);
+    await OrgPresetStore.save(widget.orgEvent.id, updated);
   }
 
   Future<void> _togglePinPreset(String id) async {
+    final preset = _presets.firstWhere((p) => p.id == id);
+    if (!preset.pinned && _presets.where((p) => p.pinned).length >= 8) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Maximum 8 pinned presets. Unpin one first.'),
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
     final list = _presets.map((p) =>
         p.id == id ? p.copyWith(pinned: !p.pinned) : p).toList();
     setState(() => _presets = list);
-    await OrgPresetStore.save(list);
+    await OrgPresetStore.save(widget.orgEvent.id, list);
   }
 
   // ── Dialogs & sheets ───────────────────────────────────────────────────────
@@ -862,6 +1279,23 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Track member count changes for session logging
+    ref.listen<GroupState>(groupControllerProvider, (prev, next) {
+      if (!_isHosting || !_sessionLogger.isStarted) return;
+      final prevCount = prev?.memberCount ?? 0;
+      final nextCount = next.memberCount;
+      if (nextCount == prevCount) return;
+      if (nextCount > prevCount) {
+        _sessionLogger.logGuestJoin(nextCount);
+      } else {
+        _sessionLogger.logGuestLeave(nextCount);
+      }
+      final guestCount = (nextCount - 1).clamp(0, 99999);
+      if (guestCount > _peakMembers) {
+        setState(() => _peakMembers = guestCount);
+      }
+    });
+
     final groupState  = ref.watch(groupControllerProvider);
     final memberCount = groupState.memberCount;
     final guests      = (memberCount - 1).clamp(0, 9999);
@@ -1016,6 +1450,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
     final String settingsTitle = _activeGroup != null
         ? const {
+            'event':    'Event',
             'show':     'Show',
             'flow':     'Flow',
             'controls': 'Controls',
@@ -1123,8 +1558,31 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   effect:    _holdingEffect,
                   eventName: _name,
                 ),
-              // Overlay label: "Hold screen" or "Ending screen"
-              if ((isWarmup || _showEndScreen) && _isHosting)
+              // Starting screen overlay (briefly shown when show begins)
+              if (isLive && _showStartScreen)
+                Container(
+                  color: Colors.black.withValues(alpha: 0.72),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_circle_fill_rounded,
+                            size: context.dp(32), color: Colors.white54),
+                        SizedBox(height: context.dp(8)),
+                        Text(
+                          'Starting screen',
+                          style: TextStyle(
+                            fontSize:   context.sp(14),
+                            fontWeight: FontWeight.w600,
+                            color:      Colors.white.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              // Overlay label chip
+              if ((isWarmup || _showEndScreen || (isLive && _showStartScreen)) && _isHosting)
                 Positioned(
                   top: context.dp(10),
                   left: context.dp(12),
@@ -1136,7 +1594,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      _showEndScreen ? 'Ending screen' : 'Intermission',
+                      _showEndScreen
+                          ? 'Ending screen'
+                          : _showStartScreen
+                              ? 'Starting screen'
+                              : 'Intermission',
                       style: TextStyle(
                         fontSize:   context.sp(11),
                         fontWeight: FontWeight.w600,
@@ -1252,7 +1714,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                           setState(() => _showEndScreen = false);
                           unawaited(_startVisualization());
                         }
-                      : null,
+                      : _isHosting && _phase == EventPhase.live && _showStartScreen
+                          ? () => setState(() => _showStartScreen = false)
+                          : null,
                 ),
               ),
               SizedBox(width: context.dp(6)),
@@ -1291,6 +1755,53 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             ],
           ),
 
+          // ── Blackout ─────────────────────────────────────────────────
+          if (_isHosting) ...[
+            SizedBox(height: context.dp(10)),
+            GestureDetector(
+              onTap: _toggleBlackout,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: double.infinity,
+                padding: EdgeInsets.symmetric(vertical: context.dp(11)),
+                decoration: BoxDecoration(
+                  color: _isBlackedOut
+                      ? const Color(0xFF111111)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(context.dp(10)),
+                  border: Border.all(
+                    color: _isBlackedOut
+                        ? const Color(0xFF333333)
+                        : const Color(0xFFDDD8D0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _isBlackedOut
+                          ? Icons.visibility_off_rounded
+                          : Icons.dark_mode_rounded,
+                      size: context.dp(16),
+                      color: _isBlackedOut ? Colors.white : AppColors.textPrimary,
+                    ),
+                    SizedBox(width: context.dp(8)),
+                    Text(
+                      _isBlackedOut
+                          ? 'Blackout active — tap to restore'
+                          : 'Blackout',
+                      style: TextStyle(
+                        fontSize:   context.sp(13),
+                        fontWeight: FontWeight.w600,
+                        color: _isBlackedOut ? Colors.white : AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
           // ── Color presets ────────────────────────────────────────────────
           if (shown.isNotEmpty) ...[
             SizedBox(height: context.dp(12)),
@@ -1314,7 +1825,112 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               },
             ),
           ],
+
+          // ── Interactions quick bar ────────────────────────────────────────
+          Builder(builder: (_) {
+            final pinned = _savedInteractions.where((i) => i.pinned).toList();
+            if (pinned.isEmpty) return const SizedBox.shrink();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(height: context.dp(12)),
+                barLabel('Interactions'),
+                SizedBox(height: context.dp(6)),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount:   3,
+                    crossAxisSpacing: context.dp(6),
+                    mainAxisSpacing:  context.dp(6),
+                    childAspectRatio: 2.4,
+                  ),
+                  itemCount: pinned.length.clamp(0, 6),
+                  itemBuilder: (_, i) {
+                    final item = pinned[i];
+                    final isActivePoll = item.type == AudienceInteractionType.poll
+                        && item.id == _activePollId;
+                    return _buildInteractionCard(item, isActivePoll, accent,
+                        enabled: _isHosting);
+                  },
+                ),
+              ],
+            );
+          }),
+
+          // ── Manual beat button ────────────────────────────────────────────
+          if (_isHosting && _manualBeatMode) ...[
+            SizedBox(height: context.dp(12)),
+            barLabel('Beat'),
+            SizedBox(height: context.dp(6)),
+            _ManualBeatButton(
+              onBeat: () {
+                HapticFeedback.mediumImpact();
+                _sendManualBeat();
+              },
+              accent: accent,
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildInteractionCard(
+      AudienceInteraction item, bool isActive, Color accent,
+      {bool enabled = true}) {
+    final iconColor = isActive ? accent : enabled ? AppColors.textSecondary : AppColors.textHint;
+    final textColor = isActive ? accent : enabled ? AppColors.textPrimary  : AppColors.textHint;
+    final label = item.type == AudienceInteractionType.message
+        ? (item.body.isEmpty  ? 'Message' : item.body)
+        : (item.title.isEmpty ? item.type.name : item.title);
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: GestureDetector(
+        onTap: enabled ? () => _quickSendInteraction(accent, item) : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: EdgeInsets.symmetric(
+              horizontal: context.dp(10), vertical: context.dp(8)),
+          decoration: BoxDecoration(
+            color: isActive ? accent.withValues(alpha: 0.08) : Colors.white,
+            borderRadius: BorderRadius.circular(context.dp(10)),
+            border: Border.all(
+              color: isActive ? accent : const Color(0xFFDDD8D0),
+              width: isActive ? 1.8 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width:  context.dp(28),
+                height: context.dp(28),
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? accent.withValues(alpha: 0.15)
+                      : const Color(0xFFF0EDE8),
+                  borderRadius: BorderRadius.circular(context.dp(7)),
+                ),
+                child: Icon(_interactionIcon(item.type),
+                    size: context.dp(15), color: iconColor),
+              ),
+              SizedBox(width: context.dp(8)),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize:   context.sp(11),
+                    fontWeight: FontWeight.w600,
+                    color:      textColor,
+                    height:     1.2,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1696,20 +2312,23 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   Widget _buildSettingGroups(Color accent, GroupState groupState, int guests) {
     final groups = [
+      (key: 'event',    icon: Icons.event_note_rounded,      title: 'Event',
+       subtitle: 'Name, icon & general info',
+       content: _buildEventContent(accent)),
       (key: 'show',     icon: Icons.auto_awesome_rounded,    title: 'Show',
-       subtitle: 'Light effect & presets',
+       subtitle: 'Saved light effect presets',
        content: _buildShowContent(accent)),
       (key: 'flow',     icon: Icons.timeline_rounded,        title: 'Flow',
        subtitle: 'Event timing & screens',
        content: _buildFlowContent(accent)),
       (key: 'controls', icon: Icons.tune_rounded,            title: 'Controls',
-       subtitle: 'Beat detection & manual mode',
+       subtitle: 'Show mode & audience interactions',
        content: _buildBeatContent(accent)),
       (key: 'audience', icon: Icons.people_rounded,          title: 'Audience',
        subtitle: 'Guest permissions & warnings',
        content: _buildAudienceContent(accent)),
       (key: 'access',   icon: Icons.key_rounded,             title: 'Access',
-       subtitle: 'Visibility, PIN & guest limit',
+       subtitle: 'Visibility & entry rules',
        content: _buildAccessContent(accent)),
       (key: 'status',   icon: Icons.monitor_heart_outlined,  title: 'Status',
        subtitle: 'Live event diagnostics',
@@ -1804,12 +2423,12 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.symmetric(
-                horizontal: context.dp(16), vertical: context.dp(13)),
+                horizontal: context.dp(16), vertical: context.dp(11)),
             child: Row(
               children: [
                 Container(
-                  width:  context.dp(34),
-                  height: context.dp(34),
+                  width:  context.dp(32),
+                  height: context.dp(32),
                   decoration: BoxDecoration(
                     color:        accent.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(context.dp(9)),
@@ -1869,7 +2488,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   /// Section label — small bold heading above a settings group.
   Widget _sectionLabel(String text) => Padding(
     padding: EdgeInsets.fromLTRB(
-        context.dp(4), context.dp(20), 0, context.dp(8)),
+        context.dp(4), context.dp(14), 0, context.dp(6)),
     child: Text(
       text,
       style: TextStyle(
@@ -1878,6 +2497,27 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         letterSpacing: 0.7,
         color:       AppColors.textSecondary,
       ),
+    ),
+  );
+
+  Widget _sectionLabelWithAction(String text, Widget action) => Padding(
+    padding: EdgeInsets.fromLTRB(
+        context.dp(4), context.dp(14), context.dp(4), context.dp(6)),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          text,
+          style: TextStyle(
+            fontSize:    context.sp(11),
+            fontWeight:  FontWeight.w700,
+            letterSpacing: 0.7,
+            color:       AppColors.textSecondary,
+          ),
+        ),
+        action,
+      ],
     ),
   );
 
@@ -1891,6 +2531,265 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     child: child,
   );
 
+  // ── Event content ──────────────────────────────────────────────────────────
+
+  Widget _buildEventContent(Color accent) {
+    final nameChanged = _eventNameController.text.trim() != _name &&
+        _eventNameController.text.trim().isNotEmpty;
+    final descChanged = _eventDescController.text.trim() != _eventDescription;
+
+    InputDecoration fieldDeco(String hint) => InputDecoration(
+          hintText: hint,
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: EdgeInsets.symmetric(
+              horizontal: context.dp(14), vertical: context.dp(13)),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(context.dp(12)),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(context.dp(12)),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(context.dp(12)),
+            borderSide: BorderSide(color: accent, width: 1.5),
+          ),
+        );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // ── Identity: image + name ───────────────────────────────────────────
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Event image placeholder
+            GestureDetector(
+              onTap: _pickEventImage,
+              child: Container(
+                width:  context.dp(48),
+                height: context.dp(48),
+                decoration: BoxDecoration(
+                  color:        const Color(0xFFF0EDEA),
+                  borderRadius: BorderRadius.circular(context.dp(10)),
+                  border:       Border.all(color: AppColors.border),
+                ),
+                child: _eventImagePath != null
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(context.dp(10)),
+                        child: Image.file(
+                          File(_eventImagePath!),
+                          fit:    BoxFit.cover,
+                          width:  context.dp(48),
+                          height: context.dp(48),
+                        ),
+                      )
+                    : Center(
+                        child: Icon(Icons.add_a_photo_rounded,
+                            size: context.dp(18), color: AppColors.textHint),
+                      ),
+              ),
+            ),
+            SizedBox(width: context.dp(12)),
+            // Name field
+            Expanded(
+              child: TextField(
+                controller: _eventNameController,
+                textCapitalization: TextCapitalization.words,
+                maxLength: 40,
+                buildCounter: (_, {required currentLength,
+                    required isFocused, maxLength}) => null,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _saveEventName(),
+                style: TextStyle(
+                    fontSize: context.sp(14), color: AppColors.textPrimary),
+                decoration: fieldDeco('Event name'),
+              ),
+            ),
+          ],
+        ),
+        if (nameChanged) ...[
+          SizedBox(height: context.dp(8)),
+          SizedBox(
+            width: double.infinity,
+            height: context.dp(44),
+            child: FilledButton(
+              onPressed: _saveEventName,
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(context.dp(10))),
+              ),
+              child: Text('Save name',
+                  style: TextStyle(
+                      fontSize:   context.sp(14),
+                      fontWeight: FontWeight.w600)),
+            ),
+          ),
+        ],
+
+        // ── Description ─────────────────────────────────────────────────────
+        _sectionLabel('DESCRIPTION'),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _eventDescController,
+              maxLength: 120,
+              maxLines: 2,
+              minLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              buildCounter: (_, {required currentLength,
+                  required isFocused, maxLength}) => null,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _saveEventExtras(),
+              style: TextStyle(fontSize: context.sp(14), color: AppColors.textPrimary),
+              decoration: fieldDeco('Short tagline shown to guests when they join'),
+            ),
+            if (descChanged) ...[
+              SizedBox(height: context.dp(8)),
+              SizedBox(
+                width:  double.infinity,
+                height: context.dp(44),
+                child: FilledButton(
+                  onPressed: _saveEventExtras,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(context.dp(10))),
+                  ),
+                  child: Text('Save description',
+                      style: TextStyle(
+                          fontSize: context.sp(14), fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
+          ],
+        ),
+
+        // ── Info ────────────────────────────────────────────────────────────
+        _sectionLabel('INFO'),
+        _settingsGroup(Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Join code
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: _code));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Code copied to clipboard'),
+                      behavior: SnackBarBehavior.floating,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      context.dp(16), context.dp(12), context.dp(16), context.dp(12)),
+                  child: Row(
+                    children: [
+                      Icon(Icons.tag_rounded,
+                          size: context.dp(18), color: AppColors.textSecondary),
+                      SizedBox(width: context.dp(10)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Join code',
+                                style: TextStyle(
+                                  fontSize:   context.sp(13),
+                                  fontWeight: FontWeight.w500,
+                                  color:      AppColors.textPrimary,
+                                )),
+                            Text('Tap to copy',
+                                style: TextStyle(
+                                  fontSize: context.sp(11),
+                                  color:    AppColors.textSecondary,
+                                )),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: context.dp(10), vertical: context.dp(5)),
+                        decoration: BoxDecoration(
+                          color:        accent.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(context.dp(8)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_code,
+                                style: TextStyle(
+                                  fontSize:      context.sp(13),
+                                  fontWeight:    FontWeight.w700,
+                                  letterSpacing: 2.0,
+                                  color:         accent,
+                                )),
+                            SizedBox(width: context.dp(6)),
+                            Icon(Icons.copy_rounded,
+                                size: context.dp(12), color: accent),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Reset code
+            const Divider(height: 1, color: AppColors.border),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+                onTap: _resetEventCode,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      context.dp(16), context.dp(12), context.dp(16), context.dp(12)),
+                  child: Row(
+                    children: [
+                      Icon(Icons.refresh_rounded,
+                          size: context.dp(18), color: const Color(0xFFD94040)),
+                      SizedBox(width: context.dp(10)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Reset join code',
+                                style: TextStyle(
+                                  fontSize:   context.sp(13),
+                                  fontWeight: FontWeight.w500,
+                                  color:      const Color(0xFFD94040),
+                                )),
+                            Text('Generates a new code and QR',
+                                style: TextStyle(
+                                    fontSize: context.sp(11),
+                                    color:    AppColors.textSecondary)),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          size: context.dp(18), color: AppColors.textHint),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        )),
+      ],
+    );
+  }
+
   Widget _buildAccessContent(Color accent) {
     final isLive = _phase == EventPhase.live;
     return Opacity(
@@ -1901,25 +2800,16 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _sectionLabel('ROOM'),
-            _settingsGroup(Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _ToggleRow(
-                  icon: Icons.public_rounded, title: 'Public event',
-                  subtitle: 'Visible in public event list',
-                  value: _isPublic,
-                  onChanged: (v) => setState(() => _isPublic = v), accent: accent,
-                ),
-                const Divider(height: 1, color: AppColors.border),
-                _StepperRow(
-                  icon: Icons.people_outline_rounded, title: 'Max guests',
-                  subtitle: 'Limit how many can join',
-                  value: _maxGuests, min: 10, max: 500, step: 10,
-                  onChanged: (v) => setState(() => _maxGuests = v), accent: accent,
-                ),
-              ],
+            // ── Visibility ─────────────────────────────────────────────────
+            _sectionLabel('VISIBILITY'),
+            _settingsGroup(_ToggleRow(
+              icon: Icons.public_rounded, title: 'Public event',
+              subtitle: 'Visible in public event list',
+              value: _isPublic,
+              onChanged: (v) { setState(() => _isPublic = v); _saveAccessSettings(); }, accent: accent,
             )),
+
+            // ── Entry ──────────────────────────────────────────────────────
             _sectionLabel('ENTRY'),
             _settingsGroup(Column(
               mainAxisSize: MainAxisSize.min,
@@ -1928,30 +2818,31 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   icon: Icons.lock_outline_rounded, title: 'Lock event',
                   subtitle: 'Require PIN to join',
                   value: _isLocked,
-                  onChanged: (v) => setState(() => _isLocked = v), accent: accent,
+                  onChanged: (v) { setState(() => _isLocked = v); _saveAccessSettings(); }, accent: accent,
                 ),
                 if (_isLocked) ...[
                   const Divider(height: 1, color: AppColors.border),
                   Padding(
                     padding: EdgeInsets.fromLTRB(
-                        context.dp(16), context.dp(10),
+                        context.dp(16), context.dp(12),
                         context.dp(16), context.dp(12)),
                     child: TextField(
                       controller: _lockPinController,
                       keyboardType: TextInputType.number,
                       maxLength: 8,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) => _saveAccessSettings(),
                       decoration: InputDecoration(
                         labelText: 'PIN',
                         prefixIcon: Icon(Icons.pin_outlined, size: context.dp(18)),
                         counterText: '',
                         isDense: true,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(context.dp(12)),
                           borderSide: const BorderSide(color: AppColors.border),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(context.dp(12)),
                           borderSide: const BorderSide(color: AppColors.border),
                         ),
                         contentPadding: EdgeInsets.symmetric(
@@ -1962,25 +2853,41 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 ],
                 const Divider(height: 1, color: AppColors.border),
                 _ToggleRow(
-                  icon: Icons.login_rounded, title: 'Late join',
-                  subtitle: 'Allow joining after show starts',
-                  value: _allowLateJoin,
-                  onChanged: (v) => setState(() => _allowLateJoin = v), accent: accent,
-                ),
-                const Divider(height: 1, color: AppColors.border),
-                _ToggleRow(
                   icon: Icons.qr_code_rounded, title: 'QR code only',
                   subtitle: 'Disable text-code join — QR scan required',
                   value: !_allowCodeJoin,
-                  onChanged: (v) => setState(() => _allowCodeJoin = !v), accent: accent,
+                  onChanged: (v) { setState(() => _allowCodeJoin = !v); _saveAccessSettings(); }, accent: accent,
+                ),
+              ],
+            )),
+
+            // ── Rules ──────────────────────────────────────────────────────
+            _sectionLabel('RULES'),
+            _settingsGroup(Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ToggleRow(
+                  icon: Icons.replay_rounded, title: 'Allow re-join',
+                  subtitle: 'Guests can rejoin after leaving',
+                  value: _allowRejoin,
+                  onChanged: (v) { setState(() => _allowRejoin = v); _saveAccessSettings(); }, accent: accent,
                 ),
                 const Divider(height: 1, color: AppColors.border),
                 _ToggleRow(
-                  icon: Icons.how_to_reg_rounded, title: 'Approve guests',
-                  subtitle: 'Manually approve each join request',
-                  value: _requireApproval,
-                  onChanged: (v) => setState(() => _requireApproval = v), accent: accent,
+                  icon: Icons.timer_off_rounded, title: 'Auto-kick idle',
+                  subtitle: 'Remove guests inactive for $_autoKickMinutes min',
+                  value: _autoKickIdle,
+                  onChanged: (v) { setState(() => _autoKickIdle = v); _saveAccessSettings(); }, accent: accent,
                 ),
+                if (_autoKickIdle) ...[
+                  const Divider(height: 1, color: AppColors.border),
+                  _StepperRow(
+                    icon: Icons.hourglass_bottom_rounded, title: 'Idle timeout',
+                    subtitle: 'Minutes before an inactive guest is removed',
+                    value: _autoKickMinutes, min: 2, max: 30, step: 1,
+                    onChanged: (v) { setState(() => _autoKickMinutes = v); _saveAccessSettings(); }, accent: accent,
+                  ),
+                ],
               ],
             )),
           ],
@@ -1994,151 +2901,174 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('EXPERIENCE'),
-        _settingsGroup(_ToggleRow(
-          icon: Icons.people_alt_outlined, title: 'Guest effects',
-          subtitle: 'Guests choose their own effect',
-          value: _allowGuestEffects,
-          onChanged: (v) {
-            setState(() => _allowGuestEffects = v);
-            if (_isHosting) _sendSettingsSync();
-          },
-          accent: accent,
+        // ── Joining ──────────────────────────────────────────────────────────
+        _sectionLabel('JOINING'),
+        _settingsGroup(Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ToggleRow(
+              icon: Icons.how_to_reg_rounded, title: 'Approve guests',
+              subtitle: 'Manually confirm every join request before they enter',
+              value: _requireApproval,
+              onChanged: (v) { setState(() => _requireApproval = v); _saveAccessSettings(); },
+              accent: accent,
+            ),
+            const Divider(height: 1, color: AppColors.border),
+            _ToggleRow(
+              icon: Icons.login_rounded, title: 'Late join',
+              subtitle: 'Allow guests to join after the show has started',
+              value: _allowLateJoin,
+              onChanged: (v) { setState(() => _allowLateJoin = v); _saveAccessSettings(); },
+              accent: accent,
+            ),
+          ],
         )),
+
+        // ── Permissions ──────────────────────────────────────────────────────
+        _sectionLabel('PERMISSIONS'),
+        _settingsGroup(Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ToggleRow(
+              icon: Icons.emoji_emotions_outlined, title: 'Guest reactions',
+              subtitle: 'Guests can send emoji reactions visible to the host',
+              value: _allowReactions,
+              onChanged: (v) { setState(() => _allowReactions = v); _saveAudienceSettings(); },
+              accent: accent,
+            ),
+            const Divider(height: 1, color: AppColors.border),
+            _ToggleRow(
+              icon: Icons.people_alt_outlined, title: 'Guest effects',
+              subtitle: 'Guests can choose their own light effect',
+              value: _allowGuestEffects,
+              onChanged: (v) {
+                setState(() => _allowGuestEffects = v);
+                _saveAudienceSettings();
+                if (_isHosting) _sendSettingsSync();
+              },
+              accent: accent,
+            ),
+          ],
+        )),
+
+        // ── Capacity ─────────────────────────────────────────────────────────
+        _sectionLabel('CAPACITY'),
+        _settingsGroup(Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _StepperRow(
+              icon: Icons.people_outline_rounded, title: 'Max guests',
+              subtitle: 'Limit how many guests can join',
+              value: _maxGuests, min: 10, max: 500, step: 10,
+              onChanged: (v) { setState(() => _maxGuests = v); _saveAccessSettings(); }, accent: accent,
+            ),
+            const Divider(height: 1, color: AppColors.border),
+            _ToggleRow(
+              icon: Icons.notifications_active_outlined, title: 'Capacity warning',
+              subtitle: 'Notify when the room is getting full',
+              value: _capacityWarning,
+              onChanged: (v) { setState(() => _capacityWarning = v); _saveAccessSettings(); }, accent: accent,
+            ),
+          ],
+        )),
+
+        // ── Safety ───────────────────────────────────────────────────────────
         _sectionLabel('SAFETY'),
         _settingsGroup(_ToggleRow(
           icon: Icons.warning_amber_rounded, title: 'Flash warning',
-          subtitle: 'Guests see photosensitivity notice',
+          subtitle: 'Show photosensitivity notice to guests on join',
           value: _flashWarning,
-          onChanged: (v) => setState(() => _flashWarning = v),
+          onChanged: (v) { setState(() => _flashWarning = v); _saveAudienceSettings(); },
           accent: accent,
         )),
-
-        // ── Audience Interactions ─────────────────────────────────────────
-        _sectionLabel('INTERACTIONS'),
-        _buildInteractionsSection(accent),
       ],
     );
   }
 
   Widget _buildInteractionsSection(Color accent) {
-    // ignore: unused_element — reserved for future filtered chip display
-    Widget typeChip(AudienceInteractionType t, String label, IconData icon) =>
-        _savedInteractions.where((i) => i.type == t).isEmpty
-            ? const SizedBox.shrink()
-            : const SizedBox.shrink();
+    if (_savedInteractions.isEmpty) return const SizedBox.shrink();
 
-    // "New interaction" button
-    final newBtn = _settingsGroup(
-      Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showInteractionSheet(accent),
-          borderRadius: BorderRadius.circular(context.dp(14)),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                context.dp(16), context.dp(13),
-                context.dp(12), context.dp(13)),
-            child: Row(
-              children: [
-                Icon(Icons.add_circle_outline_rounded,
-                    size: context.dp(18), color: accent),
-                SizedBox(width: context.dp(10)),
-                Expanded(
-                  child: Text('New interaction',
-                      style: TextStyle(
-                        fontSize:   context.sp(14),
-                        fontWeight: FontWeight.w600,
-                        color:      accent,
-                      )),
-                ),
-                Icon(Icons.chevron_right_rounded,
-                    size: context.dp(16), color: AppColors.textSecondary),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (_savedInteractions.isEmpty) return newBtn;
-
-    // Group by type
-    Widget interactionRow(AudienceInteraction item) {
+    Widget interactionRow(AudienceInteraction item, bool isFirst) {
       final isActivePoll = item.type == AudienceInteractionType.poll &&
           item.id == _activePollId;
+      final isPinned = item.pinned;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Divider(height: 1, color: AppColors.border),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _showSendInteractionSheet(accent, item),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                    context.dp(16), context.dp(11),
-                    context.dp(12), context.dp(11)),
-                child: Row(
-                  children: [
-                    Icon(_interactionIcon(item.type),
-                        size: context.dp(16), color: AppColors.textSecondary),
-                    SizedBox(width: context.dp(10)),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(item.title.isEmpty ? '(no title)' : item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize:   context.sp(13),
-                                fontWeight: FontWeight.w600,
-                                color:      AppColors.textPrimary,
-                              )),
-                          if (item.type == AudienceInteractionType.poll)
-                            Text('${item.options.length} options',
-                                style: TextStyle(
-                                  fontSize: context.sp(11),
-                                  color:    AppColors.textSecondary,
-                                )),
-                          if (item.type == AudienceInteractionType.message &&
-                              item.body.isNotEmpty)
-                            Text(item.body,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: context.sp(11),
-                                  color:    AppColors.textSecondary,
-                                )),
-                        ],
-                      ),
-                    ),
-                    if (isActivePoll)
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                            horizontal: context.dp(7), vertical: context.dp(3)),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text('Live',
-                            style: TextStyle(
-                              fontSize:   context.sp(10),
-                              fontWeight: FontWeight.w700,
-                              color:      accent,
-                            )),
-                      ),
-                    SizedBox(width: context.dp(8)),
-                    GestureDetector(
-                      onTap: () => _deleteInteraction(item.id),
-                      child: Icon(Icons.delete_outline_rounded,
-                          size: context.dp(16),
-                          color: AppColors.textHint),
-                    ),
-                  ],
+          if (!isFirst) const Divider(height: 1, color: AppColors.border),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+                context.dp(14), context.dp(12),
+                context.dp(12), context.dp(12)),
+            child: Row(
+              children: [
+                Container(
+                  width:  context.dp(32),
+                  height: context.dp(32),
+                  decoration: BoxDecoration(
+                    color:        const Color(0xFFF0EDE8),
+                    borderRadius: BorderRadius.circular(context.dp(8)),
+                  ),
+                  child: Icon(_interactionIcon(item.type),
+                      size: context.dp(16), color: AppColors.textSecondary),
                 ),
-              ),
+                SizedBox(width: context.dp(10)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.type == AudienceInteractionType.message
+                            ? (item.body.isEmpty ? '(no message)' : item.body)
+                            : (item.title.isEmpty ? '(no title)' : item.title),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize:   context.sp(13),
+                          fontWeight: FontWeight.w600,
+                          color:      AppColors.textPrimary,
+                        ),
+                      ),
+                      if (item.type == AudienceInteractionType.poll)
+                        Text('${item.options.length} options',
+                            style: TextStyle(
+                              fontSize: context.sp(11),
+                              color:    AppColors.textSecondary,
+                            )),
+                    ],
+                  ),
+                ),
+                if (isActivePoll)
+                  Container(
+                    margin: EdgeInsets.only(right: context.dp(8)),
+                    padding: EdgeInsets.symmetric(
+                        horizontal: context.dp(7), vertical: context.dp(3)),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text('Live',
+                        style: TextStyle(
+                          fontSize:   context.sp(10),
+                          fontWeight: FontWeight.w700,
+                          color:      accent,
+                        )),
+                  ),
+                GestureDetector(
+                  onTap: () => _togglePinInteraction(item.id),
+                  child: Icon(
+                    isPinned ? Icons.star_rounded : Icons.star_border_rounded,
+                    size:  context.dp(18),
+                    color: isPinned ? accent : AppColors.textHint,
+                  ),
+                ),
+                SizedBox(width: context.dp(10)),
+                GestureDetector(
+                  onTap: () => _showInteractionOptionsMenu(accent, item),
+                  child: Icon(Icons.more_horiz_rounded,
+                      size: context.dp(18), color: AppColors.textHint),
+                ),
+              ],
             ),
           ),
         ],
@@ -2147,37 +3077,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
     return _settingsGroup(Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => _showInteractionSheet(accent),
-            borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(14)),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                  context.dp(16), context.dp(13),
-                  context.dp(12), context.dp(13)),
-              child: Row(
-                children: [
-                  Icon(Icons.add_circle_outline_rounded,
-                      size: context.dp(18), color: accent),
-                  SizedBox(width: context.dp(10)),
-                  Expanded(
-                    child: Text('New interaction',
-                        style: TextStyle(
-                          fontSize:   context.sp(14),
-                          fontWeight: FontWeight.w600,
-                          color:      accent,
-                        )),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        ..._savedInteractions.map(interactionRow),
-      ],
+      children: _savedInteractions.asMap().entries
+          .map((e) => interactionRow(e.value, e.key == 0))
+          .toList(),
     ));
   }
 
@@ -2187,7 +3089,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     AudienceInteractionType.poll    => Icons.poll_outlined,
   };
 
-  void _showInteractionSheet(Color accent) {
+  /// Opens the create/edit sheet (manage mode — no Send button).
+  void _showInteractionSheet(Color accent, {AudienceInteraction? initial}) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2195,20 +3098,80 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => _InteractionEditSheet(
-        accent: accent,
-        onSend: (item, winner) {
-          Navigator.pop(ctx);
-          _sendInteraction(item, raffleWinner: winner);
-        },
+        accent:  accent,
+        initial: initial,
+        // onSend intentionally omitted — settings is manage-only
         onSave: (item) {
           Navigator.pop(ctx);
-          _saveInteraction(item);
+          if (initial != null) {
+            // update existing
+            final updated = _savedInteractions
+                .map((i) => i.id == item.id ? item : i)
+                .toList();
+            setState(() => _savedInteractions = updated);
+            AudienceInteractionStore.save(widget.orgEvent.id, updated);
+          } else {
+            _saveInteraction(item);
+          }
         },
       ),
     );
   }
 
-  void _showSendInteractionSheet(Color accent, AudienceInteraction item) {
+  /// Three-dots context menu for an interaction row.
+  void _showInteractionOptionsMenu(Color accent, AudienceInteraction item) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              context.dp(16), context.dp(12),
+              context.dp(16), context.dp(8)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(
+                child: Container(
+                  width: context.dp(36), height: context.dp(4),
+                  decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              SizedBox(height: context.dp(12)),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showInteractionSheet(accent, initial: item);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: Colors.redAccent),
+                title: const Text('Delete',
+                    style: TextStyle(color: Colors.redAccent)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _deleteInteraction(item.id);
+                },
+              ),
+              SizedBox(height: context.dp(4)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Dashboard quick-fire: shows send sheet (with winner picker for raffle).
+  void _quickSendInteraction(Color accent, AudienceInteraction item) {
     final guests = (ref.read(groupControllerProvider).memberCount - 1).clamp(0, 9999);
     showModalBottomSheet<void>(
       context: context,
@@ -2227,29 +3190,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         },
         onEdit: () {
           Navigator.pop(ctx);
-          showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            backgroundColor: const Color(0xFFF7F4EE),
-            shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-            builder: (ctx2) => _InteractionEditSheet(
-              accent:  accent,
-              initial: item,
-              onSend: (edited, winner) {
-                Navigator.pop(ctx2);
-                _sendInteraction(edited, raffleWinner: winner);
-              },
-              onSave: (edited) {
-                Navigator.pop(ctx2);
-                final updated = _savedInteractions
-                    .map((i) => i.id == edited.id ? edited : i)
-                    .toList();
-                setState(() => _savedInteractions = updated);
-                AudienceInteractionStore.save(updated);
-              },
-            ),
-          );
+          _showInteractionSheet(accent, initial: item);
         },
       ),
     );
@@ -2260,6 +3201,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // ── Mode ──────────────────────────────────────────────────────────
         _sectionLabel('MODE'),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
@@ -2268,15 +3210,44 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               icon: Icons.touch_app_outlined, title: 'Manual beat',
               subtitle: 'Tap screen to trigger beats',
               value: _manualBeatMode,
-              onChanged: (v) => setState(() => _manualBeatMode = v),
+              onChanged: (v) async {
+                if (v) {
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: AppColors.surface,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
+                      title: const Text('Manual beat mode'),
+                      content: const Text(
+                        'In manual mode, the phone stops listening to music. '
+                        'Effects change only when you tap the Beat button on the dashboard.\n\n'
+                        'Use this for full manual control over the light show.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Enable'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true) return;
+                }
+                setState(() => _manualBeatMode = v);
+                _saveControlsSettings();
+              },
               accent: accent,
             ),
             if (_isHosting && _manualBeatMode) ...[
               const Divider(height: 1, color: AppColors.border),
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                    context.dp(16), context.dp(10),
-                    context.dp(16), context.dp(10)),
+                    context.dp(16), context.dp(12), context.dp(16), context.dp(12)),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
@@ -2296,25 +3267,113 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               const Divider(height: 1, color: AppColors.border),
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                    context.dp(16), context.dp(10),
-                    context.dp(16), context.dp(10)),
+                    context.dp(16), context.dp(12), context.dp(16), context.dp(12)),
                 child: Row(
                   children: [
                     Icon(Icons.auto_awesome_rounded,
-                        size: context.dp(16), color: AppColors.textSecondary),
+                        size: context.dp(18), color: AppColors.textSecondary),
                     SizedBox(width: context.dp(10)),
                     Expanded(
                       child: Text('Automatic – beat detected from mic',
                           style: TextStyle(
-                              fontSize: context.sp(12),
+                              fontSize: context.sp(13),
                               color:    AppColors.textSecondary)),
                     ),
                   ],
                 ),
               ),
             ],
+            const Divider(height: 1, color: AppColors.border),
+            _ToggleRow(
+              icon: Icons.flash_on_rounded, title: 'Strobe mode',
+              subtitle: 'Flash at fixed rate — ignores music',
+              value: _strobeMode,
+              onChanged: (v) async {
+                if (v) {
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: AppColors.surface,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
+                      title: const Text('Strobe mode'),
+                      content: const Text(
+                        'Strobe flashes at a fixed rate. '
+                        'This can trigger photosensitive epilepsy.\n\n'
+                        'Only use if guests have been warned.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFD94040)),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Enable strobe'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true) return;
+                }
+                setState(() => _strobeMode = v);
+                _saveControlsSettings();
+                if (v && _isHosting) {
+                  _startStrobeTimer();
+                } else {
+                  _stopStrobeTimer();
+                }
+              },
+              accent: accent,
+            ),
+            if (_strobeMode) ...[
+              const Divider(height: 1, color: AppColors.border),
+              _StepperRow(
+                icon: Icons.timer_rounded, title: 'Strobe rate',
+                subtitle: '$_strobeHz flashes per second',
+                value: _strobeHz, min: 1, max: 20, step: 1,
+                onChanged: (v) {
+                  setState(() => _strobeHz = v);
+                  _saveControlsSettings();
+                  if (_isHosting && _strobeMode) _startStrobeTimer();
+                },
+                accent: accent,
+              ),
+            ],
           ],
         )),
+
+        // ── Interactions ──────────────────────────────────────────────────
+        _sectionLabelWithAction(
+          'INTERACTIONS',
+          GestureDetector(
+            onTap: () => _showInteractionSheet(accent),
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                  horizontal: context.dp(14), vertical: context.dp(8)),
+              decoration: BoxDecoration(
+                color:        accent,
+                borderRadius: BorderRadius.circular(context.dp(10)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_rounded, size: context.dp(15), color: Colors.white),
+                  SizedBox(width: context.dp(5)),
+                  Text('New',
+                      style: TextStyle(
+                        fontSize:   context.sp(13),
+                        fontWeight: FontWeight.w600,
+                        color:      Colors.white,
+                      )),
+                ],
+              ),
+            ),
+          ),
+        ),
+        _buildInteractionsSection(accent),
       ],
     );
   }
@@ -2371,124 +3430,123 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
 
+        // ── Start ─────────────────────────────────────────────────────────
         _sectionLabel('START'),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-
-        // ── Start mode ────────────────────────────────────────────────────────
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-              context.dp(16), context.dp(10), context.dp(12), context.dp(10)),
-          child: Row(
-            children: [
-              Icon(Icons.schedule_rounded,
-                  size: context.dp(18), color: AppColors.textSecondary),
-              SizedBox(width: context.dp(10)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Start',
-                        style: TextStyle(fontSize: context.sp(13),
-                            fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
-                    Text(_startMode == 0
-                            ? 'Starts immediately on tap'
-                            : 'Starts at scheduled time',
-                        style: TextStyle(fontSize: context.sp(11),
-                            color: AppColors.textSecondary)),
-                  ],
-                ),
-              ),
-              // Single "Scheduled" toggle pill — dark when off, accent when on
-              GestureDetector(
-                onTap: () {
-                  final next = _startMode == 0 ? 1 : 0;
-                  setState(() {
-                    _startMode = next;
-                    if (next == 1 && _scheduledTime == null) {
-                      final now = DateTime.now();
-                      final rounded = now.minute == 0 && now.second == 0
-                          ? now
-                          : DateTime(now.year, now.month, now.day, now.hour + 1);
-                      _scheduledTime = TimeOfDay(hour: rounded.hour % 24, minute: 0);
-                    }
-                  });
-                  if (next == 0) _cancelCountdownTimer();
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: EdgeInsets.symmetric(
-                      horizontal: context.dp(10), vertical: context.dp(5)),
-                  decoration: BoxDecoration(
-                    color: _startMode == 1 ? Colors.white : accent,
-                    borderRadius: BorderRadius.circular(7),
-                    border: _startMode == 1
-                        ? Border.all(color: accent, width: 1.5)
-                        : null,
-                  ),
-                  child: Text('Scheduled',
-                      style: TextStyle(
-                          fontSize: context.sp(12),
-                          fontWeight: FontWeight.w600,
-                          color: _startMode == 1 ? accent : Colors.white)),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // ── Scheduled time sub-card ───────────────────────────────────────────
-        if (_startMode == 1)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-                context.dp(16), context.dp(2), context.dp(16), context.dp(8)),
-            child: Container(
-              decoration: BoxDecoration(
-                color:        accent.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(10),
-                border:       Border.all(color: accent.withValues(alpha: 0.2)),
-              ),
-              padding: EdgeInsets.symmetric(
-                  horizontal: context.dp(12), vertical: context.dp(10)),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                  context.dp(16), context.dp(12), context.dp(12), context.dp(12)),
+              child: Row(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      timeUnit(h, 23, (v) {
-                        setState(() => _scheduledTime = TimeOfDay(hour: v, minute: m));
-                        _startCountdownTimer();
-                      }),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: context.dp(6)),
-                        child: Text(':',
-                            style: TextStyle(fontSize: context.sp(22),
-                                fontWeight: FontWeight.w700,
-                                color:      AppColors.textPrimary)),
-                      ),
-                      timeUnit(m, 59, (v) {
-                        setState(() => _scheduledTime = TimeOfDay(hour: h, minute: v));
-                        _startCountdownTimer();
-                      }),
-                    ],
+                  Icon(Icons.schedule_rounded,
+                      size: context.dp(18), color: AppColors.textSecondary),
+                  SizedBox(width: context.dp(10)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Scheduled start',
+                            style: TextStyle(fontSize: context.sp(13),
+                                fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+                        Text(_startMode == 0
+                                ? 'Starts immediately on tap'
+                                : 'Starts at scheduled time',
+                            style: TextStyle(fontSize: context.sp(11),
+                                color: AppColors.textSecondary)),
+                      ],
+                    ),
                   ),
-                  SizedBox(height: context.dp(6)),
-                  Text('Keep app open · Be at the venue',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: context.sp(11),
-                          color:    AppColors.textSecondary)),
+                  GestureDetector(
+                    onTap: () {
+                      final next = _startMode == 0 ? 1 : 0;
+                      setState(() {
+                        _startMode = next;
+                        if (next == 1 && _scheduledTime == null) {
+                          final now = DateTime.now();
+                          final rounded = now.minute == 0 && now.second == 0
+                              ? now
+                              : DateTime(now.year, now.month, now.day, now.hour + 1);
+                          _scheduledTime = TimeOfDay(hour: rounded.hour % 24, minute: 0);
+                        }
+                      });
+                      if (next == 0) _cancelCountdownTimer();
+                      _saveFlowSettings();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: context.dp(10), vertical: context.dp(5)),
+                      decoration: BoxDecoration(
+                        color: _startMode == 1 ? Colors.white : accent,
+                        borderRadius: BorderRadius.circular(7),
+                        border: _startMode == 1
+                            ? Border.all(color: accent, width: 1.5)
+                            : null,
+                      ),
+                      child: Text('Scheduled',
+                          style: TextStyle(
+                              fontSize: context.sp(12),
+                              fontWeight: FontWeight.w600,
+                              color: _startMode == 1 ? accent : Colors.white)),
+                    ),
+                  ),
                 ],
               ),
             ),
-          ),
+            if (_startMode == 1)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                    context.dp(16), context.dp(2), context.dp(16), context.dp(8)),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color:        accent.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                    border:       Border.all(color: accent.withValues(alpha: 0.2)),
+                  ),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: context.dp(12), vertical: context.dp(10)),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          timeUnit(h, 23, (v) {
+                            setState(() => _scheduledTime = TimeOfDay(hour: v, minute: m));
+                            _startCountdownTimer();
+                            _saveFlowSettings();
+                          }),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: context.dp(6)),
+                            child: Text(':',
+                                style: TextStyle(fontSize: context.sp(22),
+                                    fontWeight: FontWeight.w700,
+                                    color:      AppColors.textPrimary)),
+                          ),
+                          timeUnit(m, 59, (v) {
+                            setState(() => _scheduledTime = TimeOfDay(hour: h, minute: v));
+                            _startCountdownTimer();
+                            _saveFlowSettings();
+                          }),
+                        ],
+                      ),
+                      SizedBox(height: context.dp(6)),
+                      Text('Keep app open · Be at the venue',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: context.sp(11),
+                              color:    AppColors.textSecondary)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        )),
 
-          ]), // close _settingsGroup Column
-        ), // close _settingsGroup
-
+        // ── Screens ────────────────────────────────────────────────────────
         _sectionLabel('SCREENS'),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
@@ -2537,7 +3595,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       onTap: onChoose,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-            context.dp(16), context.dp(10), context.dp(12), context.dp(10)),
+            context.dp(16), context.dp(12), context.dp(12), context.dp(12)),
         child: Row(
           children: [
             Icon(icon, size: context.dp(18), color: AppColors.textSecondary),
@@ -2771,7 +3829,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-                context.dp(16), context.dp(9), context.dp(16), context.dp(9)),
+                context.dp(16), context.dp(11), context.dp(16), context.dp(11)),
             child: Row(
               children: [
                 Icon(icon, size: context.dp(16), color: AppColors.textSecondary),
@@ -2945,7 +4003,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           title:    'Live stats bar',
           subtitle: 'Show BPM, sync & audio metrics above preview',
           value:    _showLiveStats,
-          onChanged: (v) => setState(() => _showLiveStats = v),
+          onChanged: (v) { setState(() => _showLiveStats = v); _saveControlsSettings(); },
           accent:   accent,
         )),
       ],
@@ -2959,13 +4017,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(context.dp(4), context.dp(8), 0, context.dp(4)),
-          child: Text('PRESETS',
-              style: TextStyle(
-                fontSize: context.sp(11), fontWeight: FontWeight.w700,
-                letterSpacing: 0.7, color: AppColors.textSecondary)),
-        ),
+        _sectionLabel('PRESETS'),
         if (_presets.isEmpty)
           Padding(
             padding: EdgeInsets.symmetric(
@@ -2996,6 +4048,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   showStar: true);
             },
           ),
+
       ],
     );
   }
@@ -3164,13 +4217,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 class _InteractionEditSheet extends StatefulWidget {
   final Color accent;
   final AudienceInteraction? initial;
-  final void Function(AudienceInteraction item, int? raffleWinner) onSend;
   final void Function(AudienceInteraction item) onSave;
 
   const _InteractionEditSheet({
     required this.accent,
     this.initial,
-    required this.onSend,
     required this.onSave,
   });
 
@@ -3183,18 +4234,18 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
   late TextEditingController _titleCtrl;
   late TextEditingController _bodyCtrl;
   late List<TextEditingController> _optionCtrls;
-  int _durationSecs = 10;
+  late int _winnerCount;
 
   @override
   void initState() {
     super.initState();
-    final init  = widget.initial;
-    _type       = init?.type ?? AudienceInteractionType.message;
-    _titleCtrl  = TextEditingController(text: init?.title ?? '');
-    _bodyCtrl   = TextEditingController(text: init?.body  ?? '');
-    final opts  = init?.options ?? ['', ''];
+    final init   = widget.initial;
+    _type        = init?.type ?? AudienceInteractionType.message;
+    _titleCtrl   = TextEditingController(text: init?.title ?? '');
+    _bodyCtrl    = TextEditingController(text: init?.body  ?? '');
+    final opts   = init?.options ?? ['', ''];
     _optionCtrls = opts.map((o) => TextEditingController(text: o)).toList();
-    _durationSecs = init?.durationSecs ?? 10;
+    _winnerCount = init?.winnerCount ?? 1;
   }
 
   @override
@@ -3206,12 +4257,13 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
   }
 
   AudienceInteraction _build() => AudienceInteraction(
-    id:           widget.initial?.id ?? AudienceInteractionStore.newId(),
-    type:         _type,
-    title:        _titleCtrl.text.trim(),
-    body:         _bodyCtrl.text.trim(),
-    durationSecs: _durationSecs,
-    options:      _optionCtrls.map((c) => c.text.trim()).toList(),
+    id:          widget.initial?.id ?? AudienceInteractionStore.newId(),
+    type:        _type,
+    title:       _titleCtrl.text.trim(),
+    body:        _bodyCtrl.text.trim(),
+    winnerCount: _winnerCount,
+    options:     _optionCtrls.map((c) => c.text.trim()).toList(),
+    pinned:      widget.initial?.pinned ?? true,
   );
 
   bool get _canSend {
@@ -3231,6 +4283,7 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
   Widget build(BuildContext context) {
     final accent    = widget.accent;
     final bottomPad = MediaQuery.of(context).padding.bottom;
+    final isEditing = widget.initial != null;
 
     final types = [
       (AudienceInteractionType.raffle,  'Raffle',  Icons.casino_outlined),
@@ -3245,8 +4298,8 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
           maxLines:    maxLines,
           textInputAction: action,
           decoration:  InputDecoration(
-            hintText:      hint,
-            hintStyle:     TextStyle(color: AppColors.textHint,
+            hintText:  hint,
+            hintStyle: TextStyle(color: AppColors.textHint,
                 fontSize: context.sp(13)),
             filled:        true,
             fillColor:     Colors.white,
@@ -3267,43 +4320,6 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
           ),
           onChanged: (_) => setState(() {}),
         );
-
-    Widget durationPicker() {
-      const opts = [5, 10, 30, 0];
-      const labels = ['5s', '10s', '30s', '∞'];
-      return Row(
-        children: List.generate(opts.length, (i) {
-          final active = _durationSecs == opts[i];
-          return Padding(
-            padding: EdgeInsets.only(right: context.dp(8)),
-            child: GestureDetector(
-              onTap: () => setState(() => _durationSecs = opts[i]),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                padding: EdgeInsets.symmetric(
-                    horizontal: context.dp(14), vertical: context.dp(7)),
-                decoration: BoxDecoration(
-                  color: active
-                      ? accent.withValues(alpha: 0.1)
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: active ? accent : AppColors.border,
-                    width: active ? 1.5 : 1.0,
-                  ),
-                ),
-                child: Text(labels[i],
-                    style: TextStyle(
-                      fontSize:   context.sp(12),
-                      fontWeight: FontWeight.w600,
-                      color:      active ? accent : AppColors.textSecondary,
-                    )),
-              ),
-            ),
-          );
-        }),
-      );
-    }
 
     return Padding(
       padding: EdgeInsets.only(
@@ -3331,112 +4347,153 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
                 ),
               ),
               SizedBox(height: context.dp(14)),
-              Text('New interaction',
+              Text(isEditing ? 'Edit interaction' : 'New interaction',
                   style: TextStyle(
                     fontSize:   context.sp(17),
                     fontWeight: FontWeight.w700,
                     color:      AppColors.textPrimary,
                   )),
-              SizedBox(height: context.dp(14)),
+              SizedBox(height: context.dp(16)),
 
-              // Type selector
-              Container(
-                decoration: BoxDecoration(
-                  color:        Colors.white,
-                  borderRadius: BorderRadius.circular(context.dp(12)),
-                  border:       Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: types.map((t) {
+              // ── Type cards (horizontal row) ──────────────────────────────
+              if (!isEditing) ...[
+                Row(
+                  children: types.asMap().entries.map((e) {
+                    final i      = e.key;
+                    final t      = e.value;
                     final active = _type == t.$1;
                     return Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() => _type = t.$1),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 130),
-                          padding: EdgeInsets.symmetric(
-                              vertical: context.dp(10)),
-                          decoration: BoxDecoration(
-                            color: active
-                                ? accent.withValues(alpha: 0.1)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(context.dp(11)),
-                            border: active
-                                ? Border.all(color: accent, width: 1.5)
-                                : null,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(t.$3,
-                                  size: context.dp(18),
-                                  color: active
-                                      ? accent
-                                      : AppColors.textSecondary),
-                              SizedBox(height: context.dp(3)),
-                              Text(t.$2,
-                                  style: TextStyle(
-                                    fontSize:   context.sp(11),
-                                    fontWeight: FontWeight.w600,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                            left:  i == 0 ? 0 : context.dp(6)),
+                        child: GestureDetector(
+                          onTap: () => setState(() => _type = t.$1),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 130),
+                            padding: EdgeInsets.symmetric(
+                                vertical: context.dp(12)),
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? accent.withValues(alpha: 0.07)
+                                  : Colors.white,
+                              borderRadius:
+                                  BorderRadius.circular(context.dp(12)),
+                              border: Border.all(
+                                color: active ? accent : AppColors.border,
+                                width: active ? 1.5 : 1.0,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(t.$3,
+                                    size: context.dp(20),
                                     color: active
                                         ? accent
-                                        : AppColors.textSecondary,
-                                  )),
-                            ],
+                                        : AppColors.textSecondary),
+                                SizedBox(height: context.dp(5)),
+                                Text(t.$2,
+                                    style: TextStyle(
+                                      fontSize:   context.sp(12),
+                                      fontWeight: FontWeight.w600,
+                                      color: active
+                                          ? accent
+                                          : AppColors.textPrimary,
+                                    )),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     );
                   }).toList(),
                 ),
-              ),
-              SizedBox(height: context.dp(16)),
+                SizedBox(height: context.dp(16)),
+              ],
 
-              // Fields
+              // ── Raffle fields ────────────────────────────────────────────
               if (_type == AudienceInteractionType.raffle) ...[
-                Text('Label (optional)',
+                Text('Name',
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
-                field('e.g. "Lucky winner"', _titleCtrl),
+                field('Raffle name', _titleCtrl),
                 SizedBox(height: context.dp(14)),
-                Text('Show duration',
+                Text('How many winners',
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(8)),
-                durationPicker(),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    GestureDetector(
+                      onTap: () {
+                        if (_winnerCount > 1) {
+                          setState(() => _winnerCount--);
+                        }
+                      },
+                      child: Container(
+                        width:  context.dp(36),
+                        height: context.dp(36),
+                        decoration: BoxDecoration(
+                          color:        Colors.white,
+                          borderRadius: BorderRadius.circular(context.dp(8)),
+                          border:       Border.all(color: AppColors.border),
+                        ),
+                        child: Icon(Icons.remove_rounded,
+                            size: context.dp(16),
+                            color: _winnerCount > 1
+                                ? AppColors.textPrimary
+                                : AppColors.textHint),
+                      ),
+                    ),
+                    SizedBox(width: context.dp(20)),
+                    Text('$_winnerCount',
+                        style: TextStyle(
+                          fontSize:   context.sp(22),
+                          fontWeight: FontWeight.w700,
+                          color:      AppColors.textPrimary,
+                        )),
+                    SizedBox(width: context.dp(20)),
+                    GestureDetector(
+                      onTap: () => setState(() => _winnerCount++),
+                      child: Container(
+                        width:  context.dp(36),
+                        height: context.dp(36),
+                        decoration: BoxDecoration(
+                          color:        Colors.white,
+                          borderRadius: BorderRadius.circular(context.dp(8)),
+                          border:       Border.all(color: AppColors.border),
+                        ),
+                        child: Icon(Icons.add_rounded,
+                            size: context.dp(16),
+                            color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
               ],
 
+              // ── Message fields ───────────────────────────────────────────
               if (_type == AudienceInteractionType.message) ...[
-                Text('Subject (optional)',
+                Text('Message',
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
-                field('e.g. "Short break"', _titleCtrl),
-                SizedBox(height: context.dp(12)),
-                Text('Message *',
-                    style: TextStyle(fontSize: context.sp(12),
-                        color: AppColors.textSecondary)),
-                SizedBox(height: context.dp(6)),
-                field('What do you want guests to see?',
-                    _bodyCtrl, maxLines: 3,
+                field('Write your message here',
+                    _bodyCtrl, maxLines: 4,
                     action: TextInputAction.newline),
-                SizedBox(height: context.dp(14)),
-                Text('Show duration',
-                    style: TextStyle(fontSize: context.sp(12),
-                        color: AppColors.textSecondary)),
-                SizedBox(height: context.dp(8)),
-                durationPicker(),
               ],
 
+              // ── Poll fields ──────────────────────────────────────────────
               if (_type == AudienceInteractionType.poll) ...[
-                Text('Question *',
+                Text('Question',
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
-                field('e.g. "What should we play next?"', _titleCtrl),
+                field('Poll question', _titleCtrl),
                 SizedBox(height: context.dp(12)),
-                Text('Answers *',
+                Text('Answers',
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
@@ -3486,51 +4543,19 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
                       ],
                     ),
                   ),
-                SizedBox(height: context.dp(14)),
-                Text('Show duration',
-                    style: TextStyle(fontSize: context.sp(12),
-                        color: AppColors.textSecondary)),
-                SizedBox(height: context.dp(8)),
-                durationPicker(),
               ],
 
               SizedBox(height: context.dp(20)),
 
-              // Action buttons
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: context.dp(50),
-                      child: OutlinedButton(
-                        onPressed: _canSend
-                            ? () => widget.onSave(_build())
-                            : null,
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppColors.border),
-                          foregroundColor: AppColors.textSecondary,
-                        ),
-                        child: const Text('Save'),
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: context.dp(10)),
-                  Expanded(
-                    flex: 2,
-                    child: SizedBox(
-                      height: context.dp(50),
-                      child: FilledButton.icon(
-                        onPressed: _canSend
-                            ? () => widget.onSend(_build(), null)
-                            : null,
-                        icon: Icon(Icons.send_rounded, size: context.dp(16)),
-                        label: const Text('Send now'),
-                        style: FilledButton.styleFrom(
-                            backgroundColor: accent),
-                      ),
-                    ),
-                  ),
-                ],
+              // ── Save button ──────────────────────────────────────────────
+              SizedBox(
+                width: double.infinity,
+                height: context.dp(50),
+                child: FilledButton(
+                  onPressed: _canSend ? () => widget.onSave(_build()) : null,
+                  style: FilledButton.styleFrom(backgroundColor: accent),
+                  child: const Text('Save'),
+                ),
               ),
             ],
           ),
@@ -3612,7 +4637,11 @@ class _InteractionSendSheetState extends State<_InteractionSendSheet> {
               SizedBox(width: context.dp(8)),
               Expanded(
                 child: Text(
-                  item.title.isEmpty ? '(no title)' : item.title,
+                  item.type == AudienceInteractionType.message
+                      ? (item.body.isEmpty ? 'Message' : item.body)
+                      : (item.title.isEmpty ? item.type.name : item.title),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize:   context.sp(17),
                     fontWeight: FontWeight.w700,
@@ -3717,14 +4746,6 @@ class _InteractionSendSheetState extends State<_InteractionSendSheet> {
                       style: TextStyle(
                         fontSize: context.sp(13),
                         color:    AppColors.textBody,
-                      )),
-                  SizedBox(height: context.dp(8)),
-                  Text(item.durationSecs == 0
-                          ? 'Shown until dismissed'
-                          : 'Shown for ${item.durationSecs}s',
-                      style: TextStyle(
-                        fontSize: context.sp(11),
-                        color:    AppColors.textHint,
                       )),
                 ],
               ),
@@ -4155,6 +5176,89 @@ class _ConfirmChangeSheet extends StatelessWidget {
 
 // ── Share sheet ───────────────────────────────────────────────────────────────
 
+// ── Manual beat button (dashboard) ─────────────────────────────────────────
+
+class _ManualBeatButton extends StatefulWidget {
+  final VoidCallback onBeat;
+  final Color accent;
+  const _ManualBeatButton({required this.onBeat, required this.accent});
+
+  @override
+  State<_ManualBeatButton> createState() => _ManualBeatButtonState();
+}
+
+class _ManualBeatButtonState extends State<_ManualBeatButton>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 80),
+      reverseDuration: const Duration(milliseconds: 200),
+    );
+    _scale = Tween<double>(begin: 1.0, end: 0.93).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _onTapDown(_) => _ctrl.forward();
+  void _onTapUp(_) {
+    _ctrl.reverse();
+    widget.onBeat();
+  }
+  void _onTapCancel() => _ctrl.reverse();
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.accent;
+    return GestureDetector(
+      onTapDown: _onTapDown,
+      onTapUp:   _onTapUp,
+      onTapCancel: _onTapCancel,
+      child: ScaleTransition(
+        scale: _scale,
+        child: Container(
+          width: double.infinity,
+          height: context.dp(64),
+          decoration: BoxDecoration(
+            color: accent,
+            borderRadius: BorderRadius.circular(context.dp(16)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.radio_button_checked_rounded,
+                  size: context.dp(22), color: Colors.white),
+              SizedBox(width: context.dp(10)),
+              Text(
+                'TAP BEAT',
+                style: TextStyle(
+                  fontSize:   context.sp(16),
+                  fontWeight: FontWeight.w800,
+                  color:      Colors.white,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// ── Share sheet ─────────────────────────────────────────────────────────────
+
 class _ShareSheet extends StatelessWidget {
   final String qrData;
   const _ShareSheet({required this.qrData});
@@ -4541,7 +5645,7 @@ class _StepperRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          context.dp(16), context.dp(4), context.dp(12), context.dp(4)),
+          context.dp(16), context.dp(9), context.dp(12), context.dp(9)),
       child: Row(
         children: [
           Icon(icon, size: context.dp(18), color: AppColors.textSecondary),
@@ -4640,8 +5744,8 @@ class _ToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          context.dp(16), context.dp(4),
-          context.dp(8),  context.dp(4)),
+          context.dp(16), context.dp(9),
+          context.dp(8),  context.dp(9)),
       child: Row(
         children: [
           Icon(icon, size: context.dp(18), color: AppColors.textSecondary),

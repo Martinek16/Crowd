@@ -27,6 +27,7 @@ abstract final class SupabaseService {
 
   // ── Anonymous device ID ───────────────────────────────────────────────────
   // Generated once per install, stored in SharedPreferences.
+  // Used for crash reports, beta telemetry, app sessions.
   // Never linked to personal identity.
 
   static String? _deviceId;
@@ -40,6 +41,42 @@ abstract final class SupabaseService {
       await prefs.setString('device_id', _deviceId!);
     }
     return _deviceId!;
+  }
+
+  // ── Org-event username ────────────────────────────────────────────────────
+  // Chosen once by the organiser. Stored locally and used as the identifier
+  // in org_events.device_id — same username on any device = same events.
+
+  static const _orgUsernameKey = 'org_username';
+
+  /// Returns the saved organiser username, or null if not yet set.
+  static Future<String?> getOrgUsername() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_orgUsernameKey);
+  }
+
+  /// Saves the organiser username (lowercased, trimmed).
+  static Future<void> setOrgUsername(String username) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_orgUsernameKey, username.trim().toLowerCase());
+  }
+
+  /// Returns true if [username] exists in org_users and is active.
+  /// Returns false on not-found or network error (fail-closed).
+  static Future<bool> validateOrgUsername(String username) async {
+    try {
+      final row = await _db
+          .from('org_users')
+          .select('username')
+          .eq('username', username.trim().toLowerCase())
+          .eq('is_active', true)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 6));
+      return row != null;
+    } catch (e) {
+      AppLogger.w('Supabase', 'validateOrgUsername failed: $e');
+      return false;
+    }
   }
 
   // ── Beta testers ──────────────────────────────────────────────────────────

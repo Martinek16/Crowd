@@ -2,15 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
-import '../../common/models.dart';
 import '../../common/responsive.dart';
 import '../../core/analytics.dart';
 import '../../core/supabase_service.dart';
 import '../group_mode/group_mode_screen.dart';
-import '../group_mode/org_dash_screen.dart';
+import '../org_event/my_events_screen.dart';
 import '../settings/settings_screen.dart';
 import 'widgets/home_header.dart';
 import 'widgets/privacy_sheet.dart';
@@ -56,38 +54,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  void _showOrgEventDialog() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => _OrgEventSheet(
-        onSuccess: (event) {
-          // Apply effect style
-          final effectName = event['effect_style'] as String?;
-          if (effectName != null) {
-            final style = EffectStyle.values.firstWhere(
-              (s) => s.name == effectName,
-              orElse: () => EffectStyle.pulse,
-            );
-            ref.read(appStateProvider.notifier).setStyle(style);
-          }
-          // Apply palette
-          final paletteName = event['palette'] as String?;
-          if (paletteName != null) {
-            final palette = ColorPalette.values.firstWhere(
-              (p) => p.name == paletteName,
-              orElse: () => ColorPalette.energy,
-            );
-            ref.read(appStateProvider.notifier).setPalette(palette);
-          }
-          Navigator.of(context).push(appRoute(OrgDashScreen(event: event)));
-        },
-      ),
-    );
+  Future<void> _showOrgEventDialog() async {
+    final username = await SupabaseService.getOrgUsername();
+    if (!mounted) return;
+
+    if (username == null) {
+      final confirmed = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) => const _UsernameEntrySheet(),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    if (mounted) {
+      unawaited(Navigator.of(context).push(appRoute(const MyEventsScreen())));
+    }
   }
 
   @override
@@ -217,210 +203,176 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 }
 
 // =============================================================================
-// Organised Event Sheet — opened via 10-tap easter egg on the Crowd logo
+// Join Group button with press feedback
 // =============================================================================
 
-class _OrgEventSheet extends StatefulWidget {
-  final void Function(Map<String, dynamic> event) onSuccess;
+// =============================================================================
+// Username entry sheet — shown once on first org-event access
+// =============================================================================
 
-  const _OrgEventSheet({required this.onSuccess});
+class _UsernameEntrySheet extends StatefulWidget {
+  const _UsernameEntrySheet();
 
   @override
-  State<_OrgEventSheet> createState() => _OrgEventSheetState();
+  State<_UsernameEntrySheet> createState() => _UsernameEntrySheetState();
 }
 
-class _OrgEventSheetState extends State<_OrgEventSheet> {
-  final _codeController = TextEditingController();
-  bool _loading = false;
-  bool _notFound = false;
-  bool _networkError = false;
+class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
+  final _controller = TextEditingController();
+  String? _errorText;
+  bool _saving = false;
+
+  static final _validChars = RegExp(r'^[a-zA-Z0-9_]+$');
+
+  String? _localValidate(String value) {
+    final v = value.trim();
+    if (v.length < 3)             return 'Min 3 characters';
+    if (v.length > 20)            return 'Max 20 characters';
+    if (!_validChars.hasMatch(v)) return 'Letters, numbers and _ only';
+    return null;
+  }
+
+  Future<void> _confirm() async {
+    final localError = _localValidate(_controller.text);
+    if (localError != null) {
+      setState(() => _errorText = localError);
+      unawaited(HapticFeedback.lightImpact());
+      return;
+    }
+    setState(() { _saving = true; _errorText = null; });
+    final valid = await SupabaseService.validateOrgUsername(_controller.text);
+    if (!valid) {
+      if (mounted) {
+        setState(() {
+          _saving    = false;
+          _errorText = 'Username not found. Contact support to get access.';
+        });
+        unawaited(HapticFeedback.lightImpact());
+      }
+      return;
+    }
+    await SupabaseService.setOrgUsername(_controller.text.trim());
+    if (mounted) Navigator.pop(context, true);
+  }
 
   @override
   void dispose() {
-    _codeController.dispose();
+    _controller.dispose();
     super.dispose();
-  }
-
-  Future<void> _connect() async {
-    final code = _codeController.text.trim().toUpperCase();
-    if (code.isEmpty) return;
-
-    setState(() {
-      _loading = true;
-      _notFound = false;
-      _networkError = false;
-    });
-
-    try {
-      final event = await SupabaseService.fetchEvent(code);
-      if (!mounted) return;
-
-      if (event == null) {
-        setState(() { _loading = false; _notFound = true; });
-        return;
-      }
-
-      Navigator.of(context).pop();
-      widget.onSuccess(event);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() { _loading = false; _networkError = true; });
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    final hasError = _notFound || _networkError;
-
+    final accent = AppColors.accent;
     return Padding(
-      padding: EdgeInsets.only(bottom: keyboardInset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Handle bar
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 12),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.black26,
-                borderRadius: BorderRadius.circular(999),
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              context.dp(24), context.dp(28), context.dp(24), context.dp(24)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: context.dp(36), height: context.dp(4),
+                  decoration: BoxDecoration(
+                    color: Colors.black12,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
-            ),
-          ),
-          // Header: title + close button
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Organised Event',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF121717),
+              SizedBox(height: context.dp(24)),
+              Text(
+                'Choose a username',
+                style: TextStyle(
+                  fontSize: context.sp(20),
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              SizedBox(height: context.dp(8)),
+              Text(
+                'Use the same username on any device to access your events.',
+                style: TextStyle(
+                  fontSize: context.sp(13),
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              SizedBox(height: context.dp(24)),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _confirm(),
+                onChanged: (_) {
+                  if (_errorText != null) setState(() => _errorText = null);
+                },
+                style: TextStyle(
+                  fontSize: context.sp(16),
+                  color: AppColors.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  errorText: _errorText,
+                  prefixIcon: Icon(Icons.alternate_email_rounded,
+                      size: context.dp(20), color: AppColors.textHint),
+                  filled: true,
+                  fillColor: Colors.black.withValues(alpha: 0.04),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: accent, width: 1.5),
+                  ),
+                  errorBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Colors.redAccent),
+                  ),
+                  focusedErrorBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
+                  ),
+                ),
+              ),
+              SizedBox(height: context.dp(20)),
+              SizedBox(
+                width: double.infinity,
+                height: context.dp(52),
+                child: FilledButton(
+                  onPressed: _saving ? null : _confirm,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: _saving
+                      ? SizedBox(
+                          width: context.dp(20), height: context.dp(20),
+                          child: const CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text(
+                          'Continue',
+                          style: TextStyle(
+                            fontSize: context.sp(16),
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 3),
-                      Text(
-                        'Enter your event code to open the dashboard.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF8A9BA5),
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                  iconSize: 20,
-                  color: const Color(0xFF9EADB5),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                ),
-              ],
-            ),
-          ),
-          // Code input
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-            child: TextField(
-              controller: _codeController,
-              textCapitalization: TextCapitalization.characters,
-              inputFormatters: [
-                TextInputFormatter.withFunction(
-                  (old, new_) => new_.copyWith(
-                    text: new_.text.toUpperCase(),
-                    selection: new_.selection,
-                  ),
-                ),
-              ],
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _connect(),
-              onChanged: (_) {
-                if (_notFound || _networkError) {
-                  setState(() { _notFound = false; _networkError = false; });
-                }
-              },
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 2.5,
-                color: Color(0xFF121717),
               ),
-              decoration: InputDecoration(
-                hintText: 'EVENT CODE',
-                hintStyle: const TextStyle(
-                  fontSize: 15,
-                  letterSpacing: 2,
-                  color: Color(0xFFB0BEC5),
-                  fontWeight: FontWeight.w400,
-                ),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(
-                    color: hasError ? const Color(0xFFD94040) : Colors.black12,
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(
-                    color: hasError ? const Color(0xFFD94040) : const Color(0xFF1FA2AD),
-                    width: 1.5,
-                  ),
-                ),
-                errorText: _notFound
-                    ? 'Code not found'
-                    : _networkError
-                        ? 'Could not connect — check your internet'
-                        : null,
-                errorStyle: const TextStyle(fontSize: 12, color: Color(0xFFD94040)),
-              ),
-            ),
+            ],
           ),
-          // Connect button
-          Padding(
-            padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + bottomPadding),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _loading ? null : _connect,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 54),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text(
-                        'Connect',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                      ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

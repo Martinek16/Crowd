@@ -52,6 +52,43 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var prevMagnitudes: [Float]?
     private var spectralFluxValue: Float = 0
 
+    // ─── Tempo tracking: Resonant Filter Bank + PLL ──────────────────────────
+    // 29 BPM candidates: 60–200 BPM in 5-BPM steps
+    private let tempoCandidates: [Float] = [
+        60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110,
+        115, 120, 125, 130, 135, 140, 145, 150, 155, 160,
+        165, 170, 175, 180, 185, 190, 195, 200
+    ]
+    // One resonator per BPM candidate — accumulates OSF autocorrelation
+    private var resonators = [Float](repeating: 0, count: 29)
+
+    // OSF ring buffer: 4 seconds at 45 Hz = 180 slots
+    private var osfRing = [Float](repeating: 0, count: 180)
+    private var osfRingHead = 0
+    private var osfRingCount = 0
+
+    // PLL oscillator state
+    private var pllPhase: Float = 0       // 0.0–1.0, 0 = on beat
+    private var pllPeriodMs: Float = 500  // Initial: 120 BPM
+    private var lastPllTimeMs: TimeInterval = 0
+    private var lastBeatMs: TimeInterval = 0  // refractory: timestamp of last nativeIsBeat=true
+    private var lastTempoUpdateMs: TimeInterval = 0  // for actual frame-interval measurement
+
+    // BPM memory: last confident tempo, for fast re-lock after breakdown
+    private var memorizedBpm: Float = 0
+    private var memorizedOnsetCount = 0
+
+    // Mel-weighted OSF state (replaces spectral flux)
+    private var prevOsfMagnitudes: [Float]?
+    private var osfRunningMax: Float = 0.01
+
+    // Output values set each feature frame
+    private var nativeTempoBpm: Float = 0
+    private var nativeTempoConf: Float = 0
+    private var nativeBeatPhase: Float = 0
+    private var nativeIsBeat = false
+    private var nativeOsf: Float = 0
+
     // Telemetry
     private var startTime: TimeInterval = 0
     private var totalDspTime: TimeInterval = 0
@@ -296,6 +333,25 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         subBassRingPos = 0
         subBassRingFilled = false
         lastSubBassValue = 0
+        // Reset tempo tracking state
+        for i in 0..<resonators.count { resonators[i] = 0 }
+        for i in 0..<osfRing.count { osfRing[i] = 0 }
+        osfRingHead = 0
+        osfRingCount = 0
+        pllPhase = 0
+        pllPeriodMs = 500
+        lastPllTimeMs = 0
+        lastBeatMs = 0
+        memorizedBpm = 0
+        memorizedOnsetCount = 0
+        prevOsfMagnitudes = nil
+        osfRunningMax = 0.01
+        nativeTempoBpm = 0
+        nativeTempoConf = 0
+        nativeBeatPhase = 0
+        nativeIsBeat = false
+        nativeOsf = 0
+        lastTempoUpdateMs = 0
 
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: format) { [weak self] (buffer, time) in
             guard let self = self else { return }
@@ -385,8 +441,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         // --- Spectral centroid ---
         let spectralCentroid = computeSpectralCentroid(magnitudes: fftMagnitudes, binHz: binHz, halfN: halfN)
 
-        // --- Spectral flux ---
-        let spectralFlux = computeSpectralFlux(magnitudes: fftMagnitudes, halfN: halfN)
+        // --- Spectral flux (half-wave rectified magnitude difference) ---
+        spectralFluxValue = computeSpectralFlux(magnitudes: fftMagnitudes, halfN: halfN)
+
+        // --- Mel-weighted OSF (onset strength for tempo tracking) ---
+        let osf = computeMelWeightedOsf(magnitudes: fftMagnitudes, halfN: halfN)
+        nativeOsf = osf
 
         // --- Envelope & onset ---
         let instantEnv = rms * 2.5
@@ -402,19 +462,27 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let envOnset = max((env - prevEnv) * 5.0, 0.0)
         prevEnv = env
 
-        onsetValue = min(envOnset * 0.4 + spectralFlux * 0.6, 1.0)
+        onsetValue = min(envOnset * 0.4 + osf * 0.6, 1.0)
 
         let now = Date().timeIntervalSince1970
+
         let dspDuration = (now - startDsp) * 1000.0
         totalDspTime += dspDuration
         dspCount += 1
+
+        // Update tempo tracking every buffer for fast BPM convergence.
+        updateTempoTracking(osf: osf, nowMs: now)
 
         if (now - lastFeatureTime) >= (1.0 / featureHz) {
             let boostedRms = Double(min(rms * 2.5, 1.0))
             sendFeatureEvent(now: now, rms: boostedRms, peak: peak,
                              bands: bands, spectralCentroid: spectralCentroid,
-                             spectralFlux: spectralFlux)
+                             spectralFlux: spectralFluxValue,
+                             tempoBpm: nativeTempoBpm, tempoConf: nativeTempoConf,
+                             beatPhase: nativeBeatPhase, isBeatNative: nativeIsBeat,
+                             osfValue: nativeOsf)
             lastFeatureTime = now
+            nativeIsBeat = false
         }
 
         if (now - lastTelemetryTime) >= 1.0 {
@@ -530,9 +598,163 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         return min(flux * 15.0, 1.0)
     }
 
+    /// Mel-weighted OSF (Onset Strength Function).
+    /// Perceptual frequency weighting: bass/kick get 4× weight vs hi-hat.
+    private func computeMelWeightedOsf(magnitudes: [Float], halfN: Int) -> Float {
+        let prev = prevOsfMagnitudes
+        prevOsfMagnitudes = magnitudes
+
+        guard let prev = prev else { return 0 }
+
+        let binHz = Float(currentSampleRate) / Float(fftSize)
+        var osf: Float = 0
+        for i in 1..<halfN {
+            let binFreq = Float(i) * binHz
+            let melWeight: Float
+            if binFreq < 200 {
+                melWeight = 4.0      // sub-bass + bass: kick dominant
+            } else if binFreq < 1000 {
+                melWeight = 2.0      // low-mid: snare
+            } else if binFreq < 4000 {
+                melWeight = 1.0      // mid: reference
+            } else {
+                melWeight = 1.0 / sqrtf(binFreq / 4000)  // treble: pink noise decay
+            }
+            let delta = magnitudes[i] - prev[i]
+            if delta > 0 { osf += delta * melWeight }
+        }
+        osf /= Float(halfN)
+        // Running max normalization — decays slowly: ×0.998 per frame
+        osfRunningMax = max(osfRunningMax * 0.998, max(osf, 0.001))
+        return min(osf / osfRunningMax, 1.0)
+    }
+
+    /// Update resonant filter bank and PLL with the new OSF value.
+    private func updateTempoTracking(osf: Float, nowMs: TimeInterval) {
+        // Store OSF in ring buffer
+        osfRing[osfRingHead] = osf
+        osfRingHead = (osfRingHead + 1) % 180
+        if osfRingCount < 180 { osfRingCount += 1 }
+
+        // Actual call interval — correct regardless of call rate.
+        let frameMs: Float = lastTempoUpdateMs > 0
+            ? max(1.0, min(100.0, Float((nowMs - lastTempoUpdateMs) * 1000)))
+            : Float(1000.0 / featureHz)
+        lastTempoUpdateMs = nowMs
+
+        var bestScore: Float = 0
+        var bestIdx = -1
+        var totalScore: Float = 0
+
+        for i in 0..<tempoCandidates.count {
+            let bpm = tempoCandidates[i]
+            let periodFrames = max(1, min(Int((60000 / bpm / frameMs).rounded()), osfRingCount - 1))
+            let delayedIdx = ((osfRingHead - periodFrames - 1 + 540) % 180)
+            let delayedOsf: Float = osfRingCount > periodFrames ? osfRing[delayedIdx] : 0
+
+            // Resonator: exponential smoothing of OSF autocorrelation
+            resonators[i] = resonators[i] * 0.94 + osf * delayedOsf
+
+            // Groove prior: +15% for 90–145 BPM
+            let prior: Float = (bpm >= 90 && bpm <= 145) ? 0.15 : 0
+            let score = resonators[i] * (1 + prior)
+            totalScore += score
+            if score > bestScore {
+                bestScore = score
+                bestIdx = i
+            }
+        }
+
+        let conf: Float = (totalScore > 0 && bestIdx >= 0)
+            ? min(bestScore / totalScore * 5, 1.0)
+            : 0
+
+        let detectedBpm: Float = bestIdx >= 0 ? tempoCandidates[bestIdx] : 0
+
+        nativeTempoConf = nativeTempoConf * 0.9 + conf * 0.1
+        if conf > 0.3 && detectedBpm > 0 {
+            nativeTempoBpm = nativeTempoBpm == 0 ? detectedBpm
+                : nativeTempoBpm * 0.92 + detectedBpm * 0.08
+            if nativeTempoConf > 0.6 { memorizedBpm = nativeTempoBpm }
+        } else if nativeTempoConf < 0.25 && memorizedBpm > 0 {
+            if osf > 0.35 && osfRingCount > 5 {
+                let expectedFrames = max(1, min(Int((60000 / memorizedBpm / frameMs).rounded()), osfRingCount - 1))
+                let checkIdx = ((osfRingHead - expectedFrames - 1 + 540) % 180)
+                let matchOsf = osfRing[checkIdx]
+                if matchOsf > 0.3 {
+                    memorizedOnsetCount += 1
+                    if memorizedOnsetCount >= 2 {
+                        nativeTempoBpm = memorizedBpm
+                        nativeTempoConf = 0.55
+                        memorizedOnsetCount = 0
+                    }
+                } else {
+                    memorizedOnsetCount = 0
+                }
+            }
+        }
+
+        updatePLL(osf: osf, nowMs: nowMs)
+        nativeBeatPhase = pllPhase
+    }
+
+    /// Phase-Locked Loop (PLL) oscillator — continues during breakdowns.
+    private func updatePLL(osf: Float, nowMs: TimeInterval) {
+        if lastPllTimeMs == 0 {
+            lastPllTimeMs = nowMs
+            return
+        }
+        let dt = Float((nowMs - lastPllTimeMs) * 1000)  // convert to ms
+        lastPllTimeMs = nowMs
+
+        let targetBpm: Float
+        if nativeTempoConf > 0.3 && nativeTempoBpm > 0 {
+            targetBpm = nativeTempoBpm
+        } else if memorizedBpm > 0 {
+            targetBpm = memorizedBpm
+        } else {
+            targetBpm = 0
+        }
+        if targetBpm > 0 {
+            let targetPeriod = 60000 / targetBpm
+            let blendSpeed: Float = nativeTempoConf > 0.3 ? 0.04 * nativeTempoConf : 0.002
+            pllPeriodMs = pllPeriodMs * (1 - blendSpeed) + targetPeriod * blendSpeed
+        }
+
+        if pllPeriodMs > 0 {
+            pllPhase = (pllPhase + dt / pllPeriodMs).truncatingRemainder(dividingBy: 1.0)
+        }
+
+        // PLL correction on strong onsets — only nudge phase when onset is strong
+        if osf > 0.35 {
+            let phaseError: Float = pllPhase < 0.5 ? -pllPhase : (1.0 - pllPhase)
+            let corrStrength: Float = osf * 0.30
+            pllPhase = min(max(pllPhase + phaseError * corrStrength, 0), 1.0)
+        }
+
+        // Shared refractory: 60% of beat period, min 280ms.
+        // Blocks snares/off-beats (~250ms) while allowing real beats through.
+        let refractory = max(Double(pllPeriodMs) * 0.60 / 1000.0, 0.280)
+
+        // Direct onset beat: requires strong onset (65%+ of recent max).
+        if osf > 0.65 && (nowMs - lastBeatMs) > refractory {
+            nativeIsBeat = true
+            lastBeatMs = nowMs
+        }
+
+        // Phase crossing beat: secondary trigger when onset is weak/absent.
+        if pllPhase < 0.10 && (nowMs - lastBeatMs) > refractory {
+            nativeIsBeat = true
+            lastBeatMs = nowMs
+        }
+    }
+
     private func sendFeatureEvent(now: TimeInterval, rms: Double, peak: Float,
                                   bands: [Float], spectralCentroid: Float,
-                                  spectralFlux: Float) {
+                                  spectralFlux: Float,
+                                  tempoBpm: Float = 0, tempoConf: Float = 0,
+                                  beatPhase: Float = 0, isBeatNative: Bool = false,
+                                  osfValue: Float = 0) {
         let t = Int(now * 1000)
         let event: [String: Any] = [
             "type": "features",
@@ -544,6 +766,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             "peak": Double(min(peak, 1.0)),
             "spectralCentroid": Double(spectralCentroid),
             "spectralFlux": Double(spectralFlux),
+            "nativeTempoBpm": Double(tempoBpm),
+            "nativeTempoConf": Double(tempoConf),
+            "nativeBeatPhase": Double(beatPhase),
+            "nativeIsBeat": isBeatNative,
+            "nativeOsf": Double(osfValue),
         ]
 
         DispatchQueue.main.async {

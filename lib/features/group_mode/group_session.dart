@@ -28,6 +28,11 @@ class GroupSession {
   /// Unix ms of scheduled start time; null = no schedule (manual start).
   final int? scheduledStartMs;
 
+  /// Source IP address (or NAN peer ID) of the host — recorded from the
+  /// joinAck so that VisualizerScreen can discard packets from other sources.
+  /// Null when role == host (unused) or when source address was unavailable.
+  final String? hostAddress;
+
   GroupSession({
     required this.roomId,
     required this.role,
@@ -45,6 +50,7 @@ class GroupSession {
     this.holdingEffect = 1,
     this.initialGuestPhase = 0,
     this.scheduledStartMs,
+    this.hostAddress,
   });
 
   bool get isHost => role == VisualizerRole.host;

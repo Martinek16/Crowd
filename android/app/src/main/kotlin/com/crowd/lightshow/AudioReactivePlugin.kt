@@ -63,6 +63,43 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var prevMagnitudes: FloatArray? = null
     private var spectralFluxValue = 0f
 
+    // ─── Tempo tracking: Resonant Filter Bank + PLL ──────────────────────────
+    // 29 BPM candidates: 60–200 BPM in 5-BPM steps
+    private val tempoCandidates = floatArrayOf(
+        60f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f, 105f, 110f,
+        115f, 120f, 125f, 130f, 135f, 140f, 145f, 150f, 155f, 160f,
+        165f, 170f, 175f, 180f, 185f, 190f, 195f, 200f
+    )
+    // One resonator per BPM candidate — accumulates OSF autocorrelation
+    private val resonators = FloatArray(29) { 0f }
+
+    // OSF ring buffer: 4 seconds at 45 Hz = 180 slots
+    private val osfRing = FloatArray(180) { 0f }
+    private var osfRingHead = 0
+    private var osfRingCount = 0
+
+    // PLL oscillator state
+    private var pllPhase = 0f       // 0.0–1.0, 0 = on beat
+    private var pllPeriodMs = 500f  // Initial: 120 BPM
+    private var lastPllTimeMs = 0L
+    private var lastBeatMs = 0L     // refractory: timestamp of last nativeIsBeat=true
+    private var lastTempoUpdateMs = 0L  // for actual frame-interval measurement
+
+    // BPM memory: last confident tempo, for fast re-lock after breakdown
+    private var memorizedBpm = 0f
+    private var memorizedOnsetCount = 0
+
+    // Mel-weighted OSF state (replaces spectral flux)
+    private var prevOsfMagnitudes: FloatArray? = null
+    private var osfRunningMax = 0.01f  // running max for normalization
+
+    // Output values set each feature frame
+    private var nativeTempoBpm = 0f
+    private var nativeTempoConf = 0f
+    private var nativeBeatPhase = 0f
+    private var nativeIsBeat = false
+    private var nativeOsf = 0f
+
     // Telemetry
     private var totalDspTime = 0.0
     private var dspCount = 0
@@ -307,6 +344,25 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         subBassRingPos = 0
         subBassRingFilled = false
         lastSubBassValue = 0f
+        // Reset tempo tracking state
+        resonators.fill(0f)
+        osfRing.fill(0f)
+        osfRingHead = 0
+        osfRingCount = 0
+        pllPhase = 0f
+        pllPeriodMs = 500f
+        lastPllTimeMs = 0L
+        lastBeatMs = 0L
+        memorizedBpm = 0f
+        memorizedOnsetCount = 0
+        prevOsfMagnitudes = null
+        osfRunningMax = 0.01f
+        nativeTempoBpm = 0f
+        nativeTempoConf = 0f
+        nativeBeatPhase = 0f
+        nativeIsBeat = false
+        nativeOsf = 0f
+        lastTempoUpdateMs = 0L
 
         while (isRunning.get()) {
             val startDsp = System.nanoTime()
@@ -379,7 +435,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             // --- Spectral centroid from raw FFT bins ---
             val spectralCentroid = computeSpectralCentroid(magnitudes, binHz, halfN)
 
-            // --- Spectral flux onset detection ---
+            // --- Mel-weighted OSF onset detection (replaces spectral flux) ---
+            val osf = computeMelWeightedOsf(magnitudes, halfN)
+            nativeOsf = osf
+
+            // --- True spectral flux (half-wave rectified spectral change) ---
             val spectralFlux = computeSpectralFlux(magnitudes, halfN)
 
             // --- Envelope & onset (time-domain, same as before) ---
@@ -396,8 +456,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             val envOnset = max((env - prevEnv) * 5.0f, 0.0f)
             prevEnv = env
 
-            // Combine envelope onset + spectral flux (weighted)
-            onsetValue = (envOnset * 0.4f + spectralFlux * 0.6f).coerceIn(0f, 1f)
+            // Combine envelope onset + mel-weighted OSF
+            onsetValue = (envOnset * 0.4f + osf * 0.6f).coerceIn(0f, 1f)
 
             val dspTimeMs = (System.nanoTime() - startDsp) / 1_000_000.0
             totalDspTime += dspTimeMs
@@ -405,6 +465,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
             // Feature throttle
             val now = System.currentTimeMillis()
+
+            // Update tempo tracking every buffer for fast BPM convergence.
+            updateTempoTracking(osf, now)
             if ((now - lastFeatureTime) >= (1000 / featureHz)) {
                 sendFeatureEvent(
                     now,
@@ -414,9 +477,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     rms.coerceIn(0f, 1f),
                     peakVal.coerceIn(0f, 1f),
                     spectralCentroid,
-                    spectralFlux.coerceIn(0f, 1f),
+                    spectralFlux,
+                    nativeTempoBpm,
+                    nativeTempoConf,
+                    nativeBeatPhase,
+                    nativeIsBeat,
+                    nativeOsf,
                 )
                 lastFeatureTime = now
+                nativeIsBeat = false
             }
 
             // Telemetry
@@ -534,6 +603,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         peak: Float,
         spectralCentroid: Float,
         spectralFlux: Float,
+        tempoBpm: Float = 0f,
+        tempoConf: Float = 0f,
+        beatPhase: Float = 0f,
+        isBeatNative: Boolean = false,
+        osfValue: Float = 0f,
     ) {
         val event = mapOf(
             "type" to "features",
@@ -545,6 +619,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "peak" to peak,
             "spectralCentroid" to spectralCentroid,
             "spectralFlux" to spectralFlux,
+            "nativeTempoBpm" to tempoBpm,
+            "nativeTempoConf" to tempoConf,
+            "nativeBeatPhase" to beatPhase,
+            "nativeIsBeat" to isBeatNative,
+            "nativeOsf" to osfValue,
         )
         mainHandler.post {
             eventSink?.success(event)
@@ -567,6 +646,173 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         )
         mainHandler.post {
             eventSink?.success(event)
+        }
+    }
+
+    /**
+     * Mel-weighted OSF (Onset Strength Function).
+     * Perceptual frequency weighting: bass/kick get 4× weight vs hi-hat.
+     * This makes the onset detector ~3× more sensitive to kick drums.
+     */
+    private fun computeMelWeightedOsf(magnitudes: FloatArray, halfN: Int): Float {
+        val prev = prevOsfMagnitudes
+        prevOsfMagnitudes = magnitudes.copyOf()
+        if (prev == null) return 0f
+
+        val binHz = sampleRate.toFloat() / fftSize
+        var osf = 0f
+        for (i in 1 until halfN) {
+            val binFreq = i * binHz
+            val melWeight = when {
+                binFreq < 200f  -> 4.0f                          // sub-bass + bass: kick
+                binFreq < 1000f -> 2.0f                          // low-mid: snare
+                binFreq < 4000f -> 1.0f                          // mid: reference
+                else            -> 1f / sqrt(binFreq / 4000f)    // treble: pink noise decay
+            }
+            val delta = magnitudes[i] - prev[i]
+            if (delta > 0f) osf += delta * melWeight
+        }
+        osf /= halfN
+        // Running max normalization — decays slowly: ×0.998 per frame
+        osfRunningMax = max(osfRunningMax * 0.998f, max(osf, 0.001f))
+        return (osf / osfRunningMax).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Update resonant filter bank and PLL with the new OSF value.
+     * Each resonator accumulates the autocorrelation of OSF at its BPM period.
+     * Works during breakdowns: even weak periodic signals accumulate over 4 seconds.
+     */
+    private fun updateTempoTracking(osf: Float, nowMs: Long) {
+        // Store OSF in ring buffer
+        osfRing[osfRingHead] = osf
+        osfRingHead = (osfRingHead + 1) % 180
+        if (osfRingCount < 180) osfRingCount++
+
+        // Measure actual call interval so periodFrames is correct regardless of
+        // whether we're called at audio-buffer rate or feature rate.
+        val frameMs = if (lastTempoUpdateMs > 0L)
+            (nowMs - lastTempoUpdateMs).toFloat().coerceIn(1f, 100f)
+        else
+            1000f / featureHz.toFloat()
+        lastTempoUpdateMs = nowMs
+
+        // Update each resonator: correlate current OSF with OSF from 1 period ago
+        var bestScore = 0f
+        var bestIdx = -1
+        var totalScore = 0f
+
+        for (i in tempoCandidates.indices) {
+            val bpm = tempoCandidates[i]
+            val periodFrames = (60000f / bpm / frameMs).roundToInt().coerceIn(1, maxOf(osfRingCount - 1, 1))
+            val delayedIdx = ((osfRingHead - periodFrames - 1 + 540) % 180)
+            val delayedOsf = if (osfRingCount > periodFrames) osfRing[delayedIdx] else 0f
+
+            // Exponential smoothing of OSF autocorrelation; 0.94 decay ≈ 8s half-life
+            resonators[i] = resonators[i] * 0.94f + osf * delayedOsf
+
+            // Groove prior: +15% for 90–145 BPM (dance music range)
+            val prior = if (bpm in 90f..145f) 0.15f else 0f
+            val score = resonators[i] * (1f + prior)
+            totalScore += score
+            if (score > bestScore) {
+                bestScore = score
+                bestIdx = i
+            }
+        }
+
+        // Confidence: peak resonator strength relative to total
+        val conf = if (totalScore > 0f && bestIdx >= 0) {
+            (bestScore / totalScore * 5f).coerceIn(0f, 1f)
+        } else 0f
+
+        val detectedBpm = if (bestIdx >= 0) tempoCandidates[bestIdx] else 0f
+
+        // Smooth tempo output
+        nativeTempoConf = nativeTempoConf * 0.9f + conf * 0.1f
+        if (conf > 0.3f && detectedBpm > 0f) {
+            nativeTempoBpm = if (nativeTempoBpm == 0f) detectedBpm
+            else nativeTempoBpm * 0.92f + detectedBpm * 0.08f
+            // Save to memory when confidence is reliable
+            if (nativeTempoConf > 0.6f) memorizedBpm = nativeTempoBpm
+        } else if (nativeTempoConf < 0.25f && memorizedBpm > 0f) {
+            // Memory re-lock: check if current onset matches memorized BPM
+            if (osf > 0.35f && osfRingCount > 5) {
+                val expectedFrames = (60000f / memorizedBpm / frameMs).roundToInt()
+                    .coerceIn(1, osfRingCount - 1)
+                val checkIdx = ((osfRingHead - expectedFrames - 1 + 540) % 180)
+                val matchOsf = osfRing[checkIdx]
+                if (matchOsf > 0.3f) {
+                    memorizedOnsetCount++
+                    if (memorizedOnsetCount >= 2) {
+                        nativeTempoBpm = memorizedBpm
+                        nativeTempoConf = 0.55f
+                        memorizedOnsetCount = 0
+                    }
+                } else {
+                    memorizedOnsetCount = 0
+                }
+            }
+        }
+
+        // Update PLL oscillator
+        updatePLL(osf, nowMs)
+        nativeBeatPhase = pllPhase
+    }
+
+    /**
+     * Phase-Locked Loop (PLL) oscillator for continuous beat phase tracking.
+     * Continues oscillating during breakdowns; corrects on strong onsets.
+     * Never goes silent — ensures effects always have a phase to react to.
+     */
+    private fun updatePLL(osf: Float, nowMs: Long) {
+        if (lastPllTimeMs == 0L) {
+            lastPllTimeMs = nowMs
+            return
+        }
+        val dt = (nowMs - lastPllTimeMs).toFloat()
+        lastPllTimeMs = nowMs
+
+        // Blend PLL period toward detected tempo
+        val targetBpm = if (nativeTempoConf > 0.3f && nativeTempoBpm > 0f) nativeTempoBpm
+                        else if (memorizedBpm > 0f) memorizedBpm
+                        else 0f
+        if (targetBpm > 0f) {
+            val targetPeriod = 60000f / targetBpm
+            val blendSpeed = if (nativeTempoConf > 0.3f) 0.04f * nativeTempoConf else 0.002f
+            pllPeriodMs = pllPeriodMs * (1f - blendSpeed) + targetPeriod * blendSpeed
+        }
+
+        // Advance phase
+        if (pllPeriodMs > 0f) {
+            pllPhase = (pllPhase + dt / pllPeriodMs) % 1.0f
+        }
+
+        // PLL correction on strong onsets — only nudge phase when onset is strong
+        if (osf > 0.35f) {
+            val phaseError = if (pllPhase < 0.5f) -pllPhase else (1.0f - pllPhase)
+            val corrStrength = osf * 0.30f
+            pllPhase = (pllPhase + phaseError * corrStrength).coerceIn(0f, 1f)
+        }
+
+        // Shared refractory for both triggers: 60% of beat period, min 280ms.
+        // At 120 BPM → 300ms: blocks snares/off-beats at 250ms ("and" of 1)
+        // while allowing the next real beat at 500ms through.
+        // Without this, snares cause a quick B→A reversal right after A→B.
+        val refractory = (pllPeriodMs * 0.60f).toLong().coerceAtLeast(280L)
+
+        // Direct onset beat: requires strong onset (65%+ of recent max).
+        // Threshold 0.65 filters out snares/cymbals — kick drums dominate the
+        // mel-weighted spectrum (4× weight below 200 Hz) and reliably reach 0.7+.
+        if (osf > 0.65f && (nowMs - lastBeatMs) > refractory) {
+            nativeIsBeat = true
+            lastBeatMs = nowMs
+        }
+
+        // Phase crossing beat: secondary trigger when onset is weak/absent.
+        if (pllPhase < 0.10f && (nowMs - lastBeatMs) > refractory) {
+            nativeIsBeat = true
+            lastBeatMs = nowMs
         }
     }
 

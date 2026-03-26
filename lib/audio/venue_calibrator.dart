@@ -57,6 +57,11 @@ class CalibrationSettings {
 /// After [isCalibrated] becomes true, [settings] contains recommended
 /// values that [AudioAnalyzer] applies to [AutoGain] and [BeatDetector].
 ///
+/// **Periodic re-calibration**: continues sampling after initial calibration
+/// and re-evaluates every ~60 seconds. If the ambient level drifts by more
+/// than 2× (e.g. opening act → main act loudness jump), settings update
+/// automatically to maintain correct onset sensitivity and noise gating.
+///
 /// **Zero user interaction required.** The host simply starts the event and
 /// calibration runs silently in the background during the warmup phase.
 class VenueCalibrator {
@@ -66,9 +71,20 @@ class VenueCalibrator {
   // Store one sample every 2 frames → max 75 samples.
   static const int _maxSamples = 75;
 
+  // Re-calibration constants.
+  // Check every ~60s at 30 Hz (1800 frames); trigger if ambient shifts >2×.
+  static const int _recalibEveryFrames = 1800;
+  static const double _driftRatio = 2.0;
+
   final Float64List _samples = Float64List(_maxSamples);
   int _frameCount = 0;
   int _samplesFilled = 0;
+
+  // Rolling window: collects post-calibration ambient samples for drift check.
+  final Float64List _ambientRing = Float64List(_maxSamples);
+  int _ambientHead = 0;
+  int _ambientFilled = 0;
+  int _ambientFrameCount = 0;
 
   bool _calibrated = false;
   VenueProfile _venueProfile = VenueProfile.moderate;
@@ -93,20 +109,69 @@ class VenueCalibrator {
 
   /// Feed one RMS frame. Call once per audio frame.
   ///
-  /// Returns `true` the single frame when calibration just completed —
-  /// the caller should apply [settings] to downstream components.
+  /// Returns `true` when calibration settings have changed — either the
+  /// initial calibration just completed, or a periodic re-calibration
+  /// detected significant ambient drift and updated [settings].
+  /// The caller should re-apply [settings] to downstream components.
   bool process(double rms) {
-    if (_calibrated) return false;
-
-    _frameCount++;
-
-    // Sub-sample: one point every 2 frames spreads coverage over 5 s.
-    if (_frameCount % 2 == 0 && _samplesFilled < _maxSamples) {
-      _samples[_samplesFilled] = rms;
-      _samplesFilled++;
+    if (!_calibrated) {
+      // ── Initial calibration phase ──────────────────────────────────────
+      _frameCount++;
+      if (_frameCount % 2 == 0 && _samplesFilled < _maxSamples) {
+        _samples[_samplesFilled] = rms;
+        _samplesFilled++;
+      }
+      if (_frameCount >= _collectFrames) {
+        _runCalibration();
+        return true;
+      }
+      return false;
     }
 
-    if (_frameCount >= _collectFrames) {
+    // ── Post-calibration: rolling ambient monitor ──────────────────────
+    // Collect into a sliding window (same 75-sample / 5s structure).
+    // Every ~60s, check whether ambient level has drifted significantly.
+    _ambientFrameCount++;
+    if (_ambientFrameCount % 2 == 0) {
+      _ambientRing[_ambientHead] = rms;
+      _ambientHead = (_ambientHead + 1) % _maxSamples;
+      if (_ambientFilled < _maxSamples) _ambientFilled++;
+    }
+
+    if (_ambientFrameCount >= _recalibEveryFrames &&
+        _ambientFilled >= _maxSamples) {
+      _ambientFrameCount = 0;
+      return _tryRecalibrate();
+    }
+    return false;
+  }
+
+  /// Compare the rolling ambient window against current calibration.
+  /// If the ambient RMS p50 has drifted by more than [_driftRatio], re-run
+  /// calibration using the current window and update [settings].
+  bool _tryRecalibrate() {
+    // Sort a copy of the rolling buffer to compute the median (p50).
+    final snapshot = Float64List.fromList(_ambientRing);
+    snapshot.sort();
+    final newP50 = snapshot[_ambientFilled ~/ 2];
+
+    // Compare against the noise floor recorded at the last calibration.
+    // noiseFloor = p80 × 1.25, so recover approximate p80 and then p50.
+    // For the drift check a rough comparison against noiseFloor is enough.
+    final currentFloor = _settings.noiseFloor;
+    // newP50 vs. currentFloor / 1.25 (undo headroom factor) ≈ old p80 / 1.25
+    final refLevel = currentFloor / 1.25;
+    final ratio =
+        newP50 / (refLevel + 0.001); // +epsilon avoids divide-by-zero
+
+    if (ratio > _driftRatio || ratio < 1.0 / _driftRatio) {
+      // Significant drift — re-calibrate using the current ambient window.
+      // Reuse _samples buffer (already sorted snapshot fits directly).
+      _samplesFilled = _ambientFilled;
+      for (int i = 0; i < _ambientFilled; i++) {
+        _samples[i] = snapshot[i]; // snapshot is already sorted
+      }
+      _calibrated = false;
       _runCalibration();
       return true;
     }
@@ -180,6 +245,10 @@ class VenueCalibrator {
     _samples.fillRange(0, _maxSamples, 0.0);
     _frameCount = 0;
     _samplesFilled = 0;
+    _ambientRing.fillRange(0, _maxSamples, 0.0);
+    _ambientHead = 0;
+    _ambientFilled = 0;
+    _ambientFrameCount = 0;
     _calibrated = false;
     _venueProfile = VenueProfile.moderate;
     _settings = CalibrationSettings.defaults;
