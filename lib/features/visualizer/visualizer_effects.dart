@@ -65,15 +65,14 @@ abstract class VisualizerEffect {
 }
 
 // ──────────────────────────────────────────────────────────────
-// SWAP — Instant color snap on beat, hold color, brief glow
-// ──────────────────────────────────────────────────────────────
+// SWAP — Instant color snap on beat: exactly color A or color B, never a mix.
+// ──────────────────────────────────────────────────────────────────────────────
 
 class SwapEffect extends VisualizerEffect {
   bool _showingA = true;
-  double _beatEnergy = 0.0;    // energy at last beat (drives glow size)
-  double _glowIntensity = 0.0; // decays per frame (~115ms half-life)
-  double _centroid = 0.5;      // smoothed spectral centroid (drives glow spread)
-  double _smoothSubBass = 0.0; // rolling avg of bands[0] for kick detection
+  double _smoothSubBass = 0.0;     // short-term EMA (~0.3 s @ 30 Hz) for kick detection
+  double _recentSubBassAvg = 0.0;  // medium-term EMA (~1 s @ 30 Hz) for relative kick significance
+  final _fillPaint = Paint();
 
   /// One rising edge per beat cycle — avoids counting the same PLL beat across
   /// many consecutive feature frames as multiple swaps.
@@ -111,8 +110,6 @@ class SwapEffect extends VisualizerEffect {
     if (trigger && gapOk && _vsm.trigger(peakIntensity)) {
       _lastColorSwapMs = nowMs;
       _showingA = !_showingA;
-      _beatEnergy = f.env.clamp(0.2, 1.0);
-      _glowIntensity = _vsm.intensity;
     }
   }
 
@@ -122,12 +119,15 @@ class SwapEffect extends VisualizerEffect {
 
     _bpm = a.bpm;
     _bpmConfidence = a.bpmConfidence;
-    _centroid += (a.spectralCentroid - _centroid) * 0.15;
 
     // Sub-bass kick detector — only active at low confidence as fallback.
     // At high confidence, kick IS the beat and isBeat handles it cleanly.
     _smoothSubBass = _smoothSubBass * 0.90 + a.raw.bands[0] * 0.10;
     final isKick = a.raw.bands[0] > _smoothSubBass * 1.8 && a.raw.bands[0] > 0.10;
+
+    // Medium-term EMA: slower window than _smoothSubBass so it captures
+    // the contextual sub-bass level over the last ~1 s (at 30 Hz).
+    _recentSubBassAvg = _recentSubBassAvg * 0.97 + a.raw.bands[0] * 0.03;
 
     // Beat as one shot per 0→1 edge so the same beat does not toggle twice.
     final beatEdge = a.isBeat && !_beatHeld;
@@ -139,7 +139,13 @@ class SwapEffect extends VisualizerEffect {
     final useBpmForGap = (_bpm > 0 && _bpmConfidence > 0.28) ||
         (_bpm > 0 && a.beatClockState != BeatConfidence.searching);
     final beatIntervalMs = useBpmForGap ? (60000.0 / _bpm) : 450.0;
-    _dynamicMinGap = (beatIntervalMs * 0.78).clamp(350.0, 900.0).toInt();
+    // Contextual kick boost: shorten cooldown up to 20 % for kicks that are
+    // significantly louder than the recent average (e.g. the first kick after
+    // a quiet buildup). WCAG 2.3.1 350 ms floor is preserved by the clamp.
+    final subBassBoost = _subBassRelativeBoost(a);
+    _dynamicMinGap = (beatIntervalMs * 0.78 * (1.0 - subBassBoost * 0.20))
+        .clamp(350.0, 900.0)
+        .toInt();
 
     // BPM-aware VSM hold: ensures VSM also blocks re-triggers within the beat.
     _vsm.updateBpmHold(_bpm, _bpmConfidence);
@@ -176,9 +182,14 @@ class SwapEffect extends VisualizerEffect {
     if ((wantsBeatSwap || wantsPulseSwap) && _vsm.trigger(peakIntensity)) {
       _lastColorSwapMs = nowMs;
       _showingA = !_showingA;
-      _beatEnergy = a.energyLevel.clamp(0.2, 1.0);
-      _glowIntensity = (_vsm.intensity * (0.4 + _centroid * 0.3)).clamp(0.1, 0.85);
     }
+  }
+
+  /// How much louder this sub-bass hit is vs. the recent medium-term average.
+  /// Returns 0.0 (no boost) – 1.0 (3 × above average).
+  double _subBassRelativeBoost(AnalyzedAudio a) {
+    if (_recentSubBassAvg < 0.01) return 0.0;
+    return ((a.raw.bands[0] / _recentSubBassAvg) - 1.0).clamp(0.0, 2.0) / 2.0;
   }
 
   /// Heuristic pulse triggers for when the PLL beat edge is absent.
@@ -217,39 +228,22 @@ class SwapEffect extends VisualizerEffect {
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
-    final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
-
-    final bgColor   = _showingA ? a : b;
-    final glowColor = _showingA ? b : a;
-    c.drawRect(Offset.zero & s, Paint()..color = bgColor);
-
     // Advance VSM (manages hold → idle transition for anti-spam timing).
     _vsm.advance(deltaTimeMs);
-    // Glow decays with ~115ms half-life (k = ln(2)/0.115 ≈ 6.0)
-    _glowIntensity *= _expDecay(6.0, dt);
 
-    if (_glowIntensity > 0.005) {
-      final center = Offset(s.width * 0.5, s.height * 0.45);
-      final radius = s.longestSide * (0.30 + _beatEnergy * 0.25 + _centroid * 0.15);
-      final paint = Paint()
-        ..shader = ui.Gradient.radial(
-          center, radius,
-          [
-            glowColor.withValues(alpha: _glowIntensity),
-            glowColor.withValues(alpha: 0.0),
-          ],
-        );
-      c.drawRect(Offset.zero & s, paint);
-    }
+    // Pure solid fill — exactly the selected color, no blending or glow overlay.
+    // A radial gradient of the opposite color was previously drawn here on beat
+    // but created intermediate tints (e.g. red + 50% blue = purple).
+    // The effect is a clean binary swap: only color A or color B, never a mix.
+    _fillPaint.color = _showingA ? a : b;
+    c.drawRect(Offset.zero & s, _fillPaint);
   }
 
   @override
   void reset() {
     _showingA = true;
-    _beatEnergy = 0.0;
-    _glowIntensity = 0.0;
-    _centroid = 0.5;
     _smoothSubBass = 0.0;
+    _recentSubBassAvg = 0.0;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _dynamicMinGap = 350;
@@ -278,6 +272,10 @@ class PulseEffectV2 extends VisualizerEffect {
   int _lifetimeMs = 800; // ~1.6× beat at 120 BPM → 2 rings visible at once
   double _impactFlash = 0.0; // brief center circle on beat
   double _centroid = 0.5;    // smoothed spectral centroid (bass=thick rings, treble=thin)
+  final _bgPaint = Paint();
+  final _glowPaint = Paint()..style = PaintingStyle.stroke;
+  final _ringPaint = Paint()..style = PaintingStyle.stroke;
+  final _flashPaint = Paint();
 
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 220, decayK: 5.5);
@@ -304,9 +302,13 @@ class PulseEffectV2 extends VisualizerEffect {
     // Smooth centroid — bass (low) = thick rings, treble (high) = thin rings
     _centroid += (a.spectralCentroid - _centroid) * 0.12;
 
-    // Dynamic ring count and lifetime scale with BPM
+    // Dynamic ring count and lifetime scale with BPM, capped by device quality level.
+    // qualityLevel: 0=safe(max 3), 1=balanced(max 5), 2=high(max 8)
     if (a.bpm > 0 && a.bpmConfidence > 0.2) {
-      _maxWaves = (a.bpm / 28).round().clamp(3, 8);
+      final maxByQuality = settings.qualityLevel == 0 ? 3
+                         : settings.qualityLevel == 1 ? 5
+                         : 8;
+      _maxWaves = (a.bpm / 28).round().clamp(3, maxByQuality);
       _lifetimeMs = ((60000 / a.bpm) * 1.6).round().clamp(600, 1100);
     }
 
@@ -332,7 +334,8 @@ class PulseEffectV2 extends VisualizerEffect {
     _impactFlash *= _expDecay(14.0, dt); // ~50ms half-life
 
     // Background: solid color A
-    c.drawRect(Offset.zero & s, Paint()..color = a);
+    _bgPaint.color = a;
+    c.drawRect(Offset.zero & s, _bgPaint);
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final center = Offset(s.width * 0.5, s.height * 0.5);
@@ -340,7 +343,8 @@ class PulseEffectV2 extends VisualizerEffect {
     // Brief filled center circle at beat impact
     if (_impactFlash > 0.01) {
       final fr = s.shortestSide * 0.08 * _impactFlash;
-      c.drawCircle(center, fr, Paint()..color = b.withValues(alpha: _impactFlash * 0.85));
+      _flashPaint.color = b.withValues(alpha: _impactFlash * 0.85);
+      c.drawCircle(center, fr, _flashPaint);
     }
 
     _waves.removeWhere((wave) {
@@ -364,17 +368,19 @@ class PulseEffectV2 extends VisualizerEffect {
       final centroidScale = 1.0 - _centroid * 0.4;
       final stroke = (8.0 + wave.intensity * 24.0) * fade.clamp(0.15, 1.0) * centroidScale;
 
-      // Glow halo
-      c.drawCircle(center, r, Paint()
-        ..color = b.withValues(alpha: alpha * 0.28)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke * 2.5);
+      // Glow halo — skipped on safe quality (qualityLevel 0) to reduce draw calls
+      if (settings.qualityLevel > 0) {
+        _glowPaint
+          ..color = b.withValues(alpha: alpha * 0.28)
+          ..strokeWidth = stroke * 2.5;
+        c.drawCircle(center, r, _glowPaint);
+      }
 
       // Core ring
-      c.drawCircle(center, r, Paint()
+      _ringPaint
         ..color = b.withValues(alpha: alpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke);
+        ..strokeWidth = stroke;
+      c.drawCircle(center, r, _ringPaint);
 
       return false;
     });
@@ -428,6 +434,10 @@ class BarsEffect extends VisualizerEffect {
 
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 180, decayK: 5.5);
+
+  final _bgPaint = Paint();
+  final _blobPaint = Paint();
+  final _beatFlashPaint = Paint();
 
   BarsEffect() {
     try {
@@ -504,8 +514,8 @@ class BarsEffect extends VisualizerEffect {
 
     // Very dark background — tinted slightly by the blended palette
     final tint = Color.lerp(colA, colB, 0.5)!;
-    c.drawRect(Offset.zero & s,
-        Paint()..color = Color.lerp(Colors.black, tint, 0.08 + _energy * 0.06)!);
+    _bgPaint.color = Color.lerp(Colors.black, tint, 0.08 + _energy * 0.06)!;
+    c.drawRect(Offset.zero & s, _bgPaint);
 
     // Blob radius scales with energy AND energy profile
     final baseR = s.longestSide * (0.52 + _energy * 0.24) * _energyScale;
@@ -544,25 +554,25 @@ class BarsEffect extends VisualizerEffect {
     final beatVisualization =
         _beatPulse > continuousPhase ? _beatPulse : continuousPhase;
     if (beatVisualization > 0.015) {
-      c.drawRect(Offset.zero & s, Paint()
-        ..shader = ui.Gradient.radial(
-          Offset(cx, cy),
-          s.longestSide * (0.28 + beatVisualization * 0.38),
-          [
-            Colors.white.withValues(alpha: (beatVisualization * 0.15 * _energyScale).clamp(0.0, 1.0)),
-            Colors.white.withValues(alpha: 0.0),
-          ],
-        ));
+      _beatFlashPaint.shader = ui.Gradient.radial(
+        Offset(cx, cy),
+        s.longestSide * (0.28 + beatVisualization * 0.38),
+        [
+          Colors.white.withValues(alpha: (beatVisualization * 0.15 * _energyScale).clamp(0.0, 1.0)),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+      );
+      c.drawRect(Offset.zero & s, _beatFlashPaint);
     }
   }
 
   /// Draw one soft radial glow blob.
   void _blob(Canvas c, Size s, Offset pos, double radius, Color color, double alpha) {
-    c.drawRect(Offset.zero & s, Paint()
-      ..shader = ui.Gradient.radial(
-        pos, radius,
-        [color.withValues(alpha: alpha.clamp(0.0, 1.0)), color.withValues(alpha: 0.0)],
-      ));
+    _blobPaint.shader = ui.Gradient.radial(
+      pos, radius,
+      [color.withValues(alpha: alpha.clamp(0.0, 1.0)), color.withValues(alpha: 0.0)],
+    );
+    c.drawRect(Offset.zero & s, _blobPaint);
   }
 
   @override
@@ -595,29 +605,40 @@ class BarsEffect extends VisualizerEffect {
 // ──────────────────────────────────────────────────────────────
 
 class FlashEffect extends VisualizerEffect {
-  bool active = false;        // torch state (on/off) — phase-driven
-  double _screenFlash = 0.0;  // brief white screen flash on beat (decays fast)
-  int _beatCount = 0;         // counts eligible beats for half-time logic
-  double _energyScale = 1.0;  // calm=0.75, moderate=1.0, intense=1.25
+  bool active = false;    // torch state (on/off) — phase-driven
+  bool _screenOn = false; // screen state: purely binary, no fade
+  double _energy = 0.0;  // smoothed section energy — drives flash brightness
+  int _beatCount = 0;
+  double _energyScale = 1.0;
 
-  final VisualStateMachine _vsm =
-      VisualStateMachine(minHoldMs: 180, decayK: 5.5);
+  static final _blackPaint = Paint()..color = const Color(0xFF000000);
+  final _flashPaint = Paint();
+
+  // minHoldMs = photosensitivity floor (≤3 Hz, WCAG 2.3.1).
+  // Was 180 ms — that allowed up to 5 flashes/second, too aggressive.
+  final VisualStateMachine _vsm = VisualStateMachine(
+    minHoldMs: VisualStateMachine.kPhotosensitivityFloorMs,
+    decayK: 5.5,
+  );
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
-    // No BPM info: simple onset-triggered toggle (fallback behavior)
     final onsetT = AppConstants.onsetForSensitivity(0.5);
     final envT = AppConstants.envForSensitivity(0.5);
-    final trigger = f.onset >= onsetT || f.env >= envT;
-    if (trigger && _vsm.trigger(0.7)) {
-      active = !active;
-      if (active) _screenFlash = _vsm.intensity;
+    if ((f.onset >= onsetT || f.env >= envT) && _vsm.trigger(0.7)) {
+      _screenOn = true;
+      active = true;
     }
   }
 
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
-    if (a.raw.rms < 0.005) return;
+    if (a.raw.rms < 0.005) {
+      _energy += (0.0 - _energy) * 0.06;
+      return;
+    }
+
+    _energy += (a.normalizedEnv * 0.6 + a.normalizedRms * 0.4 - _energy) * 0.15;
 
     _energyScale = switch (a.energyProfile) {
       EnergyProfile.calm     => 0.75,
@@ -625,50 +646,58 @@ class FlashEffect extends VisualizerEffect {
       EnergyProfile.intense  => 1.25,
     };
 
-    // Screen flash: unified trigger through VSM — 300ms hold prevents flash-spam.
     final flashIntensity = a.isFallbackPulse
-        ? (0.4 * _energyScale).clamp(0.2, 0.6)
-        : ((0.35 + a.energyLevel * 0.65) * _energyScale).clamp(0.25, 1.0);
+        ? (0.28 * _energyScale).clamp(0.15, 0.50)
+        : ((0.25 + a.energyLevel * 0.45) * _energyScale).clamp(0.18, 0.70);
 
-    // BPM-aware hold prevents flash-spam from multiple instruments per beat.
     _vsm.updateBpmHold(a.bpm, a.bpmConfidence);
 
     if (_beatTrigger(a) && _vsm.trigger(flashIntensity)) {
       _beatCount++;
-      final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
+      // Half-time at >90 BPM: only every other beat fires.
+      final isActiveBeat = a.bpm <= 90 || (_beatCount % 2 == 0);
       if (isActiveBeat || a.bpmConfidence < 0.35) {
-        _screenFlash = _vsm.intensity;
+        _screenOn = true; // stays on until VSM hold ends in paint()
       }
     }
 
-    // Torch on/off: phase-driven when BPM is established (unchanged).
-    // ON for the first 40% of active beat cycles, OFF for the rest.
+    // Torch: phase-driven when BPM established, mirrors screen in fallback.
     if (a.bpmConfidence > 0.35) {
-      final isActiveBeat = a.bpm <= 140 || (_beatCount % 2 == 0);
+      final isActiveBeat = a.bpm <= 90 || (_beatCount % 2 == 0);
       active = isActiveBeat && a.beatPhase < 0.40;
     } else {
-      // No BPM: torch mirrors screen flash state
-      active = _screenFlash > 0.1;
+      active = _screenOn;
     }
   }
 
   @override
-  void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
-    final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
-    _vsm.advance(deltaTimeMs); // advance hold → idle for anti-spam timing
-    _screenFlash *= _expDecay(18.0, dt); // ~55ms half-life — fast, punchy
-    // Always paint solid black first so the canvas is never transparent.
-    // Without this the previous frame leaks through on Impeller (Vulkan/GL).
-    c.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF000000));
-    if (_screenFlash > 0.01) {
-      c.drawRect(Offset.zero & s, Paint()..color = Colors.white.withValues(alpha: _screenFlash));
+  void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings,
+      double deltaTimeMs) {
+    _vsm.advance(deltaTimeMs);
+
+    // Screen turns OFF the instant VSM hold ends — no decay, no fade.
+    // This is what makes it binary: screen was on during hold, off from now on.
+    if (_screenOn && !_vsm.isHolding) {
+      _screenOn = false;
+    }
+
+    // Solid black base.
+    c.drawRect(Offset.zero & s, _blackPaint);
+
+    // Screen: fixed brightness while on, completely dark otherwise.
+    // Brightness scales slightly with section energy so loud sections feel punchier.
+    if (_screenOn) {
+      final alpha = (0.50 + _energy * 0.15).clamp(0.40, 0.65);
+      _flashPaint.color = Colors.white.withValues(alpha: alpha);
+      c.drawRect(Offset.zero & s, _flashPaint);
     }
   }
 
   @override
   void reset() {
     active = false;
-    _screenFlash = 0.0;
+    _screenOn = false;
+    _energy = 0.0;
     _beatCount = 0;
     _energyScale = 1.0;
     _vsm.reset();
