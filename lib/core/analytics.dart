@@ -27,6 +27,7 @@ abstract final class Analytics {
 
   static Future<void> init({bool optIn = false}) async {
     _optedIn = optIn;
+    if (_apiKey.isEmpty) return; // No key injected — analytics disabled silently.
     final config = PostHogConfig(_apiKey)
       ..host = _host
       ..debug = false

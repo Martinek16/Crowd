@@ -21,6 +21,11 @@ abstract final class SupabaseService {
   // ── Init ──────────────────────────────────────────────────────────────────
 
   static Future<void> init() async {
+    if (_url.isEmpty || _anonKey.isEmpty) {
+      // Credentials not injected — build without --dart-define-from-file.
+      // Analytics and telemetry are disabled; app functions normally.
+      return;
+    }
     await Supabase.initialize(url: _url, anonKey: _anonKey);
   }
 

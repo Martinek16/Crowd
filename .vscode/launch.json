@@ -2,21 +2,18 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Debug",
+      "name": "crowd (dev)",
       "request": "launch",
       "type": "dart",
       "args": [
-        "--dart-define-from-file=.dart_defines"
+        "--dart-define-from-file",
+        "dart_defines/dev.json"
       ]
     },
     {
-      "name": "Release",
+      "name": "crowd (no backend)",
       "request": "launch",
-      "type": "dart",
-      "flutterMode": "release",
-      "args": [
-        "--dart-define-from-file=.dart_defines"
-      ]
+      "type": "dart"
     }
   ]
 }
