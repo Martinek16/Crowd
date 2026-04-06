@@ -8,6 +8,7 @@ import 'pulse_detector.dart';
 import 'venue_calibrator.dart';
 
 export 'beat_clock.dart' show BeatConfidence;
+export 'venue_calibrator.dart' show CalibrationSettings, VenueProfile;
 
 /// Energy profile classification for the current audio.
 enum EnergyProfile { calm, moderate, intense }
@@ -270,11 +271,17 @@ class AudioAnalyzer {
     // 3. Spectral centroid — prefer native FFT-based, fallback to band estimation
     double centroid;
     if (features.spectralCentroid != null) {
-      // Use native centroid (computed on raw FFT bins, much more accurate)
-      // Smooth to avoid frame-to-frame jitter
+      // Use native centroid (computed on raw FFT bins, much more accurate).
+      // Smoothing rate adapts to signal activity:
+      //   active audio  → fast follow (0.18) so timbre changes register quickly
+      //   near silence  → gentle return to 0.5 (0.005) to avoid stale brightness
+      // Using RMS delta magnitude avoids the asymmetric-lag issue that occurred
+      // with a hard loud/silent threshold (0.2 vs 0.005).
       final rawCentroid = features.spectralCentroid!;
+      final rmsDelta = (agResult.normalizedRms - 0.02).clamp(0.0, 1.0);
+      final smoothRate = 0.005 + rmsDelta * 0.175; // 0.005 @ silence → 0.18 @ full signal
       if (agResult.normalizedRms > 0.02) {
-        _smoothCentroid += (rawCentroid - _smoothCentroid) * 0.2;
+        _smoothCentroid += (rawCentroid - _smoothCentroid) * smoothRate;
       } else {
         _smoothCentroid += (0.5 - _smoothCentroid) * 0.005;
       }
@@ -482,17 +489,36 @@ class AudioAnalyzer {
     );
   }
 
+  /// Pre-computed (i * step + step/2) coefficients for the standard 6-band layout.
+  /// step = 1/6; values: 1/12, 3/12, 5/12, 7/12, 9/12, 11/12.
+  static const List<double> _centroidCoeffs6 = [
+    1.0 / 12.0,
+    3.0 / 12.0,
+    5.0 / 12.0,
+    7.0 / 12.0,
+    9.0 / 12.0,
+    11.0 / 12.0,
+  ];
+
   /// Fallback spectral centroid from band energies (when native centroid unavailable).
   double _computeSpectralCentroidFallback(List<double> bands) {
     if (bands.isEmpty) return 0.5;
 
     double total = 0;
     double weighted = 0;
-    final step = 1.0 / bands.length;
 
-    for (int i = 0; i < bands.length; i++) {
-      total += bands[i];
-      weighted += bands[i] * (i * step + step / 2);
+    if (bands.length == 6) {
+      for (int i = 0; i < 6; i++) {
+        total += bands[i];
+        weighted += bands[i] * _centroidCoeffs6[i];
+      }
+    } else {
+      final step = 1.0 / bands.length;
+      final halfStep = step / 2;
+      for (int i = 0; i < bands.length; i++) {
+        total += bands[i];
+        weighted += bands[i] * (i * step + halfStep);
+      }
     }
 
     if (total < 0.001) return 0.5;
@@ -544,6 +570,10 @@ class AudioAnalyzer {
 
   /// Detected venue loudness profile. Meaningful only after [isCalibrated].
   VenueProfile get venueProfile => _venueCalibrator.venueProfile;
+
+  /// Calibrated settings (gain target, onset sensitivity, BPM decay, noise floor).
+  /// Returns safe defaults before [isCalibrated].
+  CalibrationSettings get calibrationSettings => _venueCalibrator.settings;
 
   /// Apply calibrated settings to AutoGain and BeatDetector.
   void _applyCalibration(CalibrationSettings s) {

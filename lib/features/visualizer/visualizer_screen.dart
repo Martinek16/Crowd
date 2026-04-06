@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert' as dart_convert;
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -32,6 +31,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/analytics.dart';
 import '../../core/app_info.dart';
 import '../../core/beta_telemetry_service.dart';
+import '../../core/session_event_logger.dart';
 import '../../core/supabase_service.dart';
 
 class VisualizerScreen extends ConsumerStatefulWidget {
@@ -96,12 +96,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Active display colors — updated on every audio frame; read by the painter.
   // Initialized at declaration so dispose() is always safe.
   final ValueNotifier<List<Color>> _activeColorsNotifier =
-      ValueNotifier(const [Color(0xFF5B2C6F), Color(0xFFFFEB3B)]);
+      ValueNotifier(const [Color(0xFFFF00C0), Color(0xFFFFD000)]); // Glam default
 
   // Brightness
   double? _originalBrightness;
   double _maxBrightness = 1.0; // capped by battery level
   double _smoothBrightness = 0.3; // smoothed audio-driven brightness
+  double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
 
   // Heartbeat state (group mode)
@@ -143,9 +144,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _lastReceivedSequence = 0;
   int _packetLossCount = 0;
 
-  // Sync tick rate limiting — max 20 Hz to avoid saturating uplink with many clients
-  static const _syncTickIntervalMs = 50; // 20 Hz
+  // True once we receive a frame with native DSP fields (nativeOsf != null).
+  // Written on first qualifying audio frame; read at session close.
+  bool _hasNativeDsp = false;
+
+  // Adaptive sync tick rate:
+  //   Beat / high onset  → 33 ms  (30 Hz) — maximum precision on rhythmic peaks
+  //   Normal signal      → 50 ms  (20 Hz) — baseline, ~0.6 KB/s per client
+  //   Silence / low RMS  → 125 ms  (8 Hz) — saves ~60% bandwidth during quiet passages
+  static const _syncTickIntervalBeatMs    = 33;  // 30 Hz
+  static const _syncTickIntervalNormalMs  = 50;  // 20 Hz
+  static const _syncTickIntervalSilentMs  = 125; //  8 Hz
+  static const _syncSilenceEnergyThresh   = 0.08; // below this = silence
   int _lastSyncTickMs = 0;
+
+  // Settings resync — force-send every 5 s so late joiners always get correct
+  // palette/style even if they missed the change-triggered send.
+  static const _settingsResyncIntervalMs = 5000;
+  int _lastSettingsSyncMs = 0;
 
   // Pre-allocated 61-byte sync payload buffer — reused every frame (zero-alloc hot path)
   final _syncPayloadBuf = Uint8List(61);
@@ -167,6 +183,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   AnalyzedAudio? _lastAnalyzed;
   int _lastTickerTimestampUs = 0;
   double _frameTimeMs = 0.0;
+
+  // ── Session event logger (timeline for graphs / replay) ──────────────────
+  final SessionEventLogger _sessionEventLogger = SessionEventLogger();
+  /// Last-known palette name — used to detect palette changes for the log.
+  String _lastLoggedPalette = '';
+  /// Previous BeatClock state — used to detect transitions for event logging.
+  BeatConfidence? _lastBeatClockState;
+  /// Previous BPM — used to detect significant jumps (>15%) for event logging.
+  double _lastLoggedBpm = 0;
+  /// True once we've logged the initial venue calibration event.
+  bool _venueCalibrationLogged = false;
 
   // ── Analytics session tracking ────────────────────────────────────────────
   final DateTime _analyticsSessionStart = DateTime.now();
@@ -277,6 +304,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _silenceSubscription = _silenceDetector.silenceStream.listen((isSilent) {
       if (mounted && !_isDisposed) {
         setState(() => _isSilent = isSilent);
+        if (isSilent) {
+          _sessionEventLogger.logSilenceStart();
+        } else {
+          _sessionEventLogger.logSilenceEnd();
+        }
       }
     });
 
@@ -285,10 +317,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _deviceStateChannel.muteForVisualizer();
 
     // Host: poll connected count every 2 s and rebuild badge when it changes.
+    // When count increases (new client joined), invalidate _lastSentSettings so
+    // the next audio frame immediately sends a settings sync — the newly joined
+    // client otherwise has to wait for a settings change to see the correct palette.
     if (widget.role == VisualizerRole.host) {
       _clientCountTimer = Timer.periodic(const Duration(seconds: 2), (_) {
         final n = _groupRepo.memberCount - 1; // exclude host itself
         if (n != _connectedCount && mounted && !_isDisposed) {
+          if (n > _connectedCount) _lastSentSettings = null; // force immediate resync
           setState(() => _connectedCount = n);
         }
       });
@@ -298,11 +334,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     BetaTelemetryService.startSession(
       _supabaseSessionId,
       optIn: ref.read(analyticsOptInProvider),
+      role: widget.role.name,
     );
     Analytics.sessionStarted();
     _analyticsLastStyle = _appState.settings.style;
     _analyticsStylesUsed.add(_analyticsLastStyle!.name);
     final sessionColors = resolveColors(_appState.settings);
+    _lastLoggedPalette = _appState.settings.palette.name;
+    _sessionEventLogger.start(
+      effect:  _appState.settings.style.name,
+      palette: _lastLoggedPalette,
+      role:    widget.role.name,
+    );
+    final deviceGrade = ref.read(sharedPreferencesProvider).getString('device_grade');
     SupabaseService.insertAppSession(
       sessionId: _supabaseSessionId,
       role: widget.role.name,
@@ -310,6 +354,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       paletteColors: sessionColors.map(colorToHex).join(','),
       appVersion: AppInfo.version,
       eventCode: widget.session?.eventCode,
+      deviceGrade: deviceGrade,
     );
     if (widget.role != VisualizerRole.solo) {
       _analyticsGroupSyncStart = DateTime.now();
@@ -329,21 +374,35 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
   }
 
-  /// Start heartbeat for group mode (host sends, client monitors).
+  /// Start heartbeat for group mode (host sends, client monitors + replies).
   void _startHeartbeat() {
     if (widget.role == VisualizerRole.solo) return;
 
     if (widget.role == VisualizerRole.host) {
-      // Host: send heartbeat every 3 seconds
+      // Host → clients: heartbeat every 3 s so clients know the host is alive.
+      // Routes via NAN data path or UDP — same path as sync ticks — so this
+      // also reaches NAN-only clients when audio analysis is briefly paused
+      // (e.g. during the 4-second audio watchdog restart window).
       _heartbeatSendTimer = Timer.periodic(_heartbeatInterval, (_) {
-        final packet = BinaryPacket(
+        _groupRepo.sendSyncPacket(BinaryPacket(
           type: PacketType.heartbeat,
           payload: Uint8List(0),
-        );
-        _udpTransport.send(packet, InternetAddress('255.255.255.255'), 4444);
+        ));
       });
     } else if (widget.role == VisualizerRole.client) {
-      // Client: monitor for heartbeat timeout
+      // Client → host: send heartbeat every 20 s so the host can detect
+      // silent disconnects (WiFi drop, battery saver, app killed).
+      // Uses _groupRepo.sendSyncPacket so all transport paths (NAN, unicast,
+      // broadcast) are tried automatically.
+      _heartbeatSendTimer?.cancel();
+      _heartbeatSendTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        if (_allowedHostAddress == null) return; // not connected yet
+        _groupRepo.sendSyncPacket(BinaryPacket(
+          type: PacketType.heartbeat,
+          payload: Uint8List(0),
+        ));
+      });
+      // Client: also monitor for host heartbeat timeout.
       _resetHeartbeatTimeout();
     }
   }
@@ -358,8 +417,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // Compute max brightness based on battery level
       final runtime = await DeviceChecker.quickCheck();
       _maxBrightness = runtime.targetBrightness;
-      // Seed to 50% so there's room to go up and down with audio
-      _smoothBrightness = 0.50 * _maxBrightness;
+      // Seed both the energy average and smoothBrightness to the midpoint of
+      // the palette-aware range so the first frame isn't jarring.
+      final (seedFloor, seedCeiling) = _brightnessRange();
+      _brightnessEnergyAvg = 0.5;
+      _smoothBrightness = (seedFloor + seedCeiling) / 2.0;
       // Apply immediately — don't wait for first audio frame
       final initialBrightness = _appState.settings.autoBrightness
           ? _smoothBrightness
@@ -370,30 +432,64 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
   }
 
-  /// Called from audio callback — smoothly adjusts screen brightness
-  /// based on audio energy. Battery-relative floor/ceiling; slow release
-  /// prevents jarring drops; moderate attack avoids abrupt jumps up.
+  /// Floor and ceiling for auto-brightness, derived from the palette's average
+  /// perceptual luminance (WCAG sRGB formula, no gamma correction).
+  ///
+  /// Design goals:
+  ///   • Floor 15–22% — always bright enough to see the colors clearly.
+  ///   • Ceiling 40–75% hard cap — never blinding in a dark venue.
+  ///   • Average luminance (not max) — a mixed bright+dark palette stays balanced
+  ///     instead of driving the ceiling up based on the brighter color alone.
+  ///
+  /// Returned values are already multiplied by [_maxBrightness].
+  (double floor, double ceiling) _brightnessRange() {
+    final colors = _activeColorsNotifier.value;
+    double sumLum = 0.0;
+    for (final c in colors) {
+      sumLum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    }
+    final avgLum = (sumLum / colors.length).clamp(0.0, 1.0);
+
+    // Floor 15–22%: always above perceptual threshold so the screen is
+    // never distractingly dark during quiet passages.
+    final floor = (0.15 + avgLum * 0.07).clamp(0.15, 0.22) * _maxBrightness;
+
+    // Ceiling 40–75%: scales with average palette brightness.
+    //   avgLum=0.0 (all-black palette) → 40%
+    //   avgLum=0.32 (Opulence blue+red) → ~51%
+    //   avgLum=0.50 (Mono white+black) → ~58%
+    //   avgLum=0.70 (bright mixed)     → ~65%
+    //   avgLum=1.0  (all-white)        → 75%  ← hard cap, never higher
+    final ceiling = (0.40 + avgLum * 0.35).clamp(0.40, 0.75) * _maxBrightness;
+
+    return (floor, ceiling);
+  }
+
+  /// Adjusts screen brightness to reflect the overall energy level of the
+  /// current musical section — NOT individual beats.
+  ///
+  /// Input energy is passed through a strong low-pass filter (~4 s time
+  /// constant at 10 Hz) before being used, so the screen brightens and dims
+  /// over several seconds rather than pulsing with every drum hit.
   void _updateAutoBrightness(double energyLevel) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    // Throttle to every ~100ms (~10 Hz)
+    // Throttle to every ~100 ms (10 Hz)
     if (nowMs - _lastBrightnessUpdateMs < 100) return;
     _lastBrightnessUpdateMs = nowMs;
 
-    // Floor = 10% so screen dims significantly at silence; ceiling = battery cap.
-    // At energy=0.5 (typical music) → ~55% brightness; at peak → 100%.
-    // Wide range ensures brightness really reacts to volume, not stuck near max.
-    final floor = 0.10 * _maxBrightness;
-    final target = (floor + energyLevel * (_maxBrightness - floor))
-        .clamp(floor, _maxBrightness);
+    // Low-pass on energy: α=0.025 at 10 Hz → τ ≈ 4 seconds.
+    // Brightness now tracks "is this a quiet part or a loud part?"
+    // rather than pulsing on every beat.
+    _brightnessEnergyAvg += (energyLevel - _brightnessEnergyAvg) * 0.025;
 
-    // Asymmetric smoothing: moderate attack (~500 ms to 60 % of peak),
-    // very slow release (~2 s) — eliminates jarring min↔max flicker.
-    if (target > _smoothBrightness) {
-      _smoothBrightness += (target - _smoothBrightness) * 0.18;
-    } else {
-      _smoothBrightness += (target - _smoothBrightness) * 0.04;
-    }
-    _smoothBrightness = _smoothBrightness.clamp(floor, _maxBrightness);
+    final (floor, ceiling) = _brightnessRange();
+    final target = (floor + _brightnessEnergyAvg * (ceiling - floor))
+        .clamp(floor, ceiling);
+
+    // Slow uniform smoothing (τ ≈ 2 s) — no asymmetric attack/release
+    // needed since the energy signal is already filtered above.
+    _smoothBrightness += (target - _smoothBrightness) * 0.05;
+    _smoothBrightness = _smoothBrightness.clamp(floor, ceiling);
 
     try {
       ScreenBrightness.instance.setApplicationScreenBrightness(_smoothBrightness);
@@ -509,6 +605,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
   }
 
+  /// Release cached (non-active) effect instances when the OS signals memory pressure.
+  /// Each effect holds pre-allocated signal/FFT buffers; releasing idle ones
+  /// frees 10–50 MB depending on which styles were visited during the session.
+  /// The currently rendering effect is left intact to avoid visual interruption.
+  @override
+  void didHaveMemoryPressure() {
+    _effectCache.removeWhere((style, effect) {
+      if (style == _currentStyle) return false; // keep active effect
+      effect.reset();
+      effect.dispose();
+      return true;
+    });
+    // Force schema recheck so the next cache miss recreates cleanly
+    _effectCacheSchemaApplied = 0;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
@@ -590,8 +702,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       effect: _analyticsLastStyle?.name ?? 'unknown',
       paletteColors: endColors.map(colorToHex).join(','),
       stylesUsed: _analyticsStylesUsed.toList(),
+      role: widget.role.name,
     );
     Analytics.endSession();
+
+    // Collect venue profile if calibration completed during session.
+    final analyzer = _audioController.analyzer;
+    final venueProfile = analyzer.isCalibrated ? analyzer.venueProfile.name : null;
+
+    // Collect session event timeline
+    final sessionEvents = _sessionEventLogger.isStarted
+        ? _sessionEventLogger.finish()
+        : null;
 
     // Write session close + DSP batch to Supabase concurrently.
     await Future.wait([
@@ -599,8 +721,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         sessionId: _supabaseSessionId,
         durationS: durationS,
         peakMembers: _analyticsPeakDeviceCount,
+        venueProfile: venueProfile,
+        hasNativeDsp: _hasNativeDsp,
+        events: sessionEvents,
       ),
-      BetaTelemetryService.stopSession(),
+      BetaTelemetryService.stopSession(
+        // Packet loss is only meaningful for clients receiving syncTick packets.
+        // _lastReceivedSequence approximates total packets host sent to this client.
+        packetLossCount: widget.role == VisualizerRole.client ? _packetLossCount : 0,
+        totalPackets: widget.role == VisualizerRole.client ? _lastReceivedSequence : 0,
+      ),
     ]);
   }
 
@@ -657,6 +787,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   void _onWatchdogTimeout() {
     if (!mounted) return;
+    _sessionEventLogger.logError('audio_watchdog', 'No audio frames for ${_watchdogTimeout.inSeconds}s — restarting');
     _analyzedSubscription?.cancel();
     _analyzedSubscription = null;
     _audioController.stop().then((_) {
@@ -670,17 +801,78 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     _lastFeatures = analyzed.raw;
     _lastAnalyzed = analyzed;
+    if (!_hasNativeDsp && analyzed.raw.nativeOsf != null) _hasNativeDsp = true;
     BetaTelemetryService.onAudioFrame(analyzed);
+
+    // ── Session event logging ──────────────────────────────────────────────
+    // Beat sample: enriched with confidence, quality, clock state, and loudness
+    // so post-session analysis can diagnose bad-beat sessions like the beta case
+    // where 97% of beats were below the OSF threshold with confidence ≈ 0.21.
+    final isGoodBeat = analyzed.isBeat && (analyzed.raw.nativeOsf ?? 0.0) >= 0.72;
+    _sessionEventLogger.sampleBeat(
+      bpm:        analyzed.bpm,
+      isBeat:     analyzed.isBeat,
+      bpmConf:    analyzed.bpmConfidence,
+      isGoodBeat: isGoodBeat,
+      clockState: analyzed.beatClockState.name,
+      rms:        analyzed.normalizedRms,
+    );
+
+    // BeatClock state transitions — pinpoint when tempo lock is acquired/lost.
+    final currentClockState = analyzed.beatClockState;
+    if (_lastBeatClockState != null && _lastBeatClockState != currentClockState) {
+      _sessionEventLogger.logBeatClockTransition(
+        from: _lastBeatClockState!.name,
+        to:   currentClockState.name,
+        bpm:  analyzed.bpm,
+        conf: analyzed.bpmConfidence,
+      );
+    }
+    _lastBeatClockState = currentClockState;
+
+    // BPM jump detection — log when BPM changes >15% in one frame (harmonic snap).
+    if (_lastLoggedBpm > 0 && analyzed.bpm > 0) {
+      final ratio = (analyzed.bpm - _lastLoggedBpm).abs() / _lastLoggedBpm;
+      if (ratio > 0.15) {
+        _sessionEventLogger.logBpmJump(
+          from: _lastLoggedBpm,
+          to:   analyzed.bpm,
+          conf: analyzed.bpmConfidence,
+        );
+      }
+    }
+    if (analyzed.bpm > 0) _lastLoggedBpm = analyzed.bpm;
+
+    // Venue calibration — log once when the 5-second ambient scan completes.
+    if (!_venueCalibrationLogged) {
+      final analyzer = _audioController.analyzer;
+      if (analyzer.isCalibrated) {
+        _venueCalibrationLogged = true;
+        final cal = analyzer.calibrationSettings;
+        _sessionEventLogger.logVenueCalibration(
+          profile:     analyzer.venueProfile.name,
+          noiseFloor:  cal.noiseFloor,
+          sensitivity: cal.onsetSensitivityMultiplier,
+        );
+      }
+    }
+
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     // Process silence detection
     _silenceDetector.process(analyzed.raw);
 
-    // Host mode: send sync data to clients at max 20 Hz to avoid saturating
-    // uplink when many clients are connected (500 clients × 61 bytes × 40 Hz
-    // would be ~1.2 MB/s — reduced to ~0.6 MB/s at 20 Hz).
+    // Host mode: send sync data to clients at adaptive rate:
+    //   30 Hz on beat / strong onset — tight visual sync when it matters most
+    //   20 Hz normal — balanced throughput during active audio
+    //    8 Hz silence — minimal traffic when nothing is happening
+    final syncInterval = (analyzed.isBeat || analyzed.raw.onset > 0.5)
+        ? _syncTickIntervalBeatMs
+        : analyzed.energyLevel < _syncSilenceEnergyThresh
+            ? _syncTickIntervalSilentMs
+            : _syncTickIntervalNormalMs;
     if (widget.role == VisualizerRole.host &&
-        (nowMs - _lastSyncTickMs) >= _syncTickIntervalMs) {
+        (nowMs - _lastSyncTickMs) >= syncInterval) {
       _lastSyncTickMs = nowMs;
       _syncSequence++;
       final payload = _buildSyncPayload(analyzed);
@@ -698,11 +890,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _updateActiveEffect(settings.style);
     }
 
-    // Host: propagate settings to clients when palette/style changes.
-    // Sent once on change (not every frame) so clients stay in sync even when
-    // the host changes colours or effect mid-show.
-    if (widget.role == VisualizerRole.host && settings != _lastSentSettings) {
+    // Host: propagate settings to clients when palette/style changes, or as a
+    // periodic resync every 5 s so late-joining clients converge without needing
+    // a separate handshake.
+    if (widget.role == VisualizerRole.host &&
+        (settings != _lastSentSettings ||
+            nowMs - _lastSettingsSyncMs >= _settingsResyncIntervalMs)) {
       _lastSentSettings = settings;
+      _lastSettingsSyncMs = nowMs;
       _sendSettingsSync(settings);
     }
 
@@ -910,15 +1105,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   }
 
   /// Serialize current settings and broadcast to all clients (host only).
-  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE] = 14 bytes.
+  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8] = 15 bytes.
   void _sendSettingsSync(VisualizerSettings s) {
-    final buf = Uint8List(14);
+    final buf = Uint8List(15);
     final view = ByteData.view(buf.buffer);
     buf[0] = s.palette.index;
     buf[1] = s.style.index;
     view.setUint32(2, s.customColor1?.toARGB32() ?? 0, Endian.little);
     view.setUint32(6, s.customColor2?.toARGB32() ?? 0, Endian.little);
     view.setUint32(10, s.customColor3?.toARGB32() ?? 0, Endian.little);
+    buf[14] = _guestEffectsAllowed ? 1 : 0;
     _groupRepo.sendSyncPacket(BinaryPacket(
       type: PacketType.settingsSync,
       payload: buf,
@@ -1029,15 +1225,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final newColors = resolveColors(settings);
     final cur = _activeColorsNotifier.value;
     // Compare element values, not list identity — avoids spurious repaints
-    if (cur.length != newColors.length) {
-      _activeColorsNotifier.value = newColors;
-      return;
-    }
-    for (int i = 0; i < newColors.length; i++) {
-      if (cur[i] != newColors[i]) {
-        _activeColorsNotifier.value = newColors;
-        return;
+    bool changed = cur.length != newColors.length;
+    if (!changed) {
+      for (int i = 0; i < newColors.length; i++) {
+        if (cur[i] != newColors[i]) { changed = true; break; }
       }
+    }
+    if (!changed) return;
+    _activeColorsNotifier.value = newColors;
+    // Session event log: record palette change with timestamp
+    final newPalette = settings.palette.name;
+    if (newPalette != _lastLoggedPalette) {
+      _sessionEventLogger.logPaletteChange(from: _lastLoggedPalette, to: newPalette);
+      _lastLoggedPalette = newPalette;
+    }
+    // Reset brightness energy average and smooth seed on palette change so the
+    // screen adapts to the new palette's range immediately, not over 4 seconds.
+    if (settings.autoBrightness && _currentStyle != EffectStyle.flash) {
+      _brightnessEnergyAvg = 0.5;
+      final (f, c) = _brightnessRange();
+      _smoothBrightness = ((f + c) / 2.0).clamp(f, c);
     }
   }
 
@@ -1098,6 +1305,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         );
       }
       _analyticsVizStart = DateTime.now();
+      // Session event log: record effect change with timestamp
+      _sessionEventLogger.logEffectChange(
+        from: _analyticsLastStyle!.name,
+        to:   style.name,
+      );
     }
     _analyticsLastStyle = style;
     _analyticsStylesUsed.add(style.name);
@@ -1245,6 +1457,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // that can fire markNeedsBuild() on a defunct element during teardown.
     final audioController = ref.read(audioControllerProvider);
 
+    // Safe-area insets — respect Dynamic Island / notch (iOS) and
+    // punch-hole cameras on Android. In immersiveSticky mode the status bar
+    // is hidden so padding.top is 0 on Android and equals the hardware cutout
+    // height on iOS (e.g. ~59 dp on iPhone 14/15/16 Pro with Dynamic Island).
+    final edgePad = MediaQuery.paddingOf(context);
+    final topInset = edgePad.top; // 0 on Android, 47–59 on notch/island iPhones
+    final bottomInset = edgePad.bottom; // 0 on Android, 34 on iPhones with home bar
+
     // Show permission error view if needed
     if (_hasPermissionError) {
       return PopScope(
@@ -1319,7 +1539,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               // Triple-tap progress dots — bottom-centre, auto-dismiss after timeout
               if (_tapVisualCount > 0)
                 Positioned(
-                  bottom: 40,
+                  bottom: bottomInset + 16,
                   left: 0,
                   right: 0,
                   child: IgnorePointer(
@@ -1345,7 +1565,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                 ),
               // Demo mode badge — fades in, polished style
               Positioned(
-                top: 48,
+                top: topInset + 8,
                 right: 16,
                 child: AnimatedOpacity(
                   opacity: audioController.isUsingFallback ? 1.0 : 0.0,
@@ -1382,7 +1602,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               // Host: connected-count badge — top-left, amber when near NAN limit (≥7)
               if (widget.role == VisualizerRole.host)
                 Positioned(
-                  top: 48,
+                  top: topInset + 8,
                   left: 16,
                   child: _HostCountBadge(
                     count: _connectedCount,
@@ -1393,7 +1613,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               // Client: signal quality badge — top-left (rebuilt every ticker frame)
               if (widget.role == VisualizerRole.client && !_isConnectionLost)
                 Positioned(
-                  top: 48,
+                  top: topInset + 8,
                   left: 16,
                   child: ValueListenableBuilder<bool>(
                     valueListenable: _repaintNotifier,
@@ -1575,7 +1795,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s
               if (_showHint)
                 Positioned(
-                  bottom: MediaQuery.of(context).padding.bottom + 36,
+                  bottom: bottomInset + 36,
                   left: 0,
                   right: 0,
                   child: Center(
@@ -1798,7 +2018,7 @@ class _BetaRatingSheetState extends State<_BetaRatingSheet> {
   @override
   Widget build(BuildContext context) {
     const accent = Color(0xFF1FA2AD);
-    const titleColor = Color(0xFF121717);
+    const titleColor = AppColors.textPrimary;
     const subColor = Color(0xFF5E6B73);
     final bottom = MediaQuery.of(context).viewInsets.bottom;
 

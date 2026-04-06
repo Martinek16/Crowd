@@ -1,0 +1,303 @@
+/// Lightweight in-memory event logger for any visualizer session.
+///
+/// Records a timestamped timeline of everything that happens during a session:
+/// effect changes, palette changes, silence events, periodic beat samples,
+/// errors, and lifecycle markers.
+///
+/// At session end, [finish] returns a flat JSON-serialisable list of events
+/// that can be stored as a JSONB column in Supabase — **no compression, fully
+/// queryable** from SQL for graph rendering and post-event analysis.
+///
+/// Usage:
+///   final log = SessionEventLogger();
+///   log.start(effect: 'pulse', palette: 'neon', role: 'solo');
+///   log.logEffectChange(from: 'pulse', to: 'flow');
+///   log.logPaletteChange(from: 'neon', to: 'ocean');
+///   log.sampleBeat(bpm: 128.0, isBeat: true, bpmConf: 0.71, clockState: 'locked', rms: 0.42);
+///   final events = log.finish();   // List<Map> ready for Supabase
+class SessionEventLogger {
+  int? _startMs;
+
+  /// Ordered event list — never grows beyond [_maxEvents].
+  final List<Map<String, dynamic>> _events = [];
+
+  static const int _maxEvents = 500;
+
+  // ── Running beat stats (sampled at ~20 Hz, flushed every 10 s) ────────────
+  double _bpmSum    = 0;
+  int    _bpmCount  = 0;
+  int    _beatCount = 0;
+  double _confSum   = 0;
+  int    _confCount = 0;
+  double _minConf   = 1.0; // lowest confidence seen in the current window
+  int    _goodBeats = 0;   // beats where OSF ≥ 0.72
+  int    _badBeats  = 0;   // beats where OSF < 0.72
+  double _rmsSum    = 0;
+  int    _rmsCount  = 0;
+  double _prevAvgRms = 0.0; // last window's avg_rms — persists across flushes for delta
+  int    _lockedN   = 0;   // frames where BeatClock was locked
+  int    _driftingN = 0;   // frames where BeatClock was drifting
+  int    _searchingN = 0;  // frames where BeatClock was searching
+  int    _clusters  = 0;   // times 3+ beats occurred within a 2-second window
+  int    _cwStart   = 0;   // cluster window start (ms since epoch)
+  int    _cwBeats   = 0;   // beats counted in current cluster window
+  int    _lastBeatSampleMs = 0;
+
+  /// Flush a beat_sample event every 10 s — 3× finer than the previous 30 s,
+  /// so short breakdowns and confidence drops become visible in the timeline.
+  static const int _beatSampleIntervalMs = 10000;
+
+  // ── Silence tracking ──────────────────────────────────────────────────────
+  bool _inSilence = false;
+
+  bool get isStarted => _startMs != null;
+
+  // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+  /// Begin a session.  Call once when the visualizer opens.
+  void start({
+    required String effect,
+    required String palette,
+    required String role,
+  }) {
+    _startMs         = DateTime.now().millisecondsSinceEpoch;
+    _lastBeatSampleMs = _startMs!;
+    _events.clear();
+    _resetAccumulators();
+    _inSilence = false;
+    _log({'e': 'session_start', 'effect': effect, 'palette': palette, 'role': role});
+  }
+
+  // ── Event log helpers ─────────────────────────────────────────────────────
+
+  /// Log an effect style change.
+  void logEffectChange({required String from, required String to}) {
+    if (from == to) return;
+    _log({'e': 'effect_change', 'from': from, 'to': to});
+  }
+
+  /// Log a colour palette change.
+  void logPaletteChange({required String from, required String to}) {
+    if (from == to) return;
+    _log({'e': 'palette_change', 'from': from, 'to': to});
+  }
+
+  /// Log silence start.
+  void logSilenceStart() {
+    if (_inSilence) return;
+    _inSilence = true;
+    _log({'e': 'silence_start'});
+  }
+
+  /// Log silence end.
+  void logSilenceEnd() {
+    if (!_inSilence) return;
+    _inSilence = false;
+    _log({'e': 'silence_end'});
+  }
+
+  /// Log an error (e.g. mic permission denied, audio watchdog timeout).
+  void logError(String tag, String message) {
+    _log({'e': 'error', 'tag': tag, 'msg': message});
+  }
+
+  /// Log a connection event (group mode): 'connected' | 'disconnected' | 'host_gone'.
+  void logConnectionEvent(String event, {String? detail}) {
+    _log({'e': 'connection', 'v': event, 'd': ?detail});
+  }
+
+  /// Log a BeatClock confidence state transition.
+  ///
+  /// Call when the [BeatConfidence] state changes: locked ↔ drifting ↔ searching.
+  /// These transitions pinpoint exactly when tempo lock is acquired or lost,
+  /// which is otherwise invisible in periodic beat_sample windows.
+  void logBeatClockTransition({
+    required String from,
+    required String to,
+    required double bpm,
+    required double conf,
+  }) {
+    _log({
+      'e': 'bpm_state_change',
+      'from': from,
+      'to': to,
+      'bpm': double.parse(bpm.toStringAsFixed(1)),
+      'conf': double.parse(conf.toStringAsFixed(3)),
+    });
+  }
+
+  /// Log completion of venue calibration (~5 s after session start).
+  ///
+  /// Records the detected venue loudness profile and noise floor — both are
+  /// critical for diagnosing false beat detections in loud environments.
+  void logVenueCalibration({
+    required String profile,
+    required double noiseFloor,
+    required double sensitivity,
+  }) {
+    _log({
+      'e': 'venue_cal',
+      'profile': profile,
+      'noise': double.parse(noiseFloor.toStringAsFixed(4)),
+      'sens': double.parse(sensitivity.toStringAsFixed(2)),
+    });
+  }
+
+  /// Log a significant BPM jump (>15% change in a single frame).
+  ///
+  /// Distinguishes gradual BPM drift (expected) from sudden tempo snaps
+  /// (often caused by BPM doubling / halving in the IOI histogram peak).
+  void logBpmJump({
+    required double from,
+    required double to,
+    required double conf,
+  }) {
+    _log({
+      'e': 'bpm_jump',
+      'from': double.parse(from.toStringAsFixed(1)),
+      'to': double.parse(to.toStringAsFixed(1)),
+      'conf': double.parse(conf.toStringAsFixed(3)),
+    });
+  }
+
+  // ── Periodic beat sampling ────────────────────────────────────────────────
+
+  /// Call at ~20–30 Hz from audio frames.  Flushes a [beat_sample] event every
+  /// 10 s so graphs can show BPM, confidence, and beat quality over time.
+  ///
+  /// Parameters:
+  ///   [bpm]        — current BPM (0 = not yet detected).
+  ///   [isBeat]     — true when a beat fired this frame.
+  ///   [bpmConf]    — BPM confidence 0–1 (avg logged per window).
+  ///   [isGoodBeat] — true when the beat was corroborated by OSF ≥ 0.72.
+  ///   [clockState] — BeatClock confidence state: 'locked' | 'drifting' | 'searching'.
+  ///   [rms]        — normalised RMS 0–1 (loudness; avg logged per window).
+  void sampleBeat({
+    required double bpm,
+    required bool isBeat,
+    double bpmConf     = 0.0,
+    bool   isGoodBeat  = false,
+    String clockState  = 'searching',
+    double rms         = 0.0,
+  }) {
+    if (!isStarted) return;
+    if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
+    if (bpmConf > 0){
+      _confSum += bpmConf;
+      _confCount++;
+      if (bpmConf < _minConf) _minConf = bpmConf;
+    }
+    if (rms > 0)    { _rmsSum  += rms;    _rmsCount++;  }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    if (isBeat) {
+      _beatCount++;
+      if (isGoodBeat) { _goodBeats++; } else { _badBeats++; }
+
+      // Cluster detection: count times the 3rd+ beat lands in a 2-second window.
+      if (nowMs - _cwStart > 2000) {
+        _cwStart = nowMs;
+        _cwBeats = 1;
+      } else {
+        _cwBeats++;
+        if (_cwBeats == 3) _clusters++;
+      }
+    }
+
+    switch (clockState) {
+      case 'locked':   _lockedN++;   break;
+      case 'drifting': _driftingN++; break;
+      default:         _searchingN++;
+    }
+
+    if (nowMs - _lastBeatSampleMs >= _beatSampleIntervalMs) {
+      _flushBeatSample(nowMs);
+    }
+  }
+
+  void _flushBeatSample(int nowMs) {
+    final avgBpm  = _bpmCount  > 0
+        ? double.parse((_bpmSum  / _bpmCount ).toStringAsFixed(1))
+        : 0.0;
+    final avgConf = _confCount > 0
+        ? double.parse((_confSum / _confCount).toStringAsFixed(3))
+        : 0.0;
+    final minConf = _confCount > 0
+        ? double.parse(_minConf.toStringAsFixed(3))
+        : 0.0;
+    final avgRms  = _rmsCount  > 0
+        ? double.parse((_rmsSum  / _rmsCount ).toStringAsFixed(3))
+        : 0.0;
+    final rmsDelta = double.parse((avgRms - _prevAvgRms).toStringAsFixed(3));
+
+    // Dominant clock state over the window (highest frame count wins).
+    final String domClock;
+    if (_lockedN >= _driftingN && _lockedN >= _searchingN) {
+      domClock = 'locked';
+    } else if (_driftingN >= _searchingN) {
+      domClock = 'drifting';
+    } else {
+      domClock = 'searching';
+    }
+
+    _log({
+      'e':         'beat_sample',
+      'avg_bpm':   avgBpm,
+      'beats':     _beatCount,
+      'good':      _goodBeats,
+      'bad':       _badBeats,
+      'avg_conf':  avgConf,
+      'min_conf':  minConf,
+      'avg_rms':   avgRms,
+      'rms_delta': rmsDelta,
+      'clock':     domClock,
+      'clusters':  _clusters,
+    });
+
+    _prevAvgRms = avgRms;
+    _resetAccumulators();
+    _lastBeatSampleMs = nowMs;
+  }
+
+  // ── Finish ────────────────────────────────────────────────────────────────
+
+  /// Returns the complete event list ready to be stored as `events jsonb` in
+  /// Supabase.  The list is flat and human-readable — no compression.
+  ///
+  /// Each event has at minimum:
+  ///   `t`  — ms since session start
+  ///   `e`  — event type string
+  List<Map<String, dynamic>> finish({int? peakBpmOverride}) {
+    if (!isStarted) return [];
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // Flush any remaining beat data accumulated since last periodic flush.
+    if (_bpmCount > 0 || _beatCount > 0 || _confCount > 0) {
+      _flushBeatSample(nowMs);
+    }
+
+    final durationS = ((nowMs - _startMs!) / 1000).round();
+    _log({'e': 'session_end', 'duration_s': durationS});
+
+    return List.unmodifiable(_events);
+  }
+
+  // ── Internals ─────────────────────────────────────────────────────────────
+
+  void _resetAccumulators() {
+    _bpmSum    = 0; _bpmCount  = 0; _beatCount = 0;
+    _confSum   = 0; _confCount = 0; _minConf   = 1.0;
+    _goodBeats = 0; _badBeats  = 0;
+    _rmsSum    = 0; _rmsCount  = 0;
+    _lockedN   = 0; _driftingN = 0; _searchingN = 0;
+    _clusters  = 0; _cwStart   = 0; _cwBeats    = 0;
+  }
+
+  void _log(Map<String, dynamic> entry) {
+    if (_startMs == null) return;
+    if (_events.length >= _maxEvents) return; // hard cap — safety valve
+    entry['t'] = DateTime.now().millisecondsSinceEpoch - _startMs!;
+    _events.add(entry);
+  }
+}
