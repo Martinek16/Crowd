@@ -134,17 +134,28 @@ class SwapEffect extends VisualizerEffect {
     _beatHeld = a.isBeat;
 
     // BPM-aware minimum gap: 78% of beat interval → at most one swap per beat.
-    // Floor is 350ms (≈ 2.86 Hz, below WCAG 2.3.1 3 Hz limit).
+    // Floor is 350ms (≈ 2.86 Hz) when BPM is known, 600ms when searching.
+    //
+    // The higher searching floor (600ms ≈ 1.67 Hz) prevents cluster storms
+    // in noisy environments where multiple transients (kick, snare, hi-hat)
+    // arrive within one beat period and each independently satisfies the
+    // low-confidence trigger condition. Without the higher floor, the gap of
+    // 350ms allows up to 2.85 Hz firing — visible as rapid random flickering.
+    // 600ms keeps the visual rate at ≤ 1.67 Hz while the system finds the beat.
+    //
     // Flywheel not-searching → use BPM even during native confidence warmup.
     final useBpmForGap = (_bpm > 0 && _bpmConfidence > 0.28) ||
         (_bpm > 0 && a.beatClockState != BeatConfidence.searching);
     final beatIntervalMs = useBpmForGap ? (60000.0 / _bpm) : 450.0;
+    // Floor adapts to BeatClock confidence: tighter when BPM is known,
+    // conservative when searching to suppress noisy-environment flickering.
+    final gapFloorMs = a.beatClockState == BeatConfidence.searching ? 600.0 : 350.0;
     // Contextual kick boost: shorten cooldown up to 20 % for kicks that are
     // significantly louder than the recent average (e.g. the first kick after
-    // a quiet buildup). WCAG 2.3.1 350 ms floor is preserved by the clamp.
+    // a quiet buildup). WCAG 2.3.1 floor is preserved by the clamp.
     final subBassBoost = _subBassRelativeBoost(a);
     _dynamicMinGap = (beatIntervalMs * 0.78 * (1.0 - subBassBoost * 0.20))
-        .clamp(350.0, 900.0)
+        .clamp(gapFloorMs, 900.0)
         .toInt();
 
     // BPM-aware VSM hold: ensures VSM also blocks re-triggers within the beat.
@@ -222,8 +233,13 @@ class SwapEffect extends VisualizerEffect {
       final nearBeat = a.beatPhase < 0.12 || a.beatPhase > 0.88;
       return (a.isPulse && nearBeat) || a.isFallbackPulse;
     }
-    // Low confidence: all sources (finding the groove).
-    return a.isPulse || a.isFallbackPulse || isKick;
+    // Low confidence: pulse sources active, but require meaningful pulse
+    // confidence to avoid false triggers from hi-hat transients and crowd
+    // noise. The 0.60 threshold accepts pulses that are clearly stronger
+    // than the ambient floor while still allowing beat-finding behavior.
+    // isKick bypasses the confidence check — a prominent sub-bass hit is
+    // an unambiguous event even when the BPM grid is not yet established.
+    return (a.isPulse && a.pulseConfidence >= 0.60) || a.isFallbackPulse || isKick;
   }
 
   @override
