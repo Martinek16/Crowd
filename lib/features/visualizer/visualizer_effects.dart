@@ -8,6 +8,12 @@ import '../../common/constants.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/signal_memory.dart';
+import '../../core/beta_telemetry_service.dart';
+import '../../audio/beat_drift_monitor.dart';
+import '../../audio/beat_twin_detector.dart';
+import 'acoustic_evidence.dart';
+import 'main_beat_gate.dart';
+import 'swap_cadence.dart';
 import 'visual_state_machine.dart';
 
 // Shared exponential approximation helper (avoids import of dart:math exp everywhere)
@@ -70,13 +76,18 @@ abstract class VisualizerEffect {
 
 class SwapEffect extends VisualizerEffect {
   bool _showingA = true;
-  double _smoothSubBass = 0.0;     // short-term EMA (~0.3 s @ 30 Hz) for kick detection
-  double _recentSubBassAvg = 0.0;  // medium-term EMA (~1 s @ 30 Hz) for relative kick significance
+  double _smoothSubBass = 0.0;     // short-term EMA (~300ms time constant) for kick detection
+  double _recentSubBassAvg = 0.0;  // medium-term EMA (~1s time constant) for relative kick significance
+  int _lastAudioTimestampMs = 0;   // previous frame timestamp for dt-based EMA
   final _fillPaint = Paint();
 
   /// One rising edge per beat cycle — avoids counting the same PLL beat across
   /// many consecutive feature frames as multiple swaps.
   bool _beatHeld = false;
+
+  /// Previous BeatClock flywheel phase — used to detect phase crossings when
+  /// native PLL misses a beat (steady-state fallback).
+  double _prevFlywheelPhase = 0.0;
 
   /// BPM-aware dynamic minimum gap between color swaps.
   /// Set in onAnalyzedAudio to 78% of the beat interval so only one swap
@@ -87,9 +98,291 @@ class SwapEffect extends VisualizerEffect {
   /// Last color swap timestamp for gap enforcement.
   int _lastColorSwapMs = 0;
 
+  /// Optional hook invoked after every actual color swap. Wired to
+  /// [AudioAnalyzer.notifyVisualRotation] so the boredom detector's
+  /// stale-state timers reset whenever the visual really rotates.
+  void Function(int nowMs)? onRotation;
+
   /// Tracked for dynamic min gap and trigger-mode selection.
   double _bpm = 0.0;
   double _bpmConfidence = 0.0;
+
+  /// Previous BeatClock state — used to detect lock-loss transitions so
+  /// SwapCadence can be reset to `full` instead of inheriting halfTime/
+  /// barOnly from the previous song. Initialised to searching so the first
+  /// real lock does not look like a transition.
+  BeatConfidence _prevBeatClockState = BeatConfidence.searching;
+
+  // ── Bug 1 fix: freeze escape ──────────────────────────────────────────────
+  // Tracks how long the screen has been frozen (no color swap) while music
+  // is audible. After 3 s the warmupBlock is overridden so low-confidence
+  // pulses can break the freeze. Without this, a BPM dropout during a
+  // breakdown or TV-reverb section leaves the screen stuck on one color.
+  int _frozenMs = 0;
+  // Lowered 3000 → 1500 → 1200 ms after telemetry showed persistent freeze events.
+  // 1200 ms balances: fast enough escape on dropout, slow enough to avoid false
+  // pulse triggers on short transients.
+  int _freezeEscapeMs = 1200; // ms before escape activates
+
+  // ── Bug 2 fix: kick refractory ────────────────────────────────────────────
+  // Adds a per-kick cooldown separate from _dynamicMinGap.
+  // TV-speaker reverb tails can trigger bands[0] spikes 80–150 ms after the
+  // real kick, making _smoothSubBass chase the tail and re-arm the kick
+  // detector prematurely. A 200 ms minimum gap between kick-triggered swaps
+  // prevents these reverb echoes from causing double-flashes.
+  int _lastKickSwapMs = 0;
+  int _kickRefractoryMs = 200;
+
+  // ── FPS tracking ─────────────────────────────────────────────────────────
+  // EMA of render frame time (ms), updated in paint(), read in onAnalyzedAudio()
+  // to damp visual swap rate when the device struggles to render at full speed.
+  // Initialised to 16ms (≈60 Hz) so the system starts in the non-degraded state.
+  double _avgFrameMs = 16.0;
+
+  // ── Silence transition tracking ──────────────────────────────────────────
+  // Detects the frame when silence ends (pre-drop tension → drop hit). On that
+  // transition we reset cadence to full and clear the freeze counter so the
+  // first drop beat fires with maximum visual response and no throttling.
+  bool _wasSilent = false;
+
+  // ── Prolonged searching tracker ───────────────────────────────────────────
+  // Accumulates ms spent consecutively in searching state. Resets to 0 on any
+  // transition out of searching. High value + low stability = ambient or
+  // no-beat music → apply a stricter gap floor to prevent flicker on every
+  // ambient note.
+  int _searchingMs = 0;
+
+  // ── OSF slope gate ────────────────────────────────────────────────────────
+  // Suppresses pulse-path swaps during the decay phase of sustained notes
+  // (pads, bass, singing). Only allows pulse triggers when OSF is rising or
+  // near its peak (attack/peak phase). Threshold: drops faster than -0.04/frame
+  // are classified as decay and blocked on the pulse path.
+  double _prevOsf = 0.0;
+  static const double _osfSlopeThresh = -0.04;
+
+  // ── Tunable parameters (remotely configurable via dsp_version_config) ─────
+  double _gapFloorSearchingMs = 600.0;
+  double _gapFloorLockedMs    = 350.0;
+  double _beatGapMultiplier   = 0.78;
+  double _kickBoostMax        = 0.20;
+  double _warmupConfThresh    = 0.28;
+  double _pulseConfThresh     = 0.60;
+  double _flywheelHigh        = 0.85;
+  double _flywheelLow         = 0.15;
+
+  // ── Presence damping ─────────────────────────────────────────────────────
+  // When acoustic presence drops below [_presenceDampThresh], the minimum gap
+  // between swaps grows proportionally. This makes the visual calm down as the
+  // music fades: "music gets quiet → lights get quiet." Applied multiplicatively
+  // to _dynamicMinGap so the BPM-aware gap is still the baseline.
+  // At presence=0.0 the multiplier reaches (1 + thresh * scale) ≈ 2.8×.
+  double _presenceDampThresh = 0.60;
+  double _presenceDampScale  = 3.0;
+
+  // ── Freeze escape energy threshold ───────────────────────────────────────
+  // Raised 0.12 → 0.25 so low-level venue noise (crowd hum, stage rumble)
+  // during a pre-drop silence no longer accumulates the freeze counter and
+  // triggers spurious swaps during a tension build.
+  double _freezeEscapeEnergyThresh = 0.25;
+
+  // ── P0 force-swap bypass thresholds ───────────────────────────────────────
+  // When the beat is unambiguously loud (native OSF + bpm confidence +
+  // sub-bass all high), SwapEffect bypasses `_dynamicMinGap` and the VSM
+  // hold so the user always sees a swap on every strong kick.  An absolute
+  // 180 ms floor keeps things safe: 180 ms < 334 ms WCAG, but SwapEffect
+  // is a color change (not a flash), so it does not implicate 2.3.1.
+  double _strongOsfThresh = 0.78;
+  // Lowered 0.55 → 0.40 after real-device telemetry (TC53E, 2026-05) showed
+  // avg_conf in the 0.25–0.32 band for the entire session — the force-swap
+  // bypass with conf>0.55 effectively never fired. OSF (0.78) and sub-bass
+  // (0.30) remain strict so we still gate on acoustic evidence, not just BPM.
+  double _strongConfThresh = 0.40;
+  double _strongSubBassThresh = 0.30;
+  double _strongMinGapMs = 250.0;
+
+  // ── P1 pre-scheduling ─────────────────────────────────────────────────────
+  // When BeatClock is confident, we know when the next beat will land. The
+  // paint loop has a measurable latency between `trigger` and on-screen
+  // pixels (audio-to-pixel ≈ 20–80 ms depending on the device). If we fire
+  // the swap `systemLatencyMs` before the beat, the user perceives the
+  // colour change exactly on the downbeat. Guarded by `_scheduledForBeat`
+  // so we never double-fire for the same upcoming beat.
+  double _preScheduleMaxMs = 120.0;
+  /// Target A2V delay — learned from `ps_system_latency_ms` / DspLearner; see [_psFireWindowWidthMs].
+  double _systemLatencyMs = 40.0;
+  /// Width of the "fire now" band (ms).  Wider = fewer 30Hz frames that skip
+  /// the window entirely (avoids one-beat-late feel).  Remote: `ps_fire_window_ms`.
+  /// 38 ms > 30 Hz frame period (33 ms) so no beat can slip through the gap.
+  double _psFireWindowWidthMs = 38.0;
+  /// Nudge added to [\_systemLatencyMs] for on-device tuning. Positive = fire
+  /// slightly earlier (less perceived *lag*); negative = later.  `ps_schedule_bias_ms`.
+  double _psScheduleBiasMs = 0.0;
+  int _lastScheduledBeatIndex = -1;
+  int _beatIndex = 0;
+
+  // ── Groove follower ───────────────────────────────────────────────────────
+  // "Not every loud moment is a beat, and often there is no loud beat at all,
+  // only rhythm."  The groove follower makes SwapEffect keep moving with the
+  // music in that regime by (1) allowing flywheel-only swaps while the PLL is
+  // searching but the tempo was recently stable, and (2) triggering the force
+  // path on OSF peaks that are large **relative to the recent local average**
+  // even if they are below the absolute `seStrongOsf` threshold.  Both gates
+  // reuse the ring-less EMA already computed in this class — no new buffers,
+  // no allocations, no extra DSP cost per frame.
+  bool _grooveEnabled = true;
+  double _grooveIntensityScale = 0.55;
+  double _grooveMinStability = 0.45;
+  double _relOsfMult = 1.6;
+
+  /// Long-window OSF EMA (τ ≈ 2 s) — forms the denominator of the relative
+  /// loudness check.  Updated once per frame; cost: one multiply + one add.
+  double _osfLongEma = 0.0;
+
+  // ── Beat-phase proximity gate ────────────────────────────────────────────
+  // "Is this candidate close enough to the actual beat to be musical?"  Any
+  // non-PLL-edge trigger (strong bypass, pulse heuristics, flywheel groove)
+  // must land within [±_phaseProximity] of phase 0 / 1 or it is rejected.
+  // This is the single biggest defence against snare / hi-hat over-firing.
+  double _phaseProximity = 0.18;
+
+  // ── Cadence regulator ────────────────────────────────────────────────────
+  // Tracks recent swap rate and drops the cadence to half-time or bar-only
+  // when the music is busy enough that per-beat swaps feel like flicker.
+  // Zero cost when cadence == full (just one boolean + one integer read).
+  final SwapCadenceRegulator _cadence = SwapCadenceRegulator();
+
+  // ── Acoustic evidence ─────────────────────────────────────────────────────
+  // Tracks whether audio is actually present right now.  Every predictive
+  // swap path (flywheel fallback, pre-schedule, strong-relative) consults
+  // this before firing so the flywheel can't fabricate beats during silence
+  // and so masked passages still get predictive rescue.
+  final AcousticEvidence _evidence = AcousticEvidence();
+
+  // Minimum acoustic presence for standard predictive paths.  Below this we
+  // refuse to flywheel-fallback or pre-schedule; the screen will freeze
+  // gracefully instead of flashing into silence.  Kept as a field (rather
+  // than a constant) so it can be tuned per device later if needed.
+  final double _evidencePresenceMin = 0.35;
+
+  // ── Main-beat gate ────────────────────────────────────────────────────────
+  // Rate floor: side swaps must be ≥ sideGapBeats × beat interval apart
+  // (default 1.0 = at most one swap per beat).  Downbeats / drops bypass
+  // the side rule inside [MainBeatGate.allow].
+  final MainBeatGate _mainBeatGate = MainBeatGate();
+
+  // ── Beat-twin similarity gate ─────────────────────────────────────────────
+  // Passive helper: only consulted when a *side* beat candidate is on the
+  // table.  Holds a small ring of recent beats and answers "is the side
+  // strong enough (loudness + IOI) to deserve a swap?".  When false we
+  // hold the colour through the side, so the visual swaps only on the
+  // main pulse.  No per-frame cost; updated once per confirmed swap.
+  final BeatTwinDetector _twinDetector = BeatTwinDetector();
+
+  // ── Beat drift monitor ───────────────────────────────────────────────────
+  // Compares predicted vs actual PLL beat times. When drift accumulates
+  // beyond the perceptual lock-loss floor, we drop cadence to full so the
+  // visual stops chasing the old grid. Updated once per real beat fire.
+  final BeatDriftMonitor _driftMonitor = BeatDriftMonitor();
+  // Last frame's predicted beat-fire time (nowMs + msToNextBeat). 0 means
+  // we have no current prediction (searching, between beats, or right
+  // after a beat fired — reset on edge so we don't double-count).
+  int _predictedNextBeatMs = 0;
+
+  /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _freezeEscapeMs    = (cfg['se_freeze_escape_ms']    as num?)?.toInt()    ?? _freezeEscapeMs;
+    _kickRefractoryMs  = (cfg['se_kick_refractory_ms']  as num?)?.toInt()    ?? _kickRefractoryMs;
+    _gapFloorSearchingMs = (cfg['se_gap_floor_searching'] as num?)?.toDouble() ?? _gapFloorSearchingMs;
+    _gapFloorLockedMs  = (cfg['se_gap_floor_locked']    as num?)?.toDouble() ?? _gapFloorLockedMs;
+    _beatGapMultiplier = (cfg['se_beat_gap_mult']       as num?)?.toDouble() ?? _beatGapMultiplier;
+    _kickBoostMax      = (cfg['se_kick_boost_max']      as num?)?.toDouble() ?? _kickBoostMax;
+    _warmupConfThresh  = (cfg['se_warmup_conf_thresh']  as num?)?.toDouble() ?? _warmupConfThresh;
+    _pulseConfThresh   = (cfg['se_pulse_conf_thresh']   as num?)?.toDouble() ?? _pulseConfThresh;
+    _flywheelHigh      = (cfg['se_flywheel_high']       as num?)?.toDouble() ?? _flywheelHigh;
+    _flywheelLow       = (cfg['se_flywheel_low']        as num?)?.toDouble() ?? _flywheelLow;
+    _strongOsfThresh     = (cfg['se_strong_osf']        as num?)?.toDouble() ?? _strongOsfThresh;
+    _strongConfThresh    = (cfg['se_strong_conf']       as num?)?.toDouble() ?? _strongConfThresh;
+    _strongSubBassThresh = (cfg['se_strong_sub_bass']   as num?)?.toDouble() ?? _strongSubBassThresh;
+    // Hard floor: post-swap blanking must never drop below 100ms regardless of remote config.
+    _strongMinGapMs      = ((cfg['se_strong_min_gap']    as num?)?.toDouble() ?? _strongMinGapMs).clamp(100.0, 800.0);
+    _preScheduleMaxMs    = (cfg['ps_max_ms']            as num?)?.toDouble() ?? _preScheduleMaxMs;
+    _systemLatencyMs     = (cfg['ps_system_latency_ms'] as num?)?.toDouble() ?? _systemLatencyMs;
+    _psFireWindowWidthMs = (cfg['ps_fire_window_ms']     as num?)?.toDouble() ?? _psFireWindowWidthMs;
+    _psScheduleBiasMs   = (cfg['ps_schedule_bias_ms']  as num?)?.toDouble() ?? _psScheduleBiasMs;
+    if (_psFireWindowWidthMs < 10) _psFireWindowWidthMs = 10;
+    if (_psFireWindowWidthMs > 80) _psFireWindowWidthMs = 80;
+    if (_psScheduleBiasMs < -20) _psScheduleBiasMs = -20;
+    if (_psScheduleBiasMs > 30)  _psScheduleBiasMs = 30;
+    // Groove follower — zero extra DSP cost, so defaults are "enabled".
+    final grooveEnabled  = (cfg['se_groove_enabled']    as num?)?.toDouble();
+    if (grooveEnabled != null) _grooveEnabled = grooveEnabled >= 0.5;
+    _grooveIntensityScale = (cfg['se_groove_intensity_scale'] as num?)?.toDouble() ?? _grooveIntensityScale;
+    _grooveMinStability   = (cfg['se_groove_min_stability']   as num?)?.toDouble() ?? _grooveMinStability;
+    _relOsfMult           = (cfg['se_rel_osf_mult']           as num?)?.toDouble() ?? _relOsfMult;
+    _phaseProximity       = (cfg['se_phase_proximity']        as num?)?.toDouble() ?? _phaseProximity;
+    _presenceDampThresh  = (cfg['se_presence_damp_thresh']  as num?)?.toDouble() ?? _presenceDampThresh;
+    _presenceDampScale   = (cfg['se_presence_damp_scale']   as num?)?.toDouble() ?? _presenceDampScale;
+    _freezeEscapeEnergyThresh = (cfg['se_freeze_escape_energy'] as num?)?.toDouble() ?? _freezeEscapeEnergyThresh;
+    _signalMemory.applyRemoteConfig(cfg);
+    _cadence.applyRemoteConfig(cfg);
+    _evidence.applyRemoteConfig(cfg);
+    _mainBeatGate.applyRemoteConfig(cfg);
+    _twinDetector.applyRemoteConfig(cfg);
+    _driftMonitor.applyRemoteConfig(cfg);
+  }
+
+  /// Classifies a swap candidate as a "main" beat (anchor that should
+  /// always fire) vs a "side" beat (subject to [MainBeatGate] side-gap).
+  /// Drop edges always count as main.  When we
+  /// have no bar info yet (BeatClock searching), every PLL edge is treated
+  /// as main so the gate effectively no-ops during warmup — this keeps
+  /// the existing search-to-lock behaviour unchanged.
+  bool _isMainBeat(AnalyzedAudio a, {bool preScheduleNext = false}) {
+    if (a.isDropEdge) return true;
+    final hasBarInfo = a.beatClockState != BeatConfidence.searching;
+    if (!hasBarInfo) return true;
+    if (preScheduleNext) {
+      // Pre-schedule predicts the NEXT beat — its bar position is the one
+      // that will actually be visible when the pre-fired swap lands.
+      final nextBeatInBar = (a.beatInBar + 1) & 3;
+      return nextBeatInBar == 0;
+    }
+    return a.isDownbeat;
+  }
+
+  /// True when [phase] is within [_phaseProximity] of either beat edge (0 or
+  /// 1).  Cheap (two compares).  Used to reject triggers that land in the
+  /// middle of the beat interval — those are almost always subdivisions.
+  bool _onBeatPhase(double phase) =>
+      phase < _phaseProximity || phase > (1.0 - _phaseProximity);
+
+  /// Phase used for **subdivision / pulse alignment** in SwapEffect.
+  ///
+  /// [AnalyzedAudio.beatPhase] tracks the native / Dart PLL oscillator that
+  /// also drives [AnalyzedAudio.isBeat].  [AnalyzedAudio.flywheelPhase] comes
+  /// from [BeatClock], which applies onset-based phase nudges so strong
+  /// snares / fills can pull it **away** from the PLL grid while the user
+  /// still hears the kick on the PLL timeline.  Gating groove / pulses on
+  /// flywheel-only phase therefore produced colour swaps on backbeats when
+  /// the arrangement got busier — the classic user report.
+  ///
+  /// Policy: when [BeatClock] is [locked] and BPM confidence is decent, align
+  /// to [beatPhase].  When [searching], trust [flywheelPhase] (PLL phase is
+  /// often garbage).  In [drifting], prefer [beatPhase] once confidence is
+  /// warm enough, else fall back to the flywheel.
+  double _beatAlignmentPhase(AnalyzedAudio a) {
+    if (a.beatClockState == BeatConfidence.searching) {
+      return a.flywheelPhase;
+    }
+    // When locked, always use beatPhase — the PLL grid is authoritative.
+    // The old 0.42 bar caused flywheelPhase to be used at avg_conf 0.25–0.32,
+    // which lets the flywheel drift onto backbeats and produce off-beat swaps
+    // (the exact symptom the comment above warns about).
+    if (a.beatClockState == BeatConfidence.locked) {
+      return a.beatPhase;
+    }
+    return a.bpmConfidence >= 0.34 ? a.beatPhase : a.flywheelPhase;
+  }
 
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 150, decayK: 5.5);
@@ -110,6 +403,7 @@ class SwapEffect extends VisualizerEffect {
     if (trigger && gapOk && _vsm.trigger(peakIntensity)) {
       _lastColorSwapMs = nowMs;
       _showingA = !_showingA;
+      onRotation?.call(nowMs);
     }
   }
 
@@ -120,18 +414,379 @@ class SwapEffect extends VisualizerEffect {
     _bpm = a.bpm;
     _bpmConfidence = a.bpmConfidence;
 
+    // Detect lock-loss transition (locked/drifting → searching). Reset cadence
+    // to full so the next groove does not inherit a stale halfTime/barOnly.
+    if (_prevBeatClockState != BeatConfidence.searching &&
+        a.beatClockState == BeatConfidence.searching) {
+      _cadence.notifyLockLost(nowMs);
+      _driftMonitor.reset();
+      _predictedNextBeatMs = 0;
+    }
+    _prevBeatClockState = a.beatClockState;
+
+    // Sample drift on the PLL beat rising edge: compare the prediction we
+    // recorded last frame to where the beat actually landed.  Reset the
+    // prediction so the next frame's msToNextBeat seeds a fresh sample.
+    if (a.isBeat && !_beatHeld && _predictedNextBeatMs > 0) {
+      _driftMonitor.recordBeat(
+        predictedMs: _predictedNextBeatMs,
+        actualMs: nowMs,
+      );
+      _predictedNextBeatMs = 0;
+    }
+    // Re-seed prediction whenever BeatClock has a forward estimate. The
+    // sample on the next edge will compare actual_fire_ms - this value.
+    if (a.beatClockState != BeatConfidence.searching && a.msToNextBeat > 0) {
+      _predictedNextBeatMs = nowMs + a.msToNextBeat.round();
+    }
+    // When drift crosses the lock-loss floor, drop cadence so the visual
+    // stops chasing the old grid while BeatClock decides whether to
+    // re-lock.  Cadence reset is cheap and reversible — no risk if the
+    // monitor is wrong, just a brief return to per-beat swaps.
+    if (_driftMonitor.lockLost) {
+      _cadence.notifyLockLost(nowMs);
+      _driftMonitor.reset();
+    }
+
+    // Frame delta — reused by kick-detector EMAs AND the acoustic-evidence
+    // EMAs below.  Computing it here (before the force-swap block) means
+    // early returns from the force-swap path still record evidence for the
+    // next frame; otherwise evidence would freeze whenever a force-swap
+    // fired, which is precisely when we most want it updated.
+    final dtMsAudio = (_lastAudioTimestampMs > 0)
+        ? (a.raw.timestamp - _lastAudioTimestampMs).clamp(1, 200).toDouble()
+        : 25.0;
+
+    // Acoustic-evidence update.  Cheap (two exp()s, two multiplies, two adds)
+    // and runs once per frame.  After this call, [_evidence.isSilent],
+    // [_evidence.isPlaying] and [_evidence.isMasked] are up to date.
+    _evidence.update(a, nowMs, dtMsAudio);
+    BetaTelemetryService.onPresenceSample(_evidence.presence);
+
+    // Silence→playing transition: music resumed after genuine silence (e.g. the
+    // 4-bar drop anticipation that ends with the kick). Reset cadence to full and
+    // clear the freeze counter so the first loud hit after silence gets maximum
+    // visual response without cadence throttling or freeze-escape overhead.
+    if (_wasSilent && !_evidence.isSilent) {
+      _cadence.notifyLockLost(nowMs);
+      _frozenMs = 0;
+      // Sleep-mode wake swap: fire an immediate color flip the instant music
+      // resumes. The silence was the "hold" period — the visual should respond
+      // as soon as audio returns, before the beat detector has had time to fire.
+      // Gap guard prevents double-swap if this path is somehow re-entered quickly.
+      if (nowMs - _lastColorSwapMs > _strongMinGapMs) {
+        _lastColorSwapMs = nowMs;
+        _showingA = !_showingA;
+        onRotation?.call(nowMs);
+        _vsm.trigger(1.0);
+        _cadence.record(nowMs, bpm: _bpm);
+        _mainBeatGate.record(nowMs);
+        BetaTelemetryService.onColorSwap();
+      }
+    }
+    _wasSilent = _evidence.isSilent;
+
+    // Prolonged searching tracker: count consecutive ms in searching state.
+    // Resets to 0 whenever BeatClock transitions out (drifting or locked),
+    // so this only reflects the CURRENT uninterrupted search episode.
+    if (a.beatClockState == BeatConfidence.searching) {
+      _searchingMs = (_searchingMs + dtMsAudio.toInt()).clamp(0, 30000);
+    } else {
+      _searchingMs = 0;
+    }
+
+    final evidencePresent = _evidence.presence >= _evidencePresenceMin;
+    // True when: audio is playing, we have a BPM, and no real PLL beat edge for
+    // >1.5 beat periods (vocal bridge / soft mix).  Used to trust flywheel and
+    // light on-beat pulses so the screen does not sit still for 3–4 beats.
+    final pllMasked =
+        _bpm > 0 && _evidence.isMasked(nowMs, _bpm) && evidencePresent;
+
+    // ── P0 Force-swap bypass ──────────────────────────────────────────────────
+    // When we see an unambiguously strong beat (high native OSF + confident BPM
+    // + clear sub-bass), bypass VSM hold and _dynamicMinGap.  The visual must
+    // respond to every obvious kick — otherwise users feel the app "ignored"
+    // it.  Absolute 180 ms floor between forced swaps; still safe because
+    // SwapEffect changes color rather than strobes luminance.
+    final osf = a.raw.nativeOsf ?? 0.0;
+    final osfSlope = osf - _prevOsf; // positive = attack, negative = decay
+    _prevOsf = osf;
+    final subBass = a.raw.bands.isNotEmpty ? a.raw.bands[0] : 0.0;
+
+    // Update the long-window OSF EMA used by the relative-loudness gate.  A
+    // fixed 2 s time constant keeps this cheap (one exp already in the frame
+    // delta block above would cost more than just picking a small constant)
+    // and stable across the 30/45/60 Hz feature rates.
+    _osfLongEma = _osfLongEma * 0.985 + osf * 0.015;
+    // "Strong enough vs the song's own loudness": fires on OSF spikes that
+    // are 1.6× (default) the local average even if they never cross the
+    // absolute seStrongOsf threshold.  This is what lets quiet ambient /
+    // vocal / downtempo music still land a guaranteed swap on its own peaks.
+    final osfIsRelativeSpike = _osfLongEma > 0.02 &&
+        osf > _osfLongEma * _relOsfMult &&
+        osf > 0.35; // hard floor so mic hiss cannot satisfy the ratio
+
+    final strongAbsolute = osf > _strongOsfThresh &&
+        a.bpmConfidence > _strongConfThresh &&
+        subBass > _strongSubBassThresh;
+    // Relative path is gentler: it only needs a beat + confidence, not the
+    // full sub-bass + absolute-OSF evidence.  Enabled by the groove flag.
+    // MUST be close to the actual beat phase — otherwise the relative spike
+    // is almost certainly a snare / hat subdivision pretending to be a beat.
+    // Evidence requirement is cheap redundancy (osf > 0.35 already implies
+    // audio) but makes the intent of this branch explicit: "only when we
+    // truly hear a spike on-beat".  Prevents edge cases where isolated mic
+    // pops during venue silence ever hit this path.
+    // Relative OSF groove: **disabled while BeatClock is locked**.  At lock
+    // the grid is trustworthy; this path was still firing on snare / clap
+    // spikes that coincided with `isBeat` jitter.  Groove stays active in
+    // drifting / searching where we need the extra help.
+    final strongRelative = _grooveEnabled &&
+        a.beatClockState != BeatConfidence.locked &&
+        osfIsRelativeSpike &&
+        a.bpmConfidence > _strongConfThresh * 0.8 &&
+        _onBeatPhase(_beatAlignmentPhase(a)) &&
+        !_evidence.isSilent;
+    final strongBeat = a.isBeat && (strongAbsolute || strongRelative);
+    // A musical drop is an even stronger reason to swap — treat its edge as a
+    // guaranteed force-swap regardless of the per-frame DSP gates. The
+    // boredom detector's force hint is a *backstop*: it only fires when the
+    // visual has been stuck for 60 s (hard ceiling) or 30 s + sustained
+    // energy. Treat it the same as a drop edge so the gates can't swallow
+    // the very rotation the backstop is requesting.
+    final boredomForce = a.visualRotateHint == RotateUrgency.force;
+    final forceNow = strongBeat || a.isDropEdge || boredomForce;
+    // Force / drop path must never be throttled by SwapCadence — when the
+    // regulator is in halfTime or barOnly it was skipping obvious kicks and
+    // reads as a "stuck" or missed beat.  Cadence still applies to the
+    // non-bypass PLL + heuristic path below.
+    //
+    // During searching state the beat grid is unknown, so the strongRelative
+    // path can fire on every loud transient (snare, hi-hat, reverb tail) at
+    // only the 180ms floor.  Apply the same conservative 600ms floor used by
+    // the normal heuristic path so unclear-beat music doesn't produce rapid
+    // random colour changes.  Drop edges and boredom-force are excluded — they
+    // are musically unambiguous and must always fire immediately.
+    final forceMinGapMs = (!a.isDropEdge && !boredomForce &&
+            a.beatClockState == BeatConfidence.searching)
+        ? _gapFloorSearchingMs.toInt()
+        : _strongMinGapMs.toInt();
+    if (forceNow && (nowMs - _lastColorSwapMs) > forceMinGapMs) {
+      _lastColorSwapMs = nowMs;
+      _frozenMs = 0;
+      _showingA = !_showingA;
+      onRotation?.call(nowMs);
+      _beatHeld = a.isBeat;
+      _lastAudioTimestampMs = a.raw.timestamp;
+      _prevFlywheelPhase = a.flywheelPhase;
+      _beatIndex += 1;
+      _lastScheduledBeatIndex = _beatIndex;
+      // Prime the VSM so it reports a hold/decay in paint() too.
+      _vsm.trigger(1.0);
+      _cadence.record(nowMs, bpm: _bpm);
+      // Record to MainBeatGate so a subsequent "side" beat respects the
+      // side-gap after this force-swap too.
+      _mainBeatGate.record(nowMs);
+      _twinDetector.recordBeat(
+        osfPeak: a.raw.nativeOsf ?? 0.0,
+        nowMs: nowMs,
+        isDownbeat: a.isDownbeat,
+      );
+      // Latency measurement: `a.raw.timestamp` is the mic/PLL timestamp;
+      // `nowMs` is when our Dart-side paint pipeline observed it. The
+      // difference is a lower bound on audio-to-pixel latency.
+      BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
+      BetaTelemetryService.onColorSwap();
+      BetaTelemetryService.onForceSwap();
+      return;
+    }
+
+    // ── P1 Pre-schedule ───────────────────────────────────────────────────────
+    // When BeatClock is confident and knows the next beat is within our
+    // lookahead window minus system latency, fire a swap NOW so the paint
+    // lands ON the beat rather than after it. Guarded by `_lastScheduledBeatIndex`
+    // so a single upcoming beat is only pre-fired once.
+    //
+    // Acoustic-evidence gate:
+    //   • `evidencePresent` guards the *normal* path — we must actually
+    //     hear music before predicting. This is the single biggest defence
+    //     against phantom swaps after a song ends.
+    //   • `maskedRescuePath` opens a secondary window when BeatClock has
+    //     dropped to `drifting` but audio is clearly present and no PLL
+    //     beat has fired for > 1.5 beat periods.  This is the exact state
+    //     of a vocal-only bridge or a quiet breakdown — letting the flywheel
+    //     keep predicting here prevents the "freeze for 2 bars" problem
+    //     the user described.
+    if (_evidence.isSilent) {
+      // Music has stopped; do not flywheel the screen.
+      BetaTelemetryService.onEvidenceSilentSkip();
+    } else {
+      // `locked` state IS the timing quality signal — BeatClock's flywheel has
+      // established a stable grid.  Adding a bpmConfidence floor (was 0.55,
+      // briefly 0.40) is double-gating the wrong metric: bpmConfidence comes
+      // from the native PLL and stays at 0.25–0.32 on real devices even when the
+      // clock is solidly locked.  Result: pre-schedule never fired and effects
+      // landed ~40 ms late (full A2V latency) for the entire session.  The
+      // rescue paths (maskedRescuePath, searchingMaskedRescue) have never
+      // required bpmConfidence — normalPath should be consistent.
+      // Safety nets already in place: evidencePresent gate, _driftMonitor,
+      // _mainBeatGate (180 ms floor), and _beatIndex de-dup.
+      final normalPath = a.beatClockState == BeatConfidence.locked && evidencePresent;
+      final maskedRescuePath = a.beatClockState == BeatConfidence.drifting &&
+          _signalMemory.stabilityScore >= 0.48 &&
+          pllMasked;
+      // Searching but tempo was stable recently and PLL is masked — carry
+      // prediction through vocal bridges without freezing until groove unlocks.
+      final searchingMaskedRescue = a.beatClockState == BeatConfidence.searching &&
+          _grooveEnabled &&
+          _signalMemory.stabilityScore >= 0.50 &&
+          _bpm > 0 &&
+          pllMasked;
+      if ((normalPath || maskedRescuePath || searchingMaskedRescue) &&
+          a.msToNextBeat > 0 &&
+          a.msToNextBeat < _preScheduleMaxMs) {
+      // Fire when [msToNextBeat] is within
+      //   [effLatency - _psFireWindowWidthMs, effLatency]
+      // so 30–40 Hz feature rates do not skip the 16ms-wide window that used
+      // to make swaps land a frame late.  [effLatency] = system + schedule bias.
+      final effLatency =
+          _systemLatencyMs + _psScheduleBiasMs; // e.g. bias +3 → less *lag*
+      final fireLo = (effLatency - _psFireWindowWidthMs).clamp(0.0, 200.0);
+      // SwapCadence is intentionally NOT applied to pre-schedule — it was
+      // skipping musically valid predicted beats.  Rate is still capped by
+      // MainBeatGate + phase proximity + acoustic evidence.
+      // Main-beat gate: the gate is evaluated at the *expected beat
+      // arrival time* (nowMs + msToNextBeat), not at the pre-schedule
+      // call time.  Without this shift the gate would see a gap of
+      // (beatInterval − systemLatency) — slightly less than one beat
+      // interval — and reject every side-beat pre-schedule at the
+      // default sideGapBeats of 1.0, pushing us back onto the higher-
+      // latency main-path fire.  Using the predicted arrival time makes
+      // the gate coherent: "will this swap, when it appears, still be
+      // at least sideGapBeats away from the previous swap?"
+      final nextIsMainForGate = _isMainBeat(a, preScheduleNext: true);
+      final predictedFireMs = nowMs + a.msToNextBeat.round();
+      final preScheduleMainOk = maskedRescuePath ||
+          searchingMaskedRescue ||
+          _mainBeatGate.allow(
+            isMain: nextIsMainForGate,
+            bpm: _bpm,
+            nowMs: predictedFireMs,
+          );
+      if (!preScheduleMainOk && !nextIsMainForGate) {
+        BetaTelemetryService.onMainBeatSideReject();
+      }
+      if (a.msToNextBeat <= effLatency &&
+          a.msToNextBeat >= fireLo &&
+          preScheduleMainOk &&
+          _beatIndex != _lastScheduledBeatIndex &&
+          (nowMs - _lastColorSwapMs) > _strongMinGapMs) {
+        _lastColorSwapMs = nowMs;
+        _frozenMs = 0;
+        _showingA = !_showingA;
+        onRotation?.call(nowMs);
+        _beatIndex += 1;
+        _lastScheduledBeatIndex = _beatIndex;
+        _lastAudioTimestampMs = a.raw.timestamp;
+        _prevFlywheelPhase = a.flywheelPhase;
+        _vsm.trigger(0.85);
+        _cadence.record(nowMs, bpm: _bpm);
+        _mainBeatGate.record(nowMs);
+        // Pre-schedule fires for the *next* beat, so isDownbeat must reflect
+        // that beat's bar position, not the current one.
+        _twinDetector.recordBeat(
+          osfPeak: a.raw.nativeOsf ?? 0.0,
+          nowMs: nowMs,
+          isDownbeat: _isMainBeat(a, preScheduleNext: true),
+        );
+        BetaTelemetryService.onColorSwap();
+        BetaTelemetryService.onPreSchedule();
+        if (maskedRescuePath || searchingMaskedRescue) {
+          BetaTelemetryService.onMaskedRescue();
+        }
+        return;
+      }
+      }
+    }
+    // Advance beat index on the rising edge of isBeat so upcoming schedule
+    // logic has a stable "beat number" for de-duplication.
+    if (a.isBeat && !_beatHeld) {
+      _beatIndex += 1;
+    }
+
     // Sub-bass kick detector — only active at low confidence as fallback.
     // At high confidence, kick IS the beat and isBeat handles it cleanly.
-    _smoothSubBass = _smoothSubBass * 0.90 + a.raw.bands[0] * 0.10;
-    final isKick = a.raw.bands[0] > _smoothSubBass * 1.8 && a.raw.bands[0] > 0.10;
+    // Bug 2 fix: gate isKick with per-kick refractory so reverb tails
+    // (80–150ms after the real kick) cannot re-arm the detector and double-fire.
+    //
+    // Frame-rate-independent EMA: alpha = 1 - exp(-dt / τ) keeps the time
+    // constant τ fixed at 300ms regardless of whether the device runs at 30Hz
+    // or 60Hz. Without this, a 60Hz device has 2× higher kick sensitivity
+    // than a 30Hz device for identical audio input.
+    final dtMs = dtMsAudio;
+    _lastAudioTimestampMs = a.raw.timestamp;
+    final shortAlpha = 1.0 - exp(-dtMs / 300.0); // τ = 300ms
+    final longAlpha  = 1.0 - exp(-dtMs / 1000.0); // τ = 1000ms
+    _smoothSubBass    = _smoothSubBass    * (1.0 - shortAlpha) + a.raw.bands[0] * shortAlpha;
+    final kickRefractoryOk = nowMs - _lastKickSwapMs >= _kickRefractoryMs;
+    final isKick = kickRefractoryOk &&
+        a.raw.bands[0] > _smoothSubBass * 1.8 &&
+        a.raw.bands[0] > 0.10;
 
-    // Medium-term EMA: slower window than _smoothSubBass so it captures
-    // the contextual sub-bass level over the last ~1 s (at 30 Hz).
-    _recentSubBassAvg = _recentSubBassAvg * 0.97 + a.raw.bands[0] * 0.03;
+    // Medium-term EMA: slower window (~1s) for contextual sub-bass level.
+    _recentSubBassAvg = _recentSubBassAvg * (1.0 - longAlpha) + a.raw.bands[0] * longAlpha;
 
     // Beat as one shot per 0→1 edge so the same beat does not toggle twice.
     final beatEdge = a.isBeat && !_beatHeld;
     _beatHeld = a.isBeat;
+
+    // Flywheel beat edge: fires when BeatClock phase wraps (≥0.85 → <0.15)
+    // and native PLL did NOT fire this frame. Used as a safety-net in steady
+    // state so a single native miss does not freeze the screen for a full beat.
+    // Only active when BeatClock is locked or drifting — never when searching
+    // (searching = tempo uncertain → flywheel phase is unreliable), UNLESS
+    // the groove path is enabled and SignalMemory says the tempo was stable
+    // very recently.  In that case we allow the flywheel to keep carrying
+    // the visual through a quiet passage rather than letting the screen
+    // freeze for several seconds.
+    final flywheelCrossed = _prevFlywheelPhase >= _flywheelHigh && a.flywheelPhase < _flywheelLow;
+    _prevFlywheelPhase = a.flywheelPhase;
+    final searching = a.beatClockState == BeatConfidence.searching;
+    // Stability read is O(1) — SignalMemory maintains running sums.
+    final grooveAllowsSearching = _grooveEnabled &&
+        _signalMemory.stabilityScore >= _grooveMinStability;
+    // Evidence guard: flywheelCrossed fires once per beat period purely
+    // from the clock; without this check it would happily swap colours
+    // forever in silence.  The `isSilent` veto is strict ("really no
+    // audio"), while `evidencePresent` is a softer "audio is clearly
+    // here" threshold — one keeps us from firing on noise-floor mic
+    // hiss, the other avoids freezing in quiet-but-real passages.
+    final flywheelEvidenceOk = !_evidence.isSilent && evidencePresent;
+    // When locked, only accept flywheel rescue if **PLL phase** is also near a
+    // beat boundary — otherwise BeatClock's onset nudge made the flywheel
+    // wrap on a backbeat while the audible kick stayed on the PLL grid.
+    // If we are already in [pllMasked] (no PLL edges for 1.5+ beats) but
+    // energy is present, the kick grid is inaudible — trust the flywheel.
+    final flywheelAgreesWithPll = a.beatClockState != BeatConfidence.locked ||
+        _onBeatPhase(a.beatPhase) ||
+        (pllMasked && a.energyLevel > 0.08);
+    final flywheelFallback = flywheelCrossed &&
+        !a.isBeat && // only when native PLL missed
+        (!searching || grooveAllowsSearching) &&
+        flywheelEvidenceOk &&
+        flywheelAgreesWithPll;
+    if (flywheelCrossed && !a.isBeat && !flywheelEvidenceOk) {
+      // Counted for telemetry so we can see how often silence gating
+      // actually prevents phantom visual swaps in the wild.
+      BetaTelemetryService.onEvidenceSilentSkip();
+    }
+    // True when this specific swap is being driven only by the flywheel
+    // (no PLL beat, no heuristic pulse).  Used further below to tone the
+    // visual intensity down so quiet-music grooves feel appropriate rather
+    // than loud.
+    final isGrooveSwap = flywheelFallback &&
+        osf < _strongOsfThresh * 0.7 &&
+        a.pulseConfidence < _pulseConfThresh;
 
     // BPM-aware minimum gap: 78% of beat interval → at most one swap per beat.
     // Floor is 350ms (≈ 2.86 Hz) when BPM is known, 600ms when searching.
@@ -147,24 +802,66 @@ class SwapEffect extends VisualizerEffect {
     final useBpmForGap = (_bpm > 0 && _bpmConfidence > 0.28) ||
         (_bpm > 0 && a.beatClockState != BeatConfidence.searching);
     final beatIntervalMs = useBpmForGap ? (60000.0 / _bpm) : 450.0;
+    // Ambient mode: if BeatClock has been searching for >5 s with no stable tempo
+    // (stabilityScore < 0.20), the music probably has no clear beat (ambient,
+    // spoken word, quiet intro). Apply a 2.5× stricter gap floor so every
+    // ambient note doesn't trigger a visual swap. Resets automatically when
+    // BeatClock finds a stable tempo (_searchingMs resets to 0 on state change).
+    final prolongedAmbient = a.beatClockState == BeatConfidence.searching &&
+        _searchingMs > 5000 &&
+        _signalMemory.stabilityScore < 0.20;
     // Floor adapts to BeatClock confidence: tighter when BPM is known,
     // conservative when searching to suppress noisy-environment flickering.
-    final gapFloorMs = a.beatClockState == BeatConfidence.searching ? 600.0 : 350.0;
-    // Contextual kick boost: shorten cooldown up to 20 % for kicks that are
-    // significantly louder than the recent average (e.g. the first kick after
-    // a quiet buildup). WCAG 2.3.1 floor is preserved by the clamp.
+    // In prolonged-ambient mode, floor is raised further to ~1500ms.
+    final gapFloorMs = a.beatClockState == BeatConfidence.searching
+        ? (prolongedAmbient
+            ? (_gapFloorSearchingMs * 2.5).clamp(600.0, 2000.0)
+            : _gapFloorSearchingMs)
+        : _gapFloorLockedMs;
+    // Contextual kick boost: shorten cooldown up to _kickBoostMax % for kicks
+    // that are significantly louder than the recent average (e.g. the first
+    // kick after a quiet buildup). WCAG 2.3.1 floor is preserved by the clamp.
     final subBassBoost = _subBassRelativeBoost(a);
-    _dynamicMinGap = (beatIntervalMs * 0.78 * (1.0 - subBassBoost * 0.20))
-        .clamp(gapFloorMs, 900.0)
-        .toInt();
+    // Presence-based damping: as music energy fades the visual swap rate follows.
+    // Multiplier 1.0 at normal presence; up to ~2.8× as presence approaches 0.
+    final presenceDamp = _evidence.presence < _presenceDampThresh
+        ? 1.0 + (_presenceDampThresh - _evidence.presence) * _presenceDampScale
+        : 1.0;
+    // FPS-based damping: when the device is struggling to render at the target
+    // frame rate, reduce swap frequency so the visual stays smooth and legible.
+    // Thresholds: <30fps → 1.5×, <20fps → 2×, <15fps → 3× longer gaps.
+    final fpsDamp = _avgFrameMs > 66.0 ? 3.0
+        : _avgFrameMs > 50.0 ? 2.0
+        : _avgFrameMs > 33.0 ? 1.5
+        : 1.0;
+    _dynamicMinGap =
+        (beatIntervalMs * _beatGapMultiplier * (1.0 - subBassBoost * _kickBoostMax)
+                * presenceDamp * fpsDamp)
+            .clamp(gapFloorMs, 1800.0) // raised cap 900→1800 to allow damping range
+            .toInt();
 
     // BPM-aware VSM hold: ensures VSM also blocks re-triggers within the beat.
     _vsm.updateBpmHold(_bpm, _bpmConfidence);
 
-    final peakIntensity = a.isFallbackPulse
+    var peakIntensity = a.isFallbackPulse
         ? a.energyLevel.clamp(0.2, 0.5)
         : (a.pulseConfidence > 0 ? a.pulseConfidence : a.energyLevel)
             .clamp(0.4, 1.0);
+    // Groove swap: flywheel-only trigger on quiet rhythmic content.  We flip
+    // the color but with a softer peak so the transition feels more like a
+    // natural "next beat" than a forceful kick.  Applied *before* the
+    // downbeat accent so a downbeat-on-groove still feels a touch stronger
+    // than the surrounding grooves, just like in real music.
+    if (isGrooveSwap) {
+      peakIntensity = (peakIntensity * _grooveIntensityScale).clamp(0.2, 1.0);
+    }
+    // Downbeat accent: a locked beat that lands on bar position 0 gets a small
+    // intensity boost so the resulting swap feels slightly more decisive than
+    // the preceding off-downbeat swaps. Clamped to 1.0 so we never exceed the
+    // peak window the state machine is tuned for.
+    if (a.isDownbeat) {
+      peakIntensity = (peakIntensity + 0.15).clamp(0.0, 1.0);
+    }
 
     // ── Signal stability gate ─────────────────────────────────────────────────
     // Track BPM consistency over the last ~2 seconds. When the tempo has been
@@ -177,23 +874,166 @@ class SwapEffect extends VisualizerEffect {
 
     final elapsedMs = nowMs - _lastColorSwapMs;
 
-    // Beat path uses the same gap as pulse path — both paths are equally
-    // throttled. Native refractory (280ms+) already ensures beat events
-    // are spaced correctly, so the 200ms shortcut is no longer needed.
-    final wantsBeatSwap = beatEdge && elapsedMs >= _dynamicMinGap;
+    // Beat path: primary = native/PLL beat edge; secondary = flywheel fallback
+    // when native missed exactly one beat (avoids 1-beat screen freeze in
+    // steady state where the heuristic pulse path is suppressed).
+    final wantsBeatSwap = (beatEdge || flywheelFallback) && elapsedMs >= _dynamicMinGap;
 
-    // Heuristic pulse path: suppressed in steady state so only the PLL beat
-    // edge triggers. isFallbackPulse (silence / no real pulse for >1s) still
-    // passes through so the effect stays alive during musical breakdowns.
-    final wantsPulseSwap = (!inSteadyState
-            ? _swapPulseTrigger(a, isKick: isKick)
-            : a.isFallbackPulse)
-        && elapsedMs >= _dynamicMinGap;
+    // When [pllMasked] (no PLL edge for 1.5+ beats but music present), re-enable
+    // a narrow on-beat pulse path even in steady state so the colour layer does
+    // not freeze for several beats.  [maskPulse] gates that path to audible energy.
+    final maskPulse = pllMasked && a.energyLevel > 0.10;
+    // OSF slope gate: block pulse swaps during the decay phase of sustained
+    // notes (pads, vocals, slow bass). Exempt: isKick (sub-bass attack is
+    // inherently a rising event), maskPulse (rescue path when PLL is masked),
+    // and searching state (no grid, trust the pulse to find the beat).
+    final osfOnAttack = osfSlope > _osfSlopeThresh ||
+        isKick ||
+        maskPulse ||
+        a.beatClockState == BeatConfidence.searching;
+    final wantsPulseSwap = osfOnAttack &&
+        (!inSteadyState || maskPulse) &&
+        _swapPulseTrigger(a, isKick: isKick, pllAudibleDropout: maskPulse) &&
+        elapsedMs >= _dynamicMinGap;
 
-    if ((wantsBeatSwap || wantsPulseSwap) && _vsm.trigger(peakIntensity)) {
-      _lastColorSwapMs = nowMs;
-      _showingA = !_showingA;
+    // ── Bug 1 fix: freeze escape ──────────────────────────────────────────────
+    // Count elapsed ms since the last color swap while music is audible.
+    // Threshold raised 0.12 → _freezeEscapeEnergyThresh (default 0.25) so
+    // low-level venue noise (crowd hum, stage reverb) during a pre-drop silence
+    // no longer drives the counter up and triggers spurious swaps.
+    // isSilent provides a second veto even when energy briefly spikes above
+    // the threshold (e.g. a single clap in an otherwise silent passage).
+    if (a.energyLevel > _freezeEscapeEnergyThresh && !_evidence.isSilent && _lastColorSwapMs > 0) {
+      _frozenMs = nowMs - _lastColorSwapMs;
+    } else if (a.energyLevel <= _freezeEscapeEnergyThresh || _evidence.isSilent) {
+      _frozenMs = 0; // quiet or silent → reset counter
     }
+    // Escape is active only after the threshold and only if there is a candidate
+    // pulse — we don't want to fabricate swaps from nothing.
+    final freezeEscapeActive = _frozenMs >= _freezeEscapeMs && wantsPulseSwap;
+
+    // Warmup gate: before steady state AND confidence is low, suppress
+    // heuristic pulse swaps (they fire chaotically). PLL beat edge is always
+    // allowed — it is already a clean, filtered signal from the native layer.
+    // Exception: freeze escape overrides the gate after 3 s of frozen + audio.
+    // Exception: [maskPulse] — PLL is present but inaudible; on-beat pulses are gated.
+    final warmupBlock = !inSteadyState &&
+        _bpmConfidence < _warmupConfThresh &&
+        !freezeEscapeActive &&
+        !maskPulse;
+    final allowedPulseSwap = !warmupBlock && wantsPulseSwap;
+
+    // Arm kick refractory whenever a kick is detected — regardless of whether
+    // it triggered a swap — so reverb tails cannot re-arm it immediately after.
+    if (isKick) {
+      _lastKickSwapMs = nowMs;
+    } else if (!kickRefractoryOk && a.raw.bands[0] > _smoothSubBass * 1.8 && a.raw.bands[0] > 0.10) {
+      // A kick was detected but blocked by refractory — record for telemetry.
+      BetaTelemetryService.onKickRefractory();
+    }
+
+    // Record freeze escape trigger before the swap gate.
+    if (freezeEscapeActive) BetaTelemetryService.onFreezeEscape();
+
+    // Pulse path must also clear the beat-phase proximity gate — the kick
+    // detector, hat anticipations, etc. often fire in the middle of the
+    // beat interval, which to the eye is subdivision flicker.  PLL beat
+    // edge path (`wantsBeatSwap`) is exempt because it IS the beat edge.
+    final pulsePhaseOk = a.beatClockState == BeatConfidence.searching ||
+        _onBeatPhase(_beatAlignmentPhase(a)) ||
+        (maskPulse && a.isOnBeatPulse);
+    final phaseAllowsPulse = !allowedPulseSwap || pulsePhaseOk;
+
+    // Cadence: throttles heuristic + flywheel-only swaps when the recent
+    // swap density is high.  Native PLL rising edges while **locked** are
+    // exempt — the user perceives those as the ground truth grid; skipping
+    // them felt like random misses even at clear tempo.
+    final cadenceAllowsSwap = freezeEscapeActive ||
+        (beatEdge && a.beatClockState == BeatConfidence.locked) ||
+        (flywheelFallback && a.beatClockState == BeatConfidence.locked) ||
+        (flywheelFallback && pllMasked) ||
+        _cadence.allow(
+          beatInBar: a.beatInBar,
+          hasBarInfo: a.beatClockState != BeatConfidence.searching,
+          isDownbeat: a.isDownbeat,
+          nowMs: nowMs,
+        );
+
+    // Main-beat-first gate: hard floor on swap rate.  Exemptions:
+    //   • Freeze escape — the visual must break out after 3 s of
+    //     silence regardless of which bar position we are on.
+    //   • Flywheel fallback — PLL missed this beat; the flywheel is
+    //     precisely *trying* to cover that miss.  Letting the gate
+    //     reject this would mean the missed beat freezes the visual
+    //     for a full beat period, which is the exact "lag" symptom
+    //     the gate was supposed to prevent.
+    //   • Downbeats and drop edges (via isMain = true inside the gate).
+    final currentIsMainForGate = _isMainBeat(a);
+    final mainBeatAllowsSwap = freezeEscapeActive ||
+        flywheelFallback ||
+        _mainBeatGate.allow(
+          isMain: currentIsMainForGate,
+          bpm: _bpm,
+          nowMs: nowMs,
+        );
+    // Twin-similarity gate: blocks side-beat swaps when recent sides are
+    // markedly weaker / off-tempo vs mains (typical hi-hat, ghost snare).
+    // Mains, freeze-escape and flywheel-fallback bypass — same exemption
+    // shape as MainBeatGate so the two gates compose without surprises.
+    final twinAllowsSide = currentIsMainForGate ||
+        freezeEscapeActive ||
+        flywheelFallback ||
+        _twinDetector.sideAllowed;
+    if (!mainBeatAllowsSwap &&
+        !currentIsMainForGate &&
+        (wantsBeatSwap || allowedPulseSwap)) {
+      // Only count a reject if a swap would otherwise have been attempted,
+      // to avoid inflating the counter on frames where no candidate exists.
+      BetaTelemetryService.onMainBeatSideReject();
+    }
+
+    // Locked PLL beat: drive VSM at full peak so min-hold / decay never
+    // swallows a clear grid beat (felt as lag or "stuck").
+    // Threshold lowered 0.45 → 0.28 (matches _beatTrigger locked+highConf pattern).
+    // At avg_conf 0.25–0.32, the 0.45 bar meant vsmPeak was always peakIntensity
+    // (~0.40), which is below retriggerMinPeak (0.42) — locked beats were silently
+    // dropped by the VSM if the previous swap was still in hold/early-decay.
+    final lockedPllBeat = beatEdge &&
+        a.beatClockState == BeatConfidence.locked &&
+        a.bpmConfidence >= 0.28;
+    final vsmPeak = lockedPllBeat ? 1.0 : peakIntensity;
+
+    if ((wantsBeatSwap || allowedPulseSwap) &&
+        phaseAllowsPulse &&
+        cadenceAllowsSwap &&
+        mainBeatAllowsSwap &&
+        twinAllowsSide &&
+        _vsm.trigger(vsmPeak)) {
+      _lastColorSwapMs = nowMs;
+      _frozenMs = 0; // reset freeze counter after a successful swap
+      _showingA = !_showingA;
+      onRotation?.call(nowMs);
+      _cadence.record(nowMs, bpm: _bpm);
+      _mainBeatGate.record(nowMs);
+      _twinDetector.recordBeat(
+        osfPeak: a.raw.nativeOsf ?? 0.0,
+        nowMs: nowMs,
+        isDownbeat: a.isDownbeat,
+      );
+      // Sample audio→visual latency for [DspLearner] — the audio frame's
+      // timestamp reflects when the mic/PLL detected the beat; `nowMs` is
+      // when the Dart side acted on it. Difference = end-to-end latency.
+      if (wantsBeatSwap && a.isBeat) {
+        BetaTelemetryService.onLatencySample(
+            (nowMs - a.raw.timestamp).toDouble());
+      }
+      BetaTelemetryService.onColorSwap();
+    }
+
+    // Brightness pulse for events that shouldn't flip colors: fallback pulses
+    // (breakdown/silence) and warmup-period heuristic triggers.
+    // Fallback/warmup events intentionally do nothing visually in SwapEffect.
+    // The screen stays on the current color — no brightness pulse, no flip.
   }
 
   /// How much louder this sub-bass hit is vs. the recent medium-term average.
@@ -205,8 +1045,10 @@ class SwapEffect extends VisualizerEffect {
 
   /// Heuristic pulse triggers for when the PLL beat edge is absent.
   ///
-  /// At high confidence (> 0.52): PLL beats handle everything; only
-  ///   isFallbackPulse (silence) passes through here.
+  /// FallbackPulse is intentionally excluded — it is handled separately as a
+  /// brightness pulse so it never flips the color sequence.
+  ///
+  /// At high confidence (> 0.52): PLL beats handle everything via beatEdge.
   ///
   /// At medium confidence (0.28–0.52): restrict to pulses within ±60ms of
   ///   the predicted beat (beatPhase < 0.12 or > 0.88 at the current BPM).
@@ -215,23 +1057,30 @@ class SwapEffect extends VisualizerEffect {
   ///   that wider window cause early swaps that then block the real beat.
   ///
   /// At low confidence (< 0.28): all pulse sources, including kick detector.
-  bool _swapPulseTrigger(AnalyzedAudio a, {bool isKick = false}) {
+  ///
+  /// [pllAudibleDropout]: high BPM confidence but no PLL edge for 1.5+ beats
+  /// (vocal) — allow narrow on-beat [isOnBeatPulse] so steady-state does not
+  /// freeze the colour layer for several beats.
+  bool _swapPulseTrigger(AnalyzedAudio a, {bool isKick = false, bool pllAudibleDropout = false}) {
     // When the flywheel is locked AND BPM is at least partially known, treat
     // as high confidence. This tightens filtering during the warmup window
     // (native bpmConfidence 0.28–0.52) without changing fully-locked behavior.
     final flywheelLocked = a.beatClockState == BeatConfidence.locked;
     final highConf = a.bpmConfidence > 0.52 ||
-        (flywheelLocked && a.bpmConfidence > 0.28);
+        (flywheelLocked && a.bpmConfidence > _warmupConfThresh);
 
-    if (highConf) {
-      // PLL + flywheel locked — only fallback pulse (silence) passes through.
-      return a.isFallbackPulse;
+    if (highConf && !pllAudibleDropout) {
+      return false;
     }
-    if (a.bpmConfidence > 0.28) {
-      // Tight ±60ms window: beatPhase < 12% (just after beat) or > 88% (just
-      // before next beat). Equivalent to ±60ms at 120 BPM, ±80ms at 90 BPM.
-      final nearBeat = a.beatPhase < 0.12 || a.beatPhase > 0.88;
-      return (a.isPulse && nearBeat) || a.isFallbackPulse;
+    if (highConf && pllAudibleDropout) {
+      final nearBeat = a.beatPhase < 0.10 || a.beatPhase > 0.90;
+      return a.isOnBeatPulse && nearBeat;
+    }
+    if (a.bpmConfidence > _warmupConfThresh) {
+      // Tighter than ±120 ms at 120 BPM (~±14 % of a beat) — was 0.12/0.88,
+      // which let snare-backbeats through too often in medium-confidence builds.
+      final nearBeat = a.beatPhase < 0.09 || a.beatPhase > 0.91;
+      return a.isPulse && nearBeat;
     }
     // Low confidence: pulse sources active, but require meaningful pulse
     // confidence to avoid false triggers from hi-hat transients and crowd
@@ -239,18 +1088,18 @@ class SwapEffect extends VisualizerEffect {
     // than the ambient floor while still allowing beat-finding behavior.
     // isKick bypasses the confidence check — a prominent sub-bass hit is
     // an unambiguous event even when the BPM grid is not yet established.
-    return (a.isPulse && a.pulseConfidence >= 0.60) || a.isFallbackPulse || isKick;
+    return (a.isPulse && a.pulseConfidence >= _pulseConfThresh) || isKick;
   }
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
-    // Advance VSM (manages hold → idle transition for anti-spam timing).
+    // Track render frame time for FPS-aware gap damping in onAnalyzedAudio.
+    // Clamp: ignore app-backgrounded stalls (>200ms) and first-frame zero.
+    if (deltaTimeMs > 0 && deltaTimeMs < 200) {
+      _avgFrameMs = _avgFrameMs * 0.9 + deltaTimeMs * 0.1;
+    }
     _vsm.advance(deltaTimeMs);
 
-    // Pure solid fill — exactly the selected color, no blending or glow overlay.
-    // A radial gradient of the opposite color was previously drawn here on beat
-    // but created intermediate tints (e.g. red + 50% blue = purple).
-    // The effect is a clean binary swap: only color A or color B, never a mix.
     _fillPaint.color = _showingA ? a : b;
     c.drawRect(Offset.zero & s, _fillPaint);
   }
@@ -265,8 +1114,28 @@ class SwapEffect extends VisualizerEffect {
     _dynamicMinGap = 350;
     _bpm = 0.0;
     _bpmConfidence = 0.0;
+    _frozenMs = 0;
+    _lastKickSwapMs = 0;
+    _prevFlywheelPhase = 0.0;
+    // Seed EMA at a neutral baseline so the relative-spike gate does not fire
+    // on every early transient while the 2-second τ EMA settles from zero.
+    // At 0.0, osfIsRelativeSpike fires when osf > 0.02 * 1.6 = 0.032 —
+    // essentially any sound. At 0.25 it requires osf > 0.40, which matches
+    // what the absolute strongOsfThresh (0.78) is designed to guard against.
+    _osfLongEma = 0.25;
+    _prevOsf = 0.0;
+    _avgFrameMs = 16.0;
+    _wasSilent = false;
+    _searchingMs = 0;
+    _prevBeatClockState = BeatConfidence.searching;
     _vsm.reset();
     _signalMemory.reset();
+    _cadence.reset();
+    _evidence.reset();
+    _mainBeatGate.reset();
+    _twinDetector.reset();
+    _driftMonitor.reset();
+    _predictedNextBeatMs = 0;
   }
 }
 
@@ -293,8 +1162,20 @@ class PulseEffectV2 extends VisualizerEffect {
   final _ringPaint = Paint()..style = PaintingStyle.stroke;
   final _flashPaint = Paint();
 
+  // ── Tunable parameters (remotely configurable via dsp_version_config) ─
+  double _centroidLerp  = 0.12;
+  double _impactDecayK  = 14.0;
+
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 220, decayK: 5.5);
+
+  /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
+    _impactDecayK = (cfg['pe_impact_decay_k'] as num?)?.toDouble() ?? _impactDecayK;
+    final minHold = (cfg['pe_min_hold_ms'] as num?)?.toInt();
+    if (minHold != null) _vsm.setMinHoldMs(minHold);
+  }
 
   void _spawnWave(int nowMs, double intensity) {
     if (_waves.length >= _maxWaves) _waves.removeAt(0);
@@ -316,7 +1197,7 @@ class PulseEffectV2 extends VisualizerEffect {
     if (a.raw.rms < 0.005) return;
 
     // Smooth centroid — bass (low) = thick rings, treble (high) = thin rings
-    _centroid += (a.spectralCentroid - _centroid) * 0.12;
+    _centroid += (a.spectralCentroid - _centroid) * _centroidLerp;
 
     // Dynamic ring count and lifetime scale with BPM, capped by device quality level.
     // qualityLevel: 0=safe(max 3), 1=balanced(max 5), 2=high(max 8)
@@ -346,20 +1227,26 @@ class PulseEffectV2 extends VisualizerEffect {
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
-    _vsm.advance(deltaTimeMs); // advance hold → idle for anti-spam timing
-    _impactFlash *= _expDecay(14.0, dt); // ~50ms half-life
+    _vsm.advance(deltaTimeMs);
+    _impactFlash *= _expDecay(_impactDecayK, dt);
 
-    // Background: solid color A
+    // Background
     _bgPaint.color = a;
     c.drawRect(Offset.zero & s, _bgPaint);
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final center = Offset(s.width * 0.5, s.height * 0.5);
 
-    // Brief filled center circle at beat impact
+    // Impact flash — punchy solid dot + tight outer bloom
     if (_impactFlash > 0.01) {
-      final fr = s.shortestSide * 0.08 * _impactFlash;
-      _flashPaint.color = b.withValues(alpha: _impactFlash * 0.85);
+      final fr = s.shortestSide * 0.055 * _impactFlash;
+      if (settings.qualityLevel > 0) {
+        _glowPaint
+          ..color = b.withValues(alpha: _impactFlash * 0.18)
+          ..strokeWidth = fr * 2.2;
+        c.drawCircle(center, fr * 1.6, _glowPaint);
+      }
+      _flashPaint.color = b.withValues(alpha: (_impactFlash * 0.92).clamp(0.0, 1.0));
       c.drawCircle(center, fr, _flashPaint);
     }
 
@@ -367,36 +1254,49 @@ class PulseEffectV2 extends VisualizerEffect {
       final progress = ((nowMs - wave.startMs) / _lifetimeMs).clamp(0.0, 1.0);
       if (progress >= 1.0) return true;
 
-      // Ease-out: burst fast from center, decelerate toward edge
+      // Ease-out expansion: fast burst from center, decelerates at edge
       final eased = sin(progress * pi / 2.0);
 
-      // Max radius scales with intensity — loud beat fills the screen
-      final maxR = s.longestSide * (0.28 + wave.intensity * 0.52);
+      // Max radius: contained so rings feel purposeful, not sprawling
+      final maxR = s.longestSide * (0.22 + wave.intensity * 0.44);
       final r = eased * maxR;
       if (r < 1.0) return false;
 
-      final fade = 1.0 - progress;
-      final alpha = (fade * wave.intensity).clamp(0.0, 1.0);
+      // Sharp alpha envelope: full opacity until ~40% through lifetime,
+      // then a quick clean drop — rings feel decisive, not slowly mushy.
+      final sharpFade = progress < 0.4
+          ? 1.0
+          : (1.0 - (progress - 0.4) / 0.6);
+      final alpha = (sharpFade * wave.intensity).clamp(0.0, 1.0);
       if (alpha < 0.01) return false;
 
-      // Stroke width: thick at spawn, tapers as it expands.
-      // Low centroid (bass) = thicker rings; high centroid (treble) = thinner.
-      final centroidScale = 1.0 - _centroid * 0.4;
-      final stroke = (8.0 + wave.intensity * 24.0) * fade.clamp(0.15, 1.0) * centroidScale;
+      // Crisp, thinner stroke — elegant not crude.
+      // Bass (low centroid) = slightly thicker; treble = fine line.
+      final centroidScale = 1.0 - _centroid * 0.35;
+      final stroke = (3.5 + wave.intensity * 10.0) * sharpFade.clamp(0.2, 1.0) * centroidScale;
 
-      // Glow halo — skipped on safe quality (qualityLevel 0) to reduce draw calls
+      // Tight inner glow halo — enhances the ring without smearing it
       if (settings.qualityLevel > 0) {
         _glowPaint
-          ..color = b.withValues(alpha: alpha * 0.28)
-          ..strokeWidth = stroke * 2.5;
+          ..color = b.withValues(alpha: alpha * 0.22)
+          ..strokeWidth = stroke * 3.0;
         c.drawCircle(center, r, _glowPaint);
       }
 
-      // Core ring
+      // Core ring — crisp and dominant
       _ringPaint
         ..color = b.withValues(alpha: alpha)
         ..strokeWidth = stroke;
       c.drawCircle(center, r, _ringPaint);
+
+      // Subtle inner echo ring for depth on strong beats only
+      if (wave.intensity > 0.55 && r > 8.0) {
+        final echoAlpha = (alpha * 0.28).clamp(0.0, 1.0);
+        _ringPaint
+          ..color = b.withValues(alpha: echoAlpha)
+          ..strokeWidth = stroke * 0.45;
+        c.drawCircle(center, r * 0.62, _ringPaint);
+      }
 
       return false;
     });
@@ -414,175 +1314,201 @@ class PulseEffectV2 extends VisualizerEffect {
 }
 
 // ──────────────────────────────────────────────────────────────
-// FLOW — Three colored light orbs drifting in organic Lissajous
-//        paths. Color cycles slowly via phase (not hard beat swap).
-//        Phone tilt (accelerometer) drifts all blob positions.
+// FLOW — Sensor-driven crowd energy visualizer.
+//        Uses accelerometer (crowd energy + raised hands),
+//        gyroscope (color hue shift, filtered), and
+//        magnetometer (spatial zone: left / center / right).
+//        Audio is intentionally ignored — this effect works
+//        even when the microphone is off or unavailable.
 // ──────────────────────────────────────────────────────────────
 
 class BarsEffect extends VisualizerEffect {
-  // Single phase drives all blob paths — different irrational frequency
-  // ratios per axis and per blob ensure paths never repeat (quasi-periodic).
+  // ── Phase / animation ──────────────────────────────────────
   double _phase = 0.0;
 
-  // Smoothed audio energy
-  double _energy = 0.0;
+  // ── Accelerometer ──────────────────────────────────────────
+  // Smoothed crowd energy: 0.0 (still) → 1.0 (intense movement)
+  double _crowdEnergy = 0.0;
+  // Raw magnitude for raised-hands detection (baseline tracks calm state)
+  double _accelMagSmooth = 9.8;  // slow baseline (person walking ~9.8–11)
+  // Raised-hands flash: decays after detection
+  double _raisedHandsPulse = 0.0;
+  // Tilt for blob drift
+  double _tiltX = 0.0;
+  double _tiltZ = 0.0;
 
-  // Beat state — VSM-triggered, then decays at its own rate in paint()
-  double _beatPulse = 0.0;
+  // ── Gyroscope ─────────────────────────────────────────────
+  // Accumulated hue shift from rotation (filtered: ignore < threshold)
+  double _hueShift = 0.0;        // 0.0 → 1.0 (wraps)
+  static const double _gyroThreshold = 0.3; // rad/s — ignores micro-tremor
 
-  // Spectral / energy profile
-  double _centroid = 0.5;    // drives blob drift speed (treble = faster)
-  double _energyScale = 1.0; // calm=0.75, moderate=1.0, intense=1.25
+  // ── Magnetometer ──────────────────────────────────────────
+  // Spatial zone: -1.0 = left, 0.0 = center, +1.0 = right
+  // Relative — calibrated to first reading so orientation doesn't matter
+  double _spatialZone = 0.0;
+  double? _magXBaseline;         // set on first reading
 
-  // Continuous phase drive — smooth "breathing" with the detected tempo
-  // between discrete beat pops. Tracked from AnalyzedAudio.phaseIntensity.
-  double _phaseIntensity = 0.0;
-  double _bpmConfidence = 0.0;
-
-  // Slow organic color cycle (replaces hard beat color swap)
-  // Advances continuously: silent ~20s/cycle, loud ~5s/cycle
+  // ── Color ─────────────────────────────────────────────────
   double _colorPhase = 0.0;
 
-  // Accelerometer tilt state (lazy exponential smoothing)
-  double _tiltX = 0.0; // phone left/right lean
-  double _tiltZ = 0.0; // phone forward/back tilt
-  StreamSubscription<AccelerometerEvent>? _sensorSub;
+  // ── Sensor subscriptions ───────────────────────────────────
+  StreamSubscription<AccelerometerEvent>?  _accelSub;
+  StreamSubscription<GyroscopeEvent>?      _gyroSub;
+  StreamSubscription<MagnetometerEvent>?   _magSub;
 
-  final VisualStateMachine _vsm =
-      VisualStateMachine(minHoldMs: 180, decayK: 5.5);
-
-  final _bgPaint = Paint();
-  final _blobPaint = Paint();
-  final _beatFlashPaint = Paint();
+  final _bgPaint        = Paint();
+  final _blobPaint      = Paint();
+  final _flashPaint     = Paint();
 
   BarsEffect() {
+    _initSensors();
+  }
+
+  void _initSensors() {
+    // Accelerometer — crowd energy + raised hands + tilt
     try {
-      _sensorSub = accelerometerEventStream().listen((event) {
-        // Heavy smoothing (α=0.04) for a lazy, floating drift feel
-        _tiltX += (event.x - _tiltX) * 0.04;
-        _tiltZ += (event.z - _tiltZ) * 0.04;
+      _accelSub = accelerometerEventStream().listen((e) {
+        // Magnitude of total acceleration vector
+        final mag = sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
+
+        // Very slow baseline — adapts only to calm state, not to movement
+        // α=0.01: ~100 samples to adapt, so shaking doesn't sink in
+        _accelMagSmooth += (mag - _accelMagSmooth) * 0.01;
+
+        // Deviation: clamp to 4.0 so light shaking (2-3 m/s² above baseline)
+        // gives 50-75% energy; hard shaking hits 100%
+        final deviation = (mag - _accelMagSmooth).clamp(0.0, 4.0);
+        final energyTarget = (deviation / 4.0).clamp(0.0, 1.0);
+
+        // Fast rise (α=0.35), slow decay (α=0.06) — snappy, lingers
+        if (energyTarget > _crowdEnergy) {
+          _crowdEnergy += (energyTarget - _crowdEnergy) * 0.35;
+        } else {
+          _crowdEnergy += (energyTarget - _crowdEnergy) * 0.06;
+        }
+
+        // Raised hands: total magnitude spike > 16 m/s² (hard upward throw)
+        if (mag > 16.0 && _raisedHandsPulse < 0.4) {
+          _raisedHandsPulse = 1.0;
+        }
+
+        // Tilt: moderate smoothing for blob drift
+        _tiltX += (e.x - _tiltX) * 0.08;
+        _tiltZ += (e.z - _tiltZ) * 0.06;
       });
-    } catch (_) {
-      // Sensors unavailable (emulator, desktop, or permission denied)
-    }
+    } catch (_) {}
+
+    // Gyroscope — hue shift when phone rotates (all axes, filtered)
+    try {
+      _gyroSub = gyroscopeEventStream().listen((e) {
+        final totalRot = sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
+        if (totalRot > _gyroThreshold) {
+          // Dominant axis determines sign (left vs right feel different)
+          final sign = e.z.abs() > e.x.abs() ? e.z.sign : e.x.sign;
+          _hueShift = (_hueShift + sign * totalRot * 0.003) % 1.0;
+          if (_hueShift < 0) _hueShift += 1.0;
+        }
+      });
+    } catch (_) {}
+
+    // Magnetometer — spatial zone relative to first reading
+    // ±20 µT ≈ ~90° turn — enough for clear zone change
+    try {
+      _magSub = magnetometerEventStream().listen((e) {
+        _magXBaseline ??= e.x;
+        final delta = (e.x - _magXBaseline!).clamp(-20.0, 20.0);
+        final zoneTarget = delta / 20.0;
+        _spatialZone += (zoneTarget - _spatialZone) * 0.06;
+      });
+    } catch (_) {}
   }
+
+  // Audio callbacks — Flow ignores audio intentionally
+  @override
+  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {}
 
   @override
-  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
-    _energy += (f.env - _energy) * 0.15;
-  }
-
-  @override
-  void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
-    if (a.raw.rms < 0.005) {
-      _energy += (0.0 - _energy) * 0.06;
-      return;
-    }
-    _energy += (a.normalizedEnv * 0.6 + a.normalizedRms * 0.4 - _energy) * 0.18;
-
-    // Spectral centroid — blob drift speed tracks audio brightness
-    _centroid += (a.spectralCentroid - _centroid) * 0.12;
-
-    // Energy profile — scale blob size and pulse intensity to venue loudness
-    _energyScale = switch (a.energyProfile) {
-      EnergyProfile.calm     => 0.75,
-      EnergyProfile.moderate => 1.00,
-      EnergyProfile.intense  => 1.25,
-    };
-
-    _phaseIntensity = a.phaseIntensity;
-    _bpmConfidence = a.bpmConfidence;
-
-    final peakIntensity = a.isFallbackPulse
-        ? a.energyLevel.clamp(0.2, 0.5)
-        : a.energyLevel.clamp(0.3, 1.0);
-
-    // BPM-aware hold + beat-priority trigger.
-    _vsm.updateBpmHold(a.bpm, a.bpmConfidence);
-    if (_beatTrigger(a) && _vsm.trigger(peakIntensity)) {
-      _beatPulse = _vsm.intensity;
-    }
-  }
+  void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {}
 
   @override
   void paint(Canvas c, Size s, Color colorA, Color colorB,
       VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
 
-    // Phase advances — barely moves when silent, sweeps faster at loud peaks.
-    _phase += dt * (0.18 + _energy * 0.55) * (0.8 + _centroid * 0.5);
+    // Phase: barely moves when still (0.10 rad/s), sweeps fast when active (0.80)
+    _phase += dt * (0.10 + _crowdEnergy * 0.70);
 
-    // Advance VSM (manages hold → idle for anti-spam timing).
-    _vsm.advance(deltaTimeMs);
-    // Beat pulse decays at its own rate (~140ms half-life)
-    _beatPulse *= _expDecay(5.0, dt);
+    // Raised-hands pulse decays (~400ms half-life)
+    _raisedHandsPulse *= _expDecay(2.5, dt);
 
-    // Color phase: slow organic cycle (silent ~20s, loud ~5s per cycle)
-    _colorPhase = (_colorPhase + dt * (0.05 + _energy * 0.15)) % 1.0;
-    final colorBlend = (sin(_colorPhase * 2 * pi) + 1) / 2; // smooth 0→1→0
+    // Color phase: still ~25s/cycle, active ~4s/cycle
+    _colorPhase = (_colorPhase + dt * (0.04 + _crowdEnergy * 0.22)) % 1.0;
+
+    // Hue shift (gyroscope) blended in
+    final blendBase = (_colorPhase + _hueShift) % 1.0;
+    final colorBlend = (sin(blendBase * 2 * pi) + 1) / 2;
 
     final cx = s.width / 2;
     final cy = s.height / 2;
 
-    // Current primary / secondary colors (smooth phase-driven cycle)
+    // Spatial offset: blobs shift up to 25% screen width left/right
+    final spatialOffsetX = _spatialZone * s.width * 0.25;
+
     final colA = Color.lerp(colorA, colorB, colorBlend)!;
     final colB = Color.lerp(colorB, colorA, colorBlend)!;
 
-    // Very dark background — tinted slightly by the blended palette
+    // Background: very dark when still, visibly tinted when active
     final tint = Color.lerp(colA, colB, 0.5)!;
-    _bgPaint.color = Color.lerp(Colors.black, tint, 0.08 + _energy * 0.06)!;
+    _bgPaint.color =
+        Color.lerp(Colors.black, tint, 0.05 + _crowdEnergy * 0.14)!;
     c.drawRect(Offset.zero & s, _bgPaint);
 
-    // Blob radius scales with energy AND energy profile
-    final baseR = s.longestSide * (0.52 + _energy * 0.24) * _energyScale;
+    // Blob radius: dramatic range — 0.38 (still) to 0.82 (full energy)
+    final baseR = s.longestSide * (0.38 + _crowdEnergy * 0.44);
 
-    // Tilt drift: phone lean shifts all blobs as a group
-    final driftX = (_tiltX / 9.8) * s.width  * 0.15;
-    final driftY = (_tiltZ / 9.8) * s.height * 0.10;
+    // Alpha: also scales strongly with energy so still = dim, active = vivid
+    final baseAlpha = 0.45 + _crowdEnergy * 0.45;
 
-    // ── Blob A — primary color, wide slow arc ─────────────────
+    // Tilt drift: stronger response so phone lean is clearly visible
+    final driftX = (_tiltX / 9.8) * s.width  * 0.22 + spatialOffsetX;
+    final driftY = (_tiltZ / 9.8) * s.height * 0.16;
+
+    // ── Blob A — primary color ────────────────────────────────
     final aPos = Offset(
       cx + sin(_phase * 0.73) * s.width  * 0.36 + driftX,
       cy + cos(_phase * 0.51) * s.height * 0.40 + driftY,
     );
-    _blob(c, s, aPos, baseR,        colA, 0.70 + _energy * 0.22);
+    _blob(c, s, aPos, baseR, colA, baseAlpha);
 
-    // ── Blob B — secondary color, offset by 2π/3 in phase ────
+    // ── Blob B — secondary color ──────────────────────────────
     final bPos = Offset(
       cx + sin(_phase * 0.67 + 2.09) * s.width  * 0.38 + driftX,
       cy + cos(_phase * 0.89 + 1.15) * s.height * 0.36 + driftY,
     );
-    _blob(c, s, bPos, baseR * 0.90, colB, 0.65 + _energy * 0.24);
+    _blob(c, s, bPos, baseR * 0.88, colB, baseAlpha * 0.92);
 
-    // ── Blob C — mix color, smaller, adds depth in overlap ───
+    // ── Blob C — mixed, smaller ───────────────────────────────
     final mPos = Offset(
       cx + sin(_phase * 1.13 + 4.19) * s.width  * 0.26 + driftX,
       cy + cos(_phase * 0.61 + 2.80) * s.height * 0.30 + driftY,
     );
-    _blob(c, s, mPos, baseR * 0.55,
-        Color.lerp(colA, colB, 0.5)!, 0.50 + _energy * 0.28);
+    _blob(c, s, mPos, baseR * 0.52,
+        Color.lerp(colA, colB, 0.5)!, baseAlpha * 0.78);
 
-    // ── Beat visualization — discrete pop + continuous phase breathing ─
-    // phaseIntensity provides a smooth sin²(phase·π) pulse that peaks on
-    // every beat even between discrete triggers — blobs "breathe" with the tempo.
-    // The discrete _beatPulse overlays a stronger flash when the beat fires.
-    final continuousPhase = _phaseIntensity * _bpmConfidence * 0.30;
-    final beatVisualization =
-        _beatPulse > continuousPhase ? _beatPulse : continuousPhase;
-    if (beatVisualization > 0.015) {
-      _beatFlashPaint.shader = ui.Gradient.radial(
-        Offset(cx, cy),
-        s.longestSide * (0.28 + beatVisualization * 0.38),
+    // ── Raised-hands flash — white radial burst from top ──────
+    if (_raisedHandsPulse > 0.02) {
+      _flashPaint.shader = ui.Gradient.radial(
+        Offset(cx + spatialOffsetX, s.height * 0.15),
+        s.longestSide * (0.25 + _raisedHandsPulse * 0.35),
         [
-          Colors.white.withValues(alpha: (beatVisualization * 0.15 * _energyScale).clamp(0.0, 1.0)),
+          Colors.white.withValues(alpha: (_raisedHandsPulse * 0.55).clamp(0.0, 1.0)),
           Colors.white.withValues(alpha: 0.0),
         ],
       );
-      c.drawRect(Offset.zero & s, _beatFlashPaint);
+      c.drawRect(Offset.zero & s, _flashPaint);
     }
   }
 
-  /// Draw one soft radial glow blob.
   void _blob(Canvas c, Size s, Offset pos, double radius, Color color, double alpha) {
     _blobPaint.shader = ui.Gradient.radial(
       pos, radius,
@@ -593,23 +1519,26 @@ class BarsEffect extends VisualizerEffect {
 
   @override
   void dispose() {
-    _sensorSub?.cancel();
-    _sensorSub = null;
+    _accelSub?.cancel();
+    _gyroSub?.cancel();
+    _magSub?.cancel();
+    _accelSub = null;
+    _gyroSub  = null;
+    _magSub   = null;
   }
 
   @override
   void reset() {
-    _phase = 0.0;
-    _energy = 0.0;
-    _beatPulse = 0.0;
-    _colorPhase = 0.0;
-    _tiltX = 0.0;
-    _tiltZ = 0.0;
-    _centroid = 0.5;
-    _energyScale = 1.0;
-    _phaseIntensity = 0.0;
-    _bpmConfidence = 0.0;
-    _vsm.reset();
+    _phase             = 0.0;
+    _crowdEnergy       = 0.0;
+    _accelMagSmooth    = 9.8;
+    _raisedHandsPulse  = 0.0;
+    _tiltX             = 0.0;
+    _tiltZ             = 0.0;
+    _hueShift          = 0.0;
+    _spatialZone       = 0.0;
+    _magXBaseline      = null;
+    _colorPhase        = 0.0;
   }
 }
 
@@ -630,12 +1559,22 @@ class FlashEffect extends VisualizerEffect {
   static final _blackPaint = Paint()..color = const Color(0xFF000000);
   final _flashPaint = Paint();
 
+  // ── Tunable parameters (remotely configurable via dsp_version_config) ─
+  double _halfTimeBpm  = 90.0;
+  double _beatConfMin  = 0.35;
+
   // minHoldMs = photosensitivity floor (≤3 Hz, WCAG 2.3.1).
   // Was 180 ms — that allowed up to 5 flashes/second, too aggressive.
   final VisualStateMachine _vsm = VisualStateMachine(
     minHoldMs: VisualStateMachine.kPhotosensitivityFloorMs,
     decayK: 5.5,
   );
+
+  /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _halfTimeBpm = (cfg['fe_half_time_bpm']  as num?)?.toDouble() ?? _halfTimeBpm;
+    _beatConfMin = (cfg['fe_beat_conf_min']  as num?)?.toDouble() ?? _beatConfMin;
+  }
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
@@ -670,16 +1609,16 @@ class FlashEffect extends VisualizerEffect {
 
     if (_beatTrigger(a) && _vsm.trigger(flashIntensity)) {
       _beatCount++;
-      // Half-time at >90 BPM: only every other beat fires.
-      final isActiveBeat = a.bpm <= 90 || (_beatCount % 2 == 0);
-      if (isActiveBeat || a.bpmConfidence < 0.35) {
+      // Half-time at > _halfTimeBpm: only every other beat fires.
+      final isActiveBeat = a.bpm <= _halfTimeBpm || (_beatCount % 2 == 0);
+      if (isActiveBeat || a.bpmConfidence < _beatConfMin) {
         _screenOn = true; // stays on until VSM hold ends in paint()
       }
     }
 
     // Torch: phase-driven when BPM established, mirrors screen in fallback.
-    if (a.bpmConfidence > 0.35) {
-      final isActiveBeat = a.bpm <= 90 || (_beatCount % 2 == 0);
+    if (a.bpmConfidence > _beatConfMin) {
+      final isActiveBeat = a.bpm <= _halfTimeBpm || (_beatCount % 2 == 0);
       active = isActiveBeat && a.beatPhase < 0.40;
     } else {
       active = _screenOn;

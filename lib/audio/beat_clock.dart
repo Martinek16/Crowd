@@ -1,12 +1,14 @@
+import 'transient_guard.dart';
+
 // Continuous flywheel BPM clock with hysteresis-based confidence states.
 //
 // Runs independently of onset detection — phase advances every frame
 // so beat events fire even during musical breakdowns with no transients.
 //
-// Three confidence states with asymmetric hysteresis:
-//   locked:    tight phase lock (3 missed → drifting)
-//   drifting:  loose tracking  (5 confirmed → locked, 8 missed → searching)
-//   searching: lost tempo      (4 confirmed → drifting)
+// Three confidence states with asymmetric hysteresis (see defaults in class):
+//   locked → drifting: 6 consecutive missed crossings (tunable)
+//   drifting → locked: 5 consecutive confirmed crossings
+//   drifting → searching: 10 consecutive misses; searching → drifting: 2–4 confirms
 
 /// Confidence level of the [BeatClock]'s tempo lock.
 enum BeatConfidence {
@@ -28,9 +30,20 @@ enum BeatConfidence {
 /// Call [update] once per audio analysis frame. Returns true when a beat fires.
 /// Exposes [confidence], [phase], and [bpm] for downstream consumers.
 class BeatClock {
+  // Transient guard — prevents single loud claps/applause from disturbing
+  // the established beat grid while locked. Requires [TransientGuard._required]
+  // prior off-beat events before allowing full phase correction.
+  final _transientGuard = TransientGuard();
+
+  /// Optional callback fired each time TransientGuard rejects an off-beat
+  /// native PLL event. Wired by AudioAnalyzer to BetaTelemetryService so that
+  /// the audio layer does not depend on the telemetry layer directly.
+  void Function()? onTransientGuardReject;
   BeatConfidence _confidence = BeatConfidence.searching;
   double _phase = 0.0;   // 0–1, 0.0 = on the beat
   double _bpm = 120.0;
+  double _prevBpm = 0.0;       // BPM at previous frame (for velocity calculation)
+  double _bpmVelocity = 0.0;   // smoothed BPM change rate in BPM/second (+ = accelerating)
 
   int _missedBeats = 0;
   int _confirmedBeats = 0;
@@ -38,9 +51,235 @@ class BeatClock {
   int _lastBeatMs = 0;
   double _prevPhase = 0.0;
 
+  // Captures the most recent [update] return so downstream consumers (e.g.
+  // AudioAnalyzer.effectiveIsBeat) can read the flywheel beat event without
+  // threading a second return channel through every call site.
+  bool _lastBeatFired = false;
+
+  // Counts consecutive frames that fired via the synthetic phase-wrap path
+  // while in [BeatConfidence.searching]. Used to keep visuals alive during
+  // extended low-confidence passages without promoting the state machine.
+  int _syntheticBeatsInSearching = 0;
+
+  // ── Bar counting (P2) ─────────────────────────────────────────────────────
+  // `_beatInBar` cycles 0..beatsPerBar-1. A new beat (phase rollover) bumps
+  // it by one; when it wraps, `_barIndex` increments. Bar 0 / beat 0 is by
+  // definition the first detected beat. On state transitions to searching
+  // the phase is unreliable so we pause counting until locked again.
+  int _beatsPerBar = 4;
+  int _beatInBar = 0;
+  int _barIndex = 0;
+
+  // ── Tunable parameters (remotely configurable via dsp_version_config) ────
+  // Defaults match the original hard-coded values.
+  // Range widened 60→40 so slow ballads / ambient / downtempo (≈45–55 BPM)
+  // can lock tempo. Below 40 we treat as "no rhythm" and let searching state
+  // gate visual swaps.
+  // Max restored toward the original 200: a 160 cap stranded real genres
+  // (DnB/footwork ~170–180 BPM) and made IOI/flywheel fight the clamp — felt
+  // like “no lock”.  Octave doubling (90→180) is handled by the IOI histogram
+  // + beat detector; fleet [dsp_version_config] can still lower via bc_bpm_max.
+  double _bpmClampMin   = 40.0;
+  double _bpmClampMax   = 200.0;
+  // IOI blend weights
+  double _blendLocked   = 0.03;
+  double _blendDrifting = 0.08;
+  double _blendSearching = 0.30;
+  // Native PLL phase steering
+  double _steerLocked   = 0.05;
+  double _steerDrifting = 0.15;
+  double _steerSearching = 0.30;
+  // Onset phase correction
+  double _corrLocked    = 0.08;
+  double _corrDrifting  = 0.25;
+  double _corrSearching = 0.50;
+  // Onset strength threshold for phase correction
+  // Locked threshold lowered 0.55→0.50: 6/19 sessions were in quiet venues
+  // where beats may not reach 0.55 normalised amplitude, causing the locked
+  // detector to under-count good beats and become unnecessarily unstable.
+  double _onsetThreshLocked   = 0.50;
+  double _onsetThreshDrifting = 0.45;
+  double _onsetThreshSearching = 0.35;
+  // Refractory as fraction of beat period
+  double _refractoryPct = 0.55;
+  // State machine transition thresholds (tuned vs legacy 3 / 5 / 8 / 4):
+  // - locked→drifting: 8 misses — raised from 6 so short breakdowns / vocal
+  //   sections (4 s at 120 BPM) don't demote an otherwise good lock.
+  // - drifting→locked: 4 confirms — reduced from 5 for faster visual re-lock;
+  //   guarded by confirmOnsetThresh=0.45 so noise bursts can't false-lock.
+  int _missLockedToDrifting    = 8;
+  int _missDriftingToSearching = 10;
+  int _confirmDriftingToLocked = 4;
+  // Default lowered 4 → 2 so tempo re-locks within ~1 s at 120 BPM instead of
+  // ~2 s. Guarded by [_minIoiConfForFastRelock] below so noise bursts cannot
+  // false-lock: when IOI confidence is low we require the legacy 4-beat gate.
+  int _confirmSearchingToDrifting = 2;
+  // Minimum IOI confidence required to accept the fast (2-beat) path.
+  // Below this we fall back to the conservative 4-beat confirm count.
+  // Slightly below 0.30 so typical venue IOI (~0.25–0.28) can still exit
+  // searching quickly without waiting for 4 beats.
+  double _minIoiConfForFastRelock = 0.24;
+  // Onset confirmation threshold (for confirmed/missed counting)
+  double _confirmOnsetThresh = 0.45;
+  // Soft-passage: subtract from confirm threshold (breakdowns / quiet vocals).
+  double _softPassageConfirmDelta = 0.10;
+  // Extra missed beats required for state demotion when [softPassage] is true.
+  int _softPassageMissBonus = 3;
+  // Locked onset correction scale when native PLL does not agree (snare vs kick grid).
+  double _lockedCorrDisagreeScale = 0.38;
+  // Velocity smoothing alpha
+  double _velocityAlpha = 0.08;
+
+  // ── Native↔IOI consensus voting ─────────────────────────────────────────
+  // When the IOI histogram BPM and the native resonant-filter BPM agree
+  // within ±[_consensusAgreeBpm] BPM and both have usable confidence, we
+  // multiply the IOI blend weight by [_consensusBoost] for that frame so
+  // BeatClock converges faster on the agreed-upon tempo. When they strongly
+  // disagree (> [_consensusDisagreeBpm]) AND both reach [_consensusMinConf],
+  // the IOI blend for the frame is suppressed (×[_consensusSuppress]) so
+  // a single noisy histogram peak cannot drag the flywheel off tempo.
+  // Defaults are conservative — disagreement gate only fires when both
+  // sources are confident, so warmup behaviour is unchanged.
+  double _consensusAgreeBpm    = 3.0;
+  double _consensusDisagreeBpm = 10.0;
+  double _consensusMinConf     = 0.35;
+  double _consensusBoost       = 2.0;
+  double _consensusSuppress    = 0.25;
+
+  // ── Octave-jump gate (BeatClock-level) ──────────────────────────────────
+  // BeatDetector already has octave stickiness inside the IOI histogram
+  // ([_resolveHistogramPeak]). Mirror that one frame later, here, so a
+  // noisy ioiBpm that still slipped past the histogram gate cannot drag a
+  // locked clock by 2× per frame. When locked and the proposed blend would
+  // be a clean 1/2× or 2× jump, require ioisConf >= [_octaveJumpMinConf]
+  // before accepting it.
+  double _octaveJumpMinConf = 0.65;
+
+  // ── Fast warm-up after reset ────────────────────────────────────────────
+  // The first [_warmupMs] of a session typically contain pre-show silence,
+  // crowd noise, then the opening kick. During this window we use a smaller
+  // confirm count to reach `locked` so the visual stops feeling "asleep" on
+  // the first 1–2 bars. After the window expires the normal counts apply.
+  // Set to 0 via remote config to disable.
+  int _warmupMs = 8000;
+  int _warmupConfirmDriftingToLocked = 3;
+  int _msSinceReset = 0;
+
+  /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _bpmClampMin   = (cfg['bc_bpm_min']    as num?)?.toDouble() ?? _bpmClampMin;
+    _bpmClampMax   = (cfg['bc_bpm_max']    as num?)?.toDouble() ?? _bpmClampMax;
+    _blendLocked   = (cfg['bc_blend_locked']    as num?)?.toDouble() ?? _blendLocked;
+    _blendDrifting = (cfg['bc_blend_drifting']  as num?)?.toDouble() ?? _blendDrifting;
+    _blendSearching = (cfg['bc_blend_searching'] as num?)?.toDouble() ?? _blendSearching;
+    _steerLocked   = (cfg['bc_steer_locked']    as num?)?.toDouble() ?? _steerLocked;
+    _steerDrifting = (cfg['bc_steer_drifting']  as num?)?.toDouble() ?? _steerDrifting;
+    _steerSearching = (cfg['bc_steer_searching'] as num?)?.toDouble() ?? _steerSearching;
+    _corrLocked    = (cfg['bc_corr_locked']    as num?)?.toDouble() ?? _corrLocked;
+    _corrDrifting  = (cfg['bc_corr_drifting']  as num?)?.toDouble() ?? _corrDrifting;
+    _corrSearching = (cfg['bc_corr_searching'] as num?)?.toDouble() ?? _corrSearching;
+    _onsetThreshLocked   = (cfg['bc_onset_thresh_locked']    as num?)?.toDouble() ?? _onsetThreshLocked;
+    _onsetThreshDrifting = (cfg['bc_onset_thresh_drifting']  as num?)?.toDouble() ?? _onsetThreshDrifting;
+    _onsetThreshSearching = (cfg['bc_onset_thresh_searching'] as num?)?.toDouble() ?? _onsetThreshSearching;
+    _refractoryPct = (cfg['bc_refractory_pct'] as num?)?.toDouble() ?? _refractoryPct;
+    _missLockedToDrifting    = (cfg['bc_miss_locked']    as num?)?.toInt() ?? _missLockedToDrifting;
+    _missDriftingToSearching = (cfg['bc_miss_drifting']  as num?)?.toInt() ?? _missDriftingToSearching;
+    _confirmDriftingToLocked    = (cfg['bc_confirm_drifting']  as num?)?.toInt() ?? _confirmDriftingToLocked;
+    _confirmSearchingToDrifting = (cfg['bc_confirm_searching'] as num?)?.toInt() ?? _confirmSearchingToDrifting;
+    _minIoiConfForFastRelock    = (cfg['bc_fast_relock_conf']  as num?)?.toDouble() ?? _minIoiConfForFastRelock;
+    _confirmOnsetThresh = (cfg['bc_confirm_onset'] as num?)?.toDouble() ?? _confirmOnsetThresh;
+    _softPassageConfirmDelta = (cfg['bc_soft_confirm_delta'] as num?)?.toDouble() ?? _softPassageConfirmDelta;
+    _softPassageMissBonus = (cfg['bc_soft_miss_bonus'] as num?)?.toInt() ?? _softPassageMissBonus;
+    _lockedCorrDisagreeScale = (cfg['bc_locked_corr_disagree'] as num?)?.toDouble() ?? _lockedCorrDisagreeScale;
+    _velocityAlpha      = (cfg['bc_velocity_alpha'] as num?)?.toDouble() ?? _velocityAlpha;
+    _consensusAgreeBpm    = (cfg['bc_consensus_agree_bpm']    as num?)?.toDouble() ?? _consensusAgreeBpm;
+    _consensusDisagreeBpm = (cfg['bc_consensus_disagree_bpm'] as num?)?.toDouble() ?? _consensusDisagreeBpm;
+    _consensusMinConf     = (cfg['bc_consensus_min_conf']     as num?)?.toDouble() ?? _consensusMinConf;
+    _consensusBoost       = (cfg['bc_consensus_boost']        as num?)?.toDouble() ?? _consensusBoost;
+    _consensusSuppress    = (cfg['bc_consensus_suppress']     as num?)?.toDouble() ?? _consensusSuppress;
+    _octaveJumpMinConf    = (cfg['bc_octave_min_conf']        as num?)?.toDouble() ?? _octaveJumpMinConf;
+    _warmupMs                       = (cfg['bc_warmup_ms']                  as num?)?.toInt() ?? _warmupMs;
+    _warmupConfirmDriftingToLocked  = (cfg['bc_warmup_confirm_drifting']    as num?)?.toInt() ?? _warmupConfirmDriftingToLocked;
+    final bpb = (cfg['ms_beats_per_bar'] as num?)?.toInt();
+    if (bpb != null && bpb >= 3 && bpb <= 8) _beatsPerBar = bpb;
+    _transientGuard.applyRemoteConfig(cfg);
+  }
+
   BeatConfidence get confidence => _confidence;
   double get phase => _phase;
   double get bpm => _bpm;
+
+  /// Current beat number within the bar (0-indexed). Beat 0 is the downbeat.
+  int get beatInBar => _beatInBar;
+
+  /// Monotonically increasing bar counter since [reset] / last re-lock.
+  int get barIndex => _barIndex;
+
+  /// `true` on the beat (phase just crossed 0) at `beatInBar == 0`.
+  /// Use as a trigger for extra-strong accents in effects.
+  bool get isDownbeat => _beatInBar == 0;
+
+  /// Configured bar length (read-only; adjusted via [applyRemoteConfig]).
+  int get beatsPerBar => _beatsPerBar;
+
+  /// Smoothed BPM velocity in BPM per second.
+  /// Positive = tempo accelerating, negative = slowing down.
+  /// Zero when not yet tracking or confidence is too low to trust.
+  /// Magnitude rarely exceeds ±10 BPM/s in real DJ sets.
+  double get bpmVelocity => _bpmVelocity;
+
+  /// 0→1 ramp as we approach the next predicted beat.
+  /// Starts 80ms before beat fires, reaches 1.0 at beat point.
+  ///
+  /// Previously returned 0 during [BeatConfidence.searching] which caused a
+  /// visible freeze in effects driven by this ramp. Now emits an attenuated
+  /// ramp (×0.35) when the flywheel has a BPM established — the phase is
+  /// still the best prediction we have, so visuals should breathe with it
+  /// rather than snap off entirely. Returns 0 only when BPM is unknown.
+  double get preBeatRamp {
+    if (_bpm <= 0) return 0.0;
+    const double windowMs = 80.0;
+    final periodMs = 60000.0 / _bpm;
+    final windowPhase = (windowMs / periodMs).clamp(0.0, 0.35);
+    final startPhase = 1.0 - windowPhase;
+    if (_phase < startPhase) return 0.0;
+    final ramp = ((_phase - startPhase) / windowPhase).clamp(0.0, 1.0);
+    if (_confidence == BeatConfidence.searching) return ramp * 0.35;
+    return ramp;
+  }
+
+  /// True when within 50ms of the next predicted beat.
+  /// During searching we still return true when a BPM is available so
+  /// downstream effects keep their anticipation behaviour alive.
+  bool get isPreBeat {
+    if (_bpm <= 0) return false;
+    const double anticipationMs = 50.0;
+    final periodMs = 60000.0 / _bpm;
+    final preBeatPhase = 1.0 - (anticipationMs / periodMs).clamp(0.0, 0.3);
+    return _phase >= preBeatPhase;
+  }
+
+  /// Visual intensity multiplier based on confidence state:
+  /// locked=1.0, drifting=0.75, searching=0.55 (was 0.40 — the visible
+  /// drop to 40% at every brief loss of lock was perceived by users as a
+  /// freeze, even when BPM was still being tracked by the flywheel).
+  double get confidenceScale {
+    switch (_confidence) {
+      case BeatConfidence.locked:    return 1.00;
+      case BeatConfidence.drifting:  return 0.75;
+      case BeatConfidence.searching: return 0.55;
+    }
+  }
+
+  /// True on the frame the flywheel fired a beat (either phase wrap or
+  /// native PLL event). Mirrors the [update] return so consumers that do
+  /// not capture the call result still have access to the signal.
+  bool get didBeatFire => _lastBeatFired;
+
+  /// Count of consecutive synthetic (phase-wrap) beats fired while in
+  /// [BeatConfidence.searching]. Exposed for telemetry / learner so repeated
+  /// searching-state firings can be correlated with missed-onset tracks.
+  int get syntheticBeatsInSearching => _syntheticBeatsInSearching;
 
   /// Update the flywheel clock. Call once per audio analysis frame.
   ///
@@ -53,6 +292,15 @@ class BeatClock {
   /// [ioiBpm]          — Dart IOI histogram BPM (0 = not yet detected).
   /// [ioisConf]        — IOI confidence 0–1.
   /// [nowMs]           — current timestamp in milliseconds.
+  /// [softPassage]     — breakdown / quiet vocal context: easier confirmations,
+  ///                     slower demotion to searching (see plan: fewer freezes).
+  /// [nativeBpm]       — resonant filter bank BPM hint (0 / null = unavailable).
+  /// [nativeBpmConf]   — confidence 0–1 for [nativeBpm].
+  ///                     When both nativeBpm and ioiBpm agree (±~3 BPM) the
+  ///                     IOI blend is boosted; when they strongly disagree
+  ///                     and both are confident, the blend is suppressed.
+  ///                     Backward-compatible: omit to keep legacy IOI-only
+  ///                     behaviour.
   bool update({
     required double dtMs,
     required double onsetStrength,
@@ -61,21 +309,87 @@ class BeatClock {
     required double ioiBpm,
     required double ioisConf,
     required int nowMs,
+    bool softPassage = false,
+    // Spectral kick classifier weight (0.45–1.0).
+    // Computed by AudioAnalyzer from bass/(total) band ratio.  Applied only
+    // when locked to dampen non-kick transients (claps, rimshots, vocals)
+    // without reducing sensitivity in searching/drifting states where we need
+    // to detect any rhythmic source to find the tempo.
+    double spectralKickWeight = 1.0,
+    // Per-frame onset-threshold modifier from MusicalSection context.
+    // Positive = raise threshold (break: protect established grid from
+    // sporadic transients).  Negative = lower threshold (drop: more responsive).
+    double sectionThreshBoost = 0.0,
+    double? nativeBpm,
+    double? nativeBpmConf,
   }) {
     final dt = dtMs.clamp(1.0, 200.0);
+    // Track time-since-reset for the warm-up gate; clamp avoids overflow on
+    // long sessions (32-bit ms hits ~24 days, well beyond any session).
+    if (_warmupMs > 0 && _msSinceReset < _warmupMs * 2) {
+      _msSinceReset += dt.round();
+    }
+
+    // ── Consensus voting between IOI and native BPM ──────────────────────────
+    // Compute a multiplier for the IOI blend weight (1.0 = unchanged). When
+    // both sources exist and are usable: agreement boosts, strong disagreement
+    // suppresses. When native is missing or low-confidence, multiplier stays
+    // at 1.0 and we behave exactly like the legacy path.
+    double blendMul = 1.0;
+    if (nativeBpm != null && nativeBpm > 0 &&
+        nativeBpmConf != null && nativeBpmConf >= _consensusMinConf &&
+        ioiBpm > 0 && ioisConf >= _consensusMinConf) {
+      final diff = (nativeBpm - ioiBpm).abs();
+      if (diff <= _consensusAgreeBpm) {
+        blendMul = _consensusBoost;
+      } else if (diff >= _consensusDisagreeBpm) {
+        blendMul = _consensusSuppress;
+      }
+    }
 
     // ── BPM tracking ─────────────────────────────────────────────────────────
     // Searching: aggressively adopt IOI BPM.
     // Locked/drifting: gentle blend only when IOI is confident.
     if (_confidence == BeatConfidence.searching) {
       if (ioiBpm > 0 && ioisConf > 0.1) {
-        _bpm = _bpm * 0.7 + ioiBpm * 0.3;
+        final b = (_blendSearching * blendMul).clamp(0.05, 0.60);
+        _bpm = _bpm * (1.0 - b) + ioiBpm * b;
       }
     } else if (ioiBpm > 0 && ioisConf > 0.4) {
-      final blend = _confidence == BeatConfidence.locked ? 0.03 : 0.08;
-      _bpm = _bpm * (1.0 - blend) + ioiBpm * blend;
+      // Octave-jump gate: refuse to blend a clean 1/2× or 2× jump from a
+      // confidently locked tempo unless the IOI confidence is high enough to
+      // overrule the existing lock. Mirrors BeatDetector._resolveHistogramPeak
+      // stickiness one stage further down the pipeline.
+      final allowBlend = !(_confidence == BeatConfidence.locked &&
+          _bpm > 0 &&
+          ioisConf < _octaveJumpMinConf &&
+          _isOctaveOf(ioiBpm, _bpm));
+      if (allowBlend) {
+        final base = _confidence == BeatConfidence.locked ? _blendLocked : _blendDrifting;
+        // Cap blend at 0.40 to keep the locked state from snapping in a single
+        // frame even when consensus is high — protects against a brief native+IOI
+        // co-incidence on a wrong octave.
+        final b = (base * blendMul).clamp(0.005, 0.40);
+        _bpm = _bpm * (1.0 - b) + ioiBpm * b;
+      }
     }
-    _bpm = _bpm.clamp(60.0, 200.0);
+    _bpm = _bpm.clamp(_bpmClampMin, _bpmClampMax);
+
+    // ── BPM velocity (BPM/second) ─────────────────────────────────────────────
+    // Tracks how quickly tempo is changing so downstream consumers can improve
+    // lookahead predictions (e.g. msToNextBeat during gradual DJ tempo shifts).
+    // Only computed when confidence is not searching — in searching state the
+    // BPM can jump by ±30 BPM in one frame as the histogram converges, making
+    // raw velocity meaningless noise.
+    if (_confidence != BeatConfidence.searching && _prevBpm > 0 && dt > 0) {
+      final rawVelocity = (_bpm - _prevBpm) / (dt / 1000.0);
+      // Heavy smoothing — we want trend, not frame-to-frame noise.
+      _bpmVelocity = _bpmVelocity * (1.0 - _velocityAlpha) + rawVelocity * _velocityAlpha;
+    } else if (_confidence == BeatConfidence.searching) {
+      // Reset velocity on loss of lock so stale values don't pollute re-lock.
+      _bpmVelocity *= 0.80;
+    }
+    _prevBpm = _bpm;
 
     // ── Phase advance ─────────────────────────────────────────────────────────
     final periodMs = 60000.0 / _bpm;
@@ -89,26 +403,67 @@ class BeatClock {
       double err = nativePhaseHint - _phase;
       if (err > 0.5) err -= 1.0;   // wrap to [-0.5, 0.5]
       if (err < -0.5) err += 1.0;
-      final steer = _confidence == BeatConfidence.locked ? 0.05
-          : _confidence == BeatConfidence.drifting ? 0.15
-          : 0.30;
+      final steer = _confidence == BeatConfidence.locked ? _steerLocked
+          : _confidence == BeatConfidence.drifting ? _steerDrifting
+          : _steerSearching;
       _phase += err * steer;
     }
 
     // ── Onset-based phase correction ──────────────────────────────────────────
     // On strong kicks/beats: pull phase toward the nearest beat boundary.
-    final onsetThresh = _confidence == BeatConfidence.locked ? 0.55
-        : _confidence == BeatConfidence.drifting ? 0.45
-        : 0.35;
-    if (onsetStrength > onsetThresh) {
+    //
+    // Effective threshold includes two runtime modifiers:
+    //   • sectionThreshBoost: raised during breaks (sporadic transients should
+    //     not disturb a stable grid), slightly lowered during drops.
+    //   • spectralKickWeight: applied to the onset signal so non-bass-dominant
+    //     transients (claps, rimshots, vocals) present a weaker effective onset
+    //     to the locked-state phase corrector.  Not applied in searching/drifting
+    //     so the clock can still lock onto spectrally unusual rhythmic sources.
+    final onsetThreshBase = _confidence == BeatConfidence.locked
+        ? (_onsetThreshLocked + sectionThreshBoost).clamp(0.30, 0.75)
+        : _confidence == BeatConfidence.drifting ? _onsetThreshDrifting
+        : _onsetThreshSearching;
+    final effectiveOnset = _confidence == BeatConfidence.locked
+        ? onsetStrength * spectralKickWeight
+        : onsetStrength;
+    if (effectiveOnset > onsetThreshBase) {
       final distToCurrent = _phase;          // distance to 0.0 (current beat)
       final distToNext = 1.0 - _phase;       // distance to 1.0→0.0 (next beat)
       final phaseError = distToCurrent <= distToNext
           ? -distToCurrent   // pull toward current beat
           : distToNext;      // push forward toward next beat
-      final corrStrength = _confidence == BeatConfidence.locked ? 0.08
-          : _confidence == BeatConfidence.drifting ? 0.25
-          : 0.50;
+      var corrStrength = _confidence == BeatConfidence.locked ? _corrLocked
+          : _confidence == BeatConfidence.drifting ? _corrDrifting
+          : _corrSearching;
+      if (_confidence == BeatConfidence.locked) {
+        var pllAgrees = nativeIsBeat;
+        // Transient guard: if the native PLL fired but the flywheel is far
+        // from a beat boundary, this is likely a sudden loud transient (clap,
+        // applause) rather than a real beat.  Require the same transient to
+        // recur at a similar phase at least [_transientGuard._required] prior
+        // times before letting it apply full phase correction.
+        // This implements the "2 before, switch on 3rd" user requirement.
+        var suspicious = false;
+        if (pllAgrees) {
+          final onExpectedBeat = _phase < 0.15 || _phase > 0.85;
+          if (!onExpectedBeat) {
+            suspicious = true;
+            pllAgrees = _transientGuard.confirmAndRecord(nowMs, _phase);
+            if (!pllAgrees) onTransientGuardReject?.call();
+          }
+        }
+        // Original promotion path (skip when we already flagged as suspicious
+        // to prevent the phase-hint from re-enabling a demoted transient).
+        if (!pllAgrees && !suspicious && nativePhaseHint != null) {
+          var hintErr = nativePhaseHint - _phase;
+          if (hintErr > 0.5) hintErr -= 1.0;
+          if (hintErr < -0.5) hintErr += 1.0;
+          pllAgrees = hintErr.abs() < 0.14;
+        }
+        if (!pllAgrees) {
+          corrStrength *= _lockedCorrDisagreeScale;
+        }
+      }
       _phase += phaseError * corrStrength;
     }
 
@@ -119,7 +474,7 @@ class BeatClock {
     // ── Beat detection ────────────────────────────────────────────────────────
     // A beat fires when phase wraps (0.9 → <0.15) or the native PLL fires.
     // Both paths share the same refractory window.
-    final refractory = (periodMs * 0.55).clamp(280.0, 900.0);
+    final refractory = (periodMs * _refractoryPct).clamp(280.0, 900.0);
     final msSinceLast = nowMs - _lastBeatMs;
     final refractoryOk = msSinceLast > refractory;
     final phaseCrossed = _prevPhase >= 0.90 && _phase < 0.15;
@@ -128,19 +483,45 @@ class BeatClock {
     if (refractoryOk && (phaseCrossed || nativeIsBeat)) {
       beatFired = true;
       _lastBeatMs = nowMs;
+      // Advance bar counter on every confirmed beat. Only count when we
+      // have at least drifting confidence — otherwise the "beat" might be
+      // a false positive and we would desync the bar offset.
+      if (_confidence != BeatConfidence.searching) {
+        _beatInBar += 1;
+        if (_beatInBar >= _beatsPerBar) {
+          _beatInBar = 0;
+          _barIndex += 1;
+        }
+        _syntheticBeatsInSearching = 0;
+      } else {
+        // Track synthetic firings so diagnostics / learner can see how long
+        // we've been relying on the flywheel without real confirmations.
+        _syntheticBeatsInSearching++;
+      }
     }
 
     // ── Confidence state machine ──────────────────────────────────────────────
     // Confirmed: phase crossed AND (native beat OR strong onset corroborates).
     // Missed:    phase crossed AND neither native beat NOR strong onset.
+    final confirmThresh = (_confirmOnsetThresh - (softPassage ? _softPassageConfirmDelta : 0.0))
+        .clamp(0.28, 0.55);
+    final missBonus = softPassage ? _softPassageMissBonus : 0;
+    final missLocked = _missLockedToDrifting + missBonus;
+    final missSearching = _missDriftingToSearching + missBonus;
+
     if (phaseCrossed) {
-      final confirmed = nativeIsBeat || onsetStrength > 0.45;
+      final confirmed = nativeIsBeat || onsetStrength > confirmThresh;
       if (confirmed) {
         _confirmedBeats++;
         _missedBeats = 0;
       } else {
         _missedBeats++;
-        _confirmedBeats = 0;
+        // Leaky counter: one miss subtracts 1 instead of resetting to 0.
+        // At 64% confirm rate, the old full-reset required ~39 beats for 6
+        // consecutive (≈17 s at 135 BPM); this brings it to ~21 beats (≈9 s).
+        // False-lock protection is maintained: random 50% noise has zero net
+        // gain per beat, so it never accumulates to the confirm threshold.
+        if (_confirmedBeats > 0) _confirmedBeats--;
       }
     } else if (nativeIsBeat) {
       // Native fired between crossings (phase slightly off) — still a confirmation.
@@ -148,34 +529,55 @@ class BeatClock {
       _missedBeats = 0;
     }
 
+    // Warm-up shortcut: during the first [_warmupMs] after a reset, allow a
+    // slightly faster path into `locked` so the visual stops feeling "asleep"
+    // on the opening bars. Falls back to the configured count after warmup.
+    final confirmDriftingToLocked = (_warmupMs > 0 && _msSinceReset < _warmupMs)
+        ? (_warmupConfirmDriftingToLocked < _confirmDriftingToLocked
+            ? _warmupConfirmDriftingToLocked
+            : _confirmDriftingToLocked)
+        : _confirmDriftingToLocked;
+
     switch (_confidence) {
       case BeatConfidence.locked:
-        if (_missedBeats >= 3) {
+        if (_missedBeats >= missLocked) {
           _confidence = BeatConfidence.drifting;
           _missedBeats = 0;
           _confirmedBeats = 0;
         }
         break;
       case BeatConfidence.drifting:
-        if (_confirmedBeats >= 5) {
+        if (_confirmedBeats >= confirmDriftingToLocked) {
           _confidence = BeatConfidence.locked;
           _missedBeats = 0;
           _confirmedBeats = 0;
-        } else if (_missedBeats >= 8) {
+        } else if (_missedBeats >= missSearching) {
           _confidence = BeatConfidence.searching;
           _missedBeats = 0;
           _confirmedBeats = 0;
+          // Lost the beat — reset bar alignment so a fresh lock starts
+          // the next bar at beat 0 rather than carrying an old offset.
+          _beatInBar = 0;
         }
         break;
       case BeatConfidence.searching:
-        if (_confirmedBeats >= 4) {
+        // Fast re-lock path (2 confirmations) requires usable IOI confidence
+        // so a pair of random transients cannot falsely promote the state.
+        // Otherwise fall back to a conservative 4-beat gate.
+        final fastRelockAllowed = ioisConf >= _minIoiConfForFastRelock;
+        final confirmsNeeded = fastRelockAllowed
+            ? _confirmSearchingToDrifting
+            : (_confirmSearchingToDrifting < 4 ? 4 : _confirmSearchingToDrifting);
+        if (_confirmedBeats >= confirmsNeeded) {
           _confidence = BeatConfidence.drifting;
           _missedBeats = 0;
           _confirmedBeats = 0;
+          _syntheticBeatsInSearching = 0;
         }
         break;
     }
 
+    _lastBeatFired = beatFired;
     return beatFired;
   }
 
@@ -184,9 +586,26 @@ class BeatClock {
     _confidence = BeatConfidence.searching;
     _phase = 0.0;
     _bpm = 120.0;
+    _prevBpm = 0.0;
+    _bpmVelocity = 0.0;
     _missedBeats = 0;
     _confirmedBeats = 0;
     _lastBeatMs = 0;
     _prevPhase = 0.0;
+    _beatInBar = 0;
+    _barIndex = 0;
+    _lastBeatFired = false;
+    _syntheticBeatsInSearching = 0;
+    _msSinceReset = 0;
+    _transientGuard.reset();
+  }
+
+  /// True when [candidate] BPM is approximately half or double of [base].
+  /// Mirrors the octave-jump test in BeatDetector._resolveHistogramPeak so
+  /// the BeatClock recognises the same set of "octave traps".
+  static bool _isOctaveOf(double candidate, double base) {
+    if (base <= 0 || candidate <= 0) return false;
+    final r = candidate / base;
+    return (r > 1.7 && r < 2.3) || (r > 0.43 && r < 0.58);
   }
 }

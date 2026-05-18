@@ -13,6 +13,7 @@ import '../../common/app_colors.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../core/binary_protocol.dart';
@@ -27,10 +28,13 @@ import 'microphone_permission_view.dart';
 import 'debug_overlay.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
+import '../group_mode/group_state.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/analytics.dart';
 import '../../core/app_info.dart';
+import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
+import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
 import '../../core/supabase_service.dart';
 
@@ -62,16 +66,23 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
   static const _watchdogTimeout = Duration(seconds: 4);
+  int _watchdogRestartCount = 0;
+  static const _watchdogMaxRestarts = 3;
+  int _stableAudioFrames = 0; // consecutive frames since last watchdog timeout
 
   // Silence detection
   final SilenceDetector _silenceDetector = SilenceDetector();
   bool _isSilent = false;
+
+  // Saturation detection — tracked per-frame, logged on state change
+  bool _isSaturating = false;
   bool _silenceDismissedForSession = false;
   
   // Effects State — cached to avoid re-allocation
   final Map<EffectStyle, VisualizerEffect> _effectCache = {};
   VisualizerEffect? _currentEffect;
   EffectStyle? _currentStyle;
+  Map<String, dynamic>? _remoteConfig;
 
   /// Recreate cached effects when their implementation changes (hot restart
   /// is ideal; this invalidates stale instances after hot reload / schema bump).
@@ -163,11 +174,34 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   static const _settingsResyncIntervalMs = 5000;
   int _lastSettingsSyncMs = 0;
 
-  // Pre-allocated 61-byte sync payload buffer — reused every frame (zero-alloc hot path)
-  final _syncPayloadBuf = Uint8List(61);
+  // Pre-allocated sync payload buffer — reused every frame (zero-alloc hot path).
+  //
+  // Layout (v2, 75 bytes; first 61 bytes are bitwise-identical to v1 so old
+  // clients keep working — they read 61 and ignore the tail):
+  //   [0..44)  AudioFeatures (44 bytes)
+  //   [44..48) bpm (f32 LE)
+  //   [48..52) beatPhase (f32 LE)
+  //   [52..56) bpmConfidence (f32 LE)
+  //   [56..60) energyLevel (f32 LE)
+  //   [60]     isBeat (u8)
+  //   [61]     syncVersion (u8) — 0x02
+  //   [62..66) msToNextBeat (f32 LE)
+  //   [66..70) flywheelPhase (f32 LE)
+  //   [70..72) barIndex (u16 LE, wraps at 65 535)
+  //   [72]     beatInBar (u8, 0..beatsPerBar-1)
+  //   [73]     musicalSection (u8 — MusicalSection.index)
+  //   [74]     flags (u8 — bit0 isDownbeat, bit1 isDropEdge)
+  static const _syncVersion = 0x02;
+  static const _syncPayloadSize = 75;
+  final _syncPayloadBuf = Uint8List(_syncPayloadSize);
   final _syncPayloadFloat = Float32List(4); // [BPM, BeatPhase, Conf, Energy]
+  final _syncPayloadExtFloat = Float32List(2); // [msToNextBeat, flywheelPhase]
 
-  // Beat phase interpolation for client mode — smooths phase between sync ticks
+  // Beat phase interpolation for client mode — smooths phase between sync ticks.
+  // The v2 extension fields (msToNextBeat, barIndex, musicalSection, …) are not
+  // stored separately here; they flow back out through the AnalyzedAudio
+  // returned by [_parseSyncPayload] so the visualizer effect pipeline on the
+  // client behaves identically to the host.
   double _syncBeatPhase = 0.0;
   double _syncBeatIntervalMs = 0.0; // ms per beat at received BPM
   int _syncBeatPhaseReceivedAtMs = 0;
@@ -184,8 +218,32 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _lastTickerTimestampUs = 0;
   double _frameTimeMs = 0.0;
 
+  // Frame performance tracking — sampled each ticker tick, reported at session end.
+  // Capped at 3600 samples (~60s at 60fps) to bound memory; p95 is accurate above ~200 samples.
+  final List<double> _frameTimesMs = [];
+  static const int _maxFrameSamples = 3600;
+
   // ── Session event logger (timeline for graphs / replay) ──────────────────
   final SessionEventLogger _sessionEventLogger = SessionEventLogger();
+  int _lastEventFlushMs = 0;
+  static const int _eventFlushIntervalMs = 120000; // 2 minutes
+
+  // ── Beta telemetry mid-session flush (crash protection) ───────────────────
+  int _lastBetaFlushMs = 0;
+  static const int _betaFlushIntervalMs = 120000; // 2 minutes (subsequent flushes)
+  static const int _betaFirstFlushIntervalMs = 60000; // 1 minute (first flush only)
+  bool _betaFirstFlushDone = false;
+  // Cached group latency for client telemetry — updated via provider listener.
+  double _lastGroupLatencyMs = 0.0;
+  ProviderSubscription<GroupState>? _groupStateSubscription;
+
+  // ── Session max duration (4 h hard limit) ─────────────────────────────────
+  static const Duration _sessionMaxDuration = Duration(hours: 4);
+  static const Duration _sessionWarnBefore  = Duration(minutes: 5);
+  Timer? _sessionMaxTimer;
+  Timer? _sessionWarnTimer;
+  // ── Adaptive beat threshold (session-scoped self-correction) ──────────────
+  final AdaptiveBeatThreshold _adaptiveThresh = AdaptiveBeatThreshold(baseThreshold: 0.45);
   /// Last-known palette name — used to detect palette changes for the log.
   String _lastLoggedPalette = '';
   /// Previous BeatClock state — used to detect transitions for event logging.
@@ -194,6 +252,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   double _lastLoggedBpm = 0;
   /// True once we've logged the initial venue calibration event.
   bool _venueCalibrationLogged = false;
+  /// Venue profile captured when calibration completes ('quiet'|'moderate'|'loud').
+  /// Set before stop() resets the analyzer so _closeSession() always has it.
+  String? _capturedVenueProfile;
 
   // ── Analytics session tracking ────────────────────────────────────────────
   final DateTime _analyticsSessionStart = DateTime.now();
@@ -287,6 +348,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       final nowUs = elapsed.inMicroseconds;
       if (_lastTickerTimestampUs > 0) {
         _frameTimeMs = (nowUs - _lastTickerTimestampUs) / 1000.0;
+        if (_frameTimesMs.length < _maxFrameSamples) _frameTimesMs.add(_frameTimeMs);
         // Decay beat flash — frame-rate-independent exp release (~100ms half-life)
         if (_beatFlashIntensity > 0.002) {
           final dt = (_frameTimeMs / 1000.0).clamp(0.0, 0.1);
@@ -329,12 +391,37 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         }
       });
     }
+    // Fetch remote DSP config override (non-blocking — app continues with defaults
+    // immediately; override applied before first audio frame if fetch returns fast).
+    SupabaseService.fetchDspVersionConfig(AppInfo.version).then((cfg) {
+      if (cfg != null && mounted && !_isDisposed) {
+        _remoteConfig = cfg;
+        // Register values in the central DspParams registry so learners /
+        // diagnostics can see the current fleet default.
+        DspParams.applyMap(cfg);
+        _audioController.analyzer.applyRemoteConfig(cfg);
+        // Push the native subset to the plugin mid-session so updated
+        // thresholds (bass veto, OSF, silence) take effect without restart.
+        unawaited(_audioController.pushNativeConfig(DspParams.nativeConfigMap()));
+        // Apply to any effects that are already created.
+        for (final effect in _effectCache.values) {
+          if (effect is SwapEffect) effect.applyRemoteConfig(cfg);
+          if (effect is PulseEffectV2) effect.applyRemoteConfig(cfg);
+          if (effect is FlashEffect) effect.applyRemoteConfig(cfg);
+        }
+        debugPrint('[Visualizer] Remote DSP config applied: $cfg');
+      }
+    });
+
     // Analytics + Supabase session init
     _supabaseSessionId = Analytics.startSession();
     BetaTelemetryService.startSession(
       _supabaseSessionId,
       optIn: ref.read(analyticsOptInProvider),
       role: widget.role.name,
+    );
+    _audioController.analyzer.setTransientGuardRejectCallback(
+      BetaTelemetryService.onTransientGuardReject,
     );
     Analytics.sessionStarted();
     _analyticsLastStyle = _appState.settings.style;
@@ -346,6 +433,46 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       palette: _lastLoggedPalette,
       role:    widget.role.name,
     );
+    _lastEventFlushMs = DateTime.now().millisecondsSinceEpoch;
+    _lastBetaFlushMs  = _lastEventFlushMs;
+    _betaFirstFlushDone = false;
+    // Client role: cache group latency so it's available on the hot-path
+    // without reading the provider on every audio frame (40 Hz).
+    if (widget.role == VisualizerRole.client) {
+      _lastGroupLatencyMs = ref.read(groupControllerProvider).latencyMs;
+      _groupStateSubscription = ref.listenManual<GroupState>(
+        groupControllerProvider,
+        (_, next) { _lastGroupLatencyMs = next.latencyMs; },
+      );
+    }
+
+    // 4-hour hard limit: warn user 5 min before, then auto-close.
+    _sessionWarnTimer = Timer(_sessionMaxDuration - _sessionWarnBefore, () {
+      if (mounted && !_isDisposed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Session bo samodejno zaprta čez 5 minut (4 h limit).'),
+            duration: Duration(seconds: 10),
+          ),
+        );
+      }
+    });
+    _sessionMaxTimer = Timer(_sessionMaxDuration, () {
+      if (mounted && !_isDisposed && !_sessionClosed) {
+        _exitVisualizer(intentional: true);
+      }
+    });
+
+    _adaptiveThresh.reset();
+    _adaptiveThresh.onThresholdChanged = (thresh, dir) {
+      if (_sessionEventLogger.isStarted) {
+        _sessionEventLogger.logThresholdAdaptation(
+          newThreshold: thresh,
+          direction: dir,
+          totalBeats: _adaptiveThresh.totalBeats,
+        );
+      }
+    };
     final deviceGrade = ref.read(sharedPreferencesProvider).getString('device_grade');
     SupabaseService.insertAppSession(
       sessionId: _supabaseSessionId,
@@ -355,6 +482,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       appVersion: AppInfo.version,
       eventCode: widget.session?.eventCode,
       deviceGrade: deviceGrade,
+    );
+    // Record the DSP config for this app version (one row per version, idempotent).
+    SupabaseService.upsertDspVersionConfig(
+      appVersion:      AppInfo.version,
+      threshBase:      _adaptiveThresh.baseThreshold,
+      threshNudge:     AdaptiveBeatThreshold.kNudgeStep,
+      threshMin:       AdaptiveBeatThreshold.kMinThreshold,
+      threshMax:       AdaptiveBeatThreshold.kMaxThreshold,
+      threshBadMax:    AdaptiveBeatThreshold.kMaxBadRatio,
+      threshBadMin:    AdaptiveBeatThreshold.kMinBadRatio,
+      threshWindowN:   AdaptiveBeatThreshold.kWindowBeats,
+      bpmRangeMin:     BeatDetector.kMinBpm,
+      bpmRangeMax:     BeatDetector.kMaxBpm,
+      bpmSmoothing:    BeatDetector.kBpmSmoothing,
+      bpmDecayDefault: BeatDetector.kBpmDecayBase,
+      bpmMaxMissed:    BeatDetector.kMaxMissedBeats,
+      phaseSnapWin:    BeatDetector.kPhaseSnapWindow,
+      phaseCorrection: BeatDetector.kPhaseCorrection,
     );
     if (widget.role != VisualizerRole.solo) {
       _analyticsGroupSyncStart = DateTime.now();
@@ -601,7 +746,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // NAN transport lives in native layer and survives background, but the Dart
     // UDP isolate is killed on pause — restart it so heartbeats and UDP sync resume.
     if (widget.role == VisualizerRole.host && !_udpTransport.isRunning) {
-      await _groupRepo.restartHostTransport();
+      try {
+        await _groupRepo.restartHostTransport();
+      } catch (e) {
+        _sessionEventLogger.logError('udp_host_restart', e.toString());
+      }
     }
   }
 
@@ -688,6 +837,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   Future<void> _closeSession() async {
     if (_sessionClosed) return;
     _sessionClosed = true;
+    _sessionMaxTimer?.cancel();
+    _sessionWarnTimer?.cancel();
 
     final durationS =
         DateTime.now().difference(_analyticsSessionStart).inSeconds;
@@ -706,14 +857,25 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     );
     Analytics.endSession();
 
-    // Collect venue profile if calibration completed during session.
-    final analyzer = _audioController.analyzer;
-    final venueProfile = analyzer.isCalibrated ? analyzer.venueProfile.name : null;
+    // Use the profile captured at calibration time — by this point stop() has
+    // already reset the analyzer so isCalibrated is always false here.
+    final venueProfile = _capturedVenueProfile;
 
     // Collect session event timeline
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
         : null;
+
+    // Compute frame rendering performance (p95 frame time and drop rate at 30fps).
+    double? frameP95Ms;
+    double? frameDropPct;
+    if (_frameTimesMs.length > 30) {
+      final sorted = List.of(_frameTimesMs)..sort();
+      final idx = (sorted.length * 0.95).floor().clamp(0, sorted.length - 1);
+      frameP95Ms = double.parse(sorted[idx].toStringAsFixed(1));
+      final drops = sorted.where((t) => t > 33.3).length;
+      frameDropPct = double.parse(((drops / sorted.length) * 100).toStringAsFixed(1));
+    }
 
     // Write session close + DSP batch to Supabase concurrently.
     await Future.wait([
@@ -724,6 +886,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         venueProfile: venueProfile,
         hasNativeDsp: _hasNativeDsp,
         events: sessionEvents,
+        frameP95Ms: frameP95Ms,
+        frameDropPct: frameDropPct,
       ),
       BetaTelemetryService.stopSession(
         // Packet loss is only meaningful for clients receiving syncTick packets.
@@ -744,6 +908,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // NOTE: SystemChrome is restored in _exitVisualizer() BEFORE pop
     WakelockPlus.disable();
     _appStateSubscription?.close();
+    _groupStateSubscription?.close();
     _analyzedSubscription?.cancel();
     _settingsSubscription?.cancel();
     _udpSubscription?.cancel();
@@ -758,6 +923,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
     _overlayTimer?.cancel();
+    _sessionMaxTimer?.cancel();
+    _sessionWarnTimer?.cancel();
     _repaintNotifier.dispose();
     _activeColorsNotifier.dispose();
     // Ensure torch is off when leaving
@@ -781,13 +948,31 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   /// Reset the watchdog timer — called on every audio frame.
   void _resetWatchdog() {
+    // Only reset the restart counter after 60 consecutive stable frames (~2s).
+    // Resetting on every frame would allow a single transient frame after a
+    // watchdog restart to clear the counter, causing infinite restart loops
+    // on intermittently failing microphones.
+    _stableAudioFrames++;
+    if (_stableAudioFrames >= 60) {
+      _watchdogRestartCount = 0;
+      _stableAudioFrames = 60; // cap to prevent overflow
+    }
     _audioWatchdog?.cancel();
     _audioWatchdog = Timer(_watchdogTimeout, _onWatchdogTimeout);
   }
 
   void _onWatchdogTimeout() {
     if (!mounted) return;
-    _sessionEventLogger.logError('audio_watchdog', 'No audio frames for ${_watchdogTimeout.inSeconds}s — restarting');
+    _stableAudioFrames = 0; // reset stable-audio counter on timeout
+    _watchdogRestartCount++;
+    if (_watchdogRestartCount > _watchdogMaxRestarts) {
+      _sessionEventLogger.logError('audio_watchdog',
+          'No audio frames for ${_watchdogTimeout.inSeconds}s — giving up after $_watchdogMaxRestarts restarts');
+      if (mounted && !_isDisposed) setState(() => _hasPermissionError = true);
+      return;
+    }
+    _sessionEventLogger.logError('audio_watchdog',
+        'No audio frames for ${_watchdogTimeout.inSeconds}s — restarting ($_watchdogRestartCount/$_watchdogMaxRestarts)');
     _analyzedSubscription?.cancel();
     _analyzedSubscription = null;
     _audioController.stop().then((_) {
@@ -803,12 +988,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _lastAnalyzed = analyzed;
     if (!_hasNativeDsp && analyzed.raw.nativeOsf != null) _hasNativeDsp = true;
     BetaTelemetryService.onAudioFrame(analyzed);
+    if (widget.role == VisualizerRole.client && _lastGroupLatencyMs > 0) {
+      BetaTelemetryService.onNetworkLatency(_lastGroupLatencyMs);
+    }
 
     // ── Session event logging ──────────────────────────────────────────────
     // Beat sample: enriched with confidence, quality, clock state, and loudness
     // so post-session analysis can diagnose bad-beat sessions like the beta case
     // where 97% of beats were below the OSF threshold with confidence ≈ 0.21.
-    final isGoodBeat = analyzed.isBeat && (analyzed.raw.nativeOsf ?? 0.0) >= 0.72;
+    // isGoodBeat uses the same adaptive threshold as the visual OSF gate so
+    // statistics reflect what the user actually sees on screen.
+    final osf = analyzed.raw.nativeOsf ?? analyzed.normalizedOnset;
+    final isGoodBeat = analyzed.isBeat && osf >= _adaptiveThresh.current;
     _sessionEventLogger.sampleBeat(
       bpm:        analyzed.bpm,
       isBeat:     analyzed.isBeat,
@@ -816,7 +1007,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       isGoodBeat: isGoodBeat,
       clockState: analyzed.beatClockState.name,
       rms:        analyzed.normalizedRms,
+      gainMult:   analyzed.gainFactor,
+      onsetThresh: analyzed.onsetThreshold,
     );
+
+    // Saturation detection — log when mic gain is pinned at floor for ≥3s.
+    final nowSaturating = _audioController.analyzer.isSaturating;
+    if (nowSaturating != _isSaturating) {
+      _isSaturating = nowSaturating;
+      if (_isSaturating) {
+        _sessionEventLogger.logSaturationStart();
+      } else {
+        _sessionEventLogger.logSaturationEnd();
+      }
+    }
 
     // BeatClock state transitions — pinpoint when tempo lock is acquired/lost.
     final currentClockState = analyzed.beatClockState;
@@ -848,16 +1052,47 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       final analyzer = _audioController.analyzer;
       if (analyzer.isCalibrated) {
         _venueCalibrationLogged = true;
+        _capturedVenueProfile = analyzer.venueProfile.name;
         final cal = analyzer.calibrationSettings;
         _sessionEventLogger.logVenueCalibration(
           profile:     analyzer.venueProfile.name,
           noiseFloor:  cal.noiseFloor,
           sensitivity: cal.onsetSensitivityMultiplier,
+          reliable:    analyzer.isCalibrationReliable,
         );
       }
     }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // Periodic event flush: write accumulated events to Supabase every 2 min
+    // so data survives crashes and the final update isn't the single point of failure.
+    // Uses patchAppSessionProgress — does not set ended_at (dashboard LIVE badge).
+    if (_sessionEventLogger.isStarted &&
+        nowMs - _lastEventFlushMs >= _eventFlushIntervalMs) {
+      _lastEventFlushMs = nowMs;
+      final durationS = ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+      SupabaseService.patchAppSessionProgress(
+        sessionId: _supabaseSessionId,
+        durationS: durationS,
+        peakMembers: _analyticsPeakDeviceCount,
+        venueProfile: _capturedVenueProfile,
+        hasNativeDsp: _hasNativeDsp,
+        events: _sessionEventLogger.currentEvents,
+      );
+    }
+
+    // Beta telemetry mid-session flush: UPSERT snapshots + beat events.
+    // First flush after 60 s (reduces crash data-loss window from 5 min to 1 min).
+    // Subsequent flushes every 5 min to keep DB load low during long sessions.
+    final betaFlushInterval = _betaFirstFlushDone
+        ? _betaFlushIntervalMs
+        : _betaFirstFlushIntervalMs;
+    if (nowMs - _lastBetaFlushMs >= betaFlushInterval) {
+      _betaFirstFlushDone = true;
+      _lastBetaFlushMs = nowMs;
+      BetaTelemetryService.flushMidSession(_supabaseSessionId);
+    }
 
     // Process silence detection
     _silenceDetector.process(analyzed.raw);
@@ -915,9 +1150,43 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Drive visual effects with gated audio
     _currentEffect?.onAnalyzedAudio(gated, nowMs, settings);
 
-    // Beat flash — brief radial impact on confirmed beats (non-Flash styles only)
+    // Pre-beat anticipation: warm up flash as beat approaches (80ms window).
+    // beatPhase 0.82→0.90 = ~80ms before beat fires at 120BPM.
+    // Max pre-warm is 10% of full flash to avoid false-positive feel.
+    final preBeat = gated.bpmConfidence > 0.3 && gated.beatPhase >= 0.82
+        ? ((gated.beatPhase - 0.82) / 0.08).clamp(0.0, 1.0)
+        : 0.0;
+    if (preBeat > 0 && _currentStyle != EffectStyle.flash &&
+        _currentStyle != EffectStyle.basic &&
+        _beatFlashIntensity < preBeat * 0.10) {
+      _beatFlashIntensity = preBeat * 0.10;
+    }
+
+    // Beat flash — confidence-scaled radial impact on confirmed beats.
+    // locked(conf>0.6)=100%, drifting(0.3–0.6)=75%, searching(<0.3)=50%
     if (gated.isBeat && _currentStyle != EffectStyle.flash) {
-      _beatFlashIntensity = 0.22 * gated.energyLevel.clamp(0.3, 1.0);
+      final osf = analyzed.raw.nativeOsf ?? analyzed.normalizedOnset;
+      // Adaptive threshold: record this beat's OSF quality (host/solo only).
+      // Freeze upward adaptation during searching — beats fired then are
+      // phase-wrap guesses with low OSF, not real onsets, so they must not
+      // drive the threshold higher into the next stable passage.
+      if (widget.role != VisualizerRole.client) {
+        _adaptiveThresh.recordBeat(
+          osf: osf,
+          freezeUpward: gated.beatClockState == BeatConfidence.searching,
+        );
+      }
+      // OSF gate + visual flash: skip for SwapEffect (pure color swap, no overlay).
+      if (_currentStyle != EffectStyle.basic && osf >= _adaptiveThresh.current) {
+        final confMult = gated.bpmConfidence < 0.3 ? 0.50
+            : gated.bpmConfidence < 0.6 ? 0.75 : 1.00;
+        final clockScale = switch (gated.beatClockState) {
+          BeatConfidence.locked   => 1.00,
+          BeatConfidence.drifting => 0.75,
+          BeatConfidence.searching => 0.40,
+        };
+        _beatFlashIntensity = 0.22 * gated.energyLevel.clamp(0.3, 1.0) * confMult * clockScale;
+      }
     }
 
     // Analytics: beat_detected — throttled to once per 30 s
@@ -1159,15 +1428,30 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// Format: [AudioFeatures:44][BPM:F32][BeatPhase:F32][BPMConfidence:F32][EnergyLevel:F32][IsBeat:U8]
   /// Zero allocations in the hot path.
   Uint8List _buildSyncPayload(AnalyzedAudio analyzed) {
-    // Write 44-byte AudioFeatures directly into the reusable buffer
+    // v1 core (bytes 0..61) — unchanged layout so pre-v2 clients still parse.
     analyzed.raw.toRawBytesInto(_syncPayloadBuf);
-    // Write beat data as 4 floats + 1 byte starting at offset 44
     _syncPayloadFloat[0] = analyzed.bpm;
     _syncPayloadFloat[1] = analyzed.beatPhase;
     _syncPayloadFloat[2] = analyzed.bpmConfidence;
     _syncPayloadFloat[3] = analyzed.energyLevel;
     _syncPayloadBuf.setRange(44, 60, _syncPayloadFloat.buffer.asUint8List());
     _syncPayloadBuf[60] = analyzed.isBeat ? 1 : 0;
+
+    // v2 extension (bytes 61..75). A legacy v1 client stops reading at 61.
+    _syncPayloadBuf[61] = _syncVersion;
+    _syncPayloadExtFloat[0] = analyzed.msToNextBeat.clamp(0.0, 5000.0);
+    _syncPayloadExtFloat[1] = analyzed.flywheelPhase.clamp(0.0, 1.0);
+    _syncPayloadBuf.setRange(62, 70, _syncPayloadExtFloat.buffer.asUint8List());
+    // barIndex is monotonic and never reset during a session, so wrap at u16.
+    final barIdx = analyzed.barIndex & 0xFFFF;
+    _syncPayloadBuf[70] = barIdx & 0xFF;
+    _syncPayloadBuf[71] = (barIdx >> 8) & 0xFF;
+    _syncPayloadBuf[72] = analyzed.beatInBar & 0xFF;
+    _syncPayloadBuf[73] = analyzed.musicalSection.index & 0xFF;
+    var flags = 0;
+    if (analyzed.isDownbeat) flags |= 0x01;
+    if (analyzed.isDropEdge) flags |= 0x02;
+    _syncPayloadBuf[74] = flags;
     return _syncPayloadBuf;
   }
 
@@ -1183,7 +1467,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final audioSize = payload.length >= 61 ? 44 : payload.length;
 
     if (payload.length >= audioSize + 17) {
-      // New format: use host's beat data directly
+      // v1 beat block: use host's beat data directly.
       final beatView = ByteData.sublistView(payload, audioSize, audioSize + 17);
       final bpm = beatView.getFloat32(0, Endian.little);
       final beatPhase = beatView.getFloat32(4, Endian.little);
@@ -1191,13 +1475,46 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       final energyLevel = beatView.getFloat32(12, Endian.little);
       final isBeat = beatView.getUint8(16) == 1;
 
-      // Store beat phase metadata for render-tick interpolation
-      _syncBeatPhase = beatPhase.toDouble();
+      // v2 extension block: musical structure + flywheel hints.
+      // Version byte at [61]; older hosts will omit it entirely.
+      var msToNextBeat = 0.0;
+      var flywheelPhase = beatPhase.toDouble();
+      var barIndex = 0;
+      var beatInBar = 0;
+      var musicalSection = 0;
+      var isDownbeat = false;
+      var isDropEdge = false;
+      if (payload.length >= audioSize + 17 + 14 &&
+          payload[audioSize + 17] == _syncVersion) {
+        final extBase = audioSize + 17 + 1;
+        final extView = ByteData.sublistView(payload, extBase, extBase + 13);
+        msToNextBeat = extView.getFloat32(0, Endian.little);
+        flywheelPhase = extView.getFloat32(4, Endian.little);
+        barIndex = extView.getUint16(8, Endian.little);
+        beatInBar = extView.getUint8(10);
+        musicalSection = extView.getUint8(11);
+        final flags = extView.getUint8(12);
+        isDownbeat = (flags & 0x01) != 0;
+        isDropEdge = (flags & 0x02) != 0;
+      }
+
+      // Store beat phase metadata for render-tick interpolation. The v2
+      // flywheelPhase equals beatPhase for current hosts, but we keep the
+      // separate variable so a future host can send a smoother flywheel
+      // without breaking the client-side extrapolator here.
+      _syncBeatPhase = flywheelPhase;
       _syncBeatIntervalMs = bpm > 0 ? 60000.0 / bpm : 0.0;
       _syncBeatPhaseReceivedAtMs = DateTime.now().millisecondsSinceEpoch;
 
-      // Still run auto-gain locally for display normalization
+      // Still run auto-gain locally for display normalization.
       final localAnalyzed = _audioController.analyzer.analyze(smoothed);
+
+      // Clamp the section index defensively in case a future host adds
+      // values we do not know about — unknown → steady.
+      final safeSection = musicalSection >= 0 &&
+              musicalSection < MusicalSection.values.length
+          ? MusicalSection.values[musicalSection]
+          : MusicalSection.steady;
 
       return AnalyzedAudio(
         raw: smoothed,
@@ -1213,6 +1530,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         energyProfile: localAnalyzed.energyProfile,
         gainFactor: localAnalyzed.gainFactor,
         onsetBufferCount: localAnalyzed.onsetBufferCount,
+        msToNextBeat: msToNextBeat,
+        flywheelPhase: flywheelPhase,
+        barIndex: barIndex,
+        beatInBar: beatInBar,
+        isDownbeat: isDownbeat,
+        musicalSection: safeSection,
+        isDropEdge: isDropEdge,
       );
     } else {
       // Legacy format: run full local analysis (backward compat)
@@ -1259,7 +1583,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final gatedRaw = AudioFeatures(
       env: a.raw.env * gate,
       onset: a.raw.onset * gate,
-      bands: a.raw.bands.map((b) => b * gate).toList(),
+      bands: [for (final b in a.raw.bands) b * gate],
       rms: rawRms * gate,
       peak: a.raw.peak * gate,
       timestamp: a.raw.timestamp,
@@ -1329,13 +1653,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _currentEffect = _effectCache.putIfAbsent(style, () {
       switch (style) {
         case EffectStyle.basic:
-          return SwapEffect();
+          final swap = SwapEffect();
+          swap.onRotation = _audioController.analyzer.notifyVisualRotation;
+          if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);
+          return swap;
         case EffectStyle.pulse:
-          return PulseEffectV2();
+          final pulse = PulseEffectV2();
+          if (_remoteConfig != null) pulse.applyRemoteConfig(_remoteConfig!);
+          return pulse;
         case EffectStyle.flow:
           return BarsEffect();
         case EffectStyle.flash:
-          return FlashEffect();
+          final flash = FlashEffect();
+          if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
+          return flash;
       }
     });
   }
@@ -1438,7 +1769,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: const Color(0xFFF7F4EE),
+        backgroundColor: const Color(0xFFF2EDE3),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
@@ -1736,7 +2067,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               // Silence overlay — animated fade
               Positioned.fill(
                 child: AnimatedOpacity(
-                  opacity: (_isSilent && !audioController.isUsingFallback && !_silenceDismissedForSession) ? 1.0 : 0.0,
+                  opacity: (_isSilent && !_isConnectionLost && !audioController.isUsingFallback && !_silenceDismissedForSession) ? 1.0 : 0.0,
                   duration: const Duration(milliseconds: 350),
                   child: IgnorePointer(
                     ignoring: !(_isSilent && !audioController.isUsingFallback && !_silenceDismissedForSession),
@@ -1944,7 +2275,7 @@ class _HostCountBadge extends StatelessWidget {
     final textColor = nearLimit ? Colors.white : Colors.white70;
     // Transport dot: teal = NAN data path, dim = UDP only
     final dotColor = isNan
-        ? const Color(0xFF1FA2AD)
+        ? const Color(0xFF0F7C85)
         : Colors.white.withValues(alpha: 0.35);
 
     return Container(
@@ -2017,7 +2348,7 @@ class _BetaRatingSheetState extends State<_BetaRatingSheet> {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF1FA2AD);
+    const accent = Color(0xFF0F7C85);
     const titleColor = AppColors.textPrimary;
     const subColor = Color(0xFF5E6B73);
     final bottom = MediaQuery.of(context).viewInsets.bottom;
@@ -2133,7 +2464,7 @@ class _ClientSignalBadge extends StatelessWidget {
             ? const Color(0xFFFFEB3B)
             : const Color(0xFFF44336);
     final dotColor = isNan
-        ? const Color(0xFF1FA2AD)
+        ? const Color(0xFF0F7C85)
         : Colors.white.withValues(alpha: 0.35);
 
     return Container(
@@ -2257,7 +2588,21 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
 
     // Dark mode (waiting only): pure black, no content
     if (!isEnded && widget.holdingEffect == 0) {
-      return const ColoredBox(color: Color(0xFF060606));
+      return Stack(
+        children: [
+          const ColoredBox(color: Color(0xFF060606)),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 48),
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Izhod', style: TextStyle(color: Colors.white54)),
+              ),
+            ),
+          ),
+        ],
+      );
     }
 
     return ColoredBox(
@@ -2297,7 +2642,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
               const SizedBox(height: 6),
               const Text(
                 'until show starts',
-                style: TextStyle(fontSize: 12, color: Color(0xFF444444)),
+                style: TextStyle(fontSize: 12, color: Color(0xFF777777)),
               ),
             ] else
               Text(
@@ -2348,7 +2693,7 @@ class _AudienceOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF1FA2AD);
+    const accent = Color(0xFF0F7C85);
     final t = data['t'] as String? ?? '';
     final totalVotes = pollVotes.values.fold(0, (a, b) => a + b);
 
@@ -2389,8 +2734,8 @@ class _AudienceOverlay extends StatelessWidget {
           const Text('is the winner!',
               style: TextStyle(fontSize: 13, color: Colors.white60)),
           const SizedBox(height: 12),
-          GestureDetector(
-            onTap: onDismiss,
+          TextButton(
+            onPressed: onDismiss,
             child: const Text('Dismiss',
                 style: TextStyle(fontSize: 12, color: Colors.white38)),
           ),
@@ -2416,8 +2761,8 @@ class _AudienceOverlay extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 14, color: Colors.white70, height: 1.4)),
           const SizedBox(height: 12),
-          GestureDetector(
-            onTap: onDismiss,
+          TextButton(
+            onPressed: onDismiss,
             child: const Text('Dismiss',
                 style: TextStyle(fontSize: 12, color: Colors.white38)),
           ),
