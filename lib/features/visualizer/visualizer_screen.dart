@@ -36,6 +36,7 @@ import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
+import '../../core/session_report.dart';
 import '../../core/supabase_service.dart';
 
 class VisualizerScreen extends ConsumerStatefulWidget {
@@ -877,6 +878,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       frameDropPct = double.parse(((drops / sorted.length) * 100).toStringAsFixed(1));
     }
 
+    // Compute session quality report BEFORE stopSession clears the buffers.
+    final report = SessionReport.compute(
+      snapshots:    BetaTelemetryService.snapshotCopy(),
+      beatEvents:   BetaTelemetryService.beatEventsCopy(),
+      durationS:    durationS,
+      appVersion:   AppInfo.version,
+      role:         widget.role.name,
+      venueProfile: venueProfile,
+    );
+
     // Write session close + DSP batch to Supabase concurrently.
     await Future.wait([
       SupabaseService.updateAppSession(
@@ -888,6 +899,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         events: sessionEvents,
         frameP95Ms: frameP95Ms,
         frameDropPct: frameDropPct,
+        report: report.data,
       ),
       BetaTelemetryService.stopSession(
         // Packet loss is only meaningful for clients receiving syncTick packets.

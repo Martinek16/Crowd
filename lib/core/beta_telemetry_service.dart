@@ -594,6 +594,10 @@ abstract final class BetaTelemetryService {
   /// Empty after [stopSession] has flushed the batch to Supabase.
   static List<Map<String, dynamic>> snapshotCopy() => List.from(_snapshots);
 
+  /// Read-only view of the per-beat event buffer, for [SessionReport].
+  /// Must be called BEFORE [stopSession] (which clears the buffer).
+  static List<Map<String, dynamic>> beatEventsCopy() => List.from(_beatEvents);
+
   /// Total frames accumulated in the current session (never reset until
   /// [startSession] is called again).
   static int get sessionFrameCount => _frameCount;
