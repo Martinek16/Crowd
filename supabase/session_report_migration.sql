@@ -61,7 +61,7 @@ SELECT
   session_id,
   app_version,
   role,
-  created_at,
+  started_at,
   duration_s,
   (report->>'score')::int                          AS quality_score,
   report->'audio_input'->>'level'                  AS audio_level,
