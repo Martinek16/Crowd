@@ -72,6 +72,15 @@ class SwapCadenceRegulator {
   int _enteredCadenceAtMs = 0;
   int _lastEvalMs = 0;
 
+  // Beat-confidence floor.  Below this, the regulator refuses to escalate
+  // into [barOnly] and demotes any existing barOnly back to halfTime.
+  // Rationale: in ambient / jazz / acoustic passages BeatClock confidence
+  // sinks; staying in barOnly there *freezes* the visual on what is often a
+  // wrong barline.  Better to keep firing — halfTime is the lowest safe
+  // floor that still respects density / BPM ceiling.
+  static const double _lowConfidenceThreshold = 0.30;
+  double _lastConfidence = 1.0;
+
   /// Current cadence mode.  Exposed for telemetry / debug overlays.
   SwapCadence get cadence => _cadence;
 
@@ -130,7 +139,8 @@ class SwapCadenceRegulator {
   /// Optional [bpm] lets the regulator apply the 4 Hz hard cap (≥240 BPM
   /// forces half-time) without waiting for density to climb.  Pass `0` /
   /// omit when BPM is unknown (searching state) — density rules still apply.
-  void record(int nowMs, {double bpm = 0}) {
+  void record(int nowMs, {double bpm = 0, double confidence = 1.0}) {
+    _lastConfidence = confidence;
     _timestamps.add(nowMs);
     if (_timestamps.length > _ringSize) {
       _timestamps.removeAt(0);
@@ -194,24 +204,32 @@ class SwapCadenceRegulator {
     final effectiveRaiseBar  = bpm > 0 ? _raiseToBarOnly.clamp(beatRate * 2.0, 8.0)  : _raiseToBarOnly;
     final effectiveLowerFull = bpm > 0 ? _lowerToFull.clamp(beatRate * 0.80, 3.0)    : _lowerToFull;
 
+    // Confidence floor: at low BeatClock confidence we never want barOnly.
+    // Bar position is unreliable there, so locking to the (probably wrong)
+    // downbeat reads as "frozen". HalfTime is the lowest cadence allowed.
+    final lowConf = _lastConfidence < _lowConfidenceThreshold;
+
     SwapCadence next = _cadence;
     switch (_cadence) {
       case SwapCadence.full:
-        if (d > effectiveRaiseBar) {
+        if (d > effectiveRaiseBar && !lowConf) {
           next = SwapCadence.barOnly;
         } else if (d > effectiveRaiseHalf || bpmForcesHalfTime) {
           next = SwapCadence.halfTime;
         }
         break;
       case SwapCadence.halfTime:
-        if (d > effectiveRaiseBar && heldMs > _minHoldMs) {
+        if (d > effectiveRaiseBar && heldMs > _minHoldMs && !lowConf) {
           next = SwapCadence.barOnly;
         } else if (d < effectiveLowerFull && heldMs > _minHoldMs && !bpmForcesHalfTime) {
           next = SwapCadence.full;
         }
         break;
       case SwapCadence.barOnly:
-        if (d < _lowerToHalfTime && heldMs > _minHoldMs) {
+        if (lowConf) {
+          // Confidence collapsed — escape barOnly immediately, ignore minHold.
+          next = SwapCadence.halfTime;
+        } else if (d < _lowerToHalfTime && heldMs > _minHoldMs) {
           next = SwapCadence.halfTime;
         }
         break;

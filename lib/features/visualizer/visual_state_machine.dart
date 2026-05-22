@@ -69,15 +69,34 @@ class VisualStateMachine {
       : _defaultMinHoldMs = minHoldMs,
         _minHoldMs = minHoldMs;
 
+  /// Last BeatClock confidence reported via [updateBpmHold].  Used by
+  /// [trigger] to suppress weak initial triggers in ambient / noisy passages.
+  double _lastConfidence = 1.0;
+
+  /// Low-confidence cutoff for both the time-based hold fallback and the
+  /// false-onset rejection in [trigger].  0.30 is one tick above
+  /// BeatClock's "drifting" floor so the gate kicks in just before lock loss.
+  static const double _lowConfidenceCutoff = 0.30;
+
   /// Adapt minimum hold to detected BPM so at most one trigger fires per beat.
   ///
   /// Sets hold to 62% of the beat interval, clamped to [_defaultMinHoldMs, 1000ms].
   /// At 120 BPM (500ms): hold = 310ms. At 80 BPM: hold = 465ms.
   /// Only applies when [confidence] > 0.28 to avoid bad-lock artifacts.
+  ///
+  /// At low confidence (no BPM lock OR confidence below cutoff) the BPM-derived
+  /// hold would be tied to a wrong tempo, which produces flicker on ambient
+  /// / acoustic / spoken content. Fall back to a generous fixed hold (max of
+  /// 700 ms and the effect's baseline) so the visual "breathes" instead.
   void updateBpmHold(double bpm, double confidence) {
+    _lastConfidence = confidence;
     if (bpm > 0 && confidence > 0.28) {
       final beatMs = 60000.0 / bpm;
       _minHoldMs = (beatMs * 0.62).round().clamp(_defaultMinHoldMs, 1000);
+    } else if (confidence < _lowConfidenceCutoff) {
+      // Beat untrusted — long hold over a fixed time, not over a beat we
+      // don't believe in.  700 ms ≈ 86 BPM; comfortable breath-rate ambient.
+      _minHoldMs = _defaultMinHoldMs > 700 ? _defaultMinHoldMs : 700;
     } else {
       _minHoldMs = _defaultMinHoldMs;
     }
@@ -117,6 +136,13 @@ class VisualStateMachine {
   }) {
     final clamped = peakIntensity.clamp(0.3, 1.0);
     if (_state == VisualState.idle) {
+      // Reject weak triggers when the beat is untrusted.  Without this, room
+      // noise / transient hi-hats / cough-and-chair-scrape fire visuals on
+      // every random onset.  At high confidence the BeatClock pipeline has
+      // already vetted the trigger so this gate is a no-op.
+      if (_lastConfidence < _lowConfidenceCutoff && peakIntensity < 0.55) {
+        return false;
+      }
       _enterHold(clamped);
       return true;
     }

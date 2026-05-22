@@ -608,7 +608,7 @@ class SwapEffect extends VisualizerEffect {
         _showingA = !_showingA;
         onRotation?.call(nowMs);
         _vsm.trigger(1.0);
-        _cadence.record(nowMs, bpm: _bpm);
+        _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
         _mainBeatGate.record(nowMs);
         BetaTelemetryService.onColorSwap();
         _recordSpacing(nowMs);
@@ -721,7 +721,7 @@ class SwapEffect extends VisualizerEffect {
       _lastScheduledBeatIndex = _beatIndex;
       // Prime the VSM so it reports a hold/decay in paint() too.
       _vsm.trigger(1.0);
-      _cadence.record(nowMs, bpm: _bpm);
+      _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
       // Record to MainBeatGate so a subsequent "side" beat respects the
       // side-gap after this force-swap too.
       _mainBeatGate.record(nowMs);
@@ -831,7 +831,7 @@ class SwapEffect extends VisualizerEffect {
         _lastAudioTimestampMs = a.raw.timestamp;
         _prevFlywheelPhase = a.flywheelPhase;
         _vsm.trigger(0.85);
-        _cadence.record(nowMs, bpm: _bpm);
+        _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
         _mainBeatGate.record(nowMs);
         // Pre-schedule fires for the *next* beat, so isDownbeat must reflect
         // that beat's bar position, not the current one.
@@ -1223,7 +1223,7 @@ class SwapEffect extends VisualizerEffect {
       _frozenMs = 0; // reset freeze counter after a successful swap
       _showingA = !_showingA;
       onRotation?.call(nowMs);
-      _cadence.record(nowMs, bpm: _bpm);
+      _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
       _mainBeatGate.record(nowMs);
       _twinDetector.recordBeat(
         osfPeak: a.raw.nativeOsf ?? 0.0,
