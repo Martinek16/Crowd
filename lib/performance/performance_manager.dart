@@ -53,8 +53,8 @@ class PerformanceManager {
     _monitor.reset();
     _monitor.startFpsMonitoring();
 
-    // Run self-test for 4 seconds
-    _selfTestTimer = Timer(const Duration(seconds: 4), _completeSelfTest);
+    // Run self-test for 8 seconds — longer window gives more reliable FPS/audio samples.
+    _selfTestTimer = Timer(const Duration(seconds: 8), _completeSelfTest);
   }
 
   void _completeSelfTest() {

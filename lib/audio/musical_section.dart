@@ -1,0 +1,142 @@
+import 'audio_analyzer.dart';
+import '../core/dsp_params.dart';
+
+/// Coarse song-section state. Fed into downstream effects / the palette
+/// rotation trigger. Intentionally coarse — we detect only transitions
+/// that meaningfully change *what the visual should do*, not fine musical
+/// structure (which would require offline analysis).
+enum MusicalSection {
+  /// Normal flow — beats arriving at a stable BPM, no big energy swings.
+  steady,
+
+  /// Energy rising over several bars — classic pre-drop tension. Visuals
+  /// can intensify (brighter, wider palettes) in anticipation.
+  buildup,
+
+  /// Sudden energy/sub-bass jump — the drop. Good trigger for palette
+  /// rotation or one-shot "impact" accents.
+  drop,
+
+  /// RMS has dropped below the break threshold for several bars. Good
+  /// trigger for subtle / slow effects (low intensity).
+  breakSection,
+}
+
+/// Lightweight musical-section classifier. Not a full structure parser —
+/// just watches the medium-term energy + sub-bass envelopes for the four
+/// inflections above, using hysteresis to avoid flapping.
+class MusicalSectionDetector {
+  MusicalSection _state = MusicalSection.steady;
+  double _slowEnergy = 0.0;  // long EMA (~8 s)
+  double _fastEnergy = 0.0;  // short EMA (~0.5 s)
+  double _slowRms = 0.0;
+  int _breakBarsAccum = 0;
+  int _buildupBarsAccum = 0;
+  int _prevBarIndex = -1;
+  int _lastDropMs = 0;
+
+  /// Current section.
+  MusicalSection get state => _state;
+
+  /// `true` on the exact frame we transitioned to `drop`. Consumers use
+  /// this as an edge trigger (palette rotate, style auto-advance).
+  bool _justDropped = false;
+  bool consumeDropEdge() {
+    final v = _justDropped;
+    _justDropped = false;
+    return v;
+  }
+
+  /// Drive the classifier from a single analyzed frame.
+  void onAnalyzedAudio(AnalyzedAudio a, int nowMs) {
+    // Slow / fast energy envelopes — same idea as the built-in `_smoothEnergy`
+    // but with *very* different time constants so we can see the difference
+    // between them (= onset of a section transition).
+    const slowAlpha = 0.02; // τ ≈ 1 s at 60 Hz
+    const fastAlpha = 0.25; // τ ≈ 70 ms
+    _slowEnergy = _slowEnergy * (1 - slowAlpha) + a.energyLevel * slowAlpha;
+    _fastEnergy = _fastEnergy * (1 - fastAlpha) + a.energyLevel * fastAlpha;
+    _slowRms = _slowRms * (1 - slowAlpha) + a.raw.rms * slowAlpha;
+
+    final energyDelta = _fastEnergy - _slowEnergy;
+    final subBass = a.raw.bands.isNotEmpty ? a.raw.bands[0] : 0.0;
+
+    // Break: long stretch of low RMS relative to the long-term RMS.
+    final breakRmsMult = DspParams.msBreakRmsMult.value;
+    final breakBars = DspParams.msBreakMinBars.intValue;
+    final isBreaklike = a.raw.rms < _slowRms * breakRmsMult &&
+        _slowRms > 0.005;
+
+    // Buildup: energy rising monotonically for several bars.
+    final isBuilding = energyDelta > 0.03 && _fastEnergy > _slowEnergy * 1.1;
+
+    // Drop: large positive energy delta + sub-bass spike. The threshold
+    // on `nowMs - _lastDropMs` prevents a single drop from retriggering
+    // on subsequent frames while the delta is still elevated.
+    final dropEnergy = DspParams.msDropEnergyDelta.value;
+    final dropSubBass = DspParams.msDropSubBassDelta.value;
+    final isDrop = energyDelta > dropEnergy &&
+        subBass > dropSubBass &&
+        (nowMs - _lastDropMs) > 2000; // 2 s debounce
+
+    // Advance bar-counted accumulators on bar boundaries.
+    // We rely on the BeatClock's bar index reaching us via the analyzed
+    // audio (piped through AnalyzedAudio in a follow-up edit).
+    final barIndex = a.barIndex;
+    if (barIndex != _prevBarIndex) {
+      _prevBarIndex = barIndex;
+      if (isBreaklike) {
+        _breakBarsAccum++;
+      } else {
+        _breakBarsAccum = 0;
+      }
+      if (isBuilding) {
+        _buildupBarsAccum++;
+      } else {
+        _buildupBarsAccum = 0;
+      }
+    }
+
+    // State transitions with minimum-bar hysteresis.
+    if (isDrop) {
+      if (_state != MusicalSection.drop) _justDropped = true;
+      _state = MusicalSection.drop;
+      _lastDropMs = nowMs;
+      _buildupBarsAccum = 0;
+      _breakBarsAccum = 0;
+      return;
+    }
+    // Drop decays back to steady after ~4 s.
+    if (_state == MusicalSection.drop && (nowMs - _lastDropMs) > 4000) {
+      _state = MusicalSection.steady;
+    }
+
+    if (_breakBarsAccum >= breakBars) {
+      _state = MusicalSection.breakSection;
+      return;
+    }
+    if (_buildupBarsAccum >= 4) {
+      _state = MusicalSection.buildup;
+      return;
+    }
+    // Neither break nor buildup active — settle back to steady.
+    if (_state == MusicalSection.breakSection && !isBreaklike) {
+      _state = MusicalSection.steady;
+    }
+    if (_state == MusicalSection.buildup && !isBuilding) {
+      _state = MusicalSection.steady;
+    }
+  }
+
+  void reset() {
+    _state = MusicalSection.steady;
+    _slowEnergy = 0.0;
+    _fastEnergy = 0.0;
+    _slowRms = 0.0;
+    _breakBarsAccum = 0;
+    _buildupBarsAccum = 0;
+    _prevBarIndex = -1;
+    _lastDropMs = 0;
+    _justDropped = false;
+  }
+}

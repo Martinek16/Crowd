@@ -1,3 +1,5 @@
+import '../core/dsp_params.dart';
+
 /// Auto-detected quality profile for audio processing.
 enum QualityProfile {
   /// Low-end devices, battery saver ON, or bluetooth audio.
@@ -14,10 +16,15 @@ enum QualityProfile {
 
   int get featureHz {
     switch (this) {
+      // Bumped: balanced → 60 Hz (was 45). At 180 BPM (3 Hz beat rate) and 45 Hz
+      // feature rate, beats land with ±22 ms jitter; at 60 Hz it tightens to
+      // ±16 ms. Combined with nativeIsBeat buffering this makes the force-swap
+      // path reliably catch every kick even on dense drum'n'bass or hi-tempo
+      // electronic tracks. Safe stays at 30 for BT audio / battery saver.
       case QualityProfile.safe:
         return 30;
       case QualityProfile.balanced:
-        return 45;
+        return 60;
       case QualityProfile.high:
         return 60;
     }
@@ -78,6 +85,10 @@ class AudioConfig {
       'featureHz': featureHz,
       'bufferSize': bufferSize,
       'uiQualityLevel': uiQualityLevel,
+      // Merge native DSP tunables so the plugin sees current values on `start`.
+      // Values may be further updated mid-session via `setConfig` after the
+      // remote config fetch completes (see VisualizerScreen).
+      ...DspParams.nativeConfigMap(),
     };
   }
 

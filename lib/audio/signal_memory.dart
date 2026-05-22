@@ -36,10 +36,20 @@ class SignalMemory {
 
   /// BPM variance threshold for "steady" — standard deviation < 3 BPM.
   /// 3² = 9.  Tighter than ±5 BPM to avoid marginal cases.
-  static const double _kMaxVariance = 9.0;
+  double _kMaxVariance = 9.0;
 
   /// Minimum average BPM confidence for steady state.
-  static const double _kMinConfMean = 0.30;
+  /// Lowered 0.30 → 0.22: real-device telemetry shows avg_conf 0.25–0.32 even
+  /// when the clock is solidly locked. At 0.30, isInSteadyState was rarely true,
+  /// leaving heuristic pulses (snare, hi-hat) permanently active and causing
+  /// swaps at off-beat times during otherwise stable music.
+  double _kMinConfMean = 0.22;
+
+  /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _kMaxVariance = (cfg['sm_max_variance']  as num?)?.toDouble() ?? _kMaxVariance;
+    _kMinConfMean = (cfg['sm_min_conf_mean'] as num?)?.toDouble() ?? _kMinConfMean;
+  }
 
   final Float64List _bpmRing = Float64List(_kWindowFrames);
   final Float64List _confRing = Float64List(_kWindowFrames);

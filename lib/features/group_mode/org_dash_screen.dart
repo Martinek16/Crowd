@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
-import 'package:permission_handler/permission_handler.dart';
+import '../../core/permissions_service.dart';
 import '../../app/di.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/audio_reactive_controller.dart';
@@ -61,7 +61,12 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   int _lastSyncMs = 0;
   static const _syncIntervalMs = 50; // 20 Hz
 
-  final _syncPayloadBuf   = Uint8List(61);
+  // Sync payload buffer — v2 layout (75 bytes). See visualizer_screen.dart for
+  // the byte map; v1 clients still read the first 61 bytes unchanged.
+  static const _syncVersion = 0x02;
+  static const _syncPayloadSize = 75;
+  final _syncPayloadBuf   = Uint8List(_syncPayloadSize);
+  final _syncPayloadExtFloat = Float32List(2);
   final _syncPayloadFloat = Float32List(4);
 
   // ── Settings ───────────────────────────────────────────────────────────────
@@ -322,7 +327,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     _supabaseSessionId = Analytics.startSession();
     _hostingStartedAt  = DateTime.now();
     final optIn = ref.read(analyticsOptInProvider);
-    BetaTelemetryService.startSession(_supabaseSessionId, optIn: optIn);
+    BetaTelemetryService.startSession(_supabaseSessionId, optIn: optIn, role: 'org_host');
     final vizColors = resolveColors(ref.read(appStateProvider).settings);
     unawaited(SupabaseService.insertAppSession(
       sessionId:     _supabaseSessionId,
@@ -355,9 +360,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   /// Phase 2: start the light-show visualization (requires mic permission).
   Future<void> _startVisualization() async {
-    var status = await Permission.microphone.status;
-    if (!status.isGranted) status = await Permission.microphone.request();
-    if (!status.isGranted) {
+    final granted = await PermissionsService.ensureMic(context: context);
+    if (!granted) {
       setState(() => _permissionError = true);
       return;
     }
@@ -374,10 +378,13 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     repo.setShowStarted(true);
     repo.sendShowPhase(1, _holdingEffect);
     _sendSettingsSync();
+    // Restart strobe timer if it was enabled (e.g. restored from saved settings)
+    if (_strobeMode) _startStrobeTimer();
   }
 
   /// Pause the visualization — event stays live, guests remain connected.
   void _stopVisualization() {
+    _stopStrobeTimer();
     _audioSub?.cancel();
     _audioSub = null;
     _audioController.stop();
@@ -400,6 +407,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       _audioSub = null;
       _audioController.stop();
     }
+    _stopStrobeTimer();
     _uiTimer?.cancel();
     _uiTimer = null;
 
@@ -457,7 +465,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -477,7 +485,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -499,6 +507,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastSyncMs >= _syncIntervalMs) {
       _lastSyncMs = nowMs;
+      // v1 core (bytes 0..61) — unchanged so pre-v2 clients still parse.
       analyzed.raw.toRawBytesInto(_syncPayloadBuf);
       _syncPayloadFloat[0] = effectiveBpm;
       _syncPayloadFloat[1] = analyzed.beatPhase;
@@ -506,6 +515,20 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       _syncPayloadFloat[3] = analyzed.energyLevel;
       _syncPayloadBuf.setRange(44, 60, _syncPayloadFloat.buffer.asUint8List());
       _syncPayloadBuf[60] = analyzed.isBeat ? 1 : 0;
+      // v2 extension (bytes 61..75) — musical structure + flywheel hints.
+      _syncPayloadBuf[61] = _syncVersion;
+      _syncPayloadExtFloat[0] = analyzed.msToNextBeat.clamp(0.0, 5000.0);
+      _syncPayloadExtFloat[1] = analyzed.flywheelPhase.clamp(0.0, 1.0);
+      _syncPayloadBuf.setRange(62, 70, _syncPayloadExtFloat.buffer.asUint8List());
+      final barIdx = analyzed.barIndex & 0xFFFF;
+      _syncPayloadBuf[70] = barIdx & 0xFF;
+      _syncPayloadBuf[71] = (barIdx >> 8) & 0xFF;
+      _syncPayloadBuf[72] = analyzed.beatInBar & 0xFF;
+      _syncPayloadBuf[73] = analyzed.musicalSection.index & 0xFF;
+      var flags = 0;
+      if (analyzed.isDownbeat) flags |= 0x01;
+      if (analyzed.isDropEdge) flags |= 0x02;
+      _syncPayloadBuf[74] = flags;
       ref.read(groupRepositoryProvider).sendSyncPacket(BinaryPacket(
         type:     PacketType.syncTick,
         sequence: _seq++,
@@ -528,6 +551,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Settings ───────────────────────────────────────────────────────────────
 
   void _setEffect(EffectStyle style) {
+    if (_isHosting && _sessionLogger.isStarted) {
+      _sessionLogger.logEffectChange(style.name, _palette.name);
+    }
     setState(() => _effect = style);
     ref.read(appStateProvider.notifier).setStyle(style);
     _saveControlsSettings();
@@ -535,6 +561,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   void _setPalette(ColorPalette palette) {
+    if (_isHosting && _sessionLogger.isStarted) {
+      _sessionLogger.logEffectChange(_effect.name, palette.name);
+    }
     setState(() => _palette = palette);
     ref.read(appStateProvider.notifier).setPalette(palette);
     _saveControlsSettings();
@@ -565,7 +594,10 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   void _sendManualBeat() {
-    final buf      = Uint8List(61);
+    // One-shot manual beat — allocates on click (rare), so no pool needed.
+    // Emits a full v2 payload with zeroed extension so pre/post-v2 clients
+    // both render it as a clean beat with no extra musical-structure hints.
+    final buf      = Uint8List(_syncPayloadSize);
     final audio    = _lastAudio;
     final floatBuf = Float32List(4);
     if (audio != null) {
@@ -582,6 +614,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     }
     buf.setRange(44, 60, floatBuf.buffer.asUint8List());
     buf[60] = 1;
+    buf[61] = _syncVersion; // Remaining bytes are already zero from Uint8List init.
     ref.read(groupRepositoryProvider).sendSyncPacket(BinaryPacket(
       type:     PacketType.syncTick,
       sequence: _seq++,
@@ -645,6 +678,15 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Reset event code ────────────────────────────────────────────────────────
 
   Future<void> _resetEventCode() async {
+    if (_isHosting) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Stop the event before resetting the join code.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -662,7 +704,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFD94040)),
+                backgroundColor: const Color(0xFFC23B3B)),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Reset code'),
           ),
@@ -736,11 +778,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   Future<void> _loadSettings() async {
     final results = await Future.wait([
-      OrgEventRepository.loadSettings(widget.orgEvent.id, 'access'),
-      OrgEventRepository.loadSettings(widget.orgEvent.id, 'flow'),
-      OrgEventRepository.loadSettings(widget.orgEvent.id, 'audience'),
-      OrgEventRepository.loadSettings(widget.orgEvent.id, 'controls'),
-      OrgEventRepository.loadSettings(widget.orgEvent.id, 'event'),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, SettingsCategory.access),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, SettingsCategory.flow),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, SettingsCategory.audience),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, SettingsCategory.controls),
+      OrgEventRepository.loadSettings(widget.orgEvent.id, SettingsCategory.event),
     ]);
     final access   = results[0];
     final flow     = results[1];
@@ -839,13 +881,13 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   void _saveEventExtras() {
     setState(() => _eventDescription = _eventDescController.text.trim());
-    OrgEventRepository.saveSettings(widget.orgEvent.id, 'event', {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, SettingsCategory.event, {
       'description': _eventDescController.text.trim(),
     });
   }
 
   void _saveAccessSettings() {
-    OrgEventRepository.saveSettings(widget.orgEvent.id, 'access', {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, SettingsCategory.access, {
       'is_public':            _isPublic,
       'is_locked':            _isLocked,
       'pin':                  _lockPinController.text,
@@ -865,7 +907,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   void _saveFlowSettings() {
     final t = _scheduledTime;
-    OrgEventRepository.saveSettings(widget.orgEvent.id, 'flow', {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, SettingsCategory.flow, {
       'start_mode':          _startMode,
       'auto_end_enabled':    _autoEndEnabled,
       'auto_end_hours':      _autoEndHours,
@@ -880,7 +922,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   void _saveAudienceSettings() {
-    OrgEventRepository.saveSettings(widget.orgEvent.id, 'audience', {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, SettingsCategory.audience, {
       'allow_guest_effects': _allowGuestEffects,
       'flash_warning':       _flashWarning,
       'show_guest_count':    _showGuestCount,
@@ -892,7 +934,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   void _saveControlsSettings() {
-    OrgEventRepository.saveSettings(widget.orgEvent.id, 'controls', {
+    OrgEventRepository.saveSettings(widget.orgEvent.id, SettingsCategory.controls, {
       'manual_beat_mode':  _manualBeatMode,
       'show_live_stats':   _showLiveStats,
       'beat_sensitivity':  _beatSensitivity,
@@ -1080,7 +1122,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1103,7 +1145,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1147,7 +1189,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFD94040)),
+                backgroundColor: const Color(0xFFC23B3B)),
             onPressed: () {
               Navigator.pop(ctx);
               _deletePreset(preset.id);
@@ -1204,7 +1246,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           ? 'This will disconnect all $guests guest${guests == 1 ? '' : 's'} immediately.'
           : 'This will end the event and close the lobby.',
       holdLabel: 'Hold to stop event',
-      holdColor: const Color(0xFFD94040),
+      holdColor: const Color(0xFFC23B3B),
       cancelLabel: 'Keep running',
       onConfirm: () {
         _stopEvent();
@@ -1299,7 +1341,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     final guests      = (memberCount - 1).clamp(0, 9999);
     final settings    = ref.watch(appStateProvider).settings;
     final vizColors   = resolveColors(settings);
-    const accent      = Color(0xFF1FA2AD);
+    const accent      = AppColors.brand;
 
     return PopScope(
       canPop: false,
@@ -1315,7 +1357,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFFF7F4EE),
+        backgroundColor: const Color(0xFFF2EDE3),
         body: SafeArea(
           child: Column(
             children: [
@@ -1430,7 +1472,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       EventPhase.idle                              => (const Color(0xFFB0BEC5), 'Offline'),
       EventPhase.testing || EventPhase.warmup ||
       EventPhase.live                              => (
-          const Color(0xFF2EAD6E),
+          AppColors.successDark,
           'Online · $guests',
         ),
     };
@@ -1464,7 +1506,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             style: TextStyle(
               fontSize:   context.sp(17),
               fontWeight: FontWeight.w700,
-              color:      const Color(0xFF121717),
+              color:      AppColors.textPrimary,
             ),
           )
         : Row(
@@ -1478,7 +1520,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   style: TextStyle(
                     fontSize:   context.sp(17),
                     fontWeight: FontWeight.w700,
-                    color:      const Color(0xFF121717),
+                    color:      AppColors.textPrimary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1496,7 +1538,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             onPressed: backAction,
             icon: const Icon(Icons.arrow_back_ios_new_rounded),
             iconSize: context.dp(20),
-            color: const Color(0xFF121717),
+            color: AppColors.textPrimary,
           ),
           Expanded(child: titleWidget),
           SizedBox(width: context.dp(8)),
@@ -1955,9 +1997,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     final conf   = a?.bpmConfidence ?? 0.0;
     final energy = a?.energyLevel ?? 0.0;
 
-    const ok   = Color(0xFF2EAD6E);
+    const ok   = Color(0xFF1A8745);
     const warn = Color(0xFFFF9800);
-    const bad  = Color(0xFFD94040);
+    const bad  = Color(0xFFC23B3B);
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -2041,18 +2083,18 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         width: double.infinity,
         padding: EdgeInsets.all(context.dp(10)),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFEBEB),
+          color: AppColors.error.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           children: [
             const Icon(Icons.mic_off_rounded,
-                color: Color(0xFFB22222), size: 16),
+                color: AppColors.error, size: 16),
             const SizedBox(width: 8),
             Text('Microphone permission required',
                 style: TextStyle(
                     fontSize: context.sp(12),
-                    color: const Color(0xFFB22222))),
+                    color: AppColors.error)),
           ],
         ),
       ),
@@ -2181,7 +2223,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   style: TextStyle(
                     fontSize: context.sp(13),
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF121717),
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
@@ -2220,7 +2262,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                               style: TextStyle(
                                 fontSize: context.sp(13),
                                 fontWeight: FontWeight.w600,
-                                color: const Color(0xFF121717),
+                                color: AppColors.textPrimary,
                               ),
                             ),
                             Text(
@@ -2257,7 +2299,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                             style: TextStyle(
                               fontSize: context.sp(12),
                               fontWeight: FontWeight.w600,
-                              color: const Color(0xFFD94040),
+                              color: const Color(0xFFC23B3B),
                             ),
                           ),
                         ),
@@ -2756,7 +2798,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   child: Row(
                     children: [
                       Icon(Icons.refresh_rounded,
-                          size: context.dp(18), color: const Color(0xFFD94040)),
+                          size: context.dp(18), color: const Color(0xFFC23B3B)),
                       SizedBox(width: context.dp(10)),
                       Expanded(
                         child: Column(
@@ -2766,7 +2808,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                                 style: TextStyle(
                                   fontSize:   context.sp(13),
                                   fontWeight: FontWeight.w500,
-                                  color:      const Color(0xFFD94040),
+                                  color:      const Color(0xFFC23B3B),
                                 )),
                             Text('Generates a new code and QR',
                                 style: TextStyle(
@@ -2956,9 +2998,17 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           children: [
             _StepperRow(
               icon: Icons.people_outline_rounded, title: 'Max guests',
-              subtitle: 'Limit how many guests can join',
+              subtitle: _envResult != null
+                  ? 'Recommended for current network: ${_envResult!.recommendedMaxGuests}'
+                  : 'Limit how many guests can join',
               value: _maxGuests, min: 10, max: 500, step: 10,
               onChanged: (v) { setState(() => _maxGuests = v); _saveAccessSettings(); }, accent: accent,
+              trailingHint: _envResult != null && _maxGuests != _envResult!.recommendedMaxGuests
+                  ? 'Suggest ${_envResult!.recommendedMaxGuests}'
+                  : null,
+              onTrailingHintTap: _envResult != null
+                  ? () { setState(() => _maxGuests = _envResult!.recommendedMaxGuests); _saveAccessSettings(); }
+                  : null,
             ),
             const Divider(height: 1, color: AppColors.border),
             _ToggleRow(
@@ -3092,7 +3142,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => _InteractionEditSheet(
@@ -3174,7 +3224,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => _InteractionSendSheet(
@@ -3307,7 +3357,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                         ),
                         FilledButton(
                           style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFFD94040)),
+                              backgroundColor: const Color(0xFFC23B3B)),
                           onPressed: () => Navigator.pop(ctx, true),
                           child: const Text('Enable strobe'),
                         ),
@@ -3760,9 +3810,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         ? DateTime.now().difference(_hostingStartedAt!)
         : null;
 
-    const ok   = Color(0xFF2EAD6E);
+    const ok   = Color(0xFF1A8745);
     const warn = Color(0xFFFF9800);
-    const bad  = Color(0xFFD94040);
+    const bad  = Color(0xFFC23B3B);
 
     String fmtDuration(Duration d) {
       final h = d.inHours;
@@ -4162,8 +4212,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 icon:  Icon(Icons.stop_rounded, size: context.dp(17)),
                 label: const Text('Stop event'),
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFFD94040)),
-                  foregroundColor: const Color(0xFFD94040),
+                  side: const BorderSide(color: Color(0xFFC23B3B)),
+                  foregroundColor: const Color(0xFFC23B3B),
                   padding: EdgeInsets.symmetric(
                       horizontal: context.dp(16)),
                 ),
@@ -4324,7 +4374,7 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
           bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
         decoration: const BoxDecoration(
-          color: Color(0xFFF7F4EE),
+          color: Color(0xFFF2EDE3),
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: EdgeInsets.fromLTRB(
@@ -4608,7 +4658,7 @@ class _InteractionSendSheetState extends State<_InteractionSendSheet> {
 
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFFF7F4EE),
+        color: Color(0xFFF2EDE3),
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.fromLTRB(
@@ -4920,7 +4970,7 @@ class _MiniVizPainter extends CustomPainter {
     required this.effect,
   });
 
-  Color get _c1 => colors.isNotEmpty ? colors[0] : const Color(0xFF1FA2AD);
+  Color get _c1 => colors.isNotEmpty ? colors[0] : const Color(0xFF0F7C85);
   Color get _c2 => colors.length > 1  ? colors[1] : _c1;
 
   @override
@@ -5127,7 +5177,7 @@ class _ConfirmChangeSheet extends StatelessWidget {
               Container(
                 width: 7, height: 7,
                 decoration: const BoxDecoration(
-                  color: Color(0xFF2EAD6E), shape: BoxShape.circle,
+                  color: Color(0xFF1A8745), shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 6),
@@ -5312,7 +5362,7 @@ class _ShareSheet extends StatelessWidget {
                 errorCorrectLevel:  QrErrorCorrectLevel.H,
                 decoration: const PrettyQrDecoration(
                   shape: PrettyQrSmoothSymbol(
-                    color:       Color(0xFF1FA2AD),
+                    color:       Color(0xFF0F7C85),
                     roundFactor: 0.5,
                   ),
                   image: PrettyQrDecorationImage(
@@ -5354,7 +5404,7 @@ class _DashPaletteCardState extends State<_DashPaletteCard> {
 
   @override
   Widget build(BuildContext context) {
-    const accent  = Color(0xFF1FA2AD);
+    const accent  = Color(0xFF0F7C85);
     final borderW = widget.isSelected ? 2.5 : 1.0;
     final innerR  = widget.isSelected ? 6.5 : 8.0;
 
@@ -5463,7 +5513,7 @@ class _DashColorPickerSheetState extends State<_DashColorPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.of(context).padding.bottom;
-    const accent    = Color(0xFF1FA2AD);
+    const accent    = Color(0xFF0F7C85);
 
     return Container(
       decoration: const BoxDecoration(
@@ -5487,7 +5537,7 @@ class _DashColorPickerSheetState extends State<_DashColorPickerSheet> {
             style: TextStyle(
               fontSize:   context.sp(17),
               fontWeight: FontWeight.w700,
-              color:      AppColors.textSection,
+              color:      AppColors.textPrimary,
             ),
           ),
           SizedBox(height: context.dp(6)),
@@ -5632,11 +5682,15 @@ class _StepperRow extends StatelessWidget {
   final int      step;
   final ValueChanged<int> onChanged;
   final Color    accent;
+  /// Optional short label shown as a tappable hint (e.g. "Suggest 80").
+  final String?  trailingHint;
+  final VoidCallback? onTrailingHintTap;
 
   const _StepperRow({
     required this.icon, required this.title, required this.subtitle,
     required this.value, required this.min, required this.max,
     required this.step, required this.onChanged, required this.accent,
+    this.trailingHint, this.onTrailingHintTap,
   });
 
   @override
@@ -5657,6 +5711,23 @@ class _StepperRow extends StatelessWidget {
                     fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
                 Text(subtitle, style: TextStyle(fontSize: context.sp(11),
                     color: AppColors.textSecondary)),
+                if (trailingHint != null)
+                  GestureDetector(
+                    onTap: onTrailingHintTap,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: context.dp(2)),
+                      child: Text(
+                        trailingHint!,
+                        style: TextStyle(
+                          fontSize: context.sp(11),
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                          decoration: TextDecoration.underline,
+                          decorationColor: accent,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -5805,7 +5876,7 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
   List<EnvCheckStep> _steps = [];
   EnvCheckResult?    _result;
 
-  static const _accent = Color(0xFF1FA2AD);
+  static const _accent = AppColors.brand;
 
   @override
   void initState() {
@@ -5826,13 +5897,7 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
 
   String _capacityLine(EnvCheckResult r) {
     if (!r.canStart) return 'No network available – cannot start event';
-    if (r.nanAvailable && r.wifiOk) {
-      return 'Ready · ~${r.estimatedCapacity} devices (Wi-Fi Aware + WiFi)';
-    } else if (r.nanAvailable) {
-      return 'Ready · ~${r.estimatedCapacity} devices via Wi-Fi Aware';
-    } else {
-      return 'Ready · ~${r.estimatedCapacity} devices via WiFi';
-    }
+    return 'Ready · up to ~${r.estimatedCapacity} devices · ${r.transportSummary}';
   }
 
   @override
@@ -5846,7 +5911,7 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
           bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
         decoration: const BoxDecoration(
-          color: Color(0xFFF7F4EE),
+          color: Color(0xFFF2EDE3),
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: EdgeInsets.fromLTRB(
@@ -5914,8 +5979,8 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
                 padding: EdgeInsets.all(context.dp(12)),
                 decoration: BoxDecoration(
                   color: canStart
-                      ? const Color(0xFFE8F5E9)
-                      : const Color(0xFFFFEBEB),
+                      ? AppColors.success.withValues(alpha: 0.1)
+                      : AppColors.error.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(context.dp(10)),
                 ),
                 child: Row(
@@ -5926,8 +5991,8 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
                           : Icons.error_outline_rounded,
                       size: context.dp(16),
                       color: canStart
-                          ? const Color(0xFF2E7D32)
-                          : const Color(0xFFB22222),
+                          ? AppColors.successDark
+                          : AppColors.error,
                     ),
                     SizedBox(width: context.dp(8)),
                     Expanded(
@@ -5937,8 +6002,8 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
                           fontSize:   context.sp(12),
                           fontWeight: FontWeight.w500,
                           color: canStart
-                              ? const Color(0xFF2E7D32)
-                              : const Color(0xFFB22222),
+                              ? AppColors.successDark
+                              : AppColors.error,
                         ),
                       ),
                     ),
@@ -6020,7 +6085,7 @@ class _EnvCheckSheetState extends State<_EnvCheckSheet> {
     final (iconData, color) = switch (step.status) {
       EnvCheckStatus.pending => (Icons.circle_outlined,        AppColors.border),
       EnvCheckStatus.running => (Icons.circle,                 _accent),
-      EnvCheckStatus.ok      => (Icons.check_circle_rounded,   const Color(0xFF2EAD6E)),
+      EnvCheckStatus.ok      => (Icons.check_circle_rounded,   AppColors.successDark),
       EnvCheckStatus.warning => (Icons.warning_amber_rounded,  AppColors.warning),
       EnvCheckStatus.fail    => (Icons.cancel_rounded,         AppColors.error),
     };
@@ -6105,7 +6170,7 @@ class _CreatePresetSheetState extends State<_CreatePresetSheet> {
   late Color _customColor1;
   late Color _customColor2;
 
-  static const _accent = Color(0xFF1FA2AD);
+  static const _accent = Color(0xFF0F7C85);
 
   bool get _isEditing => widget.initialName != null;
 
@@ -6179,7 +6244,7 @@ class _CreatePresetSheetState extends State<_CreatePresetSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
         decoration: const BoxDecoration(
-          color: Color(0xFFF7F4EE),
+          color: Color(0xFFF2EDE3),
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: EdgeInsets.fromLTRB(
@@ -6216,7 +6281,7 @@ class _CreatePresetSheetState extends State<_CreatePresetSheet> {
                   GestureDetector(
                     onTap: () { Navigator.pop(context); widget.onDelete!(); },
                     child: Icon(Icons.delete_outline_rounded,
-                        size: context.dp(20), color: const Color(0xFFD94040)),
+                        size: context.dp(20), color: const Color(0xFFC23B3B)),
                   ),
               ],
             ),
@@ -6398,7 +6463,7 @@ class _BeatPadSheetState extends State<_BeatPadSheet>
   Widget build(BuildContext context) {
     final bpm       = widget.lastAudio?.bpm ?? 0.0;
     final bottomPad = MediaQuery.of(context).padding.bottom;
-    const accent    = Color(0xFF1FA2AD);
+    const accent    = Color(0xFF0F7C85);
 
     return Container(
       decoration: const BoxDecoration(

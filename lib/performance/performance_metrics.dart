@@ -24,6 +24,27 @@ class TelemetryData {
   /// Timestamp in milliseconds since epoch.
   final int timestamp;
 
+  // DSP diagnostic fields — present only when native sends them (Android with new build).
+  // Use these to find the exact bands/osf values at the moment of a false beat trigger.
+
+  /// 6-band energies: [sub_bass, bass, low_mid, mid, high_mid, treble] — each 0.0–1.0.
+  final List<double> dspBands;
+
+  /// Mel-weighted onset strength (0–1). At false triggers, log this to calibrate threshold.
+  final double dspOsf;
+
+  /// BPM lock confidence (0–1). Low value = uncertain tempo, high = well-locked.
+  final double dspTempoConf;
+
+  /// Running OSF normalization max — useful to see if it collapsed during a breakdown.
+  final double dspOsfMax;
+
+  /// True when silence gate is active (rms < 0.006).
+  final bool dspIsSilent;
+
+  /// Current BPM estimate.
+  final double dspBpm;
+
   const TelemetryData({
     required this.sampleRate,
     required this.bufferSize,
@@ -33,6 +54,12 @@ class TelemetryData {
     required this.powerSaver,
     required this.thermal,
     required this.timestamp,
+    this.dspBands = const [],
+    this.dspOsf = 0.0,
+    this.dspTempoConf = 0.0,
+    this.dspOsfMax = 0.0,
+    this.dspIsSilent = false,
+    this.dspBpm = 0.0,
   });
 
   factory TelemetryData.fromMap(Map<dynamic, dynamic> map) {
@@ -45,6 +72,15 @@ class TelemetryData {
       powerSaver: (map['powerSaver'] as bool?) ?? false,
       thermal: (map['thermal'] as String?) ?? 'nominal',
       timestamp: (map['t'] as num?)?.toInt() ?? 0,
+      dspBands: (map['dspBands'] as List?)
+              ?.map((e) => (e as num).toDouble())
+              .toList() ??
+          const [],
+      dspOsf: (map['dspOsf'] as num?)?.toDouble() ?? 0.0,
+      dspTempoConf: (map['dspTempoConf'] as num?)?.toDouble() ?? 0.0,
+      dspOsfMax: (map['dspOsfMax'] as num?)?.toDouble() ?? 0.0,
+      dspIsSilent: (map['dspIsSilent'] as bool?) ?? false,
+      dspBpm: (map['dspBpm'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
@@ -60,9 +96,15 @@ class TelemetryData {
 
   @override
   String toString() {
-    return 'Telemetry(sr: $sampleRate, buf: $bufferSize, drops: $audioDrops, '
+    final bandsStr = dspBands.isNotEmpty
+        ? dspBands.map((b) => b.toStringAsFixed(2)).join(',')
+        : '-';
+    return 'Telemetry(sr: $sampleRate, drops: $audioDrops, '
         'dsp: ${avgDspMs.toStringAsFixed(2)}ms, route: $route, '
-        'powerSaver: $powerSaver, thermal: $thermal)';
+        'thermal: $thermal | '
+        'osf: ${dspOsf.toStringAsFixed(2)}, conf: ${dspTempoConf.toStringAsFixed(2)}, '
+        'bpm: ${dspBpm.toStringAsFixed(0)}, silent: $dspIsSilent, '
+        'bands: [$bandsStr])';
   }
 }
 

@@ -6,18 +6,31 @@ import NetworkExtension
 /// BLE GATT client + NEHotspotConfiguration for iOS.
 /// Scans for Android hosts advertising hotspot credentials via BLE,
 /// then joins the hotspot so UDP sync can work without a router.
+///
+/// iOS host offline mode (Sprint 6):
+/// When iOS is the Crowd host but has no WiFi, it advertises itself as a
+/// BLE peripheral (CBPeripheralManager). Android clients scan, find it, create
+/// a LocalOnlyHotspot, and advertise the hotspot back via BLE. iOS scans
+/// (CBCentralManager) for that response and joins the hotspot via
+/// NEHotspotConfiguration. UDP sync then works normally on the hotspot network.
 class BlePlugin: NSObject {
     private var methodChannel: FlutterMethodChannel?
     private var eventChannel: FlutterEventChannel?
     private var eventSink: FlutterEventSink?
 
-    // BLE central
+    // BLE central (client — scans for Android hotspots)
     private var centralManager: CBCentralManager?
     private var connectedPeripherals: [CBPeripheral] = []
     private var seenRoomIds: Set<String> = []
 
+    // BLE peripheral (server — iOS host advertises itself to Android clients)
+    private var peripheralManager: CBPeripheralManager?
+    private var iosHostService: CBMutableService?
+    private var iosHostCharValue: Data = Data()
+
     private let serviceUUID = CBUUID(string: "a1b2c3d4-e5f6-7890-abcd-ef1234567890")
-    private let infoCharUUID = CBUUID(string: "a1b2c3d4-e5f6-7890-abcd-ef1234567891")
+    private let infoCharUUID  = CBUUID(string: "a1b2c3d4-e5f6-7890-abcd-ef1234567891")
+    private let iosHostCharUUID = CBUUID(string: "a1b2c3d4-e5f6-7890-abcd-ef1234567892")
 
     func setup(messenger: FlutterBinaryMessenger) {
         methodChannel = FlutterMethodChannel(name: "crowd/ble", binaryMessenger: messenger)
@@ -41,6 +54,15 @@ class BlePlugin: NSObject {
             let ssid = args?["ssid"] as? String ?? ""
             let passphrase = args?["passphrase"] as? String ?? ""
             joinNetwork(ssid: ssid, passphrase: passphrase, result: result)
+        case "startHostAdvertising":
+            let args = call.arguments as? [String: Any]
+            let name   = args?["name"]   as? String ?? "Crowd"
+            let roomId = args?["roomId"] as? String ?? ""
+            startHostAdvertising(name: name, roomId: roomId)
+            result(true)
+        case "stopHostAdvertising":
+            stopHostAdvertising()
+            result(nil)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -88,6 +110,68 @@ class BlePlugin: NSObject {
                 }
             }
         }
+    }
+}
+
+    // MARK: - iOS host BLE peripheral (Sprint 6)
+
+    /// Start advertising as a BLE peripheral so Android clients can discover
+    /// this iOS device as a Crowd host and create a hotspot for it.
+    private func startHostAdvertising(name: String, roomId: String) {
+        stopHostAdvertising()
+        iosHostCharValue = "\(name)|\(roomId)".data(using: .utf8) ?? Data()
+
+        let characteristic = CBMutableCharacteristic(
+            type: iosHostCharUUID,
+            properties: .read,
+            value: nil,           // nil = dynamic value (supplied in didReceiveRead)
+            permissions: .readable
+        )
+        let service = CBMutableService(type: serviceUUID, primary: true)
+        service.characteristics = [characteristic]
+        iosHostService = service
+
+        peripheralManager = CBPeripheralManager(delegate: self, queue: DispatchQueue(label: "crowd.ble.peripheral"))
+        NSLog("[Crowd/BLE] iOS host BLE peripheral initializing…")
+    }
+
+    private func stopHostAdvertising() {
+        peripheralManager?.stopAdvertising()
+        peripheralManager?.removeAllServices()
+        peripheralManager = nil
+        iosHostService = nil
+        iosHostCharValue = Data()
+        NSLog("[Crowd/BLE] iOS host BLE peripheral stopped")
+    }
+}
+
+// MARK: - CBPeripheralManagerDelegate
+
+extension BlePlugin: CBPeripheralManagerDelegate {
+    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        guard peripheral.state == .poweredOn, let service = iosHostService else { return }
+        peripheral.add(service)
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        if let error { NSLog("[Crowd/BLE] Add service error: \(error)"); return }
+        peripheral.startAdvertising([
+            CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
+            CBAdvertisementDataLocalNameKey: "CrowdHost",
+        ])
+        NSLog("[Crowd/BLE] iOS host advertising started")
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard request.characteristic.uuid == iosHostCharUUID else {
+            peripheral.respond(to: request, withResult: .attributeNotFound); return
+        }
+        let value = iosHostCharValue
+        guard request.offset <= value.count else {
+            peripheral.respond(to: request, withResult: .invalidOffset); return
+        }
+        request.value = value.suffix(from: request.offset)
+        peripheral.respond(to: request, withResult: .success)
     }
 }
 

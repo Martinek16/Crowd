@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
 import '../../common/responsive.dart';
+import '../../core/permissions_service.dart';
 
 /// Minimal view shown when microphone permission is missing.
 class MicrophonePermissionView extends StatelessWidget {
@@ -29,11 +29,8 @@ class MicrophonePermissionView extends StatelessWidget {
             SizedBox(height: context.dp(32)),
             FilledButton(
               onPressed: () async {
-                final status = await Permission.microphone.request();
-                if (status.isGranted) {
+                if (await PermissionsService.ensureMic(context: context)) {
                   onRetry?.call();
-                } else if (status.isPermanentlyDenied) {
-                  await openAppSettings();
                 }
               },
               style: FilledButton.styleFrom(

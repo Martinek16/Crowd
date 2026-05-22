@@ -12,28 +12,28 @@ class ColorPalettes {
 
   static const List<StyleColorPalette> all = [
     StyleColorPalette(name: 'Mono', colors: [
+      Color(0xFF111111),
       Color(0xFFFFFFFF),
-      Color(0xFF000000),
     ]),
-    StyleColorPalette(name: 'Nature', colors: [
-      Color(0xFF9CAF88),
-      Color(0xFFF7E7CE),
+    StyleColorPalette(name: 'Barça', colors: [
+      Color(0xFF0066CC),
+      Color(0xFFCC0044),
     ]),
-    StyleColorPalette(name: 'Opulence', colors: [
-      Color(0xFF1B3A5C),
-      Color(0xFF9B1B30),
+    StyleColorPalette(name: 'Surf', colors: [
+      Color(0xFFFF7A00),
+      Color(0xFF00BFFF),
     ]),
-    StyleColorPalette(name: 'Prestige', colors: [
-      Color(0xFF5B2C6F),
-      Color(0xFFFFEB3B),
+    StyleColorPalette(name: 'Glam', colors: [
+      Color(0xFFFF00C0), // magenta
+      Color(0xFFFFD000), // vivid gold
     ]),
-    StyleColorPalette(name: 'Tenderness', colors: [
-      Color(0xFFE8B4B8),
-      Color(0xFF4A4A4A),
+    StyleColorPalette(name: 'Volt', colors: [
+      Color(0xFFCCFF00),
+      Color(0xFF9B59FF),
     ]),
-    StyleColorPalette(name: 'Energy', colors: [
-      Color(0xFFFF6F61),
-      Color(0xFF008080),
+    StyleColorPalette(name: 'Rush', colors: [
+      Color(0xFFFF1060), // vivid rose
+      Color(0xFF00EAB0), // vivid aqua
     ]),
     // Custom palette placeholder — preview uses user's chosen colors
     StyleColorPalette(name: 'Custom', colors: [

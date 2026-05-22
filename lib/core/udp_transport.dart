@@ -28,23 +28,38 @@ class UdpTransport {
   StreamSubscription? _subscription;
   Completer<void>? _stopCompleter;
 
+  // Reconnect state — remembers last role and port so the socket can be
+  // re-opened automatically after a network error.
+  bool _isHost = false;
+  int _lastPort = 4444;
+  bool _reconnecting = false;
+  static const _reconnectDelay = Duration(seconds: 2);
+
   final StreamController<BinaryPacket> _packetController = StreamController.broadcast();
   Stream<BinaryPacket> get packets => _packetController.stream;
 
   bool get isRunning => _isolate != null;
 
   Future<void> startHost(int port) async {
+    _isHost = true;
+    _lastPort = port;
     await _spawnResponseIsolate();
     _sendPort?.send({'cmd': TransportCommand.startHost, 'port': port});
   }
 
   Future<void> startClient({int port = 4444}) async {
+    _isHost = false;
+    _lastPort = port;
     await _spawnResponseIsolate();
     _sendPort?.send({'cmd': TransportCommand.startClient, 'port': port});
   }
 
   void send(BinaryPacket packet, InternetAddress address, int port) {
-    _sendPort?.send({
+    if (_sendPort == null) {
+      AppLogger.w('UDP', 'send() called but transport not running — packet dropped (${packet.type})');
+      return;
+    }
+    _sendPort!.send({
       'cmd': TransportCommand.send,
       'bytes': packet.toBytes(),
       'address': address.address,
@@ -69,8 +84,31 @@ class UdpTransport {
   }
 
   Future<void> dispose() async {
+    _reconnecting = false;
     await stop();
     await _packetController.close();
+  }
+
+  /// Attempt to reconnect after a socket error.
+  /// Waits [_reconnectDelay] then re-opens the socket on the same port/role.
+  Future<void> _scheduleReconnect() async {
+    if (_reconnecting || _packetController.isClosed) return;
+    _reconnecting = true;
+    AppLogger.w('UDP', 'Socket error — reconnecting in ${_reconnectDelay.inSeconds}s (port=$_lastPort, host=$_isHost)');
+    await Future<void>.delayed(_reconnectDelay);
+    if (_packetController.isClosed) return; // disposed while waiting
+    _reconnecting = false;
+    _cleanup();
+    try {
+      if (_isHost) {
+        await startHost(_lastPort);
+      } else {
+        await startClient(port: _lastPort);
+      }
+      AppLogger.i('UDP', 'Reconnected successfully (port=$_lastPort)');
+    } catch (e) {
+      AppLogger.e('UDP', 'Reconnect failed: $e');
+    }
   }
 
   Future<void> _spawnResponseIsolate() async {
@@ -78,7 +116,7 @@ class UdpTransport {
 
     _receivePort = ReceivePort();
     _isolate = await Isolate.spawn(_isolateEntryPoint, _receivePort!.sendPort);
-    
+
     final Completer<void> readyCompleter = Completer();
 
     _subscription = _receivePort!.listen((message) {
@@ -103,7 +141,12 @@ class UdpTransport {
              _stopCompleter?.complete();
              break;
           case TransportEvent.error:
-             AppLogger.e('UDP', message['error'].toString());
+             final errorMsg = message['error'].toString();
+             AppLogger.e('UDP', errorMsg);
+             // Auto-reconnect on socket errors (not on deliberate stop).
+             if (_stopCompleter == null && !_reconnecting) {
+               _scheduleReconnect();
+             }
              break;
           default:
              break;
@@ -111,7 +154,13 @@ class UdpTransport {
       }
     });
 
-    await readyCompleter.future;
+    try {
+      await readyCompleter.future.timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      AppLogger.e('UDP', 'Isolate spawn timed out — forcing cleanup');
+      _cleanup();
+      rethrow;
+    }
   }
 
   void _cleanup() {
@@ -133,15 +182,16 @@ class UdpTransport {
     await for (final message in isolateReceivePort) {
       if (message is Map) {
         final cmd = message['cmd'] as TransportCommand;
-        
+
         try {
           switch (cmd) {
             case TransportCommand.startHost:
               final port = message['port'] as int;
+              socket?.close(); // close any previously open socket before rebinding
               socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, port);
               socket.broadcastEnabled = true;
               mainSendPort.send({'event': TransportEvent.started});
-              
+
               socket.listen(
                 (event) {
                   if (event == RawSocketEvent.read) {
@@ -166,6 +216,7 @@ class UdpTransport {
 
             case TransportCommand.startClient:
               final clientPort = (message['port'] as int?) ?? 4444;
+              socket?.close(); // close any previously open socket before rebinding
               socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, clientPort);
               socket.broadcastEnabled = true;
               mainSendPort.send({'event': TransportEvent.started});

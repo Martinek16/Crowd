@@ -144,6 +144,10 @@ class DeviceChecker {
   static const _prefsKeyWifiAware = 'wifi_aware_supported';
   static const _prefsKeyCpu = 'cpu_score';
   static const _prefsKeyBuffer = 'min_buffer_size';
+  static const _prefsKeyModel = 'device_model';
+  static const _prefsKeyManufacturer = 'device_manufacturer';
+  static const _prefsKeyOsVersion = 'device_os_version';
+  static const _prefsKeyApiLevel = 'device_api_level';
 
   /// Check if first-launch profiling has been done.
   static Future<bool> isProfileComplete() async {
@@ -160,12 +164,20 @@ class DeviceChecker {
     // 2. Get display + device info from native (500ms timeout — emulator may stall)
     double refreshRate = 60.0;
     int minBufferSize = 1024;
+    String deviceModel = 'unknown';
+    String manufacturer = '';
+    String osVersion = 'unknown';
+    int apiLevel = 0;
     try {
       final info = await _channel
           .invokeMethod<Map>('getDeviceState')
           .timeout(const Duration(milliseconds: 500));
       if (info != null) {
         refreshRate = (info['refreshRate'] as num?)?.toDouble() ?? 60.0;
+        deviceModel = info['model'] as String? ?? 'unknown';
+        manufacturer = info['manufacturer'] as String? ?? '';
+        osVersion = info['osVersion'] as String? ?? 'unknown';
+        apiLevel = (info['apiLevel'] as num?)?.toInt() ?? 0;
       }
     } catch (_) {
       // Use defaults
@@ -199,6 +211,12 @@ class DeviceChecker {
 
     // 5. Persist
     await _persistProfile(profile);
+    await _persistDeviceIdentity(
+      model: deviceModel,
+      manufacturer: manufacturer,
+      osVersion: osVersion,
+      apiLevel: apiLevel,
+    );
 
     return profile;
   }
@@ -302,6 +320,52 @@ class DeviceChecker {
     await prefs.setInt(_prefsKeyCpu, profile.cpuScore);
     await prefs.setInt(_prefsKeyBuffer, profile.minBufferSize);
     await prefs.setBool(_prefsKeyDone, true);
+  }
+
+  static Future<void> _persistDeviceIdentity({
+    required String model,
+    required String manufacturer,
+    required String osVersion,
+    required int apiLevel,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsKeyModel, model);
+    await prefs.setString(_prefsKeyManufacturer, manufacturer);
+    await prefs.setString(_prefsKeyOsVersion, osVersion);
+    await prefs.setInt(_prefsKeyApiLevel, apiLevel);
+  }
+
+  /// Returns cached device identity (model, manufacturer, os_version, api_level).
+  /// If not yet cached (user upgraded from older build), fetches from native and caches.
+  static Future<Map<String, String>> loadDeviceIdentity() async {
+    final prefs = await SharedPreferences.getInstance();
+    var model = prefs.getString(_prefsKeyModel);
+
+    // Not yet cached — fetch from native and persist
+    if (model == null) {
+      try {
+        final info = await _channel
+            .invokeMethod<Map>('getDeviceState')
+            .timeout(const Duration(milliseconds: 500));
+        if (info != null) {
+          await _persistDeviceIdentity(
+            model: info['model'] as String? ?? 'unknown',
+            manufacturer: info['manufacturer'] as String? ?? '',
+            osVersion: info['osVersion'] as String? ?? 'unknown',
+            apiLevel: (info['apiLevel'] as num?)?.toInt() ?? 0,
+          );
+        }
+      } catch (_) {}
+      // Re-read after potential persist
+      model = prefs.getString(_prefsKeyModel);
+    }
+
+    return {
+      'model': model ?? 'unknown',
+      'manufacturer': prefs.getString(_prefsKeyManufacturer) ?? '',
+      'os_version': prefs.getString(_prefsKeyOsVersion) ?? 'unknown',
+      'api_level': (prefs.getInt(_prefsKeyApiLevel) ?? 0).toString(),
+    };
   }
 
   static ThermalState _parseThermal(String? s) {

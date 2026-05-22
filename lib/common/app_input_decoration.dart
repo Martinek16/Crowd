@@ -15,15 +15,15 @@ InputDecoration appInputDecoration({
     filled: true,
     fillColor: Colors.white,
     border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: const BorderSide(color: Colors.black12, width: 1),
+      borderRadius: BorderRadius.circular(AppRadius.large),
+      borderSide: const BorderSide(color: AppColors.border, width: 1),
     ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: const BorderSide(color: Colors.black12, width: 1),
+      borderRadius: BorderRadius.circular(AppRadius.large),
+      borderSide: const BorderSide(color: AppColors.border, width: 1),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadius.large),
       borderSide: BorderSide(color: focusColor, width: 1.5),
     ),
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

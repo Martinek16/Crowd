@@ -75,4 +75,48 @@ class DeviceStateChannel {
       // iOS or older Android — silently ignored
     }
   }
+
+  /// Returns true if Android battery optimization is active for this app
+  /// (i.e. the app has NOT been exempted from Doze mode).
+  /// Always false on iOS and Android < 6.0.
+  /// For long events (2+ hours), the app should be exempted via [requestBatteryExemption].
+  Future<bool> isBatteryOptimized() async {
+    try {
+      final result = await _methodChannel.invokeMethod<bool>('isBatteryOptimized');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens the system dialog to exempt this app from battery optimization
+  /// (Android only — no-op on iOS).
+  Future<void> requestBatteryExemption() async {
+    try {
+      await _methodChannel.invokeMethod('requestBatteryExemption');
+    } on PlatformException {
+      // Old Android or iOS — ignore
+    }
+  }
+
+  /// Returns true if the app has been granted Do Not Disturb access
+  /// (Android only — always false on iOS).
+  Future<bool> hasDndPermission() async {
+    try {
+      final result = await _methodChannel.invokeMethod<bool>('hasDndPermission');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens the system screen where the user can grant DND access to the app
+  /// (Android only — no-op on iOS).
+  Future<void> requestDndAccess() async {
+    try {
+      await _methodChannel.invokeMethod('requestDndAccess');
+    } on PlatformException {
+      // iOS or old Android — ignore
+    }
+  }
 }

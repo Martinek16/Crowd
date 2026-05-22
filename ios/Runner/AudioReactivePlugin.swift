@@ -82,12 +82,29 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var prevOsfMagnitudes: [Float]?
     private var osfRunningMax: Float = 0.01
 
+    // Silence gate / breakdown tracking (Android parity)
+    private var isSilent = false
+    private var silentFrameCount = 0
+    private var wasInBreakdown = false
+
     // Output values set each feature frame
     private var nativeTempoBpm: Float = 0
     private var nativeTempoConf: Float = 0
     private var nativeBeatPhase: Float = 0
+    // `nativeIsBeat` must not be clobbered by the feature-send reset if another
+    // beat fires in the same buffer pass. We accumulate into a pending counter
+    // and expose a boolean that remains true as long as any beat happened
+    // since the last feature frame (P0 "nativeIsBeat buffering").
     private var nativeIsBeat = false
+    private var pendingBeatCount = 0
     private var nativeOsf: Float = 0
+
+    // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
+    private var osfBeatThresh: Float = 0.72
+    private var bassVetoMin: Float = 0.13
+    private var silenceRmsThresh: Float = 0.006
+    private var refractoryPct: Float = 0.60
+    private var refractoryMinMs: Float = 280.0
 
     // Telemetry
     private var startTime: TimeInterval = 0
@@ -194,6 +211,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let buf = args["bufferSize"] as? Int {
             bufferSize = AVAudioFrameCount(buf)
         }
+        // Native DSP tunables (pushed from dsp_version_config via DspParams.nativeConfigMap)
+        if let v = args["native_osf_beat_thresh"] as? Double { osfBeatThresh = Float(v) }
+        if let v = args["native_bass_veto_min"]   as? Double { bassVetoMin    = Float(v) }
+        if let v = args["native_silence_rms"]     as? Double { silenceRmsThresh = Float(v) }
+        if let v = args["native_refractory_pct"]  as? Double { refractoryPct  = Float(v) }
+        if let v = args["native_refractory_min_ms"] as? Double { refractoryMinMs = Float(v) }
     }
 
     private func getPlatformInfo() -> [String: Any] {
@@ -253,6 +276,16 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             object: nil
         )
 
+        // Register for route-change notifications (headphones in/out, AirPods connect, BT switch).
+        // Route changes do NOT fire an interruption; they require a separate handler.
+        NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleRouteChange(_:)),
+            name: AVAudioSession.routeChangeNotification,
+            object: nil
+        )
+
         setupAudioTap()
 
         do {
@@ -269,6 +302,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private func stop() {
         if !isRunning { return }
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
         isRunning = false
@@ -306,6 +340,24 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         }
     }
 
+    @objc private func handleRouteChange(_ notification: Notification) {
+        guard let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else { return }
+
+        switch reason {
+        case .newDeviceAvailable,       // headphones / BT connected
+             .oldDeviceUnavailable,     // headphones / BT disconnected
+             .categoryChange:           // session category changed externally
+            guard isRunning else { return }
+            // Restart on the main queue so the engine reconfigures with the new route.
+            DispatchQueue.main.async { [weak self] in
+                self?.restartAudio()
+            }
+        default:
+            break
+        }
+    }
+
     private func restartAfterInterruption() {
         do {
             try AVAudioSession.sharedInstance().setActive(true)
@@ -313,7 +365,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             audioEngine.prepare()
             try audioEngine.start()
         } catch {
-            // Best-effort: if restart fails, audioDrops will accumulate
+            NSLog("[Crowd/Audio] restart after interruption failed: \(error.localizedDescription)")
             audioDrops += 1
         }
     }
@@ -389,6 +441,17 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let rms = sqrt(rmsSum)
         vDSP_maxmgv(ptr, 1, &peak, vDSP_Length(samplesToProcess))
 
+        // Silence gate: below silenceRmsThresh = breakdown / between tracks.
+        // After ~0.7s of silence we flag `wasInBreakdown` so the PLL can snap
+        // its phase on the first strong beat after the drop back in.
+        isSilent = rms < silenceRmsThresh
+        if isSilent {
+            silentFrameCount += 1
+            if silentFrameCount > 30 { wasInBreakdown = true }
+        } else {
+            silentFrameCount = 0
+        }
+
         // --- Apply Hann window (reuse pre-allocated windowedSamples) ---
         let count = min(samplesToProcess, fftSize)
         vDSP_vmul(ptr, 1, hannWindow, 1, &windowedSamples, 1, vDSP_Length(count))
@@ -445,7 +508,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         spectralFluxValue = computeSpectralFlux(magnitudes: fftMagnitudes, halfN: halfN)
 
         // --- Mel-weighted OSF (onset strength for tempo tracking) ---
-        let osf = computeMelWeightedOsf(magnitudes: fftMagnitudes, halfN: halfN)
+        let rawOsf = computeMelWeightedOsf(magnitudes: fftMagnitudes, halfN: halfN)
+        // Gate the OSF during silence so mic noise does not collapse osfRunningMax.
+        let osf = isSilent ? 0.0 : rawOsf
         nativeOsf = osf
 
         // --- Envelope & onset ---
@@ -471,18 +536,33 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         dspCount += 1
 
         // Update tempo tracking every buffer for fast BPM convergence.
+        // This also runs the PLL which may set nativeIsBeat = true.
         updateTempoTracking(osf: osf, nowMs: now)
+
+        // Bass veto: a real beat (kick) must have meaningful bass energy in the
+        // 60–250 Hz band (bands[1]). Hi-hats and ghost notes can spike OSF in
+        // treble but fail this check. Threshold `bassVetoMin` ≈ moderate kick.
+        if nativeIsBeat && bands[1] < bassVetoMin {
+            nativeIsBeat = false
+            // undo the pending count increment the PLL made this frame
+            if pendingBeatCount > 0 { pendingBeatCount -= 1 }
+        }
 
         if (now - lastFeatureTime) >= (1.0 / featureHz) {
             let boostedRms = Double(min(rms * 2.5, 1.0))
+            // Expose whether *any* beat fired since the last feature frame
+            // (not just the one on the current buffer). Downstream observes
+            // a single boolean, but it is correctly latched over the interval.
+            let beatToSend = nativeIsBeat || pendingBeatCount > 0
             sendFeatureEvent(now: now, rms: boostedRms, peak: peak,
                              bands: bands, spectralCentroid: spectralCentroid,
                              spectralFlux: spectralFluxValue,
                              tempoBpm: nativeTempoBpm, tempoConf: nativeTempoConf,
-                             beatPhase: nativeBeatPhase, isBeatNative: nativeIsBeat,
+                             beatPhase: nativeBeatPhase, isBeatNative: beatToSend,
                              osfValue: nativeOsf)
             lastFeatureTime = now
             nativeIsBeat = false
+            pendingBeatCount = 0
         }
 
         if (now - lastTelemetryTime) >= 1.0 {
@@ -624,8 +704,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             if delta > 0 { osf += delta * melWeight }
         }
         osf /= Float(halfN)
-        // Running max normalization — decays slowly: ×0.998 per frame
-        osfRunningMax = max(osfRunningMax * 0.998, max(osf, 0.001))
+        // Running max normalization — decays slowly: ×0.998 per frame.
+        // FREEZE during silence: if allowed to decay during a breakdown, the
+        // running max collapses and every frame saturates at 1.0 when the beat
+        // returns, causing a 2–3s storm of false onsets before it recovers.
+        if !isSilent {
+            osfRunningMax = max(osfRunningMax * 0.998, max(osf, 0.001))
+        }
         return min(osf / osfRunningMax, 1.0)
     }
 
@@ -668,6 +753,16 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let conf: Float = (totalScore > 0 && bestIdx >= 0)
             ? min(bestScore / totalScore * 5, 1.0)
             : 0
+
+        // Competitive inhibition: when one BPM is clearly dominant, drain all
+        // rivals 4× faster than the normal decay. Without this, after a DJ
+        // BPM shift the old tempo ghost persists for ~8s and causes the output
+        // to flip-flop between old and new BPM.
+        if bestIdx >= 0 && conf > 0.55 {
+            for i in 0..<resonators.count where i != bestIdx {
+                resonators[i] *= 0.75
+            }
+        }
 
         let detectedBpm: Float = bestIdx >= 0 ? tempoCandidates[bestIdx] : 0
 
@@ -725,26 +820,44 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             pllPhase = (pllPhase + dt / pllPeriodMs).truncatingRemainder(dividingBy: 1.0)
         }
 
-        // PLL correction on strong onsets — only nudge phase when onset is strong
+        // PLL correction on strong onsets — only nudge phase when onset is strong.
+        // Fast re-lock after a breakdown: on the first strong beat, snap phase
+        // to 0 in a single frame instead of letting it converge over 3–5 beats.
         if osf > 0.35 {
-            let phaseError: Float = pllPhase < 0.5 ? -pllPhase : (1.0 - pllPhase)
-            let corrStrength: Float = osf * 0.30
-            pllPhase = min(max(pllPhase + phaseError * corrStrength, 0), 1.0)
+            if wasInBreakdown && osf > 0.55 && nativeTempoConf > 0.4 {
+                pllPhase = 0
+                wasInBreakdown = false
+                if (nowMs - lastBeatMs) > (Double(refractoryMinMs) / 1000.0) {
+                    nativeIsBeat = true
+                    pendingBeatCount += 1
+                    lastBeatMs = nowMs
+                }
+            } else {
+                let phaseError: Float = pllPhase < 0.5 ? -pllPhase : (1.0 - pllPhase)
+                let corrStrength: Float = osf * 0.30
+                pllPhase = min(max(pllPhase + phaseError * corrStrength, 0), 1.0)
+            }
         }
 
-        // Shared refractory: 60% of beat period, min 280ms.
+        // Shared refractory: refractoryPct × beat period, floored at refractoryMinMs.
         // Blocks snares/off-beats (~250ms) while allowing real beats through.
-        let refractory = max(Double(pllPeriodMs) * 0.60 / 1000.0, 0.280)
+        let refractory = max(Double(pllPeriodMs) * Double(refractoryPct) / 1000.0,
+                             Double(refractoryMinMs) / 1000.0)
 
-        // Direct onset beat: requires strong onset (65%+ of recent max).
-        if osf > 0.65 && (nowMs - lastBeatMs) > refractory {
+        // Direct onset beat: strong onset (osfBeatThresh × running max).
+        if osf > osfBeatThresh && (nowMs - lastBeatMs) > refractory {
             nativeIsBeat = true
+            pendingBeatCount += 1
             lastBeatMs = nowMs
         }
 
-        // Phase crossing beat: secondary trigger when onset is weak/absent.
-        if pllPhase < 0.10 && (nowMs - lastBeatMs) > refractory {
+        // Phase crossing beat: secondary trigger when onset is weak/absent
+        // (breakdown). Requires nativeTempoConf > 0.45: PLL must be converged
+        // before this fires. Otherwise an unconverged PLL adds false beats
+        // during tempo-uncertain sections (intros, transitions).
+        if pllPhase < 0.10 && nativeTempoConf > 0.45 && (nowMs - lastBeatMs) > refractory {
             nativeIsBeat = true
+            pendingBeatCount += 1
             lastBeatMs = nowMs
         }
     }

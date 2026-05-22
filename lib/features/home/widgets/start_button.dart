@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../../../common/app_colors.dart';
 import '../../../common/responsive.dart';
 
 class StartButton extends StatefulWidget {
@@ -18,9 +20,10 @@ class _StartButtonState extends State<StartButton> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: 'Start Light Show',
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _scale = 0.97),
       onTapUp: (_) => setState(() => _scale = 1.0),
@@ -31,11 +34,11 @@ class _StartButtonState extends State<StartButton> {
         curve: Curves.easeOut,
         child: Container(
           decoration: BoxDecoration(
-            color: colorScheme.primary,
+            color: AppColors.brand,
             borderRadius: BorderRadius.circular(context.dp(16)),
             boxShadow: [
               BoxShadow(
-                color: colorScheme.primary.withValues(alpha: 0.2),
+                color: AppColors.brand.withValues(alpha: 0.2),
                 blurRadius: context.dp(24),
                 offset: const Offset(0, 12),
               ),
@@ -54,9 +57,9 @@ class _StartButtonState extends State<StartButton> {
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: [
-                          Color(0xFF0F6B73),
-                          Color(0xFF23B9C7),
-                          Color(0xFF7DE3FF),
+                          AppColors.brandDeep,
+                          AppColors.brandMid,
+                          AppColors.brandLight,
                         ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
@@ -78,17 +81,17 @@ class _StartButtonState extends State<StartButton> {
                       children: [
                         Text(
                           'Start Light Show',
-                          style: TextStyle(
+                          style: GoogleFonts.roboto(
                             color: Colors.white,
                             fontSize: context.sp(20),
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         SizedBox(height: context.dp(6)),
                         Text(
                           'Turn music into color',
-                          style: TextStyle(
-                            color: Colors.white70,
+                          style: GoogleFonts.roboto(
+                            color: Colors.white,
                             fontSize: context.sp(13),
                           ),
                         ),
@@ -114,6 +117,7 @@ class _StartButtonState extends State<StartButton> {
           ),
         ),
       ),
+    ),
     );
   }
 }

@@ -80,10 +80,7 @@ class AudioFeatures {
     return AudioFeatures(
       env: (map['env'] as num?)?.toDouble() ?? 0.0,
       onset: (map['onset'] as num?)?.toDouble() ?? 0.0,
-      bands: (map['bands'] as List<dynamic>?)
-              ?.map((e) => (e as num).toDouble())
-              .toList() ??
-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      bands: _parseBands(map['bands'] as List<dynamic>?),
       rms: (map['rms'] as num?)?.toDouble() ?? 0.0,
       peak: (map['peak'] as num?)?.toDouble() ?? 0.0,
       timestamp: (map['t'] as num?)?.toInt() ?? 0,
@@ -95,6 +92,22 @@ class AudioFeatures {
       nativeIsBeat: map['nativeIsBeat'] as bool?,
       nativeOsf: (map['nativeOsf'] as num?)?.toDouble(),
     );
+  }
+
+  /// Parse 6-band list from a dynamic list, avoiding intermediate Iterable allocation.
+  static List<double> _parseBands(List<dynamic>? raw) {
+    if (raw == null || raw.isEmpty) {
+      return const [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    }
+    final len = raw.length;
+    return [
+      (raw[0] as num).toDouble(),
+      len > 1 ? (raw[1] as num).toDouble() : 0.0,
+      len > 2 ? (raw[2] as num).toDouble() : 0.0,
+      len > 3 ? (raw[3] as num).toDouble() : 0.0,
+      len > 4 ? (raw[4] as num).toDouble() : 0.0,
+      len > 5 ? (raw[5] as num).toDouble() : 0.0,
+    ];
   }
 
   /// Silent/zero features for initialization.

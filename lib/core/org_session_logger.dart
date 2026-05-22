@@ -116,8 +116,13 @@ class OrgSessionLogger {
 
   // ── Internals ─────────────────────────────────────────────────────────────
 
+  // Hard cap prevents unbounded growth during very long org sessions.
+  // ~500 entries × ~200 bytes each ≈ 100 KB before GZIP compression.
+  static const int _maxEntries = 500;
+
   void _log(Map<String, dynamic> entry) {
     if (_startMs == null) return;
+    if (_entries.length >= _maxEntries) return;
     entry['t'] = DateTime.now().millisecondsSinceEpoch - _startMs!;
     _entries.add(entry);
   }

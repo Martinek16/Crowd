@@ -1,81 +1,52 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as dev;
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
-import '../../common/responsive.dart';
-import '../../core/device/device_checker.dart';
-import '../group_mode/group_permissions.dart';
-import '../home/home_screen.dart';
-import '../../core/analytics.dart';
 import '../../core/app_info.dart';
+import '../../core/device/device_checker.dart';
+import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
+import '../home/home_screen.dart';
+import 'onboarding_sheet.dart';
 
 /// Startup screen — first-launch device profiling and analytics.
 /// Mic permission is requested by the visualizer when it's actually needed.
-class StartupScreen extends StatefulWidget {
+class StartupScreen extends ConsumerStatefulWidget {
   const StartupScreen({super.key});
 
   @override
-  State<StartupScreen> createState() => _StartupScreenState();
+  ConsumerState<StartupScreen> createState() => _StartupScreenState();
 }
 
-class _StartupScreenState extends State<StartupScreen> {
-  bool _profiling = false;
-  bool _visible = false;
+class _StartupScreenState extends ConsumerState<StartupScreen> {
+  static const _configCacheKey = 'remote_config_cache';
+  static const _configCacheAgeKey = 'remote_config_cache_age';
+  static const Duration _configCacheTtl = Duration(hours: 6);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _visible = true);
+      FlutterNativeSplash.remove();
     });
     _runStartup();
   }
 
   Future<void> _runStartup() async {
-    // Analytics: app_first_open (once per install)
-    final prefs = await SharedPreferences.getInstance();
-    if (!(prefs.getBool('analytics_first_open_done') ?? false)) {
-      await prefs.setBool('analytics_first_open_done', true);
-      Analytics.appFirstOpen(
-        osVersion: Platform.operatingSystemVersion,
-        deviceModel: Platform.isAndroid ? 'android' : 'ios',
-        appVersion: AppInfo.version,
-      );
-    }
-
-    // Request mic permission here so the visualizer never needs to prompt mid-show
-    final micStatus = await Permission.microphone.request();
-    Analytics.permissionsRequested(
-      permission: 'microphone',
-      granted: micStatus.isGranted,
-    );
-
-    // Request camera + NAN/BLE permissions (Android only) so group mode never prompts
-    await requestGroupPermissions();
-
-    // Track camera permission result (both platforms — needed for QR scanner)
-    Analytics.permissionsRequested(
-      permission: 'camera',
-      granted: await Permission.camera.isGranted,
-    );
-    // Track NAN permission on Android
-    if (Platform.isAndroid) {
-      Analytics.permissionsRequested(
-        permission: 'nearby_devices',
-        granted: await Permission.nearbyWifiDevices.isGranted,
-      );
-    }
+    // First-launch onboarding first so the mic prompt lands in the context
+    // the final slide just set up. Camera + NAN/BLE permissions are deferred
+    // to the moment they're actually needed (QR scanner / Group Mode entry).
+    await _maybeShowOnboarding();
+    await PermissionsService.ensureMic();
 
     // Device profiling (first launch only)
     final profileDone = await DeviceChecker.isProfileComplete();
-    DeviceProfile profile;
+    final DeviceProfile profile;
     if (!profileDone) {
-      if (mounted) setState(() => _profiling = true);
       profile = await DeviceChecker.fullDeviceProfile();
     } else {
       profile = await DeviceChecker.loadCachedProfile();
@@ -83,13 +54,12 @@ class _StartupScreenState extends State<StartupScreen> {
 
     // Quick runtime check
     final runtime = await DeviceChecker.quickCheck();
-    if (mounted) setState(() => _profiling = false);
 
     // Log device analysis to console
     _logDeviceInfo(profile, runtime);
 
-    // Remote config — check for force update before navigating
-    final config = await SupabaseService.fetchRemoteConfig();
+    // Remote config — check for force update before navigating.
+    final config = await _fetchConfigWithFallback();
     if (mounted) {
       final forceUpdate = config['force_update'] == true;
       final minVersion = config['min_app_version']?.toString() ?? '0.0.0';
@@ -102,9 +72,49 @@ class _StartupScreenState extends State<StartupScreen> {
       }
     }
 
-    // Navigate to home
+    // Navigate to home — splash removed in HomeScreen.initState
     if (mounted) {
       unawaited(Navigator.of(context).pushReplacement(appRoute(const HomeScreen())));
+    }
+  }
+
+  /// Show the one-time onboarding on first launch.
+  Future<void> _maybeShowOnboarding() async {
+    if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('onboarding_done') ?? false) return;
+    await prefs.setBool('onboarding_done', true);
+    if (!mounted) return;
+    await OnboardingSheet.show(context);
+  }
+
+  /// Fetch remote config with offline fallback.
+  /// On success: caches result in SharedPreferences (TTL 6h).
+  /// On error: returns cached config if available and fresh, otherwise returns {}.
+  Future<Map<String, dynamic>> _fetchConfigWithFallback() async {
+    try {
+      final config = await SupabaseService.fetchRemoteConfig();
+      if (config.isNotEmpty) {
+        // Persist fresh config for offline fallback
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_configCacheKey, json.encode(config));
+        await prefs.setInt(_configCacheAgeKey, DateTime.now().millisecondsSinceEpoch);
+      }
+      return config;
+    } catch (_) {
+      // Network unavailable — try cached config
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final age = prefs.getInt(_configCacheAgeKey) ?? 0;
+        final cacheAge = Duration(milliseconds: DateTime.now().millisecondsSinceEpoch - age);
+        if (cacheAge < _configCacheTtl) {
+          final raw = prefs.getString(_configCacheKey) ?? '';
+          if (raw.isNotEmpty) {
+            return json.decode(raw) as Map<String, dynamic>;
+          }
+        }
+      } catch (_) {}
+      return {};
     }
   }
 
@@ -156,54 +166,8 @@ class _StartupScreenState extends State<StartupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: AnimatedOpacity(
-        opacity: _visible ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeOut,
-        child: _profiling ? _buildProfilingView() : const SizedBox.shrink(),
-      ),
-    );
-  }
-
-  Widget _buildProfilingView() {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: context.dp(32)),
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: context.dp(48),
-                height: context.dp(48),
-                child: const CircularProgressIndicator(
-                  strokeWidth: 3,
-                  color: AppColors.accent,
-                ),
-              ),
-              SizedBox(height: context.dp(24)),
-              Text(
-                'Optimizing for your device...',
-                style: TextStyle(
-                  fontSize: context.sp(16),
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textBody,
-                ),
-              ),
-              SizedBox(height: context.dp(8)),
-              Text(
-                'This only happens once.',
-                style: TextStyle(
-                  fontSize: context.sp(13),
-                  color: AppColors.textSubtle,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    // Native splash is preserved on top — this scaffold is never visible.
+    return const Scaffold(backgroundColor: Colors.white);
   }
 }
+

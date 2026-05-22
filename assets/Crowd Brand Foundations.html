@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Crowd — Brand Foundations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #f2ede3;
+    --bg-card: #ffffff;
+    --fg: #0a2a2e;
+    --accent: #0f7c85;
+    --accent-deep: #0a5d66;
+    --accent-soft: #b5d9dc;
+    --muted: rgba(10,42,46,0.55);
+    --line: rgba(10,42,46,0.12);
+    --line-strong: rgba(10,42,46,0.25);
+    --display: "Archivo Black", Impact, sans-serif;
+    --body: "Geist", "Neue Haas Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: var(--body); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1280px; margin: 0 auto; padding: 72px 64px 120px; }
+  .meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+  .h1 { font-family: var(--display); font-size: clamp(64px, 9vw, 128px); line-height: 0.9; letter-spacing: -0.045em; margin: 16px 0 0; }
+  .lead { font-size: 19px; line-height: 1.5; max-width: 640px; color: var(--fg); margin-top: 20px; }
+  .section-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.15em; color: var(--muted); text-transform: uppercase; }
+  .section-title { font-family: var(--display); font-size: 44px; line-height: 1; letter-spacing: -0.03em; margin: 6px 0 0; }
+  .section-sub { font-size: 15px; color: var(--muted); margin-top: 6px; max-width: 560px; line-height: 1.5; }
+  .section { margin-top: 96px; }
+  .rule { border: none; border-top: 1px solid var(--line); margin: 96px 0 0; }
+  .grid { display: grid; gap: 24px; }
+  .card { background: var(--bg-card); border-radius: 16px; padding: 28px; }
+  .swatch { aspect-ratio: 1; border-radius: 14px; display: flex; flex-direction: column; justify-content: space-between; padding: 16px; }
+  .swatch-name { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .swatch-hex { font-family: var(--mono); font-size: 11px; opacity: 0.8; }
+  .dodont { border-radius: 14px; padding: 20px; border: 1px solid var(--line); background: var(--bg-card); }
+  .dodont-head { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .yes .dot { background: #1a8745; }
+  .yes .dodont-head { color: #1a8745; }
+  .no .dot { background: #c23b3b; }
+  .no .dodont-head { color: #c23b3b; }
+  .demo-box { margin-top: 14px; aspect-ratio: 4/3; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .kv { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .kv:last-child { border-bottom: none; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: var(--mono); font-size: 13px; }
+  .wordmark-xl { font-family: var(--display); font-size: 220px; line-height: 0.85; letter-spacing: -0.05em; color: var(--accent); }
+  @media (max-width: 900px) { .wordmark-xl { font-size: 140px; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- COVER -->
+  <div class="meta">Crowd · Brand Foundations · v1 · April 2026</div>
+  <h1 class="h1">The basics.<br/>One system,<br/>every surface.</h1>
+  <p class="lead">
+    Ta dokument je <b>osnova</b>. Logo, barve, tipografija, prostor. Uporabljaj iste tokene v mobilni aplikaciji in na socialnih omrežjih — konsistenca je to, kar spremeni "lokalno app" v "prepoznaven brand".
+  </p>
+  <div style="margin-top:28px; display:flex; gap:24px; flex-wrap:wrap;">
+    <div class="kv" style="border:none; gap:20px;"><span class="k">Primary</span><span class="v">#0F7C85</span></div>
+    <div class="kv" style="border:none; gap:20px;"><span class="k">Display</span><span class="v">Archivo Black</span></div>
+    <div class="kv" style="border:none; gap:20px;"><span class="k">Body</span><span class="v">Geist</span></div>
+    <div class="kv" style="border:none; gap:20px;"><span class="k">Mono</span><span class="v">JetBrains Mono</span></div>
+  </div>
+
+  <hr class="rule"/>
+
+  <!-- 01 LOGO -->
+  <section class="section">
+    <div class="section-label">01 — Wordmark</div>
+    <h2 class="section-title">Crowd.</h2>
+    <p class="section-sub">En sam wordmark. Brez simbola. Archivo Black, –5% tracking, teal ali črna. Pika ni obvezna — ostaja za <i>kratke</i> aplikacije (avatar, favicon, končni zaslon).</p>
+
+    <div style="margin-top:40px; background: var(--bg-card); border-radius:20px; padding:56px 40px; text-align:center;">
+      <div class="wordmark-xl">Crowd</div>
+    </div>
+
+    <div class="grid" style="grid-template-columns: repeat(4, 1fr); margin-top:24px;">
+      <div class="card" style="text-align:center;">
+        <div style="font-family:var(--display); font-size:48px; color:var(--accent); letter-spacing:-0.04em;">Crowd</div>
+        <div class="meta" style="margin-top:12px;">Primary — teal on cream</div>
+      </div>
+      <div class="card" style="text-align:center; background: var(--fg); color:#fff;">
+        <div style="font-family:var(--display); font-size:48px; color:var(--accent-soft); letter-spacing:-0.04em;">Crowd</div>
+        <div class="meta" style="margin-top:12px; color:rgba(255,255,255,0.55);">Inverse — soft teal on deep</div>
+      </div>
+      <div class="card" style="text-align:center; background: var(--accent); color:#fff;">
+        <div style="font-family:var(--display); font-size:48px; letter-spacing:-0.04em;">Crowd</div>
+        <div class="meta" style="margin-top:12px; color:rgba(255,255,255,0.7);">Fill — white on teal</div>
+      </div>
+      <div class="card" style="text-align:center;">
+        <div style="font-family:var(--display); font-size:48px; color:var(--fg); letter-spacing:-0.04em;">Crowd<span style="color:var(--accent);">.</span></div>
+        <div class="meta" style="margin-top:12px;">Mono — black + accent dot</div>
+      </div>
+    </div>
+
+    <div style="margin-top:32px; display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+      <div class="dodont yes">
+        <div class="dodont-head"><span class="dot"></span>Do</div>
+        <div style="font-size:14px; margin-top:10px; line-height:1.5; color:var(--fg);">Uporabi Archivo Black natanko. Nič bold/regular substitucij. Tracking –5%.</div>
+        <div class="demo-box" style="background: var(--bg);">
+          <div style="font-family:var(--display); font-size:72px; color:var(--accent); letter-spacing:-0.05em;">Crowd</div>
+        </div>
+      </div>
+      <div class="dodont no">
+        <div class="dodont-head"><span class="dot"></span>Don't</div>
+        <div style="font-size:14px; margin-top:10px; line-height:1.5; color:var(--fg);">Ne dodajaj gradientov, senc, kontur ali outlineov. Ne raztegni.</div>
+        <div class="demo-box" style="background: var(--bg);">
+          <div style="font-family:var(--display); font-size:72px; letter-spacing:0; background: linear-gradient(90deg, #ff2fa0, #c7ff3a); -webkit-background-clip:text; -webkit-text-fill-color:transparent; text-shadow: 2px 2px 0 rgba(0,0,0,0.2); transform: scaleY(1.3);">Crowd</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clearspace -->
+    <div class="card" style="margin-top:20px;">
+      <div class="section-label">Clearspace — minimum</div>
+      <div style="margin-top:16px; position:relative; height:180px; background:var(--bg); border-radius:12px; overflow:hidden;">
+        <!-- dotted clearspace guides -->
+        <div style="position:absolute; inset:40px; border:1px dashed var(--line-strong); display:flex; align-items:center; justify-content:center;">
+          <div style="font-family:var(--display); font-size:64px; color:var(--accent); letter-spacing:-0.04em;">Crowd</div>
+        </div>
+        <div class="meta" style="position:absolute; top:14px; left:14px;">x = height of "C" ÷ 2</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 02 COLOR -->
+  <section class="section">
+    <div class="section-label">02 — Color</div>
+    <h2 class="section-title">Deep teal. Warm cream. Black ink.</h2>
+    <p class="section-sub">Paleta je namerno ozka. Primary = <b>teal</b>. Background = <b>cream</b>. Ink = <b>almost-black</b>. Accent gradient je <i>spice</i>, ne <i>glavna jed</i>.</p>
+
+    <!-- Primary -->
+    <div style="margin-top:40px;" class="grid" >
+      <div class="section-label" style="color:var(--fg);">Primary</div>
+    </div>
+    <div class="grid" style="grid-template-columns: repeat(4, 1fr); margin-top:12px;">
+      <div>
+        <div class="swatch" style="background: var(--accent); color:#fff;">
+          <div class="swatch-name">Teal / Primary</div>
+          <div>
+            <div class="swatch-hex">#0F7C85</div>
+            <div class="swatch-hex">oklch(0.56 0.09 200)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Brand. Buttons, wordmark, active states.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--accent-deep); color:#fff;">
+          <div class="swatch-name">Deep Teal</div>
+          <div>
+            <div class="swatch-hex">#0A5D66</div>
+            <div class="swatch-hex">oklch(0.44 0.08 200)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Hover, pressed, gradient stop.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--bg); color:var(--fg); border:1px solid var(--line);">
+          <div class="swatch-name">Cream / Canvas</div>
+          <div>
+            <div class="swatch-hex">#F2EDE3</div>
+            <div class="swatch-hex">oklch(0.94 0.015 85)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">App background. Default canvas.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--fg); color:var(--bg);">
+          <div class="swatch-name">Ink</div>
+          <div>
+            <div class="swatch-hex">#0A2A2E</div>
+            <div class="swatch-hex">oklch(0.22 0.025 210)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Vse besedilo. Ni pravi čisti črni — ima minimalno teal toploto.</div>
+      </div>
+    </div>
+
+    <!-- Secondary -->
+    <div style="margin-top:40px;" class="grid">
+      <div class="section-label" style="color:var(--fg);">Secondary</div>
+    </div>
+    <div class="grid" style="grid-template-columns: repeat(4, 1fr); margin-top:12px;">
+      <div>
+        <div class="swatch" style="background: var(--accent-soft); color:var(--accent-deep);">
+          <div class="swatch-name">Mist</div>
+          <div>
+            <div class="swatch-hex">#B5D9DC</div>
+            <div class="swatch-hex">oklch(0.85 0.035 200)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Surface highlight. Input fields, selected cards.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: #fbf7ec; color: var(--fg); border:1px solid var(--line);">
+          <div class="swatch-name">Paper</div>
+          <div>
+            <div class="swatch-hex">#FBF7EC</div>
+            <div class="swatch-hex">oklch(0.97 0.013 85)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Card surface. Elevated content on cream.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: #1a8745; color:#fff;">
+          <div class="swatch-name">Signal / OK</div>
+          <div>
+            <div class="swatch-hex">#1A8745</div>
+            <div class="swatch-hex">oklch(0.55 0.14 145)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Connected, success, "live".</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: #c23b3b; color:#fff;">
+          <div class="swatch-name">Alert</div>
+          <div>
+            <div class="swatch-hex">#C23B3B</div>
+            <div class="swatch-hex">oklch(0.53 0.18 25)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Error, destructive, disconnected.</div>
+      </div>
+    </div>
+
+    <!-- Accent gradient -->
+    <div style="margin-top:40px;" class="grid">
+      <div class="section-label" style="color:var(--fg);">Accent (sparingly)</div>
+    </div>
+    <div class="card" style="margin-top:12px;">
+      <div style="display:flex; gap:20px; align-items:center; flex-wrap:wrap;">
+        <div style="width:220px; height:220px; border-radius:50%; background: conic-gradient(from 120deg, #0f7c85, #b5d9dc, #ffc47a, #0f7c85); filter: blur(8px);"></div>
+        <div style="flex:1; min-width:280px;">
+          <div style="font-family:var(--display); font-size:28px; letter-spacing:-0.03em;">Aurora</div>
+          <div style="font-size:14px; color:var(--muted); margin-top:8px; line-height:1.6;">
+            Samo za "live" trenutke: app hero kartica (Start Light Show), posters, launch ekran. Nikoli kot backgroud za tekst, nikoli kot button fill. <b>Največ 1× per surface.</b>
+          </div>
+          <div class="kv" style="margin-top:16px;"><span class="k">Stops</span><span class="v">#0F7C85 → #B5D9DC → #FFC47A</span></div>
+          <div class="kv"><span class="k">Angle</span><span class="v">from 120deg, conic</span></div>
+          <div class="kv"><span class="k">Blur</span><span class="v">8–60px depending on scale</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Color do/don't -->
+    <div style="margin-top:24px; display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+      <div class="dodont yes">
+        <div class="dodont-head"><span class="dot"></span>Do</div>
+        <div style="font-size:14px; margin-top:10px; line-height:1.5;">Cream ozadje + teal primary. 80% površine je cream ali belo.</div>
+        <div class="demo-box" style="background: var(--bg);">
+          <div style="padding:10px 22px; border-radius:999px; background:var(--accent); color:#fff; font-weight:600; font-size:15px;">Start Light Show</div>
+        </div>
+      </div>
+      <div class="dodont no">
+        <div class="dodont-head"><span class="dot"></span>Don't</div>
+        <div style="font-size:14px; margin-top:10px; line-height:1.5;">Brez saturiranih "rave" barv (magenta, acid) v glavni UI. Pusti jih za Reels.</div>
+        <div class="demo-box" style="background: #ff2fa0;">
+          <div style="padding:10px 22px; border-radius:999px; background:#c7ff3a; color:#000; font-weight:600; font-size:15px;">Start Light Show</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 03 TYPE -->
+  <section class="section">
+    <div class="section-label">03 — Typography</div>
+    <h2 class="section-title">Three fonts. One voice.</h2>
+    <p class="section-sub">Display za besedne znamke in headline trenutke. Geist za vse UI kopirne in body. JetBrains Mono za meta, številke, kode dogodkov.</p>
+
+    <!-- Display -->
+    <div class="card" style="margin-top:40px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:16px;">
+        <div class="section-label" style="color:var(--fg);">Display — Archivo Black</div>
+        <div class="meta">Google Fonts · free · weight 900 only</div>
+      </div>
+      <div style="font-family:var(--display); font-size:96px; line-height:0.9; letter-spacing:-0.04em; margin-top:20px;">Crowd turns phones into light.</div>
+      <div class="kv" style="margin-top:24px;"><span class="k">Use for</span><span class="v">Wordmark, hero headlines, numerals ≥ 48px</span></div>
+      <div class="kv"><span class="k">Tracking</span><span class="v">–3% to –5% by size</span></div>
+      <div class="kv"><span class="k">Line height</span><span class="v">0.88 – 0.95</span></div>
+      <div class="kv"><span class="k">Never</span><span class="v">For running text · all caps · italic</span></div>
+    </div>
+
+    <!-- Body -->
+    <div class="card" style="margin-top:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:16px;">
+        <div class="section-label" style="color:var(--fg);">Body — Geist</div>
+        <div class="meta">Open source · weights 400 / 500 / 600 / 700</div>
+      </div>
+      <div style="margin-top:20px; font-size:24px; line-height:1.4; max-width:760px;">
+        Turn your phone into a light show. Up to 100 devices sync to one beat — no login, no data plan, works offline over Wi-Fi.
+      </div>
+      <div style="margin-top:18px; font-size:15px; line-height:1.55; color:var(--muted); max-width:620px;">
+        Body copy is 14–17px in the app, 15–19px on the web. Never center-align paragraphs longer than one line. Weight 500 for emphasis, 700 for section titles; 400 everywhere else.
+      </div>
+      <div class="kv" style="margin-top:24px;"><span class="k">Use for</span><span class="v">All UI copy, body text, buttons, labels</span></div>
+      <div class="kv"><span class="k">Line height</span><span class="v">1.4 body · 1.2 ui · 1.1 headlines</span></div>
+    </div>
+
+    <!-- Mono -->
+    <div class="card" style="margin-top:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:16px;">
+        <div class="section-label" style="color:var(--fg);">Mono — JetBrains Mono</div>
+        <div class="meta">Google Fonts · free · weights 400 / 500</div>
+      </div>
+      <div style="margin-top:20px; font-family:var(--mono); font-size:14px; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted);">
+        ● LIVE · 47 CONNECTED · WI-FI · EVENT CODE A0IG7J
+      </div>
+      <div class="kv" style="margin-top:20px;"><span class="k">Use for</span><span class="v">Timestamps, codes, status labels, captions</span></div>
+      <div class="kv"><span class="k">Treatment</span><span class="v">ALL CAPS · 10–12px · letter-spacing 0.10–0.15em</span></div>
+    </div>
+
+    <!-- Type scale -->
+    <div class="card" style="margin-top:20px;">
+      <div class="section-label" style="color:var(--fg);">Type scale</div>
+      <div style="margin-top:16px; display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; align-items:baseline; gap:20px; padding:12px 0; border-bottom:1px solid var(--line);">
+          <div style="width:100px;" class="meta">Display XL</div>
+          <div style="font-family:var(--display); font-size:96px; line-height:1; letter-spacing:-0.04em;">Crowd</div>
+          <div style="margin-left:auto;" class="meta">96 / 0.9 / –4%</div>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:20px; padding:12px 0; border-bottom:1px solid var(--line);">
+          <div style="width:100px;" class="meta">Display L</div>
+          <div style="font-family:var(--display); font-size:64px; line-height:1; letter-spacing:-0.035em;">Crowd</div>
+          <div style="margin-left:auto;" class="meta">64 / 0.95 / –3.5%</div>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:20px; padding:12px 0; border-bottom:1px solid var(--line);">
+          <div style="width:100px;" class="meta">Title</div>
+          <div style="font-weight:700; font-size:28px;">Start Light Show</div>
+          <div style="margin-left:auto;" class="meta">28 / 1.15 / 700</div>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:20px; padding:12px 0; border-bottom:1px solid var(--line);">
+          <div style="width:100px;" class="meta">Subtitle</div>
+          <div style="font-weight:600; font-size:18px;">Turn music into color</div>
+          <div style="margin-left:auto;" class="meta">18 / 1.3 / 600</div>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:20px; padding:12px 0; border-bottom:1px solid var(--line);">
+          <div style="width:100px;" class="meta">Body</div>
+          <div style="font-size:15px;">Up to 100 phones sync to one sound.</div>
+          <div style="margin-left:auto;" class="meta">15 / 1.5 / 400</div>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:20px; padding:12px 0;">
+          <div style="width:100px;" class="meta">Caption</div>
+          <div style="font-family:var(--mono); font-size:11px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted);">● WORKS OFFLINE</div>
+          <div style="margin-left:auto;" class="meta">11 / 1.4 / 0.12em</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 04 SPACING & SHAPES -->
+  <section class="section">
+    <div class="section-label">04 — Shape & space</div>
+    <h2 class="section-title">Soft corners. Generous air.</h2>
+    <p class="section-sub">Crowd ni oster UI. Radius je mehak, a ne zaobljen do absurda. Razmiki so velikodušni — razsvetljenje potrebuje prostor za dihanje.</p>
+
+    <div class="grid" style="grid-template-columns: repeat(4, 1fr); margin-top:40px;">
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div style="background:var(--accent); height:110px; border-radius:8px; margin:20px;"></div>
+        <div style="padding:0 20px 20px;">
+          <div class="section-label">8px · Small</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Chips, toggles, small buttons</div>
+        </div>
+      </div>
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div style="background:var(--accent); height:110px; border-radius:12px; margin:20px;"></div>
+        <div style="padding:0 20px 20px;">
+          <div class="section-label">12px · Medium</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Input fields, list rows</div>
+        </div>
+      </div>
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div style="background:var(--accent); height:110px; border-radius:16px; margin:20px;"></div>
+        <div style="padding:0 20px 20px;">
+          <div class="section-label">16px · Default</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Cards, modals, content surfaces</div>
+        </div>
+      </div>
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div style="background:var(--accent); height:110px; border-radius:999px; margin:20px;"></div>
+        <div style="padding:0 20px 20px;">
+          <div class="section-label">Pill</div>
+          <div style="font-size:13px; color:var(--muted); margin-top:4px;">Primary buttons, badges</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px;">
+      <div class="section-label" style="color:var(--fg);">Spacing scale</div>
+      <div style="margin-top:16px; display:flex; align-items:flex-end; gap:12px;">
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:4px; height:4px; background:var(--accent);"></div><span class="meta">4</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:8px; height:8px; background:var(--accent);"></div><span class="meta">8</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:12px; height:12px; background:var(--accent);"></div><span class="meta">12</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:16px; height:16px; background:var(--accent);"></div><span class="meta">16</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:24px; height:24px; background:var(--accent);"></div><span class="meta">24</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:32px; height:32px; background:var(--accent);"></div><span class="meta">32</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:48px; height:48px; background:var(--accent);"></div><span class="meta">48</span></div>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px;"><div style="width:64px; height:64px; background:var(--accent);"></div><span class="meta">64</span></div>
+      </div>
+      <div style="font-size:13px; color:var(--muted); margin-top:16px; line-height:1.5;">Base 4. Uporabljaj natanko te vrednosti — nič 10, 14, 22.</div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 05 IN CONTEXT -->
+  <section class="section">
+    <div class="section-label">05 — In context</div>
+    <h2 class="section-title">App + social.<br/>Same grammar.</h2>
+    <p class="section-sub">Isti teal. Isti wordmark. Isti ritem. Uporabnik, ki vidi tvoj Instagram post, takoj prepozna app ekran.</p>
+
+    <div class="grid" style="grid-template-columns: 1fr 1fr; margin-top:40px; gap:24px;">
+
+      <!-- App mock -->
+      <div style="background: var(--bg); border-radius:20px; padding:40px; display:flex; justify-content:center;">
+        <div style="width:260px; height:540px; background:#0a0a0f; border-radius:32px; padding:8px; box-shadow: 0 20px 60px rgba(0,0,0,0.15);">
+          <div style="width:100%; height:100%; background:var(--bg); border-radius:26px; padding:20px; position:relative; overflow:hidden; font-family:var(--body);">
+            <div style="font-family:var(--mono); font-size:10px; display:flex; justify-content:space-between; color:var(--muted);"><span>10:07</span><span>●●●</span></div>
+            <div style="text-align:center; margin-top:56px;">
+              <div style="font-family:var(--display); font-size:56px; letter-spacing:-0.05em; color:var(--accent); line-height:0.9;">Crowd</div>
+              <div style="font-size:13px; margin-top:8px; color:var(--fg);">Turn your phone into a <span style="color:var(--accent);">light show</span></div>
+            </div>
+            <div style="position:absolute; bottom:20px; left:20px; right:20px;">
+              <div style="border-radius:16px; padding:16px; min-height:140px; background: linear-gradient(135deg, #0f7c85 0%, #2ba5af 100%); color:#fff; display:flex; flex-direction:column; justify-content:flex-end;">
+                <div style="font-family:var(--display); font-size:18px; letter-spacing:-0.02em;">Start Light Show</div>
+                <div style="font-size:11px; opacity:0.85; margin-top:2px;">Turn music into color</div>
+              </div>
+              <div style="margin-top:8px; padding:12px; border-radius:12px; border:1px solid var(--line); display:flex; align-items:center; gap:10px;">
+                <div style="width:32px; height:32px; border-radius:8px; background: var(--accent-soft);"></div>
+                <div style="flex:1;">
+                  <div style="font-size:13px; font-weight:700;">Join Group</div>
+                  <div style="font-size:10px; color:var(--muted);">Join a friend's show</div>
+                </div>
+                <div style="font-size:14px; color:var(--muted);">›</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- IG mock -->
+      <div style="background: var(--bg); border-radius:20px; padding:40px; display:flex; justify-content:center; align-items:center;">
+        <div style="width:340px; aspect-ratio:1; background: var(--bg); border-radius:16px; position:relative; overflow:hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.08); padding:28px; display:flex; flex-direction:column; justify-content:flex-end;">
+          <!-- Aurora blob -->
+          <div style="position:absolute; top:-50px; right:-50px; width:240px; height:240px; border-radius:50%; background: conic-gradient(from 60deg, #0f7c85, #b5d9dc, #ffc47a, #0f7c85); filter: blur(30px); opacity:0.55;"></div>
+          <div style="position:absolute; inset:0; background: radial-gradient(ellipse at top right, transparent 30%, var(--bg) 75%);"></div>
+          <div style="position:relative;">
+            <div style="font-family:var(--mono); font-size:10px; color:var(--muted); letter-spacing:0.12em;">@CROWD.APP</div>
+            <div style="font-family:var(--display); font-size:72px; line-height:0.88; letter-spacing:-0.05em; margin-top:14px; color:var(--fg);">Crowd</div>
+            <div style="margin-top:10px; font-size:15px; line-height:1.25; max-width:250px;">
+              Turn your phone into a <span style="color:var(--accent); font-weight:700;">light show</span>.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:24px; display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+      <div class="dodont yes">
+        <div class="dodont-head"><span class="dot"></span>Do</div>
+        <div style="font-size:14px; margin-top:10px; line-height:1.5;">Držati wordmark + teal skozi vse kanale. Aurora gradient samo kot "live" namig.</div>
+      </div>
+      <div class="dodont no">
+        <div class="dodont-head"><span class="dot"></span>Don't</div>
+        <div style="font-size:14px; margin-top:10px; line-height:1.5;">Ne zamenjuj barvne identitete per platform. Crowd je teal na Instagramu, na App Store, v emailih.</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 06 SUMMARY -->
+  <section class="section">
+    <div class="section-label">06 — Cheat sheet</div>
+    <h2 class="section-title">The one-pager.</h2>
+    <div class="card" style="margin-top:32px; padding:40px;">
+      <div class="grid" style="grid-template-columns: repeat(3, 1fr); gap:32px;">
+        <div>
+          <div class="section-label" style="color:var(--fg);">Colors</div>
+          <div style="margin-top:12px; display:flex; flex-direction:column; gap:8px; font-family:var(--mono); font-size:12px;">
+            <div style="display:flex; align-items:center; gap:10px;"><div style="width:18px; height:18px; background:var(--accent); border-radius:4px;"></div>Primary · #0F7C85</div>
+            <div style="display:flex; align-items:center; gap:10px;"><div style="width:18px; height:18px; background:var(--accent-deep); border-radius:4px;"></div>Deep · #0A5D66</div>
+            <div style="display:flex; align-items:center; gap:10px;"><div style="width:18px; height:18px; background:var(--bg); border:1px solid var(--line); border-radius:4px;"></div>Cream · #F2EDE3</div>
+            <div style="display:flex; align-items:center; gap:10px;"><div style="width:18px; height:18px; background:var(--fg); border-radius:4px;"></div>Ink · #0A2A2E</div>
+            <div style="display:flex; align-items:center; gap:10px;"><div style="width:18px; height:18px; background:var(--accent-soft); border-radius:4px;"></div>Mist · #B5D9DC</div>
+          </div>
+        </div>
+        <div>
+          <div class="section-label" style="color:var(--fg);">Type</div>
+          <div style="margin-top:12px; font-family:var(--mono); font-size:12px; display:flex; flex-direction:column; gap:10px;">
+            <div>Display — Archivo Black</div>
+            <div>Body — Geist 400/500/700</div>
+            <div>Mono — JetBrains Mono</div>
+            <div style="margin-top:6px; color:var(--muted);">Tracking: –4% display · 0 body · +0.12em mono caps</div>
+          </div>
+        </div>
+        <div>
+          <div class="section-label" style="color:var(--fg);">Geometry</div>
+          <div style="margin-top:12px; font-family:var(--mono); font-size:12px; display:flex; flex-direction:column; gap:10px;">
+            <div>Radius — 8 / 12 / 16 / pill</div>
+            <div>Spacing — 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64</div>
+            <div>Shadow — 0 8px 24px rgba(0,0,0,.08)</div>
+            <div style="margin-top:6px; color:var(--muted);">Nikoli: hard shadows, thick borders, ornaments</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:32px; text-align:center; padding:40px; font-family:var(--display); font-size:48px; letter-spacing:-0.03em; color:var(--accent); line-height:1;">
+      Crowd.
+    </div>
+    <div style="text-align:center; font-family:var(--mono); font-size:11px; color:var(--muted); letter-spacing:0.15em;">
+      BRAND FOUNDATIONS · v1 · APRIL 2026
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

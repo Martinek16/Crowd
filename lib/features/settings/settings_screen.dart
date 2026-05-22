@@ -3,7 +3,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
+import '../../core/permissions_service.dart';
+import 'package:pretty_qr_code/pretty_qr_code.dart';
+import 'package:screen_brightness/screen_brightness.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
@@ -14,7 +18,6 @@ import '../../common/color_palettes.dart';
 import '../visualizer/visualizer_screen.dart';
 import '../group_mode/group_state.dart';
 import '../group_mode/group_session.dart';
-import '../group_mode/group_permissions.dart';
 import 'group_settings_screen.dart';
 import '../../core/analytics.dart';
 
@@ -34,8 +37,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isStarting = false;
   bool _visible = false;
   final ScrollController _scrollController = ScrollController();
-  // Fresh code generated every time Settings opens.
+  // Session-stable event code. Persisted in SharedPreferences for 4 hours so
+  // the code stays consistent even if the user backs out and reopens settings.
   String? _sessionEventCode;
+
+  static const _codeKey = 'session_event_code';
+  static const _codeAgeKey = 'session_event_code_age';
+  static const Duration _codeTtl = Duration(hours: 4);
 
   static String _generateSessionCode() {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -48,8 +56,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    // Always generate synchronously — never null when configure row is tapped.
+    // Generate synchronously as fallback, then replace with persisted code async.
     _sessionEventCode = _generateSessionCode();
+    _loadOrCreateSessionCode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _visible = true);
       if (!widget.returnToVisualizer) {
@@ -59,10 +68,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
   }
 
+  /// Load a persisted session code if it's still within TTL, otherwise
+  /// save the freshly generated one for future opens this session.
+  Future<void> _loadOrCreateSessionCode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final age = prefs.getInt(_codeAgeKey) ?? 0;
+      final codeAge = Duration(milliseconds: DateTime.now().millisecondsSinceEpoch - age);
+      final saved = prefs.getString(_codeKey);
+      if (saved != null && saved.length == 6 && codeAge < _codeTtl) {
+        if (mounted) setState(() => _sessionEventCode = saved);
+      } else {
+        // Current code is fresh — persist it
+        await prefs.setString(_codeKey, _sessionEventCode!);
+        await prefs.setInt(_codeAgeKey, DateTime.now().millisecondsSinceEpoch);
+      }
+    } catch (_) {
+      // SharedPreferences unavailable — use in-memory generated code
+    }
+  }
+
+  /// Generate a brand-new code and overwrite the cache.
+  /// Called every time group mode is turned ON so guests always get a fresh code.
+  Future<void> _refreshSessionCode() async {
+    final fresh = _generateSessionCode();
+    if (mounted) setState(() => _sessionEventCode = fresh);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_codeKey, fresh);
+      await prefs.setInt(_codeAgeKey, DateTime.now().millisecondsSinceEpoch);
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _scrollController.dispose();
-    // _sessionEventCode is instance var — disposed automatically
     super.dispose();
   }
 
@@ -133,9 +173,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                           // --- Color Palette ---
                           _buildPaletteSection(settings, colorScheme),
-
-                          // --- Auto Brightness ---
-                          _buildAutoBrightnessToggle(settings),
 
                           // --- Group Mode ---
                           _buildGroupModeSection(appState, colorScheme),
@@ -230,7 +267,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             style: TextStyle(
               fontSize: context.sp(15),
               fontWeight: FontWeight.w600,
-              color: AppColors.textSection,
+              color: AppColors.textBody,
             ),
           ),
         ),
@@ -274,7 +311,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   final c2 = settings.customColor2 ?? const Color(0xFFFFFFFF);
                   final c3 = settings.customColor3 ?? const Color(0xFFFFFFFF);
                   return _PaletteCard(
-                    colors: [c1, c2, c3],
+                    colors: [c1, c2],
                     isSelected: isSelected,
                     accentColor: colorScheme.primary,
                     isCustom: true,
@@ -331,7 +368,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           style: TextStyle(
             fontSize: context.sp(15),
             fontWeight: FontWeight.w600,
-            color: AppColors.textSection,
+            color: AppColors.textBody,
           ),
         ),
         const SizedBox(height: 6),
@@ -366,21 +403,160 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Group Mode Section
   // ---------------------------------------------------------------------------
   String _groupSubtitle(bool enabled, GroupState groupState) {
-    if (!enabled) return 'Let others join your light show';
-    final startedAt = groupState.hostingStartedAt;
-    if (startedAt == null ||
-        DateTime.now().difference(startedAt).inSeconds < 5) {
+    if (!enabled) return '';
+    if (groupState.hostingStartedAt == null ||
+        groupState.status != GroupConnectionStatus.connected ||
+        groupState.session == null) {
       return 'Starting…';
     }
-    final guests = groupState.memberCount > 0 ? groupState.memberCount - 1 : 0;
-    return guests == 0 ? 'Online · waiting for guests' : 'Online · $guests connected';
+    return 'Online';
+  }
+
+  Future<void> _showJoinQrSheet(String? eventName) async {
+    final code = _sessionEventCode;
+    if (code == null) return;
+    final url = 'https://crowdapp.live/join/$code';
+    final subject = eventName?.isNotEmpty == true ? eventName! : 'Crowd light show';
+
+    try { await ScreenBrightness().setApplicationScreenBrightness(1.0); } catch (_) {}
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final bottomPadding = MediaQuery.of(ctx).padding.bottom;
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottomPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                margin: const EdgeInsets.only(top: 12),
+                width: 36, height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Invite guests',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subject,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                      iconSize: 20,
+                      color: AppColors.textHint,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              GestureDetector(
+                onTap: () {
+                  Navigator.pop(ctx);
+                  SharePlus.instance.share(ShareParams(
+                    text: 'Join my Crowd light show!\n$url',
+                    subject: subject,
+                  ));
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.07),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: SizedBox(
+                    width: 280, height: 280,
+                    child: PrettyQrView.data(
+                      data: url,
+                      errorCorrectLevel: QrErrorCorrectLevel.H,
+                      decoration: const PrettyQrDecoration(
+                        shape: PrettyQrSmoothSymbol(
+                          color: AppColors.brand,
+                          roundFactor: 0.5,
+                        ),
+                        image: PrettyQrDecorationImage(
+                          image: AssetImage(
+                            'assets/icons/transparent/android_launcher_round_96x96.png',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Clipboard.setData(ClipboardData(text: code));
+                },
+                child: Text(
+                  code,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 2.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 28),
+            ],
+          ),
+        );
+      },
+    );
+
+    try { await ScreenBrightness().resetApplicationScreenBrightness(); } catch (_) {}
   }
 
   Widget _buildGroupModeSection(AppStateData appState, ColorScheme colorScheme) {
     final groupState = ref.watch(groupControllerProvider);
     final isOnline = appState.groupEnabled &&
         groupState.hostingStartedAt != null &&
-        DateTime.now().difference(groupState.hostingStartedAt!).inSeconds >= 5;
+        groupState.status == GroupConnectionStatus.connected &&
+        groupState.session != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,7 +567,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           style: TextStyle(
             fontSize: context.sp(15),
             fontWeight: FontWeight.w600,
-            color: AppColors.textSection,
+            color: AppColors.textBody,
           ),
         ),
         const SizedBox(height: 6),
@@ -415,7 +591,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Icon(
                       Icons.group_rounded,
                       size: context.dp(22),
-                      color: const Color(0xFF1FA2AD),
+                      color: AppColors.brand,
                     ),
                     SizedBox(width: context.dp(12)),
                     Expanded(
@@ -428,48 +604,155 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             style: TextStyle(
                               fontSize: context.sp(13),
                               fontWeight: FontWeight.w600,
-                              color: AppColors.textSection,
+                              color: AppColors.textBody,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _groupSubtitle(appState.groupEnabled, groupState),
-                            style: TextStyle(
-                              fontSize: context.sp(11),
-                              color: isOnline
-                                  ? const Color(0xFF2EAD6E)
-                                  : AppColors.textSubtle,
-                              fontWeight: isOnline
-                                  ? FontWeight.w500
-                                  : FontWeight.w400,
+                          if (appState.groupEnabled && groupState.session != null) ...[
+                            const SizedBox(height: 1),
+                            Text(
+                              groupState.session!.eventName,
+                              style: TextStyle(
+                                fontSize: context.sp(11),
+                                fontWeight: FontWeight.w400,
+                                color: AppColors.textSecondary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
-                    Transform.scale(
-                      scale: 0.80,
-                      alignment: Alignment.centerRight,
-                      child: Switch.adaptive(
-                        value: appState.groupEnabled,
-                        activeTrackColor: AppColors.switchActive,
-                        onChanged: (v) {
-                          final notifier = ref.read(appStateProvider.notifier);
-                          notifier.setGroupEnabled(v);
-                          if (v) {
-                            notifier.setGroupRole(VisualizerRole.host);
-                            _autoStartHosting();
-                          } else {
-                            _stopHosting();
-                          }
-                        },
-                      ),
+                    Switch.adaptive(
+                      value: appState.groupEnabled,
+                      activeTrackColor: AppColors.switchActive,
+                      onChanged: (v) {
+                        final notifier = ref.read(appStateProvider.notifier);
+                        notifier.setGroupEnabled(v);
+                        if (v) {
+                          notifier.setGroupRole(VisualizerRole.host);
+                          _refreshSessionCode();
+                          _autoStartHosting();
+                        } else {
+                          _stopHosting();
+                        }
+                      },
                     ),
                   ],
                 ),
               ),
-              // Configure row — visible only when ON
+              // Event code — visible only when ON
               if (appState.groupEnabled) ...[
+                const Divider(height: 1, color: Colors.black12),
+                InkWell(
+                  onTap: () => _showJoinQrSheet(
+                    ref.read(groupControllerProvider).session?.eventName,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      context.dp(14), context.dp(14),
+                      context.dp(14), context.dp(12),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // Code block — left aligned
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Join code',
+                              style: TextStyle(
+                                fontSize: context.sp(11),
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textSecondary,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                            SizedBox(height: context.dp(4)),
+                            Text(
+                              _sessionEventCode ?? '------',
+                              style: TextStyle(
+                                fontSize: context.sp(28),
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textBody,
+                                letterSpacing: 4,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Spacer(),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Status
+                            if (_groupSubtitle(appState.groupEnabled, groupState).isNotEmpty)
+                              Text(
+                                _groupSubtitle(appState.groupEnabled, groupState).toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: context.sp(13),
+                                  fontWeight: FontWeight.w800,
+                                  color: isOnline
+                                      ? AppColors.switchActive
+                                      : AppColors.textHint,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            SizedBox(height: context.dp(3)),
+                            // 👥 current/max
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.people_alt_rounded,
+                                  size: context.dp(18),
+                                  color: isOnline ? AppColors.switchActive : AppColors.textHint,
+                                ),
+                                SizedBox(width: context.dp(5)),
+                                Text(
+                                  () {
+                                    final current = isOnline
+                                        ? (groupState.memberCount - 1).clamp(0, 999)
+                                        : 0;
+                                    final max = groupState.session?.maxGuests;
+                                    return max != null ? '$current/$max' : '$current';
+                                  }(),
+                                  style: TextStyle(
+                                    fontSize: context.sp(15),
+                                    fontWeight: FontWeight.w700,
+                                    color: isOnline ? AppColors.switchActive : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            // 🔒 PIN — only when locked
+                            if (groupState.session?.isLocked == true) ...[
+                              SizedBox(height: context.dp(3)),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.lock_rounded, size: context.dp(10), color: AppColors.textHint),
+                                  SizedBox(width: context.dp(3)),
+                                  Text(
+                                    '••••',
+                                    style: TextStyle(
+                                      fontSize: context.sp(11),
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.textSecondary,
+                                      letterSpacing: 1.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Configure link at bottom
                 const Divider(height: 1, color: Colors.black12),
                 InkWell(
                   onTap: () {
@@ -487,23 +770,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: context.dp(14),
-                      vertical: context.dp(10),
+                      vertical: context.dp(15),
                     ),
                     child: Row(
                       children: [
                         SizedBox(width: context.dp(30)),
                         Expanded(
                           child: Text(
-                            'Configure name, code and guest settings',
+                            'Configure name and guest settings',
                             style: TextStyle(
-                              fontSize: context.sp(11),
-                              color: AppColors.textSubtle,
+                              fontSize: context.sp(14),
+                              color: AppColors.textSecondary,
                             ),
                           ),
                         ),
                         Icon(
                           Icons.chevron_right_rounded,
-                          size: context.dp(16),
+                          size: context.dp(20),
                           color: AppColors.textHint,
                         ),
                       ],
@@ -521,84 +804,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // ---------------------------------------------------------------------------
   // Auto Brightness Toggle
   // ---------------------------------------------------------------------------
-  Widget _buildAutoBrightnessToggle(VisualizerSettings settings) {
-    final isFlash = settings.style == EffectStyle.flash;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 24),
-        Opacity(
-          opacity: isFlash ? 0.6 : 1.0,
-          child: Text(
-            'Brightness',
-            style: TextStyle(
-              fontSize: context.sp(15),
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSection,
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        IgnorePointer(
-          ignoring: isFlash,
-          child: Opacity(
-            opacity: isFlash ? 0.45 : 1.0,
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: context.dp(14), vertical: context.dp(12)),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.brightness_6_rounded, size: context.dp(22), color: const Color(0xFF1FA2AD)),
-                  SizedBox(width: context.dp(12)),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Auto brightness',
-                          style: TextStyle(
-                            fontSize: context.sp(13),
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSection,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isFlash ? 'Not available in Flash mode' : 'Screen follows the music',
-                          style: TextStyle(
-                            fontSize: context.sp(11),
-                            color: AppColors.textSubtle,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Transform.scale(
-                    scale: 0.80,
-                    alignment: Alignment.centerRight,
-                    child: Switch.adaptive(
-                      value: settings.autoBrightness,
-                      activeTrackColor: AppColors.switchActive,
-                      onChanged: (v) {
-                        HapticFeedback.selectionClick();
-                        ref.read(appStateProvider.notifier).setAutoBrightness(v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 
   String _bottomButtonLabel(bool returnToVisualizer, AppStateData appState) {
     if (returnToVisualizer) return 'Apply';
@@ -619,7 +824,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (groupState.hostingStartedAt != null) return;
 
     // Request permissions
-    await requestGroupPermissions();
+    await PermissionsService.ensureGroup();
     final micGranted = await _requestMicPermission();
     if (!micGranted || !mounted) return;
 
@@ -697,25 +902,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     unawaited(Navigator.push(context, appRoute(VisualizerScreen(role: role))));
   }
 
-  Future<bool> _requestMicPermission() async {
-    // Permission was already requested at startup — just check status, never prompt again.
-    final status = await Permission.microphone.status;
-    if (status.isGranted) return true;
-
-    if (!mounted) return false;
-
-    // Rare edge-case: revoked after startup. Send user to settings.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Microphone access required'),
-        action: SnackBarAction(
-          label: 'Settings',
-          onPressed: openAppSettings,
-        ),
-      ),
-    );
-    return false;
-  }
+  Future<bool> _requestMicPermission() =>
+      PermissionsService.ensureMic(context: mounted ? context : null);
 }
 
 // =============================================================================
@@ -775,6 +963,9 @@ class _PaletteCardState extends State<_PaletteCard> {
             child: Stack(
               fit: StackFit.expand,
               children: [
+                // Black background — matches the visualizer's dark canvas so the
+                // preview colors appear exactly as they will during the show.
+                const ColoredBox(color: Colors.black),
                 // Equal-width solid stripes — one per palette color
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -782,19 +973,19 @@ class _PaletteCardState extends State<_PaletteCard> {
                       .map((c) => Expanded(child: ColoredBox(color: c)))
                       .toList(),
                 ),
-                // Edit icon overlay for custom palette
+                // Edit icon — centered, white bg + dark icon (distinct from checkmark)
                 if (widget.isCustom)
                   Center(
                     child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: const BoxDecoration(
-                        color: Color(0x99000000),
-                        shape: BoxShape.circle,
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Icon(
                         Icons.edit_rounded,
-                        size: 14,
-                        color: Colors.white,
+                        size: 18,
+                        color: AppColors.textPrimary,
                       ),
                     ),
                   ),
@@ -870,7 +1061,7 @@ class _EffectCardState extends State<_EffectCard> {
             gradient: const LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [Color(0xFF004d40), Color(0xFF00897b), Color(0xFF26a69a)],
+              colors: [AppColors.brandDeep, AppColors.brand, AppColors.brandMid],
             ),
             borderRadius: BorderRadius.circular(8),
           ),
@@ -878,7 +1069,7 @@ class _EffectCardState extends State<_EffectCard> {
       case EffectStyle.pulse:
         return Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF004d40).withValues(alpha: 0.3),
+            color: AppColors.brandDeep.withValues(alpha: 0.3),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Center(
@@ -889,21 +1080,21 @@ class _EffectCardState extends State<_EffectCard> {
                   width: 50, height: 50,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFF00897b).withValues(alpha: 0.3),
+                    color: AppColors.brand.withValues(alpha: 0.3),
                   ),
                 ),
                 Container(
                   width: 34, height: 34,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFF00897b).withValues(alpha: 0.6),
+                    color: AppColors.brand.withValues(alpha: 0.6),
                   ),
                 ),
                 Container(
                   width: 18, height: 18,
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Color(0xFF26a69a),
+                    color: AppColors.brandMid,
                   ),
                 ),
               ],
@@ -918,16 +1109,16 @@ class _EffectCardState extends State<_EffectCard> {
               Expanded(
                 child: Container(
                   decoration: const BoxDecoration(
-                    color: Color(0xFF80cbc4),
+                    color: AppColors.brandLight,
                     borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
                   ),
                 ),
               ),
-              Expanded(child: Container(color: const Color(0xFF26a69a))),
+              Expanded(child: Container(color: const Color(0xFF62AAAF))),
               Expanded(
                 child: Container(
                   decoration: const BoxDecoration(
-                    color: Color(0xFF00897b),
+                    color: AppColors.brand,
                     borderRadius: BorderRadius.vertical(bottom: Radius.circular(8)),
                   ),
                 ),
@@ -938,11 +1129,11 @@ class _EffectCardState extends State<_EffectCard> {
       case EffectStyle.flash:
         return Container(
           decoration: BoxDecoration(
-            color: const Color(0xFFF5F2ED),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(8),
           ),
           child: const Center(
-            child: Icon(Icons.flash_on_rounded, size: 40, color: Color(0xFF00897b)),
+            child: Icon(Icons.flash_on_rounded, size: 40, color: AppColors.brand),
           ),
         );
     }
@@ -991,7 +1182,7 @@ class _EffectCardState extends State<_EffectCard> {
                 style: TextStyle(
                   fontSize: context.sp(13),
                   fontWeight: widget.isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: widget.isSelected ? widget.accentColor : const Color(0xFF2d2d2d),
+                  color: widget.isSelected ? widget.accentColor : AppColors.textBody,
                 ),
               ),
               SizedBox(height: context.dp(8)),
@@ -1031,10 +1222,10 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
   int _editingIndex = 0;
 
   static const List<Color> _presets = [
-    Color(0xFFFFFFFF), Color(0xFF1A1A1A), Color(0xFFC41E3A), Color(0xFFFF6F61),
-    Color(0xFFE8B4B8), Color(0xFFD4AF37), Color(0xFF9CAF88), Color(0xFF008080),
-    Color(0xFF00E5FF), Color(0xFF1B3A5C), Color(0xFF5B2C6F), Color(0xFFFF4081),
-    Color(0xFFFF9800), Color(0xFFFFEB3B), Color(0xFF4CAF50), Color(0xFF2196F3),
+    Color(0xFFFFFFFF), Color(0xFF111111), Color(0xFFFF1E1E), Color(0xFFFF6200),
+    Color(0xFFFF9100), Color(0xFFFFD600), Color(0xFFCCFF00), Color(0xFF00E676),
+    Color(0xFF00BFFF), Color(0xFF2244E8), Color(0xFF9B59FF), Color(0xFFCC00FF),
+    Color(0xFFFF2D78), Color(0xFFF0478A), Color(0xFF00C896), Color(0xFF3B6FF0),
   ];
 
   @override
@@ -1094,19 +1285,17 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
               style: TextStyle(
                 fontSize: context.sp(17),
                 fontWeight: FontWeight.w700,
-                color: AppColors.textSection,
+                color: AppColors.textBody,
               ),
             ),
             const SizedBox(height: 14),
 
-            // Three color slot cards
+            // Two color slot cards
             Row(
               children: [
                 _buildColorCard(0, _color1, 'Color 1', accent),
                 const SizedBox(width: 8),
                 _buildColorCard(1, _color2, 'Color 2', accent),
-                const SizedBox(width: 8),
-                _buildColorCard(2, _color3, 'Accent', accent),
               ],
             ),
             const SizedBox(height: 14),
@@ -1125,7 +1314,6 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
                 return GestureDetector(
                   onTap: () {
                     _setActiveColor(color);
-                    if (_editingIndex < 2) setState(() => _editingIndex += 1);
                   },
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 100),
@@ -1150,10 +1338,7 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
             // Hue bar for fine-tuning
             _HueBar(
               selectedColor: _activeColor,
-              onColorSelected: (color) {
-                _setActiveColor(color);
-                if (_editingIndex < 2) setState(() => _editingIndex += 1);
-              },
+              onColorSelected: _setActiveColor,
             ),
             const SizedBox(height: 16),
 
@@ -1197,7 +1382,7 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
               style: TextStyle(
                 fontSize: context.sp(12),
                 fontWeight: FontWeight.w600,
-                color: color.computeLuminance() > 0.5 ? Colors.black54 : Colors.white70,
+                color: color.computeLuminance() > 0.35 ? Colors.black : Colors.white,
               ),
             ),
           ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/models.dart';
 import '../../common/responsive.dart';
@@ -26,7 +27,7 @@ class VisualizerMenuModal extends StatelessWidget {
       context: context,
       useSafeArea: true,
       isScrollControlled: false,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: const Color(0xFFF2EDE3),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -47,8 +48,7 @@ class VisualizerMenuModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const titleColor = Color(0xFF121717);
-    final colorScheme = Theme.of(context).colorScheme;
+    const titleColor = AppColors.textPrimary;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     return Container(
@@ -84,7 +84,7 @@ class VisualizerMenuModal extends StatelessWidget {
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: context.dp(10), vertical: context.dp(4)),
                     decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.1),
+                      color: AppColors.brand.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
@@ -92,7 +92,7 @@ class VisualizerMenuModal extends StatelessWidget {
                       style: TextStyle(
                         fontSize: context.sp(11),
                         fontWeight: FontWeight.w700,
-                        color: colorScheme.primary,
+                        color: AppColors.brand,
                         letterSpacing: 0.6,
                       ),
                     ),
@@ -139,8 +139,8 @@ class VisualizerMenuModal extends StatelessWidget {
                       },
                       style: OutlinedButton.styleFrom(
                         minimumSize: Size(0, context.dp(54)),
-                        side: BorderSide(
-                          color: colorScheme.primary,
+                        side: const BorderSide(
+                          color: AppColors.brand,
                           width: 1.5,
                         ),
                         shape: RoundedRectangleBorder(
@@ -150,7 +150,7 @@ class VisualizerMenuModal extends StatelessWidget {
                       child: Text(
                         'Group Setup',
                         style: TextStyle(
-                          color: colorScheme.primary,
+                          color: AppColors.brand,
                           fontSize: context.sp(16),
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.4,
@@ -170,7 +170,7 @@ class VisualizerMenuModal extends StatelessWidget {
                     },
                     style: TextButton.styleFrom(
                       minimumSize: Size(0, context.dp(50)),
-                      foregroundColor: const Color(0xFF8a8a8a),
+                      foregroundColor: AppColors.textSecondary,
                     ),
                     child: Text(
                       'Exit',

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
@@ -8,33 +10,56 @@ import 'app/di.dart' show sharedPreferencesProvider, analyticsOptInProvider;
 import 'core/logger.dart';
 import 'core/analytics.dart';
 import 'core/app_info.dart';
+import 'core/beta_telemetry_service.dart';
+import 'core/device_param_store.dart';
+import 'core/dsp_learner.dart';
 import 'core/supabase_service.dart';
 import 'features/settings/group_settings_screen.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+// Re-entrancy guard at file scope so all three error handlers (Flutter,
+// platform, and the runZonedGuarded handler below) share the same flag.
+bool _reportingError = false;
 
-  // Re-entrancy guard: prevents Analytics.appCrashed() from recursively
-  // triggering itself if PostHog throws synchronously inside an error handler.
-  var reportingError = false;
+void _reportCrash(String screen, Object error, StackTrace? stack) {
+  if (_reportingError) return;
+  _reportingError = true;
+  try {
+    final errorMsg = error.toString();
+    Analytics.appCrashed(screen: screen, errorMessage: errorMsg);
+    SupabaseService.sendCrashReport(
+      screen: screen,
+      error: errorMsg,
+      stackTrace: stack?.toString() ?? '',
+      appVersion: AppInfo.version,
+      sessionId: Analytics.currentSessionId,
+    );
+  } finally {
+    _reportingError = false;
+  }
+}
+
+void main() {
+  // runZonedGuarded catches async errors that escape Flutter's own zone
+  // (e.g. an uncaught Future.error inside a callback). FlutterError.onError
+  // and PlatformDispatcher.onError below cover synchronous + framework errors.
+  runZonedGuarded<Future<void>>(_bootstrap, (error, stack) {
+    _reportCrash('zone', error, stack);
+    if (kDebugMode) {
+      AppLogger.e('Zone', 'Uncaught async error: $error', error, stack);
+    }
+  });
+}
+
+Future<void> _bootstrap() async {
+  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  // Keep native splash visible until startup work completes
+  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
   // Enable comprehensive error handling BEFORE anything else
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
-    if (!reportingError) {
-      reportingError = true;
-      final screen = details.context?.toDescription() ?? 'flutter';
-      final errorMsg = details.exception.toString();
-      Analytics.appCrashed(screen: screen, errorMessage: errorMsg);
-      SupabaseService.sendCrashReport(
-        screen: screen,
-        error: errorMsg,
-        stackTrace: details.stack?.toString() ?? '',
-        appVersion: AppInfo.version,
-        sessionId: Analytics.currentSessionId,
-      );
-      reportingError = false;
-    }
+    final screen = details.context?.toDescription() ?? 'flutter';
+    _reportCrash(screen, details.exception, details.stack);
     if (kDebugMode) {
       AppLogger.e('Flutter', 'Error: ${details.exception}', details.exception, details.stack);
     }
@@ -71,24 +96,18 @@ Future<void> main() async {
 
   // Handle platform errors
   PlatformDispatcher.instance.onError = (error, stack) {
-    if (!reportingError) {
-      reportingError = true;
-      final errorMsg = error.toString();
-      Analytics.appCrashed(screen: 'platform', errorMessage: errorMsg);
-      SupabaseService.sendCrashReport(
-        screen: 'platform',
-        error: errorMsg,
-        stackTrace: stack.toString(),
-        appVersion: AppInfo.version,
-        sessionId: Analytics.currentSessionId,
-      );
-      reportingError = false;
-    }
+    _reportCrash('platform', error, stack);
     if (kDebugMode) {
       AppLogger.e('Platform', 'Error: $error', error, stack);
     }
     return true;
   };
+
+  // Lock portrait before runApp so the splash never rotates
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
 
   // Load app version info (used in analytics and UI)
   await AppInfo.init();
@@ -96,12 +115,34 @@ Future<void> main() async {
   // Initialize SharedPreferences before app starts
   final prefs = await SharedPreferences.getInstance();
 
+  // DEBUG ONLY: reset first-launch flags so onboarding/beta prompt always show
+  if (kDebugMode) {
+    // await prefs.remove('onboarding_done');  // disabled: don't re-show onboarding every launch
+    // await prefs.remove('demo_prompt_done'); // disabled: don't re-show beta prompt every launch
+    await prefs.remove('analytics_first_open_done');
+  }
+
+  // Load per-device learned DSP overrides and register the post-session
+  // learner. Must run before the first visualizer session so overrides are
+  // already applied when native audio starts.
+  await DeviceParamStore.load();
+  BetaTelemetryService.onSessionEnd = DspLearner.consume;
+
   // Initialize Supabase (crash reports, feedback, remote config, beta testers)
   await SupabaseService.init();
+  AppLogger.i('Startup', 'Supabase ready: ${SupabaseService.isInitialized} | '
+      'analyticsOptIn will be: ${prefs.getBool('analytics_opt_in') ?? false}');
 
   // Initialize analytics — enabled only if user opted in to beta programme
   final analyticsOptIn = prefs.getBool('analytics_opt_in') ?? false;
   await Analytics.init(optIn: analyticsOptIn);
+
+  // Ensure opted-in users are registered in beta_testers on every launch.
+  // Fire-and-forget — handles the case where upsertBetaTester failed on first
+  // launch (e.g. Supabase not yet initialized) and demo_prompt_done is already set.
+  if (analyticsOptIn && SupabaseService.isInitialized) {
+    unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
+  }
 
   // Clear any group session config left over from a previous run.
   // Without this, opening Setup after a cold restart would show stale

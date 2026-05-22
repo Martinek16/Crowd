@@ -47,7 +47,8 @@ android {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
-                // Fallback to debug for local development when key.properties is absent
+                // Fallback to debug signing for local development (key.properties absent).
+                // Replace with release keystore before publishing to Play Store.
                 signingConfigs.getByName("debug")
             }
             isMinifyEnabled = true

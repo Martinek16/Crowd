@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -37,6 +39,59 @@ abstract final class SupabaseService {
     await Supabase.initialize(url: _url, anonKey: _anonKey);
     _initialized = true;
     AppLogger.i('Supabase', 'Initialized OK → ${_url.substring(0, 30)}...');
+
+    // Debug-only schema sanity check — catches code/migration drift early.
+    // Production users never run this; it would only waste their bandwidth.
+    if (kDebugMode) {
+      // Fire-and-forget; never blocks startup or surfaces to the user.
+      unawaited(_verifyExpectedTables());
+    }
+  }
+
+  /// Probe every table the app writes to with a zero-row select. Logs a
+  /// warning for any missing table so we catch "code added, migration
+  /// forgotten" issues before they silently fail in production.
+  ///
+  /// Update this list whenever a new `_db.from('...')` call is added.
+  static Future<void> _verifyExpectedTables() async {
+    const expected = <String>[
+      'app_sessions',
+      'beta_beat_events',
+      'beta_dsp_log',
+      'beta_session_ratings',
+      'beta_testers',
+      'crash_reports',
+      'dsp_version_config',
+      'events',
+      'feedback',
+      'org_events',
+      'org_session_logs',
+      'org_sessions',
+      'org_users',
+      'remote_config',
+    ];
+    final missing = <String>[];
+    for (final t in expected) {
+      try {
+        await _db.from(t).select('*').limit(0);
+      } catch (e) {
+        // PostgREST returns PGRST205 / 42P01 for missing relations.
+        final msg = e.toString().toLowerCase();
+        if (msg.contains('does not exist') ||
+            msg.contains('pgrst205') ||
+            msg.contains('42p01') ||
+            msg.contains('not found')) {
+          missing.add(t);
+        }
+      }
+    }
+    if (missing.isEmpty) {
+      AppLogger.i('Supabase', 'Schema check OK — all ${expected.length} tables present');
+    } else {
+      AppLogger.w('Supabase',
+          'Schema check FAILED — missing tables: ${missing.join(", ")}. '
+          'Apply the matching SQL migration in supabase/ before relying on them.');
+    }
   }
 
   /// Guard helper — logs a warning and returns true when Supabase is not ready.
@@ -149,7 +204,7 @@ abstract final class SupabaseService {
     int?    bcConfirmSearching,
     double? bcConfirmOnset,
     double? bcVelocityAlpha,
-    // SwapEffect
+    // SwapEffect — basic
     int?    seFreezeEscapeMs,
     int?    seKickRefractoryMs,
     double? seGapFloorSearching,
@@ -160,6 +215,19 @@ abstract final class SupabaseService {
     double? sePulseConfThresh,
     double? seFlywheelHigh,
     double? seFlywheelLow,
+    // SwapEffect — strong-beat bypass
+    double? seStrongOsf,
+    double? seStrongConf,
+    double? seStrongSubBass,
+    double? seStrongMinGap,
+    // SwapEffect — groove follower
+    double? seGrooveEnabled,
+    double? seGrooveIntensityScale,
+    double? seGrooveMinStability,
+    // SwapEffect — presence damping + freeze energy gate
+    double? sePresenceDampThresh,
+    double? sePresenceDampScale,
+    double? seFreezeEscapeEnergy,
     // SignalMemory
     double? smMaxVariance,
     double? smMinConfMean,
@@ -216,6 +284,19 @@ abstract final class SupabaseService {
           'se_pulse_conf_thresh':    ?sePulseConfThresh,
           'se_flywheel_high':        ?seFlywheelHigh,
           'se_flywheel_low':         ?seFlywheelLow,
+          // SwapEffect — strong-beat bypass
+          'se_strong_osf':           ?seStrongOsf,
+          'se_strong_conf':          ?seStrongConf,
+          'se_strong_sub_bass':      ?seStrongSubBass,
+          'se_strong_min_gap':       ?seStrongMinGap,
+          // SwapEffect — groove follower
+          'se_groove_enabled':            ?seGrooveEnabled,
+          'se_groove_intensity_scale':    ?seGrooveIntensityScale,
+          'se_groove_min_stability':      ?seGrooveMinStability,
+          // SwapEffect — presence damping + freeze energy gate
+          'se_presence_damp_thresh':  ?sePresenceDampThresh,
+          'se_presence_damp_scale':   ?sePresenceDampScale,
+          'se_freeze_escape_energy':  ?seFreezeEscapeEnergy,
           // SignalMemory
           'sm_max_variance':         ?smMaxVariance,
           'sm_min_conf_mean':        ?smMinConfMean,
@@ -250,12 +331,18 @@ abstract final class SupabaseService {
             'bc_refractory_pct,'
             'bc_miss_locked,bc_miss_drifting,bc_confirm_drifting,bc_confirm_searching,'
             'bc_confirm_onset,bc_velocity_alpha,'
-            // SwapEffect
+            // SwapEffect — basic
             'se_freeze_escape_ms,se_kick_refractory_ms,'
             'se_gap_floor_searching,se_gap_floor_locked,'
             'se_beat_gap_mult,se_kick_boost_max,'
             'se_warmup_conf_thresh,se_pulse_conf_thresh,'
             'se_flywheel_high,se_flywheel_low,'
+            // SwapEffect — strong-beat bypass (previously not fetched)
+            'se_strong_osf,se_strong_conf,se_strong_sub_bass,se_strong_min_gap,'
+            // SwapEffect — groove follower (previously not fetched)
+            'se_groove_enabled,se_groove_intensity_scale,se_groove_min_stability,'
+            // SwapEffect — presence damping + freeze energy gate (previously not fetched)
+            'se_presence_damp_thresh,se_presence_damp_scale,se_freeze_escape_energy,'
             // SignalMemory
             'sm_max_variance,sm_min_conf_mean',
           )

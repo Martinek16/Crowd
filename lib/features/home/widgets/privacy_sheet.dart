@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../app/di.dart';
+import '../../../common/app_colors.dart';
 import '../../../common/responsive.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
+import '../../../core/device_param_store.dart';
 import '../../../core/supabase_service.dart';
 import 'feedback_sheet.dart';
 
@@ -20,7 +22,7 @@ class PrivacySheet extends ConsumerStatefulWidget {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -54,11 +56,41 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
     super.dispose();
   }
 
+  Future<void> _resetAudioLearning() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset audio learning?'),
+        content: const Text(
+          'The app learns your phone\'s microphone and venue acoustics after '
+          'each session. Resetting returns beat detection to factory defaults '
+          'and the learner will start over from the next session.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await DeviceParamStore.reset();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Audio learning reset to defaults.')),
+    );
+  }
+
   void _openFeedback() {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -74,7 +106,7 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
   @override
   Widget build(BuildContext context) {
     final optIn = ref.watch(analyticsOptInProvider);
-    const titleColor = Color(0xFF121717);
+    const titleColor = AppColors.textPrimary;
     const subtitleColor = Color(0xFF5E6B73);
     final screenHeight = MediaQuery.of(context).size.height;
 
@@ -127,6 +159,12 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                     'No photos or video are stored or transmitted.',
                   ),
                   SizedBox(height: context.dp(10)),
+                  _buildSection(context, 'Photo Library',
+                    'Accessed only when you choose to set an event image from '
+                    'your gallery. The selected photo is stored locally — '
+                    'never uploaded to any server.',
+                  ),
+                  SizedBox(height: context.dp(10)),
                   _buildSection(context, 'Flashlight',
                     'Activated for visual flash effects while a show is running. '
                     'No data is accessed.',
@@ -158,7 +196,7 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                   _buildSection(context, 'Anonymous Analytics (optional)',
                     'If you opt in below, anonymous crash reports and usage events '
                     'are sent to help improve the app. No personal data, audio, or '
-                    'device identifiers are included. Processed by Supabase '
+                    'device identifiers are included. Processed by PostHog '
                     '(GDPR-compliant). Opt out any time.',
                   ),
                   SizedBox(height: context.dp(10)),
@@ -207,10 +245,10 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                         TextSpan(
                           text: 'device settings',
                           style: const TextStyle(
-                            color: subtitleColor,
+                            color: AppColors.brand,
                             fontWeight: FontWeight.bold,
                             decoration: TextDecoration.underline,
-                            decorationColor: subtitleColor,
+                            decorationColor: AppColors.brand,
                             decorationThickness: 1.5,
                           ),
                           recognizer: _settingsRecognizer,
@@ -238,10 +276,10 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                           TextSpan(
                             text: 'crowdapp.live',
                             style: const TextStyle(
-                              color: Color(0xFF1FA2AD),
+                              color: AppColors.brand,
                               fontWeight: FontWeight.w600,
                               decoration: TextDecoration.underline,
-                              decorationColor: Color(0xFF1FA2AD),
+                              decorationColor: AppColors.brand,
                             ),
                             recognizer: _websiteRecognizer,
                           ),
@@ -287,7 +325,7 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                                       vertical: context.dp(2),
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1FA2AD)
+                                      color: AppColors.brand
                                           .withValues(alpha: 0.14),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
@@ -297,7 +335,7 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                                         fontSize: context.sp(9),
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 0.8,
-                                        color: const Color(0xFF1FA2AD),
+                                        color: AppColors.brand,
                                       ),
                                     ),
                                   ),
@@ -317,12 +355,9 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                           ),
                         ),
                         SizedBox(width: context.dp(8)),
-                        Transform.scale(
-                          scale: 0.85,
-                          alignment: Alignment.centerRight,
-                          child: Switch.adaptive(
+                        Switch.adaptive(
                             value: optIn,
-                            activeTrackColor: const Color(0xFF1FA2AD),
+                            activeTrackColor: AppColors.brand,
                             onChanged: (v) {
                               unawaited(ref
                                   .read(sharedPreferencesProvider)
@@ -337,15 +372,18 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                                 ));
                               }
                             },
-                          ),
                         ),
                       ],
                     ),
                   ),
                   SizedBox(height: context.dp(10)),
                   // Feedback button — under beta section
-                  GestureDetector(
+                  Semantics(
+                    button: true,
+                    label: 'Report a bug or send feedback',
+                    child: InkWell(
                     onTap: _openFeedback,
+                    borderRadius: BorderRadius.circular(14),
                     child: Container(
                       padding: EdgeInsets.symmetric(
                         horizontal: context.dp(16),
@@ -385,6 +423,70 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
                       ),
                     ),
                   ),
+                  ),
+                  SizedBox(height: context.dp(10)),
+                  // Reset audio learning — clears per-device DSP overrides
+                  // persisted by [DspLearner]. Useful if the learner drifted
+                  // in a bad direction or the user switched phones.
+                  Semantics(
+                    button: true,
+                    label: 'Reset learned audio settings',
+                    child: InkWell(
+                      onTap: _resetAudioLearning,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.dp(16),
+                          vertical: context.dp(13),
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius:
+                              BorderRadius.circular(context.dp(14)),
+                          border:
+                              Border.all(color: const Color(0xFFE5E0D8)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.restore_rounded,
+                              size: context.dp(18),
+                              color: const Color(0xFF5E6B73),
+                            ),
+                            SizedBox(width: context.dp(12)),
+                            Expanded(
+                              child: Text(
+                                'Reset audio learning',
+                                style: TextStyle(
+                                  fontSize: context.sp(13),
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF5E6B73),
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: context.dp(18),
+                              color: const Color(0xFF9EABB2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: context.dp(8)),
+                  // App version footer
+                  Center(
+                    child: Text(
+                      'Crowd v${AppInfo.version}',
+                      style: TextStyle(
+                        fontSize: context.sp(11),
+                        color: const Color(0xFF9EABB2),
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
                   SizedBox(height: context.dp(12)),
                 ],
               ),
@@ -414,7 +516,7 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
         fontSize: context.sp(10),
         fontWeight: FontWeight.w800,
         letterSpacing: 1.2,
-        color: const Color(0xFF1FA2AD),
+        color: AppColors.brand,
       ),
     );
   }
@@ -429,7 +531,7 @@ class _PrivacySheetState extends ConsumerState<PrivacySheet> {
           style: TextStyle(
             fontSize: context.sp(14),
             fontWeight: FontWeight.w600,
-            color: const Color(0xFF121717),
+            color: AppColors.textPrimary,
           ),
         ),
         SizedBox(height: context.dp(1)),

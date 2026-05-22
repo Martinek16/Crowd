@@ -60,12 +60,6 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
     );
   }
 
-  void setAutoBrightness(bool enabled) {
-    state = state.copyWith(
-      settings: state.settings.copyWith(autoBrightness: enabled),
-    );
-  }
-
   void setGroupEnabled(bool enabled) {
     state = state.copyWith(groupEnabled: enabled);
   }

@@ -34,16 +34,24 @@ class AutoGain {
   // Silence detection
   int _silentFrames = 0;
 
+  // Pre-allocated result object — reused every frame to avoid GC pressure
+  final AutoGainResult _result = AutoGainResult(
+    normalizedEnv: 0, normalizedOnset: 0,
+    normalizedRms: 0, normalizedPeak: 0, gain: 1,
+  );
+
   // Configuration
   static const double _minGain = 0.5;
   static const double _maxGain = 8.0;
   double _targetRms = 0.25; // Desired average RMS level — adjustable by VenueCalibrator
-  static const double _gainRelease = 0.94; // Volume decreasing — gain goes up
-  static const double _gainAttack = 0.65; // Volume increasing — gain goes down (faster, prevents initial explosion)
-  static const double _maxGainChangePerFrame = 0.04; // Tighter rate limit (prevents gain pumping)
   static const int _peakHoldFrames = 15; // ~0.5s peak hold
   static const int _silenceThresholdFrames = 10;
-  static const double _peakClipThreshold = 1.2; // If normalized > this, force reduce gain
+
+  // ── Tunable parameters (remotely configurable via dsp_version_config) ─
+  double _gainAttack            = 0.65;
+  double _gainRelease           = 0.94;
+  double _maxGainChangePerFrame = 0.04;
+  double _peakClipThreshold     = 1.2;
 
   double get gain => _gain;
 
@@ -53,19 +61,26 @@ class AutoGain {
     _targetRms = targetRms.clamp(0.10, 0.45);
   }
 
+  /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _gainAttack            = (cfg['ag_attack']      as num?)?.toDouble() ?? _gainAttack;
+    _gainRelease           = (cfg['ag_release']     as num?)?.toDouble() ?? _gainRelease;
+    _maxGainChangePerFrame = (cfg['ag_max_change']  as num?)?.toDouble() ?? _maxGainChangePerFrame;
+    _peakClipThreshold     = (cfg['ag_peak_clip']   as num?)?.toDouble() ?? _peakClipThreshold;
+  }
+
   /// Process a new audio frame — returns the gain-adjusted values.
   AutoGainResult process(double rms, double peak, double env, double onset) {
     // --- Zero-RMS guard: freeze gain during silence ---
     if (rms < 0.002) {
       _silentFrames++;
       if (_silentFrames > _silenceThresholdFrames) {
-        return AutoGainResult(
-          normalizedEnv: (env * _gain).clamp(0.0, 1.0),
-          normalizedOnset: (onset * _gain).clamp(0.0, 1.0),
-          normalizedRms: (rms * _gain).clamp(0.0, 1.0),
-          normalizedPeak: (peak * _gain).clamp(0.0, 1.0),
-          gain: _gain,
-        );
+        _result.normalizedEnv   = (env   * _gain).clamp(0.0, 1.0);
+        _result.normalizedOnset = (onset * _gain).clamp(0.0, 1.0);
+        _result.normalizedRms   = (rms   * _gain).clamp(0.0, 1.0);
+        _result.normalizedPeak  = (peak  * _gain).clamp(0.0, 1.0);
+        _result.gain            = _gain;
+        return _result;
       }
     } else {
       _silentFrames = 0;
@@ -138,13 +153,12 @@ class AutoGain {
     }
     _gain = newGain;
 
-    return AutoGainResult(
-      normalizedEnv: (env * _gain).clamp(0.0, 1.0),
-      normalizedOnset: (onset * _gain).clamp(0.0, 1.0),
-      normalizedRms: (rms * _gain).clamp(0.0, 1.0),
-      normalizedPeak: (peak * _gain).clamp(0.0, 1.0),
-      gain: _gain,
-    );
+    _result.normalizedEnv   = (env   * _gain).clamp(0.0, 1.0);
+    _result.normalizedOnset = (onset * _gain).clamp(0.0, 1.0);
+    _result.normalizedRms   = (rms   * _gain).clamp(0.0, 1.0);
+    _result.normalizedPeak  = (peak  * _gain).clamp(0.0, 1.0);
+    _result.gain            = _gain;
+    return _result;
   }
 
   /// Reset all state.
@@ -166,14 +180,15 @@ class AutoGain {
 }
 
 /// Result of auto-gain normalization.
+/// Mutable so [AutoGain] can reuse a single instance per session — no per-frame allocation.
 class AutoGainResult {
-  final double normalizedEnv;
-  final double normalizedOnset;
-  final double normalizedRms;
-  final double normalizedPeak;
-  final double gain;
+  double normalizedEnv;
+  double normalizedOnset;
+  double normalizedRms;
+  double normalizedPeak;
+  double gain;
 
-  const AutoGainResult({
+  AutoGainResult({
     required this.normalizedEnv,
     required this.normalizedOnset,
     required this.normalizedRms,

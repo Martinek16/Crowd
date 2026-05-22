@@ -49,11 +49,21 @@ class VisualStateMachine {
   /// Higher → faster decay. Default k=4 gives ~250ms half-life.
   final double decayK;
 
-  final int _defaultMinHoldMs;
+  int _defaultMinHoldMs;
   int _minHoldMs;
 
   /// Current minimum hold duration in milliseconds.
   int get minHoldMs => _minHoldMs;
+
+  /// Override the baseline min-hold (used by remote config).
+  /// Value is clamped to [80, 2000]. Effects that need WCAG 2.3.1 compliance
+  /// (FlashEffect) are constructed with [kPhotosensitivityFloorMs] as the
+  /// baseline, so lowering below that floor is the effect's responsibility.
+  void setMinHoldMs(int ms) {
+    final clamped = ms.clamp(80, 2000);
+    _defaultMinHoldMs = clamped;
+    if (_minHoldMs < clamped) _minHoldMs = clamped;
+  }
 
   VisualStateMachine({int minHoldMs = 400, this.decayK = 4.0})
       : _defaultMinHoldMs = minHoldMs,

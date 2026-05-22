@@ -1,11 +1,18 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/responsive.dart';
 import '../../core/analytics.dart';
+import '../../core/app_info.dart';
+import '../../core/beta_telemetry_service.dart';
+import '../../core/device/device_checker.dart';
 import '../../core/supabase_service.dart';
 import '../group_mode/group_mode_screen.dart';
 import '../org_event/my_events_screen.dart';
@@ -22,16 +29,47 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  bool _visible = false;
   int _tapCount = 0;
   Timer? _tapResetTimer;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _visible = true);
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowBetaPrompt());
+  }
+
+  Future<void> _maybeShowBetaPrompt() async {
+    if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('demo_prompt_done') ?? false) return;
+    await prefs.setBool('demo_prompt_done', true);
+
+    if (!mounted) return;
+    final accepted = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder: (_) => const _DemoPromptSheet(),
+    );
+
+    if (accepted == true && mounted) {
+      final p = ref.read(sharedPreferencesProvider);
+      await p.setBool('analytics_opt_in', true);
+      ref.read(analyticsOptInProvider.notifier).state = true;
+      Analytics.setOptIn(true);
+      BetaTelemetryService.setOptIn(true);
+      unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
+      if (!(p.getBool('analytics_first_open_done') ?? false)) {
+        await p.setBool('analytics_first_open_done', true);
+        final identity = await DeviceChecker.loadDeviceIdentity();
+        Analytics.appFirstOpen(
+          osVersion: identity['os_version'] ?? Platform.operatingSystemVersion,
+          deviceModel: identity['model'] ?? (Platform.isAndroid ? 'android' : 'ios'),
+          appVersion: AppInfo.version,
+        );
+      }
+    }
   }
 
   @override
@@ -79,17 +117,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    const subtitleColor = Color(0xFF658386);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
       resizeToAvoidBottomInset: false,
-      body: AnimatedOpacity(
-        opacity: _visible ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeOut,
-        child: SafeArea(
-          child: Column(
+      body: SafeArea(
+        child: Column(
             children: [
               Expanded(
                 child: Padding(
@@ -102,17 +135,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         behavior: HitTestBehavior.opaque,
                         child: const HomeHeader(),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 2),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Text(
-                          'TURN YOUR PHONE INTO A LIGHT SHOW',
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: RichText(
                           textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: context.sp(12),
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.6,
-                            color: subtitleColor,
+                          text: TextSpan(
+                            style: GoogleFonts.roboto(
+                              fontSize: context.sp(17),
+                              fontWeight: FontWeight.w400,
+                              letterSpacing: 0.2,
+                              height: 1.4,
+                              color: AppColors.textSecondary,
+                            ),
+                            children: const [
+                              TextSpan(text: 'Turn your phone into a\u00A0'),
+                              TextSpan(
+                                text: 'light show',
+                                style: TextStyle(
+                                  color: AppColors.brand,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -141,13 +186,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         Icon(
                           Icons.offline_pin_rounded,
                           size: context.dp(14),
-                          color: Colors.black38,
+                          color: AppColors.textSecondary,
                         ),
                         SizedBox(width: context.dp(6)),
                         Text(
                           'WORKS OFFLINE',
                           style: TextStyle(
-                            color: Colors.black38,
+                            color: AppColors.textSecondary,
                             fontSize: context.sp(11),
                             letterSpacing: 1.4,
                             fontWeight: FontWeight.w600,
@@ -166,13 +211,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         Icon(
                           Icons.no_accounts_rounded,
                           size: context.dp(14),
-                          color: Colors.black38,
+                          color: AppColors.textSecondary,
                         ),
                         SizedBox(width: context.dp(6)),
                         Text(
                           'NO LOGIN',
                           style: TextStyle(
-                            color: Colors.black38,
+                            color: AppColors.textSecondary,
                             fontSize: context.sp(11),
                             letterSpacing: 1.4,
                             fontWeight: FontWeight.w600,
@@ -185,7 +230,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: Text(
                         'Privacy Policy',
                         style: TextStyle(
-                          color: colorScheme.primary,
+                          color: AppColors.brandDark,
                           fontSize: context.sp(12),
                           fontWeight: FontWeight.w700,
                         ),
@@ -197,7 +242,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ],
           ),
         ),
-      ),
     );
   }
 }
@@ -443,16 +487,16 @@ class _JoinGroupButtonState extends State<_JoinGroupButton> {
                       children: [
                         Text(
                           'Join Group',
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
+                          style: GoogleFonts.roboto(
+                            color: AppColors.brandDark,
                             fontSize: context.sp(18),
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         SizedBox(height: context.dp(4)),
                         Text(
                           'Join a friend\'s light show',
-                          style: TextStyle(
+                          style: GoogleFonts.roboto(
                             color: AppColors.textSecondary,
                             fontSize: context.sp(12),
                           ),
@@ -470,6 +514,115 @@ class _JoinGroupButtonState extends State<_JoinGroupButton> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Beta opt-in prompt ────────────────────────────────────────────────────────
+
+class _DemoPromptSheet extends StatelessWidget {
+  const _DemoPromptSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomPad = MediaQuery.of(context).padding.bottom;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(24, 20, 24, 28 + bottomPad),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 36, height: 4,
+            decoration: BoxDecoration(
+              color: AppColors.border,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text(
+            'Join the Beta Programme',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+              height: 1.2,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.',
+            style: TextStyle(
+              fontSize: 14,
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceAlt,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Column(
+              children: [
+                _InfoRow(icon: Icons.devices_rounded,      text: 'Device model and OS version'),
+                _InfoRow(icon: Icons.network_wifi_rounded, text: 'Network type (Wi-Fi / NAN / BLE)'),
+                _InfoRow(icon: Icons.bar_chart_rounded,    text: 'App performance and sync quality'),
+                _InfoRow(icon: Icons.block_rounded,        text: 'No contacts, personal identifiers, or usage history'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+              child: const Text('Join Beta', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Skip for now', style: TextStyle(fontSize: 15, color: AppColors.textSecondary)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _InfoRow({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: AppColors.brand),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.textBody)),
+          ),
+        ],
       ),
     );
   }

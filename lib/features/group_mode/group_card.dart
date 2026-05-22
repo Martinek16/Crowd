@@ -8,6 +8,7 @@ class GroupCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool isRecent;
   final bool isOrganized;
+  final Color? accentColor;
 
   const GroupCard({
     super.key,
@@ -15,11 +16,14 @@ class GroupCard extends StatelessWidget {
     required this.onTap,
     this.isRecent = false,
     this.isOrganized = false,
+    this.accentColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final accent = accentColor ?? colorScheme.primary;
+    final isLive = group.isActive;
 
     return GestureDetector(
       onTap: onTap,
@@ -29,39 +33,46 @@ class GroupCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isOrganized
-                ? colorScheme.primary.withValues(alpha: 0.7)
+                ? accent.withValues(alpha: 0.7)
                 : AppColors.border,
             width: isOrganized ? 1.5 : 1.0,
           ),
+          boxShadow: isLive
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: context.dp(16),
-            vertical: context.dp(12),
+            horizontal: context.dp(14),
+            vertical: context.dp(11),
           ),
           child: Row(
             children: [
-              // Icon
+              // Icon container
               Container(
-                height: context.dp(42),
-                width: context.dp(42),
+                height: context.dp(44),
+                width: context.dp(44),
                 decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(
-                    alpha: isOrganized ? 0.15 : 0.08,
-                  ),
+                  color: accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   isOrganized
                       ? Icons.confirmation_number_rounded
                       : Icons.groups_rounded,
-                  color: colorScheme.primary,
+                  color: accent,
                   size: context.dp(22),
                 ),
               ),
               SizedBox(width: context.dp(12)),
 
-              // Name + status row
+              // Name + meta row
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -70,36 +81,52 @@ class GroupCard extends StatelessWidget {
                     Text(
                       group.name,
                       style: TextStyle(
-                        fontSize: context.sp(15),
+                        fontSize: context.sp(14),
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    SizedBox(height: context.dp(3)),
                     Row(
                       children: [
-                        // LIVE indicator
-                        if (group.isActive) ...[
+                        // LIVE pill badge
+                        if (isLive) ...[
                           Container(
-                            width: context.dp(7),
-                            height: context.dp(7),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF22C55E),
-                              shape: BoxShape.circle,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: context.dp(6),
+                              vertical: context.dp(2),
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.success.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: context.dp(5),
+                                  height: context.dp(5),
+                                  decoration: const BoxDecoration(
+                                    color: AppColors.success,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                SizedBox(width: context.dp(3)),
+                                Text(
+                                  'LIVE',
+                                  style: TextStyle(
+                                    fontSize: context.sp(9),
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5,
+                                    color: AppColors.successDark,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          SizedBox(width: context.dp(4)),
-                          Text(
-                            'LIVE',
-                            style: TextStyle(
-                              fontSize: context.sp(10),
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                              color: const Color(0xFF16A34A),
-                            ),
-                          ),
-                          SizedBox(width: context.dp(10)),
+                          SizedBox(width: context.dp(8)),
                         ],
                         // Member count
                         if (group.memberCount > 0) ...[
@@ -108,7 +135,7 @@ class GroupCard extends StatelessWidget {
                             size: context.dp(12),
                             color: AppColors.textHint,
                           ),
-                          SizedBox(width: context.dp(4)),
+                          SizedBox(width: context.dp(3)),
                           Text(
                             '${group.memberCount}',
                             style: TextStyle(
@@ -118,15 +145,15 @@ class GroupCard extends StatelessWidget {
                           ),
                           SizedBox(width: context.dp(8)),
                         ],
-                        // Lock icon — right of member count
+                        // Lock
                         if (group.isLocked)
                           Icon(
                             Icons.lock_rounded,
-                            size: context.dp(12),
+                            size: context.dp(11),
                             color: AppColors.textHint,
                           ),
-                        // Recent label (no live data)
-                        if (isRecent && !group.isActive)
+                        // Recent label
+                        if (isRecent && !isLive)
                           Text(
                             'RECENT',
                             style: TextStyle(
@@ -142,10 +169,10 @@ class GroupCard extends StatelessWidget {
                 ),
               ),
 
-              // Arrow
+              // Chevron
               Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: context.dp(13),
+                Icons.chevron_right_rounded,
+                size: context.dp(20),
                 color: AppColors.textHint,
               ),
             ],

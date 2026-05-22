@@ -77,7 +77,19 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             "networkType": networkType,
             "isForeground": isForeground,
             "isScreenOn": true, // iOS doesn't expose screen on/off in same way
+            // Device identity — static hardware info for telemetry
+            "model": machineIdentifier(), // e.g. "iPhone16,1"
+            "osVersion": UIDevice.current.systemVersion,
         ]
+    }
+
+    /// Returns the hardware machine identifier (e.g. "iPhone16,1", "x86_64" on simulator).
+    private func machineIdentifier() -> String {
+        var size = 0
+        sysctlbyname("hw.machine", nil, &size, nil, 0)
+        var machine = [CChar](repeating: 0, count: size)
+        sysctlbyname("hw.machine", &machine, &size, nil, 0)
+        return String(cString: machine)
     }
 
     private func thermalStateString(_ state: ProcessInfo.ThermalState) -> String {

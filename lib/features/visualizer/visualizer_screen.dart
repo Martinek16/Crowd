@@ -25,6 +25,8 @@ import '../../platform/channels/device_state_channel.dart';
 import 'visualizer_effects.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
+import 'audio_status_banner.dart';
+import 'battery_optimization_prompt.dart';
 import 'debug_overlay.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
@@ -63,6 +65,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   AudioFeatures? _lastFeatures;
   late final Ticker _renderTicker;
   final ValueNotifier<bool> _repaintNotifier = ValueNotifier(false);
+  // Low-rate (~4 Hz) tick for UI chrome that doesn't need 60 fps:
+  // connection signal badge, freshness indicators, anything that only changes
+  // on the order of hundreds of ms. Saves dozens of unnecessary rebuilds/s.
+  final ValueNotifier<int> _slowTicker = ValueNotifier(0);
+  Timer? _slowTickerTimer;
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
@@ -92,6 +99,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   // Permission error state
   bool _hasPermissionError = false;
+  // True if the most recent native audio start failed for a non-permission
+  // reason (e.g. mic occupied by a call/other app) and we fell back to
+  // simulated audio. Differentiates the "no sound" banner from "mic busy".
+  bool _audioBackendFailed = false;
+  // User-dismissed the backend-failed banner this session — don't re-show
+  // until they manually retry. Prevents the banner from re-appearing on
+  // every silence transition.
+  bool _backendBannerDismissedForSession = false;
+  // Last audio status logged to telemetry — used to fire one analytics
+  // event per *transition* instead of per rebuild (the diagnose helper
+  // runs every frame, but we only care about state changes).
+  AudioStatusKind _lastReportedAudioStatus = AudioStatusKind.ok;
 
   // Gesture hint pill — shown once, persisted via SharedPreferences
   bool _showHint = false;
@@ -116,6 +135,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   double _smoothBrightness = 0.3; // smoothed audio-driven brightness
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
+
+  // Runtime quality multiplier for SwapEffect gap floors. Computed from
+  // RuntimeState (battery + thermal) at brightness setup; re-applied to any
+  // SwapEffect created later in the session. 1.0 = normal, 1.5 = stressed,
+  // 2.5 = critical. See SwapEffect.setRuntimeQualityMultiplier.
+  double _runtimeQualityMult = 1.0;
 
   // Heartbeat state (group mode)
   Timer? _heartbeatSendTimer;
@@ -363,6 +388,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     });
     _renderTicker.start();
 
+    // 4 Hz tick for chrome that doesn't need per-frame updates (signal badge,
+    // freshness indicators). Independent of the render ticker so it survives
+    // ticker muting and runs even when no audio is flowing.
+    _slowTickerTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted && !_isDisposed) _slowTicker.value++;
+    });
+
     // Setup silence detection
     _silenceSubscription = _silenceDetector.silenceStream.listen((isSilent) {
       if (mounted && !_isDisposed) {
@@ -378,6 +410,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _startAudio();
     _startHeartbeat();
     _deviceStateChannel.muteForVisualizer();
+
+    // Battery optimisation prompt (Android only, once per install) — deferred
+    // until after the first frame so the visualiser is already on screen.
+    // The helper short-circuits on iOS / when already granted / when the
+    // user previously declined, so this is a cheap no-op in steady state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isDisposed) return;
+      BatteryOptimizationPrompt.maybeShow(context);
+    });
 
     // Host: poll connected count every 2 s and rebuild badge when it changes.
     // When count increases (new client joined), invalidate _lastSentSettings so
@@ -563,6 +604,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // Compute max brightness based on battery level
       final runtime = await DeviceChecker.quickCheck();
       _maxBrightness = runtime.targetBrightness;
+      // Derive SwapEffect gap multiplier from same runtime snapshot.
+      // shouldForceMinimal takes precedence over shouldReduceQuality.
+      _runtimeQualityMult = runtime.shouldForceMinimal
+          ? 2.5
+          : (runtime.shouldReduceQuality ? 1.5 : 1.0);
+      // Apply to active SwapEffect (if any) so the change takes effect mid-session.
+      final active = _currentEffect;
+      if (active is SwapEffect) {
+        active.setRuntimeQualityMultiplier(_runtimeQualityMult);
+      }
       // Seed both the energy average and smoothBrightness to the midpoint of
       // the palette-aware range so the first frame isn't jarring.
       final (seedFloor, seedCeiling) = _brightnessRange();
@@ -696,6 +747,57 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // JOIN_ACK arrives in _onUdpPacket → _resetHeartbeatTimeout() → clears overlay
   }
 
+  /// Determine why the visualizer is not reacting to sound (if at all).
+  /// Synchronous so it can be called from build(). Permission state is
+  /// inferred from [_hasPermissionError] (set by the async check in
+  /// [_startAudio]); other states fall back to backend / silence flags.
+  ///
+  /// Group clients receive audio over UDP from the host, so silence on the
+  /// client is irrelevant — only the host's mic state matters there.
+  AudioStatusKind _diagnoseAudioStatus(bool isUsingFallback) {
+    final AudioStatusKind result;
+    if (widget.role == VisualizerRole.client) {
+      result = AudioStatusKind.ok;
+    } else if (_hasPermissionError) {
+      result = AudioStatusKind.permissionDenied;
+    } else if (_audioBackendFailed && !_backendBannerDismissedForSession) {
+      result = AudioStatusKind.backendFailed;
+    } else if (_isSilent &&
+        !_isConnectionLost &&
+        !isUsingFallback &&
+        !_silenceDismissedForSession) {
+      result = AudioStatusKind.silent;
+    } else {
+      result = AudioStatusKind.ok;
+    }
+
+    // Log transitions only (build() runs every frame; firing per-frame would
+    // spam telemetry and drag perf). Skip 'ok' to keep volume sensible — we
+    // only care about *problem* surfaces in field data.
+    if (result != _lastReportedAudioStatus) {
+      _lastReportedAudioStatus = result;
+      if (result != AudioStatusKind.ok) {
+        Analytics.audioStatusShown(_audioStatusName(result));
+      }
+    }
+    return result;
+  }
+
+  static String _audioStatusName(AudioStatusKind k) {
+    switch (k) {
+      case AudioStatusKind.ok:
+        return 'ok';
+      case AudioStatusKind.silent:
+        return 'silent';
+      case AudioStatusKind.backendFailed:
+        return 'backend_failed';
+      case AudioStatusKind.permissionDenied:
+        return 'permission_denied';
+      case AudioStatusKind.permissionPermanentlyDenied:
+        return 'permission_permanently_denied';
+    }
+  }
+
   /// Start audio capture.
   /// Permission is expected to be granted before navigating here.
   Future<void> _startAudio() async {
@@ -712,6 +814,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         await _analyzedSubscription?.cancel();
         _analyzedSubscription = null;
         await _audioController.start();
+        // start() succeeded — but the controller might still have fallen back
+        // to simulated audio internally (non-permission native error). Surface
+        // that so the diagnostic banner can show "mic unavailable".
+        if (mounted && !_isDisposed) {
+          setState(() => _audioBackendFailed = _audioController.isUsingFallback);
+        }
         _analyzedSubscription = _audioController.analyzedStream.listen(
           _onAnalyzedData,
           onError: (_) {},
@@ -722,8 +830,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         final errorMsg = e.toString().toLowerCase();
         if (errorMsg.contains('permission') || errorMsg.contains('denied')) {
           if (mounted && !_isDisposed) setState(() => _hasPermissionError = true);
+        } else {
+          // Non-permission errors: controller already fell back to demo mode.
+          // Flag so the banner can explain the situation to the user.
+          if (mounted && !_isDisposed) {
+            setState(() => _audioBackendFailed = true);
+          }
         }
-        // Non-permission errors: controller already fell back to demo mode
         _analyzedSubscription ??= _audioController.analyzedStream.listen(
           _onAnalyzedData,
           onError: (_) {},
@@ -786,6 +899,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       }
     } else if (state == AppLifecycleState.resumed) {
       _hasPermissionError = false;
+      _audioBackendFailed = false;
+      _backendBannerDismissedForSession = false;
       _silenceDetector.reset();
       _silenceDismissedForSession = false;
       _setupBrightness();
@@ -938,6 +1053,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _sessionMaxTimer?.cancel();
     _sessionWarnTimer?.cancel();
     _repaintNotifier.dispose();
+    _slowTickerTimer?.cancel();
+    _slowTicker.dispose();
     _activeColorsNotifier.dispose();
     // Ensure torch is off when leaving
     TorchService.off();
@@ -980,7 +1097,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (_watchdogRestartCount > _watchdogMaxRestarts) {
       _sessionEventLogger.logError('audio_watchdog',
           'No audio frames for ${_watchdogTimeout.inSeconds}s — giving up after $_watchdogMaxRestarts restarts');
-      if (mounted && !_isDisposed) setState(() => _hasPermissionError = true);
+      // Backend failure (mic occupied, native crash, etc.) — NOT a permission
+      // problem. Show the diagnostic banner so the user can retry without
+      // being told to "Allow microphone" they already granted.
+      if (mounted && !_isDisposed) {
+        setState(() => _audioBackendFailed = true);
+      }
       return;
     }
     _sessionEventLogger.logError('audio_watchdog',
@@ -1667,7 +1789,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         case EffectStyle.basic:
           final swap = SwapEffect();
           swap.onRotation = _audioController.analyzer.notifyVisualRotation;
+          // Item A: diagnostic logging for swap trigger paths and block reasons.
+          // SessionEventLogger aggregates these per 10s window inside beat_sample,
+          // so this stays cheap even at >1 swap/sec.
+          swap.onSwapPath    = _sessionEventLogger.logSwap;
+          swap.onSwapBlocked = _sessionEventLogger.logSwapBlocked;
           if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);
+          // Remote config applies first so its se_strong_min_gap / gap_floor values
+          // become the baseline; runtime multiplier then scales those values for
+          // low-battery / thermal conditions. Order matters — runtime is the
+          // outermost layer (device safety > server tuning > code defaults).
+          if (_runtimeQualityMult > 1.0) {
+            swap.setRuntimeQualityMultiplier(_runtimeQualityMult);
+          }
           return swap;
         case EffectStyle.pulse:
           final pulse = PulseEffectV2();
@@ -1751,6 +1885,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// so the sheet is skipped (the user hasn't decided to end their session,
   /// they may just be navigating to Settings or recovering from a disconnect).
   Future<void> _exitVisualizer({bool intentional = false}) async {
+    // Freeze the visualizer immediately. Without this, the render ticker keeps
+    // firing while the beta rating sheet is open and the effect animates in
+    // the background (deltaTimeMs-driven), which is distracting. Stopping the
+    // ticker leaves the last painted frame on screen until we pop.
+    if (_renderTicker.isActive) _renderTicker.stop();
+    _slowTickerTimer?.cancel();
+    _slowTickerTimer = null;
     try {
       // Ensure torch is off before leaving
       TorchService.off();
@@ -1793,8 +1934,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   @override
   Widget build(BuildContext context) {
-    final appState = ref.watch(appStateProvider);
-    final settings = appState.settings;
+    // Scope the rebuild to settings only — appStateProvider also exposes
+    // groupEnabled/groupRole which change independently and should not force
+    // this 2900-line tree to rebuild. `.select` re-runs only when `settings`
+    // changes by identity (settings is replaced via copyWith on every edit).
+    final settings = ref.watch(appStateProvider.select((s) => s.settings));
     // audioControllerProvider is a static Provider<T> — its value never changes,
     // so ref.read() is equivalent but avoids a superfluous Riverpod listener
     // that can fire markNeedsBuild() on a defunct element during teardown.
@@ -1958,8 +2102,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                 Positioned(
                   top: topInset + 8,
                   left: 16,
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _repaintNotifier,
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _slowTicker,
                     builder: (context, value, child) => _ClientSignalBadge(
                       lastPacketMs: _lastPacketReceivedMs,
                       isNan: _groupRepo.isNanReady,
@@ -2076,63 +2220,34 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                   ),
                 ),
               ),
-              // Silence overlay — animated fade
+              // Smart audio-status overlay — minimal dimmed full-screen with
+              // "No audio detected" and a diagnosed reason underneath.
+              // Tapping dismisses (or opens Settings / re-requests permission
+              // depending on the root cause).
               Positioned.fill(
-                child: AnimatedOpacity(
-                  opacity: (_isSilent && !_isConnectionLost && !audioController.isUsingFallback && !_silenceDismissedForSession) ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 350),
-                  child: IgnorePointer(
-                    ignoring: !(_isSilent && !audioController.isUsingFallback && !_silenceDismissedForSession),
-                    child: GestureDetector(
-                      onTap: () {
-                        _silenceDetector.dismiss();
-                        setState(() {
-                          _isSilent = false;
-                          _silenceDismissedForSession = true;
-                        });
-                      },
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        child: const Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.volume_off_rounded,
-                                size: 48,
-                                color: Colors.white38,
-                              ),
-                              SizedBox(height: 16),
-                              Text(
-                                'No audio detected',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                'Play music nearby',
-                                style: TextStyle(
-                                  color: Colors.white38,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              SizedBox(height: 24),
-                              Text(
-                                'Tap to hide for this session',
-                                style: TextStyle(
-                                  color: Colors.white24,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                child: AudioStatusBanner(
+                  status: _diagnoseAudioStatus(audioController.isUsingFallback),
+                  onRetry: () {
+                    setState(() {
+                      _audioBackendFailed = false;
+                      _backendBannerDismissedForSession = false;
+                      _silenceDismissedForSession = false;
+                    });
+                    _silenceDetector.reset();
+                    _startAudio();
+                  },
+                  onDismiss: () {
+                    final status = _diagnoseAudioStatus(audioController.isUsingFallback);
+                    if (status == AudioStatusKind.silent) {
+                      _silenceDetector.dismiss();
+                      setState(() {
+                        _isSilent = false;
+                        _silenceDismissedForSession = true;
+                      });
+                    } else if (status == AudioStatusKind.backendFailed) {
+                      setState(() => _backendBannerDismissedForSession = true);
+                    }
+                  },
                 ),
               ),
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s

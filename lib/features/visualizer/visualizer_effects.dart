@@ -103,6 +103,15 @@ class SwapEffect extends VisualizerEffect {
   /// stale-state timers reset whenever the visual really rotates.
   void Function(int nowMs)? onRotation;
 
+  /// Optional diagnostic hooks for swap-trigger logging (see
+  /// SessionEventLogger.logSwap / logSwapBlocked). Cheap — Map insert
+  /// behind an if-null check. No effect when null.
+  void Function(String path)?   onSwapPath;
+  void Function(String reason)? onSwapBlocked;
+
+  void _logPath(String p)   { final cb = onSwapPath;    if (cb != null) cb(p); }
+  void _logBlock(String r)  { final cb = onSwapBlocked; if (cb != null) cb(r); }
+
   /// Tracked for dynamic min gap and trigger-mode selection.
   double _bpm = 0.0;
   double _bpmConfidence = 0.0;
@@ -188,9 +197,11 @@ class SwapEffect extends VisualizerEffect {
   // ── P0 force-swap bypass thresholds ───────────────────────────────────────
   // When the beat is unambiguously loud (native OSF + bpm confidence +
   // sub-bass all high), SwapEffect bypasses `_dynamicMinGap` and the VSM
-  // hold so the user always sees a swap on every strong kick.  An absolute
-  // 180 ms floor keeps things safe: 180 ms < 334 ms WCAG, but SwapEffect
-  // is a color change (not a flash), so it does not implicate 2.3.1.
+  // hold so the user always sees a swap on every strong kick.
+  // Floor is 334 ms (= 3 Hz) — at WCAG 2.3.1 limit. Even though color
+  // changes are not strictly covered by the flash rule, 4 Hz (250 ms)
+  // testing showed users perceive it as "changes too often". 3 Hz is
+  // the perceptual sweet spot: snappy on hard kicks, not stroboscopic.
   double _strongOsfThresh = 0.78;
   // Lowered 0.55 → 0.40 after real-device telemetry (TC53E, 2026-05) showed
   // avg_conf in the 0.25–0.32 band for the entire session — the force-swap
@@ -198,7 +209,9 @@ class SwapEffect extends VisualizerEffect {
   // (0.30) remain strict so we still gate on acoustic evidence, not just BPM.
   double _strongConfThresh = 0.40;
   double _strongSubBassThresh = 0.30;
-  double _strongMinGapMs = 250.0;
+  // Raised 250 → 334 ms (4 Hz → 3 Hz). Real-device feedback showed P0 firing
+  // at 4 Hz on dense drum'n'bass / DJ pitch-up read as "changes too much".
+  double _strongMinGapMs = 334.0;
 
   // ── P1 pre-scheduling ─────────────────────────────────────────────────────
   // When BeatClock is confident, we know when the next beat will land. The
@@ -288,6 +301,77 @@ class SwapEffect extends VisualizerEffect {
   // after a beat fired — reset on edge so we don't double-count).
   int _predictedNextBeatMs = 0;
 
+  // ── Equal-spacing smoother (Item B) ──────────────────────────────────────
+  // Tracks last 3 inter-swap gaps. When the ratio max/min is high (clusters
+  // followed by long droughts) we apply a small, bounded multiplier on
+  // [_dynamicMinGap] — at most 1.15× — so the next swap is delayed slightly,
+  // smoothing the visual rhythm. Capped low so we can NEVER block a real
+  // beat for more than ~50 ms past its natural fire time, preserving the
+  // "no zatikanje" guarantee.
+  final List<int> _recentGaps = <int>[];
+  static const int _recentGapsMax = 3;
+  int _prevSwapMsForSpacing = 0;
+
+  /// 1.0 = even, up to 1.15 when the recent gaps are clustered. Conservative
+  /// by design: tiny correction is enough to nudge the cadence and large
+  /// corrections risk skipping legitimate beats.
+  double _spacingMultiplier() {
+    if (_recentGaps.length < _recentGapsMax) return 1.0;
+    var mn = _recentGaps[0], mx = _recentGaps[0];
+    for (final g in _recentGaps) {
+      if (g < mn) mn = g;
+      if (g > mx) mx = g;
+    }
+    if (mn <= 0) return 1.0;
+    final ratio = mx / mn;
+    if (ratio < 1.5) return 1.0;              // already even enough
+    if (ratio < 2.5) return 1.05;             // mildly clustered
+    return 1.15;                              // very clustered — cap
+  }
+
+  void _recordSpacing(int nowMs) {
+    if (_prevSwapMsForSpacing > 0) {
+      final gap = nowMs - _prevSwapMsForSpacing;
+      if (gap > 0 && gap < 5000) {            // ignore long droughts (silence)
+        _recentGaps.add(gap);
+        if (_recentGaps.length > _recentGapsMax) _recentGaps.removeAt(0);
+      } else {
+        _recentGaps.clear();                  // reset across silences
+      }
+    }
+    _prevSwapMsForSpacing = nowMs;
+  }
+
+  // ── v1.0.8 isRhythmLocked + isBeatImminent + N-beat countdown (Item C) ───
+  // Rhythm lock: native conf ≥ 0.62 AND ≥ 8 consecutive solid beats AND
+  // ≤ 2 predicted beats without acoustic onset evidence. Reset aggressively
+  // on any signal of trouble (lock loss, silence, drift) so the visual can
+  // never get stuck behind a stale lock signal. This drives the optional
+  // countdown that calms the visual on rock-solid fast music.
+  int _consecutiveLockedBeats     = 0;
+  int _predictedBeatsWithoutOnset = 0;
+
+  bool get _isRhythmLocked =>
+      _bpmConfidence >= 0.62 &&
+      _consecutiveLockedBeats >= 8 &&
+      _predictedBeatsWithoutOnset <= 2;
+
+  /// Per-BPM hold length for the rhythm-locked countdown. INTENTIONALLY
+  /// conservative vs the v1.0.8 SQL plan (2/4/8/16) — the user's explicit
+  /// constraint is "do not get stuck or repeat", so we cap N at 2 and only
+  /// activate above 130 BPM, where per-beat swaps start feeling like
+  /// flicker. <130 BPM falls back to N=1 (no hold).
+  int _countdownN() {
+    if (!_isRhythmLocked) return 1;
+    if (_bpm < 130) return 1;
+    if (_bpm < 160) return 2;
+    return 2;
+  }
+
+  /// Beats counted while in the current swap "hold" window. Reset to 0 on
+  /// every actual swap. Compared against _countdownN().
+  int _beatsSinceSwap = 0;
+
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _freezeEscapeMs    = (cfg['se_freeze_escape_ms']    as num?)?.toInt()    ?? _freezeEscapeMs;
@@ -329,6 +413,39 @@ class SwapEffect extends VisualizerEffect {
     _mainBeatGate.applyRemoteConfig(cfg);
     _twinDetector.applyRemoteConfig(cfg);
     _driftMonitor.applyRemoteConfig(cfg);
+  }
+
+  /// Runtime quality multiplier applied to all gap floors. Driven by
+  /// [DeviceChecker.quickCheck] battery + thermal state at session start.
+  ///
+  /// * 1.0 (default) — normal device, normal battery
+  /// * 1.5         — battery < 15% or low-power mode or thermal serious
+  /// * 2.5         — thermal critical or battery < 5%
+  ///
+  /// Higher multiplier = longer cooldown between swaps = fewer paint
+  /// triggers per second = lower CPU + GPU + battery use. Visual still
+  /// reacts to beats, just at a calmer cadence — better than throttling
+  /// frame rate or dimming brightness, both of which are more noticeable.
+  void setRuntimeQualityMultiplier(double mult) {
+    final m = mult.clamp(1.0, 3.0);
+    _gapFloorLockedMs    = (350.0 * m).clamp(350.0, 1200.0);
+    _gapFloorSearchingMs = (600.0 * m).clamp(600.0, 2000.0);
+    _strongMinGapMs      = (334.0 * m).clamp(334.0, 1000.0);
+  }
+
+  /// Musical minimum gap for non-emergency bypass paths (P0 strong-beat, P1
+  /// pre-schedule, sleep-wake).  Prevents a second swap from landing visibly
+  /// before the next beat after a primary swap has just fired.
+  ///
+  /// Returns max(beatInterval × 0.75, _strongMinGapMs).  At ≤120 BPM this
+  /// raises the floor above WCAG so a force-swap cannot land mid-beat after a
+  /// main-path swap.  At >130 BPM WCAG dominates (already ~90% of the beat
+  /// interval).  Emergencies — drop edge, boredom force, freeze escape — are
+  /// expected to call sites that already bypass this floor explicitly.
+  int _bypassMinGapMs() {
+    if (_bpm <= 0) return _strongMinGapMs.toInt();
+    final beatInterval = 60000.0 / _bpm;
+    return max((beatInterval * 0.75).round(), _strongMinGapMs.toInt());
   }
 
   /// Classifies a swap candidate as a "main" beat (anchor that should
@@ -421,6 +538,12 @@ class SwapEffect extends VisualizerEffect {
       _cadence.notifyLockLost(nowMs);
       _driftMonitor.reset();
       _predictedNextBeatMs = 0;
+      // v1.0.8 escape: clear rhythm-lock counters so the countdown
+      // disengages immediately when BeatClock loses lock. Prevents
+      // "zatikanje": stale lock holding the visual across a tempo change.
+      _consecutiveLockedBeats     = 0;
+      _predictedBeatsWithoutOnset = 0;
+      _beatsSinceSwap             = 0;
     }
     _prevBeatClockState = a.beatClockState;
 
@@ -470,6 +593,12 @@ class SwapEffect extends VisualizerEffect {
     if (_wasSilent && !_evidence.isSilent) {
       _cadence.notifyLockLost(nowMs);
       _frozenMs = 0;
+      // v1.0.8 escape: silence-to-music transition resets the countdown so
+      // the first audible beat after a break always swaps immediately.
+      _beatsSinceSwap = 0;
+      _predictedBeatsWithoutOnset = 0;
+      _recentGaps.clear();
+      _prevSwapMsForSpacing = 0;
       // Sleep-mode wake swap: fire an immediate color flip the instant music
       // resumes. The silence was the "hold" period — the visual should respond
       // as soon as audio returns, before the beat detector has had time to fire.
@@ -482,6 +611,8 @@ class SwapEffect extends VisualizerEffect {
         _cadence.record(nowMs, bpm: _bpm);
         _mainBeatGate.record(nowMs);
         BetaTelemetryService.onColorSwap();
+        _recordSpacing(nowMs);
+        _logPath('sw');
       }
     }
     _wasSilent = _evidence.isSilent;
@@ -567,10 +698,17 @@ class SwapEffect extends VisualizerEffect {
     // the normal heuristic path so unclear-beat music doesn't produce rapid
     // random colour changes.  Drop edges and boredom-force are excluded — they
     // are musically unambiguous and must always fire immediately.
-    final forceMinGapMs = (!a.isDropEdge && !boredomForce &&
+    // Floor selection:
+    //   • Searching state (no reliable grid) → conservative search floor
+    //   • Emergencies (drop edge / boredom force) → WCAG-only (must fire)
+    //   • Strong beat with a known grid → musical floor (≥75% of beat
+    //     interval) so a P0 swap cannot land mid-beat after a recent
+    //     main-path swap. This is the "double color" fix.
+    final isEmergency = a.isDropEdge || boredomForce;
+    final forceMinGapMs = (!isEmergency &&
             a.beatClockState == BeatConfidence.searching)
         ? _gapFloorSearchingMs.toInt()
-        : _strongMinGapMs.toInt();
+        : (isEmergency ? _strongMinGapMs.toInt() : _bypassMinGapMs());
     if (forceNow && (nowMs - _lastColorSwapMs) > forceMinGapMs) {
       _lastColorSwapMs = nowMs;
       _frozenMs = 0;
@@ -598,6 +736,9 @@ class SwapEffect extends VisualizerEffect {
       BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
       BetaTelemetryService.onColorSwap();
       BetaTelemetryService.onForceSwap();
+      _recordSpacing(nowMs);
+      _beatsSinceSwap = 0;
+      _logPath('P0');
       return;
     }
 
@@ -680,7 +821,7 @@ class SwapEffect extends VisualizerEffect {
           a.msToNextBeat >= fireLo &&
           preScheduleMainOk &&
           _beatIndex != _lastScheduledBeatIndex &&
-          (nowMs - _lastColorSwapMs) > _strongMinGapMs) {
+          (nowMs - _lastColorSwapMs) > _bypassMinGapMs()) {
         _lastColorSwapMs = nowMs;
         _frozenMs = 0;
         _showingA = !_showingA;
@@ -704,6 +845,9 @@ class SwapEffect extends VisualizerEffect {
         if (maskedRescuePath || searchingMaskedRescue) {
           BetaTelemetryService.onMaskedRescue();
         }
+        _recordSpacing(nowMs);
+        _beatsSinceSwap = 0;
+        _logPath('P1');
         return;
       }
       }
@@ -740,6 +884,23 @@ class SwapEffect extends VisualizerEffect {
     final beatEdge = a.isBeat && !_beatHeld;
     _beatHeld = a.isBeat;
 
+    // v1.0.8 rhythm-lock bookkeeping.
+    //   • Every confident PLL beat edge advances the "consecutive" counter
+    //     and clears the predicted-without-onset penalty (real onset arrived).
+    //   • A low-confidence or missing beat decays both counters quickly so
+    //     the lock signal can never persist across a tempo change.
+    //   • Count beats since last actual swap so the countdown gate can fire.
+    if (beatEdge) {
+      _beatsSinceSwap++;
+      if (a.bpmConfidence >= 0.62 &&
+          a.beatClockState == BeatConfidence.locked) {
+        if (_consecutiveLockedBeats < 1000) _consecutiveLockedBeats++;
+      } else {
+        _consecutiveLockedBeats = 0;
+      }
+      if (_predictedBeatsWithoutOnset > 0) _predictedBeatsWithoutOnset--;
+    }
+
     // Flywheel beat edge: fires when BeatClock phase wraps (≥0.85 → <0.15)
     // and native PLL did NOT fire this frame. Used as a safety-net in steady
     // state so a single native miss does not freeze the screen for a full beat.
@@ -766,10 +927,14 @@ class SwapEffect extends VisualizerEffect {
     // beat boundary — otherwise BeatClock's onset nudge made the flywheel
     // wrap on a backbeat while the audible kick stayed on the PLL grid.
     // If we are already in [pllMasked] (no PLL edges for 1.5+ beats) but
-    // energy is present, the kick grid is inaudible — trust the flywheel.
+    // energy is clearly present, the kick grid is inaudible — trust the flywheel.
+    // Raised energy gate 0.08 → 0.15 AND added evidencePresent: at 0.08, crowd
+    // hum and vocal-only bridges satisfied the threshold and produced phantom
+    // swaps during quiet sections. 0.15 + evidencePresent requires both a real
+    // signal floor AND audible musical content.
     final flywheelAgreesWithPll = a.beatClockState != BeatConfidence.locked ||
         _onBeatPhase(a.beatPhase) ||
-        (pllMasked && a.energyLevel > 0.08);
+        (pllMasked && a.energyLevel > 0.15 && evidencePresent);
     final flywheelFallback = flywheelCrossed &&
         !a.isBeat && // only when native PLL missed
         (!searching || grooveAllowsSearching) &&
@@ -834,9 +999,13 @@ class SwapEffect extends VisualizerEffect {
         : _avgFrameMs > 50.0 ? 2.0
         : _avgFrameMs > 33.0 ? 1.5
         : 1.0;
+    // Equal-spacing nudge (Item B). Bounded to 1.0–1.15× so this can only
+    // smooth a clustered cadence — it can never delay a real beat enough
+    // to skip it. Combines multiplicatively with the existing dampers.
+    final spacingDamp = _spacingMultiplier();
     _dynamicMinGap =
         (beatIntervalMs * _beatGapMultiplier * (1.0 - subBassBoost * _kickBoostMax)
-                * presenceDamp * fpsDamp)
+                * presenceDamp * fpsDamp * spacingDamp)
             .clamp(gapFloorMs, 1800.0) // raised cap 900→1800 to allow damping range
             .toInt();
 
@@ -992,6 +1161,22 @@ class SwapEffect extends VisualizerEffect {
       BetaTelemetryService.onMainBeatSideReject();
     }
 
+    // v1.0.8 N-beat countdown (Item C). Active ONLY when the rhythm is
+    // verifiably locked AND the BPM is fast enough that per-beat swaps feel
+    // like flicker. Holds for (N-1) beats then releases the next swap on
+    // the Nth beat — always on the beat, never off-grid. Bypassed by every
+    // "must-fire" path: freeze escape, drop edge, boredom force, flywheel
+    // rescue, force/strong absolute. Pre-schedule and P0 already returned
+    // earlier so we only need to gate the standard wantsBeatSwap path here.
+    final n = _countdownN();
+    final countdownActive = n > 1;
+    final countdownAllows = !countdownActive ||
+        freezeEscapeActive ||
+        a.isDropEdge ||
+        boredomForce ||
+        flywheelFallback ||
+        (_beatsSinceSwap >= n);
+
     // Locked PLL beat: drive VSM at full peak so min-hold / decay never
     // swallows a clear grid beat (felt as lag or "stuck").
     // Threshold lowered 0.45 → 0.28 (matches _beatTrigger locked+highConf pattern).
@@ -1003,11 +1188,36 @@ class SwapEffect extends VisualizerEffect {
         a.bpmConfidence >= 0.28;
     final vsmPeak = lockedPllBeat ? 1.0 : peakIntensity;
 
+    // ── Block reason logging (Item A) ─────────────────────────────────────
+    // Only count a block when a candidate ACTUALLY existed and a single
+    // specific gate refused it. Multi-gate rejections are credited to the
+    // first failing gate (priority order: countdown → cadence → main-beat
+    // → twin → phase → vsm) so analytics don't double-count one frame.
+    final hasCandidate = wantsBeatSwap || allowedPulseSwap;
+    if (hasCandidate) {
+      if (!countdownAllows) {
+        _logBlock('nrl');
+      } else if (!cadenceAllowsSwap) {
+        _logBlock('cad');
+      } else if (!mainBeatAllowsSwap) {
+        _logBlock('mbg');
+      } else if (!twinAllowsSide) {
+        _logBlock('twn');
+      } else if (!phaseAllowsPulse) {
+        _logBlock('phs');
+      } else if (nowMs - _lastColorSwapMs < _dynamicMinGap) {
+        // Defensive: gap is enforced inside wantsBeatSwap/wantsPulseSwap so
+        // this branch should rarely fire, but if it does we want to see it.
+        _logBlock('gap');
+      }
+    }
+
     if ((wantsBeatSwap || allowedPulseSwap) &&
         phaseAllowsPulse &&
         cadenceAllowsSwap &&
         mainBeatAllowsSwap &&
         twinAllowsSide &&
+        countdownAllows &&
         _vsm.trigger(vsmPeak)) {
       _lastColorSwapMs = nowMs;
       _frozenMs = 0; // reset freeze counter after a successful swap
@@ -1028,6 +1238,24 @@ class SwapEffect extends VisualizerEffect {
             (nowMs - a.raw.timestamp).toDouble());
       }
       BetaTelemetryService.onColorSwap();
+      _recordSpacing(nowMs);
+      _beatsSinceSwap = 0;
+      // Path attribution: beat edge wins over heuristic pulse; flywheel
+      // rescue and freeze escape are distinguished from the normal PLL beat.
+      if (freezeEscapeActive) {
+        _logPath('fe');
+      } else if (beatEdge) {
+        _logPath('P2');
+      } else if (flywheelFallback) {
+        _logPath('fw');
+      } else {
+        _logPath('pl');
+      }
+    } else if (flywheelFallback && !a.isBeat) {
+      // Track flywheel-only fires that DID NOT result in a swap (gated out)
+      // as predicted-without-onset for rhythm-lock decay. Caps at 8 so the
+      // counter cannot pin _isRhythmLocked permanently false on a stale value.
+      if (_predictedBeatsWithoutOnset < 8) _predictedBeatsWithoutOnset++;
     }
 
     // Brightness pulse for events that shouldn't flip colors: fallback pulses
@@ -1136,6 +1364,11 @@ class SwapEffect extends VisualizerEffect {
     _twinDetector.reset();
     _driftMonitor.reset();
     _predictedNextBeatMs = 0;
+    _recentGaps.clear();
+    _prevSwapMsForSpacing = 0;
+    _consecutiveLockedBeats     = 0;
+    _predictedBeatsWithoutOnset = 0;
+    _beatsSinceSwap             = 0;
   }
 }
 

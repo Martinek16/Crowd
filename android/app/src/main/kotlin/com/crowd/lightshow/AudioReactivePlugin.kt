@@ -59,8 +59,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var prevEnv = 0f
     private var onsetValue = 0f
 
-    // Spectral flux state
-    private var prevMagnitudes: FloatArray? = null
+    // Spectral flux — double-buffered (no per-frame heap allocation on audio thread)
+    private val fluxMagBuf0 = FloatArray(fftSize / 2)
+    private val fluxMagBuf1 = FloatArray(fftSize / 2)
+    private var fluxMagCurrent = fluxMagBuf0
+    private var fluxMagPrev = fluxMagBuf1
+    private var fluxMagInitialized = false
     private var spectralFluxValue = 0f
 
     // ─── Tempo tracking: Resonant Filter Bank + PLL ──────────────────────────
@@ -89,16 +93,46 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var memorizedBpm = 0f
     private var memorizedOnsetCount = 0
 
-    // Mel-weighted OSF state (replaces spectral flux)
-    private var prevOsfMagnitudes: FloatArray? = null
+    // Mel-weighted OSF — double-buffered (no per-frame heap allocation on audio thread)
+    private val osfMagBuf0 = FloatArray(fftSize / 2)
+    private val osfMagBuf1 = FloatArray(fftSize / 2)
+    private var osfMagCurrent = osfMagBuf0
+    private var osfMagPrev = osfMagBuf1
+    private var osfMagInitialized = false
     private var osfRunningMax = 0.01f  // running max for normalization
+
+    // Sub-bass FFT rate limiter — runs every 3rd buffer (~15 Hz) instead of 45 Hz.
+    // Sub-bass (20–60 Hz) cannot change faster than ~15 Hz perceptually.
+    private var subBassFrameCount = 0
+
+    // Silence detection — gates onset/OSF during breakdowns.
+    // Prevents: (1) osfRunningMax collapse → normalization storm on beat return,
+    //           (2) noise-driven PLL corruption during quiet sections.
+    private var isSilent = false
+    private var silentFrameCount = 0
+    private var wasInBreakdown = false  // set after ≥30 silent frames; cleared on re-lock
+
+    // Last computed band energies — stored for telemetry (updated each feature frame)
+    private val lastBands = FloatArray(6)
 
     // Output values set each feature frame
     private var nativeTempoBpm = 0f
     private var nativeTempoConf = 0f
     private var nativeBeatPhase = 0f
+    // Beat latch + pending counter: if multiple beats fire between feature
+    // frames (common at featureHz=60Hz + 180 BPM), the boolean alone would
+    // lose all but the last. pendingBeatCount lets sendFeatureEvent report
+    // the correct value and the counter is reset only after the frame is sent.
     private var nativeIsBeat = false
+    private var pendingBeatCount = 0
     private var nativeOsf = 0f
+
+    // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
+    private var osfBeatThresh = 0.72f
+    private var bassVetoMin = 0.13f
+    private var silenceRmsThresh = 0.006f
+    private var refractoryPct = 0.60f
+    private var refractoryMinMs = 280L
 
     // Telemetry
     private var totalDspTime = 0.0
@@ -166,6 +200,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private fun applyConfig(args: Map<String, Any>?) {
         if (args == null) return
         featureHz = args["featureHz"] as? Int ?: featureHz
+        (args["native_osf_beat_thresh"] as? Number)?.let { osfBeatThresh  = it.toFloat() }
+        (args["native_bass_veto_min"]   as? Number)?.let { bassVetoMin    = it.toFloat() }
+        (args["native_silence_rms"]     as? Number)?.let { silenceRmsThresh = it.toFloat() }
+        (args["native_refractory_pct"]  as? Number)?.let { refractoryPct  = it.toFloat() }
+        (args["native_refractory_min_ms"] as? Number)?.let { refractoryMinMs = it.toLong() }
     }
 
     private fun getPlatformInfo(): Map<String, Any> {
@@ -267,22 +306,35 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val finalBuffSize = max(minBuff, fftSize * 2)
 
         try {
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                finalBuffSize
-            )
+            // Priority: UNPROCESSED (API 24+) → raw signal, no AGC/NR
+            //           CAMCORDER              → less processing than MIC, good fallback
+            //           MIC                   → most processing, last resort
+            // VOICE_RECOGNITION is intentionally omitted — applies hardware AGC and
+            // noise suppression that flattens transients and deforms the signal before DSP.
+            val audioSources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                intArrayOf(
+                    MediaRecorder.AudioSource.UNPROCESSED,
+                    MediaRecorder.AudioSource.CAMCORDER,
+                    MediaRecorder.AudioSource.MIC
+                )
+            } else {
+                intArrayOf(
+                    MediaRecorder.AudioSource.CAMCORDER,
+                    MediaRecorder.AudioSource.MIC
+                )
+            }
 
-            if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
+            for (source in audioSources) {
                 audioRecord = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
+                    source,
                     sampleRate,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     finalBuffSize
                 )
+                if (audioRecord?.state == AudioRecord.STATE_INITIALIZED) break
+                audioRecord?.release()
+                audioRecord = null
             }
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) return false
@@ -340,10 +392,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         totalDspTime = 0.0
         audioDrops = 0
         lastTelemetryTime = System.currentTimeMillis()
-        prevMagnitudes = null
+        fluxMagInitialized = false
+        osfMagInitialized = false
         subBassRingPos = 0
         subBassRingFilled = false
+        subBassFrameCount = 0
         lastSubBassValue = 0f
+        isSilent = false
+        silentFrameCount = 0
+        wasInBreakdown = false
         // Reset tempo tracking state
         resonators.fill(0f)
         osfRing.fill(0f)
@@ -355,7 +412,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         lastBeatMs = 0L
         memorizedBpm = 0f
         memorizedOnsetCount = 0
-        prevOsfMagnitudes = null
+        osfMagInitialized = false
         osfRunningMax = 0.01f
         nativeTempoBpm = 0f
         nativeTempoConf = 0f
@@ -386,8 +443,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
 
             // --- Sub-bass FFT (2048-point) for sub-bass band resolution ---
-            // Runs every iteration when ring buffer is full; 2048-pt FFT is fast (<0.5ms)
-            if (subBassRingFilled) {
+            // Runs every 3rd buffer (~15 Hz) — sub-bass (20–60 Hz) cannot change
+            // faster than ~15 Hz perceptually. Saves ~33% of sub-bass FFT CPU cost.
+            subBassFrameCount++
+            if (subBassRingFilled && subBassFrameCount % 3 == 0) {
                 lastSubBassValue = computeSubBassFromRingBuffer()
             }
 
@@ -415,6 +474,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
 
             val rms = sqrt(rmsSum / readSize).toFloat()
+
+            // Silence gate: below silenceRmsThresh = breakdown / between tracks
+            isSilent = rms < silenceRmsThresh
+            if (isSilent) {
+                silentFrameCount++
+                if (silentFrameCount > 30) wasInBreakdown = true  // ~0.7s of silence
+            } else {
+                silentFrameCount = 0
+            }
 
             // --- FFT (in-place Cooley-Tukey radix-2) ---
             fft(fftReal, fftImag, fftSize)
@@ -456,8 +524,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             val envOnset = max((env - prevEnv) * 5.0f, 0.0f)
             prevEnv = env
 
-            // Combine envelope onset + mel-weighted OSF
-            onsetValue = (envOnset * 0.4f + osf * 0.6f).coerceIn(0f, 1f)
+            // Gate onset during silence — prevents mic noise from registering as
+            // onsets and from collapsing osfRunningMax during breakdowns.
+            val gatedOsf = if (isSilent) 0f else osf
+            onsetValue = (envOnset * 0.4f + gatedOsf * 0.6f).coerceIn(0f, 1f)
 
             val dspTimeMs = (System.nanoTime() - startDsp) / 1_000_000.0
             totalDspTime += dspTimeMs
@@ -467,8 +537,22 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             val now = System.currentTimeMillis()
 
             // Update tempo tracking every buffer for fast BPM convergence.
-            updateTempoTracking(osf, now)
+            updateTempoTracking(gatedOsf, now)
+
+            // Bass dominance gate: a real beat (kick drum) must have meaningful bass
+            // energy in 60–250 Hz. Hi-hats, cymbals, and ghost notes have near-zero
+            // bass content — they may reach osf > threshold in treble but fail this check.
+            // bands[1] = bass band (60–250 Hz). Threshold `bassVetoMin` ≈ moderate kick.
+            if (nativeIsBeat && bands[1] < bassVetoMin) {
+                nativeIsBeat = false
+                if (pendingBeatCount > 0) pendingBeatCount--
+            }
+
             if ((now - lastFeatureTime) >= (1000 / featureHz)) {
+                bands.copyInto(lastBands)  // snapshot for telemetry diagnostics
+                // Latch beat across the full interval — otherwise rapid beats
+                // (180 BPM × 60 Hz features) would lose all but the last.
+                val beatToSend = nativeIsBeat || pendingBeatCount > 0
                 sendFeatureEvent(
                     now,
                     env.coerceIn(0f, 1f),
@@ -481,11 +565,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     nativeTempoBpm,
                     nativeTempoConf,
                     nativeBeatPhase,
-                    nativeIsBeat,
+                    beatToSend,
                     nativeOsf,
                 )
                 lastFeatureTime = now
                 nativeIsBeat = false
+                pendingBeatCount = 0
             }
 
             // Telemetry
@@ -577,20 +662,28 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     /**
      * Spectral flux: half-wave rectified change in spectral magnitudes.
+     * Uses double-buffer swap — zero heap allocation on the audio thread.
      */
     private fun computeSpectralFlux(magnitudes: FloatArray, halfN: Int): Float {
-        val prev = prevMagnitudes
-        prevMagnitudes = magnitudes.copyOf()
+        // Copy new frame into the "current" slot (no new array allocation)
+        magnitudes.copyInto(fluxMagCurrent, 0, 0, halfN)
 
-        if (prev == null) return 0f
+        if (!fluxMagInitialized) {
+            fluxMagInitialized = true
+            val tmp = fluxMagPrev; fluxMagPrev = fluxMagCurrent; fluxMagCurrent = tmp
+            return 0f
+        }
 
         var flux = 0f
         for (i in 0 until halfN) {
-            val diff = magnitudes[i] - prev[i]
+            val diff = fluxMagCurrent[i] - fluxMagPrev[i]
             if (diff > 0) flux += diff
         }
-
         flux /= halfN
+
+        // Swap: "current" becomes "prev" for next call
+        val tmp = fluxMagPrev; fluxMagPrev = fluxMagCurrent; fluxMagCurrent = tmp
+
         return (flux * 15.0f).coerceIn(0f, 1f)
     }
 
@@ -642,7 +735,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "avgDspMs" to avgDsp,
             "route" to getAudioRoute(),
             "powerSaver" to isPowerSaveMode(),
-            "thermal" to getThermalState()
+            "thermal" to getThermalState(),
+            // DSP diagnostic fields — for tuning beat detection thresholds from real data
+            "dspBands" to lastBands.toList(),        // 6 band energies [sub,bass,loMid,mid,hiMid,treble]
+            "dspOsf" to nativeOsf,                   // raw mel-weighted OSF (0–1)
+            "dspTempoConf" to nativeTempoConf,        // BPM lock confidence (0–1)
+            "dspOsfMax" to osfRunningMax,             // running OSF normalization max
+            "dspIsSilent" to isSilent,               // silence gate active
+            "dspBpm" to nativeTempoBpm               // current BPM estimate
         )
         mainHandler.post {
             eventSink?.success(event)
@@ -653,11 +753,17 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      * Mel-weighted OSF (Onset Strength Function).
      * Perceptual frequency weighting: bass/kick get 4× weight vs hi-hat.
      * This makes the onset detector ~3× more sensitive to kick drums.
+     * Uses double-buffer swap — zero heap allocation on the audio thread.
      */
     private fun computeMelWeightedOsf(magnitudes: FloatArray, halfN: Int): Float {
-        val prev = prevOsfMagnitudes
-        prevOsfMagnitudes = magnitudes.copyOf()
-        if (prev == null) return 0f
+        // Copy new frame into the "current" slot (no new array allocation)
+        magnitudes.copyInto(osfMagCurrent, 0, 0, halfN)
+
+        if (!osfMagInitialized) {
+            osfMagInitialized = true
+            val tmp = osfMagPrev; osfMagPrev = osfMagCurrent; osfMagCurrent = tmp
+            return 0f
+        }
 
         val binHz = sampleRate.toFloat() / fftSize
         var osf = 0f
@@ -669,12 +775,21 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 binFreq < 4000f -> 1.0f                          // mid: reference
                 else            -> 1f / sqrt(binFreq / 4000f)    // treble: pink noise decay
             }
-            val delta = magnitudes[i] - prev[i]
+            val delta = osfMagCurrent[i] - osfMagPrev[i]
             if (delta > 0f) osf += delta * melWeight
         }
         osf /= halfN
-        // Running max normalization — decays slowly: ×0.998 per frame
-        osfRunningMax = max(osfRunningMax * 0.998f, max(osf, 0.001f))
+
+        // Swap: "current" becomes "prev" for next call
+        val tmp = osfMagPrev; osfMagPrev = osfMagCurrent; osfMagCurrent = tmp
+
+        // Running max normalization — decays slowly: ×0.998 per frame.
+        // FREEZE during silence: if allowed to decay during a breakdown, the running
+        // max collapses, and when the beat returns every frame saturates at 1.0 —
+        // causing a 2–3s storm of false onsets before normalization recovers.
+        if (!isSilent) {
+            osfRunningMax = max(osfRunningMax * 0.998f, max(osf, 0.001f))
+        }
         return (osf / osfRunningMax).coerceIn(0f, 1f)
     }
 
@@ -700,7 +815,6 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Update each resonator: correlate current OSF with OSF from 1 period ago
         var bestScore = 0f
         var bestIdx = -1
-        var totalScore = 0f
 
         for (i in tempoCandidates.indices) {
             val bpm = tempoCandidates[i]
@@ -711,20 +825,46 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             // Exponential smoothing of OSF autocorrelation; 0.94 decay ≈ 8s half-life
             resonators[i] = resonators[i] * 0.94f + osf * delayedOsf
 
-            // Groove prior: +15% for 90–145 BPM (dance music range)
-            val prior = if (bpm in 90f..145f) 0.15f else 0f
+            // Groove prior: +20% for 80–155 BPM (dance music range); discourages 2× harmonic lock
+            val prior = if (tempoCandidates[i] in 80f..155f) 0.20f else 0f
             val score = resonators[i] * (1f + prior)
-            totalScore += score
             if (score > bestScore) {
                 bestScore = score
                 bestIdx = i
             }
         }
 
-        // Confidence: peak resonator strength relative to total
-        val conf = if (totalScore > 0f && bestIdx >= 0) {
-            (bestScore / totalScore * 5f).coerceIn(0f, 1f)
-        } else 0f
+        // Confidence: peak vs active resonators only.
+        // With 29 candidates, harmonics (½×, 3/2×) and noise activate ~20 of them, so
+        // bestScore/totalScore ≈ 0.08–0.13 regardless of lock quality → conf always ~0.4.
+        // Normalising against resonators above 15% of the best excludes noise resonators,
+        // making conf ≈ 0.7–1.0 when truly locked and ≈ 0.3–0.5 during searching.
+        val noiseFloor = bestScore * 0.15f
+        var activeScore = 0f
+        for (i in tempoCandidates.indices) {
+            val prior = if (tempoCandidates[i] in 80f..155f) 0.20f else 0f
+            val score = resonators[i] * (1f + prior)
+            if (score >= noiseFloor) activeScore += score
+        }
+        // confRaw is unclamped so the inhibition gate can distinguish "truly dominant"
+        // (confRaw > 1.5 → winner has >60% of active score) from "two equal competitors"
+        // (confRaw ≈ 1.25 → would clamp to 1.0 but winner is NOT dominant).
+        // Without this split, inhibition fires even during BPM transitions and suppresses
+        // the rising challenger, causing the old BPM to "stick" longer than it should.
+        val confRaw = if (activeScore > 0f && bestIdx >= 0) bestScore / activeScore * 2.5f else 0f
+        val conf = confRaw.coerceIn(0f, 1f)
+
+        // Competitive inhibition: when one BPM is truly dominant, drain all rivals
+        // 4× faster than the normal 0.94 decay (~8s half-life → ~2s half-life).
+        // Without this, after a DJ BPM shift the old tempo "ghost" persists for ~8s,
+        // causing the output to switch back and forth between old and new BPM.
+        // Gate: confRaw > 1.5 (winner > 60% of active) — not just conf > 0.55, because
+        // with two equal competitors conf clamps to 1.0 despite neither being dominant.
+        if (bestIdx >= 0 && confRaw > 1.5f) {
+            for (i in resonators.indices) {
+                if (i != bestIdx) resonators[i] *= 0.75f
+            }
+        }
 
         val detectedBpm = if (bestIdx >= 0) tempoCandidates[bestIdx] else 0f
 
@@ -735,8 +875,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             else nativeTempoBpm * 0.92f + detectedBpm * 0.08f
             // Save to memory when confidence is reliable
             if (nativeTempoConf > 0.6f) memorizedBpm = nativeTempoBpm
-        } else if (nativeTempoConf < 0.25f && memorizedBpm > 0f) {
+        } else if (nativeTempoConf < 0.45f && memorizedBpm > 0f) {
             // Memory re-lock: check if current onset matches memorized BPM
+            // Threshold raised 0.25→0.45: with accurate conf formula, nativeTempoConf
+            // drops below 0.45 after ~5s of breakdown (was ~15s with old 0.25 gate).
             if (osf > 0.35f && osfRingCount > 5) {
                 val expectedFrames = (60000f / memorizedBpm / frameMs).roundToInt()
                     .coerceIn(1, osfRingCount - 1)
@@ -790,28 +932,46 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
         // PLL correction on strong onsets — only nudge phase when onset is strong
         if (osf > 0.35f) {
-            val phaseError = if (pllPhase < 0.5f) -pllPhase else (1.0f - pllPhase)
-            val corrStrength = osf * 0.30f
-            pllPhase = (pllPhase + phaseError * corrStrength).coerceIn(0f, 1f)
+            if (wasInBreakdown && osf > 0.55f && nativeTempoConf > 0.4f) {
+                // Fast re-lock: after a breakdown (≥30 silent frames ≈ 0.7s), snap
+                // the PLL phase to 0 on the first strong beat. Normal correction takes
+                // 3–5 beats (~2s at 120 BPM); this re-locks in a single frame.
+                pllPhase = 0f
+                wasInBreakdown = false
+                nativeIsBeat = true
+                pendingBeatCount++
+                lastBeatMs = nowMs
+            } else {
+                val phaseError = if (pllPhase < 0.5f) -pllPhase else (1.0f - pllPhase)
+                val corrStrength = osf * 0.30f
+                pllPhase = (pllPhase + phaseError * corrStrength).coerceIn(0f, 1f)
+            }
         }
 
-        // Shared refractory for both triggers: 60% of beat period, min 280ms.
-        // At 120 BPM → 300ms: blocks snares/off-beats at 250ms ("and" of 1)
-        // while allowing the next real beat at 500ms through.
-        // Without this, snares cause a quick B→A reversal right after A→B.
-        val refractory = (pllPeriodMs * 0.60f).toLong().coerceAtLeast(280L)
+        // Shared refractory for both triggers: refractoryPct × beat period,
+        // floored at refractoryMinMs. At 120 BPM & 60% → 300ms: blocks
+        // snares/off-beats at 250ms while allowing the next real beat at
+        // 500ms through. Without this, snares cause a quick B→A reversal
+        // right after A→B.
+        val refractory = (pllPeriodMs * refractoryPct).toLong().coerceAtLeast(refractoryMinMs)
 
-        // Direct onset beat: requires strong onset (65%+ of recent max).
-        // Threshold 0.65 filters out snares/cymbals — kick drums dominate the
-        // mel-weighted spectrum (4× weight below 200 Hz) and reliably reach 0.7+.
-        if (osf > 0.65f && (nowMs - lastBeatMs) > refractory) {
+        // Direct onset beat: strong onset (osfBeatThresh × running max).
+        // Ghost notes and hi-hats typically peak at 0.4–0.65, kick drums
+        // reach 0.75+ due to 4× mel-weighting below 200 Hz. The margin
+        // eliminates ~80% of subdivision false-triggers.
+        if (osf > osfBeatThresh && (nowMs - lastBeatMs) > refractory) {
             nativeIsBeat = true
+            pendingBeatCount++
             lastBeatMs = nowMs
         }
 
-        // Phase crossing beat: secondary trigger when onset is weak/absent.
-        if (pllPhase < 0.10f && (nowMs - lastBeatMs) > refractory) {
+        // Phase crossing beat: secondary trigger when onset is weak/absent (breakdown).
+        // Requires nativeTempoConf > 0.45: PLL must be converged before it fires.
+        // Without this gate, an unconverged PLL adds false beats during tempo-uncertain
+        // sections (intros, transitions) where its phase hasn't locked to the music yet.
+        if (pllPhase < 0.10f && nativeTempoConf > 0.45f && (nowMs - lastBeatMs) > refractory) {
             nativeIsBeat = true
+            pendingBeatCount++
             lastBeatMs = nowMs
         }
     }

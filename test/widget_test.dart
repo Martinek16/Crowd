@@ -111,8 +111,8 @@ void main() {
       );
       final colors = resolveColors(settings);
       expect(colors.length, 2);
-      expect(colors[0], const Color(0xFF5B2C6F));
-      expect(colors[1], const Color(0xFFFFEB3B));
+      expect(colors[0], const Color(0xFFFF00C0));
+      expect(colors[1], const Color(0xFFFFD000));
     });
 
     test('resolveColors returns custom colors when palette is custom', () {

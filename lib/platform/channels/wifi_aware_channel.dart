@@ -4,10 +4,11 @@ import '../../domain/models/wifi_aware_state.dart';
 
 /// Platform channel wrapper for Wi-Fi Aware (NAN) operations.
 ///
-/// Android 8+: full NAN implementation — service discovery, NAN messages
-///             (for join handshake), and NAN UDP socket (for sync ticks).
-/// iOS 26+:    full NAN implementation via Network framework (NWListener/NWBrowser).
-/// iOS < 26:   returns isSupported = false gracefully.
+/// Android 8+:    full NAN — service discovery, NAN messages, NAN UDP socket (API 29+).
+/// iOS 14.1+:     NAN via NWParameters.dtls (iPhone 12+, A14 Bionic); iOS↔iOS only.
+/// iOS 26+:       NAN via NWParameters.udp + explicit wifiAware interface; iOS↔Android
+///                cross-platform NAN enabled (same raw UDP protocol as Android NAN).
+/// Both platforms: mDNS bridge (_crowd-sync._udp) for router-based discovery.
 class WifiAwareChannel {
   static const _methodChannel = MethodChannel('crowd/wifi_aware');
   static const _eventChannel = EventChannel('crowd/wifi_aware_events');

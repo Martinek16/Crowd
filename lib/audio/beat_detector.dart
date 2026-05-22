@@ -74,6 +74,13 @@ class BeatDetector {
   final Float64List _histogram = Float64List(_histBins);
   final Float64List _smoothed = Float64List(_histBins);
 
+  // Scratch buffers for _resolveHistogramPeak — replaces Set<int> heap allocation
+  // per onset event. _candidatesSeen provides O(1) dedup; _candidatesScratch is
+  // the ordered list iterated during candidate scoring.
+  final List<int> _candidatesScratch = List.filled(_histBins, 0, growable: false);
+  final List<bool> _candidatesSeen = List.filled(_histBins, false, growable: false);
+  int _candidatesCount = 0;
+
   // Dynamic onset gap: base 40ms, adapts to beat interval
   double _minOnsetGapMs = 40.0;
 
@@ -107,6 +114,11 @@ class BeatDetector {
   // Remote config overrides (null = use static const defaults).
   double? _phaseCorrectionOverride;
   int?    _maxMissedBeatsOverride;
+
+  // Set by [process] each frame; used by [_updateBeatPhase] to skip the
+  // missed-beat counter during silence so BPM confidence doesn't decay during
+  // breakdowns (the 35-second freeze in TC53E session lost all confidence).
+  bool _lastFrameSilent = false;
 
   /// Native tempo hints for the current frame (set in [process], cleared at end).
   double? _ioiNativeBpm;
@@ -170,13 +182,18 @@ class BeatDetector {
   ///
   /// [nativeBpmHint] / [nativeConfHint] — resonant filter bank tempo when
   /// available; used to resolve IOI octave ambiguity (half/double BPM).
+  /// [isSilent] — true when the audio gating mask is below 0.15 (music absent).
+  /// When silent the missed-beat counter is held at zero so confidence does not
+  /// decay during breakdowns and the clock re-locks faster when music returns.
   void process(
     double onset,
     double env,
     int timestampMs, {
     double? nativeBpmHint,
     double? nativeConfHint,
+    bool isSilent = false,
   }) {
+    _lastFrameSilent = isSilent;
     _ioiNativeBpm = nativeBpmHint;
     _ioiNativeConf = nativeConfHint;
     _updateAdaptiveThreshold(onset);
@@ -322,11 +339,15 @@ class BeatDetector {
           }
 
           // Double interval (half BPM)
+          // Weight halved from 0.3→0.15: the half-BPM harmonic was accumulating
+          // enough votes to beat the dance prior on halftime material (TC53E session:
+          // 55.8 BPM wins despite music at ~112 BPM). Keep the vote so the histogram
+          // still has harmonic awareness but not enough to override the primary peak.
           final doubleInterval = interval * 2;
           if (doubleInterval >= _histMinMs && doubleInterval <= _histMaxMs) {
             final doubleBin = (doubleInterval - _histMinMs) ~/ _histBinMs;
             if (doubleBin >= 0 && doubleBin < _histBins) {
-              histogram[doubleBin] += 0.3 * (0.5 + recencyWeight * 0.5);
+              histogram[doubleBin] += 0.15 * (0.5 + recencyWeight * 0.5);
             }
           }
         }
@@ -348,6 +369,15 @@ class BeatDetector {
     // Uses precomputed _dancePrior to avoid 350 float divisions per call.
     for (int i = 0; i < _histBins; i++) {
       if (_dancePrior[i]) smoothed[i] *= 1.20;
+    }
+
+    // Sub-tempo penalty: suppress bins below 70 BPM (half-time of 140 BPM).
+    // Even with the halved harmonic weight above, deep-sub bins can still
+    // accumulate enough votes on halftime material to beat the dance prior.
+    // A ×0.55 discount pushes the half-time trap below the in-range peak.
+    for (int i = 0; i < _histBins; i++) {
+      final bpm = 60000.0 / (_histMinMs + i * _histBinMs + _histBinMs / 2);
+      if (bpm < 70.0) smoothed[i] *= 0.55;
     }
 
     // Find peak bin
@@ -431,21 +461,34 @@ class BeatDetector {
     double? nativeConf,
   ) {
     final centerMs = _histMinMs + bestBin * _histBinMs + _histBinMs / 2;
-    final candidates = <int>{bestBin};
+
+    // Reset scratch set (clear only positions we used last call via _candidatesSeen)
+    for (int ci = 0; ci < _candidatesCount; ci++) {
+      _candidatesSeen[_candidatesScratch[ci]] = false;
+    }
+    _candidatesCount = 0;
+    _candidatesSeen[bestBin] = true;
+    _candidatesScratch[_candidatesCount++] = bestBin;
 
     for (final mult in const [0.5, 2.0]) {
       final otherMs = centerMs * mult;
       if (otherMs < _histMinMs || otherMs > _histMaxMs) continue;
       final ob = ((otherMs - _histMinMs) / _histBinMs).round().clamp(0, _histBins - 1);
-      if (smoothed[ob] > bestScore * 0.48) candidates.add(ob);
+      if (smoothed[ob] > bestScore * 0.48 && !_candidatesSeen[ob]) {
+        _candidatesSeen[ob] = true;
+        _candidatesScratch[_candidatesCount++] = ob;
+      }
     }
 
     for (int i = 0; i < _histBins; i++) {
       if ((i - bestBin).abs() <= 3) continue;
-      if (smoothed[i] > bestScore * 0.42) candidates.add(i);
+      if (smoothed[i] > bestScore * 0.42 && !_candidatesSeen[i]) {
+        _candidatesSeen[i] = true;
+        _candidatesScratch[_candidatesCount++] = i;
+      }
     }
 
-    if (candidates.length == 1) return bestBin;
+    if (_candidatesCount == 1) return bestBin;
 
     final hasNative = nativeBpm != null &&
         nativeBpm > 0 &&
@@ -455,7 +498,8 @@ class BeatDetector {
     var best = bestBin;
     var bestDist = double.infinity;
     var bestPeak = smoothed[bestBin];
-    for (final bin in candidates) {
+    for (int ci = 0; ci < _candidatesCount; ci++) {
+      final bin = _candidatesScratch[ci];
       final ms = _histMinMs + bin * _histBinMs + _histBinMs / 2;
       final bpm = (60000.0 / ms).clamp(_minBpm, _maxBpm);
       final dist = hasNative
@@ -474,12 +518,15 @@ class BeatDetector {
       }
     }
 
-    // Octave stickiness: once we have an established BPM with reasonable
-    // confidence, refuse to jump to the half/double octave unless the new
-    // bin's score *dominates* the current octave's bin by ≥1.5×. Prevents
-    // the BPM ping-pong (79↔168, 104↔132…) seen on real-device sessions
-    // where the IOI histogram is noisy and native hint is also unreliable.
-    if (_bpm > 0 && _bpmConfidence > 0.35 && best != bestBin) {
+    // Octave stickiness: once we have any established BPM, refuse to jump to
+    // the half/double octave unless the new bin's score *dominates* the current
+    // octave's bin by ≥2.5×. Prevents the BPM ping-pong (55↔112, 79↔168…)
+    // seen on real-device sessions where avg_bpm_conf hovers around 0.26 —
+    // the previous threshold of 0.35 was never met, disabling stickiness entirely.
+    // Dominance raised 1.5→2.5: with halved harmonic weight + sub-tempo penalty
+    // the half-BPM bin will rarely reach 2.5× of the genuine beat bin even when
+    // confidence is low.
+    if (_bpm > 0 && _bpmConfidence > 0.15 && best != bestBin) {
       final bestMs = _histMinMs + best * _histBinMs + _histBinMs / 2;
       final bestBpmCandidate = 60000.0 / bestMs;
       final ratio = bestBpmCandidate / _bpm;
@@ -493,8 +540,8 @@ class BeatDetector {
             .clamp(0, _histBins - 1);
         final stayScore = smoothed[stayBin];
         final jumpScore = smoothed[best];
-        // Require dominance to switch octave; otherwise stay.
-        if (jumpScore < stayScore * 1.5) {
+        // Require strong dominance to switch octave; otherwise stay.
+        if (jumpScore < stayScore * 2.5) {
           return stayBin;
         }
       }
@@ -532,10 +579,18 @@ class BeatDetector {
         _lastBeatTime = timestampMs.toDouble();
       }
       _beatPhase = 0.0;
-      _predictedBeatsWithoutOnset++;
 
-      if (_predictedBeatsWithoutOnset >= (_maxMissedBeatsOverride ?? _maxMissedBeats)) {
-        _bpmConfidence *= 0.5;
+      // During silence (music absent) keep the missed-beat counter at zero so
+      // BPM confidence is preserved through breakdowns and the clock re-locks
+      // fast when the drop arrives. Without this, a 35-second breakdown at
+      // 115 BPM (≈66 beats) triggers 8+ halving rounds → confidence → 0.
+      if (_lastFrameSilent) {
+        _predictedBeatsWithoutOnset = 0;
+      } else {
+        _predictedBeatsWithoutOnset++;
+        if (_predictedBeatsWithoutOnset >= (_maxMissedBeatsOverride ?? _maxMissedBeats)) {
+          _bpmConfidence *= 0.5;
+        }
       }
     }
 
@@ -602,6 +657,7 @@ class BeatDetector {
     _memorizedBpm = 0.0;
     _memorizedOnsetCount = 0;
     _currentSnapWindow = _phaseSnapWindow;
+    _lastFrameSilent = false;
     // Remote config overrides are intentionally NOT reset here —
     // they are applied once per session before the first frame and
     // should persist across audio restarts within the same session.

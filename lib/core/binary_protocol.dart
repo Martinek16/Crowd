@@ -15,10 +15,17 @@ enum PacketType {
   const PacketType(this.id);
 
   static PacketType fromId(int id) {
-    return PacketType.values.firstWhere(
-      (e) => e.id == id,
-      orElse: () => PacketType.unknown,
-    );
+    return switch (id) {
+      0x10 => PacketType.joinRequest,
+      0x13 => PacketType.joinAck,
+      0x14 => PacketType.joinReject,
+      0x20 => PacketType.syncTick,
+      0x21 => PacketType.settingsSync,
+      0x22 => PacketType.showPhase,
+      0x30 => PacketType.heartbeat,
+      0x40 => PacketType.audienceCmd,
+      _    => PacketType.unknown,
+    };
   }
 }
 

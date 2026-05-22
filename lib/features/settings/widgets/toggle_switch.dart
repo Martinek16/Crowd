@@ -48,10 +48,11 @@ class ToggleSwitch extends StatelessWidget {
                   color: value ? colorScheme.primary : Colors.black45,
                 ),
               ),
-              Switch(
+              Switch.adaptive(
                 value: value,
                 onChanged: onChanged,
                 activeThumbColor: colorScheme.primary,
+                activeTrackColor: colorScheme.primary,
               ),
             ],
           ),

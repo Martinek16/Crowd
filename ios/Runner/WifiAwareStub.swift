@@ -229,7 +229,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         nanBrowser?.cancel()
         nanBrowser = nil
 
-        let params = makeNanParameters()
+        let params = makeNanParameters()  // UDP on iOS 26+ for Android interop; DTLS on older
         let desc = NWBrowser.Descriptor.bonjour(type: nanServiceType, domain: "local.")
         let browser = NWBrowser(for: desc, using: params)
 
@@ -281,6 +281,10 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 name: serviceInfo ?? "CrowdSync",
                 type: nanServiceType
             )
+            // Include room info in TXT record so Android NsdManager reads it on resolve.
+            if let info = serviceInfo {
+                listener.advertisedTXTRecord = NWTXTRecord(["info": info])
+            }
             // Registration only — reject all TCP connections (data goes via UDP 4444)
             listener.newConnectionHandler = { conn in conn.cancel() }
             listener.stateUpdateHandler = { state in
@@ -445,14 +449,17 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     // MARK: - NWParameters factory
 
     private func makeNanParameters() -> NWParameters {
-        // iOS 26+: bind explicitly to the Wi-Fi Aware (NAN) interface
+        // iOS 26+: bind explicitly to the Wi-Fi Aware (NAN) interface.
+        // Use UDP (not DTLS) so iOS 26+ NAN speaks the same raw UDP protocol as Android NAN,
+        // enabling cross-platform Android↔iOS NAN data paths.
         if #available(iOS 26.0, *) {
-            let params = NWParameters.dtls
+            let params = NWParameters.udp
             params.requiredInterfaceType = .wifiAware
             return params
         }
         // iOS 14.1–25 (iPhone 12+): DTLS without interface constraint.
-        // On NAN-capable hardware the OS automatically selects the NAN interface.
+        // OS selects NAN interface automatically on A14+ hardware.
+        // iOS-only NAN — Android NAN uses raw UDP which is incompatible with DTLS.
         return NWParameters.dtls
     }
 

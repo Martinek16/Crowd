@@ -43,7 +43,7 @@ class CalibrationSettings {
   static const CalibrationSettings defaults = CalibrationSettings(
     gainTarget: 0.25,
     onsetSensitivityMultiplier: 1.0,
-    bpmDecayBase: 0.88,
+    bpmDecayBase: 0.92,
     noiseFloor: 0.02,
   );
 }
@@ -90,6 +90,13 @@ class VenueCalibrator {
   VenueProfile _venueProfile = VenueProfile.moderate;
   CalibrationSettings _settings = CalibrationSettings.defaults;
 
+  // True when the calibration window likely captured music rather than ambient.
+  // Happens when RMS is already high (>0.05) during the first few frames.
+  // Callers can use this to warn the user or skip calibration-dependent logic.
+  bool _calibrationReliable = true;
+  static const double _musicStartRmsThresh = 0.05;
+  static const int _musicCheckFrames = 10; // check first 10 frames (~333ms)
+
   // ── Public API ─────────────────────────────────────────────────────────────
 
   /// Calibration progress from 0.0 (just started) to 1.0 (complete).
@@ -98,6 +105,12 @@ class VenueCalibrator {
 
   /// True once calibration has finished and [settings] are ready.
   bool get isCalibrated => _calibrated;
+
+  /// True when the calibration window captured actual ambient noise.
+  /// False if music was already playing when calibration started —
+  /// in that case [settings] are based on music RMS, not ambient RMS,
+  /// and venue profile classification may be inaccurate.
+  bool get isCalibrationReliable => _calibrationReliable;
 
   /// Detected venue loudness profile. Available after [isCalibrated].
   VenueProfile get venueProfile => _venueProfile;
@@ -117,6 +130,14 @@ class VenueCalibrator {
     if (!_calibrated) {
       // ── Initial calibration phase ──────────────────────────────────────
       _frameCount++;
+
+      // Check whether music is already playing during the first few frames.
+      // If RMS is above the music threshold early on, mark calibration as
+      // unreliable — the window captured music, not ambient silence.
+      if (_frameCount <= _musicCheckFrames && rms > _musicStartRmsThresh) {
+        _calibrationReliable = false;
+      }
+
       if (_frameCount % 2 == 0 && _samplesFilled < _maxSamples) {
         _samples[_samplesFilled] = rms;
         _samplesFilled++;
@@ -216,12 +237,14 @@ class VenueCalibrator {
     } else if (p50 < 0.06) {
       // ── Moderate venue ───────────────────────────────────────────────────
       // Typical bar, medium-size venue, outdoor stage at moderate level.
-      // Balanced defaults work well here.
+      // Raised 0.88→0.92: session data showed avg_conf=0.301 in locked state
+      // (below 0.42 prediction threshold) even at moderate loudness — slower
+      // decay keeps confidence alive through brief DJ mix transitions.
       _venueProfile = VenueProfile.moderate;
       _settings = CalibrationSettings(
         gainTarget: 0.25,
         onsetSensitivityMultiplier: 1.00,
-        bpmDecayBase: 0.88,
+        bpmDecayBase: 0.92,
         noiseFloor: noiseFloor,
       );
     } else {
@@ -229,14 +252,25 @@ class VenueCalibrator {
       // Nightclub, concert, rave. Sustained crowd noise + heavy compression.
       // Higher gain target — needs more headroom before clipping.
       // Less sensitive onset — suppress false positives from crowd chatter.
-      // Faster BPM decay — flush incorrect locks quickly when noise corrupts.
+      // Raised 0.83→0.88: at 0.83 avg_conf=0.285 in locked (loud session data),
+      // causing predictions to be skipped entirely. 0.88 still flushes bad locks
+      // faster than moderate/quiet while keeping confidence above 0.42 threshold.
       _venueProfile = VenueProfile.loud;
       _settings = CalibrationSettings(
         gainTarget: 0.30,
         onsetSensitivityMultiplier: 1.25,
-        bpmDecayBase: 0.83,
+        bpmDecayBase: 0.88,
         noiseFloor: noiseFloor,
       );
+    }
+
+    // When music was already playing during the calibration window, the
+    // computed profile and sensitivity are derived from music RMS rather than
+    // ambient noise — the data is wrong. Fall back to neutral defaults so
+    // BeatDetector is not permanently crippled by an inflated sensitivity
+    // multiplier. _venueProfile is kept for informational logging only.
+    if (!_calibrationReliable) {
+      _settings = CalibrationSettings.defaults;
     }
   }
 
@@ -250,6 +284,7 @@ class VenueCalibrator {
     _ambientFilled = 0;
     _ambientFrameCount = 0;
     _calibrated = false;
+    _calibrationReliable = true;
     _venueProfile = VenueProfile.moderate;
     _settings = CalibrationSettings.defaults;
   }

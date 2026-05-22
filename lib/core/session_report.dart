@@ -100,10 +100,17 @@ class SessionReport {
     final osfAvg   = _avg(snapshots, 'osf_avg');
     final osfMax   = _avgMax(snapshots, 'osf_max');
 
-    // good_ratio from beat events (OSF ≥ 0.79 = strong, on-beat)
+    // good_ratio from beat events — adaptive OSF gate based on bass content.
+    // A fixed 0.79 gate is calibrated for club kicks; halftime/DnB/acoustic
+    // material (bass_ratio < 0.35) has structurally lower OSF values and would
+    // always score poorly regardless of clock quality.
+    final bassRatioAvg = _avg(snapshots, 'bass_ratio_avg');
+    final osfGate = bassRatioAvg < 0.35 ? 0.62
+        : bassRatioAvg < 0.50 ? 0.72
+        : 0.79;
     final totalBeats = beatEvents.length;
     final goodBeats  = totalBeats == 0 ? 0
-        : beatEvents.where((e) => (_d(e, 'osf')) >= 0.79).length;
+        : beatEvents.where((e) => (_d(e, 'osf')) >= osfGate).length;
     final goodRatio  = totalBeats == 0 ? 0.0 : goodBeats / totalBeats;
 
     // bpm_conf distribution

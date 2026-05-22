@@ -27,6 +27,7 @@ import java.net.InetSocketAddress
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
 
 /**
  * Wi-Fi Aware (NAN) plugin for Crowd.
@@ -86,9 +87,14 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private var nsdDiscoveryListener: NsdManager.DiscoveryListener? = null
     private val resolvedNsdPeers = ConcurrentHashMap<String, String>()  // serviceName → hostIp
 
+    // Room-specific NAN passphrase. Derived from roomId so only devices that know
+    // the session's roomId can establish a NAN data path. Prevents rogue devices
+    // from consuming scarce NAN data path slots (~4-8 per Android device).
+    // Derived: "crowd_" + first 12 chars of roomId + "_nan". Stable per session.
+    private var nanPassphrase = "crowd_nan_fallback"
+
     companion object {
         private const val NAN_PORT = 4445
-        private const val NAN_PASSPHRASE = "crowd_nan_sync_2026"
 
         // Sprint 5: mDNS service type matching iOS NWBrowser "_crowd-sync._udp"
         private const val NSD_SERVICE_TYPE = "_crowd-sync._udp"
@@ -235,7 +241,16 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         val configBuilder = PublishConfig.Builder()
             .setServiceName(serviceName)
             .setPublishType(PublishConfig.PUBLISH_TYPE_UNSOLICITED)
-        if (serviceInfo != null) configBuilder.setServiceSpecificInfo(serviceInfo.toByteArray())
+        if (serviceInfo != null) {
+            configBuilder.setServiceSpecificInfo(serviceInfo.toByteArray())
+            // Derive room-specific NAN passphrase so only devices that know
+            // the session roomId can establish a NAN data path.
+            try {
+                val json = JSONObject(serviceInfo)
+                val roomId = json.optString("roomId", "")
+                if (roomId.isNotEmpty()) nanPassphrase = "crowd_${roomId.take(12)}_nan"
+            } catch (_: Exception) {}
+        }
 
         try {
             session.publish(configBuilder.build(), object : DiscoverySessionCallback() {
@@ -311,6 +326,14 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private fun registerPeer(peerHandle: PeerHandle, serviceSpecificInfo: ByteArray?) {
         val peerId = peerHandle.hashCode().toString()
         peerHandles[peerId] = peerHandle
+        // Client side: derive the same passphrase from the host's serviceInfo roomId.
+        if (serviceSpecificInfo != null) {
+            try {
+                val json = JSONObject(String(serviceSpecificInfo))
+                val roomId = json.optString("roomId", "")
+                if (roomId.isNotEmpty()) nanPassphrase = "crowd_${roomId.take(12)}_nan"
+            } catch (_: Exception) {}
+        }
         discoveredPeers[peerId] = mapOf(
             "id" to peerId,
             "serviceInfo" to serviceSpecificInfo?.let { String(it) },
@@ -451,12 +474,12 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 // Host side — session is always PublishDiscoverySession when peerHandle is null
                 WifiAwareNetworkSpecifier.Builder(session as PublishDiscoverySession)
             }
-            builder.setPskPassphrase(NAN_PASSPHRASE).build()
+            builder.setPskPassphrase(nanPassphrase).build()
         } else {
             // API 26-28: only peer-to-peer specifier available.
             // peerHandle is always non-null here because startHostNanDataPath guards at Q+.
             @Suppress("DEPRECATION")
-            session.createNetworkSpecifierPassphrase(peerHandle!!, NAN_PASSPHRASE)
+            session.createNetworkSpecifierPassphrase(peerHandle!!, nanPassphrase)
         }
     }
 
@@ -532,6 +555,12 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     private fun sendNanUdp(bytes: ByteArray, targetIp: String, port: Int) {
         val socket = nanSocket ?: return
+        // Only accept literal IPv6 addresses (NAN peers are always link-local fe80::/10).
+        // Reject anything that looks like a hostname to prevent DNS lookups.
+        if (!targetIp.contains(':') || targetIp.contains(' ') || targetIp.contains('/')) {
+            Log.w("WifiAware", "sendNanUdp: rejected non-IPv6 target '$targetIp'")
+            return
+        }
         try {
             socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(targetIp), port))
         } catch (e: Exception) {
@@ -598,37 +627,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             }
             override fun onServiceFound(info: NsdServiceInfo) {
                 if (!info.serviceType.contains("crowd-sync")) return
-                try {
-                    @Suppress("DEPRECATION")
-                    nm.resolveService(info, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(i: NsdServiceInfo, err: Int) {
-                            Log.d("WifiAware", "mDNS resolve failed: $err")
-                        }
-                        override fun onServiceResolved(i: NsdServiceInfo) {
-                            val ip = i.host?.hostAddress ?: return
-                            // Skip loopback / self-discovery
-                            if (ip.startsWith("127.") || ip == "::1") return
-
-                            val serviceInfoStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                                try { i.attributes["info"]?.let { String(it) } } catch (_: Exception) { null }
-                            } else null
-
-                            resolvedNsdPeers[i.serviceName] = ip
-                            Log.i("WifiAware", "mDNS peer resolved: $ip — ${i.serviceName}")
-
-                            mainHandler.post {
-                                dataEventSink?.success(mapOf(
-                                    "type" to "mdnsRoom",
-                                    "hostIp" to ip,
-                                    "port" to 4444,
-                                    "serviceInfo" to serviceInfoStr,
-                                ))
-                            }
-                        }
-                    })
-                } catch (e: Exception) {
-                    Log.d("WifiAware", "mDNS resolveService busy: ${e.message}")
-                }
+                resolveWithRetry(nm, info, 0)
             }
         }
         nsdDiscoveryListener = listener
@@ -637,6 +636,52 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             nm.discoverServices(NSD_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (e: Exception) {
             Log.w("WifiAware", "mDNS discoverServices error: ${e.message}")
+        }
+    }
+
+    // Retry resolve up to 3 times on FAILURE_ALREADY_ACTIVE (NsdManager only allows
+    // one concurrent resolve). 500 ms between retries gives the previous resolve time to finish.
+    private fun resolveWithRetry(nm: NsdManager, info: NsdServiceInfo, attempt: Int) {
+        if (attempt >= 3) {
+            Log.w("WifiAware", "mDNS resolve gave up after 3 attempts: ${info.serviceName}")
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            nm.resolveService(info, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(i: NsdServiceInfo, err: Int) {
+                    if (err == NsdManager.FAILURE_ALREADY_ACTIVE) {
+                        Log.d("WifiAware", "mDNS resolve busy (attempt $attempt), retrying")
+                        mainHandler.postDelayed({ resolveWithRetry(nm, info, attempt + 1) }, 500)
+                    } else {
+                        Log.d("WifiAware", "mDNS resolve failed: $err")
+                    }
+                }
+                override fun onServiceResolved(i: NsdServiceInfo) {
+                    val ip = i.host?.hostAddress ?: return
+                    if (ip.startsWith("127.") || ip == "::1") return
+
+                    val serviceInfoStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        try { i.attributes["info"]?.let { String(it) } } catch (_: Exception) { null }
+                    } else null
+
+                    resolvedNsdPeers[i.serviceName] = ip
+                    Log.i("WifiAware", "mDNS peer resolved: $ip — ${i.serviceName}")
+
+                    mainHandler.post {
+                        dataEventSink?.success(mapOf(
+                            "type" to "mdnsRoom",
+                            "hostIp" to ip,
+                            "port" to 4444,
+                            "serviceInfo" to serviceInfoStr,
+                            "serviceName" to i.serviceName,
+                        ))
+                    }
+                }
+            })
+        } catch (e: Exception) {
+            Log.d("WifiAware", "mDNS resolveService threw (attempt $attempt): ${e.message}")
+            mainHandler.postDelayed({ resolveWithRetry(nm, info, attempt + 1) }, 500)
         }
     }
 

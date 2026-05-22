@@ -1,6 +1,8 @@
 package com.crowd.lightshow
 
 import android.app.Activity
+import android.app.NotificationManager
+import android.net.Uri
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -49,6 +51,9 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     // Saved volumes for visualizer mute/unmute
     private var savedNotificationVolume: Int = -1
     private var savedRingVolume: Int = -1
+
+    // Saved DND state for visualizer
+    private var savedInterruptionFilter: Int = -1
 
     // Current known state
     private var isForeground = true
@@ -99,6 +104,37 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 unmuteForVisualizer()
                 result.success(null)
             }
+            "isBatteryOptimized" -> {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                // Returns true if battery optimization is ACTIVE (i.e. the app is NOT exempted).
+                // Only meaningful on API 23+; older devices never apply Doze.
+                val optimized = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    !pm.isIgnoringBatteryOptimizations(context.packageName)
+                } else {
+                    false
+                }
+                result.success(optimized)
+            }
+            "requestBatteryExemption" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity?.startActivity(intent) ?: context.startActivity(intent)
+                }
+                result.success(null)
+            }
+            "hasDndPermission" -> {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                result.success(nm.isNotificationPolicyAccessGranted)
+            }
+            "requestDndAccess" -> {
+                val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity?.startActivity(intent) ?: context.startActivity(intent)
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
@@ -114,8 +150,10 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         stopAllListeners()
     }
 
-    // --- Visualizer mute ---
+    // --- Visualizer mute + DND ---
+
     private fun muteForVisualizer() {
+        // 1. Mute audio streams
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (savedNotificationVolume == -1) {
             savedNotificationVolume = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
@@ -125,9 +163,19 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         }
         am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
         am.setStreamVolume(AudioManager.STREAM_RING, 0, 0)
+
+        // 2. Enable DND (blocks all notifications + LEDs/dots) if permission is granted.
+        //    ACCESS_NOTIFICATION_POLICY is a special permission the user must grant
+        //    once in Settings → Apps → Special app access → Do Not Disturb.
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.isNotificationPolicyAccessGranted && savedInterruptionFilter == -1) {
+            savedInterruptionFilter = nm.currentInterruptionFilter
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+        }
     }
 
     private fun unmuteForVisualizer() {
+        // 1. Restore audio streams
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (savedNotificationVolume >= 0) {
             am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, savedNotificationVolume, 0)
@@ -136,6 +184,15 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         if (savedRingVolume >= 0) {
             am.setStreamVolume(AudioManager.STREAM_RING, savedRingVolume, 0)
             savedRingVolume = -1
+        }
+
+        // 2. Restore previous DND/interruption filter
+        if (savedInterruptionFilter != -1) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                nm.setInterruptionFilter(savedInterruptionFilter)
+            }
+            savedInterruptionFilter = -1
         }
     }
 
@@ -150,6 +207,11 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             "networkType" to networkType,
             "isForeground" to isForeground,
             "isScreenOn" to isScreenOn,
+            // Device identity — static hardware info for telemetry
+            "model" to Build.MODEL,
+            "manufacturer" to Build.MANUFACTURER,
+            "osVersion" to Build.VERSION.RELEASE,
+            "apiLevel" to Build.VERSION.SDK_INT,
         )
     }
 

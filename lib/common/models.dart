@@ -15,10 +15,8 @@ class VisualizerSettings {
   final Color? customColor1;
   final Color? customColor2;
   final Color? customColor3;
-  /// Auto-brightness: screen brightness follows audio energy, capped by battery.
-  /// Stored nullable to survive hot reload of pre-existing instances.
-  final bool? _autoBrightness;
-  bool get autoBrightness => _autoBrightness ?? false;
+  // Auto-brightness is always enabled — saves battery by dimming screen during quiet sections.
+  bool get autoBrightness => true;
 
   VisualizerSettings({
     required this.palette,
@@ -27,8 +25,7 @@ class VisualizerSettings {
     this.customColor1,
     this.customColor2,
     this.customColor3,
-    bool autoBrightness = false,
-  }) : _autoBrightness = autoBrightness;
+  });
 
   VisualizerSettings copyWith({
     ColorPalette? palette,
@@ -37,7 +34,6 @@ class VisualizerSettings {
     Color? customColor1,
     Color? customColor2,
     Color? customColor3,
-    bool? autoBrightness,
   }) {
     return VisualizerSettings(
       palette: palette ?? this.palette,
@@ -46,7 +42,6 @@ class VisualizerSettings {
       customColor1: customColor1 ?? this.customColor1,
       customColor2: customColor2 ?? this.customColor2,
       customColor3: customColor3 ?? this.customColor3,
-      autoBrightness: autoBrightness ?? this.autoBrightness,
     );
   }
 
@@ -59,12 +54,11 @@ class VisualizerSettings {
           other.qualityLevel == qualityLevel &&
           other.customColor1 == customColor1 &&
           other.customColor2 == customColor2 &&
-          other.customColor3 == customColor3 &&
-          other._autoBrightness == _autoBrightness;
+          other.customColor3 == customColor3;
 
   @override
   int get hashCode =>
-      Object.hash(palette, style, qualityLevel, customColor1, customColor2, customColor3, _autoBrightness);
+      Object.hash(palette, style, qualityLevel, customColor1, customColor2, customColor3);
 
   // Serialization — uses palette name (not index) to survive enum reordering
   Map<String, dynamic> toJson() {
@@ -72,7 +66,6 @@ class VisualizerSettings {
       'palette': palette.name,
       'style': style.index,
       'qualityLevel': qualityLevel,
-      'autoBrightness': autoBrightness,
       if (customColor1 != null) 'customColor1': customColor1!.toARGB32(),
       if (customColor2 != null) 'customColor2': customColor2!.toARGB32(),
       if (customColor3 != null) 'customColor3': customColor3!.toARGB32(),
@@ -105,7 +98,6 @@ class VisualizerSettings {
       palette: palette,
       style: EffectStyle.values[json['style'] as int? ?? 0],
       qualityLevel: json['qualityLevel'] as int? ?? 1,
-      autoBrightness: json['autoBrightness'] as bool? ?? false,
       customColor1: json['customColor1'] != null
           ? Color(json['customColor1'] as int)
           : null,
@@ -120,12 +112,12 @@ class VisualizerSettings {
 }
 
 final Map<ColorPalette, List<Color>> paletteColors = {
-  ColorPalette.monochrome: const [Color(0xFFFFFFFF), Color(0xFF000000)],
-  ColorPalette.nature:     const [Color(0xFF9CAF88), Color(0xFFF7E7CE)],
-  ColorPalette.opulence:   const [Color(0xFF1B3A5C), Color(0xFF9B1B30)],
-  ColorPalette.prestige:   const [Color(0xFF5B2C6F), Color(0xFFFFEB3B)],
-  ColorPalette.tenderness: const [Color(0xFFE8B4B8), Color(0xFF4A4A4A)],
-  ColorPalette.energy:     const [Color(0xFFFF6F61), Color(0xFF008080)],
+  ColorPalette.monochrome: const [Color(0xFF111111), Color(0xFFFFFFFF)],
+  ColorPalette.nature:     const [Color(0xFF0066CC), Color(0xFFCC0044)], // Barça
+  ColorPalette.opulence:   const [Color(0xFFFF7A00), Color(0xFF00BFFF)], // Surf
+  ColorPalette.prestige:   const [Color(0xFFFF00C0), Color(0xFFFFD000)], // Glam
+  ColorPalette.tenderness: const [Color(0xFFCCFF00), Color(0xFF9B59FF)], // Volt
+  ColorPalette.energy:     const [Color(0xFFFF1060), Color(0xFF00EAB0)], // Rush
   ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };
 
@@ -145,6 +137,16 @@ List<Color> resolveColors(VisualizerSettings settings) {
     return c3 != null ? [c1, c2, c3] : [c1, c2];
   }
   return paletteColors[settings.palette] ?? [const Color(0xFF00E5FF), const Color(0xFFFF4081)];
+}
+
+/// Type-safe keys for [OrgEventRepository.saveSettings] / [loadSettings].
+/// Use these instead of raw string literals to catch category typos at compile time.
+abstract final class SettingsCategory {
+  static const String access   = 'access';
+  static const String flow     = 'flow';
+  static const String audience = 'audience';
+  static const String controls = 'controls';
+  static const String event    = 'event';
 }
 
 class Group {

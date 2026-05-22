@@ -25,7 +25,7 @@ class SegmentedControl extends StatelessWidget {
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF2d2d2d),
+              color: Color(0xFF25282E),
             ),
           ),
           const SizedBox(height: 8),

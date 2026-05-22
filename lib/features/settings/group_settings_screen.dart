@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../common/app_colors.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:share_plus/share_plus.dart';
@@ -42,29 +43,27 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   late TextEditingController _pinController;
   final FocusNode _nameFocusNode = FocusNode();
   final FocusNode _pinFocusNode = FocusNode();
-  String _savedEventName = '';
   String _savedPin = '';
   late String _eventCode;
   bool _isLocked = false;
   bool _pinError = false;
   bool _isPublic = true;
-  bool _allowGuestEffects = false;
-  bool _advancedExpanded = false;
+  final bool _allowGuestEffects = false;
   _ConnectionTier _connectionTier = _ConnectionTier.wifi;
   bool _connectionLoading = true;
-  int? _maxGuests; // null = unlimited
+  int _maxGuests = 20; // hard cap for informal group mode
 
   // Event icon color — starts teal, cycles on tap.
-  Color _eventColor = const Color(0xFF1FA2AD);
+  Color _eventColor = AppColors.brand;
   static const List<Color> _eventColors = [
-    Color(0xFF1FA2AD), // teal (brand)
+    Color(0xFF0F7C85), // teal (brand)
     Color(0xFF6C5CE7), // purple
     Color(0xFFE84393), // pink
-    Color(0xFF2EAD6E), // green
+    Color(0xFF1A8745), // green
     Color(0xFFE07B2A), // orange
     Color(0xFF3B82F6), // blue
     Color(0xFF8B5CF6), // violet
-    Color(0xFFD94040), // red
+    Color(0xFFC23B3B), // red
   ];
 
   // Instance-only — no persistence across opens.
@@ -85,13 +84,12 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     _analyzeConnection();
 
     _nameFocusNode.addListener(() {
-      if (_nameFocusNode.hasFocus) {
-        _savedEventName = _eventNameController.text;
+      if (_nameFocusNode.hasFocus && !_isNameEdited) {
         _eventNameController.clear();
-      } else {
-        if (_eventNameController.text.isEmpty) {
-          _eventNameController.text = _savedEventName;
-        }
+      }
+      if (!_nameFocusNode.hasFocus && _eventNameController.text.isEmpty) {
+        _isNameEdited = false;
+        _eventNameController.text = _generateEventName();
       }
     });
 
@@ -131,26 +129,47 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     final hour = now.hour;
     final random = Random();
 
-    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    final day = days[now.weekday - 1];
+    final weekday = now.weekday; // 1=Mon … 7=Sun
+    final isWeekend = weekday >= 5; // Fri, Sat, Sun
 
-    // Universal modifiers — suitable for any event type (corporate, school, family, party, etc.)
-    // Describe light/atmosphere quality, no party/nightlife connotations.
-    const nightMods = ['Bright', 'Vivid', 'Clear', 'Warm', 'Open', 'Live', 'Pure', 'Fresh'];
-    const dayMods   = ['Bright', 'Vivid', 'Clear', 'Warm', 'Open', 'Live', 'Pure', 'Fresh'];
+    // Light-themed second words
+    const lightNouns = [
+      'Glow', 'Flash', 'Spark', 'Pulse', 'Wave', 'Beam', 'Burst',
+      'Flare', 'Rush', 'Surge', 'Strike', 'Drift', 'Bloom', 'Flow',
+    ];
 
-    if (hour >= 20 || hour < 4) {
-      final mod = nightMods[random.nextInt(nightMods.length)];
-      return '$mod $day Night';        // e.g. "Late Friday Night"
-    } else if (hour >= 16) {
-      final mod = dayMods[random.nextInt(dayMods.length)];
-      return '$mod $day Evening';      // e.g. "Big Saturday Evening"
-    } else if (hour >= 12) {
-      final mod = dayMods[random.nextInt(dayMods.length)];
-      return '$mod $day Afternoon';    // e.g. "Good Friday Afternoon"
+    if (isWeekend) {
+      const days = {5: 'Friday', 6: 'Saturday', 7: 'Sunday'};
+      final day = days[weekday]!;
+      if (hour >= 20 || hour < 4) {
+        const second = ['Night', 'Glow', 'Flash', 'Spark', 'Pulse', 'Surge', 'Rush'];
+        return '$day ${second[random.nextInt(second.length)]}';
+      } else if (hour >= 16) {
+        const second = ['Evening', 'Glow', 'Spark', 'Flash', 'Wave', 'Flare', 'Bloom'];
+        return '$day ${second[random.nextInt(second.length)]}';
+      } else {
+        return '$day ${lightNouns[random.nextInt(lightNouns.length)]}';
+      }
     } else {
-      final mod = dayMods[random.nextInt(dayMods.length)];
-      return '$mod $day Morning';      // e.g. "Live Monday Morning"
+      // Weekdays: pick a random two-word structure
+      const structures = ['energy', 'mood', 'style'];
+      final structure = structures[random.nextInt(structures.length)];
+
+      String word1;
+      switch (structure) {
+        case 'energy':
+          const w = ['Electric', 'Wild', 'Hot', 'Bold', 'Raw', 'Live', 'Fast', 'Sharp', 'Loud'];
+          word1 = w[random.nextInt(w.length)];
+        case 'mood':
+          const w = ['Deep', 'Dark', 'Soft', 'Pure', 'Cool', 'Warm', 'Bright', 'Vivid', 'Hazy'];
+          word1 = w[random.nextInt(w.length)];
+        case _: // style
+          const w = ['Neon', 'Laser', 'Strobe', 'Vapor', 'Acid', 'Chrome', 'Hyper', 'Ultra'];
+          word1 = w[random.nextInt(w.length)];
+      }
+
+      final word2 = lightNouns[random.nextInt(lightNouns.length)];
+      return '$word1 $word2';
     }
   }
 
@@ -200,10 +219,8 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 ? _ConnectionTier.nan
                 : _ConnectionTier.offline;
         _connectionLoading = false;
-        // Clamp max guests to the allowed range
-        if (_connectionTier != _ConnectionTier.offline) {
-          _maxGuests = (_maxGuests ?? _maxGuestsLimit).clamp(_minGuests, _maxGuestsLimit);
-        }
+        // Clamp to effective max for current tier
+        _maxGuests = _maxGuests.clamp(_minGuests, _effectiveMaxGuests.clamp(_minGuests, 20));
       });
     } catch (_) {
       if (!mounted) return;
@@ -212,13 +229,18 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   }
 
   static const int _minGuests = 2;
-  static const int _maxGuestsLimit = 30;
+
+  /// Effective maximum based on connection: WiFi = 20, peer-to-peer = 8, offline = 0.
+  int get _effectiveMaxGuests => switch (_connectionTier) {
+    _ConnectionTier.wifi    => 20,
+    _ConnectionTier.nan     => 8,
+    _ConnectionTier.offline => 0,
+  };
 
   void _stepMaxGuests(int dir) {
     if (_connectionTier == _ConnectionTier.offline) return;
     HapticFeedback.selectionClick();
-    final cur = _maxGuests ?? _maxGuestsLimit;
-    final next = (cur + dir).clamp(_minGuests, _maxGuestsLimit);
+    final next = (_maxGuests + dir).clamp(1, _effectiveMaxGuests);
     setState(() => _maxGuests = next);
   }
 
@@ -233,25 +255,25 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     switch (_connectionTier) {
       case _ConnectionTier.wifi:
         icon = Icons.wifi_rounded;
-        iconColor = const Color(0xFF2EAD6E);
+        iconColor = const Color(0xFF1A8745);
         title = 'Wi-Fi';
-        capacity = 'Up to 30 people';
+        capacity = 'Up to 20 guests';
         body = 'Connected to Wi-Fi. Guests can join with or without the same network.';
         canRetry = false;
       case _ConnectionTier.nan:
         icon = Icons.wifi_tethering_rounded;
         iconColor = const Color(0xFFE07B2A);
         title = 'No router — offline sync';
-        capacity = 'Up to 30 people';
+        capacity = 'Up to 8 guests';
         body =
             'No Wi-Fi found — works without a router.\n\n'
             '• Android phones sync directly within ~10 m.\n'
             '• iPhones connect via Bluetooth automatically.\n\n'
-            'Connect to Wi-Fi for more guests.';
+            'Connect to Wi-Fi for up to 20 guests.';
         canRetry = true;
       case _ConnectionTier.offline:
         icon = Icons.wifi_off_rounded;
-        iconColor = const Color(0xFFD94040);
+        iconColor = const Color(0xFFC23B3B);
         title = 'No network';
         capacity = 'Solo only';
         body = 'Connect to Wi-Fi to host with guests.';
@@ -262,7 +284,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -298,7 +320,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF25282E),
+                        color: AppColors.textBody,
                       ),
                     ),
                     Text(
@@ -318,7 +340,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
               body,
               style: const TextStyle(
                 fontSize: 14,
-                color: Color(0xFF5E6B73),
+                color: AppColors.textSecondary,
                 height: 1.55,
               ),
             ),
@@ -365,7 +387,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
               fontSize: 13,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.4,
-              color: Color(0xFF5E6B73),
+              color: AppColors.textSecondary,
             ),
           ),
           const SizedBox(height: 10),
@@ -388,7 +410,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                   'Connecting to best network…',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Color(0xFF5E6B73),
+                    color: AppColors.textSecondary,
                   ),
                 ),
               ],
@@ -406,17 +428,17 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     switch (_connectionTier) {
       case _ConnectionTier.wifi:
         icon = Icons.wifi_rounded;
-        iconColor = const Color(0xFF2EAD6E);
+        iconColor = const Color(0xFF1A8745);
         label = 'Wi-Fi connected';
-        capacity = 'Up to 30 people';
+        capacity = 'Up to 20 guests';
       case _ConnectionTier.nan:
         icon = Icons.wifi_tethering_rounded;
         iconColor = const Color(0xFFE07B2A);
-        label = 'No router — offline sync';
-        capacity = 'Up to 30 people';
+        label = 'No router — peer-to-peer';
+        capacity = 'Up to 8 guests';
       case _ConnectionTier.offline:
         icon = Icons.wifi_off_rounded;
-        iconColor = const Color(0xFFD94040);
+        iconColor = const Color(0xFFC23B3B);
         label = 'No network detected';
         capacity = 'Solo only';
     }
@@ -430,7 +452,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
             fontSize: 13,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
-            color: Color(0xFF5E6B73),
+            color: AppColors.textSecondary,
           ),
         ),
         const SizedBox(height: 10),
@@ -461,7 +483,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF121717),
+                                color: AppColors.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 1),
@@ -469,13 +491,13 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                               label,
                               style: const TextStyle(
                                 fontSize: 12,
-                                color: Color(0xFF5E6B73),
+                                color: AppColors.textSecondary,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF5E6B73)),
+                      const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textSecondary),
                     ],
                   ),
                 ),
@@ -487,7 +509,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      const Icon(Icons.people_outline_rounded, size: 18, color: Color(0xFF1FA2AD)),
+                      const Icon(Icons.people_outline_rounded, size: 18, color: Color(0xFF0F7C85)),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Builder(builder: (ctx) {
@@ -502,12 +524,12 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             children: [
                               const Text(
                                 'Max guests',
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF121717)),
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                               ),
                               const SizedBox(height: 1),
                               Text(
                                 isHosting && guests > 0 ? '$guests connected' : 'Limit how many can join',
-                                style: const TextStyle(fontSize: 12, color: Color(0xFF5E6B73)),
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                               ),
                             ],
                           );
@@ -518,7 +540,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           GestureDetector(
-                            onTap: () => _stepMaxGuests(-1),
+                            onTap: _maxGuests > 1 ? () => _stepMaxGuests(-1) : null,
                             child: Container(
                               width: 28,
                               height: 28,
@@ -526,23 +548,27 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                 color: const Color(0xFFF0F4F6),
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: const Icon(Icons.remove_rounded, size: 14, color: Color(0xFF52646B)),
+                              child: Icon(Icons.remove_rounded, size: 14,
+                                color: _maxGuests > 1
+                                    ? const Color(0xFF52646B)
+                                    : const Color(0xFFBBCDD3),
+                              ),
                             ),
                           ),
                           SizedBox(
                             width: 36,
                             child: Text(
-                              '${_maxGuests ?? _maxGuestsLimit}',
+                              '$_maxGuests',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF121717),
+                                color: AppColors.textPrimary,
                               ),
                             ),
                           ),
                           GestureDetector(
-                            onTap: () => _stepMaxGuests(1),
+                            onTap: _maxGuests < _effectiveMaxGuests ? () => _stepMaxGuests(1) : null,
                             child: Container(
                               width: 28,
                               height: 28,
@@ -550,7 +576,11 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                 color: const Color(0xFFF0F4F6),
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: const Icon(Icons.add_rounded, size: 14, color: Color(0xFF52646B)),
+                              child: Icon(Icons.add_rounded, size: 14,
+                                color: _maxGuests < _effectiveMaxGuests
+                                    ? const Color(0xFF52646B)
+                                    : const Color(0xFFBBCDD3),
+                              ),
                             ),
                           ),
                         ],
@@ -576,7 +606,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
             fontSize: 13,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
-            color: Color(0xFF5E6B73),
+            color: AppColors.textSecondary,
           ),
         ),
         const SizedBox(height: 10),
@@ -603,7 +633,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 Icon(
                   !_isPublic ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                   size: 18,
-                  color: const Color(0xFF1FA2AD),
+                  color: AppColors.brand,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -613,28 +643,24 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                     children: [
                       const Text(
                         'Private event',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF121717)),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                       ),
                       Text(
                         !_isPublic
                             ? 'Join only via QR code or manual code entry'
                             : 'Visible to everyone nearby without a code',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF8A9BA5)),
+                        style: const TextStyle(fontSize: 11, color: AppColors.textHint),
                       ),
                     ],
                   ),
                 ),
-                Transform.scale(
-                  scale: 0.80,
-                  alignment: Alignment.centerRight,
-                  child: Switch.adaptive(
-                    value: !_isPublic,
-                    activeTrackColor: Theme.of(context).colorScheme.primary,
-                    onChanged: (v) {
-                      HapticFeedback.selectionClick();
-                      setState(() => _isPublic = !v);
-                    },
-                  ),
+                Switch.adaptive(
+                  value: !_isPublic,
+                  activeTrackColor: AppColors.switchActive,
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _isPublic = !v);
+                  },
                 ),
               ],
             ),
@@ -648,7 +674,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 Icon(
                   _isLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
                   size: 18,
-                  color: const Color(0xFF1FA2AD),
+                  color: AppColors.brand,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -658,21 +684,18 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                     children: [
                       const Text(
                         'Lock with PIN',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF121717)),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                       ),
                       Text(
                         _isLocked ? 'Guests need a 4-digit PIN' : 'Anyone with the code can join',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF8A9BA5)),
+                        style: const TextStyle(fontSize: 11, color: AppColors.textHint),
                       ),
                     ],
                   ),
                 ),
-                Transform.scale(
-                  scale: 0.80,
-                  alignment: Alignment.centerRight,
-                  child: Switch.adaptive(
-                    value: _isLocked,
-                    activeTrackColor: Theme.of(context).colorScheme.primary,
+                Switch.adaptive(
+                  value: _isLocked,
+                  activeTrackColor: AppColors.switchActive,
                     onChanged: (v) {
                       HapticFeedback.selectionClick();
                       setState(() {
@@ -688,7 +711,6 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                         }
                       });
                     },
-                  ),
                 ),
               ],
             ),
@@ -726,10 +748,10 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             fontWeight: _isPinEdited ? FontWeight.w500 : FontWeight.w400,
                             letterSpacing: 8,
                             color: _pinError
-                                ? const Color(0xFFD94040)
+                                ? const Color(0xFFC23B3B)
                                 : (_isPinEdited
-                                    ? const Color(0xFF121717)
-                                    : const Color(0xFF9EADB5)),
+                                    ? AppColors.textPrimary
+                                    : AppColors.textHint),
                           ),
                           decoration: InputDecoration(
                             hintText: '• • • •',
@@ -745,20 +767,20 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                               borderSide: BorderSide(
-                                color: _pinError ? const Color(0xFFD94040) : Colors.black12,
+                                color: _pinError ? const Color(0xFFC23B3B) : Colors.black12,
                               ),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                               borderSide: BorderSide(
-                                color: _pinError ? const Color(0xFFD94040) : Colors.black12,
+                                color: _pinError ? const Color(0xFFC23B3B) : Colors.black12,
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                               borderSide: BorderSide(
                                 color: _pinError
-                                    ? const Color(0xFFD94040)
+                                    ? const Color(0xFFC23B3B)
                                     : Theme.of(context).colorScheme.primary,
                                 width: 1.5,
                               ),
@@ -775,141 +797,6 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     );
   }
 
-  Widget _buildAdvancedSection(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        // Collapsible header
-        GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() => _advancedExpanded = !_advancedExpanded);
-          },
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text(
-                  'Advanced',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.3,
-                    color: Color(0xFFB0BEC5),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                AnimatedRotation(
-                  turns: _advancedExpanded ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: Color(0xFFB0BEC5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Expandable content
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeInOut,
-          child: _advancedExpanded
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // ── SETTINGS ─────────────────────────────
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.black12),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildAdvancedToggle(
-                              context,
-                              icon: Icons.tune_rounded,
-                              title: 'Guests can change effects',
-                              subtitle: 'Each phone picks their own style and colours',
-                              value: _allowGuestEffects,
-                              onChanged: (v) =>
-                                  setState(() => _allowGuestEffects = v),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAdvancedToggle(
-    BuildContext context, {
-    required IconData icon,
-    Color? iconColor,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: iconColor ?? const Color(0xFFB0BEC5)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF121717),
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF8A9BA5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Transform.scale(
-            scale: 0.80,
-            alignment: Alignment.centerRight,
-            child: Switch.adaptive(
-              value: value,
-              activeTrackColor: Theme.of(context).colorScheme.primary,
-              onChanged: (v) {
-                HapticFeedback.selectionClick();
-                onChanged(v);
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Future<void> _showQrDialog() async {
     final url = 'https://crowdapp.live/join/$_eventCode';
@@ -925,7 +812,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -961,7 +848,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF121717),
+                              color: AppColors.textPrimary,
                             ),
                           ),
                           SizedBox(height: 3),
@@ -969,7 +856,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             'Scan to join · tap to share',
                             style: TextStyle(
                               fontSize: 13,
-                              color: Color(0xFF8A9BA5),
+                              color: AppColors.textHint,
                               height: 1.3,
                             ),
                           ),
@@ -980,7 +867,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                       onPressed: () => Navigator.pop(ctx),
                       icon: const Icon(Icons.close_rounded),
                       iconSize: 20,
-                      color: const Color(0xFF9EADB5),
+                      color: AppColors.textHint,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                     ),
@@ -1018,7 +905,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                       errorCorrectLevel: QrErrorCorrectLevel.H,
                       decoration: const PrettyQrDecoration(
                         shape: PrettyQrSmoothSymbol(
-                          color: Color(0xFF1FA2AD),
+                          color: Color(0xFF0F7C85),
                           roundFactor: 0.5,
                         ),
                         image: PrettyQrDecorationImage(
@@ -1044,7 +931,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 2.5,
-                    color: Color(0xFF8A9BA5),
+                    color: AppColors.textHint,
                   ),
                 ),
               ),
@@ -1064,7 +951,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F4EE),
+      backgroundColor: AppColors.surface,
       body: Stack(
         children: [
           // Content Area
@@ -1080,7 +967,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                       IconButton(
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                        color: const Color(0xFF25282E),
+                        color: AppColors.textBody,
                       ),
                       const Expanded(
                         child: Text(
@@ -1089,7 +976,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF25282E),
+                            color: AppColors.textBody,
                           ),
                         ),
                       ),
@@ -1113,7 +1000,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.4,
-                            color: Color(0xFF5E6B73),
+                            color: AppColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -1132,13 +1019,13 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                   });
                                 },
                                 child: Container(
-                                  width: 52,
+                                  width: 58,
                                   decoration: BoxDecoration(
                                     color: _eventColor.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(14),
                                     border: Border.all(color: Colors.black12),
                                   ),
-                                  padding: const EdgeInsets.all(9),
+                                  padding: const EdgeInsets.all(12),
                                   child: ColorFiltered(
                                     colorFilter: ColorFilter.mode(
                                       _eventColor,
@@ -1159,7 +1046,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                     if (!_isNameEdited) setState(() => _isNameEdited = true);
                                   },
                                   decoration: InputDecoration(
-                                    hintText: 'e.g. Late Friday Night',
+                                    hintText: _generateEventName(),
                                     hintStyle: const TextStyle(
                                       color: Colors.black26,
                                       fontSize: 15,
@@ -1184,15 +1071,15 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                     ),
                                     contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 14,
-                                      vertical: 13,
+                                      vertical: 18,
                                     ),
                                   ),
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: _isNameEdited ? FontWeight.w500 : FontWeight.w400,
                                     color: _isNameEdited
-                                        ? const Color(0xFF121717)
-                                        : const Color(0xFF9EADB5),
+                                        ? AppColors.textPrimary
+                                        : AppColors.textHint,
                                   ),
                                 ),
                               ),
@@ -1216,7 +1103,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.4,
-                            color: Color(0xFF5E6B73),
+                            color: AppColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -1231,27 +1118,41 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             child: const Row(
                               children: [
-                                Icon(Icons.qr_code_rounded, size: 18, color: Color(0xFF1FA2AD)),
+                                Icon(Icons.qr_code_rounded, size: 18, color: Color(0xFF0F7C85)),
                                 SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text('Show QR code', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF121717))),
+                                      Text('Show QR code', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                                       SizedBox(height: 1),
-                                      Text('Tap to open — scan to join instantly', style: TextStyle(fontSize: 12, color: Color(0xFF8A9BA5))),
+                                      Text('Tap to open — scan to join instantly', style: TextStyle(fontSize: 12, color: AppColors.textHint)),
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFFB0BEC5)),
+                                Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textHint),
                               ],
                             ),
                           ),
                         ),
                         const SizedBox(height: 20),
 
-                        _buildAdvancedSection(context),
+                        // Join code — subtle footer label
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              _eventCode,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 3,
+                                color: AppColors.textHint,
+                              ),
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 8),
                       ],
                     ),

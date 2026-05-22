@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/di.dart';
@@ -8,12 +7,12 @@ import '../../common/app_router.dart';
 import '../../common/models.dart';
 import '../../common/app_input_decoration.dart';
 import '../../core/connectivity_checker.dart';
+import '../../core/permissions_service.dart';
 import 'group_card.dart';
 import 'group_controller.dart';
 import 'discovered_room.dart';
 import 'event_info_screen.dart';
 import 'qr_scanner_screen.dart';
-import 'recent_rooms.dart';
 
 class GroupModeScreen extends ConsumerStatefulWidget {
   const GroupModeScreen({super.key});
@@ -26,17 +25,41 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
   final TextEditingController _groupCodeController = TextEditingController();
   late final GroupController _groupController;
   bool _hasNetwork = true;
+  StreamSubscription<String>? _hotspotJoinSub;
+  String _filterQuery = '';
 
   @override
   void initState() {
     super.initState();
     _groupController = ref.read(groupControllerProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _checkConnectivityAndDiscover();
+      if (mounted) {
+        _checkConnectivityAndDiscover();
+        _listenForHotspotJoin();
+      }
+    });
+  }
+
+  void _listenForHotspotJoin() {
+    final repo = ref.read(groupRepositoryProvider);
+    _hotspotJoinSub = repo.bleHotspotJoinPending.listen((ssid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Joining "$ssid" — tap Join on the system prompt'),
+          duration: const Duration(seconds: 5),
+          backgroundColor: AppColors.brandDeep,
+        ),
+      );
     });
   }
 
   Future<void> _checkConnectivityAndDiscover() async {
+    // Request NAN/BLE on first Group Mode entry. Deferred from startup so
+    // users who never touch group mode never see the prompt.
+    await PermissionsService.ensureNanBle();
+    if (!mounted) return;
+
     final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
     if (!mounted) return;
     setState(() => _hasNetwork = hasNetwork);
@@ -45,12 +68,18 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
 
   @override
   void dispose() {
+    _hotspotJoinSub?.cancel();
     _groupController.stop();
     _groupCodeController.dispose();
     super.dispose();
   }
 
   Future<void> _handleQRCodeScan() async {
+    // Camera permission is requested here so the system prompt only appears
+    // when the user explicitly chooses to scan a QR code.
+    final granted = await PermissionsService.ensureCamera();
+    if (!granted || !mounted) return;
+
     final code = await Navigator.push<String>(
       context,
       appRoute(const QRScannerScreen()),
@@ -70,8 +99,16 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
 
     final rooms = ref.read(groupControllerProvider).discoveredRooms;
     try {
+      // Prefer exact suffix match (user typed "DEMO01" → matches "room_DEMO01")
+      // before falling back to substring to avoid picking the wrong room.
       final match = rooms.firstWhere(
-        (r) => r.roomId.toUpperCase().contains(searchCode),
+        (r) {
+          final id = r.roomId.toUpperCase();
+          return id == searchCode || id.endsWith(searchCode);
+        },
+        orElse: () => rooms.firstWhere(
+          (r) => r.roomId.toUpperCase().contains(searchCode),
+        ),
       );
       Navigator.push(context, appRoute(EventInfoScreen(room: match)));
       return;
@@ -127,8 +164,9 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
                       controller: _groupCodeController,
                       onSubmitted: _openEventInfo,
                       textCapitalization: TextCapitalization.characters,
+                      onChanged: (v) => setState(() => _filterQuery = v.trim()),
                       decoration: appInputDecoration(
-                        hintText: 'Enter group code',
+                        hintText: 'Enter group name or code',
                         focusColor: colorScheme.primary,
                       ),
                       style: const TextStyle(
@@ -169,28 +207,28 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
+                    color: AppColors.infoSurface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.blue.shade100),
+                    border: Border.all(color: AppColors.infoBorder),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.sensors_rounded,
-                          color: Colors.blue.shade600, size: 18),
+                      const Icon(Icons.sensors_rounded,
+                          color: AppColors.info, size: 18),
                       const SizedBox(width: 10),
-                      Expanded(
+                      const Expanded(
                         child: Text(
                           'No Wi-Fi — searching nearby devices directly',
                           style: TextStyle(
                             fontSize: 13,
-                            color: Colors.blue.shade800,
+                            color: AppColors.infoText,
                           ),
                         ),
                       ),
                       GestureDetector(
                         onTap: _checkConnectivityAndDiscover,
-                        child: Icon(Icons.refresh_rounded,
-                            color: Colors.blue.shade600, size: 20),
+                        child: const Icon(Icons.refresh_rounded,
+                            color: AppColors.info, size: 20),
                       ),
                     ],
                   ),
@@ -201,6 +239,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
               child: _DiscoveredRoomsList(
                 onJoinGroup: _handleJoinGroup,
                 onCodeJoin: _openEventInfo,
+                filterQuery: _filterQuery,
               ),
             ),
           ],
@@ -213,10 +252,12 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
 class _DiscoveredRoomsList extends ConsumerStatefulWidget {
   final Function(DiscoveredRoom) onJoinGroup;
   final Function(String) onCodeJoin;
+  final String filterQuery;
 
   const _DiscoveredRoomsList({
     required this.onJoinGroup,
     required this.onCodeJoin,
+    required this.filterQuery,
   });
 
   @override
@@ -226,18 +267,12 @@ class _DiscoveredRoomsList extends ConsumerStatefulWidget {
 
 class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
   final List<DiscoveredRoom> _rooms = [];
-  List<({String code, String name})> _recentRooms = [];
   StreamSubscription<DiscoveredRoom>? _subscription;
   bool _isSearching = true;
 
   @override
   void initState() {
     super.initState();
-    _loadRecent();
-    if (kDebugMode) {
-      _rooms.addAll(_mockRooms);
-      _isSearching = false;
-    }
     _subscription =
         ref.read(groupRepositoryProvider).discoveredRooms.listen((room) {
       if (!mounted) return;
@@ -253,29 +288,9 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
     });
 
     // Stop the "searching" spinner after 4s even if nothing found
-    if (!kDebugMode) {
-      Future.delayed(const Duration(seconds: 4), () {
-        if (mounted) setState(() => _isSearching = false);
-      });
-    }
-  }
-
-  // Called on every hot reload — refreshes mock data without restarting
-  @override
-  void reassemble() {
-    super.reassemble();
-    if (kDebugMode) {
-      setState(() {
-        _rooms.clear();
-        _rooms.addAll(_mockRooms);
-        _isSearching = false;
-      });
-    }
-  }
-
-  Future<void> _loadRecent() async {
-    final recent = await RecentRooms.load();
-    if (mounted) setState(() => _recentRooms = recent);
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _isSearching = false);
+    });
   }
 
   @override
@@ -286,14 +301,13 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
 
   @override
   Widget build(BuildContext context) {
-    final liveIds = _rooms.map((r) => r.roomId).toSet();
-    final filteredRecent =
-        _recentRooms.where((r) => !liveIds.contains(r.code)).toList();
-
-    final organizedRooms =
-        _rooms.where((r) => r.txtData['organized'] == 'true').toList();
-    final nearbyRooms =
-        _rooms.where((r) => r.txtData['organized'] != 'true').toList();
+    final q = widget.filterQuery.toLowerCase();
+    final visible = q.isEmpty
+        ? _rooms
+        : _rooms.where((r) {
+            return r.name.toLowerCase().contains(q) ||
+                r.roomId.toLowerCase().contains(q);
+          }).toList();
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -310,84 +324,38 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── ORGANIZED EVENTS ────────────────────────────────────────────
-            if (organizedRooms.isNotEmpty) ...[
-              const _SectionLabel('Organized events'),
-              const SizedBox(height: 8),
-              ...organizedRooms.map((room) => Padding(
-                    key: ValueKey(room.roomId),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: GroupCard(
-                      group: Group(
-                        id: room.roomId,
-                        name: room.name,
-                        memberCount:
-                            int.tryParse(room.txtData['members'] ?? '') ?? 0,
-                        isActive: true,
-                        isLocked: room.isLocked,
-                      ),
-                      isOrganized: true,
-                      onTap: () => widget.onJoinGroup(room),
-                    ),
-                  )),
-              const SizedBox(height: 6),
-              const Divider(height: 1, color: AppColors.border),
-              const SizedBox(height: 10),
-            ],
-
-            // ── RECENTLY ────────────────────────────────────────────────────
-            if (filteredRecent.isNotEmpty) ...[
-              const _SectionLabel('Recently'),
-              const SizedBox(height: 8),
-              ...filteredRecent.map((r) => Padding(
-                    key: ValueKey('recent_${r.code}'),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: GroupCard(
-                      group: Group(
-                        id: r.code,
-                        name: r.name,
-                        memberCount: 0,
-                        isActive: false,
-                      ),
-                      isRecent: true,
-                      onTap: () => widget.onCodeJoin(r.code),
-                    ),
-                  )),
-              const SizedBox(height: 24),
-            ],
-
-            // ── LIVE EVENTS NEARBY ──────────────────────────────────────────
             const _SectionLabel('Live events'),
             const SizedBox(height: 8),
 
-            if (_isSearching && nearbyRooms.isEmpty)
-              _SearchingIndicator()
-            else if (nearbyRooms.isEmpty && _rooms.isEmpty && filteredRecent.isEmpty)
-              _EmptyState()
-            else if (nearbyRooms.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 4, bottom: 4),
-                child: Text(
-                  'No live events nearby right now',
-                  style: TextStyle(fontSize: 13, color: AppColors.textHint),
-                ),
-              )
+            if (_isSearching && _rooms.isEmpty)
+              const _RoomSkeletonList()
+            else if (visible.isEmpty)
+              _EmptyState(isFiltered: q.isNotEmpty)
             else
-              ...nearbyRooms.map((room) => Padding(
-                    key: ValueKey(room.roomId),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: GroupCard(
-                      group: Group(
-                        id: room.roomId,
-                        name: room.name,
-                        memberCount:
-                            int.tryParse(room.txtData['members'] ?? '') ?? 0,
-                        isActive: true,
-                        isLocked: room.isLocked,
-                      ),
-                      onTap: () => widget.onJoinGroup(room),
+              ...List.generate(visible.length, (i) {
+                const cardColors = [
+                  Color(0xFF1FA2AD),
+                  Color(0xFFE06B3A),
+                  Color(0xFF7B5EA7),
+                ];
+                final room = visible[i];
+                return Padding(
+                  key: ValueKey(room.roomId),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: GroupCard(
+                    group: Group(
+                      id: room.roomId,
+                      name: room.name,
+                      memberCount:
+                          int.tryParse(room.txtData['members'] ?? '') ?? 0,
+                      isActive: true,
+                      isLocked: room.isLocked,
                     ),
-                  )),
+                    accentColor: cardColors[i % cardColors.length],
+                    onTap: () => widget.onJoinGroup(room),
+                  ),
+                );
+              }),
           ],
         ),
       ),
@@ -413,99 +381,163 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _SearchingIndicator extends StatelessWidget {
+// ─── Skeleton loader ────────────────────────────────────────────────────────
+// Shimmering placeholder cards shown while discovery is in progress and no
+// rooms have arrived yet. Three rows match the typical screen density of the
+// real list so the layout doesn't jump when the first real room lands.
+
+class _RoomSkeletonList extends StatelessWidget {
+  const _RoomSkeletonList();
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: colorScheme.primary.withValues(alpha: 0.5),
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Text(
-            'Searching nearby...',
-            style: TextStyle(fontSize: 14, color: AppColors.textHint),
-          ),
-        ],
+    return const Column(
+      children: [
+        SizedBox(height: 4),
+        _SkeletonCard(),
+        SizedBox(height: 8),
+        _SkeletonCard(),
+        SizedBox(height: 8),
+        _SkeletonCard(),
+      ],
+    );
+  }
+}
+
+class _SkeletonCard extends StatefulWidget {
+  const _SkeletonCard();
+
+  @override
+  State<_SkeletonCard> createState() => _SkeletonCardState();
+}
+
+class _SkeletonCardState extends State<_SkeletonCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border, width: 1.0),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return Row(
+            children: [
+              _ShimmerBox(
+                width: 44,
+                height: 44,
+                radius: 12,
+                t: _controller.value,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ShimmerBox(
+                      width: 160,
+                      height: 14,
+                      radius: 4,
+                      t: _controller.value,
+                    ),
+                    const SizedBox(height: 10),
+                    _ShimmerBox(
+                      width: 90,
+                      height: 11,
+                      radius: 4,
+                      t: _controller.value,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              _ShimmerBox(
+                width: 22,
+                height: 22,
+                radius: 11,
+                t: _controller.value,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-// ---------------------------------------------------------------------------
-// Mock events — debug only
-// ---------------------------------------------------------------------------
+class _ShimmerBox extends StatelessWidget {
+  final double width;
+  final double height;
+  final double radius;
+  // Animation phase 0..1
+  final double t;
+  const _ShimmerBox({
+    required this.width,
+    required this.height,
+    required this.radius,
+    required this.t,
+  });
 
-final _mockNow = DateTime(2026, 3, 15);
+  @override
+  Widget build(BuildContext context) {
+    // Sliding gradient: brand-tinted highlight sweeps across a soft base.
+    // Stops are clamped so the highlight stays inside [0, 1].
+    final mid = (t * 1.6) - 0.3; // -0.3 .. 1.3
+    final left = (mid - 0.25).clamp(0.0, 1.0);
+    final right = (mid + 0.25).clamp(0.0, 1.0);
+    final stops = <double>[0.0, left, mid.clamp(0.0, 1.0), right, 1.0];
+    // Ensure strictly increasing stops for the gradient.
+    for (var i = 1; i < stops.length; i++) {
+      if (stops[i] <= stops[i - 1]) stops[i] = stops[i - 1] + 0.0001;
+    }
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          stops: stops,
+          colors: [
+            AppColors.border.withValues(alpha: 0.55),
+            AppColors.border.withValues(alpha: 0.55),
+            AppColors.brand.withValues(alpha: 0.18),
+            AppColors.border.withValues(alpha: 0.55),
+            AppColors.border.withValues(alpha: 0.55),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-final List<DiscoveredRoom> _mockRooms = [
-  // Organized events (shown at top)
-  DiscoveredRoom(
-    roomId: 'room_DEMO02',
-    name: 'Techno Night @ Club K4',
-    hostAddress: '192.168.1.101',
-    port: 4444,
-    isLocked: false,
-    isListable: true,
-    lastSeen: _mockNow,
-    isNanPeer: false,
-    txtData: const {
-      'organized': 'true',
-      'members': '156',
-      'description':
-          'Official light show for Techno Night. Turn on your screen and become part of the experience.',
-    },
-  ),
-  DiscoveredRoom(
-    roomId: 'room_DEMO04',
-    name: 'Opening Night — Circus',
-    hostAddress: '192.168.1.103',
-    port: 4444,
-    isLocked: true,
-    isListable: true,
-    lastSeen: _mockNow,
-    isNanPeer: false,
-    txtData: const {
-      'organized': 'true',
-      'members': '42',
-      'description': 'Exclusive opening night. PIN is printed on your ticket.',
-    },
-  ),
-  // Nearby public events (shown below)
-  DiscoveredRoom(
-    roomId: 'room_DEMO01',
-    name: 'Summer Party',
-    hostAddress: '192.168.1.100',
-    port: 4444,
-    isLocked: false,
-    isListable: true,
-    lastSeen: _mockNow,
-    isNanPeer: false,
-    txtData: const {'members': '24'},
-  ),
-  DiscoveredRoom(
-    roomId: 'room_DEMO03',
-    name: 'VIP After Party',
-    hostAddress: '192.168.1.102',
-    port: 4444,
-    isLocked: true,
-    isListable: true,
-    lastSeen: _mockNow,
-    isNanPeer: false,
-    txtData: const {'members': '18'},
-  ),
-];
 
 class _EmptyState extends StatelessWidget {
+  final bool isFiltered;
+  const _EmptyState({this.isFiltered = false});
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -517,18 +549,20 @@ class _EmptyState extends StatelessWidget {
                 size: 40,
                 color: AppColors.textHint.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
-            const Text(
-              'No groups found',
-              style: TextStyle(
+            Text(
+              isFiltered ? 'No matching groups' : 'No groups found',
+              style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textHint,
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Pull down to refresh or enter a code above',
-              style: TextStyle(fontSize: 13, color: AppColors.textHint),
+            Text(
+              isFiltered
+                  ? 'Try a different name or enter a code'
+                  : 'Pull down to refresh or enter a code above',
+              style: const TextStyle(fontSize: 13, color: AppColors.textHint),
               textAlign: TextAlign.center,
             ),
           ],

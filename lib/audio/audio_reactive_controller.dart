@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'audio_features.dart';
 import 'audio_analyzer.dart';
 import 'audio_reactive_bridge.dart';
@@ -52,6 +53,18 @@ class AudioReactiveController {
 
   /// Access the analyzer for direct queries.
   AudioAnalyzer get analyzer => _analyzer;
+
+  /// Push a native DSP config update without restarting capture.
+  /// Called by [VisualizerScreen] after the `dsp_version_config` fetch
+  /// completes, so values learned by the fleet reach the plugin immediately.
+  /// Errors are swallowed — a failed push must never kill the audio pipeline.
+  Future<void> pushNativeConfig(Map<String, dynamic> config) async {
+    try {
+      await _bridge.setConfig(config);
+    } catch (_) {
+      // Plugin may not be running (simulated fallback) — safe to ignore.
+    }
+  }
 
   /// Error message if state is error.
   String? get errorMessage => _errorMessage;
@@ -147,21 +160,35 @@ class AudioReactiveController {
     }
 
     try {
+      // Cancel event subscription BEFORE stopping native to avoid
+      // PlatformException("No active stream to cancel") when native shuts
+      // down the EventChannel as part of its own stop sequence.
+      try {
+        await _eventSubscription?.cancel();
+      } on PlatformException catch (_) {
+        // Native EventChannel already closed — stream is gone, which is fine.
+      }
+      _eventSubscription = null;
+
       // Stop native audio if running
       if (!_isUsingFallback) {
         await _bridge.stop();
       }
 
-      // Stop fallback mode if active
-      _simulatedSource?.stop();
+      // Stop fallback mode if active — dispose closes the StreamController too
+      _simulatedSource?.dispose();
       await _simulatedSubscription?.cancel();
       _simulatedSubscription = null;
       _simulatedSource = null;
 
-      await _eventSubscription?.cancel();
-      _eventSubscription = null;
       _isUsingFallback = false;
       _state = AudioReadinessState.idle;
+
+      // Reset all DSP state so the next session starts with a clean slate.
+      // Without this, VenueCalibrator retains isCalibrated=true and the 5s
+      // ambient scan never runs again — the second session inherits the wrong
+      // noise floor and sensitivity from the previous venue.
+      _analyzer.reset();
     } catch (e) {
       _state = AudioReadinessState.error;
       _errorMessage = e.toString();
@@ -200,7 +227,11 @@ class AudioReactiveController {
   Future<void> _recoverToFallback() async {
     if (_isUsingFallback) return; // Already in fallback
     try {
-      await _eventSubscription?.cancel();
+      // Native may have already closed the EventChannel (e.g. after an error),
+      // so swallow "No active stream to cancel" PlatformExceptions.
+      try {
+        await _eventSubscription?.cancel();
+      } on PlatformException catch (_) {}
       _eventSubscription = null;
       try { await _bridge.stop(); } catch (_) {}
       await _startFallbackMode();
@@ -212,8 +243,8 @@ class AudioReactiveController {
 
   /// Dispose resources.
   void dispose() {
-    _eventSubscription?.cancel();
-    _simulatedSubscription?.cancel();
+    _eventSubscription?.cancel().ignore();
+    _simulatedSubscription?.cancel().ignore();
     _simulatedSource?.dispose();
     _featuresController.close();
     _analyzedController.close();

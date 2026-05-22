@@ -147,6 +147,19 @@ void main() {
     });
   });
 
+  group('Native BPM hint (octave disambiguation)', () {
+    test('onset processing accepts native hint parameters', () {
+      for (var i = 0; i < 12; i++) {
+        final t = i * 500;
+        detector.process(0.05, 0.05, t - 2);
+        detector.process(0.85, 0.25, t,
+            nativeBpmHint: 118.0, nativeConfHint: 0.2);
+      }
+      expect(detector.bpm, inInclusiveRange(95.0, 145.0));
+      expect(detector.bpmConfidence, greaterThan(0.0));
+    });
+  });
+
   group('Tempo change handling', () {
     test('adapts when tempo changes significantly with high confidence', () {
       feedOnsets(20, 500); // establish 120 BPM

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../common/app_colors.dart';
 
 class GroupLockSetting extends StatefulWidget {
   final bool value;
@@ -76,7 +77,7 @@ class _GroupLockSettingState extends State<GroupLockSetting> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    widget.value ? 'Lock' : 'Unlock',
+                    'Lock with PIN',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -84,10 +85,11 @@ class _GroupLockSettingState extends State<GroupLockSetting> {
                       color: widget.value ? colorScheme.primary : Colors.black45,
                     ),
                   ),
-                  Switch(
+                  Switch.adaptive(
                     value: widget.value,
                     onChanged: widget.onChanged,
-                    activeThumbColor: colorScheme.primary,
+                    activeThumbColor: AppColors.switchActive,
+                    activeTrackColor: AppColors.switchActive,
                   ),
                 ],
               ),
@@ -109,13 +111,13 @@ class _GroupLockSettingState extends State<GroupLockSetting> {
                     LengthLimitingTextInputFormatter(4),
                   ],
                   decoration: InputDecoration(
-                    hintText: 'Enter PIN (4 digits)',
+                    hintText: '• • • •',
                     hintStyle: const TextStyle(
                       color: Color(0xFF9CA3AF),
                       fontSize: 14,
                     ),
                     filled: true,
-                    fillColor: const Color(0xFFF7F4EE),
+                    fillColor: const Color(0xFFF2EDE3),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: const BorderSide(
@@ -145,8 +147,8 @@ class _GroupLockSettingState extends State<GroupLockSetting> {
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 4,
-                    color: Color(0xFF121717),
+                    letterSpacing: 8,
+                    color: AppColors.textPrimary,
                   ),
                   textAlign: TextAlign.center,
                 ),

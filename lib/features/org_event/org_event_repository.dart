@@ -127,7 +127,7 @@ abstract final class OrgEventRepository {
   // ── Settings ──────────────────────────────────────────────────────────────
 
   /// Saves settings for a category (fire-and-forget + local cache update).
-  /// [category]: 'access' | 'flow' | 'audience' | 'controls'
+  /// [category]: use [SettingsCategory] constants ('access', 'flow', 'audience', 'controls', 'event')
   static Future<void> saveSettings(
     String eventId,
     String category,
@@ -156,6 +156,7 @@ abstract final class OrgEventRepository {
   }
 
   /// Loads settings for a category from local cache, falling back to Supabase.
+  /// [category]: use [SettingsCategory] constants.
   static Future<Map<String, dynamic>?> loadSettings(
     String eventId,
     String category,

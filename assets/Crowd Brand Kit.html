@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Crowd — Brand Kit v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #f2ede3;
+    --paper: #fbf7ec;
+    --card: #ffffff;
+    --fg: #0a2a2e;
+    --accent: #0f7c85;
+    --accent-deep: #0a5d66;
+    --mist: #b5d9dc;
+    --signal: #1a8745;
+    --alert: #c23b3b;
+    --muted: rgba(10,42,46,0.55);
+    --line: rgba(10,42,46,0.12);
+    --display: "Archivo Black", Impact, sans-serif;
+    --body: "Geist", "Neue Haas Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: var(--body); -webkit-font-smoothing: antialiased; }
+
+  /* TOC */
+  .toc { position: fixed; top: 24px; right: 24px; width: 220px; background: rgba(255,255,255,0.92); backdrop-filter: blur(8px); border-radius: 14px; padding: 18px; box-shadow: 0 4px 24px rgba(0,0,0,0.06); z-index: 50; font-size: 12px; }
+  .toc-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; }
+  .toc a { display: block; padding: 6px 0; color: var(--fg); text-decoration: none; border-bottom: 1px solid var(--line); }
+  .toc a:last-child { border-bottom: none; }
+  .toc a:hover { color: var(--accent); }
+
+  .page { max-width: 1100px; margin: 0 auto; padding: 80px 56px 140px; }
+  @media (max-width: 1380px) { .toc { display: none; } }
+  @media (max-width: 780px) { .page { padding: 48px 24px 80px; } }
+
+  .meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+  .h1 { font-family: var(--display); font-size: clamp(56px, 8vw, 116px); line-height: 0.9; letter-spacing: -0.045em; margin: 16px 0 0; }
+  .lead { font-size: 19px; line-height: 1.55; max-width: 680px; color: var(--fg); margin-top: 24px; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  .chip { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; padding: 6px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+
+  .section { margin-top: 96px; }
+  .section-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.15em; color: var(--muted); text-transform: uppercase; }
+  .section-title { font-family: var(--display); font-size: clamp(36px, 5vw, 56px); line-height: 0.95; letter-spacing: -0.03em; margin: 8px 0 0; }
+  .section-sub { font-size: 16px; color: var(--muted); margin-top: 10px; max-width: 620px; line-height: 1.55; }
+  .rule { border: none; border-top: 1px solid var(--line); margin: 88px 0 0; }
+
+  .grid { display: grid; gap: 20px; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 780px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } }
+
+  .card { background: var(--card); border-radius: 16px; padding: 24px; }
+  .card-paper { background: var(--paper); border-radius: 16px; padding: 24px; }
+
+  .k { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; }
+  .v { font-size: 15px; line-height: 1.55; }
+
+  .kv-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+  .kv-row:last-child { border-bottom: none; }
+  .kv-row .kv-k { color: var(--muted); }
+  .kv-row .kv-v { font-family: var(--mono); font-size: 13px; }
+
+  .quote { font-family: var(--display); font-size: clamp(28px, 4vw, 48px); line-height: 1.05; letter-spacing: -0.02em; color: var(--fg); }
+  .quote-sub { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; margin-top: 14px; }
+
+  .swatch { aspect-ratio: 1; border-radius: 14px; display: flex; flex-direction: column; justify-content: space-between; padding: 14px; }
+  .swatch-name { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .swatch-hex { font-family: var(--mono); font-size: 11px; opacity: 0.85; }
+
+  .mood { border-radius: 14px; overflow: hidden; aspect-ratio: 4/5; position: relative; background: var(--paper); padding: 20px; display:flex; flex-direction:column; justify-content:flex-end; }
+  .mood-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: rgba(255,255,255,0.85); text-transform: uppercase; position:absolute; top:14px; left:14px; }
+  .mood-title { font-family: var(--display); font-size: 22px; line-height: 1; letter-spacing: -0.02em; color: #fff; }
+  .mood-sub { color: rgba(255,255,255,0.8); font-size: 12px; line-height: 1.4; margin-top:6px; }
+
+  .prompt { background: #0a2a2e; color: #f2ede3; border-radius: 14px; padding: 22px; font-family: var(--mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; position: relative; }
+  .prompt::before { content: 'PROMPT'; position: absolute; top: 12px; right: 14px; font-size: 9px; letter-spacing: 0.2em; opacity: 0.5; }
+  .prompt-tag { color: var(--mist); }
+
+  .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--mist); color: var(--accent-deep); font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+
+  .yes { border-left: 3px solid var(--signal); padding-left: 14px; }
+  .no  { border-left: 3px solid var(--alert); padding-left: 14px; }
+  .dodont-head { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 4px; }
+  .yes .dodont-head { color: var(--signal); }
+  .no  .dodont-head { color: var(--alert); }
+
+  .big-type { font-family: var(--display); font-size: 120px; line-height: 0.9; letter-spacing: -0.04em; color: var(--accent); }
+  @media (max-width: 780px) { .big-type { font-size: 72px; } }
+
+  .tag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .tag { background: var(--paper); border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.4; }
+  .tag b { color: var(--accent); }
+
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<aside class="toc">
+  <div class="toc-label">Contents</div>
+  <a href="#story">01 · Brand story</a>
+  <a href="#positioning">02 · Positioning</a>
+  <a href="#voice">03 · Voice</a>
+  <a href="#copy">04 · Copy bank</a>
+  <a href="#color">05 · Color</a>
+  <a href="#type">06 · Type</a>
+  <a href="#logo">07 · Wordmark</a>
+  <a href="#motion">08 · Motion</a>
+  <a href="#photo">09 · Photography</a>
+  <a href="#illust">10 · Illustration</a>
+  <a href="#layout">11 · Layouts</a>
+  <a href="#prompts">12 · AI prompts</a>
+  <a href="#checklist">13 · Checklist</a>
+</aside>
+
+<div class="page">
+
+  <!-- COVER -->
+  <div class="meta">Crowd · Brand Kit · v1.0 · 18 April 2026</div>
+  <h1 class="h1">One system<br/>for every<br/>pocket light.</h1>
+  <p class="lead">
+    Ta dokument je <b>brand bible</b> za Crowd — vse, kar potrebuje kdorkoli (ti, oblikovalec, AI model), da ustvari sliko, video, post ali oglas, ki je takoj prepoznaven kot Crowd. Začni pri <b>zgodbi</b>, končaj pri <b>prompt predlogah</b>, ki jih lahko lepiš direktno v Midjourney, Sora, Runway ali Claude.
+  </p>
+  <div class="chip-row">
+    <span class="chip">● Signal direction</span>
+    <span class="chip">Teal #0F7C85</span>
+    <span class="chip">Archivo Black</span>
+    <span class="chip">Offline · No login</span>
+    <span class="chip">Up to 100 phones</span>
+  </div>
+
+  <hr class="rule"/>
+
+  <!-- 01 STORY -->
+  <section class="section" id="story">
+    <div class="section-label">01 — Brand story</div>
+    <h2 class="section-title">What Crowd is.</h2>
+    <p class="section-sub">Pred vsem ostalim: stavek, ki ga mora razumeti babica v petih sekundah.</p>
+
+    <div class="card" style="margin-top:28px; padding:40px;">
+      <div class="quote">
+        Crowd turns every phone in the room<br/>into one synchronized light show.
+      </div>
+      <div class="quote-sub">The one-liner — use everywhere</div>
+    </div>
+
+    <div class="grid g2" style="margin-top:24px;">
+      <div class="card">
+        <div class="k">The problem</div>
+        <div class="v">Small events (house parties, weddings, DIY raves, živahne zabave do 100 ljudi) ne morejo imeti "pravega" light showa — ker ni nikogar, ki bi ga izvajal, oprema je draga, prostor majhen.</div>
+      </div>
+      <div class="card">
+        <div class="k">The insight</div>
+        <div class="v">Vsak gost že ima v žepu 500-lumensko barvno svetilko z zvočnikom in 6-megapikselno kamero: <b>pametni telefon</b>. 50 telefonov na eni skupni frekvenci = pravi light show.</div>
+      </div>
+      <div class="card">
+        <div class="k">The solution</div>
+        <div class="v">Crowd sinhronizira do <b>100 telefonov</b> v 3 sekundah preko Wi-Fi. Ena oseba gosti, vsi drugi skenirajo QR. Telefoni reagirajo na <b>zvok</b>, utripajo skupaj, postanejo ena svetlobna masa. Brez loginov, brez cloud-a, offline.</div>
+      </div>
+      <div class="card">
+        <div class="k">The feeling</div>
+        <div class="v">Ko se vse začne: <b>"ohh."</b> Vsakdo dvigne telefon, soba se spremeni. To je trenutek, ki ga prodajamo — ne feature, ampak <b>transformacijo prostora</b>.</div>
+      </div>
+    </div>
+
+    <div class="card-paper" style="margin-top:24px;">
+      <div class="k">Who it's for</div>
+      <div class="grid g3" style="margin-top:12px; gap:16px;">
+        <div>
+          <div class="pill">Primary</div>
+          <div style="margin-top:10px; font-weight:600;">Party hosts, 22–35</div>
+          <div style="color:var(--muted); font-size:14px; margin-top:4px;">Gostijo 5–50 ljudi, cenijo produkcijo, iščejo "nekaj drugačnega" kot Spotify playlist.</div>
+        </div>
+        <div>
+          <div class="pill">Secondary</div>
+          <div style="margin-top:10px; font-weight:600;">Event organizers</div>
+          <div style="color:var(--muted); font-size:14px; margin-top:4px;">Svatbe, rojstni dnevi, korporativni mingling. Rabijo "zero-setup" solution, ki deluje vsakič.</div>
+        </div>
+        <div>
+          <div class="pill">Tertiary</div>
+          <div style="margin-top:10px; font-weight:600;">Festival / rave crowd</div>
+          <div style="color:var(--muted); font-size:14px; margin-top:4px;">Outdoor, silent disco, nišni rave koti — kjer ni svetlobne opreme.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 02 POSITIONING -->
+  <section class="section" id="positioning">
+    <div class="section-label">02 — Positioning</div>
+    <h2 class="section-title">Where Crowd stands.</h2>
+    <p class="section-sub">Kje smo v tržnem prostoru in zakaj. Brand trikotnik: kaj smo, kaj nismo, kaj obljubljamo.</p>
+
+    <div class="grid g3" style="margin-top:32px;">
+      <div class="card">
+        <div class="k">We are</div>
+        <ul style="margin:10px 0 0; padding-left:18px; line-height:1.7;">
+          <li>Pocket-scale</li>
+          <li>Offline-first</li>
+          <li>Zero onboarding</li>
+          <li>Sound-reactive</li>
+          <li>Collective</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="k">We are not</div>
+        <ul style="margin:10px 0 0; padding-left:18px; line-height:1.7;">
+          <li>A DJ app</li>
+          <li>A social network</li>
+          <li>Cloud-dependent</li>
+          <li>For solo use only</li>
+          <li>For stadiums (≤100)</li>
+        </ul>
+      </div>
+      <div class="card" style="background: var(--accent); color:#fff;">
+        <div class="k" style="color: rgba(255,255,255,0.7);">We promise</div>
+        <div style="margin-top:10px; font-family:var(--display); font-size:22px; line-height:1.1; letter-spacing:-0.02em;">Every room can have a light show. In 3 seconds. For free.</div>
+      </div>
+    </div>
+
+    <div class="card-paper" style="margin-top:24px;">
+      <div class="k">Competitive reference</div>
+      <div class="tag-grid" style="margin-top:12px;">
+        <div class="tag"><b>Apple Party Mode</b> — if it existed, we'd be the indie alternative</div>
+        <div class="tag"><b>Hue / LIFX</b> — we do the same thing but with hardware everyone already owns</div>
+        <div class="tag"><b>Spotify Jam</b> — collective audio; we're collective light</div>
+        <div class="tag"><b>Silent Disco apps</b> — they sync sound, we sync visuals</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 03 VOICE -->
+  <section class="section" id="voice">
+    <div class="section-label">03 — Voice & tone</div>
+    <h2 class="section-title">How we sound.</h2>
+    <p class="section-sub">Jezik je <b>angleški</b> za social in app. Tone je <b>confident, warm, understated</b>. Mi ne kričimo. Mi dropamo opazke in pustimo, da ljudje ugotovijo, zakaj je to posebno.</p>
+
+    <div class="grid g4" style="margin-top:32px;">
+      <div class="card">
+        <div class="k">Confident</div>
+        <div class="v">Short sentences. No qualifiers. We state what it does.</div>
+      </div>
+      <div class="card">
+        <div class="k">Warm</div>
+        <div class="v">Human verbs (hold, turn, scan). Never jargon. Never "solutions".</div>
+      </div>
+      <div class="card">
+        <div class="k">Understated</div>
+        <div class="v">Let the product do the loud. We speak quietly, point precisely.</div>
+      </div>
+      <div class="card">
+        <div class="k">Specific</div>
+        <div class="v">Numbers over adjectives. "100 phones" not "lots of devices".</div>
+      </div>
+    </div>
+
+    <div class="grid g2" style="margin-top:24px;">
+      <div class="card yes">
+        <div class="dodont-head">Do — write like this</div>
+        <div style="margin-top:10px; font-size:16px; line-height:1.6;">
+          "Hold your phone up. That's it."<br/>
+          "100 phones. One light show."<br/>
+          "Scan a QR. Sync in 3 seconds."<br/>
+          "Works offline. No accounts."
+        </div>
+      </div>
+      <div class="card no">
+        <div class="dodont-head">Don't — write like this</div>
+        <div style="margin-top:10px; font-size:16px; line-height:1.6; color:var(--muted);">
+          "Revolutionary collective lighting experience 🎉"<br/>
+          "Transform your gatherings with next-gen sync tech"<br/>
+          "Join thousands of happy users!"<br/>
+          "Sign up today for exclusive access"
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 04 COPY BANK -->
+  <section class="section" id="copy">
+    <div class="section-label">04 — Copy bank</div>
+    <h2 class="section-title">Ready-made lines.</h2>
+    <p class="section-sub">Uporabi katerokoli. Vsaka je že testirana skozi voice principles.</p>
+
+    <div class="grid g2" style="margin-top:28px;">
+      <div class="card">
+        <div class="k">One-liners (App Store, hero)</div>
+        <div style="margin-top:12px; display:flex; flex-direction:column; gap:12px; font-size:17px; line-height:1.3;">
+          <div>"Turn your phone into a light show."</div>
+          <div>"Every pocket. One rhythm."</div>
+          <div>"100 phones. One light show."</div>
+          <div>"Sync the room in 3 seconds."</div>
+          <div>"Lights, crowd, action."</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="k">Social hooks (IG, TikTok first frame)</div>
+        <div style="margin-top:12px; display:flex; flex-direction:column; gap:12px; font-size:17px; line-height:1.3;">
+          <div>"POV: the lights went out but the party didn't."</div>
+          <div>"Watch 47 phones do this."</div>
+          <div>"Hold your phone up. That's it."</div>
+          <div>"No DJ. No lights. No problem."</div>
+          <div>"The party brought its own lights."</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="k">Supporting lines (sub-copy)</div>
+        <div style="margin-top:12px; display:flex; flex-direction:column; gap:10px; font-size:15px; line-height:1.5; color:var(--muted);">
+          <div>Up to 100 phones sync over Wi-Fi.</div>
+          <div>No login. No cloud. No data plan.</div>
+          <div>Scan a QR. You're in.</div>
+          <div>Reacts to the music in the room.</div>
+          <div>Host a group in 10 seconds.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="k">Feature names (proper nouns)</div>
+        <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:8px;">
+          <span class="chip">Light Show</span>
+          <span class="chip">Host Mode</span>
+          <span class="chip">Group</span>
+          <span class="chip">Basic · Pulse · Flow · Flash</span>
+          <span class="chip">Event Code</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-paper" style="margin-top:24px;">
+      <div class="k">Word list — use these</div>
+      <div class="tag-grid" style="margin-top:12px;">
+        <div class="tag">light · glow · pulse · flash · flicker</div>
+        <div class="tag">sync · connect · join · host · scan</div>
+        <div class="tag">room · pocket · phone · crowd · group</div>
+        <div class="tag">hold · tap · turn up · aim · wave</div>
+        <div class="tag">offline · private · instant · free</div>
+      </div>
+      <div class="k" style="margin-top:20px;">Word list — avoid these</div>
+      <div class="tag-grid" style="margin-top:12px;">
+        <div class="tag" style="color:var(--alert);">revolutionary · cutting-edge · next-gen · innovative</div>
+        <div class="tag" style="color:var(--alert);">solution · experience · platform · ecosystem</div>
+        <div class="tag" style="color:var(--alert);">users · leverage · empower · unlock</div>
+        <div class="tag" style="color:var(--alert);">🎉 🔥 🚀 (no emoji in brand copy)</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 05 COLOR -->
+  <section class="section" id="color">
+    <div class="section-label">05 — Color</div>
+    <h2 class="section-title">Deep teal.<br/>Warm cream.</h2>
+    <p class="section-sub">Paleta je namerno ozka. Omeji se nanjo. Nobena nova barva izven te palete.</p>
+
+    <div class="grid g4" style="margin-top:32px;">
+      <div>
+        <div class="swatch" style="background: var(--accent); color:#fff;">
+          <div class="swatch-name">Teal · Primary</div>
+          <div>
+            <div class="swatch-hex">#0F7C85</div>
+            <div class="swatch-hex">oklch(0.56 0.09 200)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Brand barva. Wordmark, primary buttons, linki. 90% srečanj z barvo.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--accent-deep); color:#fff;">
+          <div class="swatch-name">Deep Teal</div>
+          <div>
+            <div class="swatch-hex">#0A5D66</div>
+            <div class="swatch-hex">oklch(0.44 0.08 200)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Hover, pressed, gradient stops, temne cover slike.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--bg); color:var(--fg); border:1px solid var(--line);">
+          <div class="swatch-name">Cream · Canvas</div>
+          <div>
+            <div class="swatch-hex">#F2EDE3</div>
+            <div class="swatch-hex">oklch(0.94 0.015 85)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Default background — app, website, social postov, emailov.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--fg); color:var(--bg);">
+          <div class="swatch-name">Ink</div>
+          <div>
+            <div class="swatch-hex">#0A2A2E</div>
+            <div class="swatch-hex">oklch(0.22 0.025 210)</div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5;">Vse besedilo. Rahla teal warmth, nikoli čisti #000.</div>
+      </div>
+    </div>
+
+    <div class="grid g4" style="margin-top:24px;">
+      <div>
+        <div class="swatch" style="background: var(--mist); color:var(--accent-deep);">
+          <div class="swatch-name">Mist</div>
+          <div class="swatch-hex">#B5D9DC</div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px;">Surface highlight.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--paper); color:var(--fg); border:1px solid var(--line);">
+          <div class="swatch-name">Paper</div>
+          <div class="swatch-hex">#FBF7EC</div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px;">Elevated card.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--signal); color:#fff;">
+          <div class="swatch-name">Signal</div>
+          <div class="swatch-hex">#1A8745</div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px;">Live, connected, success.</div>
+      </div>
+      <div>
+        <div class="swatch" style="background: var(--alert); color:#fff;">
+          <div class="swatch-name">Alert</div>
+          <div class="swatch-hex">#C23B3B</div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-top:8px;">Napaka, destructive.</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px;">
+      <div class="k">Aurora — the "live" gradient</div>
+      <div style="margin-top:14px; display:flex; gap:24px; align-items:center; flex-wrap:wrap;">
+        <div style="width:200px; height:200px; border-radius:50%; background: conic-gradient(from 120deg, #0F7C85, #B5D9DC, #FFC47A, #0F7C85); filter: blur(6px); flex-shrink:0;"></div>
+        <div style="flex:1; min-width:260px;">
+          <div style="font-family:var(--display); font-size:24px; letter-spacing:-0.02em;">Aurora</div>
+          <div style="font-size:14px; color:var(--muted); margin-top:8px; line-height:1.55;">Samo za "live" trenutke: Start Light Show hero, splash screen, marketing posters, launch email hero. <b>Max 1× per surface.</b></div>
+          <div class="kv-row" style="margin-top:14px;"><span class="kv-k">Stops</span><span class="kv-v">#0F7C85 → #B5D9DC → #FFC47A</span></div>
+          <div class="kv-row"><span class="kv-k">Angle</span><span class="kv-v">from 120deg (conic)</span></div>
+          <div class="kv-row"><span class="kv-k">Blur</span><span class="kv-v">6–60px (scale-dependent)</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-paper" style="margin-top:24px;">
+      <div class="k">Color ratio rule</div>
+      <div style="margin-top:14px; display:flex; height:60px; border-radius:10px; overflow:hidden;">
+        <div style="flex: 70; background:var(--bg); display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:11px; letter-spacing:0.1em;">CREAM / PAPER · 70%</div>
+        <div style="flex: 20; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:11px; letter-spacing:0.1em;">TEAL · 20%</div>
+        <div style="flex: 7; background:var(--fg); color:#fff; display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:10px; letter-spacing:0.08em;">INK · 7%</div>
+        <div style="flex: 3; background:var(--mist); display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:9px; letter-spacing:0.05em;">OTHER 3%</div>
+      </div>
+      <div style="font-size:13px; color:var(--muted); margin-top:14px; line-height:1.55;">Vsak post, slide, screen: večina površine = cream. Teal ~20% za poudarke. Ink samo tipografija. Aurora, signal, alert = akcentni trenutki.</div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 06 TYPE -->
+  <section class="section" id="type">
+    <div class="section-label">06 — Typography</div>
+    <h2 class="section-title">Three fonts.<br/>One voice.</h2>
+    <p class="section-sub">Display za impact. Geist za human copy. Mono za podatke in status.</p>
+
+    <div class="card" style="margin-top:32px; padding:40px;">
+      <div class="big-type">Crowd.</div>
+      <div class="kv-row" style="margin-top:28px;"><span class="kv-k">Display</span><span class="kv-v">Archivo Black · weight 900 only</span></div>
+      <div class="kv-row"><span class="kv-k">Body</span><span class="kv-v">Geist · 400 / 500 / 600 / 700</span></div>
+      <div class="kv-row"><span class="kv-k">Mono</span><span class="kv-v">JetBrains Mono · 400 / 500</span></div>
+      <div class="kv-row"><span class="kv-k">Fallback (social templates)</span><span class="kv-v">Impact / Helvetica Bold · Helvetica / Arial · Courier</span></div>
+      <div class="kv-row"><span class="kv-k">Source</span><span class="kv-v">Google Fonts — free, permanent</span></div>
+    </div>
+
+    <div class="grid g3" style="margin-top:24px;">
+      <div class="card">
+        <div class="k">Display rules</div>
+        <div style="font-family:var(--display); font-size:52px; line-height:0.9; letter-spacing:-0.04em; margin-top:14px;">Display</div>
+        <ul style="margin:14px 0 0; padding-left:18px; line-height:1.7; font-size:13px;">
+          <li>Tracking: −3% do −5%</li>
+          <li>Line height: 0.88 – 0.95</li>
+          <li>Nikoli italic, nikoli all caps</li>
+          <li>Nikoli pod 32px</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="k">Body rules</div>
+        <div style="font-size:22px; line-height:1.35; margin-top:14px; font-weight:500;">Hold your phone up. That's it.</div>
+        <ul style="margin:14px 0 0; padding-left:18px; line-height:1.7; font-size:13px;">
+          <li>14–17px mobile, 15–19px web</li>
+          <li>Line height: 1.4 body / 1.2 UI</li>
+          <li>Left-align long paragraphs</li>
+          <li>Emphasize z 500 / 700, ne italic</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="k">Mono rules</div>
+        <div style="font-family:var(--mono); font-size:13px; letter-spacing:0.12em; text-transform:uppercase; margin-top:18px; color:var(--muted);">● LIVE · 47 CONNECTED</div>
+        <ul style="margin:14px 0 0; padding-left:18px; line-height:1.7; font-size:13px;">
+          <li>ALL CAPS, 10–12px</li>
+          <li>Letter-spacing 0.10–0.15em</li>
+          <li>Status, codes, captions, labels</li>
+          <li>Nikoli za body tekst</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 07 LOGO -->
+  <section class="section" id="logo">
+    <div class="section-label">07 — Wordmark</div>
+    <h2 class="section-title">Crowd.</h2>
+    <p class="section-sub">En wordmark. Brez simbola. Teal ali ink, nikoli gradient. Pika je opcijska — za kratke aplikacije (avatar, favicon, splash).</p>
+
+    <div class="grid g4" style="margin-top:32px;">
+      <div style="background: var(--bg); border-radius:14px; padding:30px; display:flex; align-items:center; justify-content:center; aspect-ratio:1;">
+        <div style="font-family:var(--display); font-size:54px; color:var(--accent); letter-spacing:-0.04em;">Crowd</div>
+      </div>
+      <div style="background: var(--fg); border-radius:14px; padding:30px; display:flex; align-items:center; justify-content:center; aspect-ratio:1;">
+        <div style="font-family:var(--display); font-size:54px; color:var(--mist); letter-spacing:-0.04em;">Crowd</div>
+      </div>
+      <div style="background: var(--accent); border-radius:14px; padding:30px; display:flex; align-items:center; justify-content:center; aspect-ratio:1;">
+        <div style="font-family:var(--display); font-size:54px; color:#fff; letter-spacing:-0.04em;">Crowd</div>
+      </div>
+      <div style="background: var(--bg); border-radius:14px; padding:30px; display:flex; align-items:center; justify-content:center; aspect-ratio:1;">
+        <div style="font-family:var(--display); font-size:54px; color:var(--fg); letter-spacing:-0.04em;">Crowd<span style="color:var(--accent);">.</span></div>
+      </div>
+    </div>
+    <div class="grid g4" style="margin-top:8px; font-family:var(--mono); font-size:10px; letter-spacing:0.12em; color:var(--muted); text-transform:uppercase;">
+      <div>Primary</div><div>Inverse</div><div>Fill</div><div>Mark + dot</div>
+    </div>
+
+    <div class="grid g2" style="margin-top:24px;">
+      <div class="card yes">
+        <div class="dodont-head">Do</div>
+        <div style="font-size:14px; line-height:1.6;">Archivo Black natanko · tracking −4–5% · samo ena od 4 colorway · clearspace = pol višine "C" na vseh stranem.</div>
+      </div>
+      <div class="card no">
+        <div class="dodont-head">Don't</div>
+        <div style="font-size:14px; line-height:1.6;">Ne gradient, outline, sence · ne all caps · ne kurziva · ne raztegni, ne stisni · ne dodajaj icon symbola.</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 08 MOTION -->
+  <section class="section" id="motion">
+    <div class="section-label">08 — Motion & animation</div>
+    <h2 class="section-title">How Crowd moves.</h2>
+    <p class="section-sub">Motion je <b>pulse</b>, ne <b>swoosh</b>. Vse naj bo na ritmu — kot glasba. Preference easing nad duration.</p>
+
+    <div class="grid g3" style="margin-top:32px;">
+      <div class="card">
+        <div class="k">Pulse</div>
+        <div class="v" style="margin-top:10px;">Glavni motion primitive. Scale 1.0 → 1.04 → 1.0. 600ms ease-in-out. Uporabi za "live" elemente, gradient blob, hero CTA.</div>
+      </div>
+      <div class="card">
+        <div class="k">Sync</div>
+        <div class="v" style="margin-top:10px;">Več elementov hkrati na isti beat. Stagger 0ms (ne kaskadno!). Vsi pulsirajo v enotnem tempu = "sinhronizirana" metafora.</div>
+      </div>
+      <div class="card">
+        <div class="k">Glow</div>
+        <div class="v" style="margin-top:10px;">Box-shadow ali blur, ki vdihava in izdihava. 0 → 40px → 0. 1200ms. Za background elemente.</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px; padding:32px;">
+      <div class="k">Easing curves</div>
+      <div class="kv-row" style="margin-top:14px;"><span class="kv-k">UI (tap, toggle)</span><span class="kv-v">cubic-bezier(0.2, 0.9, 0.3, 1) · 150ms</span></div>
+      <div class="kv-row"><span class="kv-k">Pulse (live)</span><span class="kv-v">ease-in-out · 600ms</span></div>
+      <div class="kv-row"><span class="kv-k">Glow (ambient)</span><span class="kv-v">ease-in-out · 1200ms loop</span></div>
+      <div class="kv-row"><span class="kv-k">Transitions (page)</span><span class="kv-v">native platform · ne custom</span></div>
+      <div class="kv-row"><span class="kv-k">BPM reference</span><span class="kv-v">128 BPM = 469ms per beat</span></div>
+    </div>
+
+    <div class="grid g2" style="margin-top:24px;">
+      <div class="card yes">
+        <div class="dodont-head">Do</div>
+        <div style="font-size:14px; line-height:1.6;">Sinhronizirani pulse · warm glow · subtle · loops · respects reduce-motion.</div>
+      </div>
+      <div class="card no">
+        <div class="dodont-head">Don't</div>
+        <div style="font-size:14px; line-height:1.6;">Brez bouncy springov, spin efektov, hero text reveal z letter stagger, Lottie particles.</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 09 PHOTOGRAPHY -->
+  <section class="section" id="photo">
+    <div class="section-label">09 — Photography & imagery</div>
+    <h2 class="section-title">What photos look like.</h2>
+    <p class="section-sub">Ena tema: <b>telefoni dvignjeni v temi, obrazi osvetljeni od spodaj</b>. Pristna, zrnata, grainy 35mm ali pametni telefon look. Nikoli stock.</p>
+
+    <div class="grid g3" style="margin-top:32px;">
+      <div class="mood" style="background: linear-gradient(135deg, #0a2a2e 0%, #0f7c85 100%);">
+        <div class="mood-label">01 · Hero shot</div>
+        <div class="mood-title">Hands up,<br/>phones lit.</div>
+        <div class="mood-sub">Low-light crowd POV. Phones glow warm. Faces visible but shadowed.</div>
+      </div>
+      <div class="mood" style="background: linear-gradient(135deg, #c23b3b 0%, #0a5d66 60%, #0a2a2e 100%);">
+        <div class="mood-label">02 · The room</div>
+        <div class="mood-title">Wide,<br/>warm, full.</div>
+        <div class="mood-sub">Wide-angle living room. 20+ phones scattered like a constellation.</div>
+      </div>
+      <div class="mood" style="background: linear-gradient(135deg, #b5d9dc 0%, #0f7c85 100%);">
+        <div class="mood-title" style="color:#0a2a2e;">Close, still,<br/>just a hand.</div>
+        <div class="mood-sub" style="color:rgba(10,42,46,0.6);">Macro: single phone, single hand, the screen casting teal on skin.</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px; padding:32px;">
+      <div class="k">Photo rules</div>
+      <div class="grid g2" style="margin-top:16px; gap:20px;">
+        <div>
+          <ul style="margin:0; padding-left:18px; line-height:1.8; font-size:14px;">
+            <li>Low light, never flat daylight</li>
+            <li>Phones as light sources (not props)</li>
+            <li>Grain on — clean digital looks fake</li>
+            <li>Warm highlights + teal shadows</li>
+            <li>Hands, cheeks, foreheads lit</li>
+          </ul>
+        </div>
+        <div>
+          <ul style="margin:0; padding-left:18px; line-height:1.8; font-size:14px;">
+            <li>Real people, real rooms</li>
+            <li>Slight motion blur OK</li>
+            <li>Avoid: flash, studio, white bg</li>
+            <li>Avoid: staged selfie pose</li>
+            <li>Avoid: branded bottles / logos</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 10 ILLUSTRATION -->
+  <section class="section" id="illust">
+    <div class="section-label">10 — Illustration & graphic elements</div>
+    <h2 class="section-title">Dots, waves, grids.</h2>
+    <p class="section-sub">Kadar ne moremo uporabiti fotografij (explainer, diagram, statična slika), uporabljamo iste 3 grafične primitive: <b>crowd grid</b>, <b>waveform</b>, <b>pulse rings</b>.</p>
+
+    <div class="grid g3" style="margin-top:32px;">
+      <div class="card" style="background:var(--fg); color:#fff;">
+        <div class="k" style="color:rgba(255,255,255,0.6);">Crowd grid</div>
+        <svg viewBox="0 0 200 140" style="width:100%; margin-top:12px;">
+          <g fill="#0F7C85">
+            ${''}
+          </g>
+        </svg>
+        <div style="display:grid; grid-template-columns: repeat(12, 1fr); gap:4px; margin-top:12px;">
+          ${''}
+        </div>
+        <div style="font-size:13px; margin-top:14px; color:rgba(255,255,255,0.7);">Mreža pikic = telefoni v prostoru. Osvetljene po vzorcu.</div>
+      </div>
+      <div class="card" style="background:var(--accent); color:#fff;">
+        <div class="k" style="color:rgba(255,255,255,0.7);">Waveform</div>
+        <div style="display:flex; gap:2px; align-items:center; height:80px; margin-top:12px;">
+          ${Array.from({length:40}).map((_,i)=>'').join('')}
+        </div>
+        <div style="font-size:13px; margin-top:14px; color:rgba(255,255,255,0.85);">Zvok → svetloba metafora. Pulzira z glasbo.</div>
+      </div>
+      <div class="card" style="background:var(--paper);">
+        <div class="k">Pulse rings</div>
+        <div style="position:relative; height:140px; display:flex; align-items:center; justify-content:center; margin-top:12px;">
+          <div style="position:absolute; width:40px; height:40px; border-radius:50%; background:var(--accent);"></div>
+          <div style="position:absolute; width:80px; height:80px; border-radius:50%; border:2px solid var(--accent); opacity:0.5;"></div>
+          <div style="position:absolute; width:120px; height:120px; border-radius:50%; border:1px solid var(--accent); opacity:0.25;"></div>
+        </div>
+        <div style="font-size:13px; margin-top:14px; color:var(--muted);">En oddajnik, sinhronizirani gostje. Concentric.</div>
+      </div>
+    </div>
+
+    <!-- Render dots and waves live -->
+    <script>
+      // Crowd grid
+      (function(){
+        const card = document.currentScript.previousElementSibling.querySelector('.card[style*="var(--fg)"] > div[style*="grid-template-columns"]');
+        if (!card) return;
+        const rows = 6, cols = 12;
+        let html = '';
+        for (let r=0;r<rows;r++){
+          for (let c=0;c<cols;c++){
+            const on = ((r*3+c*5)%7)<3;
+            html += `<div style="aspect-ratio:1; border-radius:50%; background:${on?'#0F7C85':'rgba(255,255,255,0.15)'};"></div>`;
+          }
+        }
+        card.innerHTML = html;
+      })();
+      // Waveform
+      (function(){
+        const wave = document.currentScript.previousElementSibling.querySelector('.card[style*="var(--accent)"] > div[style*="flex:2px"]');
+      })();
+    </script>
+
+    <div class="card-paper" style="margin-top:24px;">
+      <div class="k">No-go list</div>
+      <div class="tag-grid" style="margin-top:12px;">
+        <div class="tag" style="color:var(--alert);">Stock ilustracije (3D blob people)</div>
+        <div class="tag" style="color:var(--alert);">Realistic SVG kitara / disco kroglo</div>
+        <div class="tag" style="color:var(--alert);">Emoji kot glavni vizual</div>
+        <div class="tag" style="color:var(--alert);">Memphis patterns, squiggles</div>
+        <div class="tag" style="color:var(--alert);">Neon magenta/green v app kontekstu</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 11 LAYOUTS -->
+  <section class="section" id="layout">
+    <div class="section-label">11 — Social layouts</div>
+    <h2 class="section-title">Templates for every channel.</h2>
+    <p class="section-sub">Vse temelji na istem 12-column / 4-zone gridu. Wordmark vedno v istem kotičku per channel.</p>
+
+    <div class="grid g4" style="margin-top:32px;">
+      <!-- IG feed -->
+      <div>
+        <div style="aspect-ratio:1; background:var(--bg); border-radius:14px; padding:20px; position:relative; overflow:hidden;">
+          <div style="position:absolute; top:-40px; right:-30px; width:160px; height:160px; border-radius:50%; background: conic-gradient(from 60deg, #0f7c85, #b5d9dc, #ffc47a, #0f7c85); filter: blur(22px); opacity:0.5;"></div>
+          <div style="position:relative;">
+            <div style="font-family:var(--mono); font-size:9px; letter-spacing:0.12em; color:var(--muted);">@CROWD.APP</div>
+            <div style="position:absolute; bottom:-80px; left:0; font-family:var(--display); font-size:44px; letter-spacing:-0.04em; color:var(--fg); line-height:0.9;">Crowd</div>
+            <div style="position:absolute; bottom:-120px; left:0; font-size:11px; line-height:1.25; color:var(--fg); max-width:160px;">Turn your phone into a <b style="color:var(--accent);">light show</b>.</div>
+          </div>
+        </div>
+        <div class="meta" style="margin-top:8px;">IG feed · 1:1 · 1080×1080</div>
+      </div>
+      <!-- IG story -->
+      <div>
+        <div style="aspect-ratio:9/16; background:var(--fg); border-radius:14px; padding:16px; position:relative; overflow:hidden;">
+          <div style="position:absolute; inset:0; background: radial-gradient(circle at 50% 70%, rgba(15,124,133,0.6) 0%, transparent 55%);"></div>
+          <div style="position:absolute; top:16px; left:16px; right:16px; display:flex; gap:3px;">
+            <div style="flex:1; height:2px; background:#fff;"></div>
+            <div style="flex:1; height:2px; background:rgba(255,255,255,0.3);"></div>
+            <div style="flex:1; height:2px; background:rgba(255,255,255,0.3);"></div>
+          </div>
+          <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:20px;">
+            <div style="text-align:center; color:#fff;">
+              <div style="font-family:var(--mono); font-size:9px; letter-spacing:0.15em;">POV:</div>
+              <div style="font-family:var(--display); font-size:30px; line-height:0.95; letter-spacing:-0.03em; margin-top:8px;">the lights<br/>went <span style="color:var(--mist);">out</span>.</div>
+            </div>
+          </div>
+        </div>
+        <div class="meta" style="margin-top:8px;">IG Story · 9:16 · 1080×1920</div>
+      </div>
+      <!-- TikTok -->
+      <div>
+        <div style="aspect-ratio:9/16; background:var(--bg); border-radius:14px; padding:16px; position:relative; overflow:hidden;">
+          <div style="position:absolute; inset:0; background: linear-gradient(180deg, var(--bg) 0%, rgba(15,124,133,0.15) 100%);"></div>
+          <div style="position:absolute; top:16px; right:16px; font-family:var(--mono); font-size:9px; letter-spacing:0.12em; color:var(--muted);">0:15</div>
+          <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:20px;">
+            <div style="text-align:center;">
+              <div style="font-family:var(--display); font-size:30px; line-height:0.95; letter-spacing:-0.03em; color:var(--accent);">watch</div>
+              <div style="font-family:var(--display); font-size:30px; line-height:0.95; letter-spacing:-0.03em;">this</div>
+              <div style="font-family:var(--display); font-size:30px; line-height:0.95; letter-spacing:-0.03em; color:var(--accent); font-style:italic;">sync.</div>
+            </div>
+          </div>
+        </div>
+        <div class="meta" style="margin-top:8px;">TikTok cover · 9:16</div>
+      </div>
+      <!-- Landing -->
+      <div>
+        <div style="aspect-ratio:16/10; background:var(--bg); border-radius:14px; padding:16px; position:relative; overflow:hidden;">
+          <div style="font-family:var(--display); font-size:10px; color:var(--accent);">Crowd</div>
+          <div style="margin-top:14px; font-family:var(--display); font-size:22px; letter-spacing:-0.03em; line-height:0.95;">Turn every<br/>phone into a<br/><span style="color:var(--accent);">light show</span>.</div>
+          <div style="position:absolute; bottom:16px; left:16px; font-family:var(--mono); font-size:7px; color:var(--muted); letter-spacing:0.1em;">● OFFLINE · NO LOGIN · FREE</div>
+        </div>
+        <div class="meta" style="margin-top:8px;">Landing / web · 16:10</div>
+      </div>
+    </div>
+
+    <div class="card-paper" style="margin-top:28px;">
+      <div class="k">Grid rules</div>
+      <ul style="margin:12px 0 0; padding-left:18px; line-height:1.7; font-size:14px;">
+        <li>Wordmark: top-left za stories/TikTok, top-right za feed post, bottom-left za landing</li>
+        <li>Caption (mono): vedno 1 vrstica, obvezna na vsakem assetu (orientation / CTA / code)</li>
+        <li>Aurora blob: samo en per kompozicija, vedno v kotičku, nikoli centrirano</li>
+        <li>Bela prazen prostor: minimum 24px padding od roba</li>
+      </ul>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 12 AI PROMPTS -->
+  <section class="section" id="prompts">
+    <div class="section-label">12 — AI generation prompts</div>
+    <h2 class="section-title">Prompts you can paste.</h2>
+    <p class="section-sub">Kopiraj in prilepi te v Midjourney, Sora, Runway, Claude ali Flux. Vsaka predloga že ima <b>style anchor</b> (barve, tipografija, vibe), da output ostane on-brand. Zamenjaj <span class="prompt-tag">{spremenljivke}</span>.</p>
+
+    <!-- MASTER STYLE ANCHOR -->
+    <div class="card" style="margin-top:32px;">
+      <div class="k">Master style anchor — prepend to every image prompt</div>
+      <div class="prompt" style="margin-top:12px;">Crowd brand: deep teal (#0F7C85), warm cream (#F2EDE3), almost-black ink (#0A2A2E), minimal, warm, understated. Editorial / indie-app aesthetic. 35mm grain, low-light, phone-as-light-source. No text unless specified. No emoji, no stock vibe, no glossy 3D, no magenta/neon.</div>
+    </div>
+
+    <!-- IMAGE PROMPTS -->
+    <div class="grid g2" style="margin-top:24px;">
+      <div>
+        <div class="k">Image · Hero shot (photo)</div>
+        <div class="prompt">Photograph, low-light living room at night, <span class="prompt-tag">{8–12}</span> hands raised, each holding a smartphone whose screen glows warm teal and cream, faces softly lit from below, visible 35mm film grain, slight motion blur, candid, documentary feel, Kodak Portra 400 palette but teal-shifted, shallow depth of field, wide 24mm, aspect ratio 4:5.</div>
+      </div>
+      <div>
+        <div class="k">Image · Close-up (photo)</div>
+        <div class="prompt">Macro photograph, single hand holding a smartphone in a dark room, the phone screen emits a warm teal-to-cream gradient glow, the glow spills onto the palm and fingers, minimal background, 50mm, grainy, intimate, aspect ratio 1:1.</div>
+      </div>
+      <div>
+        <div class="k">Image · Crowd wide (photo)</div>
+        <div class="prompt">Wide editorial photograph of a house party, dimly lit, ~30 people scattered across the room, many holding phones up like small lanterns, warm teal glow dominates, no visible logos, no flash, 35mm grain, documentary style, aspect ratio 16:9.</div>
+      </div>
+      <div>
+        <div class="k">Image · Abstract (graphic)</div>
+        <div class="prompt">Abstract composition on warm cream background (#F2EDE3), large blurred conic gradient blob in teal-mist-amber (#0F7C85, #B5D9DC, #FFC47A) in top-right corner, negative space, no text, minimal graphic design, indie editorial poster, aspect ratio 4:5.</div>
+      </div>
+      <div>
+        <div class="k">Image · Product mockup</div>
+        <div class="prompt">Smartphone held in hand, screen displays a minimal interface with the wordmark "Crowd" in a chunky sans-serif (Archivo Black) colored deep teal, on a warm cream background; beneath it a single line "Turn your phone into a light show". Soft natural light, clean, editorial tech aesthetic, aspect ratio 3:4.</div>
+      </div>
+      <div>
+        <div class="k">Image · Illustration (vector)</div>
+        <div class="prompt">Flat vector illustration, warm cream background, a grid of <span class="prompt-tag">{6×12}</span> circular dots, about 30% of the dots filled in deep teal in a radial pulse pattern, the rest in pale mist, minimal, poster-like, no text, aspect ratio 1:1.</div>
+      </div>
+    </div>
+
+    <!-- VIDEO PROMPTS -->
+    <div class="grid g2" style="margin-top:24px;">
+      <div>
+        <div class="k">Video · Hook (Sora / Runway, 3s)</div>
+        <div class="prompt">Cinematic slow-motion clip, POV walking into a dim living room at night, <span class="prompt-tag">{15}</span> people simultaneously raise phones, every screen pulses warm teal in perfect sync to an offscreen beat, 35mm grain, shallow depth of field, cinematic, 3 seconds, 9:16 vertical, no text overlay.</div>
+      </div>
+      <div>
+        <div class="k">Video · Product demo (5s)</div>
+        <div class="prompt">Phone screen macro, shows the Crowd app: taps "Start Light Show", screen transitions to a pulsing teal-to-amber gradient that beats in time with faint background music, grainy hand-held, warm lighting, 5 seconds, 9:16.</div>
+      </div>
+      <div>
+        <div class="k">Video · Sync reveal (4s)</div>
+        <div class="prompt">Grid of 9 smartphones arranged 3×3 on a warm cream surface, all screens black, then in perfect unison they flash teal, then amber, then mist — repeating on a 128 BPM rhythm, overhead top-down camera, clean, minimal, 4 seconds, 1:1.</div>
+      </div>
+      <div>
+        <div class="k">Video · Party vibe (8s, carousel ending)</div>
+        <div class="prompt">Documentary-style handheld, house party, wide shot tilting up to ceiling then back down to crowd, phones raised, teal light washes over the crowd, small motion blur, 35mm grain, warm, alive, 8 seconds, 9:16.</div>
+      </div>
+    </div>
+
+    <!-- CAROUSEL TEMPLATES -->
+    <div class="card" style="margin-top:28px; padding:32px;">
+      <div class="k">Carousel template · 6 slides (IG feed)</div>
+      <div class="grid g3" style="margin-top:14px; gap:14px;">
+        <div class="card-paper" style="padding:16px;"><div class="meta">01 · Hook</div><div style="margin-top:8px; font-size:13px; line-height:1.5;">Hero shot (photo) + headline "Every pocket. One rhythm." in Display M teal.</div></div>
+        <div class="card-paper" style="padding:16px;"><div class="meta">02 · Problem</div><div style="margin-top:8px; font-size:13px; line-height:1.5;">Abstract (graphic) + subcopy "Every room. Zero lights."</div></div>
+        <div class="card-paper" style="padding:16px;"><div class="meta">03 · Solution</div><div style="margin-top:8px; font-size:13px; line-height:1.5;">Product mockup + "Turn your phone into a light show."</div></div>
+        <div class="card-paper" style="padding:16px;"><div class="meta">04 · How</div><div style="margin-top:8px; font-size:13px; line-height:1.5;">Illustration (crowd grid) + "Scan a QR. That's it."</div></div>
+        <div class="card-paper" style="padding:16px;"><div class="meta">05 · Proof</div><div style="margin-top:8px; font-size:13px; line-height:1.5;">Crowd wide (photo) + "100 phones. 1 show."</div></div>
+        <div class="card-paper" style="padding:16px;"><div class="meta">06 · CTA</div><div style="margin-top:8px; font-size:13px; line-height:1.5;">Wordmark fill · "Free. Offline. crowd.app ↗"</div></div>
+      </div>
+    </div>
+
+    <!-- NEGATIVE PROMPTS -->
+    <div class="card-paper" style="margin-top:24px;">
+      <div class="k">Negative prompts — append to every generation</div>
+      <div class="prompt" style="margin-top:12px; background: var(--alert); color:#fff;">no neon, no magenta, no acid green, no glossy 3D render, no stock model smile, no emoji, no watermark, no brand logos (Coca-Cola, Red Bull, etc.), no disco ball cliché, no confetti, no typography unless specified, no Memphis patterns, no gradients on text.</div>
+    </div>
+  </section>
+
+  <hr class="rule"/>
+
+  <!-- 13 CHECKLIST -->
+  <section class="section" id="checklist">
+    <div class="section-label">13 — On-brand checklist</div>
+    <h2 class="section-title">Before you post.</h2>
+    <p class="section-sub">Preden objaviš karkoli, preveri 7 točk. Če kateremu ne ustreza, popravi.</p>
+
+    <div class="card" style="margin-top:32px; padding:32px;">
+      <div style="display:flex; flex-direction:column; gap:14px; font-size:15px; line-height:1.5;">
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">1</div><div><b>Je barvna razmerje ok?</b> 70% cream/paper · 20% teal · rest only accents.</div></div>
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">2</div><div><b>Ali uporabljam Archivo Black za display?</b> Ne Impact, ne bold Helvetica.</div></div>
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">3</div><div><b>Je mono oznaka prisotna?</b> Vsak asset rabi en vrstico meta copy v JetBrains Mono / ALL CAPS.</div></div>
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">4</div><div><b>Je wordmark pravilno uporabljen?</b> Teal ali ink, ne gradient, clearspace = ½ "C".</div></div>
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">5</div><div><b>Je copy v voice?</b> Confident, warm, understated. Brez hype besed.</div></div>
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">6</div><div><b>Je samo eden "hero" element?</b> Ena aurora, ena photo, en big headline. Ne kombinirati.</div></div>
+        <div style="display:flex; gap:14px; align-items:flex-start;"><div style="width:28px; height:28px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:13px;">7</div><div><b>Bi uporabnik ta post prepoznal kot Crowd, če bi iz njega odstranil wordmark?</b> Če ne → revidiraj.</div></div>
+      </div>
+    </div>
+
+    <div style="margin-top:60px; text-align:center;">
+      <div class="big-type" style="font-size:100px;">Crowd.</div>
+      <div class="meta" style="margin-top:12px;">Brand Kit · v1.0 · 18 April 2026</div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

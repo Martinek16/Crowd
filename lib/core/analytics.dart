@@ -83,12 +83,14 @@ abstract final class Analytics {
   /// [effect]: final effect style used.
   /// [paletteColors]: final palette as hex e.g. '#FF6F61,#008080'.
   /// [stylesUsed]: all effect styles used during the session.
+  /// [role]: 'solo' | 'host' | 'client'
   static void sessionEnded({
     required double durationMinutes,
     required int peakDeviceCount,
     required String effect,
     required String paletteColors,
     required List<String> stylesUsed,
+    required String role,
   }) {
     capture('session_ended', properties: {
       'duration_minutes': durationMinutes,
@@ -96,11 +98,20 @@ abstract final class Analytics {
       'effect': effect,
       'palette_colors': paletteColors,
       'styles_used': stylesUsed.join(','),
+      'role': role,
     });
   }
 
   static void appBackgrounded({required bool wasInGroup}) =>
       capture('app_backgrounded', properties: {'was_in_group': wasInGroup});
+
+  /// Fire when the diagnostic banner surfaces a non-OK audio status to the user.
+  /// [status]: 'silent' | 'backend_failed' | 'permission_denied' |
+  /// 'permission_permanently_denied'. Field telemetry uses this to measure
+  /// real-world frequency of each failure mode (e.g. how often the mic is
+  /// occupied by another app).
+  static void audioStatusShown(String status) =>
+      capture('audio_status_shown', properties: {'status': status});
 
   // ---------------------------------------------------------------------------
   // Visualizations (User Behavior — Vizualizacije & Palete)
@@ -160,6 +171,17 @@ abstract final class Analytics {
   /// [reason]: 'manual' | 'disconnect' | 'background'
   static void deviceLeftGroup({required String reason}) =>
       capture('device_left_group', properties: {'reason': reason});
+
+  /// Fired by the HOST when it rejects an incoming join request.
+  /// [reason]: 'wrong_pin' | 'wrong_code' | 'qr_only' | 'full' | 'late_join'
+  static void groupJoinRejected({required String reason}) =>
+      capture('group_join_rejected', properties: {'reason': reason});
+
+  /// Fired once when the group transport is established.
+  /// [mode]: 'nan' | 'udp' | 'nan_udp' | 'hotspot' | 'ble_peripheral'
+  /// Host fires on startHost(); client fires after JOIN_ACK received.
+  static void groupNetworkMode({required String mode}) =>
+      capture('group_network_mode', properties: {'mode': mode});
 
   // ---------------------------------------------------------------------------
   // Onboarding & Lifecycle (User Behavior — Tehnično & Onboarding)

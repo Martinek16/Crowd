@@ -31,7 +31,7 @@ void main() {
     testWidgets('Send button disabled when text field is empty', (tester) async {
       await tester.pumpWidget(_makeTestApp(FeedbackSheet(
         appVersion: '1.0.0',
-        onSend: ({required message, required category, required appVersion, sessionId}) async => true,
+        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => true,
       )));
       await _openSheet(tester);
 
@@ -48,7 +48,7 @@ void main() {
 
       await tester.pumpWidget(_makeTestApp(FeedbackSheet(
         appVersion: '2.3.1',
-        onSend: ({required message, required category, required appVersion, sessionId}) async {
+        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async {
           capturedMessage = message;
           capturedCategory = category;
           return true;
@@ -56,14 +56,14 @@ void main() {
       )));
       await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField), 'Great app!');
+      await tester.enterText(find.byType(TextField).first, 'Great app!');
       await tester.pump(); // rebuild so button becomes enabled
 
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle(); // complete the send future
 
       expect(capturedMessage, 'Great app!');
-      expect(capturedCategory, 'feedback');
+      expect(capturedCategory, 'other'); // widget uses default category
 
       // Drain 1-second close delay
       await tester.pump(const Duration(seconds: 1));
@@ -75,12 +75,12 @@ void main() {
 
       await tester.pumpWidget(_makeTestApp(FeedbackSheet(
         appVersion: '1.0.0',
-        onSend: ({required message, required category, required appVersion, sessionId}) =>
+        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) =>
             completer.future,
       )));
       await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField), 'test');
+      await tester.enterText(find.byType(TextField).first, 'test');
       await tester.pump(); // button enabled
 
       await tester.tap(find.text('Send'));
@@ -100,11 +100,11 @@ void main() {
     testWidgets('shows Sent! then closes on success', (tester) async {
       await tester.pumpWidget(_makeTestApp(FeedbackSheet(
         appVersion: '1.0.0',
-        onSend: ({required message, required category, required appVersion, sessionId}) async => true,
+        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => true,
       )));
       await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField), 'Works great');
+      await tester.enterText(find.byType(TextField).first, 'Works great');
       await tester.pump();
 
       await tester.tap(find.text('Send'));
@@ -126,11 +126,11 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_makeTestApp(FeedbackSheet(
         appVersion: '1.0.0',
-        onSend: ({required message, required category, required appVersion, sessionId}) async => false,
+        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => false,
       )));
       await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField), 'Bug report');
+      await tester.enterText(find.byType(TextField).first, 'Bug report');
       await tester.pump();
 
       await tester.tap(find.text('Send'));
@@ -148,11 +148,11 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_makeTestApp(FeedbackSheet(
         appVersion: '1.0.0',
-        onSend: ({required message, required category, required appVersion, sessionId}) async => false,
+        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => false,
       )));
       await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField), 'test');
+      await tester.enterText(find.byType(TextField).first, 'test');
       await tester.pump();
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
@@ -160,7 +160,7 @@ void main() {
       expect(find.textContaining('Could not send'), findsOneWidget);
 
       // User edits text → error clears
-      await tester.enterText(find.byType(TextField), 'test edited');
+      await tester.enterText(find.byType(TextField).first, 'test edited');
       await tester.pump();
 
       expect(find.textContaining('Could not send'), findsNothing,
