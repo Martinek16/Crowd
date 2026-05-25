@@ -75,6 +75,14 @@ abstract final class BetaTelemetryService {
   static int _winSwapCount = 0;
   static int _winFreezeEscapes = 0;
   static int _winKickRefractories = 0;
+
+  // v1.1.0 Phase 2 shadow telemetry: counts how many ticks the new
+  // BeatScheduler-based gate would emit per window if it were driving the
+  // visual.  We do NOT act on it yet — pure observation, so we can compare
+  // gate cadence vs. the live SwapEffect's `swap_count` in real sessions.
+  // Healthy outcome (post-integration target): v2_would_swap ≈ beat_count
+  // and ≪ swap_count when the current pipeline is over-firing.
+  static int _winV2WouldSwap = 0;
   static int _winForceSwaps = 0;
   static int _winPreSchedules = 0;
 
@@ -157,6 +165,14 @@ abstract final class BetaTelemetryService {
   static void onColorSwap() {
     if (!_optIn || _sessionId.isEmpty) return;
     _winSwapCount++;
+  }
+
+  /// v1.1.0 Phase 2 shadow telemetry.  Called every time the new
+  /// [BeatSchedulerGate] would emit a tick if it were driving the visual.
+  /// Pure observation — does not cause a swap.  See [_winV2WouldSwap].
+  static void onV2WouldSwap() {
+    if (!_optIn || _sessionId.isEmpty) return;
+    _winV2WouldSwap++;
   }
 
   /// Call when the freeze-escape mechanism (Bug 1 fix) overrides the warmup
@@ -274,7 +290,7 @@ abstract final class BetaTelemetryService {
     _winPulseConfSum = 0; _winPulseFrames = 0;
     _winLockedFrames = 0; _winDriftingFrames = 0; _winSearchingFrames = 0;
     _winSectionSteady = 0; _winSectionBuildup = 0; _winSectionDrop = 0; _winSectionBreak = 0;
-    _winSwapCount = 0; _winFreezeEscapes = 0; _winKickRefractories = 0;
+    _winSwapCount = 0; _winV2WouldSwap = 0; _winFreezeEscapes = 0; _winKickRefractories = 0;
     _winForceSwaps = 0; _winPreSchedules = 0;
     _winEvidenceSilentSkips = 0; _winMaskedRescues = 0;
     _winTransientGuardRejects = 0;
@@ -451,6 +467,7 @@ abstract final class BetaTelemetryService {
       'break_pct':    _r3(_winSectionBreak / n),
       // Visual event counters — direct UX quality metrics
       'swap_count':        _winSwapCount,
+      'v2_would_swap':     _winV2WouldSwap,
       'freeze_escapes':    _winFreezeEscapes,
       'kick_refractories': _winKickRefractories,
       'force_swaps':       _winForceSwaps,
