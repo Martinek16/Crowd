@@ -70,6 +70,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // on the order of hundreds of ms. Saves dozens of unnecessary rebuilds/s.
   final ValueNotifier<int> _slowTicker = ValueNotifier(0);
   Timer? _slowTickerTimer;
+  // Auto-close after >60 s of continuous silence (battery + clean session end).
+  Timer? _silenceAutoCloseTimer;
+  static const Duration _silenceAutoCloseAfter = Duration(seconds: 60);
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
@@ -135,6 +138,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   double _smoothBrightness = 0.3; // smoothed audio-driven brightness
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
+  double _deviceBrightnessFactor = 1.0; // extra cap for older/low-grade devices
+  bool _deviceBrightnessFactorLoaded = false;
+  Timer? _brightnessRecheckTimer; // periodic battery re-check during long sessions
 
   // Runtime quality multiplier for SwapEffect gap floors. Computed from
   // RuntimeState (battery + thermal) at brightness setup; re-applied to any
@@ -401,8 +407,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         setState(() => _isSilent = isSilent);
         if (isSilent) {
           _sessionEventLogger.logSilenceStart();
+          // Arm auto-close: if silence persists for >60 s, close the session.
+          // Solo only — group/client sessions are tied to the host and should
+          // not self-terminate just because the local mic went quiet.
+          if (widget.role == VisualizerRole.solo) {
+            _silenceAutoCloseTimer?.cancel();
+            _silenceAutoCloseTimer = Timer(_silenceAutoCloseAfter, () {
+              if (!mounted || _isDisposed) return;
+              _sessionEventLogger.logSilenceAutoClose();
+              _exitVisualizer(intentional: false);
+            });
+          }
         } else {
           _sessionEventLogger.logSilenceEnd();
+          _silenceAutoCloseTimer?.cancel();
+          _silenceAutoCloseTimer = null;
         }
       }
     });
@@ -601,19 +620,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _originalBrightness ??= await ScreenBrightness.instance.application;
       // Don't override brightness in Flash mode — screen should stay dark
       if (_currentStyle == EffectStyle.flash) return;
-      // Compute max brightness based on battery level
-      final runtime = await DeviceChecker.quickCheck();
-      _maxBrightness = runtime.targetBrightness;
-      // Derive SwapEffect gap multiplier from same runtime snapshot.
-      // shouldForceMinimal takes precedence over shouldReduceQuality.
-      _runtimeQualityMult = runtime.shouldForceMinimal
-          ? 2.5
-          : (runtime.shouldReduceQuality ? 1.5 : 1.0);
-      // Apply to active SwapEffect (if any) so the change takes effect mid-session.
-      final active = _currentEffect;
-      if (active is SwapEffect) {
-        active.setRuntimeQualityMultiplier(_runtimeQualityMult);
-      }
+      await _loadDeviceBrightnessFactor();
+      // Compute battery/thermal cap and SwapEffect quality multiplier.
+      await _recomputeBrightnessCap();
       // Seed both the energy average and smoothBrightness to the midpoint of
       // the palette-aware range so the first frame isn't jarring.
       final (seedFloor, seedCeiling) = _brightnessRange();
@@ -622,11 +631,68 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // Apply immediately — don't wait for first audio frame
       final initialBrightness = _appState.settings.autoBrightness
           ? _smoothBrightness
-          : 0.70 * _maxBrightness;
+          : 0.60 * _maxBrightness;
       await ScreenBrightness.instance.setApplicationScreenBrightness(initialBrightness);
+      _startBrightnessRecheck();
     } catch (_) {
       // Non-critical — brightness control not available on all devices
     }
+  }
+
+  /// Loads the device grade once and derives an extra brightness cap for
+  /// older/weaker hardware (older devices have smaller, more worn batteries and
+  /// drain faster, so we trim the ceiling to extend session battery life).
+  Future<void> _loadDeviceBrightnessFactor() async {
+    if (_deviceBrightnessFactorLoaded) return;
+    try {
+      final profile = await DeviceChecker.loadCachedProfile();
+      _deviceBrightnessFactor = switch (profile.grade) {
+        DeviceGrade.low => 0.85,
+        DeviceGrade.mid => 0.95,
+        DeviceGrade.high => 1.0,
+      };
+    } catch (_) {
+      _deviceBrightnessFactor = 1.0;
+    }
+    _deviceBrightnessFactorLoaded = true;
+  }
+
+  /// Re-reads battery/thermal state and updates the brightness cap plus the
+  /// SwapEffect quality multiplier. Shared by setup, resume, and the periodic
+  /// recheck so a draining battery or a low-power-mode toggle takes effect
+  /// mid-session. shouldForceMinimal takes precedence over shouldReduceQuality.
+  Future<void> _recomputeBrightnessCap() async {
+    final runtime = await DeviceChecker.quickCheck();
+    if (_isDisposed) return;
+    _maxBrightness = runtime.targetBrightness * _deviceBrightnessFactor;
+    _runtimeQualityMult = runtime.shouldForceMinimal
+        ? 2.5
+        : (runtime.shouldReduceQuality ? 1.5 : 1.0);
+    final active = _currentEffect;
+    if (active is SwapEffect) {
+      active.setRuntimeQualityMultiplier(_runtimeQualityMult);
+    }
+  }
+
+  /// Periodically re-checks battery during a session so the brightness cap
+  /// tracks a draining battery (the cap is otherwise frozen until resume).
+  void _startBrightnessRecheck() {
+    _brightnessRecheckTimer?.cancel();
+    _brightnessRecheckTimer =
+        Timer.periodic(const Duration(seconds: 90), (_) async {
+      if (_isDisposed || !mounted || _currentStyle == EffectStyle.flash) return;
+      try {
+        await _recomputeBrightnessCap();
+        if (_isDisposed) return;
+        // Auto-brightness OFF won't re-apply on its own, so push the updated
+        // manual level now. When ON, _updateAutoBrightness re-clamps to the
+        // new palette-aware range on the next frame automatically.
+        if (!_appState.settings.autoBrightness) {
+          await ScreenBrightness.instance
+              .setApplicationScreenBrightness(0.60 * _maxBrightness);
+        }
+      } catch (_) {}
+    });
   }
 
   /// Floor and ceiling for auto-brightness, derived from the palette's average
@@ -892,6 +958,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _analyzedSubscription?.cancel();
       _analyzedSubscription = null;
       _audioController.stop();
+      _brightnessRecheckTimer?.cancel();
       // Cancel heartbeat timeout — backgrounding is not a connection failure
       _heartbeatTimeoutTimer?.cancel();
       if (widget.role == VisualizerRole.host || widget.role == VisualizerRole.client) {
@@ -1040,10 +1107,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _settingsSubscription?.cancel();
     _udpSubscription?.cancel();
     _silenceSubscription?.cancel();
+    _silenceAutoCloseTimer?.cancel();
     _silenceDetector.dispose();
     _renderTicker.dispose();
     _heartbeatSendTimer?.cancel();
     _heartbeatTimeoutTimer?.cancel();
+    _brightnessRecheckTimer?.cancel();
     _connectionLostTimer?.cancel();
     _audioWatchdog?.cancel();
     _tapTimer?.cancel();
@@ -1794,6 +1863,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // so this stays cheap even at >1 swap/sec.
           swap.onSwapPath    = _sessionEventLogger.logSwap;
           swap.onSwapBlocked = _sessionEventLogger.logSwapBlocked;
+          swap.onSwapPhase   = (phase, isDownbeat) =>
+              _sessionEventLogger.logSwapPhase(phase, isDownbeat: isDownbeat);
           if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);
           // Remote config applies first so its se_strong_min_gap / gap_floor values
           // become the baseline; runtime multiplier then scales those values for

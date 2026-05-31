@@ -595,6 +595,9 @@ class AudioAnalyzer {
       // falls back to legacy IOI-only behaviour when either is missing.
       nativeBpm: features.nativeTempoBpm,
       nativeBpmConf: features.nativeTempoConf,
+      // Sub-bass (20-60Hz) kick energy — used to learn which beat of the bar is
+      // the musical downbeat so the bar counter anchors beat 0 to it.
+      downbeatAccent: features.bands.isNotEmpty ? features.bands[0] : 0.0,
     );
 
     // When the flywheel still trusts the grid (not searching) and native PLL
@@ -605,6 +608,22 @@ class AudioAnalyzer {
             effectiveBpm > 0)
         ? (_beatConfMin - 0.07).clamp(0.18, _beatConfMin)
         : _beatConfMin;
+
+    // ── Unified timing confidence (v1.1.2) ──────────────────────────────────
+    // Root cause of "basic effect swaps too often / too rarely / freezes":
+    // the effects layer reads AnalyzedAudio.bpmConfidence, which historically
+    // carried only the raw native PLL tempo confidence (~0.25-0.32 on real
+    // devices) — below every effect gate threshold (0.62/0.40/0.28). The robust
+    // BeatClock flywheel state already knows when the grid is locked, but that
+    // certainty was never propagated to the effects. We fuse the two here so a
+    // locked flywheel lifts confidence into the band the gates expect, while a
+    // searching flywheel keeps it low. Internal beat-detection paths keep using
+    // effectiveConf unchanged — this only affects the field effects consume.
+    final double stateConf = _beatClock.confidence == BeatConfidence.locked
+        ? 0.85
+        : (_beatClock.confidence == BeatConfidence.drifting ? 0.55 : 0.20);
+    final double unifiedConf =
+        effectiveConf > stateConf ? effectiveConf : stateConf;
 
     // Fallback chain:
     //   1. Native PLL beat event (hardware-accurate when present).
@@ -866,7 +885,7 @@ class AudioAnalyzer {
       normalizedOnset: agResult.normalizedOnset,
       normalizedRms: agResult.normalizedRms,
       bpm: effectiveBpm,
-      bpmConfidence: effectiveConf,
+      bpmConfidence: unifiedConf, // v1.1.2: fused native PLL + flywheel state
       beatPhase: effectivePhase,
       isBeat: effectiveIsBeat,
       spectralCentroid: centroid.clamp(0.0, 1.0),

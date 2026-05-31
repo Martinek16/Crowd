@@ -465,12 +465,18 @@ abstract final class DspParams {
   static final peImpactDecayK = DspParam('pe_impact_decay_k',
       defaultValue: 14.0, min: 6.0, max: 30.0,
       description: 'Impact flash decay (exp -k·dt).');
-  static final feHalfTimeBpm = DspParam('fe_half_time_bpm',
-      defaultValue: 90.0, min: 70.0, max: 160.0,
-      description: 'BPM above which FlashEffect switches to half-time.');
+  static final peSpeed = DspParam('pe_speed',
+      defaultValue: 1.0, min: 0.5, max: 2.0,
+      description: 'PulseEffect ring expansion speed; higher = faster, fewer overlapping rings.');
+  static final peThickness = DspParam('pe_thickness',
+      defaultValue: 1.0, min: 0.4, max: 2.5,
+      description: 'PulseEffect ring band width multiplier (soft, borderless band).');
+  static final feFlashEveryNBeats = DspParam('fe_flash_every_n',
+      defaultValue: 4.0, min: 1.0, max: 8.0,
+      description: 'FlashEffect fallback cadence: flash once every N beats when bar info is unavailable.');
   static final feBeatConfMin = DspParam('fe_beat_conf_min',
       defaultValue: 0.35, min: 0.15, max: 0.65,
-      description: 'Min BPM confidence for phase-driven torch.');
+      description: 'Min BPM confidence before FlashEffect trusts the bar downbeat for gating.');
 
   // ═══════════════════════════════════════════════════════════════════════
   // VisualizerScreen
@@ -586,8 +592,8 @@ abstract final class DspParams {
     seGrooveEnabled, seGrooveIntensityScale, seGrooveMinStability, seRelOsfMult,
     sePhaseProximity, scRaiseHalf, scRaiseBar, scLowerHalf, scLowerFull,
     // PulseEffect / FlashEffect
-    peMinHoldMs, peCentroidLerp, peImpactDecayK,
-    feHalfTimeBpm, feBeatConfMin,
+    peMinHoldMs, peCentroidLerp, peImpactDecayK, peSpeed, peThickness,
+    feFlashEveryNBeats, feBeatConfMin,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

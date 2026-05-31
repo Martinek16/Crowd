@@ -126,12 +126,18 @@ class RuntimeState {
   bool get shouldForceMinimal =>
       thermalState == ThermalState.critical || batteryLevel < 0.05;
 
-  /// Target screen brightness based on battery level and power mode.
+  /// Target screen brightness cap based on battery level and power mode.
+  ///
+  /// A music visualizer is viewed in dark venues, so even "full" rarely needs
+  /// to exceed ~85% — the auto-brightness ceiling (40–75%) multiplies this, so
+  /// the effective max stays comfortable while saving battery at the top end.
+  /// Tiers tighten as the battery drains so a long session degrades gracefully.
   double get targetBrightness {
-    if (isLowPowerMode) return 0.5;
-    if (batteryLevel > 0.5) return 1.0;
-    if (batteryLevel > 0.2) return 0.8;
-    return 0.6;
+    if (isLowPowerMode) return 0.45;
+    if (batteryLevel > 0.5) return 0.85;
+    if (batteryLevel > 0.3) return 0.72;
+    if (batteryLevel > 0.15) return 0.60;
+    return 0.45;
   }
 }
 

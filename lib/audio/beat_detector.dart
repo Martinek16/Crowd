@@ -521,12 +521,13 @@ class BeatDetector {
     // Octave stickiness: once we have any established BPM, refuse to jump to
     // the half/double octave unless the new bin's score *dominates* the current
     // octave's bin by ≥2.5×. Prevents the BPM ping-pong (55↔112, 79↔168…)
-    // seen on real-device sessions where avg_bpm_conf hovers around 0.26 —
-    // the previous threshold of 0.35 was never met, disabling stickiness entirely.
-    // Dominance raised 1.5→2.5: with halved harmonic weight + sub-tempo penalty
-    // the half-BPM bin will rarely reach 2.5× of the genuine beat bin even when
-    // confidence is low.
-    if (_bpm > 0 && _bpmConfidence > 0.15 && best != bestBin) {
+    // v1.1.1 fix: gate lowered 0.15 → 0.05. Session d2f7e182 showed 411
+    // bpm_jumps (median conf 0.23, 257 with conf<0.42) — most octave flapping
+    // happened in the low-conf regime where the old 0.15 gate disabled
+    // stickiness exactly when we needed it most. The 2.5× dominance check is
+    // unchanged, so genuine tempo doubles/halves can still pass on strong
+    // evidence.
+    if (_bpm > 0 && _bpmConfidence > 0.05 && best != bestBin) {
       final bestMs = _histMinMs + best * _histBinMs + _histBinMs / 2;
       final bestBpmCandidate = 60000.0 / bestMs;
       final ratio = bestBpmCandidate / _bpm;
@@ -541,7 +542,12 @@ class BeatDetector {
         final stayScore = smoothed[stayBin];
         final jumpScore = smoothed[best];
         // Require strong dominance to switch octave; otherwise stay.
-        if (jumpScore < stayScore * 2.5) {
+        // v1.1.1 follow-up: adaptive dominance gate. In low-confidence regime
+        // (<0.3) the histogram is noisy and 2.5× dominance is easy to satisfy
+        // spuriously — observed sessions showed up to 42 octave-jumps/min.
+        // Raise the bar to 3.5× when confidence is low, keep 2.5× when high.
+        final dominanceGate = _bpmConfidence < 0.3 ? 3.5 : 2.5;
+        if (jumpScore < stayScore * dominanceGate) {
           return stayBin;
         }
       }

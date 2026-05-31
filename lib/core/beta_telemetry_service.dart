@@ -154,6 +154,15 @@ abstract final class BetaTelemetryService {
   static final List<Map<String, dynamic>> _beatEvents = [];
   static const _maxBeatEvents = 7200;  // write gate (~2 h at 60 BPM, ~56 min at 128 BPM)
 
+  // Track last-flushed buffer sizes. If neither buffer has grown since the
+  // previous successful mid-session flush we skip the upload entirely — this
+  // avoids re-serialising and re-uploading the same ~MB-sized payload during
+  // silence/breaks, which was blocking the main isolate (JSON build runs sync)
+  // and starving the audio analysis path — symptom: visuals stop swapping
+  // and translations/beats are missed deeper into long sessions.
+  static int _lastFlushedSnapshotCount = 0;
+  static int _lastFlushedBeatCount = 0;
+
   // ── Control ────────────────────────────────────────────────────────────────
 
   /// Called when user toggles the beta improvement switch mid-session.
@@ -274,6 +283,8 @@ abstract final class BetaTelemetryService {
     _frameCount = 0;
     _snapshots.clear();
     _beatEvents.clear();
+    _lastFlushedSnapshotCount = 0;
+    _lastFlushedBeatCount = 0;
     _lastSnapshotMs = DateTime.now().millisecondsSinceEpoch;
     _lastBoredomUrgency = RotateUrgency.none;
     _resetWindow();
@@ -520,29 +531,43 @@ abstract final class BetaTelemetryService {
     // Flush any partial window so the latest frames are included.
     if (_winFrames > 0) _flushWindow(DateTime.now().millisecondsSinceEpoch);
 
-    if (_snapshots.isNotEmpty) {
+    final snapCount = _snapshots.length;
+    final beatCount = _beatEvents.length;
+    final snapsChanged = snapCount != _lastFlushedSnapshotCount;
+    final beatsChanged = beatCount != _lastFlushedBeatCount;
+
+    // Skip the entire upload when nothing has been appended since the last
+    // successful flush. The UPSERT would otherwise re-send the full (and
+    // ever-growing) payload, blocking the main isolate on JSON serialisation
+    // — that is the dominant cause of late-session jank.
+    if (!snapsChanged && !beatsChanged) return;
+
+    if (snapsChanged && _snapshots.isNotEmpty) {
       try {
         await SupabaseService.sendBetaDspBatch(
           sessionId: sessionId,
           role: _role,
           snapshots: List.from(_snapshots),
         );
+        _lastFlushedSnapshotCount = snapCount;
       } catch (_) {
         // Network error — keep full buffer so nothing is lost on retry.
       }
     }
 
-    if (_beatEvents.isNotEmpty) {
+    if (beatsChanged && _beatEvents.isNotEmpty) {
       try {
         await SupabaseService.sendBeatEvents(
           sessionId: sessionId,
           events: List.from(_beatEvents),
         );
+        _lastFlushedBeatCount = beatCount;
       } catch (_) {
         // Network error — keep full buffer.
       }
     }
-    // Beat events intentionally NOT trimmed — see comment above flushMidSession.
+    // Snapshots / beat events intentionally NOT trimmed — UPSERT replaces the
+    // whole row, so trimming would discard early-session history.
   }
 
   // ── Session end ────────────────────────────────────────────────────────────

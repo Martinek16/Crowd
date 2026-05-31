@@ -37,14 +37,31 @@ library;
 
 class MainBeatGate {
   /// Required multiples of the current beat interval between a side-beat
-  /// swap and the previous swap.  At the default of 1.0 the gate lets
-  /// every PLL beat through (gap = beatInterval exactly satisfies
-  /// `gap >= 1.0 × beatInterval`) while still rejecting sub-beat retries
-  /// from heuristic pulses and subdivisions.  Higher values (e.g. 1.2,
-  /// 1.5) move toward half-time; lower values (< 1.0) disable the gate
-  /// effectively.  SwapCadenceRegulator handles reactive downshifting
-  /// when the content is actually busy; this gate only draws the floor.
-  double _sideGapBeats = 1.0;
+  /// swap and the previous swap.  Set to 0.8: a side-beat swap is rejected
+  /// only if it lands within 0.8 of a beat of the previous swap, giving a
+  /// 20 % jitter margin so every on-grid side beat (gap ≈ 1.0 beat) passes,
+  /// while two swaps can never sustain closer than 0.8 beat apart.
+  ///
+  /// v1.1.2 finding: the old default of 1.0 assumed `gap = beatInterval`
+  /// would *exactly* satisfy `gap >= 1.0 × beatInterval`, but wall-clock
+  /// gap jitters just below the nominal interval on ~half of consecutive
+  /// beats, so the gate silently dropped roughly every other on-grid side
+  /// beat.  This was dormant before v1.1.2 (effects saw low native
+  /// confidence, so `_isMainBeat` treated every beat as a "main" and this
+  /// side-gap never applied).  Once v1.1.2 unified confidence made the
+  /// locked regime engage reliably, beats 2/3/4 became "sides" and this
+  /// gate started eating clear beats at every tempo — the user-reported
+  /// "drops a ton of clear beats".
+  ///
+  /// 0.5 was tried first but was too loose: at >120 BPM half a beat is
+  /// below the 250 ms absolute floor, so busy sections could sustain swaps
+  /// right at the 4 Hz floor and trip the ≥5-swaps-per-second burst
+  /// detector.  0.8 keeps swaps at most ~1.25 per beat (≤3.75 Hz even at
+  /// the 180 BPM N=1 ceiling), eliminating that burst pathway while still
+  /// clearing on-grid beats.  The 250 ms absolute floor (enforced in
+  /// SwapEffect) remains the hard anti-flicker guard; SwapCadenceRegulator
+  /// still handles reactive downshifting when the content is actually busy.
+  double _sideGapBeats = 0.8;
 
   /// Absolute minimum gap for main swaps, in ms.  Stops rapid re-fires if
   /// the BeatClock briefly oscillates.  Kept small because the visual

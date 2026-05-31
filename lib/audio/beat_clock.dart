@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'transient_guard.dart';
 
 // Continuous flywheel BPM clock with hysteresis-based confidence states.
@@ -69,6 +71,31 @@ class BeatClock {
   int _beatsPerBar = 4;
   int _beatInBar = 0;
   int _barIndex = 0;
+
+  // ── Bass-accent downbeat anchoring (A) ─────────────────────────────────────
+  // The bar counter above is arbitrary: beat 0 is simply the first beat after
+  // lock, with no relation to the musical downbeat. That makes `isDownbeat`
+  // (and every effect gate built on it) land on a random beat of the bar, and
+  // it can sit on the off-beat — the root cause of "swaps on the wrong beat".
+  //
+  // Fix (non-destructive): keep a per-slot EMA of the bass/kick accent sampled
+  // at each beat. In real dance music the musical downbeat carries the loudest
+  // kick, so once a slot is *consistently* the loudest we rotate the bar label
+  // so that slot becomes beat 0. Tempo, phase and lock logic are untouched —
+  // we only relabel which beat we call the downbeat. Gated behind clear-winner
+  // margin + multi-bar stability so noise can't flip the alignment.
+  bool _downbeatAnchorEnabled = true;
+  // Per-slot EMA of bass accent, indexed by current beatInBar label (max 8).
+  final Float64List _beatAccent = Float64List(8);
+  // EMA smoothing for the per-slot accent (per beat occurrence).
+  double _accentAlpha = 0.25;
+  // Winning slot must exceed the mean accent by this factor to count as a
+  // clear downbeat candidate (avoids reacting to small slot-to-slot noise).
+  double _accentMargin = 1.30;
+  // Consecutive bars the same slot must win before we rotate the labels.
+  int _accentStableBarsNeeded = 3;
+  int _accentWinnerCandidate = -1;
+  int _accentWinnerStableBars = 0;
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ────
   // Defaults match the original hard-coded values.
@@ -202,6 +229,10 @@ class BeatClock {
     _warmupConfirmDriftingToLocked  = (cfg['bc_warmup_confirm_drifting']    as num?)?.toInt() ?? _warmupConfirmDriftingToLocked;
     final bpb = (cfg['ms_beats_per_bar'] as num?)?.toInt();
     if (bpb != null && bpb >= 3 && bpb <= 8) _beatsPerBar = bpb;
+    _downbeatAnchorEnabled = (cfg['bc_downbeat_anchor'] as bool?) ?? _downbeatAnchorEnabled;
+    _accentAlpha = (cfg['bc_accent_alpha'] as num?)?.toDouble() ?? _accentAlpha;
+    _accentMargin = (cfg['bc_accent_margin'] as num?)?.toDouble() ?? _accentMargin;
+    _accentStableBarsNeeded = (cfg['bc_accent_stable_bars'] as num?)?.toInt() ?? _accentStableBarsNeeded;
     _transientGuard.applyRemoteConfig(cfg);
   }
 
@@ -322,6 +353,10 @@ class BeatClock {
     double sectionThreshBoost = 0.0,
     double? nativeBpm,
     double? nativeBpmConf,
+    // Bass/kick accent for this frame (e.g. sub-bass band energy, 0–1+).
+    // Sampled at each beat to learn which beat of the bar carries the loudest
+    // kick → the musical downbeat. 0 = no signal (legacy behaviour preserved).
+    double downbeatAccent = 0.0,
   }) {
     final dt = dtMs.clamp(1.0, 200.0);
     // Track time-since-reset for the warm-up gate; clamp avoids overflow on
@@ -488,9 +523,24 @@ class BeatClock {
       // a false positive and we would desync the bar offset.
       if (_confidence != BeatConfidence.searching) {
         _beatInBar += 1;
+        bool barWrapped = false;
         if (_beatInBar >= _beatsPerBar) {
           _beatInBar = 0;
           _barIndex += 1;
+          barWrapped = true;
+        }
+        // Record the bass accent of the beat that just fired into its slot.
+        if (_downbeatAnchorEnabled && downbeatAccent > 0.0) {
+          _beatAccent[_beatInBar] =
+              _beatAccent[_beatInBar] * (1.0 - _accentAlpha) +
+                  downbeatAccent * _accentAlpha;
+        }
+        // At each bar boundary, in a stable lock, consider re-anchoring beat 0
+        // to the loudest-kick slot.
+        if (barWrapped &&
+            _downbeatAnchorEnabled &&
+            _confidence == BeatConfidence.locked) {
+          _maybeAnchorDownbeat();
         }
         _syntheticBeatsInSearching = 0;
       } else {
@@ -558,6 +608,13 @@ class BeatClock {
           // Lost the beat — reset bar alignment so a fresh lock starts
           // the next bar at beat 0 rather than carrying an old offset.
           _beatInBar = 0;
+          // Accent history is tied to the old (now-lost) grid; clear it so the
+          // next lock re-learns the downbeat from scratch.
+          for (var i = 0; i < _beatAccent.length; i++) {
+            _beatAccent[i] = 0.0;
+          }
+          _accentWinnerCandidate = -1;
+          _accentWinnerStableBars = 0;
         }
         break;
       case BeatConfidence.searching:
@@ -581,6 +638,66 @@ class BeatClock {
     return beatFired;
   }
 
+  /// Re-anchor `beat 0` to the bar slot carrying the loudest kick accent.
+  ///
+  /// Called only at a bar boundary while `locked`. Finds the slot whose accent
+  /// EMA most exceeds the bar mean; if it is a clear winner ([_accentMargin])
+  /// and stays the winner for [_accentStableBarsNeeded] bars, rotates the bar
+  /// labels (and the accent history) so that slot becomes beat 0. Tempo/phase
+  /// are untouched — this only relabels the downbeat.
+  void _maybeAnchorDownbeat() {
+    final n = _beatsPerBar;
+    if (n < 2) return;
+    // Require every slot to have accumulated some accent so the comparison is
+    // meaningful (a full bar of beats has been observed).
+    var sum = 0.0;
+    var winner = 0;
+    var winnerVal = -1.0;
+    for (var i = 0; i < n; i++) {
+      final v = _beatAccent[i];
+      if (v <= 0.0) return; // not enough data yet
+      sum += v;
+      if (v > winnerVal) {
+        winnerVal = v;
+        winner = i;
+      }
+    }
+    final mean = sum / n;
+    // No clear winner this bar → reset the stability streak but keep history.
+    if (mean <= 0.0 || winnerVal < mean * _accentMargin) {
+      _accentWinnerCandidate = -1;
+      _accentWinnerStableBars = 0;
+      return;
+    }
+    // Already aligned: loudest slot is the downbeat. Nothing to do.
+    if (winner == 0) {
+      _accentWinnerCandidate = -1;
+      _accentWinnerStableBars = 0;
+      return;
+    }
+    // Track multi-bar stability of the same winning slot.
+    if (winner == _accentWinnerCandidate) {
+      _accentWinnerStableBars++;
+    } else {
+      _accentWinnerCandidate = winner;
+      _accentWinnerStableBars = 1;
+    }
+    if (_accentWinnerStableBars < _accentStableBarsNeeded) return;
+
+    // Rotate labels by -winner so the loud slot becomes beat 0. Apply the same
+    // rotation to the accent history so the EMAs stay aligned with new labels.
+    final rotated = Float64List(8);
+    for (var j = 0; j < n; j++) {
+      rotated[j] = _beatAccent[(j + winner) % n];
+    }
+    for (var j = 0; j < n; j++) {
+      _beatAccent[j] = rotated[j];
+    }
+    _beatInBar = (_beatInBar - winner + n) % n;
+    _accentWinnerCandidate = -1;
+    _accentWinnerStableBars = 0;
+  }
+
   /// Reset all state (call when audio restarts).
   void reset() {
     _confidence = BeatConfidence.searching;
@@ -597,6 +714,11 @@ class BeatClock {
     _lastBeatFired = false;
     _syntheticBeatsInSearching = 0;
     _msSinceReset = 0;
+    for (var i = 0; i < _beatAccent.length; i++) {
+      _beatAccent[i] = 0.0;
+    }
+    _accentWinnerCandidate = -1;
+    _accentWinnerStableBars = 0;
     _transientGuard.reset();
   }
 

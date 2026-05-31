@@ -41,6 +41,14 @@ class AcousticEvidence {
   /// is present at this instant.  Computed from `_energyShort`.
   double _presence = 0.0;
 
+  /// Hysteretic silence state.  Updated in [update]; read by [isSilent].
+  /// Stays sticky for [_silenceHoldMs] after each flip so vocal bridges /
+  /// breath gaps in otherwise-loud music do not flap silent⇄playing
+  /// dozens of times per minute (which gates predictive swaps off/on).
+  bool _isSilentState = false;
+  int _lastSilenceFlipMs = 0;
+  static const int _silenceHoldMs = 200;
+
   // ── Tunables (exposed to DspParams) ─────────────────────────────────────
   /// Energy level above which we are confident music is active.  Default
   /// chosen so normal concert mic input sits well above this.
@@ -60,11 +68,11 @@ class AcousticEvidence {
   /// Convenience boolean for the "we definitely hear music now" case.
   bool get isPlaying => _presence > 0.5;
 
-  /// True when both EMAs are near zero — probably song ended.  Uses the
-  /// long EMA as a veto so a momentary breath of silence (gaps between
-  /// claps in a rock song) does not register as "silent".
-  bool get isSilent =>
-      _energyShort < _silenceThresh && _energyLong < _silenceThresh * 1.5;
+  /// True when both EMAs are near zero — probably song ended.  Hysteretic:
+  /// once silent, requires energy to clearly rise (exit band ≈ 1.6× silence
+  /// thresh) before flipping back, and vice versa.  A 200 ms hold prevents
+  /// rapid flapping during vocal bridges or breath gaps.
+  bool get isSilent => _isSilentState;
 
   /// ms since the last real (rising-edge) PLL beat; returns a large value
   /// so callers can treat "never" as "a long time ago" without null-checks.
@@ -105,6 +113,27 @@ class AcousticEvidence {
     } else {
       _presence = ((_energyShort - _silenceThresh) / span).clamp(0.0, 1.0);
     }
+
+    // Hysteretic silence with 200 ms hold.
+    //  - Entry (→silent):  both EMAs low, using the strict 1.0×/1.5× band.
+    //  - Exit  (→playing): EITHER EMA clearly above the 1.6×/2.4× band.
+    // The dead-band (silenceThresh × 1.6 vs silenceThresh × 1.0) absorbs
+    // ~60 % swing without flipping state.
+    final enterSilent =
+        _energyShort < _silenceThresh && _energyLong < _silenceThresh * 1.5;
+    final exitSilent =
+        _energyShort > _silenceThresh * 1.6 ||
+        _energyLong > _silenceThresh * 2.4;
+    final canFlip = (nowMs - _lastSilenceFlipMs) >= _silenceHoldMs;
+    if (canFlip) {
+      if (_isSilentState && exitSilent) {
+        _isSilentState = false;
+        _lastSilenceFlipMs = nowMs;
+      } else if (!_isSilentState && enterSilent) {
+        _isSilentState = true;
+        _lastSilenceFlipMs = nowMs;
+      }
+    }
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -124,5 +153,7 @@ class AcousticEvidence {
     _lastPllBeatMs = 0;
     _prevBeat = false;
     _presence = 0.0;
+    _isSilentState = false;
+    _lastSilenceFlipMs = 0;
   }
 }

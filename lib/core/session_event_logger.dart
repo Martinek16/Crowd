@@ -53,9 +53,37 @@ class SessionEventLogger {
   // ── Swap diagnostics (aggregated per beat_sample window) ────────────────
   // Tracks WHY swaps fire and what BLOCKS them. Counters reset every flush
   // so we never grow the event log. Path keys: P0/P1/P2/fw/pl/fe; block
-  // keys: gap/vsm/cad/mbg/twn/phs/nrl.
+  // keys: gap/vsm/cad/mbg/twn/phs/nrl/off (off = off-beat discipline reject).
   final Map<String, int> _swapPaths  = <String, int>{};
   final Map<String, int> _swapBlocks = <String, int>{};
+
+  // ── Swap-phase consistency histogram (verification for downbeat anchoring) ──
+  // Buckets the beat-grid phase at which each swap fired into 8 bins over one
+  // beat period (0=on-beat … 4≈off-beat … 7≈just-before-beat). A *unimodal*
+  // distribution concentrated in bins 0/7 means swaps are consistent (always
+  // on the beat). A *bimodal* shape with a second peak around bin 4 means the
+  // off-beat is being swapped on too — exactly the "swaps on the wrong beat"
+  // failure. `_swapOnDownbeat` vs `_swapOffDownbeat` separately tracks whether
+  // the swap landed on the musical downbeat (bar beat 0) the anchoring picked.
+  final List<int> _swapPhaseBuckets = List<int>.filled(8, 0);
+  int _swapOnDownbeat  = 0;
+  int _swapOffDownbeat = 0;
+
+  // ── Per-swap anomaly tracking (v1.1.1) ──────────────────────────────────
+  // Aggregated counters give per-10s totals but hide *when* within the window
+  // problems happened. These per-incident events capture exactly the two
+  // user-reported failure modes:
+  //   • swap_burst   — ≥5 swaps in <1s (over-fire during transitions)
+  //   • swap_drought — ≥8s gap (missed swap candidate)
+  // Both are rate-limited so cardinality stays low (~10-50 events per session).
+  int _lastSwapMs           = 0;
+  int _burstWindowStartMs   = 0;
+  int _burstCountInWindow   = 0;
+  int _lastBurstEmitMs      = 0;
+  static const int _burstThreshold     = 3;     // ≥3 swaps in window (lowered 5→3, observed 0 bursts at 5)
+  static const int _burstWindowMs      = 1000;  // 1-second sliding window
+  static const int _burstSuppressMs    = 2000;  // don't re-emit for 2s
+  static const int _droughtThresholdMs = 8000;  // ≥8s gap counts as drought
 
   /// Flush a beat_sample event every 10 s — 3× finer than the previous 30 s,
   /// so short breakdowns and confidence drops become visible in the timeline.
@@ -88,6 +116,7 @@ class SessionEventLogger {
     _lastBeatSampleMs = _startMs!;
     _events.clear();
     _resetAccumulators();
+    _resetSwapAnomalyState();
     _inSilence = false;
     _rmsInSilence = false;
     _rmsSilenceStartMs = 0;
@@ -120,6 +149,11 @@ class SessionEventLogger {
     if (!_inSilence) return;
     _inSilence = false;
     _log({'e': 'silence_end'});
+  }
+
+  /// Log auto-close triggered by sustained silence (≥60 s).
+  void logSilenceAutoClose() {
+    _log({'e': 'silence_auto_close'});
   }
 
   /// Log an error (e.g. mic permission denied, audio watchdog timeout).
@@ -319,6 +353,11 @@ class SessionEventLogger {
       // Inline swap diagnostics — only when non-empty to keep JSON small.
       if (_swapPaths.isNotEmpty)  'swaps':  Map<String, int>.from(_swapPaths),
       if (_swapBlocks.isNotEmpty) 'blocks': Map<String, int>.from(_swapBlocks),
+      // Swap-phase consistency: histogram + downbeat hit/miss for verification.
+      if (_swapOnDownbeat + _swapOffDownbeat > 0)
+        'sphase': List<int>.from(_swapPhaseBuckets),
+      if (_swapOnDownbeat > 0)  'sdb': _swapOnDownbeat,
+      if (_swapOffDownbeat > 0) 'sob': _swapOffDownbeat,
     }, nowMs: nowMs);
 
     _prevAvgRms = avgRms;
@@ -363,6 +402,45 @@ class SessionEventLogger {
   void logSwap(String path) {
     if (!isStarted) return;
     _swapPaths[path] = (_swapPaths[path] ?? 0) + 1;
+
+    // ── Anomaly detection (per-swap, rate-limited) ──────────────────────────
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // Drought: if previous swap was >8s ago, emit a swap_drought with the gap.
+    // First swap of session is excluded (_lastSwapMs == 0). Drought captures
+    // "missed swap" candidates where the algorithm went quiet on stable music.
+    if (_lastSwapMs > 0) {
+      final gapMs = nowMs - _lastSwapMs;
+      if (gapMs >= _droughtThresholdMs) {
+        _log({
+          'e': 'swap_drought',
+          'gap_ms': gapMs,
+          'p': path,   // path that broke the drought
+        });
+      }
+    }
+
+    // Burst: ≥5 swaps in a sliding 1-second window. Suppressed for 2s after
+    // emit so transitions don't spam the log. Captures over-fire during gladke
+    // tranzicije (smooth song transitions) where the detector keeps swapping.
+    if (nowMs - _burstWindowStartMs > _burstWindowMs) {
+      _burstWindowStartMs = nowMs;
+      _burstCountInWindow = 1;
+    } else {
+      _burstCountInWindow++;
+      if (_burstCountInWindow >= _burstThreshold &&
+          nowMs - _lastBurstEmitMs > _burstSuppressMs) {
+        _log({
+          'e': 'swap_burst',
+          'n': _burstCountInWindow,
+          'win_ms': nowMs - _burstWindowStartMs,
+          'p': path,
+        });
+        _lastBurstEmitMs = nowMs;
+      }
+    }
+
+    _lastSwapMs = nowMs;
   }
 
   /// Count one blocked swap candidate by block reason. See class header for
@@ -370,6 +448,25 @@ class SessionEventLogger {
   void logSwapBlocked(String reason) {
     if (!isStarted) return;
     _swapBlocks[reason] = (_swapBlocks[reason] ?? 0) + 1;
+  }
+
+  /// Record the beat-grid phase (0–1) at which a swap fired, for the
+  /// swap-phase consistency histogram. [isDownbeat] is the bar-counter's view
+  /// of whether this beat is the (anchored) musical downbeat. Aggregated into
+  /// [beat_sample]; see [_swapPhaseBuckets] for interpretation.
+  void logSwapPhase(double phase, {bool isDownbeat = false}) {
+    if (!isStarted) return;
+    var p = phase % 1.0;
+    if (p < 0) p += 1.0;
+    var bucket = (p * 8).floor();
+    if (bucket < 0) bucket = 0;
+    if (bucket > 7) bucket = 7;
+    _swapPhaseBuckets[bucket]++;
+    if (isDownbeat) {
+      _swapOnDownbeat++;
+    } else {
+      _swapOffDownbeat++;
+    }
   }
 
   /// Log an adaptive threshold change (from AdaptiveBeatThreshold).
@@ -404,6 +501,17 @@ class SessionEventLogger {
     _lockedN   = 0; _driftingN = 0; _searchingN = 0;
     _clusters  = 0; _cwStart   = 0; _cwBeats    = 0;
     _swapPaths.clear(); _swapBlocks.clear();
+    for (var i = 0; i < _swapPhaseBuckets.length; i++) {
+      _swapPhaseBuckets[i] = 0;
+    }
+    _swapOnDownbeat = 0; _swapOffDownbeat = 0;
+  }
+
+  void _resetSwapAnomalyState() {
+    _lastSwapMs = 0;
+    _burstWindowStartMs = 0;
+    _burstCountInWindow = 0;
+    _lastBurstEmitMs = 0;
   }
 
   void _log(Map<String, dynamic> entry, {int? nowMs}) {

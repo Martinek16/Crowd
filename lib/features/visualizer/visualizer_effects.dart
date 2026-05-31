@@ -110,8 +110,17 @@ class SwapEffect extends VisualizerEffect {
   void Function(String path)?   onSwapPath;
   void Function(String reason)? onSwapBlocked;
 
+  /// Optional hook fired at the exact moment a swap commits, carrying the
+  /// beat-grid phase and downbeat flag so the consistency histogram can be
+  /// built (SessionEventLogger.logSwapPhase). No effect when null.
+  void Function(double phase, bool isDownbeat)? onSwapPhase;
+
   void _logPath(String p)   { final cb = onSwapPath;    if (cb != null) cb(p); }
   void _logBlock(String r)  { final cb = onSwapBlocked; if (cb != null) cb(r); }
+  void _logPhase(AnalyzedAudio a) {
+    final cb = onSwapPhase;
+    if (cb != null) cb(a.beatPhase, a.isDownbeat);
+  }
 
   /// Tracked for dynamic min gap and trigger-mode selection.
   double _bpm = 0.0;
@@ -270,6 +279,16 @@ class SwapEffect extends VisualizerEffect {
   // This is the single biggest defence against snare / hi-hat over-firing.
   double _phaseProximity = 0.18;
 
+  // ── Off-beat discipline (D) ──────────────────────────────────────────────
+  // When the grid is locked, a beat-swap candidate (PLL edge OR flywheel
+  // fallback) must also sit near the authoritative PLL beat phase (≈0). A real
+  // PLL edge is at phase 0 by construction, so this is a no-op for genuine
+  // beats — it only rejects off-beat impostors: a loud backbeat that trips
+  // native `isBeat`, or a flywheel dragged onto the snare. This is the gate
+  // that makes "swaps only on the beat, never the off-beat" actually hold.
+  // Remote-toggle se_strict_onbeat (default on); emergencies always bypass.
+  bool _strictOnBeat = true;
+
   // ── Cadence regulator ────────────────────────────────────────────────────
   // Tracks recent swap rate and drops the cadence to half-time or bar-only
   // when the music is busy enough that per-beat swaps feel like flicker.
@@ -372,6 +391,13 @@ class SwapEffect extends VisualizerEffect {
   // countdown that calms the visual on rock-solid fast music.
   int _consecutiveLockedBeats     = 0;
   int _predictedBeatsWithoutOnset = 0;
+  /// Tolerance counter for low-confidence beats.  Resetting
+  /// `_consecutiveLockedBeats` on a SINGLE low-conf frame causes flapping
+  /// when bpmConfidence oscillates around its threshold (0.62) — typical
+  /// during vocal-led bars in otherwise locked music.  We tolerate up to
+  /// 2 consecutive low-conf beats before declaring the lock lost.
+  int _lowConfBeatStreak = 0;
+  static const int _lowConfBeatTolerance = 3;
 
   bool get _isRhythmLocked =>
       _bpmConfidence >= 0.62 &&
@@ -381,13 +407,41 @@ class SwapEffect extends VisualizerEffect {
   /// Per-BPM hold length for the rhythm-locked countdown. INTENTIONALLY
   /// conservative vs the v1.0.8 SQL plan (2/4/8/16) — the user's explicit
   /// constraint is "do not get stuck or repeat", so we cap N at 2 and only
-  /// activate above 130 BPM, where per-beat swaps start feeling like
-  /// flicker. <130 BPM falls back to N=1 (no hold).
-  int _countdownN() {
-    if (!_isRhythmLocked) return 1;
-    if (_bpm < 130) return 1;
-    if (_bpm < 160) return 2;
-    return 2;
+  /// activate above 180 BPM (v1.1.2: raised from 130), where per-beat swaps
+  /// genuinely approach flicker. <180 BPM falls back to N=1 (no hold).
+  /// Hysteretic countdown-N: BPM oscillating across the 180 boundary used
+  /// to flip N every frame (1⇄2), which swaps the "every beat" vs "every
+  /// other beat" rule mid-song.  We keep the last committed N and require
+  /// ±4 BPM margin + 300 ms hold before flipping.  Exits to N=1 instantly
+  /// when rhythm unlocks (safe direction: avoids being stuck on N=2).
+  int _lastCountdownN = 1;
+  int _lastCountdownFlipMs = 0;
+  static const int _countdownHoldMs = 300;
+  static const double _countdownBpmMargin = 4.0;
+  int _countdownN(int nowMs) {
+    if (!_isRhythmLocked) {
+      _lastCountdownN = 1;
+      return 1;
+    }
+    // Target N at the raw threshold; we only commit it through hysteresis.
+    // v1.1.2: raised 130 → 180 BPM.  At 130 BPM a beat is 461 ms — per-beat
+    // swaps are nowhere near flicker (250 ms floor = 240 BPM), so the old
+    // threshold dropped every other clear beat for all normal dance/pop/rock
+    // tempos once v1.1.2's unified confidence made `_isRhythmLocked` engage
+    // reliably.  Only genuinely fast tempos (>180 BPM, beat < 333 ms) now hold
+    // every other beat; everything below swaps on every clear beat.
+    final desired = _bpm < 180 ? 1 : 2;
+    if (desired == _lastCountdownN) return _lastCountdownN;
+    // Require BPM clearly past the boundary in the direction of the flip.
+    final crossedUp =
+        _lastCountdownN == 1 && _bpm >= 180 + _countdownBpmMargin;
+    final crossedDown =
+        _lastCountdownN == 2 && _bpm < 180 - _countdownBpmMargin;
+    if (!(crossedUp || crossedDown)) return _lastCountdownN;
+    if (nowMs - _lastCountdownFlipMs < _countdownHoldMs) return _lastCountdownN;
+    _lastCountdownN = desired;
+    _lastCountdownFlipMs = nowMs;
+    return _lastCountdownN;
   }
 
   /// Beats counted while in the current swap "hold" window. Reset to 0 on
@@ -426,6 +480,8 @@ class SwapEffect extends VisualizerEffect {
     _grooveMinStability   = (cfg['se_groove_min_stability']   as num?)?.toDouble() ?? _grooveMinStability;
     _relOsfMult           = (cfg['se_rel_osf_mult']           as num?)?.toDouble() ?? _relOsfMult;
     _phaseProximity       = (cfg['se_phase_proximity']        as num?)?.toDouble() ?? _phaseProximity;
+    final strictOnBeat    = (cfg['se_strict_onbeat']          as num?)?.toDouble();
+    if (strictOnBeat != null) _strictOnBeat = strictOnBeat >= 0.5;
     _presenceDampThresh  = (cfg['se_presence_damp_thresh']  as num?)?.toDouble() ?? _presenceDampThresh;
     _presenceDampScale   = (cfg['se_presence_damp_scale']   as num?)?.toDouble() ?? _presenceDampScale;
     _freezeEscapeEnergyThresh = (cfg['se_freeze_escape_energy'] as num?)?.toDouble() ?? _freezeEscapeEnergyThresh;
@@ -576,6 +632,7 @@ class SwapEffect extends VisualizerEffect {
       // "zatikanje": stale lock holding the visual across a tempo change.
       _consecutiveLockedBeats     = 0;
       _predictedBeatsWithoutOnset = 0;
+      _lowConfBeatStreak          = 0;
       _beatsSinceSwap             = 0;
     }
     _prevBeatClockState = a.beatClockState;
@@ -657,6 +714,7 @@ class SwapEffect extends VisualizerEffect {
         BetaTelemetryService.onColorSwap();
         _recordSpacing(nowMs);
         _logPath('sw');
+        _logPhase(a);
       }
     }
     _wasSilent = _evidence.isSilent;
@@ -722,7 +780,15 @@ class SwapEffect extends VisualizerEffect {
         a.bpmConfidence > _strongConfThresh * 0.8 &&
         _onBeatPhase(_beatAlignmentPhase(a)) &&
         !_evidence.isSilent;
-    final strongBeat = a.isBeat && (strongAbsolute || strongRelative);
+    // Off-beat discipline (D): when locked, even an absolute-strong kick must
+    // land on-beat. strongRelative already checks phase; this extends the same
+    // guard to strongAbsolute so a loud mid-beat hit can't force an off-beat
+    // swap. No-op while searching/drifting (phase unreliable) and for drops.
+    final forceOnBeatOk = !_strictOnBeat ||
+        a.beatClockState != BeatConfidence.locked ||
+        _onBeatPhase(a.beatPhase);
+    final strongBeat =
+        a.isBeat && (strongAbsolute || strongRelative) && forceOnBeatOk;
     // A musical drop is an even stronger reason to swap — treat its edge as a
     // guaranteed force-swap regardless of the per-frame DSP gates. The
     // boredom detector's force hint is a *backstop*: it only fires when the
@@ -785,6 +851,7 @@ class SwapEffect extends VisualizerEffect {
       _recordSpacing(nowMs);
       _beatsSinceSwap = 0;
       _logPath('P0');
+      _logPhase(a);
       return;
     }
 
@@ -895,6 +962,7 @@ class SwapEffect extends VisualizerEffect {
         _recordSpacing(nowMs);
         _beatsSinceSwap = 0;
         _logPath('P1');
+        _logPhase(a);
         return;
       }
       }
@@ -941,9 +1009,13 @@ class SwapEffect extends VisualizerEffect {
       _beatsSinceSwap++;
       if (a.bpmConfidence >= 0.62 &&
           a.beatClockState == BeatConfidence.locked) {
+        _lowConfBeatStreak = 0;
         if (_consecutiveLockedBeats < 1000) _consecutiveLockedBeats++;
       } else {
-        _consecutiveLockedBeats = 0;
+        _lowConfBeatStreak++;
+        if (_lowConfBeatStreak >= _lowConfBeatTolerance) {
+          _consecutiveLockedBeats = 0;
+        }
       }
       if (_predictedBeatsWithoutOnset > 0) _predictedBeatsWithoutOnset--;
     }
@@ -1050,9 +1122,16 @@ class SwapEffect extends VisualizerEffect {
     // smooth a clustered cadence — it can never delay a real beat enough
     // to skip it. Combines multiplicatively with the existing dampers.
     final spacingDamp = _spacingMultiplier();
+    // Confidence damp (v1.1.1 follow-up): when BPM confidence is low, the
+    // detector is flapping between octaves and the beat grid is unreliable.
+    // Stretch the min-gap so we don't over-fire on each false onset. Bounded
+    // to 1.0–1.4× so high-confidence music is untouched.
+    final confidenceDamp = _bpmConfidence < 0.20 ? 1.4
+        : _bpmConfidence < 0.30 ? 1.2
+        : 1.0;
     _dynamicMinGap =
         (beatIntervalMs * _beatGapMultiplier * (1.0 - subBassBoost * _kickBoostMax)
-                * presenceDamp * fpsDamp * spacingDamp)
+                * presenceDamp * fpsDamp * spacingDamp * confidenceDamp)
             .clamp(gapFloorMs, 1800.0) // raised cap 900→1800 to allow damping range
             .toInt();
 
@@ -1124,9 +1203,17 @@ class SwapEffect extends VisualizerEffect {
     } else if (a.energyLevel <= _freezeEscapeEnergyThresh || _evidence.isSilent) {
       _frozenMs = 0; // quiet or silent → reset counter
     }
-    // Escape is active only after the threshold and only if there is a candidate
-    // pulse — we don't want to fabricate swaps from nothing.
-    final freezeEscapeActive = _frozenMs >= _freezeEscapeMs && wantsPulseSwap;
+    // Escape activates on TIME + audibility alone (line 1129 already gates the
+    // counter on energy + not-silent + prior swap). The previous gate also
+    // required [wantsPulseSwap], but in steady state that path needs maskPulse
+    // (PLL silent for 1.5+ beats). When beats are CLEAR but [a.bpmConfidence]
+    // dips below 0.28 mid-session, lockedPllBeat=false → vsmPeak (~0.40) falls
+    // under retriggerMinPeak (0.42) → the VSM silently drops the swap →
+    // _frozenMs accumulates indefinitely → visual freezes forever because the
+    // pulse-path gate never opens. Decoupling lets every must-fire bypass
+    // (cadence / mbg / twin / countdown / warmup) honour the timeout regardless
+    // of which candidate (beat or pulse) is currently eligible.
+    final freezeEscapeActive = _frozenMs >= _freezeEscapeMs;
 
     // Warmup gate: before steady state AND confidence is low, suppress
     // heuristic pulse swaps (they fire chaotically). PLL beat edge is always
@@ -1215,14 +1302,30 @@ class SwapEffect extends VisualizerEffect {
     // "must-fire" path: freeze escape, drop edge, boredom force, flywheel
     // rescue, force/strong absolute. Pre-schedule and P0 already returned
     // earlier so we only need to gate the standard wantsBeatSwap path here.
-    final n = _countdownN();
+    final n = _countdownN(nowMs);
     final countdownActive = n > 1;
+    // Phase-flip prevention: the countdown gate intentionally fires every Nth
+    // beat. The natural intent is "swap on mains, skip sides" — but the gate
+    // itself is rhythmically indifferent, it only counts beat edges. If a main
+    // beat is silently dropped downstream (VSM hold/decay, cadence rejection,
+    // …) `_beatsSinceSwap` is NOT reset and keeps incrementing, so on the very
+    // next beat — which is a SIDE — the countdown is satisfied and the side
+    // sneaks through every other gate (MBG side gap is already ≥1 beat).
+    // Result: the swap pattern jumps onto the off-beats for a bar or two until
+    // another miss bumps it back. The user perceives this as "stalling and
+    // then flipping rhythm". Requiring `currentIsMainForGate` here keeps the
+    // countdown anchored to actual main-beat positions; sides simply wait. In
+    // `searching` state `_isMainBeat` returns true for every beat, so this
+    // tightening has no effect until bar info is available — exactly when we
+    // want phase discipline. Freeze-escape (after 1200 ms frozen) still fires
+    // on any beat so the visual cannot get permanently stuck on a missed-main
+    // chain.
     final countdownAllows = !countdownActive ||
         freezeEscapeActive ||
         a.isDropEdge ||
         boredomForce ||
         flywheelFallback ||
-        (_beatsSinceSwap >= n);
+        (_beatsSinceSwap >= n && currentIsMainForGate);
 
     // Locked PLL beat: drive VSM at full peak so min-hold / decay never
     // swallows a clear grid beat (felt as lag or "stuck").
@@ -1233,13 +1336,46 @@ class SwapEffect extends VisualizerEffect {
     final lockedPllBeat = beatEdge &&
         a.beatClockState == BeatConfidence.locked &&
         a.bpmConfidence >= 0.28;
-    final vsmPeak = lockedPllBeat ? 1.0 : peakIntensity;
+    // Freeze escape also drives the VSM at full peak. Without this, the rescue
+    // beat survives every other gate (cadence/mbg/twin/countdown/warmup all
+    // honour freezeEscapeActive) and then still gets swallowed by VSM hold/decay
+    // when peakIntensity < retriggerMinPeak — the exact silent-drop that kept
+    // the visual stuck while beats were clearly firing.
+    final vsmPeak = (lockedPllBeat || freezeEscapeActive) ? 1.0 : peakIntensity;
+
+    // ── Predictive defer (v1.1.1 follow-up) ───────────────────────────────
+    // If a real PLL beat is imminent (< 150 ms ahead) and we are locked, do
+    // NOT let a heuristic pulse / flywheel fallback fire RIGHT BEFORE it —
+    // that "off-beat" fire would then block the real beat via min-beat-gap
+    // (observed up to 13 mbg/min). PLL beat edge (wantsBeatSwap with isBeat)
+    // is exempt because it IS the beat. Freeze-escape is exempt because
+    // it's an emergency unfreeze. Pre-schedule (P1) already returned earlier
+    // so this only catches pl / fw / fe-eligible candidates.
+    final predictiveDefer = !freezeEscapeActive &&
+        !beatEdge &&
+        a.beatClockState == BeatConfidence.locked &&
+        a.msToNextBeat > 0 &&
+        a.msToNextBeat < 150;
+
+    // ── Off-beat discipline (D) ───────────────────────────────────────────
+    // A beat-swap candidate (PLL edge OR flywheel fallback) is only honoured
+    // while locked if the authoritative PLL beat phase agrees it is on-beat. A
+    // genuine PLL edge is at beatPhase ≈ 0, so this is a no-op for real beats;
+    // it rejects only off-beat impostors (backbeat tripping isBeat, or a
+    // flywheel fallback dragged onto the snare). Emergencies bypass.
+    final strictBeatOk = !_strictOnBeat ||
+        !wantsBeatSwap ||
+        a.beatClockState != BeatConfidence.locked ||
+        _onBeatPhase(a.beatPhase) ||
+        a.isDropEdge ||
+        freezeEscapeActive ||
+        boredomForce;
 
     // ── Block reason logging (Item A) ─────────────────────────────────────
     // Only count a block when a candidate ACTUALLY existed and a single
     // specific gate refused it. Multi-gate rejections are credited to the
     // first failing gate (priority order: countdown → cadence → main-beat
-    // → twin → phase → vsm) so analytics don't double-count one frame.
+    // → twin → phase → off-beat → defer → vsm) so analytics don't double-count.
     final hasCandidate = wantsBeatSwap || allowedPulseSwap;
     if (hasCandidate) {
       if (!countdownAllows) {
@@ -1252,6 +1388,10 @@ class SwapEffect extends VisualizerEffect {
         _logBlock('twn');
       } else if (!phaseAllowsPulse) {
         _logBlock('phs');
+      } else if (!strictBeatOk) {
+        _logBlock('off');
+      } else if (predictiveDefer) {
+        _logBlock('def');
       } else if (nowMs - _lastColorSwapMs < _dynamicMinGap) {
         // Defensive: gap is enforced inside wantsBeatSwap/wantsPulseSwap so
         // this branch should rarely fire, but if it does we want to see it.
@@ -1265,6 +1405,8 @@ class SwapEffect extends VisualizerEffect {
         mainBeatAllowsSwap &&
         twinAllowsSide &&
         countdownAllows &&
+        strictBeatOk &&
+        !predictiveDefer &&
         (nowMs - _lastColorSwapMs) >= _absoluteMinSwapGapMs &&
         _vsm.trigger(vsmPeak)) {
       _lastColorSwapMs = nowMs;
@@ -1299,6 +1441,7 @@ class SwapEffect extends VisualizerEffect {
       } else {
         _logPath('pl');
       }
+      _logPhase(a);
     } else if (flywheelFallback && !a.isBeat) {
       // Track flywheel-only fires that DID NOT result in a swap (gated out)
       // as predicted-without-onset for rhythm-lock decay. Caps at 8 so the
@@ -1417,36 +1560,48 @@ class SwapEffect extends VisualizerEffect {
     _prevSwapMsForSpacing = 0;
     _consecutiveLockedBeats     = 0;
     _predictedBeatsWithoutOnset = 0;
+    _lowConfBeatStreak          = 0;
     _beatsSinceSwap             = 0;
+    _lastCountdownN             = 1;
+    _lastCountdownFlipMs        = 0;
   }
 }
 
 // ──────────────────────────────────────────────────────────────
-// PULSE — Sonar-style concentric circles that expand out then
-//         contract back in on each beat. Ring count scales with
-//         BPM: faster music = more rings visible at once.
+// PULSE — Soft, borderless rings that bloom out from the center on
+//         the beat. Each ring is a feathered (blurred) luminous
+//         band — no hard outline — that fades in, peaks mid-travel
+//         and fades out. Kept deliberately sparse (few rings) so it
+//         reads as a calm pulse, not a busy sonar. Two knobs shape
+//         it: speed (how fast rings travel & clear) and thickness
+//         (band width).
 // ──────────────────────────────────────────────────────────────
 
 class _PulseWave {
   final int startMs;
   final double intensity; // 0.3–1.0
-  _PulseWave(this.startMs, this.intensity);
+  final int lifetimeMs;   // captured at spawn — fixed, so the ring runs its
+                          // full journey at a constant speed independent of any
+                          // later BPM changes. Decoupled "fire and forget".
+  _PulseWave(this.startMs, this.intensity, this.lifetimeMs);
 }
 
 class PulseEffectV2 extends VisualizerEffect {
   final List<_PulseWave> _waves = [];
-  int _maxWaves = 5; // dynamic — scales with BPM (90BPM→3, 160BPM→6)
-  int _lifetimeMs = 800; // ~1.6× beat at 120 BPM → 2 rings visible at once
-  double _impactFlash = 0.0; // brief center circle on beat
-  double _centroid = 0.5;    // smoothed spectral centroid (bass=thick rings, treble=thin)
+  int _maxWaves = 3; // dynamic — scales with BPM, kept low so it stays calm
+  int _lifetimeMs = 800; // ring travel time in ms (scaled by _speed)
+  double _impactFlash = 0.0; // brief center bloom on beat
+  double _centroid = 0.5;    // smoothed spectral centroid (bass=thick, treble=thin)
   final _bgPaint = Paint();
-  final _glowPaint = Paint()..style = PaintingStyle.stroke;
   final _ringPaint = Paint()..style = PaintingStyle.stroke;
   final _flashPaint = Paint();
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─
-  double _centroidLerp  = 0.12;
-  double _impactDecayK  = 14.0;
+  // Each knob has a distinct, visible effect on the ring shape:
+  double _centroidLerp  = 0.12; // how fast band width tracks spectral brightness
+  double _impactDecayK  = 14.0; // center bloom decay speed
+  double _speed         = 1.0;  // expansion speed: higher = rings travel out & clear faster
+  double _thickness     = 1.0;  // ring band width multiplier (soft band, no hard edge)
 
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 220, decayK: 5.5);
@@ -1455,13 +1610,18 @@ class PulseEffectV2 extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
     _impactDecayK = (cfg['pe_impact_decay_k'] as num?)?.toDouble() ?? _impactDecayK;
+    _speed        = (cfg['pe_speed']     as num?)?.toDouble() ?? _speed;
+    _thickness    = (cfg['pe_thickness'] as num?)?.toDouble() ?? _thickness;
     final minHold = (cfg['pe_min_hold_ms'] as num?)?.toInt();
     if (minHold != null) _vsm.setMinHoldMs(minHold);
   }
 
   void _spawnWave(int nowMs, double intensity) {
-    if (_waves.length >= _maxWaves) _waves.removeAt(0);
-    _waves.add(_PulseWave(nowMs, intensity));
+    // Never cull a ring that is still travelling — that would make it vanish
+    // mid-screen and look like a stutter. If we are already at the cap, just
+    // skip this beat; the on-screen rings finish their journey naturally.
+    if (_waves.length >= _maxWaves) return;
+    _waves.add(_PulseWave(nowMs, intensity, _lifetimeMs));
     _impactFlash = intensity;
   }
 
@@ -1484,11 +1644,16 @@ class PulseEffectV2 extends VisualizerEffect {
     // Dynamic ring count and lifetime scale with BPM, capped by device quality level.
     // qualityLevel: 0=safe(max 3), 1=balanced(max 5), 2=high(max 8)
     if (a.bpm > 0 && a.bpmConfidence > 0.2) {
-      final maxByQuality = settings.qualityLevel == 0 ? 3
-                         : settings.qualityLevel == 1 ? 5
-                         : 8;
-      _maxWaves = (a.bpm / 28).round().clamp(3, maxByQuality);
-      _lifetimeMs = ((60000 / a.bpm) * 1.6).round().clamp(600, 1100);
+      // Deliberately few rings — calmer, easier to read than a dense sonar.
+      final maxByQuality = settings.qualityLevel == 0 ? 1
+                         : settings.qualityLevel == 1 ? 2
+                         : 2;
+      _maxWaves = (a.bpm / 70).round().clamp(1, maxByQuality);
+      // Travel time set just under one beat so each ring finishes its journey
+      // off-screen right before the next beat spawns the following one — one
+      // clean ring per beat, no overlap and no skipped beats.
+      final beatMs = 60000 / a.bpm;
+      _lifetimeMs = (beatMs * 0.92 / _speed).round().clamp(360, 950);
     }
 
     final intensity = (a.normalizedEnv * 0.55 + a.normalizedRms * 0.45).clamp(0.3, 1.0);
@@ -1512,73 +1677,76 @@ class PulseEffectV2 extends VisualizerEffect {
     _vsm.advance(deltaTimeMs);
     _impactFlash *= _expDecay(_impactDecayK, dt);
 
-    // Background
+    // Background — solid colour A.
     _bgPaint.color = a;
     c.drawRect(Offset.zero & s, _bgPaint);
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final center = Offset(s.width * 0.5, s.height * 0.5);
 
-    // Impact flash — punchy solid dot + tight outer bloom
+    // Spectral brightness → band width: bass = thicker rings, treble = thinner.
+    // Gentle centroid influence so the band stays visually stable.
+    final centroidScale = 1.0 - _centroid * 0.20;
+    // Soft-band half-width in px (the glow extends this far on each side of the
+    // ring radius), driven by the thickness knob + centroid.
+    final baseBand = s.shortestSide * 0.065 * _thickness * centroidScale;
+
+    // Center bloom on beat — soft radial glow with no hard edge.
     if (_impactFlash > 0.01) {
-      final fr = s.shortestSide * 0.055 * _impactFlash;
-      if (settings.qualityLevel > 0) {
-        _glowPaint
-          ..color = b.withValues(alpha: _impactFlash * 0.18)
-          ..strokeWidth = fr * 2.2;
-        c.drawCircle(center, fr * 1.6, _glowPaint);
-      }
-      _flashPaint.color = b.withValues(alpha: (_impactFlash * 0.92).clamp(0.0, 1.0));
+      final fr = s.shortestSide * (0.06 + 0.06 * _impactFlash);
+      _flashPaint.shader = ui.Gradient.radial(center, fr, [
+        b.withValues(alpha: (_impactFlash * 0.85).clamp(0.0, 1.0)),
+        b.withValues(alpha: 0.0),
+      ]);
       c.drawCircle(center, fr, _flashPaint);
     }
 
+    // Constant travel distance: every ring expands just past the far corner so
+    // it always flows fully off-screen. Kept independent of intensity so the
+    // motion is steady and predictable rather than stopping at varying radii.
+    final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0 * 1.12;
+
     _waves.removeWhere((wave) {
-      final progress = ((nowMs - wave.startMs) / _lifetimeMs).clamp(0.0, 1.0);
+      final progress = ((nowMs - wave.startMs) / wave.lifetimeMs).clamp(0.0, 1.0);
       if (progress >= 1.0) return true;
 
-      // Ease-out expansion: fast burst from center, decelerates at edge
-      final eased = sin(progress * pi / 2.0);
+      // Linear, constant-velocity expansion from the center straight out past
+      // the edge — no deceleration, so the ring never appears to stall.
+      final r = progress * exitR;
 
-      // Max radius: contained so rings feel purposeful, not sprawling
-      final maxR = s.longestSide * (0.22 + wave.intensity * 0.44);
-      final r = eased * maxR;
-      if (r < 1.0) return false;
-
-      // Sharp alpha envelope: full opacity until ~40% through lifetime,
-      // then a quick clean drop — rings feel decisive, not slowly mushy.
-      final sharpFade = progress < 0.4
-          ? 1.0
-          : (1.0 - (progress - 0.4) / 0.6);
-      final alpha = (sharpFade * wave.intensity).clamp(0.0, 1.0);
+      // Fade in over the first 12%, stay full through the middle, fade out only
+      // in the last 18% as the ring leaves the screen. The band is clearly
+      // visible for almost its entire travel — no mid-screen disappearance.
+      final fadeIn = (progress / 0.12).clamp(0.0, 1.0);
+      final fadeOut = ((1.0 - progress) / 0.18).clamp(0.0, 1.0);
+      final alpha = (fadeIn * fadeOut * (0.6 + wave.intensity * 0.4)).clamp(0.0, 1.0);
       if (alpha < 0.01) return false;
 
-      // Crisp, thinner stroke — elegant not crude.
-      // Bass (low centroid) = slightly thicker; treble = fine line.
-      final centroidScale = 1.0 - _centroid * 0.35;
-      final stroke = (3.5 + wave.intensity * 10.0) * sharpFade.clamp(0.2, 1.0) * centroidScale;
+      // Steady glow half-width — barely changes with distance for a stable look.
+      final half = (baseBand * (0.85 + wave.intensity * 0.4) * (1.0 - progress * 0.15))
+          .clamp(baseBand * 0.6, s.shortestSide * 0.20);
 
-      // Tight inner glow halo — enhances the ring without smearing it
-      if (settings.qualityLevel > 0) {
-        _glowPaint
-          ..color = b.withValues(alpha: alpha * 0.22)
-          ..strokeWidth = stroke * 3.0;
-        c.drawCircle(center, r, _glowPaint);
-      }
-
-      // Core ring — crisp and dominant
+      // Truly borderless ring: a radial gradient that is transparent at the
+      // ring's inner edge, peaks in colour B at radius r, then fades back to
+      // transparent at the outer edge. Because both sides ramp to alpha 0 there
+      // is no defined outline and no fringe of a second colour — just a soft
+      // luminous band of colour B fading into background A.
+      final outer = r + half;
+      final innerStop = ((r - half) / outer).clamp(0.0, 1.0);
+      final peakStop = (r / outer).clamp(0.0, 1.0);
       _ringPaint
-        ..color = b.withValues(alpha: alpha)
-        ..strokeWidth = stroke;
-      c.drawCircle(center, r, _ringPaint);
-
-      // Subtle inner echo ring for depth on strong beats only
-      if (wave.intensity > 0.55 && r > 8.0) {
-        final echoAlpha = (alpha * 0.28).clamp(0.0, 1.0);
-        _ringPaint
-          ..color = b.withValues(alpha: echoAlpha)
-          ..strokeWidth = stroke * 0.45;
-        c.drawCircle(center, r * 0.62, _ringPaint);
-      }
+        ..style = PaintingStyle.fill
+        ..maskFilter = null
+        ..shader = ui.Gradient.radial(center, outer, [
+          b.withValues(alpha: 0.0),
+          b.withValues(alpha: alpha),
+          b.withValues(alpha: 0.0),
+        ], [
+          innerStop,
+          peakStop,
+          1.0,
+        ]);
+      c.drawCircle(center, outer, _ringPaint);
 
       return false;
     });
@@ -1587,7 +1755,7 @@ class PulseEffectV2 extends VisualizerEffect {
   @override
   void reset() {
     _waves.clear();
-    _maxWaves = 5;
+    _maxWaves = 3;
     _lifetimeMs = 800;
     _impactFlash = 0.0;
     _centroid = 0.5;
@@ -1825,10 +1993,13 @@ class BarsEffect extends VisualizerEffect {
 }
 
 // ──────────────────────────────────────────────────────────────
-// FLASH — Phase-driven torch metronome
-//         Torch is ON for the first 40% of each beat cycle,
-//         OFF for the remaining 60%. At >140 BPM, half-time
-//         (only every other beat) prevents rapid strobing.
+// FLASH — Minimal bar-synced flash (like Basic, but rarer)
+//         Fires ONE decisive flash on the bar downbeat (the "big"
+//         beat) — at most once per 4-beat bar — so the screen
+//         changes on tempo without stroboscopic per-beat flicker.
+//         Drops always punch through. While BeatClock is still
+//         searching (no bar position) it falls back to a fixed
+//         every-Nth-beat grid. Torch mirrors the screen flash.
 // ──────────────────────────────────────────────────────────────
 
 class FlashEffect extends VisualizerEffect {
@@ -1842,8 +2013,14 @@ class FlashEffect extends VisualizerEffect {
   final _flashPaint = Paint();
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─
-  double _halfTimeBpm  = 90.0;
+  // Min BeatClock confidence before we trust the bar position for downbeat
+  // gating. Below this we don't know where the downbeat is, so we use the
+  // fixed every-Nth-beat fallback instead.
   double _beatConfMin  = 0.35;
+  // Fallback cadence when bar info is unavailable (BeatClock searching):
+  // fire once every N beats. 4 = one flash per 4-beat bar — same feel as the
+  // downbeat path so the rate stays consistent across lock/unlock.
+  int _flashEveryNBeats = 4;
 
   // minHoldMs = photosensitivity floor (≤3 Hz, WCAG 2.3.1).
   // Was 180 ms — that allowed up to 5 flashes/second, too aggressive.
@@ -1854,8 +2031,9 @@ class FlashEffect extends VisualizerEffect {
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
-    _halfTimeBpm = (cfg['fe_half_time_bpm']  as num?)?.toDouble() ?? _halfTimeBpm;
     _beatConfMin = (cfg['fe_beat_conf_min']  as num?)?.toDouble() ?? _beatConfMin;
+    final everyN = (cfg['fe_flash_every_n'] as num?)?.toInt();
+    if (everyN != null) _flashEveryNBeats = everyN.clamp(1, 8);
   }
 
   @override
@@ -1889,22 +2067,24 @@ class FlashEffect extends VisualizerEffect {
 
     _vsm.updateBpmHold(a.bpm, a.bpmConfidence);
 
-    if (_beatTrigger(a) && _vsm.trigger(flashIntensity)) {
+    // Minimal cadence: flash only on the "big" beat — the bar downbeat — so
+    // the screen changes at most once per 4-beat bar. One decisive pulse on
+    // tempo reads far easier than a per-beat strobe. Drops always punch
+    // through. While BeatClock is still searching we have no bar position, so
+    // we fall back to a fixed every-Nth-beat grid at the same rate.
+    if (_beatTrigger(a)) {
       _beatCount++;
-      // Half-time at > _halfTimeBpm: only every other beat fires.
-      final isActiveBeat = a.bpm <= _halfTimeBpm || (_beatCount % 2 == 0);
-      if (isActiveBeat || a.bpmConfidence < _beatConfMin) {
+      final hasBarInfo = a.beatClockState != BeatConfidence.searching &&
+          a.bpmConfidence >= _beatConfMin;
+      final isBigBeat = a.isDropEdge ||
+          (hasBarInfo ? a.isDownbeat : (_beatCount % _flashEveryNBeats == 0));
+      if (isBigBeat && _vsm.trigger(flashIntensity)) {
         _screenOn = true; // stays on until VSM hold ends in paint()
       }
     }
 
-    // Torch: phase-driven when BPM established, mirrors screen in fallback.
-    if (a.bpmConfidence > _beatConfMin) {
-      final isActiveBeat = a.bpm <= _halfTimeBpm || (_beatCount % 2 == 0);
-      active = isActiveBeat && a.beatPhase < 0.40;
-    } else {
-      active = _screenOn;
-    }
+    // Torch mirrors the screen flash — on for the big-beat pulse, off otherwise.
+    active = _screenOn;
   }
 
   @override
@@ -1917,6 +2097,7 @@ class FlashEffect extends VisualizerEffect {
     if (_screenOn && !_vsm.isHolding) {
       _screenOn = false;
     }
+    active = _screenOn; // keep torch in sync the frame the flash ends
 
     // Solid black base.
     c.drawRect(Offset.zero & s, _blackPaint);
