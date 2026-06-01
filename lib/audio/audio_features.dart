@@ -163,14 +163,25 @@ class AudioFeatures {
   /// Parse from raw bytes. Expects the current 44-byte format.
   static AudioFeatures fromRawBytes(Uint8List bytes) {
     if (bytes.length < 44) return AudioFeatures.zero();
-    final list = Float32List.sublistView(bytes);
+    // Use ByteData.getFloat32 rather than Float32List.sublistView: the latter
+    // requires the byte view to start at a 4-byte-aligned offset, but UDP
+    // payloads arrive as sub-views at arbitrary offsets (binary_protocol
+    // strips a 7-byte header), which would throw. getFloat32 has no alignment
+    // requirement. Each field is sanitized — a malformed or hostile packet
+    // could carry NaN/Inf which would silently poison the render pipeline.
+    final view = ByteData.sublistView(bytes);
+    double f(int offset) {
+      final v = view.getFloat32(offset, Endian.little);
+      if (v.isNaN || v.isInfinite) return 0.0;
+      return v.clamp(0.0, 1.0);
+    }
     return AudioFeatures(
-      env: list[0],
-      onset: list[1],
-      bands: [list[2], list[3], list[4], list[5], list[6], list[7]],
-      rms: list[8],
-      peak: list[9],
-      spectralCentroid: list[10],
+      env: f(0),
+      onset: f(4),
+      bands: [f(8), f(12), f(16), f(20), f(24), f(28)],
+      rms: f(32),
+      peak: f(36),
+      spectralCentroid: f(40),
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
   }

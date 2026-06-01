@@ -77,6 +77,12 @@ abstract class VisualizerEffect {
 
 class SwapEffect extends VisualizerEffect {
   bool _showingA = true;
+
+  /// Which solid colour is currently shown (A or B). Exposed so the render
+  /// loop can detect a swap and wake from its idle repaint rate — between
+  /// swaps this effect draws a constant fill, so nothing else changes.
+  bool get isShowingA => _showingA;
+
   double _smoothSubBass = 0.0;     // short-term EMA (~300ms time constant) for kick detection
   double _recentSubBassAvg = 0.0;  // medium-term EMA (~1s time constant) for relative kick significance
   int _lastAudioTimestampMs = 0;   // previous frame timestamp for dt-based EMA
@@ -142,6 +148,12 @@ class SwapEffect extends VisualizerEffect {
   // 1200 ms balances: fast enough escape on dropout, slow enough to avoid false
   // pulse triggers on short transients.
   int _freezeEscapeMs = 1200; // ms before escape activates
+  // Hard-freeze multiplier: a normal freeze-escape (>= _freezeEscapeMs) still
+  // honors Step D off-beat discipline so the rescue swap lands on the flywheel
+  // grid; only a *persistent* freeze (>= _freezeEscapeMs * _freezeHardMult)
+  // breaks the phase gate unconditionally. Stops the "freeze then jump off-grid"
+  // regression where a single PLL-miss gap forced an off-phase isBeat swap.
+  double _freezeHardMult = 2.0;
 
   // ── Bug 2 fix: kick refractory ────────────────────────────────────────────
   // Adds a per-kick cooldown separate from _dynamicMinGap.
@@ -451,6 +463,7 @@ class SwapEffect extends VisualizerEffect {
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _freezeEscapeMs    = (cfg['se_freeze_escape_ms']    as num?)?.toInt()    ?? _freezeEscapeMs;
+    _freezeHardMult    = (cfg['se_freeze_hard_mult']    as num?)?.toDouble() ?? _freezeHardMult;
     _kickRefractoryMs  = (cfg['se_kick_refractory_ms']  as num?)?.toInt()    ?? _kickRefractoryMs;
     _gapFloorSearchingMs = (cfg['se_gap_floor_searching'] as num?)?.toDouble() ?? _gapFloorSearchingMs;
     _gapFloorLockedMs  = (cfg['se_gap_floor_locked']    as num?)?.toDouble() ?? _gapFloorLockedMs;
@@ -1214,6 +1227,9 @@ class SwapEffect extends VisualizerEffect {
     // (cadence / mbg / twin / countdown / warmup) honour the timeout regardless
     // of which candidate (beat or pulse) is currently eligible.
     final freezeEscapeActive = _frozenMs >= _freezeEscapeMs;
+    // Persistent freeze: only this breaks Step D off-beat discipline. A normal
+    // freeze-escape still honors the phase gate so the rescue lands on-grid.
+    final freezeEscapeHard = _frozenMs >= (_freezeEscapeMs * _freezeHardMult);
 
     // Warmup gate: before steady state AND confidence is low, suppress
     // heuristic pulse swaps (they fire chaotically). PLL beat edge is always
@@ -1368,7 +1384,7 @@ class SwapEffect extends VisualizerEffect {
         a.beatClockState != BeatConfidence.locked ||
         _onBeatPhase(a.beatPhase) ||
         a.isDropEdge ||
-        freezeEscapeActive ||
+        freezeEscapeHard ||
         boredomForce;
 
     // ── Block reason logging (Item A) ─────────────────────────────────────
@@ -1583,7 +1599,10 @@ class _PulseWave {
   final int lifetimeMs;   // captured at spawn — fixed, so the ring runs its
                           // full journey at a constant speed independent of any
                           // later BPM changes. Decoupled "fire and forget".
-  _PulseWave(this.startMs, this.intensity, this.lifetimeMs);
+  final double bandScale; // captured thickness multiplier (tempo + spectrum)
+  final bool accent;      // bar downbeat — bigger, brighter shockwave
+  _PulseWave(this.startMs, this.intensity, this.lifetimeMs, this.bandScale,
+      this.accent);
 }
 
 class PulseEffectV2 extends VisualizerEffect {
@@ -1616,13 +1635,22 @@ class PulseEffectV2 extends VisualizerEffect {
     if (minHold != null) _vsm.setMinHoldMs(minHold);
   }
 
-  void _spawnWave(int nowMs, double intensity) {
+  void _spawnWave(int nowMs, double intensity, {bool accent = false}) {
     // Never cull a ring that is still travelling — that would make it vanish
     // mid-screen and look like a stutter. If we are already at the cap, just
     // skip this beat; the on-screen rings finish their journey naturally.
     if (_waves.length >= _maxWaves) return;
-    _waves.add(_PulseWave(nowMs, intensity, _lifetimeMs));
-    _impactFlash = intensity;
+    // Thickness is dictated by the sound, captured once at spawn:
+    //   • beat length — slow tempo (long gap between beats) → thick, heavy
+    //     rings; fast tempo → thin, snappy rings.
+    //   • spectral centroid — bass-heavy → thicker; treble-heavy → thinner.
+    //   • intensity — louder hits → a bit fatter.
+    final beatLengthFactor = (_lifetimeMs / 600.0).clamp(0.6, 1.6);
+    final centroidScale = 1.0 - _centroid * 0.30;
+    var bandScale = beatLengthFactor * centroidScale * (0.85 + intensity * 0.4);
+    if (accent) bandScale *= 1.4;
+    _waves.add(_PulseWave(nowMs, intensity, _lifetimeMs, bandScale, accent));
+    _impactFlash = accent ? (intensity * 1.25).clamp(0.0, 1.0) : intensity;
   }
 
   @override
@@ -1667,7 +1695,12 @@ class PulseEffectV2 extends VisualizerEffect {
     // Beat-priority trigger: at high confidence only confirmed beats spawn waves.
     // This prevents a kick + snare + hi-hat from spawning 3 waves per beat.
     if (_beatTrigger(a) && _vsm.trigger(peakIntensity)) {
-      _spawnWave(nowMs, _vsm.intensity);
+      // The bar downbeat gets an accented shockwave — thicker and brighter —
+      // so the musical structure (every 4th beat) reads visually.
+      final isAccent = a.isDownbeat &&
+          a.beatClockState != BeatConfidence.searching &&
+          a.bpmConfidence >= 0.35;
+      _spawnWave(nowMs, _vsm.intensity, accent: isAccent);
     }
   }
 
@@ -1684,12 +1717,9 @@ class PulseEffectV2 extends VisualizerEffect {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final center = Offset(s.width * 0.5, s.height * 0.5);
 
-    // Spectral brightness → band width: bass = thicker rings, treble = thinner.
-    // Gentle centroid influence so the band stays visually stable.
-    final centroidScale = 1.0 - _centroid * 0.20;
-    // Soft-band half-width in px (the glow extends this far on each side of the
-    // ring radius), driven by the thickness knob + centroid.
-    final baseBand = s.shortestSide * 0.065 * _thickness * centroidScale;
+    // Base soft-band size in px; each wave scales this by its own captured
+    // bandScale (tempo + spectrum + accent), and the thickness knob.
+    final bandUnit = s.shortestSide * 0.06 * _thickness;
 
     // Center bloom on beat — soft radial glow with no hard edge.
     if (_impactFlash > 0.01) {
@@ -1719,30 +1749,37 @@ class PulseEffectV2 extends VisualizerEffect {
       // visible for almost its entire travel — no mid-screen disappearance.
       final fadeIn = (progress / 0.12).clamp(0.0, 1.0);
       final fadeOut = ((1.0 - progress) / 0.18).clamp(0.0, 1.0);
-      final alpha = (fadeIn * fadeOut * (0.6 + wave.intensity * 0.4)).clamp(0.0, 1.0);
+      final peakA = wave.accent ? 0.95 : (0.55 + wave.intensity * 0.4);
+      final alpha = (fadeIn * fadeOut * peakA).clamp(0.0, 1.0);
       if (alpha < 0.01) return false;
 
-      // Steady glow half-width — barely changes with distance for a stable look.
-      final half = (baseBand * (0.85 + wave.intensity * 0.4) * (1.0 - progress * 0.15))
-          .clamp(baseBand * 0.6, s.shortestSide * 0.20);
+      // Half-width grows slightly as the wave expands (the shockwave broadens
+      // as it travels out) — a more dynamic look than a fixed band.
+      final half = (bandUnit * wave.bandScale * (0.8 + progress * 0.5))
+          .clamp(bandUnit * 0.4, s.shortestSide * 0.24);
 
-      // Truly borderless ring: a radial gradient that is transparent at the
-      // ring's inner edge, peaks in colour B at radius r, then fades back to
-      // transparent at the outer edge. Because both sides ramp to alpha 0 there
-      // is no defined outline and no fringe of a second colour — just a soft
-      // luminous band of colour B fading into background A.
-      final outer = r + half;
-      final innerStop = ((r - half) / outer).clamp(0.0, 1.0);
+      // Asymmetric shockwave: a short, crisp leading edge and a long luminous
+      // trailing tail toward the center — like an expanding wavefront with a
+      // comet glow behind it, not a symmetric ring. Both ends still ramp to
+      // alpha 0, so it stays truly borderless (no outline, no colour fringe).
+      final outerLead = half * 0.7;  // short leading edge
+      final innerTail = half * 2.0;  // long trailing glow toward center
+      final outer = r + outerLead;
+      final tailStop = ((r - innerTail) / outer).clamp(0.0, 1.0);
       final peakStop = (r / outer).clamp(0.0, 1.0);
+      // Trailing tail keeps a little colour partway down for depth.
+      final tailA = (alpha * 0.35).clamp(0.0, 1.0);
       _ringPaint
         ..style = PaintingStyle.fill
         ..maskFilter = null
         ..shader = ui.Gradient.radial(center, outer, [
           b.withValues(alpha: 0.0),
+          b.withValues(alpha: tailA),
           b.withValues(alpha: alpha),
           b.withValues(alpha: 0.0),
         ], [
-          innerStop,
+          tailStop,
+          (tailStop + peakStop) / 2.0,
           peakStop,
           1.0,
         ]);

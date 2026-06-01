@@ -176,6 +176,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // pending async callbacks (stream events delivered after cancel())
   // can check this and skip setState / markNeedsBuild.
   bool _isDisposed = false;
+  // Guards _exitVisualizer() against re-entrancy. It is reachable from several
+  // paths (back button, silence auto-close, connection-loss "Leave") and is
+  // async — without this a second trigger could double-pop the navigator or
+  // race the rating sheet while the first exit is mid-flight.
+  bool _exiting = false;
   // Guards _closeSession() so it runs at most once per screen instance.
   // _exitVisualizer() calls it explicitly (with await) so data is in Supabase
   // before the rating sheet appears; dispose() calls it as a fallback for
@@ -249,6 +254,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   AnalyzedAudio? _lastAnalyzed;
   int _lastTickerTimestampUs = 0;
   double _frameTimeMs = 0.0;
+  // Last microsecond timestamp we actually flipped the repaint notifier.
+  // Used to drop to a low idle repaint rate (~4fps) when nothing on screen is
+  // animating, saving battery without any visible change.
+  int _lastRepaintUs = 0;
+  // Idle repaint floor: even when idle we still flip the notifier this often so
+  // chrome/freshness stays responsive and any missed wake is bounded.
+  static const int _idleRepaintIntervalUs = 250000; // ~4fps
+  // Last SwapEffect colour state we painted — lets the idle path detect a swap
+  // (basic mode is a constant fill between swaps) and repaint immediately.
+  bool _lastPaintedShowingA = true;
 
   // Frame performance tracking — sampled each ticker tick, reported at session end.
   // Capped at 3600 samples (~60s at 60fps) to bound memory; p95 is accurate above ~200 samples.
@@ -390,6 +405,29 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         }
       }
       _lastTickerTimestampUs = nowUs;
+
+      // Per-effect idle throttling. The ticker callback keeps running (frame
+      // stats stay accurate); we only skip the costly CustomPainter repaint
+      // when nothing on screen is changing. A swap or a decaying beat-flash
+      // always forces a full-rate frame; otherwise we idle at ~4fps when the
+      // audio is silent or the basic (Swap) effect is showing its constant
+      // fill between beats. Pulse/flow animate continuously, and flash drives
+      // torch timing in paint(), so those always repaint at full rate.
+      // (Throttling can only ever delay a frame, never speed up flashing, so
+      // it cannot affect photosensitivity-safe flash timing.)
+      final eff = _currentEffect;
+      final swapChanged = eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
+      bool idle;
+      if (swapChanged || _beatFlashIntensity > 0.002) {
+        idle = false;
+      } else if (_isSilent || _currentStyle == EffectStyle.basic) {
+        idle = true;
+      } else {
+        idle = false;
+      }
+      if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
+      if (eff is SwapEffect) _lastPaintedShowingA = eff.isShowingA;
+      _lastRepaintUs = nowUs;
       _repaintNotifier.value = !_repaintNotifier.value;
     });
     _renderTicker.start();
@@ -955,6 +993,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       Analytics.appBackgrounded(wasInGroup: widget.role != VisualizerRole.solo);
       TorchService.off();
+      // Freeze the render ticker while backgrounded — no point driving the
+      // CustomPainter when the surface is not visible. Restarted on resume.
+      if (_renderTicker.isActive) _renderTicker.stop();
       _analyzedSubscription?.cancel();
       _analyzedSubscription = null;
       _audioController.stop();
@@ -970,6 +1011,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _backendBannerDismissedForSession = false;
       _silenceDetector.reset();
       _silenceDismissedForSession = false;
+      // Audio was intentionally stopped on background — give the foreground
+      // session a fresh watchdog restart budget instead of carrying over
+      // counts that could otherwise trip the "giving up" banner immediately.
+      _watchdogRestartCount = 0;
+      _stableAudioFrames = 0;
+      // Resume rendering — reset frame timing so the first frame after resume
+      // doesn't report a multi-second gap.
+      if (!_isDisposed && !_renderTicker.isActive) {
+        _lastTickerTimestampUs = 0;
+        _lastRepaintUs = 0;
+        _renderTicker.start();
+      }
       _setupBrightness();
       _startAudio();
       // Restore heartbeat state accurately based on time since last packet.
@@ -1179,7 +1232,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _analyzedSubscription?.cancel();
     _analyzedSubscription = null;
     _audioController.stop().then((_) {
-      if (mounted) _startAudio();
+      if (mounted && !_isDisposed) _startAudio();
+    }).catchError((_) {
+      // Stop can fail if the native recorder is already torn down — the next
+      // watchdog tick (or a manual retry) will attempt recovery again.
     });
   }
 
@@ -1672,10 +1728,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (payload.length >= audioSize + 17) {
       // v1 beat block: use host's beat data directly.
       final beatView = ByteData.sublistView(payload, audioSize, audioSize + 17);
-      final bpm = beatView.getFloat32(0, Endian.little);
-      final beatPhase = beatView.getFloat32(4, Endian.little);
-      final bpmConfidence = beatView.getFloat32(8, Endian.little);
-      final energyLevel = beatView.getFloat32(12, Endian.little);
+      // Sanitize every host-supplied float: a malformed packet carrying NaN/Inf
+      // would otherwise propagate into beat-interval math and the render loop.
+      double sf(int offset, double lo, double hi) {
+        final v = beatView.getFloat32(offset, Endian.little);
+        if (v.isNaN || v.isInfinite) return lo;
+        return v.clamp(lo, hi);
+      }
+      final bpm = sf(0, 0.0, 300.0);
+      final beatPhase = sf(4, 0.0, 1.0);
+      final bpmConfidence = sf(8, 0.0, 1.0);
+      final energyLevel = sf(12, 0.0, 1.0);
       final isBeat = beatView.getUint8(16) == 1;
 
       // v2 extension block: musical structure + flywheel hints.
@@ -1691,8 +1754,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           payload[audioSize + 17] == _syncVersion) {
         final extBase = audioSize + 17 + 1;
         final extView = ByteData.sublistView(payload, extBase, extBase + 13);
-        msToNextBeat = extView.getFloat32(0, Endian.little);
-        flywheelPhase = extView.getFloat32(4, Endian.little);
+        final rawMsToNext = extView.getFloat32(0, Endian.little);
+        final rawFlywheel = extView.getFloat32(4, Endian.little);
+        msToNextBeat = (rawMsToNext.isNaN || rawMsToNext.isInfinite)
+            ? 0.0
+            : rawMsToNext.clamp(0.0, 10000.0);
+        flywheelPhase = (rawFlywheel.isNaN || rawFlywheel.isInfinite)
+            ? beatPhase.toDouble()
+            : rawFlywheel.clamp(0.0, 1.0);
         barIndex = extView.getUint16(8, Endian.little);
         beatInBar = extView.getUint8(10);
         musicalSection = extView.getUint8(11);
@@ -1853,6 +1922,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       } catch (_) {}
     }
     _currentStyle = style;
+    // Force the next ticker frame to repaint immediately — don't let the idle
+    // throttle delay showing a freshly selected effect by up to 250ms.
+    _lastRepaintUs = 0;
     _currentEffect = _effectCache.putIfAbsent(style, () {
       switch (style) {
         case EffectStyle.basic:
@@ -1956,6 +2028,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// so the sheet is skipped (the user hasn't decided to end their session,
   /// they may just be navigating to Settings or recovering from a disconnect).
   Future<void> _exitVisualizer({bool intentional = false}) async {
+    if (_exiting) return;
+    _exiting = true;
     // Freeze the visualizer immediately. Without this, the render ticker keeps
     // firing while the beta rating sheet is open and the effect animates in
     // the background (deltaTimeMs-driven), which is distracting. Stopping the
@@ -2304,6 +2378,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                       _backendBannerDismissedForSession = false;
                       _silenceDismissedForSession = false;
                     });
+                    // Fresh restart budget — the user explicitly asked to retry,
+                    // so don't hold prior watchdog failures against this attempt.
+                    _watchdogRestartCount = 0;
+                    _stableAudioFrames = 0;
                     _silenceDetector.reset();
                     _startAudio();
                   },

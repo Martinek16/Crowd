@@ -28,9 +28,10 @@ class VisualizerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant VisualizerPainter oldDelegate) {
-    // Always repaint — this painter is only triggered by _repaintNotifier
-    // (audio callbacks at 30-60fps, idle timer at 2fps) and is wrapped in
-    // RepaintBoundary, so the repaint rate is already controlled externally.
+    // Always repaint — this painter is only triggered by _repaintNotifier,
+    // whose flip rate is already throttled by the render ticker (full rate
+    // while animating, ~4fps idle for silence / static basic fill), and it is
+    // wrapped in RepaintBoundary. So the repaint rate is controlled externally.
     return true;
   }
 }
