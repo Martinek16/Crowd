@@ -1,157 +1,159 @@
 # CLAUDE.md — Crowd App
 
 ## Project Summary
-Flutter audio-reactive visualizer app (Android + iOS). Phones display real-time light shows synced to music via Wi-Fi Aware (NAN) P2P — **no internet, no router, no hotspot required**.
+
+Flutter audio-reactive light-show app (Android + iOS), v1.2.4+21. Phones turn into synchronized concert lights: the mic listens, the DSP pipeline finds the beat, effects fire on it. Group mode syncs many phones via Wi-Fi Aware (NAN) P2P — **no internet, no router, no hotspot required**.
+
+**Product philosophy (hard):** Crowd is an intentionally simple auto-utility, not a social or pro app. It must "just work" — no tuning UI for end users. The mic stores nothing. All tuning happens fleet-side via remote config + telemetry.
+
+---
+
+## How We Work (HARD RULES)
+
+1. **Communicate with the user in Slovenian.** Short, simple explanations — no jargon walls. Code and comments stay in English.
+2. **NEVER run `flutter build`.** The user builds and self-tests APKs himself from cmd. Your job ends at green tests + clean analyze.
+3. **No git commit/push unless explicitly asked.** Work happens on `main`; the user commits at release points himself.
+4. **Use Bash `flutter analyze` / `flutter test`** — not Dart/Flutter MCP tools (user rejected them).
+5. **Dark-launch everything** (see below). New runtime behavior ships compiled-in but OFF, enabled via remote config. Never change live behavior without a kill switch.
+6. **EVERY-BEAT mandate:** the effect must fire on every real beat. No half-time folding of the effect cadence (beat folding stays OFF). Late > skipped.
+7. **NEVER-FREEZE mandate:** the visual must never go dark/static during music. The watchdog (`wd`) + textural takeover exist for this — do not weaken them.
+8. **New DSP work must be unit-testable offline** — pure Dart modules, no music, no device needed. If you can't write a deterministic test for it, redesign it.
+9. **Prefer editing existing files.** No new docs/README unless asked. Reports go in chat (Slovenian), not in .md files.
+10. Expensive deep analyses of telemetry are done on cheaper models / in the webapp — don't burn tokens re-deriving session stats.
 
 ---
 
 ## Development Commands
 
 ```bash
-# Run (debug)
-flutter run
-
-# Analyze (must stay 0 errors, 0 warnings)
-flutter analyze
-
-# Build APK (release)
-flutter build apk --release
-
-# Build iOS (release)
-flutter build ios --release
-
-# Run tests
-flutter test
+flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 0 infos)
+flutter test test/audio       # DSP suite — 241 tests green as of 2026-07-08
+flutter test                  # full suite
+flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 ```
+
+Do NOT run: `flutter build`, `flutter run` (user runs on-device himself).
 
 ---
 
-## Architecture
+## Stack
+
+- Flutter, Dart. State: **Riverpod** `StateNotifier`, providers in `lib/app/di.dart`.
+- Backend: **Supabase** (telemetry upload, remote DSP config, org events). PostHog analytics.
+- Native DSP capture: Kotlin (`AudioReactivePlugin.kt`) / Swift (`AudioReactivePlugin.swift`) — FFT + onset strength (OSF) + native PLL; Dart side does beat tracking, grid, effects.
+- Companion telemetry dashboard: **`C:\Crowd\webapp`** (Next.js). Internal only — never user-facing.
+
+---
+
+## Architecture Map (current)
 
 ```
 lib/
-├── main.dart                   # Entry: error handlers, SharedPreferences, Riverpod
-├── app/
-│   ├── app.dart                # MaterialApp, theme (#F7F4EE surface, #1FA2AD accent), portrait lock
-│   └── di.dart                 # Riverpod providers (all singletons)
-├── audio/                      # DSP pipeline (BPM, bands, FFT bridge)
-│   ├── audio_analyzer.dart     # Main orchestrator: BPM, bands, centroid, energy
-│   ├── audio_features.dart     # Wire format: 44 bytes (11 floats)
-│   ├── beat_detector.dart      # IOI histogram BPM + phase
-│   └── auto_gain.dart          # Dual-window RMS AGC
-├── common/
-│   ├── models.dart             # Enums: EffectStyle, VisualizerRole, ColorPalette
-│   ├── app_state.dart          # AppStateNotifier (SharedPreferences, 500ms debounce)
-│   └── responsive.dart         # context.dp() / context.sp() scaling
+├── main.dart / app/            # Entry, MaterialApp, Riverpod DI
+├── audio/                      # DSP pipeline — pure Dart, unit-tested in test/audio
+│   ├── audio_analyzer.dart     # Orchestrator; applyRemoteConfig fan-out hub
+│   ├── beat_detector.dart      # IOI histogram BPM + tempoOctaveArbiter
+│   ├── beat_clock.dart         # Beat grid: phase 0–1, native steer, P-correction,
+│   │                           #   TransientGuard, GridPhaseBias (integral leg)
+│   ├── grid_phase_bias.dart    # Closes steady-state grid-early bias (bc_bias_*)
+│   ├── tempo_octave_arbiter.dart # Time-hysteresis octave fold (toa_*)
+│   ├── adaptive_fire_lead.dart # Closed-loop FIRE lead = 85 + emaGoff ms
+│   ├── unified_beat_chain.dart # FIRE/COAST/RESET single chain (replaces 8 swap paths)
+│   ├── textural_novelty.dart   # Beat-less timing (Foote novelty) for takeover
+│   ├── clarity_estimator.dart / device_threshold_normalizer.dart  # low-SNR (SP1)
+│   ├── clock_sync.dart / grid_descriptor.dart / swap_scheduler.dart # group grid (SP2)
+│   └── ... (pulse/silence/noise-floor/watchdog/auto-gain/etc.)
 ├── core/
-│   ├── binary_protocol.dart    # Packet: [Type:1][Seq:4][Len:2][Payload:N]
-│   └── udp_transport.dart      # UDP socket isolate, port 4444
+│   ├── session_event_logger.dart / session_report.dart / beta_telemetry_service.dart
+│   ├── supabase_service.dart / supabase_outbox.dart   # config fetch + resilient upload
+│   ├── dsp_params.dart         # Central param registry (defaults → remote → learned)
+│   └── binary_protocol.dart / udp_transport.dart
 ├── features/
-│   ├── visualizer/             # Main UI + effects
-│   │   ├── visualizer_screen.dart    # 1200-line main widget
-│   │   └── visualizer_effects.dart   # SwapEffect, PulseEffectV2, BarsEffect, FlashEffect
-│   ├── group_mode/
-│   │   └── group_repository.dart     # UDP join/ACK + Wi-Fi Aware, 451 lines
-│   └── settings/               # User preferences
-├── platform/
-│   └── channels/
-│       ├── device_state_channel.dart
-│       └── wifi_aware_channel.dart
-└── styles/                     # Preview-only style system (separate from visualizer_effects)
+│   ├── visualizer/             # Runtime UI: visualizer_screen.dart (large), effects,
+│   │   │                       #   painter, visual_state_machine, camera brand overlay
+│   │   └── timing/             # BeatScheduler, TempoLock, phase predictor + gates
+│   ├── group_mode/             # NAN/UDP join, QR, org dashboard
+│   ├── org_event/              # Organizer events (Supabase)
+│   ├── home/ settings/ startup/
+├── l10n/                       # 9 locales via ARB (en, sl, de, es, fr, hr, id, it, pt)
+├── performance/                # Device profiling, runtime monitor
+└── platform/                   # WiFi Aware / BLE / device-state channels, torch
 ```
 
-**Native layers:**
-- `android/…/WifiAwarePlugin.kt` — NAN discovery + data path + UDP socket
-- `ios/Runner/WifiAwareStub.swift` — NAN via NWListener/NWBrowser (iOS 26+)
-- `android/…/AudioReactivePlugin.kt` — FFT, 512-pt + 2048-pt sub-bass ring buffer
-- `ios/Runner/AudioReactivePlugin.swift` — Same, pre-allocated arrays
+**Native:** `android/…/WifiAwarePlugin.kt`, `AudioReactivePlugin.kt` (512-pt FFT + 2048-pt sub-bass ring, binHz=23.44); `ios/Runner/*` same, pre-allocated arrays, iOS 26+ NAN.
 
 ---
 
-## Key Conventions
+## DSP Module Convention (follow this pattern for ALL new audio work)
 
-### State Management
-- **Riverpod** with `StateNotifier` — all providers in `lib/app/di.dart`
-- `AppStateNotifier` handles all persisted settings (SharedPreferences)
-- Group state via `GroupController` (StateNotifier)
+Every new pipeline module is written like `grid_phase_bias.dart` / `tempo_octave_arbiter.dart`:
 
-### Networking
-- UDP port **4444** for both host and client sockets
-- Host broadcasts to `255.255.255.255`; clients **bind** to port 4444 (not ephemeral)
-- Wi-Fi Aware (NAN) is the **only** transport — no internet/router/hotspot
-- Packets: `[Type:U8][Seq:U32LE][Len:U16LE][Payload:N]`
-- SyncTick = 61 bytes: AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8)
+1. **Pure Dart class** in `lib/audio/` — no Flutter imports, deterministic, injectable time (`nowMs` passed in, never `DateTime.now()` inside the loop).
+2. **`applyRemoteConfig(Map<String, dynamic> cfg)`** with a module prefix for keys (e.g. `bc_bias_*`, `toa_*`, `clar_*`). Every key is **clamped** to a safe range. Enable flags are numeric: `>= 0.5` ⇒ on.
+3. **Dark launch:** `_enabled = false` by default in Dart. The field turns it on per app version via Supabase config. (Rare inverse case: default ON in Dart with field shipping 0.0 — e.g. `grid_sync_enabled` — only when the code must be reachable but muted.)
+4. **`reset()`** clears all evidence; called on state regressions (e.g. drifting→searching).
+5. **Guards over cleverness:** min-sample counts, stale freezes, per-step clamps. A grid/effect must never lurch.
+6. **Unit tests in `test/audio/<module>_test.dart`** including at least one closed-loop/convergence simulation where applicable. Tests have caught real design bugs (integral overshoot, challenger-run starvation) — write them to try to break the module, not to confirm it.
+7. Big header doc-comment: motivation with measured numbers + session IDs, sign conventions, why this design.
 
-### Responsive UI
-- Always use `context.dp(size)` for dimensions, `context.sp(size)` for fonts
-- Design baseline: 390 px (iPhone 14 Pro); clamp 80–130%
-- Remove `const` from widgets that use responsive helpers
-
-### Effect System
-- `VisualizerEffect.paint(canvas, size, features, deltaTimeMs)` — always pass `deltaTimeMs`
-- Time-based smoothing: `exp(-k * dt)` not fixed lerp
-- `VisualizerStyle` (lib/styles/) is preview-only; `VisualizerEffect` (lib/features/visualizer/) is runtime
-
-### Logging
-- Use `AppLogger.d/i/w/e('Tag', 'message')` — never `print()`
-- Log level set to warning in production
+**Remote config flow:** Supabase per-version row → `SupabaseService.fetchDspVersionConfig(AppInfo.version)` in visualizer_screen → `DspParams.applyMap(cfg)` + `analyzer.applyRemoteConfig(cfg)` (fans out to detector/clock/sub-modules) + effects' `applyRemoteConfig`. New config columns need a migration in `supabase/` (see existing `dsp_config_*_migration.sql` files) — write the SQL, the user runs it.
 
 ---
 
-## Wire Formats
+## Telemetry & A/B Loop (how tuning actually happens)
 
-| Format | Size | Layout |
-|--------|------|--------|
-| AudioFeatures | 44 bytes | Env(F32) Onset(F32) Band0–5(F32×6) RMS(F32) Peak(F32) Centroid(F32) |
-| SyncTick payload | 61 bytes | AudioFeatures(44) BPM(F32) BeatPhase(F32) Conf(F32) Energy(F32) IsBeat(U8) |
-| BinaryPacket header | 7 bytes | Type(U8) Seq(U32LE) Len(U16LE) |
-
----
-
-## Critical Constraints
-
-1. **NAN-only**: App must work with no internet, no WiFi router, no hotspot — only Wi-Fi Aware P2P
-2. **NAN data path limit**: ~4–8 simultaneous connections per device; clients >8 need NAN message fallback (Sprint 1)
-3. **iOS 26+ only** for NAN; requires entitlement `com.apple.developer.wifi-aware`
-4. **Android ↔ iOS NAN incompatibility**: Android uses NAN SDF, iOS uses Bonjour/mDNS — cross-platform planned Sprint 5
-5. **Client must bind port 4444** (not 0) to receive broadcast sync ticks
-6. **NAN data path requires both sides** to register NetworkRequest — client must call `connect(peerId)` after JOIN_ACK
-7. **UDP transport is an isolate** — killed on app pause, must restart on resume
+- `SessionEventLogger` records per-session DSP telemetry (goff, sphase, bpm jumps, swap stats, watchdog fires…) → uploaded to Supabase at session end (`SupabaseOutbox` retries).
+- Analysis happens in the **webapp** (`C:\Crowd\webapp`), never in-app.
+- Workflow: implement dark-launched → user builds APK → user live-tests in the evening with `<flag>=1` as the B arm → compare telemetry vs baseline → promote or kill via config, no app release needed.
+- **goff sign convention (memorize):** measured at gated-onset rising edge vs. grid, locked only. Positive = onset before next grid beat = grid LATE; negative = grid EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
 
 ---
 
-## Known Issues / Pre-existing Lints
+## Networking / Wire Formats
 
-These 3 info-level lint messages are pre-existing (not regressions):
-- `group_repository.dart:340` — `use_null_aware_elements`
-- `group_repository.dart:364` — `use_null_aware_elements`
-- `debug_overlay.dart:137` — `prefer_interpolation_to_compose_strings`
-
-Do **not** attempt to fix these with `?'pin': pin` — the `invalid_null_aware_operator` error will result.
-
----
-
-## Android Native Notes
-
-- `AudioCaptureService.kt` must be started BEFORE `audioRecord.startRecording()` (foreground service)
-- Manifest requires: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` (API 34+), `foregroundServiceType="microphone"`
-- Sub-bass: 2048-sample ring buffer, FFT run on unrolled ring buffer with Hann window; binHz=23.44 Hz resolves 20–60 Hz
-- NAN PSK: `"crowd_nan_sync_2026"`, port `4446`
-
-## iOS Native Notes
-
-- All FFT arrays pre-allocated in `init()`: `windowedSamples`, `fftRealPart`, etc. (512-pt + 2048-pt sub-bass)
-- `AVAudioSession.interruptionNotification` observer handles calls/Siri; `restartAfterInterruption()` re-activates on `.shouldResume`
-- NAN via `NWParameters.dtls` + `requiredInterfaceType = .wifiAware` (iOS 26+)
-- Peer ID stored as `endpoint.debugDescription` (not real IPv6)
+- UDP port **4444** both sides; host broadcasts `255.255.255.255`; clients **bind 4444** (not ephemeral). NAN PSK `"crowd_nan_sync_2026"`, data-path port 4446.
+- Packet: `[Type:U8][Seq:U32LE][Len:U16LE][Payload:N]` (7-byte header).
+- AudioFeatures = 44 bytes (11×F32: Env, Onset, Band0–5, RMS, Peak, Centroid). SyncTick payload = 61 bytes: AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8).
+- SP2 group sync: host-driven shared beat grid (ClockSync + GridDescriptor + SwapScheduler), kill switch `grid_sync_enabled`.
+- Constraints that still bind: NAN-only transport; NAN data path ~4–8 peers/device; iOS 26+ with `com.apple.developer.wifi-aware` entitlement; Android SDF ↔ iOS Bonjour are NOT cross-compatible; client must call `connect(peerId)` after JOIN_ACK; UDP isolate dies on app pause → restart on resume.
 
 ---
 
-## Testing
+## UI Conventions
 
-```
-test/
-└── (add unit tests for: BeatDetector, AudioAnalyzer, BinaryProtocol, GroupRepository)
-```
+- Responsive: `context.dp(size)` / `context.sp(size)`; baseline 390 px, clamp 80–130%; drop `const` where helpers are used.
+- Effects: `paint(canvas, size, features, deltaTimeMs)`; time-based smoothing `exp(-k * dt)`, never fixed lerp. `lib/styles/` is preview-only; `lib/features/visualizer/visualizer_effects.dart` is runtime.
+- Color: sRGB forced (no wide gamut); `ColorSafety` clamp at the painter seam.
+- Logging: `AppLogger.d/i/w/e('Tag', 'msg')` — never `print()`. Production level = warning.
+- Strings: all user-facing text through `lib/l10n/app_*.arb` (9 locales) — no hardcoded UI strings.
 
-Run `flutter analyze` before every commit — must be 0 errors, 0 warnings.
+---
+
+## Native Notes
+
+- Android: `AudioCaptureService.kt` must start BEFORE `audioRecord.startRecording()` (foreground service; `FOREGROUND_SERVICE_MICROPHONE`, `foregroundServiceType="microphone"` on API 34+).
+- iOS: FFT arrays pre-allocated in `init()`; `AVAudioSession.interruptionNotification` → `restartAfterInterruption()` on `.shouldResume`; NAN via `NWParameters.dtls` + `.wifiAware`.
+- Native config subset is pushed mid-session via `pushNativeConfig(DspParams.nativeConfigMap())` — no restart needed for threshold changes.
+
+---
+
+## Definition of Done
+
+Work is finished only when ALL of these hold:
+
+1. `flutter analyze --no-pub` → **No issues found.** Zero tolerance, including infos.
+2. `flutter test test/audio` (and any other touched suite) → all green. New module ⇒ new test file with breaking-attempt tests.
+3. New behavior is behind a default-OFF remote-config flag with clamped keys, `reset()`, and documented A/B expectation (which telemetry metric moves, in which direction).
+4. If new config keys: matching `supabase/*_migration.sql` written.
+5. No `flutter build`, no commit, no push, no new .md files.
+6. Short Slovenian report in chat: what changed, which flag enables it, what to expect in the A/B, test/analyze results.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).

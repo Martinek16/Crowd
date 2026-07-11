@@ -6,9 +6,10 @@ enum PacketType {
   joinReject(0x14),
   syncTick(0x20),
   settingsSync(0x21), // host → clients: palette + style update
-  showPhase(0x22),    // host → clients: show phase change (0=waiting, 1=live, 2=ended)
+  showPhase(0x22),    // host → clients: show phase change (0=waiting, 1=live, 2=ended, 3=paused)
   heartbeat(0x30),
   audienceCmd(0x40), // host → guests: raffle/message/poll; guests → host: poll vote
+  roomAnnounce(0x50), // host → broadcast: presence beacon so the room is auto-discoverable on a LAN
   unknown(0xFF);
 
   final int id;
@@ -24,6 +25,7 @@ enum PacketType {
       0x22 => PacketType.showPhase,
       0x30 => PacketType.heartbeat,
       0x40 => PacketType.audienceCmd,
+      0x50 => PacketType.roomAnnounce,
       _    => PacketType.unknown,
     };
   }

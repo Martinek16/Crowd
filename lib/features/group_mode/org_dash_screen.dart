@@ -16,6 +16,7 @@ import '../org_event/org_event.dart';
 import '../org_event/org_event_repository.dart';
 import '../../common/app_colors.dart';
 import '../../common/color_palettes.dart';
+import '../../l10n/app_localizations.dart';
 import '../../common/models.dart';
 import '../../common/responsive.dart';
 import '../../core/analytics.dart';
@@ -314,6 +315,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       flashWarning:      _flashWarning,
       holdingEffect:     _holdingEffect,
       scheduledStartMs:  _scheduledStartMs,
+      liveOnStart:       false,
     );
     await ref.read(groupControllerProvider.notifier).startHosting(session);
 
@@ -491,7 +493,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       ),
       builder: (ctx) => _EnvCheckSheet(
         wifiAware:    ref.read(wifiAwareChannelProvider),
-        confirmLabel: 'Done',
+        confirmLabel: AppLocalizations.of(context).actionDone,
         onStart: (result) {
           setState(() => _envResult = result);
           Navigator.pop(ctx);
@@ -678,10 +680,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Reset event code ────────────────────────────────────────────────────────
 
   Future<void> _resetEventCode() async {
+    final l10n = AppLocalizations.of(context);
     if (_isHosting) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Stop the event before resetting the join code.'),
+        SnackBar(
+          content: Text(l10n.orgDashStopBeforeReset),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -692,21 +695,18 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Reset join code?'),
-        content: const Text(
-          'This generates a new 6-character code and QR.\n\n'
-          'Guests with the old code or QR will no longer be able to join.',
-        ),
+        title: Text(l10n.orgDashResetTitle),
+        content: Text(l10n.orgDashResetBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.actionCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFC23B3B)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reset code'),
+            child: Text(l10n.orgDashResetConfirm),
           ),
         ],
       ),
@@ -718,8 +718,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to reset code. Check your connection.'),
+          SnackBar(
+            content: Text(l10n.orgDashResetFailed),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -962,8 +962,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to save name. Check your connection.'),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).orgDashSaveNameFailed),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1080,10 +1080,10 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     if (!preset.pinned && _presets.where((p) => p.pinned).length >= 8) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Maximum 8 pinned presets. Unpin one first.'),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).orgDashMaxPinned),
             behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 2),
+            duration: const Duration(seconds: 2),
           ),
         );
       }
@@ -1177,15 +1177,16 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   void _showDeletePresetDialog(OrgPreset preset) {
     HapticFeedback.mediumImpact();
+    final l10n = AppLocalizations.of(context);
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Delete "${preset.name}"?'),
-        content: const Text('This preset will be removed.'),
+        title: Text(l10n.orgDeleteConfirm(preset.name)),
+        content: Text(l10n.orgDashPresetRemoved),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(l10n.actionCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -1194,7 +1195,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               Navigator.pop(ctx);
               _deletePreset(preset.id);
             },
-            child: const Text('Delete'),
+            child: Text(l10n.orgDelete),
           ),
         ],
       ),
@@ -1203,15 +1204,15 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   /// Confirms stopping the visualization only (event stays live).
   void _showStopVizDialog() {
+    final l10n = AppLocalizations.of(context);
     final guests = (ref.read(groupControllerProvider).memberCount - 1)
         .clamp(0, 9999);
     _showHoldDialog(
-      title: 'Stop show?',
-      body: 'The light show will pause for all $guests connected '
-            'guest${guests == 1 ? '' : 's'}. They stay connected.',
-      holdLabel: 'Hold to stop show',
+      title: l10n.orgDashStopShowTitle,
+      body: l10n.orgDashStopShowBody(guests),
+      holdLabel: l10n.orgDashStopShowHold,
       holdColor: const Color(0xFF5E6B73),
-      cancelLabel: 'Keep running',
+      cancelLabel: l10n.orgDashKeepRunning,
       onConfirm: _stopVisualization,
     );
   }
@@ -1227,27 +1228,29 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       _showStopEventDialog(popOnConfirm: true);
       return;
     }
+    final l10n = AppLocalizations.of(context);
     _showHoldDialog(
-      title: 'Leave dashboard?',
-      body: 'You will need to restart the event from the beginning.',
-      holdLabel: 'Hold to exit',
+      title: l10n.orgDashLeaveTitle,
+      body: l10n.orgDashLeaveBody,
+      holdLabel: l10n.orgDashLeaveHold,
       holdColor: AppColors.textSecondary,
-      cancelLabel: 'Stay',
+      cancelLabel: l10n.orgDashStay,
       onConfirm: () { if (mounted) Navigator.pop(context); },
     );
   }
 
   void _showStopEventDialog({bool popOnConfirm = false}) {
+    final l10n = AppLocalizations.of(context);
     final guests = (ref.read(groupControllerProvider).memberCount - 1)
         .clamp(0, 9999);
     _showHoldDialog(
-      title: 'Stop event?',
+      title: l10n.orgDashStopEventTitle,
       body: guests > 0
-          ? 'This will disconnect all $guests guest${guests == 1 ? '' : 's'} immediately.'
-          : 'This will end the event and close the lobby.',
-      holdLabel: 'Hold to stop event',
+          ? l10n.orgDashStopEventBodyActive(guests)
+          : l10n.orgDashStopEventBodyIdle,
+      holdLabel: l10n.orgDashStopEventHold,
       holdColor: const Color(0xFFC23B3B),
-      cancelLabel: 'Keep running',
+      cancelLabel: l10n.orgDashKeepRunning,
       onConfirm: () {
         _stopEvent();
         if (popOnConfirm && mounted) Navigator.pop(context);
@@ -1401,7 +1404,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             // ── Settings navigation row ───────────────────────────────────
             Padding(
               padding: EdgeInsets.only(top: context.dp(14)),
-              child: Text('SETTINGS',
+              child: Text(AppLocalizations.of(context).orgDashSettings,
                   style: TextStyle(
                     fontSize:     context.sp(11),
                     fontWeight:   FontWeight.w700,
@@ -1428,7 +1431,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       SizedBox(width: context.dp(10)),
                       Expanded(
                         child: Text(
-                          'Show settings',
+                          AppLocalizations.of(context).orgDashShowSettings,
                           style: TextStyle(
                             fontSize:   context.sp(13),
                             fontWeight: FontWeight.w600,
@@ -1468,12 +1471,13 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Header ─────────────────────────────────────────────────────────────────
 
   Widget _buildHeader(int guests, Color accent) {
+    final l10n = AppLocalizations.of(context);
     final (dotColor, statusText) = switch (_phase) {
-      EventPhase.idle                              => (const Color(0xFFB0BEC5), 'Offline'),
+      EventPhase.idle                              => (const Color(0xFFB0BEC5), l10n.orgDashPhaseOffline),
       EventPhase.testing || EventPhase.warmup ||
       EventPhase.live                              => (
           AppColors.successDark,
-          'Online · $guests',
+          l10n.orgDashOnline(guests),
         ),
     };
 
@@ -1489,16 +1493,16 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         : _showExitDialog;
 
     final String settingsTitle = _activeGroup != null
-        ? const {
-            'event':    'Event',
-            'show':     'Show',
-            'flow':     'Flow',
-            'controls': 'Controls',
-            'audience': 'Audience',
-            'access':   'Access',
-            'status':   'Status',
-          }[_activeGroup] ?? 'Settings'
-        : 'Settings';
+        ? {
+            'event':    l10n.orgDashTabEvent,
+            'show':     l10n.orgDashTabShow,
+            'flow':     l10n.orgDashTabFlow,
+            'controls': l10n.orgDashTabControls,
+            'audience': l10n.orgDashTabAudience,
+            'access':   l10n.orgDashTabAccess,
+            'status':   l10n.orgDashTabStatus,
+          }[_activeGroup] ?? l10n.orgDashSettingsTitle
+        : l10n.orgDashSettingsTitle;
 
     final Widget titleWidget = inSettings
         ? Text(
@@ -1610,7 +1614,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                             size: context.dp(32), color: Colors.white54),
                         SizedBox(height: context.dp(8)),
                         Text(
-                          'Starting screen',
+                          AppLocalizations.of(context).orgDashStartingScreen,
                           style: TextStyle(
                             fontSize:   context.sp(14),
                             fontWeight: FontWeight.w600,
@@ -1635,10 +1639,10 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                     ),
                     child: Text(
                       _showEndScreen
-                          ? 'Ending screen'
+                          ? AppLocalizations.of(context).orgDashEndingScreen
                           : _showStartScreen
-                              ? 'Starting screen'
-                              : 'Intermission',
+                              ? AppLocalizations.of(context).orgDashStartingScreen
+                              : AppLocalizations.of(context).orgDashIntermission,
                       style: TextStyle(
                         fontSize:   context.sp(11),
                         fontWeight: FontWeight.w600,
@@ -1653,7 +1657,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                   color: Colors.black.withValues(alpha: 0.75),
                   child: Center(
                     child: Text(
-                      'Ending screen',
+                      AppLocalizations.of(context).orgDashEndingScreen,
                       style: TextStyle(
                         fontSize:   context.sp(14),
                         fontWeight: FontWeight.w600,
@@ -1746,7 +1750,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               Expanded(
                 child: _buildScreenCard(
                   icon: Icons.play_arrow_rounded,
-                  label: 'Starting',
+                  label: AppLocalizations.of(context).orgDashStarting,
                   accent: accent,
                   isActive: _isHosting && _phase == EventPhase.live && !_showEndScreen,
                   onTap: _isHosting && (_phase == EventPhase.warmup || _showEndScreen)
@@ -1764,7 +1768,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               Expanded(
                 child: _buildScreenCard(
                   icon: Icons.hourglass_top_rounded,
-                  label: 'Intermission',
+                  label: AppLocalizations.of(context).orgDashIntermission,
                   accent: accent,
                   isActive: _isHosting && _phase == EventPhase.warmup && !_showEndScreen,
                   onTap: _isHosting && (_phase == EventPhase.live || _showEndScreen)
@@ -1780,7 +1784,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               Expanded(
                 child: _buildScreenCard(
                   icon: Icons.flag_rounded,
-                  label: 'End',
+                  label: AppLocalizations.of(context).orgDashEndShort,
                   accent: accent,
                   isActive: _isHosting && _showEndScreen,
                   onTap: _isHosting
@@ -1828,8 +1832,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                     SizedBox(width: context.dp(8)),
                     Text(
                       _isBlackedOut
-                          ? 'Blackout active — tap to restore'
-                          : 'Blackout',
+                          ? AppLocalizations.of(context).orgDashBlackoutActive
+                          : AppLocalizations.of(context).orgDashBlackout,
                       style: TextStyle(
                         fontSize:   context.sp(13),
                         fontWeight: FontWeight.w600,
@@ -1845,7 +1849,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           // ── Color presets ────────────────────────────────────────────────
           if (shown.isNotEmpty) ...[
             SizedBox(height: context.dp(12)),
-            barLabel('Presets'),
+            barLabel(AppLocalizations.of(context).orgDashBarPresets),
             SizedBox(height: context.dp(6)),
             GridView.builder(
               shrinkWrap: true,
@@ -1874,7 +1878,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(height: context.dp(12)),
-                barLabel('Interactions'),
+                barLabel(AppLocalizations.of(context).orgDashBarInteractions),
                 SizedBox(height: context.dp(6)),
                 GridView.builder(
                   shrinkWrap: true,
@@ -1901,7 +1905,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           // ── Manual beat button ────────────────────────────────────────────
           if (_isHosting && _manualBeatMode) ...[
             SizedBox(height: context.dp(12)),
-            barLabel('Beat'),
+            barLabel(AppLocalizations.of(context).orgDashBarBeat),
             SizedBox(height: context.dp(6)),
             _ManualBeatButton(
               onBeat: () {
@@ -1922,7 +1926,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     final iconColor = isActive ? accent : enabled ? AppColors.textSecondary : AppColors.textHint;
     final textColor = isActive ? accent : enabled ? AppColors.textPrimary  : AppColors.textHint;
     final label = item.type == AudienceInteractionType.message
-        ? (item.body.isEmpty  ? 'Message' : item.body)
+        ? (item.body.isEmpty  ? AppLocalizations.of(context).orgDashMessageFallback : item.body)
         : (item.title.isEmpty ? item.type.name : item.title);
     return Opacity(
       opacity: enabled ? 1.0 : 0.45,
@@ -2091,7 +2095,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             const Icon(Icons.mic_off_rounded,
                 color: AppColors.error, size: 16),
             const SizedBox(width: 8),
-            Text('Microphone permission required',
+            Text(AppLocalizations.of(context).orgDashMicRequired,
                 style: TextStyle(
                     fontSize: context.sp(12),
                     color: AppColors.error)),
@@ -2219,7 +2223,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                     size: context.dp(15), color: accent),
                 SizedBox(width: context.dp(7)),
                 Text(
-                  'Waiting to join (${_pendingApprovals.length})',
+                  AppLocalizations.of(context).orgDashWaitingToJoin(_pendingApprovals.length),
                   style: TextStyle(
                     fontSize: context.sp(13),
                     fontWeight: FontWeight.w700,
@@ -2258,7 +2262,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Guest',
+                              AppLocalizations.of(context).orgDashGuest,
                               style: TextStyle(
                                 fontSize: context.sp(13),
                                 fontWeight: FontWeight.w600,
@@ -2295,7 +2299,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            'Deny',
+                            AppLocalizations.of(context).orgDashDeny,
                             style: TextStyle(
                               fontSize: context.sp(12),
                               fontWeight: FontWeight.w600,
@@ -2322,7 +2326,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            'Allow',
+                            AppLocalizations.of(context).orgDashAllow,
                             style: TextStyle(
                               fontSize: context.sp(12),
                               fontWeight: FontWeight.w600,
@@ -2351,27 +2355,28 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Setting groups ─────────────────────────────────────────────────────────
 
   Widget _buildSettingGroups(Color accent, GroupState groupState, int guests) {
+    final l10n = AppLocalizations.of(context);
     final groups = [
-      (key: 'event',    icon: Icons.event_note_rounded,      title: 'Event',
-       subtitle: 'Name, icon & general info',
+      (key: 'event',    icon: Icons.event_note_rounded,      title: l10n.orgDashTabEvent,
+       subtitle: l10n.orgDashTabEventSub,
        content: _buildEventContent(accent)),
-      (key: 'show',     icon: Icons.auto_awesome_rounded,    title: 'Show',
-       subtitle: 'Saved light effect presets',
+      (key: 'show',     icon: Icons.auto_awesome_rounded,    title: l10n.orgDashTabShow,
+       subtitle: l10n.orgDashTabShowSub,
        content: _buildShowContent(accent)),
-      (key: 'flow',     icon: Icons.timeline_rounded,        title: 'Flow',
-       subtitle: 'Event timing & screens',
+      (key: 'flow',     icon: Icons.timeline_rounded,        title: l10n.orgDashTabFlow,
+       subtitle: l10n.orgDashTabFlowSub,
        content: _buildFlowContent(accent)),
-      (key: 'controls', icon: Icons.tune_rounded,            title: 'Controls',
-       subtitle: 'Show mode & audience interactions',
+      (key: 'controls', icon: Icons.tune_rounded,            title: l10n.orgDashTabControls,
+       subtitle: l10n.orgDashTabControlsSub,
        content: _buildBeatContent(accent)),
-      (key: 'audience', icon: Icons.people_rounded,          title: 'Audience',
-       subtitle: 'Guest permissions & warnings',
+      (key: 'audience', icon: Icons.people_rounded,          title: l10n.orgDashTabAudience,
+       subtitle: l10n.orgDashTabAudienceSub,
        content: _buildAudienceContent(accent)),
-      (key: 'access',   icon: Icons.key_rounded,             title: 'Access',
-       subtitle: 'Visibility & entry rules',
+      (key: 'access',   icon: Icons.key_rounded,             title: l10n.orgDashTabAccess,
+       subtitle: l10n.orgDashTabAccessSub,
        content: _buildAccessContent(accent)),
-      (key: 'status',   icon: Icons.monitor_heart_outlined,  title: 'Status',
-       subtitle: 'Live event diagnostics',
+      (key: 'status',   icon: Icons.monitor_heart_outlined,  title: l10n.orgDashTabStatus,
+       subtitle: l10n.orgDashTabStatusSub,
        content: _buildStatusContent(accent, groupState, guests)),
     ];
 
@@ -2433,7 +2438,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         children: [
           Icon(Icons.add_rounded, size: context.dp(15), color: Colors.white),
           SizedBox(width: context.dp(5)),
-          Text('New',
+          Text(AppLocalizations.of(context).orgDashNew,
               style: TextStyle(
                   fontSize:   context.sp(13),
                   fontWeight: FontWeight.w600,
@@ -2574,6 +2579,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Event content ──────────────────────────────────────────────────────────
 
   Widget _buildEventContent(Color accent) {
+    final l10n = AppLocalizations.of(context);
     final nameChanged = _eventNameController.text.trim() != _name &&
         _eventNameController.text.trim().isNotEmpty;
     final descChanged = _eventDescController.text.trim() != _eventDescription;
@@ -2646,7 +2652,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 onSubmitted: (_) => _saveEventName(),
                 style: TextStyle(
                     fontSize: context.sp(14), color: AppColors.textPrimary),
-                decoration: fieldDeco('Event name'),
+                decoration: fieldDeco(l10n.groupEventName),
               ),
             ),
           ],
@@ -2663,7 +2669,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(context.dp(10))),
               ),
-              child: Text('Save name',
+              child: Text(l10n.orgDashSaveName,
                   style: TextStyle(
                       fontSize:   context.sp(14),
                       fontWeight: FontWeight.w600)),
@@ -2672,7 +2678,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         ],
 
         // ── Description ─────────────────────────────────────────────────────
-        _sectionLabel('DESCRIPTION'),
+        _sectionLabel(l10n.orgDashSectionDescription),
         Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2688,7 +2694,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _saveEventExtras(),
               style: TextStyle(fontSize: context.sp(14), color: AppColors.textPrimary),
-              decoration: fieldDeco('Short tagline shown to guests when they join'),
+              decoration: fieldDeco(l10n.orgDashDescriptionHint),
             ),
             if (descChanged) ...[
               SizedBox(height: context.dp(8)),
@@ -2702,7 +2708,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(context.dp(10))),
                   ),
-                  child: Text('Save description',
+                  child: Text(l10n.orgDashSaveDescription,
                       style: TextStyle(
                           fontSize: context.sp(14), fontWeight: FontWeight.w600)),
                 ),
@@ -2712,7 +2718,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         ),
 
         // ── Info ────────────────────────────────────────────────────────────
-        _sectionLabel('INFO'),
+        _sectionLabel(l10n.orgDashSectionInfo),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2724,10 +2730,10 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: _code));
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Code copied to clipboard'),
+                    SnackBar(
+                      content: Text(l10n.orgDashCodeCopied),
                       behavior: SnackBarBehavior.floating,
-                      duration: Duration(seconds: 2),
+                      duration: const Duration(seconds: 2),
                     ),
                   );
                 },
@@ -2743,13 +2749,13 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Join code',
+                            Text(l10n.orgDashJoinCode,
                                 style: TextStyle(
                                   fontSize:   context.sp(13),
                                   fontWeight: FontWeight.w500,
                                   color:      AppColors.textPrimary,
                                 )),
-                            Text('Tap to copy',
+                            Text(l10n.orgDashTapToCopy,
                                 style: TextStyle(
                                   fontSize: context.sp(11),
                                   color:    AppColors.textSecondary,
@@ -2804,13 +2810,13 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Reset join code',
+                            Text(l10n.orgDashResetJoinCode,
                                 style: TextStyle(
                                   fontSize:   context.sp(13),
                                   fontWeight: FontWeight.w500,
                                   color:      const Color(0xFFC23B3B),
                                 )),
-                            Text('Generates a new code and QR',
+                            Text(l10n.orgDashGeneratesNewCode,
                                 style: TextStyle(
                                     fontSize: context.sp(11),
                                     color:    AppColors.textSecondary)),
@@ -2831,6 +2837,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   Widget _buildAccessContent(Color accent) {
+    final l10n = AppLocalizations.of(context);
     final isLive = _phase == EventPhase.live;
     return Opacity(
       opacity: isLive ? 0.45 : 1.0,
@@ -2841,22 +2848,22 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ── Visibility ─────────────────────────────────────────────────
-            _sectionLabel('VISIBILITY'),
+            _sectionLabel(l10n.orgDashSectionVisibility),
             _settingsGroup(_ToggleRow(
-              icon: Icons.public_rounded, title: 'Public event',
-              subtitle: 'Visible in public event list',
+              icon: Icons.public_rounded, title: l10n.orgDashPublicEvent,
+              subtitle: l10n.orgDashPublicEventSub,
               value: _isPublic,
               onChanged: (v) { setState(() => _isPublic = v); _saveAccessSettings(); }, accent: accent,
             )),
 
             // ── Entry ──────────────────────────────────────────────────────
-            _sectionLabel('ENTRY'),
+            _sectionLabel(l10n.orgDashSectionEntry),
             _settingsGroup(Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ToggleRow(
-                  icon: Icons.lock_outline_rounded, title: 'Lock event',
-                  subtitle: 'Require PIN to join',
+                  icon: Icons.lock_outline_rounded, title: l10n.orgDashLockEvent,
+                  subtitle: l10n.orgDashLockEventSub,
                   value: _isLocked,
                   onChanged: (v) { setState(() => _isLocked = v); _saveAccessSettings(); }, accent: accent,
                 ),
@@ -2893,8 +2900,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 ],
                 const Divider(height: 1, color: AppColors.border),
                 _ToggleRow(
-                  icon: Icons.qr_code_rounded, title: 'QR code only',
-                  subtitle: 'Disable text-code join — QR scan required',
+                  icon: Icons.qr_code_rounded, title: l10n.orgDashQrOnly,
+                  subtitle: l10n.orgDashQrOnlySub,
                   value: !_allowCodeJoin,
                   onChanged: (v) { setState(() => _allowCodeJoin = !v); _saveAccessSettings(); }, accent: accent,
                 ),
@@ -2902,28 +2909,28 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             )),
 
             // ── Rules ──────────────────────────────────────────────────────
-            _sectionLabel('RULES'),
+            _sectionLabel(l10n.orgDashSectionRules),
             _settingsGroup(Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ToggleRow(
-                  icon: Icons.replay_rounded, title: 'Allow re-join',
-                  subtitle: 'Guests can rejoin after leaving',
+                  icon: Icons.replay_rounded, title: l10n.orgDashAllowRejoin,
+                  subtitle: l10n.orgDashAllowRejoinSub,
                   value: _allowRejoin,
                   onChanged: (v) { setState(() => _allowRejoin = v); _saveAccessSettings(); }, accent: accent,
                 ),
                 const Divider(height: 1, color: AppColors.border),
                 _ToggleRow(
-                  icon: Icons.timer_off_rounded, title: 'Auto-kick idle',
-                  subtitle: 'Remove guests inactive for $_autoKickMinutes min',
+                  icon: Icons.timer_off_rounded, title: l10n.orgDashAutoKick,
+                  subtitle: l10n.orgDashAutoKickSub(_autoKickMinutes),
                   value: _autoKickIdle,
                   onChanged: (v) { setState(() => _autoKickIdle = v); _saveAccessSettings(); }, accent: accent,
                 ),
                 if (_autoKickIdle) ...[
                   const Divider(height: 1, color: AppColors.border),
                   _StepperRow(
-                    icon: Icons.hourglass_bottom_rounded, title: 'Idle timeout',
-                    subtitle: 'Minutes before an inactive guest is removed',
+                    icon: Icons.hourglass_bottom_rounded, title: l10n.orgDashIdleTimeout,
+                    subtitle: l10n.orgDashIdleTimeoutSub,
                     value: _autoKickMinutes, min: 2, max: 30, step: 1,
                     onChanged: (v) { setState(() => _autoKickMinutes = v); _saveAccessSettings(); }, accent: accent,
                   ),
@@ -2937,26 +2944,27 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   Widget _buildAudienceContent(Color accent) {
+    final l10n = AppLocalizations.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ── Joining ──────────────────────────────────────────────────────────
-        _sectionLabel('JOINING'),
+        _sectionLabel(l10n.orgDashSectionJoining),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _ToggleRow(
-              icon: Icons.how_to_reg_rounded, title: 'Approve guests',
-              subtitle: 'Manually confirm every join request before they enter',
+              icon: Icons.how_to_reg_rounded, title: l10n.orgDashApproveGuests,
+              subtitle: l10n.orgDashApproveGuestsSub,
               value: _requireApproval,
               onChanged: (v) { setState(() => _requireApproval = v); _saveAccessSettings(); },
               accent: accent,
             ),
             const Divider(height: 1, color: AppColors.border),
             _ToggleRow(
-              icon: Icons.login_rounded, title: 'Late join',
-              subtitle: 'Allow guests to join after the show has started',
+              icon: Icons.login_rounded, title: l10n.orgDashLateJoin,
+              subtitle: l10n.orgDashLateJoinSub,
               value: _allowLateJoin,
               onChanged: (v) { setState(() => _allowLateJoin = v); _saveAccessSettings(); },
               accent: accent,
@@ -2965,21 +2973,21 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         )),
 
         // ── Permissions ──────────────────────────────────────────────────────
-        _sectionLabel('PERMISSIONS'),
+        _sectionLabel(l10n.orgDashSectionPermissions),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _ToggleRow(
-              icon: Icons.emoji_emotions_outlined, title: 'Guest reactions',
-              subtitle: 'Guests can send emoji reactions visible to the host',
+              icon: Icons.emoji_emotions_outlined, title: l10n.orgDashGuestReactions,
+              subtitle: l10n.orgDashGuestReactionsSub,
               value: _allowReactions,
               onChanged: (v) { setState(() => _allowReactions = v); _saveAudienceSettings(); },
               accent: accent,
             ),
             const Divider(height: 1, color: AppColors.border),
             _ToggleRow(
-              icon: Icons.people_alt_outlined, title: 'Guest effects',
-              subtitle: 'Guests can choose their own light effect',
+              icon: Icons.people_alt_outlined, title: l10n.orgDashGuestEffects,
+              subtitle: l10n.orgDashGuestEffectsSub,
               value: _allowGuestEffects,
               onChanged: (v) {
                 setState(() => _allowGuestEffects = v);
@@ -2992,19 +3000,19 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         )),
 
         // ── Capacity ─────────────────────────────────────────────────────────
-        _sectionLabel('CAPACITY'),
+        _sectionLabel(l10n.orgDashSectionCapacity),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _StepperRow(
-              icon: Icons.people_outline_rounded, title: 'Max guests',
+              icon: Icons.people_outline_rounded, title: l10n.orgDashMaxGuests,
               subtitle: _envResult != null
-                  ? 'Recommended for current network: ${_envResult!.recommendedMaxGuests}'
-                  : 'Limit how many guests can join',
+                  ? l10n.orgDashMaxGuestsRecommended(_envResult!.recommendedMaxGuests)
+                  : l10n.orgDashMaxGuestsSub,
               value: _maxGuests, min: 10, max: 500, step: 10,
               onChanged: (v) { setState(() => _maxGuests = v); _saveAccessSettings(); }, accent: accent,
               trailingHint: _envResult != null && _maxGuests != _envResult!.recommendedMaxGuests
-                  ? 'Suggest ${_envResult!.recommendedMaxGuests}'
+                  ? l10n.orgDashSuggest(_envResult!.recommendedMaxGuests)
                   : null,
               onTrailingHintTap: _envResult != null
                   ? () { setState(() => _maxGuests = _envResult!.recommendedMaxGuests); _saveAccessSettings(); }
@@ -3012,8 +3020,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             ),
             const Divider(height: 1, color: AppColors.border),
             _ToggleRow(
-              icon: Icons.notifications_active_outlined, title: 'Capacity warning',
-              subtitle: 'Notify when the room is getting full',
+              icon: Icons.notifications_active_outlined, title: l10n.orgDashCapacityWarning,
+              subtitle: l10n.orgDashCapacityWarningSub,
               value: _capacityWarning,
               onChanged: (v) { setState(() => _capacityWarning = v); _saveAccessSettings(); }, accent: accent,
             ),
@@ -3021,10 +3029,10 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         )),
 
         // ── Safety ───────────────────────────────────────────────────────────
-        _sectionLabel('SAFETY'),
+        _sectionLabel(l10n.orgDashSectionSafety),
         _settingsGroup(_ToggleRow(
-          icon: Icons.warning_amber_rounded, title: 'Flash warning',
-          subtitle: 'Show photosensitivity notice to guests on join',
+          icon: Icons.warning_amber_rounded, title: l10n.orgDashFlashWarning,
+          subtitle: l10n.orgDashFlashWarningSub,
           value: _flashWarning,
           onChanged: (v) { setState(() => _flashWarning = v); _saveAudienceSettings(); },
           accent: accent,
@@ -3095,7 +3103,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       color: accent.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Text('Live',
+                    child: Text(AppLocalizations.of(context).orgDashLive,
                         style: TextStyle(
                           fontSize:   context.sp(10),
                           fontWeight: FontWeight.w700,
@@ -3194,7 +3202,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               SizedBox(height: context.dp(12)),
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: const Text('Edit'),
+                title: Text(AppLocalizations.of(context).orgDashEdit),
                 onTap: () {
                   Navigator.pop(ctx);
                   _showInteractionSheet(accent, initial: item);
@@ -3203,8 +3211,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               ListTile(
                 leading: const Icon(Icons.delete_outline_rounded,
                     color: Colors.redAccent),
-                title: const Text('Delete',
-                    style: TextStyle(color: Colors.redAccent)),
+                title: Text(AppLocalizations.of(context).orgDelete,
+                    style: const TextStyle(color: Colors.redAccent)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _deleteInteraction(item.id);
@@ -3245,18 +3253,19 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   }
 
   Widget _buildBeatContent(Color accent) {
+    final l10n = AppLocalizations.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ── Mode ──────────────────────────────────────────────────────────
-        _sectionLabel('MODE'),
+        _sectionLabel(l10n.orgDashSectionMode),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _ToggleRow(
-              icon: Icons.touch_app_outlined, title: 'Manual beat',
-              subtitle: 'Tap screen to trigger beats',
+              icon: Icons.touch_app_outlined, title: l10n.orgDashManualBeat,
+              subtitle: l10n.orgDashManualBeatSub,
               value: _manualBeatMode,
               onChanged: (v) async {
                 if (v) {
@@ -3266,20 +3275,16 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       backgroundColor: AppColors.surface,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(20)),
-                      title: const Text('Manual beat mode'),
-                      content: const Text(
-                        'In manual mode, the phone stops listening to music. '
-                        'Effects change only when you tap the Beat button on the dashboard.\n\n'
-                        'Use this for full manual control over the light show.',
-                      ),
+                      title: Text(l10n.orgDashManualBeatTitle),
+                      content: Text(l10n.orgDashManualBeatBody),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
+                          child: Text(l10n.actionCancel),
                         ),
                         FilledButton(
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Enable'),
+                          child: Text(l10n.orgDashEnable),
                         ),
                       ],
                     ),
@@ -3302,7 +3307,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                     onPressed: _showBeatPad,
                     icon:  Icon(Icons.radio_button_checked_rounded,
                         size: context.dp(16)),
-                    label: const Text('Open Beat Pad'),
+                    label: Text(l10n.orgDashOpenBeatPad),
                     style: FilledButton.styleFrom(
                       backgroundColor: accent,
                       minimumSize: Size(0, context.dp(44)),
@@ -3322,7 +3327,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                         size: context.dp(18), color: AppColors.textSecondary),
                     SizedBox(width: context.dp(10)),
                     Expanded(
-                      child: Text('Automatic – beat detected from mic',
+                      child: Text(l10n.orgDashAutomaticBeat,
                           style: TextStyle(
                               fontSize: context.sp(13),
                               color:    AppColors.textSecondary)),
@@ -3333,8 +3338,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             ],
             const Divider(height: 1, color: AppColors.border),
             _ToggleRow(
-              icon: Icons.flash_on_rounded, title: 'Strobe mode',
-              subtitle: 'Flash at fixed rate — ignores music',
+              icon: Icons.flash_on_rounded, title: l10n.orgDashStrobeMode,
+              subtitle: l10n.orgDashStrobeModeSub,
               value: _strobeMode,
               onChanged: (v) async {
                 if (v) {
@@ -3344,22 +3349,18 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       backgroundColor: AppColors.surface,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(20)),
-                      title: const Text('Strobe mode'),
-                      content: const Text(
-                        'Strobe flashes at a fixed rate. '
-                        'This can trigger photosensitive epilepsy.\n\n'
-                        'Only use if guests have been warned.',
-                      ),
+                      title: Text(l10n.orgDashStrobeMode),
+                      content: Text(l10n.orgDashStrobeBody),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
+                          child: Text(l10n.actionCancel),
                         ),
                         FilledButton(
                           style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFFC23B3B)),
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Enable strobe'),
+                          child: Text(l10n.orgDashEnableStrobe),
                         ),
                       ],
                     ),
@@ -3379,8 +3380,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
             if (_strobeMode) ...[
               const Divider(height: 1, color: AppColors.border),
               _StepperRow(
-                icon: Icons.timer_rounded, title: 'Strobe rate',
-                subtitle: '$_strobeHz flashes per second',
+                icon: Icons.timer_rounded, title: l10n.orgDashStrobeRate,
+                subtitle: l10n.orgDashStrobeRateSub(_strobeHz),
                 value: _strobeHz, min: 1, max: 20, step: 1,
                 onChanged: (v) {
                   setState(() => _strobeHz = v);
@@ -3395,7 +3396,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
         // ── Interactions ──────────────────────────────────────────────────
         _sectionLabelWithAction(
-          'INTERACTIONS',
+          l10n.orgDashSectionInteractions,
           GestureDetector(
             onTap: () => _showInteractionSheet(accent),
             child: Container(
@@ -3410,7 +3411,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 children: [
                   Icon(Icons.add_rounded, size: context.dp(15), color: Colors.white),
                   SizedBox(width: context.dp(5)),
-                  Text('New',
+                  Text(AppLocalizations.of(context).orgDashNew,
                       style: TextStyle(
                         fontSize:   context.sp(13),
                         fontWeight: FontWeight.w600,
@@ -3430,6 +3431,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Flow group ─────────────────────────────────────────────────────────────
 
   Widget _buildFlowContent(Color accent) {
+    final l10n = AppLocalizations.of(context);
     Widget timeUnit(int value, int max, void Function(int) onChange) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -3479,7 +3481,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       children: [
 
         // ── Start ─────────────────────────────────────────────────────────
-        _sectionLabel('START'),
+        _sectionLabel(l10n.orgDashSectionStart),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3496,12 +3498,12 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('Scheduled start',
+                        Text(l10n.orgDashScheduledStart,
                             style: TextStyle(fontSize: context.sp(13),
                                 fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
                         Text(_startMode == 0
-                                ? 'Starts immediately on tap'
-                                : 'Starts at scheduled time',
+                                ? l10n.orgDashStartsImmediately
+                                : l10n.orgDashStartsScheduled,
                             style: TextStyle(fontSize: context.sp(11),
                                 color: AppColors.textSecondary)),
                       ],
@@ -3534,7 +3536,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                             ? Border.all(color: accent, width: 1.5)
                             : null,
                       ),
-                      child: Text('Scheduled',
+                      child: Text(l10n.orgDashScheduled,
                           style: TextStyle(
                               fontSize: context.sp(12),
                               fontWeight: FontWeight.w600,
@@ -3582,7 +3584,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                         ],
                       ),
                       SizedBox(height: context.dp(6)),
-                      Text('Keep app open · Be at the venue',
+                      Text(l10n.orgDashKeepAppOpen,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: context.sp(11),
@@ -3595,34 +3597,34 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         )),
 
         // ── Screens ────────────────────────────────────────────────────────
-        _sectionLabel('SCREENS'),
+        _sectionLabel(l10n.orgDashSectionScreens),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildScreenSettingRow(
               accent: accent, icon: Icons.play_circle_outline_rounded,
-              title: 'Starting screen', subtitle: 'Shown when the show begins',
+              title: l10n.orgDashStartingScreen, subtitle: l10n.orgDashStartingScreenSub,
               imagePath: _startScreenImage,
               onChoose: () => _showScreenSheet(accent: accent,
-                title: 'Starting screen', subtitle: 'Shown when the show begins',
+                title: l10n.orgDashStartingScreen, subtitle: l10n.orgDashStartingScreenSub,
                 onChoose: () => setState(() => _startScreenImage = null)),
             ),
             const Divider(height: 1, color: AppColors.border),
             _buildScreenSettingRow(
               accent: accent, icon: Icons.hourglass_empty_rounded,
-              title: 'Intermission', subtitle: 'Shown while guests wait',
+              title: l10n.orgDashIntermission, subtitle: l10n.orgDashIntermissionSub,
               imagePath: _holdScreenImage,
               onChoose: () => _showScreenSheet(accent: accent,
-                title: 'Intermission', subtitle: 'Shown while guests wait',
+                title: l10n.orgDashIntermission, subtitle: l10n.orgDashIntermissionSub,
                 onChoose: () => setState(() => _holdScreenImage = null)),
             ),
             const Divider(height: 1, color: AppColors.border),
             _buildScreenSettingRow(
               accent: accent, icon: Icons.flag_rounded,
-              title: 'Ending screen', subtitle: 'Shown when the event ends',
+              title: l10n.orgDashEndingScreen, subtitle: l10n.orgDashEndingScreenSub,
               imagePath: _endScreenImage,
               onChoose: () => _showScreenSheet(accent: accent,
-                title: 'Ending screen', subtitle: 'Shown when the event ends',
+                title: l10n.orgDashEndingScreen, subtitle: l10n.orgDashEndingScreenSub,
                 onChoose: () => setState(() => _endScreenImage = null)),
             ),
           ],
@@ -3680,7 +3682,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Choose',
+                  Text(AppLocalizations.of(context).orgDashChoose,
                       style: TextStyle(
                           fontSize: context.sp(12),
                           fontWeight: FontWeight.w600,
@@ -3760,7 +3762,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 onTap: () {
                   // TODO: image_picker integration
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Image import coming soon')),
+                    SnackBar(content: Text(AppLocalizations.of(context).orgDashImageImportSoon)),
                   );
                 },
                 child: Container(
@@ -3778,7 +3780,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                           size: context.dp(16),
                           color: AppColors.textSecondary),
                       SizedBox(width: context.dp(8)),
-                      Text('Choose image',
+                      Text(AppLocalizations.of(context).orgDashChooseImage,
                           style: TextStyle(
                               fontSize: context.sp(13),
                               fontWeight: FontWeight.w600,
@@ -3788,7 +3790,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 ),
               ),
               SizedBox(height: context.dp(6)),
-              Text('Your logo or graphic — branded screen shown to guests',
+              Text(AppLocalizations.of(context).orgDashLogoHint,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: context.sp(11), color: AppColors.textHint)),
@@ -3802,6 +3804,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Status group ───────────────────────────────────────────────────────────
 
   Widget _buildStatusContent(Color accent, GroupState groupState, int guests) {
+    final l10n     = AppLocalizations.of(context);
     final a        = _lastAudio;
     final bpm      = a?.bpm;
     final isActive = _phase != EventPhase.idle;
@@ -3832,9 +3835,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       EventPhase.live                         => ok,
     };
     final phaseLabel = switch (_phase) {
-      EventPhase.idle                         => 'Offline',
-      EventPhase.testing || EventPhase.warmup => 'Starting',
-      EventPhase.live                         => 'Live',
+      EventPhase.idle                         => l10n.orgDashPhaseOffline,
+      EventPhase.testing || EventPhase.warmup => l10n.orgDashStarting,
+      EventPhase.live                         => l10n.orgDashLive,
     };
 
     // ── derived audio values ──────────────────────────────────────────────────
@@ -3922,53 +3925,53 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       children: [
 
         // ── EVENT ─────────────────────────────────────────────────────────────
-        _sectionLabel('EVENT'),
+        _sectionLabel(l10n.orgDashSectionEvent),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            infoRow(Icons.lens_rounded,    'Phase',   phaseLabel, valueColor: phaseColor),
+            infoRow(Icons.lens_rounded,    l10n.orgDashPhase,   phaseLabel, valueColor: phaseColor),
             divider(),
-            infoRow(Icons.people_rounded,  'Guests',  isActive ? '$guests / $_maxGuests' : '–',
+            infoRow(Icons.people_rounded,  l10n.orgDashGuests,  isActive ? '$guests / $_maxGuests' : '–',
                 barValue: isActive && _maxGuests > 0 ? guests / _maxGuests : null,
                 barColor: accent),
             if (isActive) ...[
               divider(),
-              infoRow(Icons.timer_outlined, 'Duration',
+              infoRow(Icons.timer_outlined, l10n.orgDashDuration,
                   duration != null ? fmtDuration(duration) : '–'),
               divider(),
-              infoRow(Icons.auto_awesome_rounded, 'Effect',
+              infoRow(Icons.auto_awesome_rounded, l10n.orgDashEffect,
                   capitalize(_effect.name)),
               divider(),
-              infoRow(Icons.palette_outlined, 'Palette',
+              infoRow(Icons.palette_outlined, l10n.orgDashPalette,
                   capitalize(_palette.name)),
             ],
           ],
         )),
 
         // ── AUDIO ─────────────────────────────────────────────────────────────
-        _sectionLabel('AUDIO'),
+        _sectionLabel(l10n.orgDashSectionAudio),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             infoRow(Icons.graphic_eq_rounded, 'BPM',
                 bpm != null && bpm > 0 ? '${bpm.round()}' : '–'),
             divider(),
-            infoRow(Icons.bolt_rounded, 'Energy',
+            infoRow(Icons.bolt_rounded, l10n.orgDashEnergy,
                 isActive && energy > 0 ? '${(energy * 100).round()} %' : '–',
                 valueColor: energyColor(),
                 barValue:   isActive ? energy : null,
                 barColor:   energyColor()),
             divider(),
-            infoRow(Icons.track_changes_rounded, 'BPM confidence',
+            infoRow(Icons.track_changes_rounded, l10n.orgDashBpmConfidence,
                 isActive && conf > 0 ? '${(conf * 100).round()} %' : '–',
                 valueColor: confColor(),
                 barValue:   isActive ? conf : null,
                 barColor:   confColor()),
             divider(),
-            infoRow(Icons.wb_sunny_outlined, 'Brightness',
+            infoRow(Icons.wb_sunny_outlined, l10n.orgDashBrightness,
                 isActive && bright > 0 ? '${(bright * 100).round()} %' : '–'),
             divider(),
-            infoRow(Icons.timeline_rounded, 'IOI buffer',
+            infoRow(Icons.timeline_rounded, l10n.orgDashIoiBuffer,
                 isActive ? '$ioi / 24' : '–',
                 barValue: isActive ? ioi / 24 : null,
                 barColor: ioi >= 12 ? ok : ioi >= 6 ? warn : bad),
@@ -3976,13 +3979,13 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         )),
 
         // ── SIGNAL ────────────────────────────────────────────────────────────
-        _sectionLabel('SIGNAL'),
+        _sectionLabel(l10n.orgDashSectionSignal),
         _settingsGroup(Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // Transport technology
-            infoRow(Icons.wifi_rounded, 'Transport', () {
-              if (_envResult == null) return 'Not checked';
+            infoRow(Icons.wifi_rounded, l10n.orgDashTransport, () {
+              if (_envResult == null) return l10n.orgDashNotChecked;
               if (_envResult!.nanAvailable && _envResult!.wifiOk) {
                 return 'Wi-Fi Aware + WiFi';
               }
@@ -3995,15 +3998,15 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                     : _envResult!.canStart ? ok : bad),
             if (isActive) ...[
               divider(),
-              infoRow(Icons.send_rounded, 'Sync age',
+              infoRow(Icons.send_rounded, l10n.orgDashSyncAge,
                   fmtAge(syncAgeMs),
                   valueColor: ageColor(syncAgeMs, 100, 300)),
               divider(),
-              infoRow(Icons.mic_none_rounded, 'Audio lag',
+              infoRow(Icons.mic_none_rounded, l10n.orgDashAudioLag,
                   fmtAge(audioAgeMs),
                   valueColor: ageColor(audioAgeMs, 80, 200)),
               divider(),
-              infoRow(Icons.speed_rounded, 'Latency',
+              infoRow(Icons.speed_rounded, l10n.orgDashLatency,
                   '${groupState.latencyMs.round()} ms',
                   valueColor: ageColor(
                       groupState.latencyMs.round(), 50, 150)),
@@ -4026,7 +4029,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                           size: context.dp(16), color: accent),
                       SizedBox(width: context.dp(10)),
                       Expanded(
-                        child: Text('Run signal check',
+                        child: Text(l10n.orgDashRunSignalCheck,
                             style: TextStyle(
                               fontSize:   context.sp(13),
                               fontWeight: FontWeight.w600,
@@ -4045,11 +4048,11 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         )),
 
         // ── DISPLAY ───────────────────────────────────────────────────────────
-        _sectionLabel('DISPLAY'),
+        _sectionLabel(l10n.orgDashSectionDisplay),
         _settingsGroup(_ToggleRow(
           icon:     Icons.bar_chart_rounded,
-          title:    'Live stats bar',
-          subtitle: 'Show BPM, sync & audio metrics above preview',
+          title:    l10n.orgDashLiveStatsBar,
+          subtitle: l10n.orgDashLiveStatsBarSub,
           value:    _showLiveStats,
           onChanged: (v) { setState(() => _showLiveStats = v); _saveControlsSettings(); },
           accent:   accent,
@@ -4061,17 +4064,18 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Show group ─────────────────────────────────────────────────────────────
 
   Widget _buildShowContent(Color accent) {
+    final l10n = AppLocalizations.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('PRESETS'),
+        _sectionLabel(l10n.orgDashSectionPresets),
         if (_presets.isEmpty)
           Padding(
             padding: EdgeInsets.symmetric(
                 horizontal: context.dp(4), vertical: context.dp(8)),
             child: Text(
-              'No presets yet — tap New to save the current look.',
+              l10n.orgDashNoPresets,
               style: TextStyle(
                   fontSize: context.sp(12),
                   color:    AppColors.textSecondary),
@@ -4104,6 +4108,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Bottom bar ─────────────────────────────────────────────────────────────
 
   Widget _buildIdleBar(Color accent) {
+    final l10n = AppLocalizations.of(context);
     final cd = _scheduledCountdown;
     final hasSchedule = _startMode == 1 && _scheduledTime != null;
 
@@ -4138,7 +4143,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                       size: context.dp(14), color: accent),
                   SizedBox(width: context.dp(6)),
                   Text(
-                    'Starts in ${fmtCd(cd)}',
+                    l10n.orgDashStartsIn(fmtCd(cd)),
                     style: TextStyle(
                       fontSize:   context.sp(13),
                       fontWeight: FontWeight.w600,
@@ -4179,7 +4184,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                         : Icons.rocket_launch_rounded,
                     size: context.dp(18),
                   ),
-                  label: Text(hasSchedule ? 'Schedule event' : 'Start event'),
+                  label: Text(hasSchedule
+                      ? l10n.orgDashScheduleEvent
+                      : l10n.orgDashStartEvent),
                   style: FilledButton.styleFrom(backgroundColor: accent),
                 ),
               ),
@@ -4210,7 +4217,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
               child: OutlinedButton.icon(
                 onPressed: _showStopEventDialog,
                 icon:  Icon(Icons.stop_rounded, size: context.dp(17)),
-                label: const Text('Stop event'),
+                label: Text(AppLocalizations.of(context).orgDashStopEvent),
                 style: OutlinedButton.styleFrom(
                   side: const BorderSide(color: Color(0xFFC23B3B)),
                   foregroundColor: const Color(0xFFC23B3B),
@@ -4226,7 +4233,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
                 child: FilledButton.icon(
                   onPressed: _startVisualization,
                   icon:  Icon(Icons.play_circle_rounded, size: context.dp(20)),
-                  label: const Text('Start show'),
+                  label: Text(AppLocalizations.of(context).orgDashStartShow),
                   style: FilledButton.styleFrom(backgroundColor: accent),
                 ),
               ),
@@ -4242,7 +4249,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
           child: OutlinedButton.icon(
             onPressed: _showStopVizDialog,
             icon:  Icon(Icons.stop_circle_rounded, size: context.dp(20)),
-            label: const Text('Stop show'),
+            label: Text(AppLocalizations.of(context).orgDashStopShow),
             style: OutlinedButton.styleFrom(
               side: const BorderSide(color: Color(0xFFDDD8D0)),
               foregroundColor: AppColors.textSecondary,
@@ -4329,14 +4336,15 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n      = AppLocalizations.of(context);
     final accent    = widget.accent;
     final bottomPad = MediaQuery.of(context).padding.bottom;
     final isEditing = widget.initial != null;
 
     final types = [
-      (AudienceInteractionType.raffle,  'Raffle',  Icons.casino_outlined),
-      (AudienceInteractionType.message, 'Message', Icons.chat_bubble_outline_rounded),
-      (AudienceInteractionType.poll,    'Poll',    Icons.poll_outlined),
+      (AudienceInteractionType.raffle,  l10n.orgDashTypeRaffle,  Icons.casino_outlined),
+      (AudienceInteractionType.message, l10n.orgDashTypeMessage, Icons.chat_bubble_outline_rounded),
+      (AudienceInteractionType.poll,    l10n.orgDashTypePoll,    Icons.poll_outlined),
     ];
 
     Widget field(String hint, TextEditingController ctrl,
@@ -4395,7 +4403,9 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
                 ),
               ),
               SizedBox(height: context.dp(14)),
-              Text(isEditing ? 'Edit interaction' : 'New interaction',
+              Text(isEditing
+                      ? l10n.orgDashEditInteraction
+                      : l10n.orgDashNewInteraction,
                   style: TextStyle(
                     fontSize:   context.sp(17),
                     fontWeight: FontWeight.w700,
@@ -4461,13 +4471,13 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
 
               // ── Raffle fields ────────────────────────────────────────────
               if (_type == AudienceInteractionType.raffle) ...[
-                Text('Name',
+                Text(l10n.orgDashName,
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
-                field('Raffle name', _titleCtrl),
+                field(l10n.orgDashRaffleName, _titleCtrl),
                 SizedBox(height: context.dp(14)),
-                Text('How many winners',
+                Text(l10n.orgDashHowManyWinners,
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(8)),
@@ -4524,24 +4534,24 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
 
               // ── Message fields ───────────────────────────────────────────
               if (_type == AudienceInteractionType.message) ...[
-                Text('Message',
+                Text(l10n.orgDashTypeMessage,
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
-                field('Write your message here',
+                field(l10n.orgDashWriteMessage,
                     _bodyCtrl, maxLines: 4,
                     action: TextInputAction.newline),
               ],
 
               // ── Poll fields ──────────────────────────────────────────────
               if (_type == AudienceInteractionType.poll) ...[
-                Text('Question',
+                Text(l10n.orgDashQuestion,
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
-                field('Poll question', _titleCtrl),
+                field(l10n.orgDashPollQuestion, _titleCtrl),
                 SizedBox(height: context.dp(12)),
-                Text('Answers',
+                Text(l10n.orgDashAnswers,
                     style: TextStyle(fontSize: context.sp(12),
                         color: AppColors.textSecondary)),
                 SizedBox(height: context.dp(6)),
@@ -4551,7 +4561,7 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
                     children: [
                       Expanded(
                         child: field(
-                          'Option ${i + 1}',
+                          l10n.orgDashOptionN(i + 1),
                           _optionCtrls[i],
                           action: i < _optionCtrls.length - 1
                               ? TextInputAction.next
@@ -4582,7 +4592,7 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
                         Icon(Icons.add_circle_outline_rounded,
                             size: context.dp(16), color: accent),
                         SizedBox(width: context.dp(6)),
-                        Text('Add option',
+                        Text(l10n.orgDashAddOption,
                             style: TextStyle(
                               fontSize:   context.sp(13),
                               fontWeight: FontWeight.w600,
@@ -4602,7 +4612,7 @@ class _InteractionEditSheetState extends State<_InteractionEditSheet> {
                 child: FilledButton(
                   onPressed: _canSend ? () => widget.onSave(_build()) : null,
                   style: FilledButton.styleFrom(backgroundColor: accent),
-                  child: const Text('Save'),
+                  child: Text(l10n.orgDashSave),
                 ),
               ),
             ],
@@ -4651,6 +4661,7 @@ class _InteractionSendSheetState extends State<_InteractionSendSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n    = AppLocalizations.of(context);
     final item    = widget.item;
     final accent  = widget.accent;
     final bottom  = MediaQuery.of(context).padding.bottom;
@@ -4686,7 +4697,7 @@ class _InteractionSendSheetState extends State<_InteractionSendSheet> {
               Expanded(
                 child: Text(
                   item.type == AudienceInteractionType.message
-                      ? (item.body.isEmpty ? 'Message' : item.body)
+                      ? (item.body.isEmpty ? l10n.orgDashTypeMessage : item.body)
                       : (item.title.isEmpty ? item.type.name : item.title),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

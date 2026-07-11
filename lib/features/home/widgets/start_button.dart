@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../../common/app_colors.dart';
 import '../../../common/responsive.dart';
 
@@ -20,9 +20,10 @@ class _StartButtonState extends State<StartButton> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Semantics(
       button: true,
-      label: 'Start Light Show',
+      label: l10n.homeStartTitle,
       child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _scale = 0.97),
@@ -36,13 +37,6 @@ class _StartButtonState extends State<StartButton> {
           decoration: BoxDecoration(
             color: AppColors.brand,
             borderRadius: BorderRadius.circular(context.dp(16)),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.brand.withValues(alpha: 0.2),
-                blurRadius: context.dp(24),
-                offset: const Offset(0, 12),
-              ),
-            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -80,17 +74,17 @@ class _StartButtonState extends State<StartButton> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Start Light Show',
-                          style: GoogleFonts.roboto(
+                          l10n.homeStartTitle,
+                          style: TextStyle(fontFamily: 'Roboto',
                             color: Colors.white,
                             fontSize: context.sp(20),
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        SizedBox(height: context.dp(6)),
+                        SizedBox(height: context.dp(2)),
                         Text(
-                          'Turn music into color',
-                          style: GoogleFonts.roboto(
+                          l10n.homeStartSubtitle,
+                          style: TextStyle(fontFamily: 'Roboto',
                             color: Colors.white,
                             fontSize: context.sp(13),
                           ),

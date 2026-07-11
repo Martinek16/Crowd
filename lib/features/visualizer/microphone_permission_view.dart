@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/app_localizations.dart';
 import '../../common/responsive.dart';
 import '../../core/permissions_service.dart';
 
@@ -10,6 +11,7 @@ class MicrophonePermissionView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Container(
       color: Colors.black,
       child: SafeArea(
@@ -19,7 +21,7 @@ class MicrophonePermissionView extends StatelessWidget {
             Icon(Icons.mic_off_rounded, size: context.dp(48), color: Colors.white38),
             SizedBox(height: context.dp(20)),
             Text(
-              'Microphone access needed',
+              l10n.micAccessNeeded,
               style: TextStyle(
                 color: Colors.white,
                 fontSize: context.sp(18),
@@ -39,14 +41,14 @@ class MicrophonePermissionView extends StatelessWidget {
                   vertical: context.dp(14),
                 ),
               ),
-              child: const Text('Allow microphone'),
+              child: Text(l10n.micAllow),
             ),
             SizedBox(height: context.dp(16)),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text(
-                'Back',
-                style: TextStyle(color: Colors.white38),
+              child: Text(
+                l10n.actionGoBack,
+                style: const TextStyle(color: Colors.white38),
               ),
             ),
           ],

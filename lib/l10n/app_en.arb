@@ -1,0 +1,707 @@
+{
+  "@@locale": "en",
+  "homeTaglinePrefix": "Turn your phone into a ",
+  "@homeTaglinePrefix": {
+    "description": "Home tagline, plain part before the highlighted words"
+  },
+  "homeTaglineHighlight": "light show",
+  "@homeTaglineHighlight": {
+    "description": "Home tagline, highlighted/colored part"
+  },
+  "homeWorksOffline": "WORKS OFFLINE",
+  "homeNoLogin": "NO LOGIN",
+  "privacyPolicy": "Privacy Policy",
+  "settingsAndPrivacy": "Options",
+  "@settingsAndPrivacy": {
+    "description": "Home bottom link + settings sheet title"
+  },
+  "joinGroupTitle": "Join Group",
+  "joinGroupSubtitle": "Sync to a friend's show",
+  "homeStartTitle": "Start the Show",
+  "@homeStartTitle": {
+    "description": "Home main CTA button title"
+  },
+  "homeStartSubtitle": "Turn music into color",
+  "@homeStartSubtitle": {
+    "description": "Home main CTA button subtitle"
+  },
+  "usernameChooseTitle": "Choose a username",
+  "usernameChooseSubtitle": "Use the same username on any device to access your events.",
+  "usernameErrMin": "Min 3 characters",
+  "usernameErrMax": "Max 20 characters",
+  "usernameErrChars": "Letters, numbers and _ only",
+  "usernameErrNotFound": "Username not found. Contact support to get access.",
+  "actionContinue": "Continue",
+  "betaTitle": "Join the Beta Programme",
+  "betaBody": "Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.",
+  "betaInfoDevice": "Device model and OS version",
+  "betaInfoNetwork": "Network type (Wi-Fi / NAN / BLE)",
+  "betaInfoPerformance": "App performance and sync quality",
+  "betaInfoNoPersonal": "No contacts, personal identifiers, or usage history",
+  "betaJoin": "Join Beta",
+  "betaSkip": "Skip for now",
+  "actionCancel": "Cancel",
+  "actionApply": "Apply",
+  "actionDone": "Done",
+  "actionExit": "Exit",
+  "actionGotIt": "Got it",
+  "actionTryAgain": "Try Again",
+  "actionStartShow": "Start Light Show",
+  "actionReconnect": "Reconnect",
+  "actionConnect": "Connect",
+  "actionSkip": "Skip",
+  "actionSend": "Send",
+  "actionGoBack": "Go back",
+  "actionDismiss": "Dismiss",
+  "micAccessNeeded": "Microphone access needed",
+  "micAllow": "Allow microphone",
+  "orgMyEvents": "My Events",
+  "orgNew": "New",
+  "orgNoEventsTitle": "No events yet",
+  "orgNoEventsBody": "Create your first event and take control of your light show.",
+  "orgCreateEvent": "Create event",
+  "orgNewEvent": "New event",
+  "orgRenameEvent": "Rename event",
+  "orgEnterEventName": "Enter an event name",
+  "orgEditEvent": "Edit event",
+  "orgEditEventDesc": "Change name or icon",
+  "orgDeleteEvent": "Delete event",
+  "orgDeleteEventDesc": "Permanently removes the event and all its data",
+  "orgDeleteConfirm": "Delete \"{name}\"?",
+  "@orgDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "orgDelete": "Delete",
+  "orgSave": "Save",
+  "orgLoadFailed": "Failed to load events.",
+  "orgCreateFailed": "Failed to create event. Check your internet connection.",
+  "orgSaveFailed": "Failed to save changes. Check your connection.",
+  "orgDeleteFailed": "Failed to delete event.",
+  "orgNeverOpened": "Never opened",
+  "orgToday": "Today",
+  "orgYesterday": "Yesterday",
+  "orgDaysAgo": "{n}d ago",
+  "@orgDaysAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "orgWeeksAgo": "{n}w ago",
+  "@orgWeeksAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "orgMonthsAgo": "{n}mo ago",
+  "@orgMonthsAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "commonLive": "LIVE",
+  "commonDemo": "DEMO",
+  "orgDashStopBeforeReset": "Stop the event before resetting the join code.",
+  "orgDashResetTitle": "Reset join code?",
+  "orgDashResetBody": "This generates a new 6-character code and QR.\n\nGuests with the old code or QR will no longer be able to join.",
+  "orgDashResetConfirm": "Reset code",
+  "orgDashResetFailed": "Failed to reset code. Check your connection.",
+  "orgDashSaveNameFailed": "Failed to save name. Check your connection.",
+  "orgDashMaxPinned": "Maximum 8 pinned presets. Unpin one first.",
+  "orgDashPresetRemoved": "This preset will be removed.",
+  "orgDashStopShowTitle": "Stop show?",
+  "orgDashStopShowBody": "The light show will pause for all {guests} connected guests. They stay connected.",
+  "@orgDashStopShowBody": {
+    "placeholders": {
+      "guests": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashStopShowHold": "Hold to stop show",
+  "orgDashKeepRunning": "Keep running",
+  "orgDashLeaveTitle": "Leave dashboard?",
+  "orgDashLeaveBody": "You will need to restart the event from the beginning.",
+  "orgDashLeaveHold": "Hold to exit",
+  "orgDashStay": "Stay",
+  "orgDashStopEventTitle": "Stop event?",
+  "orgDashStopEventBodyActive": "This will disconnect all {guests} guests immediately.",
+  "@orgDashStopEventBodyActive": {
+    "placeholders": {
+      "guests": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashStopEventBodyIdle": "This will end the event and close the lobby.",
+  "orgDashStopEventHold": "Hold to stop event",
+  "orgDashSettings": "SETTINGS",
+  "orgDashShowSettings": "Show settings",
+  "orgDashPhaseOffline": "Offline",
+  "orgDashOnline": "Online · {guests}",
+  "@orgDashOnline": {
+    "placeholders": {
+      "guests": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashTabEvent": "Event",
+  "orgDashTabShow": "Show",
+  "orgDashTabFlow": "Flow",
+  "orgDashTabControls": "Controls",
+  "orgDashTabAudience": "Audience",
+  "orgDashTabAccess": "Access",
+  "orgDashTabStatus": "Status",
+  "orgDashSettingsTitle": "Settings",
+  "orgDashStartingScreen": "Starting screen",
+  "orgDashEndingScreen": "Ending screen",
+  "orgDashIntermission": "Intermission",
+  "orgDashStarting": "Starting",
+  "orgDashEndShort": "End",
+  "orgDashBlackoutActive": "Blackout active — tap to restore",
+  "orgDashBlackout": "Blackout",
+  "orgDashBarPresets": "Presets",
+  "orgDashBarInteractions": "Interactions",
+  "orgDashBarBeat": "Beat",
+  "orgDashMessageFallback": "Message",
+  "orgDashMicRequired": "Microphone permission required",
+  "orgDashWaitingToJoin": "Waiting to join ({count})",
+  "@orgDashWaitingToJoin": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashGuest": "Guest",
+  "orgDashDeny": "Deny",
+  "orgDashAllow": "Allow",
+  "orgDashTabEventSub": "Name, icon & general info",
+  "orgDashTabShowSub": "Saved light effect presets",
+  "orgDashTabFlowSub": "Event timing & screens",
+  "orgDashTabControlsSub": "Show mode & audience interactions",
+  "orgDashTabAudienceSub": "Guest permissions & warnings",
+  "orgDashTabAccessSub": "Visibility & entry rules",
+  "orgDashTabStatusSub": "Live event diagnostics",
+  "orgDashSaveName": "Save name",
+  "orgDashSectionDescription": "DESCRIPTION",
+  "orgDashDescriptionHint": "Short tagline shown to guests when they join",
+  "orgDashSaveDescription": "Save description",
+  "orgDashSectionInfo": "INFO",
+  "orgDashCodeCopied": "Code copied to clipboard",
+  "orgDashJoinCode": "Join code",
+  "orgDashTapToCopy": "Tap to copy",
+  "orgDashResetJoinCode": "Reset join code",
+  "orgDashGeneratesNewCode": "Generates a new code and QR",
+  "orgDashSectionVisibility": "VISIBILITY",
+  "orgDashPublicEvent": "Public event",
+  "orgDashPublicEventSub": "Visible in public event list",
+  "orgDashSectionEntry": "ENTRY",
+  "orgDashLockEvent": "Lock event",
+  "orgDashLockEventSub": "Require PIN to join",
+  "orgDashQrOnly": "QR code only",
+  "orgDashQrOnlySub": "Disable text-code join — QR scan required",
+  "orgDashSectionRules": "RULES",
+  "orgDashAllowRejoin": "Allow re-join",
+  "orgDashAllowRejoinSub": "Guests can rejoin after leaving",
+  "orgDashAutoKick": "Auto-kick idle",
+  "orgDashAutoKickSub": "Remove guests inactive for {minutes} min",
+  "@orgDashAutoKickSub": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashIdleTimeout": "Idle timeout",
+  "orgDashIdleTimeoutSub": "Minutes before an inactive guest is removed",
+  "orgDashSectionJoining": "JOINING",
+  "orgDashApproveGuests": "Approve guests",
+  "orgDashApproveGuestsSub": "Manually confirm every join request before they enter",
+  "orgDashLateJoin": "Late join",
+  "orgDashLateJoinSub": "Allow guests to join after the show has started",
+  "orgDashSectionPermissions": "PERMISSIONS",
+  "orgDashGuestReactions": "Guest reactions",
+  "orgDashGuestReactionsSub": "Guests can send emoji reactions visible to the host",
+  "orgDashGuestEffects": "Guest effects",
+  "orgDashGuestEffectsSub": "Guests can choose their own light effect",
+  "orgDashSectionCapacity": "CAPACITY",
+  "orgDashMaxGuests": "Max guests",
+  "orgDashMaxGuestsRecommended": "Recommended for current network: {n}",
+  "@orgDashMaxGuestsRecommended": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashMaxGuestsSub": "Limit how many guests can join",
+  "orgDashSuggest": "Suggest {n}",
+  "@orgDashSuggest": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashCapacityWarning": "Capacity warning",
+  "orgDashCapacityWarningSub": "Notify when the room is getting full",
+  "orgDashSectionSafety": "SAFETY",
+  "orgDashFlashWarning": "Flash warning",
+  "orgDashFlashWarningSub": "Show photosensitivity notice to guests on join",
+  "orgDashLive": "Live",
+  "orgDashEdit": "Edit",
+  "orgDashSectionMode": "MODE",
+  "orgDashManualBeat": "Manual beat",
+  "orgDashManualBeatSub": "Tap screen to trigger beats",
+  "orgDashManualBeatTitle": "Manual beat mode",
+  "orgDashManualBeatBody": "In manual mode, the phone stops listening to music. Effects change only when you tap the Beat button on the dashboard.\n\nUse this for full manual control over the light show.",
+  "orgDashEnable": "Enable",
+  "orgDashOpenBeatPad": "Open Beat Pad",
+  "orgDashAutomaticBeat": "Automatic – beat detected from mic",
+  "orgDashStrobeMode": "Strobe mode",
+  "orgDashStrobeModeSub": "Flash at fixed rate — ignores music",
+  "orgDashStrobeBody": "Strobe flashes at a fixed rate. This can trigger photosensitive epilepsy.\n\nOnly use if guests have been warned.",
+  "orgDashEnableStrobe": "Enable strobe",
+  "orgDashStrobeRate": "Strobe rate",
+  "orgDashSectionInteractions": "INTERACTIONS",
+  "orgDashSectionStart": "START",
+  "orgDashScheduledStart": "Scheduled start",
+  "orgDashStartsImmediately": "Starts immediately on tap",
+  "orgDashStartsScheduled": "Starts at scheduled time",
+  "orgDashScheduled": "Scheduled",
+  "orgDashKeepAppOpen": "Keep app open · Be at the venue",
+  "orgDashSectionScreens": "SCREENS",
+  "orgDashStartingScreenSub": "Shown when the show begins",
+  "orgDashIntermissionSub": "Shown while guests wait",
+  "orgDashEndingScreenSub": "Shown when the event ends",
+  "orgDashChoose": "Choose",
+  "orgDashImageImportSoon": "Image import coming soon",
+  "orgDashChooseImage": "Choose image",
+  "orgDashLogoHint": "Your logo or graphic — branded screen shown to guests",
+  "orgDashSectionEvent": "EVENT",
+  "orgDashPhase": "Phase",
+  "orgDashGuests": "Guests",
+  "orgDashDuration": "Duration",
+  "orgDashEffect": "Effect",
+  "orgDashPalette": "Palette",
+  "orgDashSectionAudio": "AUDIO",
+  "orgDashEnergy": "Energy",
+  "orgDashBpmConfidence": "BPM confidence",
+  "orgDashBrightness": "Brightness",
+  "orgDashIoiBuffer": "IOI buffer",
+  "orgDashSectionSignal": "SIGNAL",
+  "orgDashTransport": "Transport",
+  "orgDashNotChecked": "Not checked",
+  "orgDashSyncAge": "Sync age",
+  "orgDashAudioLag": "Audio lag",
+  "orgDashLatency": "Latency",
+  "orgDashRunSignalCheck": "Run signal check",
+  "orgDashSectionDisplay": "DISPLAY",
+  "orgDashLiveStatsBar": "Live stats bar",
+  "orgDashLiveStatsBarSub": "Show BPM, sync & audio metrics above preview",
+  "orgDashSectionPresets": "PRESETS",
+  "orgDashNoPresets": "No presets yet — tap New to save the current look.",
+  "orgDashStartsIn": "Starts in {time}",
+  "@orgDashStartsIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "orgDashScheduleEvent": "Schedule event",
+  "orgDashStartEvent": "Start event",
+  "orgDashStopEvent": "Stop event",
+  "orgDashStartShow": "Start show",
+  "orgDashStopShow": "Stop show",
+  "orgDashNew": "New",
+  "orgDashSave": "Save",
+  "orgDashTypeMessage": "Message",
+  "orgDashStrobeRateSub": "{hz} flashes per second",
+  "@orgDashStrobeRateSub": {
+    "placeholders": {
+      "hz": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashTypeRaffle": "Raffle",
+  "orgDashTypePoll": "Poll",
+  "orgDashEditInteraction": "Edit interaction",
+  "orgDashNewInteraction": "New interaction",
+  "orgDashName": "Name",
+  "orgDashRaffleName": "Raffle name",
+  "orgDashHowManyWinners": "How many winners",
+  "orgDashWriteMessage": "Write your message here",
+  "orgDashQuestion": "Question",
+  "orgDashPollQuestion": "Poll question",
+  "orgDashAnswers": "Answers",
+  "orgDashOptionN": "Option {n}",
+  "@orgDashOptionN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashAddOption": "Add option",
+  "orgDashNoGuestsConnected": "No guests connected",
+  "orgDashReroll": "Re-roll",
+  "orgDashPickWinner": "Pick winner",
+  "orgDashSendToGuests": "Send to guests",
+  "orgDashResendPoll": "Re-send poll",
+  "orgDashSendPoll": "Send poll",
+  "orgDashStartingSoon": "Starting soon",
+  "orgDashApplyNow": "Apply now",
+  "orgDashTapBeat": "TAP BEAT",
+  "orgDashInviteGuests": "Invite guests",
+  "orgDashInviteGuestsBody": "Ask guests to scan the QR code in the Crowd app.",
+  "orgDashChoose2Colors": "Choose 2 colors",
+  "orgDashColorPickHint": "Tap a slot, then pick a color from the scale below.",
+  "orgDashColorN": "Color {n}",
+  "@orgDashColorN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "orgDashNoNetwork": "No network available – cannot start event",
+  "orgDashReadyCapacity": "Ready · up to ~{devices} devices · {transport}",
+  "@orgDashReadyCapacity": {
+    "placeholders": {
+      "devices": {
+        "type": "int"
+      },
+      "transport": {
+        "type": "String"
+      }
+    }
+  },
+  "orgDashEnvCheck": "Environment check",
+  "orgDashEnvCheckBody": "Checking if your device is ready to host",
+  "orgDashCannotStart": "Cannot start",
+  "orgDashEffectBasic": "Basic",
+  "orgDashEffectPulse": "Pulse",
+  "orgDashEffectFlow": "Flow",
+  "orgDashEffectFlash": "Flash",
+  "orgDashEditPreset": "Edit preset",
+  "orgDashNewPreset": "New preset",
+  "orgDashSaveChanges": "Save changes",
+  "orgDashSavePreset": "Save preset",
+  "orgDashBeatPad": "Beat Pad",
+  "orgDashBeat": "BEAT",
+  "orgDashBeatPadHint": "Tap to send a beat pulse to all guests",
+  "startupUpdateTitle": "Update required",
+  "startupUpdateBody": "Please update Crowd to the latest version to continue.",
+  "startupUpdateAction": "I updated, continue",
+  "onboardingSlide1Title": "Sound,\nseen.",
+  "onboardingSlide1Tagline": "Music, turned to light.",
+  "onboardingSlide2Title": "Feels\nthe beat.",
+  "onboardingSlide2Tagline": "Live. On-device.",
+  "onboardingSlide3Title": "Ready.",
+  "onboardingSlide3Tagline": "We listen. Nothing leaves your phone.",
+  "onboardingPhotoAck": "Bright flashing lights. I’m okay with that.",
+  "onboardingGrantMic": "Grant mic access",
+  "privacyResetTitle": "Reset audio learning?",
+  "privacyResetBody": "Crowd quietly learns how your phone's mic hears music, so the lights follow the beat better the more you use it. Reset this if the lights ever feel off — it clears what was learned and starts fresh from your next session.",
+  "privacyResetConfirm": "Reset",
+  "privacyResetDone": "Audio learning reset to defaults.",
+  "privacyHardwareHeader": "Permissions & Hardware Use",
+  "privacyMicTitle": "Microphone",
+  "privacyMicBody": "Analyses music in real time to drive the light show. Everything stays on your device — audio is never recorded, saved, or sent anywhere.",
+  "privacyCameraTitle": "Camera",
+  "privacyCameraBody": "Only used to scan QR codes when joining a group. No photos or video are stored or transmitted.",
+  "privacyFlashTitle": "Flashlight",
+  "privacyFlashBody": "Activated for visual flash effects while a show is running. No data is accessed.",
+  "privacyNearbyTitle": "Nearby Devices & Location",
+  "privacyNearbyBody": "Used to discover and connect directly to nearby phones in Group Mode via Wi-Fi Aware and Bluetooth — no internet or router required. On some Android versions, location permission is required for Bluetooth/Wi-Fi scanning. Your actual location is never accessed or stored.",
+  "privacyLocalNetTitle": "Local Network",
+  "privacyLocalNetBody": "Group Mode sends beat-sync packets (tempo, frequency data) directly between phones on the local network. No personal data is included. Traffic never reaches the internet.",
+  "privacyDataHeader": "Data & Analytics",
+  "privacyStorageTitle": "Local Storage",
+  "privacyStorageBody": "Only your app preferences (palette, effect style) are saved on your device. Nothing is uploaded to a server.",
+  "privacyAnalyticsTitle": "Anonymous Analytics (optional)",
+  "privacyAnalyticsBody": "If you opt in below, anonymous crash reports and usage events are sent to help improve the app. No personal data, audio, or device identifiers are included. Processed by PostHog (GDPR-compliant). Opt out any time.",
+  "privacyNoAdsTitle": "No Ads, No Data Selling",
+  "privacyNoAdsBody": "Crowd contains no ads and never sells or shares data with third parties.",
+  "privacyRightsHeader": "Your Rights",
+  "privacyChildrenTitle": "Children's Privacy",
+  "privacyChildrenBody": "No personal data is collected from any user, making the app safe for all ages. We do not knowingly target children under 13.",
+  "privacyDeletionTitle": "Data Deletion",
+  "privacyDeletionBody": "Uninstalling the app removes all local preferences. If you opted into analytics, email us to request deletion of any associated records.",
+  "privacyChoicesTitle": "Your choices",
+  "privacyChoicesPart1": "You can revoke any permission at any time in your ",
+  "privacyChoicesLink": "device settings",
+  "privacyChoicesPart2": ". The app works in solo mode without microphone access.",
+  "privacyContactTitle": "Contact",
+  "privacyContactBody": "Questions about this policy? Use the feedback button below or visit crowdapp.live.",
+  "privacyMoreAt": "More at ",
+  "privacyHelpTitle": "Help improve Crowd",
+  "privacyHelpBody": "Turn this on to help make Crowd better for everyone. It shares only anonymous crash and usage reports — never your audio, name, or anything personal. You're in control: switch it off anytime.",
+  "privacyFeedbackButton": "Report a bug or send feedback",
+  "privacyResetAudioButton": "Reset audio learning",
+  "audioLearningTitle": "Audio learning",
+  "audioLearningIntro": "Crowd builds a small, private tuning profile for this exact phone so the lights lock onto the beat more tightly the more you use it.",
+  "audioLearningStatusActive": "Learning is active",
+  "audioLearningStatusFresh": "No tuning learned yet",
+  "audioLearningSessions": "Tuned over {count} sessions on this phone",
+  "@audioLearningSessions": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "audioLearningStatusFreshSub": "It starts learning from your next show.",
+  "audioLearningStatSessionsLabel": "sessions",
+  "audioLearningStatTweaksLabel": "tweaks",
+  "audioLearningStatLastLabel": "last tuned",
+  "audioLearningLastToday": "today",
+  "audioLearningLastYesterday": "1d ago",
+  "audioLearningLastDaysAgo": "{count}d ago",
+  "@audioLearningLastDaysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "audioLearningStatExplain": "Each show nudges a handful of audio settings. More sessions and tweaks mean a tighter, more personal beat lock on this phone.",
+  "audioLearningWhatTitle": "What it is",
+  "audioLearningWhatBody": "Every phone's microphone hears music a little differently. Crowd learns how yours responds and adapts its beat detection to match — so the show feels tighter on your device specifically.",
+  "audioLearningHowTitle": "How it works",
+  "audioLearningHowBody": "After each show, Crowd reviews how well the lights tracked the music and gently nudges its own audio settings. This happens entirely on your phone — no audio is recorded or kept, and nothing is ever uploaded.",
+  "audioLearningWhenTitle": "When to reset",
+  "audioLearningWhenBody": "If the lights ever feel off-beat — for example after using the app in a very different room or with a new sound system — reset the tuning to clear what was learned and start fresh.",
+  "audioLearningResetHeader": "Reset tuning",
+  "audioLearningResetWarn": "This permanently clears the tuning learned on this phone. Your next few shows will re-learn from scratch.",
+  "audioLearningResetCta": "Reset audio learning",
+  "audioLearningResetConfirm": "Yes, reset tuning",
+  "audioLearningCancel": "Cancel",
+  "privacyBetaHeader": "Beta",
+  "privacyBetaTitle": "Crowd is in beta",
+  "privacyBetaBody": "Crowd is in beta — an early version we're still actively building. Some effects or Group Mode connections may not work perfectly yet, and things can change between updates. Turning on \"Help improve Crowd\" shares anonymous crash and usage reports so we can find and fix problems faster and make the app better for everyone. No audio, name, or anything that identifies you is ever collected.",
+  "settingsVersionDate": "June 2026",
+  "settingsSetup": "Setup",
+  "settingsColorPalette": "Color palette",
+  "settingsFlashNote": "Flash uses the device flashlight — colors not applied",
+  "settingsEffectStyle": "Effect style",
+  "settingsStarting": "Starting…",
+  "settingsOnline": "Online",
+  "settingsInviteGuests": "Invite guests",
+  "settingsGroupMode": "Group mode",
+  "settingsHostGroup": "Host a group",
+  "settingsJoinCode": "Join code",
+  "settingsConfigureNameGuest": "Configure name and guest settings",
+  "settingsCustomColors": "Custom colors",
+  "settingsColor1": "Color 1",
+  "settingsColor2": "Color 2",
+  "settingsColorsMustDiffer": "Pick two clearly different colors",
+  "effectBasic": "Basic",
+  "effectPulse": "Pulse",
+  "effectFlow": "Flow",
+  "effectFlash": "Flash",
+  "shareBody": "Join my Crowd light show!",
+  "shareSubject": "Crowd light show",
+  "netWifi": "Wi-Fi",
+  "netWifiBody": "Every phone syncs over your Wi-Fi, so the whole light show stays perfectly in time. Guests can join from anywhere on the same network — no internet required.",
+  "netNanTitle": "No router — direct sync",
+  "netNanBody": "No Wi-Fi router needed — phones link directly to one another. It works anywhere, though range and the number of guests are more limited.",
+  "netOfflineTitle": "No network",
+  "netOfflineBody": "No network was found, so nearby phones can't see this one yet. You can still run a solo light show on this device.",
+  "netHowLabel": "How it works",
+  "netImproveLabel": "Connect more",
+  "netNanImprove": "Put every phone on the same Wi-Fi — even one without internet — to reach the whole room and welcome more guests.",
+  "netOfflineImprove": "Turn on Wi-Fi and join a network so phones can find each other. On Android, you can also host nearby phones with Wi-Fi off.",
+  "capUpTo20": "Up to 20 guests",
+  "capUpTo8": "Up to 8 guests",
+  "capUpToGuests": "Up to {count} guests",
+  "@capUpToGuests": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "capSoloOnly": "Solo only",
+  "groupCapacity": "Capacity",
+  "netConnectingBest": "Connecting to best network…",
+  "netWifiConnected": "Wi-Fi connected",
+  "netNoRouterP2p": "No router — direct sync",
+  "netNoNetworkDetected": "No network detected",
+  "groupMaxGuests": "Max guests",
+  "groupConnected": "{count} connected",
+  "@groupConnected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupLimitJoin": "Limit how many can join",
+  "groupSecurity": "Security",
+  "groupPrivateEvent": "Private event",
+  "groupPrivateDescOn": "Join via QR or code only",
+  "groupPrivateDescOff": "Visible to everyone nearby",
+  "groupLockPin": "Lock with PIN",
+  "groupLockPinDescOn": "Guests need a 4-digit PIN",
+  "groupLockPinDescOff": "Anyone with the code can join",
+  "groupEnterPinError": "Enter a 4-digit PIN",
+  "groupSetup": "Group Setup",
+  "groupEventName": "Event name",
+  "groupInvite": "Invite",
+  "groupShowQr": "Show QR code",
+  "groupShowQrDesc": "Tap to open — scan to join instantly",
+  "groupInviteFriends": "Invite friends",
+  "groupInviteFriendsDesc": "Scan to join · tap to share",
+  "groupModeJoiningSsid": "Joining \"{ssid}\" — tap Join on the system prompt",
+  "@groupModeJoiningSsid": {
+    "placeholders": {
+      "ssid": {
+        "type": "String"
+      }
+    }
+  },
+  "groupModeJoinTitle": "Join Group",
+  "groupModeSearchHint": "Enter group name or code",
+  "groupModeNoWifiSearching": "No Wi-Fi — searching nearby devices directly",
+  "groupModeLiveEvents": "Live events",
+  "groupModeNoMatching": "No matching groups",
+  "groupModeNoGroups": "No groups found",
+  "groupModeTryDifferent": "Try a different name or enter a code",
+  "groupModePullRefresh": "Pull down to refresh or enter a code above",
+  "groupModeHideSearch": "Hide search",
+  "groupModeSearchScan": "Search or scan code",
+  "qrScanTitle": "Scan QR Code",
+  "qrScanHint": "Point at a group QR code",
+  "qrScanChecking": "Checking…",
+  "qrScanNotFound": "This group isn't live — check the code or try again",
+  "qrScanTryAnyway": "Try anyway",
+  "invalidQrTitle": "Invalid QR code",
+  "invalidQrBody": "This code doesn't belong to a Crowd event.\nScan the QR code provided at the event.",
+  "groupCardRecent": "RECENT",
+  "groupCardPrivate": "PRIVATE",
+  "eventNoNetworkBody": "No network — connect to the same Wi-Fi as the host, or keep the phones close for offline mode",
+  "eventErrWrongPin": "Incorrect PIN — try again",
+  "eventErrNotFound": "Group not found — check the code",
+  "eventErrFull": "This group is full",
+  "eventErrLateJoin": "Show already started — late join is disabled",
+  "eventErrQrOnly": "QR code required — scan the code at the venue",
+  "eventErrRejected": "Could not join — tap Connect to try again",
+  "eventHostNotRespondingNearby": "Host not responding — move closer to the host's device",
+  "eventHostNotRespondingWifi": "Host not responding — make sure both phones are on the same Wi-Fi, or keep them close for offline mode",
+  "eventFlashWarning": "This show may include flashing lights. Not suitable for photosensitive epilepsy.",
+  "eventJoiningByCode": "Joining by code",
+  "eventPinRequired": "PIN required",
+  "eventEnterPin": "Enter the 4-digit PIN",
+  "eventOrganizedBadge": "ORGANIZED EVENT",
+  "eventMembersListening": "{count} listening",
+  "@eventMembersListening": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "eventDetailConnection": "Connection",
+  "eventDetailGuests": "Guests",
+  "eventDetailAccess": "Access",
+  "eventConnManualCode": "Manual code",
+  "eventConnUnknown": "Unknown",
+  "eventConnNearbyShort": "Nearby",
+  "eventConnLimitedShort": "Limited",
+  "eventConnTypeOnJoin": "Connection type determined on join",
+  "eventConnTriesWifi": "App tries Wi-Fi first, then nearby",
+  "eventConnUseJoinScreen": "Use the Join screen to auto-discover the room for a smoother connection",
+  "eventConnNearby": "Nearby (Wi-Fi Aware)",
+  "eventConnLimitedCapacity": "Limited capacity",
+  "eventConnDirectDevice": "Direct device-to-device · no router needed",
+  "eventConnRange30": "Range up to ~30 m · same as Wi-Fi",
+  "eventConnBestGroups30": "Best for groups up to ~30 devices",
+  "eventConnJoinSameWifi": "Join the same Wi-Fi network for up to ~100 guests",
+  "eventConnKeepForeground": "Keep app in foreground during the show",
+  "eventConnWifiNetwork": "Wi-Fi network",
+  "eventConnOptimal": "Optimal",
+  "eventConnSameLocalNet": "Same local network as the host",
+  "eventConnSupports100": "Supports up to ~100 guests",
+  "eventConnBestSync": "Best sync quality and range",
+  "eventConnCurrent": "Current",
+  "eventConnBestType": "You're on the best connection type. Keep the app in the foreground during the show.",
+  "eventConnHowToImprove": "How to improve",
+  "visSessionAutoClose": "Session will close automatically in 5 minutes (4 h limit).",
+  "visHostNotFound": "Host not found",
+  "visHostDisconnected": "Host disconnected",
+  "visSwipeToChange": "Swipe to change",
+  "visTapToExit": "Tap 3× to exit",
+  "visBeatSyncQuestion": "How well did the beat sync?",
+  "visBeatSyncHelp": "Helps us improve BPM detection",
+  "visFeedbackHint": "Anything else? (optional)",
+  "visPaused": "Paused",
+  "visUntilShowStarts": "until show starts",
+  "visHostAdjusting": "The host is adjusting settings",
+  "visShowEnded": "Show ended",
+  "visStartingSoon": "Starting soon",
+  "visHostMayHaveLeft": "The host may have left the session.",
+  "visHostOffline": "They went offline or moved out of range.",
+  "visRaffleWinner": "Winner",
+  "visIsWinner": "is the winner!",
+  "betaConfirmEnableTitle": "Help improve Crowd?",
+  "betaConfirmEnableBody": "Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.",
+  "betaConfirmDisableTitle": "Stop sharing?",
+  "betaConfirmDisableBody": "Your phone will no longer send anything. That's completely fine — you can turn it back on whenever you like.",
+  "betaConfirmEnableCta": "Yes, help",
+  "betaConfirmDisableCta": "Turn off",
+  "betaPointHelp": "You're testing an early version — and helping shape it",
+  "@betaPointHelp": {
+    "description": "Beta explainer bullet: what joining beta means (you help improve the app)."
+  },
+  "betaPointData": "Shares only anonymous crash and usage reports",
+  "@betaPointData": {
+    "description": "Beta explainer bullet: what beta stores (anonymous crash and usage data)."
+  },
+  "betaPointPrivate": "Never your audio, name, or anything personal",
+  "@betaPointPrivate": {
+    "description": "Beta explainer bullet: what beta never collects (your audio or identity)."
+  },
+  "audioLearningStatMatchLabel": "beat match",
+  "netWifiImprove": "Keep every phone on the same Wi-Fi and close to the router — that's how the most guests stay perfectly in sync.",
+  "@netWifiImprove": {
+    "description": "Tip shown for the Wi-Fi tier in the connection info sheet"
+  },
+  "netKeepStrongLabel": "Keep it strong",
+  "@netKeepStrongLabel": {
+    "description": "Heading for the connection tip box on the Wi-Fi tier (best conditions)."
+  },
+  "introHostTitle": "You're the host",
+  "@introHostTitle": {
+    "description": "Intro overlay title shown to host on first visualizer launch"
+  },
+  "introGuestTitle": "You're in",
+  "@introGuestTitle": {
+    "description": "Intro overlay title shown to a joining guest on first visualizer launch"
+  },
+  "introSwipeEffect": "Swipe left or right to change the effect",
+  "@introSwipeEffect": {
+    "description": "Intro overlay: host gesture hint for changing effects"
+  },
+  "introTapExit": "Tap the screen 3 times to exit",
+  "@introTapExit": {
+    "description": "Intro overlay: gesture hint for exiting the room"
+  },
+  "introTapToStart": "Tap anywhere to start",
+  "@introTapToStart": {
+    "description": "Intro overlay: dismiss hint at the bottom"
+  }
+}

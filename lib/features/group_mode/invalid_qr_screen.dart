@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/app_colors.dart';
 
 /// Shown when a scanned QR code is not a valid Crowd event code.
@@ -8,6 +9,7 @@ class InvalidQrScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -55,9 +57,9 @@ class InvalidQrScreen extends StatelessWidget {
 
                       const SizedBox(height: 20),
 
-                      const Text(
-                        'Invalid QR code',
-                        style: TextStyle(
+                      Text(
+                        l10n.invalidQrTitle,
+                        style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
@@ -66,10 +68,10 @@ class InvalidQrScreen extends StatelessWidget {
 
                       const SizedBox(height: 10),
 
-                      const Text(
-                        'This code doesn\'t belong to a Crowd event.\nScan the QR code provided at the event.',
+                      Text(
+                        l10n.invalidQrBody,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 14,
                           color: AppColors.textSecondary,
                           height: 1.55,
@@ -92,9 +94,9 @@ class InvalidQrScreen extends StatelessWidget {
                     minimumSize: const Size(0, 52),
                     backgroundColor: colorScheme.primary,
                   ),
-                  child: const Text(
-                    'Go back',
-                    style: TextStyle(
+                  child: Text(
+                    l10n.actionGoBack,
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),

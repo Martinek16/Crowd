@@ -10,6 +10,9 @@ import 'visual_boredom_detector.dart';
 
 export 'visual_boredom_detector.dart' show RotateUrgency;
 export 'pipeline_watchdog.dart' show WatchdogState;
+import 'clarity_estimator.dart';
+import 'device_threshold_normalizer.dart';
+import 'noise_floor_gate.dart';
 import 'pulse_detector.dart';
 import 'venue_calibrator.dart';
 
@@ -157,6 +160,10 @@ class AnalyzedAudio {
   /// Beat position within the current bar, 0-indexed. 0 = downbeat.
   final int beatInBar;
 
+  /// Beats per bar from [BeatClock] (3–8, default 4). Lets consumers compute
+  /// the next beat's bar position for bar-anchored stride/cadence decisions.
+  final int beatsPerBar;
+
   /// `true` on the frame we cross beat 0 of a new bar (downbeat).
   final bool isDownbeat;
 
@@ -197,6 +204,20 @@ class AnalyzedAudio {
   /// the detector's stale-state timers reset.
   final RotateUrgency visualRotateHint;
 
+  /// Continuous clarity of the beat this frame (0..1) from [ClarityEstimator].
+  /// High = loud + tempo-confident. Gates the low-confidence swap behaviour.
+  final double clarity;
+
+  /// Trust in the inherited tempo grid (0..1). High shortly after a lock,
+  /// decays over time. Enables grid-driven swaps through soft passages.
+  final double gridTrust;
+
+  /// Device-normalized OSF trigger this frame (>= absolute floor).
+  final double osfTrigger;
+
+  /// Device-normalized sub-bass trigger this frame (>= absolute floor).
+  final double subBassTrigger;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -226,6 +247,7 @@ class AnalyzedAudio {
     this.onsetThreshold = 0.0,
     this.barIndex = 0,
     this.beatInBar = 0,
+    this.beatsPerBar = 4,
     this.isDownbeat = false,
     this.musicalSection = MusicalSection.steady,
     this.isDropEdge = false,
@@ -233,6 +255,10 @@ class AnalyzedAudio {
     this.pipelineState = WatchdogState.ok,
     this.pluginFrozen = false,
     this.visualRotateHint = RotateUrgency.none,
+    this.clarity = 0.0,
+    this.gridTrust = 0.0,
+    this.osfTrigger = 0.78,
+    this.subBassTrigger = 0.30,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -270,10 +296,19 @@ class AudioAnalyzer {
   final MusicalSectionDetector _sectionDetector = MusicalSectionDetector();
   final PipelineWatchdog _watchdog = PipelineWatchdog();
   final VisualBoredomDetector _boredom = VisualBoredomDetector();
+  final ClarityEstimator _clarity = ClarityEstimator();
+  final DeviceThresholdNormalizer _deviceThresholds = DeviceThresholdNormalizer();
 
   /// Visual rotators must call this whenever they actually swap the visual
   /// so the boredom detector's stale-state timers reset.
   void notifyVisualRotation(int nowMs) => _boredom.notifyRotation(nowMs);
+
+  /// Feed one measured grid-vs-music offset sample (goff, ms — positive =
+  /// grid late vs music) into the BeatClock's closed-loop phase bias.
+  /// Measured at the gated-onset rising edge in SwapEffect; no-op unless
+  /// bc_bias_enabled.
+  void addGridOffsetSample(double offsetMs) =>
+      _beatClock.gridPhaseBias.addSample(offsetMs);
 
   /// Wire a callback that fires each time TransientGuard rejects an off-beat
   /// native PLL event. Lets callers (e.g. BetaTelemetryService) count guard
@@ -347,6 +382,21 @@ class AudioAnalyzer {
   // ── Tunable analyzer parameters (remote configurable) ────────────────────
   double _ngKnee          = 0.8;   // SNR ratio where the gate starts to open
   double _ngSlope         = 0.5;   // SNR range over which the gate ramps to 1
+  bool   _silentState     = false; // hysteresis state for BeatDetector isSilent
+  // Deploy-polish 2026-07-03: bound the noise floor used for the SNR gate by
+  // the LIVE tracked rms minimum. The 0.015 fallback (and a loud unreliable
+  // calibration) pins gatingMask to 0 at ~1m listening distance (rms
+  // 0.003–0.008), starving BeatDetector of onsets so BeatClock never gets an
+  // IOI to lock on. min(baseNf, tracked*mult) leaves near-speaker behaviour
+  // unchanged; true silence still masks to 0 via _nfAbsMin.
+  final NoiseFloorGate _nfTracker = NoiseFloorGate();
+  bool   _nfAdaptEnabled  = true;
+  double _nfFloorMult     = 1.5;
+  double _nfAbsMin        = 0.0012;
+  // Previous frame's softPassage — BeatDetector.process runs before the
+  // section detector updates, so it consumes a one-frame-lagged value (same
+  // semantics as BeatClock's "previous-frame section" note below).
+  bool   _prevSoftPassage = false;
   double _subBassBoost    = 0.45;  // fallback onset sub-bass multiplier
   double _energyAttack    = 0.25;  // rising energy smoothing
   double _energyRelease   = 0.08;  // falling energy smoothing
@@ -354,7 +404,83 @@ class AudioAnalyzer {
   double _phaseIntConfMin = 0.15;  // min conf to emit phaseIntensity
   double _pulseWinHi      = 85.0;  // beat-alignment window at high conf (ms)
   double _pulseWinMid     = 130.0; // beat-alignment window at mid conf (ms)
-  double _pulseWinLo      = 220.0; // beat-alignment window at low conf (ms)
+  double _pulseWinLo      = 130.0; // beat-alignment window at low conf (ms) — tightened 2026-06-22 (rollback: ship aa_pulse_win_lo=220.0)
+
+  // BPM source arbiter (2026-07-06). The old selector flipped between native
+  // filter-bank BPM and Dart IOI BPM on a single threshold (nativeConf > 0.12);
+  // when nativeConf hovers at that line and the two sources disagree (e.g.
+  // native 92 vs Dart 138 = 3:2 alias) the output ping-pongs every 100-300 ms
+  // (sessions 9410564c/f5089cf5: 70-96 bpm_jumps/min, exact two-value flap).
+  // Schmitt trigger + min-dwell keeps one source until the evidence is real.
+  bool _bpmSrcHystEnabled = true;   // aa_bpm_src_hyst_enabled
+  bool _useNativeBpm      = false;  // arbiter state: current source
+  int  _lastBpmSrcSwitchMs = 0;
+  // Arbiter decisions compare a smoothed confidence, not the raw per-frame
+  // value: nativeConf hovers noisily around ~0.12 on real music, so a raw
+  // enter threshold above the hover band (0.18) left whole sessions on the
+  // jittery Dart IOI tempo (2d352089/20b2f7e2: on-beat 44% vs v1.2.2's
+  // 90-96%). The EMA filters the hover noise, letting the thresholds sit at
+  // the v1.2.2 operating point (enter 0.12) without re-opening the flap.
+  double _nativeConfEma = 0.0;
+  // Re-entry bar after a LIMBO exit (session 11f52ea2, 2026-07-07): with the
+  // limbo escape exiting below 0.12 and normal entry above 0.12 there is no
+  // dead band — an EMA hovering at ~0.118-0.132 ping-ponged the source every
+  // few seconds (src_nat 0→0.7→0 per window, grid retuning ±5 BPM). A limbo
+  // exit means native at this conf level was stale/wrong, so re-trusting it
+  // requires stronger evidence (0.18); a successful entry resets to 0.12.
+  double _nativeReenterThresh = 0.12;
+  // Native-tempo freshness tracking (session 2b2e5d2f, 2026-07-07): the limbo
+  // escape's premise is "low-conf native = STALE native" (Kotlin re-blends
+  // only at raw conf > 0.3). But a transient EMA dip on a LIVE native tempo
+  // also satisfied it, and Dart IOI was railed at its 192-BPM clamp all
+  // session (clamped intervals agree with each other → artificially high
+  // dartConf), so the arbiter flapped 100↔192 every few seconds (6.3
+  // bpm_jumps/min). Track when native was last actually refreshed so the
+  // escape only fires on a genuinely stale value.
+  int _lastNativeFreshMs = -1;
+  double _lastNativeBpmSeen = -1.0;
+
+  // Tempo dwell guard state — see the guard block after the source arbiter.
+  // Kill switch: aa_tempo_dwell_enabled.
+  bool _tempoDwellEnabled = true;   // aa_tempo_dwell_enabled
+  double _committedBpm = 0.0;
+  double _pendingBpm = 0.0;
+  int _pendingSinceMs = -1;
+  double _effConfEma = 0.0;
+  int _dwellHoldFrames = 0;
+  int _dwellCommits = 0;
+  int _dwellBypasses = 0;
+
+  /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
+  int get tempoDwellHoldFrames => _dwellHoldFrames;
+
+  /// Telemetry: cumulative large tempo changes committed after the dwell.
+  int get tempoDwellCommits => _dwellCommits;
+
+  /// Telemetry: cumulative large changes passed on sustained high confidence.
+  int get tempoDwellBypasses => _dwellBypasses;
+
+  /// Telemetry: current BPM source per the hysteresis arbiter.
+  bool get bpmSourceIsNative => _useNativeBpm;
+
+  /// Telemetry: EMA-smoothed native tempo confidence the arbiter compares.
+  double get nativeConfEma => _nativeConfEma;
+
+  /// Telemetry: Dart IOI detector confidence (the arbiter's fallback source).
+  double get dartBpmConfidence => _beatDetector.bpmConfidence;
+
+  /// Telemetry: Dart IOI detector BPM — lets analysis compare the two tempo
+  /// sources when the arbiter picked the wrong one.
+  double get dartBpm => _beatDetector.bpm;
+
+  // Native PLL beat gate (quick-win 2026-06-22). When enabled, a native
+  // `nativeIsBeat` tick only counts as a beat if either unified timing
+  // confidence or smoothed clarity clears its floor — otherwise the pipeline
+  // HOLDs (no swap) instead of pulsing through ambient/silent passages where
+  // the PLL keeps ticking with no musical beat ("effect changes with no beat").
+  bool   _nativeGateEnabled = true;   // dark-launch: ship aa_native_gate_enabled=0.0
+  double _nativeGateConf    = 0.40;   // raw native PLL tempo-conf floor
+  double _nativeGateClarity = 0.45;   // _clarity.clarity floor
 
   /// Process raw audio features and produce enriched analysis.
   AnalyzedAudio analyze(AudioFeatures features) {
@@ -393,9 +519,13 @@ class AudioAnalyzer {
     //     not ambient noise. Using it would clamp gatingMask to ~40% for the
     //     entire session, weakening beat detection. Fall back to a conservative
     //     ambient default (0.015) so the gate stays open during real audio.
-    final nf = _venueCalibrator.isCalibrationReliable
+    _nfTracker.update(features.rms, features.timestamp.toDouble());
+    final baseNf = _venueCalibrator.isCalibrationReliable
         ? _venueCalibrator.settings.noiseFloor
         : 0.015;
+    final nf = _nfAdaptEnabled
+        ? min(baseNf, max(_nfTracker.floor * _nfFloorMult, _nfAbsMin))
+        : baseNf;
     final snr = features.rms / (nf + 0.001);
     final gatingMask = ((snr - _ngKnee) / _ngSlope).clamp(0.0, 1.0);
 
@@ -414,13 +544,23 @@ class AudioAnalyzer {
       onsetForDetector =
           ((agResult.normalizedOnset + subBassBoost) * gatingMask).clamp(0.0, 1.0);
     }
+    // Silence hysteresis: enter silent below 0.15, exit only at ≥0.20.
+    // Without the dead band, a single loud frame (crowd shout, clap) during
+    // a breakdown flips the detector out of silent mode for one frame and
+    // burns a missed-beat count, decaying confidence mid-break.
+    if (_silentState) {
+      if (gatingMask >= 0.20) _silentState = false;
+    } else if (gatingMask < 0.15) {
+      _silentState = true;
+    }
     _beatDetector.process(
       onsetForDetector,
       agResult.normalizedEnv,
       features.timestamp,
       nativeBpmHint: features.nativeTempoBpm,
       nativeConfHint: features.nativeTempoConf,
-      isSilent: gatingMask < 0.15,
+      isSilent: _silentState,
+      isSoftPassage: _prevSoftPassage,
     );
 
     // 3. Spectral centroid — prefer native FFT-based, fallback to band estimation
@@ -482,9 +622,77 @@ class AudioAnalyzer {
     final nativeBpm = features.nativeTempoBpm;
     final nativeConf = features.nativeTempoConf;
 
-    final double effectiveBpm;
+    double effectiveBpm;
     final double effectiveConf;
-    if (nativeBpm != null && nativeConf != null && nativeConf > 0.12) {
+    if (_bpmSrcHystEnabled) {
+      // Schmitt trigger on the SMOOTHED confidence: enter native above 0.12,
+      // leave below 0.08. Inside the dead band the current source is kept,
+      // and any switch is rate-limited to one per 3 s — a hovering nativeConf
+      // can no longer flap the output between disagreeing tempo estimates,
+      // while the EMA still lets the arbiter reach the native source at the
+      // ~0.12 level real music actually produces.
+      final nativeUsable =
+          nativeBpm != null && nativeConf != null && nativeBpm > 0;
+      final nowMs = features.timestamp;
+      if (!nativeUsable) {
+        _useNativeBpm = false;
+      } else {
+        _nativeConfEma += (nativeConf - _nativeConfEma) * 0.05;
+        // Freshness: raw conf above the Kotlin re-blend gate (0.3) or an
+        // actually moving BPM value both prove the native estimate is live.
+        if (nativeConf > 0.3 ||
+            (nativeBpm - _lastNativeBpmSeen).abs() > 0.5) {
+          _lastNativeFreshMs = nowMs;
+        }
+        _lastNativeBpmSeen = nativeBpm;
+        if (nowMs - _lastBpmSrcSwitchMs > 3000) {
+          if (!_useNativeBpm && _nativeConfEma > _nativeReenterThresh) {
+            _useNativeBpm = true;
+            _lastBpmSrcSwitchMs = nowMs;
+            _nativeReenterThresh = 0.12;
+          } else if (_useNativeBpm) {
+            final dartConf = _beatDetector.bpmConfidence;
+            final weak = _nativeConfEma < 0.08 && dartConf > _nativeConfEma;
+            // Limbo escape (2026-07-07, session 0c7c3266): the native tempo
+            // froze at 189.4 BPM for a whole 16-min session with its conf EMA
+            // stuck in [0.08, 0.12) — above the exit floor so we never left,
+            // below the enter threshold so the value was never re-validated.
+            // Kotlin only re-blends nativeTempoBpm at raw conf > 0.3, so a
+            // low-conf native BPM is also a STALE one. When the EMA sits in
+            // that band and the Dart IOI conf is decisively higher, hand the
+            // grid back to Dart. Re-entry then needs the raised bar (0.18,
+            // see _nativeReenterThresh) — session 11f52ea2 showed a 0.12/0.12
+            // enter/exit pair ping-pongs when the EMA hovers at the line.
+            // Two extra guards (session 2b2e5d2f): (a) native must be truly
+            // STALE — no re-blend/movement for 10 s — so a transient EMA dip
+            // on a live tempo cannot trigger the escape; (b) a Dart IOI
+            // pinned at its clamp rail is not a credible alternative — its
+            // confidence is an artifact of the clamp collapsing all fast
+            // intervals onto one value.
+            final nativeStale = _lastNativeFreshMs < 0 ||
+                nowMs - _lastNativeFreshMs > 10000;
+            final dartRailed =
+                _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
+            final limbo = nativeStale &&
+                !dartRailed &&
+                _nativeConfEma < 0.12 &&
+                dartConf > 2.5 * _nativeConfEma;
+            if (weak || limbo) {
+              _useNativeBpm = false;
+              _lastBpmSrcSwitchMs = nowMs;
+              if (limbo) _nativeReenterThresh = 0.18;
+            }
+          }
+        }
+      }
+      if (_useNativeBpm && nativeUsable) {
+        effectiveBpm = nativeBpm;
+        effectiveConf = nativeConf;
+      } else {
+        effectiveBpm = _beatDetector.bpm;
+        effectiveConf = _beatDetector.bpmConfidence;
+      }
+    } else if (nativeBpm != null && nativeConf != null && nativeConf > 0.12) {
       // Native confidence is usable — prefer resonant filter bank result.
       effectiveBpm = nativeBpm;
       effectiveConf = nativeConf;
@@ -498,6 +706,74 @@ class AudioAnalyzer {
       // Fallback: Dart IOI only.
       effectiveBpm = _beatDetector.bpm;
       effectiveConf = _beatDetector.bpmConfidence;
+    }
+
+    // ── Tempo dwell guard (2026-07-10) ────────────────────────────────────────
+    // Fleet analysis v1.2.4 (15 sessions, 746 bpm_jumps over 608 min): only 8%
+    // of jumps are octave flips; 68% are 3:2 / 4:3 metrical aliases, and 77-87%
+    // occur while the NATIVE PLL is the tempo source at raw conf ≈ 0.13 —
+    // below the Kotlin re-blend gate (0.3), so an aliased native tempo is never
+    // re-validated at the source. Per-source guards (octave stickiness in
+    // BeatDetector, the arbiter hysteresis above) cannot see these. This guard
+    // sits on the FUSED output: a ≥25% tempo change (the same gate the
+    // bpm_jump finding uses) at weak confidence must persist ~2.5 s (staying
+    // within ±8% of the pending value) before it propagates; a confident
+    // change (conf ≥ 0.45, above both native trust gates) passes immediately.
+    // Small changes (<25%) track freely so DJ pitch-bends stay live, and an
+    // A→B→A flap resolves back to A without ever emitting B.
+    if (_tempoDwellEnabled && effectiveBpm > 0) {
+      final nowMs = features.timestamp;
+      // Bypass compares the SMOOTHED confidence, not the instant value.
+      // First v1.2.5 field session (56e1b34a): the native PLL's instant conf
+      // spikes to 0.47-0.61 exactly when its resonator bank hops bins (the
+      // windowed conf EMA never left 0.14-0.29 all session), so an instant
+      // conf ≥ 0.45 bypass waved 6/16 alias jumps straight through. A
+      // one-frame "confident" hop cannot lift this EMA; a genuinely
+      // confident grid holds it above the bar for seconds and passes.
+      _effConfEma += (effectiveConf - _effConfEma) * 0.05;
+      if (_committedBpm <= 0) {
+        _committedBpm = effectiveBpm;
+      } else {
+        final rel = (effectiveBpm - _committedBpm).abs() / _committedBpm;
+        if (rel < 0.25) {
+          _committedBpm = effectiveBpm;
+          _pendingSinceMs = -1;
+        } else if (_effConfEma >= 0.45) {
+          _dwellBypasses++;
+          _committedBpm = effectiveBpm;
+          _pendingSinceMs = -1;
+        } else {
+          // Metrical-alias ratios (3:2, 4:3, 2:1 and inverses — 68% of fleet
+          // jumps, 16/16 in session 56e1b34a) get a longer dwell: that
+          // session showed a wrong 1.46× tempo persisting >10 s before
+          // flapping back, so 2.5 s of persistence is not evidence of
+          // correctness for these specific ratios. Non-alias changes (real
+          // track/tempo switches) keep the short dwell.
+          final ratio = effectiveBpm / _committedBpm;
+          const aliasTargets = [2.0, 0.5, 1.5, 2 / 3, 4 / 3, 0.75];
+          final isAlias =
+              aliasTargets.any((g) => (ratio - g).abs() / g < 0.08);
+          final dwellMs = isAlias ? 6000 : 2500;
+          final matchesPending = _pendingSinceMs >= 0 &&
+              (effectiveBpm - _pendingBpm).abs() / _pendingBpm < 0.08;
+          if (!matchesPending) {
+            _pendingBpm = effectiveBpm;
+            _pendingSinceMs = nowMs;
+            _dwellHoldFrames++;
+            effectiveBpm = _committedBpm;
+          } else if (nowMs - _pendingSinceMs >= dwellMs) {
+            _dwellCommits++;
+            _committedBpm = effectiveBpm;
+            _pendingSinceMs = -1;
+          } else {
+            _dwellHoldFrames++;
+            effectiveBpm = _committedBpm;
+          }
+        }
+      }
+    } else {
+      _committedBpm = 0.0;
+      _pendingSinceMs = -1;
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
@@ -540,10 +816,18 @@ class AudioAnalyzer {
     final deltaMs = rawDelta.clamp(0.0, 80.0);
     _lastTimestampMs = features.timestamp;
 
+    // isEnergyFalling extends softPassage to the *start* of a fade: when the
+    // volume begins decreasing it is almost always a breakdown or the song's
+    // outro — the established tempo will either resume identical or the song
+    // ends. Treating the fade as a soft passage immediately (instead of
+    // waiting several bars for breakSection) keeps the lock protected from
+    // the first quiet bar onward.
     final softPassage = _sectionDetector.state == MusicalSection.breakSection ||
+        _sectionDetector.isEnergyFalling ||
         (_smoothEnergy < 0.17 &&
             _sectionDetector.state != MusicalSection.buildup &&
             _sectionDetector.state != MusicalSection.drop);
+    _prevSoftPassage = softPassage;
 
     // ── Spectral kick classifier ──────────────────────────────────────────────
     // Compute bass ratio = (sub-bass + bass) / total band energy.
@@ -625,6 +909,18 @@ class AudioAnalyzer {
     final double unifiedConf =
         effectiveConf > stateConf ? effectiveConf : stateConf;
 
+    _clarity.update(
+      snr: gatingMask,
+      bpmConfidence: unifiedConf,
+      state: _beatClock.confidence,
+      dtMs: deltaMs,
+    );
+    final subBassNow = features.bands.isNotEmpty ? features.bands[0] : 0.0;
+    _deviceThresholds.update(
+      osf: features.nativeOsf ?? 0.0,
+      subBass: subBassNow,
+    );
+
     // Fallback chain:
     //   1. Native PLL beat event (hardware-accurate when present).
     //   2. Dart phase-crossing when BPM conf passes the (relaxed) floor.
@@ -635,7 +931,18 @@ class AudioAnalyzer {
     //   4. Legacy BeatDetector.isBeat — last resort for very early frames.
     bool effectiveIsBeat;
     if (features.nativeIsBeat != null) {
-      effectiveIsBeat = features.nativeIsBeat!;
+      final bool nativeTick = features.nativeIsBeat!;
+      // Gate the raw native tick on LIVE evidence, not the flywheel lock state.
+      // A coasting PLL keeps unifiedConf high through a beat-less passage, so
+      // unifiedConf cannot tell a real beat from coast-through-silence — only
+      // live signals can. Trust the grid when the native PLL is itself confident
+      // (raw tempo conf) OR clarity (energy×conf EMA) shows live grid energy.
+      // Both collapse when the music drops out, so ambient/breakdown ticks HOLD.
+      final double rawNativeConf = features.nativeTempoConf ?? 0.0;
+      final bool gridTrusted = rawNativeConf >= _nativeGateConf ||
+          _clarity.clarity >= _nativeGateClarity;
+      effectiveIsBeat =
+          (_nativeGateEnabled && nativeTick) ? gridTrusted : nativeTick;
     } else if (effectiveBpm > 0 && effectiveConf > relaxedConfFloor) {
       effectiveIsBeat = phaseCrossed;
     } else if (_beatClock.bpm > 0 &&
@@ -908,10 +1215,15 @@ class AudioAnalyzer {
       onsetThreshold: _beatDetector.adaptiveOnsetThreshold,
       barIndex: _beatClock.barIndex,
       beatInBar: currentBeatInBar,
+      beatsPerBar: _beatClock.beatsPerBar,
       isDownbeat: isDownbeatEdge,
       beatIntensity: _beatIntensity,
       pipelineState: verdict.state,
       pluginFrozen: verdict.pluginFrozen,
+      clarity: _clarity.clarity,
+      gridTrust: _clarity.gridTrust,
+      osfTrigger: _deviceThresholds.osfTrigger,
+      subBassTrigger: _deviceThresholds.subBassTrigger,
     );
     _sectionDetector.onAnalyzedAudio(provisional, features.timestamp);
     final isDrop = _sectionDetector.consumeDropEdge();
@@ -955,6 +1267,7 @@ class AudioAnalyzer {
       onsetThreshold: provisional.onsetThreshold,
       barIndex: provisional.barIndex,
       beatInBar: provisional.beatInBar,
+      beatsPerBar: provisional.beatsPerBar,
       isDownbeat: provisional.isDownbeat,
       musicalSection: _sectionDetector.state,
       isDropEdge: isDrop,
@@ -962,6 +1275,10 @@ class AudioAnalyzer {
       pipelineState: provisional.pipelineState,
       pluginFrozen: provisional.pluginFrozen,
       visualRotateHint: boredomVerdict.urgency,
+      clarity: provisional.clarity,
+      gridTrust: provisional.gridTrust,
+      osfTrigger: provisional.osfTrigger,
+      subBassTrigger: provisional.subBassTrigger,
     );
   }
 
@@ -1083,6 +1400,9 @@ class AudioAnalyzer {
     final maxMissed = (cfg['bpm_max_missed'] as num?)?.toInt();
     if (maxMissed != null) _beatDetector.setMaxMissedBeats(maxMissed);
 
+    final confAccept = (cfg['conf_accept'] as num?)?.toDouble();
+    if (confAccept != null) _beatDetector.setConfAcceptFloor(confAccept);
+
     // AudioAnalyzer-level parameters
     _ngKnee          = (cfg['aa_ng_knee']         as num?)?.toDouble() ?? _ngKnee;
     _ngSlope         = (cfg['aa_ng_slope']        as num?)?.toDouble() ?? _ngSlope;
@@ -1094,12 +1414,34 @@ class AudioAnalyzer {
     _pulseWinHi      = (cfg['aa_pulse_win_hi']    as num?)?.toDouble() ?? _pulseWinHi;
     _pulseWinMid     = (cfg['aa_pulse_win_mid']   as num?)?.toDouble() ?? _pulseWinMid;
     _pulseWinLo      = (cfg['aa_pulse_win_lo']    as num?)?.toDouble() ?? _pulseWinLo;
+    final aaNativeGate = (cfg['aa_native_gate_enabled'] as num?)?.toDouble();
+    if (aaNativeGate != null) _nativeGateEnabled = aaNativeGate >= 0.5;
+    final srcHyst = (cfg['aa_bpm_src_hyst_enabled'] as num?)?.toDouble();
+    if (srcHyst != null) _bpmSrcHystEnabled = srcHyst >= 0.5;
+    final tempoDwell = (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble();
+    if (tempoDwell != null) _tempoDwellEnabled = tempoDwell >= 0.5;
+    _nativeGateConf    = (cfg['aa_native_gate_conf']    as num?)?.toDouble() ?? _nativeGateConf;
+    _nativeGateClarity = (cfg['aa_native_gate_clarity'] as num?)?.toDouble() ?? _nativeGateClarity;
     _beatIntensityFloor         = (cfg['aa_beat_intensity_floor']          as num?)?.toDouble() ?? _beatIntensityFloor;
     _beatIntensityFallbackFloor = (cfg['aa_beat_intensity_fallback_floor'] as num?)?.toDouble() ?? _beatIntensityFallbackFloor;
     _beatIntensityHalfLifeMs    = (cfg['aa_beat_intensity_halflife_ms']    as num?)?.toDouble() ?? _beatIntensityHalfLifeMs;
     _peakReleasePerSec          = (cfg['aa_peak_release_per_sec']          as num?)?.toDouble() ?? _peakReleasePerSec;
+    // Adaptive noise floor (deploy-polish 2026-07-03). aa_nf_adapt_enabled=0
+    // restores the pure calibrator/0.015 floor.
+    final nfAdapt = (cfg['aa_nf_adapt_enabled'] as num?)?.toDouble();
+    if (nfAdapt != null) _nfAdaptEnabled = nfAdapt >= 0.5;
+    final nfMult = (cfg['aa_nf_floor_mult'] as num?)?.toDouble();
+    if (nfMult != null) _nfFloorMult = nfMult.clamp(1.0, 3.0);
+    final nfAbsMin = (cfg['aa_nf_abs_min'] as num?)?.toDouble();
+    if (nfAbsMin != null) _nfAbsMin = nfAbsMin.clamp(0.0005, 0.005);
+
+    // SP1 — clarity estimator decay + device-threshold normalizer tuning.
+    _clarity.gridDecayMs         = (cfg['clar_grid_trust_decay_ms'] as num?)?.toDouble() ?? _clarity.gridDecayMs;
+    _deviceThresholds.percentile = (cfg['dtn_osf_percentile']       as num?)?.toDouble() ?? _deviceThresholds.percentile;
+    _deviceThresholds.osfFloor   = (cfg['dtn_osf_floor']            as num?)?.toDouble() ?? _deviceThresholds.osfFloor;
 
     // Fan out to child DSP components.
+    _beatDetector.tempoOctaveArbiter.applyRemoteConfig(cfg);
     _beatClock.applyRemoteConfig(cfg);
     _pulseDetector.applyRemoteConfig(cfg);
     _autoGain.applyRemoteConfig(cfg);
@@ -1117,6 +1459,7 @@ class AudioAnalyzer {
     _autoGain.reset();
     _pulseDetector.reset();
     _venueCalibrator.reset();
+    _nfTracker.reset();
     _beatClock.reset();
     _sectionDetector.reset();
     _prevBeatInBar = 0;
@@ -1135,6 +1478,8 @@ class AudioAnalyzer {
     _gainFloorFrames = 0;
     _peakComposite = 0.0;
     _beatIntensity = 0.0;
+    _silentState = false;
+    _prevSoftPassage = false;
     _watchdog.reset();
     _boredom.reset();
   }

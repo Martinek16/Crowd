@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
-import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/timing/beat_scheduler.dart';
 import 'package:crowd/features/visualizer/timing/beat_scheduler_gate.dart';
 

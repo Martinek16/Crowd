@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/app_colors.dart';
+import '../../core/connectivity_checker.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:share_plus/share_plus.dart';
@@ -43,6 +45,9 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   late TextEditingController _pinController;
   final FocusNode _nameFocusNode = FocusNode();
   final FocusNode _pinFocusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _pinFieldKey = GlobalKey();
+  final GlobalKey _securityKey = GlobalKey();
   String _savedPin = '';
   late String _eventCode;
   bool _isLocked = false;
@@ -51,11 +56,11 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   final bool _allowGuestEffects = false;
   _ConnectionTier _connectionTier = _ConnectionTier.wifi;
   bool _connectionLoading = true;
-  int _maxGuests = 20; // hard cap for informal group mode
+  int _maxGuests = 10; // default cap; raised to 20 by the Celebration easter egg
 
   // Event icon color — starts teal, cycles on tap.
   Color _eventColor = AppColors.brand;
-  static const List<Color> _eventColors = [
+  static const List<Color> _baseEventColors = [
     Color(0xFF0F7C85), // teal (brand)
     Color(0xFF6C5CE7), // purple
     Color(0xFFE84393), // pink
@@ -66,6 +71,25 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     Color(0xFFC23B3B), // red
   ];
 
+  // Hidden "Celebration" easter egg: exactly 16 taps on the event icon turn
+  // the icon + screen title gold and lock the name to "Celebration".
+  static const Color _goldColor = Color(0xFFD4A017);
+  bool _goldUnlocked = false;
+  int _colorTapCount = 0;
+  // Taps faster than this are ignored, so mashing skips past the count.
+  int _lastTapMs = 0;
+  static const int _tapCooldownMs = 240;
+  // Confetti burst shown the moment the easter egg unlocks.
+  bool _showConfetti = false;
+  int _confettiRunId = 0;
+
+  // Page-wide gold theming once the easter egg is unlocked. [_goldAccent]
+  // replaces the brand teal on icons/buttons; [_goldHairline] is a thin gold
+  // card/divider border (lighter than the event-icon border).
+  Color get _goldAccent => _goldUnlocked ? _goldColor : AppColors.brand;
+  Color get _goldHairline =>
+      _goldUnlocked ? _goldColor.withValues(alpha: 0.40) : Colors.black12;
+
   // Instance-only — no persistence across opens.
   bool _isNameEdited = false;
   bool _isPinEdited = false;
@@ -75,11 +99,38 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // Always fresh — no persistence across opens.
-    final code = widget.eventCode ?? _generateFallbackCode();
-    _eventCode = code;
-    _eventNameController = TextEditingController(text: _generateEventName());
-    _pinController = TextEditingController();
+    // Restore the session already in progress so reopening Configure shows the
+    // values the user entered before — instead of a fresh, randomized window.
+    final existing = ref.read(groupControllerProvider).session ??
+        ref.read(pendingGroupSessionProvider) ??
+        GroupSettingsScreen.pendingSession;
+
+    _eventCode = existing?.eventCode ?? widget.eventCode ?? _generateFallbackCode();
+    _eventNameController = TextEditingController(
+      text: existing?.eventName ?? GroupSession.generateEventName(),
+    );
+    _pinController = TextEditingController(text: existing?.lockPin ?? '');
+    if (existing != null) {
+      _isPublic = existing.isPublic;
+      _isLocked = existing.isLocked;
+      _savedPin = existing.lockPin ?? '';
+      _maxGuests = existing.maxGuests ?? _maxGuests;
+      // Treat a restored name as user-set so it isn't auto-cleared on focus.
+      _isNameEdited = true;
+    }
+
+    // The Celebration easter egg lives only inside the active session — it is
+    // never a permanent global flag. Once the host taps Done the session keeps
+    // the CELEBRATION name, so reopening Configure restores the gold styling.
+    // Reset the session (leave / start over) and it's gone, so it must be
+    // unlocked again — that's what keeps it rare.
+    if (existing?.eventName == 'CELEBRATION') {
+      _goldUnlocked = true;
+      _eventColor = _goldColor;
+    } else {
+      // Fresh room icon starts on a random palette colour (still tap-cyclable).
+      _eventColor = _baseEventColors[Random().nextInt(_baseEventColors.length)];
+    }
 
     _analyzeConnection();
 
@@ -89,14 +140,34 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
       }
       if (!_nameFocusNode.hasFocus && _eventNameController.text.isEmpty) {
         _isNameEdited = false;
-        _eventNameController.text = _generateEventName();
+        _eventNameController.text = GroupSession.generateEventName();
       }
     });
 
     _pinFocusNode.addListener(() {
+      // Rebuild so the scroll physics flips on/off with PIN focus — the page
+      // is fixed unless the PIN field is being edited.
+      if (mounted) setState(() {});
       if (_pinFocusNode.hasFocus) {
         _savedPin = _pinController.text;
         _pinController.clear();
+        // Scroll the Security section to the very top. The scroll room only
+        // exists once the keyboard has risen and grown the bottom padding, so
+        // wait for the keyboard animation (~280ms) before gliding up — running
+        // it earlier leaves too little extent and the section sticks partway.
+        Future.delayed(const Duration(milliseconds: 280), () {
+          if (!mounted || !_pinFocusNode.hasFocus) return;
+          final ctx = _securityKey.currentContext;
+          if (ctx != null) {
+            Scrollable.ensureVisible(
+              // ignore: use_build_context_synchronously
+              ctx,
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic,
+              alignment: 0.0,
+            );
+          }
+        });
       } else {
         if (_pinController.text.isEmpty) {
           _pinController.text = _savedPin;
@@ -124,55 +195,6 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     );
   }
 
-  String _generateEventName() {
-    final now = DateTime.now();
-    final hour = now.hour;
-    final random = Random();
-
-    final weekday = now.weekday; // 1=Mon … 7=Sun
-    final isWeekend = weekday >= 5; // Fri, Sat, Sun
-
-    // Light-themed second words
-    const lightNouns = [
-      'Glow', 'Flash', 'Spark', 'Pulse', 'Wave', 'Beam', 'Burst',
-      'Flare', 'Rush', 'Surge', 'Strike', 'Drift', 'Bloom', 'Flow',
-    ];
-
-    if (isWeekend) {
-      const days = {5: 'Friday', 6: 'Saturday', 7: 'Sunday'};
-      final day = days[weekday]!;
-      if (hour >= 20 || hour < 4) {
-        const second = ['Night', 'Glow', 'Flash', 'Spark', 'Pulse', 'Surge', 'Rush'];
-        return '$day ${second[random.nextInt(second.length)]}';
-      } else if (hour >= 16) {
-        const second = ['Evening', 'Glow', 'Spark', 'Flash', 'Wave', 'Flare', 'Bloom'];
-        return '$day ${second[random.nextInt(second.length)]}';
-      } else {
-        return '$day ${lightNouns[random.nextInt(lightNouns.length)]}';
-      }
-    } else {
-      // Weekdays: pick a random two-word structure
-      const structures = ['energy', 'mood', 'style'];
-      final structure = structures[random.nextInt(structures.length)];
-
-      String word1;
-      switch (structure) {
-        case 'energy':
-          const w = ['Electric', 'Wild', 'Hot', 'Bold', 'Raw', 'Live', 'Fast', 'Sharp', 'Loud'];
-          word1 = w[random.nextInt(w.length)];
-        case 'mood':
-          const w = ['Deep', 'Dark', 'Soft', 'Pure', 'Cool', 'Warm', 'Bright', 'Vivid', 'Hazy'];
-          word1 = w[random.nextInt(w.length)];
-        case _: // style
-          const w = ['Neon', 'Laser', 'Strobe', 'Vapor', 'Acid', 'Chrome', 'Hyper', 'Ultra'];
-          word1 = w[random.nextInt(w.length)];
-      }
-
-      final word2 = lightNouns[random.nextInt(lightNouns.length)];
-      return '$word1 $word2';
-    }
-  }
-
   /// Generates a random 4-digit PIN, avoiding trivially simple combinations.
   String _generatePin() {
     const trivial = {
@@ -195,7 +217,18 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     _pinController.dispose();
     _nameFocusNode.dispose();
     _pinFocusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Tapping outside the keyboard just closes it WITHOUT committing the edit:
+  /// the in-progress PIN reverts to its previous value. To actually keep a new
+  /// PIN the user must confirm on the keyboard (which fires onSubmitted).
+  void _dismissKeyboardDiscard() {
+    if (_pinFocusNode.hasFocus) {
+      _pinController.text = _savedPin;
+    }
+    FocusScope.of(context).unfocus();
   }
 
   /// Checks connection state once on open — no prompts, no dialogs.
@@ -204,23 +237,24 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   /// Checks current network state and updates the badge tier.
   Future<void> _checkAndSetTier() async {
     try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
-      final hasNetwork = interfaces.any(
-        (i) => i.addresses.any((a) => !a.isLoopback),
-      );
+      // Real Wi-Fi/LAN (private IPv4 on wlan/en) — not cellular. UDP broadcast
+      // only reaches peers on a shared LAN, so cellular-only must NOT count as
+      // the 20-guest WiFi tier.
+      final hasWifi = await ConnectivityChecker.hasWifiNetwork();
       if (!mounted) return;
+      final tier = hasWifi
+          ? _ConnectionTier.wifi
+          : Platform.isAndroid
+              ? _ConnectionTier.nan
+              : _ConnectionTier.offline;
+      // Reveal the capacity card immediately — the glyph stage is driven by the
+      // connection tier, so no latency probe is needed.
       setState(() {
-        _connectionTier = hasNetwork
-            ? _ConnectionTier.wifi
-            : Platform.isAndroid
-                ? _ConnectionTier.nan
-                : _ConnectionTier.offline;
+        _connectionTier = tier;
         _connectionLoading = false;
-        // Clamp to effective max for current tier
-        _maxGuests = _maxGuests.clamp(_minGuests, _effectiveMaxGuests.clamp(_minGuests, 20));
+        // Clamp to effective max for current tier (never below the floor).
+        final cap = _effectiveMaxGuests < _minGuests ? _minGuests : _effectiveMaxGuests;
+        _maxGuests = _maxGuests.clamp(_minGuests, cap);
       });
     } catch (_) {
       if (!mounted) return;
@@ -230,10 +264,28 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
 
   static const int _minGuests = 2;
 
-  /// Effective maximum based on connection: WiFi = 20, peer-to-peer = 8, offline = 0.
+  /// Whether this host has beta ("Help improve Crowd") turned on. Beta hosts get
+  /// a slightly higher normal guest cap. Read once — it doesn't change while this
+  /// screen is open.
+  bool get _betaOn => ref.read(analyticsOptInProvider);
+
+  /// Effective maximum based on connection. The hidden "Celebration" easter egg
+  /// ([_goldUnlocked]) raises the WiFi cap to 50; beta hosts get 20, everyone
+  /// else 15. NAN stays at its ~8 Wi-Fi Aware hardware limit.
+  ///   WiFi:    15 → 20 (beta) → 50 (celebration)
+  ///   NAN:      5 → 8  (celebration, hardware ceiling)
+  ///   offline:  solo only
   int get _effectiveMaxGuests => switch (_connectionTier) {
-    _ConnectionTier.wifi    => 20,
-    _ConnectionTier.nan     => 8,
+    _ConnectionTier.wifi    => _goldUnlocked ? 50 : (_betaOn ? 20 : 15),
+    _ConnectionTier.nan     => _goldUnlocked ? 8 : 5,
+    _ConnectionTier.offline => 0,
+  };
+
+  /// Cap available without the easter egg. Guest counts above this are part of
+  /// the unlocked "Celebration" range and are shown in gold.
+  int get _normalMaxGuests => switch (_connectionTier) {
+    _ConnectionTier.wifi    => _betaOn ? 20 : 15,
+    _ConnectionTier.nan     => 5,
     _ConnectionTier.offline => 0,
   };
 
@@ -245,38 +297,43 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   }
 
   void _showConnectionInfo() {
+    final l10n = AppLocalizations.of(context);
     IconData icon;
     Color iconColor;
     String title;
     String capacity;
     String body;
+    String? improve;
+    // Heading for the tip box. Wi-Fi is already the best tier, so its tip is
+    // about keeping sync tight ("Keep it strong") rather than "Connect more".
+    String improveLabel = l10n.netImproveLabel;
     bool canRetry;
 
     switch (_connectionTier) {
       case _ConnectionTier.wifi:
         icon = Icons.wifi_rounded;
         iconColor = const Color(0xFF1A8745);
-        title = 'Wi-Fi';
-        capacity = 'Up to 20 guests';
-        body = 'Connected to Wi-Fi. Guests can join with or without the same network.';
+        title = l10n.netWifi;
+        capacity = l10n.capUpToGuests(_effectiveMaxGuests);
+        body = l10n.netWifiBody;
+        improve = l10n.netWifiImprove; // keep-it-strong tip
+        improveLabel = l10n.netKeepStrongLabel;
         canRetry = false;
       case _ConnectionTier.nan:
         icon = Icons.wifi_tethering_rounded;
         iconColor = const Color(0xFFE07B2A);
-        title = 'No router — offline sync';
-        capacity = 'Up to 8 guests';
-        body =
-            'No Wi-Fi found — works without a router.\n\n'
-            '• Android phones sync directly within ~10 m.\n'
-            '• iPhones connect via Bluetooth automatically.\n\n'
-            'Connect to Wi-Fi for up to 20 guests.';
+        title = l10n.netNanTitle;
+        capacity = l10n.capUpToGuests(_effectiveMaxGuests);
+        body = l10n.netNanBody;
+        improve = l10n.netNanImprove;
         canRetry = true;
       case _ConnectionTier.offline:
         icon = Icons.wifi_off_rounded;
         iconColor = const Color(0xFFC23B3B);
-        title = 'No network';
-        capacity = 'Solo only';
-        body = 'Connect to Wi-Fi to host with guests.';
+        title = l10n.netOfflineTitle;
+        capacity = l10n.capSoloOnly;
+        body = l10n.netOfflineBody;
+        improve = l10n.netOfflineImprove;
         canRetry = true;
     }
 
@@ -284,11 +341,17 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          child: Padding(
         padding: EdgeInsets.fromLTRB(24, 12, 24, 24 + bottomPadding),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -335,7 +398,18 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 18),
+            // How it works
+            Text(
+              l10n.netHowLabel.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: AppColors.textHint,
+              ),
+            ),
+            const SizedBox(height: 6),
             Text(
               body,
               style: const TextStyle(
@@ -344,6 +418,48 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 height: 1.55,
               ),
             ),
+            // How to get more guests — only when there's headroom to improve
+            if (improve != null) ...[
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: iconColor.withValues(alpha: 0.25)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.trending_up_rounded, size: 16, color: iconColor),
+                        const SizedBox(width: 6),
+                        Text(
+                          improveLabel.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: iconColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      improve,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
             if (canRetry) ...[
               SizedBox(
@@ -351,13 +467,18 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 child: FilledButton(
                   onPressed: () {
                     Navigator.pop(ctx);
+                    // Drop any lingering focus so re-running the check never
+                    // lands the cursor in the name/PIN field or pops the keyboard.
+                    _nameFocusNode.unfocus();
+                    _pinFocusNode.unfocus();
+                    FocusManager.instance.primaryFocus?.unfocus();
                     setState(() => _connectionLoading = true);
                     _analyzeConnection();
                   },
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 50),
                   ),
-                  child: const Text('Try Again'),
+                  child: Text(l10n.actionTryAgain),
                 ),
               ),
               const SizedBox(height: 8),
@@ -367,23 +488,26 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
               child: TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-                child: const Text('Got it'),
+                child: Text(l10n.actionGotIt),
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );
   }
 
   Widget _buildConnectionCapacity() {
+    final l10n = AppLocalizations.of(context);
     if (_connectionLoading) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Capacity',
-            style: TextStyle(
+          Text(
+            l10n.groupCapacity,
+            style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.4,
@@ -395,20 +519,20 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.black12),
+              border: Border.all(color: _goldHairline),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            child: const Row(
+            child: Row(
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Text(
-                  'Connecting to best network…',
-                  style: TextStyle(
+                  l10n.netConnectingBest,
+                  style: const TextStyle(
                     fontSize: 14,
                     color: AppColors.textSecondary,
                   ),
@@ -421,34 +545,37 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
     }
 
     IconData icon;
-    Color iconColor;
     String label;
     String capacity;
 
+    // A 3-stage curved Wi-Fi-arc glyph: the "stage" tracks the connection tier,
+    // The glyph stage tracks the connection tier, not a flaky RTT read, so being
+    // on Wi-Fi always reads as full arcs. Full arcs = Wi-Fi (best), two arcs =
+    // direct sync, crossed-out = no network (solo).
     switch (_connectionTier) {
       case _ConnectionTier.wifi:
-        icon = Icons.wifi_rounded;
-        iconColor = const Color(0xFF1A8745);
-        label = 'Wi-Fi connected';
-        capacity = 'Up to 20 guests';
+        icon = Icons.wifi_rounded;                       // full arcs
+        label = l10n.netWifiConnected;
+        capacity = l10n.capUpToGuests(_effectiveMaxGuests);
       case _ConnectionTier.nan:
-        icon = Icons.wifi_tethering_rounded;
-        iconColor = const Color(0xFFE07B2A);
-        label = 'No router — peer-to-peer';
-        capacity = 'Up to 8 guests';
+        icon = Icons.network_wifi_2_bar_rounded;         // two arcs
+        label = l10n.netNoRouterP2p;
+        capacity = l10n.capUpToGuests(_effectiveMaxGuests);
       case _ConnectionTier.offline:
-        icon = Icons.wifi_off_rounded;
-        iconColor = const Color(0xFFC23B3B);
-        label = 'No network detected';
-        capacity = 'Solo only';
+        icon = Icons.wifi_off_rounded;                   // no connection
+        label = l10n.netNoNetworkDetected;
+        capacity = l10n.capSoloOnly;
     }
+    // The capacity icon always wears the app's colour (gold once the Celebration
+    // easter egg is unlocked); only the glyph changes with the situation.
+    final Color iconColor = _goldAccent;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Capacity',
-          style: TextStyle(
+        Text(
+          l10n.groupCapacity,
+          style: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
@@ -460,7 +587,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.black12),
+            border: Border.all(color: _goldHairline),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -497,22 +624,35 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                           ],
                         ),
                       ),
-                      const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textSecondary),
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: _goldAccent.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.question_mark_rounded,
+                          size: 18,
+                          color: _goldAccent,
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
               // Max guests stepper (hidden when offline)
               if (_connectionTier != _ConnectionTier.offline) ...[
-                const Divider(height: 1, color: Colors.black12),
+                Divider(height: 1, color: _goldHairline),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      const Icon(Icons.people_outline_rounded, size: 18, color: Color(0xFF0F7C85)),
+                      Icon(Icons.people_outline_rounded, size: 18, color: _goldAccent),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Builder(builder: (ctx) {
+                          final l10n = AppLocalizations.of(ctx);
                           final groupState = ref.watch(groupControllerProvider);
                           final isHosting = groupState.hostingStartedAt != null;
                           final guests = groupState.memberCount > 0
@@ -522,13 +662,13 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text(
-                                'Max guests',
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                              Text(
+                                l10n.groupMaxGuests,
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                               ),
                               const SizedBox(height: 1),
                               Text(
-                                isHosting && guests > 0 ? '$guests connected' : 'Limit how many can join',
+                                isHosting && guests > 0 ? l10n.groupConnected(guests) : l10n.groupLimitJoin,
                                 style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                               ),
                             ],
@@ -560,10 +700,12 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             child: Text(
                               '$_maxGuests',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
+                                color: _maxGuests > _normalMaxGuests
+                                    ? _goldColor
+                                    : AppColors.textPrimary,
                               ),
                             ),
                           ),
@@ -597,12 +739,13 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   }
 
   Widget _buildSecuritySection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Security',
-          style: TextStyle(
+        Text(
+          l10n.groupSecurity,
+          style: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
@@ -616,11 +759,12 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
   }
 
   Widget _buildSecurityCard(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.black12),
+        border: Border.all(color: _goldHairline),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -633,7 +777,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 Icon(
                   !_isPublic ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                   size: 18,
-                  color: AppColors.brand,
+                  color: _goldAccent,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -641,14 +785,14 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                        'Private event',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                      Text(
+                        l10n.groupPrivateEvent,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                       ),
                       Text(
                         !_isPublic
-                            ? 'Join only via QR code or manual code entry'
-                            : 'Visible to everyone nearby without a code',
+                            ? l10n.groupPrivateDescOn
+                            : l10n.groupPrivateDescOff,
                         style: const TextStyle(fontSize: 11, color: AppColors.textHint),
                       ),
                     ],
@@ -656,7 +800,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 ),
                 Switch.adaptive(
                   value: !_isPublic,
-                  activeTrackColor: AppColors.switchActive,
+                  activeTrackColor: _goldUnlocked ? _goldColor : AppColors.switchActive,
                   onChanged: (v) {
                     HapticFeedback.selectionClick();
                     setState(() => _isPublic = !v);
@@ -665,7 +809,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
               ],
             ),
           ),
-          const Divider(height: 1, color: Colors.black12),
+          Divider(height: 1, color: _goldHairline),
           // Lock with PIN toggle
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -674,7 +818,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 Icon(
                   _isLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
                   size: 18,
-                  color: AppColors.brand,
+                  color: _goldAccent,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -682,12 +826,12 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                        'Lock with PIN',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                      Text(
+                        l10n.groupLockPin,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                       ),
                       Text(
-                        _isLocked ? 'Guests need a 4-digit PIN' : 'Anyone with the code can join',
+                        _isLocked ? l10n.groupLockPinDescOn : l10n.groupLockPinDescOff,
                         style: const TextStyle(fontSize: 11, color: AppColors.textHint),
                       ),
                     ],
@@ -695,7 +839,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 ),
                 Switch.adaptive(
                   value: _isLocked,
-                  activeTrackColor: AppColors.switchActive,
+                  activeTrackColor: _goldUnlocked ? _goldColor : AppColors.switchActive,
                     onChanged: (v) {
                       HapticFeedback.selectionClick();
                       setState(() {
@@ -724,13 +868,16 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Divider(height: 1, color: Colors.black12),
+                      Divider(height: 1, color: _goldHairline),
                       Padding(
+                        key: _pinFieldKey,
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
                         child: TextField(
                           controller: _pinController,
                           focusNode: _pinFocusNode,
                           keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => FocusScope.of(context).unfocus(),
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(4),
@@ -763,17 +910,17 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             filled: true,
                             fillColor: const Color(0xFFF7F9FA),
                             contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                            errorText: _pinError ? 'Enter a 4-digit PIN' : null,
+                            errorText: _pinError ? l10n.groupEnterPinError : null,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                               borderSide: BorderSide(
-                                color: _pinError ? const Color(0xFFC23B3B) : Colors.black12,
+                                color: _pinError ? const Color(0xFFC23B3B) : _goldHairline,
                               ),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                               borderSide: BorderSide(
-                                color: _pinError ? const Color(0xFFC23B3B) : Colors.black12,
+                                color: _pinError ? const Color(0xFFC23B3B) : _goldHairline,
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
@@ -799,12 +946,14 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
 
 
   Future<void> _showQrDialog() async {
+    final l10n = AppLocalizations.of(context);
     final url = 'https://crowdapp.live/join/$_eventCode';
     final subject = _eventNameController.text.trim().isEmpty
-        ? 'Crowd light show'
+        ? l10n.shareSubject
         : _eventNameController.text.trim();
 
-    // Boost brightness for easy scanning
+    // Boost brightness only while the QR sheet is open so it scans easily;
+    // restored on dismiss. Everywhere else the user's own brightness stays.
     try { await ScreenBrightness().setApplicationScreenBrightness(1.0); } catch (_) {}
     if (!mounted) return;
 
@@ -839,22 +988,22 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Invite friends',
-                            style: TextStyle(
+                            l10n.groupInviteFriends,
+                            style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          SizedBox(height: 3),
+                          const SizedBox(height: 3),
                           Text(
-                            'Scan to join · tap to share',
-                            style: TextStyle(
+                            l10n.groupInviteFriendsDesc,
+                            style: const TextStyle(
                               fontSize: 13,
                               color: AppColors.textHint,
                               height: 1.3,
@@ -880,7 +1029,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 onTap: () {
                   Navigator.pop(ctx);
                   SharePlus.instance.share(ShareParams(
-                    text: 'Join my Crowd light show!\n$url',
+                    text: '${l10n.shareBody}\n$url',
                     subject: subject,
                   ));
                 },
@@ -948,11 +1097,17 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final keyboardInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: Stack(
+      resizeToAvoidBottomInset: false,
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _dismissKeyboardDiscard,
+        child: Stack(
         children: [
           // Content Area
           SafeArea(
@@ -961,7 +1116,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
               children: [
                 // Header
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
                   child: Row(
                     children: [
                       IconButton(
@@ -969,11 +1124,11 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                         icon: const Icon(Icons.arrow_back_ios_new_rounded),
                         color: AppColors.textBody,
                       ),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Group Setup',
+                          l10n.groupSetup,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textBody,
@@ -987,16 +1142,25 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                 
                 // Content
                 Expanded(
-                  child: SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 160),
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context)
+                        .copyWith(overscroll: false),
+                    child: SingleChildScrollView(
+                    controller: _scrollController,
+                    // The page is intentionally fixed — scrolling is only
+                    // enabled while the PIN field is focused, so the Security
+                    // section can lift above the keyboard.
+                    physics: _pinFocusNode.hasFocus
+                        ? const ClampingScrollPhysics()
+                        : const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 160 + keyboardInset),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Event name input
-                        const Text(
-                          'Event name',
-                          style: TextStyle(
+                        Text(
+                          l10n.groupEventName,
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.4,
@@ -1008,24 +1172,102 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // Event icon — tap to cycle color
+                              // Event icon — tap to cycle color. While in
+                              // Celebration mode a double-tap exits it, so the
+                              // host can go back to picking a normal colour.
                               GestureDetector(
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  final colors = _eventColors;
-                                  final next = (colors.indexOf(_eventColor) + 1) % colors.length;
-                                  setState(() {
-                                    _eventColor = colors[next];
-                                  });
-                                },
-                                child: Container(
+                                onDoubleTap: _goldUnlocked
+                                    ? () {
+                                        unawaited(
+                                            HapticFeedback.mediumImpact());
+                                        setState(() {
+                                          _goldUnlocked = false;
+                                          _showConfetti = false;
+                                          _colorTapCount = 0;
+                                          // Back to a random normal palette colour.
+                                          _eventColor = _baseEventColors[
+                                              Random().nextInt(
+                                                  _baseEventColors.length)];
+                                          // Drop the CELEBRATION name so the egg
+                                          // doesn't re-light on the next open.
+                                          _eventNameController.text =
+                                              GroupSession.generateEventName();
+                                          _isNameEdited = true;
+                                          // Re-clamp guests to the normal cap.
+                                          _maxGuests = _maxGuests
+                                              .clamp(_minGuests, _effectiveMaxGuests);
+                                        });
+                                      }
+                                    : null,
+                                onTap: _goldUnlocked
+                                    ? null
+                                    : () {
+                                        // Ignore taps that arrive too fast —
+                                        // mashing then skips past the count and
+                                        // the reveal needs deliberate tapping.
+                                        final now = DateTime.now()
+                                            .millisecondsSinceEpoch;
+                                        if (now - _lastTapMs < _tapCooldownMs) {
+                                          return;
+                                        }
+                                        _lastTapMs = now;
+                                        unawaited(HapticFeedback.selectionClick());
+                                        _colorTapCount++;
+                                        // Exactly 16 taps → the gold
+                                        // "Celebration" reveal. One short or one
+                                        // over just keeps cycling colours.
+                                        if (_colorTapCount == 16) {
+                                          unawaited(HapticFeedback.heavyImpact());
+                                          setState(() {
+                                            _goldUnlocked = true;
+                                            _eventColor = _goldColor;
+                                            _eventNameController.text = 'CELEBRATION';
+                                            _isNameEdited = true;
+                                            // Unlock the raised capacity ceiling.
+                                            _maxGuests = _effectiveMaxGuests;
+                                            // Rain gold confetti.
+                                            _confettiRunId++;
+                                            _showConfetti = true;
+                                          });
+                                          // No global persistence: the unlock
+                                          // only commits to the session when the
+                                          // host taps Done (which saves the
+                                          // CELEBRATION name). Leaving without
+                                          // Done discards it, keeping it rare.
+                                          return;
+                                        }
+                                        final next =
+                                            (_baseEventColors.indexOf(_eventColor) + 1) %
+                                                _baseEventColors.length;
+                                        setState(() => _eventColor = _baseEventColors[next]);
+                                      },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 420),
+                                  curve: Curves.easeOutCubic,
                                   width: 58,
                                   decoration: BoxDecoration(
-                                    color: _eventColor.withValues(alpha: 0.1),
+                                    // Keep the background airy/translucent — the
+                                    // gold border + slightly larger icon do the
+                                    // talking, so it reads cool, not a gold blob.
+                                    color: _eventColor.withValues(
+                                        alpha: _goldUnlocked ? 0.08 : 0.1),
                                     borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: Colors.black12),
+                                    border: Border.all(
+                                      color: _goldUnlocked
+                                          ? _goldColor
+                                          : Colors.black12,
+                                      width: _goldUnlocked ? 2 : 1,
+                                    ),
+                                    boxShadow: _goldUnlocked
+                                        ? [
+                                            BoxShadow(
+                                              color: _goldColor.withValues(alpha: 0.28),
+                                              blurRadius: 12,
+                                            ),
+                                          ]
+                                        : null,
                                   ),
-                                  padding: const EdgeInsets.all(12),
+                                  padding: EdgeInsets.all(_goldUnlocked ? 8 : 12),
                                   child: ColorFiltered(
                                     colorFilter: ColorFilter.mode(
                                       _eventColor,
@@ -1042,11 +1284,12 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                 child: TextField(
                                   controller: _eventNameController,
                                   focusNode: _nameFocusNode,
+                                  readOnly: _goldUnlocked,
                                   onChanged: (v) {
                                     if (!_isNameEdited) setState(() => _isNameEdited = true);
                                   },
                                   decoration: InputDecoration(
-                                    hintText: _generateEventName(),
+                                    hintText: l10n.groupEventName,
                                     hintStyle: const TextStyle(
                                       color: Colors.black26,
                                       fontSize: 15,
@@ -1060,7 +1303,7 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(14),
-                                      borderSide: const BorderSide(color: Colors.black12),
+                                      borderSide: BorderSide(color: _goldHairline),
                                     ),
                                     focusedBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(14),
@@ -1076,10 +1319,16 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                   ),
                                   style: TextStyle(
                                     fontSize: 14,
-                                    fontWeight: _isNameEdited ? FontWeight.w500 : FontWeight.w400,
-                                    color: _isNameEdited
-                                        ? AppColors.textPrimary
-                                        : AppColors.textHint,
+                                    fontWeight: _goldUnlocked
+                                        ? FontWeight.w700
+                                        : (_isNameEdited
+                                            ? FontWeight.w500
+                                            : FontWeight.w400),
+                                    color: _goldUnlocked
+                                        ? _goldColor
+                                        : (_isNameEdited
+                                            ? AppColors.textPrimary
+                                            : AppColors.textHint),
                                   ),
                                 ),
                               ),
@@ -1093,13 +1342,16 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                         const SizedBox(height: 20),
 
                         // Security (lock + visibility)
-                        _buildSecuritySection(context),
+                        KeyedSubtree(
+                          key: _securityKey,
+                          child: _buildSecuritySection(context),
+                        ),
                         const SizedBox(height: 20),
 
                         // Invite section
-                        const Text(
-                          'Invite',
-                          style: TextStyle(
+                        Text(
+                          l10n.groupInvite,
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.4,
@@ -1113,43 +1365,26 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: Colors.black12),
+                              border: Border.all(color: _goldHairline),
                             ),
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            child: const Row(
+                            child: Row(
                               children: [
-                                Icon(Icons.qr_code_rounded, size: 18, color: Color(0xFF0F7C85)),
-                                SizedBox(width: 12),
+                                Icon(Icons.qr_code_rounded, size: 18, color: _goldAccent),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text('Show QR code', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
-                                      SizedBox(height: 1),
-                                      Text('Tap to open — scan to join instantly', style: TextStyle(fontSize: 12, color: AppColors.textHint)),
+                                      Text(l10n.groupShowQr, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                                      const SizedBox(height: 1),
+                                      Text(l10n.groupShowQrDesc, style: const TextStyle(fontSize: 12, color: AppColors.textHint)),
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textHint),
+                                const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textHint),
                               ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-
-                        // Join code — subtle footer label
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              _eventCode,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 3,
-                                color: AppColors.textHint,
-                              ),
                             ),
                           ),
                         ),
@@ -1157,31 +1392,28 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                       ],
                     ),
                   ),
+                  ),
                 ),
               ],
             ),
           ),
 
 
-          // Fixed Bottom Button
+          // Fixed Bottom Button — pinned to the physical bottom. Because the
+          // Scaffold uses resizeToAvoidBottomInset:false, the system keyboard
+          // simply slides over it (no resize, no pop), so it never appears
+          // above the keyboard and can't be mistaken for "confirm PIN/name".
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: Container(
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .scaffoldBackgroundColor
-                    .withValues(alpha: 0.95),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, -5),
-                  ),
-                ],
-                border: const Border(
-                  top: BorderSide(color: Colors.black12),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00F2EDE3), AppColors.surface],
+                  stops: [0.0, 0.55],
                 ),
               ),
               child: Padding(
@@ -1253,21 +1485,170 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                     },
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 54),
+                      backgroundColor: _goldUnlocked ? _goldColor : null,
                     ),
                     child: Text(
                       widget.returnToVisualizer
-                          ? 'Apply'
+                          ? l10n.actionApply
                           : widget.returnToSettings
-                              ? 'Done'
-                              : 'Start Light Show',
+                              ? l10n.actionDone
+                              : l10n.actionStartShow,
                     ),
                   ),
                 ),
               ),
             ),
           ),
+
+          // Celebration easter-egg: gold confetti rains down once on unlock.
+          if (_showConfetti)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _ConfettiOverlay(
+                  key: ValueKey(_confettiRunId),
+                  onComplete: () {
+                    if (mounted) setState(() => _showConfetti = false);
+                  },
+                ),
+              ),
+            ),
         ],
+        ),
       ),
     );
   }
+}
+
+/// A one-shot gold confetti burst that rains from the top and removes itself
+/// via [onComplete]. Self-contained: owns its own ticker and particles.
+class _ConfettiOverlay extends StatefulWidget {
+  final VoidCallback onComplete;
+  const _ConfettiOverlay({super.key, required this.onComplete});
+
+  @override
+  State<_ConfettiOverlay> createState() => _ConfettiOverlayState();
+}
+
+class _ConfettiOverlayState extends State<_ConfettiOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final List<_ConfettiParticle> _particles;
+
+  static const List<Color> _goldShades = [
+    Color(0xFFD4A017), // gold
+    Color(0xFFF5C84B), // light gold
+    Color(0xFFB8860B), // dark gold
+    Color(0xFFFFF1C2), // pale champagne
+    Color(0xFFFFFFFF), // white sparkle
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final rnd = Random();
+    _particles = List.generate(112, (_) {
+      return _ConfettiParticle(
+        startX: rnd.nextDouble(),
+        color: _goldShades[rnd.nextInt(_goldShades.length)],
+        size: 6 + rnd.nextDouble() * 8,
+        delay: rnd.nextDouble() * 0.4,
+        fallFactor: 0.6 + rnd.nextDouble() * 0.5,
+        swayAmp: 12 + rnd.nextDouble() * 26,
+        swayCycles: 1.0 + rnd.nextDouble() * 2.0,
+        swayPhase: rnd.nextDouble() * pi * 2,
+        rotSpeed: (rnd.nextDouble() - 0.5) * 12,
+        wide: rnd.nextBool(),
+      );
+    });
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3800),
+    )..addStatusListener((s) {
+        if (s == AnimationStatus.completed) widget.onComplete();
+      });
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _ConfettiPainter(_particles, _controller),
+      ),
+    );
+  }
+}
+
+class _ConfettiParticle {
+  final double startX; // 0..1 fraction of width
+  final Color color;
+  final double size;
+  final double delay; // 0..1 fraction of timeline before it starts falling
+  final double fallFactor;
+  final double swayAmp;
+  final double swayCycles;
+  final double swayPhase;
+  final double rotSpeed;
+  final bool wide;
+
+  const _ConfettiParticle({
+    required this.startX,
+    required this.color,
+    required this.size,
+    required this.delay,
+    required this.fallFactor,
+    required this.swayAmp,
+    required this.swayCycles,
+    required this.swayPhase,
+    required this.rotSpeed,
+    required this.wide,
+  });
+}
+
+class _ConfettiPainter extends CustomPainter {
+  final List<_ConfettiParticle> particles;
+  final Animation<double> progress;
+  _ConfettiPainter(this.particles, this.progress) : super(repaint: progress);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = progress.value;
+    final paint = Paint();
+    for (final p in particles) {
+      // Per-particle normalized progress after its delay.
+      final local = ((t - p.delay) / (1 - p.delay)).clamp(0.0, 1.0);
+      if (local <= 0) continue;
+      final travel = size.height + p.size * 2;
+      final y = -p.size + local * travel * p.fallFactor;
+      final x = p.startX * size.width +
+          sin(local * p.swayCycles * pi * 2 + p.swayPhase) * p.swayAmp;
+      // Fade out over the last 25% of the fall.
+      final opacity = local < 0.75 ? 1.0 : (1.0 - (local - 0.75) / 0.25);
+      paint.color = p.color.withValues(alpha: opacity.clamp(0.0, 1.0));
+
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(local * p.rotSpeed);
+      final w = p.wide ? p.size : p.size * 0.5;
+      final h = p.wide ? p.size * 0.5 : p.size;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: w, height: h),
+          const Radius.circular(1.5),
+        ),
+        paint,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) => false;
 }

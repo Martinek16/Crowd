@@ -14,6 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity: FlutterActivity() {
     private val PLATFORM_CHANNEL = "com.crowd.lightshow/platform"
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private var deviceStatePlugin: DeviceStatePlugin? = null
 
@@ -90,22 +91,37 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun acquireMulticastLock() {
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         if (multicastLock == null) {
-            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             multicastLock = wifiManager.createMulticastLock("CrowdMulticastLock")
             multicastLock?.setReferenceCounted(true)
         }
         multicastLock?.acquire()
-        Log.d("Crowd", "MulticastLock acquired (held=${multicastLock?.isHeld})")
+
+        // A MulticastLock only lets the radio RECEIVE broadcast/multicast frames;
+        // it does not stop Wi-Fi power-save. In power-save the AP buffers
+        // broadcast frames and delivers them only at the DTIM beacon (~100-300+ ms),
+        // which makes group sync ticks (UDP broadcast) lag by up to half a second.
+        // A high-performance / low-latency WifiLock keeps the radio awake so frames
+        // arrive promptly. Released together with the multicast lock.
+        if (wifiLock == null) {
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wifiManager.createWifiLock(mode, "CrowdWifiLock")
+            wifiLock?.setReferenceCounted(true)
+        }
+        wifiLock?.acquire()
+        Log.d("Crowd", "Group network locks acquired (multicast=${multicastLock?.isHeld}, wifi=${wifiLock?.isHeld})")
     }
 
     private fun releaseMulticastLock() {
-        multicastLock?.let {
-            if (it.isHeld) {
-                it.release()
-            }
-        }
-        Log.d("Crowd", "MulticastLock released (held=${multicastLock?.isHeld})")
+        multicastLock?.let { if (it.isHeld) it.release() }
+        wifiLock?.let { if (it.isHeld) it.release() }
+        Log.d("Crowd", "Group network locks released (multicast=${multicastLock?.isHeld}, wifi=${wifiLock?.isHeld})")
     }
     
     override fun onResume() {

@@ -25,6 +25,7 @@ void _reportCrash(String screen, Object error, StackTrace? stack) {
   _reportingError = true;
   try {
     final errorMsg = error.toString();
+    BetaTelemetryService.markCrash(); // forces heavy telemetry tier for the session
     Analytics.appCrashed(screen: screen, errorMessage: errorMsg);
     SupabaseService.sendCrashReport(
       screen: screen,
@@ -109,6 +110,13 @@ Future<void> _bootstrap() async {
     DeviceOrientation.portraitDown,
   ]);
 
+  // Keep the system status + navigation bars visible app-wide (the clock stays
+  // on screen). The LaunchTheme splash uses windowFullscreen, which otherwise
+  // leaves the bars hidden after the first frame; edge-to-edge restores them.
+  // Only the visualizer opts into immersive fullscreen, and it restores this
+  // mode on exit.
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
   // Load app version info (used in analytics and UI)
   await AppInfo.init();
 
@@ -133,9 +141,12 @@ Future<void> _bootstrap() async {
   AppLogger.i('Startup', 'Supabase ready: ${SupabaseService.isInitialized} | '
       'analyticsOptIn will be: ${prefs.getBool('analytics_opt_in') ?? false}');
 
-  // Initialize analytics — enabled only if user opted in to beta programme
+  // Initialize analytics — enabled only if user opted in to beta programme.
+  // Fire-and-forget: PostHog setup is not needed for the first frame, so
+  // awaiting it here only delays runApp. Early events before setup completes
+  // are no-ops (capture() checks the opt-in flag), which is acceptable.
   final analyticsOptIn = prefs.getBool('analytics_opt_in') ?? false;
-  await Analytics.init(optIn: analyticsOptIn);
+  unawaited(Analytics.init(optIn: analyticsOptIn));
 
   // Ensure opted-in users are registered in beta_testers on every launch.
   // Fire-and-forget — handles the case where upsertBetaTester failed on first

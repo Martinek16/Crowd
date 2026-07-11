@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import 'app_info.dart';
 import 'logger.dart';
+import 'supabase_outbox.dart';
 import 'device/device_checker.dart';
 
 /// Supabase client — structured business data (crash stack traces, feedback,
@@ -40,6 +42,10 @@ abstract final class SupabaseService {
     _initialized = true;
     AppLogger.i('Supabase', 'Initialized OK → ${_url.substring(0, 30)}...');
 
+    // Replay any session telemetry that was queued offline on a previous run.
+    // Fire-and-forget; never blocks startup. Stops itself if still offline.
+    unawaited(flushOutbox());
+
     // Debug-only schema sanity check — catches code/migration drift early.
     // Production users never run this; it would only waste their bandwidth.
     if (kDebugMode) {
@@ -64,6 +70,7 @@ abstract final class SupabaseService {
       'dsp_version_config',
       'events',
       'feedback',
+      'join_attempts',
       'org_events',
       'org_session_logs',
       'org_sessions',
@@ -101,6 +108,66 @@ abstract final class SupabaseService {
       return true;
     }
     return false;
+  }
+
+  // ── Offline outbox ─────────────────────────────────────────────────────────
+
+  /// True when [e] is a connectivity failure (offline / unreachable / timeout)
+  /// rather than a server-side rejection. Connectivity failures are queued for
+  /// later replay; server-side rejections (PostgREST/Auth — the server WAS
+  /// reachable) are permanent and must not be queued or they would retry forever.
+  static bool _isNetworkError(Object e) {
+    if (e is SocketException) return true;
+    if (e is TimeoutException) return true;
+    if (e is PostgrestException || e is AuthException) return false;
+    final s = e.toString().toLowerCase();
+    return s.contains('socketexception') ||
+        s.contains('failed host lookup') ||
+        s.contains('connection') ||
+        s.contains('network is unreachable') ||
+        s.contains('clientexception') ||
+        s.contains('handshake') ||
+        s.contains('timed out') ||
+        s.contains('timeout');
+  }
+
+  /// Replay one queued write against the live client.
+  static Future<void> _execPending(PendingWrite w) async {
+    final table = _db.from(w.table);
+    switch (w.mode) {
+      case WriteMode.insert:
+        await table.insert(w.payload);
+        break;
+      case WriteMode.upsert:
+        if (w.onConflict != null) {
+          await table.upsert(w.payload, onConflict: w.onConflict);
+        } else {
+          await table.upsert(w.payload);
+        }
+        break;
+      case WriteMode.update:
+        await table.update(w.payload).eq(w.eqColumn!, w.eqValue!);
+        break;
+    }
+  }
+
+  /// Queue [w] if [e] is a connectivity failure; otherwise log it as permanent.
+  /// Returns true when the write was queued for later upload.
+  static Future<bool> _queueIfOffline(String method, Object e, PendingWrite w) async {
+    if (_isNetworkError(e)) {
+      await SupabaseOutbox.enqueue(w);
+      AppLogger.i('Supabase', '$method offline — queued for later upload');
+      return true;
+    }
+    AppLogger.w('Supabase', '$method failed: $e');
+    return false;
+  }
+
+  /// Upload any writes that were queued while offline. Safe to call anytime;
+  /// a no-op when the queue is empty or Supabase is not initialized.
+  static Future<void> flushOutbox() async {
+    if (!_initialized) return;
+    await SupabaseOutbox.flush(_execPending, _isNetworkError);
   }
 
   // ── Anonymous device ID ───────────────────────────────────────────────────
@@ -231,6 +298,35 @@ abstract final class SupabaseService {
     // SignalMemory
     double? smMaxVariance,
     double? smMinConfMean,
+    // SP1 — clarity gating + device normalizer
+    double? clarEnabled,
+    double? clarHighClarity,
+    double? clarGridTrustMin,
+    double? clarGridTrustDecayMs,
+    double? clarQuietSnr,
+    double? clarLoudSnr,
+    double? dtnEnabled,
+    double? dtnOsfPercentile,
+    double? dtnOsfFloor,
+    // SP2 — group shared-grid kill switch
+    double? gridSyncEnabled,
+    // Quick-wins 2026-06-22 — on-beat window rollback + native gate + min-gap + freeze-escape gate
+    double? aaPulseWinHi,
+    double? aaPulseWinMid,
+    double? aaPulseWinLo,
+    double? aaNativeGateEnabled,
+    double? aaNativeGateConf,
+    double? aaNativeGateClarity,
+    double? seMinGapEnabled,
+    double? seMinGapMs,
+    double? seFreezeEscapeGated,
+    double? seFreezeEscapeClarityMin,
+    // Textural novelty 2026-06-29 — beat-less segment-length swap path
+    double? seTexturalNoveltyEnabled,
+    double? txMinHoldMs,
+    double? txMaxHoldMs,
+    double? txRing,
+    double? txPeakK,
   }) async {
     if (_notReady('upsertDspVersionConfig') || appVersion.isEmpty) return;
     try {
@@ -300,6 +396,35 @@ abstract final class SupabaseService {
           // SignalMemory
           'sm_max_variance':         ?smMaxVariance,
           'sm_min_conf_mean':        ?smMinConfMean,
+          // SP1 — clarity gating + device normalizer
+          'clar_enabled':             ?clarEnabled,
+          'clar_high_clarity':        ?clarHighClarity,
+          'clar_grid_trust_min':      ?clarGridTrustMin,
+          'clar_grid_trust_decay_ms': ?clarGridTrustDecayMs,
+          'clar_quiet_snr':           ?clarQuietSnr,
+          'clar_loud_snr':            ?clarLoudSnr,
+          'dtn_enabled':              ?dtnEnabled,
+          'dtn_osf_percentile':       ?dtnOsfPercentile,
+          'dtn_osf_floor':            ?dtnOsfFloor,
+          // SP2 — group shared-grid kill switch
+          'grid_sync_enabled':        ?gridSyncEnabled,
+          // Quick-wins 2026-06-22
+          'aa_pulse_win_hi':            ?aaPulseWinHi,
+          'aa_pulse_win_mid':           ?aaPulseWinMid,
+          'aa_pulse_win_lo':            ?aaPulseWinLo,
+          'aa_native_gate_enabled':     ?aaNativeGateEnabled,
+          'aa_native_gate_conf':        ?aaNativeGateConf,
+          'aa_native_gate_clarity':     ?aaNativeGateClarity,
+          'se_min_gap_enabled':         ?seMinGapEnabled,
+          'se_min_gap_ms':              ?seMinGapMs,
+          'se_freeze_escape_gated':     ?seFreezeEscapeGated,
+          'se_freeze_escape_clarity_min':?seFreezeEscapeClarityMin,
+          // Textural novelty 2026-06-29
+          'se_textural_novelty_enabled':?seTexturalNoveltyEnabled,
+          'tx_min_hold_ms':             ?txMinHoldMs,
+          'tx_max_hold_ms':             ?txMaxHoldMs,
+          'tx_ring':                    ?txRing,
+          'tx_peak_k':                  ?txPeakK,
         },
         onConflict: 'app_version',
       );
@@ -317,35 +442,16 @@ abstract final class SupabaseService {
   static Future<Map<String, dynamic>?> fetchDspVersionConfig(String appVersion) async {
     if (_notReady('fetchDspVersionConfig') || appVersion.isEmpty) return null;
     try {
+      // Select ALL columns instead of an explicit list. An explicit list fails
+      // the entire query (42703) when any one column is missing — exactly what
+      // happened 2026-06-22→07-10: the quick-wins migration was never applied,
+      // so every session for 18 days silently ran on Dart defaults with zero
+      // remote config. '*' can never reference a missing column, consumers
+      // (applyMap / applyRemoteConfig) ignore unknown keys, and the row is
+      // a single ~2 KB record so payload size is a non-issue.
       final rows = await _db
           .from('dsp_version_config')
-          .select(
-            'thresh_base,bpm_range_min,bpm_range_max,bpm_smoothing,bpm_decay_default,'
-            'bpm_max_missed,phase_snap_win,phase_correction,'
-            // BeatClock
-            'bc_bpm_min,bc_bpm_max,'
-            'bc_blend_locked,bc_blend_drifting,bc_blend_searching,'
-            'bc_steer_locked,bc_steer_drifting,bc_steer_searching,'
-            'bc_corr_locked,bc_corr_drifting,bc_corr_searching,'
-            'bc_onset_thresh_locked,bc_onset_thresh_drifting,bc_onset_thresh_searching,'
-            'bc_refractory_pct,'
-            'bc_miss_locked,bc_miss_drifting,bc_confirm_drifting,bc_confirm_searching,'
-            'bc_confirm_onset,bc_velocity_alpha,'
-            // SwapEffect — basic
-            'se_freeze_escape_ms,se_kick_refractory_ms,'
-            'se_gap_floor_searching,se_gap_floor_locked,'
-            'se_beat_gap_mult,se_kick_boost_max,'
-            'se_warmup_conf_thresh,se_pulse_conf_thresh,'
-            'se_flywheel_high,se_flywheel_low,'
-            // SwapEffect — strong-beat bypass (previously not fetched)
-            'se_strong_osf,se_strong_conf,se_strong_sub_bass,se_strong_min_gap,'
-            // SwapEffect — groove follower (previously not fetched)
-            'se_groove_enabled,se_groove_intensity_scale,se_groove_min_stability,'
-            // SwapEffect — presence damping + freeze energy gate (previously not fetched)
-            'se_presence_damp_thresh,se_presence_damp_scale,se_freeze_escape_energy,'
-            // SignalMemory
-            'sm_max_variance,sm_min_conf_mean',
-          )
+          .select()
           .eq('app_version', appVersion)
           .limit(1);
       if (rows.isNotEmpty) return Map<String, dynamic>.from(rows.first);
@@ -464,6 +570,51 @@ abstract final class SupabaseService {
     }
   }
 
+  // ── Join funnel ───────────────────────────────────────────────────────────
+
+  /// Record the outcome of a group-join attempt so the dashboard can see
+  /// why joins fail (PostHog gets the same events but is not queryable from
+  /// the web app). Fire-and-forget: never throws, never blocks the join flow.
+  ///
+  /// [result]: 'success' | 'wrong_pin' | 'not_found' | 'full' | 'late_join'
+  ///           | 'qr_only' | 'rejected' | 'timeout' | 'no_network'
+  /// [latencyMs]: tap-to-outcome duration.
+  /// [transport]: 'nan' | 'udp' — only known on success.
+  static Future<void> sendJoinAttempt({
+    required String eventCode,
+    required String method,
+    required String result,
+    int? latencyMs,
+    String? transport,
+    String side = 'client',
+  }) async {
+    if (_notReady('sendJoinAttempt')) return;
+    final payload = <String, dynamic>{
+      'device_id': await getDeviceId(),
+      'event_code': eventCode,
+      'method': method,
+      'result': result,
+      'success': result == 'success',
+      'latency_ms': ?latencyMs,
+      'transport': ?transport,
+      // Omitted for 'client' so inserts keep working before the side-column
+      // migration is applied (unknown column would fail the whole insert).
+      if (side != 'client') 'side': side,
+      'app_version': AppInfo.version,
+      'platform': Platform.isAndroid ? 'android' : 'ios',
+    };
+    try {
+      await _db.from('join_attempts').insert(payload);
+    } catch (e) {
+      await _queueIfOffline('sendJoinAttempt', e, PendingWrite(
+        table: 'join_attempts',
+        mode: WriteMode.insert,
+        payload: payload,
+        dedupKey: 'join_attempt_${DateTime.now().microsecondsSinceEpoch}',
+      ));
+    }
+  }
+
   // ── App sessions ──────────────────────────────────────────────────────────
 
   /// Insert a new session row when the visualizer opens.
@@ -482,28 +633,61 @@ abstract final class SupabaseService {
     bool? hasNativeDsp,
   }) async {
     if (_notReady('insertAppSession')) return;
+    final deviceId = await getDeviceId();
+    final identity = await DeviceChecker.loadDeviceIdentity();
+    final profile = await DeviceChecker.loadCachedProfile();
+    final runtime = await DeviceChecker.quickCheck();
+    final manufacturer = identity['manufacturer'] ?? '';
+    final apiLevel = int.tryParse(identity['api_level'] ?? '') ?? 0;
+    final payload = <String, dynamic>{
+      'device_id': deviceId,
+      'session_id': sessionId,
+      'role': role,
+      'effect_style': effect,
+      'palette': paletteColors,
+      'platform': Platform.isAndroid ? 'android' : 'ios',
+      'app_version': appVersion,
+      if (eventCode != null && eventCode.isNotEmpty) 'event_code': eventCode,
+      'device_grade': ?deviceGrade,
+      'has_native_dsp': ?hasNativeDsp,
+      'device_model': identity['model'],
+      'os_version': identity['os_version'],
+      if (manufacturer.isNotEmpty) 'manufacturer': manufacturer,
+      if (apiLevel > 0) 'api_level': apiLevel,
+      'cpu_score': profile.cpuScore,
+      'refresh_rate': profile.maxRefreshRate,
+      'battery_start': runtime.batteryLevel,
+    };
     try {
-      final deviceId = await getDeviceId();
-      final identity = await DeviceChecker.loadDeviceIdentity();
-      final profile = await DeviceChecker.loadCachedProfile();
-      await _db.from('app_sessions').insert({
-        'device_id': deviceId,
-        'session_id': sessionId,
-        'role': role,
-        'effect_style': effect,
-        'palette': paletteColors,
-        'platform': Platform.isAndroid ? 'android' : 'ios',
-        'app_version': appVersion,
-        if (eventCode != null && eventCode.isNotEmpty) 'event_code': eventCode,
-        'device_grade': ?deviceGrade,
-        'has_native_dsp': ?hasNativeDsp,
-        'device_model': identity['model'],
-        'os_version': identity['os_version'],
-        'cpu_score': profile.cpuScore,
-        'refresh_rate': profile.maxRefreshRate,
-      });
+      await _db.from('app_sessions').insert(payload);
     } catch (e) {
-      AppLogger.w('Supabase', 'insertAppSession failed: $e');
+      // Schema fallback: if the DB hasn't been migrated to the public-launch
+      // columns yet, retry without them so a session still lands. Network
+      // errors go straight to the outbox (they retry as-is later).
+      if (_isNetworkError(e)) {
+        await _queueIfOffline('insertAppSession', e, PendingWrite(
+          table: 'app_sessions',
+          mode: WriteMode.insert,
+          payload: payload,
+          dedupKey: 'app_sessions_insert_$sessionId',
+        ));
+        return;
+      }
+      AppLogger.w('Supabase',
+          'insertAppSession (full) failed: $e — retrying without manufacturer/api_level');
+      final fallback = Map<String, dynamic>.from(payload)
+        ..remove('manufacturer')
+        ..remove('api_level');
+      try {
+        await _db.from('app_sessions').insert(fallback);
+      } catch (e2) {
+        await _queueIfOffline('insertAppSession', e2, PendingWrite(
+          table: 'app_sessions',
+          mode: WriteMode.insert,
+          payload: fallback,
+          dedupKey: 'app_sessions_insert_$sessionId',
+        ));
+      }
     }
   }
 
@@ -522,22 +706,67 @@ abstract final class SupabaseService {
     double? frameP95Ms,
     double? frameDropPct,
     Map<String, dynamic>? report,
+    int? audioSampleRate,
+    int? audioBufferSize,
+    String? audioSource,
+    int? telemetryTier,
+    List<String>? heavyReasons,
   }) async {
     if (_notReady('updateAppSession') || sessionId.isEmpty) return;
+    final payload = <String, dynamic>{
+      'ended_at': DateTime.now().toUtc().toIso8601String(),
+      'duration_s': durationS,
+      'peak_members': peakMembers,
+      'venue_profile': ?venueProfile,
+      'has_native_dsp': ?hasNativeDsp,
+      if (events != null && events.isNotEmpty) 'events': events,
+      'frame_p95_ms':  ?frameP95Ms,
+      'frame_drop_pct': ?frameDropPct,
+      if (report != null && report.isNotEmpty) 'report': report,
+      'audio_sample_rate': ?audioSampleRate,
+      'audio_buffer_size': ?audioBufferSize,
+      'audio_source': ?audioSource,
+      'telemetry_tier': ?telemetryTier,
+      if (heavyReasons != null && heavyReasons.isNotEmpty)
+        'heavy_reasons': heavyReasons,
+    };
     try {
-      await _db.from('app_sessions').update({
-        'ended_at': DateTime.now().toUtc().toIso8601String(),
-        'duration_s': durationS,
-        'peak_members': peakMembers,
-        'venue_profile': ?venueProfile,
-        'has_native_dsp': ?hasNativeDsp,
-        if (events != null && events.isNotEmpty) 'events': events,
-        'frame_p95_ms':  ?frameP95Ms,
-        'frame_drop_pct': ?frameDropPct,
-        if (report != null && report.isNotEmpty) 'report': report,
-      }).eq('session_id', sessionId);
+      await _db.from('app_sessions').update(payload).eq('session_id', sessionId);
     } catch (e) {
-      AppLogger.w('Supabase', 'updateAppSession failed: $e');
+      // Schema fallback: if the DB is still on the pre-launch schema, strip
+      // the new columns and retry so the ended_at / report / events still
+      // land. Network errors bypass the retry and go straight to the outbox.
+      if (_isNetworkError(e)) {
+        await _queueIfOffline('updateAppSession', e, PendingWrite(
+          table: 'app_sessions',
+          mode: WriteMode.update,
+          payload: payload,
+          eqColumn: 'session_id',
+          eqValue: sessionId,
+          dedupKey: 'app_sessions_update_$sessionId',
+        ));
+        return;
+      }
+      AppLogger.w('Supabase',
+          'updateAppSession (full) failed: $e — retrying without launch columns');
+      final fallback = Map<String, dynamic>.from(payload)
+        ..remove('audio_sample_rate')
+        ..remove('audio_buffer_size')
+        ..remove('audio_source')
+        ..remove('telemetry_tier')
+        ..remove('heavy_reasons');
+      try {
+        await _db.from('app_sessions').update(fallback).eq('session_id', sessionId);
+      } catch (e2) {
+        await _queueIfOffline('updateAppSession', e2, PendingWrite(
+          table: 'app_sessions',
+          mode: WriteMode.update,
+          payload: fallback,
+          eqColumn: 'session_id',
+          eqValue: sessionId,
+          dedupKey: 'app_sessions_update_$sessionId',
+        ));
+      }
     }
   }
 
@@ -566,6 +795,38 @@ abstract final class SupabaseService {
     }
   }
 
+  /// Patch the session row with the end-of-session battery / power summary.
+  /// [batteryEnd]: last sampled level 0..1. [drainPctHr]: normalised drain rate
+  /// (null when the session was too short to be meaningful). [thermalPeak]:
+  /// highest thermal state name. [lowPowerMode]: true if low-power was ever seen.
+  static Future<void> patchSessionBattery({
+    required String sessionId,
+    required double batteryEnd,
+    double? drainPctHr,
+    String? thermalPeak,
+    bool lowPowerMode = false,
+  }) async {
+    if (_notReady('patchSessionBattery') || sessionId.isEmpty) return;
+    final payload = <String, dynamic>{
+      'battery_end': batteryEnd,
+      'battery_drain_pct_hr': ?drainPctHr,
+      'thermal_peak': ?thermalPeak,
+      'low_power_mode': lowPowerMode,
+    };
+    try {
+      await _db.from('app_sessions').update(payload).eq('session_id', sessionId);
+    } catch (e) {
+      await _queueIfOffline('patchSessionBattery', e, PendingWrite(
+        table: 'app_sessions',
+        mode: WriteMode.update,
+        payload: payload,
+        eqColumn: 'session_id',
+        eqValue: sessionId,
+        dedupKey: 'app_sessions_battery_$sessionId',
+      ));
+    }
+  }
+
   // ── Beta telemetry ────────────────────────────────────────────────────────
 
   /// Upsert DSP time-series into beta_dsp_log as a single row per session.
@@ -581,55 +842,82 @@ abstract final class SupabaseService {
     int totalPackets = 0,
   }) async {
     if (_notReady('sendBetaDspBatch') || snapshots.isEmpty) return;
+    final fullPayload = <String, dynamic>{
+      'session_id': sessionId,
+      't_s':         [for (final s in snapshots) s['t_s']],
+      'bpm':         [for (final s in snapshots) s['bpm']],
+      'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
+      'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
+      'energy':      [for (final s in snapshots) s['energy']],
+      'rms':         [for (final s in snapshots) s['rms']],
+      'bands':       [for (final s in snapshots) s['bands']],
+      'centroid':    [for (final s in snapshots) s['centroid']],
+      'agc_gain':    [for (final s in snapshots) s['agc_gain']],
+      'osf':         [for (final s in snapshots) s['osf_avg'] ?? 0.0],
+      'osf_max':     [for (final s in snapshots) s['osf_max'] ?? 0.0],
+      'silent_pct':  [for (final s in snapshots) s['silent_pct'] ?? 0.0],
+      'rms_db':      [for (final s in snapshots) s['rms_db'] ?? -60.0],
+      'bpm_vel_avg': [for (final s in snapshots) s['bpm_vel_avg'] ?? 0.0],
+      'bpm_vel_max': [for (final s in snapshots) s['bpm_vel_max'] ?? 0.0],
+      'freeze_pct':  [for (final s in snapshots) s['freeze_pct'] ?? 0.0],
+      'pulse_conf_avg': [for (final s in snapshots) s['pulse_conf_avg'] ?? 0.0],
+      'locked_pct':  [for (final s in snapshots) s['locked_pct'] ?? 0.0],
+      'drifting_pct':[for (final s in snapshots) s['drifting_pct'] ?? 0.0],
+      'searching_pct':[for (final s in snapshots) s['searching_pct'] ?? 0.0],
+      'steady_pct':   [for (final s in snapshots) s['steady_pct'] ?? 0.0],
+      'buildup_pct':  [for (final s in snapshots) s['buildup_pct'] ?? 0.0],
+      'drop_pct':     [for (final s in snapshots) s['drop_pct'] ?? 0.0],
+      'break_pct':    [for (final s in snapshots) s['break_pct'] ?? 0.0],
+      'swap_count':  [for (final s in snapshots) s['swap_count'] ?? 0],
+      'freeze_escapes': [for (final s in snapshots) s['freeze_escapes'] ?? 0],
+      'kick_refractories': [for (final s in snapshots) s['kick_refractories'] ?? 0],
+      // Network RTT per window (client role; 0 for solo/host). DB column is
+      // integer[]; round each window average to an int. Kept out of the
+      // fallback levels so older schemas without the column still upsert.
+      'latency_ms': [for (final s in snapshots) (s['latency_ms'] as num?)?.round() ?? 0],
+      // Audio-to-visual latency per window (ms): avg + peak (real[]) and sample
+      // count (integer[]). Measures perceived swap-lag-behind-beat. Kept out of
+      // the fallback levels so older schemas without the columns still upsert.
+      'a2v_lat_avg_ms': [for (final s in snapshots) (s['a2v_lat_avg_ms'] as num?)?.toDouble() ?? 0.0],
+      'a2v_lat_max_ms': [for (final s in snapshots) (s['a2v_lat_max_ms'] as num?)?.toDouble() ?? 0.0],
+      'a2v_lat_samples': [for (final s in snapshots) (s['a2v_lat_samples'] as num?)?.toInt() ?? 0],
+      // Battery / thermal per window. battery_pct is real[] (fraction 0..1,
+      // null before first sample); thermal is int2[] (0=nominal..3=critical).
+      'battery_pct': [for (final s in snapshots) s['battery_pct']],
+      'thermal':     [for (final s in snapshots) s['thermal'] ?? 0],
+      // Phase 6/7: pipeline watchdog + visual-boredom rotation telemetry.
+      // If the DB schema lacks these columns the upsert fails and the
+      // catch below cascades to the v2 layout (which omits them).
+      'pipeline_susp_pct':    [for (final s in snapshots) s['pipeline_susp_pct'] ?? 0.0],
+      'soft_resets':          [for (final s in snapshots) s['soft_resets'] ?? 0],
+      'plugin_frozen_pct':    [for (final s in snapshots) s['plugin_frozen_pct'] ?? 0.0],
+      'boredom_force_events': [for (final s in snapshots) s['boredom_force_events'] ?? 0],
+      'boredom_soft_events':  [for (final s in snapshots) s['boredom_soft_events'] ?? 0],
+      // Per-window frame render metrics (real[]): p95 frame time in ms and
+      // dropped-frame fraction 0–1 (>33.3 ms). Kept out of the fallback
+      // levels so older schemas without the columns still upsert.
+      'frame_p95_ms':   [for (final s in snapshots) s['frame_p95_ms'] ?? 0.0],
+      'frame_drop_pct': [for (final s in snapshots) s['frame_drop_pct'] ?? 0.0],
+      'role': ?role,
+      if (totalPackets > 0) 'packet_loss': packetLossCount,
+      if (totalPackets > 0) 'total_packets': totalPackets,
+    };
     try {
-      await _db.from('beta_dsp_log').upsert({
-        'session_id': sessionId,
-        't_s':         [for (final s in snapshots) s['t_s']],
-        'bpm':         [for (final s in snapshots) s['bpm']],
-        'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
-        'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
-        'energy':      [for (final s in snapshots) s['energy']],
-        'rms':         [for (final s in snapshots) s['rms']],
-        'bands':       [for (final s in snapshots) s['bands']],
-        'centroid':    [for (final s in snapshots) s['centroid']],
-        'agc_gain':    [for (final s in snapshots) s['agc_gain']],
-        'osf':         [for (final s in snapshots) s['osf_avg'] ?? 0.0],
-        'osf_max':     [for (final s in snapshots) s['osf_max'] ?? 0.0],
-        'silent_pct':  [for (final s in snapshots) s['silent_pct'] ?? 0.0],
-        'rms_db':      [for (final s in snapshots) s['rms_db'] ?? -60.0],
-        'bpm_vel_avg': [for (final s in snapshots) s['bpm_vel_avg'] ?? 0.0],
-        'bpm_vel_max': [for (final s in snapshots) s['bpm_vel_max'] ?? 0.0],
-        'freeze_pct':  [for (final s in snapshots) s['freeze_pct'] ?? 0.0],
-        'pulse_conf_avg': [for (final s in snapshots) s['pulse_conf_avg'] ?? 0.0],
-        'locked_pct':  [for (final s in snapshots) s['locked_pct'] ?? 0.0],
-        'drifting_pct':[for (final s in snapshots) s['drifting_pct'] ?? 0.0],
-        'searching_pct':[for (final s in snapshots) s['searching_pct'] ?? 0.0],
-        'steady_pct':   [for (final s in snapshots) s['steady_pct'] ?? 0.0],
-        'buildup_pct':  [for (final s in snapshots) s['buildup_pct'] ?? 0.0],
-        'drop_pct':     [for (final s in snapshots) s['drop_pct'] ?? 0.0],
-        'break_pct':    [for (final s in snapshots) s['break_pct'] ?? 0.0],
-        'swap_count':  [for (final s in snapshots) s['swap_count'] ?? 0],
-        'freeze_escapes': [for (final s in snapshots) s['freeze_escapes'] ?? 0],
-        'kick_refractories': [for (final s in snapshots) s['kick_refractories'] ?? 0],
-        // latency_ms intentionally omitted: DB column is typed `integer` (not
-        // `integer[]`) so sending an array causes a 22P02 type error.
-        // Network RTT for client role is 0 for all solo/host sessions.
-        // A2V latency is captured in a2v_lat_avg_ms / a2v_lat_max_ms.
-        // TODO: migrate DB column to integer[] to restore per-snapshot granularity.
-        // Phase 6/7: pipeline watchdog + visual-boredom rotation telemetry.
-        // If the DB schema lacks these columns the upsert fails and the
-        // catch below cascades to the v2 layout (which omits them).
-        'pipeline_susp_pct':    [for (final s in snapshots) s['pipeline_susp_pct'] ?? 0.0],
-        'soft_resets':          [for (final s in snapshots) s['soft_resets'] ?? 0],
-        'plugin_frozen_pct':    [for (final s in snapshots) s['plugin_frozen_pct'] ?? 0.0],
-        'boredom_force_events': [for (final s in snapshots) s['boredom_force_events'] ?? 0],
-        'boredom_soft_events':  [for (final s in snapshots) s['boredom_soft_events'] ?? 0],
-        'role': ?role,
-        if (totalPackets > 0) 'packet_loss': packetLossCount,
-        if (totalPackets > 0) 'total_packets': totalPackets,
-      }, onConflict: 'session_id');
+      await _db.from('beta_dsp_log').upsert(fullPayload, onConflict: 'session_id');
       AppLogger.i('Supabase', 'sendBetaDspBatch OK — ${snapshots.length} snapshots');
     } catch (e) {
+      // Offline → queue the full-fidelity payload and stop. The fallback ladder
+      // below only helps when the server is reachable but a column is missing.
+      if (_isNetworkError(e)) {
+        await _queueIfOffline('sendBetaDspBatch', e, PendingWrite(
+          table: 'beta_dsp_log',
+          mode: WriteMode.upsert,
+          payload: fullPayload,
+          onConflict: 'session_id',
+          dedupKey: 'beta_dsp_log_$sessionId',
+        ));
+        return;
+      }
       AppLogger.w('Supabase', 'sendBetaDspBatch (full) failed: $e — retrying without latency_ms');
       // Level-2 fallback: all v2 columns except latency_ms (column may not exist in DB yet).
       // This preserves locked_pct, swap_count, freeze_pct, etc. so the webapp can still
@@ -697,9 +985,11 @@ abstract final class SupabaseService {
   ///   osf      — onset strength at beat trigger
   ///   bpm_conf — BPM confidence at beat trigger
   ///   bpm      — estimated BPM at beat trigger
-  ///   bass     — bass band level (band[1])
+  ///   bass     — bass band level (band[1], clamped 0–1)
   ///   treble   — treble band level (band[5])
   ///   bands    — full 6-band spectrum (array-of-arrays stored as jsonb)
+  ///   conf_raw — raw native PLL tempo confidence (pre BeatClock fusion)
+  ///   bass_raw — unclamped bass band (can exceed 1.0 at loud venues)
   ///
   /// This reduces 300 rows → 1 row per session, matching beta_dsp_log layout.
   static Future<void> sendBeatEvents({
@@ -729,21 +1019,46 @@ abstract final class SupabaseService {
       ...base,
       'section': [for (final e in events) e['section'] ?? 'steady'],
     };
+    // v1.2.5+: raw channels — bpm_conf is fused with BeatClock state (0.85 floor
+    // when locked) and bass clamps at 1.0, so both degenerate to constants.
+    final withRaw = <String, dynamic>{
+      ...withClk,
+      'conf_raw': [for (final e in events) e['conf_raw'] ?? 0.0],
+      'bass_raw': [for (final e in events) e['bass_raw'] ?? 0.0],
+    };
     try {
-      await _db.from('beta_beat_events').upsert(withClk, onConflict: 'session_id');
+      await _db.from('beta_beat_events').upsert(withRaw, onConflict: 'session_id');
       AppLogger.i('Supabase', 'sendBeatEvents OK — ${events.length} beats → 1 row');
     } catch (e) {
-      AppLogger.w('Supabase', 'sendBeatEvents (with clk) failed: $e — retrying without clk');
+      // Offline → queue the full payload and stop (the ladder below is for
+      // server-reachable schema drift only).
+      if (_isNetworkError(e)) {
+        await _queueIfOffline('sendBeatEvents', e, PendingWrite(
+          table: 'beta_beat_events',
+          mode: WriteMode.upsert,
+          payload: withRaw,
+          onConflict: 'session_id',
+          dedupKey: 'beta_beat_events_$sessionId',
+        ));
+        return;
+      }
+      AppLogger.w('Supabase', 'sendBeatEvents (with raw) failed: $e — retrying without raw channels');
       try {
-        await _db.from('beta_beat_events').upsert(withSection, onConflict: 'session_id');
-        AppLogger.i('Supabase', 'sendBeatEvents OK (no clk) — ${events.length} beats');
+        await _db.from('beta_beat_events').upsert(withClk, onConflict: 'session_id');
+        AppLogger.i('Supabase', 'sendBeatEvents OK (no raw) — ${events.length} beats');
       } catch (e2) {
-        AppLogger.w('Supabase', 'sendBeatEvents (with section) failed: $e2 — retrying legacy');
+        AppLogger.w('Supabase', 'sendBeatEvents (with clk) failed: $e2 — retrying without clk');
         try {
-          await _db.from('beta_beat_events').upsert(base, onConflict: 'session_id');
-          AppLogger.i('Supabase', 'sendBeatEvents OK (legacy schema) — ${events.length} beats');
+          await _db.from('beta_beat_events').upsert(withSection, onConflict: 'session_id');
+          AppLogger.i('Supabase', 'sendBeatEvents OK (no clk) — ${events.length} beats');
         } catch (e3) {
-          AppLogger.w('Supabase', 'sendBeatEvents failed: $e3');
+          AppLogger.w('Supabase', 'sendBeatEvents (with section) failed: $e3 — retrying legacy');
+          try {
+            await _db.from('beta_beat_events').upsert(base, onConflict: 'session_id');
+            AppLogger.i('Supabase', 'sendBeatEvents OK (legacy schema) — ${events.length} beats');
+          } catch (e4) {
+            AppLogger.w('Supabase', 'sendBeatEvents failed: $e4');
+          }
         }
       }
     }
@@ -756,16 +1071,22 @@ abstract final class SupabaseService {
     String? comment,
   }) async {
     if (_notReady('sendSessionRating')) return;
+    final deviceId = await getDeviceId();
+    final payload = <String, dynamic>{
+      'session_id': sessionId,
+      'device_id': deviceId,
+      'rating': rating,
+      if (comment != null && comment.isNotEmpty) 'comment': comment,
+    };
     try {
-      final deviceId = await getDeviceId();
-      await _db.from('beta_session_ratings').insert({
-        'session_id': sessionId,
-        'device_id': deviceId,
-        'rating': rating,
-        if (comment != null && comment.isNotEmpty) 'comment': comment,
-      });
+      await _db.from('beta_session_ratings').insert(payload);
     } catch (e) {
-      AppLogger.w('Supabase', 'sendSessionRating failed: $e');
+      await _queueIfOffline('sendSessionRating', e, PendingWrite(
+        table: 'beta_session_ratings',
+        mode: WriteMode.insert,
+        payload: payload,
+        dedupKey: 'beta_session_ratings_$sessionId',
+      ));
     }
   }
 
@@ -788,18 +1109,29 @@ abstract final class SupabaseService {
   // ── Remote config ─────────────────────────────────────────────────────────
 
   /// Fetch all remote_config rows as a flat Map.
-  /// Returns empty map on network error (fail open).
+  /// Returns empty map on network error (fail open). Retries transient network
+  /// failures (e.g. DNS not yet resolved right after launch) a few times with a
+  /// short backoff so a flaky cold-start network doesn't drop remote config for
+  /// the whole session. Non-network errors (permission/schema) fail open at once.
   static Future<Map<String, dynamic>> fetchRemoteConfig() async {
-    try {
-      final rows = await _db
-          .from('remote_config')
-          .select()
-          .timeout(const Duration(seconds: 5));
-      return {for (final row in rows) row['key'] as String: row['value']};
-    } catch (e) {
-      AppLogger.w('Supabase', 'fetchRemoteConfig failed: $e');
-      return {};
+    const maxAttempts = 3;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final rows = await _db
+            .from('remote_config')
+            .select()
+            .timeout(const Duration(seconds: 5));
+        return {for (final row in rows) row['key'] as String: row['value']};
+      } catch (e) {
+        final retriable = _isNetworkError(e) && attempt < maxAttempts;
+        AppLogger.w('Supabase',
+            'fetchRemoteConfig failed (attempt $attempt/$maxAttempts): $e'
+            '${retriable ? ' — retrying' : ''}');
+        if (!retriable) return {};
+        await Future<void>.delayed(Duration(seconds: attempt));
+      }
     }
+    return {};
   }
 
   /// Compare semantic version strings.

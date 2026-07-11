@@ -2,25 +2,34 @@
 ///
 /// Called at session end before [BetaTelemetryService.stopSession] clears
 /// the snapshot/beat-event buffers. The report is stored as a JSONB column
-/// in `app_sessions.report` for post-session analysis and client-facing PDFs.
+/// in `app_sessions.report` for post-session analysis in the internal webapp.
 ///
-/// The report is always computed, but individual sections may be empty dicts
-/// when opt-in telemetry was disabled (no snapshots/beat events available).
+/// v3 (2026-07): device + power + perf + findings + tier context so every
+/// session in the fleet can be reconstructed on the Report tab without
+/// requiring the heavy `beta_dsp_log` rows (tier 0 sessions still get a
+/// meaningful timeline from findings + session events).
 library;
+
+import 'dsp_params.dart';
 
 class SessionReport {
   final Map<String, dynamic> data;
 
   SessionReport._(this.data);
 
-  /// Build a report from raw snapshot + beat-event buffers.
+  /// Build a report from raw snapshot + beat-event buffers plus session
+  /// context supplied by the visualizer.
   ///
-  /// [snapshots]   — BetaTelemetryService.snapshotCopy() (2-s window averages)
-  /// [beatEvents]  — BetaTelemetryService.beatEventsCopy() (per-beat DSP values)
-  /// [durationS]   — session wall-clock length in seconds
-  /// [appVersion]  — e.g. '1.0.7'
-  /// [role]        — 'solo' | 'host' | 'client'
-  /// [venueProfile]— 'quiet' | 'moderate' | 'loud' | null
+  /// [snapshots]        BetaTelemetryService.snapshotCopy() (2-s windows)
+  /// [beatEvents]       BetaTelemetryService.beatEventsCopy() (per beat)
+  /// [sessionEvents]    finished SessionEventLogger timeline (may be null)
+  /// [durationS]        session wall-clock length in seconds
+  /// [deviceIdentity]   {model, manufacturer, os_version, api_level}
+  /// [deviceGrade]      'high' | 'mid' | 'low' | null
+  /// [audio…]           audio config observed after start (all optional)
+  /// [batteryStart/End] 0..1 fractional level; -1 = not sampled
+  /// [tierDecision]     `{tier, reasons}` from BetaTelemetryService.decideTier
+  /// [samplePct]        remote_config sample percentage that produced tier
   static SessionReport compute({
     required List<Map<String, dynamic>> snapshots,
     required List<Map<String, dynamic>> beatEvents,
@@ -28,14 +37,57 @@ class SessionReport {
     required String appVersion,
     required String role,
     String? venueProfile,
+    List<Map<String, dynamic>>? sessionEvents,
+    Map<String, String>? deviceIdentity,
+    String? deviceGrade,
+    int? audioSampleRate,
+    int? audioBufferSize,
+    String? audioSource,
+    String? audioFormat,
+    double batteryStart = -1,
+    double batteryEnd = -1,
+    int thermalPeak = 0,
+    bool lowPowerSeen = false,
+    double? frameP95Ms,
+    double? frameDropPct,
+    ({int tier, List<String> reasons})? tierDecision,
+    int samplePct = 100,
   }) {
     final audioInput  = _computeAudioInput(snapshots, beatEvents);
     final beatQuality = _computeBeatQuality(snapshots, beatEvents);
     final lockQuality = _computeLockQuality(snapshots);
     final score       = _qualityScore(beatQuality, lockQuality);
 
+    final device = _computeDevice(
+      identity: deviceIdentity,
+      grade: deviceGrade,
+      sampleRate: audioSampleRate,
+      bufferSize: audioBufferSize,
+      source: audioSource,
+      format: audioFormat,
+    );
+    final power = _computePower(
+      batteryStart: batteryStart,
+      batteryEnd: batteryEnd,
+      durationS: durationS,
+      thermalPeak: thermalPeak,
+      lowPowerSeen: lowPowerSeen,
+      sessionEvents: sessionEvents,
+    );
+    final perf = _computePerf(
+      snapshots: snapshots,
+      frameP95Ms: frameP95Ms,
+      frameDropPct: frameDropPct,
+    );
+    final findings = _scanFindings(
+      snapshots: snapshots,
+      beatEvents: beatEvents,
+      sessionEvents: sessionEvents,
+    );
+    final tier = _computeTier(tierDecision, samplePct);
+
     return SessionReport._({
-      'v':           2,
+      'v':           3,
       'app_version': appVersion,
       'duration_s':  durationS,
       'role':        role,
@@ -44,9 +96,15 @@ class SessionReport {
       'audio_input': audioInput,
       'beat':        beatQuality,
       'lock':        lockQuality,
+      'device':      device,
+      'power':       power,
+      'perf':        perf,
+      'findings':    findings,
+      'tier':        tier,
       'meta': {
-        'snapshot_n':   snapshots.length,
-        'beat_event_n': beatEvents.length,
+        'snapshot_n':      snapshots.length,
+        'beat_event_n':    beatEvents.length,
+        'session_event_n': sessionEvents?.length ?? 0,
       },
     });
   }
@@ -104,10 +162,12 @@ class SessionReport {
     // A fixed 0.79 gate is calibrated for club kicks; halftime/DnB/acoustic
     // material (bass_ratio < 0.35) has structurally lower OSF values and would
     // always score poorly regardless of clock quality.
+    // Remote-tunable via sr_osf_gate_* (webapp OSF-calibration tab pushes
+    // recalibrated values through remote_config; defaults 0.62/0.72/0.79).
     final bassRatioAvg = _avg(snapshots, 'bass_ratio_avg');
-    final osfGate = bassRatioAvg < 0.35 ? 0.62
-        : bassRatioAvg < 0.50 ? 0.72
-        : 0.79;
+    final osfGate = bassRatioAvg < 0.35 ? DspParams.srOsfGateLo.value
+        : bassRatioAvg < 0.50 ? DspParams.srOsfGateMid.value
+        : DspParams.srOsfGateHi.value;
     final totalBeats = beatEvents.length;
     final goodBeats  = totalBeats == 0 ? 0
         : beatEvents.where((e) => (_d(e, 'osf')) >= osfGate).length;
@@ -167,6 +227,304 @@ class SessionReport {
     };
   }
 
+  // ── Device section (v3) ────────────────────────────────────────────────────
+
+  static Map<String, dynamic> _computeDevice({
+    Map<String, String>? identity,
+    String? grade,
+    int? sampleRate,
+    int? bufferSize,
+    String? source,
+    String? format,
+  }) {
+    final audio = <String, dynamic>{
+      'sr':     ?sampleRate,
+      'buf':    ?bufferSize,
+      'source': ?source,
+      'fmt':    ?format,
+    };
+    return {
+      'model':        identity?['model'] ?? '',
+      'manufacturer': identity?['manufacturer'] ?? '',
+      'os_version':   identity?['os_version'] ?? '',
+      'api_level':    int.tryParse(identity?['api_level'] ?? '') ?? 0,
+      'grade': ?grade,
+      if (audio.isNotEmpty) 'audio': audio,
+    };
+  }
+
+  // ── Power section (v3) ─────────────────────────────────────────────────────
+
+  static Map<String, dynamic> _computePower({
+    required double batteryStart,
+    required double batteryEnd,
+    required int durationS,
+    required int thermalPeak,
+    required bool lowPowerSeen,
+    List<Map<String, dynamic>>? sessionEvents,
+  }) {
+    // Thermal transitions from event log for precise timeline reconstruction.
+    // Each entry: { t_s, level } where level = 'to' side of the transition.
+    final thermalEvents = <Map<String, dynamic>>[];
+    if (sessionEvents != null) {
+      for (final ev in sessionEvents) {
+        if (ev['e'] == 'thermal_transition') {
+          final tMs = (ev['t'] as num?)?.toInt() ?? 0;
+          thermalEvents.add({
+            't_s':   _r1(tMs / 1000.0),
+            'level': (ev['to'] as num?)?.toInt() ?? 0,
+          });
+        }
+      }
+    }
+
+    double? drainPctHr;
+    if (batteryStart >= 0 && batteryEnd >= 0 && durationS >= 60) {
+      final hours = durationS / 3600.0;
+      drainPctHr = ((batteryStart - batteryEnd) * 100.0) / hours;
+    }
+
+    return {
+      'battery_start': batteryStart >= 0 ? _r3(batteryStart) : null,
+      'battery_end':   batteryEnd   >= 0 ? _r3(batteryEnd)   : null,
+      'drain_pct_hr':  drainPctHr != null ? _r1(drainPctHr) : null,
+      'thermal_peak':  thermalPeak,
+      'low_power':     lowPowerSeen,
+      'thermal_events': thermalEvents,
+    };
+  }
+
+  // ── Perf section (v3) ──────────────────────────────────────────────────────
+
+  static Map<String, dynamic> _computePerf({
+    required List<Map<String, dynamic>> snapshots,
+    double? frameP95Ms,
+    double? frameDropPct,
+  }) {
+    // A "jank window" = a 2-s snapshot where frame_drop_pct > 10% — signals
+    // the user actually saw stutter, not just an isolated slow frame.
+    var jankWindows = 0;
+    for (final s in snapshots) {
+      if ((_d(s, 'frame_drop_pct')) > 0.10) jankWindows++;
+    }
+    return {
+      'frame_p95_ms':   frameP95Ms,
+      'frame_drop_pct': frameDropPct,
+      'jank_windows':   jankWindows,
+    };
+  }
+
+  // ── Findings scanner (v3) ──────────────────────────────────────────────────
+
+  // Emit one finding per contiguous run of bad snapshots so the timeline
+  // shows a single band, not a marker per 2-s window. All findings share:
+  //   { t_s, dur_s, type, sev, cause, data? }
+  // t_s is seconds since session start (snapshot_i * 2), dur_s is length
+  // of the contiguous run in seconds (min 2).
+  static List<Map<String, dynamic>> _scanFindings({
+    required List<Map<String, dynamic>> snapshots,
+    required List<Map<String, dynamic>> beatEvents,
+    List<Map<String, dynamic>>? sessionEvents,
+  }) {
+    final out = <Map<String, dynamic>>[];
+
+    // -------- Snapshot-derived findings (contiguous run coalescing) -------
+    _scanRun(snapshots, out,
+        type: 'freeze',
+        cause: 'screen frozen ≥30% of window',
+        predicate: (s) => _d(s, 'freeze_pct') > 0.30,
+        sev: (avg) => avg > 0.70 ? 'high' : avg > 0.50 ? 'mid' : 'low',
+        data: (avg) => {'freeze_pct_avg': _r3(avg)});
+
+    _scanRun(snapshots, out,
+        type: 'lock_lost',
+        cause: 'BeatClock searching ≥60% of window',
+        predicate: (s) => _d(s, 'searching_pct') > 0.60,
+        sev: (_) => 'mid',
+        data: null);
+
+    _scanRun(snapshots, out,
+        type: 'soft_reset',
+        cause: 'native DSP soft-reset triggered',
+        predicate: (s) => (s['soft_resets'] as num?)?.toInt() != null &&
+            (s['soft_resets'] as num).toInt() > 0,
+        sev: (_) => 'high',
+        data: null);
+
+    _scanRun(snapshots, out,
+        type: 'silence',
+        cause: 'input silent ≥80% of window',
+        predicate: (s) => _d(s, 'silent_pct') > 0.80,
+        sev: (_) => 'low',
+        data: null);
+
+    _scanRun(snapshots, out,
+        type: 'saturation',
+        cause: 'input clipping (rms_db > -3 dBFS)',
+        predicate: (s) => _d(s, 'rms_db') > -3.0,
+        sev: (_) => 'mid',
+        data: null);
+
+    // Swap drought: ≥3 consecutive windows with 0 swaps while energy > 0.25.
+    _scanCustomRun(snapshots, out,
+        type: 'swap_drought',
+        cause: 'no visual swap for ≥6 s while music playing',
+        minRun: 3,
+        predicate: (s) => (s['swap_count'] as int? ?? 0) == 0 &&
+            _d(s, 'energy') > 0.25,
+        sev: (runLen) => runLen >= 6 ? 'high' : 'mid',
+        data: (runLen) => {'windows': runLen});
+
+    // Thermal escalation: whenever thermal rises to ≥2 (moderate+) in the
+    // snapshot stream. Coalesce contiguous ≥2 blocks so we get one finding
+    // per "device got hot" episode.
+    _scanCustomRun(snapshots, out,
+        type: 'thermal_up',
+        cause: 'device thermal ≥ moderate',
+        minRun: 1,
+        predicate: (s) => ((s['thermal'] as num?)?.toInt() ?? 0) >= 2,
+        sev: (_) => 'mid',
+        data: null);
+
+    // BPM jump: ≥25% change between consecutive snapshots' bpm.
+    for (var i = 1; i < snapshots.length; i++) {
+      final prev = _d(snapshots[i - 1], 'bpm');
+      final curr = _d(snapshots[i], 'bpm');
+      if (prev < 40 || curr < 40) continue;
+      final rel = (curr - prev).abs() / prev;
+      if (rel < 0.25) continue;
+      out.add({
+        't_s':   (i * 2).toDouble(),
+        'dur_s': 2.0,
+        'type':  'bpm_jump',
+        'sev':   rel > 0.5 ? 'high' : 'mid',
+        'cause': 'BPM changed ≥25% between consecutive windows',
+        'data':  {'from': _r1(prev), 'to': _r1(curr)},
+      });
+    }
+
+    // -------- Event-log-derived findings (single points) -------------------
+    if (sessionEvents != null) {
+      for (final ev in sessionEvents) {
+        final tSec = _r1(((ev['t'] as num?)?.toInt() ?? 0) / 1000.0);
+        switch (ev['e'] as String?) {
+          case 'low_power_change':
+            if (ev['on'] == true) {
+              out.add({
+                't_s':   tSec,
+                'dur_s': 0.0,
+                'type':  'low_power_on',
+                'sev':   'mid',
+                'cause': 'battery-saver enabled mid-session',
+              });
+            }
+            break;
+        }
+      }
+    }
+
+    // Sort by timeline position for stable webapp rendering.
+    out.sort((a, b) => (a['t_s'] as num).compareTo(b['t_s'] as num));
+    return out;
+  }
+
+  // Coalesces contiguous snapshots that satisfy [predicate] into one finding.
+  static void _scanRun(
+    List<Map<String, dynamic>> snapshots,
+    List<Map<String, dynamic>> out, {
+    required String type,
+    required String cause,
+    required bool Function(Map<String, dynamic>) predicate,
+    required String Function(double avgSignal) sev,
+    Map<String, dynamic>? Function(double avgSignal)? data,
+  }) {
+    var runStart = -1;
+    var runSum = 0.0;
+    void flush(int endIdx) {
+      if (runStart < 0) return;
+      final avg = runSum / (endIdx - runStart);
+      final f = <String, dynamic>{
+        't_s':   (runStart * 2).toDouble(),
+        'dur_s': ((endIdx - runStart) * 2).toDouble(),
+        'type':  type,
+        'sev':   sev(avg),
+        'cause': cause,
+      };
+      final d = data?.call(avg);
+      if (d != null && d.isNotEmpty) f['data'] = d;
+      out.add(f);
+      runStart = -1;
+      runSum = 0.0;
+    }
+    for (var i = 0; i < snapshots.length; i++) {
+      if (predicate(snapshots[i])) {
+        if (runStart < 0) runStart = i;
+        // Track a representative signal for severity (freeze_pct as the
+        // main proxy; harmless for other predicates that ignore it).
+        runSum += _d(snapshots[i], 'freeze_pct');
+      } else {
+        flush(i);
+      }
+    }
+    flush(snapshots.length);
+  }
+
+  // Same as _scanRun but exposes the run length to severity/data (for
+  // swap_drought / thermal duration).
+  static void _scanCustomRun(
+    List<Map<String, dynamic>> snapshots,
+    List<Map<String, dynamic>> out, {
+    required String type,
+    required String cause,
+    required int minRun,
+    required bool Function(Map<String, dynamic>) predicate,
+    required String Function(int runLen) sev,
+    Map<String, dynamic>? Function(int runLen)? data,
+  }) {
+    var runStart = -1;
+    void flush(int endIdx) {
+      if (runStart < 0) return;
+      final len = endIdx - runStart;
+      if (len >= minRun) {
+        final f = <String, dynamic>{
+          't_s':   (runStart * 2).toDouble(),
+          'dur_s': (len * 2).toDouble(),
+          'type':  type,
+          'sev':   sev(len),
+          'cause': cause,
+        };
+        final d = data?.call(len);
+        if (d != null && d.isNotEmpty) f['data'] = d;
+        out.add(f);
+      }
+      runStart = -1;
+    }
+    for (var i = 0; i < snapshots.length; i++) {
+      if (predicate(snapshots[i])) {
+        if (runStart < 0) runStart = i;
+      } else {
+        flush(i);
+      }
+    }
+    flush(snapshots.length);
+  }
+
+  // ── Tier section (v3) ──────────────────────────────────────────────────────
+
+  static Map<String, dynamic> _computeTier(
+    ({int tier, List<String> reasons})? decision,
+    int samplePct,
+  ) {
+    if (decision == null) {
+      return {'heavy_uploaded': false, 'reasons': const <String>[], 'sample_pct': samplePct};
+    }
+    return {
+      'heavy_uploaded': decision.tier == 1,
+      'reasons':        decision.reasons,
+      'sample_pct':     samplePct,
+    };
+  }
+
   // ── Composite score (0–100) ────────────────────────────────────────────────
 
   static int _qualityScore(
@@ -179,12 +537,14 @@ class SessionReport {
     final lockedPct  = _d(lock, 'locked_pct');
     final freezePct  = _d(beat, 'freeze_pct');
 
+    // Weighted sum of four 0..1 sub-scores → already in 0..100 range.
+    // (Historical bug: multiplied by *100 again, clamping every session to 100.)
     final s = goodRatio  * 35.0
             + avgConf    * 30.0
             + lockedPct  * 25.0
             + (1.0 - freezePct) * 10.0;
 
-    return (s * 100).clamp(0, 100).round();
+    return s.clamp(0.0, 100.0).round();
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

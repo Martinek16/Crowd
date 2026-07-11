@@ -37,6 +37,18 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var subBassRingPos = 0
     private var subBassRingFilled = false
     private var lastSubBassValue: Float = 0
+    // Telemetry-only: unclamped bass band — the 0–1 clamp in computeBands
+    // saturates at loud venues, making the logged bass channel constant 1.0.
+    private var lastBassRaw: Float = 0
+    // Per-band running-max normalization (2026-07-10) — ON by default since
+    // A/B verification (native_band_norm_enabled=0 is the remote kill switch).
+    // bass_raw telemetry showed band FFT
+    // means 50-100× above the 1.0 clamp: bands pin at 1.0 whenever music
+    // plays. When enabled, each band is normalized by its own slow-decay
+    // running max (osfRunningMax pattern, frozen during silence).
+    private var bandNormEnabled = true
+    private var bandRunningMax = [Float](repeating: 0.01, count: 6)
+    private var subBassRunningMax: Float = 0.01
     // Pre-allocated working arrays for sub-bass FFT
     private var subBassWindowedSamples: [Float]
     private var subBassRealPart: [Float]
@@ -217,6 +229,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = args["native_silence_rms"]     as? Double { silenceRmsThresh = Float(v) }
         if let v = args["native_refractory_pct"]  as? Double { refractoryPct  = Float(v) }
         if let v = args["native_refractory_min_ms"] as? Double { refractoryMinMs = Float(v) }
+        if let v = args["native_band_norm_enabled"] as? Double { bandNormEnabled = v >= 0.5 }
     }
 
     private func getPlatformInfo() -> [String: Any] {
@@ -398,6 +411,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         memorizedOnsetCount = 0
         prevOsfMagnitudes = nil
         osfRunningMax = 0.01
+        for i in 0..<bandRunningMax.count { bandRunningMax[i] = 0.01 }
+        subBassRunningMax = 0.01
         nativeTempoBpm = 0
         nativeTempoConf = 0
         nativeBeatPhase = 0
@@ -619,7 +634,14 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         for bin in loBin...hiBin {
             sum += subBassMagnitudes[bin]
         }
-        return min(sum / Float(hiBin - loBin + 1) * 4.0, 1.0)
+        let raw = sum / Float(hiBin - loBin + 1) * 4.0
+        if bandNormEnabled {
+            if !isSilent {
+                subBassRunningMax = max(subBassRunningMax * 0.998, max(raw, 0.001))
+            }
+            return min(max(raw / subBassRunningMax, 0.0), 1.0)
+        }
+        return min(raw, 1.0)
     }
 
     private func computeBands(magnitudes: [Float], binHz: Float, halfN: Int) -> [Float] {
@@ -637,7 +659,16 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             for bin in loBin...hiBin {
                 sum += magnitudes[bin]
             }
-            bands[band] = min(sum / Float(hiBin - loBin + 1) * 4.0, 1.0)
+            let raw = sum / Float(hiBin - loBin + 1) * 4.0
+            if band == 1 { lastBassRaw = raw }
+            if bandNormEnabled {
+                if !isSilent {
+                    bandRunningMax[band] = max(bandRunningMax[band] * 0.998, max(raw, 0.001))
+                }
+                bands[band] = min(max(raw / bandRunningMax[band], 0.0), 1.0)
+            } else {
+                bands[band] = min(raw, 1.0)
+            }
         }
 
         return bands
@@ -884,6 +915,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             "nativeBeatPhase": Double(beatPhase),
             "nativeIsBeat": isBeatNative,
             "nativeOsf": Double(osfValue),
+            "bassRaw": Double(lastBassRaw),
         ]
 
         DispatchQueue.main.async {

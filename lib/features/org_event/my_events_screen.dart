@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../l10n/app_localizations.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/responsive.dart';
@@ -36,7 +37,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
       final events = await OrgEventRepository.loadMyEvents();
       if (mounted) setState(() { _events = events; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _loading = false; _error = 'Failed to load events.'; });
+      if (mounted) setState(() { _loading = false; _error = AppLocalizations.of(context).orgLoadFailed; });
     }
   }
 
@@ -80,6 +81,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
   }
 
   Widget _buildHeader() {
+    final l10n = AppLocalizations.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(context.dp(4), context.dp(4), context.dp(16), context.dp(8)),
       child: Row(
@@ -92,7 +94,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
           ),
           Expanded(
             child: Text(
-              'My Events',
+              l10n.orgMyEvents,
               style: TextStyle(
                 fontSize: context.sp(22),
                 fontWeight: FontWeight.w700,
@@ -118,7 +120,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
                   Icon(Icons.add_rounded, size: context.dp(16), color: Colors.white),
                   SizedBox(width: context.dp(4)),
                   Text(
-                    'New',
+                    l10n.orgNew,
                     style: TextStyle(
                       fontSize: context.sp(13),
                       fontWeight: FontWeight.w600,
@@ -162,7 +164,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
               FilledButton(
                 onPressed: _loadEvents,
                 style: FilledButton.styleFrom(backgroundColor: AppColors.accent),
-                child: const Text('Try again'),
+                child: Text(AppLocalizations.of(context).actionTryAgain),
               ),
             ],
           ),
@@ -193,6 +195,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
   }
 
   Widget _buildEmptyState() {
+    final l10n = AppLocalizations.of(context);
     return Center(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: context.dp(40)),
@@ -210,7 +213,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
             ),
             SizedBox(height: context.dp(20)),
             Text(
-              'No events yet',
+              l10n.orgNoEventsTitle,
               style: TextStyle(
                 fontSize: context.sp(18),
                 fontWeight: FontWeight.w700,
@@ -220,7 +223,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
             ),
             SizedBox(height: context.dp(8)),
             Text(
-              'Create your first event and take control of your light show.',
+              l10n.orgNoEventsBody,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: context.sp(14),
@@ -246,7 +249,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
                     Icon(Icons.add_rounded, size: context.dp(20), color: Colors.white),
                     SizedBox(width: context.dp(6)),
                     Text(
-                      'Create event',
+                      l10n.orgCreateEvent,
                       style: TextStyle(
                         fontSize: context.sp(15),
                         fontWeight: FontWeight.w600,
@@ -284,14 +287,14 @@ class _EventCard extends StatefulWidget {
 class _EventCardState extends State<_EventCard> {
   double _scale = 1.0;
 
-  String _formatLastUsed(DateTime? dt) {
-    if (dt == null) return 'Never opened';
+  String _formatLastUsed(DateTime? dt, AppLocalizations l10n) {
+    if (dt == null) return l10n.orgNeverOpened;
     final diff = DateTime.now().difference(dt);
-    if (diff.inDays == 0) return 'Today';
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7) return '${diff.inDays}d ago';
-    if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
-    return '${(diff.inDays / 30).floor()}mo ago';
+    if (diff.inDays == 0) return l10n.orgToday;
+    if (diff.inDays == 1) return l10n.orgYesterday;
+    if (diff.inDays < 7) return l10n.orgDaysAgo(diff.inDays);
+    if (diff.inDays < 30) return l10n.orgWeeksAgo((diff.inDays / 7).floor());
+    return l10n.orgMonthsAgo((diff.inDays / 30).floor());
   }
 
   @override
@@ -375,7 +378,8 @@ class _EventCardState extends State<_EventCard> {
                           ),
                           SizedBox(width: context.dp(8)),
                           Text(
-                            _formatLastUsed(widget.event.lastOpenedAt),
+                            _formatLastUsed(widget.event.lastOpenedAt,
+                                AppLocalizations.of(context)),
                             style: TextStyle(
                               fontSize: context.sp(12),
                               color: AppColors.textHint,
@@ -452,8 +456,8 @@ class _CreateEventSheetState extends State<_CreateEventSheet> {
       if (mounted) {
         setState(() => _creating = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to create event. Check your internet connection.'),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).orgCreateFailed),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -465,6 +469,7 @@ class _CreateEventSheetState extends State<_CreateEventSheet> {
   Widget build(BuildContext context) {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final l10n = AppLocalizations.of(context);
 
     return Padding(
       padding: EdgeInsets.only(bottom: keyboardInset),
@@ -490,7 +495,7 @@ class _CreateEventSheetState extends State<_CreateEventSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'New event',
+                    l10n.orgNewEvent,
                     style: TextStyle(
                       fontSize: context.sp(20),
                       fontWeight: FontWeight.w700,
@@ -522,8 +527,8 @@ class _CreateEventSheetState extends State<_CreateEventSheet> {
               },
               onSubmitted: (_) => _create(),
               decoration: InputDecoration(
-                labelText: 'Event name',
-                errorText: _nameError ? 'Enter an event name' : null,
+                labelText: l10n.groupEventName,
+                errorText: _nameError ? l10n.orgEnterEventName : null,
                 filled: true,
                 fillColor: Colors.white,
                 border: OutlineInputBorder(
@@ -571,7 +576,7 @@ class _CreateEventSheetState extends State<_CreateEventSheet> {
                         ),
                       )
                     : Text(
-                        'Create event',
+                        l10n.orgCreateEvent,
                         style: TextStyle(
                           fontSize: context.sp(16),
                           fontWeight: FontWeight.w600,
@@ -613,8 +618,8 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
       if (mounted) {
         setState(() { _deleting = false; _confirmDelete = false; });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to delete event.'),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).orgDeleteFailed),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -625,6 +630,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final l10n = AppLocalizations.of(context);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -700,7 +706,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
               size: context.dp(22),
             ),
             title: Text(
-              'Edit event',
+              l10n.orgEditEvent,
               style: TextStyle(
                 fontSize: context.sp(15),
                 color: AppColors.textPrimary,
@@ -708,7 +714,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
               ),
             ),
             subtitle: Text(
-              'Change name or icon',
+              l10n.orgEditEventDesc,
               style: TextStyle(fontSize: context.sp(12), color: AppColors.textHint),
             ),
             onTap: () async {
@@ -734,7 +740,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
                 size: context.dp(22),
               ),
               title: Text(
-                'Delete event',
+                l10n.orgDeleteEvent,
                 style: TextStyle(
                   fontSize: context.sp(15),
                   color: AppColors.error,
@@ -742,7 +748,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
                 ),
               ),
               subtitle: Text(
-                'Permanently removes the event and all its data',
+                l10n.orgDeleteEventDesc,
                 style: TextStyle(fontSize: context.sp(12), color: AppColors.textHint),
               ),
               onTap: () {
@@ -760,7 +766,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Delete "${widget.event.name}"?',
+                    l10n.orgDeleteConfirm(widget.event.name),
                     style: TextStyle(
                       fontSize: context.sp(14),
                       fontWeight: FontWeight.w600,
@@ -783,7 +789,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
                             side: const BorderSide(color: AppColors.border),
                           ),
                           child: Text(
-                            'Cancel',
+                            l10n.actionCancel,
                             style: TextStyle(
                               fontSize: context.sp(14),
                               color: AppColors.textSecondary,
@@ -814,7 +820,7 @@ class _EventOptionsSheetState extends State<_EventOptionsSheet> {
                                   ),
                                 )
                               : Text(
-                                  'Delete',
+                                  l10n.orgDelete,
                                   style: TextStyle(
                                     fontSize: context.sp(14),
                                     fontWeight: FontWeight.w600,

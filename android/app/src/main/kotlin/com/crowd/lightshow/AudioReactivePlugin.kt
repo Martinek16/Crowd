@@ -2,10 +2,13 @@ package com.crowd.lightshow
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
@@ -51,6 +54,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     // State
     private var isRunning = AtomicBoolean(false)
+    private val isCalibrating = AtomicBoolean(false)
     private var recordingThread: Thread? = null
     private var audioRecord: AudioRecord? = null
 
@@ -93,6 +97,28 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var memorizedBpm = 0f
     private var memorizedOnsetCount = 0
 
+    // Octave-fix: beat-strength alternation tracker.
+    // A 2× tempo lock puts a weak off-beat (hi-hat) on every second "beat";
+    // real fast tempo (170–190 DnB) has near-equal beat strengths. Score-based
+    // half-period checks are invalid — autocorrelation at lag 2T is full-strength
+    // for ANY periodic signal — so alternation is the only valid 2×-lock signature.
+    private var beatParity = 0
+    private var beatWindowMaxOsf = 0f
+    private var evenBeatEma = 0f
+    private var oddBeatEma = 0f
+    private var altBeatCount = 0
+    private var lastOctaveFixMs = 0L
+    private var octaveHalvesCount = 0
+    private var octaveChallengeFrames = 0
+    private var lastAltBpm = 0f
+    // Octave-fix config (native_octave_* keys via setConfig)
+    private var octaveFixEnabled = true
+    private var altRatioThresh = 0.55f
+    private var altMinBpm = 130f
+    private var altBeatsNeeded = 8
+    private var octaveFixRefractoryMs = 10000L
+    private var octaveStickyFrames = 135
+
     // Mel-weighted OSF — double-buffered (no per-frame heap allocation on audio thread)
     private val osfMagBuf0 = FloatArray(fftSize / 2)
     private val osfMagBuf1 = FloatArray(fftSize / 2)
@@ -100,6 +126,19 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var osfMagPrev = osfMagBuf1
     private var osfMagInitialized = false
     private var osfRunningMax = 0.01f  // running max for normalization
+
+    // Per-band running-max normalization (2026-07-10) — ON by default since
+    // A/B verification (native_band_norm_enabled=0 is the remote kill switch).
+    // bass_raw telemetry (v1.2.4/1.2.5 field sessions) showed the
+    // band-1 FFT mean at p50≈50 / max≈108 against the hard 1.0 clamp: every
+    // band pins at 1.0 whenever music plays, so downstream consumers see a
+    // binary bass channel with no dynamics. With native_band_norm_enabled=1
+    // each band is normalized by its own slow-decay running max (same
+    // pattern/decay as osfRunningMax, frozen during silence to avoid the
+    // normalization storm on beat return).
+    private var bandNormEnabled = true
+    private val bandRunningMax = FloatArray(6) { 0.01f }
+    private var subBassRunningMax = 0.01f  // ring-buffer sub-bass has its own scale
 
     // Sub-bass FFT rate limiter — runs every 3rd buffer (~15 Hz) instead of 45 Hz.
     // Sub-bass (20–60 Hz) cannot change faster than ~15 Hz perceptually.
@@ -133,6 +172,65 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var silenceRmsThresh = 0.006f
     private var refractoryPct = 0.60f
     private var refractoryMinMs = 280L
+    private var tsCompEnabled = true
+    // 2026-07-06 A/B: whitening/superflux default OFF — v1.2.3 telemetry showed
+    // BPM thrash + swap-phase smear vs v1.2.2 with these on; Dart config mirrors 0.
+    private var whiteningEnabled = false
+    private var superfluxEnabled = false
+    // 2026-07-07: adaptive OSF re-enabled in ISOLATION — the v1.2.3 smear was
+    // root-caused to the Dart BPM source selector flap (now hysteresis-fixed),
+    // not this threshold. Only LOWERS the fixed thresh; fixes max-volume AGC
+    // beat collapse on quiet/compressed capture. Kill via native_adaptive_osf_enabled=0.
+    private var adaptiveOsfEnabled = true
+    private var adaptiveOsfK = 1.5f
+    // 2026-07-06 A/B: 1.0 = guard OFF. Session fef1761c proved the guard wrong:
+    // beatWindowMaxBass tracks SUSTAINED bass-band level, so a rolling bassline
+    // fills both parities and blocks legit 2x->1x demotion — grid stuck at ~190
+    // for a whole ~95 BPM session (double-rate swaps). Re-enable remotely via
+    // native_alt_bass_ratio once the guard keys off bass FLUX, not level.
+    private var altBassRatioThresh = 1.0f
+
+    // ─── Capture-latency compensation (AudioTimestamp) ──────────────────────
+    // System.currentTimeMillis() at send time includes the full capture path
+    // (HAL buffering + resampler + our buffer queue), so the emitted `t` reads
+    // 20–120 ms LATER than when the sound actually hit the mic. AudioTimestamp
+    // maps a known frame position to a monotonic clock, letting us measure the
+    // real capture latency and subtract it from the emitted timestamp only —
+    // all internal timing keeps using the uncompensated `now`.
+    private var framesReadTotal = 0L
+    private var captureLatencyMs = 0f
+    private var lastTsQueryMs = 0L
+    private val audioTimestamp = AudioTimestamp()
+
+    // ─── Per-bin adaptive whitening (PPK-style peak tracking) ────────────────
+    // Each bin is normalized by its own slowly-decaying peak so a loud
+    // sustained pad/bassline cannot mask kick transients in the OSF diff.
+    private val whiteningPeaks = FloatArray(fftSize / 2)
+
+    // ─── Adaptive OSF beat threshold ─────────────────────────────────────────
+    // Hardware AGC at max speaker volume squashes OSF dynamics: normalized
+    // peaks land at 0.5–0.65 and the fixed 0.72 threshold misses every beat.
+    // Track a ~4 s distribution of gated OSF and set the direct-onset trigger
+    // at p50 + k×(p90−p50), clamped so it can only LOWER the fixed threshold.
+    private val adaptiveOsfRing = FloatArray(180)
+    private var adaptiveOsfHead = 0
+    private var adaptiveOsfCount = 0
+    private var adaptiveOsfFrame = 0
+    private val adaptiveOsfScratch = FloatArray(180)
+    private var adaptiveOsfThresh = 0.72f
+
+    // ─── Bass-band alternation (octave-demotion guard) ───────────────────────
+    // OSF alternation alone can falsely halve a true 140+ BPM tempo when the
+    // snare is quiet. A genuine 2× lock alternates KICK (bass) energy; if both
+    // beat parities carry real bass, the tempo is genuine and must NOT be
+    // halved (mandate 2026-07-06: effect fires on EVERY beat, never every other).
+    private var lastBassBand = 0f
+    // Telemetry-only: unclamped bass band — the 0–1 clamp in computeBands
+    // saturates at loud venues, making the logged bass channel constant 1.0.
+    private var lastBassRaw = 0f
+    private var beatWindowMaxBass = 0f
+    private var evenBassEma = 0f
+    private var oddBassEma = 0f
 
     // Telemetry
     private var totalDspTime = 0.0
@@ -193,6 +291,29 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "getPlatformInfo" -> {
                 result.success(getPlatformInfo())
             }
+            "calibrateLatency" -> {
+                if (isRunning.get()) {
+                    result.error("BUSY", "Audio capture is running", null)
+                    return
+                }
+                if (!isCalibrating.compareAndSet(false, true)) {
+                    result.error("BUSY", "Calibration already running", null)
+                    return
+                }
+                Thread {
+                    val res = try {
+                        runLoopbackCalibration()
+                    } catch (e: Exception) {
+                        mapOf<String, Any>("ok" to false, "error" to (e.message ?: "exception"))
+                    } finally {
+                        isCalibrating.set(false)
+                    }
+                    mainHandler.post { result.success(res) }
+                }.apply {
+                    priority = Thread.MAX_PRIORITY
+                    start()
+                }
+            }
             else -> result.notImplemented()
         }
     }
@@ -205,6 +326,18 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_silence_rms"]     as? Number)?.let { silenceRmsThresh = it.toFloat() }
         (args["native_refractory_pct"]  as? Number)?.let { refractoryPct  = it.toFloat() }
         (args["native_refractory_min_ms"] as? Number)?.let { refractoryMinMs = it.toLong() }
+        (args["native_octave_fix_enabled"]   as? Number)?.let { octaveFixEnabled = it.toFloat() >= 0.5f }
+        (args["native_alt_ratio"]            as? Number)?.let { altRatioThresh   = it.toFloat() }
+        (args["native_alt_min_bpm"]          as? Number)?.let { altMinBpm        = it.toFloat() }
+        (args["native_alt_beats"]            as? Number)?.let { altBeatsNeeded   = it.toInt() }
+        (args["native_octave_sticky_frames"] as? Number)?.let { octaveStickyFrames = it.toInt() }
+        (args["native_ts_comp_enabled"]      as? Number)?.let { tsCompEnabled      = it.toFloat() >= 0.5f }
+        (args["native_whitening_enabled"]    as? Number)?.let { whiteningEnabled   = it.toFloat() >= 0.5f }
+        (args["native_superflux_enabled"]    as? Number)?.let { superfluxEnabled   = it.toFloat() >= 0.5f }
+        (args["native_adaptive_osf_enabled"] as? Number)?.let { adaptiveOsfEnabled = it.toFloat() >= 0.5f }
+        (args["native_adaptive_osf_k"]       as? Number)?.let { adaptiveOsfK       = it.toFloat() }
+        (args["native_alt_bass_ratio"]       as? Number)?.let { altBassRatioThresh = it.toFloat() }
+        (args["native_band_norm_enabled"]    as? Number)?.let { bandNormEnabled    = it.toFloat() >= 0.5f }
     }
 
     private fun getPlatformInfo(): Map<String, Any> {
@@ -414,12 +547,25 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         memorizedOnsetCount = 0
         osfMagInitialized = false
         osfRunningMax = 0.01f
+        bandRunningMax.fill(0.01f)
+        subBassRunningMax = 0.01f
         nativeTempoBpm = 0f
         nativeTempoConf = 0f
         nativeBeatPhase = 0f
         nativeIsBeat = false
         nativeOsf = 0f
         lastTempoUpdateMs = 0L
+        framesReadTotal = 0L
+        captureLatencyMs = 0f
+        lastTsQueryMs = 0L
+        whiteningPeaks.fill(0f)
+        adaptiveOsfRing.fill(0f)
+        adaptiveOsfHead = 0
+        adaptiveOsfCount = 0
+        adaptiveOsfFrame = 0
+        adaptiveOsfThresh = osfBeatThresh
+        lastBassBand = 0f
+        resetAlternation()
 
         while (isRunning.get()) {
             val startDsp = System.nanoTime()
@@ -431,6 +577,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 continue
             }
             if (readSize == 0) continue
+
+            framesReadTotal += readSize
+            if (tsCompEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                (System.currentTimeMillis() - lastTsQueryMs) >= 1000
+            ) {
+                lastTsQueryMs = System.currentTimeMillis()
+                updateCaptureLatency()
+            }
 
             // --- Fill sub-bass ring buffer ---
             for (i in 0 until readSize) {
@@ -479,7 +633,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             isSilent = rms < silenceRmsThresh
             if (isSilent) {
                 silentFrameCount++
-                if (silentFrameCount > 30) wasInBreakdown = true  // ~0.7s of silence
+                if (silentFrameCount > 30 && !wasInBreakdown) {
+                    wasInBreakdown = true  // ~0.7s of silence
+                    resetAlternation()     // stale parity data must not trigger a halve on re-entry
+                }
             } else {
                 silentFrameCount = 0
             }
@@ -499,6 +656,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
             // Inject sub-bass from 2048-point ring buffer FFT (overrides band[0])
             bands[0] = lastSubBassValue
+            lastBassBand = bands[1]
 
             // --- Spectral centroid from raw FFT bins ---
             val spectralCentroid = computeSpectralCentroid(magnitudes, binHz, halfN)
@@ -529,6 +687,19 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             val gatedOsf = if (isSilent) 0f else osf
             onsetValue = (envOnset * 0.4f + gatedOsf * 0.6f).coerceIn(0f, 1f)
 
+            // Feed the adaptive-threshold distribution (music frames only) and
+            // recompute every ~16 buffers (~0.17s) once ~1s of data exists.
+            if (adaptiveOsfEnabled && !isSilent) {
+                adaptiveOsfRing[adaptiveOsfHead] = gatedOsf
+                adaptiveOsfHead = (adaptiveOsfHead + 1) % adaptiveOsfRing.size
+                if (adaptiveOsfCount < adaptiveOsfRing.size) adaptiveOsfCount++
+                adaptiveOsfFrame++
+                if (adaptiveOsfFrame >= 16 && adaptiveOsfCount >= 90) {
+                    adaptiveOsfFrame = 0
+                    recomputeAdaptiveOsfThresh()
+                }
+            }
+
             val dspTimeMs = (System.nanoTime() - startDsp) / 1_000_000.0
             totalDspTime += dspTimeMs
             dspCount++
@@ -553,8 +724,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 // Latch beat across the full interval — otherwise rapid beats
                 // (180 BPM × 60 Hz features) would lose all but the last.
                 val beatToSend = nativeIsBeat || pendingBeatCount > 0
+                // Emitted timestamp only — internal timing stays on `now`.
+                val tOut = if (tsCompEnabled) now - captureLatencyMs.toLong() else now
                 sendFeatureEvent(
-                    now,
+                    tOut,
                     env.coerceIn(0f, 1f),
                     onsetValue,
                     bands,
@@ -567,6 +740,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     nativeBeatPhase,
                     beatToSend,
                     nativeOsf,
+                    lastBassRaw,
                 )
                 lastFeatureTime = now
                 nativeIsBeat = false
@@ -609,7 +783,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         for (bin in loBin..hiBin) {
             sum += sqrt(subBassReal[bin] * subBassReal[bin] + subBassImag[bin] * subBassImag[bin])
         }
-        return (sum / (hiBin - loBin + 1) * 4.0f).coerceIn(0f, 1f)
+        val raw = sum / (hiBin - loBin + 1) * 4.0f
+        return if (bandNormEnabled) {
+            if (!isSilent) {
+                subBassRunningMax = max(subBassRunningMax * 0.998f, max(raw, 0.001f))
+            }
+            (raw / subBassRunningMax).coerceIn(0f, 1f)
+        } else {
+            raw.coerceIn(0f, 1f)
+        }
     }
 
     /**
@@ -632,7 +814,16 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             for (bin in loBin..hiBin) {
                 sum += magnitudes[bin]
             }
-            bands[band] = (sum / (hiBin - loBin + 1) * 4.0f).coerceIn(0f, 1f)
+            val raw = sum / (hiBin - loBin + 1) * 4.0f
+            if (band == 1) lastBassRaw = raw
+            bands[band] = if (bandNormEnabled) {
+                if (!isSilent) {
+                    bandRunningMax[band] = max(bandRunningMax[band] * 0.998f, max(raw, 0.001f))
+                }
+                (raw / bandRunningMax[band]).coerceIn(0f, 1f)
+            } else {
+                raw.coerceIn(0f, 1f)
+            }
         }
 
         return bands
@@ -701,6 +892,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         beatPhase: Float = 0f,
         isBeatNative: Boolean = false,
         osfValue: Float = 0f,
+        bassRaw: Float = 0f,
     ) {
         val event = mapOf(
             "type" to "features",
@@ -717,6 +909,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "nativeBeatPhase" to beatPhase,
             "nativeIsBeat" to isBeatNative,
             "nativeOsf" to osfValue,
+            "bassRaw" to bassRaw,
         )
         mainHandler.post {
             eventSink?.success(event)
@@ -742,7 +935,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "dspTempoConf" to nativeTempoConf,        // BPM lock confidence (0–1)
             "dspOsfMax" to osfRunningMax,             // running OSF normalization max
             "dspIsSilent" to isSilent,               // silence gate active
-            "dspBpm" to nativeTempoBpm               // current BPM estimate
+            "dspBpm" to nativeTempoBpm,              // current BPM estimate
+            "dspOctaveHalves" to octaveHalvesCount,  // 2×-lock demotions since start
+            "dspCaptureLatencyMs" to captureLatencyMs, // measured mic→emit latency
+            "dspAdaptiveOsfThresh" to adaptiveOsfThresh // current direct-onset threshold
         )
         mainHandler.post {
             eventSink?.success(event)
@@ -756,8 +952,20 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      * Uses double-buffer swap — zero heap allocation on the audio thread.
      */
     private fun computeMelWeightedOsf(magnitudes: FloatArray, halfN: Int): Float {
-        // Copy new frame into the "current" slot (no new array allocation)
-        magnitudes.copyInto(osfMagCurrent, 0, 0, halfN)
+        // Fill the "current" slot. With whitening enabled each bin is divided
+        // by its own slowly-decaying peak (decay ~0.997/frame ≈ 3s half-life),
+        // so a loud sustained pad/bassline cannot mask kick transients and the
+        // OSF contrast survives hardware AGC volume squash.
+        if (whiteningEnabled) {
+            for (i in 0 until halfN) {
+                val peak = max(magnitudes[i], whiteningPeaks[i] * 0.997f)
+                    .coerceAtLeast(1e-4f)
+                whiteningPeaks[i] = peak
+                osfMagCurrent[i] = magnitudes[i] / peak
+            }
+        } else {
+            magnitudes.copyInto(osfMagCurrent, 0, 0, halfN)
+        }
 
         if (!osfMagInitialized) {
             osfMagInitialized = true
@@ -775,7 +983,19 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 binFreq < 4000f -> 1.0f                          // mid: reference
                 else            -> 1f / sqrt(binFreq / 4000f)    // treble: pink noise decay
             }
-            val delta = osfMagCurrent[i] - osfMagPrev[i]
+            // SuperFlux: diff against the max-filtered previous frame (radius 2)
+            // so vibrato/pitch slides that shift energy one bin over do not read
+            // as onsets — only genuinely NEW energy contributes.
+            val prevRef = if (superfluxEnabled) {
+                var m = osfMagPrev[i]
+                val lo = max(1, i - 2)
+                val hi = min(halfN - 1, i + 2)
+                for (k in lo..hi) if (osfMagPrev[k] > m) m = osfMagPrev[k]
+                m
+            } else {
+                osfMagPrev[i]
+            }
+            val delta = osfMagCurrent[i] - prevRef
             if (delta > 0f) osf += delta * melWeight
         }
         osf /= halfN
@@ -871,10 +1091,21 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Smooth tempo output
         nativeTempoConf = nativeTempoConf * 0.9f + conf * 0.1f
         if (conf > 0.3f && detectedBpm > 0f) {
-            nativeTempoBpm = if (nativeTempoBpm == 0f) detectedBpm
-            else nativeTempoBpm * 0.92f + detectedBpm * 0.08f
-            // Save to memory when confidence is reliable
-            if (nativeTempoConf > 0.6f) memorizedBpm = nativeTempoBpm
+            // Octave stickiness: when confidently locked, a challenger at a clean
+            // 2× or ½× ratio must persist octaveStickyFrames (~3s @45Hz) before the
+            // blend accepts it — transient octave flaps otherwise drag the output
+            // through nonsense intermediate BPMs. The alternation demotion below
+            // bypasses this by setting nativeTempoBpm directly.
+            val ratio = if (nativeTempoBpm > 0f) detectedBpm / nativeTempoBpm else 0f
+            val octaveChallenge = octaveFixEnabled && nativeTempoConf > 0.55f &&
+                (ratio in 1.7f..2.3f || ratio in 0.43f..0.58f)
+            octaveChallengeFrames = if (octaveChallenge) octaveChallengeFrames + 1 else 0
+            if (!octaveChallenge || octaveChallengeFrames >= octaveStickyFrames) {
+                nativeTempoBpm = if (nativeTempoBpm == 0f) detectedBpm
+                else nativeTempoBpm * 0.92f + detectedBpm * 0.08f
+                // Save to memory when confidence is reliable
+                if (nativeTempoConf > 0.6f) memorizedBpm = nativeTempoBpm
+            }
         } else if (nativeTempoConf < 0.45f && memorizedBpm > 0f) {
             // Memory re-lock: check if current onset matches memorized BPM
             // Threshold raised 0.25→0.45: with accurate conf formula, nativeTempoConf
@@ -897,9 +1128,110 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
         }
 
+        // Alternation stats are only meaningful at a stable tempo — a material BPM
+        // shift (DJ transition, demotion) makes the accumulated parity data stale.
+        if (abs(nativeTempoBpm - lastAltBpm) > 15f) {
+            resetAlternation()
+            lastAltBpm = nativeTempoBpm
+        }
+
+        // Octave demotion: when the alternation tracker shows every second "beat"
+        // is weak (weak < altRatioThresh × strong), the lock is at 2× the true
+        // tempo — demote to the half candidate and transfer resonator mass so
+        // competitive inhibition consolidates the half instead of re-draining it.
+        // Real 170–190 DnB has near-equal beat strengths (ratio 0.7–1.0) → never
+        // triggers; after a halve the result is < altMinBpm → no cascade.
+        if (octaveFixEnabled && nativeTempoBpm >= altMinBpm && nativeTempoConf > 0.5f &&
+            altBeatCount >= altBeatsNeeded && nowMs - lastOctaveFixMs > octaveFixRefractoryMs &&
+            bestIdx >= 0 && nativeTempoBpm / 2f >= 60f
+        ) {
+            val strong = max(evenBeatEma, oddBeatEma)
+            val weak = min(evenBeatEma, oddBeatEma)
+            // Bass guard: a genuine 2× lock alternates KICK energy. If BOTH beat
+            // parities carry real bass, the "weak" beats are quiet snares over a
+            // steady kick and the tempo is TRUE — halving it would make the
+            // effect fire every other beat (violates the every-beat mandate).
+            val bassStrong = max(evenBassEma, oddBassEma)
+            val bassWeak = min(evenBassEma, oddBassEma)
+            val bassAlternates =
+                bassStrong < 0.03f || bassWeak < bassStrong * altBassRatioThresh
+            if (strong > 0.05f && weak < strong * altRatioThresh && bassAlternates) {
+                val halfBpm = nativeTempoBpm / 2f
+                var halfIdx = -1
+                var halfDist = Float.MAX_VALUE
+                for (i in tempoCandidates.indices) {
+                    val d = abs(tempoCandidates[i] - halfBpm)
+                    if (d < halfDist) { halfDist = d; halfIdx = i }
+                }
+                if (halfIdx >= 0) {
+                    resonators[halfIdx] = max(resonators[halfIdx], resonators[bestIdx] * 1.05f)
+                    resonators[bestIdx] *= 0.35f
+                    nativeTempoBpm = tempoCandidates[halfIdx]
+                    memorizedBpm = nativeTempoBpm
+                    pllPeriodMs = 60000f / nativeTempoBpm
+                    lastOctaveFixMs = nowMs
+                    octaveHalvesCount++
+                    resetAlternation()
+                    lastAltBpm = nativeTempoBpm
+                }
+            }
+        }
+
         // Update PLL oscillator
         updatePLL(osf, nowMs)
         nativeBeatPhase = pllPhase
+    }
+
+    private fun resetAlternation() {
+        beatParity = 0
+        beatWindowMaxOsf = 0f
+        evenBeatEma = 0f
+        oddBeatEma = 0f
+        altBeatCount = 0
+        beatWindowMaxBass = 0f
+        evenBassEma = 0f
+        oddBassEma = 0f
+    }
+
+    /**
+     * Measure the real mic→emit latency via AudioTimestamp: map a known frame
+     * position to the monotonic clock, extrapolate the capture time of the
+     * newest sample we've read, and add half the FFT window (analysis center).
+     * Called ~1×/s from the audio thread; result clamped to a sane 0–250 ms.
+     */
+    private fun updateCaptureLatency() {
+        val rec = audioRecord ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                rec.getTimestamp(audioTimestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
+                == AudioRecord.SUCCESS
+            ) {
+                val framesSince = framesReadTotal - audioTimestamp.framePosition
+                val captureNano = audioTimestamp.nanoTime +
+                    framesSince * 1_000_000_000L / sampleRate
+                val latency = (System.nanoTime() - captureNano) / 1_000_000f +
+                    (fftSize / 2f) / sampleRate * 1000f
+                captureLatencyMs = latency.coerceIn(0f, 250f)
+            }
+        } catch (_: Exception) {
+            // Some HALs return garbage or throw — keep the last good value.
+        }
+    }
+
+    /**
+     * Adaptive direct-onset threshold: p50 + k×(p90−p50) of the recent gated
+     * OSF distribution. Can only LOWER the fixed osfBeatThresh (floor 0.35) —
+     * restores beat detection when hardware AGC squashes dynamics so that
+     * normalized peaks never reach the fixed 0.72.
+     */
+    private fun recomputeAdaptiveOsfThresh() {
+        val n = adaptiveOsfCount
+        adaptiveOsfRing.copyInto(adaptiveOsfScratch, 0, 0, n)
+        java.util.Arrays.sort(adaptiveOsfScratch, 0, n)
+        val p50 = adaptiveOsfScratch[n / 2]
+        val p90 = adaptiveOsfScratch[min(n * 9 / 10, n - 1)]
+        adaptiveOsfThresh = (p50 + adaptiveOsfK * (p90 - p50))
+            .coerceIn(0.35f, osfBeatThresh)
     }
 
     /**
@@ -959,7 +1291,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Ghost notes and hi-hats typically peak at 0.4–0.65, kick drums
         // reach 0.75+ due to 4× mel-weighting below 200 Hz. The margin
         // eliminates ~80% of subdivision false-triggers.
-        if (osf > osfBeatThresh && (nowMs - lastBeatMs) > refractory) {
+        val directThresh = if (adaptiveOsfEnabled) adaptiveOsfThresh else osfBeatThresh
+        if (osf > directThresh && (nowMs - lastBeatMs) > refractory) {
             nativeIsBeat = true
             pendingBeatCount++
             lastBeatMs = nowMs
@@ -973,6 +1306,27 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             nativeIsBeat = true
             pendingBeatCount++
             lastBeatMs = nowMs
+        }
+
+        // Octave-fix bookkeeping: accumulate the per-beat-window peak OSF and, when
+        // a beat fired in this call (lastBeatMs == nowMs covers all 3 trigger sites),
+        // EMA it into the alternating even/odd slot. A 2× lock shows a strong/weak
+        // alternation between the slots; a true lock keeps them near-equal.
+        beatWindowMaxOsf = max(beatWindowMaxOsf, osf)
+        beatWindowMaxBass = max(beatWindowMaxBass, lastBassBand)
+        if (lastBeatMs == nowMs) {
+            val a = 0.25f
+            if (beatParity == 0) {
+                evenBeatEma = evenBeatEma * (1f - a) + beatWindowMaxOsf * a
+                evenBassEma = evenBassEma * (1f - a) + beatWindowMaxBass * a
+            } else {
+                oddBeatEma = oddBeatEma * (1f - a) + beatWindowMaxOsf * a
+                oddBassEma = oddBassEma * (1f - a) + beatWindowMaxBass * a
+            }
+            beatParity = beatParity xor 1
+            altBeatCount++
+            beatWindowMaxOsf = 0f
+            beatWindowMaxBass = 0f
         }
     }
 
@@ -1022,5 +1376,273 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
             mLen = mLen shl 1
         }
+    }
+
+    // ─── Loopback latency self-calibration ──────────────────────────────────
+    // Plays short tone bursts through the speaker and detects them in this
+    // app's own mic capture. AudioTrack.getTimestamp maps each burst's frame
+    // position to the DAC presentation time on CLOCK_MONOTONIC (±1 ms per
+    // Android docs; same method as the CTS loopback test), and the capture
+    // side records System.nanoTime() at every read() return — so
+    //   latency_i = appReadTime(detected sample) − dacPresentationTime(click)
+    // is the TRUE end-to-end input latency (speaker→mic acoustic travel ≈ 0
+    // on the same device). Compared against the AudioRecord.getTimestamp HAL
+    // estimate (the same one updateCaptureLatency trusts at runtime), the
+    // difference is the UNREPORTED input latency this device hides from us.
+    // Raw per-click samples are returned; all statistics live in Dart where
+    // they are unit-testable.
+    private fun runLoopbackCalibration(): Map<String, Any> {
+        val rate = 48000
+        val clickCount = 12
+        val clickLen = rate * 5 / 1000          // 5 ms burst
+        val preRollFrames = rate / 2            // 500 ms lead-in silence
+
+        // Jittered spacing 380–545 ms so periodic room noise cannot land on
+        // every expected window.
+        val clickFrames = IntArray(clickCount)
+        var pos = preRollFrames
+        for (i in 0 until clickCount) {
+            clickFrames[i] = pos
+            pos += rate * (380 + (i * 55) % 165) / 1000
+        }
+        val totalPlayFrames = pos + rate / 2    // 500 ms tail
+
+        // 3 kHz Hann-windowed burst: sharp enough for first-difference onset
+        // detection, high enough to survive the phone speaker's HPF.
+        val playBuf = ShortArray(totalPlayFrames)
+        for (i in 0 until clickCount) {
+            val f0 = clickFrames[i]
+            for (j in 0 until clickLen) {
+                val env = 0.5 * (1.0 - cos(2.0 * PI * j / (clickLen - 1)))
+                playBuf[f0 + j] =
+                    (sin(2.0 * PI * 3000.0 * j / rate) * env * 0.85 * 32767.0)
+                        .toInt().toShort()
+            }
+        }
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(rate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(totalPlayFrames * 2)
+            .build()
+        if (track.state == AudioTrack.STATE_UNINITIALIZED) {
+            track.release()
+            return mapOf("ok" to false, "error" to "track_init")
+        }
+        if (track.write(playBuf, 0, totalPlayFrames) != totalPlayFrames) {
+            track.release()
+            return mapOf("ok" to false, "error" to "track_write")
+        }
+        track.setVolume(1.0f)
+
+        // Same source priority as the live pipeline (UNPROCESSED → CAMCORDER
+        // → MIC) so the measured path matches what the show actually uses.
+        val minBuff = AudioRecord.getMinBufferSize(
+            rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuff <= 0) {
+            track.release()
+            return mapOf("ok" to false, "error" to "mic_rate")
+        }
+        var rec: AudioRecord? = null
+        val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            intArrayOf(
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.MIC
+            )
+        } else {
+            intArrayOf(
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.MIC
+            )
+        }
+        for (source in sources) {
+            try {
+                rec = AudioRecord(
+                    source, rate, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, max(minBuff, 8192 * 2)
+                )
+                if (rec.state == AudioRecord.STATE_INITIALIZED) break
+                rec.release()
+                rec = null
+            } catch (_: Exception) {
+                rec = null
+            }
+        }
+        if (rec == null) {
+            track.release()
+            return mapOf("ok" to false, "error" to "mic_init")
+        }
+
+        val captureFrames = totalPlayFrames + rate            // +1 s margin
+        val captureBuf = ShortArray(captureFrames)
+        val chunkLen = rate / 50                              // 20 ms reads
+        // Per-chunk (endFrame, nanoAtReadReturn) so any sample index can be
+        // interpolated to the moment the app actually HELD that audio.
+        // Growable — read() may return partial chunks, so the count is not
+        // bounded by captureFrames / chunkLen.
+        val chunkEndFrames = ArrayList<Long>(captureFrames / chunkLen + 16)
+        val chunkEndNanos = ArrayList<Long>(captureFrames / chunkLen + 16)
+        var framesCaptured = 0
+
+        var trackTsFrame = -1L
+        var trackTsNano = 0L
+        var halLatencyMs = -1.0
+        val ts = AudioTimestamp()
+
+        try {
+            rec.startRecording()
+            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                return mapOf("ok" to false, "error" to "mic_start")
+            }
+
+            // ~200 ms mic warmup before playback starts (clicks only begin
+            // 500 ms into the track, so every click lands in a settled mic).
+            var warm = 0
+            while (warm < rate / 5 && framesCaptured < captureFrames) {
+                val n = rec.read(
+                    captureBuf, framesCaptured,
+                    min(chunkLen, captureFrames - framesCaptured)
+                )
+                if (n <= 0) break
+                framesCaptured += n
+                warm += n
+                chunkEndFrames.add(framesCaptured.toLong())
+                chunkEndNanos.add(System.nanoTime())
+            }
+
+            track.play()
+
+            val deadline = System.nanoTime() +
+                ((totalPlayFrames.toLong() * 1_000_000_000L / rate) + 1_500_000_000L)
+            while (framesCaptured < captureFrames && System.nanoTime() < deadline) {
+                val n = rec.read(
+                    captureBuf, framesCaptured,
+                    min(chunkLen, captureFrames - framesCaptured)
+                )
+                if (n <= 0) break
+                framesCaptured += n
+                chunkEndFrames.add(framesCaptured.toLong())
+                chunkEndNanos.add(System.nanoTime())
+                // Keep the LAST valid output timestamp — they get more
+                // accurate as the DMA pipeline settles.
+                if (track.getTimestamp(ts)) {
+                    trackTsFrame = ts.framePosition
+                    trackTsNano = ts.nanoTime
+                }
+                // HAL's own opinion of the input latency, for the unreported-
+                // latency delta (same query the live pipeline compensates by).
+                if (chunkEndFrames.size % 25 == 0 &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                    rec.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) ==
+                    AudioRecord.SUCCESS
+                ) {
+                    val capturedNano = ts.nanoTime +
+                        (framesCaptured - ts.framePosition) * 1_000_000_000L / rate
+                    halLatencyMs = (chunkEndNanos.last() - capturedNano) / 1e6
+                }
+            }
+        } finally {
+            try { rec.stop() } catch (_: Exception) {}
+            rec.release()
+            try { track.stop() } catch (_: Exception) {}
+            track.release()
+        }
+
+        if (trackTsFrame < 0) {
+            return mapOf("ok" to false, "error" to "no_track_timestamp")
+        }
+        if (framesCaptured < totalPlayFrames / 2) {
+            return mapOf("ok" to false, "error" to "capture_short")
+        }
+
+        // ── Offline click detection ─────────────────────────────────────────
+        // First-difference high-pass kills hum/rumble; 2 ms energy envelope at
+        // 1 ms hop; threshold vs the envelope median (clicks are ~1% of the
+        // recording, so the median IS the noise floor).
+        val hop = rate / 1000
+        val win = 2 * hop
+        val envCount = (framesCaptured - win) / hop
+        if (envCount < 100) return mapOf("ok" to false, "error" to "capture_short")
+        val envelope = DoubleArray(envCount)
+        for (k in 0 until envCount) {
+            var e = 0.0
+            val s0 = k * hop
+            for (i in s0 + 1 until s0 + win) {
+                val d = (captureBuf[i] - captureBuf[i - 1]).toDouble()
+                e += d * d
+            }
+            envelope[k] = e
+        }
+        val sorted = envelope.clone()
+        sorted.sort()
+        val floor = sorted[envCount / 2]
+        val peak = sorted[envCount - 1]
+        val thresh = max(floor * 25.0, peak * 0.05)
+        if (peak < floor * 25.0 || peak <= 0.0) {
+            // Nothing louder than the room — volume off or muted speaker.
+            return mapOf(
+                "ok" to false, "error" to "no_signal",
+                "played" to clickCount, "detected" to 0
+            )
+        }
+
+        val detectedFrames = ArrayList<Int>()
+        var lastDet = -rate
+        for (k in 0 until envCount) {
+            if (envelope[k] > thresh && (k * hop - lastDet) > rate / 5) {
+                detectedFrames.add(k * hop)
+                lastDet = k * hop
+            }
+        }
+
+        // ── Match detections to clicks via DAC presentation times ──────────
+        val samplesMs = ArrayList<Double>()
+        var det = 0
+        for (i in 0 until clickCount) {
+            val dacNano = trackTsNano +
+                (clickFrames[i] - trackTsFrame) * 1_000_000_000L / rate
+            while (det < detectedFrames.size) {
+                val s = detectedFrames[det]
+                // App-side time of sample s: interpolate inside the chunk that
+                // contained it.
+                var c = 0
+                while (c < chunkEndFrames.size - 1 && chunkEndFrames[c] <= s) c++
+                val appNano = chunkEndNanos[c] -
+                    (chunkEndFrames[c] - s) * 1_000_000_000L / rate
+                val latencyMs = (appNano - dacNano) / 1e6
+                if (latencyMs < 3.0) {
+                    det++            // noise before this click — consume
+                } else if (latencyMs > 380.0) {
+                    break            // belongs to a later click
+                } else {
+                    samplesMs.add(latencyMs)
+                    det++
+                    break
+                }
+            }
+        }
+
+        return mapOf(
+            "ok" to true,
+            "samplesMs" to samplesMs,
+            "played" to clickCount,
+            "detected" to detectedFrames.size,
+            "halLatencyMs" to halLatencyMs,
+            "rate" to rate
+        )
     }
 }

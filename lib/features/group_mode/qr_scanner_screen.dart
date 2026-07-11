@@ -1,21 +1,44 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import '../../app/di.dart';
+import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import 'invalid_qr_screen.dart';
 
-class QRScannerScreen extends StatefulWidget {
+class QRScannerScreen extends ConsumerStatefulWidget {
   const QRScannerScreen({super.key});
 
   @override
-  State<QRScannerScreen> createState() => _QRScannerScreenState();
+  ConsumerState<QRScannerScreen> createState() => _QRScannerScreenState();
 }
 
-class _QRScannerScreenState extends State<QRScannerScreen> {
+class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   final MobileScannerController _controller = MobileScannerController();
   bool _hasScanned = false;
 
+  // Existence check state. While verifying, the camera stays open and a
+  // "checking" hint shows at the bottom; if the room never appears on the
+  // network within the grace window we surface "not found" inline and let the
+  // user scan again instead of opening a dead event screen.
+  bool _checking = false;
+  bool _notFound = false;
+  Timer? _checkTimer;
+  // Last scanned code, kept so the "try anyway" fallback can hand it to the
+  // join handshake even when discovery never surfaced the room.
+  String? _pendingCode;
+
+  // How long to wait for the scanned room to surface in discovery before
+  // declaring it not found. Covers beacon timing / mDNS TXT gaps.
+  static const Duration _verifyWindow = Duration(seconds: 3);
+  static const Duration _pollInterval = Duration(milliseconds: 150);
+
   @override
   void dispose() {
+    _checkTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -33,10 +56,12 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
     // Only accept Crowd URL format: https://.../join/{code}
     // Raw alphanumeric strings (product codes, other QRs) are rejected.
     final uri = Uri.tryParse(raw.trim());
-    if (uri != null && uri.pathSegments.length >= 2 && uri.pathSegments[0] == 'join') {
+    if (uri != null &&
+        uri.pathSegments.length >= 2 &&
+        uri.pathSegments[0] == 'join') {
       final code = uri.pathSegments[1].toUpperCase();
       if (RegExp(r'^[A-Z0-9]{4,12}$').hasMatch(code)) {
-        Navigator.pop(context, code);
+        _verifyAndReturn(code);
         return;
       }
     }
@@ -45,66 +70,206 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
     Navigator.pushReplacement(context, appRoute(const InvalidQrScreen()));
   }
 
+  /// Confirm the scanned room is actually live on the network before returning
+  /// its code. Discovery keeps running while this screen is open (Group Mode
+  /// stays in the stack holding the multicast lock), so the room surfaces in
+  /// the discovered list if it exists. Private join-by-code rooms are included.
+  void _verifyAndReturn(String code) {
+    final searchCode = code.trim().toUpperCase();
+    _pendingCode = code;
+    setState(() {
+      _checking = true;
+      _notFound = false;
+    });
+
+    if (_roomExists(searchCode)) {
+      Navigator.pop(context, code);
+      return;
+    }
+
+    final deadline = DateTime.now().add(_verifyWindow);
+    _checkTimer?.cancel();
+    _checkTimer = Timer.periodic(_pollInterval, (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_roomExists(searchCode)) {
+        timer.cancel();
+        Navigator.pop(context, code);
+        return;
+      }
+      if (DateTime.now().isAfter(deadline)) {
+        timer.cancel();
+        setState(() {
+          _checking = false;
+          _notFound = true;
+        });
+        // Allow another scan attempt.
+        _hasScanned = false;
+      }
+    });
+  }
+
+  bool _roomExists(String searchCode) {
+    final rooms = ref.read(groupControllerProvider).discoveredRooms;
+    for (final r in rooms) {
+      final id = r.roomId.toUpperCase();
+      if (id == searchCode || id == 'ROOM_$searchCode') return true;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _onDetect,
-          ),
-          // Top bar
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const Expanded(
-                      child: Text(
-                        'Scan QR Code',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
+    final l10n = AppLocalizations.of(context);
+    // Black system navigation bar + light icons to match the camera view.
+    // Only applies while this screen is on top; the app's top-level
+    // AnnotatedRegion restores the light surface bar when it pops.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.black,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            MobileScanner(controller: _controller, onDetect: _onDetect),
+            // Top bar
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
                           color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 48),
-                  ],
+                      Expanded(
+                        child: Text(
+                          l10n.qrScanTitle,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 48),
+                    ],
+                  ),
                 ),
               ),
             ),
+            // Bottom hint / status
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: MediaQuery.of(context).padding.bottom + 40,
+              child: _buildBottomStatus(l10n),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomStatus(AppLocalizations l10n) {
+    if (_checking) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Colors.white70,
+            ),
           ),
-          // Bottom hint
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: MediaQuery.of(context).padding.bottom + 40,
-            child: const Text(
-              'Point at a group QR code',
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              l10n.qrScanChecking,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 15,
-              ),
+              style: const TextStyle(color: Colors.white70, fontSize: 15),
             ),
           ),
         ],
-      ),
+      );
+    }
+
+    if (_notFound) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.error.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.error.withValues(alpha: 0.5)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    size: 18, color: Colors.white),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    l10n.qrScanNotFound,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Discovery can lag behind a room that is actually reachable; let the
+          // user fall through to the real join handshake instead of hard-failing.
+          TextButton(
+            onPressed: _pendingCode == null
+                ? null
+                : () => Navigator.pop(context, _pendingCode),
+            style: TextButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: 0.12),
+              foregroundColor: Colors.white,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: Text(
+              l10n.qrScanTryAnyway,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Text(
+      l10n.qrScanHint,
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: Colors.white70, fontSize: 15),
     );
   }
 }

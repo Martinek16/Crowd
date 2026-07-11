@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/app_colors.dart';
 
 /// First-launch presentation.
@@ -59,6 +59,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -76,9 +77,18 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                     : const NeverScrollableScrollPhysics(),
                 onPageChanged: (i) => setState(() => _page = i),
                 children: [
-                  const _SlideSoundSeen(),
-                  const _SlideBeat(),
+                  _SlideSoundSeen(
+                    title: l10n.onboardingSlide1Title,
+                    tagline: l10n.onboardingSlide1Tagline,
+                  ),
+                  _SlideBeat(
+                    title: l10n.onboardingSlide2Title,
+                    tagline: l10n.onboardingSlide2Tagline,
+                  ),
                   _SlideReady(
+                    title: l10n.onboardingSlide3Title,
+                    tagline: l10n.onboardingSlide3Tagline,
+                    ackLabel: l10n.onboardingPhotoAck,
                     acknowledged: _photoAck,
                     onChanged: (v) => setState(() => _photoAck = v),
                   ),
@@ -112,7 +122,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
             Padding(
               padding: EdgeInsets.fromLTRB(24, 0, 24, 20 + bottom),
               child: _CtaButton(
-                label: _isLastPage ? 'Grant mic access' : 'Continue',
+                label: _isLastPage ? l10n.onboardingGrantMic : l10n.actionContinue,
                 enabled: _canAdvance,
                 accent: _isLastPage,
                 onTap: _next,
@@ -197,7 +207,7 @@ class _CtaButtonState extends State<_CtaButton> {
             children: [
               Text(
                 widget.label,
-                style: GoogleFonts.roboto(
+                style: const TextStyle(fontFamily: 'Roboto',
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.2,
@@ -237,7 +247,7 @@ class _DisplayTitle extends StatelessWidget {
       blendMode: BlendMode.srcIn,
       child: Text(
         text,
-        style: GoogleFonts.oswald(
+        style: const TextStyle(fontFamily: 'Oswald',
           fontSize: 64,
           height: 1.0,
           fontWeight: FontWeight.w700,
@@ -257,7 +267,7 @@ class _Tagline extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: GoogleFonts.roboto(
+      style: const TextStyle(fontFamily: 'Roboto',
         fontSize: 17,
         height: 1.3,
         fontWeight: FontWeight.w400,
@@ -286,57 +296,9 @@ class _AccentBar extends StatelessWidget {
 // ── Slide 1 ─────────────────────────────────────────────────────────────────
 
 class _SlideSoundSeen extends StatelessWidget {
-  const _SlideSoundSeen();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _AccentBar(),
-          SizedBox(height: 26),
-          _DisplayTitle('Sound,\nseen.'),
-          SizedBox(height: 18),
-          _Tagline('Music, turned to light.'),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Slide 2 ─────────────────────────────────────────────────────────────────
-
-class _SlideBeat extends StatelessWidget {
-  const _SlideBeat();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _AccentBar(),
-          SizedBox(height: 26),
-          _DisplayTitle('Feels\nthe beat.'),
-          SizedBox(height: 18),
-          _Tagline('Live. On-device.'),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Slide 3: Ready — mic ask + inline safety checkbox ───────────────────────
-
-class _SlideReady extends StatelessWidget {
-  final bool acknowledged;
-  final ValueChanged<bool> onChanged;
-  const _SlideReady({required this.acknowledged, required this.onChanged});
+  final String title;
+  final String tagline;
+  const _SlideSoundSeen({required this.title, required this.tagline});
 
   @override
   Widget build(BuildContext context) {
@@ -348,9 +310,70 @@ class _SlideReady extends StatelessWidget {
         children: [
           const _AccentBar(),
           const SizedBox(height: 26),
-          const _DisplayTitle('Ready.'),
+          _DisplayTitle(title),
           const SizedBox(height: 18),
-          const _Tagline('We listen. Nothing leaves your phone.'),
+          _Tagline(tagline),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Slide 2 ─────────────────────────────────────────────────────────────────
+
+class _SlideBeat extends StatelessWidget {
+  final String title;
+  final String tagline;
+  const _SlideBeat({required this.title, required this.tagline});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const _AccentBar(),
+          const SizedBox(height: 26),
+          _DisplayTitle(title),
+          const SizedBox(height: 18),
+          _Tagline(tagline),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Slide 3: Ready — mic ask + inline safety checkbox ───────────────────────
+
+class _SlideReady extends StatelessWidget {
+  final String title;
+  final String tagline;
+  final String ackLabel;
+  final bool acknowledged;
+  final ValueChanged<bool> onChanged;
+  const _SlideReady({
+    required this.title,
+    required this.tagline,
+    required this.ackLabel,
+    required this.acknowledged,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const _AccentBar(),
+          const SizedBox(height: 26),
+          _DisplayTitle(title),
+          const SizedBox(height: 18),
+          _Tagline(tagline),
           const SizedBox(height: 32),
           InkWell(
             onTap: () => onChanged(!acknowledged),
@@ -385,8 +408,8 @@ class _SlideReady extends StatelessWidget {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Text(
-                      'Bright flashing lights. I\u2019m okay with that.',
-                      style: GoogleFonts.roboto(
+                      ackLabel,
+                      style: const TextStyle(fontFamily: 'Roboto',
                         fontSize: 14,
                         color: AppColors.textPrimary,
                         fontWeight: FontWeight.w500,

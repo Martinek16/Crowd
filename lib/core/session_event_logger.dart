@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Lightweight in-memory event logger for any visualizer session.
 ///
 /// Records a timestamped timeline of everything that happens during a session:
@@ -69,6 +71,57 @@ class SessionEventLogger {
   int _swapOnDownbeat  = 0;
   int _swapOffDownbeat = 0;
 
+  // ── SP1: SNR-bucketed swap-phase histograms + grid-hold counters ──────────
+  // Same 8-bin phase data as [_swapPhaseBuckets] but split by SNR bucket
+  // ('quiet'|'mid'|'loud') so low-SNR passages can be analysed separately.
+  // [_swapHoldBySnr] counts candidate swaps rejected by off-beat discipline
+  // (a skipped predicted grid beat — the "missed beat" proxy).
+  final Map<String, List<int>> _swapPhaseBySnr = {
+    'quiet': List<int>.filled(8, 0),
+    'mid':   List<int>.filled(8, 0),
+    'loud':  List<int>.filled(8, 0),
+  };
+  final Map<String, int> _swapHoldBySnr = {'quiet': 0, 'mid': 0, 'loud': 0};
+
+  // ── Pulse/colour hierarchy + grid-offset (basic-effect redesign 2026-07-02) ─
+  // 'pulses' counts brightness-only beat pulses (chain FIREs whose colour swap
+  // was withheld by the stride) — NOT swaps, so they bypass logSwap and cannot
+  // blind the drought/burst metrics. 'goff' aggregates the measured grid-vs-
+  // music offset (ms) sampled on gated-onset edges while locked: mean > 0 =
+  // grid late vs the music — the objective answer to "beats feel late".
+  int    _beatPulses   = 0;
+  double _gridOffSumMs = 0;
+  int    _gridOffN     = 0;
+
+  // ── BPM source arbiter + weak-drought visibility (2026-07-07) ─────────────
+  // beat_sample's avg_conf is the unified confidence, which pins at 0.85 while
+  // locked and hid the native-vs-Dart source flap for two rounds of analysis.
+  // These expose what the arbiter actually sees: fraction of frames on the
+  // native source ('src_nat'), the EMA'd native conf it thresholds ('nconf'),
+  // the Dart IOI conf ('dconf'), and frames spent in the chain's sustained-weak
+  // suspension ('wkd' — beat-less passage, forcing paths paused).
+  int    _srcFrames    = 0;
+  int    _srcNativeN   = 0;
+  // Tempo dwell guard (2026-07-10): analyzer passes CUMULATIVE counters; the
+  // window emits the delta since the previous flush ('dwl_hold' frames held,
+  // 'dwl_commit' changes committed after the dwell, 'dwl_byp' confident
+  // bypasses). Prev values live outside _resetAccumulators on purpose.
+  int    _dwlHoldCum   = 0;
+  int    _dwlCommitCum = 0;
+  int    _dwlBypCum    = 0;
+  int    _dwlHoldPrev   = 0;
+  int    _dwlCommitPrev = 0;
+  int    _dwlBypPrev    = 0;
+  double _nConfEmaSum  = 0;
+  int    _nConfEmaN    = 0;
+  double _dConfSum     = 0;
+  int    _dConfN       = 0;
+  double _dBpmSum      = 0;
+  int    _dBpmN        = 0;
+  int    _weakDroughtN = 0;
+  double _brtSum       = 0;
+  int    _brtN         = 0;
+
   // ── Per-swap anomaly tracking (v1.1.1) ──────────────────────────────────
   // Aggregated counters give per-10s totals but hide *when* within the window
   // problems happened. These per-incident events capture exactly the two
@@ -88,6 +141,9 @@ class SessionEventLogger {
   /// Flush a beat_sample event every 10 s — 3× finer than the previous 30 s,
   /// so short breakdowns and confidence drops become visible in the timeline.
   static const int _beatSampleIntervalMs = 10000;
+
+  // ── Transition-event state ────────────────────────────────────────────────
+  int _lastClockTransMs = 0; // debounce for bpm_state_change events
 
   // ── Silence tracking ──────────────────────────────────────────────────────
   bool _inSilence = false;
@@ -120,6 +176,7 @@ class SessionEventLogger {
     _inSilence = false;
     _rmsInSilence = false;
     _rmsSilenceStartMs = 0;
+    _lastClockTransMs = 0;
     _log({'e': 'session_start', 'effect': effect, 'palette': palette, 'role': role});
   }
 
@@ -171,12 +228,19 @@ class SessionEventLogger {
   /// Call when the [BeatConfidence] state changes: locked ↔ drifting ↔ searching.
   /// These transitions pinpoint exactly when tempo lock is acquired or lost,
   /// which is otherwise invisible in periodic beat_sample windows.
+  ///
+  /// Debounced to one event per 2 s — locked↔drifting flapping in marginal
+  /// venues would otherwise flood the 5000-event cap. The dominant state per
+  /// 10 s window is still visible in beat_sample's `clock` field.
   void logBeatClockTransition({
     required String from,
     required String to,
     required double bpm,
     required double conf,
   }) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastClockTransMs < 2000) return;
+    _lastClockTransMs = nowMs;
     _log({
       'e': 'bpm_state_change',
       'from': from,
@@ -222,6 +286,58 @@ class SessionEventLogger {
     });
   }
 
+  /// Log a device thermal-status transition (Android PowerManager levels:
+  /// 0=none 1=light 2=moderate 3=severe …). Pinpoints exactly when the device
+  /// heated up or cooled down — otherwise only visible as per-15s samples in
+  /// the heavy dsp log, which not every session uploads.
+  void logThermalTransition({required int from, required int to}) {
+    if (from == to) return;
+    _log({'e': 'thermal_transition', 'from': from, 'to': to});
+  }
+
+  /// Log battery-saver (low-power mode) toggling mid-session. Low-power mode
+  /// throttles CPU/GPU and is a common cause of sudden frame-rate drops.
+  void logLowPowerChange({required bool on}) {
+    _log({'e': 'low_power_change', 'on': on});
+  }
+
+  /// Log an audio-watchdog state transition ('fired' | 'recovered' | 'reset').
+  /// [reason] carries the trigger detail (e.g. 'plugin_frozen', 'no_frames').
+  void logWatchdog({required String state, String? reason}) {
+    _log({'e': 'watchdog', 'state': state, 'r': ?reason});
+  }
+
+  /// Log the negotiated audio configuration once native capture starts.
+  /// Ties every session to its real input parameters (sample rate, buffer
+  /// size, source) — essential for comparing DSP behaviour across devices.
+  void logAudioConfig({
+    required int sampleRate,
+    required int bufferSize,
+    String? format,
+    String? source,
+  }) {
+    _log({
+      'e': 'audio_config',
+      'sr': sampleRate,
+      'buf': bufferSize,
+      'fmt': ?format,
+      'source': ?source,
+    });
+  }
+
+  /// Log arrival of the remote DSP config with the kill-switch flags that
+  /// change runtime behaviour. Ground truth for "did the fetch deliver the
+  /// switch" — sessions 744b8855/2595ebd4 (2026-07-10) had bass pinned at 1.0
+  /// with no way to tell whether the running build ever received the flag.
+  void logRemoteConfig({required int applied, double? bandNorm, double? dwell}) {
+    _log({
+      'e': 'remote_cfg',
+      'n': applied,
+      'band_norm': ?bandNorm,
+      'dwell': ?dwell,
+    });
+  }
+
   // ── Periodic beat sampling ────────────────────────────────────────────────
 
   /// Call at ~20–30 Hz from audio frames.  Flushes a [beat_sample] event every
@@ -245,9 +361,28 @@ class SessionEventLogger {
     double rms         = 0.0,
     double gainMult    = 0.0,
     double onsetThresh = 0.0,
+    bool   bpmSrcNative = false,
+    double nativeConfEma = 0.0,
+    double dartConf    = 0.0,
+    double dartBpm     = 0.0,
+    bool   weakDrought = false,
+    double brightness  = -1,
+    int    dwellHoldFrames = 0,
+    int    dwellCommits    = 0,
+    int    dwellBypasses   = 0,
   }) {
     if (!isStarted) return;
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
+    _srcFrames++;
+    if (bpmSrcNative) _srcNativeN++;
+    _dwlHoldCum   = dwellHoldFrames;
+    _dwlCommitCum = dwellCommits;
+    _dwlBypCum    = dwellBypasses;
+    if (nativeConfEma > 0) { _nConfEmaSum += nativeConfEma; _nConfEmaN++; }
+    if (dartConf > 0)      { _dConfSum    += dartConf;      _dConfN++;    }
+    if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
+    if (weakDrought) _weakDroughtN++;
+    if (brightness >= 0) { _brtSum += brightness; _brtN++; }
     if (bpmConf > 0){
       _confSum += bpmConf;
       _confCount++;
@@ -358,9 +493,46 @@ class SessionEventLogger {
         'sphase': List<int>.from(_swapPhaseBuckets),
       if (_swapOnDownbeat > 0)  'sdb': _swapOnDownbeat,
       if (_swapOffDownbeat > 0) 'sob': _swapOffDownbeat,
+      // SP1 SNR-bucketed phase histograms (emit only non-empty buckets).
+      if (_swapPhaseBySnr['quiet']!.any((v) => v > 0))
+        'swap_phase_quiet': List<int>.from(_swapPhaseBySnr['quiet']!),
+      if (_swapPhaseBySnr['mid']!.any((v) => v > 0))
+        'swap_phase_mid': List<int>.from(_swapPhaseBySnr['mid']!),
+      if (_swapPhaseBySnr['loud']!.any((v) => v > 0))
+        'swap_phase_loud': List<int>.from(_swapPhaseBySnr['loud']!),
+      if (_swapHoldBySnr['quiet']! > 0) 'swap_hold_quiet': _swapHoldBySnr['quiet'],
+      if (_swapHoldBySnr['mid']!   > 0) 'swap_hold_mid':   _swapHoldBySnr['mid'],
+      if (_swapHoldBySnr['loud']!  > 0) 'swap_hold_loud':  _swapHoldBySnr['loud'],
+      // Pulse/colour hierarchy + grid-offset diagnostics (2026-07-02).
+      if (_beatPulses > 0) 'pulses': _beatPulses,
+      if (_gridOffN > 0)
+        'goff': double.parse((_gridOffSumMs / _gridOffN).toStringAsFixed(1)),
+      if (_gridOffN > 0) 'goff_n': _gridOffN,
+      // BPM source arbiter + weak-drought visibility (2026-07-07).
+      if (_srcFrames > 0)
+        'src_nat':
+            double.parse((_srcNativeN / _srcFrames).toStringAsFixed(2)),
+      if (_nConfEmaN > 0)
+        'nconf': double.parse((_nConfEmaSum / _nConfEmaN).toStringAsFixed(3)),
+      if (_dConfN > 0)
+        'dconf': double.parse((_dConfSum / _dConfN).toStringAsFixed(3)),
+      if (_dBpmN > 0)
+        'dbpm': double.parse((_dBpmSum / _dBpmN).toStringAsFixed(1)),
+      if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
+      // Tempo dwell guard activity in this window (2026-07-10).
+      if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
+      if (_dwlCommitCum - _dwlCommitPrev > 0)
+        'dwl_commit': _dwlCommitCum - _dwlCommitPrev,
+      if (_dwlBypCum - _dwlBypPrev > 0) 'dwl_byp': _dwlBypCum - _dwlBypPrev,
+      // Screen brightness telemetry (2026-07-07): mean applied fraction.
+      if (_brtN > 0)
+        'brt': double.parse((_brtSum / _brtN).toStringAsFixed(2)),
     }, nowMs: nowMs);
 
     _prevAvgRms = avgRms;
+    _dwlHoldPrev   = _dwlHoldCum;
+    _dwlCommitPrev = _dwlCommitCum;
+    _dwlBypPrev    = _dwlBypCum;
     _resetAccumulators();
     _lastBeatSampleMs = nowMs;
   }
@@ -399,7 +571,11 @@ class SessionEventLogger {
   ///   P0 (force), P1 (pre-schedule), P2 (PLL beat edge),
   ///   fw (flywheel fallback), pl (heuristic pulse), fe (freeze escape),
   ///   sw (silence-wake), gr (groove fallback).
-  void logSwap(String path) {
+  ///
+  /// [kind] distinguishes what visually changed: 'swap' (full colour swap,
+  /// default), 'pulse' (brightness pulse) or 'colour' (colour-only change).
+  /// Only non-default kinds are written to drought/burst events.
+  void logSwap(String path, {String kind = 'swap'}) {
     if (!isStarted) return;
     _swapPaths[path] = (_swapPaths[path] ?? 0) + 1;
 
@@ -416,6 +592,7 @@ class SessionEventLogger {
           'e': 'swap_drought',
           'gap_ms': gapMs,
           'p': path,   // path that broke the drought
+          if (kind != 'swap') 'kind': kind,
         });
       }
     }
@@ -435,12 +612,72 @@ class SessionEventLogger {
           'n': _burstCountInWindow,
           'win_ms': nowMs - _burstWindowStartMs,
           'p': path,
+          if (kind != 'swap') 'kind': kind,
         });
         _lastBurstEmitMs = nowMs;
       }
     }
 
     _lastSwapMs = nowMs;
+  }
+
+  /// SP2: record one shared-grid swap boundary crossing on this device, for the
+  /// cross-device synchronisation metric. Logged on *every* client whenever the
+  /// scheduler crosses a swap interval — independent of the `grid_sync_enabled`
+  /// kill switch — so a dark-launch build captures the baseline spread before
+  /// the grid ever drives the screen.
+  ///
+  /// The join key across devices is (`ep`, `si`); `host` is the shared-clock
+  /// instant this device computed for the crossing (localMs − clock offset), so
+  /// the spread of `host` over all devices for one (`ep`,`si`) ≈ the real-world
+  /// simultaneity error. `local` is this device's own wall clock for debugging.
+  void logGridSwap({
+    required int localMs,
+    required int hostMs,
+    required int epoch,
+    required int swapIndex,
+  }) {
+    if (!isStarted) return;
+    _log({
+      'e': 'grid_swap',
+      'host': hostMs,
+      'local': localMs,
+      'ep': epoch,
+      'si': swapIndex,
+    });
+  }
+
+  /// SP2 diagnostic: periodic snapshot of the client grid pipeline so we can see
+  /// — on a dark-launch build — *which* gate blocks grid_swap telemetry when no
+  /// crossings are logged. Emitted at low rate (~every 3 s) from the client.
+  ///   ck   — clock ready (1/0)        off  — clock offset ms (client−host)
+  ///   rtt  — clock round-trip ms      sch  — scheduler ready (1/0)
+  ///   seed — grid seed index (-1 = unset)
+  ///   age  — ms since last grid descriptor update (-1 = never)
+  ///   ticks— syncTicks received since session start
+  ///   eff  — current effect is a SwapEffect (1/0)
+  void logGridDiag({
+    required bool clockReady,
+    required double offsetMs,
+    required double rttMs,
+    required bool schedReady,
+    required int seedIndex,
+    required int gridAgeMs,
+    required int syncTicks,
+    required bool effSwap,
+  }) {
+    if (!isStarted) return;
+    _log({
+      'e': 'grid_diag',
+      'ck': clockReady ? 1 : 0,
+      'off': offsetMs.round(),
+      'rtt': rttMs.round(),
+      'sch': schedReady ? 1 : 0,
+      'seed': seedIndex,
+      'age': gridAgeMs,
+      'ticks': syncTicks,
+      'eff': effSwap ? 1 : 0,
+    });
   }
 
   /// Count one blocked swap candidate by block reason. See class header for
@@ -454,7 +691,7 @@ class SessionEventLogger {
   /// swap-phase consistency histogram. [isDownbeat] is the bar-counter's view
   /// of whether this beat is the (anchored) musical downbeat. Aggregated into
   /// [beat_sample]; see [_swapPhaseBuckets] for interpretation.
-  void logSwapPhase(double phase, {bool isDownbeat = false}) {
+  void logSwapPhase(double phase, {bool isDownbeat = false, String snrBucket = 'mid'}) {
     if (!isStarted) return;
     var p = phase % 1.0;
     if (p < 0) p += 1.0;
@@ -462,12 +699,27 @@ class SessionEventLogger {
     if (bucket < 0) bucket = 0;
     if (bucket > 7) bucket = 7;
     _swapPhaseBuckets[bucket]++;
+    (_swapPhaseBySnr[snrBucket] ?? _swapPhaseBySnr['mid']!)[bucket]++;
     if (isDownbeat) {
       _swapOnDownbeat++;
     } else {
       _swapOffDownbeat++;
     }
   }
+
+  /// Count a low-tier HOLD that skipped a predicted grid beat (a swap candidate
+  /// rejected by off-beat discipline). Aggregated into [beat_sample] as
+  /// `swap_hold_<bucket>`; a proxy for "missed beats" in low-SNR passages.
+  void logSwapHold({String snrBucket = 'mid'}) {
+    if (!isStarted) return;
+    final key = _swapHoldBySnr.containsKey(snrBucket) ? snrBucket : 'mid';
+    _swapHoldBySnr[key] = _swapHoldBySnr[key]! + 1;
+  }
+
+  @visibleForTesting
+  Map<String, List<int>> debugSwapPhaseSnapshot() => _swapPhaseBySnr;
+  @visibleForTesting
+  int debugHoldCount(String bucket) => _swapHoldBySnr[bucket] ?? 0;
 
   /// Log an adaptive threshold change (from AdaptiveBeatThreshold).
   void logThresholdAdaptation({
@@ -505,6 +757,37 @@ class SessionEventLogger {
       _swapPhaseBuckets[i] = 0;
     }
     _swapOnDownbeat = 0; _swapOffDownbeat = 0;
+    for (final list in _swapPhaseBySnr.values) {
+      for (var i = 0; i < list.length; i++) {
+        list[i] = 0;
+      }
+    }
+    _swapHoldBySnr.updateAll((key, value) => 0);
+    _beatPulses = 0;
+    _gridOffSumMs = 0; _gridOffN = 0;
+    _srcFrames = 0; _srcNativeN = 0;
+    _nConfEmaSum = 0; _nConfEmaN = 0;
+    _dConfSum = 0; _dConfN = 0;
+    _dBpmSum = 0; _dBpmN = 0;
+    _weakDroughtN = 0;
+    _brtSum = 0; _brtN = 0;
+  }
+
+  /// Count one brightness-only beat pulse (colour withheld by the stride).
+  /// Aggregated into beat_sample 'pulses' — deliberately NOT routed through
+  /// [logSwap] so drought/burst detection keeps measuring real colour swaps.
+  void logBeatPulse() {
+    if (!isStarted) return;
+    _beatPulses++;
+  }
+
+  /// Record one grid-vs-music offset sample (ms). Positive = the musical onset
+  /// arrived before the next grid beat (grid late). Aggregated into
+  /// beat_sample as 'goff' (mean) + 'goff_n' (sample count).
+  void logGridOffset(double offsetMs) {
+    if (!isStarted) return;
+    _gridOffSumMs += offsetMs;
+    _gridOffN++;
   }
 
   void _resetSwapAnomalyState() {

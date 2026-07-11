@@ -1,0 +1,195 @@
+// test/core/session_event_logger_test.dart
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/core/session_event_logger.dart';
+
+void main() {
+  test('swap-phase histogram is bucketed by snr bucket', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+    logger.logSwapPhase(0.05, isDownbeat: true, snrBucket: 'quiet');
+    logger.logSwapPhase(0.05, isDownbeat: true, snrBucket: 'loud');
+    final snap = logger.debugSwapPhaseSnapshot();
+    expect(snap['quiet']![0], 1);
+    expect(snap['loud']![0], 1);
+    expect(snap['mid']![0], 0);
+  });
+
+  test('logSwapHold counts skipped predicted grid beats per bucket', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+    logger.logSwapHold(snrBucket: 'quiet');
+    logger.logSwapHold(snrBucket: 'quiet');
+    expect(logger.debugHoldCount('quiet'), 2);
+    expect(logger.debugHoldCount('mid'), 0);
+  });
+
+  test('telemetry methods are no-ops before start()', () {
+    final logger = SessionEventLogger();
+    logger.logSwapPhase(0.05, snrBucket: 'quiet');
+    logger.logSwapHold(snrBucket: 'quiet');
+    expect(logger.debugSwapPhaseSnapshot()['quiet']![0], 0);
+    expect(logger.debugHoldCount('quiet'), 0);
+  });
+
+  group('memory bound — _maxEvents cap', () {
+    test('event log never grows past the cap and emits a single cap_reached marker', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+
+      // logError → _log directly (no throttle / no dedupe), so this is the
+      // tightest way to exercise the unbounded-growth guard.
+      for (int i = 0; i < 6000; i++) {
+        logger.logError('flood', 'msg $i');
+      }
+
+      final events = logger.currentEvents;
+      // 4999 errors fill 1..5000 (after session_start), the next push is the
+      // cap_reached marker; everything after is dropped.
+      expect(events.length, 5001, reason: 'must be hard-capped at _maxEvents + cap marker');
+      expect(events.last['e'], 'cap_reached');
+      expect(events.last['n'], 5000);
+      expect(events.where((e) => e['e'] == 'cap_reached').length, 1,
+          reason: 'cap_reached must be emitted exactly once');
+    });
+
+    test('finish() appends session_end even after the cap is hit', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      for (int i = 0; i < 6000; i++) {
+        logger.logError('flood', 'msg $i');
+      }
+      final out = logger.finish();
+      // session_end bypasses the cap (SQL relies on it to detect complete sessions).
+      expect(out.last['e'], 'session_end');
+      expect(out.last.containsKey('duration_s'), isTrue);
+      expect(out.length, 5002);
+    });
+  });
+
+  group('finish() — JSONB contract', () {
+    test('minimal session always brackets events with session_start and session_end', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      final out = logger.finish();
+      expect(out.first['e'], 'session_start');
+      expect(out.last['e'], 'session_end');
+    });
+
+    test('every event carries t and e keys and the whole list is JSON-serialisable', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      logger.logEffectChange(from: 'pulse', to: 'flow');
+      logger.logPaletteChange(from: 'neon', to: 'ocean');
+      logger.logError('mic', 'permission denied');
+      logger.logBpmJump(from: 120, to: 60, conf: 0.4);
+      logger.logVenueCalibration(profile: 'club', noiseFloor: 0.012, sensitivity: 1.2);
+      for (int i = 0; i < 5; i++) {
+        logger.sampleBeat(bpm: 128, isBeat: true, bpmConf: 0.8, isGoodBeat: true, clockState: 'locked', rms: 0.4);
+      }
+      final out = logger.finish();
+
+      for (final e in out) {
+        expect(e.containsKey('t'), isTrue, reason: 'event missing t: $e');
+        expect(e.containsKey('e'), isTrue, reason: 'event missing e: $e');
+        expect(e['t'], isA<int>());
+      }
+      // Must not throw — Supabase stores this verbatim as jsonb.
+      expect(() => jsonEncode(out), returnsNormally);
+      // Round-trips losslessly through JSON.
+      final decoded = jsonDecode(jsonEncode(out)) as List;
+      expect(decoded.length, out.length);
+    });
+
+    test('finish() on a never-started logger returns an empty list', () {
+      expect(SessionEventLogger().finish(), isEmpty);
+    });
+  });
+
+  group('beat_sample throttle & accumulation', () {
+    test('no beat_sample is flushed mid-stream before the 10s interval elapses', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      // Hundreds of rapid frames within the same wall-clock window: the 10s
+      // throttle must suppress every periodic flush.
+      for (int i = 0; i < 300; i++) {
+        logger.sampleBeat(bpm: 120, isBeat: i % 4 == 0, bpmConf: 0.7, clockState: 'locked', rms: 0.3);
+      }
+      final mid = logger.currentEvents;
+      expect(mid.where((e) => e['e'] == 'beat_sample'), isEmpty,
+          reason: 'throttle regression would flush a beat_sample every frame');
+      expect(mid.length, 1); // only session_start so far
+    });
+
+    test('finish() force-flushes accumulated beat stats with correct counts', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      const beats = 12;
+      for (int i = 0; i < 120; i++) {
+        logger.sampleBeat(
+          bpm: 128,
+          isBeat: i % 10 == 0, // exactly 12 beats over 120 frames
+          bpmConf: 0.8,
+          isGoodBeat: true,
+          clockState: 'locked',
+          rms: 0.5,
+        );
+      }
+      final out = logger.finish();
+      final sample = out.firstWhere((e) => e['e'] == 'beat_sample');
+      expect(sample['beats'], beats);
+      expect(sample['good'], beats);
+      expect(sample['bad'], 0);
+      expect(sample['avg_bpm'], closeTo(128, 0.1));
+      expect(sample['clock'], 'locked');
+    });
+
+    test('cluster detection counts 3+ rapid beats within the window', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      for (int i = 0; i < 5; i++) {
+        logger.sampleBeat(bpm: 120, isBeat: true, bpmConf: 0.7, clockState: 'locked', rms: 0.4);
+      }
+      final out = logger.finish();
+      final sample = out.firstWhere((e) => e['e'] == 'beat_sample');
+      expect(sample['clusters'], greaterThanOrEqualTo(1));
+    });
+  });
+
+  group('swap anomaly & phase diagnostics', () {
+    test('rapid swaps within 1s emit a swap_burst with the running count', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      for (int i = 0; i < 4; i++) {
+        logger.logSwap('P0');
+      }
+      final burst = logger.currentEvents.firstWhere(
+        (e) => e['e'] == 'swap_burst',
+        orElse: () => <String, dynamic>{},
+      );
+      expect(burst.isNotEmpty, isTrue, reason: '≥3 swaps in <1s must raise swap_burst');
+      expect(burst['n'], greaterThanOrEqualTo(3));
+      expect(burst['p'], 'P0');
+    });
+
+    test('logSwapPhase buckets phase into 8 bins and splits downbeat hit/miss', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+      logger.logSwapPhase(0.0, isDownbeat: true, snrBucket: 'mid');   // bin 0
+      logger.logSwapPhase(0.5, isDownbeat: false, snrBucket: 'mid');  // bin 4
+      logger.logSwapPhase(0.99, isDownbeat: false, snrBucket: 'mid'); // bin 7
+      logger.logSwapPhase(-0.1, isDownbeat: false, snrBucket: 'mid'); // wraps to bin 7
+      // A beat sample is required to trigger the flush that emits the phase data.
+      logger.sampleBeat(bpm: 120, isBeat: true, bpmConf: 0.7, clockState: 'locked', rms: 0.4);
+
+      final out = logger.finish();
+      final sample = out.firstWhere((e) => e['e'] == 'beat_sample');
+      final hist = (sample['sphase'] as List).cast<int>();
+      expect(hist[0], 1);
+      expect(hist[4], 1);
+      expect(hist[7], 2); // 0.99 and the wrapped -0.1
+      expect(sample['sdb'], 1); // one downbeat hit
+      expect(sample['sob'], 3); // three off-downbeat
+    });
+  });
+}

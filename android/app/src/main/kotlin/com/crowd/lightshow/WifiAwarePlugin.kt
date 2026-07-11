@@ -1,7 +1,10 @@
 package com.crowd.lightshow
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -67,6 +70,12 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private var connectedPeer: Map<String, Any?>? = null
     private var lastError: String? = null
 
+    // Listens for ACTION_WIFI_AWARE_STATE_CHANGED so the Dart layer is notified
+    // (via the state EventChannel) when Wi-Fi Aware becomes available again —
+    // e.g. the user re-enables Wi-Fi mid-session. attach() fails hard while the
+    // radio is off and never retries on its own, so Dart re-attaches on this.
+    private var awareStateReceiver: BroadcastReceiver? = null
+
     // NAN data path (UDP over NAN interface, API 29+)
     private var nanSocket: DatagramSocket? = null
     private var nanLocalIpv6: String? = null
@@ -118,13 +127,49 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 dataEventSink = null
             }
         })
+        registerAwareStateReceiver()
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        unregisterAwareStateReceiver()
         cleanup()
         methodChannel.setMethodCallHandler(null)
         stateEventChannel.setStreamHandler(null)
         dataEventChannel.setStreamHandler(null)
+    }
+
+    // ─── Wi-Fi Aware availability broadcast ───────────────────────────────────
+
+    private fun registerAwareStateReceiver() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (awareStateReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED) {
+                    // Radio toggled. If it went off, drop the stale session so the
+                    // next attach starts clean; either way push state to Dart.
+                    if (!isWifiAwareAvailable() && wifiAwareSession != null) {
+                        // cleanup() clears lastError, so set the marker AFTER it
+                        // or Dart never sees why the session dropped.
+                        cleanup()
+                        lastError = "wifiOff"
+                    }
+                    emitState()
+                }
+            }
+        }
+        val filter = IntentFilter(WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED)
+        // System (protected) broadcast — NOT_EXPORTED is correct and avoids the
+        // Android 14 "missing exported flag" crash on targetSdk 34+.
+        ContextCompat.registerReceiver(
+            context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        awareStateReceiver = receiver
+    }
+
+    private fun unregisterAwareStateReceiver() {
+        awareStateReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
+        awareStateReceiver = null
     }
 
     // ─── Method calls ─────────────────────────────────────────────────────────
@@ -132,6 +177,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isSupported" -> result.success(isWifiAwareSupported())
+            "isAvailable" -> result.success(isWifiAwareAvailable())
             "getState"    -> result.success(buildStateMap())
             "start"       -> startSession(result)
             "stop"        -> { cleanup(); emitState(); result.success(true) }
@@ -195,6 +241,16 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         return context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)
     }
 
+    /// Runtime availability: hardware supports NAN AND the Wi-Fi radio is on.
+    /// WifiAwareManager.isAvailable() returns false while Wi-Fi is switched off,
+    /// even though NAN does not need an access point.
+    private fun isWifiAwareAvailable(): Boolean {
+        if (!isWifiAwareSupported()) return false
+        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
+            ?: return false
+        return mgr.isAvailable
+    }
+
     private fun hasRequiredPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) ==
@@ -210,6 +266,9 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private fun startSession(result: MethodChannel.Result) {
         if (!isWifiAwareSupported()) { lastError = "notSupported"; emitState(); result.success(false); return }
         if (!hasRequiredPermissions()) { lastError = "permissionDenied"; emitState(); result.success(false); return }
+        // Radio off → attach() would just hit onAttachFailed. Report a distinct,
+        // actionable error so the UI can tell the user to turn Wi-Fi on.
+        if (!isWifiAwareAvailable()) { lastError = "wifiOff"; emitState(); result.success(false); return }
         if (wifiAwareSession != null) { result.success(true); return }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { result.success(false); return }
 
@@ -714,6 +773,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     private fun buildStateMap(): Map<String, Any?> = mapOf(
         "isSupported"       to isWifiAwareSupported(),
+        "isAvailable"       to isWifiAwareAvailable(),
         "isEnabled"         to (wifiAwareSession != null),
         "isPublishing"      to isPublishing,
         "isSubscribing"     to isSubscribing,

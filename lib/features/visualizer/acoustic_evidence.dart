@@ -51,12 +51,16 @@ class AcousticEvidence {
 
   // ── Tunables (exposed to DspParams) ─────────────────────────────────────
   /// Energy level above which we are confident music is active.  Default
-  /// chosen so normal concert mic input sits well above this.
-  double _presenceThresh = 0.08;
+  /// chosen so normal concert mic input sits well above this. Lowered
+  /// 0.08 → 0.06 (deploy-polish 2026-07-03) so distant/quiet playback
+  /// reaches full presence; true silence (energyLevel ≈ 0.008) keeps a
+  /// ~2.5× margin below the silence threshold.
+  double _presenceThresh = 0.06;
 
   /// Energy level below which we call it silence.  Must be < presenceThresh
   /// so the ramp from silent → playing has a well-defined slope.
-  double _silenceThresh = 0.03;
+  /// Lowered 0.03 → 0.02 with presenceThresh (same rationale).
+  double _silenceThresh = 0.02;
 
   /// Bar multiplier that decides when flywheel-only prediction is
   /// encouraged: once `sinceLastBeat > maskedMultiplier × beatIntervalMs`

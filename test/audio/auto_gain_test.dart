@@ -113,9 +113,11 @@ void main() {
       for (int i = 0; i < 10; i++) {
         feed(0.9, peak: 1.0);
         final delta = (ag.gain - prev).abs();
-        // With attack smoothing the instant jump is already bounded,
-        // but the additional rate limit caps at 0.04
-        expect(delta, lessThanOrEqualTo(0.05)); // small tolerance for float math
+        // The hard cap is exactly 0.04. A 0.05 tolerance would silently accept a
+        // regression that loosened the limiter to 0.045 — so assert the real cap
+        // with only float-math epsilon of slack.
+        expect(delta, lessThanOrEqualTo(0.04 + 1e-9),
+            reason: 'per-frame gain delta must respect the 0.04 rate limit, got $delta');
         prev = ag.gain;
       }
     });

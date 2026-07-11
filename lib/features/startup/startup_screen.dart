@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/app_router.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
@@ -25,7 +26,6 @@ class StartupScreen extends ConsumerStatefulWidget {
 class _StartupScreenState extends ConsumerState<StartupScreen> {
   static const _configCacheKey = 'remote_config_cache';
   static const _configCacheAgeKey = 'remote_config_cache_age';
-  static const Duration _configCacheTtl = Duration(hours: 6);
 
   @override
   void initState() {
@@ -58,23 +58,60 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
     // Log device analysis to console
     _logDeviceInfo(profile, runtime);
 
-    // Remote config — check for force update before navigating.
-    final config = await _fetchConfigWithFallback();
-    if (mounted) {
-      final forceUpdate = config['force_update'] == true;
-      final minVersion = config['min_app_version']?.toString() ?? '0.0.0';
-      final tooOld = SupabaseService.isVersionBelow(AppInfo.version, minVersion);
-      if (forceUpdate || tooOld) {
-        final message = config['force_update_message']?.toString() ??
-            'Please update Crowd to the latest version to continue.';
-        await _showForceUpdateDialog(message);
-        return; // stay on startup screen — user must update
-      }
+    // Force-update gate uses the LAST CACHED config so a cold start is never
+    // blocked on the network (the live fetch has a 5 s timeout that otherwise
+    // froze launch on slow/no connection). A previously-seen force_update still
+    // applies offline. Fresh config is fetched in the background below to
+    // refresh the cache for the next launch.
+    final cached = await _readCachedConfig();
+    if (mounted && _isUpdateRequired(cached)) {
+      await _showForceUpdateDialog(_updateMessage(cached));
+      return; // stay on startup screen — user must update
     }
 
-    // Navigate to home — splash removed in HomeScreen.initState
+    // Navigate to home immediately — splash removed in HomeScreen.initState
     if (mounted) {
       unawaited(Navigator.of(context).pushReplacement(appRoute(const HomeScreen())));
+    }
+
+    // Background refresh — updates the cache without ever blocking the UI.
+    unawaited(_refreshRemoteConfig());
+  }
+
+  bool _isUpdateRequired(Map<String, dynamic> config) {
+    final forceUpdate = config['force_update'] == true;
+    final minVersion = config['min_app_version']?.toString() ?? '0.0.0';
+    final tooOld = SupabaseService.isVersionBelow(AppInfo.version, minVersion);
+    return forceUpdate || tooOld;
+  }
+
+  String _updateMessage(Map<String, dynamic> config) =>
+      config['force_update_message']?.toString() ??
+      AppLocalizations.of(context).startupUpdateBody;
+
+  /// Read the cached remote config (no network). Returns {} if none stored.
+  Future<Map<String, dynamic>> _readCachedConfig() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_configCacheKey) ?? '';
+      if (raw.isEmpty) return {};
+      return json.decode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Fetch fresh remote config and persist it for the next launch. Never blocks
+  /// navigation; runs fire-and-forget after Home is shown.
+  Future<void> _refreshRemoteConfig() async {
+    try {
+      final config = await SupabaseService.fetchRemoteConfig();
+      if (config.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_configCacheKey, json.encode(config));
+      await prefs.setInt(_configCacheAgeKey, DateTime.now().millisecondsSinceEpoch);
+    } catch (_) {
+      // Offline / server error — keep the existing cache untouched.
     }
   }
 
@@ -88,43 +125,13 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
     await OnboardingSheet.show(context);
   }
 
-  /// Fetch remote config with offline fallback.
-  /// On success: caches result in SharedPreferences (TTL 6h).
-  /// On error: returns cached config if available and fresh, otherwise returns {}.
-  Future<Map<String, dynamic>> _fetchConfigWithFallback() async {
-    try {
-      final config = await SupabaseService.fetchRemoteConfig();
-      if (config.isNotEmpty) {
-        // Persist fresh config for offline fallback
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_configCacheKey, json.encode(config));
-        await prefs.setInt(_configCacheAgeKey, DateTime.now().millisecondsSinceEpoch);
-      }
-      return config;
-    } catch (_) {
-      // Network unavailable — try cached config
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final age = prefs.getInt(_configCacheAgeKey) ?? 0;
-        final cacheAge = Duration(milliseconds: DateTime.now().millisecondsSinceEpoch - age);
-        if (cacheAge < _configCacheTtl) {
-          final raw = prefs.getString(_configCacheKey) ?? '';
-          if (raw.isNotEmpty) {
-            return json.decode(raw) as Map<String, dynamic>;
-          }
-        }
-      } catch (_) {}
-      return {};
-    }
-  }
-
   Future<void> _showForceUpdateDialog(String message) async {
     if (!mounted) return;
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Update required'),
+        title: Text(AppLocalizations.of(ctx).startupUpdateTitle),
         content: Text(message),
         actions: [
           TextButton(
@@ -132,7 +139,7 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
               Navigator.pop(ctx);
               _runStartup();
             },
-            child: const Text('I updated, continue'),
+            child: Text(AppLocalizations.of(ctx).startupUpdateAction),
           ),
         ],
       ),

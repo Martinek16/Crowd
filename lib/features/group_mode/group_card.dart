@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/app_colors.dart';
 import '../../common/models.dart';
 import '../../common/responsive.dart';
@@ -8,6 +9,7 @@ class GroupCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool isRecent;
   final bool isOrganized;
+  final bool isPrivate;
   final Color? accentColor;
 
   const GroupCard({
@@ -16,12 +18,14 @@ class GroupCard extends StatelessWidget {
     required this.onTap,
     this.isRecent = false,
     this.isOrganized = false,
+    this.isPrivate = false,
     this.accentColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
     final accent = accentColor ?? colorScheme.primary;
     final isLive = group.isActive;
 
@@ -32,10 +36,10 @@ class GroupCard extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: isOrganized
+            color: (isOrganized || isPrivate)
                 ? accent.withValues(alpha: 0.7)
                 : AppColors.border,
-            width: isOrganized ? 1.5 : 1.0,
+            width: (isOrganized || isPrivate) ? 1.5 : 1.0,
           ),
           boxShadow: isLive
               ? [
@@ -63,9 +67,11 @@ class GroupCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  isOrganized
-                      ? Icons.confirmation_number_rounded
-                      : Icons.groups_rounded,
+                  isPrivate
+                      ? Icons.lock_rounded
+                      : isOrganized
+                          ? Icons.confirmation_number_rounded
+                          : Icons.groups_rounded,
                   color: accent,
                   size: context.dp(22),
                 ),
@@ -91,6 +97,41 @@ class GroupCard extends StatelessWidget {
                     SizedBox(height: context.dp(3)),
                     Row(
                       children: [
+                        // PRIVATE pill badge — signals a join-by-code room that
+                        // only surfaced because the guest typed its exact code.
+                        if (isPrivate) ...[
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: context.dp(6),
+                              vertical: context.dp(2),
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.lock_rounded,
+                                  size: context.dp(9),
+                                  color: accent,
+                                ),
+                                SizedBox(width: context.dp(3)),
+                                Text(
+                                  l10n.groupCardPrivate,
+                                  style: TextStyle(
+                                    fontSize: context.sp(9),
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5,
+                                    color: accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: context.dp(8)),
+                        ],
                         // LIVE pill badge
                         if (isLive) ...[
                           Container(
@@ -115,7 +156,7 @@ class GroupCard extends StatelessWidget {
                                 ),
                                 SizedBox(width: context.dp(3)),
                                 Text(
-                                  'LIVE',
+                                  l10n.commonLive,
                                   style: TextStyle(
                                     fontSize: context.sp(9),
                                     fontWeight: FontWeight.w700,
@@ -155,7 +196,7 @@ class GroupCard extends StatelessWidget {
                         // Recent label
                         if (isRecent && !isLive)
                           Text(
-                            'RECENT',
+                            l10n.groupCardRecent,
                             style: TextStyle(
                               fontSize: context.sp(10),
                               fontWeight: FontWeight.w600,

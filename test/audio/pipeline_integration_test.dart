@@ -99,4 +99,96 @@ void main() {
       );
     });
   });
+
+  group('AudioAnalyzer distance regime — adaptive noise floor', () {
+    // Phone ~1m from the speaker: rms swings 0.003 (trough) to 0.008 (peak)
+    // at 155 BPM while the NATIVE layer still reports a confident tempo.
+    // With the fixed 0.015 fallback floor the SNR gate pins gatingMask to 0,
+    // the detector reads permanent silence and BeatClock (which only adopts
+    // IOI bpm while searching) can never lock. The adaptive floor tracks the
+    // live rms minimum so the gate opens on the peaks.
+    const double bpm = 155.0;
+    const double fps = 30.0;
+    const double beatIntervalMs = 60000.0 / bpm;
+    const double frameDurationMs = 1000.0 / fps;
+
+    List<AudioFeatures> buildDistanceFrames(int totalFrames) {
+      final frames = <AudioFeatures>[];
+      for (int i = 0; i < totalFrames; i++) {
+        final timeMs = i * frameDurationMs;
+        final phase = (timeMs % beatIntervalMs) / beatIntervalMs;
+        final isNearBeat = phase < 0.08 || phase > 0.92;
+        final rms = isNearBeat ? 0.008 : 0.003;
+        final env = isNearBeat ? 0.10 : 0.04;
+        frames.add(AudioFeatures(
+          env: env,
+          onset: isNearBeat ? 0.6 : 0.0,
+          bands: [env, env * 0.8, env * 0.5, env * 0.3, env * 0.2, env * 0.1],
+          rms: rms,
+          peak: env,
+          timestamp: (1000 + timeMs).toInt(),
+          spectralCentroid: 0.3,
+          spectralFlux: isNearBeat ? 0.4 : 0.0,
+          nativeOsf: isNearBeat ? 0.8 : 0.05,
+          nativeTempoBpm: bpm,
+          nativeTempoConf: 0.9,
+        ));
+      }
+      return frames;
+    }
+
+    test('quiet periodic music un-silences the detector and locks', () {
+      final analyzer = AudioAnalyzer();
+      // ~13s: floor settles near the 0.003 troughs, then lock has time to form.
+      final frames = buildDistanceFrames(400);
+
+      // Aggregate over the tail: the clock oscillates drifting↔searching at
+      // this SNR, so single-frame assertions would be flaky. What matters for
+      // the chain is that the MAJORITY of frames carry a usable lock.
+      var nonSearchingTail = 0;
+      var maxClarity = 0.0;
+      var sawGatedOnset = false;
+      for (var i = 0; i < frames.length; i++) {
+        final r = analyzer.analyze(frames[i]);
+        if (i >= 200 && r.beatClockState != BeatConfidence.searching) {
+          nonSearchingTail++;
+        }
+        if (r.clarity > maxClarity) maxClarity = r.clarity;
+        if (r.gatedOnset > 0.1) sawGatedOnset = true;
+      }
+
+      expect(sawGatedOnset, isTrue,
+          reason: 'SNR gate must open on peaks at 1m distance');
+      expect(nonSearchingTail, greaterThan(120),
+          reason: 'BeatClock must hold drifting/locked for the majority of '
+              'the last 200 frames, got $nonSearchingTail/200');
+      expect(maxClarity, greaterThan(0.2),
+          reason: 'Clarity must recover once the gate opens, '
+              'got max $maxClarity');
+    });
+
+    test('true silence still reads silent', () {
+      final analyzer = AudioAnalyzer();
+      var maxGatedOnset = 0.0;
+      var lastState = BeatConfidence.searching;
+      for (int i = 0; i < 400; i++) {
+        final timeMs = i * frameDurationMs;
+        final r = analyzer.analyze(AudioFeatures(
+          env: 0.001,
+          onset: 0.0,
+          bands: const [0.001, 0.001, 0.0, 0.0, 0.0, 0.0],
+          rms: 0.0008,
+          peak: 0.001,
+          timestamp: (1000 + timeMs).toInt(),
+          spectralCentroid: 0.3,
+          spectralFlux: 0.0,
+        ));
+        if (r.gatedOnset > maxGatedOnset) maxGatedOnset = r.gatedOnset;
+        lastState = r.beatClockState;
+      }
+      expect(maxGatedOnset, lessThan(0.05),
+          reason: 'True silence must keep the SNR gate shut');
+      expect(lastState, BeatConfidence.searching);
+    });
+  });
 }

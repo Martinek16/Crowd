@@ -441,8 +441,14 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
 
     private func sendNanMessage(_ data: Data, toPeer peerId: String) {
-        let target = nanConnections.first { $0.endpoint.debugDescription == peerId }
-            ?? nanConnections.first
+        // Peer IDs handed to Dart are HASHED endpoint descriptions (see browse
+        // result emission), so the raw-description comparison alone never
+        // matched and every message went to the first connection. Match both
+        // forms; keep .first as a last resort for the single-client case.
+        let target = nanConnections.first {
+            $0.endpoint.debugDescription == peerId ||
+            String(format: "%x", $0.endpoint.debugDescription.hashValue) == peerId
+        } ?? nanConnections.first
         target?.send(content: data, completion: .idempotent)
     }
 

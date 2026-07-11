@@ -38,6 +38,16 @@ class MusicalSectionDetector {
   /// Current section.
   MusicalSection get state => _state;
 
+  /// True while the medium-term energy is clearly falling — the fast envelope
+  /// has dropped below the slow one by the same margin [_state] uses for
+  /// buildups, but in the opposite direction. Fires at the *start* of a fade
+  /// (breakdown intro, song outro), several bars before the RMS accumulator
+  /// promotes the state to [MusicalSection.breakSection]. The `_slowEnergy`
+  /// guard keeps it false in near-silence, which is handled separately by the
+  /// analyzer's silence hysteresis.
+  bool get isEnergyFalling =>
+      _slowEnergy > 0.08 && (_fastEnergy - _slowEnergy) < -0.03;
+
   /// `true` on the exact frame we transitioned to `drop`. Consumers use
   /// this as an edge trigger (palette rotate, style auto-advance).
   bool _justDropped = false;

@@ -8,6 +8,10 @@ enum WifiAwareError {
   discoveryTimeout,
   dataPathFailed,
   attachFailed,
+  /// Hardware supports NAN but it is currently unavailable — almost always
+  /// because the Wi-Fi radio is switched off (NAN needs the radio on even
+  /// without an access point).
+  wifiOff,
   unknown;
 
   static WifiAwareError fromString(String? value) {
@@ -24,6 +28,8 @@ enum WifiAwareError {
         return WifiAwareError.dataPathFailed;
       case 'attachFailed':
         return WifiAwareError.attachFailed;
+      case 'wifiOff':
+        return WifiAwareError.wifiOff;
       default:
         return WifiAwareError.unknown;
     }
@@ -78,7 +84,12 @@ class WifiAwareState extends Equatable {
   /// Whether the device hardware supports Wi-Fi Aware (NAN).
   final bool isSupported;
 
-  /// Whether Wi-Fi Aware is currently enabled/available.
+  /// Whether Wi-Fi Aware is currently usable at runtime — i.e. the Wi-Fi radio
+  /// is on. Distinct from [isSupported] (hardware capability): a supported
+  /// device reports `isAvailable == false` while Wi-Fi is switched off.
+  final bool isAvailable;
+
+  /// Whether a Wi-Fi Aware session is currently attached.
   final bool isEnabled;
 
   /// Whether we are publishing a service.
@@ -110,6 +121,7 @@ class WifiAwareState extends Equatable {
 
   const WifiAwareState({
     this.isSupported = false,
+    this.isAvailable = false,
     this.isEnabled = false,
     this.isPublishing = false,
     this.isSubscribing = false,
@@ -137,6 +149,7 @@ class WifiAwareState extends Equatable {
 
     return WifiAwareState(
       isSupported: (map['isSupported'] as bool?) ?? false,
+      isAvailable: (map['isAvailable'] as bool?) ?? false,
       isEnabled: (map['isEnabled'] as bool?) ?? false,
       isPublishing: (map['isPublishing'] as bool?) ?? false,
       isSubscribing: (map['isSubscribing'] as bool?) ?? false,
@@ -154,6 +167,7 @@ class WifiAwareState extends Equatable {
   Map<String, dynamic> toMap() {
     return {
       'isSupported': isSupported,
+      'isAvailable': isAvailable,
       'isEnabled': isEnabled,
       'isPublishing': isPublishing,
       'isSubscribing': isSubscribing,
@@ -165,6 +179,7 @@ class WifiAwareState extends Equatable {
 
   WifiAwareState copyWith({
     bool? isSupported,
+    bool? isAvailable,
     bool? isEnabled,
     bool? isPublishing,
     bool? isSubscribing,
@@ -178,6 +193,7 @@ class WifiAwareState extends Equatable {
   }) {
     return WifiAwareState(
       isSupported: isSupported ?? this.isSupported,
+      isAvailable: isAvailable ?? this.isAvailable,
       isEnabled: isEnabled ?? this.isEnabled,
       isPublishing: isPublishing ?? this.isPublishing,
       isSubscribing: isSubscribing ?? this.isSubscribing,
@@ -194,6 +210,7 @@ class WifiAwareState extends Equatable {
   @override
   List<Object?> get props => [
         isSupported,
+        isAvailable,
         isEnabled,
         isPublishing,
         isSubscribing,
@@ -208,7 +225,8 @@ class WifiAwareState extends Equatable {
 
   @override
   String toString() =>
-      'WifiAwareState(supported: $isSupported, enabled: $isEnabled, '
+      'WifiAwareState(supported: $isSupported, available: $isAvailable, '
+      'enabled: $isEnabled, '
       'pub: $isPublishing, sub: $isSubscribing, peers: ${peers.length}, '
       'connected: ${connectedPeer?.id}, error: ${lastError?.name})';
 }

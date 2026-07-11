@@ -20,12 +20,6 @@
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:minSdkVersion="33"/>
     <uses-permission
-        android:name="android.permission.READ_MEDIA_IMAGES"
-        android:minSdkVersion="33"/>
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32"/>
-    <uses-permission
         android:name="android.permission.CAMERA"/>
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -49,6 +43,10 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_CONNECT"
         android:minSdkVersion="31"/>
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        android:minSdkVersion="31"/>
     <application
         android:label="Crowd"
         android:name="${applicationName}"
@@ -60,10 +58,17 @@
             android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
-            android:screenOrientation="portrait"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
+            <!-- Color gamut: intentionally NO android:colorMode="wideColorGamut".
+                 Flutter renders in sRGB by default, which is what we want: the
+                 light show must look as consistent as possible ACROSS devices.
+                 Enabling wideColorGamut lets AMOLED panels "stretch" colors
+                 (especially pure primaries), making the same palette look
+                 different on each phone. Do NOT add wideColorGamut here "for
+                 nicer colors" — it breaks cross-device consistency. See
+                 lib/common/color_safety.dart for the matching palette clamp. -->
             <!-- Specifies an Android theme to apply to this Activity as soon as
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues

@@ -1,0 +1,365 @@
+/// Single causal emission decision for the visualizer swap layer.
+///
+/// Sits *after* the existing tempo lock (BeatClock / native PLL) and decides,
+/// per frame, whether to SHOW a beat. Replaces the tangle of overlapping swap
+/// paths with one FIRE / COAST / RESET gate. See
+/// docs/specs/2026-06-29-unified-beat-chain-spec.md.
+///
+/// Pure top-level helpers are exposed for unit testing; [UnifiedBeatChain]
+/// holds the small amount of per-session state (schedule + last-fire) and
+/// delegates every decision to those helpers.
+library;
+
+/// BPM-confidence floor below which the chain RESETs (holds the visual with
+/// no schedule). Exposed as a shared constant so the caller can route exactly
+/// the same low-confidence regime to the textural (beat-less) path instead of
+/// leaving it with no swap authority at all.
+const double kChainResetBpmConf = 0.15;
+
+/// Liveness floor: while locked, the chain must emit at least one FIRE per
+/// this many beat intervals. Guards against schedule run-away — when the
+/// authoritative `msToNextBeat` stalls just outside the due window, the
+/// per-frame gentle pull keeps the schedule perpetually "almost due" and the
+/// chain would otherwise COAST forever (observed on-device: 10 s windows with
+/// zero fires while locked at conf 0.85).
+const double kChainStaleFireBeats = 1.75;
+
+/// Live-clarity level treated as strong evidence, shared by the FIRE tier and
+/// the weak-drought refresh so the two can never disagree about "strong".
+const double kChainFireClarity = 0.45;
+
+/// Per-frame emission decision.
+enum BeatChainDecision {
+  /// A confident main beat is due now — the visual SHOULD swap.
+  fire,
+
+  /// Tempo is known and a beat is predicted, but evidence is too weak to show
+  /// it — advance the schedule, keep the current visual ("rather nothing than
+  /// off-beat").
+  coast,
+
+  /// Tempo lost / silence — hold the last visual and clear the schedule.
+  reset,
+}
+
+/// Outcome of one [UnifiedBeatChain.step].
+class BeatChainResult {
+  final BeatChainDecision decision;
+
+  /// Wall-clock ms of the next scheduled beat (0 when no schedule, e.g. reset).
+  final double nextBeatMs;
+
+  /// The "due" half-window (ms) used this frame — telemetry / debugging.
+  final double windowMs;
+
+  /// True when this FIRE landed on a due beat while the grid was locked but the
+  /// live evidence tier was only COAST — i.e. an on-grid swap emitted because
+  /// the lock is trusted, not because live clarity was strong. Distinguished so
+  /// session logs can see how often weak-evidence on-grid firing carries the
+  /// visual (tag 'ucm' vs the confident 'uc').
+  final bool forced;
+
+  const BeatChainResult(this.decision, this.nextBeatMs, this.windowMs,
+      [this.forced = false]);
+}
+
+/// Half-width (ms) of the window in which a predicted beat counts as "due".
+///
+/// Wide while searching or just after a lock (so the grid is caught), then
+/// narrows toward [narrowFrac] once the lock has been stable for [settleMs].
+/// A narrow steady-state window is what suppresses phase jitter — the cause of
+/// the irregular emission (high beat-event CV) seen in telemetry. Pure.
+double beatWindowMs({
+  required bool locked,
+  required double msSinceLock,
+  required double beatIntervalMs,
+  double wideFrac = 0.18,
+  double narrowFrac = 0.06,
+  double settleMs = 4000,
+}) {
+  final wide = beatIntervalMs * wideFrac;
+  if (!locked || msSinceLock < 0) return wide;
+  final t = settleMs <= 0 ? 1.0 : (msSinceLock / settleMs).clamp(0.0, 1.0);
+  final frac = wideFrac + (narrowFrac - wideFrac) * t;
+  return beatIntervalMs * frac;
+}
+
+/// Map live evidence to a fire/coast/reset confidence tier, independent of
+/// timing. [clarity] = loud×tempo-confident EMA, [gridTrust] = trust in the
+/// inherited grid, [bpmConf] = tempo estimator confidence. Returns:
+///  - [BeatChainDecision.reset] when silent or the tempo is effectively unknown
+///  - [BeatChainDecision.fire]  when there is strong live or grid evidence
+///  - [BeatChainDecision.coast] otherwise (the "hold when unsure" middle band)
+/// Pure.
+BeatChainDecision confidenceTier({
+  required double clarity,
+  required double gridTrust,
+  required double bpmConf,
+  required bool isSilent,
+  double fireClarity = kChainFireClarity,
+  double fireGridTrust = 0.50,
+  double resetBpmConf = kChainResetBpmConf,
+}) {
+  if (isSilent || bpmConf < resetBpmConf) return BeatChainDecision.reset;
+  if (clarity >= fireClarity || gridTrust >= fireGridTrust) {
+    return BeatChainDecision.fire;
+  }
+  return BeatChainDecision.coast;
+}
+
+/// True when the scheduled beat [nextMs] is due as of [nowMs], allowing an emit
+/// up to [toleranceMs] early so a low frame rate cannot skip the window. Pure.
+bool beatDue({
+  required double nowMs,
+  required double nextMs,
+  required double toleranceMs,
+}) =>
+    nowMs >= (nextMs - toleranceMs);
+
+/// Advance schedule [nextMs] by whole [stepMs] beats until it is in the future
+/// of [nowMs]. If it has fallen more than [maxCoastSteps] behind (e.g. the app
+/// was backgrounded) it resyncs to one step ahead instead of looping to catch
+/// up. A non-positive [stepMs] yields a 1 ms nudge. Pure.
+double advanceSchedule({
+  required double nowMs,
+  required double nextMs,
+  required double stepMs,
+  required double maxCoastSteps,
+}) {
+  if (stepMs <= 0) return nowMs + 1.0;
+  if (nowMs - nextMs > stepMs * maxCoastSteps) return nowMs + stepMs;
+  var next = nextMs;
+  while (next <= nowMs) {
+    next += stepMs;
+  }
+  return next;
+}
+
+/// Stateful coordinator: one [step] per analyzed-audio frame yields one
+/// [BeatChainResult]. Holds only the beat schedule, the last-fire timestamp
+/// and the lock-start timestamp; all logic is in the pure helpers above.
+class UnifiedBeatChain {
+  double _nextBeatMs = 0;
+  double _lastFireMs = -1;
+  double _lockSinceMs = -1;
+  bool _wasLocked = false;
+  double _prevStepNowMs = -1;
+  // Wall-clock ms of the last frame whose evidence tier was FIRE (strong live
+  // clarity or grid trust). Seeded to "now" on lock acquisition so the weak
+  // drought below is measured from the lock, not from t=0.
+  double _lastStrongMs = -1;
+  bool _weakDrought = false;
+
+  /// Next scheduled beat (wall-clock ms); 0 when no schedule. Exposed for tests.
+  double get nextBeatMs => _nextBeatMs;
+
+  /// Telemetry: true while the sustained-weak suspension is holding the
+  /// on-grid forcing paths (beat-less passage detected).
+  bool get weakDrought => _weakDrought;
+
+  /// Clear all state — call on lock loss / session reset.
+  void reset() {
+    _nextBeatMs = 0;
+    _lastFireMs = -1;
+    _lockSinceMs = -1;
+    _wasLocked = false;
+    _prevStepNowMs = -1;
+    _lastStrongMs = -1;
+    _weakDrought = false;
+  }
+
+  /// Seed the anti-strobe clock from a swap emitted outside the chain (e.g. a
+  /// startup / silence-wake swap), so the next in-chain fire still honours the
+  /// [step] `absoluteMinGapMs` floor instead of double-firing right after it.
+  void notePriorFire(double nowMs) => _lastFireMs = nowMs;
+
+  /// Decide whether to show a beat this frame.
+  ///
+  /// [msToNextBeat] is the authoritative phase from BeatClock (<= 0 means
+  /// "now"/unknown). [locked] reflects a confident clock state. [absoluteMinGapMs]
+  /// is the hard anti-strobe / double-fire floor (WCAG 2.3.1 < 3 Hz → >= 250 ms).
+  /// [fireLeadMs] shifts the "due" test forward so a FIRE lands that many ms
+  /// BEFORE the predicted beat — compensating the render pipeline latency and
+  /// biasing toward audio-lead, which human AV-synchrony perception tolerates
+  /// far better than vision-lag (window ≈ −50ms..+150ms).
+  BeatChainResult step({
+    required double nowMs,
+    required double bpm,
+    required double bpmConf,
+    required double msToNextBeat,
+    required bool locked,
+    required double clarity,
+    required double gridTrust,
+    required bool isSilent,
+    double absoluteMinGapMs = 250,
+    double maxCoastBeats = 8,
+    bool fireEveryBeatWhenLocked = true,
+    double fireLeadMs = 0,
+    double weakGraceBeats = 6,
+    bool liveOnset = false,
+  }) {
+    // Track lock dwell so the window can narrow once stable.
+    if (locked && !_wasLocked) {
+      _lockSinceMs = nowMs;
+      _lastStrongMs = nowMs;
+    }
+    if (!locked) _lockSinceMs = -1;
+    _wasLocked = locked;
+
+    // Real time elapsed since the previous step — bounds the forward pull
+    // below so the schedule can never outrun the wall clock.
+    final frameDtMs = _prevStepNowMs >= 0
+        ? (nowMs - _prevStepNowMs).clamp(1.0, 100.0)
+        : 25.0;
+    _prevStepNowMs = nowMs;
+
+    final tier = confidenceTier(
+      clarity: clarity,
+      gridTrust: gridTrust,
+      bpmConf: bpmConf,
+      isSilent: isSilent,
+    );
+
+    if (tier == BeatChainDecision.reset || bpm <= 0) {
+      _nextBeatMs = 0;
+      return const BeatChainResult(BeatChainDecision.reset, 0, 0);
+    }
+
+    final beatMs = 60000.0 / bpm;
+
+    // Sustained-weak suspension (2026-07-07, "trumpet solo" case): a beat-less
+    // instrumental passage keeps the BeatClock flywheel formally locked, so
+    // fire-on-grid + the liveness rescue kept strobing through it ("menja kar
+    // nekaj, hitro utripa"). If live evidence has been absent for
+    // [weakGraceBeats] consecutive beat intervals, both on-grid forcing paths
+    // pause and the chain COASTs until strong evidence returns. Real music is
+    // untouched: transient dips shorter than the grace still fire every beat
+    // (the every-beat mandate), and 0 disables the suspension entirely.
+    //
+    // Redesign (same day, wkd=0 finding): the original refresh keyed off
+    // tier == FIRE, but a locked flywheel keeps gridTrust >= 0.50 which keeps
+    // the tier at FIRE — the suspension never engaged (telemetry wkd stayed 0
+    // through every trumpet solo). Grid trust is exactly the signal that stays
+    // high through a beat-less passage, so it must NOT feed the drought clock.
+    // Only LIVE evidence refreshes it now:
+    //   • strong live clarity (loud × tempo-confident), or
+    //   • a detected onset landing ON the grid (within the beat window of a
+    //     scheduled beat) — quiet-but-real beats keep firing (every-beat
+    //     mandate) while off-grid solo notes do not.
+    bool liveStrong = clarity >= kChainFireClarity;
+    if (!liveStrong && liveOnset) {
+      if (_nextBeatMs <= 0) {
+        liveStrong = true; // no schedule yet — cannot judge, don't penalize
+      } else {
+        final phaseMs = (_nextBeatMs - nowMs) % beatMs;
+        final distMs = phaseMs < beatMs - phaseMs ? phaseMs : beatMs - phaseMs;
+        final tol = beatWindowMs(
+          locked: locked,
+          msSinceLock: locked ? nowMs - _lockSinceMs : -1,
+          beatIntervalMs: beatMs,
+        );
+        liveStrong = distMs <= tol;
+      }
+    }
+    if (liveStrong) _lastStrongMs = nowMs;
+    final weakDrought = weakGraceBeats > 0 &&
+        _lastStrongMs >= 0 &&
+        (nowMs - _lastStrongMs) > beatMs * weakGraceBeats;
+    _weakDrought = weakDrought;
+
+    // Seed / gently resync the schedule from the authoritative phase.
+    if (msToNextBeat > 0) {
+      final predicted = nowMs + msToNextBeat;
+      if (_nextBeatMs <= 0) {
+        _nextBeatMs = predicted;
+      } else if ((predicted - _nextBeatMs).abs() <= beatMs * 0.5) {
+        // Gentle pull toward the authoritative phase. The FORWARD component
+        // is capped at half the real frame time: when BeatClock's
+        // msToNextBeat stalls "just ahead" (observed on-device at max volume
+        // — mic limiter kills beat edges and the phase stops advancing), an
+        // uncapped pull drags the schedule along with the wall clock and the
+        // due test can never pass → zero fires, then off-grid liveness
+        // rescues that read as visibly late/random. Capped, the wall clock
+        // always catches up within ~2× the nominal wait, so fires stay ON
+        // the grid. Backward pulls (schedule too late) stay uncapped — they
+        // only make the beat due sooner.
+        var pull = (predicted - _nextBeatMs) * 0.25;
+        final maxForwardPull = frameDtMs * 0.5;
+        if (pull > maxForwardPull) pull = maxForwardPull;
+        _nextBeatMs += pull;
+      }
+    }
+    if (_nextBeatMs <= 0) _nextBeatMs = nowMs + beatMs;
+
+    final window = beatWindowMs(
+      locked: locked,
+      msSinceLock: locked ? nowMs - _lockSinceMs : -1,
+      beatIntervalMs: beatMs,
+    );
+
+    // Liveness floor: a locked grid must never go visually silent. If no fire
+    // has landed for kChainStaleFireBeats beat intervals, force one now and
+    // re-anchor the schedule to the wall clock — same never-freeze philosophy
+    // as the colour watchdog, at beat granularity. Tagged forced ('ucm') so
+    // telemetry can count rescues. Gated on [fireEveryBeatWhenLocked] — a
+    // caller that opts back into hold-when-unsure also opts out of forced
+    // liveness.
+    if (fireEveryBeatWhenLocked &&
+        !weakDrought &&
+        locked &&
+        _lastFireMs >= 0 &&
+        (nowMs - _lastFireMs) > beatMs * kChainStaleFireBeats &&
+        (nowMs - _lastFireMs) >= absoluteMinGapMs) {
+      _lastFireMs = nowMs;
+      _nextBeatMs = nowMs + beatMs;
+      return BeatChainResult(
+          BeatChainDecision.fire, _nextBeatMs, window, true);
+    }
+
+    // The lead shifts only the schedule tests (due + advance), NOT the
+    // anti-strobe clock below, so the real inter-fire gap stays honest.
+    final effNowMs = nowMs + fireLeadMs;
+
+    if (!beatDue(nowMs: effNowMs, nextMs: _nextBeatMs, toleranceMs: window)) {
+      return BeatChainResult(BeatChainDecision.coast, _nextBeatMs, window);
+    }
+
+    // Beat is due — advance the schedule regardless of whether we show it, so
+    // the grid never freezes. Advancing past effNowMs also consumes the beat
+    // we just led, preventing a second fire when wall-clock catches up.
+    _nextBeatMs = advanceSchedule(
+      nowMs: effNowMs,
+      nextMs: _nextBeatMs,
+      stepMs: beatMs,
+      maxCoastSteps: maxCoastBeats,
+    );
+
+    final gapOk =
+        _lastFireMs < 0 || (nowMs - _lastFireMs) >= absoluteMinGapMs;
+
+    // A locked BeatClock grid is authoritative. This chain only reaches here
+    // because the lock is trusted — the searching+audio regime is served by the
+    // textural path upstream, so within the chain `locked` is effectively always
+    // true. Coasting on a transient dip in live clarity therefore just withholds
+    // an on-grid swap, which reads as the visual "working great, then stopping
+    // mid-song". So while locked we fire on every due beat; the anti-strobe gap
+    // still caps the rate, and a fire emitted under a weak tier is tagged for
+    // telemetry ('ucm' vs the confident 'uc'). Callers can restore the old
+    // hold-when-unsure behaviour with [fireEveryBeatWhenLocked] = false.
+    final fireOnGrid = fireEveryBeatWhenLocked && locked && !weakDrought;
+    // During a weak drought the FIRE tier itself is usually gridTrust-driven —
+    // the very signal that stays high through a beat-less passage — so it must
+    // not bypass the suspension. Genuine live recovery clears the drought in
+    // the refresh above BEFORE this test, so real music resumes same-frame.
+    final wantFire =
+        (tier == BeatChainDecision.fire && !weakDrought) || fireOnGrid;
+
+    if (wantFire && gapOk) {
+      _lastFireMs = nowMs;
+      final weakOnGrid = fireOnGrid && tier != BeatChainDecision.fire;
+      return BeatChainResult(
+          BeatChainDecision.fire, _nextBeatMs, window, weakOnGrid);
+    }
+    return BeatChainResult(BeatChainDecision.coast, _nextBeatMs, window);
+  }
+}

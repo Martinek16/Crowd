@@ -9,6 +9,7 @@ void main() {
       expect(WifiAwareError.fromString('sessionFailed'), WifiAwareError.sessionFailed);
       expect(WifiAwareError.fromString('discoveryTimeout'), WifiAwareError.discoveryTimeout);
       expect(WifiAwareError.fromString('dataPathFailed'), WifiAwareError.dataPathFailed);
+      expect(WifiAwareError.fromString('wifiOff'), WifiAwareError.wifiOff);
       expect(WifiAwareError.fromString(null), WifiAwareError.unknown);
     });
   });

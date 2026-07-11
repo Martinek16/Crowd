@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../l10n/app_localizations.dart';
 import '../../common/app_colors.dart';
 import '../../common/responsive.dart';
 import 'org_event.dart';
@@ -78,8 +79,8 @@ class _EditEventSheetState extends State<EditEventSheet> {
       if (mounted) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to save changes. Check your connection.'),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).orgSaveFailed),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -91,6 +92,7 @@ class _EditEventSheetState extends State<EditEventSheet> {
   Widget build(BuildContext context) {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final l10n = AppLocalizations.of(context);
 
     return Padding(
       padding: EdgeInsets.only(bottom: keyboardInset),
@@ -118,7 +120,7 @@ class _EditEventSheetState extends State<EditEventSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'Rename event',
+                    l10n.orgRenameEvent,
                     style: TextStyle(
                       fontSize: context.sp(20),
                       fontWeight: FontWeight.w700,
@@ -150,8 +152,8 @@ class _EditEventSheetState extends State<EditEventSheet> {
                 setState(() {});
               },
               decoration: InputDecoration(
-                labelText: 'Event name',
-                errorText: _nameError ? 'Enter an event name' : null,
+                labelText: l10n.groupEventName,
+                errorText: _nameError ? l10n.orgEnterEventName : null,
                 filled: true,
                 fillColor: Colors.white,
                 border: OutlineInputBorder(
@@ -203,7 +205,7 @@ class _EditEventSheetState extends State<EditEventSheet> {
                         ),
                       )
                     : Text(
-                        'Save',
+                        l10n.orgSave,
                         style: TextStyle(
                           fontSize: context.sp(16),
                           fontWeight: FontWeight.w600,

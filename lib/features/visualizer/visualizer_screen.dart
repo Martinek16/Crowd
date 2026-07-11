@@ -10,28 +10,39 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
 import '../../common/app_colors.dart';
+import '../../common/color_safety.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
+import '../../audio/clock_sync.dart';
+import '../../audio/latency_calibration.dart';
+import '../../audio/swap_scheduler.dart';
+import '../../audio/grid_descriptor.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/udp_transport.dart';
 import '../../core/device/device_checker.dart';
 import '../../common/app_state.dart' show AppStateData;
 import '../../platform/torch_service.dart';
+import '../../platform/network_lock_service.dart';
 import '../../platform/channels/device_state_channel.dart';
 import 'visualizer_effects.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
 import 'audio_status_banner.dart';
+import 'visualizer_intro_overlay.dart';
 import 'battery_optimization_prompt.dart';
 import 'debug_overlay.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
+import '../../l10n/app_localizations.dart';
 import '../group_mode/group_state.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:flutter_displaymode/flutter_displaymode.dart';
+import 'camera_visible_brand_painter.dart';
+import 'camera_brand_gate.dart';
 import '../../core/analytics.dart';
 import '../../core/app_info.dart';
 import '../../core/adaptive_beat_threshold.dart';
@@ -79,7 +90,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   static const _watchdogTimeout = Duration(seconds: 4);
   int _watchdogRestartCount = 0;
   static const _watchdogMaxRestarts = 3;
+  // After the fast restart budget is spent, keep probing on this slower cadence
+  // instead of giving up forever — a transient native stall (mic briefly held
+  // by a call/other app, driver hiccup) then still self-heals once it clears.
+  static const _audioSlowRetry = Duration(seconds: 15);
   int _stableAudioFrames = 0; // consecutive frames since last watchdog timeout
+  // Watchdog state tracker so we only log transitions (healthy → restarting →
+  // failing → healthy) into the event timeline instead of every timeout tick.
+  String _watchdogLastState = 'healthy';
+  // Log audio_config once per session (first successful _startAudio only).
+  bool _audioConfigLogged = false;
 
   // Silence detection
   final SilenceDetector _silenceDetector = SilenceDetector();
@@ -91,9 +111,36 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   
   // Effects State — cached to avoid re-allocation
   final Map<EffectStyle, VisualizerEffect> _effectCache = {};
+
+  /// Persisted loopback-calibration lead (ms); 0 = never calibrated.
+  double _latCalLeadMs = 0;
   VisualizerEffect? _currentEffect;
   EffectStyle? _currentStyle;
   Map<String, dynamic>? _remoteConfig;
+
+  // ── Camera-visible hidden brand (chroma flicker-fusion) ───────────────────
+  // Renders an eye-invisible "CROWD" overlay that cameras capture on photo/video.
+  // See camera_visible_brand_painter.dart + camera_brand_gate.dart. Silently
+  // absent (no overlay, no full-rate forcing) whenever _brandActive is false.
+  // Set true ONLY for on-device placement/size testing — never ship enabled.
+  static const bool _brandDebug = false;
+  // Parity bit alternated on every rendered frame; drives the complementary
+  // +A/+B chroma pair. Flipped at the repaint-notifier flip so it stays in
+  // perfect lockstep with the actual painted frame (a desync = visible flash).
+  bool _brandParity = false;
+  // Gating result, recomputed on the 4 Hz slow tick. When true the idle gate is
+  // forced full-rate (complementary frames need every vsync).
+  bool _brandActive = false;
+  // Chroma delta 0.03–0.10; remote-tunable (Task: settingsSync byte 15).
+  double _brandAmplitude = 0.06;
+  // Remote kill-switch (default ON); cleared by remote config / host sync.
+  bool _brandEnabledRemote = true;
+  // Panel capability (Hz) from the cached DeviceProfile; 0 until loaded.
+  double _brandPanelHz = 0.0;
+  // devicePixelRatio, read in build() (MediaQuery); 0 until first build.
+  double _devicePixelRatio = 0.0;
+  // Latest battery/thermal snapshot, refreshed by _recomputeBrightnessCap.
+  RuntimeState? _brandRuntime;
 
   /// Recreate cached effects when their implementation changes (hot restart
   /// is ideal; this invalidates stale instances after hot reload / schema bump).
@@ -120,9 +167,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   static bool _hintEverDismissed = false;
   Timer? _hintDismissTimer;
 
+  // First-run intro overlay — a full-screen onboarding panel shown once per
+  // role (host/solo vs joining guest), persisted via SharedPreferences. The
+  // host/solo variant explains changing effects + exiting; the guest variant
+  // only explains exiting, since guests don't control the effects.
+  bool _showIntro = false;
+  // Host/solo only: the show (audio capture + LIVE announce) is held until the
+  // user confirms the intro. A joining guest never gates — they start at once.
+  bool _sessionStartHeldForIntro = false;
+
   // Triple-tap state for the exit gesture
   int _tapCount = 0;
   Timer? _tapTimer;
+
+  // Group status badge (device count / signal) is hidden by default and
+  // revealed by a double-tap, then auto-hides. Keeps the show clean instead of
+  // a permanently-visible corner indicator.
+  bool _statusBadgeVisible = false;
+  Timer? _statusBadgeTimer;
 
   // Noise gate: raw RMS threshold below which effects are suppressed
   static const _noiseFloorRms = 0.020;
@@ -132,12 +194,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   final ValueNotifier<List<Color>> _activeColorsNotifier =
       ValueNotifier(const [Color(0xFFFF00C0), Color(0xFFFFD000)]); // Glam default
 
+  // Gamut-softened copy of [_activeColorsNotifier] handed to the painter/effects
+  // (see ColorSafety). Kept separate so brightness and palette-change detection
+  // keep operating on the TRUE colors. Recomputed only when the palette changes,
+  // not per frame. Cache key avoids re-running the clamp on every audio frame.
+  List<Color> _effectColors = ColorSafety.toSafeGamutList(
+      const [Color(0xFFFF00C0), Color(0xFFFFD000)]);
+  List<Color> _effectColorsSource = const [Color(0xFFFF00C0), Color(0xFFFFD000)];
+
   // Brightness
-  double? _originalBrightness;
-  double _maxBrightness = 1.0; // capped by battery level
+  double _maxBrightness = 1.0; // capped by battery level (eased, see target below)
+  // Battery-tier changes move this target; _maxBrightness eases toward it
+  // (τ≈2 s) so crossing a tier mid-session is a fade, not a visible step.
+  double _maxBrightnessTarget = 1.0;
+  bool _maxBrightnessSeeded = false;
   double _smoothBrightness = 0.3; // smoothed audio-driven brightness
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
+  // Drop headroom: a short (+12 % cap, 4 s linear fade) ceiling boost armed on
+  // the drop edge. Perceived impact comes from CONTRAST against the moderate
+  // average level, and the 4 s energy LPF is too slow to light the drop itself.
+  int _dropBoostStartMs = 0;
   double _deviceBrightnessFactor = 1.0; // extra cap for older/low-grade devices
   bool _deviceBrightnessFactorLoaded = false;
   Timer? _brightnessRecheckTimer; // periodic battery re-check during long sessions
@@ -151,9 +228,90 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Heartbeat state (group mode)
   Timer? _heartbeatSendTimer;
   Timer? _heartbeatTimeoutTimer;
+
+  // Clock sync (group client): estimates this device's offset to the host clock
+  // ONE-WAY from the syncTick stream (each tick carries the host send time), so
+  // no ping/pong traffic is needed. Drives scheduled, jitter-free swaps.
+  final ClockSync _clockSync = ClockSync();
+
+  // SP2 diagnostic: periodic client grid-pipeline snapshot (dark-launch). Lets
+  // us see which gate blocks grid_swap when no crossings are logged. Counts
+  // syncTicks received so we can tell "client never gets ticks" from "ticks
+  // arrive but clock/scheduler/seed never ready".
+  Timer? _gridDiagTimer;
+  int _syncTickCount = 0;
+
+  // Host-side shared-grid steerer. The grid's bpm/stride/anchor come from the
+  // analyzed beat stream (detection) — NOT from observing the host's own
+  // SwapEffect flips. That decoupling is what lets the host DRIVE its display
+  // from the grid (host-follows-grid) without the circular dependency of
+  // measuring the very flips it is trying to schedule. bpm + musical stride
+  // track the music; the anchor fixes the shared timeline every device extends.
+  int _hostGridAnchorMs = 0; // host clock the grid is anchored to
+  int _hostGridSwapStride = 1; // beats per swap, from detected bpm via the band
+  int _hostGridEpoch = 0; // bumps whenever the stride re-anchors
+  // Host's own Layer-3 schedule, steered from detection. When grid-follow is on
+  // the host flips its SwapEffect off THIS schedule (same math clients run on
+  // the received descriptor), so host and clients share one timeline.
+  final SwapScheduler _hostSwapScheduler = SwapScheduler();
+  // Host swap-index/parity tracker. Re-seeded on each epoch (re-anchor); the
+  // render ticker advances parity per boundary crossed (mirror of the client).
+  int _hostGridSeedIndex = -1;
+  bool _hostGridSeedShowingA = true;
+
+  // Client-side schedule built from the host's grid descriptor. Populated as
+  // soon as grid packets arrive; the render path switches over to acting on it
+  // when grid-follow is enabled (reactive-stack gating).
+  final SwapScheduler _clientSwapScheduler = SwapScheduler();
+
+  // SP2 kill switch (remote-config `grid_sync_enabled`). Defaults ON: the host
+  // steers the shared beat grid and every device flips its SwapEffect off the
+  // same timeline. The reactive packet-arrival mirror stays wired as a fallback
+  // for the window before the clock/grid is ready (and whenever the grid goes
+  // stale). Remote config can still force this OFF by publishing
+  // grid_sync_enabled < 0.5 for the version.
+  bool _gridSyncEnabled = true;
+  // Host clock of the most recent grid update parsed from a syncTick. Used to
+  // detect a stale grid (host stopped sending) and fall back to the reactive
+  // mirror so a frozen schedule never strands the client on one effect.
+  int _lastGridUpdateMs = 0;
+  // Last swap index the client acted on, so the scheduled flip toggles exactly
+  // once per grid boundary instead of every frame.
+  int _gridSeedIndex = -1;
+  // Absolute A/B phase bit: the colour shown during EVEN-index swap intervals.
+  // Colour for any index k is `_gridAnchorShowingA ^ (k.isOdd)` — a pure
+  // function of the swap index, so host and every client compute the identical
+  // colour for the identical interval (no relative seed that can drift out of
+  // phase / invert). Recovered each packet from the host's byte-75 colour and
+  // the host's OWN send index (both in host time, so network delay can't shift
+  // the parity by a boundary the way a receive-time seed could).
+  bool _gridAnchorShowingA = true;
+  // Epoch the parity seed was captured at. Re-seeding only on an epoch change
+  // (host re-anchored stride/anchor) keeps the ticker free to advance parity
+  // between epochs while resyncing colour phase to the host on a re-lock.
+  int _gridSeedEpoch = -1;
+  static const int _gridStaleMs = 4000;
+  // Coast window: when the host feed dies mid-show (WiFi blip, host app pause,
+  // crash) the scheduler keeps extrapolating the LAST grid for this long, so
+  // every client keeps flipping in lockstep instead of the whole group
+  // freezing on one colour. The anchor is absolute and clock drift over 30 s
+  // is negligible vs a swap interval, so coasting devices stay synced with
+  // EACH OTHER; on host recovery an epoch bump re-seeds cleanly. Telemetry is
+  // still gated to the fresh window (_gridStaleMs) so coasting samples don't
+  // pollute the cross-device spread baseline.
+  static const int _gridCoastMs = 30000;
   Timer? _connectionLostTimer;
   bool _isConnectionLost = false;
   bool _isHostGone = false;
+  // Automatic reconnect: while "connection lost" is showing, the client
+  // silently retries the join handshake with exponential backoff (2s → 30s).
+  // Any packet from the host cancels it; the manual Reconnect button remains
+  // as an immediate override. Without this, a transient host drop stranded
+  // every guest on the overlay until they each tapped Reconnect by hand.
+  Timer? _autoRejoinTimer;
+  int _autoRejoinDelayMs = _autoRejoinBaseDelayMs;
+  static const int _autoRejoinBaseDelayMs = 2000;
+  static const int _autoRejoinMaxDelayMs = 30000;
   int _lastPacketReceivedMs = 0; // tracks last host packet for accurate resume detection
 
   // Security: source-allowlisting for group client mode.
@@ -162,8 +320,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // processed as syncTick / settingsSync / showPhase.
   String? _allowedHostAddress;
 
-  static const _heartbeatInterval = Duration(seconds: 3);
-  static const _heartbeatTimeout = Duration(seconds: 10);
+  // Total packet silence before we consider the host lost. During a live show
+  // syncTicks flow continuously and heartbeats arrive every 3s, so 5s of
+  // complete silence reliably means the host crashed / left Wi-Fi range —
+  // short enough that the client stops showing frozen "live" visuals quickly.
+  static const _heartbeatTimeout = Duration(seconds: 5);
   static const _hostGoneTimeout = Duration(minutes: 2);
 
   // Cached provider references (safe to use in dispose/callbacks)
@@ -178,13 +339,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   bool _isDisposed = false;
   // Guards _exitVisualizer() against re-entrancy. It is reachable from several
   // paths (back button, silence auto-close, connection-loss "Leave") and is
-  // async — without this a second trigger could double-pop the navigator or
-  // race the rating sheet while the first exit is mid-flight.
+  // async — without this a second trigger could double-pop the navigator while
+  // the first exit is mid-flight.
   bool _exiting = false;
   // Guards _closeSession() so it runs at most once per screen instance.
-  // _exitVisualizer() calls it explicitly (with await) so data is in Supabase
-  // before the rating sheet appears; dispose() calls it as a fallback for
-  // app-kill / force-close scenarios.
+  // _exitVisualizer() calls it fire-and-forget; dispose() calls it as a
+  // fallback for app-kill / force-close scenarios.
   bool _sessionClosed = false;
 
   // Sync sequence counter (for packet loss detection in group mode)
@@ -204,7 +364,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   static const _syncTickIntervalNormalMs  = 50;  // 20 Hz
   static const _syncTickIntervalSilentMs  = 125; //  8 Hz
   static const _syncSilenceEnergyThresh   = 0.08; // below this = silence
+  // Estimated one-way host→client network latency. The client advances the
+  // host's beat phase by this much so its motion lines up with the host in
+  // real time instead of trailing by the time-of-flight. Conservative fixed
+  // value; per-link measurement (ping/echo) is the planned follow-up step.
+  static const double _syncNetworkLeadMs  = 60.0;
   int _lastSyncTickMs = 0;
+  // Set true (host) the instant the SwapEffect flips colour, so the send block
+  // dispatches a packet THIS frame instead of waiting for the next periodic
+  // tick — removes up to one sync-interval of swap lag for the colour change.
+  bool _swapPendingSend = false;
+
+  // Wall-clock time of the last real audio frame. The normal sync broadcast is
+  // frame-driven (in _onAnalyzedData), so if the native plugin stops delivering
+  // frames the host stops broadcasting and every client's shared grid goes
+  // stale within _gridStaleMs (4s) — the whole group freezes on one colour.
+  // The render ticker keeps running on vsync regardless of audio, so it re-emits
+  // the grid sync from there while audio is stalled (host grid-follow mode only,
+  // where the colour is driven by the shared clock and stays in lockstep).
+  int _lastAudioFrameWallMs = 0;
+  static const int _audioStallMs = 1500;     // no frame this long ⇒ stalled
+  static const int _stallHeartbeatMs = 500;  // re-emit cadence while stalled
 
   // Settings resync — force-send every 5 s so late joiners always get correct
   // palette/style even if they missed the change-triggered send.
@@ -221,15 +401,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   //   [52..56) bpmConfidence (f32 LE)
   //   [56..60) energyLevel (f32 LE)
   //   [60]     isBeat (u8)
-  //   [61]     syncVersion (u8) — 0x02
+  //   [61]     syncVersion (u8) — 0x03
   //   [62..66) msToNextBeat (f32 LE)
   //   [66..70) flywheelPhase (f32 LE)
   //   [70..72) barIndex (u16 LE, wraps at 65 535)
   //   [72]     beatInBar (u8, 0..beatsPerBar-1)
   //   [73]     musicalSection (u8 — MusicalSection.index)
   //   [74]     flags (u8 — bit0 isDownbeat, bit1 isDropEdge)
-  static const _syncVersion = 0x02;
-  static const _syncPayloadSize = 75;
+  //   [75]     swapState (u8 — bit0 host SwapEffect.isShowingA) — v0x03+
+  //   [76]     brightness (u8 — host _smoothBrightness × 255) — v0x04+
+  static const _syncVersion = 0x04;
+  // 77 bytes through v0x04 + 20-byte grid descriptor tail (v0x05). The version
+  // byte stays 0x04: the grid is a length-guarded tail, so pre-grid clients
+  // read 77 and ignore it (same compatibility trick as v0x03/v0x04).
+  static const _syncPayloadSize = 97;
   final _syncPayloadBuf = Uint8List(_syncPayloadSize);
   final _syncPayloadFloat = Float32List(4); // [BPM, BeatPhase, Conf, Energy]
   final _syncPayloadExtFloat = Float32List(2); // [msToNextBeat, flywheelPhase]
@@ -242,6 +427,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   double _syncBeatPhase = 0.0;
   double _syncBeatIntervalMs = 0.0; // ms per beat at received BPM
   int _syncBeatPhaseReceivedAtMs = 0;
+
+  // Host's authoritative SwapEffect colour (A/B) from the latest v0x03+ sync
+  // tick. Applied to the client's follower SwapEffect so every joined device
+  // shows the same colour at the same time. null = host hasn't sent it yet.
+  bool? _syncHostShowingA;
+
+  // Host's screen brightness (0..1 of OS brightness) from the latest v0x04+
+  // sync tick. Group clients drive their screen to this exact level so the
+  // whole group shows the same colour at the same brightness (a fullscreen
+  // colour at a different brightness reads as a different shade). null = not
+  // received yet → client falls back to its own auto-brightness.
+  double? _syncHostBrightness;
 
   // Beat flash overlay — brief radial glow on every confirmed beat
   double _beatFlashIntensity = 0.0;
@@ -326,7 +523,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   late bool _guestEffectsAllowed;
 
   // ── Guest phase (client only) ──────────────────────────────────────────────
-  /// Show phase received from host: 0=waiting, 1=live, 2=ended.
+  /// Show phase received from host: 0=waiting, 1=live, 2=ended, 3=paused.
   /// Initialized from session.initialGuestPhase; updated via showPhase packets.
   int _guestPhase = 0;
   /// Holding effect override from a live showPhase packet (null = use session value).
@@ -384,9 +581,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _enterFullscreen();
     WakelockPlus.enable();
     _setupBrightness();
+    _setupHighRefreshAndBrand();
 
     // Initialize the active effect immediately so first paint isn't blank
     _updateActiveEffect(_appState.settings.style);
+
+    // Loopback self-calibration offset (unreported input latency, ms) — 0
+    // until the user has run the calibration from settings. Applied to any
+    // already-created SwapEffect and to future ones via _latCalLeadMs.
+    unawaited(LatencyCalibrationStore.loadOffsetMs().then((v) {
+      if (!mounted) return;
+      _latCalLeadMs = v;
+      for (final effect in _effectCache.values) {
+        if (effect is SwapEffect) effect.calibrationLatencyLeadMs = v;
+      }
+    }));
 
     // Ticker drives rendering at screen refresh rate (60fps+).
     // Audio data updates effect state; ticker ensures smooth animation.
@@ -396,6 +605,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       if (_lastTickerTimestampUs > 0) {
         _frameTimeMs = (nowUs - _lastTickerTimestampUs) / 1000.0;
         if (_frameTimesMs.length < _maxFrameSamples) _frameTimesMs.add(_frameTimeMs);
+        BetaTelemetryService.onFrameTime(_frameTimeMs);
         // Decay beat flash — frame-rate-independent exp release (~100ms half-life)
         if (_beatFlashIntensity > 0.002) {
           final dt = (_frameTimeMs / 1000.0).clamp(0.0, 0.1);
@@ -417,6 +627,58 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // it cannot affect photosensitivity-safe flash timing.)
       final eff = _currentEffect;
       final swapChanged = eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
+      // Host follows its OWN grid when grid-follow is on: suppress the reactive
+      // gauntlet (followerMode) so the only thing flipping the colour is the
+      // host grid tick on the shared host-clock boundary — same path clients
+      // run. Off (dark launch) the host stays fully reactive; the grid is still
+      // steered + measured below, just not displayed from.
+      if (widget.role == VisualizerRole.host && eff is SwapEffect) {
+        eff.followerMode = _gridActiveHost;
+      }
+      // Host: track its own grid every frame it is ready. Always logs the
+      // swap-boundary crossing for the cross-device spread metric; only drives
+      // the actual flip when the kill switch is on.
+      if (widget.role == VisualizerRole.host &&
+          _hostGridReady &&
+          eff is SwapEffect) {
+        _handleHostGridTick(eff);
+      }
+      // Host stall heartbeat: the normal sync broadcast lives in the frame-driven
+      // _onAnalyzedData, so if the native audio plugin stops delivering frames
+      // the host stops broadcasting and every client's grid goes stale within
+      // _gridStaleMs (4s) → the group freezes on one colour. This ticker runs on
+      // vsync regardless of audio, so re-emit the grid sync while audio is
+      // stalled. Gated to host grid-follow mode (_gridActiveHost): there both the
+      // host display (above) and every client flip off the SAME shared clock, so
+      // the re-emitted packet keeps the whole group moving in lockstep with no
+      // desync. Tight stall gate (silent frames still arrive, so this never fires
+      // during legitimate silence) + 2 Hz throttle ⇒ zero double-sends in normal
+      // operation.
+      if (widget.role == VisualizerRole.host &&
+          _gridActiveHost &&
+          _lastAnalyzed != null &&
+          _lastAudioFrameWallMs > 0) {
+        final wallMs = DateTime.now().millisecondsSinceEpoch;
+        if (wallMs - _lastAudioFrameWallMs > _audioStallMs &&
+            wallMs - _lastSyncTickMs >= _stallHeartbeatMs) {
+          _lastSyncTickMs = wallMs;
+          _syncSequence++;
+          _groupRepo.sendSyncPacket(BinaryPacket(
+            type: PacketType.syncTick,
+            sequence: _syncSequence,
+            payload: _buildSyncPayload(_lastAnalyzed!),
+          ));
+        }
+      }
+      // Client: track the shared grid every frame it is measurable. Always logs
+      // the swap-boundary crossing for the cross-device spread metric; only
+      // drives the actual flip when the kill switch is on (otherwise the
+      // reactive mirror below still owns the screen — dark launch).
+      if (widget.role == VisualizerRole.client &&
+          _gridMeasurable &&
+          eff is SwapEffect) {
+        _handleClientGridTick(eff);
+      }
       bool idle;
       if (swapChanged || _beatFlashIntensity > 0.002) {
         idle = false;
@@ -425,9 +687,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       } else {
         idle = false;
       }
+      // The hidden-brand overlay needs every vsync: its complementary +A/+B
+      // chroma pair only averages to neutral if both phases render at full rate.
+      // A throttled (idle) frame would paint +A twice and flash visibly.
+      if (_brandActive) idle = false;
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
       if (eff is SwapEffect) _lastPaintedShowingA = eff.isShowingA;
       _lastRepaintUs = nowUs;
+      // Flip parity in lockstep with the repaint so the brand overlay alternates
+      // exactly once per painted frame (parity desync = visible flicker).
+      if (_brandActive) _brandParity = !_brandParity;
       _repaintNotifier.value = !_repaintNotifier.value;
     });
     _renderTicker.start();
@@ -436,7 +705,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // freshness indicators). Independent of the render ticker so it survives
     // ticker muting and runs even when no audio is flowing.
     _slowTickerTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (mounted && !_isDisposed) _slowTicker.value++;
+      if (mounted && !_isDisposed) {
+        _recomputeBrandActive();
+        _slowTicker.value++;
+      }
     });
 
     // Setup silence detection
@@ -453,7 +725,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
             _silenceAutoCloseTimer = Timer(_silenceAutoCloseAfter, () {
               if (!mounted || _isDisposed) return;
               _sessionEventLogger.logSilenceAutoClose();
-              _exitVisualizer(intentional: false);
+              _exitVisualizer();
             });
           }
         } else {
@@ -464,7 +736,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       }
     });
 
-    _startAudio();
+    // Held until the intro is confirmed for host/solo (see _dismissIntro).
+    if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
     _deviceStateChannel.muteForVisualizer();
 
@@ -489,15 +762,39 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           setState(() => _connectedCount = n);
         }
       });
+      // Announce LIVE on entry. On first launch this is idempotent (joinAck
+      // already reports phase 1); on re-entry after a setup pause it pulls any
+      // still-connected guests back out of the "Paused" overlay into live.
+      // Held until the intro is confirmed (see _dismissIntro).
+      if (!_sessionStartHeldForIntro) _announceLiveOnEntry();
     }
     // Fetch remote DSP config override (non-blocking — app continues with defaults
     // immediately; override applied before first audio frame if fetch returns fast).
     SupabaseService.fetchDspVersionConfig(AppInfo.version).then((cfg) {
       if (cfg != null && mounted && !_isDisposed) {
         _remoteConfig = cfg;
+        // SP2 — group shared-grid kill switch. Default ON in Dart; field config
+        // ships 0.0 (dark launch) so the grid stays measured-only until cross-
+        // device spread is verified. Absent column ⇒ keep the Dart default.
+        final gridFlag = cfg['grid_sync_enabled'];
+        if (gridFlag is num) _gridSyncEnabled = gridFlag >= 0.5;
+        // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
+        // amplitude (0.03–0.10). Absent columns keep the Dart defaults so the
+        // feature can be disabled or tuned fleet-wide without an app release.
+        final brandFlag = cfg['brand_enabled'];
+        if (brandFlag is num) _brandEnabledRemote = brandFlag >= 0.5;
+        final brandAmp = cfg['brand_amplitude'];
+        if (brandAmp is num) {
+          _brandAmplitude = brandAmp.toDouble().clamp(0.03, 0.10);
+        }
         // Register values in the central DspParams registry so learners /
         // diagnostics can see the current fleet default.
-        DspParams.applyMap(cfg);
+        final applied = DspParams.applyMap(cfg);
+        _sessionEventLogger.logRemoteConfig(
+          applied: applied,
+          bandNorm: (cfg['native_band_norm_enabled'] as num?)?.toDouble(),
+          dwell: (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble(),
+        );
         _audioController.analyzer.applyRemoteConfig(cfg);
         // Push the native subset to the plugin mid-session so updated
         // thresholds (bass veto, OSF, silence) take effect without restart.
@@ -532,6 +829,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       palette: _lastLoggedPalette,
       role:    widget.role.name,
     );
+    // Route beta-telemetry edge detections (thermal, low-power) into the
+    // event timeline so every session records exact transition timestamps —
+    // agregat thermal_peak alone can't tell when the throttle actually kicked in.
+    BetaTelemetryService.onThermalTransition = (from, to) {
+      if (_sessionEventLogger.isStarted) {
+        _sessionEventLogger.logThermalTransition(from: from, to: to);
+      }
+    };
+    BetaTelemetryService.onLowPowerChange = (on) {
+      if (_sessionEventLogger.isStarted) {
+        _sessionEventLogger.logLowPowerChange(on: on);
+      }
+    };
+    _watchdogLastState = 'healthy';
+    _audioConfigLogged = false;
     _lastEventFlushMs = DateTime.now().millisecondsSinceEpoch;
     _lastBetaFlushMs  = _lastEventFlushMs;
     _betaFirstFlushDone = false;
@@ -549,16 +861,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _sessionWarnTimer = Timer(_sessionMaxDuration - _sessionWarnBefore, () {
       if (mounted && !_isDisposed) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Session bo samodejno zaprta čez 5 minut (4 h limit).'),
-            duration: Duration(seconds: 10),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).visSessionAutoClose),
+            duration: const Duration(seconds: 10),
           ),
         );
       }
     });
     _sessionMaxTimer = Timer(_sessionMaxDuration, () {
       if (mounted && !_isDisposed && !_sessionClosed) {
-        _exitVisualizer(intentional: true);
+        _exitVisualizer();
       }
     });
 
@@ -602,38 +914,48 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     );
     if (widget.role != VisualizerRole.solo) {
       _analyticsGroupSyncStart = DateTime.now();
+      // Keep Wi-Fi awake + receiving broadcast so group sync ticks arrive
+      // promptly. Without the low-latency lock, power-save buffers broadcast
+      // frames until the DTIM beacon, lagging colour changes by up to ~0.5 s.
+      NetworkLockService.acquire();
     }
     if (widget.role == VisualizerRole.host) {
       Analytics.groupSyncStarted();
     }
 
 
-    // Load hint dismissed state — persisted across app restarts
-    _hintEverDismissed =
-        ref.read(sharedPreferencesProvider).getBool('visualizer_hint_shown') ??
-            false;
-    _showHint = !_hintEverDismissed;
+    // First-run intro overlay — role-specific and shown once. The guest and
+    // host variants persist under separate keys so someone who first joins,
+    // then later hosts, sees each explanation once.
+    final prefs = ref.read(sharedPreferencesProvider);
+    final introKey = widget.role == VisualizerRole.client
+        ? 'visualizer_intro_guest_shown'
+        : 'visualizer_intro_host_shown';
+    _showIntro = !(prefs.getBool(introKey) ?? false);
+    // Hold the show for host/solo until they confirm the intro; a joining
+    // guest starts immediately.
+    _sessionStartHeldForIntro =
+        _showIntro && widget.role != VisualizerRole.client;
+
+    // Load hint dismissed state — persisted across app restarts. When the
+    // intro overlay is showing it already covers these gestures, so suppress
+    // the pill (and retire it) to avoid stacking two onboarding cues.
+    _hintEverDismissed = prefs.getBool('visualizer_hint_shown') ?? false;
+    _showHint = !_hintEverDismissed && !_showIntro;
     if (_showHint) {
       _hintDismissTimer = Timer(const Duration(seconds: 5), _dismissHint);
     }
   }
 
-  /// Start heartbeat for group mode (host sends, client monitors + replies).
+  /// Start heartbeat for group mode (client monitors + replies).
+  ///
+  /// The host→guest heartbeat is owned by GroupRepository (it runs for the whole
+  /// hosting lifetime, including the setup/lobby screen between shows), so the
+  /// host role has nothing to do here.
   void _startHeartbeat() {
     if (widget.role == VisualizerRole.solo) return;
 
-    if (widget.role == VisualizerRole.host) {
-      // Host → clients: heartbeat every 3 s so clients know the host is alive.
-      // Routes via NAN data path or UDP — same path as sync ticks — so this
-      // also reaches NAN-only clients when audio analysis is briefly paused
-      // (e.g. during the 4-second audio watchdog restart window).
-      _heartbeatSendTimer = Timer.periodic(_heartbeatInterval, (_) {
-        _groupRepo.sendSyncPacket(BinaryPacket(
-          type: PacketType.heartbeat,
-          payload: Uint8List(0),
-        ));
-      });
-    } else if (widget.role == VisualizerRole.client) {
+    if (widget.role == VisualizerRole.client) {
       // Client → host: send heartbeat every 20 s so the host can detect
       // silent disconnects (WiFi drop, battery saver, app killed).
       // Uses _groupRepo.sendSyncPacket so all transport paths (NAN, unicast,
@@ -648,14 +970,40 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       });
       // Client: also monitor for host heartbeat timeout.
       _resetHeartbeatTimeout();
+      // Client: clock offset is derived passively from the syncTick stream
+      // (see ClockSync.addOneWaySample in _parseSyncPayload) — no ping traffic.
+      // Client: periodic grid-pipeline diagnostic (dark-launch). Reveals which
+      // gate blocks grid_swap telemetry when no boundary crossings are logged.
+      _startGridDiag();
     }
+  }
+
+  /// Client-only: emit a [grid_diag] snapshot every 3 s so a dark-launch build
+  /// surfaces exactly where the grid pipeline stalls (clock not ready / no
+  /// syncTicks / scheduler not ready / seed unset / stale grid).
+  void _startGridDiag() {
+    _gridDiagTimer?.cancel();
+    _gridDiagTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_allowedHostAddress == null) return; // not connected yet
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final gridAgeMs = _lastGridUpdateMs == 0 ? -1 : nowMs - _lastGridUpdateMs;
+      _sessionEventLogger.logGridDiag(
+        clockReady: _clockSync.ready,
+        offsetMs: _clockSync.offsetMs,
+        rttMs: _clockSync.rttMs,
+        schedReady: _clientSwapScheduler.ready,
+        seedIndex: _gridSeedIndex,
+        gridAgeMs: gridAgeMs,
+        syncTicks: _syncTickCount,
+        effSwap: _currentEffect is SwapEffect,
+      );
+    });
   }
 
   /// Save original brightness and compute battery-based cap.
   /// Skips if Flash mode is active (screen stays dark).
   Future<void> _setupBrightness() async {
     try {
-      _originalBrightness ??= await ScreenBrightness.instance.application;
       // Don't override brightness in Flash mode — screen should stay dark
       if (_currentStyle == EffectStyle.flash) return;
       await _loadDeviceBrightnessFactor();
@@ -702,7 +1050,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   Future<void> _recomputeBrightnessCap() async {
     final runtime = await DeviceChecker.quickCheck();
     if (_isDisposed) return;
-    _maxBrightness = runtime.targetBrightness * _deviceBrightnessFactor;
+    _brandRuntime = runtime; // feed the hidden-brand gate (battery/thermal/power)
+    _maxBrightnessTarget = runtime.targetBrightness * _deviceBrightnessFactor;
+    if (!_maxBrightnessSeeded) {
+      // First read of the session: apply immediately (no fade-in from 1.0).
+      _maxBrightness = _maxBrightnessTarget;
+      _maxBrightnessSeeded = true;
+    }
     _runtimeQualityMult = runtime.shouldForceMinimal
         ? 2.5
         : (runtime.shouldReduceQuality ? 1.5 : 1.0);
@@ -710,6 +1064,49 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (active is SwapEffect) {
       active.setRuntimeQualityMultiplier(_runtimeQualityMult);
     }
+    _recomputeBrandActive(); // runtime just changed — re-gate the hidden brand
+  }
+
+  /// Request the highest available display mode for this screen (restored to the
+  /// default on dispose) and load the panel's refresh capability for the brand
+  /// gate. High-refresh is scoped here only — menus stay at the default rate.
+  Future<void> _setupHighRefreshAndBrand() async {
+    try {
+      await FlutterDisplayMode.setHighRefreshRate();
+    } catch (_) {
+      // Unsupported (e.g. iOS / 60 Hz panel) — gate falls back to measured FPS.
+    }
+    try {
+      final profile = await DeviceChecker.loadCachedProfile();
+      if (!_isDisposed) {
+        _brandPanelHz = profile.maxRefreshRate;
+        _recomputeBrandActive();
+      }
+    } catch (_) {
+      // No cached profile yet — _brandPanelHz stays 0 ⇒ gate returns false.
+    }
+  }
+
+  /// Decide whether the camera-visible hidden brand may render this moment.
+  /// Cheap + synchronous (called on the 4 Hz slow tick): reads the cached
+  /// battery/thermal snapshot, the achieved p95 FPS, dpr, and the remote
+  /// kill-switch. Debug mode forces it on for on-device placement testing.
+  void _recomputeBrandActive() {
+    if (_brandDebug) {
+      _brandActive = true;
+      return;
+    }
+    final runtime = _brandRuntime;
+    _brandActive = _brandEnabledRemote &&
+        !_isSilent &&
+        _devicePixelRatio > 0 &&
+        runtime != null &&
+        canRunHiddenBrand(
+          panelHz: _brandPanelHz,
+          measuredHz: measuredFpsFromFrameTimes(_frameTimesMs),
+          dpr: _devicePixelRatio,
+          runtime: runtime,
+        );
   }
 
   /// Periodically re-checks battery during a session so the brightness cap
@@ -772,39 +1169,95 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// Input energy is passed through a strong low-pass filter (~4 s time
   /// constant at 10 Hz) before being used, so the screen brightens and dims
   /// over several seconds rather than pulsing with every drum hit.
-  void _updateAutoBrightness(double energyLevel) {
+  /// Group client: drive screen brightness from the host's synced level so the
+  /// group renders the same colour at the same brightness (same shade). Clamped
+  /// to this device's own cap so a low battery / weaker panel still trims the
+  /// ceiling. Light smoothing avoids steppy jumps between sync packets.
+  void _applyHostBrightness(double hostFraction) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastBrightnessUpdateMs < 100) return; // throttle to 10 Hz
+    _lastBrightnessUpdateMs = nowMs;
+    _easeMaxBrightnessCap();
+    final target = hostFraction.clamp(0.0, _maxBrightness);
+    _smoothBrightness += (target - _smoothBrightness) * 0.20;
+    try {
+      ScreenBrightness.instance.setApplicationScreenBrightness(_smoothBrightness);
+    } catch (_) {
+      // Brightness control not available on all devices — non-critical.
+    }
+  }
+
+  /// Battery-tier changes ease the cap toward its new target (τ ≈ 2 s at
+  /// 10 Hz) so a mid-session tier crossing is a gentle fade, not a step.
+  void _easeMaxBrightnessCap() {
+    _maxBrightness += (_maxBrightnessTarget - _maxBrightness) * 0.05;
+  }
+
+  void _updateAutoBrightness(AnalyzedAudio audio) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    // Arm the drop boost BEFORE the throttle — the edge is a single frame and
+    // must not be swallowed by the 10 Hz gate.
+    if (audio.isDropEdge) _dropBoostStartMs = nowMs;
     // Throttle to every ~100 ms (10 Hz)
     if (nowMs - _lastBrightnessUpdateMs < 100) return;
     _lastBrightnessUpdateMs = nowMs;
+    _easeMaxBrightnessCap();
 
     // Low-pass on energy: α=0.025 at 10 Hz → τ ≈ 4 seconds.
     // Brightness now tracks "is this a quiet part or a loud part?"
     // rather than pulsing on every beat.
-    _brightnessEnergyAvg += (energyLevel - _brightnessEnergyAvg) * 0.025;
+    _brightnessEnergyAvg += (audio.energyLevel - _brightnessEnergyAvg) * 0.025;
 
     final (floor, ceiling) = _brightnessRange();
-    final target = (floor + _brightnessEnergyAvg * (ceiling - floor))
-        .clamp(floor, ceiling);
 
-    // Slow uniform smoothing (τ ≈ 2 s) — no asymmetric attack/release
-    // needed since the energy signal is already filtered above.
-    _smoothBrightness += (target - _smoothBrightness) * 0.05;
-    _smoothBrightness = _smoothBrightness.clamp(floor, ceiling);
+    if (_isSilent) {
+      // True silence: dim below the normal floor (~8 % of cap). The floor
+      // exists so quiet PASSAGES stay clearly visible; when nothing is
+      // playing at all a dimmer screen reads as intentional rest, not a bug.
+      final silentTarget = 0.08 * _maxBrightness;
+      _smoothBrightness += (silentTarget - _smoothBrightness) * 0.05;
+      try {
+        ScreenBrightness.instance
+            .setApplicationScreenBrightness(_smoothBrightness);
+      } catch (_) {}
+      return;
+    }
+
+    // Drop headroom: a short ceiling boost (+12 % of cap, 4 s linear fade)
+    // armed on the drop edge. The 4 s energy LPF is too slow to light the
+    // drop itself; perceived impact comes from CONTRAST against the average
+    // level, so we lift the ceiling briefly and attack toward it faster.
+    final sinceDrop = nowMs - _dropBoostStartMs;
+    final boosting = _dropBoostStartMs > 0 && sinceDrop < 4000;
+    var effCeiling = ceiling;
+    if (boosting) {
+      final boost = 0.12 * (1 - sinceDrop / 4000.0) * _maxBrightness;
+      effCeiling = min(ceiling + boost, 0.9 * _maxBrightness);
+    }
+
+    final target = (floor + _brightnessEnergyAvg * (effCeiling - floor))
+        .clamp(floor, effCeiling);
+
+    // Slow uniform smoothing (τ ≈ 2 s) normally; faster attack while the
+    // drop boost is live so the lift lands within the boost window.
+    final alpha = boosting && target > _smoothBrightness ? 0.25 : 0.05;
+    _smoothBrightness += (target - _smoothBrightness) * alpha;
+    _smoothBrightness = _smoothBrightness.clamp(floor, effCeiling);
 
     try {
       ScreenBrightness.instance.setApplicationScreenBrightness(_smoothBrightness);
     } catch (_) {}
   }
 
-  /// Restore original brightness when leaving the visualizer.
+  /// Release the app-level brightness override when leaving the visualizer.
+  ///
+  /// Must always RESET (not re-set the captured value): on Samsung, holding any
+  /// application brightness override keeps the system brightness slider locked
+  /// ("controlled by app") even after the show ends. Resetting returns full
+  /// control to the OS / the user's own brightness setting.
   Future<void> _restoreBrightness() async {
     try {
-      if (_originalBrightness != null) {
-        await ScreenBrightness.instance.setApplicationScreenBrightness(_originalBrightness!);
-      } else {
-        await ScreenBrightness.instance.resetApplicationScreenBrightness();
-      }
+      await ScreenBrightness.instance.resetApplicationScreenBrightness();
     } catch (_) {
       // Best-effort restore
     }
@@ -819,19 +1272,43 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // Reconnected — reset sequence tracking so gap detection starts fresh
       _lastReceivedSequence = 0;
       _packetLossCount = 0;
+      _autoRejoinTimer?.cancel();
+      _autoRejoinDelayMs = _autoRejoinBaseDelayMs;
       setState(() {
         _isConnectionLost = false;
         _isHostGone = false;
       });
+      _sessionEventLogger.logConnectionEvent('connected', detail: 'reconnect');
     }
     _heartbeatTimeoutTimer = Timer(_heartbeatTimeout, () {
       if (mounted && !_isDisposed) {
         setState(() => _isConnectionLost = true);
+        _sessionEventLogger.logConnectionEvent('disconnected', detail: 'heartbeat_timeout');
+        _scheduleAutoRejoin();
         _connectionLostTimer = Timer(_hostGoneTimeout, () {
           if (mounted && !_isDisposed) {
             setState(() => _isHostGone = true);
+            _sessionEventLogger.logConnectionEvent('host_gone');
           }
         });
+      }
+    });
+  }
+
+  /// Silent reconnect loop for clients. Retries the join handshake with
+  /// exponential backoff while the connection-lost overlay is up. Stops as
+  /// soon as any host packet arrives (_resetHeartbeatTimeout cancels the
+  /// timer) or when the host is declared gone / the screen is disposed.
+  void _scheduleAutoRejoin() {
+    if (widget.role != VisualizerRole.client) return;
+    _autoRejoinTimer?.cancel();
+    _autoRejoinTimer = Timer(Duration(milliseconds: _autoRejoinDelayMs), () async {
+      if (!mounted || _isDisposed || !_isConnectionLost || _isHostGone) return;
+      _autoRejoinDelayMs =
+          (_autoRejoinDelayMs * 2).clamp(_autoRejoinBaseDelayMs, _autoRejoinMaxDelayMs);
+      await _rejoinGroup();
+      if (mounted && !_isDisposed && _isConnectionLost && !_isHostGone) {
+        _scheduleAutoRejoin();
       }
     });
   }
@@ -924,6 +1401,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         if (mounted && !_isDisposed) {
           setState(() => _audioBackendFailed = _audioController.isUsingFallback);
         }
+        // One-shot audio_config event so the report/timeline knows exactly what
+        // capture pipeline was in effect for this session (fallback vs native,
+        // requested buffer, etc.). Fired once per session, not per resume.
+        if (!_audioConfigLogged && _sessionEventLogger.isStarted) {
+          _audioConfigLogged = true;
+          _sessionEventLogger.logAudioConfig(
+            sampleRate: 48000,
+            bufferSize: _audioController.currentProfile.preferredBufferSize,
+            format: 'pcm16',
+            source: _audioController.isUsingFallback ? 'fallback' : 'native',
+          );
+        }
         _analyzedSubscription = _audioController.analyzedStream.listen(
           _onAnalyzedData,
           onError: (_) {},
@@ -972,6 +1461,52 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
   }
 
+  /// Fire-and-forget mid-session flush triggered by app pause / background.
+  /// Guarded by `telemetry_pause_flush` remote_config flag (default true).
+  /// Any error is swallowed — the OS may kill us before the RPC completes and
+  /// we must not throw out of a lifecycle callback.
+  void _flushOnPause() {
+    if (!_sessionEventLogger.isStarted || _supabaseSessionId.isEmpty) return;
+    // Read the cached flag synchronously; SharedPreferences is already
+    // initialized by the time the visualizer is on-screen.
+    bool enabled = true;
+    try {
+      final raw = ref.read(sharedPreferencesProvider).getString('remote_config_cache') ?? '';
+      if (raw.isNotEmpty) {
+        final cfg = dart_convert.jsonDecode(raw) as Map<String, dynamic>;
+        enabled = cfg['telemetry_pause_flush']?.toString() != 'false';
+      }
+    } catch (_) {/* fail open */}
+    if (!enabled) return;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final durationS =
+        ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+    // Event log + members/venue snapshot (does not set ended_at → dashboard
+    // still shows the session as LIVE until finish/exit).
+    unawaited(() async {
+      try {
+        await SupabaseService.patchAppSessionProgress(
+          sessionId: _supabaseSessionId,
+          durationS: durationS,
+          peakMembers: _analyticsPeakDeviceCount,
+          venueProfile: _capturedVenueProfile,
+          hasNativeDsp: _hasNativeDsp,
+          events: _sessionEventLogger.currentEvents,
+        );
+      } catch (_) {/* outbox will retry on next launch */}
+    }());
+    // DSP window snapshots + beat events — separate call so a slow one doesn't
+    // block the other. Heavy-tier gate lives inside flushMidSession.
+    unawaited(() async {
+      try {
+        await BetaTelemetryService.flushMidSession(_supabaseSessionId);
+      } catch (_) {/* outbox will retry */}
+    }());
+    _lastEventFlushMs = nowMs;
+    _lastBetaFlushMs = nowMs;
+  }
+
   /// Release cached (non-active) effect instances when the OS signals memory pressure.
   /// Each effect holds pre-allocated signal/FFT buffers; releasing idle ones
   /// frees 10–50 MB depending on which styles were visited during the session.
@@ -993,6 +1528,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       Analytics.appBackgrounded(wasInGroup: widget.role != VisualizerRole.solo);
       TorchService.off();
+      // Fire-and-forget checkpoint before the OS potentially kills us: swipe-away
+      // from the recents tray triggers paused with no further callbacks. Without
+      // this, everything since the last mid-session flush (up to ~2 min of events
+      // + up to 5 min of dsp windows) is lost. Guarded by remote_config so we can
+      // switch it off from the fleet if it turns out to be too chatty.
+      _flushOnPause();
       // Freeze the render ticker while backgrounded — no point driving the
       // CustomPainter when the surface is not visible. Restarted on resume.
       if (_renderTicker.isActive) _renderTicker.stop();
@@ -1002,6 +1543,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _brightnessRecheckTimer?.cancel();
       // Cancel heartbeat timeout — backgrounding is not a connection failure
       _heartbeatTimeoutTimer?.cancel();
+      _autoRejoinTimer?.cancel();
       if (widget.role == VisualizerRole.host || widget.role == VisualizerRole.client) {
         _udpTransport.stop();
       }
@@ -1024,6 +1566,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         _renderTicker.start();
       }
       _setupBrightness();
+      // Android may reset the display mode when the surface is recreated on
+      // resume — re-request high-refresh so the brand's complementary pair keeps
+      // rendering at full rate.
+      _setupHighRefreshAndBrand();
       _startAudio();
       // Restore heartbeat state accurately based on time since last packet.
       // If the host went away while we were backgrounded, show disconnected.
@@ -1042,6 +1588,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
             _connectionLostTimer = Timer(_hostGoneTimeout, () {
               if (mounted && !_isDisposed) setState(() => _isHostGone = true);
             });
+            // Resume found the host missing — start the silent retry loop.
+            _autoRejoinDelayMs = _autoRejoinBaseDelayMs;
+            _scheduleAutoRejoin();
           }
         } else {
           if (_isConnectionLost && mounted && !_isDisposed) {
@@ -1066,10 +1615,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   }
 
   /// Closes the session: fires PostHog events, writes ended_at + DSP batch
-  /// to Supabase. Idempotent — safe to call from both _exitVisualizer() and
-  /// dispose(). _exitVisualizer() awaits it so Supabase data is written before
-  /// the beta rating sheet appears; dispose() calls it fire-and-forget as a
-  /// fallback when the user kills the app without the normal exit flow.
+  /// to Supabase. Idempotent (guarded by [_sessionClosed], set before the first
+  /// await) — safe to call fire-and-forget from both _exitVisualizer() (so the
+  /// pop is never blocked on the upload) and dispose() (fallback when the user
+  /// kills the app without the normal exit flow).
   Future<void> _closeSession() async {
     if (_sessionClosed) return;
     _sessionClosed = true;
@@ -1113,14 +1662,62 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       frameDropPct = double.parse(((drops / sorted.length) * 100).toStringAsFixed(1));
     }
 
-    // Compute session quality report BEFORE stopSession clears the buffers.
-    final report = SessionReport.compute(
-      snapshots:    BetaTelemetryService.snapshotCopy(),
-      beatEvents:   BetaTelemetryService.beatEventsCopy(),
+    // Device identity for the v3 report (model / manufacturer / os / api).
+    // Cached in SharedPreferences by DeviceChecker — swallow errors so a
+    // corrupted prefs entry can never block session close.
+    Map<String, String>? deviceIdentity;
+    try {
+      deviceIdentity = await DeviceChecker.loadDeviceIdentity();
+    } catch (_) {
+      deviceIdentity = null;
+    }
+    final deviceGrade =
+        ref.read(sharedPreferencesProvider).getString('device_grade');
+
+    final snapshots  = BetaTelemetryService.snapshotCopy();
+    final beatEvents = BetaTelemetryService.beatEventsCopy();
+
+    // Two-phase build: compute() derives `score` from beat+lock quality; the
+    // tier decision needs that score; the tier decision is then embedded back
+    // into report.tier. decideTier is idempotent so stopSession reuses it.
+    final reportPre = SessionReport.compute(
+      snapshots:    snapshots,
+      beatEvents:   beatEvents,
       durationS:    durationS,
       appVersion:   AppInfo.version,
       role:         widget.role.name,
       venueProfile: venueProfile,
+    );
+    final reportScore = (reportPre.data['score'] as num?)?.toInt();
+    final tierDecision = BetaTelemetryService.decideTier(reportScore: reportScore);
+
+    // Final report with all v3 context (device / power / perf / findings / tier).
+    final report = SessionReport.compute(
+      snapshots:    snapshots,
+      beatEvents:   beatEvents,
+      durationS:    durationS,
+      appVersion:   AppInfo.version,
+      role:         widget.role.name,
+      venueProfile: venueProfile,
+      sessionEvents: sessionEvents,
+      deviceIdentity: deviceIdentity,
+      deviceGrade: deviceGrade,
+      audioSampleRate: _audioConfigLogged ? 48000 : null,
+      audioBufferSize: _audioConfigLogged
+          ? _audioController.currentProfile.preferredBufferSize
+          : null,
+      audioSource: _audioConfigLogged
+          ? (_audioController.isUsingFallback ? 'fallback' : 'native')
+          : null,
+      audioFormat: _audioConfigLogged ? 'pcm16' : null,
+      batteryStart: BetaTelemetryService.batteryStart,
+      batteryEnd:   BetaTelemetryService.batteryEnd,
+      thermalPeak:  BetaTelemetryService.thermalPeak,
+      lowPowerSeen: BetaTelemetryService.lowPowerSeen,
+      frameP95Ms:   frameP95Ms,
+      frameDropPct: frameDropPct,
+      tierDecision: tierDecision,
+      samplePct:    BetaTelemetryService.samplePct,
     );
 
     // Write session close + DSP batch to Supabase concurrently.
@@ -1135,12 +1732,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         frameP95Ms: frameP95Ms,
         frameDropPct: frameDropPct,
         report: report.data,
+        audioSampleRate: _audioConfigLogged ? 48000 : null,
+        audioBufferSize: _audioConfigLogged
+            ? _audioController.currentProfile.preferredBufferSize
+            : null,
+        audioSource: _audioConfigLogged
+            ? (_audioController.isUsingFallback ? 'fallback' : 'native')
+            : null,
+        telemetryTier: tierDecision.tier,
+        heavyReasons: tierDecision.reasons,
       ),
       BetaTelemetryService.stopSession(
         // Packet loss is only meaningful for clients receiving syncTick packets.
         // _lastReceivedSequence approximates total packets host sent to this client.
         packetLossCount: widget.role == VisualizerRole.client ? _packetLossCount : 0,
         totalPackets: widget.role == VisualizerRole.client ? _lastReceivedSequence : 0,
+        reportScore: reportScore,
       ),
     ]);
   }
@@ -1162,13 +1769,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _silenceSubscription?.cancel();
     _silenceAutoCloseTimer?.cancel();
     _silenceDetector.dispose();
+    // Restore the default display mode (high-refresh was scoped to this screen).
+    FlutterDisplayMode.setLowRefreshRate().catchError((_) {});
     _renderTicker.dispose();
     _heartbeatSendTimer?.cancel();
     _heartbeatTimeoutTimer?.cancel();
+    _gridDiagTimer?.cancel();
     _brightnessRecheckTimer?.cancel();
     _connectionLostTimer?.cancel();
+    _autoRejoinTimer?.cancel();
     _audioWatchdog?.cancel();
     _tapTimer?.cancel();
+    _statusBadgeTimer?.cancel();
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
     _overlayTimer?.cancel();
@@ -1180,6 +1792,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _activeColorsNotifier.dispose();
     // Ensure torch is off when leaving
     TorchService.off();
+    // Release the group Wi-Fi locks (no-op when never acquired / solo mode).
+    NetworkLockService.release();
     // Restore notification/ring volumes (safety net)
     _deviceStateChannel.unmuteForVisualizer();
     // Restore brightness (safety net — _exitVisualizer should handle this)
@@ -1207,6 +1821,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (_stableAudioFrames >= 60) {
       _watchdogRestartCount = 0;
       _stableAudioFrames = 60; // cap to prevent overflow
+      // Audio genuinely recovered (60 real frames ≈ 2s) — dismiss the
+      // backend-failed banner the slow-retry path raised. Guarded on
+      // !isUsingFallback so demo/fallback audio (which also produces frames)
+      // keeps the banner up, since the real mic is still unavailable there.
+      if (_audioBackendFailed &&
+          !_audioController.isUsingFallback &&
+          mounted &&
+          !_isDisposed) {
+        setState(() => _audioBackendFailed = false);
+      }
+      if (_watchdogLastState != 'healthy' && _sessionEventLogger.isStarted) {
+        _sessionEventLogger.logWatchdog(state: 'healthy', reason: 'recovered');
+        _watchdogLastState = 'healthy';
+      }
     }
     _audioWatchdog?.cancel();
     _audioWatchdog = Timer(_watchdogTimeout, _onWatchdogTimeout);
@@ -1216,26 +1844,57 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (!mounted) return;
     _stableAudioFrames = 0; // reset stable-audio counter on timeout
     _watchdogRestartCount++;
-    if (_watchdogRestartCount > _watchdogMaxRestarts) {
+    final exhausted = _watchdogRestartCount > _watchdogMaxRestarts;
+    if (exhausted) {
+      // Fast restarts didn't recover audio. Cap the counter so it can't
+      // overflow during a long outage, surface the diagnostic banner, and keep
+      // probing on a SLOW cadence instead of giving up forever — so a transient
+      // native stall (mic occupied, driver hiccup) still self-heals rather than
+      // leaving the whole light show frozen on one colour permanently.
+      _watchdogRestartCount = _watchdogMaxRestarts + 1;
       _sessionEventLogger.logError('audio_watchdog',
-          'No audio frames for ${_watchdogTimeout.inSeconds}s — giving up after $_watchdogMaxRestarts restarts');
+          'No audio frames for ${_watchdogTimeout.inSeconds}s — slow-retry every ${_audioSlowRetry.inSeconds}s after $_watchdogMaxRestarts fast restarts');
+      if (_watchdogLastState != 'failing') {
+        _sessionEventLogger.logWatchdog(
+          state: 'failing',
+          reason: 'no_frames_${_watchdogTimeout.inSeconds}s_exhausted',
+        );
+        _watchdogLastState = 'failing';
+      }
       // Backend failure (mic occupied, native crash, etc.) — NOT a permission
       // problem. Show the diagnostic banner so the user can retry without
       // being told to "Allow microphone" they already granted.
       if (mounted && !_isDisposed) {
         setState(() => _audioBackendFailed = true);
       }
-      return;
+    } else {
+      _sessionEventLogger.logError('audio_watchdog',
+          'No audio frames for ${_watchdogTimeout.inSeconds}s — restarting ($_watchdogRestartCount/$_watchdogMaxRestarts)');
+      if (_watchdogLastState != 'restarting') {
+        _sessionEventLogger.logWatchdog(
+          state: 'restarting',
+          reason: 'no_frames_${_watchdogTimeout.inSeconds}s',
+        );
+        _watchdogLastState = 'restarting';
+      }
     }
-    _sessionEventLogger.logError('audio_watchdog',
-        'No audio frames for ${_watchdogTimeout.inSeconds}s — restarting ($_watchdogRestartCount/$_watchdogMaxRestarts)');
     _analyzedSubscription?.cancel();
     _analyzedSubscription = null;
-    _audioController.stop().then((_) {
-      if (mounted && !_isDisposed) _startAudio();
-    }).catchError((_) {
-      // Stop can fail if the native recorder is already torn down — the next
-      // watchdog tick (or a manual retry) will attempt recovery again.
+    _audioWatchdog?.cancel();
+    // Fast budget: restart immediately. Exhausted: wait the slow interval first
+    // so we don't hammer the native layer every 4s through a long outage.
+    _audioWatchdog = Timer(exhausted ? _audioSlowRetry : Duration.zero, () {
+      if (!mounted || _isDisposed) return;
+      _audioController.stop().then((_) {
+        if (mounted && !_isDisposed) _startAudio();
+      }).catchError((_) {
+        // Stop can fail if the native recorder is already torn down — re-arm a
+        // slow probe so the retry loop survives instead of stalling here.
+        if (mounted && !_isDisposed) {
+          _audioWatchdog?.cancel();
+          _audioWatchdog = Timer(_audioSlowRetry, _onWatchdogTimeout);
+        }
+      });
     });
   }
 
@@ -1259,6 +1918,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // statistics reflect what the user actually sees on screen.
     final osf = analyzed.raw.nativeOsf ?? analyzed.normalizedOnset;
     final isGoodBeat = analyzed.isBeat && osf >= _adaptiveThresh.current;
+    // Arbiter/source visibility (2026-07-07): avg_conf pins at 0.85 while
+    // locked and hid two rounds of source-flap analysis — log the raw inputs.
+    final analyzer = _audioController.analyzer;
+    final effect = _currentEffect;
     _sessionEventLogger.sampleBeat(
       bpm:        analyzed.bpm,
       isBeat:     analyzed.isBeat,
@@ -1268,6 +1931,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       rms:        analyzed.normalizedRms,
       gainMult:   analyzed.gainFactor,
       onsetThresh: analyzed.onsetThreshold,
+      bpmSrcNative: analyzer.bpmSourceIsNative,
+      nativeConfEma: analyzer.nativeConfEma,
+      dartConf:   analyzer.dartBpmConfidence,
+      dartBpm:    analyzer.dartBpm,
+      weakDrought: effect is SwapEffect && effect.weakDrought,
+      brightness: _smoothBrightness,
+      dwellHoldFrames: analyzer.tempoDwellHoldFrames,
+      dwellCommits:    analyzer.tempoDwellCommits,
+      dwellBypasses:   analyzer.tempoDwellBypasses,
     );
 
     // Saturation detection — log when mic gain is pinned at floor for ≥3s.
@@ -1323,6 +1995,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastAudioFrameWallMs = nowMs; // mark audio alive for the stall heartbeat
 
     // Periodic event flush: write accumulated events to Supabase every 2 min
     // so data survives crashes and the final update isn't the single point of failure.
@@ -1356,29 +2029,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Process silence detection
     _silenceDetector.process(analyzed.raw);
 
-    // Host mode: send sync data to clients at adaptive rate:
-    //   30 Hz on beat / strong onset — tight visual sync when it matters most
-    //   20 Hz normal — balanced throughput during active audio
-    //    8 Hz silence — minimal traffic when nothing is happening
-    final syncInterval = (analyzed.isBeat || analyzed.raw.onset > 0.5)
-        ? _syncTickIntervalBeatMs
-        : analyzed.energyLevel < _syncSilenceEnergyThresh
-            ? _syncTickIntervalSilentMs
-            : _syncTickIntervalNormalMs;
-    if (widget.role == VisualizerRole.host &&
-        (nowMs - _lastSyncTickMs) >= syncInterval) {
-      _lastSyncTickMs = nowMs;
-      _syncSequence++;
-      final payload = _buildSyncPayload(analyzed);
-      final syncPacket = BinaryPacket(
-        type: PacketType.syncTick,
-        sequence: _syncSequence,
-        payload: payload,
-      );
-      // Route via NAN (no router) or UDP — GroupRepository picks the best path
-      _groupRepo.sendSyncPacket(syncPacket);
-    }
-
     final settings = _appState.settings;
     if (_currentStyle != settings.style) {
       _updateActiveEffect(settings.style);
@@ -1402,12 +2052,61 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Update active display colors (rainbow cycles on beat; others sync with settings)
     _updateActiveColors(settings, gated, nowMs);
 
-    // Auto-brightness: use gated energy so ambient noise doesn't affect brightness
-    if (settings.autoBrightness && _currentStyle != EffectStyle.flash) {
-      _updateAutoBrightness(gated.energyLevel);
+    // Brightness. Group clients follow the host's synced level so the whole
+    // group shows the same colour at the same brightness (same shade); everyone
+    // else runs local audio-driven auto-brightness. Flash drives its own.
+    if (widget.role == VisualizerRole.client &&
+        _syncHostBrightness != null &&
+        _currentStyle != EffectStyle.flash) {
+      _applyHostBrightness(_syncHostBrightness!);
+    } else if (settings.autoBrightness && _currentStyle != EffectStyle.flash) {
+      _updateAutoBrightness(gated);
     }
     // Drive visual effects with gated audio
     _currentEffect?.onAnalyzedAudio(gated, nowMs, settings);
+
+    // Client follower: mirror the host's authoritative swap colour. The local
+    // SwapEffect early-returns from onAnalyzedAudio in follower mode, so this is
+    // the only thing that flips its colour — keeping the group in lockstep.
+    // Skipped while the shared grid is active: there the render ticker flips on
+    // the host-clock boundary (_applyClientGridFlip), and mirroring here too
+    // would yank the colour back on every packet, defeating the scheduled swap.
+    if (widget.role == VisualizerRole.client &&
+        _syncHostShowingA != null &&
+        !_gridActive) {
+      final eff = _currentEffect;
+      if (eff is SwapEffect) eff.applyHostSwap(_syncHostShowingA!);
+    }
+
+    // Host mode: send sync data to clients at adaptive rate:
+    //   30 Hz on beat / strong onset — tight visual sync when it matters most
+    //   20 Hz normal — balanced throughput during active audio
+    //    8 Hz silence — minimal traffic when nothing is happening
+    // Sent AFTER the effect updates above so the swap byte carries THIS frame's
+    // colour (host swaps on the beat) instead of lagging a tick behind.
+    if (widget.role == VisualizerRole.host) {
+      // Steer the shared grid from detection every frame (decoupled from the
+      // throttled send below) so bpm/stride/anchor stay fresh on the host clock.
+      _steerHostGrid(analyzed, nowMs);
+      final syncInterval = (analyzed.isBeat || analyzed.raw.onset > 0.5)
+          ? _syncTickIntervalBeatMs
+          : analyzed.energyLevel < _syncSilenceEnergyThresh
+              ? _syncTickIntervalSilentMs
+              : _syncTickIntervalNormalMs;
+      if (_swapPendingSend || (nowMs - _lastSyncTickMs) >= syncInterval) {
+        _swapPendingSend = false;
+        _lastSyncTickMs = nowMs;
+        _syncSequence++;
+        final payload = _buildSyncPayload(analyzed);
+        final syncPacket = BinaryPacket(
+          type: PacketType.syncTick,
+          sequence: _syncSequence,
+          payload: payload,
+        );
+        // Route via NAN (no router) or UDP — GroupRepository picks the best path
+        _groupRepo.sendSyncPacket(syncPacket);
+      }
+    }
 
     // Pre-beat anticipation: warm up flash as beat approaches (80ms window).
     // beatPhase 0.82→0.90 = ~80ms before beat fires at 120BPM.
@@ -1466,8 +2165,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         if (count > _analyticsLastDeviceCount) {
           _analyticsPeakDeviceCount = max(_analyticsPeakDeviceCount, count);
           _analyticsPeakGroupDeviceCount = max(_analyticsPeakGroupDeviceCount, count);
+          // Timeline: record each client join with the new member count so the
+          // webapp can reconstruct group attendance over the session.
+          _sessionEventLogger.logConnectionEvent(
+            'member_join',
+            detail: 'members=$count',
+          );
         } else {
           Analytics.deviceLeftGroup(reason: 'disconnect');
+          _sessionEventLogger.logConnectionEvent(
+            'member_leave',
+            detail: 'members=$count',
+          );
         }
         _analyticsLastDeviceCount = count;
       }
@@ -1488,7 +2197,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // injection attacks from other devices on the same network.
     if (widget.role == VisualizerRole.client) {
       final src = packet.sourceAddress ?? packet.nanPeerId;
-      if (_allowedHostAddress != null && src != null && src != _allowedHostAddress) {
+      // The host is also reachable via its NAN data-path IPv6, which differs
+      // from the joinAck source (NAN peer ID). Without this, every sync tick
+      // arriving over the NAN data path would be dropped by the allowlist.
+      final hostNanIpv6 = _groupRepo.hostNanIpv6;
+      if (_allowedHostAddress != null && src != null &&
+          src != _allowedHostAddress &&
+          (hostNanIpv6 == null || src != hostNanIpv6)) {
         // Allow joinAck/joinReject through regardless — needed for rejoin flow.
         if (packet.type != PacketType.joinAck &&
             packet.type != PacketType.joinReject) {
@@ -1506,11 +2221,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     if (packet.type == PacketType.syncTick) {
       _resetHeartbeatTimeout();
+      _syncTickCount++; // diagnostic: proves the client is receiving the grid feed
 
-      // Detect and count packet loss
+      // Multi-channel dedupe + stale-drop. The host delivers every tick over
+      // up to three channels at once (NAN UDP + unicast + broadcast fallback),
+      // so the same sequence arrives 2–3×. Re-processing a duplicate wastes
+      // the whole parse + effect pipeline per copy, and an out-of-order tick
+      // (older seq arriving after a newer one via a slower channel) would
+      // rewind beat phase / grid state for a frame. First copy wins — it came
+      // over the fastest channel, which is also the best clock-sync sample.
+      // A LARGE backward jump means the host restarted (sequence reset) —
+      // accept it and restart tracking.
       final seq = packet.sequence;
-      if (_lastReceivedSequence > 0 && seq > _lastReceivedSequence + 1) {
-        _packetLossCount += seq - _lastReceivedSequence - 1;
+      if (_lastReceivedSequence > 0) {
+        if (seq == _lastReceivedSequence) return; // duplicate channel copy
+        if (seq < _lastReceivedSequence) {
+          if (_lastReceivedSequence - seq < 1000) return; // stale out-of-order
+          _packetLossCount = 0; // host restart — reset gap tracking
+        } else if (seq > _lastReceivedSequence + 1) {
+          _packetLossCount += seq - _lastReceivedSequence - 1;
+        }
       }
       _lastReceivedSequence = seq;
 
@@ -1536,7 +2266,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         widget.role == VisualizerRole.client) {
       _resetHeartbeatTimeout();
       if (packet.payload.length >= 2) {
-        final newPhase   = packet.payload[0].clamp(0, 2);
+        final newPhase   = packet.payload[0].clamp(0, 3);
         final newHolding = packet.payload[1].clamp(0, 1);
         setState(() {
           _guestPhase = newPhase;
@@ -1633,9 +2363,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   }
 
   /// Serialize current settings and broadcast to all clients (host only).
-  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8] = 15 bytes.
+  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8][BrandAmp:U8] = 16 bytes.
+  /// Byte 15 = round(brandAmplitude*100) clamped 3..10 (chroma delta 0.03–0.10);
+  /// older clients ignore it (they read only the first 15 bytes).
   void _sendSettingsSync(VisualizerSettings s) {
-    final buf = Uint8List(15);
+    final buf = Uint8List(16);
     final view = ByteData.view(buf.buffer);
     buf[0] = s.palette.index;
     buf[1] = s.style.index;
@@ -1643,6 +2375,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     view.setUint32(6, s.customColor2?.toARGB32() ?? 0, Endian.little);
     view.setUint32(10, s.customColor3?.toARGB32() ?? 0, Endian.little);
     buf[14] = _guestEffectsAllowed ? 1 : 0;
+    buf[15] = (_brandAmplitude * 100).round().clamp(3, 10);
     _groupRepo.sendSyncPacket(BinaryPacket(
       type: PacketType.settingsSync,
       payload: buf,
@@ -1666,6 +2399,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (payload.length >= 15) {
       setState(() => _guestEffectsAllowed = payload[14] != 0);
     }
+    // Byte 15: host-tuned hidden-brand chroma amplitude (protocol v3+). Encoded
+    // as round(amplitude*100), valid 3..10 ⇒ 0.03–0.10. Lets the host dial in
+    // the camera-capture vs eye-invisibility tradeoff for the whole group.
+    if (payload.length >= 16) {
+      final amp = payload[15];
+      if (amp >= 3 && amp <= 10) _brandAmplitude = amp / 100.0;
+    }
 
     final notifier = ref.read(appStateProvider.notifier);
     if (palette == ColorPalette.custom) {
@@ -1681,6 +2421,159 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (!_guestEffectsAllowed) {
       notifier.setStyle(style);
     }
+  }
+
+  /// Record a host SwapEffect flip and re-derive the broadcast grid.
+  ///
+  /// The host's swap cadence is adaptive (full / half-time / bar-only), so the
+  /// spacing between flips is ~N beats. We snap that spacing to a whole-beat
+  /// stride and bump [_hostGridEpoch] whenever it changes, which tells clients
+  /// to re-anchor their schedule rather than interpolate across the change.
+  /// True when the client has a usable shared grid to measure against: a clock
+  /// offset, a ready schedule, a parity seed, and a recent grid update. A stale
+  /// grid (host stopped broadcasting) drops out so we neither measure nor act on
+  /// a frozen schedule. Independent of the kill switch — telemetry is captured
+  /// even on a dark-launch build.
+  bool get _gridMeasurable {
+    if (!_clockSync.ready || !_clientSwapScheduler.ready) return false;
+    if (_gridSeedIndex < 0 || _lastGridUpdateMs == 0) return false;
+    final ageMs = DateTime.now().millisecondsSinceEpoch - _lastGridUpdateMs;
+    // Coast on a dead host feed (see _gridCoastMs): keep extrapolating the
+    // last grid so the group keeps flipping together instead of freezing.
+    return ageMs <= _gridCoastMs;
+  }
+
+  /// Grid received within the normal freshness window. Gates the spread
+  /// telemetry: while coasting (fresh window exceeded but ≤ _gridCoastMs) the
+  /// client still flips on the extrapolated grid, but its samples are
+  /// by-construction divergent from a host that may have re-anchored during
+  /// the outage — logging them would pollute the cross-device baseline.
+  bool get _gridFresh {
+    if (_lastGridUpdateMs == 0) return false;
+    return DateTime.now().millisecondsSinceEpoch - _lastGridUpdateMs <=
+        _gridStaleMs;
+  }
+
+  /// True when the client should actually drive swaps off the shared grid
+  /// instead of the reactive packet-arrival mirror. The kill switch gates only
+  /// the *action*; measurement always runs while [_gridMeasurable].
+  bool get _gridActive => _gridSyncEnabled && _gridMeasurable;
+
+  /// Per-frame client grid handler. Detects shared swap-boundary crossings on
+  /// the host clock, advances the A/B colour parity, logs the crossing for the
+  /// cross-device spread metric (always), and — only when the kill switch is on
+  /// — flips the SwapEffect so the group swaps together. Seeded from the host's
+  /// byte-75 state at grid install so the client stays in the host's A/B phase.
+  void _handleClientGridTick(SwapEffect eff) {
+    final localMs = DateTime.now().millisecondsSinceEpoch;
+    final hostNow = _clockSync.hostTime(localMs).round();
+    final idx = _clientSwapScheduler.currentSwapIndex(hostNow);
+    // Forward-only guard. Host time never truly runs backward, so a swap index
+    // BELOW the one we last acted on is always one-way-clock jitter (the offset
+    // floor snaps down / the leak nudges up by a few ms per packet). Acting on
+    // it would toggle A/B back and forth right at a boundary — the "device
+    // changes / skips on its own" artifact. Hold until the index genuinely
+    // advances; a real crossing only ever increases it. Epoch re-anchors reset
+    // _gridSeedIndex in _parseSyncPayload, so this never strands across epochs.
+    if (idx <= _gridSeedIndex) return; // not advanced (or jitter pushed it back)
+    // Absolute parity: colour is a pure function of the swap index, so it is
+    // immune to a missed boundary or an index skip — both host and client land
+    // on the SAME colour for the SAME interval. (Relative stepping could invert
+    // permanently if the seed was captured off-by-one across the host→client
+    // flight.) _gridSeedIndex stays the monotonic high-water mark for the
+    // forward-only guard + once-per-boundary flip.
+    final showingA = _gridAnchorShowingA ^ idx.isOdd;
+    _gridSeedIndex = idx;
+    // Telemetry first (dark-launch baseline), then the gated action. Skipped
+    // while coasting on a stale grid — see _gridFresh.
+    if (_gridFresh) {
+      _sessionEventLogger.logGridSwap(
+        localMs: localMs,
+        hostMs: hostNow,
+        epoch: _gridSeedEpoch,
+        swapIndex: idx,
+      );
+    }
+    if (_gridSyncEnabled) eff.applyHostSwap(showingA);
+  }
+
+  /// True once the host has a usable grid (bpm locked + anchored). Mirrors the
+  /// client's [_gridMeasurable]; gates both the boundary telemetry and the
+  /// gated display flip.
+  bool get _hostGridReady => _hostSwapScheduler.ready && _hostGridAnchorMs != 0;
+
+  /// True when the host should drive its OWN display off the shared grid instead
+  /// of the reactive gauntlet. The kill switch gates the action; the grid is
+  /// always steered + measured while [_hostGridReady].
+  bool get _gridActiveHost => _gridSyncEnabled && _hostGridReady;
+
+  /// Detection-steered host grid. bpm + musical stride come from the analyzed
+  /// beat stream (so cadence still tracks the music exactly as the reactive
+  /// path would); the anchor fixes the shared timeline. A stride change bumps
+  /// the epoch and re-anchors so every follower's swap index resets together.
+  void _steerHostGrid(AnalyzedAudio analyzed, int nowMs) {
+    final bpm = analyzed.bpm;
+    if (bpm <= 0) return;
+    final eff = _currentEffect;
+    final stride = eff is SwapEffect
+        ? eff.strideForBpm(bpm, _hostGridSwapStride)
+        : _hostGridSwapStride;
+    // Anchor on the next PREDICTED beat, not the arbitrary current instant, so
+    // every grid boundary (anchor + k·swapMs) lands ON a beat. msToNextBeat is
+    // the host's own detection lead, so the anchor is a real musical downbeat a
+    // few hundred ms ahead — which also hands every follower free scheduling
+    // lead (≈ one beat ≫ network latency) to flip exactly on time.
+    final beatAnchor = nowMs + analyzed.msToNextBeat.clamp(0.0, 5000.0).round();
+    var reseed = false;
+    if (_hostGridAnchorMs == 0) {
+      _hostGridAnchorMs = beatAnchor; // seed the shared timeline on the next beat
+      reseed = true;
+    }
+    if (stride != _hostGridSwapStride) {
+      _hostGridSwapStride = stride;
+      _hostGridEpoch = (_hostGridEpoch + 1) & 0xFFFF;
+      // Re-anchor the new stride on the next beat so the grid extrapolates
+      // forward (anchor + k·swapMs) from a known on-beat phase; the epoch bump
+      // tells followers to re-seed their swap index off the new anchor together.
+      _hostGridAnchorMs = beatAnchor;
+      reseed = true;
+    }
+    _hostSwapScheduler.updateGrid(
+      bpm: bpm,
+      anchorHostMs: _hostGridAnchorMs,
+      swapStride: _hostGridSwapStride,
+      epoch: _hostGridEpoch,
+      paletteSeed: 0,
+    );
+    if (reseed) {
+      _hostGridSeedIndex = _hostSwapScheduler.currentSwapIndex(nowMs);
+    }
+  }
+
+  /// Per-frame host grid handler (mirror of [_handleClientGridTick]). The host
+  /// IS the clock reference (offset 0 → hostMs == nowMs), so it reads its own
+  /// scheduler at wall-clock time, advances A/B parity per boundary crossed,
+  /// logs the crossing for the cross-device spread metric (always), and — only
+  /// when the kill switch is on — flips the SwapEffect so the host shows the
+  /// same colour at the same host-clock instant as every client.
+  void _handleHostGridTick(SwapEffect eff) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final idx = _hostSwapScheduler.currentSwapIndex(nowMs);
+    // Forward-only (wall clock is monotonic, so this only matters for symmetry
+    // with the client): never act on a swap index at or below the last one.
+    if (idx <= _hostGridSeedIndex) return; // still inside the current interval
+    final steps = idx - _hostGridSeedIndex;
+    final showingA =
+        (steps & 1) == 0 ? _hostGridSeedShowingA : !_hostGridSeedShowingA;
+    _hostGridSeedIndex = idx;
+    _hostGridSeedShowingA = showingA;
+    _sessionEventLogger.logGridSwap(
+      localMs: nowMs,
+      hostMs: nowMs,
+      epoch: _hostGridEpoch,
+      swapIndex: idx,
+    );
+    if (_gridSyncEnabled) eff.applyHostSwap(showingA);
   }
 
   /// Build sync payload into the pre-allocated 61-byte buffer.
@@ -1711,6 +2604,48 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (analyzed.isDownbeat) flags |= 0x01;
     if (analyzed.isDropEdge) flags |= 0x02;
     _syncPayloadBuf[74] = flags;
+
+    // One host-time sample for BOTH the swap byte and the grid descriptor so
+    // they can never land in different swap intervals (see byte-75 note below).
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // v0x03: host's authoritative SwapEffect colour. Clients mirror this so the
+    // whole group flips colour together; only SwapEffect (basic) uses it.
+    //
+    // In grid-follow mode derive the bit from the host scheduler at nowMs — the
+    // SAME instant the grid descriptor below is stamped with — instead of from
+    // eff.isShowingA. eff is flipped by the render ticker at the PREVIOUS vsync,
+    // so eff and the descriptor's hostTimeMs can fall in different swap
+    // intervals. The client recovers the absolute A/B parity as
+    // byte75 ^ currentSwapIndex(hostTimeMs); a straddle there inverts one phone
+    // for a single interval — the brief "phones disagree then re-sync" artifact.
+    // Sampling both off nowMs makes them coherent by construction.
+    final eff = _currentEffect;
+    final bool showingA;
+    if (_gridActiveHost) {
+      final idx = _hostSwapScheduler.currentSwapIndex(nowMs);
+      showingA = _hostGridSeedShowingA ^ (idx - _hostGridSeedIndex).isOdd;
+    } else {
+      showingA = eff is SwapEffect ? eff.isShowingA : true;
+    }
+    _syncPayloadBuf[75] = showingA ? 1 : 0;
+
+    // v0x04: host's absolute screen brightness. Clients follow this so the same
+    // colour renders at the same brightness across the group → same shade.
+    _syncPayloadBuf[76] = (_smoothBrightness.clamp(0.0, 1.0) * 255).round();
+
+    // v0x05: shared swap-grid descriptor (bytes 77..97). Length-guarded tail.
+    // bpm/stride/anchor are steered every frame in _steerHostGrid; here we just
+    // serialise the current descriptor. Boundary telemetry is logged from
+    // _handleHostGridTick (the same scheduler the host display flips off).
+    GridDescriptor(
+      hostTimeMs: nowMs,
+      anchorHostMs: _hostGridAnchorMs != 0 ? _hostGridAnchorMs : nowMs,
+      swapStride: _hostGridSwapStride,
+      paletteSeed: 0,
+      epoch: _hostGridEpoch,
+    ).writeInto(_syncPayloadBuf, 77);
+
     return _syncPayloadBuf;
   }
 
@@ -1768,14 +2703,82 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         final flags = extView.getUint8(12);
         isDownbeat = (flags & 0x01) != 0;
         isDropEdge = (flags & 0x02) != 0;
+
+        // v0x03: host's authoritative SwapEffect colour follows the ext block.
+        final swapIdx = extBase + 13;
+        if (payload.length > swapIdx) {
+          _syncHostShowingA = (payload[swapIdx] & 0x01) != 0;
+        }
+        // v0x04: host's screen brightness (0..1 of OS brightness).
+        final brightnessIdx = extBase + 14;
+        if (payload.length > brightnessIdx) {
+          _syncHostBrightness = payload[brightnessIdx] / 255.0;
+        }
+        // v0x05: shared swap-grid descriptor (length-guarded tail). Feed it
+        // into the client scheduler so a future render switch can flip on the
+        // shared host clock instead of on packet arrival.
+        final gridIdx = brightnessIdx + 1;
+        if (bpm > 0 &&
+            payload.length >= gridIdx + GridDescriptor.byteLength) {
+          final grid = GridDescriptor.fromBytes(Uint8List.sublistView(
+              payload, gridIdx, gridIdx + GridDescriptor.byteLength));
+          if (grid != null) {
+            final localRecvMs = DateTime.now().millisecondsSinceEpoch;
+            // One-way clock sync: every syncTick already carries the host's send
+            // time, so derive the offset from the stream we already receive
+            // reliably — no fragile ping/pong round-trip, no extra traffic.
+            _clockSync.addOneWaySample(grid.hostTimeMs, localRecvMs);
+            _clientSwapScheduler.updateGrid(
+              bpm: bpm.toDouble(),
+              anchorHostMs: grid.anchorHostMs,
+              swapStride: grid.swapStride,
+              epoch: grid.epoch,
+              paletteSeed: grid.paletteSeed,
+            );
+            _lastGridUpdateMs = localRecvMs;
+            // Recover the ABSOLUTE A/B phase bit every packet. byte-75 is the
+            // host's colour at its SEND instant (grid.hostTimeMs, host time), so
+            // index it by the host's OWN send index — both in host time, so the
+            // network flight can't shift the parity by a boundary (the bug that
+            // left a client stranded on the inverse colour). anchorBit is then
+            // colour-at-even-index = byte75 ^ (sendIdx.isOdd); the render tick
+            // derives every interval's colour from it purely on the swap index.
+            final sendIdx =
+                _clientSwapScheduler.currentSwapIndex(grid.hostTimeMs);
+            _gridAnchorShowingA = (_syncHostShowingA ?? true) ^ sendIdx.isOdd;
+            // Reset the forward-only high-water index only on first install /
+            // re-anchor — between epochs the render ticker advances it itself.
+            if ((grid.epoch != _gridSeedEpoch || _gridSeedIndex < 0) &&
+                _clockSync.ready) {
+              final hostNow = _clockSync.hostTime(_lastGridUpdateMs).round();
+              _gridSeedIndex = _clientSwapScheduler.currentSwapIndex(hostNow);
+              _gridSeedEpoch = grid.epoch;
+            }
+          }
+        }
       }
+
+      // Latency compensation: the host's phase describes where the show was
+      // when the packet left. By the time the client renders it, the host has
+      // already moved on by ~one-way network latency, so we advance the phase
+      // by _syncNetworkLeadMs. This lines up continuous beat-driven motion with
+      // the host in real time. (Discrete isBeat flashes remain time-of-flight
+      // bound — they can only fire when their packet arrives.)
+      final beatIntervalMs = bpm > 0 ? 60000.0 / bpm : 0.0;
+      final leadPhase = beatIntervalMs > 0 ? _syncNetworkLeadMs / beatIntervalMs : 0.0;
+      final compBeatPhase =
+          beatIntervalMs > 0 ? (beatPhase + leadPhase) % 1.0 : beatPhase.toDouble();
+      final compFlywheel =
+          beatIntervalMs > 0 ? (flywheelPhase + leadPhase) % 1.0 : flywheelPhase;
+      final compMsToNext =
+          (msToNextBeat - _syncNetworkLeadMs).clamp(0.0, 10000.0);
 
       // Store beat phase metadata for render-tick interpolation. The v2
       // flywheelPhase equals beatPhase for current hosts, but we keep the
       // separate variable so a future host can send a smoother flywheel
       // without breaking the client-side extrapolator here.
-      _syncBeatPhase = flywheelPhase;
-      _syncBeatIntervalMs = bpm > 0 ? 60000.0 / bpm : 0.0;
+      _syncBeatPhase = compFlywheel;
+      _syncBeatIntervalMs = beatIntervalMs;
       _syncBeatPhaseReceivedAtMs = DateTime.now().millisecondsSinceEpoch;
 
       // Still run auto-gain locally for display normalization.
@@ -1795,15 +2798,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         normalizedRms: localAnalyzed.normalizedRms,
         bpm: bpm.toDouble(),
         bpmConfidence: bpmConfidence.toDouble(),
-        beatPhase: beatPhase.toDouble(),
+        beatPhase: compBeatPhase,
         isBeat: isBeat,
         spectralCentroid: localAnalyzed.spectralCentroid,
         energyLevel: energyLevel.toDouble(),
         energyProfile: localAnalyzed.energyProfile,
         gainFactor: localAnalyzed.gainFactor,
         onsetBufferCount: localAnalyzed.onsetBufferCount,
-        msToNextBeat: msToNextBeat,
-        flywheelPhase: flywheelPhase,
+        msToNextBeat: compMsToNext,
+        flywheelPhase: compFlywheel,
         barIndex: barIndex,
         beatInBar: beatInBar,
         isDownbeat: isDownbeat,
@@ -1814,6 +2817,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // Legacy format: run full local analysis (backward compat)
       return _audioController.analyzer.analyze(smoothed);
     }
+  }
+
+  /// Gamut-softened palette handed to the painter/effects. Pure primaries stretch
+  /// the most across devices (see ColorSafety), so they are nudged off the gamut
+  /// edges right before rendering — never at palette storage, so the UI still
+  /// shows the user's true colors. Cached on the source list to skip the clamp on
+  /// every frame; recomputed only when the active palette changes.
+  List<Color> get _safeEffectColors {
+    final source = _activeColorsNotifier.value;
+    if (!identical(source, _effectColorsSource)) {
+      _effectColorsSource = source;
+      _effectColors = ColorSafety.toSafeGamutList(source);
+    }
+    return _effectColors;
   }
 
   /// Update [_activeColorsNotifier] when palette or custom colors change.
@@ -1921,6 +2938,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         ScreenBrightness.instance.setApplicationScreenBrightness(0.0);
       } catch (_) {}
     }
+    // An effect switch IS visual variety — reset the boredom timer so a
+    // pending force hint doesn't immediately fire a swap in the new effect.
+    if (_currentStyle != style) {
+      _audioController.analyzer
+          .notifyVisualRotation(DateTime.now().millisecondsSinceEpoch);
+    }
     _currentStyle = style;
     // Force the next ticker frame to repaint immediately — don't let the idle
     // throttle delay showing a freshly selected effect by up to 250ms.
@@ -1929,14 +2952,37 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       switch (style) {
         case EffectStyle.basic:
           final swap = SwapEffect();
-          swap.onRotation = _audioController.analyzer.notifyVisualRotation;
+          // Group clients follow the host's authoritative swap state instead of
+          // running their own local swap gauntlet — keeps the whole group on
+          // the same colour at the same time.
+          swap.followerMode = widget.role == VisualizerRole.client;
+          swap.onRotation = (nowMs) {
+            _audioController.analyzer.notifyVisualRotation(nowMs);
+            // Host: a colour flip is the highest-value sync event — flag it so
+            // the send block dispatches immediately this frame. Harmless on
+            // clients (followerMode short-circuits before any local flip).
+            _swapPendingSend = true;
+          };
           // Item A: diagnostic logging for swap trigger paths and block reasons.
           // SessionEventLogger aggregates these per 10s window inside beat_sample,
           // so this stays cheap even at >1 swap/sec.
           swap.onSwapPath    = _sessionEventLogger.logSwap;
           swap.onSwapBlocked = _sessionEventLogger.logSwapBlocked;
-          swap.onSwapPhase   = (phase, isDownbeat) =>
-              _sessionEventLogger.logSwapPhase(phase, isDownbeat: isDownbeat);
+          swap.onSwapPhase   = (phase, isDownbeat, snrBucket) =>
+              _sessionEventLogger.logSwapPhase(
+                  phase, isDownbeat: isDownbeat, snrBucket: snrBucket);
+          swap.onSwapHold    = (snrBucket) =>
+              _sessionEventLogger.logSwapHold(snrBucket: snrBucket);
+          // Pulse/colour hierarchy + grid-offset diagnostics (2026-07-02):
+          // brightness-only pulses and grid-vs-music offset samples, both
+          // aggregated per beat_sample window ('pulses' / 'goff').
+          swap.onBeatPulse   = _sessionEventLogger.logBeatPulse;
+          swap.onGridOffset  = (offsetMs) {
+            _sessionEventLogger.logGridOffset(offsetMs);
+            // Same samples close the grid-phase loop (bc_bias_enabled).
+            _audioController.analyzer.addGridOffsetSample(offsetMs);
+          };
+          swap.calibrationLatencyLeadMs = _latCalLeadMs;
           if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);
           // Remote config applies first so its se_strong_min_gap / gap_floor values
           // become the baseline; runtime multiplier then scales those values for
@@ -1970,6 +3016,32 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (mounted && !_isDisposed) setState(() => _showHint = false);
   }
 
+  /// Dismiss the first-run intro overlay and persist per-role so it does not
+  /// show again. Also retires the small gesture pill (the intro already
+  /// covered the same gestures).
+  void _dismissIntro() {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final introKey = widget.role == VisualizerRole.client
+        ? 'visualizer_intro_guest_shown'
+        : 'visualizer_intro_host_shown';
+    prefs.setBool(introKey, true);
+    prefs.setBool('visualizer_hint_shown', true);
+    _hintEverDismissed = true;
+    if (mounted && !_isDisposed) {
+      setState(() {
+        _showIntro = false;
+        _showHint = false;
+      });
+    }
+    // Start the show now that the host/solo user has confirmed. Guests never
+    // reach this branch gated (their session already started on entry).
+    if (_sessionStartHeldForIntro) {
+      _sessionStartHeldForIntro = false;
+      _startAudio();
+      if (widget.role == VisualizerRole.host) _announceLiveOnEntry();
+    }
+  }
+
   /// Triple tap → exit visualizer and permanently dismiss the hint.
   void _handleTap() {
     _tapCount++;
@@ -1983,13 +3055,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _tapCount = 0;
       if (mounted && !_isDisposed) setState(() => _tapVisualCount = 0);
     });
+    // Double-tap (in group mode) reveals the device-count / signal badge, then
+    // auto-hides after 4 s so it doesn't linger over the show.
+    if (_tapCount == 2 && widget.role != VisualizerRole.solo) {
+      _statusBadgeTimer?.cancel();
+      _statusBadgeTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && !_isDisposed) setState(() => _statusBadgeVisible = false);
+      });
+      if (mounted && !_isDisposed) setState(() => _statusBadgeVisible = true);
+    }
     if (_tapCount >= 3) {
       _tapCount = 0;
       _tapTimer?.cancel();
       _hintEverDismissed = true;
       HapticFeedback.heavyImpact();
       if (mounted && !_isDisposed) setState(() => _tapVisualCount = 0);
-      _exitVisualizer(intentional: true);
+      _exitVisualizer();
     }
   }
 
@@ -2019,17 +3100,42 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _updateActiveEffect(nextStyle);
   }
 
+  /// Host: announce the show is LIVE when entering the visualizer. Mirrors the
+  /// paused burst in [_exitVisualizer] — UDP is lossy so send a short burst.
+  /// On first launch the guests already learn phase 1 from their joinAck, so
+  /// this is idempotent; its real job is to bring guests who are sitting on the
+  /// "Paused" overlay (host went to setup, then came back) back into live.
+  Future<void> _announceLiveOnEntry() async {
+    final holding = widget.session?.holdingEffect ?? 1;
+    for (var i = 0; i < 3; i++) {
+      if (!mounted || _isDisposed) return;
+      _groupRepo.sendShowPhase(1, holding);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+  }
+
   /// Restore system UI before popping to prevent visual "jump"
-  /// Exit the visualizer.
-  ///
-  /// [intentional] — true only for explicit user-initiated exits (triple-tap,
-  /// menu "Exit" button). The beta rating sheet is shown only on intentional
-  /// exits; back-button presses and connection-loss "Leave" taps pass false
-  /// so the sheet is skipped (the user hasn't decided to end their session,
-  /// they may just be navigating to Settings or recovering from a disconnect).
-  Future<void> _exitVisualizer({bool intentional = false}) async {
+  /// Exit the visualizer. Reachable from the back button, triple-tap, menu
+  /// "Exit", silence auto-close and connection-loss "Leave"; [_exiting] guards
+  /// re-entrancy. The session close runs fire-and-forget so the pop is never
+  /// blocked on a Supabase upload.
+  Future<void> _exitVisualizer() async {
     if (_exiting) return;
     _exiting = true;
+    // The host leaving the visualizer returns to the group setup screen — the
+    // session STAYS ALIVE (GroupRepository keeps hosting and its heartbeat keeps
+    // guests connected). Tell guests they are PAUSED (phase 3 = "host is
+    // adjusting settings"), NOT "Show ended" and NOT a disconnect. Without this
+    // they keep rendering the last (now-frozen) sync frame as "live". The
+    // authoritative "Show ended" signal is sent once, by GroupRepository.stop(),
+    // when hosting actually ends. UDP is lossy so send a short burst.
+    if (widget.role == VisualizerRole.host) {
+      final holding = widget.session?.holdingEffect ?? 1;
+      for (var i = 0; i < 3; i++) {
+        _groupRepo.sendShowPhase(3, holding);
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+    }
     // Freeze the visualizer immediately. Without this, the render ticker keeps
     // firing while the beta rating sheet is open and the effect animates in
     // the background (deltaTimeMs-driven), which is distracting. Stopping the
@@ -2057,23 +3163,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     } catch (_) {
       // Best-effort cleanup — always navigate back
     }
-    // Close session (PostHog + Supabase) BEFORE showing the rating sheet so
-    // that app_sessions.ended_at and beta_dsp_log are written first and the
-    // rating FK reference points to a fully-closed session row.
-    await _closeSession();
+    // Close the session (PostHog + Supabase ended_at + DSP batch) FIRE-AND-
+    // FORGET. Its synchronous head computes the report and snapshots and sets
+    // _sessionClosed before the first await, so popping now cannot lose data or
+    // double-write (dispose() early-returns). Not awaiting keeps the Supabase
+    // network write off the visible exit path → smooth exit, no end-of-session
+    // freeze while a slow upload completes.
+    unawaited(_closeSession());
 
-    // Beta rating — only on intentional exits for opted-in testers
-    if (intentional && mounted && BetaTelemetryService.shouldShowRating) {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: const Color(0xFFF2EDE3),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (_) => const _BetaRatingSheet(),
-      );
-    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -2096,6 +3193,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final edgePad = MediaQuery.paddingOf(context);
     final topInset = edgePad.top; // 0 on Android, 47–59 on notch/island iPhones
     final bottomInset = edgePad.bottom; // 0 on Android, 34 on iPhones with home bar
+    // Cache dpr for the hidden-brand gate (denser displays capture the chroma
+    // delta more reliably). Read here where MediaQuery is already resolved.
+    _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
 
     // Show permission error view if needed
     if (_hasPermissionError) {
@@ -2142,7 +3242,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                         size: Size.infinite,
                         painter: VisualizerPainter(
                           settings: settings,
-                          colors: _activeColorsNotifier.value,
+                          colors: _safeEffectColors,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _frameTimeMs > 0 ? _frameTimeMs : 16.67,
@@ -2167,6 +3267,28 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                     ),
                   );
                 },
+              ),
+              // Camera-visible hidden brand (chroma flicker-fusion). Eye-invisible
+              // "CROWD" that cameras can capture on photo/video. In its own
+              // RepaintBoundary so it never invalidates the main visualizer layer;
+              // silently absent on incapable devices (_brandActive == false).
+              RepaintBoundary(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _repaintNotifier,
+                  builder: (context, _, child) {
+                    if (!_brandActive) return const SizedBox.shrink();
+                    return IgnorePointer(
+                      child: CustomPaint(
+                        size: Size.infinite,
+                        painter: BrandPainter(
+                          parity: _brandParity,
+                          amplitude: _brandAmplitude,
+                          debugVisible: _brandDebug,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
               // Triple-tap progress dots — bottom-centre, auto-dismiss after timeout
               if (_tapVisualCount > 0)
@@ -2231,8 +3353,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                   ),
                 ),
               ),
-              // Host: connected-count badge — top-left, amber when near NAN limit (≥7)
-              if (widget.role == VisualizerRole.host)
+              // Host: connected-count badge — top-left, amber when near NAN limit (≥7).
+              // Hidden until a double-tap reveals it (see _handleTap).
+              if (widget.role == VisualizerRole.host && _statusBadgeVisible)
                 Positioned(
                   top: topInset + 8,
                   left: 16,
@@ -2242,8 +3365,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                   ),
                 ),
 
-              // Client: signal quality badge — top-left (rebuilt every ticker frame)
-              if (widget.role == VisualizerRole.client && !_isConnectionLost)
+              // Client: signal quality badge — top-left (rebuilt every ticker frame).
+              // Hidden until a double-tap reveals it (see _handleTap).
+              if (widget.role == VisualizerRole.client &&
+                  !_isConnectionLost &&
+                  _statusBadgeVisible)
                 Positioned(
                   top: topInset + 8,
                   left: 16,
@@ -2256,8 +3382,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                   ),
                 ),
 
-              // Guest phase overlay: waiting (0) or ended (2)
-              if (widget.role == VisualizerRole.client)
+              // Guest phase overlay: waiting (0) or ended (2).
+              // Suppressed while the connection-lost overlay is showing so the
+              // guest only ever sees one message at a time (never "Show ended"
+              // behind "Host disconnected").
+              if (widget.role == VisualizerRole.client && !_isConnectionLost)
                 Positioned.fill(
                   child: AnimatedOpacity(
                     opacity: _guestPhase == 1 ? 0.0 : 1.0,
@@ -2298,7 +3427,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                               ),
                               const SizedBox(height: 20),
                               Text(
-                                _isHostGone ? 'Host not found' : 'Host disconnected',
+                                _isHostGone
+                                    ? AppLocalizations.of(context).visHostNotFound
+                                    : AppLocalizations.of(context).visHostDisconnected,
                                 style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 18,
@@ -2308,8 +3439,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                               const SizedBox(height: 8),
                               Text(
                                 _isHostGone
-                                    ? 'The host may have left the session.'
-                                    : 'They went offline or moved out of range.',
+                                    ? AppLocalizations.of(context).visHostMayHaveLeft
+                                    : AppLocalizations.of(context).visHostOffline,
                                 style: const TextStyle(
                                   color: Colors.white38,
                                   fontSize: 14,
@@ -2322,9 +3453,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                                   children: [
                                     TextButton(
                                       onPressed: _rejoinGroup,
-                                      child: const Text(
-                                        'Reconnect',
-                                        style: TextStyle(
+                                      child: Text(
+                                        AppLocalizations.of(context).actionReconnect,
+                                        style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
@@ -2334,9 +3465,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                                     const SizedBox(width: 12),
                                     TextButton(
                                       onPressed: _exitVisualizer,
-                                      child: const Text(
-                                        'Exit',
-                                        style: TextStyle(
+                                      child: Text(
+                                        AppLocalizations.of(context).actionExit,
+                                        style: const TextStyle(
                                           color: Colors.white38,
                                           fontSize: 14,
                                         ),
@@ -2347,9 +3478,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                               ] else ...[
                                 TextButton(
                                   onPressed: _exitVisualizer,
-                                  child: const Text(
-                                    'Exit',
-                                    style: TextStyle(
+                                  child: Text(
+                                    AppLocalizations.of(context).actionExit,
+                                    style: const TextStyle(
                                       color: Colors.white70,
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -2423,9 +3554,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                             const Icon(Icons.swipe_rounded,
                                 size: 15, color: Colors.white60),
                             const SizedBox(width: 6),
-                            const Text(
-                              'Swipe to change',
-                              style: TextStyle(
+                            Text(
+                              AppLocalizations.of(context).visSwipeToChange,
+                              style: const TextStyle(
                                 color: Colors.white60,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -2442,9 +3573,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                             const Icon(Icons.touch_app_rounded,
                                 size: 15, color: Colors.white38),
                             const SizedBox(width: 6),
-                            const Text(
-                              'Tap 3× to exit',
-                              style: TextStyle(
+                            Text(
+                              AppLocalizations.of(context).visTapToExit,
+                              style: const TextStyle(
                                 color: Colors.white38,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -2493,6 +3624,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                       packetLoss: _packetLossCount,
                     );
                   },
+                ),
+
+              // First-run onboarding overlay — topmost so it dims everything
+              // behind it. Host/solo learns swipe + exit; a joining guest only
+              // learns the exit gesture.
+              if (_showIntro)
+                Positioned.fill(
+                  child: VisualizerIntroOverlay(
+                    isHost: widget.role != VisualizerRole.client,
+                    onDismiss: _dismissIntro,
+                  ),
                 ),
 
             ],
@@ -2591,134 +3733,6 @@ class _HostCountBadge extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Beta rating sheet — post-session quality prompt for opted-in testers.
-// Shown once per session after exit, only if BetaTelemetryService.shouldShowRating.
-// ─────────────────────────────────────────────────────────────────────────────
-class _BetaRatingSheet extends StatefulWidget {
-  const _BetaRatingSheet();
-
-  @override
-  State<_BetaRatingSheet> createState() => _BetaRatingSheetState();
-}
-
-class _BetaRatingSheetState extends State<_BetaRatingSheet> {
-  int _rating = 0;
-  final _commentController = TextEditingController();
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _commentController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    if (_rating == 0) return;
-    setState(() => _sending = true);
-    await BetaTelemetryService.sendRating(
-      _rating,
-      comment: _commentController.text.trim(),
-    );
-    if (mounted) Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const accent = Color(0xFF0F7C85);
-    const titleColor = AppColors.textPrimary;
-    const subColor = Color(0xFF5E6B73);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.black26,
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'How well did the beat sync?',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: titleColor,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Helps us improve BPM detection',
-            style: TextStyle(fontSize: 12, color: subColor),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(5, (i) {
-              final star = i + 1;
-              return GestureDetector(
-                onTap: () => setState(() => _rating = star),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Icon(
-                    star <= _rating
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    size: 36,
-                    color: star <= _rating ? accent : Colors.black26,
-                  ),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _commentController,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              hintText: 'Anything else? (optional)',
-              border: OutlineInputBorder(),
-              contentPadding:
-                  EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _sending ? null : () => Navigator.pop(context),
-                  child: const Text('Skip'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: (_sending || _rating == 0) ? null : _send,
-                  child: _sending
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Send'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Client connection quality badge — 3 bars, colour-coded by recency of last packet.
 // ─────────────────────────────────────────────────────────────────────────────
 class _ClientSignalBadge extends StatelessWidget {
@@ -2788,7 +3802,7 @@ class _ClientSignalBadge extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _GuestPhaseOverlay extends StatefulWidget {
-  final int phase;           // 0=waiting, 2=ended
+  final int phase;           // 0=waiting, 2=ended, 3=paused (host adjusting)
   final String eventName;
   final int holdingEffect;   // 0=Dark, 1=Branding
   final int? scheduledStartMs;
@@ -2859,21 +3873,35 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
   @override
   Widget build(BuildContext context) {
     final isEnded   = widget.phase == 2;
-    final countdown = isEnded ? '' : _formatCountdown();
+    final isPaused  = widget.phase == 3;
+    // Countdown only makes sense before the show first starts (phase 0).
+    final countdown = (isEnded || isPaused) ? '' : _formatCountdown();
     final hasCountdown = countdown.isNotEmpty;
 
-    // Dark mode (waiting only): pure black, no content
+    // Dark mode (waiting/paused): pure black. Surface a small "Paused" hint when
+    // the host stepped away to change settings so the guest isn't left guessing.
     if (!isEnded && widget.holdingEffect == 0) {
       return Stack(
         children: [
           const ColoredBox(color: Color(0xFF060606)),
+          if (isPaused)
+            Center(
+              child: Text(
+                AppLocalizations.of(context).visPaused,
+                style: const TextStyle(
+                  color: Color(0xFF666666),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: const EdgeInsets.only(bottom: 48),
               child: TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Izhod', style: TextStyle(color: Colors.white54)),
+                child: Text(AppLocalizations.of(context).actionExit, style: const TextStyle(color: Colors.white54)),
               ),
             ),
           ),
@@ -2916,13 +3944,29 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'until show starts',
-                style: TextStyle(fontSize: 12, color: Color(0xFF777777)),
+              Text(
+                AppLocalizations.of(context).visUntilShowStarts,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF777777)),
+              ),
+            ] else if (isPaused) ...[
+              Text(
+                AppLocalizations.of(context).visPaused,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF888888),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                AppLocalizations.of(context).visHostAdjusting,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF555555)),
               ),
             ] else
               Text(
-                isEnded ? 'Show ended' : 'Starting soon',
+                isEnded
+                    ? AppLocalizations.of(context).visShowEnded
+                    : AppLocalizations.of(context).visStartingSoon,
                 style: const TextStyle(fontSize: 13, color: Color(0xFF555555)),
               ),
             const Spacer(),
@@ -2931,9 +3975,9 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                 padding: const EdgeInsets.only(bottom: 32),
                 child: TextButton(
                   onPressed: widget.onExit,
-                  child: const Text(
-                    'Exit',
-                    style: TextStyle(
+                  child: Text(
+                    AppLocalizations.of(context).actionExit,
+                    style: const TextStyle(
                       color: Color(0xFF555555),
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
@@ -2992,7 +4036,7 @@ class _AudienceOverlay extends StatelessWidget {
 
     if (t == 'raffle') {
       final winner = data['winner'] as int?;
-      final label  = data['label'] as String? ?? 'Winner';
+      final label  = data['label'] as String? ?? AppLocalizations.of(context).visRaffleWinner;
       return card(Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -3007,13 +4051,13 @@ class _AudienceOverlay extends StatelessWidget {
                   fontSize: 52, fontWeight: FontWeight.w900,
                   color: Colors.white)),
           const SizedBox(height: 4),
-          const Text('is the winner!',
-              style: TextStyle(fontSize: 13, color: Colors.white60)),
+          Text(AppLocalizations.of(context).visIsWinner,
+              style: const TextStyle(fontSize: 13, color: Colors.white60)),
           const SizedBox(height: 12),
           TextButton(
             onPressed: onDismiss,
-            child: const Text('Dismiss',
-                style: TextStyle(fontSize: 12, color: Colors.white38)),
+            child: Text(AppLocalizations.of(context).actionDismiss,
+                style: const TextStyle(fontSize: 12, color: Colors.white38)),
           ),
         ],
       ));
@@ -3039,8 +4083,8 @@ class _AudienceOverlay extends StatelessWidget {
           const SizedBox(height: 12),
           TextButton(
             onPressed: onDismiss,
-            child: const Text('Dismiss',
-                style: TextStyle(fontSize: 12, color: Colors.white38)),
+            child: Text(AppLocalizations.of(context).actionDismiss,
+                style: const TextStyle(fontSize: 12, color: Colors.white38)),
           ),
         ],
       ));
@@ -3125,8 +4169,8 @@ class _AudienceOverlay extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: GestureDetector(
                 onTap: onDismiss,
-                child: const Text('Dismiss',
-                    style: TextStyle(fontSize: 12, color: Colors.white38)),
+                child: Text(AppLocalizations.of(context).actionDismiss,
+                    style: const TextStyle(fontSize: 12, color: Colors.white38)),
               ),
             ),
         ],

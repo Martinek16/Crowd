@@ -135,7 +135,7 @@ class VisualizerMenuModal extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: () {
                         Navigator.pop(context);
-                        Navigator.push(context, appRoute(const GroupSettingsScreen(returnToVisualizer: true)));
+                        Navigator.push(context, appRouteNoAnim(const GroupSettingsScreen(returnToVisualizer: true)));
                       },
                       style: OutlinedButton.styleFrom(
                         minimumSize: Size(0, context.dp(54)),

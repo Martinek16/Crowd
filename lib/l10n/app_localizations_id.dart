@@ -1,0 +1,1652 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Indonesian (`id`).
+class AppLocalizationsId extends AppLocalizations {
+  AppLocalizationsId([String locale = 'id']) : super(locale);
+
+  @override
+  String get homeTaglinePrefix => 'Ubah ponselmu menjadi ';
+
+  @override
+  String get homeTaglineHighlight => 'pertunjukan cahaya';
+
+  @override
+  String get homeWorksOffline => 'BERFUNGSI OFFLINE';
+
+  @override
+  String get homeNoLogin => 'TANPA LOGIN';
+
+  @override
+  String get privacyPolicy => 'Kebijakan Privasi';
+
+  @override
+  String get settingsAndPrivacy => 'Opsi';
+
+  @override
+  String get joinGroupTitle => 'Gabung Grup';
+
+  @override
+  String get joinGroupSubtitle => 'Gabung ke pertunjukan teman';
+
+  @override
+  String get homeStartTitle => 'Mulai pertunjukan';
+
+  @override
+  String get homeStartSubtitle => 'Ubah musik jadi warna';
+
+  @override
+  String get usernameChooseTitle => 'Pilih nama pengguna';
+
+  @override
+  String get usernameChooseSubtitle =>
+      'Gunakan nama pengguna yang sama di perangkat mana pun untuk mengakses acaramu.';
+
+  @override
+  String get usernameErrMin => 'Minimal 3 karakter';
+
+  @override
+  String get usernameErrMax => 'Maksimal 20 karakter';
+
+  @override
+  String get usernameErrChars => 'Hanya huruf, angka, dan _';
+
+  @override
+  String get usernameErrNotFound =>
+      'Nama pengguna tidak ditemukan. Hubungi dukungan untuk mendapatkan akses.';
+
+  @override
+  String get actionContinue => 'Lanjut';
+
+  @override
+  String get betaTitle => 'Gabung Program Beta';
+
+  @override
+  String get betaBody =>
+      'Bantu kami meningkatkan Crowd dengan membagikan data perangkat dan performa secara anonim. Tanpa info pribadi — hanya statistik yang kami butuhkan untuk membuat aplikasi lebih baik bagi semua orang.';
+
+  @override
+  String get betaInfoDevice => 'Model perangkat dan versi OS';
+
+  @override
+  String get betaInfoNetwork => 'Jenis jaringan (Wi-Fi / NAN / BLE)';
+
+  @override
+  String get betaInfoPerformance =>
+      'Performa aplikasi dan kualitas sinkronisasi';
+
+  @override
+  String get betaInfoNoPersonal =>
+      'Tanpa kontak, pengidentifikasi pribadi, atau riwayat penggunaan';
+
+  @override
+  String get betaJoin => 'Gabung Beta';
+
+  @override
+  String get betaSkip => 'Nanti saja';
+
+  @override
+  String get actionCancel => 'Batal';
+
+  @override
+  String get actionApply => 'Terapkan';
+
+  @override
+  String get actionDone => 'Selesai';
+
+  @override
+  String get actionExit => 'Keluar';
+
+  @override
+  String get actionGotIt => 'Mengerti';
+
+  @override
+  String get actionTryAgain => 'Coba Lagi';
+
+  @override
+  String get actionStartShow => 'Mulai Pertunjukan Cahaya';
+
+  @override
+  String get actionReconnect => 'Sambungkan Ulang';
+
+  @override
+  String get actionConnect => 'Sambungkan';
+
+  @override
+  String get actionSkip => 'Lewati';
+
+  @override
+  String get actionSend => 'Kirim';
+
+  @override
+  String get actionGoBack => 'Kembali';
+
+  @override
+  String get actionDismiss => 'Tutup';
+
+  @override
+  String get micAccessNeeded => 'Perlu akses mikrofon';
+
+  @override
+  String get micAllow => 'Izinkan mikrofon';
+
+  @override
+  String get orgMyEvents => 'Acara Saya';
+
+  @override
+  String get orgNew => 'Baru';
+
+  @override
+  String get orgNoEventsTitle => 'Belum ada acara';
+
+  @override
+  String get orgNoEventsBody =>
+      'Buat acara pertamamu dan kendalikan pertunjukan cahayamu.';
+
+  @override
+  String get orgCreateEvent => 'Buat acara';
+
+  @override
+  String get orgNewEvent => 'Acara baru';
+
+  @override
+  String get orgRenameEvent => 'Ganti nama acara';
+
+  @override
+  String get orgEnterEventName => 'Masukkan nama acara';
+
+  @override
+  String get orgEditEvent => 'Edit acara';
+
+  @override
+  String get orgEditEventDesc => 'Ubah nama atau ikon';
+
+  @override
+  String get orgDeleteEvent => 'Hapus acara';
+
+  @override
+  String get orgDeleteEventDesc =>
+      'Menghapus acara dan semua datanya secara permanen';
+
+  @override
+  String orgDeleteConfirm(String name) {
+    return 'Hapus \"$name\"?';
+  }
+
+  @override
+  String get orgDelete => 'Hapus';
+
+  @override
+  String get orgSave => 'Simpan';
+
+  @override
+  String get orgLoadFailed => 'Gagal memuat acara.';
+
+  @override
+  String get orgCreateFailed =>
+      'Gagal membuat acara. Periksa koneksi internetmu.';
+
+  @override
+  String get orgSaveFailed => 'Gagal menyimpan perubahan. Periksa koneksimu.';
+
+  @override
+  String get orgDeleteFailed => 'Gagal menghapus acara.';
+
+  @override
+  String get orgNeverOpened => 'Belum pernah dibuka';
+
+  @override
+  String get orgToday => 'Hari ini';
+
+  @override
+  String get orgYesterday => 'Kemarin';
+
+  @override
+  String orgDaysAgo(int n) {
+    return '$n hr lalu';
+  }
+
+  @override
+  String orgWeeksAgo(int n) {
+    return '$n mgg lalu';
+  }
+
+  @override
+  String orgMonthsAgo(int n) {
+    return '$n bln lalu';
+  }
+
+  @override
+  String get commonLive => 'LIVE';
+
+  @override
+  String get commonDemo => 'DEMO';
+
+  @override
+  String get orgDashStopBeforeReset =>
+      'Hentikan acara sebelum mengatur ulang kode gabung.';
+
+  @override
+  String get orgDashResetTitle => 'Atur ulang kode gabung?';
+
+  @override
+  String get orgDashResetBody =>
+      'Ini akan membuat kode 6 karakter dan QR baru.\n\nTamu dengan kode atau QR lama tidak akan bisa bergabung lagi.';
+
+  @override
+  String get orgDashResetConfirm => 'Atur ulang kode';
+
+  @override
+  String get orgDashResetFailed =>
+      'Gagal mengatur ulang kode. Periksa koneksimu.';
+
+  @override
+  String get orgDashSaveNameFailed =>
+      'Gagal menyimpan nama. Periksa koneksimu.';
+
+  @override
+  String get orgDashMaxPinned =>
+      'Maksimal 8 preset disematkan. Lepas satu dulu.';
+
+  @override
+  String get orgDashPresetRemoved => 'Preset ini akan dihapus.';
+
+  @override
+  String get orgDashStopShowTitle => 'Hentikan show?';
+
+  @override
+  String orgDashStopShowBody(int guests) {
+    return 'Light show akan dijeda untuk $guests tamu yang terhubung. Mereka tetap terhubung.';
+  }
+
+  @override
+  String get orgDashStopShowHold => 'Tahan untuk hentikan show';
+
+  @override
+  String get orgDashKeepRunning => 'Tetap jalan';
+
+  @override
+  String get orgDashLeaveTitle => 'Tinggalkan dasbor?';
+
+  @override
+  String get orgDashLeaveBody => 'Kamu harus memulai acara dari awal lagi.';
+
+  @override
+  String get orgDashLeaveHold => 'Tahan untuk keluar';
+
+  @override
+  String get orgDashStay => 'Tetap';
+
+  @override
+  String get orgDashStopEventTitle => 'Hentikan acara?';
+
+  @override
+  String orgDashStopEventBodyActive(int guests) {
+    return 'Ini akan memutus $guests tamu seketika.';
+  }
+
+  @override
+  String get orgDashStopEventBodyIdle =>
+      'Ini akan mengakhiri acara dan menutup lobi.';
+
+  @override
+  String get orgDashStopEventHold => 'Tahan untuk hentikan acara';
+
+  @override
+  String get orgDashSettings => 'PENGATURAN';
+
+  @override
+  String get orgDashShowSettings => 'Tampilkan pengaturan';
+
+  @override
+  String get orgDashPhaseOffline => 'Luring';
+
+  @override
+  String orgDashOnline(int guests) {
+    return 'Daring · $guests';
+  }
+
+  @override
+  String get orgDashTabEvent => 'Acara';
+
+  @override
+  String get orgDashTabShow => 'Show';
+
+  @override
+  String get orgDashTabFlow => 'Alur';
+
+  @override
+  String get orgDashTabControls => 'Kontrol';
+
+  @override
+  String get orgDashTabAudience => 'Penonton';
+
+  @override
+  String get orgDashTabAccess => 'Akses';
+
+  @override
+  String get orgDashTabStatus => 'Status';
+
+  @override
+  String get orgDashSettingsTitle => 'Pengaturan';
+
+  @override
+  String get orgDashStartingScreen => 'Layar awal';
+
+  @override
+  String get orgDashEndingScreen => 'Layar akhir';
+
+  @override
+  String get orgDashIntermission => 'Jeda';
+
+  @override
+  String get orgDashStarting => 'Memulai';
+
+  @override
+  String get orgDashEndShort => 'Selesai';
+
+  @override
+  String get orgDashBlackoutActive => 'Blackout aktif — ketuk untuk pulihkan';
+
+  @override
+  String get orgDashBlackout => 'Blackout';
+
+  @override
+  String get orgDashBarPresets => 'Preset';
+
+  @override
+  String get orgDashBarInteractions => 'Interaksi';
+
+  @override
+  String get orgDashBarBeat => 'Beat';
+
+  @override
+  String get orgDashMessageFallback => 'Pesan';
+
+  @override
+  String get orgDashMicRequired => 'Izin mikrofon diperlukan';
+
+  @override
+  String orgDashWaitingToJoin(int count) {
+    return 'Menunggu bergabung ($count)';
+  }
+
+  @override
+  String get orgDashGuest => 'Tamu';
+
+  @override
+  String get orgDashDeny => 'Tolak';
+
+  @override
+  String get orgDashAllow => 'Izinkan';
+
+  @override
+  String get orgDashTabEventSub => 'Nama, ikon & info umum';
+
+  @override
+  String get orgDashTabShowSub => 'Preset efek cahaya tersimpan';
+
+  @override
+  String get orgDashTabFlowSub => 'Waktu & layar acara';
+
+  @override
+  String get orgDashTabControlsSub => 'Mode show & interaksi penonton';
+
+  @override
+  String get orgDashTabAudienceSub => 'Izin tamu & peringatan';
+
+  @override
+  String get orgDashTabAccessSub => 'Visibilitas & aturan masuk';
+
+  @override
+  String get orgDashTabStatusSub => 'Diagnostik acara langsung';
+
+  @override
+  String get orgDashSaveName => 'Simpan nama';
+
+  @override
+  String get orgDashSectionDescription => 'DESKRIPSI';
+
+  @override
+  String get orgDashDescriptionHint =>
+      'Tagline singkat yang ditampilkan ke tamu saat bergabung';
+
+  @override
+  String get orgDashSaveDescription => 'Simpan deskripsi';
+
+  @override
+  String get orgDashSectionInfo => 'INFO';
+
+  @override
+  String get orgDashCodeCopied => 'Kode disalin ke papan klip';
+
+  @override
+  String get orgDashJoinCode => 'Kode gabung';
+
+  @override
+  String get orgDashTapToCopy => 'Ketuk untuk salin';
+
+  @override
+  String get orgDashResetJoinCode => 'Atur ulang kode gabung';
+
+  @override
+  String get orgDashGeneratesNewCode => 'Membuat kode dan QR baru';
+
+  @override
+  String get orgDashSectionVisibility => 'VISIBILITAS';
+
+  @override
+  String get orgDashPublicEvent => 'Acara publik';
+
+  @override
+  String get orgDashPublicEventSub => 'Tampil di daftar acara publik';
+
+  @override
+  String get orgDashSectionEntry => 'MASUK';
+
+  @override
+  String get orgDashLockEvent => 'Kunci acara';
+
+  @override
+  String get orgDashLockEventSub => 'Wajib PIN untuk bergabung';
+
+  @override
+  String get orgDashQrOnly => 'Hanya kode QR';
+
+  @override
+  String get orgDashQrOnlySub =>
+      'Nonaktifkan gabung kode teks — wajib pindai QR';
+
+  @override
+  String get orgDashSectionRules => 'ATURAN';
+
+  @override
+  String get orgDashAllowRejoin => 'Izinkan gabung ulang';
+
+  @override
+  String get orgDashAllowRejoinSub => 'Tamu bisa bergabung lagi setelah keluar';
+
+  @override
+  String get orgDashAutoKick => 'Tendang otomatis yang diam';
+
+  @override
+  String orgDashAutoKickSub(int minutes) {
+    return 'Hapus tamu yang tidak aktif selama $minutes mnt';
+  }
+
+  @override
+  String get orgDashIdleTimeout => 'Batas waktu diam';
+
+  @override
+  String get orgDashIdleTimeoutSub =>
+      'Menit sebelum tamu yang tidak aktif dihapus';
+
+  @override
+  String get orgDashSectionJoining => 'BERGABUNG';
+
+  @override
+  String get orgDashApproveGuests => 'Setujui tamu';
+
+  @override
+  String get orgDashApproveGuestsSub =>
+      'Konfirmasi manual setiap permintaan gabung sebelum masuk';
+
+  @override
+  String get orgDashLateJoin => 'Gabung terlambat';
+
+  @override
+  String get orgDashLateJoinSub =>
+      'Izinkan tamu bergabung setelah show dimulai';
+
+  @override
+  String get orgDashSectionPermissions => 'IZIN';
+
+  @override
+  String get orgDashGuestReactions => 'Reaksi tamu';
+
+  @override
+  String get orgDashGuestReactionsSub =>
+      'Tamu bisa kirim reaksi emoji yang terlihat oleh host';
+
+  @override
+  String get orgDashGuestEffects => 'Efek tamu';
+
+  @override
+  String get orgDashGuestEffectsSub =>
+      'Tamu bisa memilih efek cahaya mereka sendiri';
+
+  @override
+  String get orgDashSectionCapacity => 'KAPASITAS';
+
+  @override
+  String get orgDashMaxGuests => 'Tamu maks.';
+
+  @override
+  String orgDashMaxGuestsRecommended(int n) {
+    return 'Disarankan untuk jaringan saat ini: $n';
+  }
+
+  @override
+  String get orgDashMaxGuestsSub => 'Batasi berapa tamu yang bisa bergabung';
+
+  @override
+  String orgDashSuggest(int n) {
+    return 'Sarankan $n';
+  }
+
+  @override
+  String get orgDashCapacityWarning => 'Peringatan kapasitas';
+
+  @override
+  String get orgDashCapacityWarningSub => 'Beri tahu saat ruangan mulai penuh';
+
+  @override
+  String get orgDashSectionSafety => 'KEAMANAN';
+
+  @override
+  String get orgDashFlashWarning => 'Peringatan kilat';
+
+  @override
+  String get orgDashFlashWarningSub =>
+      'Tampilkan pemberitahuan fotosensitivitas ke tamu saat bergabung';
+
+  @override
+  String get orgDashLive => 'Langsung';
+
+  @override
+  String get orgDashEdit => 'Edit';
+
+  @override
+  String get orgDashSectionMode => 'MODE';
+
+  @override
+  String get orgDashManualBeat => 'Beat manual';
+
+  @override
+  String get orgDashManualBeatSub => 'Ketuk layar untuk memicu beat';
+
+  @override
+  String get orgDashManualBeatTitle => 'Mode beat manual';
+
+  @override
+  String get orgDashManualBeatBody =>
+      'Dalam mode manual, ponsel berhenti mendengarkan musik. Efek hanya berubah saat kamu mengetuk tombol Beat di dasbor.\n\nGunakan ini untuk kontrol manual penuh atas light show.';
+
+  @override
+  String get orgDashEnable => 'Aktifkan';
+
+  @override
+  String get orgDashOpenBeatPad => 'Buka Beat Pad';
+
+  @override
+  String get orgDashAutomaticBeat => 'Otomatis – beat terdeteksi dari mikrofon';
+
+  @override
+  String get orgDashStrobeMode => 'Mode strobo';
+
+  @override
+  String get orgDashStrobeModeSub => 'Berkedip pada laju tetap — abaikan musik';
+
+  @override
+  String get orgDashStrobeBody =>
+      'Strobo berkedip pada laju tetap. Ini bisa memicu epilepsi fotosensitif.\n\nGunakan hanya jika tamu sudah diperingatkan.';
+
+  @override
+  String get orgDashEnableStrobe => 'Aktifkan strobo';
+
+  @override
+  String get orgDashStrobeRate => 'Laju strobo';
+
+  @override
+  String get orgDashSectionInteractions => 'INTERAKSI';
+
+  @override
+  String get orgDashSectionStart => 'MULAI';
+
+  @override
+  String get orgDashScheduledStart => 'Mulai terjadwal';
+
+  @override
+  String get orgDashStartsImmediately => 'Mulai langsung saat diketuk';
+
+  @override
+  String get orgDashStartsScheduled => 'Mulai pada waktu terjadwal';
+
+  @override
+  String get orgDashScheduled => 'Terjadwal';
+
+  @override
+  String get orgDashKeepAppOpen =>
+      'Biarkan aplikasi terbuka · Berada di lokasi';
+
+  @override
+  String get orgDashSectionScreens => 'LAYAR';
+
+  @override
+  String get orgDashStartingScreenSub => 'Ditampilkan saat show dimulai';
+
+  @override
+  String get orgDashIntermissionSub => 'Ditampilkan saat tamu menunggu';
+
+  @override
+  String get orgDashEndingScreenSub => 'Ditampilkan saat acara berakhir';
+
+  @override
+  String get orgDashChoose => 'Pilih';
+
+  @override
+  String get orgDashImageImportSoon => 'Impor gambar segera hadir';
+
+  @override
+  String get orgDashChooseImage => 'Pilih gambar';
+
+  @override
+  String get orgDashLogoHint =>
+      'Logo atau grafismu — layar bermerek yang ditampilkan ke tamu';
+
+  @override
+  String get orgDashSectionEvent => 'ACARA';
+
+  @override
+  String get orgDashPhase => 'Fase';
+
+  @override
+  String get orgDashGuests => 'Tamu';
+
+  @override
+  String get orgDashDuration => 'Durasi';
+
+  @override
+  String get orgDashEffect => 'Efek';
+
+  @override
+  String get orgDashPalette => 'Palet';
+
+  @override
+  String get orgDashSectionAudio => 'AUDIO';
+
+  @override
+  String get orgDashEnergy => 'Energi';
+
+  @override
+  String get orgDashBpmConfidence => 'Keyakinan BPM';
+
+  @override
+  String get orgDashBrightness => 'Kecerahan';
+
+  @override
+  String get orgDashIoiBuffer => 'Buffer IOI';
+
+  @override
+  String get orgDashSectionSignal => 'SIGNAL';
+
+  @override
+  String get orgDashTransport => 'Transport';
+
+  @override
+  String get orgDashNotChecked => 'Belum diperiksa';
+
+  @override
+  String get orgDashSyncAge => 'Usia sinkron';
+
+  @override
+  String get orgDashAudioLag => 'Jeda audio';
+
+  @override
+  String get orgDashLatency => 'Latensi';
+
+  @override
+  String get orgDashRunSignalCheck => 'Jalankan pemeriksaan sinyal';
+
+  @override
+  String get orgDashSectionDisplay => 'TAMPILAN';
+
+  @override
+  String get orgDashLiveStatsBar => 'Bilah statistik langsung';
+
+  @override
+  String get orgDashLiveStatsBarSub =>
+      'Tampilkan BPM, sinkron & metrik audio di atas pratinjau';
+
+  @override
+  String get orgDashSectionPresets => 'PRESET';
+
+  @override
+  String get orgDashNoPresets =>
+      'Belum ada preset — ketuk Baru untuk menyimpan tampilan saat ini.';
+
+  @override
+  String orgDashStartsIn(String time) {
+    return 'Mulai dalam $time';
+  }
+
+  @override
+  String get orgDashScheduleEvent => 'Jadwalkan acara';
+
+  @override
+  String get orgDashStartEvent => 'Mulai acara';
+
+  @override
+  String get orgDashStopEvent => 'Hentikan acara';
+
+  @override
+  String get orgDashStartShow => 'Mulai show';
+
+  @override
+  String get orgDashStopShow => 'Hentikan show';
+
+  @override
+  String get orgDashNew => 'Baru';
+
+  @override
+  String get orgDashSave => 'Simpan';
+
+  @override
+  String get orgDashTypeMessage => 'Pesan';
+
+  @override
+  String orgDashStrobeRateSub(int hz) {
+    return '$hz kilatan per detik';
+  }
+
+  @override
+  String get orgDashTypeRaffle => 'Undian';
+
+  @override
+  String get orgDashTypePoll => 'Jajak pendapat';
+
+  @override
+  String get orgDashEditInteraction => 'Edit interaksi';
+
+  @override
+  String get orgDashNewInteraction => 'Interaksi baru';
+
+  @override
+  String get orgDashName => 'Nama';
+
+  @override
+  String get orgDashRaffleName => 'Nama undian';
+
+  @override
+  String get orgDashHowManyWinners => 'Berapa pemenang';
+
+  @override
+  String get orgDashWriteMessage => 'Tulis pesanmu di sini';
+
+  @override
+  String get orgDashQuestion => 'Pertanyaan';
+
+  @override
+  String get orgDashPollQuestion => 'Pertanyaan jajak pendapat';
+
+  @override
+  String get orgDashAnswers => 'Jawaban';
+
+  @override
+  String orgDashOptionN(int n) {
+    return 'Opsi $n';
+  }
+
+  @override
+  String get orgDashAddOption => 'Tambah opsi';
+
+  @override
+  String get orgDashNoGuestsConnected => 'Tidak ada tamu terhubung';
+
+  @override
+  String get orgDashReroll => 'Undi ulang';
+
+  @override
+  String get orgDashPickWinner => 'Pilih pemenang';
+
+  @override
+  String get orgDashSendToGuests => 'Kirim ke tamu';
+
+  @override
+  String get orgDashResendPoll => 'Kirim ulang jajak pendapat';
+
+  @override
+  String get orgDashSendPoll => 'Kirim jajak pendapat';
+
+  @override
+  String get orgDashStartingSoon => 'Segera dimulai';
+
+  @override
+  String get orgDashApplyNow => 'Terapkan sekarang';
+
+  @override
+  String get orgDashTapBeat => 'KETUK BEAT';
+
+  @override
+  String get orgDashInviteGuests => 'Undang tamu';
+
+  @override
+  String get orgDashInviteGuestsBody =>
+      'Minta tamu memindai kode QR di aplikasi Crowd.';
+
+  @override
+  String get orgDashChoose2Colors => 'Pilih 2 warna';
+
+  @override
+  String get orgDashColorPickHint =>
+      'Ketuk slot, lalu pilih warna dari skala di bawah.';
+
+  @override
+  String orgDashColorN(int n) {
+    return 'Warna $n';
+  }
+
+  @override
+  String get orgDashNoNetwork =>
+      'Tidak ada jaringan tersedia – tidak bisa memulai acara';
+
+  @override
+  String orgDashReadyCapacity(int devices, String transport) {
+    return 'Siap · hingga ~$devices perangkat · $transport';
+  }
+
+  @override
+  String get orgDashEnvCheck => 'Pemeriksaan lingkungan';
+
+  @override
+  String get orgDashEnvCheckBody =>
+      'Memeriksa apakah perangkatmu siap menjadi host';
+
+  @override
+  String get orgDashCannotStart => 'Tidak bisa memulai';
+
+  @override
+  String get orgDashEffectBasic => 'Dasar';
+
+  @override
+  String get orgDashEffectPulse => 'Pulsa';
+
+  @override
+  String get orgDashEffectFlow => 'Alir';
+
+  @override
+  String get orgDashEffectFlash => 'Kilat';
+
+  @override
+  String get orgDashEditPreset => 'Edit preset';
+
+  @override
+  String get orgDashNewPreset => 'Preset baru';
+
+  @override
+  String get orgDashSaveChanges => 'Simpan perubahan';
+
+  @override
+  String get orgDashSavePreset => 'Simpan preset';
+
+  @override
+  String get orgDashBeatPad => 'Beat Pad';
+
+  @override
+  String get orgDashBeat => 'BEAT';
+
+  @override
+  String get orgDashBeatPadHint =>
+      'Ketuk untuk mengirim pulsa beat ke semua tamu';
+
+  @override
+  String get startupUpdateTitle => 'Pembaruan diperlukan';
+
+  @override
+  String get startupUpdateBody =>
+      'Harap perbarui Crowd ke versi terbaru untuk melanjutkan.';
+
+  @override
+  String get startupUpdateAction => 'Sudah diperbarui, lanjutkan';
+
+  @override
+  String get onboardingSlide1Title => 'Suara,\nterlihat.';
+
+  @override
+  String get onboardingSlide1Tagline => 'Musik, diubah menjadi cahaya.';
+
+  @override
+  String get onboardingSlide2Title => 'Merasakan\nirama.';
+
+  @override
+  String get onboardingSlide2Tagline => 'Live. Di perangkat.';
+
+  @override
+  String get onboardingSlide3Title => 'Siap.';
+
+  @override
+  String get onboardingSlide3Tagline =>
+      'Kami mendengarkan. Tidak ada yang keluar dari ponselmu.';
+
+  @override
+  String get onboardingPhotoAck =>
+      'Lampu berkedip terang. Saya tidak keberatan dengan itu.';
+
+  @override
+  String get onboardingGrantMic => 'Berikan akses mikrofon';
+
+  @override
+  String get privacyResetTitle => 'Atur ulang pembelajaran audio?';
+
+  @override
+  String get privacyResetBody =>
+      'Crowd perlahan belajar bagaimana mikrofon ponselmu mendengar musik, agar lampu makin pas dengan irama seiring pemakaian. Atur ulang jika lampu terasa meleset — ini menghapus yang dipelajari dan mulai dari awal pada sesi berikutnya.';
+
+  @override
+  String get privacyResetConfirm => 'Atur Ulang';
+
+  @override
+  String get privacyResetDone =>
+      'Pembelajaran audio diatur ulang ke pengaturan default.';
+
+  @override
+  String get privacyHardwareHeader => 'Izin & Penggunaan Perangkat Keras';
+
+  @override
+  String get privacyMicTitle => 'Mikrofon';
+
+  @override
+  String get privacyMicBody =>
+      'Menganalisis musik secara real-time untuk menggerakkan pertunjukan cahaya. Semuanya tetap di perangkatmu — audio tidak pernah direkam, disimpan, atau dikirim ke mana pun.';
+
+  @override
+  String get privacyCameraTitle => 'Kamera';
+
+  @override
+  String get privacyCameraBody =>
+      'Hanya digunakan untuk memindai kode QR saat bergabung ke grup. Tidak ada foto atau video yang disimpan atau dikirim.';
+
+  @override
+  String get privacyFlashTitle => 'Senter';
+
+  @override
+  String get privacyFlashBody =>
+      'Diaktifkan untuk efek kilatan visual saat pertunjukan berlangsung. Tidak ada data yang diakses.';
+
+  @override
+  String get privacyNearbyTitle => 'Perangkat Terdekat & Lokasi';
+
+  @override
+  String get privacyNearbyBody =>
+      'Digunakan untuk menemukan dan menyambung langsung ke ponsel terdekat dalam Mode Grup melalui Wi-Fi Aware dan Bluetooth — tanpa perlu internet atau router. Pada beberapa versi Android, izin lokasi diperlukan untuk pemindaian Bluetooth/Wi-Fi. Lokasi aslimu tidak pernah diakses atau disimpan.';
+
+  @override
+  String get privacyLocalNetTitle => 'Jaringan Lokal';
+
+  @override
+  String get privacyLocalNetBody =>
+      'Mode Grup mengirim paket sinkronisasi irama (data tempo, frekuensi) langsung antar ponsel di jaringan lokal. Tidak ada data pribadi yang disertakan. Lalu lintas tidak pernah mencapai internet.';
+
+  @override
+  String get privacyDataHeader => 'Data & Analitik';
+
+  @override
+  String get privacyStorageTitle => 'Penyimpanan Lokal';
+
+  @override
+  String get privacyStorageBody =>
+      'Hanya preferensi aplikasimu (palet, gaya efek) yang disimpan di perangkatmu. Tidak ada yang diunggah ke server.';
+
+  @override
+  String get privacyAnalyticsTitle => 'Analitik Anonim (opsional)';
+
+  @override
+  String get privacyAnalyticsBody =>
+      'Jika kamu menyetujui di bawah, laporan kerusakan dan peristiwa penggunaan anonim akan dikirim untuk membantu meningkatkan aplikasi. Tidak ada data pribadi, audio, atau pengidentifikasi perangkat yang disertakan. Diproses oleh PostHog (sesuai GDPR). Berhenti kapan saja.';
+
+  @override
+  String get privacyNoAdsTitle => 'Tanpa Iklan, Tanpa Penjualan Data';
+
+  @override
+  String get privacyNoAdsBody =>
+      'Crowd tidak berisi iklan dan tidak pernah menjual atau membagikan data ke pihak ketiga.';
+
+  @override
+  String get privacyRightsHeader => 'Hak-Hakmu';
+
+  @override
+  String get privacyChildrenTitle => 'Privasi Anak';
+
+  @override
+  String get privacyChildrenBody =>
+      'Tidak ada data pribadi yang dikumpulkan dari pengguna mana pun, sehingga aplikasi aman untuk semua usia. Kami tidak secara sengaja menargetkan anak di bawah 13 tahun.';
+
+  @override
+  String get privacyDeletionTitle => 'Penghapusan Data';
+
+  @override
+  String get privacyDeletionBody =>
+      'Menghapus aplikasi akan menghapus semua preferensi lokal. Jika kamu menyetujui analitik, kirim email kepada kami untuk meminta penghapusan catatan terkait.';
+
+  @override
+  String get privacyChoicesTitle => 'Pilihanmu';
+
+  @override
+  String get privacyChoicesPart1 =>
+      'Kamu dapat mencabut izin apa pun kapan saja di ';
+
+  @override
+  String get privacyChoicesLink => 'pengaturan perangkat';
+
+  @override
+  String get privacyChoicesPart2 =>
+      '. Aplikasi berfungsi dalam mode solo tanpa akses mikrofon.';
+
+  @override
+  String get privacyContactTitle => 'Kontak';
+
+  @override
+  String get privacyContactBody =>
+      'Ada pertanyaan tentang kebijakan ini? Gunakan tombol umpan balik di bawah atau kunjungi crowdapp.live.';
+
+  @override
+  String get privacyMoreAt => 'Selengkapnya di ';
+
+  @override
+  String get privacyHelpTitle => 'Bantu tingkatkan Crowd';
+
+  @override
+  String get privacyHelpBody =>
+      'Aktifkan untuk membantu membuat Crowd lebih baik bagi semua. Hanya membagikan laporan kerusakan dan penggunaan anonim — tidak pernah audio, nama, atau data pribadimu. Kamu yang kendali: matikan kapan saja.';
+
+  @override
+  String get privacyFeedbackButton => 'Laporkan bug atau kirim umpan balik';
+
+  @override
+  String get privacyResetAudioButton => 'Atur ulang pembelajaran audio';
+
+  @override
+  String get audioLearningTitle => 'Pembelajaran audio';
+
+  @override
+  String get audioLearningIntro =>
+      'Crowd membangun profil penyetelan kecil dan pribadi untuk ponsel ini secara khusus agar lampu mengunci ke ketukan makin presisi semakin sering kamu memakainya.';
+
+  @override
+  String get audioLearningStatusActive => 'Pembelajaran aktif';
+
+  @override
+  String get audioLearningStatusFresh => 'Belum ada penyetelan yang dipelajari';
+
+  @override
+  String audioLearningSessions(int count) {
+    return 'Disetel selama $count sesi di ponsel ini';
+  }
+
+  @override
+  String get audioLearningStatusFreshSub =>
+      'Mulai belajar dari pertunjukanmu berikutnya.';
+
+  @override
+  String get audioLearningStatSessionsLabel => 'sesi';
+
+  @override
+  String get audioLearningStatTweaksLabel => 'penyetelan';
+
+  @override
+  String get audioLearningStatLastLabel => 'terakhir disetel';
+
+  @override
+  String get audioLearningLastToday => 'hari ini';
+
+  @override
+  String get audioLearningLastYesterday => '1 h lalu';
+
+  @override
+  String audioLearningLastDaysAgo(int count) {
+    return '$count h lalu';
+  }
+
+  @override
+  String get audioLearningStatExplain =>
+      'Setiap pertunjukan menyesuaikan beberapa pengaturan audio. Lebih banyak sesi dan penyetelan berarti penguncian ketukan yang lebih presisi dan personal di ponsel ini.';
+
+  @override
+  String get audioLearningWhatTitle => 'Apa ini';
+
+  @override
+  String get audioLearningWhatBody =>
+      'Mikrofon setiap ponsel mendengar musik sedikit berbeda. Crowd mempelajari bagaimana milikmu merespons dan menyesuaikan deteksi ketukannya agar cocok — sehingga pertunjukan terasa lebih presisi khususnya di perangkatmu.';
+
+  @override
+  String get audioLearningHowTitle => 'Cara kerjanya';
+
+  @override
+  String get audioLearningHowBody =>
+      'Setelah setiap pertunjukan, Crowd meninjau seberapa baik lampu mengikuti musik dan dengan lembut menyesuaikan pengaturan audionya sendiri. Ini terjadi sepenuhnya di ponselmu — tidak ada audio yang direkam atau disimpan, dan tidak ada yang pernah diunggah.';
+
+  @override
+  String get audioLearningWhenTitle => 'Kapan menyetel ulang';
+
+  @override
+  String get audioLearningWhenBody =>
+      'Jika lampu terasa meleset dari ketukan — misalnya setelah memakai aplikasi di ruangan yang sangat berbeda atau dengan sistem suara baru — setel ulang penyetelan untuk menghapus yang telah dipelajari dan mulai dari awal.';
+
+  @override
+  String get audioLearningResetHeader => 'Setel ulang penyetelan';
+
+  @override
+  String get audioLearningResetWarn =>
+      'Ini menghapus permanen penyetelan yang dipelajari di ponsel ini. Beberapa pertunjukan berikutnya akan belajar ulang dari awal.';
+
+  @override
+  String get audioLearningResetCta => 'Setel ulang pembelajaran audio';
+
+  @override
+  String get audioLearningResetConfirm => 'Ya, setel ulang penyetelan';
+
+  @override
+  String get audioLearningCancel => 'Batal';
+
+  @override
+  String get privacyBetaHeader => 'Beta';
+
+  @override
+  String get privacyBetaTitle => 'Crowd dalam versi beta';
+
+  @override
+  String get privacyBetaBody =>
+      'Crowd masih dalam versi beta — versi awal yang masih kami kembangkan secara aktif. Beberapa efek atau koneksi Mode Grup mungkin belum bekerja sempurna, dan hal-hal bisa berubah antar pembaruan. Mengaktifkan \"Bantu tingkatkan Crowd\" membagikan laporan crash dan penggunaan anonim agar kami dapat menemukan dan memperbaiki masalah lebih cepat serta membuat aplikasi lebih baik untuk semua. Audio, nama, atau apa pun yang mengidentifikasimu tidak pernah dikumpulkan.';
+
+  @override
+  String get settingsVersionDate => 'Juni 2026';
+
+  @override
+  String get settingsSetup => 'Penyiapan';
+
+  @override
+  String get settingsColorPalette => 'Palet warna';
+
+  @override
+  String get settingsFlashNote =>
+      'Flash menggunakan senter perangkat — warna tidak diterapkan';
+
+  @override
+  String get settingsEffectStyle => 'Gaya efek';
+
+  @override
+  String get settingsStarting => 'Memulai…';
+
+  @override
+  String get settingsOnline => 'Online';
+
+  @override
+  String get settingsInviteGuests => 'Undang tamu';
+
+  @override
+  String get settingsGroupMode => 'Mode grup';
+
+  @override
+  String get settingsHostGroup => 'Buat grup';
+
+  @override
+  String get settingsJoinCode => 'Kode gabung';
+
+  @override
+  String get settingsConfigureNameGuest => 'Atur nama dan pengaturan tamu';
+
+  @override
+  String get settingsCustomColors => 'Warna kustom';
+
+  @override
+  String get settingsColor1 => 'Warna 1';
+
+  @override
+  String get settingsColor2 => 'Warna 2';
+
+  @override
+  String get settingsColorsMustDiffer => 'Pilih dua warna yang jelas berbeda';
+
+  @override
+  String get effectBasic => 'Dasar';
+
+  @override
+  String get effectPulse => 'Denyut';
+
+  @override
+  String get effectFlow => 'Aliran';
+
+  @override
+  String get effectFlash => 'Kilat';
+
+  @override
+  String get shareBody => 'Gabung pertunjukan cahaya Crowd-ku!';
+
+  @override
+  String get shareSubject => 'Pertunjukan cahaya Crowd';
+
+  @override
+  String get netWifi => 'Wi-Fi';
+
+  @override
+  String get netWifiBody =>
+      'Setiap ponsel tersinkron lewat Wi-Fi kamu, jadi seluruh pertunjukan cahaya tetap pas dengan irama. Tamu bisa bergabung dari mana saja di jaringan yang sama — tanpa internet.';
+
+  @override
+  String get netNanTitle => 'Tanpa router — sinkron langsung';
+
+  @override
+  String get netNanBody =>
+      'Tak perlu router Wi-Fi — ponsel terhubung langsung satu sama lain. Ini berfungsi di mana saja, tetapi jangkauan dan jumlah tamu lebih terbatas.';
+
+  @override
+  String get netOfflineTitle => 'Tidak ada jaringan';
+
+  @override
+  String get netOfflineBody =>
+      'Tidak ada jaringan ditemukan, jadi ponsel lain belum bisa melihat ponsel ini. Kamu tetap bisa menjalankan pertunjukan cahaya solo di perangkat ini.';
+
+  @override
+  String get netHowLabel => 'Cara kerjanya';
+
+  @override
+  String get netImproveLabel => 'Hubungkan lebih banyak';
+
+  @override
+  String get netNanImprove =>
+      'Sambungkan semua ponsel ke Wi-Fi yang sama — bahkan tanpa internet — untuk menjangkau seluruh ruangan dan menyambut lebih banyak tamu.';
+
+  @override
+  String get netOfflineImprove =>
+      'Nyalakan Wi-Fi dan gabung ke jaringan agar ponsel bisa saling menemukan. Di Android, kamu juga bisa menjadi host ponsel terdekat dengan Wi-Fi mati.';
+
+  @override
+  String get capUpTo20 => 'Hingga 20 tamu';
+
+  @override
+  String get capUpTo8 => 'Hingga 8 tamu';
+
+  @override
+  String capUpToGuests(int count) {
+    return 'Hingga $count tamu';
+  }
+
+  @override
+  String get capSoloOnly => 'Hanya solo';
+
+  @override
+  String get groupCapacity => 'Kapasitas';
+
+  @override
+  String get netConnectingBest => 'Menyambung ke jaringan terbaik…';
+
+  @override
+  String get netWifiConnected => 'Wi-Fi tersambung';
+
+  @override
+  String get netNoRouterP2p => 'Tanpa router — sinkron langsung';
+
+  @override
+  String get netNoNetworkDetected => 'Tidak ada jaringan terdeteksi';
+
+  @override
+  String get groupMaxGuests => 'Tamu maksimal';
+
+  @override
+  String groupConnected(int count) {
+    return '$count tersambung';
+  }
+
+  @override
+  String get groupLimitJoin => 'Batasi jumlah yang dapat bergabung';
+
+  @override
+  String get groupSecurity => 'Keamanan';
+
+  @override
+  String get groupPrivateEvent => 'Acara privat';
+
+  @override
+  String get groupPrivateDescOn =>
+      'Bergabung hanya melalui kode QR atau entri kode manual';
+
+  @override
+  String get groupPrivateDescOff =>
+      'Terlihat oleh semua orang di sekitar tanpa kode';
+
+  @override
+  String get groupLockPin => 'Kunci dengan PIN';
+
+  @override
+  String get groupLockPinDescOn => 'Tamu memerlukan PIN 4 digit';
+
+  @override
+  String get groupLockPinDescOff => 'Siapa pun dengan kode dapat bergabung';
+
+  @override
+  String get groupEnterPinError => 'Masukkan PIN 4 digit';
+
+  @override
+  String get groupSetup => 'Penyiapan Grup';
+
+  @override
+  String get groupEventName => 'Nama acara';
+
+  @override
+  String get groupInvite => 'Undang';
+
+  @override
+  String get groupShowQr => 'Tampilkan kode QR';
+
+  @override
+  String get groupShowQrDesc =>
+      'Ketuk untuk membuka — pindai untuk langsung bergabung';
+
+  @override
+  String get groupInviteFriends => 'Undang teman';
+
+  @override
+  String get groupInviteFriendsDesc =>
+      'Pindai untuk bergabung · ketuk untuk berbagi';
+
+  @override
+  String groupModeJoiningSsid(String ssid) {
+    return 'Bergabung ke \"$ssid\" — ketuk Gabung pada permintaan sistem';
+  }
+
+  @override
+  String get groupModeJoinTitle => 'Gabung Grup';
+
+  @override
+  String get groupModeSearchHint => 'Masukkan nama atau kode grup';
+
+  @override
+  String get groupModeNoWifiSearching =>
+      'Tanpa Wi-Fi — mencari perangkat terdekat secara langsung';
+
+  @override
+  String get groupModeLiveEvents => 'Acara live';
+
+  @override
+  String get groupModeNoMatching => 'Tidak ada grup yang cocok';
+
+  @override
+  String get groupModeNoGroups => 'Tidak ada grup ditemukan';
+
+  @override
+  String get groupModeTryDifferent => 'Coba nama lain atau masukkan kode';
+
+  @override
+  String get groupModePullRefresh =>
+      'Tarik ke bawah untuk menyegarkan atau masukkan kode di atas';
+
+  @override
+  String get groupModeHideSearch => 'Sembunyikan pencarian';
+
+  @override
+  String get groupModeSearchScan => 'Cari atau pindai kode';
+
+  @override
+  String get qrScanTitle => 'Pindai Kode QR';
+
+  @override
+  String get qrScanHint => 'Arahkan ke kode QR grup';
+
+  @override
+  String get qrScanChecking => 'Memeriksa…';
+
+  @override
+  String get qrScanNotFound =>
+      'Grup ini tidak aktif — periksa kode atau coba lagi';
+
+  @override
+  String get qrScanTryAnyway => 'Tetap coba';
+
+  @override
+  String get invalidQrTitle => 'Kode QR tidak valid';
+
+  @override
+  String get invalidQrBody =>
+      'Kode ini tidak termasuk dalam acara Crowd.\nPindai kode QR yang disediakan di acara.';
+
+  @override
+  String get groupCardRecent => 'TERBARU';
+
+  @override
+  String get groupCardPrivate => 'PRIBADI';
+
+  @override
+  String get eventNoNetworkBody =>
+      'Tanpa jaringan — sambungkan ke Wi-Fi yang sama dengan host, atau jaga ponsel tetap berdekatan untuk mode offline';
+
+  @override
+  String get eventErrWrongPin => 'PIN salah — coba lagi';
+
+  @override
+  String get eventErrNotFound => 'Grup tidak ditemukan — periksa kodenya';
+
+  @override
+  String get eventErrFull => 'Grup ini penuh';
+
+  @override
+  String get eventErrLateJoin =>
+      'Pertunjukan sudah dimulai — bergabung terlambat dinonaktifkan';
+
+  @override
+  String get eventErrQrOnly => 'Kode QR diperlukan — pindai kode di lokasi';
+
+  @override
+  String get eventErrRejected =>
+      'Tidak dapat bergabung — ketuk Sambungkan untuk mencoba lagi';
+
+  @override
+  String get eventHostNotRespondingNearby =>
+      'Host tidak merespons — dekatkan ke perangkat host';
+
+  @override
+  String get eventHostNotRespondingWifi =>
+      'Host tidak merespons — pastikan kedua ponsel berada di Wi-Fi yang sama, atau jaga tetap berdekatan untuk mode offline';
+
+  @override
+  String get eventFlashWarning =>
+      'Pertunjukan ini mungkin berisi lampu berkedip. Tidak cocok untuk epilepsi fotosensitif.';
+
+  @override
+  String get eventJoiningByCode => 'Bergabung dengan kode';
+
+  @override
+  String get eventPinRequired => 'PIN diperlukan';
+
+  @override
+  String get eventEnterPin => 'Masukkan PIN 4 digit';
+
+  @override
+  String get eventOrganizedBadge => 'ACARA TERORGANISIR';
+
+  @override
+  String eventMembersListening(String count) {
+    return '$count mendengarkan';
+  }
+
+  @override
+  String get eventDetailConnection => 'Koneksi';
+
+  @override
+  String get eventDetailGuests => 'Tamu';
+
+  @override
+  String get eventDetailAccess => 'Akses';
+
+  @override
+  String get eventConnManualCode => 'Kode manual';
+
+  @override
+  String get eventConnUnknown => 'Tidak diketahui';
+
+  @override
+  String get eventConnNearbyShort => 'Terdekat';
+
+  @override
+  String get eventConnLimitedShort => 'Terbatas';
+
+  @override
+  String get eventConnTypeOnJoin => 'Jenis koneksi ditentukan saat bergabung';
+
+  @override
+  String get eventConnTriesWifi =>
+      'Aplikasi mencoba Wi-Fi dulu, lalu perangkat terdekat';
+
+  @override
+  String get eventConnUseJoinScreen =>
+      'Gunakan layar Gabung untuk menemukan ruang secara otomatis demi koneksi yang lebih mulus';
+
+  @override
+  String get eventConnNearby => 'Terdekat (Wi-Fi Aware)';
+
+  @override
+  String get eventConnLimitedCapacity => 'Kapasitas terbatas';
+
+  @override
+  String get eventConnDirectDevice => 'Langsung antar perangkat · tanpa router';
+
+  @override
+  String get eventConnRange30 => 'Jangkauan hingga ~30 m · sama seperti Wi-Fi';
+
+  @override
+  String get eventConnBestGroups30 => 'Terbaik untuk grup hingga ~30 perangkat';
+
+  @override
+  String get eventConnJoinSameWifi =>
+      'Gabung ke jaringan Wi-Fi yang sama untuk hingga ~100 tamu';
+
+  @override
+  String get eventConnKeepForeground =>
+      'Tetap buka aplikasi di latar depan selama pertunjukan';
+
+  @override
+  String get eventConnWifiNetwork => 'Jaringan Wi-Fi';
+
+  @override
+  String get eventConnOptimal => 'Optimal';
+
+  @override
+  String get eventConnSameLocalNet => 'Jaringan lokal yang sama dengan host';
+
+  @override
+  String get eventConnSupports100 => 'Mendukung hingga ~100 tamu';
+
+  @override
+  String get eventConnBestSync => 'Kualitas sinkronisasi dan jangkauan terbaik';
+
+  @override
+  String get eventConnCurrent => 'Saat ini';
+
+  @override
+  String get eventConnBestType =>
+      'Kamu menggunakan jenis koneksi terbaik. Tetap buka aplikasi di latar depan selama pertunjukan.';
+
+  @override
+  String get eventConnHowToImprove => 'Cara meningkatkan';
+
+  @override
+  String get visSessionAutoClose =>
+      'Sesi akan ditutup otomatis dalam 5 menit (batas 4 jam).';
+
+  @override
+  String get visHostNotFound => 'Host tidak ditemukan';
+
+  @override
+  String get visHostDisconnected => 'Host terputus';
+
+  @override
+  String get visSwipeToChange => 'Geser untuk mengubah';
+
+  @override
+  String get visTapToExit => 'Ketuk 3× untuk keluar';
+
+  @override
+  String get visBeatSyncQuestion => 'Seberapa baik sinkronisasi iramanya?';
+
+  @override
+  String get visBeatSyncHelp => 'Membantu kami meningkatkan deteksi BPM';
+
+  @override
+  String get visFeedbackHint => 'Ada hal lain? (opsional)';
+
+  @override
+  String get visPaused => 'Dijeda';
+
+  @override
+  String get visUntilShowStarts => 'hingga pertunjukan dimulai';
+
+  @override
+  String get visHostAdjusting => 'Host sedang menyesuaikan pengaturan';
+
+  @override
+  String get visShowEnded => 'Pertunjukan berakhir';
+
+  @override
+  String get visStartingSoon => 'Segera dimulai';
+
+  @override
+  String get visHostMayHaveLeft => 'Host mungkin telah meninggalkan sesi.';
+
+  @override
+  String get visHostOffline => 'Mereka offline atau di luar jangkauan.';
+
+  @override
+  String get visRaffleWinner => 'Pemenang';
+
+  @override
+  String get visIsWinner => 'adalah pemenangnya!';
+
+  @override
+  String get betaConfirmEnableTitle => 'Bantu tingkatkan Crowd?';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Ponselmu akan mengirim info anonim saat ada masalah dan fitur mana yang kamu pakai — agar kami bisa memperbaiki masalah dan membuat lampu mengikuti musik lebih baik. Kami tidak pernah mendengar audiomu dan tidak tahu siapa kamu.';
+
+  @override
+  String get betaConfirmDisableTitle => 'Berhenti berbagi?';
+
+  @override
+  String get betaConfirmDisableBody =>
+      'Ponselmu tidak akan mengirim apa pun lagi. Itu tidak masalah — kamu bisa mengaktifkannya lagi kapan saja.';
+
+  @override
+  String get betaConfirmEnableCta => 'Ya, bantu';
+
+  @override
+  String get betaConfirmDisableCta => 'Matikan';
+
+  @override
+  String get betaPointHelp =>
+      'Kamu menguji versi awal — dan membantu membentuknya';
+
+  @override
+  String get betaPointData =>
+      'Hanya membagikan laporan kerusakan dan penggunaan anonim';
+
+  @override
+  String get betaPointPrivate =>
+      'Tidak pernah audio, nama, atau data pribadimu';
+
+  @override
+  String get audioLearningStatMatchLabel => 'kecocokan';
+
+  @override
+  String get netWifiImprove =>
+      'Jaga semua ponsel di Wi-Fi yang sama dan dekat router — begitulah paling banyak tamu tetap tersinkron sempurna.';
+
+  @override
+  String get netKeepStrongLabel => 'Jaga tetap kuat';
+
+  @override
+  String get introHostTitle => 'Kamu tuan rumah';
+
+  @override
+  String get introGuestTitle => 'Kamu bergabung';
+
+  @override
+  String get introSwipeEffect => 'Geser kiri atau kanan untuk ganti efek';
+
+  @override
+  String get introTapExit => 'Ketuk layar 3 kali untuk keluar';
+
+  @override
+  String get introTapToStart => 'Ketuk di mana saja untuk mulai';
+}

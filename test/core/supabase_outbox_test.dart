@@ -1,0 +1,144 @@
+import 'dart:io';
+
+import 'package:crowd/core/supabase_outbox.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tmp;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    tmp = await Directory.systemTemp.createTemp('outbox_test_');
+    SupabaseOutbox.debugDirOverride = tmp;
+  });
+
+  tearDown(() async {
+    SupabaseOutbox.debugDirOverride = null;
+    if (await tmp.exists()) await tmp.delete(recursive: true);
+  });
+
+  // A predicate matching the real classifier closely enough for these tests:
+  // a thrown _Net is "still offline", anything else is permanent.
+  bool isNet(Object e) => e is _Net;
+
+  group('PendingWrite serialization', () {
+    test('update round-trips all targeting fields', () {
+      const w = PendingWrite(
+        table: 'app_sessions',
+        mode: WriteMode.update,
+        payload: {'duration_s': 42, 'nested': [1, 2, 3]},
+        eqColumn: 'session_id',
+        eqValue: 'abc',
+        dedupKey: 'app_sessions_update_abc',
+      );
+      final back = PendingWrite.fromJson(w.toJson());
+      expect(back.table, 'app_sessions');
+      expect(back.mode, WriteMode.update);
+      expect(back.eqColumn, 'session_id');
+      expect(back.eqValue, 'abc');
+      expect(back.dedupKey, 'app_sessions_update_abc');
+      expect(back.payload['duration_s'], 42);
+      expect(back.payload['nested'], [1, 2, 3]);
+    });
+  });
+
+  group('flush ordering (FK chain)', () {
+    test('replays oldest-first: parent insert before child upsert', () async {
+      await SupabaseOutbox.enqueue(const PendingWrite(
+        table: 'app_sessions',
+        mode: WriteMode.insert,
+        payload: {'session_id': 's1'},
+        dedupKey: 'app_sessions_insert_s1',
+      ));
+      await SupabaseOutbox.enqueue(const PendingWrite(
+        table: 'beta_dsp_log',
+        mode: WriteMode.upsert,
+        payload: {'session_id': 's1'},
+        onConflict: 'session_id',
+        dedupKey: 'beta_dsp_log_s1',
+      ));
+
+      final order = <String>[];
+      await SupabaseOutbox.flush((w) async => order.add(w.table), isNet);
+
+      expect(order, ['app_sessions', 'beta_dsp_log']);
+      expect(await SupabaseOutbox.hasPending(), isFalse);
+    });
+  });
+
+  group('flush error handling', () {
+    test('stops on network error and preserves the rest in order', () async {
+      await SupabaseOutbox.enqueue(const PendingWrite(
+          table: 'app_sessions', mode: WriteMode.insert, payload: {'i': 0}));
+      await SupabaseOutbox.enqueue(const PendingWrite(
+          table: 'beta_dsp_log', mode: WriteMode.upsert, payload: {'i': 1}));
+      await SupabaseOutbox.enqueue(const PendingWrite(
+          table: 'beta_beat_events', mode: WriteMode.upsert, payload: {'i': 2}));
+
+      // Go offline right after the first write.
+      var calls = 0;
+      await SupabaseOutbox.flush((w) async {
+        calls++;
+        if (calls == 2) throw _Net();
+      }, isNet);
+
+      // First sent+deleted; the failing one and everything after it remain.
+      expect(calls, 2);
+      expect(await SupabaseOutbox.hasPending(), isTrue);
+
+      // Reconnect: the remaining two replay in original order.
+      final order = <int>[];
+      await SupabaseOutbox.flush((w) async => order.add(w.payload['i'] as int), isNet);
+      expect(order, [1, 2]);
+      expect(await SupabaseOutbox.hasPending(), isFalse);
+    });
+
+    test('drops a permanently-failing write so it cannot wedge the queue',
+        () async {
+      await SupabaseOutbox.enqueue(const PendingWrite(
+          table: 'beta_dsp_log', mode: WriteMode.upsert, payload: {'i': 0}));
+      await SupabaseOutbox.enqueue(const PendingWrite(
+          table: 'beta_beat_events', mode: WriteMode.upsert, payload: {'i': 1}));
+
+      final sent = <int>[];
+      await SupabaseOutbox.flush((w) async {
+        final i = w.payload['i'] as int;
+        if (i == 0) throw StateError('schema drift'); // permanent
+        sent.add(i);
+      }, isNet);
+
+      // The bad one was dropped, the good one went through.
+      expect(sent, [1]);
+      expect(await SupabaseOutbox.hasPending(), isFalse);
+    });
+  });
+
+  group('dedup', () {
+    test('same dedupKey keeps only the latest queued write', () async {
+      await SupabaseOutbox.enqueue(const PendingWrite(
+        table: 'beta_dsp_log',
+        mode: WriteMode.upsert,
+        payload: {'v': 1},
+        onConflict: 'session_id',
+        dedupKey: 'beta_dsp_log_s1',
+      ));
+      await SupabaseOutbox.enqueue(const PendingWrite(
+        table: 'beta_dsp_log',
+        mode: WriteMode.upsert,
+        payload: {'v': 2},
+        onConflict: 'session_id',
+        dedupKey: 'beta_dsp_log_s1',
+      ));
+
+      final values = <int>[];
+      await SupabaseOutbox.flush((w) async => values.add(w.payload['v'] as int), isNet);
+
+      expect(values, [2]); // one file, latest payload
+    });
+  });
+}
+
+class _Net implements Exception {}

@@ -62,33 +62,51 @@ void main() {
   });
 
   group('BPM detection — 120 BPM (500ms intervals)', () {
-    test('detects approximate BPM after enough onsets', () {
+    test('locks tightly to 120 BPM on a clean click track', () {
       feedOnsets(20, 500); // 120 BPM
-      // Allow some tolerance — IOI histogram bin width is 5ms
-      expect(detector.bpm, inInclusiveRange(100.0, 140.0));
+      // 5ms IOI bin ≈ ±0.6 BPM quantisation at 120; smoothing adds a little.
+      // A ±4 window still proves it found the *right* tempo, not just "a tempo".
+      expect(detector.bpm, closeTo(120.0, 4.0),
+          reason: 'clean 500ms onsets must resolve to ~120 BPM, got ${detector.bpm}');
     });
 
-    test('bpmConfidence > 0 after stable onsets', () {
+    test('bpmConfidence is meaningfully high after stable onsets', () {
       feedOnsets(20, 500);
-      expect(detector.bpmConfidence, greaterThan(0.0));
+      // A clean, unambiguous click track should produce strong confidence,
+      // not merely > 0 (which a single noisy lock would also satisfy).
+      expect(detector.bpmConfidence, greaterThan(0.4));
     });
   });
 
   group('BPM detection — 60 BPM (1000ms intervals)', () {
-    test('detects approx 60 BPM', () {
+    test('locks to 60 BPM, resisting the 120 BPM harmonic', () {
       feedOnsets(16, 1000, startMs: 0);
-      // BPM should be in valid range
-      expect(detector.bpm, inInclusiveRange(55.0, 75.0));
+      // The half-interval (500ms→120 BPM) harmonic votes against the 60 BPM
+      // fundamental; the sub-tempo penalty must keep the fundamental winning.
+      expect(detector.bpm, closeTo(60.0, 4.0),
+          reason: 'must lock the 60 BPM fundamental, got ${detector.bpm}');
+    });
+  });
+
+  group('BPM detection — 90 BPM (667ms intervals)', () {
+    test('locks to 90 BPM (dance-prior zone)', () {
+      feedOnsets(20, 667, startMs: 0); // ~90 BPM
+      expect(detector.bpm, closeTo(90.0, 4.0),
+          reason: 'clean 667ms onsets must resolve to ~90 BPM, got ${detector.bpm}');
     });
   });
 
   group('BPM detection — fast tempo (333ms intervals)', () {
-    // IOI histogram with harmonic weighting may lock to the fundamental (180 BPM)
-    // or a harmonic (90 BPM). Both are musically valid — the app renders correctly
-    // at either tempo. We verify BPM is non-zero and confidence > 0.
-    test('detects a valid BPM with confidence', () {
+    // 333ms = 180 BPM fundamental; the double-interval harmonic is 90 BPM.
+    // Either is musically valid, but the detector must lock to ONE of those two
+    // octaves — not to an unrelated tempo. This catches a histogram-peak bug
+    // that would otherwise hide behind a 60–200 "any value" assertion.
+    test('locks to the 180 BPM fundamental or its 90 BPM octave', () {
       feedOnsets(20, 333, startMs: 0);
-      expect(detector.bpm, inInclusiveRange(60.0, 200.0));
+      final lockedTo180 = (detector.bpm - 180.0).abs() <= 8.0;
+      final lockedTo90 = (detector.bpm - 90.0).abs() <= 5.0;
+      expect(lockedTo180 || lockedTo90, isTrue,
+          reason: 'expected ~180 or ~90 BPM, got ${detector.bpm}');
       expect(detector.bpmConfidence, greaterThan(0.0));
     });
   });
@@ -168,9 +186,14 @@ void main() {
 
       // Switch to 90 BPM (667ms) — big change, needs high-confidence snap
       feedOnsets(20, 667, startMs: 15000);
-      // BPM should have moved away from 120 toward new tempo
-      // Allow wide range since smoothing applies
-      expect(detector.bpm, greaterThan(0.0));
+      // A `bpm > 0` assertion would pass even if the detector never adapted.
+      // The tempo must move *meaningfully* off the old 120 toward the new 90 —
+      // closer to 90 than to 120 proves the snap/smoothing actually tracked it.
+      final distTo90 = (detector.bpm - 90.0).abs();
+      final distTo120 = (detector.bpm - 120.0).abs();
+      expect(distTo90, lessThan(distTo120),
+          reason: 'after switching to 90 BPM the lock must favour 90 over the '
+              'stale 120, got ${detector.bpm}');
     });
   });
 }

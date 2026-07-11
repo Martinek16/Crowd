@@ -60,6 +60,10 @@ class AudioFeatures {
   /// flux for onset detection: bass/kick weighted 4× higher than hi-hat.
   final double? nativeOsf;
 
+  /// Unclamped bass band (60–250 Hz) — telemetry only. bands[1] clamps to 1.0
+  /// and saturates at loud venues; this keeps the true dynamic range.
+  final double? nativeBassRaw;
+
   const AudioFeatures({
     required this.env,
     required this.onset,
@@ -74,6 +78,7 @@ class AudioFeatures {
     this.nativeBeatPhase,
     this.nativeIsBeat,
     this.nativeOsf,
+    this.nativeBassRaw,
   });
 
   factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
@@ -91,6 +96,7 @@ class AudioFeatures {
       nativeBeatPhase: (map['nativeBeatPhase'] as num?)?.toDouble(),
       nativeIsBeat: map['nativeIsBeat'] as bool?,
       nativeOsf: (map['nativeOsf'] as num?)?.toDouble(),
+      nativeBassRaw: (map['bassRaw'] as num?)?.toDouble(),
     );
   }
 

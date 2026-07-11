@@ -127,4 +127,36 @@ void main() {
     // noise-only stream cannot trivially reach locked.
     expect(clock.confidence, isNot(BeatConfidence.locked));
   });
+
+  test('a clean, confirmed 120 BPM stream promotes all the way to locked', () {
+    // Positive counterpart to the false-lock guard above: when every predicted
+    // beat is genuinely confirmed (native beat + strong onset + high IOI conf),
+    // the clock MUST climb searching → drifting → locked. A regression that
+    // stalled promotion would leave visuals permanently dim, so this proves the
+    // happy path actually reaches the tightest filtering state.
+    final clock = BeatClock();
+    const dt = 33.0;
+    const beatIntervalMs = 500.0; // 120 BPM
+    var now = 0.0;
+    var nextBeatAt = 0.0;
+
+    for (var i = 0; i < 240; i++) {
+      final isBeatFrame = now >= nextBeatAt;
+      if (isBeatFrame) nextBeatAt += beatIntervalMs;
+      clock.update(
+        dtMs: dt,
+        onsetStrength: isBeatFrame ? 0.95 : 0.05,
+        nativePhaseHint: isBeatFrame ? 0.0 : null,
+        nativeIsBeat: isBeatFrame,
+        ioiBpm: 120,
+        ioisConf: 0.85,
+        nowMs: now.round(),
+        softPassage: false,
+      );
+      now += dt;
+    }
+
+    expect(clock.confidence, BeatConfidence.locked,
+        reason: 'a perfectly confirmed click track must reach the locked state');
+  });
 }

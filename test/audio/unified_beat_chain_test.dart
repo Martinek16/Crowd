@@ -1,0 +1,520 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/audio/unified_beat_chain.dart';
+
+void main() {
+  group('beatWindowMs', () {
+    test('is wide while not locked', () {
+      final w = beatWindowMs(
+          locked: false, msSinceLock: 0, beatIntervalMs: 500);
+      expect(w, closeTo(500 * 0.18, 1e-9));
+    });
+
+    test('narrows from wide to narrow as the lock settles', () {
+      final atLock = beatWindowMs(
+          locked: true, msSinceLock: 0, beatIntervalMs: 500);
+      final mid = beatWindowMs(
+          locked: true, msSinceLock: 2000, beatIntervalMs: 500);
+      final settled = beatWindowMs(
+          locked: true, msSinceLock: 4000, beatIntervalMs: 500);
+      expect(atLock, closeTo(500 * 0.18, 1e-9));
+      expect(settled, closeTo(500 * 0.06, 1e-9));
+      expect(mid, lessThan(atLock));
+      expect(mid, greaterThan(settled));
+    });
+
+    test('clamps past settleMs to the narrow window', () {
+      final w = beatWindowMs(
+          locked: true, msSinceLock: 999999, beatIntervalMs: 500);
+      expect(w, closeTo(500 * 0.06, 1e-9));
+    });
+  });
+
+  group('confidenceTier', () {
+    test('reset on silence', () {
+      expect(
+        confidenceTier(
+            clarity: 0.9, gridTrust: 0.9, bpmConf: 0.9, isSilent: true),
+        BeatChainDecision.reset,
+      );
+    });
+
+    test('reset on unknown tempo', () {
+      expect(
+        confidenceTier(
+            clarity: 0.9, gridTrust: 0.9, bpmConf: 0.05, isSilent: false),
+        BeatChainDecision.reset,
+      );
+    });
+
+    test('fire on strong clarity', () {
+      expect(
+        confidenceTier(
+            clarity: 0.6, gridTrust: 0.0, bpmConf: 0.8, isSilent: false),
+        BeatChainDecision.fire,
+      );
+    });
+
+    test('fire on strong grid trust even with weak live clarity', () {
+      expect(
+        confidenceTier(
+            clarity: 0.1, gridTrust: 0.7, bpmConf: 0.8, isSilent: false),
+        BeatChainDecision.fire,
+      );
+    });
+
+    test('coast in the uncertain middle band', () {
+      expect(
+        confidenceTier(
+            clarity: 0.3, gridTrust: 0.3, bpmConf: 0.8, isSilent: false),
+        BeatChainDecision.coast,
+      );
+    });
+  });
+
+  group('beatDue', () {
+    test('not due before the window opens', () {
+      expect(beatDue(nowMs: 400, nextMs: 500, toleranceMs: 30), isFalse);
+    });
+    test('due inside the early tolerance', () {
+      expect(beatDue(nowMs: 475, nextMs: 500, toleranceMs: 30), isTrue);
+    });
+    test('due at/after the scheduled time', () {
+      expect(beatDue(nowMs: 510, nextMs: 500, toleranceMs: 0), isTrue);
+    });
+  });
+
+  group('advanceSchedule', () {
+    test('steps to the next future beat', () {
+      expect(
+        advanceSchedule(
+            nowMs: 510, nextMs: 500, stepMs: 500, maxCoastSteps: 8),
+        closeTo(1000, 1e-9),
+      );
+    });
+
+    test('skips multiple missed beats', () {
+      expect(
+        advanceSchedule(
+            nowMs: 1600, nextMs: 500, stepMs: 500, maxCoastSteps: 8),
+        closeTo(2000, 1e-9),
+      );
+    });
+
+    test('resyncs one step ahead when far behind', () {
+      // 10 beats behind with maxCoastSteps 8 → resync, do not loop to catch up.
+      final next = advanceSchedule(
+          nowMs: 5500, nextMs: 0, stepMs: 500, maxCoastSteps: 8);
+      expect(next, closeTo(6000, 1e-9));
+    });
+
+    test('non-positive step yields a nudge', () {
+      expect(
+        advanceSchedule(nowMs: 100, nextMs: 0, stepMs: 0, maxCoastSteps: 8),
+        closeTo(101, 1e-9),
+      );
+    });
+  });
+
+  group('UnifiedBeatChain.step', () {
+    test('resets and clears schedule when silent', () {
+      final c = UnifiedBeatChain();
+      final r = c.step(
+        nowMs: 1000,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 100,
+        locked: true,
+        clarity: 0.0,
+        gridTrust: 0.0,
+        isSilent: true,
+      );
+      expect(r.decision, BeatChainDecision.reset);
+      expect(c.nextBeatMs, 0);
+    });
+
+    test('coasts before the beat is due, fires when due with confidence', () {
+      final c = UnifiedBeatChain();
+      // First frame seeds the schedule 200ms out → coast.
+      final r1 = c.step(
+        nowMs: 1000,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 200,
+        locked: true,
+        clarity: 0.7,
+        gridTrust: 0.7,
+        isSilent: false,
+      );
+      expect(r1.decision, BeatChainDecision.coast);
+      expect(c.nextBeatMs, closeTo(1200, 1e-9));
+
+      // Frame at the scheduled beat → fire.
+      final r2 = c.step(
+        nowMs: 1200,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 0,
+        locked: true,
+        clarity: 0.7,
+        gridTrust: 0.7,
+        isSilent: false,
+      );
+      expect(r2.decision, BeatChainDecision.fire);
+    });
+
+    test('fires on-grid at a due beat while locked even when evidence is weak',
+        () {
+      final c = UnifiedBeatChain();
+      c.step(
+        nowMs: 1000,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 200,
+        locked: true,
+        clarity: 0.3, // middle band → coast tier
+        gridTrust: 0.3,
+        isSilent: false,
+      );
+      final due = c.step(
+        nowMs: 1200,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 0,
+        locked: true,
+        clarity: 0.3,
+        gridTrust: 0.3,
+        isSilent: false,
+      );
+      // Locked grid is authoritative: fire on the due beat, tagged forced
+      // because the live tier was only COAST (weak evidence, on-grid swap).
+      expect(due.decision, BeatChainDecision.fire);
+      expect(due.forced, isTrue);
+    });
+
+    test('never freezes: schedule advances even while coasting weakly', () {
+      final c = UnifiedBeatChain();
+      c.step(
+        nowMs: 1000,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 200,
+        locked: true,
+        clarity: 0.3,
+        gridTrust: 0.3,
+        isSilent: false,
+      );
+      final before = c.nextBeatMs; // 1200
+      c.step(
+        nowMs: 1200,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 0,
+        locked: true,
+        clarity: 0.3,
+        gridTrust: 0.3,
+        isSilent: false,
+      );
+      expect(c.nextBeatMs, greaterThan(before)); // advanced to ~1700
+    });
+
+    test('steady 120 BPM with strong evidence fires about once per beat', () {
+      final c = UnifiedBeatChain();
+      const bpm = 120.0;
+      const beatMs = 500.0;
+      const frameMs = 1000.0 / 60.0; // ~60 fps
+      var now = 0.0;
+      var fires = 0;
+      var lastFire = -1.0;
+      var minGap = double.infinity;
+      // True phase: a beat at every multiple of beatMs.
+      for (int i = 0; i < 60 * 6; i++) {
+        // 6 seconds
+        final sinceBeat = now % beatMs;
+        final msToNext = sinceBeat == 0 ? 0.0 : beatMs - sinceBeat;
+        final r = c.step(
+          nowMs: now,
+          bpm: bpm,
+          bpmConf: 0.85,
+          msToNextBeat: msToNext,
+          locked: true,
+          clarity: 0.7,
+          gridTrust: 0.7,
+          isSilent: false,
+        );
+        if (r.decision == BeatChainDecision.fire) {
+          fires++;
+          if (lastFire >= 0) minGap = (now - lastFire) < minGap ? now - lastFire : minGap;
+          lastFire = now;
+        }
+        now += frameMs;
+      }
+      // ~12 beats in 6 s. Allow a small tolerance for window edges.
+      expect(fires, inInclusiveRange(10, 13));
+      // No double-fire faster than the anti-strobe floor.
+      expect(minGap, greaterThanOrEqualTo(250));
+    });
+
+    test('while locked, fires on every due beat; weak evidence is tagged forced',
+        () {
+      final c = UnifiedBeatChain();
+      const bpm = 120.0; // 500 ms / beat
+      // Seed + one confident fire so _lastFireMs is set.
+      c.step(
+        nowMs: 1000, bpm: bpm, bpmConf: 0.8, msToNextBeat: 200,
+        locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+      );
+      final firstFire = c.step(
+        nowMs: 1200, bpm: bpm, bpmConf: 0.8, msToNextBeat: 0,
+        locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+      );
+      expect(firstFire.decision, BeatChainDecision.fire);
+      expect(firstFire.forced, isFalse); // strong evidence → confident fire
+
+      // Weak evidence at each subsequent due beat: still fires on the trusted
+      // grid (no mid-song hold), now tagged forced (weak-on-grid).
+      BeatChainResult r = firstFire;
+      final fires = <double>[];
+      for (final now in [1700.0, 2200.0, 2700.0, 3200.0]) {
+        r = c.step(
+          nowMs: now, bpm: bpm, bpmConf: 0.8, msToNextBeat: 0,
+          locked: true, clarity: 0.3, gridTrust: 0.3, isSilent: false,
+        );
+        if (r.decision == BeatChainDecision.fire) fires.add(now);
+      }
+      expect(fires, [1700.0, 2200.0, 2700.0, 3200.0]);
+      expect(r.forced, isTrue);
+    });
+
+    test('fireLeadMs fires the beat earlier than the plain window allows', () {
+      BeatChainResult stepAt(UnifiedBeatChain c, double now, double toNext,
+          {double lead = 0}) =>
+          c.step(
+            nowMs: now, bpm: 120, bpmConf: 0.8, msToNextBeat: toNext,
+            locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+            fireLeadMs: lead,
+          );
+      // Fresh lock → wide window 500*0.18 = 90 ms. Beat scheduled at 1200.
+      // At now=1080 the plain chain is NOT due (due from 1110); with a 40 ms
+      // lead the effective clock 1120 is inside the window → early fire.
+      final plain = UnifiedBeatChain();
+      stepAt(plain, 1000, 200);
+      expect(stepAt(plain, 1080, 120).decision, BeatChainDecision.coast);
+
+      final led = UnifiedBeatChain();
+      stepAt(led, 1000, 200, lead: 40);
+      expect(stepAt(led, 1080, 120, lead: 40).decision, BeatChainDecision.fire);
+    });
+
+    test('fireLeadMs consumes the led beat — no second fire at wall-clock time',
+        () {
+      final c = UnifiedBeatChain();
+      BeatChainResult stepAt(double now, double toNext) => c.step(
+            nowMs: now, bpm: 120, bpmConf: 0.8, msToNextBeat: toNext,
+            locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+            fireLeadMs: 40,
+          );
+      stepAt(1000, 200); // seed schedule at 1200
+      expect(stepAt(1080, 120).decision, BeatChainDecision.fire); // led fire
+      // Wall clock reaches / passes the original beat: the schedule advance +
+      // anti-strobe floor absorb the led beat, so no double fire happens.
+      expect(stepAt(1200, 500).decision, BeatChainDecision.coast);
+      expect(stepAt(1250, 450).decision, BeatChainDecision.coast);
+    });
+
+    test('steady 120 BPM with fireLeadMs still fires about once per beat', () {
+      final c = UnifiedBeatChain();
+      const beatMs = 500.0;
+      const frameMs = 1000.0 / 60.0;
+      var now = 0.0;
+      var fires = 0;
+      var lastFire = -1.0;
+      var minGap = double.infinity;
+      for (int i = 0; i < 60 * 6; i++) {
+        final sinceBeat = now % beatMs;
+        final msToNext = sinceBeat == 0 ? 0.0 : beatMs - sinceBeat;
+        final r = c.step(
+          nowMs: now, bpm: 120, bpmConf: 0.85, msToNextBeat: msToNext,
+          locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+          fireLeadMs: 40,
+        );
+        if (r.decision == BeatChainDecision.fire) {
+          fires++;
+          if (lastFire >= 0) {
+            minGap = (now - lastFire) < minGap ? now - lastFire : minGap;
+          }
+          lastFire = now;
+        }
+        now += frameMs;
+      }
+      expect(fires, inInclusiveRange(10, 13));
+      expect(minGap, greaterThanOrEqualTo(250));
+    });
+
+    test(
+        'stalled msToNextBeat cannot livelock the schedule — capped forward '
+        'pull keeps fires on the flywheel grid, not off-phase rescues', () {
+      final c = UnifiedBeatChain();
+      const beatMs = 500.0;
+      const frameMs = 1000.0 / 60.0;
+      // A swap happened at t=1000 (e.g. wake swap); from then on BeatClock's
+      // msToNextBeat is stuck at a constant 200 ms ahead (observed on-device
+      // at max volume). Uncapped, the per-frame gentle pull dragged the
+      // schedule along with the wall clock, so the due test never passed —
+      // zero fires, then only off-grid liveness rescues. With the forward
+      // pull capped at half wall speed the clock always catches up: fires
+      // keep beat cadence and stay UN-forced (regular due-path fires).
+      c.notePriorFire(1000);
+      final fireTimes = <double>[];
+      final forcedFlags = <bool>[];
+      var now = 1000.0;
+      while (now < 4000) {
+        final r = c.step(
+          nowMs: now, bpm: 120, bpmConf: 0.85, msToNextBeat: 200,
+          locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+          fireLeadMs: 40,
+        );
+        if (r.decision == BeatChainDecision.fire) {
+          fireTimes.add(now);
+          forcedFlags.add(r.forced);
+        }
+        now += frameMs;
+      }
+      expect(fireTimes.length, inInclusiveRange(4, 8));
+      // Liveness guarantee: no silent stretch ever exceeds the stale-fire
+      // floor (plus one frame of slack).
+      var prev = 1000.0;
+      for (final t in fireTimes) {
+        expect(t - prev,
+            lessThan(beatMs * kChainStaleFireBeats + 2 * frameMs));
+        expect(t - prev, greaterThanOrEqualTo(250)); // anti-strobe
+        prev = t;
+      }
+      // The fires come from the due path (flywheel grid), not forced rescues.
+      expect(forcedFlags, everyElement(isFalse));
+    });
+
+    test('liveness floor still honours absoluteMinGapMs', () {
+      final c = UnifiedBeatChain();
+      const frameMs = 1000.0 / 60.0;
+      c.notePriorFire(1000);
+      double? firstFire;
+      var now = 1000.0;
+      while (now < 4000 && firstFire == null) {
+        final r = c.step(
+          nowMs: now, bpm: 120, bpmConf: 0.85, msToNextBeat: 200,
+          locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+          // Gap floor above the 875 ms stale-fire floor — the rescue must
+          // wait for it.
+          absoluteMinGapMs: 1000,
+        );
+        if (r.decision == BeatChainDecision.fire) firstFire = now;
+        now += frameMs;
+      }
+      expect(firstFire, isNotNull);
+      expect(firstFire! - 1000, greaterThanOrEqualTo(1000));
+    });
+
+    test('fireEveryBeatWhenLocked=false restores hold-when-weak (coasts)', () {
+      final c = UnifiedBeatChain();
+      const bpm = 120.0;
+      c.step(
+        nowMs: 1000, bpm: bpm, bpmConf: 0.8, msToNextBeat: 200,
+        locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+        fireEveryBeatWhenLocked: false,
+      );
+      c.step(
+        nowMs: 1200, bpm: bpm, bpmConf: 0.8, msToNextBeat: 0,
+        locked: true, clarity: 0.7, gridTrust: 0.7, isSilent: false,
+        fireEveryBeatWhenLocked: false,
+      ); // confident fire sets _lastFireMs
+      var anyFire = false;
+      for (final now in [1700.0, 2200.0, 2700.0, 3200.0, 3700.0, 4200.0]) {
+        final r = c.step(
+          nowMs: now, bpm: bpm, bpmConf: 0.8, msToNextBeat: 0,
+          locked: true, clarity: 0.3, gridTrust: 0.3, isSilent: false,
+          fireEveryBeatWhenLocked: false,
+        );
+        if (r.decision == BeatChainDecision.fire) anyFire = true;
+      }
+      expect(anyFire, isFalse);
+    });
+  });
+
+  group('weak-drought suspension (live-evidence clock)', () {
+    const bpm = 120.0;
+    const beatMs = 500.0;
+    const frameMs = 25.0;
+
+    // Runs the chain from [fromMs] to [toMs] with a locked, high-gridTrust
+    // flywheel (the exact condition that kept the old tier-based clock from
+    // ever engaging) and returns the fire timestamps.
+    List<double> run(
+      UnifiedBeatChain c,
+      double fromMs,
+      double toMs, {
+      double clarity = 0.1,
+      bool Function(double nowMs)? onsetAt,
+      double weakGraceBeats = 6,
+    }) {
+      final fires = <double>[];
+      for (var now = fromMs; now < toMs; now += frameMs) {
+        final msToNext = beatMs - (now % beatMs);
+        final r = c.step(
+          nowMs: now,
+          bpm: bpm,
+          bpmConf: 0.8,
+          msToNextBeat: msToNext,
+          locked: true,
+          clarity: clarity,
+          gridTrust: 0.9,
+          isSilent: false,
+          weakGraceBeats: weakGraceBeats,
+          liveOnset: onsetAt?.call(now) ?? false,
+        );
+        if (r.decision == BeatChainDecision.fire) fires.add(now);
+      }
+      return fires;
+    }
+
+    test('engages despite high gridTrust when live evidence is absent', () {
+      final c = UnifiedBeatChain();
+      final fires = run(c, 1000, 8000);
+      expect(c.weakDrought, isTrue);
+      // Grace = 6 beats * 500 ms = 3000 ms from lock at 1000 — fires before
+      // the drought engages, none well after it.
+      expect(fires.where((t) => t < 4000), isNotEmpty);
+      expect(fires.where((t) => t >= 6000), isEmpty);
+    });
+
+    test('quiet-but-real on-grid onsets keep it disengaged', () {
+      final c = UnifiedBeatChain();
+      final fires =
+          run(c, 1000, 8000, onsetAt: (now) => now % beatMs < frameMs);
+      expect(c.weakDrought, isFalse);
+      expect(fires.where((t) => t >= 6000), isNotEmpty);
+    });
+
+    test('off-grid onsets (solo notes) do not feed the clock', () {
+      final c = UnifiedBeatChain();
+      run(c, 1000, 8000,
+          onsetAt: (now) => ((now % beatMs) - 250).abs() < frameMs);
+      expect(c.weakDrought, isTrue);
+    });
+
+    test('clears immediately when strong live clarity returns', () {
+      final c = UnifiedBeatChain();
+      run(c, 1000, 8000);
+      expect(c.weakDrought, isTrue);
+      final fires = run(c, 8000, 10000, clarity: 0.7);
+      expect(c.weakDrought, isFalse);
+      expect(fires, isNotEmpty);
+    });
+
+    test('weakGraceBeats = 0 disables the suspension', () {
+      final c = UnifiedBeatChain();
+      final fires = run(c, 1000, 8000, weakGraceBeats: 0);
+      expect(c.weakDrought, isFalse);
+      expect(fires.where((t) => t >= 6000), isNotEmpty);
+    });
+  });
+}

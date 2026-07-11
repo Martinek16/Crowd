@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../common/app_colors.dart';
+import '../core/supabase_service.dart';
 import '../features/startup/startup_screen.dart';
 
 class CrowdApp extends ConsumerStatefulWidget {
@@ -12,10 +13,11 @@ class CrowdApp extends ConsumerStatefulWidget {
   ConsumerState<CrowdApp> createState() => _CrowdAppState();
 }
 
-class _CrowdAppState extends ConsumerState<CrowdApp> {
+class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
@@ -26,11 +28,21 @@ class _CrowdAppState extends ConsumerState<CrowdApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
       DeviceOrientation.portraitDown,
     ]);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Returning to the foreground is the most likely moment connectivity has
+    // come back — try to upload any session telemetry queued while offline.
+    if (state == AppLifecycleState.resumed) {
+      SupabaseService.flushOutbox();
+    }
   }
 
   @override
@@ -41,38 +53,53 @@ class _CrowdAppState extends ConsumerState<CrowdApp> {
       surface: AppColors.surface,
     );
 
-    // Roboto — standard, clean, neutral.
-    final brandText = GoogleFonts.robotoTextTheme().copyWith(
-      bodyLarge:     GoogleFonts.roboto(color: AppColors.textBody),
-      bodyMedium:    GoogleFonts.roboto(color: AppColors.textBody),
-      bodySmall:     GoogleFonts.roboto(color: AppColors.textSecondary),
-      labelLarge:    GoogleFonts.roboto(color: AppColors.textBody,    fontWeight: FontWeight.w600),
-      labelMedium:   GoogleFonts.roboto(color: AppColors.textSecondary),
-      labelSmall:    GoogleFonts.roboto(color: AppColors.textHint),
-      titleLarge:    GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      titleMedium:   GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      titleSmall:    GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
-      displayLarge:  GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w800),
-      displayMedium: GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      displaySmall:  GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      headlineLarge: GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      headlineMedium:GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      headlineSmall: GoogleFonts.roboto(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+    // Roboto — standard, clean, neutral. Bundled variable font (assets/fonts).
+    final brandText = const TextTheme().copyWith(
+      bodyLarge:     const TextStyle(fontFamily: 'Roboto',color: AppColors.textBody),
+      bodyMedium:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textBody),
+      bodySmall:     const TextStyle(fontFamily: 'Roboto',color: AppColors.textSecondary),
+      labelLarge:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textBody,    fontWeight: FontWeight.w600),
+      labelMedium:   const TextStyle(fontFamily: 'Roboto',color: AppColors.textSecondary),
+      labelSmall:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textHint),
+      titleLarge:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+      titleMedium:   const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+      titleSmall:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+      displayLarge:  const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w800),
+      displayMedium: const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+      displaySmall:  const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+      headlineLarge: const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+      headlineMedium:const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+      headlineSmall: const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w600),
     );
 
     return MaterialApp(
       title: 'Crowd',
       debugShowCheckedModeBanner: false,
+      // English by default; uses the phone's language only when it is one we
+      // support. Without this callback Flutter would fall back to the first
+      // entry in supportedLocales (alphabetically 'de'), not English.
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localeResolutionCallback: (deviceLocale, supportedLocales) {
+        if (deviceLocale != null) {
+          for (final locale in supportedLocales) {
+            if (locale.languageCode == deviceLocale.languageCode) {
+              return locale;
+            }
+          }
+        }
+        return const Locale('en');
+      },
       theme: ThemeData.light(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: AppColors.surface,
         colorScheme: colorScheme,
         textTheme: brandText,
-        appBarTheme: AppBarTheme(
+        appBarTheme: const AppBarTheme(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.textBody,
           elevation: 0,
           centerTitle: true,
-          titleTextStyle: GoogleFonts.roboto(
+          titleTextStyle: TextStyle(fontFamily: 'Roboto',
             fontSize: 18,
             fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,
@@ -84,7 +111,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp> {
             backgroundColor: AppColors.brand,
             foregroundColor: Colors.white,
             elevation: 0,
-            textStyle: GoogleFonts.roboto(
+            textStyle: const TextStyle(fontFamily: 'Roboto',
               fontSize: 15,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.2,
@@ -99,7 +126,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp> {
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.brand,
             side: const BorderSide(color: AppColors.brand, width: 1.5),
-            textStyle: GoogleFonts.roboto(
+            textStyle: const TextStyle(fontFamily: 'Roboto',
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
@@ -118,7 +145,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp> {
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
-          hintStyle: GoogleFonts.roboto(
+          hintStyle: const TextStyle(fontFamily: 'Roboto',
             color: AppColors.textHint,
             fontSize: 14,
           ),
@@ -159,6 +186,24 @@ class _CrowdAppState extends ConsumerState<CrowdApp> {
             (states) => states.contains(WidgetState.selected) ? AppColors.brand : null,
           ),
         ),
+      ),
+      // Default system-UI overlay for all light screens: dark status-bar
+      // icons (clock/notifications) over the app's own light background. The
+      // visualizer pushes its own AnnotatedRegion (light icons on black) on
+      // top while a session runs; when it pops, this outer region re-applies
+      // dark icons. Status bar is transparent so the scaffold's light surface
+      // shows through edge-to-edge.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark, // Android
+          statusBarBrightness: Brightness.light,    // iOS
+          systemNavigationBarColor: AppColors.surface,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: child ?? const SizedBox.shrink(),
       ),
       home: const StartupScreen(),
     );

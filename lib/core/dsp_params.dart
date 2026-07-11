@@ -280,6 +280,22 @@ abstract final class DspParams {
   static final aaPhaseIntConfMin = DspParam('aa_phase_int_conf',
       defaultValue: 0.15, min: 0.05, max: 0.40,
       description: 'Min confidence to emit phaseIntensity.');
+  static final aaBpmSrcHystEnabled = DspParam('aa_bpm_src_hyst_enabled',
+      defaultValue: 1.0, min: 0.0, max: 1.0,
+      description: 'BPM source arbiter hysteresis (2026-07-06): enter native '
+          'tempo above conf 0.18, leave below 0.08, max one switch per 3s. '
+          'Fixes the two-value BPM ping-pong (native vs Dart IOI alias) when '
+          'nativeConf hovers at the old single 0.12 threshold. 0 = legacy '
+          'selector.');
+  static final aaTempoDwellEnabled = DspParam('aa_tempo_dwell_enabled',
+      defaultValue: 1.0, min: 0.0, max: 1.0,
+      description: 'Fused-output tempo dwell guard (2026-07-10): a >=25% BPM '
+          'change must persist (within 8% of the pending value) before it '
+          'propagates — 6 s for metrical-alias ratios (3:2/4:3/2:1), 2.5 s '
+          'otherwise; bypass only on SMOOTHED conf >= 0.45 (instant native '
+          'conf spikes to 0.47-0.61 exactly at alias bin-hops, session '
+          '56e1b34a). Targets 68% of fleet bpm_jumps, 77-87% native-sourced. '
+          '0 = pass-through.');
 
   // Beat-alignment windows (±ms) for isOnBeatPulse
   static final aaPulseWinHi = DspParam('aa_pulse_win_hi',
@@ -289,8 +305,8 @@ abstract final class DspParams {
       defaultValue: 130.0, min: 60.0, max: 220.0,
       description: 'Beat-alignment window at mid confidence (ms).');
   static final aaPulseWinLo = DspParam('aa_pulse_win_lo',
-      defaultValue: 220.0, min: 100.0, max: 400.0,
-      description: 'Beat-alignment window at low confidence (ms).');
+      defaultValue: 130.0, min: 100.0, max: 400.0,
+      description: 'Beat-alignment window at low confidence (ms). Tightened 220->130 on 2026-06-22.');
   // Phase 3 additions — perceptual beat intensity
   static final aaBeatIntensityFloor = DspParam('aa_beat_intensity_floor',
       defaultValue: 0.55, min: 0.30, max: 0.80,
@@ -472,11 +488,11 @@ abstract final class DspParams {
       defaultValue: 1.0, min: 0.4, max: 2.5,
       description: 'PulseEffect ring band width multiplier (soft, borderless band).');
   static final feFlashEveryNBeats = DspParam('fe_flash_every_n',
-      defaultValue: 4.0, min: 1.0, max: 8.0,
-      description: 'FlashEffect fallback cadence: flash once every N beats when bar info is unavailable.');
-  static final feBeatConfMin = DspParam('fe_beat_conf_min',
-      defaultValue: 0.35, min: 0.15, max: 0.65,
-      description: 'Min BPM confidence before FlashEffect trusts the bar downbeat for gating.');
+      defaultValue: 2.0, min: 1.0, max: 8.0,
+      description: 'FlashEffect cadence: toggle flash state every N qualifying beats.');
+  static final feMinToggleGapMs = DspParam('fe_min_toggle_gap_ms',
+      defaultValue: 700.0, min: 334.0, max: 5000.0,
+      description: 'FlashEffect hard floor between state changes (ms); photosensitivity guard.');
 
   // ═══════════════════════════════════════════════════════════════════════
   // VisualizerScreen
@@ -533,6 +549,26 @@ abstract final class DspParams {
       description: 'Bars of low energy to classify as break.');
 
   // ═══════════════════════════════════════════════════════════════════════
+  // SessionReport — quality-score OSF gate (NOT live DSP)
+  //
+  // Gates report.beat.good_ratio by bass_ratio bucket. Affects the session
+  // quality score only — never visuals or beat detection. Remote-tunable so
+  // the webapp OSF-calibration tab can push recalibrated gates to the fleet
+  // without an app release.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  static final srOsfGateLo = DspParam('sr_osf_gate_lo',
+      defaultValue: 0.62, min: 0.40, max: 0.90,
+      description: 'Good-beat OSF gate when bass_ratio < 0.35 (score only).');
+  static final srOsfGateMid = DspParam('sr_osf_gate_mid',
+      defaultValue: 0.72, min: 0.40, max: 0.90,
+      description: 'Good-beat OSF gate when 0.35 ≤ bass_ratio < 0.50 '
+          '(score only).');
+  static final srOsfGateHi = DspParam('sr_osf_gate_hi',
+      defaultValue: 0.79, min: 0.40, max: 0.95,
+      description: 'Good-beat OSF gate when bass_ratio ≥ 0.50 (score only).');
+
+  // ═══════════════════════════════════════════════════════════════════════
   // Native DSP (Android + iOS) — mirrored parameters
   //
   // Sent through `AudioReactivePlugin.setConfig` map.
@@ -545,14 +581,85 @@ abstract final class DspParams {
       defaultValue: 0.13, min: 0.0, max: 0.40,
       description: 'bands[1] floor; below vetoes nativeIsBeat. 0 disables.');
   static final nativeSilenceRms = DspParam('native_silence_rms',
-      defaultValue: 0.006, min: 0.002, max: 0.030,
-      description: 'RMS below which audio is "silent" (gates OSF).');
+      defaultValue: 0.003, min: 0.002, max: 0.030,
+      description: 'RMS below which audio is "silent" (gates OSF). 0.003 '
+          'keeps the native OSF alive at ~1m listening distance '
+          '(rms 0.003–0.008); raise remotely to 0.006 for the old gate.');
   static final nativeRefractoryPct = DspParam('native_refractory_pct',
       defaultValue: 0.60, min: 0.30, max: 0.85,
       description: 'Fraction of beat period as native PLL refractory.');
   static final nativeRefractoryMinMs = DspParam('native_refractory_min_ms',
       defaultValue: 280, min: 150, max: 450,
       description: 'Absolute floor on native PLL refractory (ms).');
+  // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
+  // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
+  // parity flips). Demotion keys off beat-strength ALTERNATION (weak hi-hat
+  // every 2nd "beat"), never resonator score — autocorrelation at 2x lag is
+  // full strength for any periodic signal, so a score test would also halve
+  // correct 170–190 BPM locks.
+  static final nativeOctaveFixEnabled = DspParam('native_octave_fix_enabled',
+      defaultValue: 1, min: 0, max: 1,
+      description: 'Enables alternation-based octave demotion (0 disables).');
+  static final nativeAltRatio = DspParam('native_alt_ratio',
+      defaultValue: 0.55, min: 0.30, max: 0.80,
+      description: 'weak/strong beat-OSF EMA ratio below which the lock is '
+          'judged a 2x octave error.');
+  static final nativeAltMinBpm = DspParam('native_alt_min_bpm',
+      defaultValue: 130, min: 110, max: 160,
+      description: 'Demotion only considered at/above this BPM.');
+  static final nativeAltBeats = DspParam('native_alt_beats',
+      defaultValue: 8, min: 4, max: 32,
+      description: 'Beats of alternation evidence required before demoting.');
+  static final nativeOctaveStickyFrames = DspParam(
+      'native_octave_sticky_frames',
+      defaultValue: 135, min: 45, max: 450,
+      description: 'Consecutive frames a clean 2x/0.5x challenger must '
+          'persist before the output blend accepts it (~3 s at 45 Hz).');
+  // Android pipeline pass 2026-07-06: capture-latency compensation, adaptive
+  // whitening + SuperFlux onset diff, AGC-proof adaptive OSF threshold, and
+  // the bass-alternation octave guard (every-beat mandate).
+  // 2026-07-06 evening A/B: whitening/SuperFlux/adaptive-OSF defaults turned
+  // OFF — live v1.2.3 telemetry showed BPM-estimator thrash (60-80 jumps/min,
+  // 88-195 BPM wander) and swap-phase smear vs v1.2.2; suspected cause is the
+  // extra offbeat onsets these feed the estimator. Remote keys can re-enable.
+  static final nativeTsCompEnabled = DspParam('native_ts_comp_enabled',
+      defaultValue: 1, min: 0, max: 1,
+      description: 'AudioTimestamp capture-latency compensation of emitted '
+          'feature timestamps (0 disables).');
+  static final nativeWhiteningEnabled = DspParam('native_whitening_enabled',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Per-bin adaptive whitening before the OSF diff '
+          '(0 disables).');
+  static final nativeSuperfluxEnabled = DspParam('native_superflux_enabled',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'SuperFlux max-filter (radius 2) on the previous frame in '
+          'the OSF diff (0 disables).');
+  static final nativeAdaptiveOsfEnabled = DspParam(
+      'native_adaptive_osf_enabled',
+      defaultValue: 1, min: 0, max: 1,
+      description: 'Adaptive direct-onset threshold p50+k*(p90-p50); only '
+          'lowers the fixed threshold (0 disables). Re-enabled 2026-07-07 in '
+          'isolation (whitening/superflux stay off) — the v1.2.3 smear was the '
+          'Dart BPM source flap, not this.');
+  static final nativeAdaptiveOsfK = DspParam('native_adaptive_osf_k',
+      defaultValue: 1.5, min: 0.5, max: 3.0,
+      description: 'k in the adaptive OSF threshold formula.');
+  static final nativeAltBassRatio = DspParam('native_alt_bass_ratio',
+      defaultValue: 1.0, min: 0.2, max: 1.0,
+      description: 'Octave demotion additionally requires bass alternation: '
+          'weak-parity bass < ratio x strong-parity bass. 1.0 = guard off '
+          '(default since 2026-07-06: sustained basslines defeat the level-'
+          'based guard and pin the grid at 2x tempo).');
+  static final nativeBandNormEnabled = DspParam('native_band_norm_enabled',
+      defaultValue: 1, min: 0, max: 1,
+      description: 'Per-band running-max normalization in computeBands + ring-'
+          'buffer sub-bass (2026-07-10): bass_raw telemetry shows p50~50/'
+          'max~108 vs the 1.0 clamp, so every band pins at 1.0 whenever music '
+          'plays (binary channel, no dynamics for effects). Running max '
+          'decays 0.2%/frame, frozen during silence. Default ON since '
+          '2026-07-10 (A/B verified in sessions f3354f12 + 9a13dff2: full '
+          '0.1-1.0 dynamics, no lock/score regression). 0 = legacy clamp '
+          '(kill switch).');
 
   // ═══════════════════════════════════════════════════════════════════════
   // Registry (iterated by DspLearner, webapp, telemetry)
@@ -580,7 +687,7 @@ abstract final class DspParams {
     // AudioAnalyzer
     aaNoiseGateKnee, aaNoiseGateSlope, aaSubBassBoost,
     aaEnergyAttack, aaEnergyRelease,
-    aaBeatConfMin, aaPhaseIntConfMin,
+    aaBeatConfMin, aaPhaseIntConfMin, aaBpmSrcHystEnabled, aaTempoDwellEnabled,
     aaPulseWinHi, aaPulseWinMid, aaPulseWinLo,
     aaBeatIntensityFloor, aaBeatIntensityFallbackFloor,
     aaBeatIntensityHalflifeMs, aaPeakReleasePerSec,
@@ -593,7 +700,7 @@ abstract final class DspParams {
     sePhaseProximity, scRaiseHalf, scRaiseBar, scLowerHalf, scLowerFull,
     // PulseEffect / FlashEffect
     peMinHoldMs, peCentroidLerp, peImpactDecayK, peSpeed, peThickness,
-    feFlashEveryNBeats, feBeatConfMin,
+    feFlashEveryNBeats, feMinToggleGapMs,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1
@@ -601,9 +708,16 @@ abstract final class DspParams {
     // P2
     beatsPerBar, msDropEnergyDelta, msDropSubBassDelta,
     msBreakRmsMult, msBreakMinBars,
+    // SessionReport score gate
+    srOsfGateLo, srOsfGateMid, srOsfGateHi,
     // Native
     nativeOsfBeatThresh, nativeBassVetoMin, nativeSilenceRms,
     nativeRefractoryPct, nativeRefractoryMinMs,
+    nativeOctaveFixEnabled, nativeAltRatio, nativeAltMinBpm,
+    nativeAltBeats, nativeOctaveStickyFrames,
+    nativeTsCompEnabled, nativeWhiteningEnabled, nativeSuperfluxEnabled,
+    nativeAdaptiveOsfEnabled, nativeAdaptiveOsfK, nativeAltBassRatio,
+    nativeBandNormEnabled,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.
@@ -657,6 +771,18 @@ abstract final class DspParams {
     'native_silence_rms',
     'native_refractory_pct',
     'native_refractory_min_ms',
+    'native_octave_fix_enabled',
+    'native_alt_ratio',
+    'native_alt_min_bpm',
+    'native_alt_beats',
+    'native_octave_sticky_frames',
+    'native_ts_comp_enabled',
+    'native_whitening_enabled',
+    'native_superflux_enabled',
+    'native_adaptive_osf_enabled',
+    'native_adaptive_osf_k',
+    'native_alt_bass_ratio',
+    'native_band_norm_enabled',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

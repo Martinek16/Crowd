@@ -3,18 +3,21 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../core/permissions_service.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/di.dart';
+import '../../audio/latency_calibration.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/models.dart';
 import '../../common/app_state.dart' show AppStateData;
 import '../../common/responsive.dart';
 import '../../common/color_palettes.dart';
+import '../../common/color_safety.dart';
 import '../visualizer/visualizer_screen.dart';
 import '../group_mode/group_state.dart';
 import '../group_mode/group_session.dart';
@@ -40,9 +43,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Session-stable event code. Persisted in SharedPreferences for 4 hours so
   // the code stays consistent even if the user backs out and reopens settings.
   String? _sessionEventCode;
+  // Session-stable event name, persisted alongside the code so it stays
+  // identical across configure opens and is shown before the user ever
+  // enters the Configure screen. Regenerated only when group mode is toggled
+  // ON (a new event), never on each configure open.
+  String? _sessionEventName;
 
   static const _codeKey = 'session_event_code';
   static const _codeAgeKey = 'session_event_code_age';
+  static const _nameKey = 'session_event_name';
   static const Duration _codeTtl = Duration(hours: 4);
 
   static String _generateSessionCode() {
@@ -56,14 +65,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    // Generate synchronously as fallback, then replace with persisted code async.
+    // Generate synchronously as fallback, then replace with persisted values async.
     _sessionEventCode = _generateSessionCode();
+    _sessionEventName = GroupSession.generateEventName();
     _loadOrCreateSessionCode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _visible = true);
       if (!widget.returnToVisualizer) {
-        // Clear any leftover group session from previous start flow.
+        // Clear any leftover group session from previous start flow — both the
+        // provider and the legacy static fallback, so a past Celebration session
+        // can't bleed back in and re-light the gold styling.
         ref.read(pendingGroupSessionProvider.notifier).state = null;
+        GroupSettingsScreen.pendingSession = null;
       }
     });
   }
@@ -76,11 +89,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final age = prefs.getInt(_codeAgeKey) ?? 0;
       final codeAge = Duration(milliseconds: DateTime.now().millisecondsSinceEpoch - age);
       final saved = prefs.getString(_codeKey);
+      final savedName = prefs.getString(_nameKey);
       if (saved != null && saved.length == 6 && codeAge < _codeTtl) {
-        if (mounted) setState(() => _sessionEventCode = saved);
+        if (mounted) {
+          setState(() {
+            _sessionEventCode = saved;
+            if (savedName != null && savedName.isNotEmpty) {
+              _sessionEventName = savedName;
+            }
+          });
+        }
       } else {
-        // Current code is fresh — persist it
+        // Current code/name are fresh — persist them together
         await prefs.setString(_codeKey, _sessionEventCode!);
+        await prefs.setString(_nameKey, _sessionEventName!);
         await prefs.setInt(_codeAgeKey, DateTime.now().millisecondsSinceEpoch);
       }
     } catch (_) {
@@ -92,12 +114,118 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// Called every time group mode is turned ON so guests always get a fresh code.
   Future<void> _refreshSessionCode() async {
     final fresh = _generateSessionCode();
-    if (mounted) setState(() => _sessionEventCode = fresh);
+    final freshName = GroupSession.generateEventName();
+    if (mounted) {
+      setState(() {
+        _sessionEventCode = fresh;
+        _sessionEventName = freshName;
+      });
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_codeKey, fresh);
+      await prefs.setString(_nameKey, freshName);
       await prefs.setInt(_codeAgeKey, DateTime.now().millisecondsSinceEpoch);
     } catch (_) {}
+  }
+
+  /// Hidden tester tool (long-press on the "Setup" title): runs the native
+  /// loopback latency self-calibration and optionally persists the measured
+  /// unreported-latency offset. English-only on purpose — dark-launch dev
+  /// tool, not user-facing UI (no l10n entries until it graduates).
+  Future<void> _showLatencyCalibrationDialog() async {
+    final micOk = await PermissionsService.ensureMic(
+      context: mounted ? context : null,
+    );
+    if (!micOk || !mounted) return;
+    final storedOffset = await LatencyCalibrationStore.loadOffsetMs();
+    if (!mounted) return;
+
+    var phase = 0; // 0 intro, 1 running, 2 done, 3 error
+    LatencyCalibrationStats? stats;
+    String error = '';
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> start() async {
+            setDialogState(() => phase = 1);
+            try {
+              final s = await LatencyCalibrator.run();
+              setDialogState(() {
+                stats = s;
+                phase = 2;
+              });
+            } on PlatformException catch (e) {
+              setDialogState(() {
+                error = e.message ?? e.code;
+                phase = 3;
+              });
+            }
+          }
+
+          final s = stats;
+          return AlertDialog(
+            title: const Text('Latency calibration'),
+            content: switch (phase) {
+              0 => Text(
+                  'Plays 12 short test tones (~6 s) and measures this '
+                  'device\'s real input latency through its own mic.\n\n'
+                  '• media volume up (~80%)\n'
+                  '• quiet room, phone on a table\n\n'
+                  'Stored offset: ${storedOffset.toStringAsFixed(0)} ms',
+                ),
+              1 => const SizedBox(
+                  height: 64,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              2 => Text(
+                  'Measured: ${s!.medianMs.toStringAsFixed(1)} ms '
+                  '(±${s.spreadMs.toStringAsFixed(1)})\n'
+                  'HAL reports: ${s.halLatencyMs < 0 ? 'n/a' : '${s.halLatencyMs.toStringAsFixed(1)} ms'}\n'
+                  'Unreported offset: ${s.offsetMs.toStringAsFixed(1)} ms\n'
+                  'Clicks: ${s.kept}/${s.played} kept\n\n'
+                  '${s.ok ? 'Quality OK — save to apply to the show.' : 'Rejected — too noisy or too few detections. Retry in a quieter spot.'}',
+                ),
+              _ => Text('Failed: $error'),
+            },
+            actions: [
+              if (phase == 0 && storedOffset != 0)
+                TextButton(
+                  onPressed: () async {
+                    await LatencyCalibrationStore.clear();
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                  },
+                  child: const Text('Clear stored'),
+                ),
+              if (phase != 1)
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+              if (phase == 0)
+                FilledButton(onPressed: start, child: const Text('Start')),
+              if (phase == 2 && s != null && s.ok)
+                FilledButton(
+                  onPressed: () async {
+                    await LatencyCalibrationStore.save(s);
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                  },
+                  child: const Text('Save'),
+                ),
+              if (phase == 3 || (phase == 2 && s != null && !s.ok))
+                FilledButton(onPressed: start, child: const Text('Retry')),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -145,13 +273,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           color: AppColors.textBody,
                         ),
                         Expanded(
-                          child: Text(
-                            'Setup',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: context.sp(20),
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textBody,
+                          // Hidden tester tool: long-press the title runs the
+                          // loopback latency self-calibration (dark-launch —
+                          // no visible UI entry until validated on devices).
+                          child: GestureDetector(
+                            onLongPress: _showLatencyCalibrationDialog,
+                            child: Text(
+                              AppLocalizations.of(context).settingsSetup,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: context.sp(20),
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textBody,
+                              ),
                             ),
                           ),
                         ),
@@ -193,19 +327,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               right: 0,
               bottom: 0,
               child: Container(
-                decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .scaffoldBackgroundColor
-                      .withValues(alpha: 0.95),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 10,
-                      offset: const Offset(0, -5),
-                    ),
-                  ],
-                  border: const Border(
-                    top: BorderSide(color: Colors.black12),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x00F2EDE3), AppColors.surface],
+                    stops: [0.0, 0.55],
                   ),
                 ),
                 child: Padding(
@@ -216,7 +343,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: FilledButton(
                       onPressed: _isStarting ? null : () => _handleStartLightShow(appState),
                       style: FilledButton.styleFrom(
-                        minimumSize: Size(0, context.dp(54)),
+                        minimumSize: const Size(0, 54),
                       ),
                       child: _isStarting
                           ? const SizedBox(
@@ -263,7 +390,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Opacity(
           opacity: isFlash ? 0.6 : 1.0,
           child: Text(
-            'Color palette',
+            AppLocalizations.of(context).settingsColorPalette,
             style: TextStyle(
               fontSize: context.sp(15),
               fontWeight: FontWeight.w600,
@@ -271,23 +398,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ),
-        if (isFlash) ...[
-          const SizedBox(height: 3),
-          Row(
-            children: [
-              Icon(Icons.flashlight_on_rounded,
-                  size: context.dp(12), color: AppColors.textHint),
-              SizedBox(width: context.dp(4)),
-              Text(
-                'Flash uses the device flashlight — colors not applied',
-                style: TextStyle(
-                  fontSize: context.sp(11),
-                  color: AppColors.textHint,
-                ),
-              ),
-            ],
-          ),
-        ],
         const SizedBox(height: 6),
         IgnorePointer(
           ignoring: isFlash,
@@ -311,7 +421,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   final c2 = settings.customColor2 ?? const Color(0xFFFFFFFF);
                   final c3 = settings.customColor3 ?? const Color(0xFFFFFFFF);
                   return _PaletteCard(
-                    colors: [c1, c2],
+                    // Show the same gamut-softened colors the light show renders
+                    // (see ColorSafety), so the swatch matches the real output.
+                    colors: ColorSafety.toSafeGamutList([c1, c2]),
                     isSelected: isSelected,
                     accentColor: colorScheme.primary,
                     isCustom: true,
@@ -323,7 +435,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 }
 
                 return _PaletteCard(
-                  colors: stylePalette.colors,
+                  // Preview the gamut-softened colors the show renders (see
+                  // ColorSafety) so the swatch matches the real output.
+                  colors: ColorSafety.toSafeGamutList(stylePalette.colors),
                   isSelected: isSelected,
                   accentColor: colorScheme.primary,
                   onTap: () {
@@ -364,7 +478,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Effect style',
+          AppLocalizations.of(context).settingsEffectStyle,
           style: TextStyle(
             fontSize: context.sp(15),
             fontWeight: FontWeight.w600,
@@ -372,28 +486,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 6),
-        GridView.count(
-          crossAxisCount: 4,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-          childAspectRatio: 0.78,
-          children: List.generate(EffectStyle.values.length, (index) {
-            final effectStyle = EffectStyle.values[index];
-            final isSelected = settings.style.index == index;
+        SizedBox(
+          height: context.dp(104),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: List.generate(EffectStyle.values.length, (index) {
+              final effectStyle = EffectStyle.values[index];
+              final isSelected = settings.style.index == index;
 
-            return _EffectCard(
-              effectStyle: effectStyle,
-              isSelected: isSelected,
-              accentColor: colorScheme.primary,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                ref.read(appStateProvider.notifier).setStyle(effectStyle);
-              },
-            );
-          }),
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: index == 0 ? 0 : context.dp(8),
+                  ),
+                  child: _EffectCard(
+                    effectStyle: effectStyle,
+                    isSelected: isSelected,
+                    accentColor: colorScheme.primary,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      ref.read(appStateProvider.notifier).setStyle(effectStyle);
+                    },
+                  ),
+                ),
+              );
+            }),
+          ),
         ),
       ],
     );
@@ -404,20 +522,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // ---------------------------------------------------------------------------
   String _groupSubtitle(bool enabled, GroupState groupState) {
     if (!enabled) return '';
+    final l10n = AppLocalizations.of(context);
     if (groupState.hostingStartedAt == null ||
         groupState.status != GroupConnectionStatus.connected ||
         groupState.session == null) {
-      return 'Starting…';
+      return l10n.settingsStarting;
     }
-    return 'Online';
+    return l10n.settingsOnline;
   }
 
   Future<void> _showJoinQrSheet(String? eventName) async {
     final code = _sessionEventCode;
     if (code == null) return;
+    final l10n = AppLocalizations.of(context);
     final url = 'https://crowdapp.live/join/$code';
-    final subject = eventName?.isNotEmpty == true ? eventName! : 'Crowd light show';
+    final subject = eventName?.isNotEmpty == true ? eventName! : l10n.shareSubject;
 
+    // Boost brightness only while the QR sheet is open so it scans easily;
+    // restored on dismiss. Everywhere else the user's own brightness stays.
     try { await ScreenBrightness().setApplicationScreenBrightness(1.0); } catch (_) {}
     if (!mounted) return;
 
@@ -453,9 +575,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Invite guests',
-                            style: TextStyle(
+                          Text(
+                            l10n.settingsInviteGuests,
+                            style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
@@ -488,7 +610,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onTap: () {
                   Navigator.pop(ctx);
                   SharePlus.instance.share(ShareParams(
-                    text: 'Join my Crowd light show!\n$url',
+                    text: '${l10n.shareBody}\n$url',
                     subject: subject,
                   ));
                 },
@@ -563,7 +685,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       children: [
         const SizedBox(height: 24),
         Text(
-          'Group mode',
+          AppLocalizations.of(context).settingsGroupMode,
           style: TextStyle(
             fontSize: context.sp(15),
             fontWeight: FontWeight.w600,
@@ -582,39 +704,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               // Toggle row
               Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: context.dp(14),
-                  vertical: context.dp(12),
+                padding: EdgeInsets.fromLTRB(
+                  context.dp(18),
+                  context.dp(12),
+                  context.dp(14),
+                  context.dp(12),
                 ),
                 child: Row(
                   children: [
                     Icon(
                       Icons.group_rounded,
-                      size: context.dp(22),
+                      size: context.dp(34),
                       color: AppColors.brand,
                     ),
-                    SizedBox(width: context.dp(12)),
+                    SizedBox(width: context.dp(14)),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            'Host a group',
+                            AppLocalizations.of(context).settingsHostGroup,
                             style: TextStyle(
-                              fontSize: context.sp(13),
+                              fontSize: context.sp(
+                                appState.groupEnabled && groupState.session != null
+                                    ? 13
+                                    : 15,
+                              ),
                               fontWeight: FontWeight.w600,
                               color: AppColors.textBody,
                             ),
                           ),
                           if (appState.groupEnabled && groupState.session != null) ...[
-                            const SizedBox(height: 1),
+                            SizedBox(height: context.dp(2)),
                             Text(
                               groupState.session!.eventName,
                               style: TextStyle(
-                                fontSize: context.sp(11),
-                                fontWeight: FontWeight.w400,
-                                color: AppColors.textSecondary,
+                                fontSize: context.sp(17),
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.brand,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -661,7 +789,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Join code',
+                              AppLocalizations.of(context).settingsJoinCode,
                               style: TextStyle(
                                 fontSize: context.sp(11),
                                 fontWeight: FontWeight.w500,
@@ -700,10 +828,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ),
                               ),
                             SizedBox(height: context.dp(3)),
-                            // 👥 current/max
+                            // 🔒 lock (when locked) + 👥 current/max
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                if (groupState.session?.isLocked == true) ...[
+                                  Icon(
+                                    Icons.lock_rounded,
+                                    size: context.dp(16),
+                                    color: isOnline ? AppColors.switchActive : AppColors.textHint,
+                                  ),
+                                  SizedBox(width: context.dp(6)),
+                                ],
                                 Icon(
                                   Icons.people_alt_rounded,
                                   size: context.dp(18),
@@ -726,26 +862,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ),
                               ],
                             ),
-                            // 🔒 PIN — only when locked
-                            if (groupState.session?.isLocked == true) ...[
-                              SizedBox(height: context.dp(3)),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.lock_rounded, size: context.dp(10), color: AppColors.textHint),
-                                  SizedBox(width: context.dp(3)),
-                                  Text(
-                                    '••••',
-                                    style: TextStyle(
-                                      fontSize: context.sp(11),
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textSecondary,
-                                      letterSpacing: 1.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
                           ],
                         ),
                       ],
@@ -758,7 +874,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onTap: () {
                     Navigator.push(
                       context,
-                      appRoute(GroupSettingsScreen(
+                      appRouteNoAnim(GroupSettingsScreen(
                         eventCode: _sessionEventCode ?? _generateSessionCode(),
                         returnToSettings: true,
                       )),
@@ -774,12 +890,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     child: Row(
                       children: [
-                        SizedBox(width: context.dp(30)),
+                        Icon(
+                          Icons.tune_rounded,
+                          size: context.dp(18),
+                          color: AppColors.textSecondary,
+                        ),
+                        SizedBox(width: context.dp(10)),
                         Expanded(
                           child: Text(
-                            'Configure name and guest settings',
+                            AppLocalizations.of(context).settingsConfigureNameGuest,
                             style: TextStyle(
-                              fontSize: context.sp(14),
+                              fontSize: context.sp(13),
                               color: AppColors.textSecondary,
                             ),
                           ),
@@ -806,16 +927,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // ---------------------------------------------------------------------------
 
   String _bottomButtonLabel(bool returnToVisualizer, AppStateData appState) {
-    if (returnToVisualizer) return 'Apply';
-    return 'Start Light Show';
-  }
-
-  static String _generateAutoEventName() {
-    final hour = DateTime.now().hour;
-    if (hour >= 20 || hour < 4) return 'Night Light Show';
-    if (hour >= 16) return 'Evening Light Show';
-    if (hour >= 12) return 'Afternoon Light Show';
-    return 'Morning Light Show';
+    final l10n = AppLocalizations.of(context);
+    if (returnToVisualizer) return l10n.actionApply;
+    return l10n.actionStartShow;
   }
 
   Future<void> _autoStartHosting() async {
@@ -833,7 +947,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       roomId: 'room_$code',
       role: VisualizerRole.host,
       eventCode: code,
-      eventName: _generateAutoEventName(),
+      eventName: _sessionEventName ?? GroupSession.generateEventName(),
       isPublic: true,
       isLocked: false,
     );
@@ -966,27 +1080,25 @@ class _PaletteCardState extends State<_PaletteCard> {
                 // Black background — matches the visualizer's dark canvas so the
                 // preview colors appear exactly as they will during the show.
                 const ColoredBox(color: Colors.black),
-                // Equal-width solid stripes — one per palette color
+                // Equal-width solid stripes — one per palette color, always
+                // ordered darkest→lightest so previews read consistently
+                // (dark on the left, the lighter "lead" colour on the right).
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.colors
+                  children: (List<Color>.of(widget.colors)
+                        ..sort((a, b) =>
+                            a.computeLuminance().compareTo(b.computeLuminance())))
                       .map((c) => Expanded(child: ColoredBox(color: c)))
                       .toList(),
                 ),
-                // Edit icon — centered, white bg + dark icon (distinct from checkmark)
+                // Edit icon — centered, transparent bg, bold dark-turquoise brand
+                // icon (no shadow) so it reads as part of the app.
                 if (widget.isCustom)
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.edit_rounded,
-                        size: 18,
-                        color: AppColors.textPrimary,
-                      ),
+                  const Center(
+                    child: Icon(
+                      Icons.edit_rounded,
+                      size: 24,
+                      color: AppColors.brand,
                     ),
                   ),
                 // Selection checkmark — always visible regardless of palette colors
@@ -1018,16 +1130,17 @@ class _PaletteCardState extends State<_PaletteCard> {
 }
 
 // =============================================================================
-String _effectStyleLabel(EffectStyle style) {
+String _effectStyleLabel(BuildContext context, EffectStyle style) {
+  final l10n = AppLocalizations.of(context);
   switch (style) {
     case EffectStyle.basic:
-      return 'Basic';
+      return l10n.effectBasic;
     case EffectStyle.pulse:
-      return 'Pulse';
+      return l10n.effectPulse;
     case EffectStyle.flow:
-      return 'Flow';
+      return l10n.effectFlow;
     case EffectStyle.flash:
-      return 'Flash';
+      return l10n.effectFlash;
   }
 }
 
@@ -1127,13 +1240,49 @@ class _EffectCardState extends State<_EffectCard> {
           ),
         );
       case EffectStyle.flash:
-        return Container(
+        // The flashlight icon on a dark teal canvas. Dynamic: selected = rays
+        // radiating (flash firing), unselected = a plain flashlight (idle).
+        final flashOn = widget.isSelected;
+        return DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.surface,
             borderRadius: BorderRadius.circular(8),
+            gradient: const RadialGradient(
+              radius: 0.95,
+              colors: [AppColors.brand, AppColors.brandDeep],
+              stops: [0.0, 1.0],
+            ),
           ),
-          child: const Center(
-            child: Icon(Icons.flash_on_rounded, size: 40, color: AppColors.brand),
+          child: Center(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final s = constraints.biggest.shortestSide;
+                return SizedBox(
+                  width: s,
+                  height: s,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Rays only when active — off state is just the flashlight.
+                      if (flashOn)
+                        CustomPaint(
+                          size: Size(s, s),
+                          painter: const _FlashRaysPainter(),
+                        ),
+                      // Nudge the flashlight down so its lens sits under the
+                      // beam — the light reads as bursting up out of the head.
+                      Transform.translate(
+                        offset: Offset(0, s * 0.08),
+                        child: Icon(
+                          Icons.flashlight_on_rounded,
+                          size: s * 0.46,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         );
     }
@@ -1156,29 +1305,33 @@ class _EffectCardState extends State<_EffectCard> {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: widget.isSelected ? widget.accentColor.withValues(alpha: 0.08) : Colors.white,
+            // Subtle white card so unselected effects still stand out against
+            // the muted surface; selection adds a thicker accent border + tint.
+            color: widget.isSelected
+                ? widget.accentColor.withValues(alpha: 0.06)
+                : Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: widget.isSelected
-                  ? widget.accentColor.withValues(alpha: 0.6)
+                  ? widget.accentColor
                   : AppColors.border,
-              width: widget.isSelected ? 2.0 : 1.0,
+              width: widget.isSelected ? 2.0 : 1.2,
             ),
             boxShadow: widget.isSelected
-                ? [
+                ? null
+                : [
                     BoxShadow(
-                      color: widget.accentColor.withValues(alpha: 0.12),
-                      blurRadius: 8,
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 6,
                       offset: const Offset(0, 2),
                     ),
-                  ]
-                : null,
+                  ],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                _effectStyleLabel(widget.effectStyle),
+                _effectStyleLabel(context, widget.effectStyle),
                 style: TextStyle(
                   fontSize: context.sp(13),
                   fontWeight: widget.isSelected ? FontWeight.w700 : FontWeight.w600,
@@ -1193,6 +1346,65 @@ class _EffectCardState extends State<_EffectCard> {
       ),
     );
   }
+}
+
+/// A cone of light spreading up out of the flashlight lens — a torch that's
+/// switched on, not rays shooting from a single point. The beam starts at the
+/// lens width and widens as it rises, with a soft fade plus a couple of crisp
+/// edge streaks so it reads unmistakably as a flashlight beam.
+class _FlashRaysPainter extends CustomPainter {
+  const _FlashRaysPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final cx = size.width / 2;
+    final lensY = size.height * 0.34;  // just above the flashlight lens
+    final topY = size.height * 0.05;   // beam reaches near the top edge
+    final lensHalf = s * 0.08;         // narrow where it leaves the lens
+    final topHalf = s * 0.22;          // widens into a cone
+
+    // Soft cone — brightest at the lens, fading out as it spreads upward.
+    final cone = Path()
+      ..moveTo(cx - lensHalf, lensY)
+      ..lineTo(cx + lensHalf, lensY)
+      ..lineTo(cx + topHalf, topY)
+      ..lineTo(cx - topHalf, topY)
+      ..close();
+    final coneRect = Rect.fromLTRB(cx - topHalf, topY, cx + topHalf, lensY);
+    canvas.drawPath(
+      cone,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [
+            Colors.white.withValues(alpha: 0.5),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+        ).createShader(coneRect),
+    );
+
+    // Short crisp streaks that follow the cone, spreading with it. They stop
+    // partway up so the beam reads as light near the lens, not long rays.
+    final streak = Paint()
+      ..color = Colors.white.withValues(alpha: 0.85)
+      ..strokeWidth = s * 0.028
+      ..strokeCap = StrokeCap.round;
+    const frac = 0.5; // how far up the cone each streak reaches
+    final endY = lensY + (topY - lensY) * frac;
+    final endHalf = lensHalf + (topHalf - lensHalf) * frac;
+    for (final t in [-0.7, -0.35, 0.0, 0.35, 0.7]) {
+      canvas.drawLine(
+        Offset(cx + lensHalf * t, lensY),
+        Offset(cx + endHalf * t, endY),
+        streak,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FlashRaysPainter oldDelegate) => false;
 }
 
 // =============================================================================
@@ -1221,12 +1433,32 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
   late Color _color3;
   int _editingIndex = 0;
 
+  // Curated, slightly softened swatches matching the app's palette scheme.
+  // One tidy 6-across grid (2 rows) instead of a dense 8-across block.
+  // Evenly spread around the hue wheel with only two reds, and every swatch at
+  // the SAME tone (HSV saturation 0.65, value 0.85) so none looks brighter or
+  // washed-out than the rest — only the hue changes.
   static const List<Color> _presets = [
-    Color(0xFFFFFFFF), Color(0xFF111111), Color(0xFFFF1E1E), Color(0xFFFF6200),
-    Color(0xFFFF9100), Color(0xFFFFD600), Color(0xFFCCFF00), Color(0xFF00E676),
-    Color(0xFF00BFFF), Color(0xFF2244E8), Color(0xFF9B59FF), Color(0xFFCC00FF),
-    Color(0xFFFF2D78), Color(0xFFF0478A), Color(0xFF00C896), Color(0xFF3B6FF0),
+    Color(0xFFD94C4C), Color(0xFFD9974C), Color(0xFFD9B64C),
+    Color(0xFFBAD94C), Color(0xFF53D94C), Color(0xFF4CD9B6),
+    Color(0xFF4CBAD9), Color(0xFF4C90D9), Color(0xFF4C55D9),
+    Color(0xFF7B4CD9), Color(0xFFBF4CD9), Color(0xFFD94C7B),
   ];
+
+  // Two colours that are too close make a flat, muddy gradient with nothing to
+  // animate, so we lock those out — not just exact matches. Distance is plain
+  // RGB Euclidean (0–441); below this threshold counts as "too similar".
+  static const double _minColorDistance = 110.0;
+
+  static double _colorDistance(Color a, Color b) {
+    final dr = (a.r - b.r);
+    final dg = (a.g - b.g);
+    final db = (a.b - b.b);
+    return sqrt(dr * dr + dg * dg + db * db) * 255;
+  }
+
+  static bool _tooSimilar(Color a, Color b) =>
+      _colorDistance(a, b) < _minColorDistance;
 
   @override
   void initState() {
@@ -1236,7 +1468,23 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
     _color3 = widget.initialColor3;
   }
 
+  // True while a hue-bar drag is sitting in the blocked zone, so the reject
+  // haptic fires once when you hit the wall — not on every pan frame.
+  bool _wasBlocked = false;
+
   void _setActiveColor(Color color) {
+    // Reject picks too close to the other slot's colour — this guard covers the
+    // hue bar too (the swatches already disable such picks via `taken`), so a
+    // drag along the bar stops at the boundary instead of muddying the gradient.
+    final other = _editingIndex == 0 ? _color2 : _color1;
+    if (_tooSimilar(other, color)) {
+      if (!_wasBlocked) {
+        _wasBlocked = true;
+        HapticFeedback.lightImpact();
+      }
+      return;
+    }
+    _wasBlocked = false;
     setState(() {
       if (_editingIndex == 0) {
         _color1 = color;
@@ -1261,7 +1509,7 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
 
     return Container(
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Padding(
@@ -1281,68 +1529,84 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
 
             // Title
             Text(
-              'Custom colors',
+              AppLocalizations.of(context).settingsCustomColors,
               style: TextStyle(
                 fontSize: context.sp(17),
                 fontWeight: FontWeight.w700,
                 color: AppColors.textBody,
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
-            // Two color slot cards
+            // Two color slot cards — the one being edited is highlighted.
             Row(
               children: [
-                _buildColorCard(0, _color1, 'Color 1', accent),
-                const SizedBox(width: 8),
-                _buildColorCard(1, _color2, 'Color 2', accent),
+                _buildColorCard(0, _color1, AppLocalizations.of(context).settingsColor1, accent),
+                const SizedBox(width: 10),
+                _buildColorCard(1, _color2, AppLocalizations.of(context).settingsColor2, accent),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
-            // Preset swatches
+            // Preset swatches — single tidy 6-across grid of curated colours.
             GridView.builder(
               shrinkWrap: true,
+              // Without this, a vertical GridView auto-injects the MediaQuery
+              // top/bottom padding (status + nav bar insets) — in a bottom sheet
+              // that adds a ~40px phantom gap below the swatches. Zero it out.
+              padding: EdgeInsets.zero,
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 8, crossAxisSpacing: 8, mainAxisSpacing: 8,
+                crossAxisCount: 6, crossAxisSpacing: 10, mainAxisSpacing: 10,
               ),
               itemCount: _presets.length,
               itemBuilder: (context, index) {
                 final color = _presets[index];
                 final isActive = _activeColor == color;
+                // Lock any swatch too close to the other slot's colour — picking
+                // it would leave the gradient with no visible contrast.
+                final taken = _tooSimilar(
+                    _editingIndex == 0 ? _color2 : _color1, color);
                 return GestureDetector(
-                  onTap: () {
-                    _setActiveColor(color);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 100),
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isActive
-                            ? accent
-                            : (color == const Color(0xFFFFFFFF)
-                                ? const Color(0xFFDDDDDD)
-                                : Colors.transparent),
-                        width: isActive ? 2.5 : 1,
+                  onTap: taken
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          _setActiveColor(color);
+                        },
+                  child: Opacity(
+                    opacity: taken ? 0.3 : 1.0,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 100),
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isActive
+                              ? accent
+                              : (color.computeLuminance() > 0.8
+                                  ? const Color(0xFFDDDDDD)
+                                  : Colors.transparent),
+                          width: isActive ? 2.5 : 1,
+                        ),
                       ),
                     ),
                   ),
                 );
               },
             ),
-            const SizedBox(height: 12),
-
-            // Hue bar for fine-tuning
+            // Hue bar for fine-tuning the active slot — the swatches sit right
+            // against it (this SizedBox is the ONLY gap above the bar), larger
+            // gap below so it reads as tied to the swatches.
+            const SizedBox(height: 10),
             _HueBar(
               selectedColor: _activeColor,
               onColorSelected: _setActiveColor,
             ),
-            const SizedBox(height: 16),
 
-            // Apply button
+            const SizedBox(height: 48),
+
+            // Apply button — always the same brand turquoise.
             SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -1350,8 +1614,12 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
                   widget.onConfirm(_color1, _color2, _color3);
                   Navigator.pop(context);
                 },
-                style: FilledButton.styleFrom(minimumSize: Size(0, context.dp(50))),
-                child: const Text('Apply'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 54),
+                  backgroundColor: AppColors.brand,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(AppLocalizations.of(context).actionApply),
               ),
             ),
           ],
@@ -1367,10 +1635,10 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
         onTap: () => setState(() => _editingIndex = index),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          height: 58,
+          height: 62,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isActive ? accent : Colors.black12,
               width: isActive ? 2.5 : 1.0,
@@ -1392,32 +1660,103 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
   }
 }
 
-class _HueBar extends StatelessWidget {
+class _HueBar extends StatefulWidget {
   final Color selectedColor;
   final ValueChanged<Color> onColorSelected;
 
   const _HueBar({required this.selectedColor, required this.onColorSelected});
 
   @override
+  State<_HueBar> createState() => _HueBarState();
+}
+
+class _HueBarState extends State<_HueBar> {
+  // Reference point captured when a drag begins, so vertical movement adjusts
+  // brightness relative to the colour the user started from (rather than
+  // jumping). ~140 px of travel spans the full brightness range.
+  static const double _valueRangePx = 140.0;
+  double _dragStartDy = 0;
+  double _dragStartValue = 0.95;
+  // The handle only shows while the user is actively touching the bar.
+  bool _active = false;
+
+  @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: context.dp(36),
+      height: 54,
       child: LayoutBuilder(
         builder: (context, constraints) {
           return GestureDetector(
-            onTapDown: (details) => _onSelect(details.localPosition.dx, constraints.maxWidth),
-            onPanUpdate: (details) => _onSelect(details.localPosition.dx, constraints.maxWidth),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFFFF0000), Color(0xFFFFFF00), Color(0xFF00FF00),
-                    Color(0xFF00FFFF), Color(0xFF0000FF), Color(0xFFFF00FF),
-                    Color(0xFFFF0000),
-                  ],
+            onTapDown: (d) {
+              HapticFeedback.selectionClick();
+              setState(() => _active = true);
+              _emit(
+                d.localPosition.dx,
+                constraints.maxWidth,
+                HSVColor.fromColor(widget.selectedColor).value,
+              );
+            },
+            onTapUp: (_) => setState(() => _active = false),
+            onTapCancel: () => setState(() => _active = false),
+            onPanStart: (d) {
+              HapticFeedback.selectionClick();
+              _dragStartDy = d.localPosition.dy;
+              _dragStartValue = HSVColor.fromColor(widget.selectedColor).value;
+              setState(() => _active = true);
+              _emit(d.localPosition.dx, constraints.maxWidth, _dragStartValue);
+            },
+            onPanUpdate: (d) {
+              // Horizontal picks the hue (unchanged); dragging up brightens and
+              // down darkens, measured from the drag's start point.
+              final dv = (_dragStartDy - d.localPosition.dy) / _valueRangePx;
+              final value = (_dragStartValue + dv).clamp(0.2, 1.0);
+              _emit(d.localPosition.dx, constraints.maxWidth, value);
+            },
+            onPanEnd: (_) => setState(() => _active = false),
+            onPanCancel: () => setState(() => _active = false),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    // Even hue spread with red only on the left (no wrap-around
+                    // red on the right edge). Same muted tone (S 0.65, V 0.85)
+                    // as the swatches, not the neon full-saturation rainbow.
+                    gradient: const LinearGradient(
+                      colors: [
+                        Color(0xFFD94C4C), Color(0xFFD9D94C), Color(0xFF4CD94C),
+                        Color(0xFF4CD9D9), Color(0xFF4C4CD9), Color(0xFFD94CD9),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+                // Handle marking the current hue position — shown only while the
+                // user is touching the bar. Just the picked colour, no ring.
+                if (_active)
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: (_huePosition(constraints.maxWidth) - 8)
+                        .clamp(0.0, constraints.maxWidth - 16),
+                    child: Center(
+                      child: Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: widget.selectedColor,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.3),
+                              blurRadius: 4,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           );
         },
@@ -1425,10 +1764,17 @@ class _HueBar extends StatelessWidget {
     );
   }
 
-  void _onSelect(double dx, double maxWidth) {
-    final hue = (dx / maxWidth).clamp(0.0, 1.0) * 360.0;
-    final hsv = HSVColor.fromAHSV(1.0, hue, 0.85, 0.95);
-    onColorSelected(hsv.toColor());
+  // Horizontal centre (in px) for the current colour's hue on the bar.
+  double _huePosition(double maxWidth) =>
+      (HSVColor.fromColor(widget.selectedColor).hue.clamp(0.0, 300.0) / 300.0) *
+      maxWidth;
+
+  void _emit(double dx, double maxWidth, double value) {
+    // Bar spans red→magenta (0–300°) so red appears once, on the left. Same
+    // tone as the swatches (saturation 0.65); value stays draggable.
+    final hue = (dx / maxWidth).clamp(0.0, 1.0) * 300.0;
+    final hsv = HSVColor.fromAHSV(1.0, hue, 0.65, value.clamp(0.2, 1.0));
+    widget.onColorSelected(hsv.toColor());
   }
 }
 

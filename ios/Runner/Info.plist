@@ -36,8 +36,6 @@
 		<true/>
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>
-		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Crowd uses your photo library to set an event image.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>Crowd uses the camera to scan QR codes for joining group sessions.</string>
 		<key>NSMicrophoneUsageDescription</key>
@@ -69,4 +67,3 @@
 		<false/>
 	</dict>
 </plist>
-

@@ -1,5 +1,15 @@
 import 'package:flutter/material.dart';
 
+/// Instant page route with no open/close transition.
+PageRoute<T> appRouteNoAnim<T>(Widget page) {
+  return PageRouteBuilder<T>(
+    pageBuilder: (context, animation, secondaryAnimation) => page,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) => child,
+  );
+}
+
 /// Custom page route with fade + subtle upward slide for a premium feel.
 PageRoute<T> appRoute<T>(Widget page) {
   return PageRouteBuilder<T>(

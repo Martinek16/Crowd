@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'grid_phase_bias.dart';
 import 'transient_guard.dart';
 
 // Continuous flywheel BPM clock with hysteresis-based confidence states.
@@ -36,6 +37,11 @@ class BeatClock {
   // the established beat grid while locked. Requires [TransientGuard._required]
   // prior off-beat events before allowing full phase correction.
   final _transientGuard = TransientGuard();
+
+  /// Closed-loop integral phase bias (dark-launched, bc_bias_enabled).
+  /// Fed goff samples by AudioAnalyzer.addGridOffsetSample; applied each
+  /// frame after the proportional corrections below.
+  final GridPhaseBias gridPhaseBias = GridPhaseBias();
 
   /// Optional callback fired each time TransientGuard rejects an off-beat
   /// native PLL event. Wired by AudioAnalyzer to BetaTelemetryService so that
@@ -234,6 +240,7 @@ class BeatClock {
     _accentMargin = (cfg['bc_accent_margin'] as num?)?.toDouble() ?? _accentMargin;
     _accentStableBarsNeeded = (cfg['bc_accent_stable_bars'] as num?)?.toInt() ?? _accentStableBarsNeeded;
     _transientGuard.applyRemoteConfig(cfg);
+    gridPhaseBias.applyRemoteConfig(cfg);
   }
 
   BeatConfidence get confidence => _confidence;
@@ -502,6 +509,17 @@ class BeatClock {
       _phase += phaseError * corrStrength;
     }
 
+    // ── Closed-loop grid bias (integral leg) ─────────────────────────────────
+    // Cancels the steady-state offset the proportional corrections above
+    // leave behind (goff median −83 ms in the field). No-op unless
+    // bc_bias_enabled and goff samples are flowing.
+    _phase += gridPhaseBias.phaseStep(
+      dtMs: dt,
+      periodMs: periodMs,
+      nowMs: nowMs.toDouble(),
+      locked: _confidence == BeatConfidence.locked,
+    );
+
     // ── Phase wrap ────────────────────────────────────────────────────────────
     if (_phase >= 1.0) _phase -= 1.0;
     if (_phase < 0.0) _phase += 1.0;
@@ -615,6 +633,9 @@ class BeatClock {
           }
           _accentWinnerCandidate = -1;
           _accentWinnerStableBars = 0;
+          // Bias estimate belongs to the lost grid/song; a fresh lock must
+          // re-measure from zero.
+          gridPhaseBias.reset();
         }
         break;
       case BeatConfidence.searching:
@@ -720,6 +741,7 @@ class BeatClock {
     _accentWinnerCandidate = -1;
     _accentWinnerStableBars = 0;
     _transientGuard.reset();
+    gridPhaseBias.reset();
   }
 
   /// True when [candidate] BPM is approximately half or double of [base].

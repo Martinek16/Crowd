@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../audio/quality_profile.dart';
 import '../audio/audio_reactive_bridge.dart';
+import '../core/device/device_checker.dart';
 import 'device_profiler.dart';
 import 'runtime_monitor.dart';
 import 'performance_metrics.dart';
@@ -39,6 +40,20 @@ class PerformanceManager {
     } else {
       // Use device profiler to guess initial profile
       _currentProfile = _profiler.guessProfile(platformInfo);
+      // Seed from the first-launch CPU benchmark (DeviceChecker grade) —
+      // previously that grade never reached the audio config, so a
+      // benchmark-proven low-end phone still started at balanced/60 Hz.
+      // Initial guess only: the self-test and runtime monitor can still
+      // upgrade the profile once real FPS/audio stability is measured.
+      try {
+        final grade = (await DeviceChecker.loadCachedProfile()).grade;
+        if (grade == DeviceGrade.low &&
+            _currentProfile != QualityProfile.safe) {
+          _currentProfile = QualityProfile.safe;
+        }
+      } catch (_) {
+        // No cached grade (first launch before profiling) — keep the guess.
+      }
     }
 
     // If power saver is on, force SAFE regardless of persisted profile

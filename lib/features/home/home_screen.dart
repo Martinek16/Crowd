@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
@@ -18,7 +18,7 @@ import '../group_mode/group_mode_screen.dart';
 import '../org_event/my_events_screen.dart';
 import '../settings/settings_screen.dart';
 import 'widgets/home_header.dart';
-import 'widgets/privacy_sheet.dart';
+import 'widgets/settings_sheet.dart';
 import 'widgets/start_button.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -29,6 +29,10 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  // Org events are not shipped yet — the hidden 10-tap entry is disabled so
+  // users cannot reach MyEventsScreen. Flip back to true to re-enable.
+  static const bool _orgEntryEnabled = false;
+
   int _tapCount = 0;
   Timer? _tapResetTimer;
 
@@ -79,6 +83,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _onHeaderTap() {
+    if (!_orgEntryEnabled) return;
     _tapResetTimer?.cancel();
     _tapResetTimer = Timer(const Duration(seconds: 3), () {
       if (mounted) setState(() => _tapCount = 0);
@@ -116,7 +121,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -135,24 +140,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         behavior: HitTestBehavior.opaque,
                         child: const HomeHeader(),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 6),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 28),
                         child: RichText(
                           textAlign: TextAlign.center,
                           text: TextSpan(
-                            style: GoogleFonts.roboto(
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
                               fontSize: context.sp(17),
                               fontWeight: FontWeight.w400,
                               letterSpacing: 0.2,
                               height: 1.4,
                               color: AppColors.textSecondary,
                             ),
-                            children: const [
-                              TextSpan(text: 'Turn your phone into a\u00A0'),
+                            children: [
+                              TextSpan(text: l10n.homeTaglinePrefix),
                               TextSpan(
-                                text: 'light show',
-                                style: TextStyle(
+                                text: l10n.homeTaglineHighlight,
+                                style: const TextStyle(
                                   color: AppColors.brand,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -170,7 +176,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
-                      _JoinGroupButton(colorScheme: colorScheme),
+                      const _JoinGroupButton(),
                       const Spacer(flex: 1),
                     ],
                   ),
@@ -180,55 +186,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: EdgeInsets.only(bottom: context.dp(18)),
                 child: Column(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.offline_pin_rounded,
-                          size: context.dp(14),
-                          color: AppColors.textSecondary,
-                        ),
-                        SizedBox(width: context.dp(6)),
-                        Text(
-                          'WORKS OFFLINE',
-                          style: TextStyle(
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.offline_pin_rounded,
+                            size: context.dp(14),
                             color: AppColors.textSecondary,
-                            fontSize: context.sp(11),
-                            letterSpacing: 1.4,
-                            fontWeight: FontWeight.w600,
                           ),
-                        ),
-                        SizedBox(width: context.dp(12)),
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: const BoxDecoration(
-                            color: Colors.black26,
-                            shape: BoxShape.circle,
+                          SizedBox(width: context.dp(6)),
+                          Text(
+                            l10n.homeWorksOffline,
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: context.sp(11),
+                              letterSpacing: 1.4,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        SizedBox(width: context.dp(12)),
-                        Icon(
-                          Icons.no_accounts_rounded,
-                          size: context.dp(14),
-                          color: AppColors.textSecondary,
-                        ),
-                        SizedBox(width: context.dp(6)),
-                        Text(
-                          'NO LOGIN',
-                          style: TextStyle(
+                          SizedBox(width: context.dp(12)),
+                          Icon(
+                            Icons.no_accounts_rounded,
+                            size: context.dp(14),
                             color: AppColors.textSecondary,
-                            fontSize: context.sp(11),
-                            letterSpacing: 1.4,
-                            fontWeight: FontWeight.w600,
                           ),
-                        ),
-                      ],
+                          SizedBox(width: context.dp(6)),
+                          Text(
+                            l10n.homeNoLogin,
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: context.sp(11),
+                              letterSpacing: 1.4,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     TextButton(
-                      onPressed: () => PrivacySheet.show(context),
+                      onPressed: () => SettingsSheet.show(context),
                       child: Text(
-                        'Privacy Policy',
+                        l10n.settingsAndPrivacy,
                         style: TextStyle(
                           color: AppColors.brandDark,
                           fontSize: context.sp(12),
@@ -268,16 +269,17 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
 
   static final _validChars = RegExp(r'^[a-zA-Z0-9_]+$');
 
-  String? _localValidate(String value) {
+  String? _localValidate(String value, AppLocalizations l10n) {
     final v = value.trim();
-    if (v.length < 3)             return 'Min 3 characters';
-    if (v.length > 20)            return 'Max 20 characters';
-    if (!_validChars.hasMatch(v)) return 'Letters, numbers and _ only';
+    if (v.length < 3)             return l10n.usernameErrMin;
+    if (v.length > 20)            return l10n.usernameErrMax;
+    if (!_validChars.hasMatch(v)) return l10n.usernameErrChars;
     return null;
   }
 
   Future<void> _confirm() async {
-    final localError = _localValidate(_controller.text);
+    final l10n = AppLocalizations.of(context);
+    final localError = _localValidate(_controller.text, l10n);
     if (localError != null) {
       setState(() => _errorText = localError);
       unawaited(HapticFeedback.lightImpact());
@@ -289,7 +291,7 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
       if (mounted) {
         setState(() {
           _saving    = false;
-          _errorText = 'Username not found. Contact support to get access.';
+          _errorText = l10n.usernameErrNotFound;
         });
         unawaited(HapticFeedback.lightImpact());
       }
@@ -308,6 +310,7 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final accent = AppColors.accent;
+    final l10n = AppLocalizations.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
@@ -330,7 +333,7 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
               ),
               SizedBox(height: context.dp(24)),
               Text(
-                'Choose a username',
+                l10n.usernameChooseTitle,
                 style: TextStyle(
                   fontSize: context.sp(20),
                   fontWeight: FontWeight.w700,
@@ -339,7 +342,7 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
               ),
               SizedBox(height: context.dp(8)),
               Text(
-                'Use the same username on any device to access your events.',
+                l10n.usernameChooseSubtitle,
                 style: TextStyle(
                   fontSize: context.sp(13),
                   color: AppColors.textSecondary,
@@ -405,7 +408,7 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
                               strokeWidth: 2, color: Colors.white),
                         )
                       : Text(
-                          'Continue',
+                          l10n.actionContinue,
                           style: TextStyle(
                             fontSize: context.sp(16),
                             fontWeight: FontWeight.w700,
@@ -427,9 +430,7 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
 // =============================================================================
 
 class _JoinGroupButton extends StatefulWidget {
-  final ColorScheme colorScheme;
-
-  const _JoinGroupButton({required this.colorScheme});
+  const _JoinGroupButton();
 
   @override
   State<_JoinGroupButton> createState() => _JoinGroupButtonState();
@@ -440,6 +441,7 @@ class _JoinGroupButtonState extends State<_JoinGroupButton> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return GestureDetector(
       onTapDown: (_) => setState(() => _scale = 0.97),
       onTapUp: (_) {
@@ -472,12 +474,12 @@ class _JoinGroupButtonState extends State<_JoinGroupButton> {
                       height: context.dp(40),
                       width: context.dp(40),
                       decoration: BoxDecoration(
-                        color: widget.colorScheme.primary.withValues(alpha: 0.1),
+                        color: AppColors.brand.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(context.dp(12)),
                       ),
                       child: Icon(
                         Icons.groups_rounded,
-                        color: widget.colorScheme.primary,
+                        color: AppColors.brand,
                         size: context.dp(24),
                       ),
                     ),
@@ -486,17 +488,19 @@ class _JoinGroupButtonState extends State<_JoinGroupButton> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Join Group',
-                          style: GoogleFonts.roboto(
+                          l10n.joinGroupTitle,
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
                             color: AppColors.brandDark,
                             fontSize: context.sp(18),
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        SizedBox(height: context.dp(4)),
+                        SizedBox(height: context.dp(1)),
                         Text(
-                          'Join a friend\'s light show',
-                          style: GoogleFonts.roboto(
+                          l10n.joinGroupSubtitle,
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
                             color: AppColors.textSecondary,
                             fontSize: context.sp(12),
                           ),
@@ -527,6 +531,7 @@ class _DemoPromptSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.of(context).padding.bottom;
+    final l10n = AppLocalizations.of(context);
 
     return Container(
       decoration: const BoxDecoration(
@@ -545,9 +550,9 @@ class _DemoPromptSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          const Text(
-            'Join the Beta Programme',
-            style: TextStyle(
+          Text(
+            l10n.betaTitle,
+            style: const TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
@@ -556,9 +561,9 @@ class _DemoPromptSheet extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.',
-            style: TextStyle(
+          Text(
+            l10n.betaBody,
+            style: const TextStyle(
               fontSize: 14,
               color: AppColors.textSecondary,
               height: 1.5,
@@ -574,12 +579,12 @@ class _DemoPromptSheet extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.border),
             ),
-            child: const Column(
+            child: Column(
               children: [
-                _InfoRow(icon: Icons.devices_rounded,      text: 'Device model and OS version'),
-                _InfoRow(icon: Icons.network_wifi_rounded, text: 'Network type (Wi-Fi / NAN / BLE)'),
-                _InfoRow(icon: Icons.bar_chart_rounded,    text: 'App performance and sync quality'),
-                _InfoRow(icon: Icons.block_rounded,        text: 'No contacts, personal identifiers, or usage history'),
+                _InfoRow(icon: Icons.devices_rounded,      text: l10n.betaInfoDevice),
+                _InfoRow(icon: Icons.network_wifi_rounded, text: l10n.betaInfoNetwork),
+                _InfoRow(icon: Icons.bar_chart_rounded,    text: l10n.betaInfoPerformance),
+                _InfoRow(icon: Icons.block_rounded,        text: l10n.betaInfoNoPersonal),
               ],
             ),
           ),
@@ -589,7 +594,7 @@ class _DemoPromptSheet extends StatelessWidget {
             child: FilledButton(
               onPressed: () => Navigator.pop(context, true),
               style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-              child: const Text('Join Beta', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              child: Text(l10n.betaJoin, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
           ),
           const SizedBox(height: 10),
@@ -597,7 +602,7 @@ class _DemoPromptSheet extends StatelessWidget {
             width: double.infinity,
             child: TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Skip for now', style: TextStyle(fontSize: 15, color: AppColors.textSecondary)),
+              child: Text(l10n.betaSkip, style: const TextStyle(fontSize: 15, color: AppColors.textSecondary)),
             ),
           ),
         ],

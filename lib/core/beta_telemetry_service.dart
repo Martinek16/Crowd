@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../audio/audio_analyzer.dart';
+import 'device/device_checker.dart';
 import 'supabase_service.dart';
 
-/// Collects DSP telemetry during a session for opted-in beta testers.
+/// Collects DSP telemetry during every session (capture is always on).
 ///
 /// Works for both host (local microphone) and client (received sync data) —
 /// [onAudioFrame] is called from the same [_onAnalyzedData] handler in both
@@ -11,13 +15,30 @@ import 'supabase_service.dart';
 ///
 /// Sampling strategy:
 ///   • Every audio frame → accumulate into 2-second window averages
-///   • Every 2 s → flush window to a snapshot row (max 900 = 30 min)
-///   • On session end → send aggregate + full snapshot batch to Supabase
+///   • Every 2 s → flush window to a snapshot row (max 5400 = 3 h)
+///   • On session end → decide the upload tier, then send the batch
 ///
-/// All methods are no-ops when the user has not opted in.
+/// Upload tiering (public launch): capture runs for everyone, but the heavy
+/// streams (beta_dsp_log + beta_beat_events) are only UPLOADED when
+/// `heavyEnabled && (anomaly || sampled || betaOptIn)` — see [decideTier].
+/// All knobs live in remote_config (telemetry_heavy_enabled,
+/// telemetry_sample_pct) so tiering is switchable without an app release.
 abstract final class BetaTelemetryService {
   // ── State ──────────────────────────────────────────────────────────────────
   static bool _optIn = false;
+
+  // ── Upload tiering (public-launch telemetry) ───────────────────────────────
+  // Capture is always on; these decide whether the heavy streams are uploaded.
+  //   _heavyEnabled / _samplePct: remote_config kill-switch + deterministic
+  //     device-day sampling (stable per device per calendar day).
+  //   _heavyUpload: null until decideTier() runs; sendRating can flip a
+  //     withheld session to heavy when the user rates ≤ 2.
+  static bool _heavyEnabled = true;
+  static int _samplePct = 100;
+  static bool _sampled = true;
+  static bool _crashedInSession = false;
+  static bool? _heavyUpload;
+  static List<String> _heavyReasons = const [];
   static String _sessionId = '';
   static String _role = 'solo';
   static DateTime? _sessionStart;
@@ -125,6 +146,42 @@ abstract final class BetaTelemetryService {
   static double _winLatencySum = 0;
   static int _winLatencyFrames = 0;
 
+  // Frame render times for the current 2-s window (ms), fed by the visualizer
+  // ticker via [onFrameTime]. Capped at 512 samples (2 s at 120 Hz = 240, so
+  // the cap only guards against pathological tickers). p95 + drop rate are
+  // computed at window flush → frame_p95_ms[] / frame_drop_pct[] columns.
+  static final List<double> _winFrameTimes = [];
+
+  // ── Battery / power telemetry ──────────────────────────────────────────────
+  // Sampled on a ~15 s timer (battery level changes slowly; polling the native
+  // channel every audio frame would be wasteful). The latest sample is stamped
+  // into each 2-s snapshot so the webapp can plot drain over the session.
+  //   _curBattery: latest level 0..1, or -1 before the first sample.
+  //   _curThermal: latest thermal index (0=nominal 1=fair 2=serious 3=critical).
+  //   _batteryStart/_batteryEnd: first/last sampled level for drain %/hr.
+  //   _thermalPeak: highest thermal index seen this session.
+  //   _lowPowerSeen: true if low-power mode was active at any sample.
+  static Timer? _batteryTimer;
+  static double _curBattery = -1;
+  static int _curThermal = 0;
+  static double _batteryStart = -1;
+  static double _batteryEnd = -1;
+  static int _thermalPeak = 0;
+  static bool _lowPowerSeen = false;
+  // Last observed low-power state — used to detect edges between samples so
+  // the SessionEventLogger receives a single `low_power_change` event when the
+  // user toggles battery saver mid-session (not on every 15 s sample).
+  static bool? _lastLowPower;
+
+  /// Fired when the battery-saver / low-power mode flips between samples.
+  /// Wire-up point for [SessionEventLogger.logLowPowerChange].
+  static void Function(bool on)? onLowPowerChange;
+
+  /// Fired when the thermal state changes between samples. Both edges are
+  /// reported so the timeline shows exactly when the device heated up and
+  /// when it cooled down.
+  static void Function(int from, int to)? onThermalTransition;
+
   // Phase 6: pipeline-watchdog telemetry (per 2-s window).
   //   pipeline_susp_pct  — % frames where state != ok (covers suspicious +
   //                        recoveringSoftReset). High = unstable native pipeline.
@@ -172,7 +229,7 @@ abstract final class BetaTelemetryService {
 
   /// Call every time the visualizer performs an actual color swap.
   static void onColorSwap() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winSwapCount++;
   }
 
@@ -180,21 +237,21 @@ abstract final class BetaTelemetryService {
   /// [BeatSchedulerGate] would emit a tick if it were driving the visual.
   /// Pure observation — does not cause a swap.  See [_winV2WouldSwap].
   static void onV2WouldSwap() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winV2WouldSwap++;
   }
 
   /// Call when the freeze-escape mechanism (Bug 1 fix) overrides the warmup
   /// block and allows a swap after [_freezeEscapeMs] of frozen screen.
   static void onFreezeEscape() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winFreezeEscapes++;
   }
 
   /// Call when the kick refractory (Bug 2 fix) blocks a detected kick because
   /// it arrived within [_kickRefractoryMs] of the previous kick.
   static void onKickRefractory() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winKickRefractories++;
   }
 
@@ -202,20 +259,20 @@ abstract final class BetaTelemetryService {
   /// "guaranteed on strong beat" path is taken (useful for learner tuning:
   /// too many = thresholds too loose; too few = thresholds too tight).
   static void onForceSwap() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winForceSwaps++;
   }
 
   /// Call when the P1 pre-schedule path fires a swap ahead of the beat.
   static void onPreSchedule() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winPreSchedules++;
   }
 
   /// Call when a predictive swap path refused to fire because the
   /// acoustic-evidence gate reports silence.  Counts phantom swaps avoided.
   static void onEvidenceSilentSkip() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winEvidenceSilentSkips++;
   }
 
@@ -224,7 +281,7 @@ abstract final class BetaTelemetryService {
   /// This is the "flywheel rescue" that keeps the visual alive during vocal
   /// sections and breakdowns.
   static void onMaskedRescue() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winMaskedRescues++;
   }
 
@@ -232,14 +289,14 @@ abstract final class BetaTelemetryService {
   /// Records how often the guard is protecting the locked beat grid from
   /// claps, applause, and other sudden loud transients.
   static void onTransientGuardReject() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winTransientGuardRejects++;
   }
 
   /// Call once per audio frame with the current acoustic presence (0–1).
   /// Used to verify presence-damping is active when music fades.
   static void onPresenceSample(double presence) {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winPresenceSum += presence;
     _winPresenceFrames++;
   }
@@ -248,7 +305,7 @@ abstract final class BetaTelemetryService {
   /// enough time had elapsed since the previous swap.  This is the
   /// primary "I prevented a flicker" signal for the whole system.
   static void onMainBeatSideReject() {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _winMainBeatSideRejects++;
   }
 
@@ -256,18 +313,26 @@ abstract final class BetaTelemetryService {
   /// `paintNowMs - audioFrameTimestampMs` measured inside SwapEffect. The
   /// learner uses the session average to update [DspParams.systemLatencyMs].
   static void onLatencySample(double ms) {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     if (ms <= 0 || ms > 500) return; // obvious outliers
     _winLatSampleSum += ms;
     _winLatSampleCount++;
     if (ms > _winLatSampleMax) _winLatSampleMax = ms;
   }
 
+  /// Call once per rendered ticker frame with the frame time in milliseconds.
+  /// Feeds the per-window frame_p95_ms / frame_drop_pct arrays so jank can be
+  /// correlated with thermal/battery/DSP state on the session timeline.
+  static void onFrameTime(double ms) {
+    if (_sessionId.isEmpty || ms <= 0) return;
+    if (_winFrameTimes.length < 512) _winFrameTimes.add(ms);
+  }
+
   /// Call once per audio frame with the current network latency for client
   /// devices. Pass 0 or skip for solo/host. Accumulated into a per-window
   /// average that is stored in the [latency_ms] column of beta_dsp_log.
   static void onNetworkLatency(double latencyMs) {
-    if (!_optIn || _sessionId.isEmpty || latencyMs <= 0) return;
+    if (_sessionId.isEmpty || latencyMs <= 0) return;
     _winLatencySum += latencyMs;
     _winLatencyFrames++;
   }
@@ -288,6 +353,101 @@ abstract final class BetaTelemetryService {
     _lastSnapshotMs = DateTime.now().millisecondsSinceEpoch;
     _lastBoredomUrgency = RotateUrgency.none;
     _resetWindow();
+
+    // Reset the per-session tier decision and load remote_config knobs.
+    _crashedInSession = false;
+    _heavyUpload = null;
+    _heavyReasons = const [];
+    _initTierConfig(); // fire-and-forget; defaults fail open (full upload)
+
+    // Reset + start battery sampling (every session — the power context feeds
+    // report v3 for all users, not just beta testers).
+    _batteryTimer?.cancel();
+    _batteryTimer = null;
+    _curBattery = -1;
+    _curThermal = 0;
+    _batteryStart = -1;
+    _batteryEnd = -1;
+    _thermalPeak = 0;
+    _lowPowerSeen = false;
+    _lastLowPower = null;
+    _sampleBattery(); // immediate first sample so battery_start is populated
+    _batteryTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _sampleBattery(),
+    );
+  }
+
+  /// Loads tiering knobs from the cached remote_config (written by the startup
+  /// screen) and draws the deterministic device-day sample. Fail-open: any
+  /// error keeps the defaults (heavy enabled, 100 % sampled = full upload).
+  static Future<void> _initTierConfig() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('remote_config_cache') ?? '';
+      if (raw.isNotEmpty) {
+        final cfg = json.decode(raw) as Map<String, dynamic>;
+        _heavyEnabled = cfg['telemetry_heavy_enabled']?.toString() != 'false';
+        _samplePct =
+            int.tryParse(cfg['telemetry_sample_pct']?.toString() ?? '') ?? 100;
+      }
+      // Deterministic sampling: stable per device per calendar day, so a
+      // device is either in or out for the whole day (no per-session jitter).
+      final deviceId = await SupabaseService.getDeviceId();
+      final now = DateTime.now();
+      final day = '${now.year}'
+          '${now.month.toString().padLeft(2, '0')}'
+          '${now.day.toString().padLeft(2, '0')}';
+      _sampled = _fnv1a('$deviceId$day') % 100 < _samplePct.clamp(0, 100);
+    } catch (_) {
+      // Fail open — keep defaults.
+    }
+  }
+
+  /// FNV-1a 32-bit hash — cheap, stable across platforms.
+  static int _fnv1a(String s) {
+    var h = 0x811c9dc5;
+    for (final c in s.codeUnits) {
+      h ^= c;
+      h = (h * 0x01000193) & 0xFFFFFFFF;
+    }
+    return h;
+  }
+
+  /// Called from the global crash handlers in main.dart. A crash during an
+  /// active session forces the heavy tier so the session is reconstructable.
+  static void markCrash() {
+    if (_sessionId.isNotEmpty) _crashedInSession = true;
+  }
+
+  /// Polls native runtime state and stamps the latest battery/thermal values.
+  /// Fire-and-forget; failures fall back to the last known sample.
+  static Future<void> _sampleBattery() async {
+    if (_sessionId.isEmpty) return;
+    try {
+      final rt = await DeviceChecker.quickCheck();
+      final level = rt.batteryLevel;
+      final thermal = rt.thermalState.index; // nominal=0..critical=3
+      final prevThermal = _curThermal;
+      _curBattery = level;
+      _curThermal = thermal;
+      if (_batteryStart < 0) _batteryStart = level;
+      _batteryEnd = level;
+      if (thermal > _thermalPeak) _thermalPeak = thermal;
+      if (rt.isLowPowerMode) _lowPowerSeen = true;
+
+      // Edge detection → session-event logger (no-op unless a hook is wired).
+      if (thermal != prevThermal) {
+        onThermalTransition?.call(prevThermal, thermal);
+      }
+      final low = rt.isLowPowerMode;
+      if (_lastLowPower == null || _lastLowPower != low) {
+        if (_lastLowPower != null) onLowPowerChange?.call(low);
+        _lastLowPower = low;
+      }
+    } catch (_) {
+      // Keep last known values on native channel failure.
+    }
   }
 
   static void _resetWindow() {
@@ -309,6 +469,7 @@ abstract final class BetaTelemetryService {
     _winMainBeatSideRejects = 0;
     _winLatSampleSum = 0; _winLatSampleCount = 0; _winLatSampleMax = 0;
     _winLatencySum = 0; _winLatencyFrames = 0;
+    _winFrameTimes.clear();
     // Phase 6/7: pipeline + boredom counters. _lastBoredomUrgency is
     // intentionally preserved across windows so a force that started in the
     // previous window is not re-counted here.
@@ -323,7 +484,7 @@ abstract final class BetaTelemetryService {
 
   /// Call on every [AnalyzedAudio] frame — works for both host and client roles.
   static void onAudioFrame(AnalyzedAudio audio) {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     _frameCount++;
 
     // Window accumulators (no allocations)
@@ -417,8 +578,14 @@ abstract final class BetaTelemetryService {
         't_s':      tS,
         'osf':      _r3(osf),
         'bpm_conf': _r3(audio.bpmConfidence),
+        // Raw native PLL confidence — bpm_conf is fused with BeatClock state
+        // (0.85 floor when locked), so it degenerates to a constant. This is
+        // the honest tempo-certainty measurement.
+        'conf_raw': _r3(audio.raw.nativeTempoConf ?? 0.0),
         'bpm':      _r1(audio.bpm),
         'bass':     b.length > 1 ? _r3(b[1]) : 0.0,
+        // Unclamped bass — bands[1] saturates at 1.0 at loud venues.
+        'bass_raw': _r3(audio.raw.nativeBassRaw ?? (b.length > 1 ? b[1] : 0.0)),
         'treble':   b.length > 5 ? _r3(b[5]) : 0.0,
         'bands':    [for (int i = 0; i < 6 && i < b.length; i++) _r3(b[i])],
         'section':  audio.musicalSection.name,
@@ -493,6 +660,9 @@ abstract final class BetaTelemetryService {
       'a2v_lat_samples':   _winLatSampleCount,
       // Network latency (client role only; 0 for solo/host)
       'latency_ms': _r1(_winLatencyFrames > 0 ? _winLatencySum / _winLatencyFrames : 0.0),
+      // Battery / thermal — latest sampled values (null before first sample).
+      'battery_pct': _curBattery >= 0 ? _r3(_curBattery) : null,
+      'thermal': _curThermal,
       // Phase 6/7: pipeline watchdog + visual-boredom telemetry.
       'pipeline_susp_pct':    _r3(_winPipelineSuspFrames / n),
       'soft_resets':          _winSoftResetCount,
@@ -502,6 +672,19 @@ abstract final class BetaTelemetryService {
       // v1.0.2: transient guard + acoustic presence
       'tg_rejects':     _winTransientGuardRejects,
       'presence_avg':   _r3(_winPresenceFrames > 0 ? _winPresenceSum / _winPresenceFrames : 0.0),
+      // Frame render performance for this window. p95 in ms; drop rate is a
+      // 0–1 fraction of frames over 33.3 ms (30 fps budget), matching the
+      // other *_pct columns in beta_dsp_log. 0.0 when too few samples.
+      'frame_p95_ms': () {
+        if (_winFrameTimes.length < 10) return 0.0;
+        final sorted = List.of(_winFrameTimes)..sort();
+        final idx = (sorted.length * 0.95).floor().clamp(0, sorted.length - 1);
+        return _r1(sorted[idx]);
+      }(),
+      'frame_drop_pct': _winFrameTimes.length < 10
+          ? 0.0
+          : _r3(_winFrameTimes.where((t) => t > 33.3).length /
+              _winFrameTimes.length),
       // Spectral kick classifier: avg bass ratio for the window (0–1).
       // > 0.30 = kick-dominated; < 0.18 = clap/broadband-dominated.
       'bass_ratio_avg': () {
@@ -524,10 +707,15 @@ abstract final class BetaTelemetryService {
   ///
   /// Snapshots and beat events are NOT trimmed after a flush — both use UPSERT
   /// which replaces the entire row, so trimming would discard early session data.
-  /// Memory is bounded by the _maxBeatEvents (3600) and 900-snapshot caps.
+  /// Memory is bounded by the _maxBeatEvents (7200) and 5400-snapshot caps.
   /// If Supabase is unreachable the full buffer is retained until the next flush.
+  ///
+  /// Checkpoints respect the upload tier: only sessions that are plausibly
+  /// heavy (beta opt-in, sampled in, or already anomalous) upload here, so
+  /// Tier-0 sessions never pay the upload cost mid-session.
   static Future<void> flushMidSession(String sessionId) async {
-    if (!_optIn || sessionId.isEmpty) return;
+    if (sessionId.isEmpty || !_heavyEnabled) return;
+    if (!_optIn && !_sampled && _anomalyReasons(null).isEmpty) return;
     // Flush any partial window so the latest frames are included.
     if (_winFrames > 0) _flushWindow(DateTime.now().millisecondsSinceEpoch);
 
@@ -570,6 +758,105 @@ abstract final class BetaTelemetryService {
     // whole row, so trimming would discard early-session history.
   }
 
+  // ── Upload tier decision ───────────────────────────────────────────────────
+
+  /// Scans the RAM buffers for anomalies that justify a heavy upload even for
+  /// sessions that were not sampled in. Cheap (≤5400 rows, no allocation in
+  /// the loop). [reportScore] is the on-device session report score (0–100).
+  static List<String> _anomalyReasons(int? reportScore) {
+    final reasons = <String>[];
+    if (_crashedInSession) reasons.add('crash');
+    var freeze = false, pluginFrozen = false;
+    var softResets = 0;
+    var searchingSum = 0.0;
+    var droughts = 0, droughtRun = 0;
+    for (final s in _snapshots) {
+      if (((s['freeze_pct'] as num?)?.toDouble() ?? 0) > 0.3) freeze = true;
+      if (((s['plugin_frozen_pct'] as num?)?.toDouble() ?? 0) > 0) {
+        pluginFrozen = true;
+      }
+      softResets += (s['soft_resets'] as num?)?.toInt() ?? 0;
+      searchingSum += (s['searching_pct'] as num?)?.toDouble() ?? 0;
+      // Swap drought: ≥3 consecutive windows (6 s) with zero swaps while
+      // music is clearly playing — the "frozen screen" the user actually sees.
+      final energy = (s['energy'] as num?)?.toDouble() ?? 0;
+      final swaps = (s['swap_count'] as num?)?.toInt() ?? 0;
+      if (swaps == 0 && energy > 0.25) {
+        droughtRun++;
+        if (droughtRun == 3) droughts++;
+      } else {
+        droughtRun = 0;
+      }
+    }
+    if (freeze) reasons.add('freeze');
+    if (pluginFrozen) reasons.add('plugin_frozen');
+    if (softResets > 0) reasons.add('soft_reset');
+    if (_snapshots.isNotEmpty && searchingSum / _snapshots.length > 0.5) {
+      reasons.add('searching');
+    }
+    if (droughts >= 2) reasons.add('droughts');
+    if (_thermalPeak >= 2) reasons.add('thermal');
+    if (reportScore != null && reportScore < 50) reasons.add('low_score');
+    return reasons;
+  }
+
+  /// Decides whether this session uploads the heavy streams. Idempotent —
+  /// the first call wins, so the visualizer can call it before
+  /// updateAppSession (to stamp telemetry_tier / heavy_reasons on the session
+  /// row) and [stopSession] reuses the same decision.
+  ///
+  /// Returns tier 1 (heavy uploaded) or 0 (light only) plus the reasons.
+  static ({int tier, List<String> reasons}) decideTier({int? reportScore}) {
+    if (_heavyUpload != null) {
+      return (tier: _heavyUpload! ? 1 : 0, reasons: _heavyReasons);
+    }
+    final anomalies = _anomalyReasons(reportScore);
+    final heavy = _heavyEnabled && (anomalies.isNotEmpty || _sampled || _optIn);
+    _heavyUpload = heavy;
+    _heavyReasons = heavy
+        ? [
+            ...anomalies,
+            if (_sampled) 'sampled',
+            if (_optIn) 'beta',
+          ]
+        : const [];
+    return (tier: heavy ? 1 : 0, reasons: _heavyReasons);
+  }
+
+  /// Uploads the heavy streams (DSP batch + beat events) and clears the
+  /// buffers on success-or-attempt. Shared by [stopSession] and the
+  /// rating-triggered rescue in [sendRating].
+  static Future<void> _uploadHeavy(
+    String sid, {
+    int packetLossCount = 0,
+    int totalPackets = 0,
+  }) async {
+    // Each stream is caught independently: a DSP-batch failure must not
+    // prevent the beat-event upload (and vice versa), and a throw here would
+    // otherwise propagate out of the session-close Future.wait.
+    if (_snapshots.isNotEmpty) {
+      try {
+        await SupabaseService.sendBetaDspBatch(
+          sessionId: sid,
+          role: _role,
+          snapshots: List.from(_snapshots),
+          packetLossCount: packetLossCount,
+          totalPackets: totalPackets,
+        );
+        _snapshots.clear();
+      } catch (_) {/* keep buffer — outbox/next flush retries */}
+    }
+    if (_beatEvents.isNotEmpty) {
+      try {
+        await SupabaseService.sendBeatEvents(
+          sessionId: sid,
+          events: List.from(_beatEvents),
+        );
+        _beatEvents.clear();
+      } catch (_) {/* keep buffer */}
+    }
+  }
+
   // ── Session end ────────────────────────────────────────────────────────────
 
   /// Fire-and-forget at the end of a session (safe to call from dispose).
@@ -586,9 +873,15 @@ abstract final class BetaTelemetryService {
   static Future<void> stopSession({
     int packetLossCount = 0,
     int totalPackets = 0,
+    int? reportScore,
   }) async {
-    if (!_optIn || _sessionId.isEmpty) return;
+    if (_sessionId.isEmpty) return;
     final sid = _sessionId;
+
+    // Stop battery polling and take one final reading for the end value.
+    _batteryTimer?.cancel();
+    _batteryTimer = null;
+    await _sampleBattery();
 
     // Flush remaining window data
     if (_winFrames > 0) _flushWindow(DateTime.now().millisecondsSinceEpoch);
@@ -601,25 +894,37 @@ abstract final class BetaTelemetryService {
       } catch (_) {/* never break telemetry on learner error */}
     }
 
-    // Send DSP time series in a single batch insert
-    if (_snapshots.isNotEmpty) {
-      await SupabaseService.sendBetaDspBatch(
-        sessionId: sid,
-        role: _role,
-        snapshots: List.from(_snapshots),
+    // Tier gate: upload the heavy streams only for sampled / anomalous /
+    // beta-opt-in sessions (reuses an earlier decideTier() call if the
+    // visualizer already made the decision for the session-row payload).
+    // Tier-0 buffers are intentionally KEPT so a subsequent rating ≤ 2 can
+    // still rescue them — startSession clears everything anyway.
+    final decision = decideTier(reportScore: reportScore);
+    if (decision.tier == 1) {
+      await _uploadHeavy(
+        sid,
         packetLossCount: packetLossCount,
         totalPackets: totalPackets,
       );
-      _snapshots.clear();
     }
 
-    // Send per-beat diagnostic events (threshold calibration data)
-    if (_beatEvents.isNotEmpty) {
-      await SupabaseService.sendBeatEvents(
+    // Patch the session row with battery summary. drain %/hr is normalised over
+    // the elapsed session time so short and long sessions are comparable.
+    if (_batteryStart >= 0 && _batteryEnd >= 0) {
+      final elapsedH = _sessionStart != null
+          ? DateTime.now().difference(_sessionStart!).inSeconds / 3600.0
+          : 0.0;
+      final drainPctHr = elapsedH > 0.0167 // ≥1 min of data to be meaningful
+          ? ((_batteryStart - _batteryEnd) * 100.0) / elapsedH
+          : null;
+      const thermalNames = ['nominal', 'fair', 'serious', 'critical'];
+      await SupabaseService.patchSessionBattery(
         sessionId: sid,
-        events: List.from(_beatEvents),
+        batteryEnd: _batteryEnd,
+        drainPctHr: drainPctHr,
+        thermalPeak: thermalNames[_thermalPeak.clamp(0, 3)],
+        lowPowerMode: _lowPowerSeen,
       );
-      _beatEvents.clear();
     }
   }
 
@@ -640,11 +945,26 @@ abstract final class BetaTelemetryService {
   /// Must be called BEFORE [stopSession] (which clears the buffer).
   static List<Map<String, dynamic>> beatEventsCopy() => List.from(_beatEvents);
 
+  /// Power/thermal state for [SessionReport] v3. -1 when no sample was taken.
+  static double get batteryStart => _batteryStart;
+  static double get batteryEnd   => _batteryEnd;
+  static int    get thermalPeak  => _thermalPeak;
+  static bool   get lowPowerSeen => _lowPowerSeen;
+
+  /// Deterministic sample percentage (0–100) for this device-day.
+  /// Reported alongside the tier decision so the webapp can distinguish
+  /// "not sampled" from "no telemetry".
+  static int get samplePct => _samplePct;
+
   /// Total frames accumulated in the current session (never reset until
   /// [startSession] is called again).
   static int get sessionFrameCount => _frameCount;
 
   /// Send a star rating (1–5) with optional free-text comment.
+  ///
+  /// Rating ≤ 2 is an anomaly trigger that arrives AFTER the tier decision:
+  /// if the heavy streams were withheld at stopSession, upload them now
+  /// (buffers are kept for exactly this case and cleared at next startSession).
   static Future<void> sendRating(int rating, {String? comment}) async {
     if (_sessionId.isEmpty) return;
     await SupabaseService.sendSessionRating(
@@ -652,11 +972,23 @@ abstract final class BetaTelemetryService {
       rating: rating,
       comment: comment,
     );
+    if (rating <= 2 &&
+        _heavyUpload == false &&
+        _heavyEnabled &&
+        (_snapshots.isNotEmpty || _beatEvents.isNotEmpty)) {
+      _heavyUpload = true;
+      _heavyReasons = ['rating'];
+      await _uploadHeavy(_sessionId);
+    }
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
-  static double _r1(double v) => (v * 10).roundToDouble() / 10;
-  static double _r3(double v) => (v * 1000).roundToDouble() / 1000;
+  // Non-finite guard: a single NaN/Infinity (e.g. from a DSP soft-reset frame)
+  // stored in a snapshot makes jsonEncode throw on EVERY subsequent upload —
+  // the poisoned buffer then silently kills all heavy telemetry for the rest
+  // of the session (observed: session 01831a63 stalls at 39/63.7 min).
+  static double _r1(double v) => v.isFinite ? (v * 10).roundToDouble() / 10 : 0.0;
+  static double _r3(double v) => v.isFinite ? (v * 1000).roundToDouble() / 1000 : 0.0;
 
   /// log₁₀ via natural log identity: log10(x) = ln(x) / ln(10).
   static double _log10(double x) => log(x) / ln10;

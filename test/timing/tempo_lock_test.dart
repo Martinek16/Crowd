@@ -72,6 +72,32 @@ void main() {
       expect(lock.bpm, 120);
     });
 
+    test('sustained tempo DROP switches down after holdMs (asymmetric margin)', () {
+      // The switch margin is relative to the *sticky* value, so a downward
+      // move clears the band at a different absolute gap than an upward one.
+      // 140 → 110 is a 21.4% drop (> 15%), so it must switch once sustained.
+      final lock = TempoLock();
+      lock.update(bpm: 140, confidence: 0.8, nowMs: 0);
+
+      lock.update(bpm: 110, confidence: 0.8, nowMs: 1000);
+      expect(lock.bpm, 140, reason: 'down-switch must also respect the hold timer');
+
+      final switched = lock.update(bpm: 110, confidence: 0.8, nowMs: 3100);
+      expect(switched, true);
+      expect(lock.bpm, 110);
+    });
+
+    test('a 14.3% drop sits inside the band and never switches', () {
+      // 140 → 120 is only 14.3% — just under the 15% margin. Even held far past
+      // holdMs it must stay pinned to 140 (guards an off-by-epsilon margin bug).
+      final lock = TempoLock();
+      lock.update(bpm: 140, confidence: 0.8, nowMs: 0);
+      lock.update(bpm: 120, confidence: 0.8, nowMs: 1000);
+      final switched = lock.update(bpm: 120, confidence: 0.8, nowMs: 5000);
+      expect(switched, false);
+      expect(lock.bpm, 140);
+    });
+
     test('reset clears all state', () {
       final lock = TempoLock();
       lock.update(bpm: 120, confidence: 0.8, nowMs: 0);

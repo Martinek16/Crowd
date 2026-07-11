@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'tempo_octave_arbiter.dart';
+
 /// Detects musical tempo (BPM) and beat phase from audio onset/envelope data.
 ///
 /// Uses Inter-Onset Interval (IOI) histogram for BPM detection, which is
@@ -32,6 +34,10 @@ class BeatDetector {
     return bpm >= 90.0 && bpm <= 145.0;
   });
 
+  /// Octave-family fold + time hysteresis (dark-launched, toa_enabled=1).
+  /// Public so AudioAnalyzer.applyRemoteConfig can fan config out to it.
+  final TempoOctaveArbiter tempoOctaveArbiter = TempoOctaveArbiter();
+
   // BPM detection
   double _bpm = 0.0;
   double _bpmConfidence = 0.0;
@@ -50,6 +56,27 @@ class BeatDetector {
   // After a BPM snap (tempo change), suppress the next predicted beat so
   // the phase grid can re-lock to an onset before firing again.
   bool _suppressNextBeat = false;
+
+  // Debounced tempo-snap. A big tempo change (ratio outside the smooth
+  // ±25% band — i.e. an octave error or a true section change) must be
+  // confirmed across several consecutive windows before it overwrites the
+  // locked BPM. A single noisy histogram frame (octave double/half, a
+  // transient) must NOT reset the whole beat grid: that grid shift is what
+  // drives the swap-burst storm. Genuine tempo changes sustain and still
+  // snap within [_snapConfirmWindows] windows; lone outliers are dropped.
+  double _pendingSnapBpm = 0.0;
+  int _pendingSnapCount = 0;
+  static const double _snapConfFloor = 0.62;
+  static const int _snapConfirmWindows = 3;
+
+  // Beat-emission hysteresis: armed when confidence rises above 0.42,
+  // disarmed only when it falls below 0.25. Wild-venue telemetry shows
+  // confidence averages ~0.31 and oscillates around any single gate value —
+  // a hard >0.42 check made predicted beats flicker on/off on steady music
+  // (the intermittent missed-beat symptom). The missed-beat halving in
+  // _updateBeatPhase still collapses confidence quickly when onsets truly
+  // vanish, so an armed grid cannot run away from the music.
+  bool _beatEmissionArmed = false;
 
   // Configuration
   // Range widened 60→40 to track slow ballads/ambient (≈45–55 BPM).
@@ -120,6 +147,13 @@ class BeatDetector {
   // breakdowns (the 35-second freeze in TC53E session lost all confidence).
   bool _lastFrameSilent = false;
 
+  // Soft-passage context (falling volume / break section, music still present).
+  // Missed predicted beats accumulate at half rate while true — quiet sections
+  // legitimately have sparse onsets, and the tempo almost always resumes
+  // unchanged when the section ends.
+  bool _lastFrameSoft = false;
+  bool _softMissToggle = false;
+
   /// Native tempo hints for the current frame (set in [process], cleared at end).
   double? _ioiNativeBpm;
   double? _ioiNativeConf;
@@ -178,6 +212,15 @@ class BeatDetector {
     _maxMissedBeatsOverride = n.clamp(2, 20);
   }
 
+  /// IOI confidence acceptance floor: histogram BPM updates below this
+  /// confidence are rejected. Tunable via remote config (`conf_accept`).
+  double _confAcceptFloor = 0.4;
+
+  /// Override IOI confidence acceptance floor (remote config).
+  void setConfAcceptFloor(double floor) {
+    _confAcceptFloor = floor.clamp(0.25, 0.60);
+  }
+
   /// Process a new audio frame. Call at feature rate (30-60Hz).
   ///
   /// [nativeBpmHint] / [nativeConfHint] — resonant filter bank tempo when
@@ -185,6 +228,9 @@ class BeatDetector {
   /// [isSilent] — true when the audio gating mask is below 0.15 (music absent).
   /// When silent the missed-beat counter is held at zero so confidence does not
   /// decay during breakdowns and the clock re-locks faster when music returns.
+  /// [isSoftPassage] — true when the volume is falling or a break section is
+  /// active (music quiet but NOT absent). Missed beats accumulate at half rate
+  /// so a fade-out cannot halve confidence as fast as a genuine tempo loss.
   void process(
     double onset,
     double env,
@@ -192,8 +238,10 @@ class BeatDetector {
     double? nativeBpmHint,
     double? nativeConfHint,
     bool isSilent = false,
+    bool isSoftPassage = false,
   }) {
     _lastFrameSilent = isSilent;
+    _lastFrameSoft = isSoftPassage;
     _ioiNativeBpm = nativeBpmHint;
     _ioiNativeConf = nativeConfHint;
     _updateAdaptiveThreshold(onset);
@@ -251,7 +299,7 @@ class BeatDetector {
 
       // Run BPM detection when we have enough onsets
       if (_onsetRingCount >= 4) {
-        _detectBpmFromIOI();
+        _detectBpmFromIOI(timestampMs);
       }
     }
 
@@ -307,7 +355,7 @@ class BeatDetector {
 
   /// IOI Histogram BPM detection.
   /// Much more stable than autocorrelation for TV speaker environments.
-  void _detectBpmFromIOI() {
+  void _detectBpmFromIOI(int timestampMs) {
     if (_onsetRingCount < 4) return;
 
     // Build histogram of all inter-onset intervals (reuse pre-allocated buffer)
@@ -399,15 +447,27 @@ class BeatDetector {
 
     // Convert bin to BPM
     final intervalMs = _histMinMs + resolvedBin * _histBinMs + _histBinMs / 2;
-    final detectedBpm = (60000.0 / intervalMs).clamp(_minBpm, _maxBpm);
+    final rawDetectedBpm = (60000.0 / intervalMs).clamp(_minBpm, _maxBpm);
 
     // Confidence: peak strength relative to total histogram energy
     final confidence = totalScore > 0
         ? (bestScore / (totalScore * 0.1 + bestScore * 0.5)).clamp(0.0, 1.0)
         : 0.0;
 
-    // Only update BPM when confidence is reasonable
-    if (confidence < 0.4) {
+    // Octave arbiter: fold 2x/1.5x/3x family candidates back onto the current
+    // tempo unless the challenger octave has dominated long enough (time
+    // hysteresis). No-op while disabled or during bootstrap (_bpm == 0).
+    final detectedBpm = tempoOctaveArbiter
+        .process(rawDetectedBpm, confidence, timestampMs, _bpm)
+        .clamp(_minBpm, _maxBpm);
+
+    // Only update BPM when confidence is reasonable. During bootstrap
+    // (_bpm == 0) the floor is relaxed by 15% (0.40 → 0.34 at default) so
+    // weak venues — telemetry shows avg conf ~0.31 in the wild — can achieve
+    // an initial lock; once a tempo exists the full floor guards against
+    // octave/noise takeover.
+    final acceptFloor = _bpm == 0 ? _confAcceptFloor * 0.85 : _confAcceptFloor;
+    if (confidence < acceptFloor) {
       // Low confidence — decay existing confidence
       _bpmConfidence *= 0.95;
       return;
@@ -422,15 +482,35 @@ class BeatDetector {
         // Adaptive smoothing: low confidence → learn fast; high confidence → hold steady
         final smooth = _bpmConfidence > 0.65 ? _bpmSmoothing : 0.45;
         _bpm = _bpm * smooth + detectedBpm * (1 - smooth);
-      } else if (confidence > 0.5) {
-        // Big tempo change with high confidence — snap
-        _bpm = detectedBpm;
-        _predictedBeatsWithoutOnset = 0;
-        // Phase grid is now wrong — suppress next predicted beat until an
-        // onset re-locks the phase, preventing a spurious color swap.
-        _suppressNextBeat = true;
-        // Widen snap window so the first onset at the new tempo re-locks fast.
-        _currentSnapWindow = 0.30;
+        // A frame inside the smooth band invalidates any pending big-jump
+        // candidate — the tempo is clearly still near the current lock.
+        _pendingSnapCount = 0;
+        _pendingSnapBpm = 0.0;
+      } else if (confidence > _snapConfFloor) {
+        // Big tempo change — debounce it. Only commit when the new tempo
+        // repeats across consecutive windows; a lone high-conf outlier
+        // (octave error, transient) must not reset the grid.
+        final agrees = _pendingSnapBpm > 0 &&
+            (detectedBpm / _pendingSnapBpm) > 0.92 &&
+            (detectedBpm / _pendingSnapBpm) < 1.08;
+        if (agrees) {
+          _pendingSnapCount++;
+        } else {
+          _pendingSnapBpm = detectedBpm;
+          _pendingSnapCount = 1;
+        }
+        if (_pendingSnapCount >= _snapConfirmWindows) {
+          // Confirmed tempo change — snap.
+          _bpm = detectedBpm;
+          _predictedBeatsWithoutOnset = 0;
+          // Phase grid is now wrong — suppress next predicted beat until an
+          // onset re-locks the phase, preventing a spurious color swap.
+          _suppressNextBeat = true;
+          // Widen snap window so the first onset at the new tempo re-locks fast.
+          _currentSnapWindow = 0.30;
+          _pendingSnapCount = 0;
+          _pendingSnapBpm = 0.0;
+        }
       }
     }
 
@@ -572,12 +652,20 @@ class BeatDetector {
     final elapsed = timestampMs - _lastBeatTime;
     _beatPhase = (elapsed / _beatInterval) % 1.0;
 
+    // Hysteresis update (every frame, not just on beat fire, so a confidence
+    // recovery between beats re-arms emission before the next wrap).
+    if (_bpmConfidence > 0.42) {
+      _beatEmissionArmed = true;
+    } else if (_bpmConfidence < 0.25) {
+      _beatEmissionArmed = false;
+    }
+
     // Beat prediction: fire beat when phase wraps around.
     // Gate on confidence — at loud events, low-confidence BPM should not
     // trigger beat flashes since the grid is likely drifted off the music.
     if (elapsed >= _beatInterval * 0.85 && _beatPhase < 0.15) {
-      // Raise confidence gate to 0.42; skip if phase grid just snapped
-      _isBeat = _bpmConfidence > 0.42 && !_suppressNextBeat;
+      // Hysteresis-armed gate (arm >0.42, disarm <0.25); skip if phase grid just snapped
+      _isBeat = _beatEmissionArmed && !_suppressNextBeat;
       _suppressNextBeat = false; // consumed — re-enable after this beat
       _lastBeatTime += _beatInterval;
       final drift = timestampMs - _lastBeatTime;
@@ -593,7 +681,15 @@ class BeatDetector {
       if (_lastFrameSilent) {
         _predictedBeatsWithoutOnset = 0;
       } else {
-        _predictedBeatsWithoutOnset++;
+        // Soft passage (fade-out / break): count every other miss so quiet
+        // sections decay confidence at half speed; full silence above already
+        // freezes the counter entirely.
+        if (_lastFrameSoft) {
+          _softMissToggle = !_softMissToggle;
+          if (_softMissToggle) _predictedBeatsWithoutOnset++;
+        } else {
+          _predictedBeatsWithoutOnset++;
+        }
         if (_predictedBeatsWithoutOnset >= (_maxMissedBeatsOverride ?? _maxMissedBeats)) {
           _bpmConfidence *= 0.5;
         }
@@ -640,6 +736,7 @@ class BeatDetector {
 
   /// Reset all state.
   void reset() {
+    tempoOctaveArbiter.reset();
     _onsetRing.fillRange(0, _maxOnsets, 0);
     _onsetRingHead = 0;
     _onsetRingCount = 0;
@@ -657,6 +754,9 @@ class BeatDetector {
     _lastOnsetTime = 0.0;
     _phaseError = 0.0;
     _suppressNextBeat = false;
+    _pendingSnapBpm = 0.0;
+    _pendingSnapCount = 0;
+    _beatEmissionArmed = false;
     _minOnsetGapMs = 50.0;
     _sensitivityMultiplier = 1.0;
     _bpmDecayBase = 0.94;
@@ -664,6 +764,8 @@ class BeatDetector {
     _memorizedOnsetCount = 0;
     _currentSnapWindow = _phaseSnapWindow;
     _lastFrameSilent = false;
+    _lastFrameSoft = false;
+    _softMissToggle = false;
     // Remote config overrides are intentionally NOT reset here —
     // they are applied once per session before the first frame and
     // should persist across audio restarts within the same session.

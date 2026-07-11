@@ -40,6 +40,22 @@ class WifiAwareChannel {
     }
   }
 
+  /// Check if Wi-Fi Aware is usable right now (Wi-Fi radio on). Unlike
+  /// [isSupported] (a static hardware check), this reflects runtime state: a
+  /// capable device returns false while Wi-Fi is switched off.
+  Future<bool> isAvailable() async {
+    try {
+      final result = await _methodChannel
+          .invokeMethod<bool>('isAvailable')
+          .timeout(const Duration(seconds: 2));
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
   /// Get a snapshot of the current Wi-Fi Aware state.
   Future<WifiAwareState> getSnapshot() async {
     try {
