@@ -121,6 +121,12 @@ class SessionEventLogger {
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
+  // Effective native direct-onset gate (2026-07-12): avg of the ~1 Hz
+  // dspAdaptiveOsfThresh telemetry over the window. Makes the adaptive OSF
+  // threshold visible fleet-side — the score gate shown in the webapp is a
+  // different (report-only) threshold.
+  double _osfGateSum   = 0;
+  int    _osfGateN     = 0;
 
   // ── Per-swap anomaly tracking (v1.1.1) ──────────────────────────────────
   // Aggregated counters give per-10s totals but hide *when* within the window
@@ -370,6 +376,7 @@ class SessionEventLogger {
     int    dwellHoldFrames = 0,
     int    dwellCommits    = 0,
     int    dwellBypasses   = 0,
+    double osfGateEff  = 0.0,
   }) {
     if (!isStarted) return;
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
@@ -391,6 +398,7 @@ class SessionEventLogger {
     if (rms > 0)        { _rmsSum   += rms;        _rmsCount++;   }
     if (gainMult > 0)   { _gainSum  += gainMult;   _gainCount++;  }
     if (onsetThresh > 0){ _threshSum += onsetThresh; _threshCount++; }
+    if (osfGateEff > 0) { _osfGateSum += osfGateEff; _osfGateN++; }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -527,6 +535,9 @@ class SessionEventLogger {
       // Screen brightness telemetry (2026-07-07): mean applied fraction.
       if (_brtN > 0)
         'brt': double.parse((_brtSum / _brtN).toStringAsFixed(2)),
+      // Effective native direct-onset gate (2026-07-12).
+      if (_osfGateN > 0)
+        'osf_gate': double.parse((_osfGateSum / _osfGateN).toStringAsFixed(3)),
     }, nowMs: nowMs);
 
     _prevAvgRms = avgRms;
@@ -771,6 +782,7 @@ class SessionEventLogger {
     _dBpmSum = 0; _dBpmN = 0;
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0;
+    _osfGateSum = 0; _osfGateN = 0;
   }
 
   /// Count one brightness-only beat pulse (colour withheld by the stride).
@@ -788,6 +800,15 @@ class SessionEventLogger {
     if (!isStarted) return;
     _gridOffSumMs += offsetMs;
     _gridOffN++;
+  }
+
+  /// Emit the SwapQualityMonitor's aggregated session blob as a single event.
+  /// [blob] is the monitor's `toTelemetry()` output (already carries its own
+  /// `e: 'swap_quality'` type). No-op when null/empty so a disabled monitor
+  /// writes nothing. Called once at session end, before [finish].
+  void logSwapQuality(Map<String, dynamic>? blob) {
+    if (!isStarted || blob == null || blob.isEmpty) return;
+    _log(Map<String, dynamic>.from(blob));
   }
 
   void _resetSwapAnomalyState() {

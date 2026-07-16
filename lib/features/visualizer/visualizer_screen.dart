@@ -18,6 +18,8 @@ import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../audio/clock_sync.dart';
+import '../../audio/time_sync.dart';
+import '../../audio/swap_quality_monitor.dart';
 import '../../audio/latency_calibration.dart';
 import '../../audio/swap_scheduler.dart';
 import '../../audio/grid_descriptor.dart';
@@ -28,6 +30,8 @@ import '../../common/app_state.dart' show AppStateData;
 import '../../platform/torch_service.dart';
 import '../../platform/network_lock_service.dart';
 import '../../platform/channels/device_state_channel.dart';
+import 'acoustic_evidence.dart';
+import 'sound_quality.dart';
 import 'visualizer_effects.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
@@ -180,6 +184,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _tapCount = 0;
   Timer? _tapTimer;
 
+  // ── Sound-quality coaching icon (dark-launched via clar_icon_*) ────────────
+  // Shows a mic icon with a 3-tier fill (good/mid/bad) alongside the tap dots.
+  // Frozen per tap sequence: the tier is snapshotted on the first tap (0→1) and
+  // held while the dots are up, so extra taps toward the exit gesture never
+  // reshuffle it. [_qLive] is the latest normalised quality — the local mic
+  // clarity for host/solo, the host's received beat confidence for a client.
+  bool _qIconEnabled = false;
+  double _qIconGood = 0.6;
+  double _qIconBad = 0.3;
+  double _qLive = 0.0;
+  SoundQualityTier? _qTier;
+
   // Group status badge (device count / signal) is hidden by default and
   // revealed by a double-tap, then auto-hides. Keeps the show clean instead of
   // a permanently-visible corner indicator.
@@ -233,6 +249,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // ONE-WAY from the syncTick stream (each tick carries the host send time), so
   // no ping/pong traffic is needed. Drives scheduled, jitter-free swaps.
   final ClockSync _clockSync = ClockSync();
+
+  // ts2 (dark-launch): two-way NTP-style clock sync. When enabled via remote
+  // config AND at least one ping/pong round trip completed, it replaces the
+  // one-way estimate — removing each device's own min network delay from its
+  // offset (the 5–15 ms cross-device bias between NAN and broadcast clients).
+  // Falls back to ClockSync automatically (old host never answers pings).
+  final TimeSync _timeSync = TimeSync();
+  Timer? _timeSyncPingTimer;
+  int _timeSyncPingsSent = 0;
+
+  // Swap-timing / beat-coverage quality monitor (dark launch `swq_enabled`).
+  // Fed at each SwapEffect commit; its aggregate blob is emitted at session end.
+  final SwapQualityMonitor _swapQuality = SwapQualityMonitor();
+
+  /// Effective host-clock source: two-way when ready, one-way otherwise.
+  bool get _hostClockReady => _timeSync.ready || _clockSync.ready;
+  double _hostClockTime(num localMs) =>
+      _timeSync.ready ? _timeSync.hostTime(localMs) : _clockSync.hostTime(localMs);
 
   // SP2 diagnostic: periodic client grid-pipeline snapshot (dark-launch). Lets
   // us see which gate blocks grid_swap when no crossings are logged. Counts
@@ -445,6 +479,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   // Triple-tap progress dots state
   int _tapVisualCount = 0;
+
+  // Slow EMA of local-mic RMS (~0.8 s time constant at 45 Hz). Drives the
+  // signal icon shown alongside the tap dots so it doesn't flicker between
+  // beats. Only meaningful for solo/host (a device actually listening).
+  double _signalRmsEma = 0.0;
+
+  // Effect-independent presence telemetry. v1.2.7 telemetry showed
+  // presence_avg = 0 on flow/pulse/bars/flash sessions because the only
+  // BetaTelemetryService.onPresenceSample call lived inside SwapEffect.
+  // This instance sees the same gated frames as the active effect, so the
+  // presence channel is populated identically for every effect style.
+  // Telemetry-only: it drives no visual behavior.
+  final AcousticEvidence _telemetryEvidence = AcousticEvidence();
+  int _lastTelemetryAudioTs = 0;
 
   // Debug overlay state (toggle via long press)
   bool _debugOverlayVisible = false;
@@ -770,14 +818,31 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
     // Fetch remote DSP config override (non-blocking — app continues with defaults
     // immediately; override applied before first audio frame if fetch returns fast).
-    SupabaseService.fetchDspVersionConfig(AppInfo.version).then((cfg) {
-      if (cfg != null && mounted && !_isDisposed) {
+    // Two sources, merged: legacy per-version columns (dsp_version_config) and
+    // v2 JSONB overrides (dsp_config — no migration per key, LKG-cached,
+    // staged rollout). v2 wins on key conflicts.
+    unawaited(() async {
+      final results = await Future.wait([
+        SupabaseService.fetchDspVersionConfig(AppInfo.version),
+        SupabaseService.fetchDspConfigV2(AppInfo.version),
+      ]);
+      final cfg = <String, dynamic>{...?results[0], ...?results[1]};
+      if (cfg.isNotEmpty && mounted && !_isDisposed) {
         _remoteConfig = cfg;
         // SP2 — group shared-grid kill switch. Default ON in Dart; field config
         // ships 0.0 (dark launch) so the grid stays measured-only until cross-
         // device spread is verified. Absent column ⇒ keep the Dart default.
         final gridFlag = cfg['grid_sync_enabled'];
         if (gridFlag is num) _gridSyncEnabled = gridFlag >= 0.5;
+        // ts2 — two-way clock sync (dark launch, default OFF in Dart). One flag
+        // gates both sides: the host answers pings, the client sends them.
+        _timeSync.applyRemoteConfig(cfg);
+        _groupRepo.timeSyncPongEnabled = _timeSync.enabled;
+        if (widget.role == VisualizerRole.client && _timeSync.enabled) {
+          _startTimeSyncPings();
+        }
+        // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
+        _swapQuality.applyRemoteConfig(cfg);
         // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
         // amplitude (0.03–0.10). Absent columns keep the Dart defaults so the
         // feature can be disabled or tuned fleet-wide without an app release.
@@ -796,6 +861,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           dwell: (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble(),
         );
         _audioController.analyzer.applyRemoteConfig(cfg);
+        _applyQualityIconConfig(cfg);
+        // Same ae_* thresholds as SwapEffect's gate instance, so the reported
+        // presence matches what the swap gate would have reported.
+        _telemetryEvidence.applyRemoteConfig(cfg);
         // Push the native subset to the plugin mid-session so updated
         // thresholds (bass veto, OSF, silence) take effect without restart.
         unawaited(_audioController.pushNativeConfig(DspParams.nativeConfigMap()));
@@ -807,7 +876,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         }
         debugPrint('[Visualizer] Remote DSP config applied: $cfg');
       }
-    });
+    }());
 
     // Analytics + Supabase session init
     _supabaseSessionId = Analytics.startSession();
@@ -972,10 +1041,41 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _resetHeartbeatTimeout();
       // Client: clock offset is derived passively from the syncTick stream
       // (see ClockSync.addOneWaySample in _parseSyncPayload) — no ping traffic.
+      // When ts2 is enabled, _startTimeSyncPings (kicked off by the remote
+      // config fetch) upgrades this to a two-way estimate.
       // Client: periodic grid-pipeline diagnostic (dark-launch). Reveals which
       // gate blocks grid_swap telemetry when no boundary crossings are logged.
       _startGridDiag();
     }
+  }
+
+  /// ts2 client probing: an initial BURST (default 8 pings / 60 ms apart) so a
+  /// freshly-joined device converges in <1 s — the one-way estimator needs its
+  /// 4 s window to fill — then a slow keep-alive cadence (default 1 Hz) to
+  /// track clock drift and network changes. Each tick re-checks the connection
+  /// so pings never fire before the joinAck. Timer restarts are safe: the
+  /// burst counter is per-session, not per-call.
+  void _startTimeSyncPings() {
+    if (!_timeSync.enabled || widget.role != VisualizerRole.client) return;
+    _timeSyncPingTimer?.cancel();
+    void scheduleNext() {
+      final inBurst = _timeSyncPingsSent < _timeSync.burstCount;
+      final delayMs =
+          inBurst ? _timeSync.burstSpacingMs : _timeSync.intervalMs;
+      _timeSyncPingTimer = Timer(Duration(milliseconds: delayMs), () {
+        if (!mounted || _isDisposed) return;
+        if (_allowedHostAddress != null) {
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          _groupRepo.sendSyncPacket(BinaryPacket(
+            type: PacketType.timeSyncPing,
+            payload: TimeSync.buildPing(nowMs),
+          ));
+          _timeSyncPingsSent++;
+        }
+        scheduleNext();
+      });
+    }
+    scheduleNext();
   }
 
   /// Client-only: emit a [grid_diag] snapshot every 3 s so a dark-launch build
@@ -987,10 +1087,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       if (_allowedHostAddress == null) return; // not connected yet
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final gridAgeMs = _lastGridUpdateMs == 0 ? -1 : nowMs - _lastGridUpdateMs;
+      // Log the EFFECTIVE clock source (ts2 two-way when ready, else one-way)
+      // so the A/B telemetry reflects the offset actually driving the grid.
       _sessionEventLogger.logGridDiag(
-        clockReady: _clockSync.ready,
-        offsetMs: _clockSync.offsetMs,
-        rttMs: _clockSync.rttMs,
+        clockReady: _hostClockReady,
+        offsetMs: _timeSync.ready ? _timeSync.offsetMs : _clockSync.offsetMs,
+        rttMs: _timeSync.ready ? _timeSync.rttMs : _clockSync.rttMs,
         schedReady: _clientSwapScheduler.ready,
         seedIndex: _gridSeedIndex,
         gridAgeMs: gridAgeMs,
@@ -1507,6 +1609,36 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _lastBetaFlushMs = nowMs;
   }
 
+  /// Checkpoint a partial session report to app_sessions.report on the 5-min
+  /// beta-flush cadence. Long sessions that never reach a clean exit (app
+  /// killed, battery died — e.g. 64 min and 160 min sessions with report=null
+  /// in 2026-07 telemetry) keep an analyzable report this way. Marked
+  /// `"partial": true`; the final report on clean exit overwrites it.
+  void _uploadPartialReport(int nowMs) {
+    if (!_sessionEventLogger.isStarted || _supabaseSessionId.isEmpty) return;
+    try {
+      final durationS =
+          ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+      final report = SessionReport.compute(
+        snapshots: BetaTelemetryService.snapshotCopy(),
+        beatEvents: BetaTelemetryService.beatEventsCopy(),
+        durationS: durationS,
+        appVersion: AppInfo.version,
+        role: widget.role.name,
+        venueProfile: _capturedVenueProfile,
+      );
+      final data = Map<String, dynamic>.from(report.data)..['partial'] = true;
+      unawaited(SupabaseService.patchAppSessionProgress(
+        sessionId: _supabaseSessionId,
+        durationS: durationS,
+        peakMembers: _analyticsPeakDeviceCount,
+        venueProfile: _capturedVenueProfile,
+        hasNativeDsp: _hasNativeDsp,
+        report: data,
+      ));
+    } catch (_) {/* checkpoint must never break the audio path */}
+  }
+
   /// Release cached (non-active) effect instances when the OS signals memory pressure.
   /// Each effect holds pre-allocated signal/FFT buffers; releasing idle ones
   /// frees 10–50 MB depending on which styles were visited during the session.
@@ -1646,7 +1778,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // already reset the analyzer so isCalibrated is always false here.
     final venueProfile = _capturedVenueProfile;
 
-    // Collect session event timeline
+    // Collect session event timeline. Emit the swap-quality blob first so it is
+    // captured inside finish()'s snapshot (no-op unless swq_enabled).
+    if (_sessionEventLogger.isStarted) {
+      _sessionEventLogger.logSwapQuality(_swapQuality.toTelemetry());
+    }
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
         : null;
@@ -1774,6 +1910,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _renderTicker.dispose();
     _heartbeatSendTimer?.cancel();
     _heartbeatTimeoutTimer?.cancel();
+    _timeSyncPingTimer?.cancel();
     _gridDiagTimer?.cancel();
     _brightnessRecheckTimer?.cancel();
     _connectionLostTimer?.cancel();
@@ -1904,7 +2041,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     _lastFeatures = analyzed.raw;
     _lastAnalyzed = analyzed;
+    _signalRmsEma += (analyzed.raw.rms - _signalRmsEma) * 0.03;
+    // Latest normalised sound quality for the coaching icon. Host/solo listen
+    // locally → clarity (SNR × tempo confidence). A client has no mic; its
+    // AnalyzedAudio is rebuilt from the host packet, so the meaningful signal
+    // is the host's beat confidence carried in bpmConfidence.
+    _qLive = widget.role == VisualizerRole.client
+        ? analyzed.bpmConfidence
+        : soundQuality(analyzed.clarity, _signalRmsEma);
     if (!_hasNativeDsp && analyzed.raw.nativeOsf != null) _hasNativeDsp = true;
+    BetaTelemetryService.osfGateEff = _audioController.lastAdaptiveOsfThresh;
     BetaTelemetryService.onAudioFrame(analyzed);
     if (widget.role == VisualizerRole.client && _lastGroupLatencyMs > 0) {
       BetaTelemetryService.onNetworkLatency(_lastGroupLatencyMs);
@@ -1940,6 +2086,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dwellHoldFrames: analyzer.tempoDwellHoldFrames,
       dwellCommits:    analyzer.tempoDwellCommits,
       dwellBypasses:   analyzer.tempoDwellBypasses,
+      osfGateEff: _audioController.lastAdaptiveOsfThresh,
     );
 
     // Saturation detection — log when mic gain is pinned at floor for ≥3s.
@@ -2024,6 +2171,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _betaFirstFlushDone = true;
       _lastBetaFlushMs = nowMs;
       BetaTelemetryService.flushMidSession(_supabaseSessionId);
+      _uploadPartialReport(nowMs);
     }
 
     // Process silence detection
@@ -2048,6 +2196,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Apply noise gate — suppresses reactions to ambient noise below threshold.
     // Silence detector and debug display always use the original signal.
     final gated = _applyNoiseGate(analyzed);
+
+    // Presence telemetry — effect-independent, same gated frame the effect
+    // receives. dt mirrors SwapEffect's audio-timestamp delta so the EMA time
+    // constants match what the swap gate historically reported.
+    final dtTelemetryMs = (_lastTelemetryAudioTs > 0)
+        ? (gated.raw.timestamp - _lastTelemetryAudioTs).clamp(1, 200).toDouble()
+        : 25.0;
+    _lastTelemetryAudioTs = gated.raw.timestamp;
+    _telemetryEvidence.update(gated, nowMs, dtTelemetryMs);
+    BetaTelemetryService.onPresenceSample(_telemetryEvidence.presence);
 
     // Update active display colors (rainbow cycles on beat; others sync with settings)
     _updateActiveColors(settings, gated, nowMs);
@@ -2251,6 +2409,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       }
     } else if (packet.type == PacketType.heartbeat) {
       _resetHeartbeatTimeout();
+    } else if (packet.type == PacketType.timeSyncPong &&
+        widget.role == VisualizerRole.client) {
+      // ts2: stamp t3 immediately — every ms of handler delay would inflate
+      // the measured rtt and skew the offset. Source already allowlisted above.
+      final localRecvMs = DateTime.now().millisecondsSinceEpoch;
+      final pong = TimeSync.parsePong(packet.payload);
+      if (pong != null) {
+        _timeSync.addPongSample(
+          clientTxMs: pong.clientTxMs,
+          hostRxMs: pong.hostRxMs,
+          hostTxMs: pong.hostTxMs,
+          localRecvMs: localRecvMs,
+        );
+      }
     } else if (packet.type == PacketType.settingsSync &&
         widget.role == VisualizerRole.client) {
       _resetHeartbeatTimeout();
@@ -2260,7 +2432,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // Host accepted our rejoin request — clear the disconnected overlay.
       // Refresh allowed host address in case the host's IP changed (e.g. restart).
       final rejoinSrc = packet.sourceAddress ?? packet.nanPeerId;
-      if (rejoinSrc != null) _allowedHostAddress = rejoinSrc;
+      if (rejoinSrc != null && rejoinSrc != _allowedHostAddress) {
+        // Host identity changed (restart / new IP) — two-way samples measured
+        // against the old host would poison the min-RTT window. Re-arm the join
+        // burst so the new host is re-converged in <1 s, not at the slow 1/s
+        // drift interval (the ping timer keeps running; only the counter gates
+        // burst vs interval spacing).
+        _timeSync.reset();
+        _timeSyncPingsSent = 0;
+        _allowedHostAddress = rejoinSrc;
+      }
       _resetHeartbeatTimeout();
     } else if (packet.type == PacketType.showPhase &&
         widget.role == VisualizerRole.client) {
@@ -2435,7 +2616,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// a frozen schedule. Independent of the kill switch — telemetry is captured
   /// even on a dark-launch build.
   bool get _gridMeasurable {
-    if (!_clockSync.ready || !_clientSwapScheduler.ready) return false;
+    if (!_hostClockReady || !_clientSwapScheduler.ready) return false;
     if (_gridSeedIndex < 0 || _lastGridUpdateMs == 0) return false;
     final ageMs = DateTime.now().millisecondsSinceEpoch - _lastGridUpdateMs;
     // Coast on a dead host feed (see _gridCoastMs): keep extrapolating the
@@ -2466,7 +2647,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// byte-75 state at grid install so the client stays in the host's A/B phase.
   void _handleClientGridTick(SwapEffect eff) {
     final localMs = DateTime.now().millisecondsSinceEpoch;
-    final hostNow = _clockSync.hostTime(localMs).round();
+    final hostNow = _hostClockTime(localMs).round();
     final idx = _clientSwapScheduler.currentSwapIndex(hostNow);
     // Forward-only guard. Host time never truly runs backward, so a swap index
     // BELOW the one we last acted on is always one-way-clock jitter (the offset
@@ -2749,8 +2930,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
             // Reset the forward-only high-water index only on first install /
             // re-anchor — between epochs the render ticker advances it itself.
             if ((grid.epoch != _gridSeedEpoch || _gridSeedIndex < 0) &&
-                _clockSync.ready) {
-              final hostNow = _clockSync.hostTime(_lastGridUpdateMs).round();
+                _hostClockReady) {
+              final hostNow = _hostClockTime(_lastGridUpdateMs).round();
               _gridSeedIndex = _clientSwapScheduler.currentSwapIndex(hostNow);
               _gridSeedEpoch = grid.epoch;
             }
@@ -2908,7 +3089,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   void _updateActiveEffect(EffectStyle style) {
     _invalidateStaleEffectCacheIfNeeded();
-    // Analytics: fire visualization_duration for the outgoing style
+    // Analytics: fire visualization_duration + effect_changed for the outgoing style
     if (_analyticsLastStyle != null && _analyticsLastStyle != style) {
       final secs = DateTime.now().difference(_analyticsVizStart).inSeconds;
       if (secs > 0) {
@@ -2917,6 +3098,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           durationSeconds: secs,
         );
       }
+      Analytics.effectChanged(
+        from: _analyticsLastStyle!.name,
+        to: style.name,
+      );
       _analyticsVizStart = DateTime.now();
       // Session event log: record effect change with timestamp
       _sessionEventLogger.logEffectChange(
@@ -2973,6 +3158,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                   phase, isDownbeat: isDownbeat, snrBucket: snrBucket);
           swap.onSwapHold    = (snrBucket) =>
               _sessionEventLogger.logSwapHold(snrBucket: snrBucket);
+          // Swap-timing / beat-coverage quality (dark launch `swq_enabled`).
+          // No-op inside the monitor until enabled; nowMs stamped at the edge to
+          // keep the monitor pure.
+          swap.onSwapQuality = (phase, bpm, conf, locked) =>
+              _swapQuality.recordSwap(
+                phase: phase,
+                bpm: bpm,
+                conf: conf,
+                locked: locked,
+                nowMs: DateTime.now().millisecondsSinceEpoch,
+              );
           // Pulse/colour hierarchy + grid-offset diagnostics (2026-07-02):
           // brightness-only pulses and grid-vs-music offset samples, both
           // aggregated per beat_sample window ('pulses' / 'goff').
@@ -3042,9 +3238,28 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
   }
 
+  /// Dark-launch config for the sound-quality coaching icon. Default OFF; the
+  /// fleet flips `clar_icon_enabled` to 1 to reveal it. Thresholds are clamped
+  /// to 0..1 and kept ordered (bad < good) so the middle tier can never invert.
+  void _applyQualityIconConfig(Map<String, dynamic> cfg) {
+    final enabled = (cfg['clar_icon_enabled'] as num?)?.toDouble();
+    if (enabled != null) _qIconEnabled = enabled >= 0.5;
+    final good = (cfg['clar_icon_good'] as num?)?.toDouble();
+    if (good != null) _qIconGood = good.clamp(0.0, 1.0);
+    final bad = (cfg['clar_icon_bad'] as num?)?.toDouble();
+    if (bad != null) _qIconBad = bad.clamp(0.0, 1.0);
+    if (_qIconBad >= _qIconGood) _qIconBad = (_qIconGood - 0.05).clamp(0.0, 1.0);
+  }
+
   /// Triple tap → exit visualizer and permanently dismiss the hint.
   void _handleTap() {
     _tapCount++;
+    // A fresh tap sequence (0→1) re-samples the current sound quality; further
+    // taps in the same window keep the snapshot frozen so it never reshuffles
+    // while the user is tapping toward the exit gesture.
+    if (_qIconEnabled && _tapCount == 1) {
+      _qTier = soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad);
+    }
     // Update visual dot indicator
     if (mounted && !_isDisposed) {
       setState(() => _tapVisualCount = _tapCount);
@@ -3053,6 +3268,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _tapTimer?.cancel();
     _tapTimer = Timer(const Duration(milliseconds: 550), () {
       _tapCount = 0;
+      _qTier = null;
       if (mounted && !_isDisposed) setState(() => _tapVisualCount = 0);
     });
     // Double-tap (in group mode) reveals the device-count / signal badge, then
@@ -3066,6 +3282,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
     if (_tapCount >= 3) {
       _tapCount = 0;
+      _qTier = null;
       _tapTimer?.cancel();
       _hintEverDismissed = true;
       HapticFeedback.heavyImpact();
@@ -3290,6 +3507,39 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                   },
                 ),
               ),
+              // Sound-quality icon (dark-launched) — top-centre, alongside the
+              // tap dots, on ALL roles. Shows the frozen 3-tier snapshot from
+              // the current tap sequence: green = good, amber = marginal,
+              // red = bad ("too quiet / no beat — move closer or turn it up").
+              if (_qIconEnabled && _qTier != null && _tapVisualCount > 0)
+                Positioned(
+                  top: topInset + 8,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _SignalMeter(tier: _qTier),
+                    ),
+                  ),
+                ),
+              // Legacy live mic-RMS meter — top-centre, shown alongside the tap
+              // dots. Only for a listening device (solo/host) and only while the
+              // quality icon is OFF. 3 green = strong, 1 orange = weak, empty =
+              // below noise floor. No text — minimalist coaching only.
+              if (!_qIconEnabled &&
+                  _tapVisualCount > 0 &&
+                  widget.role != VisualizerRole.client &&
+                  !audioController.isUsingFallback)
+                Positioned(
+                  top: topInset + 8,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _SignalMeter(rmsEma: _signalRmsEma),
+                    ),
+                  ),
+                ),
               // Triple-tap progress dots — bottom-centre, auto-dismiss after timeout
               if (_tapVisualCount > 0)
                 Positioned(
@@ -3317,42 +3567,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                     ),
                   ),
                 ),
-              // Demo mode badge — fades in, polished style
-              Positioned(
-                top: topInset + 8,
-                right: 16,
-                child: AnimatedOpacity(
-                  opacity: audioController.isUsingFallback ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 600),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: AppColors.warning.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.sensors_rounded, size: 12, color: Colors.white),
-                        SizedBox(width: 4),
-                        Text(
-                          'DEMO',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
               // Host: connected-count badge — top-left, amber when near NAN limit (≥7).
               // Hidden until a double-tap reveals it (see _handleTap).
               if (widget.role == VisualizerRole.host && _statusBadgeVisible)
@@ -3785,6 +3999,94 @@ class _ClientSignalBadge extends StatelessWidget {
                 margin: const EdgeInsets.only(left: 2),
                 decoration: BoxDecoration(
                   color: active ? barColor : Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(1),
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Mic signal meter — mic icon + 3 bars driven by the smoothed local-mic RMS.
+// 3 green = strong, 1 orange = weak, empty = below the noise floor.
+// Coaching only: tells the user to move closer / turn the music up.
+// ─────────────────────────────────────────────────────────────────────────────
+class _SignalMeter extends StatelessWidget {
+  // Legacy mode: live smoothed mic RMS. Quality mode: a frozen 3-tier snapshot.
+  // Exactly one is non-null.
+  final double? rmsEma;
+  final SoundQualityTier? tier;
+
+  const _SignalMeter({this.rmsEma, this.tier});
+
+  // Thresholds on the smoothed RMS. Floor mirrors the noise gate (0.020).
+  static const double _floor = 0.020;
+  static const double _strong = 0.05;
+
+  @override
+  Widget build(BuildContext context) {
+    // level: filled bars (0..3); barColor: their colour.
+    final int level;
+    final Color barColor;
+    if (tier != null) {
+      // good = 3 green, mid = 2 amber, bad = 1 red.
+      switch (tier!) {
+        case SoundQualityTier.good:
+          level = 3;
+          barColor = AppColors.success;
+        case SoundQualityTier.mid:
+          level = 2;
+          barColor = AppColors.warning;
+        case SoundQualityTier.bad:
+          level = 1;
+          barColor = AppColors.error;
+      }
+    } else {
+      final rms = rmsEma ?? 0.0;
+      level = rms >= _strong
+          ? 3
+          : rms >= _floor
+              ? 1
+              : 0;
+      barColor = level == 3 ? AppColors.success : AppColors.warning;
+    }
+    // Mic tints with the signal: brand teal when live, muted when too quiet.
+    final Color micColor = level == 0
+        ? Colors.white.withValues(alpha: 0.55)
+        : AppColors.brandLight;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.brandDark.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(
+          color: AppColors.brandLight.withValues(alpha: 0.18),
+          width: 0.5,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.mic_rounded, size: 15, color: micColor),
+          const SizedBox(width: 7),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(3, (i) {
+              final active = i < level;
+              return Container(
+                width: 3,
+                height: 5.0 + i * 2.5,
+                margin: const EdgeInsets.only(left: 2),
+                decoration: BoxDecoration(
+                  color: active
+                      ? barColor
+                      : AppColors.brandLight.withValues(alpha: 0.20),
                   borderRadius: BorderRadius.circular(1),
                 ),
               );

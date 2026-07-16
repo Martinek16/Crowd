@@ -207,11 +207,23 @@ class SwapEffect extends VisualizerEffect {
   /// SessionEventLogger.logSwapHold. No effect when null.
   void Function(String snrBucket)? onSwapHold;
 
+  /// Optional hook fired at the same instant as [onSwapPhase], carrying the raw
+  /// signals the SwapQualityMonitor needs to convert phase → signed ms and to
+  /// measure beat-coverage: live bpm, bpm confidence, and beat-clock lock state.
+  /// Additive and independent of [onSwapPhase]. No effect when null.
+  void Function(double phase, double bpm, double conf, bool locked)?
+      onSwapQuality;
+
   void _logPath(String p)   { final cb = onSwapPath;    if (cb != null) cb(p); }
   void _logBlock(String r)  { final cb = onSwapBlocked; if (cb != null) cb(r); }
   void _logPhase(AnalyzedAudio a) {
     final cb = onSwapPhase;
     if (cb != null) cb(a.beatPhase, a.isDownbeat, _snrBucket(a));
+    final qc = onSwapQuality;
+    if (qc != null) {
+      qc(a.beatPhase, a.bpm, a.bpmConfidence,
+          a.beatClockState == BeatConfidence.locked);
+    }
   }
   void _logHold(AnalyzedAudio a) {
     final cb = onSwapHold;
@@ -1432,8 +1444,11 @@ class SwapEffect extends VisualizerEffect {
     // Acoustic-evidence update.  Cheap (two exp()s, two multiplies, two adds)
     // and runs once per frame.  After this call, [_evidence.isSilent],
     // [_evidence.isPlaying] and [_evidence.isMasked] are up to date.
+    // Presence telemetry is reported by the effect-independent instance in
+    // visualizer_screen (v1.2.7 showed presence_avg=0 on non-swap styles
+    // because only SwapEffect reported) — do NOT re-add the sample call here
+    // or window means get double-counted while SwapEffect is active.
     _evidence.update(a, nowMs, dtMsAudio);
-    BetaTelemetryService.onPresenceSample(_evidence.presence);
 
     // ── Immediate wake swap (startup / silence-resume) ──────────────────────
     // The instant audio is present after silence — or on the very first frame

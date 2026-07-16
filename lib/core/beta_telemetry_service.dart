@@ -64,6 +64,13 @@ abstract final class BetaTelemetryService {
   static double _winOsfMax = 0;    // peak OSF value in this window
   static int _winSilentFrames = 0; // frames where rms < 0.006 (silence gate)
 
+  // Effective native direct-onset gate (2026-07-12). Set by the visualizer
+  // from AudioReactiveController.lastAdaptiveOsfThresh (~1 Hz native
+  // telemetry). 0.0 = not yet reported (old native build / simulated audio).
+  static double osfGateEff = 0.0;
+  static double _winOsfGateSum = 0;
+  static int _winOsfGateN = 0;
+
   // BPM velocity accumulator (for detecting gradual tempo drift in DJ sets)
   static double _winBpmVelSum = 0;
   static double _winBpmVelAbsMax = 0; // largest absolute velocity in window
@@ -352,6 +359,7 @@ abstract final class BetaTelemetryService {
     _lastFlushedBeatCount = 0;
     _lastSnapshotMs = DateTime.now().millisecondsSinceEpoch;
     _lastBoredomUrgency = RotateUrgency.none;
+    osfGateEff = 0.0;
     _resetWindow();
 
     // Reset the per-session tier decision and load remote_config knobs.
@@ -456,6 +464,7 @@ abstract final class BetaTelemetryService {
     _winBands.fillRange(0, 6, 0.0);
     _winCentroidSum = 0; _winAgcSum = 0; _winBeatCount = 0;
     _winOsfSum = 0; _winOsfMax = 0; _winSilentFrames = 0;
+    _winOsfGateSum = 0; _winOsfGateN = 0;
     _winBpmVelSum = 0; _winBpmVelAbsMax = 0;
     _winFreezeFrames = 0;
     _winPulseConfSum = 0; _winPulseFrames = 0;
@@ -504,6 +513,7 @@ abstract final class BetaTelemetryService {
     _winOsfSum += osf;
     if (osf > _winOsfMax) _winOsfMax = osf;
     if (audio.raw.rms < 0.006) _winSilentFrames++;
+    if (osfGateEff > 0) { _winOsfGateSum += osfGateEff; _winOsfGateN++; }
 
     // BPM velocity — tracks tempo drift for post-session DJ analysis
     final bpmVel = audio.bpmVelocity;
@@ -631,6 +641,9 @@ abstract final class BetaTelemetryService {
       'agc_gain':     _r3(_winAgcSum / n),
       'osf_avg':      _r3(_winOsfSum / n),
       'osf_max':      _r3(_winOsfMax),
+      // Effective native beat gate (adaptive on Android; fixed 0.70 elsewhere).
+      // null until the first native telemetry event reports it.
+      'osf_gate_eff': _winOsfGateN > 0 ? _r3(_winOsfGateSum / _winOsfGateN) : null,
       'silent_pct':   _r3(_winSilentFrames / n),
       'freeze_pct':   _r3(_winFreezeFrames / n),      // % frames where screen is frozen
       'pulse_conf_avg': _r3(_winPulseFrames > 0 ? _winPulseConfSum / _winPulseFrames : 0.0),

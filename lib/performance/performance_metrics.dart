@@ -45,6 +45,11 @@ class TelemetryData {
   /// Current BPM estimate.
   final double dspBpm;
 
+  /// Effective direct-onset gate the native PLL is using right now.
+  /// Equals native_osf_beat_thresh unless the adaptive path lowered it
+  /// (floor 0.35). 0.0 = not reported by this native build.
+  final double dspAdaptiveOsfThresh;
+
   const TelemetryData({
     required this.sampleRate,
     required this.bufferSize,
@@ -60,6 +65,7 @@ class TelemetryData {
     this.dspOsfMax = 0.0,
     this.dspIsSilent = false,
     this.dspBpm = 0.0,
+    this.dspAdaptiveOsfThresh = 0.0,
   });
 
   factory TelemetryData.fromMap(Map<dynamic, dynamic> map) {
@@ -81,6 +87,8 @@ class TelemetryData {
       dspOsfMax: (map['dspOsfMax'] as num?)?.toDouble() ?? 0.0,
       dspIsSilent: (map['dspIsSilent'] as bool?) ?? false,
       dspBpm: (map['dspBpm'] as num?)?.toDouble() ?? 0.0,
+      dspAdaptiveOsfThresh:
+          (map['dspAdaptiveOsfThresh'] as num?)?.toDouble() ?? 0.0,
     );
   }
 

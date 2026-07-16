@@ -118,6 +118,34 @@ abstract final class DspParams {
     description: 'Predicted beats allowed to miss before confidence collapses.',
   );
 
+  // bd_* keys are consumed by BeatDetector.applyRemoteConfig (module-owned
+  // clamps identical to the ranges below); registered here for webapp /
+  // telemetry visibility and range documentation.
+  static final bdSnapConfFloor = DspParam('bd_snap_conf_floor',
+      defaultValue: 0.62, min: 0.50, max: 0.80,
+      description: 'Min histogram confidence to consider a big tempo snap.');
+  static final bdSnapConfirmWindows = DspParam('bd_snap_confirm_windows',
+      defaultValue: 3, min: 2, max: 6,
+      description: 'Consecutive agreeing windows before a tempo snap commits.');
+  static final bdEmitArmConf = DspParam('bd_emit_arm_conf',
+      defaultValue: 0.42, min: 0.30, max: 0.60,
+      description: 'BPM confidence above which beat emission arms.');
+  static final bdEmitDisarmConf = DspParam('bd_emit_disarm_conf',
+      defaultValue: 0.25, min: 0.10, max: 0.40,
+      description: 'BPM confidence below which beat emission disarms.');
+  static final bdEnvGate = DspParam('bd_env_gate',
+      defaultValue: 0.30, min: 0.15, max: 0.60,
+      description: 'Onset must exceed envelope × this fraction to count.');
+  static final bdAdaptiveCeiling = DspParam('bd_adaptive_ceiling',
+      defaultValue: 0.55, min: 0.40, max: 0.80,
+      description: 'Upper clamp of the adaptive onset threshold.');
+  static final bdOnsetGapFrac = DspParam('bd_onset_gap_frac',
+      defaultValue: 0.45, min: 0.30, max: 0.60,
+      description: 'Min onset gap as fraction of beat interval.');
+  static final bdMemMatchTol = DspParam('bd_mem_match_tol',
+      defaultValue: 0.12, min: 0.06, max: 0.20,
+      description: 'Interval-ratio tolerance for BPM-memory fast re-lock.');
+
   // ═══════════════════════════════════════════════════════════════════════
   // BeatClock (flywheel)
   // ═══════════════════════════════════════════════════════════════════════
@@ -644,6 +672,12 @@ abstract final class DspParams {
   static final nativeAdaptiveOsfK = DspParam('native_adaptive_osf_k',
       defaultValue: 1.5, min: 0.5, max: 3.0,
       description: 'k in the adaptive OSF threshold formula.');
+  static final nativeAdaptiveOsfIos = DspParam('native_adaptive_osf_ios',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Dark-launch gate for the iOS port of the adaptive OSF '
+          'threshold (2026-07-12). iOS activates the adaptive path only when '
+          'BOTH native_adaptive_osf_enabled and this are >= 0.5; Android '
+          'ignores this key. 0 = iOS keeps the fixed osfBeatThresh.');
   static final nativeAltBassRatio = DspParam('native_alt_bass_ratio',
       defaultValue: 1.0, min: 0.2, max: 1.0,
       description: 'Octave demotion additionally requires bass alternation: '
@@ -668,6 +702,8 @@ abstract final class DspParams {
   static final List<DspParam> registry = [
     // BeatDetector
     threshBase, bpmDecayDefault, phaseSnapWin, phaseCorrection, bpmMaxMissed,
+    bdSnapConfFloor, bdSnapConfirmWindows, bdEmitArmConf, bdEmitDisarmConf,
+    bdEnvGate, bdAdaptiveCeiling, bdOnsetGapFrac, bdMemMatchTol,
     // BeatClock
     bcBpmMin, bcBpmMax,
     bcBlendLocked, bcBlendDrifting, bcBlendSearching,
@@ -716,8 +752,8 @@ abstract final class DspParams {
     nativeOctaveFixEnabled, nativeAltRatio, nativeAltMinBpm,
     nativeAltBeats, nativeOctaveStickyFrames,
     nativeTsCompEnabled, nativeWhiteningEnabled, nativeSuperfluxEnabled,
-    nativeAdaptiveOsfEnabled, nativeAdaptiveOsfK, nativeAltBassRatio,
-    nativeBandNormEnabled,
+    nativeAdaptiveOsfEnabled, nativeAdaptiveOsfK, nativeAdaptiveOsfIos,
+    nativeAltBassRatio, nativeBandNormEnabled,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.
@@ -781,6 +817,7 @@ abstract final class DspParams {
     'native_superflux_enabled',
     'native_adaptive_osf_enabled',
     'native_adaptive_osf_k',
+    'native_adaptive_osf_ios',
     'native_alt_bass_ratio',
     'native_band_norm_enabled',
   };

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:posthog_flutter/posthog_flutter.dart';
 import '../common/app_colors.dart';
 import '../core/supabase_service.dart';
 import '../features/startup/startup_screen.dart';
@@ -205,6 +206,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
         ),
         child: child ?? const SizedBox.shrink(),
       ),
+      navigatorObservers: [PosthogObserver()],
       home: const StartupScreen(),
     );
   }

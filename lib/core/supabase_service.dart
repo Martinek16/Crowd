@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'app_info.dart';
+import 'dsp_config_v2.dart';
 import 'logger.dart';
 import 'supabase_outbox.dart';
 import 'device/device_checker.dart';
@@ -67,6 +69,7 @@ abstract final class SupabaseService {
       'beta_session_ratings',
       'beta_testers',
       'crash_reports',
+      'dsp_config',
       'dsp_version_config',
       'events',
       'feedback',
@@ -462,6 +465,54 @@ abstract final class SupabaseService {
     }
   }
 
+  static const String _dspConfigLkgKey = 'dsp_config_lkg_v1';
+
+  /// Fetch the v2 JSONB config overrides (`dsp_config` table).
+  ///
+  /// Row selection (schema/semver/rollout gates) is pure logic in
+  /// [DspConfigV2.selectParams]. This method only does I/O plus the
+  /// last-known-good cache:
+  /// * fetch OK + row applies  → apply params, save them as LKG;
+  /// * fetch OK + nothing applies → apply nothing AND clear LKG, so a
+  ///   server-side rollback (active=false) also sticks offline afterwards;
+  /// * fetch failed/timeout → fall back to LKG (offline-first).
+  static Future<Map<String, dynamic>?> fetchDspConfigV2(String appVersion) async {
+    if (_notReady('fetchDspConfigV2') || appVersion.isEmpty) return null;
+    try {
+      final deviceId = await getDeviceId();
+      final rows = await _db
+          .from('dsp_config')
+          .select()
+          .eq('active', true)
+          .order('id', ascending: false)
+          .limit(20)
+          .timeout(const Duration(seconds: 3));
+      final params = DspConfigV2.selectParams(
+        rows: List<Map<String, dynamic>>.from(rows),
+        appVersion: appVersion,
+        deviceId: deviceId,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      if (params != null) {
+        await prefs.setString(_dspConfigLkgKey, jsonEncode(params));
+      } else {
+        await prefs.remove(_dspConfigLkgKey);
+      }
+      return params;
+    } catch (e) {
+      AppLogger.w('Supabase', 'fetchDspConfigV2 failed: $e — trying LKG cache');
+      try {
+        final raw =
+            (await SharedPreferences.getInstance()).getString(_dspConfigLkgKey);
+        if (raw == null) return null;
+        final decoded = jsonDecode(raw);
+        return decoded is Map<String, dynamic> ? decoded : null;
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
   // ── Beta testers ──────────────────────────────────────────────────────────
 
   /// Call when user opts in to the beta improvement programme.
@@ -780,6 +831,7 @@ abstract final class SupabaseService {
     String? venueProfile,
     bool? hasNativeDsp,
     List<Map<String, dynamic>>? events,
+    Map<String, dynamic>? report,
   }) async {
     if (_notReady('patchAppSessionProgress') || sessionId.isEmpty) return;
     try {
@@ -789,6 +841,10 @@ abstract final class SupabaseService {
         'venue_profile': ?venueProfile,
         'has_native_dsp': ?hasNativeDsp,
         if (events != null && events.isNotEmpty) 'events': events,
+        // Partial checkpoint report ("partial": true). Long sessions killed
+        // mid-play used to end with report = null; the final report written
+        // by updateAppSession on clean exit overwrites this.
+        'report': ?report,
       }).eq('session_id', sessionId);
     } catch (e) {
       AppLogger.w('Supabase', 'patchAppSessionProgress failed: $e');
@@ -898,6 +954,15 @@ abstract final class SupabaseService {
       // levels so older schemas without the columns still upsert.
       'frame_p95_ms':   [for (final s in snapshots) s['frame_p95_ms'] ?? 0.0],
       'frame_drop_pct': [for (final s in snapshots) s['frame_drop_pct'] ?? 0.0],
+      // v1.0.2 channels that were collected per window but never uploaded
+      // until v1.2.7: transient-guard rejections, acoustic presence, spectral
+      // kick classifier and forced swaps. The webapp reads all four
+      // (analysis.ts) — they close the "no telemetry" gaps in the version
+      // report. Kept out of the fallback levels so older schemas still upsert.
+      'tg_rejects':     [for (final s in snapshots) (s['tg_rejects'] as num?)?.toInt() ?? 0],
+      'presence_avg':   [for (final s in snapshots) (s['presence_avg'] as num?)?.toDouble() ?? 0.0],
+      'bass_ratio_avg': [for (final s in snapshots) (s['bass_ratio_avg'] as num?)?.toDouble() ?? 0.0],
+      'force_swaps':    [for (final s in snapshots) (s['force_swaps'] as num?)?.toInt() ?? 0],
       'role': ?role,
       if (totalPackets > 0) 'packet_loss': packetLossCount,
       if (totalPackets > 0) 'total_packets': totalPackets,

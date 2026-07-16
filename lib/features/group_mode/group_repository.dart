@@ -8,6 +8,7 @@ import '../../core/logger.dart';
 import '../../core/analytics.dart';
 import '../../core/connectivity_checker.dart';
 import '../../core/supabase_service.dart';
+import '../../audio/time_sync.dart';
 import '../../platform/channels/wifi_aware_channel.dart';
 import '../../platform/channels/ble_channel.dart';
 import '../../domain/models/wifi_aware_state.dart';
@@ -60,6 +61,11 @@ class GroupRepository {
 
   // Host state
   GroupSession? _hostSession;
+
+  /// ts2 dark-launch gate: reply to timeSyncPing probes only when the remote
+  /// config enables two-way clock sync for this app version. Set by
+  /// VisualizerScreen after the config fetch (same flag gates client pings).
+  bool timeSyncPongEnabled = false;
   int _memberCount = 1;
   bool _showStarted = false; // true once visualization (live phase) is running
   int _currentPhase = 0; // authoritative show phase: 0=waiting,1=live,2=ended,3=paused
@@ -703,7 +709,11 @@ class GroupRepository {
 
     // Host: heartbeats arriving via NAN must refresh the client's last-seen
     // time too, otherwise live NAN-only clients are pruned after 45 s.
-    if (_hostSession != null && packet.type == PacketType.heartbeat) {
+    // timeSyncPings can arrive over the NAN data path / NAN message as well —
+    // route them to the same handler so the pong goes back the same way.
+    if (_hostSession != null &&
+        (packet.type == PacketType.heartbeat ||
+            packet.type == PacketType.timeSyncPing)) {
       _onHostPacket(packet);
     }
 
@@ -846,6 +856,39 @@ class GroupRepository {
       if (source != null && _acceptedSources.contains(source)) {
         _clientLastSeen[source] = DateTime.now();
       }
+    } else if (packet.type == PacketType.timeSyncPing) {
+      _handleTimeSyncPing(packet);
+    }
+  }
+
+  /// ts2: answer a client's two-way clock-sync probe. Stamp the receive time
+  /// FIRST (before any routing work) so host processing shows up between
+  /// hostRxMs and hostTxMs, where the client's rtt math cancels it out.
+  /// Reply goes back over the channel the ping arrived on; no broadcast — a
+  /// pong is meaningful only to the prober (it echoes the prober's t0).
+  void _handleTimeSyncPing(BinaryPacket packet) {
+    final hostRxMs = DateTime.now().millisecondsSinceEpoch;
+    if (!timeSyncPongEnabled || _hostSession == null) return;
+    final clientTxMs = TimeSync.parsePing(packet.payload);
+    if (clientTxMs == null) return;
+    final pong = BinaryPacket(
+      type: PacketType.timeSyncPong,
+      payload: TimeSync.buildPong(
+        clientTxMs: clientTxMs,
+        hostRxMs: hostRxMs,
+        hostTxMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    final addr = packet.sourceAddress;
+    if (packet.nanPeerId != null) {
+      _wifiAware.sendNanMessageNoWait(packet.nanPeerId!, pong.toBytes());
+    } else if (addr != null && addr.contains(':')) {
+      // IPv6 source ⇒ ping came over the NAN data path — the plain UDP socket
+      // can't route link-local IPv6, so reply through the NAN socket.
+      _wifiAware.sendNanDataNoWait(
+          pong.toBytes(), addr, packet.sourcePort ?? _nanPort);
+    } else if (addr != null && addr.isNotEmpty) {
+      _transport.send(pong, InternetAddress(addr), packet.sourcePort ?? 4444);
     }
   }
 

@@ -58,3 +58,9 @@ android/key.properties
 
 # Claude local settings
 .claude/
+
+# tooling / generated artifacts
+.claude-flow/
+graphify-out/
+.posthog-events.json
+posthog-setup-report.md

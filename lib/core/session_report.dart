@@ -190,6 +190,12 @@ class SessionReport {
       'freeze_pct':    _r3(freezePct),
       'osf_avg':       _r3(osfAvg),
       'osf_max_avg':   _r3(osfMax),
+      // Median effective native beat gate over the session (2026-07-12).
+      // On Android with the adaptive path this can sit below 0.70 — values
+      // near 0.35–0.50 in "inaccurate" sessions confirm the ghost-beat
+      // hypothesis and justify raising native_adaptive_osf_k remotely.
+      // 0.0 = native build doesn't report dspAdaptiveOsfThresh yet.
+      'osf_gate_eff_p50': _r3(_p50(snapshots, 'osf_gate_eff')),
     };
   }
 
@@ -316,6 +322,13 @@ class SessionReport {
 
   // ── Findings scanner (v3) ──────────────────────────────────────────────────
 
+  /// Bootstrap grace: first 10 s (5 × 2-s snapshots) are excluded from
+  /// lock_lost/freeze scanning. Telemetry (2026-07) shows lock_lost fires
+  /// almost exclusively at t=0–8 s while the detector warms up — expected
+  /// behavior, not an anomaly. A problem that persists past 10 s still
+  /// produces a finding (run scan simply starts at snapshot 5).
+  static const int _bootstrapGraceSnapshots = 5;
+
   // Emit one finding per contiguous run of bad snapshots so the timeline
   // shows a single band, not a marker per 2-s window. All findings share:
   //   { t_s, dur_s, type, sev, cause, data? }
@@ -328,20 +341,32 @@ class SessionReport {
   }) {
     final out = <Map<String, dynamic>>[];
 
+    // Bootstrap grace anchors to the first snapshot where music is actually
+    // playing (silent_pct < 0.40, matching the webapp "active window" gate),
+    // not to session start. A silent lead-in before the track begins must not
+    // consume the warmup grace — otherwise a late music start pushes detector
+    // warmup past a session-start grace and fires a false lock_lost/freeze.
+    final firstActiveIdx =
+        snapshots.indexWhere((s) => _d(s, 'silent_pct') < 0.40);
+    final graceStart =
+        (firstActiveIdx < 0 ? 0 : firstActiveIdx) + _bootstrapGraceSnapshots;
+
     // -------- Snapshot-derived findings (contiguous run coalescing) -------
     _scanRun(snapshots, out,
         type: 'freeze',
         cause: 'screen frozen ≥30% of window',
         predicate: (s) => _d(s, 'freeze_pct') > 0.30,
         sev: (avg) => avg > 0.70 ? 'high' : avg > 0.50 ? 'mid' : 'low',
-        data: (avg) => {'freeze_pct_avg': _r3(avg)});
+        data: (avg) => {'freeze_pct_avg': _r3(avg)},
+        startIndex: graceStart);
 
     _scanRun(snapshots, out,
         type: 'lock_lost',
         cause: 'BeatClock searching ≥60% of window',
         predicate: (s) => _d(s, 'searching_pct') > 0.60,
         sev: (_) => 'mid',
-        data: null);
+        data: null,
+        startIndex: graceStart);
 
     _scanRun(snapshots, out,
         type: 'soft_reset',
@@ -437,6 +462,7 @@ class SessionReport {
     required bool Function(Map<String, dynamic>) predicate,
     required String Function(double avgSignal) sev,
     Map<String, dynamic>? Function(double avgSignal)? data,
+    int startIndex = 0,
   }) {
     var runStart = -1;
     var runSum = 0.0;
@@ -456,7 +482,7 @@ class SessionReport {
       runStart = -1;
       runSum = 0.0;
     }
-    for (var i = 0; i < snapshots.length; i++) {
+    for (var i = startIndex; i < snapshots.length; i++) {
       if (predicate(snapshots[i])) {
         if (runStart < 0) runStart = i;
         // Track a representative signal for severity (freeze_pct as the
@@ -566,6 +592,13 @@ class SessionReport {
   static double _avgMax(List<Map<String, dynamic>> rows, String key) {
     if (rows.isEmpty) return 0.0;
     return rows.map((r) => _d(r, key)).fold(0.0, (a, b) => a > b ? a : b);
+  }
+
+  /// Median over rows where [key] is present and > 0. 0.0 = no data.
+  static double _p50(List<Map<String, dynamic>> rows, String key) {
+    final vals = rows.map((r) => _d(r, key)).where((v) => v > 0).toList()..sort();
+    if (vals.isEmpty) return 0.0;
+    return vals[vals.length ~/ 2];
   }
 
   static double _d(Map<String, dynamic> m, String k) =>

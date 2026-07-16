@@ -198,6 +198,20 @@ class BeatClock {
   int _warmupConfirmDriftingToLocked = 3;
   int _msSinceReset = 0;
 
+  // ── Music-anchored warm-up (dark-launched, default OFF) ─────────────────
+  // Problem observed in telemetry: a pre-show silent lead-in (e.g. 10 s of
+  // silence before the first track starts) consumes the warm-up window while
+  // there is nothing to lock onto. By the time music begins, [_msSinceReset]
+  // has already passed [_warmupMs], so the fast-lock help is gone exactly when
+  // it is needed — the opening bars feel "asleep".
+  //
+  // When enabled (`bc_warmup_music_anchored >= 0.5`), the warm-up clock does
+  // not start until the first non-silent frame is seen. Mid-song breaks do NOT
+  // re-extend it: once music has been observed the clock runs to completion.
+  // Default OFF preserves the legacy reset-anchored behaviour bit-for-bit.
+  bool _warmupMusicAnchored = false;
+  bool _warmupMusicSeen = false;
+
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _bpmClampMin   = (cfg['bc_bpm_min']    as num?)?.toDouble() ?? _bpmClampMin;
@@ -233,6 +247,8 @@ class BeatClock {
     _octaveJumpMinConf    = (cfg['bc_octave_min_conf']        as num?)?.toDouble() ?? _octaveJumpMinConf;
     _warmupMs                       = (cfg['bc_warmup_ms']                  as num?)?.toInt() ?? _warmupMs;
     _warmupConfirmDriftingToLocked  = (cfg['bc_warmup_confirm_drifting']    as num?)?.toInt() ?? _warmupConfirmDriftingToLocked;
+    final warmupAnchored = (cfg['bc_warmup_music_anchored'] as num?)?.toDouble();
+    if (warmupAnchored != null) _warmupMusicAnchored = warmupAnchored >= 0.5;
     final bpb = (cfg['ms_beats_per_bar'] as num?)?.toInt();
     if (bpb != null && bpb >= 3 && bpb <= 8) _beatsPerBar = bpb;
     _downbeatAnchorEnabled = (cfg['bc_downbeat_anchor'] as bool?) ?? _downbeatAnchorEnabled;
@@ -296,6 +312,12 @@ class BeatClock {
     final preBeatPhase = 1.0 - (anticipationMs / periodMs).clamp(0.0, 0.3);
     return _phase >= preBeatPhase;
   }
+
+  /// True while the fast-lock warm-up window is still open. Mirrors the exact
+  /// gate used to pick the reduced drifting→locked confirm count. Exposed for
+  /// tests and diagnostics: with the music-anchored gate on, a silent lead-in
+  /// keeps this true instead of expiring before the first note.
+  bool get warmupActive => _warmupMs > 0 && _msSinceReset < _warmupMs;
 
   /// Visual intensity multiplier based on confidence state:
   /// locked=1.0, drifting=0.75, searching=0.55 (was 0.40 — the visible
@@ -364,11 +386,21 @@ class BeatClock {
     // Sampled at each beat to learn which beat of the bar carries the loudest
     // kick → the musical downbeat. 0 = no signal (legacy behaviour preserved).
     double downbeatAccent = 0.0,
+    // Analyzer silence flag for this frame. Only consulted when the
+    // music-anchored warm-up is enabled: the warm-up clock stays frozen until
+    // the first non-silent frame so a silent lead-in cannot burn the window.
+    bool isSilent = false,
   }) {
     final dt = dtMs.clamp(1.0, 200.0);
     // Track time-since-reset for the warm-up gate; clamp avoids overflow on
     // long sessions (32-bit ms hits ~24 days, well beyond any session).
-    if (_warmupMs > 0 && _msSinceReset < _warmupMs * 2) {
+    // When music-anchored, hold the clock at 0 until music first appears so a
+    // pre-show silent lead-in does not consume the fast-lock window.
+    if (_warmupMusicAnchored && !_warmupMusicSeen && !isSilent) {
+      _warmupMusicSeen = true;
+    }
+    final warmupClockRunning = !_warmupMusicAnchored || _warmupMusicSeen;
+    if (_warmupMs > 0 && _msSinceReset < _warmupMs * 2 && warmupClockRunning) {
       _msSinceReset += dt.round();
     }
 
@@ -735,6 +767,7 @@ class BeatClock {
     _lastBeatFired = false;
     _syntheticBeatsInSearching = 0;
     _msSinceReset = 0;
+    _warmupMusicSeen = false;
     for (var i = 0; i < _beatAccent.length; i++) {
       _beatAccent[i] = 0.0;
     }

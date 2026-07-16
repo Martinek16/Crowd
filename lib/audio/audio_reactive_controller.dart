@@ -54,6 +54,13 @@ class AudioReactiveController {
   /// Access the analyzer for direct queries.
   AudioAnalyzer get analyzer => _analyzer;
 
+  /// Last effective direct-onset gate reported by native telemetry (~1 Hz).
+  /// 0.0 until the first telemetry event arrives (or on builds that don't
+  /// report it). Equals native_osf_beat_thresh unless the adaptive path
+  /// lowered it — logged per beat_sample window as `osf_gate`.
+  double get lastAdaptiveOsfThresh => _lastAdaptiveOsfThresh;
+  double _lastAdaptiveOsfThresh = 0.0;
+
   /// Push a native DSP config update without restarting capture.
   /// Called by [VisualizerScreen] after the `dsp_version_config` fetch
   /// completes, so values learned by the fleet reach the plugin immediately.
@@ -189,6 +196,7 @@ class AudioReactiveController {
       // ambient scan never runs again — the second session inherits the wrong
       // noise floor and sensitivity from the previous venue.
       _analyzer.reset();
+      _lastAdaptiveOsfThresh = 0.0;
     } catch (e) {
       _state = AudioReadinessState.error;
       _errorMessage = e.toString();
@@ -206,6 +214,9 @@ class AudioReactiveController {
         _analyzedController.add(analyzed);
         break;
       case TelemetryEvent(:final telemetry):
+        if (telemetry.dspAdaptiveOsfThresh > 0) {
+          _lastAdaptiveOsfThresh = telemetry.dspAdaptiveOsfThresh;
+        }
         _performanceManager.onTelemetry(telemetry);
         break;
     }

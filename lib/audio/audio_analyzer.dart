@@ -14,6 +14,7 @@ import 'clarity_estimator.dart';
 import 'device_threshold_normalizer.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_detector.dart';
+import 'tempo_floor_guard.dart';
 import 'venue_calibrator.dart';
 
 export 'beat_clock.dart' show BeatConfidence;
@@ -451,6 +452,11 @@ class AudioAnalyzer {
   int _dwellCommits = 0;
   int _dwellBypasses = 0;
 
+  // Floor-collapse guard (dark-launched, tfg_enabled). Suppresses breakdown-
+  // driven drops toward the BPM floor by holding the committed tempo until
+  // energy returns. Its holds fold into _dwellHoldFrames.
+  final TempoFloorGuard _tempoFloorGuard = TempoFloorGuard();
+
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
   int get tempoDwellHoldFrames => _dwellHoldFrames;
 
@@ -708,6 +714,16 @@ class AudioAnalyzer {
       effectiveConf = _beatDetector.bpmConfidence;
     }
 
+    // Soft-passage signal (breakdown / falling energy). Computed here so the
+    // floor-collapse guard below can consult it; also reused for the isBeat
+    // fallback logic further down. Inputs (_smoothEnergy, section state) do not
+    // change again this frame — the section detector updates at frame end.
+    final softPassage = _sectionDetector.state == MusicalSection.breakSection ||
+        _sectionDetector.isEnergyFalling ||
+        (_smoothEnergy < 0.17 &&
+            _sectionDetector.state != MusicalSection.buildup &&
+            _sectionDetector.state != MusicalSection.drop);
+
     // ── Tempo dwell guard (2026-07-10) ────────────────────────────────────────
     // Fleet analysis v1.2.4 (15 sessions, 746 bpm_jumps over 608 min): only 8%
     // of jumps are octave flips; 68% are 3:2 / 4:3 metrical aliases, and 77-87%
@@ -742,6 +758,20 @@ class AudioAnalyzer {
           _dwellBypasses++;
           _committedBpm = effectiveBpm;
           _pendingSinceMs = -1;
+        } else if (_tempoFloorGuard.shouldHold(
+            candidateBpm: effectiveBpm,
+            committedBpm: _committedBpm,
+            softPassage: softPassage,
+            nowMs: nowMs.toDouble())) {
+          // Floor-collapse guard (dark-launched): a big DROP toward the BPM
+          // floor during a breakdown / falling energy is histogram
+          // degeneration, not a real tempo. Hold committed until energy
+          // returns; the guard then releases and the branches above validate
+          // any genuine change. No-op when tfg_enabled is off.
+          _dwellHoldFrames++;
+          effectiveBpm = _committedBpm;
+          _pendingSinceMs = -1;
+          _pendingBpm = 0.0;
         } else {
           // Metrical-alias ratios (3:2, 4:3, 2:1 and inverses — 68% of fleet
           // jumps, 16/16 in session 56e1b34a) get a longer dwell: that
@@ -816,17 +846,11 @@ class AudioAnalyzer {
     final deltaMs = rawDelta.clamp(0.0, 80.0);
     _lastTimestampMs = features.timestamp;
 
-    // isEnergyFalling extends softPassage to the *start* of a fade: when the
-    // volume begins decreasing it is almost always a breakdown or the song's
-    // outro — the established tempo will either resume identical or the song
-    // ends. Treating the fade as a soft passage immediately (instead of
-    // waiting several bars for breakSection) keeps the lock protected from
-    // the first quiet bar onward.
-    final softPassage = _sectionDetector.state == MusicalSection.breakSection ||
-        _sectionDetector.isEnergyFalling ||
-        (_smoothEnergy < 0.17 &&
-            _sectionDetector.state != MusicalSection.buildup &&
-            _sectionDetector.state != MusicalSection.drop);
+    // softPassage (breakdown / falling-energy) is computed earlier, before the
+    // tempo dwell guard, so the floor-collapse guard can consult it. It extends
+    // to the *start* of a fade (isEnergyFalling): a decreasing volume is almost
+    // always a breakdown or outro, so the lock is protected from the first
+    // quiet bar onward rather than after several bars of breakSection.
     _prevSoftPassage = softPassage;
 
     // ── Spectral kick classifier ──────────────────────────────────────────────
@@ -882,6 +906,9 @@ class AudioAnalyzer {
       // Sub-bass (20-60Hz) kick energy — used to learn which beat of the bar is
       // the musical downbeat so the bar counter anchors beat 0 to it.
       downbeatAccent: features.bands.isNotEmpty ? features.bands[0] : 0.0,
+      // Silence flag — used only by the music-anchored warm-up gate to hold the
+      // fast-lock window until the first non-silent frame (silent lead-in).
+      isSilent: _silentState,
     );
 
     // When the flywheel still trusts the grid (not searching) and native PLL
@@ -1441,6 +1468,8 @@ class AudioAnalyzer {
     _deviceThresholds.osfFloor   = (cfg['dtn_osf_floor']            as num?)?.toDouble() ?? _deviceThresholds.osfFloor;
 
     // Fan out to child DSP components.
+    _tempoFloorGuard.applyRemoteConfig(cfg);
+    _beatDetector.applyRemoteConfig(cfg);
     _beatDetector.tempoOctaveArbiter.applyRemoteConfig(cfg);
     _beatClock.applyRemoteConfig(cfg);
     _pulseDetector.applyRemoteConfig(cfg);
@@ -1462,6 +1491,7 @@ class AudioAnalyzer {
     _nfTracker.reset();
     _beatClock.reset();
     _sectionDetector.reset();
+    _tempoFloorGuard.reset();
     _prevBeatInBar = 0;
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;

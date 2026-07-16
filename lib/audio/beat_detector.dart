@@ -38,6 +38,41 @@ class BeatDetector {
   /// Public so AudioAnalyzer.applyRemoteConfig can fan config out to it.
   final TempoOctaveArbiter tempoOctaveArbiter = TempoOctaveArbiter();
 
+  // ── High-band octave fold (hb_fold_*) — dark-launched, default OFF ────────
+  // Motivation (v1.2.7 telemetry, sessions 8afe1241 + 3cc07561): BPM pinned
+  // flat at 185/192 (= _maxBpm) for 7–22 min with p25=p50=p75 identical, while
+  // comparable basic-style sessions breathed 75–115 BPM. Hypothesis: 8th-note
+  // onsets dominate the IOI histogram at bootstrap, the detector commits the
+  // 2× octave (~192 of true ~96), and octave stickiness then defends the wrong
+  // lock. TempoOctaveArbiter cannot repair this — it folds challengers onto
+  // the *current* tempo, so it would reinforce 192 against true-96 candidates.
+  //
+  // Mechanism: after histogram peak resolution, if the candidate BPM sits in
+  // the high band (>= _hbFoldMinBpm) AND its half tempo lands in the dance
+  // band [_hbFoldHalfMin, _hbFoldHalfMax] AND *consecutive* inter-onset
+  // intervals at the half period carry meaningful support (count >= 2 and
+  // >= _hbFoldMinFrac × the count at the candidate period), prefer the half
+  // tempo.
+  //
+  // Why consecutive IOIs and not the histogram bin score: the histogram votes
+  // with ALL onset pairs, so the 2×-period bin of any clean fast click is
+  // automatically strong (second-order pairs) — a bin-score gate cannot
+  // separate doubling from genuinely fast music (unit test caught exactly
+  // this: a clean 180 click folded to 90). Consecutive IOIs can: a clean
+  // 174 D&B click has essentially zero direct ~690 ms consecutive intervals,
+  // while doubled material (hi-hat 8ths over a ~96 kick) keeps producing raw
+  // quarter-note consecutive intervals whenever the 8th onset is missed.
+  // The EVERY-BEAT mandate is therefore preserved for true fast tempos.
+  bool _hbFoldEnabled = false;
+  double _hbFoldMinBpm = 165.0;
+  double _hbFoldMinFrac = 0.35;
+  double _hbFoldHalfMin = 75.0;
+  double _hbFoldHalfMax = 130.0;
+  int _hbFoldCount = 0;
+
+  /// Diagnostic: how many histogram windows folded high-band → half tempo.
+  int get highBandFoldCount => _hbFoldCount;
+
   // BPM detection
   double _bpm = 0.0;
   double _bpmConfidence = 0.0;
@@ -66,8 +101,10 @@ class BeatDetector {
   // snap within [_snapConfirmWindows] windows; lone outliers are dropped.
   double _pendingSnapBpm = 0.0;
   int _pendingSnapCount = 0;
-  static const double _snapConfFloor = 0.62;
-  static const int _snapConfirmWindows = 3;
+  // Remote-configurable (bd_* keys, see applyRemoteConfig). Defaults are the
+  // long-standing tuned values; nothing changes without a config push.
+  double _snapConfFloor = 0.62;
+  int _snapConfirmWindows = 3;
 
   // Beat-emission hysteresis: armed when confidence rises above 0.42,
   // disarmed only when it falls below 0.25. Wild-venue telemetry shows
@@ -77,6 +114,16 @@ class BeatDetector {
   // _updateBeatPhase still collapses confidence quickly when onsets truly
   // vanish, so an armed grid cannot run away from the music.
   bool _beatEmissionArmed = false;
+  double _emitArmConf = 0.42;
+  double _emitDisarmConf = 0.25;
+
+  // Remote-configurable onset gating (bd_* keys):
+  // env gate (onset must exceed env × gate), adaptive-threshold ceiling,
+  // dynamic onset-gap fraction of beat interval, BPM-memory match tolerance.
+  double _envGate = 0.30;
+  double _adaptiveCeiling = 0.55;
+  double _onsetGapFrac = 0.45;
+  double _memMatchTol = 0.12;
 
   // Configuration
   // Range widened 60→40 to track slow ballads/ambient (≈45–55 BPM).
@@ -252,7 +299,7 @@ class BeatDetector {
     // snare intervals at 130+ BPM (≈231ms) fall below histMinMs=250ms so they do not
     // enter the IOI histogram regardless of gap setting.
     _minOnsetGapMs = _beatInterval > 0
-        ? max(50.0, _beatInterval * 0.45)
+        ? max(50.0, _beatInterval * _onsetGapFrac)
         : 50.0;
 
     // Detect onset event with dynamic reverb suppression
@@ -260,7 +307,7 @@ class BeatDetector {
     // Loosen env gate: kick drums in a loud sustained mix can have
     // onset < 50% of envelope — dropping to 30% catches them.
     final isOnset = onset >= _adaptiveOnsetThreshold &&
-        onset > env * 0.30 &&
+        onset > env * _envGate &&
         timeSinceLastOnset >= _minOnsetGapMs;
 
     if (isOnset) {
@@ -271,9 +318,11 @@ class BeatDetector {
         final expected = 60000.0 / _memorizedBpm;
         final ratio = interval / expected;
         // Match 1×, 2×, or ½× beat interval (handles syncopation/half-time)
-        final matches = (ratio - 1.0).abs() < 0.12 ||
-            (ratio - 2.0).abs() < 0.12 ||
-            (ratio - 0.5).abs() < 0.08;
+        // Half-time tolerance scales with the base tolerance (⅔ ratio keeps
+        // the historical 0.12 → 0.08 relationship under remote tuning).
+        final matches = (ratio - 1.0).abs() < _memMatchTol ||
+            (ratio - 2.0).abs() < _memMatchTol ||
+            (ratio - 0.5).abs() < _memMatchTol * (2.0 / 3.0);
         if (matches) {
           _memorizedOnsetCount++;
           if (_memorizedOnsetCount >= 2) {
@@ -341,7 +390,8 @@ class BeatDetector {
       // climb to 0.75 caused real beats to be missed in last 6 min of a 12 min
       // session. 0.55 still suppresses crowd noise but leaves headroom for
       // genuine kicks (typical kick OSF in mixed music ≈0.45–0.65).
-      var newThreshold = (rawThreshold * _sensitivityMultiplier).clamp(0.04, 0.55);
+      var newThreshold =
+          (rawThreshold * _sensitivityMultiplier).clamp(0.04, _adaptiveCeiling);
       // Anti-runaway: when BPM confidence has collapsed, raising the threshold
       // further only deepens the failure — beats are already not confirming.
       // Freeze growth (allow only decay) until confidence recovers.
@@ -447,7 +497,12 @@ class BeatDetector {
 
     // Convert bin to BPM
     final intervalMs = _histMinMs + resolvedBin * _histBinMs + _histBinMs / 2;
-    final rawDetectedBpm = (60000.0 / intervalMs).clamp(_minBpm, _maxBpm);
+    var rawDetectedBpm = (60000.0 / intervalMs).clamp(_minBpm, _maxBpm);
+
+    // High-band octave fold (dark-launched): prefer the half tempo when
+    // consecutive IOIs prove direct support at the half period. Runs before
+    // the arbiter so a fresh bootstrap commits the folded tempo directly.
+    rawDetectedBpm = _applyHighBandFold(rawDetectedBpm);
 
     // Confidence: peak strength relative to total histogram energy
     final confidence = totalScore > 0
@@ -529,6 +584,90 @@ class BeatDetector {
         ? pow(_bpmDecayBase, _predictedBeatsWithoutOnset - 2).toDouble()
         : 1.0;
     _bpmConfidence = (confidence * decayFactor).clamp(0.0, 1.0);
+  }
+
+  /// High-band → half-tempo fold. Returns [bpm] unchanged unless enabled and
+  /// all evidence gates pass (see field-block doc-comment for the rationale).
+  ///
+  /// Evidence source is *consecutive* inter-onset intervals from the onset
+  /// ring, NOT histogram bins — the histogram's 2×-period bin is always strong
+  /// on fast material (second-order pairs), so only direct adjacent intervals
+  /// at the half period can distinguish doubling from genuinely fast music.
+  double _applyHighBandFold(double bpm) {
+    if (!_hbFoldEnabled) return bpm;
+    if (bpm < _hbFoldMinBpm) return bpm;
+    final halfBpm = bpm / 2.0;
+    if (halfBpm < _hbFoldHalfMin || halfBpm > _hbFoldHalfMax) return bpm;
+    if (halfBpm < _minBpm) return bpm;
+    final candMs = 60000.0 / bpm;
+    final halfMs = candMs * 2.0;
+    int candCount = 0;
+    int halfCount = 0;
+    final oldest =
+        (_onsetRingHead - _onsetRingCount + _maxOnsets * 2) % _maxOnsets;
+    for (int i = 1; i < _onsetRingCount; i++) {
+      final prev = _onsetRing[(oldest + i - 1) % _maxOnsets];
+      final cur = _onsetRing[(oldest + i) % _maxOnsets];
+      final ioi = (cur - prev).toDouble();
+      if ((ioi - candMs).abs() <= candMs * 0.10) {
+        candCount++;
+      } else if ((ioi - halfMs).abs() <= halfMs * 0.10) {
+        halfCount++;
+      }
+    }
+    // Require at least two direct half-period intervals (one could be a
+    // single dropped onset) and a meaningful share vs the fast-grid count.
+    if (halfCount < 2) return bpm;
+    if (halfCount < candCount * _hbFoldMinFrac) return bpm;
+    _hbFoldCount++;
+    return halfBpm;
+  }
+
+  /// Remote-config entry point for detector-owned keys (hb_fold_*, bd_*).
+  /// Every key is clamped; the enable flag is numeric (>= 0.5 ⇒ on).
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    // NaN/Infinity guard: clamp() propagates NaN, which would silently kill
+    // onset gating for the whole session — skip non-finite (and non-numeric,
+    // e.g. a stray string in the JSONB row) values instead.
+    double? fin(String key) {
+      final raw = cfg[key];
+      if (raw is! num) return null;
+      final v = raw.toDouble();
+      return v.isFinite ? v : null;
+    }
+
+    final snapFloor = fin('bd_snap_conf_floor');
+    if (snapFloor != null) _snapConfFloor = snapFloor.clamp(0.50, 0.80);
+    final snapWin = fin('bd_snap_confirm_windows');
+    if (snapWin != null) _snapConfirmWindows = snapWin.round().clamp(2, 6);
+    final armConf = fin('bd_emit_arm_conf');
+    if (armConf != null) _emitArmConf = armConf.clamp(0.30, 0.60);
+    final disarmConf = fin('bd_emit_disarm_conf');
+    if (disarmConf != null) _emitDisarmConf = disarmConf.clamp(0.10, 0.40);
+    if (_emitDisarmConf >= _emitArmConf) {
+      _emitDisarmConf = _emitArmConf - 0.05;
+    }
+    final envGate = fin('bd_env_gate');
+    if (envGate != null) _envGate = envGate.clamp(0.15, 0.60);
+    final ceiling = fin('bd_adaptive_ceiling');
+    if (ceiling != null) _adaptiveCeiling = ceiling.clamp(0.40, 0.80);
+    final gapFrac = fin('bd_onset_gap_frac');
+    if (gapFrac != null) _onsetGapFrac = gapFrac.clamp(0.30, 0.60);
+    final memTol = fin('bd_mem_match_tol');
+    if (memTol != null) _memMatchTol = memTol.clamp(0.06, 0.20);
+    final en = (cfg['hb_fold_enabled'] as num?)?.toDouble();
+    if (en != null) _hbFoldEnabled = en >= 0.5;
+    final minBpm = (cfg['hb_fold_min_bpm'] as num?)?.toDouble();
+    if (minBpm != null) _hbFoldMinBpm = minBpm.clamp(140.0, 200.0);
+    final frac = (cfg['hb_fold_min_frac'] as num?)?.toDouble();
+    if (frac != null) _hbFoldMinFrac = frac.clamp(0.15, 0.90);
+    final halfMin = (cfg['hb_fold_half_min'] as num?)?.toDouble();
+    if (halfMin != null) _hbFoldHalfMin = halfMin.clamp(60.0, 100.0);
+    final halfMax = (cfg['hb_fold_half_max'] as num?)?.toDouble();
+    if (halfMax != null) _hbFoldHalfMax = halfMax.clamp(100.0, 160.0);
+    if (_hbFoldHalfMin >= _hbFoldHalfMax) {
+      _hbFoldHalfMax = _hbFoldHalfMin + 10.0;
+    }
   }
 
   /// When the IOI histogram is ambiguous (octave / hi-hat doubling), pick the
@@ -654,9 +793,9 @@ class BeatDetector {
 
     // Hysteresis update (every frame, not just on beat fire, so a confidence
     // recovery between beats re-arms emission before the next wrap).
-    if (_bpmConfidence > 0.42) {
+    if (_bpmConfidence > _emitArmConf) {
       _beatEmissionArmed = true;
-    } else if (_bpmConfidence < 0.25) {
+    } else if (_bpmConfidence < _emitDisarmConf) {
       _beatEmissionArmed = false;
     }
 
@@ -737,6 +876,7 @@ class BeatDetector {
   /// Reset all state.
   void reset() {
     tempoOctaveArbiter.reset();
+    _hbFoldCount = 0; // config values persist — config is not evidence
     _onsetRing.fillRange(0, _maxOnsets, 0);
     _onsetRingHead = 0;
     _onsetRingCount = 0;

@@ -10,6 +10,8 @@ enum PacketType {
   heartbeat(0x30),
   audienceCmd(0x40), // host → guests: raffle/message/poll; guests → host: poll vote
   roomAnnounce(0x50), // host → broadcast: presence beacon so the room is auto-discoverable on a LAN
+  timeSyncPing(0x60), // client → host: [clientTxMs:u64] two-way clock sync probe (ts2)
+  timeSyncPong(0x61), // host → client: [clientTxMs:u64][hostRxMs:u64][hostTxMs:u64] reply
   unknown(0xFF);
 
   final int id;
@@ -26,6 +28,8 @@ enum PacketType {
       0x30 => PacketType.heartbeat,
       0x40 => PacketType.audienceCmd,
       0x50 => PacketType.roomAnnounce,
+      0x60 => PacketType.timeSyncPing,
+      0x61 => PacketType.timeSyncPong,
       _    => PacketType.unknown,
     };
   }

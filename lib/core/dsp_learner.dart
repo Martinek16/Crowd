@@ -12,6 +12,17 @@ import 'dsp_params.dart';
 ///
 /// Rules are deliberately simple — one statistic maps to one parameter —
 /// so behaviour is predictable and explainable in the settings UI diagnostic.
+///
+/// v1.3.0 guardrails ("adapt the ear, never the brain"):
+///  * [class1Keys] allow-list — the learner may only touch perception-side
+///    parameters (mic thresholds, latency). Nudging anything else is a hard
+///    no-op, not a convention.
+///  * Inner band — a learned value may deviate at most ±[innerBandFrac] of
+///    the parameter's [min,max] span from its Dart default. This puts a
+///    mathematical ceiling on device-to-device divergence, which matters
+///    because Crowd's product is many phones behaving identically.
+///  * Regret brake — if the session score drops two sessions in a row after
+///    a nudge, the nudge is reverted and its rules pause for 3 sessions.
 abstract final class DspLearner {
   /// Ignore very short sessions — statistics are too noisy under ~2 minutes.
   static const _minFramesForLearning = 2400; // ≈ 40 s at 60 Hz
@@ -24,6 +35,55 @@ abstract final class DspLearner {
   static const _stepStrongOsf = 0.01;
   static const _stepRefractory = 0.02;
 
+  /// Class-1 (perception / "ear") parameters the learner may adapt.
+  /// Everything else — tempo logic, effect cadence, grid behavior — is
+  /// class-2 ("brain") and must stay fleet-uniform; see header.
+  static const Set<String> class1Keys = {
+    'native_osf_beat_thresh',
+    'se_strong_osf',
+    'se_strong_conf',
+    'se_strong_sub_bass',
+    'native_bass_veto_min',
+    'native_refractory_pct',
+    'ps_system_latency_ms',
+  };
+
+  /// Learned overrides may deviate at most this fraction of the parameter's
+  /// hard [min,max] span from the Dart default (tighter than the hard clamp).
+  static const double innerBandFrac = 0.20;
+
+  /// Sessions a rule stays paused after the regret brake reverts its nudge.
+  static const int regretPauseSessions = 3;
+
+  /// Lower inner-band bound for [p] (never below the hard min).
+  static double innerMin(DspParam p) =>
+      (p.defaultValue - (p.max - p.min) * innerBandFrac).clamp(p.min, p.max);
+
+  /// Upper inner-band bound for [p] (never above the hard max).
+  static double innerMax(DspParam p) =>
+      (p.defaultValue + (p.max - p.min) * innerBandFrac).clamp(p.min, p.max);
+
+  /// Guarded nudge: no-op for keys outside [class1Keys]; result clamped to
+  /// the inner band. Returns the delta actually applied (0.0 when nothing
+  /// changed) so the caller can record it for the regret brake.
+  static double nudgeGuarded(DspParam p, double delta) {
+    if (!class1Keys.contains(p.key)) return 0.0;
+    final target = (p.value + delta).clamp(innerMin(p), innerMax(p));
+    final applied = target - p.value;
+    if (applied == 0.0) return 0.0;
+    p.setOverride(target);
+    return applied;
+  }
+
+  /// Session quality proxy for the regret brake (0–100, higher = better).
+  /// Uses the two ratios the learner's rules try to improve; deliberately
+  /// simple and deterministic so tests can reason about it.
+  static double sessionScore({
+    required double freezePct,
+    required double searchingPct,
+  }) =>
+      (100.0 * (1.0 - 0.6 * searchingPct - 0.4 * freezePct)).clamp(0.0, 100.0);
+
   /// Primary entrypoint — hooked into [BetaTelemetryService.onSessionEnd].
   /// [snapshots] is a list of 2-second window maps as produced by the
   /// telemetry service (see [BetaTelemetryService._flushWindow]).
@@ -33,7 +93,75 @@ abstract final class DspLearner {
     final stats = _aggregate(snapshots);
     if (stats.totalFrames < _minFramesForLearning) return;
 
-    _applyRules(stats);
+    final score = sessionScore(
+      freezePct: stats.freezePct,
+      searchingPct: stats.searchingPct,
+    );
+
+    // ── Regret brake bookkeeping ────────────────────────────────────────────
+    final stored = await DeviceParamStore.loadStats();
+    final lastScore = (stored['learn_score'] as num?)?.toDouble();
+    var pendingNudge = <String, double>{
+      if (stored['last_nudge'] is Map)
+        for (final e in (stored['last_nudge'] as Map).entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toDouble(),
+    };
+    var pendingRules = <String>[
+      if (stored['last_nudge_rules'] is List)
+        ...(stored['last_nudge_rules'] as List).map((e) => e.toString()),
+    ];
+    var dropsSinceNudge = (stored['drops_since_nudge'] as num?)?.toInt() ?? 0;
+    final pauses = <String, int>{
+      if (stored['rule_pause'] is Map)
+        for (final e in (stored['rule_pause'] as Map).entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+    };
+
+    if (pendingNudge.isNotEmpty && lastScore != null) {
+      if (score < lastScore - 1.0) {
+        dropsSinceNudge++;
+      } else {
+        // Score held or improved — the nudge is validated, stop tracking it.
+        dropsSinceNudge = 0;
+        pendingNudge = {};
+        pendingRules = [];
+      }
+      if (dropsSinceNudge >= 2) {
+        // Two consecutive drops after the nudge → revert it and pause the
+        // rules that produced it.
+        for (final e in pendingNudge.entries) {
+          final p = DspParams.byKey(e.key);
+          if (p != null) nudgeGuarded(p, -e.value);
+        }
+        for (final r in pendingRules) {
+          pauses[r] = regretPauseSessions;
+        }
+        pendingNudge = {};
+        pendingRules = [];
+        dropsSinceNudge = 0;
+      }
+    }
+
+    // ── Rules (paused rules are skipped) ────────────────────────────────────
+    final newNudge = <String, double>{};
+    final newRules = <String>{};
+    _applyRules(stats, pauses, newNudge, newRules);
+
+    if (newNudge.isNotEmpty) {
+      // Fresh nudges supersede the pending record — the brake now watches
+      // the newest change. dropsSinceNudge is deliberately NOT reset here:
+      // a rule that fires every session while the score keeps falling must
+      // still hit the brake after two drops, otherwise it could nudge
+      // downhill forever.
+      pendingNudge = newNudge;
+      pendingRules = newRules.toList();
+    }
+
+    // Tick down rule pauses (after skipping, so pause=3 skips 3 sessions).
+    final nextPauses = <String, int>{
+      for (final e in pauses.entries)
+        if (e.value > 1) e.key: e.value - 1,
+    };
 
     // Persist both the learned overrides and the stats that drove them.
     // Saving stats lets the settings screen explain *why* a tweak happened.
@@ -46,8 +174,13 @@ abstract final class DspLearner {
       'swap_rate_hz': stats.swapRateHz,
       'force_swap_ratio': stats.forceSwapRatio,
       'kick_refractory_ratio': stats.kickRefractoryRatio,
-      'session_count':
-          ((await DeviceParamStore.loadStats())['session_count'] as int? ?? 0) + 1,
+      'session_count': (stored['session_count'] as int? ?? 0) + 1,
+      // Regret-brake state
+      'learn_score': score,
+      'last_nudge': pendingNudge,
+      'last_nudge_rules': pendingRules,
+      'drops_since_nudge': dropsSinceNudge,
+      'rule_pause': nextPauses,
     });
   }
 
@@ -103,52 +236,73 @@ abstract final class DspLearner {
     );
   }
 
-  /// Rule table — one stat drives one parameter nudge. The rules are
-  /// intentionally conservative and use [DspParam.nudge] which clamps to
-  /// the parameter's hard bounds, so we cannot end up in an unusable state.
-  static void _applyRules(_LearnerStats s) {
+  /// Rule table — one stat drives one parameter nudge. All nudges go through
+  /// [nudgeGuarded] (allow-list + inner band); applied deltas are recorded
+  /// into [nudges]/[rules] for the regret brake. Rules present in [pauses]
+  /// with a positive count are skipped this session.
+  static void _applyRules(
+    _LearnerStats s,
+    Map<String, int> pauses,
+    Map<String, double> nudges,
+    Set<String> rules,
+  ) {
+    bool paused(String r) => (pauses[r] ?? 0) > 0;
+    void apply(String rule, DspParam p, double delta) {
+      final applied = nudgeGuarded(p, delta);
+      if (applied != 0.0) {
+        nudges[p.key] = (nudges[p.key] ?? 0.0) + applied;
+        rules.add(rule);
+      }
+    }
+
     // Rule 1 — freeze_pct too high: the screen sat still while music played
     // (isBeat_pct also > 0.05). Most likely the native OSF threshold is too
     // strict for this device/microphone; relax it.
-    if (s.freezePct > 0.15 && s.isBeatPct > 0.05) {
-      DspParams.nativeOsfBeatThresh.nudge(-_stepOsf);
-      DspParams.seStrongOsf.nudge(-_stepStrongOsf);
+    if (!paused('r1') && s.freezePct > 0.15 && s.isBeatPct > 0.05) {
+      apply('r1', DspParams.nativeOsfBeatThresh, -_stepOsf);
+      apply('r1', DspParams.seStrongOsf, -_stepStrongOsf);
     }
     // Rule 2 — searching_pct too high: the PLL never locks. Loosen the
     // bass veto so more onsets survive into the beat detector.
-    if (s.searchingPct > 0.35) {
-      DspParams.nativeBassVetoMin.nudge(-_stepBassVeto);
+    if (!paused('r2') && s.searchingPct > 0.35) {
+      apply('r2', DspParams.nativeBassVetoMin, -_stepBassVeto);
     }
     // Rule 3 — swap_rate way too high (flicker risk): tighten the strong-
     // beat threshold so the force-swap path fires less often.
-    if (s.swapRateHz > 4.5) {
-      DspParams.seStrongOsf.nudge(_stepStrongOsf);
-      DspParams.nativeOsfBeatThresh.nudge(_stepOsf);
+    if (!paused('r3') && s.swapRateHz > 4.5) {
+      apply('r3', DspParams.seStrongOsf, _stepStrongOsf);
+      apply('r3', DspParams.nativeOsfBeatThresh, _stepOsf);
     }
     // Rule 4 — kick_refractories dominate real swaps (> 0.6): reverb-heavy
     // room, lengthen the shared refractory a bit.
-    if (s.kickRefractoryRatio > 0.6) {
-      DspParams.nativeRefractoryPct.nudge(_stepRefractory);
+    if (!paused('r4') && s.kickRefractoryRatio > 0.6) {
+      apply('r4', DspParams.nativeRefractoryPct, _stepRefractory);
     }
     // Rule 5 — almost zero force-swaps despite strong beats (isBeat_pct
     // reasonable): tighten strong thresholds so we do not under-deliver
     // the "guaranteed visual on strong kick" promise.
-    if (s.forceSwapRatio < 0.02 && s.isBeatPct > 0.08 && s.swapRateHz < 2.0) {
-      DspParams.seStrongConf.nudge(-0.02);
-      DspParams.seStrongSubBass.nudge(-0.02);
+    if (!paused('r5') &&
+        s.forceSwapRatio < 0.02 &&
+        s.isBeatPct > 0.08 &&
+        s.swapRateHz < 2.0) {
+      apply('r5', DspParams.seStrongConf, -0.02);
+      apply('r5', DspParams.seStrongSubBass, -0.02);
     }
     // Rule 6 — converge systemLatencyMs to the measured average.
     // We require at least 60 samples (~ 1 minute of active music) so the
     // estimate is stable before nudging. Use a slow exponential blend
     // (8% per session) so a single outlier session cannot move the value
     // far; over ~5 sessions the learner tracks any real device drift.
-    if (s.latencySamples >= 60 && s.avgLatencyMs > 1 && s.avgLatencyMs < 200) {
+    if (!paused('r6') &&
+        s.latencySamples >= 60 &&
+        s.avgLatencyMs > 1 &&
+        s.avgLatencyMs < 200) {
       final current = DspParams.systemLatencyMs.value;
       final target = s.avgLatencyMs;
       final blended = current * 0.92 + target * 0.08;
-      // nudge() clamps to [min,max]; we compute delta rather than setting
-      // absolute so repeated bounds-hits still produce consistent behaviour.
-      DspParams.systemLatencyMs.nudge(blended - current);
+      // Guarded delta rather than absolute set, so repeated bounds-hits
+      // still produce consistent behaviour (inner band caps the excursion).
+      apply('r6', DspParams.systemLatencyMs, blended - current);
     }
     // Clamp side-effect: force all values through their bounds exactly once
     // here so the persisted map is already sanitised (easier to inspect).

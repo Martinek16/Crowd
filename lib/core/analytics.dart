@@ -38,6 +38,15 @@ abstract final class Analytics {
 
   static void setOptIn(bool value) => _optedIn = value;
 
+  /// Identify an organizer user by their username.
+  /// Call after [setOptIn(true)] so the SDK is ready to send.
+  static Future<void> identifyUser(String userId) async {
+    if (kDebugMode || !_optedIn) return;
+    try {
+      await Posthog().identify(userId: userId);
+    } catch (_) {}
+  }
+
   /// Call when the visualizer opens. Returns the generated session ID.
   static String startSession() {
     _sessionId = _uuid.v4();
@@ -282,4 +291,50 @@ abstract final class Analytics {
       'delivery_latency_ms': deliveryLatencyMs,
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Visualizer — mid-session changes
+  // ---------------------------------------------------------------------------
+
+  /// Fire when the user switches effect style during an active session.
+  /// [from] / [to]: effect names e.g. 'pulse', 'flow', 'flash', 'basic'.
+  static void effectChanged({required String from, required String to}) =>
+      capture('effect_changed', properties: {'from': from, 'to': to});
+
+  /// Fire when the user picks a different palette from the setup screen.
+  /// [palette]: palette name e.g. 'energy', 'ocean', 'custom'.
+  static void paletteChanged({required String palette}) =>
+      capture('palette_changed', properties: {'palette': palette});
+
+  /// Fire when the setup/settings screen is opened — funnel entry point.
+  static void setupViewed() => capture('setup_viewed');
+
+  // ---------------------------------------------------------------------------
+  // Onboarding
+  // ---------------------------------------------------------------------------
+
+  /// Fire when the user taps "Yes" on the beta analytics opt-in prompt.
+  static void betaPromptAccepted() => capture('beta_prompt_accepted');
+
+  // ---------------------------------------------------------------------------
+  // Org events
+  // ---------------------------------------------------------------------------
+
+  /// Fire when an organizer creates a new org event.
+  /// [eventName]: the event/show name; [maxGuests]: capacity set by organizer.
+  static void orgEventCreated({
+    required String eventName,
+    required int maxGuests,
+  }) {
+    capture('org_event_created', properties: {
+      'event_name': eventName,
+      'max_guests': maxGuests,
+    });
+  }
+
+  /// Fire when an organizer starts hosting an org event session.
+  static void orgEventHostingStarted({required String eventName}) =>
+      capture('org_event_hosting_started', properties: {
+        'event_name': eventName,
+      });
 }

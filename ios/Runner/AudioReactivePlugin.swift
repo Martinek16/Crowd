@@ -112,11 +112,29 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var nativeOsf: Float = 0
 
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
-    private var osfBeatThresh: Float = 0.72
+    // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
+    private var osfBeatThresh: Float = 0.70
     private var bassVetoMin: Float = 0.13
     private var silenceRmsThresh: Float = 0.006
     private var refractoryPct: Float = 0.60
     private var refractoryMinMs: Float = 280.0
+
+    // Adaptive direct-onset threshold (Android parity, recomputeAdaptiveOsfThresh).
+    // Hardware AGC at max speaker volume squashes OSF dynamics: normalized peaks
+    // land at 0.5–0.65 and the fixed threshold misses every beat. Track ~4 s of
+    // gated OSF and set the trigger at p50 + k×(p90−p50), clamped so it can only
+    // LOWER the fixed threshold (floor 0.35). Dark launch: active only when BOTH
+    // native_adaptive_osf_enabled AND native_adaptive_osf_ios (default 0) are on.
+    private var adaptiveOsfEnabled = true
+    private var adaptiveOsfIosEnabled = false
+    private var adaptiveOsfK: Float = 1.5
+    private var adaptiveOsfRing = [Float](repeating: 0, count: 180)
+    private var adaptiveOsfHead = 0
+    private var adaptiveOsfCount = 0
+    private var adaptiveOsfFrame = 0
+    private var adaptiveOsfScratch = [Float](repeating: 0, count: 180)
+    private var adaptiveOsfThresh: Float = 0.70
+    private var adaptiveOsfActive: Bool { adaptiveOsfEnabled && adaptiveOsfIosEnabled }
 
     // Telemetry
     private var startTime: TimeInterval = 0
@@ -230,6 +248,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = args["native_refractory_pct"]  as? Double { refractoryPct  = Float(v) }
         if let v = args["native_refractory_min_ms"] as? Double { refractoryMinMs = Float(v) }
         if let v = args["native_band_norm_enabled"] as? Double { bandNormEnabled = v >= 0.5 }
+        if let v = args["native_adaptive_osf_enabled"] as? Double { adaptiveOsfEnabled = v >= 0.5 }
+        if let v = args["native_adaptive_osf_ios"]     as? Double { adaptiveOsfIosEnabled = v >= 0.5 }
+        if let v = args["native_adaptive_osf_k"]       as? Double { adaptiveOsfK = Float(v) }
+        // Remaining Android keys (native_octave_fix_enabled, native_alt_*,
+        // native_ts_comp_enabled, native_whitening_enabled,
+        // native_superflux_enabled) have no iOS implementation yet — ignored.
     }
 
     private func getPlatformInfo() -> [String: Any] {
@@ -419,6 +443,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         nativeIsBeat = false
         nativeOsf = 0
         lastTempoUpdateMs = 0
+        for i in 0..<adaptiveOsfRing.count { adaptiveOsfRing[i] = 0 }
+        adaptiveOsfHead = 0
+        adaptiveOsfCount = 0
+        adaptiveOsfFrame = 0
+        adaptiveOsfThresh = osfBeatThresh
 
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: format) { [weak self] (buffer, time) in
             guard let self = self else { return }
@@ -527,6 +556,19 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         // Gate the OSF during silence so mic noise does not collapse osfRunningMax.
         let osf = isSilent ? 0.0 : rawOsf
         nativeOsf = osf
+
+        // Feed the adaptive-threshold distribution (music frames only) and
+        // recompute every ~16 buffers once ~1s of data exists (Android parity).
+        if adaptiveOsfActive && !isSilent {
+            adaptiveOsfRing[adaptiveOsfHead] = osf
+            adaptiveOsfHead = (adaptiveOsfHead + 1) % adaptiveOsfRing.count
+            if adaptiveOsfCount < adaptiveOsfRing.count { adaptiveOsfCount += 1 }
+            adaptiveOsfFrame += 1
+            if adaptiveOsfFrame >= 16 && adaptiveOsfCount >= 90 {
+                adaptiveOsfFrame = 0
+                recomputeAdaptiveOsfThresh()
+            }
+        }
 
         // --- Envelope & onset ---
         let instantEnv = rms * 2.5
@@ -824,6 +866,18 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         nativeBeatPhase = pllPhase
     }
 
+    /// Adaptive direct-onset threshold: p50 + k×(p90−p50) of the recent gated
+    /// OSF distribution, clamped to [0.35, osfBeatThresh] (Android parity).
+    private func recomputeAdaptiveOsfThresh() {
+        let n = adaptiveOsfCount
+        guard n > 0 else { return }
+        for i in 0..<n { adaptiveOsfScratch[i] = adaptiveOsfRing[i] }
+        adaptiveOsfScratch[0..<n].sort()
+        let p50 = adaptiveOsfScratch[n / 2]
+        let p90 = adaptiveOsfScratch[min(n * 9 / 10, n - 1)]
+        adaptiveOsfThresh = min(max(p50 + adaptiveOsfK * (p90 - p50), 0.35), osfBeatThresh)
+    }
+
     /// Phase-Locked Loop (PLL) oscillator — continues during breakdowns.
     private func updatePLL(osf: Float, nowMs: TimeInterval) {
         if lastPllTimeMs == 0 {
@@ -876,7 +930,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                              Double(refractoryMinMs) / 1000.0)
 
         // Direct onset beat: strong onset (osfBeatThresh × running max).
-        if osf > osfBeatThresh && (nowMs - lastBeatMs) > refractory {
+        // Adaptive threshold can only LOWER the gate (dark-launched on iOS).
+        let directThresh = adaptiveOsfActive ? adaptiveOsfThresh : osfBeatThresh
+        if osf > directThresh && (nowMs - lastBeatMs) > refractory {
             nativeIsBeat = true
             pendingBeatCount += 1
             lastBeatMs = nowMs
@@ -936,7 +992,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             "avgDspMs": avgDsp,
             "route": route,
             "powerSaver": ProcessInfo.processInfo.isLowPowerModeEnabled,
-            "thermal": getThermalStateString()
+            "thermal": getThermalStateString(),
+            // Effective direct-onset gate (Android parity). While the adaptive
+            // path is dark (native_adaptive_osf_ios=0) this equals osfBeatThresh.
+            "dspAdaptiveOsfThresh": Double(adaptiveOsfActive ? adaptiveOsfThresh : osfBeatThresh)
         ]
 
         DispatchQueue.main.async {

@@ -159,4 +159,78 @@ void main() {
     expect(clock.confidence, BeatConfidence.locked,
         reason: 'a perfectly confirmed click track must reach the locked state');
   });
+
+  // ── Music-anchored warm-up (silent lead-in) ──────────────────────────────
+  //
+  // A pre-show silent lead-in must not burn the fast-lock warm-up window. With
+  // the gate OFF the clock is reset-anchored (legacy). With it ON the warm-up
+  // clock stays frozen through silence and only starts once music appears.
+  group('music-anchored warm-up', () {
+    // 60 frames × 33 ms ≈ 2000 ms — the warm-up window used in these tests.
+    void feed(BeatClock clock, {required int frames, required bool silent}) {
+      for (var i = 0; i < frames; i++) {
+        clock.update(
+          dtMs: 33,
+          onsetStrength: silent ? 0.0 : 0.2,
+          nativeIsBeat: false,
+          ioiBpm: silent ? 0 : 120,
+          ioisConf: silent ? 0.0 : 0.5,
+          nowMs: i * 33,
+          isSilent: silent,
+        );
+      }
+    }
+
+    test('legacy (gate OFF): silent lead-in consumes the warm-up window', () {
+      final clock = BeatClock()..applyRemoteConfig({'bc_warmup_ms': 2000});
+      feed(clock, frames: 100, silent: true); // ~3300 ms of silence
+      expect(clock.warmupActive, isFalse,
+          reason: 'reset-anchored clock advances through silence and expires');
+    });
+
+    test('gate ON: silent lead-in preserves the warm-up window', () {
+      final clock = BeatClock()
+        ..applyRemoteConfig(
+            {'bc_warmup_ms': 2000, 'bc_warmup_music_anchored': 1.0});
+      feed(clock, frames: 100, silent: true); // ~3300 ms of silence
+      expect(clock.warmupActive, isTrue,
+          reason: 'clock frozen at 0 until the first non-silent frame');
+
+      // Music begins — warm-up starts counting now, not before.
+      feed(clock, frames: 20, silent: false); // ~660 ms of music
+      expect(clock.warmupActive, isTrue,
+          reason: 'still inside the 2000 ms window after music starts');
+    });
+
+    test('gate ON: warm-up runs to completion once music has been seen', () {
+      final clock = BeatClock()
+        ..applyRemoteConfig(
+            {'bc_warmup_ms': 2000, 'bc_warmup_music_anchored': 1.0});
+      feed(clock, frames: 40, silent: true);  // silent lead-in
+      feed(clock, frames: 70, silent: false); // >2000 ms of music → expires
+      expect(clock.warmupActive, isFalse,
+          reason: 'warm-up must not extend forever once music arrived');
+    });
+
+    test('gate ON: mid-song silence does not re-freeze the warm-up', () {
+      final clock = BeatClock()
+        ..applyRemoteConfig(
+            {'bc_warmup_ms': 2000, 'bc_warmup_music_anchored': 1.0});
+      feed(clock, frames: 20, silent: false); // music seen, clock advancing
+      feed(clock, frames: 70, silent: true);  // a break — clock keeps running
+      expect(clock.warmupActive, isFalse,
+          reason: 'once music is seen the clock runs regardless of later silence');
+    });
+
+    test('reset() clears the music-seen latch', () {
+      final clock = BeatClock()
+        ..applyRemoteConfig(
+            {'bc_warmup_ms': 2000, 'bc_warmup_music_anchored': 1.0});
+      feed(clock, frames: 20, silent: false); // music seen
+      clock.reset();
+      feed(clock, frames: 100, silent: true); // silence after reset
+      expect(clock.warmupActive, isTrue,
+          reason: 'reset must re-arm the music-anchored freeze');
+    });
+  });
 }

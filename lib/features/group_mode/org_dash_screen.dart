@@ -328,6 +328,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
     _supabaseSessionId = Analytics.startSession();
     _hostingStartedAt  = DateTime.now();
+    Analytics.orgEventHostingStarted(eventName: widget.orgEvent.name);
     final optIn = ref.read(analyticsOptInProvider);
     BetaTelemetryService.startSession(_supabaseSessionId, optIn: optIn, role: 'org_host');
     final vizColors = resolveColors(ref.read(appStateProvider).settings);

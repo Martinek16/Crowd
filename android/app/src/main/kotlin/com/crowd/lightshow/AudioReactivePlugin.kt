@@ -167,7 +167,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var nativeOsf = 0f
 
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
-    private var osfBeatThresh = 0.72f
+    // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
+    private var osfBeatThresh = 0.70f
     private var bassVetoMin = 0.13f
     private var silenceRmsThresh = 0.006f
     private var refractoryPct = 0.60f
@@ -217,7 +218,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var adaptiveOsfCount = 0
     private var adaptiveOsfFrame = 0
     private val adaptiveOsfScratch = FloatArray(180)
-    private var adaptiveOsfThresh = 0.72f
+    private var adaptiveOsfThresh = 0.70f
 
     // ─── Bass-band alternation (octave-demotion guard) ───────────────────────
     // OSF alternation alone can falsely halve a true 140+ BPM tempo when the

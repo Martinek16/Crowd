@@ -18,7 +18,7 @@ android {
 
     defaultConfig {
         applicationId = "com.crowd.lightshow"
-        minSdk = flutter.minSdkVersion
+        minSdk = flutter.minSdkVersion // PostHog Android SDK requires minSdk >= 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

@@ -496,7 +496,14 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
           ),
         ),
       ),
-    );
+    ).whenComplete(() {
+      // Backstop for drag-down / barrier dismissal: any way the sheet closes,
+      // clear focus so it never restores the cursor to the name/PIN field.
+      if (!mounted) return;
+      _nameFocusNode.unfocus();
+      _pinFocusNode.unfocus();
+      FocusManager.instance.primaryFocus?.unfocus();
+    });
   }
 
   Widget _buildConnectionCapacity() {
@@ -1285,6 +1292,8 @@ class _GroupSettingsScreenState extends ConsumerState<GroupSettingsScreen>
                                   controller: _eventNameController,
                                   focusNode: _nameFocusNode,
                                   readOnly: _goldUnlocked,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => _nameFocusNode.unfocus(),
                                   onChanged: (v) {
                                     if (!_isNameEdited) setState(() => _isNameEdited = true);
                                   },

@@ -62,6 +62,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       await p.setBool('analytics_opt_in', true);
       ref.read(analyticsOptInProvider.notifier).state = true;
       Analytics.setOptIn(true);
+      Analytics.betaPromptAccepted();
       BetaTelemetryService.setOptIn(true);
       unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
       if (!(p.getBool('analytics_first_open_done') ?? false)) {
@@ -297,7 +298,9 @@ class _UsernameEntrySheetState extends State<_UsernameEntrySheet> {
       }
       return;
     }
-    await SupabaseService.setOrgUsername(_controller.text.trim());
+    final trimmed = _controller.text.trim();
+    await SupabaseService.setOrgUsername(trimmed);
+    unawaited(Analytics.identifyUser(trimmed));
     if (mounted) Navigator.pop(context, true);
   }
 

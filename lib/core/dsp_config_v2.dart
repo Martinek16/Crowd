@@ -1,0 +1,109 @@
+/// Remote config v2 — JSONB key-value overrides (`dsp_config` table).
+///
+/// Motivation: the legacy `dsp_version_config` table has one column per
+/// parameter, so every new key needs a SQL migration; the 2026-06-22→07-10
+/// incident (missing migration ⇒ 18 days of silent Dart defaults) showed how
+/// fragile that is. v2 stores overrides as a single JSONB blob: adding a key
+/// is just editing a row, no migration, no schema drift.
+///
+/// Model (Firebase Remote Config pattern):
+/// * Dart compile-time defaults stay authoritative; a row carries only the
+///   keys it wants to override.
+/// * Client-side clamps in each `applyRemoteConfig` remain the last line of
+///   defense — a bad server value can never take a parameter out of range.
+/// * `schema_version` — rows newer than what this build understands are
+///   ignored wholesale (forward compatibility).
+/// * `min_app_version` — semver gate so a row can target only new builds.
+/// * `rollout_pct` + deterministic device hash — staged rollout; a device
+///   stays in the same cohort for a given row across fetches.
+/// * Rollback = set `active=false` on the row; nothing to build or ship.
+///
+/// This class is pure Dart and fully unit-testable offline; all I/O (fetch,
+/// last-known-good cache) lives in SupabaseService.
+library;
+
+class DspConfigV2 {
+  DspConfigV2._();
+
+  /// Highest `schema_version` this build understands. Bump only when the
+  /// meaning of the row structure itself changes (not for new param keys —
+  /// unknown keys are already ignored by every consumer).
+  static const int supportedSchemaVersion = 1;
+
+  /// Picks the effective params map out of the fetched `dsp_config` rows.
+  ///
+  /// Returns the `params` of the newest row (highest id) that passes ALL
+  /// gates, or null when no row applies. Never throws on malformed rows —
+  /// they are simply skipped.
+  static Map<String, dynamic>? selectParams({
+    required List<Map<String, dynamic>> rows,
+    required String appVersion,
+    required String deviceId,
+    int supportedSchema = supportedSchemaVersion,
+  }) {
+    final sorted = List<Map<String, dynamic>>.from(rows)
+      ..sort((a, b) => _idOf(b).compareTo(_idOf(a)));
+    for (final row in sorted) {
+      if (row['active'] != true) continue;
+
+      final schema = row['schema_version'];
+      if (schema is! num || schema > supportedSchema) continue;
+
+      final minVer = row['min_app_version'];
+      if (minVer is String &&
+          minVer.isNotEmpty &&
+          compareSemver(appVersion, minVer) < 0) {
+        continue;
+      }
+
+      final pct = row['rollout_pct'];
+      final rollout = (pct is num) ? pct.toInt() : 100;
+      if (rolloutBucket(deviceId, _idOf(row)) >= rollout) continue;
+
+      final params = row['params'];
+      if (params is Map) {
+        return Map<String, dynamic>.from(params);
+      }
+    }
+    return null;
+  }
+
+  static int _idOf(Map<String, dynamic> row) {
+    final id = row['id'];
+    return id is num ? id.toInt() : 0;
+  }
+
+  /// Compares dotted numeric versions; build metadata after '+' is ignored.
+  /// Returns <0 when [a] < [b], 0 when equal, >0 when [a] > [b].
+  /// Non-numeric segments count as 0 (defensive — versions are ours).
+  static int compareSemver(String a, String b) {
+    List<int> parse(String v) => v
+        .split('+')
+        .first
+        .split('.')
+        .map((s) => int.tryParse(s.trim()) ?? 0)
+        .toList();
+    final pa = parse(a);
+    final pb = parse(b);
+    final n = pa.length > pb.length ? pa.length : pb.length;
+    for (int i = 0; i < n; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va - vb;
+    }
+    return 0;
+  }
+
+  /// Deterministic 0–99 bucket for staged rollout. FNV-1a over
+  /// "deviceId:configId" so the same device lands in the same bucket for a
+  /// given row on every fetch, but re-rolls for each new row.
+  static int rolloutBucket(String deviceId, int configId) {
+    const int fnvPrime = 0x01000193;
+    int hash = 0x811c9dc5;
+    for (final unit in '$deviceId:$configId'.codeUnits) {
+      hash ^= unit;
+      hash = (hash * fnvPrime) & 0xFFFFFFFF;
+    }
+    return hash % 100;
+  }
+}

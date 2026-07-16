@@ -72,6 +72,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _visible = true);
       if (!widget.returnToVisualizer) {
+        Analytics.setupViewed();
         // Clear any leftover group session from previous start flow — both the
         // provider and the legacy static fallback, so a past Celebration session
         // can't bleed back in and re-light the gold styling.
@@ -443,6 +444,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onTap: () {
                     HapticFeedback.selectionClick();
                     ref.read(appStateProvider.notifier).setPalette(palette);
+                    Analytics.paletteChanged(palette: palette.name);
                   },
                 );
               }).toList(),
