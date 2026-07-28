@@ -333,6 +333,11 @@ class SwapEffect extends VisualizerEffect {
   // Route the "drifting but bpmConf below the chain's RESET floor" regime to
   // the textural path (the chain would hold with no schedule = nobody fires).
   bool _beatlessLowConfEnabled = true;
+  // Beat intervals of zero onset activity after which loudness alone stops
+  // counting as a live beat (held-note guard). 0 = off. se_sustained_grace.
+  double _sustainedGraceBeats = 0;
+  // Let a deliberate chain hold suppress the watchdog rescue. se_wd_respect_hold.
+  bool _wdRespectHold = false;
   // Time hysteresis on that chain↔textural boundary (dark-launched,
   // rgm_hyst_enabled) — conf hovering at kChainResetBpmConf must not flap
   // the regime every few frames. See lib/audio/regime_hysteresis.dart.
@@ -1239,6 +1244,11 @@ class SwapEffect extends VisualizerEffect {
     // before on-grid forcing pauses (trumpet-solo strobing). 0 = legacy.
     final weakGrace = (cfg['se_weak_grace_beats'] as num?)?.toDouble();
     if (weakGrace != null) _weakGraceBeats = weakGrace.clamp(0.0, 32.0);
+    // Held-note guard 2026-07-29.
+    final sustGrace = (cfg['se_sustained_grace'] as num?)?.toDouble();
+    if (sustGrace != null) _sustainedGraceBeats = sustGrace.clamp(0.0, 32.0);
+    final wdHold = (cfg['se_wd_respect_hold'] as num?)?.toDouble();
+    if (wdHold != null) _wdRespectHold = wdHold >= 0.5;
     final leadTarget = (cfg['se_lead_target_early_ms'] as num?)?.toDouble();
     if (leadTarget != null) {
       _adaptiveLead.targetTotalEarlyMs = leadTarget.clamp(40.0, 140.0);
@@ -1489,9 +1499,19 @@ class SwapEffect extends VisualizerEffect {
     // Must sit BEFORE the rms floor below — near-silent frames return early
     // there and would otherwise starve the safety net. Seeds the chain's and
     // the textural path's fire clocks so neither double-fires right after.
+    // Held-note exemption (2026-07-29): the chain's sustained-weak suspension
+    // holds the colour ON PURPOSE through a beat-less passage — a long trumpet
+    // note, a vocal, a drone. That is correct behaviour, not a freeze, and
+    // interrupting it with a rescue swap is exactly the mid-tone colour change
+    // the owner reported. The watchdog exists for when something is BROKEN;
+    // while the chain is deliberately holding, let it hold. The moment real
+    // beats return the drought clears and normal firing resumes, and the
+    // startup case (_lastColorSwapMs <= 0) is never exempt.
+    final deliberateHold = _wdRespectHold && _unifiedChain.weakDrought;
     if (_watchdogEnabled &&
         (_lastColorSwapMs <= 0 ||
-            nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs)) {
+            (!deliberateHold &&
+                nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
       _commitWatchdogSwap(nowMs, a);
       _unifiedChain.notePriorFire(nowMs.toDouble());
       _texturalNovelty.notePriorFire(nowMs.toDouble());
@@ -1746,6 +1766,7 @@ class SwapEffect extends VisualizerEffect {
               )
             : effectiveFireLeadMs,
         weakGraceBeats: _weakGraceBeats,
+        sustainedGraceBeats: _sustainedGraceBeats,
         liveOnset: a.isBeat,
         anchorForcedToGrid: _ucmGridAnchor,
         fireClarity:

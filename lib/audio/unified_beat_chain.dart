@@ -178,6 +178,10 @@ class UnifiedBeatChain {
   // drought below is measured from the lock, not from t=0.
   double _lastStrongMs = -1;
   bool _weakDrought = false;
+  /// Wall-clock ms of the last frame that carried any onset at all. Feeds the
+  /// held-note guard: loudness may not stand in for a beat once this goes
+  /// stale. -1 until the first onset of the session.
+  double _lastOnsetMs = -1;
 
   /// Next scheduled beat (wall-clock ms); 0 when no schedule. Exposed for tests.
   double get nextBeatMs => _nextBeatMs;
@@ -195,6 +199,7 @@ class UnifiedBeatChain {
     _prevStepNowMs = -1;
     _lastStrongMs = -1;
     _weakDrought = false;
+    _lastOnsetMs = -1;
   }
 
   /// Seed the anti-strobe clock from a swap emitted outside the chain (e.g. a
@@ -225,6 +230,9 @@ class UnifiedBeatChain {
     bool fireEveryBeatWhenLocked = true,
     double fireLeadMs = 0,
     double weakGraceBeats = 6,
+    // Beat intervals of ZERO onset activity after which loudness alone stops
+    // counting as live evidence — the held-note guard. 0 = off (legacy).
+    double sustainedGraceBeats = 0,
     bool liveOnset = false,
     bool anchorForcedToGrid = false,
     // Live-clarity level treated as strong evidence. Callers may lower it in
@@ -281,7 +289,28 @@ class UnifiedBeatChain {
     //   • a detected onset landing ON the grid (within the beat window of a
     //     scheduled beat) — quiet-but-real beats keep firing (every-beat
     //     mandate) while off-grid solo notes do not.
-    bool liveStrong = clarity >= fireClarity;
+    // Sustained-tone leak (2026-07-29, "held trumpet note" case). The redesign
+    // above removed gridTrust from the drought clock because it stays high
+    // through a beat-less passage — but `clarity` has the SAME defect and was
+    // left in. Clarity is loudness × tempo-confidence: a long held note is
+    // loud, and the flywheel keeps coasting so the tempo stays confident, so
+    // clarity stays high, refreshes _lastStrongMs every frame, and the drought
+    // never engages. The chain then keeps firing on-grid straight through the
+    // held note and the colour changes mid-tone for no musical reason.
+    //
+    // Loudness is not evidence of a BEAT. Only an onset is. So once no onset
+    // at all has been seen for [sustainedGraceBeats] beat intervals, clarity
+    // alone may no longer keep the clock alive — a real on-grid onset still
+    // can, immediately, via the branch below. 0 disables (bit-exact legacy).
+    // Seed on the first step so a passage that opens ON a held note — no
+    // onset has EVER been seen — still has a reference to age against.
+    // Without the seed _lastOnsetMs stays -1 and the guard never arms.
+    if (_lastOnsetMs < 0) _lastOnsetMs = nowMs;
+    if (liveOnset) _lastOnsetMs = nowMs;
+    final onsetStale = sustainedGraceBeats > 0 &&
+        (nowMs - _lastOnsetMs) > beatMs * sustainedGraceBeats;
+
+    bool liveStrong = clarity >= fireClarity && !onsetStale;
     if (!liveStrong && liveOnset) {
       if (_nextBeatMs <= 0) {
         liveStrong = true; // no schedule yet — cannot judge, don't penalize
