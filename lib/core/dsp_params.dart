@@ -694,6 +694,16 @@ abstract final class DspParams {
           'weak-parity bass < ratio x strong-parity bass. 1.0 = guard off '
           '(default since 2026-07-06: sustained basslines defeat the level-'
           'based guard and pin the grid at 2x tempo).');
+  static final learnScoreV2 = DspParam('learn_score_v2',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Score the DspLearner optimises. 0 = legacy '
+          '(searching+freeze only, which sits at 97-100 in every field '
+          'session and cannot tell a doubled 190 BPM grid from a correct '
+          'one — the learner adapts blind). 1 = consistency score: adds '
+          'tempo stability between windows and beat events per real beat, '
+          'the two signals that actually discriminate. Scores are on '
+          'different scales; the regret brake ignores history from the '
+          'other scorer instead of reading the switch as a regression.');
   static final nativeStaleEnabled = DspParam('native_stale_enabled',
       defaultValue: 0, min: 0, max: 1,
       description: 'Dark-launch gate for native tempo staleness (2026-07-27). '
@@ -782,6 +792,8 @@ abstract final class DspParams {
     nativeAdaptiveOsfFloor,
     nativeAltBassRatio, nativeBandNormEnabled,
     nativeStaleEnabled, nativeReblendConf,
+    // Learner
+    learnScoreV2,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.

@@ -84,6 +84,82 @@ abstract final class DspLearner {
   }) =>
       (100.0 * (1.0 - 0.6 * searchingPct - 0.4 * freezePct)).clamp(0.0, 100.0);
 
+  // ── Consistency scoring (learn_score_v2, 2026-07-29) ─────────────────────
+  // [sessionScore] above only sees searching and freeze. In the field both sit
+  // near zero — searching 0-3 %, freeze ~0 — so it returns 97-100 for EVERY
+  // session. A session whose grid sat doubled at 190 BPM the whole time scores
+  // the same as one that tracked the music correctly. The regret brake then
+  // compares two numbers that never move, so the learner cannot tell whether
+  // its own nudge helped or hurt: it is adapting blind.
+  //
+  // The owner's stated priority is CONSISTENCY — that the visual does not
+  // change or start doing something on its own in between. These two extra
+  // terms measure exactly that, from data the learner already receives:
+  //
+  //  * tempo stability — how often the tempo stays put between windows. A
+  //    grid that jumps 186 -> 110 -> 186 is the thing that reads as rushing.
+  //  * beat yield — beat events per REAL beat. 1.0 = every beat shown once;
+  //    below 1 means beats are being missed, above 1 means the grid is
+  //    doubled and firing twice per beat. Both directions are penalised,
+  //    because both look wrong on screen.
+
+  /// Fraction of consecutive window pairs whose tempo stayed within
+  /// [tolFrac] of each other. 1.0 = rock steady, 0.0 = jumping every window.
+  /// Windows without a usable tempo are skipped. Pure.
+  static double tempoStability(List<Map<String, dynamic>> snapshots,
+      {double tolFrac = 0.05}) {
+    var pairs = 0;
+    var stable = 0;
+    double? prev;
+    for (final s in snapshots) {
+      final bpm = (s['bpm'] as num?)?.toDouble() ?? 0.0;
+      if (bpm <= 20) {
+        prev = null;
+        continue;
+      }
+      if (prev != null) {
+        pairs++;
+        if ((bpm - prev).abs() / prev <= tolFrac) stable++;
+      }
+      prev = bpm;
+    }
+    return pairs == 0 ? 1.0 : stable / pairs;
+  }
+
+  /// Mean beat events per real beat. `is_beat_pct` is a per-FRAME fraction
+  /// over a 2 s window; at the 60 Hz feature rate this file already assumes
+  /// elsewhere, real beats per window = bpm/30, so yield = pct*3600/bpm.
+  /// Pure.
+  static double beatYield(List<Map<String, dynamic>> snapshots) {
+    var acc = 0.0;
+    var n = 0;
+    for (final s in snapshots) {
+      final bpm = (s['bpm'] as num?)?.toDouble() ?? 0.0;
+      final pct = (s['is_beat_pct'] as num?)?.toDouble() ?? 0.0;
+      if (bpm <= 20) continue;
+      acc += pct * 3600.0 / bpm;
+      n++;
+    }
+    return n == 0 ? 1.0 : acc / n;
+  }
+
+  /// Consistency-weighted session score. Keeps the original failure terms —
+  /// they are real faults — but gives most of the weight to the two signals
+  /// that actually discriminate one session from another. Pure.
+  static double consistencyScore({
+    required double freezePct,
+    required double searchingPct,
+    required double tempoStability,
+    required double beatYield,
+  }) {
+    final base = (1.0 - 0.6 * searchingPct - 0.4 * freezePct).clamp(0.0, 1.0);
+    final stab = tempoStability.clamp(0.0, 1.0);
+    // Penalise both directions away from one beat event per beat.
+    final yieldTerm = (1.0 - (beatYield - 1.0).abs()).clamp(0.0, 1.0);
+    return (100.0 * (0.40 * base + 0.35 * stab + 0.25 * yieldTerm))
+        .clamp(0.0, 100.0);
+  }
+
   /// Primary entrypoint — hooked into [BetaTelemetryService.onSessionEnd].
   /// [snapshots] is a list of 2-second window maps as produced by the
   /// telemetry service (see [BetaTelemetryService._flushWindow]).
@@ -93,14 +169,29 @@ abstract final class DspLearner {
     final stats = _aggregate(snapshots);
     if (stats.totalFrames < _minFramesForLearning) return;
 
-    final score = sessionScore(
-      freezePct: stats.freezePct,
-      searchingPct: stats.searchingPct,
-    );
+    final useV2 = DspParams.learnScoreV2.value >= 0.5;
+    final score = useV2
+        ? consistencyScore(
+            freezePct: stats.freezePct,
+            searchingPct: stats.searchingPct,
+            tempoStability: tempoStability(snapshots),
+            beatYield: beatYield(snapshots),
+          )
+        : sessionScore(
+            freezePct: stats.freezePct,
+            searchingPct: stats.searchingPct,
+          );
 
     // ── Regret brake bookkeeping ────────────────────────────────────────────
     final stored = await DeviceParamStore.loadStats();
-    final lastScore = (stored['learn_score'] as num?)?.toDouble();
+    // The two scorers are on different scales, so a stored score from the
+    // other one is not comparable — treat it as "no history" for this session
+    // rather than letting a scale change look like a regression and revert a
+    // perfectly good nudge.
+    final storedVer = (stored['learn_score_ver'] as num?)?.toInt() ?? 1;
+    final lastScore = storedVer == (useV2 ? 2 : 1)
+        ? (stored['learn_score'] as num?)?.toDouble()
+        : null;
     var pendingNudge = <String, double>{
       if (stored['last_nudge'] is Map)
         for (final e in (stored['last_nudge'] as Map).entries)
@@ -177,6 +268,7 @@ abstract final class DspLearner {
       'session_count': (stored['session_count'] as int? ?? 0) + 1,
       // Regret-brake state
       'learn_score': score,
+      'learn_score_ver': useV2 ? 2 : 1,
       'last_nudge': pendingNudge,
       'last_nudge_rules': pendingRules,
       'drops_since_nudge': dropsSinceNudge,
