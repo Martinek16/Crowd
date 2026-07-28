@@ -84,7 +84,25 @@ Pomembno: ti **niso** dark-launch. Tečejo, dokler jih izrecno ne ugasneš z `0.
 | `tempo_floor_guard.dart` | `tfg_enabled` | Zaduši sesutje tempa proti spodnji meji med prelomi. Zadrži zavezani tempo skozi mehke odseke. | Ni bil nikoli izmerjen. |
 | `swap_quality_monitor.dart` | `swq_enabled` | Telemetrija kakovosti menjav: odklon (prezgodaj / točno / prepozno v ms) in histogram razmikov v dobah. Samo merilnik, ne spreminja obnašanja. | **Naslednji kandidat za vklop** — nič ne tvega, da pa merilo. |
 | `beat_detector` visokopasovni fold | `hb_fold_enabled` | Zvijanje oktave v histogramski poti detektorja. | Ni bil nikoli izmerjen. |
-| `half_tempo_guard.dart` | `htg_enabled` | Zvije podvojeno mrežo (≥160 BPM) na polovico prek parnosti podpore onsetov. | **Namensko izklopljen 2026-07-26** — pri nizkem SNR je lažno sprožal in prepolavljal pravilno mrežo. Glej changelog. |
+| `half_tempo_guard.dart` | `htg_enabled` | Zvije podvojeno mrežo (≥160 BPM) na polovico prek parnosti podpore onsetov. | **VKLOPLJEN 2026-07-29 za 1.4.0** z `htg_onset_min=0.25`. Prej izklopljen, ker je pri nizkem SNR prepolavljal pravilno mrežo — vzrok je bil `htg_onset_min=0.5` **nad** izmerjenim `osf_avg` 0.18–0.33, zato se pravi vmesni udarci niso šteli. Glej changelog. |
+
+---
+
+## Dodano v 1.4.0 / 1.4.1
+
+| modul | ključ | privzeto | kaj dela |
+|---|---|---|---|
+| `degradation_index.dart` | `dgi_` | dark (OFF), **vklopljen za 1.4.0** | Zvezen indeks 0–1 (0 = blizu/ostro, 1 = daleč/razmazano) iz gateSnr + ostrine OSF (p95/median) + clarity. Omejena hitrost spremembe. Porabniki popuščajo pragove sorazmerno; pri indeksu 0 je vse bit-enako. |
+| `regime_hysteresis.dart` | `rgm_` | dark (OFF), **vklopljen** | Časovna histereza na meji veriga↔textural, da conf okoli `kChainResetBpmConf` ne preklaplja režima vsakih nekaj okvirjev. |
+| `no_sub_bass.dart` | `nsb_` | dark (OFF), **vklopljen** | Ko manjka sub-bas (mali zvočniki), kick dokaz in downbeat accent zvezno prelije na bands[1] + flux. Pri zdravi napravi je k = 0 in nič se ne spremeni. |
+| `beat_anticipator.dart` | `ant_` | dark (OFF), **vklopljen** | Deli **samo časovni rob** s Pulse in Flash, ki sta prej sprožala reaktivno in bila zato celo pot mikrofon→piksel prepozna. Vsak efekt ima svojo instanco, svoje gate in svoj izgled. Flow namenoma ni vpet — teče po taktni mreži. |
+| držan ton v `unified_beat_chain.dart` | `se_sustained_grace`, `se_wd_respect_hold` | dark (OFF), **vklopljena** | Glasnost ne šteje kot dokaz dobe, če ni bilo onseta N dob; namerno mirovanje verige izvzame watchdog. Rešuje "trobenta drži ton, barva pa se menja". |
+| ocena učilnika | `learn_score_v2` | dark (OFF), **vklopljen** | `DspLearner` optimizira stabilnost tempa + dogodke na pravo dobo namesto ocene, ki je na terenu vedno 97–100. |
+
+**Opazovalno, brez zastavice:** `src_nat` in `dart_bpm` v `beta_dsp_log` — pove, kateri
+ocenjevalnik (native resonator ali Dart IOI) zagreši oktavo. Oba sta tudi v sprožilcu
+`beta_dsp_log_append_arrays()`; polje, ki v njem manjka, se ob flushu prepiše namesto
+doda in postane zamaknjeno.
 
 ---
 
