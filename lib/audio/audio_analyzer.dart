@@ -246,6 +246,23 @@ class AnalyzedAudio {
   /// consumers apply `threshold · (1 − relief · index)` so 0 is a no-op.
   final double degradationIndex;
 
+  // ── Tempo-source observability (2026-07-29, telemetry only) ──────────────
+  // Field sessions park the grid at the BPM clamp (~190) for whole sessions
+  // while reporting an EXCELLENT lock, which reads on screen as rushing. Two
+  // estimators can commit that octave — the native resonator bank and the
+  // Dart IOI histogram — and the uploaded telemetry could not tell them
+  // apart, so the octave could only be guessed at. These two fields close
+  // that gap. Purely observational: nothing downstream reads them.
+
+  /// True when the BPM source arbiter is currently using the NATIVE resonant
+  /// filter bank; false when it fell back to the Dart IOI histogram.
+  final bool bpmSourceIsNative;
+
+  /// The Dart IOI histogram's own BPM this frame, regardless of which source
+  /// the arbiter picked. Comparing it against [bpm] shows which estimator
+  /// carries an octave error.
+  final double dartBpm;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -292,6 +309,8 @@ class AnalyzedAudio {
     this.gateNoiseFloor = 0.0,
     this.gateKneeMargin = 0.0,
     this.degradationIndex = 0.0,
+    this.bpmSourceIsNative = false,
+    this.dartBpm = 0.0,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -1451,6 +1470,8 @@ class AudioAnalyzer {
       gateNoiseFloor: nf,
       gateKneeMargin: snr - _ngKnee,
       degradationIndex: _degradation.index,
+      bpmSourceIsNative: _useNativeBpm,
+      dartBpm: _beatDetector.bpm,
     );
     _sectionDetector.onAnalyzedAudio(provisional, features.timestamp);
     final isDrop = _sectionDetector.consumeDropEdge();
@@ -1523,6 +1544,8 @@ class AudioAnalyzer {
       gateNoiseFloor: provisional.gateNoiseFloor,
       gateKneeMargin: provisional.gateKneeMargin,
       degradationIndex: provisional.degradationIndex,
+      bpmSourceIsNative: provisional.bpmSourceIsNative,
+      dartBpm: provisional.dartBpm,
     );
   }
 

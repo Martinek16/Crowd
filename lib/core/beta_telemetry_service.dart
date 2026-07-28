@@ -61,6 +61,9 @@ abstract final class BetaTelemetryService {
   static double _winCentroidSum = 0;
   static double _winAgcSum = 0;
   static int _winBeatCount = 0;
+  static int _winSrcNativeN = 0;
+  static double _winDartBpmSum = 0;
+  static int _winDartBpmN = 0;
   static int _lastSnapshotMs = 0;
 
   // OSF diagnostic accumulators (per 2-second window)
@@ -479,6 +482,7 @@ abstract final class BetaTelemetryService {
     _winConfSum = 0; _winEnergySum = 0; _winRmsSum = 0; _winClaritySum = 0;
     _winBands.fillRange(0, 6, 0.0);
     _winCentroidSum = 0; _winAgcSum = 0; _winBeatCount = 0;
+    _winSrcNativeN = 0; _winDartBpmSum = 0; _winDartBpmN = 0;
     _winOsfSum = 0; _winOsfMax = 0; _winSilentFrames = 0;
     _winOsfGateSum = 0; _winOsfGateN = 0;
     _winGateSnrSum = 0; _winGateMaskSum = 0; _winGateNfSum = 0;
@@ -526,6 +530,11 @@ abstract final class BetaTelemetryService {
     _winCentroidSum += audio.spectralCentroid;
     _winAgcSum += audio.gainFactor;
     if (audio.isBeat) _winBeatCount++;
+    // Tempo-source observability (2026-07-29): which estimator the arbiter is
+    // on, and what the Dart histogram thought regardless. Lets a timeline
+    // query attribute an octave error to native vs Dart. Observational only.
+    if (audio.bpmSourceIsNative) _winSrcNativeN++;
+    if (audio.dartBpm > 0) { _winDartBpmSum += audio.dartBpm; _winDartBpmN++; }
 
     // OSF accumulators
     final osf = audio.raw.nativeOsf ?? 0.0;
@@ -660,6 +669,10 @@ abstract final class BetaTelemetryService {
       'bpm_vel_avg':  _r3(_winBpmVelSum / n),        // avg BPM/s drift (signed)
       'bpm_vel_max':  _r3(_winBpmVelAbsMax),          // peak absolute drift
       'is_beat_pct':  _r3(_winBeatCount / n),
+      // Fraction of the window the arbiter spent on the native tempo source,
+      // and the Dart histogram's own BPM — see the accumulators above.
+      'src_nat':      _r3(_winSrcNativeN / n),
+      'dart_bpm':     _r1(_winDartBpmN > 0 ? _winDartBpmSum / _winDartBpmN : 0.0),
       'energy':       _r3(_winEnergySum / n),
       'rms':          _r3(avgRms),
       'rms_db':       _r1(rmsDb),                     // dBFS — more intuitive in webapp
