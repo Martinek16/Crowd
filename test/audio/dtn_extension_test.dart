@@ -128,6 +128,51 @@ void main() {
       expect(d.nfAbsMinTrigger, greaterThan(0.0005));
     });
 
+    test('RELAX-ONLY: a loud device can never tighten a gate', () {
+      // Regression 2026-07-28. A phone that is merely loud has every session
+      // percentile sitting high; if the raw trigger were used directly it
+      // would RAISE the floors and starve detection on exactly the devices
+      // that were working. The nf-abs-min consumer had this bug.
+      final d = _on(extra: {'dtn_min_samples': 50});
+      for (var i = 0; i < 3000; i++) {
+        d.update(
+          osf: 0.3,
+          subBass: 0.1,
+          clarity: 0.95,     // way above the static 0.45 gate
+          nativeConf: 0.90,  // way above the static 0.40 gate
+          rms: 0.40,         // never quiet -> high relative nf floor
+        );
+      }
+      expect(d.extActive, isTrue);
+      // Raw triggers are all above the static floors...
+      expect(d.clarityTrigger, greaterThan(0.45));
+      expect(d.nativeConfTrigger, greaterThan(0.40));
+      expect(d.nfAbsMinTrigger, greaterThan(0.0012));
+      // ...yet every effective floor is exactly the static one.
+      expect(d.clarityFloor(0.45), 0.45);
+      expect(d.nativeConfFloor(0.40), 0.40);
+      expect(d.nfAbsMin(0.0012), 0.0012);
+    });
+
+    test('relax-only still LOWERS the floor on a weak device', () {
+      final d = _on(extra: {'dtn_min_samples': 50});
+      for (var i = 0; i < 3000; i++) {
+        d.update(
+            osf: 0.3, subBass: 0.1, clarity: 0.10, nativeConf: 0.12, rms: 0.002);
+      }
+      expect(d.clarityFloor(0.45), lessThan(0.45));
+      expect(d.nativeConfFloor(0.40), lessThan(0.40));
+      expect(d.nfAbsMin(0.0012), lessThanOrEqualTo(0.0012));
+    });
+
+    test('inactive extension returns the static floors bit-exact', () {
+      final off = DeviceThresholdNormalizer();
+      _feed(off, frames: 3000, clarity: 0.01, nativeConf: 0.01, rms: 0.001);
+      expect(off.clarityFloor(0.45), 0.45);
+      expect(off.nativeConfFloor(0.40), 0.40);
+      expect(off.nfAbsMin(0.0012), 0.0012);
+    });
+
     test('percentile keys are clamped', () {
       final d = _on(extra: {'dtn_clar_percentile': 99.0}); // → 0.99
       for (var i = 0; i < 1000; i++) {

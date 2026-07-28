@@ -1209,16 +1209,21 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
         }
 
-        // Tempo staleness (dark-launched): while the resonator winner has not
-        // been revalidated for > staleAfterMs, decay the reported confidence
-        // (~0.98/s) and publish the bit so the Dart arbiter sees ground truth
-        // instead of inferring staleness from conf/BPM movement.
-        val tempoStale = nativeTempoBpm > 0f && lastReblendMs > 0L &&
-            (nowMs - lastReblendMs) > staleAfterMs
-        nativeTempoStale = staleEnabled && tempoStale
-        if (nativeTempoStale) {
-            nativeTempoConf *= 0.98f.pow(frameMs / 1000f)
-        }
+        // Tempo staleness (dark-launched): publish whether the resonator
+        // winner has gone unrevalidated for > staleAfterMs, so the Dart
+        // arbiter judges staleness on ground truth instead of inferring it
+        // from conf/BPM movement.
+        //
+        // A confidence DECAY was tried here and removed 2026-07-28. It cannot
+        // work in this loop: the EMA one block up re-injects `conf` at weight
+        // 0.1 every call, ~100x faster than a 0.98/s decay, so the steady
+        // state only drops ~0.7% — a no-op. Making it strong enough to matter
+        // would push nativeTempoConf under the two gates this same file keys
+        // on (0.45 for beat emission, 0.3 for the PLL tempo blend), killing
+        // native beats on a tempo that is merely STALE rather than wrong.
+        // The bit alone carries the information; the Dart side decides.
+        nativeTempoStale = staleEnabled && nativeTempoBpm > 0f &&
+            lastReblendMs > 0L && (nowMs - lastReblendMs) > staleAfterMs
 
         // Update PLL oscillator
         updatePLL(osf, nowMs)

@@ -887,12 +887,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
         // Tempo staleness (dark-launched): decay the reported confidence while
         // the resonator winner has not been revalidated, and publish the bit.
-        let tempoStale = nativeTempoBpm > 0 && lastReblendMs > 0 &&
-            (nowMs - lastReblendMs) > staleAfterSec
-        nativeTempoStale = staleEnabled && tempoStale
-        if nativeTempoStale {
-            nativeTempoConf *= pow(0.98, frameMs / 1000)
-        }
+        // The confidence decay that used to sit here was removed 2026-07-28 for
+        // the reason documented in AudioReactivePlugin.kt — the conf EMA
+        // overwhelms it ~100:1, and a decay strong enough to matter would drop
+        // conf under this file's own 0.45 / 0.3 gates and kill native beat
+        // emission on a stale-but-correct tempo. Android parity.
+        nativeTempoStale = staleEnabled && nativeTempoBpm > 0 &&
+            lastReblendMs > 0 && (nowMs - lastReblendMs) > staleAfterSec
 
         updatePLL(osf: osf, nowMs: nowMs)
         nativeBeatPhase = pllPhase

@@ -425,6 +425,28 @@ class AudioAnalyzer {
   // goff variance in loud sessions drops.
   bool _satEnabled = false;      // sat_enabled
   double _satGainMult = 0.5;     // sat_gain_mult, clamp [0.2, 1.0]
+  // Hard time bound on the countermeasure. Saturation is NOT a transient in
+  // real use: with a speaker close to the phone AutoGain sits at its floor
+  // for the WHOLE session, so an unbounded gain cut leaves the grid
+  // permanently unable to correct and it drifts late/early — the opposite of
+  // the intent. After this long the gain returns to normal even while still
+  // saturating: a flattened peak is still better evidence than none.
+  double _satMaxHoldMs = 4000;   // sat_max_hold_ms, clamp [500, 20000]
+  int _satOnsetMs = -1;
+
+  /// Effective phase-correction gain multiplier for BeatClock. Pure so the
+  /// time bound is unit-testable without driving AutoGain to its floor.
+  static double saturationGainMult({
+    required bool enabled,
+    required bool saturating,
+    required double msSinceOnset,
+    required double maxHoldMs,
+    required double mult,
+  }) {
+    if (!enabled || !saturating) return 1.0;
+    if (maxHoldMs > 0 && msSinceOnset >= maxHoldMs) return 1.0;
+    return mult;
+  }
 
   // ── Tunable analyzer parameters (remote configurable) ────────────────────
   double _ngKnee          = 0.8;   // SNR ratio where the gate starts to open
@@ -574,8 +596,14 @@ class AudioAnalyzer {
     //      The gain getter returns the raw multiplier; _minGain = 0.5.
     if (agResult.gain <= 0.51) {
       _gainFloorFrames++;
+      // Stamp the instant saturation is first declared, so the countermeasure
+      // below can be time-bounded from its onset rather than running forever.
+      if (_gainFloorFrames == _gainFloorSaturationFrames) {
+        _satOnsetMs = features.timestamp;
+      }
     } else {
       _gainFloorFrames = 0;
+      _satOnsetMs = -1;
     }
 
     // 1c. Noise floor gate — smooth 0→1 ramp that suppresses onset signal
@@ -597,10 +625,10 @@ class AudioAnalyzer {
         ? _venueCalibrator.settings.noiseFloor
         : (_venueCalibrator.recalNoiseFloor ?? 0.015);
     // Device parity (dtn_ext_*): the abs-min under the live tracked floor is
-    // self-normalized to this device's quietest observed rms once active.
-    final nfAbsMinEff = _deviceThresholds.extActive
-        ? _deviceThresholds.nfAbsMinTrigger
-        : _nfAbsMin;
+    // self-normalized to this device's quietest observed rms once active —
+    // relax-only, so a session that never goes quiet can never RAISE the
+    // floor and close the gate.
+    final nfAbsMinEff = _deviceThresholds.nfAbsMin(_nfAbsMin);
     final nf = _nfAdaptEnabled
         ? min(baseNf, max(_nfTracker.floor * _nfFloorMult, nfAbsMinEff))
         : baseNf;
@@ -1035,8 +1063,17 @@ class AudioAnalyzer {
       // Silence flag — used only by the music-anchored warm-up gate to hold the
       // fast-lock window until the first non-silent frame (silent lead-in).
       isSilent: _silentState,
-      // Saturation countermeasure: coast the grid on flattened-limiter frames.
-      phaseCorrGainMult: (_satEnabled && isSaturating) ? _satGainMult : 1.0,
+      // Saturation countermeasure: coast the grid on flattened-limiter frames,
+      // but only for a bounded window after onset (see _satMaxHoldMs).
+      phaseCorrGainMult: saturationGainMult(
+        enabled: _satEnabled,
+        saturating: isSaturating,
+        msSinceOnset: _satOnsetMs >= 0
+            ? (features.timestamp - _satOnsetMs).toDouble()
+            : 0.0,
+        maxHoldMs: _satMaxHoldMs,
+        mult: _satGainMult,
+      ),
     );
 
     // When the flywheel still trusts the grid (not searching) and native PLL
@@ -1117,15 +1154,11 @@ class AudioAnalyzer {
       // worth more — lower both floors proportionally (no-op at index 0).
       final dgiRelief = 1.0 - _dgiNativeRelief * _degradation.index;
       // Device parity (dtn_ext_*): floors self-normalized to this device's
-      // own clarity / native-conf distributions, capped at the static values
-      // so parity can only relax a gate, never tighten it. Inactive (or flag
-      // off) keeps the static floors bit-exact.
-      final confFloor = _deviceThresholds.extActive
-          ? min(_nativeGateConf, _deviceThresholds.nativeConfTrigger)
-          : _nativeGateConf;
-      final clarFloor = _deviceThresholds.extActive
-          ? min(_nativeGateClarity, _deviceThresholds.clarityTrigger)
-          : _nativeGateClarity;
+      // own clarity / native-conf distributions, relax-only (see
+      // DeviceThresholdNormalizer._relax). Inactive or flag off keeps the
+      // static floors bit-exact.
+      final confFloor = _deviceThresholds.nativeConfFloor(_nativeGateConf);
+      final clarFloor = _deviceThresholds.clarityFloor(_nativeGateClarity);
       final bool gridTrusted = rawNativeConf >= confFloor * dgiRelief ||
           _clarity.clarity >= clarFloor * dgiRelief;
       effectiveIsBeat =
@@ -1650,6 +1683,9 @@ class AudioAnalyzer {
     if (satEnabled != null) _satEnabled = satEnabled >= 0.5;
     _satGainMult = ((cfg['sat_gain_mult'] as num?)?.toDouble() ?? _satGainMult)
         .clamp(0.2, 1.0);
+    _satMaxHoldMs =
+        ((cfg['sat_max_hold_ms'] as num?)?.toDouble() ?? _satMaxHoldMs)
+            .clamp(500.0, 20000.0);
     // No-sub-bass mode 2026-07-27 (dark-launched, default OFF).
     final nsbEnabled = (cfg['nsb_enabled'] as num?)?.toDouble();
     if (nsbEnabled != null) _nsbEnabled = nsbEnabled >= 0.5;
@@ -1714,6 +1750,7 @@ class AudioAnalyzer {
     _fallbackAccumulatorMs = 0.0;
     _lastTimestampMs = 0;
     _gainFloorFrames = 0;
+    _satOnsetMs = -1;
     _peakComposite = 0.0;
     _beatIntensity = 0.0;
     _silentState = false;
