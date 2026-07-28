@@ -15,7 +15,7 @@ Flutter audio-reactive light-show app (Android + iOS), v1.2.4+21. Phones turn in
 3. **No git commit/push unless explicitly asked.** Work happens on `main`; the user commits at release points himself.
 4. **Use Bash `flutter analyze` / `flutter test`** — not Dart/Flutter MCP tools (user rejected them).
 5. **Dark-launch everything** (see below). New runtime behavior ships compiled-in but OFF, enabled via remote config. Never change live behavior without a kill switch.
-6. **EVERY-BEAT mandate:** the effect must fire on every real beat. No half-time folding of the effect cadence (beat folding stays OFF). Late > skipped.
+6. **EVIDENCE-FIRST cadence** (replaces the former EVERY-BEAT mandate, owner decision 2026-07-29): swap only on evidence the tempo is actually right — not to keep something happening. Getting the TEMPO right matters more than catching every transient; the tempo tells us far more than individual jumps do. A very fast grid is a suspect, not an achievement: genuinely fast rhythms are rare in this material, and rapid effect spam is the wrong look. **Firing on every other beat is acceptable.** When the evidence is not there, hold — a colour that stands still is better than one that changes at the wrong moment. Half-time folding of a doubled grid is therefore ALLOWED (htg_*), which the old rule forbade.
 7. **NEVER-FREEZE mandate:** the visual must never go dark/static during music. The watchdog (`wd`) + textural takeover exist for this — do not weaken them.
 8. **New DSP work must be unit-testable offline** — pure Dart modules, no music, no device needed. If you can't write a deterministic test for it, redesign it.
 9. **Prefer editing existing files.** No new docs/README unless asked. Reports go in chat (Slovenian), not in .md files.
