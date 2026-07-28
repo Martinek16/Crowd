@@ -37,23 +37,32 @@ void main() {
 
   group('soundQuality (rms loudness fold)', () {
     test('loud signal passes base through (health saturates)', () {
-      // rms 0.15 >> rmsHigh 0.09 -> health 1.0 -> base unchanged.
-      expect(soundQuality(0.85, 0.15), closeTo(0.85, 1e-9));
+      // rms 0.05 >> rmsHigh 0.018 -> health 1.0 -> base unchanged.
+      expect(soundQuality(0.85, 0.05), closeTo(0.85, 1e-9));
     });
 
     test('signal at/below rmsLow starves the verdict to ~0', () {
-      expect(soundQuality(0.85, 0.04), closeTo(0.0, 1e-9));
-      expect(soundQuality(0.85, 0.01), closeTo(0.0, 1e-9));
+      expect(soundQuality(0.85, 0.009), closeTo(0.0, 1e-9));
+      expect(soundQuality(0.85, 0.004), closeTo(0.0, 1e-9));
     });
 
     test('mid-range loudness scales the base down proportionally', () {
-      // rms 0.065 -> health 0.5 -> 0.85 * 0.5 = 0.425 (field: 50% vol @ 2 m).
-      expect(soundQuality(0.85, 0.065), closeTo(0.425, 1e-9));
+      // rms 0.0135 -> health 0.5 -> 0.85 * 0.5 = 0.425.
+      expect(soundQuality(0.85, 0.0135), closeTo(0.425, 1e-9));
     });
 
-    test('the frozen 50%-volume case drops out of the good tier', () {
-      // Clarity pinned high but quiet -> icon must NOT read good.
-      final q = soundQuality(0.85, 0.05);
+    test('a healthy locked session no longer reads bad', () {
+      // Regression: session 88adf487 averaged rms 0.0139 (-37.1 dBFS) with the
+      // beat clock locked 95 % of the time, yet the old 0.04/0.09 range folded
+      // health to 0 and the icon read "bad".
+      final q = soundQuality(0.85, 0.0139);
+      expect(q, greaterThan(0.3));
+      expect(soundQualityTier(q), isNot(SoundQualityTier.bad));
+    });
+
+    test('the starving quiet case still drops out of the good tier', () {
+      // Measured: rms 0.0100 -> ~30 % dead windows. Must NOT read good.
+      final q = soundQuality(0.85, 0.0100);
       expect(q, lessThan(0.6));
       expect(soundQualityTier(q), isNot(SoundQualityTier.good));
     });

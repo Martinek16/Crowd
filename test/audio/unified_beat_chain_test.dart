@@ -517,4 +517,134 @@ void main() {
       expect(fires.where((t) => t >= 6000), isNotEmpty);
     });
   });
+
+  group('ucmDemotesToPulse (se_ucm_pulse_only)', () {
+    test('disabled flag never demotes — flag-off is byte-identical', () {
+      for (var fires = 0; fires < 20; fires++) {
+        expect(
+          ucmDemotesToPulse(
+            enabled: false,
+            forced: true,
+            firesSinceColorSwap: fires,
+            maxHoldFires: 6,
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('live-confirmed fire (forced=false) is never demoted', () {
+      for (var fires = 0; fires < 20; fires++) {
+        expect(
+          ucmDemotesToPulse(
+            enabled: true,
+            forced: false,
+            firesSinceColorSwap: fires,
+            maxHoldFires: 6,
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('demotes below the max-hold bound, swaps at the bound', () {
+      expect(
+        ucmDemotesToPulse(
+          enabled: true,
+          forced: true,
+          firesSinceColorSwap: 5,
+          maxHoldFires: 6,
+        ),
+        isTrue,
+      );
+      expect(
+        ucmDemotesToPulse(
+          enabled: true,
+          forced: true,
+          firesSinceColorSwap: 6,
+          maxHoldFires: 6,
+        ),
+        isFalse,
+      );
+      // Past the bound (counter overshoot must never re-enter the hold).
+      expect(
+        ucmDemotesToPulse(
+          enabled: true,
+          forced: true,
+          firesSinceColorSwap: 7,
+          maxHoldFires: 6,
+        ),
+        isFalse,
+      );
+    });
+
+    test('non-positive maxHoldFires cannot freeze the palette forever', () {
+      for (final bad in [0, -1, -100]) {
+        expect(
+          ucmDemotesToPulse(
+            enabled: true,
+            forced: true,
+            firesSinceColorSwap: 1,
+            maxHoldFires: bad,
+          ),
+          isFalse,
+          reason: 'maxHoldFires=$bad must disable demotion, not hold forever',
+        );
+      }
+    });
+
+    test('closed loop: endless forced fires still swap colour periodically',
+        () {
+      // Mirrors the SwapEffect counter protocol: ++ before the stride check,
+      // reset to 0 on every colour commit. With ONLY grid-forced fires the
+      // colour must swap exactly every maxHoldFires fires — never later
+      // (never-freeze) and never sooner (the demotion must actually hold).
+      const maxHold = 6;
+      var counter = 0;
+      var colorSwaps = 0;
+      var sinceSwap = 0;
+      var worstHold = 0;
+      for (var fire = 0; fire < 100; fire++) {
+        counter++;
+        sinceSwap++;
+        final demote = ucmDemotesToPulse(
+          enabled: true,
+          forced: true,
+          firesSinceColorSwap: counter,
+          maxHoldFires: maxHold,
+        );
+        if (!demote) {
+          colorSwaps++;
+          if (sinceSwap > worstHold) worstHold = sinceSwap;
+          counter = 0;
+          sinceSwap = 0;
+        }
+      }
+      expect(worstHold, maxHold, reason: 'hold must cap at exactly maxHold');
+      expect(colorSwaps, 100 ~/ maxHold,
+          reason: 'colour cadence must be fires/maxHold, no drift');
+    });
+
+    test('closed loop: a single live fire mid-drought swaps immediately', () {
+      const maxHold = 6;
+      var counter = 0;
+      final swapAt = <int>[];
+      for (var fire = 0; fire < 10; fire++) {
+        counter++;
+        final live = fire == 3; // one confident beat in a weak stretch
+        final demote = ucmDemotesToPulse(
+          enabled: true,
+          forced: !live,
+          firesSinceColorSwap: counter,
+          maxHoldFires: maxHold,
+        );
+        if (!demote) {
+          swapAt.add(fire);
+          counter = 0;
+        }
+      }
+      expect(swapAt.contains(3), isTrue,
+          reason: 'live-confirmed beat must swap without waiting for the bound');
+    });
+  });
 }

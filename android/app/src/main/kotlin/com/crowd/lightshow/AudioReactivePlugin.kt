@@ -166,6 +166,20 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var pendingBeatCount = 0
     private var nativeOsf = 0f
 
+    // ── Tempo staleness (native_stale_*, dark-launched 2026-07-27) ───────────
+    // Limbo class (sessions 0c7c3266 / 11f52ea2 / 2b2e5d2f): raw conf hovers
+    // ~0.13 — below the re-blend gate — so a wrong nativeTempoBpm is NEVER
+    // revalidated yet keeps being reported with a steady confidence, and the
+    // Dart arbiter has to guess staleness from conf/BPM movement. When
+    // enabled: (a) the reported conf decays ~0.98/s while the winner is stale
+    // (no re-blend/re-anchor for > staleAfterMs), (b) the staleness bit is
+    // emitted in the feature map so the Dart arbiter can use ground truth.
+    private var staleEnabled = false          // native_stale_enabled
+    private var reblendConfThresh = 0.30f     // native_reblend_conf
+    private var lastReblendMs = 0L
+    private var nativeTempoStale = false
+    private val staleAfterMs = 8000L
+
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
     // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
     private var osfBeatThresh = 0.70f
@@ -219,6 +233,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var adaptiveOsfFrame = 0
     private val adaptiveOsfScratch = FloatArray(180)
     private var adaptiveOsfThresh = 0.70f
+    // Lower clamp of the adaptive threshold. Only binds when the distribution
+    // is compressed+low (distance/low SNR); lowering it = more distant swaps,
+    // close-mic untouched. Pushed via native_adaptive_osf_floor.
+    private var adaptiveOsfFloor = 0.35f
 
     // ─── Bass-band alternation (octave-demotion guard) ───────────────────────
     // OSF alternation alone can falsely halve a true 140+ BPM tempo when the
@@ -337,8 +355,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_superflux_enabled"]    as? Number)?.let { superfluxEnabled   = it.toFloat() >= 0.5f }
         (args["native_adaptive_osf_enabled"] as? Number)?.let { adaptiveOsfEnabled = it.toFloat() >= 0.5f }
         (args["native_adaptive_osf_k"]       as? Number)?.let { adaptiveOsfK       = it.toFloat() }
+        (args["native_adaptive_osf_floor"]   as? Number)?.let { adaptiveOsfFloor   = it.toFloat() }
         (args["native_alt_bass_ratio"]       as? Number)?.let { altBassRatioThresh = it.toFloat() }
         (args["native_band_norm_enabled"]    as? Number)?.let { bandNormEnabled    = it.toFloat() >= 0.5f }
+        (args["native_stale_enabled"]        as? Number)?.let { staleEnabled       = it.toFloat() >= 0.5f }
+        (args["native_reblend_conf"]         as? Number)?.let { reblendConfThresh  = it.toFloat().coerceIn(0.05f, 0.60f) }
     }
 
     private fun getPlatformInfo(): Map<String, Any> {
@@ -555,6 +576,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         nativeBeatPhase = 0f
         nativeIsBeat = false
         nativeOsf = 0f
+        lastReblendMs = 0L
+        nativeTempoStale = false
         lastTempoUpdateMs = 0L
         framesReadTotal = 0L
         captureLatencyMs = 0f
@@ -742,6 +765,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     beatToSend,
                     nativeOsf,
                     lastBassRaw,
+                    if (staleEnabled) nativeTempoStale else null,
                 )
                 lastFeatureTime = now
                 nativeIsBeat = false
@@ -894,6 +918,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         isBeatNative: Boolean = false,
         osfValue: Float = 0f,
         bassRaw: Float = 0f,
+        // Null while native_stale_enabled is off → key absent semantics on the
+        // Dart side (arbiter falls back to its local freshness heuristic).
+        tempoStale: Boolean? = null,
     ) {
         val event = mapOf(
             "type" to "features",
@@ -911,6 +938,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "nativeIsBeat" to isBeatNative,
             "nativeOsf" to osfValue,
             "bassRaw" to bassRaw,
+            "nativeTempoStale" to tempoStale,
         )
         mainHandler.post {
             eventSink?.success(event)
@@ -1091,7 +1119,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
         // Smooth tempo output
         nativeTempoConf = nativeTempoConf * 0.9f + conf * 0.1f
-        if (conf > 0.3f && detectedBpm > 0f) {
+        if (conf > reblendConfThresh && detectedBpm > 0f) {
             // Octave stickiness: when confidently locked, a challenger at a clean
             // 2× or ½× ratio must persist octaveStickyFrames (~3s @45Hz) before the
             // blend accepts it — transient octave flaps otherwise drag the output
@@ -1104,6 +1132,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             if (!octaveChallenge || octaveChallengeFrames >= octaveStickyFrames) {
                 nativeTempoBpm = if (nativeTempoBpm == 0f) detectedBpm
                 else nativeTempoBpm * 0.92f + detectedBpm * 0.08f
+                lastReblendMs = nowMs  // winner revalidated against live OSF
                 // Save to memory when confidence is reliable
                 if (nativeTempoConf > 0.6f) memorizedBpm = nativeTempoBpm
             }
@@ -1122,6 +1151,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                         nativeTempoBpm = memorizedBpm
                         nativeTempoConf = 0.55f
                         memorizedOnsetCount = 0
+                        lastReblendMs = nowMs  // memory re-lock = revalidation
                     }
                 } else {
                     memorizedOnsetCount = 0
@@ -1171,11 +1201,23 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     memorizedBpm = nativeTempoBpm
                     pllPeriodMs = 60000f / nativeTempoBpm
                     lastOctaveFixMs = nowMs
+                    lastReblendMs = nowMs  // demotion re-anchors the tempo
                     octaveHalvesCount++
                     resetAlternation()
                     lastAltBpm = nativeTempoBpm
                 }
             }
+        }
+
+        // Tempo staleness (dark-launched): while the resonator winner has not
+        // been revalidated for > staleAfterMs, decay the reported confidence
+        // (~0.98/s) and publish the bit so the Dart arbiter sees ground truth
+        // instead of inferring staleness from conf/BPM movement.
+        val tempoStale = nativeTempoBpm > 0f && lastReblendMs > 0L &&
+            (nowMs - lastReblendMs) > staleAfterMs
+        nativeTempoStale = staleEnabled && tempoStale
+        if (nativeTempoStale) {
+            nativeTempoConf *= 0.98f.pow(frameMs / 1000f)
         }
 
         // Update PLL oscillator
@@ -1232,7 +1274,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val p50 = adaptiveOsfScratch[n / 2]
         val p90 = adaptiveOsfScratch[min(n * 9 / 10, n - 1)]
         adaptiveOsfThresh = (p50 + adaptiveOsfK * (p90 - p50))
-            .coerceIn(0.35f, osfBeatThresh)
+            .coerceIn(minOf(adaptiveOsfFloor, osfBeatThresh), osfBeatThresh)
     }
 
     /**

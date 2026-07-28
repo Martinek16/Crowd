@@ -11,7 +11,10 @@ import 'visual_boredom_detector.dart';
 export 'visual_boredom_detector.dart' show RotateUrgency;
 export 'pipeline_watchdog.dart' show WatchdogState;
 import 'clarity_estimator.dart';
+import 'degradation_index.dart';
 import 'device_threshold_normalizer.dart';
+import 'half_tempo_guard.dart';
+import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_detector.dart';
 import 'tempo_floor_guard.dart';
@@ -219,6 +222,30 @@ class AnalyzedAudio {
   /// Device-normalized sub-bass trigger this frame (>= absolute floor).
   final double subBassTrigger;
 
+  // ── SNR-gate observability (Phase 0 instrumentation, no behavior change) ──
+  // These mirror the internal gate chain so telemetry can bucket gate health
+  // by loudness. WHY: the quiet-music "doesn't move" bug is an SNR-discrimination
+  // problem — we need to see snr/mask/noiseFloor vs. rms dB in the field before
+  // changing the gate. Purely observational; nothing here feeds back into DSP.
+
+  /// Signal-to-noise ratio driving the gate this frame: rms / (noiseFloor+eps).
+  final double gateSnr;
+
+  /// The 0–1 gating mask applied to the onset this frame (0 = fully suppressed).
+  final double gatingMask;
+
+  /// Noise-floor estimate used by the gate this frame (post adapt/fallback).
+  final double gateNoiseFloor;
+
+  /// Margin of snr above the gate knee this frame (snr − knee). Negative = below
+  /// the knee (onset fully suppressed).
+  final double gateKneeMargin;
+
+  /// Acoustic degradation index (0 = close/sharp, 1 = far/smeared) from
+  /// [DegradationIndex]. Hard 0.0 while dgi_enabled is off — downstream
+  /// consumers apply `threshold · (1 − relief · index)` so 0 is a no-op.
+  final double degradationIndex;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -260,6 +287,11 @@ class AnalyzedAudio {
     this.gridTrust = 0.0,
     this.osfTrigger = 0.78,
     this.subBassTrigger = 0.30,
+    this.gateSnr = 0.0,
+    this.gatingMask = 0.0,
+    this.gateNoiseFloor = 0.0,
+    this.gateKneeMargin = 0.0,
+    this.degradationIndex = 0.0,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -335,6 +367,13 @@ class AudioAnalyzer {
   static const double _subBassRatioAlpha = 0.004; // ~7s half-life at 30 Hz
   static const double _subBassHealthyBaseline = 0.18;
 
+  // No-sub-bass mode (2026-07-27, dark-launched nsb_enabled). Extends the
+  // continuous sub-bass-deficit compensation from the PulseDetector weights
+  // to the BeatClock inputs: spectral kick ratio + downbeat accent blend
+  // toward bands[1]/flux by k = nsb_blend · deficit. See no_sub_bass.dart.
+  bool _nsbEnabled = false;   // nsb_enabled
+  double _nsbBlend = 0.7;     // nsb_blend, clamp [0, 1]
+
   // ── Perceptual beat intensity tracker (Phase 3) ──────────────────────────
   // Rolling peak of a composite "loudness of a hit" signal. Used to normalize
   // weak beats against recent peaks so visuals stay lively in quiet passages.
@@ -379,6 +418,13 @@ class AudioAnalyzer {
   // Counted in consecutive frames so brief peaks don't trigger false reports.
   int _gainFloorFrames = 0;
   static const int _gainFloorSaturationFrames = 90; // ~3s at 30 Hz
+  // Saturation countermeasure (2026-07-27, dark-launched sat_enabled). The
+  // limiter flattens OSF peaks, so while saturating the grid must COAST on
+  // the last good tempo instead of chasing them: BeatClock's native steer and
+  // onset phase correction are scaled by [_satGainMult]. A/B expectation:
+  // goff variance in loud sessions drops.
+  bool _satEnabled = false;      // sat_enabled
+  double _satGainMult = 0.5;     // sat_gain_mult, clamp [0.2, 1.0]
 
   // ── Tunable analyzer parameters (remote configurable) ────────────────────
   double _ngKnee          = 0.8;   // SNR ratio where the gate starts to open
@@ -457,6 +503,11 @@ class AudioAnalyzer {
   // energy returns. Its holds fold into _dwellHoldFrames.
   final TempoFloorGuard _tempoFloorGuard = TempoFloorGuard();
 
+  /// Half-tempo guard (2026-07-18): folds a doubled native/IOI grid back to
+  /// the true tempo from on-grid onset support parity (see module header).
+  /// Exposed for telemetry/diagnostics.
+  final HalfTempoGuard halfTempoGuard = HalfTempoGuard();
+
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
   int get tempoDwellHoldFrames => _dwellHoldFrames;
 
@@ -488,6 +539,18 @@ class AudioAnalyzer {
   double _nativeGateConf    = 0.40;   // raw native PLL tempo-conf floor
   double _nativeGateClarity = 0.45;   // _clarity.clarity floor
 
+  // Degradation index (2026-07-27, dark-launched dgi_enabled). Fuses gateSnr,
+  // OSF peak sharpness and clarity into one slow 0–1 index; consumers relieve
+  // their thresholds proportionally. Index is hard 0.0 while disabled, so all
+  // relief terms below are bit-exact no-ops under the dark launch.
+  final DegradationIndex _degradation = DegradationIndex();
+  double _dgiNativeRelief = 0.30;  // dgi_native_relief, clamp [0, 0.5]
+  double _dgiOnsetRelief  = 0.15;  // dgi_onset_relief,  clamp [0, 0.3]
+
+  /// Telemetry / effects: current acoustic degradation index (0 close/sharp,
+  /// 1 far/smeared). 0.0 while dgi_enabled is off.
+  double get degradationIndex => _degradation.index;
+
   /// Process raw audio features and produce enriched analysis.
   AnalyzedAudio analyze(AudioFeatures features) {
     // 1. Auto-gain normalization
@@ -501,7 +564,8 @@ class AudioAnalyzer {
     // 1b. Venue calibration — samples ambient noise for the first ~5 s and
     //     auto-tunes AutoGain target, onset sensitivity, and BPM decay base.
     //     Zero user interaction required: calibration runs silently on startup.
-    if (_venueCalibrator.process(features.rms)) {
+    if (_venueCalibrator.process(features.rms,
+        nowMs: features.timestamp.toDouble())) {
       _applyCalibration(_venueCalibrator.settings);
     }
 
@@ -526,11 +590,19 @@ class AudioAnalyzer {
     //     entire session, weakening beat detection. Fall back to a conservative
     //     ambient default (0.015) so the gate stays open during real audio.
     _nfTracker.update(features.rms, features.timestamp.toDouble());
+    // Unreliable startup calibration: prefer a floor re-sampled from a real
+    // mid-session quiet window (vcal_recal_*, dark-launched) over the blind
+    // 0.015 fallback. Null until the first window completes / flag off.
     final baseNf = _venueCalibrator.isCalibrationReliable
         ? _venueCalibrator.settings.noiseFloor
-        : 0.015;
+        : (_venueCalibrator.recalNoiseFloor ?? 0.015);
+    // Device parity (dtn_ext_*): the abs-min under the live tracked floor is
+    // self-normalized to this device's quietest observed rms once active.
+    final nfAbsMinEff = _deviceThresholds.extActive
+        ? _deviceThresholds.nfAbsMinTrigger
+        : _nfAbsMin;
     final nf = _nfAdaptEnabled
-        ? min(baseNf, max(_nfTracker.floor * _nfFloorMult, _nfAbsMin))
+        ? min(baseNf, max(_nfTracker.floor * _nfFloorMult, nfAbsMinEff))
         : baseNf;
     final snr = features.rms / (nf + 0.001);
     final gatingMask = ((snr - _ngKnee) / _ngSlope).clamp(0.0, 1.0);
@@ -675,8 +747,13 @@ class AudioAnalyzer {
             // pinned at its clamp rail is not a credible alternative — its
             // confidence is an artifact of the clamp collapsing all fast
             // intervals onto one value.
-            final nativeStale = _lastNativeFreshMs < 0 ||
-                nowMs - _lastNativeFreshMs > 10000;
+            // Ground-truth staleness (2026-07-27): native_stale_enabled builds
+            // publish the actual re-blend staleness bit — use it when present
+            // instead of inferring from conf/BPM movement. Fallback keeps the
+            // heuristic for older builds and while the flag is dark.
+            final nativeStale = features.nativeTempoStale ??
+                (_lastNativeFreshMs < 0 ||
+                    nowMs - _lastNativeFreshMs > 10000);
             final dartRailed =
                 _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
             final limbo = nativeStale &&
@@ -712,6 +789,17 @@ class AudioAnalyzer {
       // Fallback: Dart IOI only.
       effectiveBpm = _beatDetector.bpm;
       effectiveConf = _beatDetector.bpmConfidence;
+    }
+
+    // ── Half-tempo guard fold (2026-07-18) ───────────────────────────────────
+    // When the guard has concluded the grid is doubled (onset support on every
+    // second grid beat only — see half_tempo_guard.dart), halve the fused
+    // output. The same factor is applied to BeatClock's tempo hints below so
+    // the flywheel re-locks at the true tempo instead of fighting the fold.
+    final htgFold = halfTempoGuard.foldFactor;
+    final rawSourceBpmForHtg = effectiveBpm; // unfolded winner, for release band
+    if (htgFold != 1.0 && effectiveBpm > 0) {
+      effectiveBpm = effectiveBpm * htgFold;
     }
 
     // Soft-passage signal (breakdown / falling energy). Computed here so the
@@ -865,13 +953,34 @@ class AudioAnalyzer {
     //   bassRatio < 0.18  →  weight 0.45  (likely clap — reduce correction)
     //   bassRatio = 0.30  →  weight 1.00  (clearly kick-like — full correction)
     //   bassRatio > 0.30  →  weight 1.00  (clamped)
+    // No-sub-bass blend factor. Uses the previous frame's ratio EMA (updated
+    // later in this function) — irrelevant at its ~7 s half-life. k = 0 when
+    // the flag is off or the device is healthy → bit-exact legacy below.
+    final nsbK = _nsbEnabled
+        ? _nsbBlend *
+            nsbDeficit(
+              ratioEma: _subBassRatioEma,
+              healthyBaseline: _subBassHealthyBaseline,
+            )
+        : 0.0;
+
     double spectralKickWeight = 1.0;
     final kickBands = features.bands;
     if (kickBands.length >= 6) {
       final bassE = kickBands[0] + kickBands[1];
       final totalE = bassE + kickBands[2] + kickBands[3] + kickBands[4] + kickBands[5];
       if (totalE > 0.002) {
-        final bassRatio = bassE / totalE;
+        // No-sub-bass reweighting (nsb_*): with nothing below ~100 Hz the
+        // legacy ratio pins the weight at 0.45 for the whole session —
+        // permanently weakened phase correction. Blend toward bands[1]+flux
+        // kick evidence by the continuous deficit.
+        final bassRatio = nsbKickBassRatio(
+          legacyRatio: bassE / totalE,
+          band1: kickBands[1],
+          totalE: totalE,
+          flux: features.spectralFlux ?? 0.0,
+          k: nsbK,
+        );
         // Clamp: below 0.18 = capped at 0.45 weight; above 0.30 = full weight.
         spectralKickWeight = ((bassRatio - 0.18) / 0.12 * 0.55 + 0.45).clamp(0.45, 1.0);
       }
@@ -889,9 +998,15 @@ class AudioAnalyzer {
     _beatClock.update(
       dtMs: deltaMs.clamp(1.0, 80.0),
       onsetStrength: features.nativeOsf ?? onsetForDetector,
-      nativePhaseHint: features.nativeBeatPhase,
-      nativeIsBeat: features.nativeIsBeat ?? false,
-      ioiBpm: _beatDetector.bpm,
+      // Half-tempo fold: while folded the native PLL runs at 2× our grid, so
+      // its phase advances twice per beat and its beat edges land on both the
+      // true and the phantom beats — both hints must be muted or they steer
+      // the flywheel straight back to the doubled grid. Onset-based phase
+      // correction (real kicks) then owns the phase, which is exactly the
+      // evidence the fold was built on.
+      nativePhaseHint: htgFold == 1.0 ? features.nativeBeatPhase : null,
+      nativeIsBeat: htgFold == 1.0 ? (features.nativeIsBeat ?? false) : false,
+      ioiBpm: _beatDetector.bpm * htgFold,
       ioisConf: _beatDetector.bpmConfidence,
       nowMs: features.timestamp,
       softPassage: softPassage,
@@ -901,14 +1016,27 @@ class AudioAnalyzer {
       // consensus voting against the IOI histogram (agree → boost blend,
       // strong disagreement → suppress). Safe to pass null; BeatClock
       // falls back to legacy IOI-only behaviour when either is missing.
-      nativeBpm: features.nativeTempoBpm,
+      // Half-tempo fold applies here too so the consensus vote sees the
+      // folded tempo, not the doubled source value.
+      nativeBpm: features.nativeTempoBpm == null
+          ? null
+          : features.nativeTempoBpm! * htgFold,
       nativeBpmConf: features.nativeTempoConf,
       // Sub-bass (20-60Hz) kick energy — used to learn which beat of the bar is
-      // the musical downbeat so the bar counter anchors beat 0 to it.
-      downbeatAccent: features.bands.isNotEmpty ? features.bands[0] : 0.0,
+      // the musical downbeat so the bar counter anchors beat 0 to it. At weak
+      // sub-bass (nsb_*) the accent source blends toward bands[1] (60-250 Hz).
+      downbeatAccent: features.bands.length >= 2
+          ? nsbDownbeatAccent(
+              band0: features.bands[0],
+              band1: features.bands[1],
+              k: nsbK,
+            )
+          : (features.bands.isNotEmpty ? features.bands[0] : 0.0),
       // Silence flag — used only by the music-anchored warm-up gate to hold the
       // fast-lock window until the first non-silent frame (silent lead-in).
       isSilent: _silentState,
+      // Saturation countermeasure: coast the grid on flattened-limiter frames.
+      phaseCorrGainMult: (_satEnabled && isSaturating) ? _satGainMult : 1.0,
     );
 
     // When the flywheel still trusts the grid (not searching) and native PLL
@@ -942,10 +1070,29 @@ class AudioAnalyzer {
       state: _beatClock.confidence,
       dtMs: deltaMs,
     );
+
+    // Degradation index (dgi_*). Raw OSF on purpose — the gate must not
+    // flatten the very distribution whose sharpness we measure. The onset-
+    // threshold relief reaches BeatDetector on the NEXT frame (process()
+    // already ran); irrelevant at the index's ≤ dgi_max_step_per_s slew.
+    _degradation.update(
+      snr: snr,
+      osf: features.nativeOsf ?? agResult.normalizedOnset,
+      clarity: _clarity.clarity,
+      dtMs: deltaMs <= 0 ? 25.0 : deltaMs,
+      isSilent: _silentState,
+    );
+    _beatDetector.degradationThreshMult =
+        1.0 - _dgiOnsetRelief * _degradation.index;
+
     final subBassNow = features.bands.isNotEmpty ? features.bands[0] : 0.0;
     _deviceThresholds.update(
       osf: features.nativeOsf ?? 0.0,
       subBass: subBassNow,
+      // dtn_ext_* session-percentile extension inputs (device parity).
+      clarity: _clarity.clarity,
+      nativeConf: features.nativeTempoConf,
+      rms: features.rms,
     );
 
     // Fallback chain:
@@ -966,8 +1113,21 @@ class AudioAnalyzer {
       // (raw tempo conf) OR clarity (energy×conf EMA) shows live grid energy.
       // Both collapse when the music drops out, so ambient/breakdown ticks HOLD.
       final double rawNativeConf = features.nativeTempoConf ?? 0.0;
-      final bool gridTrusted = rawNativeConf >= _nativeGateConf ||
-          _clarity.clarity >= _nativeGateClarity;
+      // Degradation relief: in far/smeared acoustics the same evidence is
+      // worth more — lower both floors proportionally (no-op at index 0).
+      final dgiRelief = 1.0 - _dgiNativeRelief * _degradation.index;
+      // Device parity (dtn_ext_*): floors self-normalized to this device's
+      // own clarity / native-conf distributions, capped at the static values
+      // so parity can only relax a gate, never tighten it. Inactive (or flag
+      // off) keeps the static floors bit-exact.
+      final confFloor = _deviceThresholds.extActive
+          ? min(_nativeGateConf, _deviceThresholds.nativeConfTrigger)
+          : _nativeGateConf;
+      final clarFloor = _deviceThresholds.extActive
+          ? min(_nativeGateClarity, _deviceThresholds.clarityTrigger)
+          : _nativeGateClarity;
+      final bool gridTrusted = rawNativeConf >= confFloor * dgiRelief ||
+          _clarity.clarity >= clarFloor * dgiRelief;
       effectiveIsBeat =
           (_nativeGateEnabled && nativeTick) ? gridTrusted : nativeTick;
     } else if (effectiveBpm > 0 && effectiveConf > relaxedConfFloor) {
@@ -1251,9 +1411,28 @@ class AudioAnalyzer {
       gridTrust: _clarity.gridTrust,
       osfTrigger: _deviceThresholds.osfTrigger,
       subBassTrigger: _deviceThresholds.subBassTrigger,
+      // Phase 0: snapshot the gate internals computed above (snr/mask/nf) so
+      // telemetry can correlate gate health with loudness. Observational only.
+      gateSnr: snr,
+      gatingMask: gatingMask,
+      gateNoiseFloor: nf,
+      gateKneeMargin: snr - _ngKnee,
+      degradationIndex: _degradation.index,
     );
     _sectionDetector.onAnalyzedAudio(provisional, features.timestamp);
     final isDrop = _sectionDetector.consumeDropEdge();
+
+    // Half-tempo guard evidence step: judged on the FINAL fused values of this
+    // frame (folded bpm, flywheel phase, gated onset). The decision feeds the
+    // NEXT frame's htgFold — one frame of latency is irrelevant at 30–60 Hz.
+    halfTempoGuard.step(
+      nowMs: features.timestamp.toDouble(),
+      bpm: provisional.bpm,
+      rawSourceBpm: rawSourceBpmForHtg,
+      locked: _beatClock.confidence == BeatConfidence.locked,
+      phase: _beatClock.phase,
+      gatedOnset: provisional.gatedOnset,
+    );
 
     // ── Visual boredom detector ──────────────────────────────────────────
     // Run after the section detector so the drop edge is final.
@@ -1306,6 +1485,11 @@ class AudioAnalyzer {
       gridTrust: provisional.gridTrust,
       osfTrigger: provisional.osfTrigger,
       subBassTrigger: provisional.subBassTrigger,
+      gateSnr: provisional.gateSnr,
+      gatingMask: provisional.gatingMask,
+      gateNoiseFloor: provisional.gateNoiseFloor,
+      gateKneeMargin: provisional.gateKneeMargin,
+      degradationIndex: provisional.degradationIndex,
     );
   }
 
@@ -1461,14 +1645,36 @@ class AudioAnalyzer {
     if (nfMult != null) _nfFloorMult = nfMult.clamp(1.0, 3.0);
     final nfAbsMin = (cfg['aa_nf_abs_min'] as num?)?.toDouble();
     if (nfAbsMin != null) _nfAbsMin = nfAbsMin.clamp(0.0005, 0.005);
+    // Saturation countermeasure 2026-07-27 (dark-launched, default OFF).
+    final satEnabled = (cfg['sat_enabled'] as num?)?.toDouble();
+    if (satEnabled != null) _satEnabled = satEnabled >= 0.5;
+    _satGainMult = ((cfg['sat_gain_mult'] as num?)?.toDouble() ?? _satGainMult)
+        .clamp(0.2, 1.0);
+    // No-sub-bass mode 2026-07-27 (dark-launched, default OFF).
+    final nsbEnabled = (cfg['nsb_enabled'] as num?)?.toDouble();
+    if (nsbEnabled != null) _nsbEnabled = nsbEnabled >= 0.5;
+    _nsbBlend =
+        ((cfg['nsb_blend'] as num?)?.toDouble() ?? _nsbBlend).clamp(0.0, 1.0);
+    // Degradation index 2026-07-27 (dark-launched dgi_enabled, default OFF).
+    _degradation.applyRemoteConfig(cfg);
+    _dgiNativeRelief =
+        ((cfg['dgi_native_relief'] as num?)?.toDouble() ?? _dgiNativeRelief)
+            .clamp(0.0, 0.5);
+    _dgiOnsetRelief =
+        ((cfg['dgi_onset_relief'] as num?)?.toDouble() ?? _dgiOnsetRelief)
+            .clamp(0.0, 0.3);
 
     // SP1 — clarity estimator decay + device-threshold normalizer tuning.
     _clarity.gridDecayMs         = (cfg['clar_grid_trust_decay_ms'] as num?)?.toDouble() ?? _clarity.gridDecayMs;
     _deviceThresholds.percentile = (cfg['dtn_osf_percentile']       as num?)?.toDouble() ?? _deviceThresholds.percentile;
     _deviceThresholds.osfFloor   = (cfg['dtn_osf_floor']            as num?)?.toDouble() ?? _deviceThresholds.osfFloor;
+    // dtn_ext_* session-percentile extension 2026-07-27 (dark-launched).
+    _deviceThresholds.applyRemoteConfig(cfg);
 
     // Fan out to child DSP components.
+    halfTempoGuard.applyRemoteConfig(cfg);
     _tempoFloorGuard.applyRemoteConfig(cfg);
+    _venueCalibrator.applyRemoteConfig(cfg);
     _beatDetector.applyRemoteConfig(cfg);
     _beatDetector.tempoOctaveArbiter.applyRemoteConfig(cfg);
     _beatClock.applyRemoteConfig(cfg);
@@ -1490,8 +1696,10 @@ class AudioAnalyzer {
     _venueCalibrator.reset();
     _nfTracker.reset();
     _beatClock.reset();
+    _degradation.reset();
     _sectionDetector.reset();
     _tempoFloorGuard.reset();
+    halfTempoGuard.reset();
     _prevBeatInBar = 0;
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;

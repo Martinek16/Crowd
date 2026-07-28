@@ -135,6 +135,35 @@ double advanceSchedule({
   return next;
 }
 
+/// Pure decision for the ucm→pulse demotion (`se_ucm_pulse_only`).
+///
+/// Motivation (v1.3.0 fleet, 14 sessions / 79 557 beats): only 51.6 % of
+/// beats clear all gates (OSF single-gate failure 46.6 %), so in unclear
+/// passages a large share of chain FIREs are grid-forced ('ucm') — emitted
+/// because gridTrust is still high, not because live evidence confirmed a
+/// beat. With colour-per-FIRE those swaps read as random colour churn
+/// ("kar menja kar nekaj"). This helper demotes such a weak FIRE to a
+/// brightness pulse: the beat is still FELT (EVERY-BEAT mandate — the VSM
+/// pulses on every FIRE), but the colour holds until either live evidence
+/// returns ([forced] = false) or [maxHoldFires] grid-forced fires have
+/// accumulated since the last colour swap — the never-freeze rescue bound,
+/// deliberately shorter than the 7 s colour watchdog at all sane tempos.
+///
+/// Returns true when the FIRE should keep the pulse but WITHHOLD the colour
+/// swap. Pure — trivially unit-testable offline.
+bool ucmDemotesToPulse({
+  required bool enabled,
+  required bool forced,
+  required int firesSinceColorSwap,
+  required int maxHoldFires,
+}) {
+  if (!enabled || !forced) return false;
+  // Guard: a non-positive bound would demote forever (permanent colour
+  // freeze). Treat it as "demotion disabled" rather than "hold always".
+  if (maxHoldFires <= 0) return false;
+  return firesSinceColorSwap < maxHoldFires;
+}
+
 /// Stateful coordinator: one [step] per analyzed-audio frame yields one
 /// [BeatChainResult]. Holds only the beat schedule, the last-fire timestamp
 /// and the lock-start timestamp; all logic is in the pure helpers above.
@@ -197,6 +226,11 @@ class UnifiedBeatChain {
     double fireLeadMs = 0,
     double weakGraceBeats = 6,
     bool liveOnset = false,
+    bool anchorForcedToGrid = false,
+    // Live-clarity level treated as strong evidence. Callers may lower it in
+    // degraded acoustics (DegradationIndex relief: kChainFireClarity ·
+    // (1 − dgi_fire_relief · index)); the default is bit-exact legacy.
+    double fireClarity = kChainFireClarity,
   }) {
     // Track lock dwell so the window can narrow once stable.
     if (locked && !_wasLocked) {
@@ -218,6 +252,7 @@ class UnifiedBeatChain {
       gridTrust: gridTrust,
       bpmConf: bpmConf,
       isSilent: isSilent,
+      fireClarity: fireClarity,
     );
 
     if (tier == BeatChainDecision.reset || bpm <= 0) {
@@ -246,7 +281,7 @@ class UnifiedBeatChain {
     //   • a detected onset landing ON the grid (within the beat window of a
     //     scheduled beat) — quiet-but-real beats keep firing (every-beat
     //     mandate) while off-grid solo notes do not.
-    bool liveStrong = clarity >= kChainFireClarity;
+    bool liveStrong = clarity >= fireClarity;
     if (!liveStrong && liveOnset) {
       if (_nextBeatMs <= 0) {
         liveStrong = true; // no schedule yet — cannot judge, don't penalize
@@ -311,7 +346,15 @@ class UnifiedBeatChain {
         (nowMs - _lastFireMs) > beatMs * kChainStaleFireBeats &&
         (nowMs - _lastFireMs) >= absoluteMinGapMs) {
       _lastFireMs = nowMs;
-      _nextBeatMs = nowMs + beatMs;
+      // Grid re-anchor (2026-07-18): this rescue used to re-anchor the
+      // schedule to the wall clock (nowMs + beatMs), planting every following
+      // fire at an arbitrary phase — telemetry showed 'ucm' at 20–55 % of
+      // session swaps with mid-beat commits. When the caller opts in and
+      // BeatClock still has a forward estimate, anchor to the authoritative
+      // grid instead so post-rescue fires land back ON the beat.
+      _nextBeatMs = (anchorForcedToGrid && msToNextBeat > 0)
+          ? nowMs + msToNextBeat
+          : nowMs + beatMs;
       return BeatChainResult(
           BeatChainDecision.fire, _nextBeatMs, window, true);
     }

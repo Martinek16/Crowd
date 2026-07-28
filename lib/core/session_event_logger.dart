@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
 /// Lightweight in-memory event logger for any visualizer session.
@@ -22,6 +24,12 @@ class SessionEventLogger {
 
   /// Session start timestamp (ms since epoch). Null if not started.
   int? get startMs => _startMs;
+
+  /// Active effect style name — set in [start], updated in [logEffectChange].
+  /// Tags every [beat_sample] window with `eff` so all per-window metrics
+  /// (bpm, lock, conf, goff…) become attributable per effect. Empty until
+  /// [start] runs; old sessions without the tag simply lack the field.
+  String _currentEffect = '';
 
   /// Ordered event list — never grows beyond [_maxEvents].
   final List<Map<String, dynamic>> _events = [];
@@ -92,6 +100,19 @@ class SessionEventLogger {
   int    _beatPulses   = 0;
   double _gridOffSumMs = 0;
   int    _gridOffN     = 0;
+  // goff distribution (2026-07-20): min/max/stddev over the window so a stable
+  // vs. jittery timing can be told apart from the mean alone.
+  double _gridOffMin   = 0;
+  double _gridOffMax   = 0;
+  double _gridOffSumSq = 0;
+  // Universal grid-offset (effect-independent, from GridOffsetProbe). Same math
+  // as goff but sampled for ALL effects, not just SwapEffect. Dark-launched via
+  // ugoff_enabled; additive — does not touch the goff/bc_bias path.
+  double _uGridOffSumMs = 0;
+  int    _uGridOffN     = 0;
+  double _uGridOffMin   = 0;
+  double _uGridOffMax   = 0;
+  double _uGridOffSumSq = 0;
 
   // ── BPM source arbiter + weak-drought visibility (2026-07-07) ─────────────
   // beat_sample's avg_conf is the unified confidence, which pins at 0.85 while
@@ -183,6 +204,7 @@ class SessionEventLogger {
     _rmsInSilence = false;
     _rmsSilenceStartMs = 0;
     _lastClockTransMs = 0;
+    _currentEffect = effect;
     _log({'e': 'session_start', 'effect': effect, 'palette': palette, 'role': role});
   }
 
@@ -191,6 +213,7 @@ class SessionEventLogger {
   /// Log an effect style change.
   void logEffectChange({required String from, required String to}) {
     if (from == to) return;
+    _currentEffect = to;
     _log({'e': 'effect_change', 'from': from, 'to': to});
   }
 
@@ -491,6 +514,7 @@ class SessionEventLogger {
       'rms_delta': rmsDelta,
       'clock':     domClock,
       'clusters':  _clusters,
+      if (_currentEffect.isNotEmpty) 'eff': _currentEffect,
       if (avgGain > 0)   'avg_gain':  avgGain,
       if (avgThresh > 0) 'avg_thresh': avgThresh,
       // Inline swap diagnostics — only when non-empty to keep JSON small.
@@ -516,6 +540,23 @@ class SessionEventLogger {
       if (_gridOffN > 0)
         'goff': double.parse((_gridOffSumMs / _gridOffN).toStringAsFixed(1)),
       if (_gridOffN > 0) 'goff_n': _gridOffN,
+      if (_gridOffN > 0) 'goff_min': double.parse(_gridOffMin.toStringAsFixed(1)),
+      if (_gridOffN > 0) 'goff_max': double.parse(_gridOffMax.toStringAsFixed(1)),
+      if (_gridOffN > 1)
+        'goff_sd': double.parse(
+            _stdDev(_gridOffSumMs, _gridOffSumSq, _gridOffN).toStringAsFixed(1)),
+      // Universal grid-offset (all effects, ugoff_enabled). Mirrors goff fields.
+      if (_uGridOffN > 0)
+        'ugoff': double.parse((_uGridOffSumMs / _uGridOffN).toStringAsFixed(1)),
+      if (_uGridOffN > 0) 'ugoff_n': _uGridOffN,
+      if (_uGridOffN > 0)
+        'ugoff_min': double.parse(_uGridOffMin.toStringAsFixed(1)),
+      if (_uGridOffN > 0)
+        'ugoff_max': double.parse(_uGridOffMax.toStringAsFixed(1)),
+      if (_uGridOffN > 1)
+        'ugoff_sd': double.parse(
+            _stdDev(_uGridOffSumMs, _uGridOffSumSq, _uGridOffN)
+                .toStringAsFixed(1)),
       // BPM source arbiter + weak-drought visibility (2026-07-07).
       if (_srcFrames > 0)
         'src_nat':
@@ -776,6 +817,9 @@ class SessionEventLogger {
     _swapHoldBySnr.updateAll((key, value) => 0);
     _beatPulses = 0;
     _gridOffSumMs = 0; _gridOffN = 0;
+    _gridOffMin = 0; _gridOffMax = 0; _gridOffSumSq = 0;
+    _uGridOffSumMs = 0; _uGridOffN = 0;
+    _uGridOffMin = 0; _uGridOffMax = 0; _uGridOffSumSq = 0;
     _srcFrames = 0; _srcNativeN = 0;
     _nConfEmaSum = 0; _nConfEmaN = 0;
     _dConfSum = 0; _dConfN = 0;
@@ -798,8 +842,41 @@ class SessionEventLogger {
   /// beat_sample as 'goff' (mean) + 'goff_n' (sample count).
   void logGridOffset(double offsetMs) {
     if (!isStarted) return;
+    if (_gridOffN == 0) {
+      _gridOffMin = offsetMs;
+      _gridOffMax = offsetMs;
+    } else {
+      if (offsetMs < _gridOffMin) _gridOffMin = offsetMs;
+      if (offsetMs > _gridOffMax) _gridOffMax = offsetMs;
+    }
     _gridOffSumMs += offsetMs;
+    _gridOffSumSq += offsetMs * offsetMs;
     _gridOffN++;
+  }
+
+  /// Record one effect-independent grid-offset sample (ms) from
+  /// [GridOffsetProbe]. Same sign convention as [logGridOffset]; aggregated
+  /// into beat_sample as `ugoff*`. Additive — does not affect the goff path.
+  void logUniversalGridOffset(double offsetMs) {
+    if (!isStarted) return;
+    if (_uGridOffN == 0) {
+      _uGridOffMin = offsetMs;
+      _uGridOffMax = offsetMs;
+    } else {
+      if (offsetMs < _uGridOffMin) _uGridOffMin = offsetMs;
+      if (offsetMs > _uGridOffMax) _uGridOffMax = offsetMs;
+    }
+    _uGridOffSumMs += offsetMs;
+    _uGridOffSumSq += offsetMs * offsetMs;
+    _uGridOffN++;
+  }
+
+  /// Population standard deviation from running sum + sum-of-squares.
+  double _stdDev(double sum, double sumSq, int n) {
+    if (n < 2) return 0.0;
+    final mean = sum / n;
+    final variance = (sumSq / n) - (mean * mean);
+    return variance > 0 ? sqrt(variance) : 0.0;
   }
 
   /// Emit the SwapQualityMonitor's aggregated session blob as a single event.

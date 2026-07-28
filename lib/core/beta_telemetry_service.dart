@@ -53,6 +53,10 @@ abstract final class BetaTelemetryService {
   static double _winConfSum = 0;
   static double _winEnergySum = 0;
   static double _winRmsSum = 0;
+  // Clarity gates the native PLL beat gate (aa_native_gate_clarity, floor 0.45).
+  // Without it in the log we cannot tell a genuinely beat-less passage from the
+  // gate holding swaps on quiet-but-musical input.
+  static double _winClaritySum = 0;
   static final Float64List _winBands = Float64List(6); // pre-alloc, zeroed per window
   static double _winCentroidSum = 0;
   static double _winAgcSum = 0;
@@ -70,6 +74,18 @@ abstract final class BetaTelemetryService {
   static double osfGateEff = 0.0;
   static double _winOsfGateSum = 0;
   static int _winOsfGateN = 0;
+
+  // ── SNR-gate observability (Phase 0 instrumentation) ──────────────────────
+  // Per-window sums of the gate internals so the webapp can plot gate health
+  // against loudness (rms_db already emitted). WHY: quiet-music "doesn't move"
+  // is an SNR-discrimination problem; we need field data on snr/mask/noiseFloor
+  // vs. dB before touching the gate. _winGatePassFrames counts frames where the
+  // mask was open enough to pass onset (mask >= 0.15, the silent-enter knee).
+  static double _winGateSnrSum = 0;
+  static double _winGateMaskSum = 0;
+  static double _winGateNfSum = 0;
+  static double _winGateKneeMarginSum = 0;
+  static int _winGatePassFrames = 0;
 
   // BPM velocity accumulator (for detecting gradual tempo drift in DJ sets)
   static double _winBpmVelSum = 0;
@@ -460,11 +476,13 @@ abstract final class BetaTelemetryService {
 
   static void _resetWindow() {
     _winFrames = 0; _winBpmFrames = 0; _winBpmSum = 0;
-    _winConfSum = 0; _winEnergySum = 0; _winRmsSum = 0;
+    _winConfSum = 0; _winEnergySum = 0; _winRmsSum = 0; _winClaritySum = 0;
     _winBands.fillRange(0, 6, 0.0);
     _winCentroidSum = 0; _winAgcSum = 0; _winBeatCount = 0;
     _winOsfSum = 0; _winOsfMax = 0; _winSilentFrames = 0;
     _winOsfGateSum = 0; _winOsfGateN = 0;
+    _winGateSnrSum = 0; _winGateMaskSum = 0; _winGateNfSum = 0;
+    _winGateKneeMarginSum = 0; _winGatePassFrames = 0;
     _winBpmVelSum = 0; _winBpmVelAbsMax = 0;
     _winFreezeFrames = 0;
     _winPulseConfSum = 0; _winPulseFrames = 0;
@@ -502,6 +520,7 @@ abstract final class BetaTelemetryService {
     _winConfSum += audio.bpmConfidence;
     _winEnergySum += audio.energyLevel;
     _winRmsSum += audio.raw.rms;
+    _winClaritySum += audio.clarity;
     final b = audio.raw.bands;
     for (int i = 0; i < 6 && i < b.length; i++) { _winBands[i] += b[i]; }
     _winCentroidSum += audio.spectralCentroid;
@@ -514,6 +533,14 @@ abstract final class BetaTelemetryService {
     if (osf > _winOsfMax) _winOsfMax = osf;
     if (audio.raw.rms < 0.006) _winSilentFrames++;
     if (osfGateEff > 0) { _winOsfGateSum += osfGateEff; _winOsfGateN++; }
+
+    // Phase 0: SNR-gate observability. Pure accumulation of the gate internals
+    // snapshotted on AnalyzedAudio; no effect on DSP.
+    _winGateSnrSum += audio.gateSnr;
+    _winGateMaskSum += audio.gatingMask;
+    _winGateNfSum += audio.gateNoiseFloor;
+    _winGateKneeMarginSum += audio.gateKneeMargin;
+    if (audio.gatingMask >= 0.15) _winGatePassFrames++;
 
     // BPM velocity — tracks tempo drift for post-session DJ analysis
     final bpmVel = audio.bpmVelocity;
@@ -636,6 +663,7 @@ abstract final class BetaTelemetryService {
       'energy':       _r3(_winEnergySum / n),
       'rms':          _r3(avgRms),
       'rms_db':       _r1(rmsDb),                     // dBFS — more intuitive in webapp
+      'clarity':      _r3(_winClaritySum / n),
       'bands':        [for (int i = 0; i < 6; i++) _r3(_winBands[i] / n)],
       'centroid':     _r3(_winCentroidSum / n),
       'agc_gain':     _r3(_winAgcSum / n),
@@ -645,6 +673,12 @@ abstract final class BetaTelemetryService {
       // null until the first native telemetry event reports it.
       'osf_gate_eff': _winOsfGateN > 0 ? _r3(_winOsfGateSum / _winOsfGateN) : null,
       'silent_pct':   _r3(_winSilentFrames / n),
+      // Phase 0: SNR-gate observability (bucket against rms_db in the webapp).
+      'gate_snr_avg':          _r3(_winGateSnrSum / n),
+      'gate_mask_avg':         _r3(_winGateMaskSum / n),
+      'gate_nf_avg':           _r3(_winGateNfSum / n),
+      'gate_knee_margin_avg':  _r3(_winGateKneeMarginSum / n),
+      'gate_pass_pct':         _r3(_winGatePassFrames / n),
       'freeze_pct':   _r3(_winFreezeFrames / n),      // % frames where screen is frozen
       'pulse_conf_avg': _r3(_winPulseFrames > 0 ? _winPulseConfSum / _winPulseFrames : 0.0),
       // BeatClock confidence state split — venue quality fingerprint

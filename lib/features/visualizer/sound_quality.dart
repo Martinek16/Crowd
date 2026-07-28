@@ -38,11 +38,20 @@ SoundQualityTier soundQualityTier(
 /// [rmsLow] is where health hits 0 (below it the engine starves); [rmsHigh] is
 /// where health saturates to 1. A degenerate range (`rmsHigh <= rmsLow`)
 /// disables the loudness fold and returns [base] unchanged.
+///
+/// Defaults are the measured starvation knee over 54 302 telemetry windows
+/// (2026-07-26, `beta_dsp_log`), not the original hand-picked 0.04/0.09 —
+/// those pre-dated the silence-gate drop to 0.002 and read "bad" for sessions
+/// that were locking at 95 %:
+///   rms 0.0057 → 50 % dead windows · 0.0090 → 35 % · 0.0141 → 7 %
+///   rms 0.0178 →  4 % dead windows · 0.0283 →  2 % · 0.0563 → 0.7 %
+/// Above ~0.018 swap density is flat (2.4 → 3.1 per 2 s), so saturating there
+/// rather than at 0.05 stops the icon under-reporting a healthy show.
 double soundQuality(
   double base,
   double rmsEma, {
-  double rmsLow = 0.04,
-  double rmsHigh = 0.09,
+  double rmsLow = 0.009,
+  double rmsHigh = 0.018,
 }) {
   final b = base.clamp(0.0, 1.0);
   if (rmsHigh <= rmsLow) return b.toDouble();

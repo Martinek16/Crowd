@@ -390,6 +390,13 @@ class BeatClock {
     // music-anchored warm-up is enabled: the warm-up clock stays frozen until
     // the first non-silent frame so a silent lead-in cannot burn the window.
     bool isSilent = false,
+    // Saturation countermeasure (sat_* keys, dark-launched in AudioAnalyzer):
+    // when the mic hardware limiter is squashing the signal, OSF peaks are
+    // flattened and native PLL anchors wander — chasing them walks the grid
+    // off the beat. This multiplier (< 1.0 while saturating) scales BOTH the
+    // native steer and the onset phase correction so the flywheel coasts on
+    // the last good tempo instead. 1.0 = legacy behaviour, bit-identical.
+    double phaseCorrGainMult = 1.0,
   }) {
     final dt = dtMs.clamp(1.0, 200.0);
     // Track time-since-reset for the warm-up gate; clamp avoids overflow on
@@ -480,7 +487,7 @@ class BeatClock {
       final steer = _confidence == BeatConfidence.locked ? _steerLocked
           : _confidence == BeatConfidence.drifting ? _steerDrifting
           : _steerSearching;
-      _phase += err * steer;
+      _phase += err * steer * phaseCorrGainMult;
     }
 
     // ── Onset-based phase correction ──────────────────────────────────────────
@@ -538,7 +545,7 @@ class BeatClock {
           corrStrength *= _lockedCorrDisagreeScale;
         }
       }
-      _phase += phaseError * corrStrength;
+      _phase += phaseError * corrStrength * phaseCorrGainMult;
     }
 
     // ── Closed-loop grid bias (integral leg) ─────────────────────────────────

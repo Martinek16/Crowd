@@ -64,6 +64,13 @@ class AudioFeatures {
   /// and saturates at loud venues; this keeps the true dynamic range.
   final double? nativeBassRaw;
 
+  /// Native tempo staleness bit (native_stale_enabled builds, 2026-07-27):
+  /// true when the resonator winner has not been re-blended (revalidated
+  /// against live OSF) for > 8 s. Null on older builds or while the flag is
+  /// dark — the BPM source arbiter then falls back to its local freshness
+  /// heuristic.
+  final bool? nativeTempoStale;
+
   const AudioFeatures({
     required this.env,
     required this.onset,
@@ -79,6 +86,7 @@ class AudioFeatures {
     this.nativeIsBeat,
     this.nativeOsf,
     this.nativeBassRaw,
+    this.nativeTempoStale,
   });
 
   factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
@@ -97,6 +105,7 @@ class AudioFeatures {
       nativeIsBeat: map['nativeIsBeat'] as bool?,
       nativeOsf: (map['nativeOsf'] as num?)?.toDouble(),
       nativeBassRaw: (map['bassRaw'] as num?)?.toDouble(),
+      nativeTempoStale: map['nativeTempoStale'] as bool?,
     );
   }
 

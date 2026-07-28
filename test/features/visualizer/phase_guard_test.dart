@@ -1,0 +1,223 @@
+// test/features/visualizer/phase_guard_test.dart
+//
+// Mid-beat phase guard (2026-07-18) + FlashEffect trusted-beat gate.
+// Pure-logic tests: no music, no device (CLAUDE.md rule 8).
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/visualizer/visualizer_effects.dart';
+
+AnalyzedAudio frame({
+  required int timestampMs,
+  double bpm = 120,
+  double bpmConf = 0.6,
+  BeatConfidence state = BeatConfidence.locked,
+  double clarity = 0.7,
+  bool isBeat = false,
+  bool isPulse = false,
+  double beatPhase = 0.0,
+}) {
+  return AnalyzedAudio(
+    raw: AudioFeatures(
+      env: 0.5,
+      onset: 0.5,
+      bands: const [0.5, 0.3, 0.3, 0.3],
+      rms: 0.05,
+      peak: 0.5,
+      timestamp: timestampMs,
+    ),
+    normalizedEnv: 0.5,
+    normalizedOnset: 0.5,
+    normalizedRms: 0.5,
+    bpm: bpm,
+    bpmConfidence: bpmConf,
+    beatPhase: beatPhase,
+    isBeat: isBeat,
+    spectralCentroid: 0.5,
+    energyLevel: 0.5,
+    energyProfile: EnergyProfile.intense,
+    gainFactor: 1.0,
+    beatClockState: state,
+    clarity: clarity,
+    isPulse: isPulse,
+  );
+}
+
+void main() {
+  setUp(() => clarEnabled = true);
+  tearDownAll(() => clarEnabled = true);
+
+  group('onBeatPhaseWithin', () {
+    test('edges pass, mid-beat rejected at prox 0.25', () {
+      expect(onBeatPhaseWithin(0.0, 0.25), isTrue);
+      expect(onBeatPhaseWithin(0.25, 0.25), isTrue);
+      expect(onBeatPhaseWithin(0.75, 0.25), isTrue);
+      expect(onBeatPhaseWithin(1.0, 0.25), isTrue);
+      expect(onBeatPhaseWithin(0.26, 0.25), isFalse);
+      expect(onBeatPhaseWithin(0.5, 0.25), isFalse);
+      expect(onBeatPhaseWithin(0.74, 0.25), isFalse);
+    });
+  });
+
+  group('phaseGuardDefers', () {
+    test('mid-beat locked FIRE without a beat edge defers', () {
+      expect(
+        phaseGuardDefers(
+            enabled: true, locked: true, isBeat: false, phase: 0.5, prox: 0.25),
+        isTrue,
+      );
+    });
+    test('an explicit PLL beat edge always commits', () {
+      expect(
+        phaseGuardDefers(
+            enabled: true, locked: true, isBeat: true, phase: 0.5, prox: 0.25),
+        isFalse,
+      );
+    });
+    test('on-edge phase commits', () {
+      expect(
+        phaseGuardDefers(
+            enabled: true, locked: true, isBeat: false, phase: 0.9, prox: 0.25),
+        isFalse,
+      );
+    });
+    test('unlocked clock is never judged (drifting phase not trustworthy)', () {
+      expect(
+        phaseGuardDefers(
+            enabled: true, locked: false, isBeat: false, phase: 0.5, prox: 0.25),
+        isFalse,
+      );
+    });
+    test('kill switch restores legacy commit-always', () {
+      expect(
+        phaseGuardDefers(
+            enabled: false, locked: true, isBeat: false, phase: 0.5, prox: 0.25),
+        isFalse,
+      );
+    });
+  });
+
+  group('phaseGuardCommitDue', () {
+    test('commits on beat edge', () {
+      expect(
+        phaseGuardCommitDue(
+            isBeat: true,
+            phase: 0.5,
+            prox: 0.25,
+            nowMs: 1000,
+            pendingSinceMs: 900,
+            beatMs: 500,
+            expiryBeats: 1.5),
+        isTrue,
+      );
+    });
+    test('commits on phase edge', () {
+      expect(
+        phaseGuardCommitDue(
+            isBeat: false,
+            phase: 0.05,
+            prox: 0.25,
+            nowMs: 1000,
+            pendingSinceMs: 900,
+            beatMs: 500,
+            expiryBeats: 1.5),
+        isTrue,
+      );
+    });
+    test('holds mid-beat before expiry', () {
+      expect(
+        phaseGuardCommitDue(
+            isBeat: false,
+            phase: 0.5,
+            prox: 0.25,
+            nowMs: 1600,
+            pendingSinceMs: 1000,
+            beatMs: 500,
+            expiryBeats: 1.5),
+        isFalse,
+      );
+    });
+    test('expiry commits unconditionally (never-freeze)', () {
+      expect(
+        phaseGuardCommitDue(
+            isBeat: false,
+            phase: 0.5,
+            prox: 0.25,
+            nowMs: 1750,
+            pendingSinceMs: 1000,
+            beatMs: 500,
+            expiryBeats: 1.5),
+        isTrue,
+      );
+    });
+  });
+
+  group('FlashEffect trusted-beat gate', () {
+    final settings = VisualizerSettings(
+        palette: ColorPalette.monochrome, style: EffectStyle.flash);
+
+    /// Feed [flash] a low-tier heuristic pulse (searching clock, low conf,
+    /// high clarity) every [stepMs] for [totalMs]; count state changes.
+    int untrustedToggles(FlashEffect flash,
+        {int stepMs = 300, int totalMs = 4500}) {
+      var toggles = 0;
+      var prev = flash.active;
+      for (var t = stepMs; t <= totalMs; t += stepMs) {
+        flash.onAnalyzedAudio(
+          frame(
+              timestampMs: t,
+              bpmConf: 0.1,
+              state: BeatConfidence.searching,
+              clarity: 0.7,
+              isPulse: true),
+          t,
+          settings,
+        );
+        if (flash.active != prev) {
+          toggles++;
+          prev = flash.active;
+        }
+      }
+      return toggles;
+    }
+
+    test('untrusted pulses toggle at the slow keep-alive cadence only', () {
+      final flash = FlashEffect();
+      // 4.5 s of noisy pulses: with the 1500 ms keep-alive floor at most
+      // 3 toggles are possible (t=1500, 3000, 4500) — legacy allowed 6.
+      final toggles = untrustedToggles(flash);
+      expect(toggles, lessThanOrEqualTo(3));
+      expect(toggles, greaterThan(0)); // never-freeze: still breathes
+    });
+
+    test('fe_trust_gate=0.0 restores legacy stride pumping', () {
+      final flash = FlashEffect();
+      flash.applyRemoteConfig({'fe_trust_gate': 0.0});
+      // Legacy: every pulse advances the stride, toggles at the 700 ms floor →
+      // strictly more toggles than the gated path in the same window.
+      final toggles = untrustedToggles(flash);
+      expect(toggles, greaterThan(3));
+    });
+
+    test('trusted grid beats keep the every-2-beats concert cadence', () {
+      final flash = FlashEffect();
+      var toggles = 0;
+      var prev = flash.active;
+      // Locked clock, confident bpm, beat edge every 500 ms (120 BPM).
+      for (var beat = 1; beat <= 8; beat++) {
+        final t = beat * 500;
+        flash.onAnalyzedAudio(
+          frame(timestampMs: t, isBeat: true, bpmConf: 0.6), t, settings);
+        if (flash.active != prev) {
+          toggles++;
+          prev = flash.active;
+        }
+      }
+      // 8 beats / stride 2 → 4 stride hits; the 700 ms gap floor may defer a
+      // hit to the following beat but the cadence must stay in that band.
+      expect(toggles, inInclusiveRange(3, 4));
+    });
+  });
+}

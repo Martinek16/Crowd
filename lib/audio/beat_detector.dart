@@ -84,6 +84,14 @@ class BeatDetector {
   double _beatInterval = 0.0; // ms between beats at current BPM
   double _adaptiveOnsetThreshold = 0.3;
 
+  // Degradation relief (dgi_onset_relief · DegradationIndex, set per frame by
+  // AudioAnalyzer). Applied at the onset COMPARE only — the stored adaptive
+  // threshold and its median loop stay untouched, so telemetry and the
+  // adaptation dynamics are identical. 1.0 = legacy behaviour.
+  double _degradationThreshMult = 1.0;
+  set degradationThreshMult(double v) =>
+      _degradationThreshMult = v.clamp(0.5, 1.0);
+
   // Beat prediction & self-correction
   int _predictedBeatsWithoutOnset = 0;
   double _lastOnsetTime = 0.0;
@@ -306,7 +314,7 @@ class BeatDetector {
     final timeSinceLastOnset = timestampMs - _lastOnsetTime;
     // Loosen env gate: kick drums in a loud sustained mix can have
     // onset < 50% of envelope — dropping to 30% catches them.
-    final isOnset = onset >= _adaptiveOnsetThreshold &&
+    final isOnset = onset >= _adaptiveOnsetThreshold * _degradationThreshMult &&
         onset > env * _envGate &&
         timeSinceLastOnset >= _minOnsetGapMs;
 
@@ -890,6 +898,7 @@ class BeatDetector {
     _lastBeatTime = 0.0;
     _beatInterval = 0.0;
     _adaptiveOnsetThreshold = 0.3;
+    _degradationThreshMult = 1.0;
     _predictedBeatsWithoutOnset = 0;
     _lastOnsetTime = 0.0;
     _phaseError = 0.0;

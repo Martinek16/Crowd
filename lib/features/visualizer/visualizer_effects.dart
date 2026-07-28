@@ -11,6 +11,7 @@ import '../../audio/adaptive_fire_lead.dart';
 import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
 import '../../audio/textural_novelty.dart';
+import '../../audio/regime_hysteresis.dart';
 import '../../audio/swap_color_gate.dart';
 import '../../audio/noise_floor_gate.dart';
 import '../../core/beta_telemetry_service.dart';
@@ -109,6 +110,44 @@ bool minGapAllowsSwap({
 }) {
   if (lastSwapMs < 0) return true;
   return (nowMs - lastSwapMs) >= minGapMs;
+}
+
+/// True when [phase] (0–1 beat cycle) lies within [prox] of a beat edge
+/// (0 or 1). Pure — shared by SwapEffect's subdivision reject and the
+/// unified-path mid-beat phase guard.
+bool onBeatPhaseWithin(double phase, double prox) =>
+    phase <= prox || phase >= 1.0 - prox;
+
+/// Pure decision for the unified-path mid-beat phase guard: true when a
+/// chain FIRE's colour swap must be DEFERRED (demoted to a brightness pulse)
+/// because the authoritative grid phase sits mid-beat. Only a LOCKED clock is
+/// judged — searching/drifting phase is not trustworthy enough to withhold
+/// colour on. An explicit PLL beat edge ([isBeat]) always passes.
+bool phaseGuardDefers({
+  required bool enabled,
+  required bool locked,
+  required bool isBeat,
+  required double phase,
+  required double prox,
+}) =>
+    enabled && locked && !isBeat && !onBeatPhaseWithin(phase, prox);
+
+/// Pure decision for committing a parked phase-guard swap: true when the
+/// current frame is a grid edge ([isBeat] or phase within [prox] of an edge)
+/// OR the pending swap has waited longer than [expiryBeats] beat intervals
+/// (never-freeze: the colour must not be withheld indefinitely when the
+/// chain's schedule and the grid disagree persistently).
+bool phaseGuardCommitDue({
+  required bool isBeat,
+  required double phase,
+  required double prox,
+  required double nowMs,
+  required double pendingSinceMs,
+  required double beatMs,
+  required double expiryBeats,
+}) {
+  if (isBeat || onBeatPhaseWithin(phase, prox)) return true;
+  return beatMs > 0 && (nowMs - pendingSinceMs) >= beatMs * expiryBeats;
 }
 
 /// True when the free-run coast schedule [nextMs] is due as of [nowMs],
@@ -293,6 +332,13 @@ class SwapEffect extends VisualizerEffect {
   // Route the "drifting but bpmConf below the chain's RESET floor" regime to
   // the textural path (the chain would hold with no schedule = nobody fires).
   bool _beatlessLowConfEnabled = true;
+  // Time hysteresis on that chain↔textural boundary (dark-launched,
+  // rgm_hyst_enabled) — conf hovering at kChainResetBpmConf must not flap
+  // the regime every few frames. See lib/audio/regime_hysteresis.dart.
+  final RegimeHysteresis _regimeHysteresis = RegimeHysteresis();
+  // Degradation relief on the chain's fire-clarity floor (dgi_fire_relief).
+  // a.degradationIndex is hard 0.0 unless dgi_enabled — then this is a no-op.
+  double _dgiFireRelief = 0.30;
 
   // ── Anticipation + pulse/colour hierarchy (basic-effect redesign 2026-07-02) ─
   // Phase 1: fire the chain's FIRE this many ms BEFORE the predicted beat.
@@ -326,6 +372,36 @@ class SwapEffect extends VisualizerEffect {
   set calibrationLatencyLeadMs(double v) {
     _calLatencyLeadMs = v.isFinite ? v.clamp(-30.0, 150.0) : 0.0;
   }
+
+  // ── Group-mode shared fire lead (gs_shared_lead_enabled, dark-launched) ───
+  // In a group every phone runs its own closed loop and converges on its own
+  // lead, so members fire at visibly different instants despite sharing one
+  // SP2 beat grid. The host publishes its effective lead in GridDescriptor;
+  // clients adopt it within ±[_sharedLeadMaxDevMs] of their own and freeze
+  // their local adaptation (samples are dropped, so the EMA cannot drift
+  // while the host is the authority). Null = solo / old host / flag off →
+  // bit-exact legacy behaviour.
+  bool _sharedLeadEnabled = false;
+  double _sharedLeadMaxDevMs = 30.0;
+  double? _hostFireLeadMs;
+
+  /// Install (or clear) the host's fire lead for this frame. Called by the
+  /// client group path each time a grid descriptor arrives; passing null
+  /// restores fully local adaptation.
+  set hostFireLeadMs(double? v) {
+    _hostFireLeadMs = (v != null && v.isFinite) ? v : null;
+  }
+
+  /// True while the host lead is actually driving this effect — the local
+  /// AdaptiveFireLead is frozen in this state.
+  bool get sharedLeadActive => _sharedLeadEnabled && _hostFireLeadMs != null;
+
+  /// The lead this effect feeds the chain right now (ms). The host publishes
+  /// this value to the group; it always reports the LOCAL loop's lead so a
+  /// host can never echo a client's adopted value back into the group.
+  double get effectiveFireLeadMs =>
+      (_leadAutoEnabled ? _adaptiveLead.effectiveLead(_fireLeadMs) : _fireLeadMs) +
+      (_latCalEnabled ? _calLatencyLeadMs : 0.0);
   // Beats of continuous weak evidence (tier below FIRE) after which the chain
   // stops forcing on-grid fires — a beat-less solo keeps the flywheel locked,
   // and without this the visual strobed through it. se_weak_grace_beats.
@@ -371,6 +447,46 @@ class SwapEffect extends VisualizerEffect {
   // palette; decays with the VSM (hold 150 ms, k=5.5 → ~0.17 by the next beat
   // at 126 BPM). Remote-tunable via se_pulse_gain (0.0 disables).
   double _pulseGain = 0.30;
+
+  // ── Mid-beat phase guard (2026-07-18) ────────────────────────────────────
+  // Telemetry (21 dni, sphase histogram): ~24 % of unified-chain colour swaps
+  // landed mid-beat (grid phase 0.25–0.75). Two known sources: the chain's
+  // internal schedule can drift from the authoritative BeatClock phase (the
+  // forward pull is deliberately capped during re-syncs), and its 'ucm'
+  // liveness rescues re-anchor to the wall clock — both commit colour at an
+  // arbitrary phase. User-visible as "med beati ga nekaj zmoti in kar
+  // zamenja". When enabled and the clock is LOCKED, a FIRE whose grid phase
+  // sits mid-beat keeps its brightness pulse (every-beat mandate: the beat is
+  // still FELT) but the colour swap is parked; it commits on the next grid
+  // edge, or unconditionally after [_phaseGuardExpiryBeats] beat intervals
+  // (never-freeze). Deferrals are counted in the blocks map as 'pg'.
+  // A/B TEST 2026-07-18: ON for on-device testing. BEFORE STORE SHIP either
+  // revert to false OR set se_phase_guard_enabled=0.0 in the remote config.
+  bool _phaseGuardEnabled = true;
+  double _phaseGuardProx = 0.25;
+  double _phaseGuardExpiryBeats = 1.5;
+  bool _pgPending = false;
+  int _pgPendingSinceMs = 0;
+  bool _pgPendingForced = false;
+  // Companion fix (2026-07-18): the chain's 'ucm' liveness rescue re-anchors
+  // its schedule to the grid (nowMs + msToNextBeat) instead of the wall clock,
+  // so post-rescue fires land back ON the beat. Kill: se_ucm_grid_anchor=0.0.
+  bool _ucmGridAnchor = true;
+
+  // ── ucm→pulse demotion 2026-07-20 (unclear-beat colour churn) ────────────
+  // v1.3.0 telemetry: 87 swaps/min typical at BPM p50 166 with only 51.6 %
+  // good beats — in unclear passages a large share of colour swaps are
+  // grid-forced 'ucm' fires with no live confirmation, read by users as
+  // random churn. When enabled, such a FIRE keeps the brightness pulse
+  // (EVERY-BEAT) but withholds the colour swap; after _ucmMaxHoldFires
+  // forced fires without a colour swap, one forced fire swaps anyway
+  // (never-freeze rescue, well under the 7 s watchdog at sane tempos).
+  // Decision logic is the pure [ucmDemotesToPulse] in unified_beat_chain.dart.
+  // Dark launch: Dart default OFF; enable via se_ucm_pulse_only=1.
+  // A/B expectation: colour swaps/min ↓ in low-clarity windows, 'up' block
+  // tag appears, 'ucm' share of colour swaps ↓, freeze%/wd unchanged.
+  bool _ucmPulseOnly = false;
+  int _ucmMaxHoldFires = 6;
 
   /// Optional hook fired on a brightness-only beat pulse (chain FIRE that did
   /// NOT swap the colour because of the stride). Telemetry only.
@@ -1005,6 +1121,28 @@ class SwapEffect extends VisualizerEffect {
     // Default OFF; only the remote flag (or A/B test build) turns it on.
     final unifiedChain = (cfg['se_unified_chain_enabled'] as num?)?.toDouble();
     if (unifiedChain != null) _unifiedChainEnabled = unifiedChain >= 0.5;
+    // Mid-beat phase guard 2026-07-18. Kill: se_phase_guard_enabled=0.0.
+    final phaseGuard = (cfg['se_phase_guard_enabled'] as num?)?.toDouble();
+    if (phaseGuard != null) _phaseGuardEnabled = phaseGuard >= 0.5;
+    _phaseGuardProx =
+        ((cfg['se_phase_guard_prox'] as num?)?.toDouble() ?? _phaseGuardProx)
+            .clamp(0.05, 0.45);
+    _phaseGuardExpiryBeats =
+        ((cfg['se_phase_guard_expiry'] as num?)?.toDouble() ??
+                _phaseGuardExpiryBeats)
+            .clamp(1.0, 4.0);
+    // ucm grid re-anchor 2026-07-18. Kill: se_ucm_grid_anchor=0.0.
+    final ucmAnchor = (cfg['se_ucm_grid_anchor'] as num?)?.toDouble();
+    if (ucmAnchor != null) _ucmGridAnchor = ucmAnchor >= 0.5;
+    // ucm→pulse demotion 2026-07-20. Enable: se_ucm_pulse_only=1.0 (Dart
+    // default OFF). Max-hold clamped so a bad remote value can neither strobe
+    // (min 2 fires) nor park the palette past the watchdog (max 16 fires).
+    final ucmPulseOnly = (cfg['se_ucm_pulse_only'] as num?)?.toDouble();
+    if (ucmPulseOnly != null) _ucmPulseOnly = ucmPulseOnly >= 0.5;
+    final ucmMaxHold = (cfg['se_ucm_max_hold_fires'] as num?)?.toDouble();
+    if (ucmMaxHold != null) {
+      _ucmMaxHoldFires = ucmMaxHold.clamp(2.0, 16.0).round();
+    }
     // Textural novelty 2026-06-29 — beat-less segment-length swap path. Default
     // OFF; remote flag (or A/B build) turns it on. tx_* tune the detector and
     // rebuild it so a remote config change takes effect without a restart.
@@ -1052,6 +1190,12 @@ class SwapEffect extends VisualizerEffect {
     if (beatlessLowConf != null) {
       _beatlessLowConfEnabled = beatlessLowConf >= 0.5;
     }
+    // Regime hysteresis 2026-07-27 (rgm_* keys, dark-launched OFF).
+    _regimeHysteresis.applyRemoteConfig(cfg);
+    // Degradation-index fire relief 2026-07-27 (gated by dgi_enabled upstream).
+    _dgiFireRelief =
+        ((cfg['dgi_fire_relief'] as num?)?.toDouble() ?? _dgiFireRelief)
+            .clamp(0.0, 0.5);
     // Anticipation + pulse/colour hierarchy 2026-07-02. Same dark-launch
     // pattern: parsed here, Dart defaults ON for test builds, not yet in the
     // Supabase select. se_fire_lead_ms=0 restores fully reactive firing;
@@ -1083,6 +1227,13 @@ class SwapEffect extends VisualizerEffect {
     // itself is per-device (SharedPreferences), only the gate is remote.
     final latCal = (cfg['se_lat_cal_enabled'] as num?)?.toDouble();
     if (latCal != null) _latCalEnabled = latCal >= 0.5;
+    // Group-mode shared fire lead 2026-07-27 (dark-launched, default OFF).
+    final sharedLead = (cfg['gs_shared_lead_enabled'] as num?)?.toDouble();
+    if (sharedLead != null) _sharedLeadEnabled = sharedLead >= 0.5;
+    _sharedLeadMaxDevMs =
+        ((cfg['gs_shared_lead_max_dev_ms'] as num?)?.toDouble() ??
+                _sharedLeadMaxDevMs)
+            .clamp(5.0, 100.0);
     // Sustained-weak grace (2026-07-07): beats of continuous weak evidence
     // before on-grid forcing pauses (trumpet-solo strobing). 0 = legacy.
     final weakGrace = (cfg['se_weak_grace_beats'] as num?)?.toDouble();
@@ -1374,6 +1525,8 @@ class SwapEffect extends VisualizerEffect {
       _predictedBeatsWithoutOnset = 0;
       _lowConfBeatStreak          = 0;
       _beatsSinceSwap             = 0;
+      // Phase guard: a parked swap from the lost grid is meaningless now.
+      _pgPending = false;
     }
     _prevBeatClockState = a.beatClockState;
 
@@ -1393,7 +1546,12 @@ class SwapEffect extends VisualizerEffect {
       final beatMs = 60000.0 / a.bpm;
       final toNext = a.msToNextBeat;
       final offset = toNext <= beatMs / 2 ? toNext : -(beatMs - toNext);
-      _adaptiveLead.addSample(offset);
+      // Freeze the local lead loop while the host drives it — otherwise the
+      // EMA keeps chasing a target the chain is not using, and the moment the
+      // group ends the visual would jump to a lead learned under someone
+      // else's timing. GridPhaseBias still gets every sample: the grid is
+      // local physics, only the LEAD is delegated.
+      if (!sharedLeadActive) _adaptiveLead.addSample(offset);
       onGridOffset?.call(offset);
     }
     _prevGatedOnset = a.gatedOnset;
@@ -1482,9 +1640,17 @@ class SwapEffect extends VisualizerEffect {
       // BeatClock past searching AND bpm confidence above its RESET floor.
       // Below that floor the chain holds with no schedule — routing that
       // regime here closes the "drifting + low conf = nobody fires" hole.
-      final chainCanFire = a.beatClockState != BeatConfidence.searching &&
-          (!_beatlessLowConfEnabled ||
-              (a.bpm > 0 && a.bpmConfidence >= kChainResetBpmConf));
+      // The bpmConf compare is debounced by RegimeHysteresis (no-op passthrough
+      // unless rgm_hyst_enabled). bpm <= 0 feeds conf 0 so "no tempo" counts
+      // as low-confidence evidence rather than freezing the streak.
+      final confSideChain = !_beatlessLowConfEnabled ||
+          _regimeHysteresis.update(
+            bpmConf: a.bpm > 0 ? a.bpmConfidence : 0.0,
+            threshold: kChainResetBpmConf,
+            nowMs: nowMs.toDouble(),
+          );
+      final chainCanFire =
+          a.beatClockState != BeatConfidence.searching && confSideChain;
       final beatless = !chainCanFire && !_evidence.isSilent;
       if (beatless) {
         // Fresh takeover (or re-entry after flapping): measure the hold
@@ -1531,6 +1697,34 @@ class SwapEffect extends VisualizerEffect {
     // ("raje nič kot off-beat"). Evidence + lock-state housekeeping above still
     // runs so flag-off behaviour is byte-identical.
     if (_unifiedChainEnabled) {
+      // Parked phase-guard swap: commit on the first grid edge (or on expiry —
+      // never-freeze). Lock loss drops the stale intent: the textural regime
+      // owns searching and a parked mid-song colour flip from the old grid
+      // would land at a meaningless time.
+      if (_pgPending) {
+        if (a.beatClockState == BeatConfidence.searching) {
+          _pgPending = false;
+        } else {
+          final beatMs = a.bpm > 0 ? 60000.0 / a.bpm : 500.0;
+          final due = phaseGuardCommitDue(
+            isBeat: a.isBeat,
+            phase: _beatAlignmentPhase(a),
+            prox: _phaseGuardProx,
+            nowMs: nowMs.toDouble(),
+            pendingSinceMs: _pgPendingSinceMs.toDouble(),
+            beatMs: beatMs,
+            expiryBeats: _phaseGuardExpiryBeats,
+          );
+          final absOk = nowMs - _lastColorSwapMs >= _absoluteMinSwapGapMs;
+          if (due && absOk) {
+            _pgPending = false;
+            _commitUnifiedSwap(nowMs, a, forced: _pgPendingForced);
+            _unifiedChain.notePriorFire(nowMs.toDouble());
+            _wasSilent = _evidence.isSilent;
+            return;
+          }
+        }
+      }
       final r = _unifiedChain.step(
         nowMs: nowMs.toDouble(),
         bpm: a.bpm,
@@ -1541,12 +1735,20 @@ class SwapEffect extends VisualizerEffect {
         gridTrust: a.gridTrust,
         isSilent: _evidence.isSilent,
         absoluteMinGapMs: _absoluteMinSwapGapMs.toDouble(),
-        fireLeadMs: (_leadAutoEnabled
-                ? _adaptiveLead.effectiveLead(_fireLeadMs)
-                : _fireLeadMs) +
-            (_latCalEnabled ? _calLatencyLeadMs : 0.0),
+        // Group coherence: adopt the host's lead within ±maxDev of our own
+        // (no-op returning the local lead whenever no host lead is installed).
+        fireLeadMs: _sharedLeadEnabled
+            ? sharedFireLead(
+                localLeadMs: effectiveFireLeadMs,
+                hostLeadMs: _hostFireLeadMs,
+                maxDeviationMs: _sharedLeadMaxDevMs,
+              )
+            : effectiveFireLeadMs,
         weakGraceBeats: _weakGraceBeats,
         liveOnset: a.isBeat,
+        anchorForcedToGrid: _ucmGridAnchor,
+        fireClarity:
+            kChainFireClarity * (1.0 - _dgiFireRelief * a.degradationIndex),
       );
       _wasSilent = _evidence.isSilent;
       if (r.decision == BeatChainDecision.fire) {
@@ -1572,7 +1774,38 @@ class SwapEffect extends VisualizerEffect {
               minGapFrac: _colorMinGapFrac,
             );
         if (strideOk && gapOk) {
-          _commitUnifiedSwap(nowMs, a, forced: r.forced);
+          // ucm→pulse demotion (se_ucm_pulse_only, dark launch OFF): a FIRE
+          // that is only grid-forced (weak live evidence, would log 'ucm')
+          // pulses the brightness but holds the colour — "raje nič kot
+          // off-beat" for the palette. The rescue bound below guarantees a
+          // colour swap after _ucmMaxHoldFires forced fires, so quiet-but-real
+          // music can never freeze the palette (watchdog stays the 7 s floor).
+          if (ucmDemotesToPulse(
+            enabled: _ucmPulseOnly,
+            forced: r.forced,
+            firesSinceColorSwap: _beatsSinceColorSwap,
+            maxHoldFires: _ucmMaxHoldFires,
+          )) {
+            _logBlock('up');
+            _commitUnifiedPulse(nowMs, a);
+          } else
+          // Mid-beat phase guard: a FIRE whose grid phase sits mid-beat keeps
+          // the brightness pulse but parks the colour swap for the next edge.
+          if (phaseGuardDefers(
+            enabled: _phaseGuardEnabled,
+            locked: a.beatClockState == BeatConfidence.locked,
+            isBeat: a.isBeat,
+            phase: _beatAlignmentPhase(a),
+            prox: _phaseGuardProx,
+          )) {
+            _pgPending = true;
+            _pgPendingSinceMs = nowMs;
+            _pgPendingForced = r.forced;
+            _logBlock('pg');
+            _commitUnifiedPulse(nowMs, a);
+          } else {
+            _commitUnifiedSwap(nowMs, a, forced: r.forced);
+          }
         } else {
           _commitUnifiedPulse(nowMs, a);
         }
@@ -2697,6 +2930,7 @@ class SwapEffect extends VisualizerEffect {
     _beatsSinceColorSwap = 0;
     _prevGatedOnset = 0.0;
     _adaptiveLead.reset();
+    _hostFireLeadMs = null;
     _lastEnergyPulseMs = 0;
     _prevBeatlessOnset = 0.0;
     _dynamicMinGap = 350;
@@ -2704,6 +2938,9 @@ class SwapEffect extends VisualizerEffect {
     _bpmConfidence = 0.0;
     _frozenMs = 0;
     _lastKickSwapMs = 0;
+    _pgPending = false;
+    _pgPendingSinceMs = 0;
+    _pgPendingForced = false;
     _prevFlywheelPhase = 0.0;
     // Seed EMA at a neutral baseline so the relative-spike gate does not fire
     // on every early transient while the 2-second τ EMA settles from zero.
@@ -2720,6 +2957,7 @@ class SwapEffect extends VisualizerEffect {
     _signalMemory.reset();
     _cadence.reset();
     _evidence.reset();
+    _regimeHysteresis.reset();
     _mainBeatGate.reset();
     _twinDetector.reset();
     _driftMonitor.reset();
@@ -3287,6 +3525,21 @@ class FlashEffect extends VisualizerEffect {
   // Hard floor between state changes. 700 ms ≈ max 1.4 Hz toggling, which
   // stretches the cadence at fast tempos so it never strobes.
   int _minToggleGapMs = 700;
+  // ── Trusted-beat gate (2026-07-18) ────────────────────────────────────────
+  // "Vtripa preveč": beatTrigger's low/medium tiers pass heuristic pulses and
+  // synthetic fallback pulses that are NOT grid beats. Each one advanced
+  // _beatCount, so noisy audio pumped the stride and the state toggled at the
+  // raw _minToggleGapMs floor — reading as erratic flicker instead of a
+  // concert light locked to the music. With the gate ON, only grid-trusted
+  // beats (clock past searching AND bpm confidence >= _trustConfMin) drive
+  // the on/off cadence; untrusted triggers fall back to a slow keep-alive
+  // toggle (>= _untrustedGapMs apart) so the effect still breathes through
+  // beat-less passages (never-freeze). A/B TEST 2026-07-18: ON for on-device
+  // testing. BEFORE STORE SHIP either revert to false OR set
+  // fe_trust_gate=0.0 in the remote dsp config.
+  bool _trustGateEnabled = true;
+  double _trustConfMin = 0.28;
+  int _untrustedGapMs = 1500;
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -3294,6 +3547,14 @@ class FlashEffect extends VisualizerEffect {
     if (everyN != null) _toggleEveryNBeats = everyN.clamp(1, 8);
     final gapMs = (cfg['fe_min_toggle_gap_ms'] as num?)?.toInt();
     if (gapMs != null) _minToggleGapMs = gapMs.clamp(334, 5000);
+    // Trusted-beat gate 2026-07-18. Kill: fe_trust_gate=0.0.
+    final trustGate = (cfg['fe_trust_gate'] as num?)?.toDouble();
+    if (trustGate != null) _trustGateEnabled = trustGate >= 0.5;
+    _trustConfMin =
+        ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
+            .clamp(0.0, 0.9);
+    final untrustedGap = (cfg['fe_untrusted_gap_ms'] as num?)?.toInt();
+    if (untrustedGap != null) _untrustedGapMs = untrustedGap.clamp(700, 10000);
   }
 
   @override
@@ -3323,6 +3584,24 @@ class FlashEffect extends VisualizerEffect {
     _energy += (a.normalizedEnv * 0.6 + a.normalizedRms * 0.4 - _energy) * 0.15;
 
     if (beatTrigger(a)) {
+      // Trusted-beat gate: only grid-trusted beats drive the concert cadence.
+      // Untrusted triggers (heuristic pulses, fallback pulses, searching
+      // clock) take the slow keep-alive path instead of pumping the stride.
+      final trusted = !_trustGateEnabled ||
+          (!a.isFallbackPulse &&
+              a.beatClockState != BeatConfidence.searching &&
+              a.bpmConfidence >= _trustConfMin);
+      if (!trusted) {
+        if (nowMs - _lastToggleMs >= _untrustedGapMs) {
+          _screenOn = !_screenOn;
+          _dropFlash = false;
+          _lastToggleMs = nowMs;
+          _togglePending = false;
+          BetaTelemetryService.onColorSwap();
+        }
+        active = _screenOn;
+        return;
+      }
       _beatCount++;
       // Downbeat anchoring: when the screen is dark and the bar's strong beat
       // lands, turn ON now (gap permitting) even off-stride — over time the

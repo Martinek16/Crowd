@@ -97,6 +97,53 @@ class VenueCalibrator {
   static const double _musicStartRmsThresh = 0.05;
   static const int _musicCheckFrames = 10; // check first 10 frames (~333ms)
 
+  // ── Mid-session re-calibration from a true quiet window (vcal_recal_*) ────
+  // Field reality: the app is usually started while music already plays, so
+  // the startup scan captures music RMS → _calibrationReliable=false and the
+  // analyzer runs the whole session on the 0.015 fallback + live minimum.
+  // When a genuine quiet window (band break, DJ pause) of at least
+  // [_recalMinSilenceMs] appears, re-sample the ambient floor from it and
+  // step [_recalFloor] toward the measured value — at most
+  // [_recalMaxStep] per completed window, so the gate can never lurch.
+  //
+  // Deliberately does NOT touch [_settings] or [_calibrationReliable]: the
+  // pre-existing 60 s drift re-calibration stays inert exactly as today, and
+  // the analyzer reads [recalNoiseFloor] only on its unreliable-fallback
+  // path. Flag off ⇒ [recalNoiseFloor] stays null ⇒ bit-exact legacy.
+  //
+  // A window qualifies below an absolute 0.02 rms — the same order as the
+  // SilenceDetector overlay threshold and the defaults floor. Venues whose
+  // ambient (crowd) stays above it simply never re-calibrate: conservative.
+  bool _recalEnabled = false;          // vcal_recal_enabled
+  double _recalMinSilenceMs = 2000.0;  // vcal_recal_min_silence_ms
+  double _recalMaxStep = 0.005;        // vcal_recal_max_step (rms units)
+  static const double _recalQuietRms = 0.02;
+  static const double _recalSeedFloor = 0.015; // the fallback the session ran on
+  static const int _recalRingSize = 128;
+  static const int _recalMinSamples = 20;
+  final Float64List _recalRing = Float64List(_recalRingSize);
+  int _recalCount = 0;
+  double _quietSinceMs = -1.0;
+  double? _recalFloor;
+
+  /// Noise floor re-sampled from a mid-session quiet window. Null until the
+  /// first window completes (or while vcal_recal_enabled is off). Consumed by
+  /// AudioAnalyzer only when the startup calibration was unreliable.
+  double? get recalNoiseFloor => _recalFloor;
+
+  /// Apply vcal_* remote config keys (clamped).
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final en = (cfg['vcal_recal_enabled'] as num?)?.toDouble();
+    if (en != null) _recalEnabled = en >= 0.5;
+    _recalMinSilenceMs =
+        ((cfg['vcal_recal_min_silence_ms'] as num?)?.toDouble() ??
+                _recalMinSilenceMs)
+            .clamp(500.0, 10000.0);
+    _recalMaxStep =
+        ((cfg['vcal_recal_max_step'] as num?)?.toDouble() ?? _recalMaxStep)
+            .clamp(0.0005, 0.02);
+  }
+
   // ── Public API ─────────────────────────────────────────────────────────────
 
   /// Calibration progress from 0.0 (just started) to 1.0 (complete).
@@ -126,7 +173,13 @@ class VenueCalibrator {
   /// initial calibration just completed, or a periodic re-calibration
   /// detected significant ambient drift and updated [settings].
   /// The caller should re-apply [settings] to downstream components.
-  bool process(double rms) {
+  ///
+  /// [nowMs] (frame timestamp) enables the mid-session quiet-window
+  /// re-calibration; when omitted that path is inert (legacy callers).
+  bool process(double rms, {double? nowMs}) {
+    if (_recalEnabled && _calibrated && !_calibrationReliable && nowMs != null) {
+      _recalStep(rms, nowMs);
+    }
     if (!_calibrated) {
       // ── Initial calibration phase ──────────────────────────────────────
       _frameCount++;
@@ -165,6 +218,47 @@ class VenueCalibrator {
       return _tryRecalibrate();
     }
     return false;
+  }
+
+  /// One quiet-window re-calibration step. Tracks a continuous sub-0.02-rms
+  /// stretch; once it lasts [_recalMinSilenceMs] with enough samples, steps
+  /// [_recalFloor] toward p80·1.25 of the window (max [_recalMaxStep] per
+  /// window), then re-arms so a longer break keeps converging.
+  void _recalStep(double rms, double nowMs) {
+    if (rms >= _recalQuietRms) {
+      _quietSinceMs = -1.0;
+      _recalCount = 0;
+      return;
+    }
+    if (_quietSinceMs < 0) _quietSinceMs = nowMs;
+    if (_recalCount < _recalRingSize) {
+      _recalRing[_recalCount++] = rms;
+    }
+    if (nowMs - _quietSinceMs < _recalMinSilenceMs ||
+        _recalCount < _recalMinSamples) {
+      return;
+    }
+    // In-place insertion sort of the filled portion — the ring is discarded
+    // right after, and this runs at most once per completed window.
+    for (var i = 1; i < _recalCount; i++) {
+      final key = _recalRing[i];
+      var j = i - 1;
+      while (j >= 0 && _recalRing[j] > key) {
+        _recalRing[j + 1] = _recalRing[j];
+        j--;
+      }
+      _recalRing[j + 1] = key;
+    }
+    final p80 = _recalRing[((_recalCount * 0.80).toInt()).clamp(0, _recalCount - 1)];
+    final target = (p80 * 1.25).clamp(0.005, 0.15);
+    // Seed from the fallback the unreliable session has been running on, so
+    // the effective gate floor is continuous when the first window lands.
+    final current = _recalFloor ?? _recalSeedFloor;
+    _recalFloor =
+        current + (target - current).clamp(-_recalMaxStep, _recalMaxStep);
+    // Re-arm within the same break: another full window refines further.
+    _quietSinceMs = nowMs;
+    _recalCount = 0;
   }
 
   /// Compare the rolling ambient window against current calibration.
@@ -287,5 +381,9 @@ class VenueCalibrator {
     _calibrationReliable = true;
     _venueProfile = VenueProfile.moderate;
     _settings = CalibrationSettings.defaults;
+    _recalRing.fillRange(0, _recalRingSize, 0.0);
+    _recalCount = 0;
+    _quietSinceMs = -1.0;
+    _recalFloor = null;
   }
 }

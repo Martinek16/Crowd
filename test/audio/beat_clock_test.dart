@@ -233,4 +233,146 @@ void main() {
           reason: 'reset must re-arm the music-anchored freeze');
     });
   });
+
+  // ── Saturation countermeasure (phaseCorrGainMult) ────────────────────────
+  group('phaseCorrGainMult', () {
+    test('mult 1.0 is bit-identical to omitting the parameter', () {
+      final a = BeatClock();
+      final b = BeatClock();
+      var now = 0;
+      for (var i = 0; i < 300; i++) {
+        // Exercise every correction path: hints, strong onsets, IOI blend.
+        final hint = (i % 17) / 17.0;
+        final onset = i % 3 == 0 ? 0.8 : 0.2;
+        a.update(
+          dtMs: 33,
+          onsetStrength: onset,
+          nativePhaseHint: hint,
+          nativeIsBeat: i % 15 == 0,
+          ioiBpm: 124,
+          ioisConf: 0.6,
+          nowMs: now,
+        );
+        b.update(
+          dtMs: 33,
+          onsetStrength: onset,
+          nativePhaseHint: hint,
+          nativeIsBeat: i % 15 == 0,
+          ioiBpm: 124,
+          ioisConf: 0.6,
+          nowMs: now,
+          phaseCorrGainMult: 1.0,
+        );
+        now += 33;
+        expect(b.phase, a.phase, reason: 'frame $i diverged');
+        expect(b.bpm, a.bpm, reason: 'frame $i BPM diverged');
+      }
+    });
+
+    test('native steer displacement scales with the multiplier', () {
+      // Fresh clock: bpm 120 (period 500 ms), phase 0. One frame, dt 50 ms →
+      // flywheel phase 0.1. Steering toward hint 0.5: err 0.4, searching
+      // steer 0.30 → +0.12·mult. Onset 0 (< searching thresh) so no other
+      // correction path runs.
+      double phaseAfter(double mult) {
+        final c = BeatClock();
+        c.update(
+          dtMs: 50,
+          onsetStrength: 0.0,
+          nativePhaseHint: 0.5,
+          ioiBpm: 0,
+          ioisConf: 0.0,
+          nowMs: 0,
+          phaseCorrGainMult: mult,
+        );
+        return c.phase;
+      }
+
+      expect(phaseAfter(1.0), closeTo(0.22, 1e-9));
+      expect(phaseAfter(0.5), closeTo(0.16, 1e-9));
+      expect(phaseAfter(0.2), closeTo(0.124, 1e-9));
+    });
+
+    test('onset phase-correction displacement scales with the multiplier', () {
+      // Fresh clock, no hint. Flywheel phase 0.1 after one 50 ms frame;
+      // onset 0.8 > searching thresh 0.35 → phaseError −0.1, corr 0.50 →
+      // −0.05·mult.
+      double phaseAfter(double mult) {
+        final c = BeatClock();
+        c.update(
+          dtMs: 50,
+          onsetStrength: 0.8,
+          ioiBpm: 0,
+          ioisConf: 0.0,
+          nowMs: 0,
+          phaseCorrGainMult: mult,
+        );
+        return c.phase;
+      }
+
+      expect(phaseAfter(1.0), closeTo(0.05, 1e-9));
+      expect(phaseAfter(0.5), closeTo(0.075, 1e-9));
+    });
+
+    test('low mult keeps the grid coasting against flattened-peak garbage',
+        () {
+      // Adversarial saturation sim: after a clean lock, the limiter squashes
+      // the signal — native hints wander off-grid and every frame carries a
+      // loud (flattened) onset. The grid with mult 0.2 must stay closer to
+      // the pure flywheel trajectory than the grid chasing at full gain.
+      BeatClock locked() {
+        final c = BeatClock();
+        var now = 0;
+        for (var i = 0; i < 120; i++) {
+          // Clean 120 BPM: hint follows a 500 ms grid, kick every 500 ms.
+          final phase = (now % 500) / 500.0;
+          c.update(
+            dtMs: 25,
+            onsetStrength: phase < 0.06 ? 0.9 : 0.1,
+            nativePhaseHint: phase,
+            nativeIsBeat: now % 500 < 25,
+            ioiBpm: 120,
+            ioisConf: 0.8,
+            nowMs: now,
+          );
+          now += 25;
+        }
+        return c;
+      }
+
+      double driftAfterGarbage(double mult) {
+        final c = locked();
+        final reference = locked(); // same state, then coasts with no input
+        var now = 3000;
+        var accumulated = 0.0;
+        for (var i = 0; i < 200; i++) {
+          // Wandering hints + constant loud flattened onsets.
+          c.update(
+            dtMs: 25,
+            onsetStrength: 0.85,
+            nativePhaseHint: ((i * 37) % 100) / 100.0,
+            ioiBpm: 0,
+            ioisConf: 0.0,
+            nowMs: now,
+            phaseCorrGainMult: mult,
+          );
+          reference.update(
+            dtMs: 25,
+            onsetStrength: 0.0,
+            ioiBpm: 0,
+            ioisConf: 0.0,
+            nowMs: now,
+          );
+          now += 25;
+          var d = (c.phase - reference.phase).abs();
+          if (d > 0.5) d = 1.0 - d; // circular distance
+          accumulated += d;
+        }
+        return accumulated;
+      }
+
+      expect(driftAfterGarbage(0.2), lessThan(driftAfterGarbage(1.0)),
+          reason: 'reduced gain must track the flywheel, not the limiter');
+    });
+  });
 }

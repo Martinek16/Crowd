@@ -18,6 +18,7 @@ import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../audio/clock_sync.dart';
+import '../../audio/grid_offset_probe.dart';
 import '../../audio/time_sync.dart';
 import '../../audio/swap_quality_monitor.dart';
 import '../../audio/latency_calibration.dart';
@@ -263,6 +264,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Fed at each SwapEffect commit; its aggregate blob is emitted at session end.
   final SwapQualityMonitor _swapQuality = SwapQualityMonitor();
 
+  // Effect-independent grid-offset probe (dark launch `ugoff_enabled`). Emits
+  // the same offset measurement as SwapEffect's goff but for ALL effects, so
+  // timing quality is visible for flow/pulse/flash too. Purely additive.
+  final GridOffsetProbe _gridOffsetProbe = GridOffsetProbe();
+
   /// Effective host-clock source: two-way when ready, one-way otherwise.
   bool get _hostClockReady => _timeSync.ready || _clockSync.ready;
   double _hostClockTime(num localMs) =>
@@ -448,7 +454,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // 77 bytes through v0x04 + 20-byte grid descriptor tail (v0x05). The version
   // byte stays 0x04: the grid is a length-guarded tail, so pre-grid clients
   // read 77 and ignore it (same compatibility trick as v0x03/v0x04).
-  static const _syncPayloadSize = 97;
+  // v0x06 (2026-07-27) extends the grid tail by 2 bytes with the host's
+  // effective fire lead (gs_shared_lead). Same length-guarded trick again:
+  // pre-v0x06 clients read the 20-byte descriptor and ignore the extra pair.
+  static const _syncPayloadSize = 99;
   final _syncPayloadBuf = Uint8List(_syncPayloadSize);
   final _syncPayloadFloat = Float32List(4); // [BPM, BeatPhase, Conf, Energy]
   final _syncPayloadExtFloat = Float32List(2); // [msToNextBeat, flywheelPhase]
@@ -843,6 +852,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         }
         // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
         _swapQuality.applyRemoteConfig(cfg);
+        // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
+        _gridOffsetProbe.applyRemoteConfig(cfg);
         // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
         // amplitude (0.03–0.10). Absent columns keep the Dart defaults so the
         // feature can be disabled or tuned fleet-wide without an app release.
@@ -893,6 +904,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _analyticsStylesUsed.add(_analyticsLastStyle!.name);
     final sessionColors = resolveColors(_appState.settings);
     _lastLoggedPalette = _appState.settings.palette.name;
+    _gridOffsetProbe.reset();
     _sessionEventLogger.start(
       effect:  _appState.settings.style.name,
       palette: _lastLoggedPalette,
@@ -2089,6 +2101,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       osfGateEff: _audioController.lastAdaptiveOsfThresh,
     );
 
+    // Universal grid-offset (all effects). Same measurement as SwapEffect's
+    // goff, sampled here so flow/pulse/flash also report timing. Dark-launched
+    // (ugoff_enabled) — returns null when off. Does not touch bc_bias.
+    final ugoff = _gridOffsetProbe.step(
+      gatedOnset:   analyzed.gatedOnset,
+      notSearching: analyzed.beatClockState != BeatConfidence.searching,
+      bpm:          analyzed.bpm,
+      msToNextBeat: analyzed.msToNextBeat,
+    );
+    if (ugoff != null) _sessionEventLogger.logUniversalGridOffset(ugoff);
+
     // Saturation detection — log when mic gain is pinned at floor for ≥3s.
     final nowSaturating = _audioController.analyzer.isSaturating;
     if (nowSaturating != _isSaturating) {
@@ -2819,12 +2842,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // bpm/stride/anchor are steered every frame in _steerHostGrid; here we just
     // serialise the current descriptor. Boundary telemetry is logged from
     // _handleHostGridTick (the same scheduler the host display flips off).
+    // v0x06 tail: the host's own effective fire lead, so the group fires on
+    // one anticipation instead of each phone's independently-converged loop.
+    // Only a SwapEffect host has a lead to share; anything else publishes the
+    // sentinel and clients keep adapting locally.
     GridDescriptor(
       hostTimeMs: nowMs,
       anchorHostMs: _hostGridAnchorMs != 0 ? _hostGridAnchorMs : nowMs,
       swapStride: _hostGridSwapStride,
       paletteSeed: 0,
       epoch: _hostGridEpoch,
+      hostLeadMs: eff is SwapEffect
+          ? eff.effectiveFireLeadMs.round()
+          : GridDescriptor.kLeadUnavailable,
     ).writeInto(_syncPayloadBuf, 77);
 
     return _syncPayloadBuf;
@@ -2901,8 +2931,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         final gridIdx = brightnessIdx + 1;
         if (bpm > 0 &&
             payload.length >= gridIdx + GridDescriptor.byteLength) {
-          final grid = GridDescriptor.fromBytes(Uint8List.sublistView(
-              payload, gridIdx, gridIdx + GridDescriptor.byteLength));
+          // Take the v0x06 lead tail when the host sent it; a pre-v0x06 host
+          // simply yields a 20-byte view and hostLeadMs == null.
+          final gridEnd = payload.length >= gridIdx + GridDescriptor.byteLengthV2
+              ? gridIdx + GridDescriptor.byteLengthV2
+              : gridIdx + GridDescriptor.byteLength;
+          final grid = GridDescriptor.fromBytes(
+              Uint8List.sublistView(payload, gridIdx, gridEnd));
           if (grid != null) {
             final localRecvMs = DateTime.now().millisecondsSinceEpoch;
             // One-way clock sync: every syncTick already carries the host's send
@@ -2917,6 +2952,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               paletteSeed: grid.paletteSeed,
             );
             _lastGridUpdateMs = localRecvMs;
+            // Group fire-lead coherence (gs_shared_lead_enabled): hand the
+            // host's lead to our SwapEffect, which adopts it within ±maxDev of
+            // its own and freezes its local loop. Null (old host / non-Swap
+            // host effect) restores fully local adaptation.
+            final eff = _currentEffect;
+            if (eff is SwapEffect) {
+              eff.hostFireLeadMs = grid.hostLeadMs?.toDouble();
+            }
             // Recover the ABSOLUTE A/B phase bit every packet. byte-75 is the
             // host's colour at its SEND instant (grid.hostTimeMs, host time), so
             // index it by the host's OWN send index — both in host time, so the
@@ -3524,8 +3567,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                 ),
               // Legacy live mic-RMS meter — top-centre, shown alongside the tap
               // dots. Only for a listening device (solo/host) and only while the
-              // quality icon is OFF. 3 green = strong, 1 orange = weak, empty =
-              // below noise floor. No text — minimalist coaching only.
+              // quality icon is OFF. 3 green = strong, 2 amber = usable, 1 red =
+              // marginal, empty = no signal. No text — minimalist coaching only.
               if (!_qIconEnabled &&
                   _tapVisualCount > 0 &&
                   widget.role != VisualizerRole.client &&
@@ -4012,8 +4055,8 @@ class _ClientSignalBadge extends StatelessWidget {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Mic signal meter — mic icon + 3 bars driven by the smoothed local-mic RMS.
-// 3 green = strong, 1 orange = weak, empty = below the noise floor.
-// Coaching only: tells the user to move closer / turn the music up.
+// 3 green = strong, 2 amber = usable, 1 red = marginal, empty = no usable mic
+// signal. Coaching only: tells the user to move closer / turn the music up.
 // ─────────────────────────────────────────────────────────────────────────────
 class _SignalMeter extends StatelessWidget {
   // Legacy mode: live smoothed mic RMS. Quality mode: a frozen 3-tier snapshot.
@@ -4023,9 +4066,15 @@ class _SignalMeter extends StatelessWidget {
 
   const _SignalMeter({this.rmsEma, this.tier});
 
-  // Thresholds on the smoothed RMS. Floor mirrors the noise gate (0.020).
-  static const double _floor = 0.020;
-  static const double _strong = 0.05;
+  // Thresholds on the smoothed RMS, calibrated to the measured point where the
+  // swap engine actually starves (54 302 telemetry windows, 2026-07-26):
+  // rms 0.0090 → 35 % dead windows, 0.0127 → ~15 %, 0.0178 → 4 %, and above
+  // that swap density is flat. The old 0.020/0.05 pair mirrored a noise gate
+  // that no longer exists (native silence gate is 0.002 in 1.3.1), so 11.6 %
+  // of all windows drew zero bars while the beat clock was locked 86.5 %.
+  static const double _floor = 0.009;
+  static const double _mid = 0.0127;
+  static const double _strong = 0.018;
 
   @override
   Widget build(BuildContext context) {
@@ -4049,10 +4098,16 @@ class _SignalMeter extends StatelessWidget {
       final rms = rmsEma ?? 0.0;
       level = rms >= _strong
           ? 3
-          : rms >= _floor
-              ? 1
-              : 0;
-      barColor = level == 3 ? AppColors.success : AppColors.warning;
+          : rms >= _mid
+              ? 2
+              : rms >= _floor
+                  ? 1
+                  : 0;
+      barColor = switch (level) {
+        3 => AppColors.success,
+        2 => AppColors.warning,
+        _ => AppColors.error,
+      };
     }
     // Mic tints with the signal: brand teal when live, muted when too quiet.
     final Color micColor = level == 0

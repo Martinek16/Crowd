@@ -913,6 +913,7 @@ abstract final class SupabaseService {
       'osf_max':     [for (final s in snapshots) s['osf_max'] ?? 0.0],
       'silent_pct':  [for (final s in snapshots) s['silent_pct'] ?? 0.0],
       'rms_db':      [for (final s in snapshots) s['rms_db'] ?? -60.0],
+      'clarity':     [for (final s in snapshots) s['clarity'] ?? 0.0],
       'bpm_vel_avg': [for (final s in snapshots) s['bpm_vel_avg'] ?? 0.0],
       'bpm_vel_max': [for (final s in snapshots) s['bpm_vel_max'] ?? 0.0],
       'freeze_pct':  [for (final s in snapshots) s['freeze_pct'] ?? 0.0],
@@ -963,6 +964,15 @@ abstract final class SupabaseService {
       'presence_avg':   [for (final s in snapshots) (s['presence_avg'] as num?)?.toDouble() ?? 0.0],
       'bass_ratio_avg': [for (final s in snapshots) (s['bass_ratio_avg'] as num?)?.toDouble() ?? 0.0],
       'force_swaps':    [for (final s in snapshots) (s['force_swaps'] as num?)?.toInt() ?? 0],
+      // Phase 0: SNR-gate observability (real[]). Lets the webapp plot gate
+      // snr/mask/noise-floor/knee-margin and open-rate against rms_db to size
+      // the quiet-music gate fix. Kept out of the fallback levels so older
+      // schemas without the columns still upsert.
+      'gate_snr_avg':         [for (final s in snapshots) (s['gate_snr_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_mask_avg':        [for (final s in snapshots) (s['gate_mask_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_nf_avg':          [for (final s in snapshots) (s['gate_nf_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_knee_margin_avg': [for (final s in snapshots) (s['gate_knee_margin_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_pass_pct':        [for (final s in snapshots) (s['gate_pass_pct'] as num?)?.toDouble() ?? 0.0],
       'role': ?role,
       if (totalPackets > 0) 'packet_loss': packetLossCount,
       if (totalPackets > 0) 'total_packets': totalPackets,
@@ -1003,6 +1013,7 @@ abstract final class SupabaseService {
           'osf_max':     [for (final s in snapshots) s['osf_max'] ?? 0.0],
           'silent_pct':  [for (final s in snapshots) s['silent_pct'] ?? 0.0],
           'rms_db':      [for (final s in snapshots) s['rms_db'] ?? -60.0],
+      'clarity':     [for (final s in snapshots) s['clarity'] ?? 0.0],
           'bpm_vel_avg': [for (final s in snapshots) s['bpm_vel_avg'] ?? 0.0],
           'bpm_vel_max': [for (final s in snapshots) s['bpm_vel_max'] ?? 0.0],
           'freeze_pct':  [for (final s in snapshots) s['freeze_pct'] ?? 0.0],

@@ -678,12 +678,38 @@ abstract final class DspParams {
           'threshold (2026-07-12). iOS activates the adaptive path only when '
           'BOTH native_adaptive_osf_enabled and this are >= 0.5; Android '
           'ignores this key. 0 = iOS keeps the fixed osfBeatThresh.');
+  static final nativeAdaptiveOsfFloor = DspParam('native_adaptive_osf_floor',
+      defaultValue: 0.35, min: 0.20, max: 0.50,
+      description: 'Lower clamp of the adaptive OSF threshold '
+          '(p50+k*(p90-p50), clamped to [floor, osfBeatThresh]). The floor only '
+          'binds when the OSF distribution is compressed and low — i.e. at '
+          'distance/low SNR — so lowering it lets weak distant kicks fire and '
+          'produces more effect swaps far from the source. Close-mic is '
+          'unaffected: there the threshold is p90-driven and never reaches the '
+          'floor. False beats in true silence stay bounded by the silence gate '
+          '(adaptive ring only fills on non-silent frames). Default 0.35.');
   static final nativeAltBassRatio = DspParam('native_alt_bass_ratio',
       defaultValue: 1.0, min: 0.2, max: 1.0,
       description: 'Octave demotion additionally requires bass alternation: '
           'weak-parity bass < ratio x strong-parity bass. 1.0 = guard off '
           '(default since 2026-07-06: sustained basslines defeat the level-'
           'based guard and pin the grid at 2x tempo).');
+  static final nativeStaleEnabled = DspParam('native_stale_enabled',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Dark-launch gate for native tempo staleness (2026-07-27). '
+          'When on: nativeTempoConf decays ~0.98/s while the resonator winner '
+          'has not been re-blended for > 8 s, and a nativeTempoStale bit is '
+          'emitted in the feature map (Dart arbiter uses it instead of its '
+          'local freshness heuristic). Fixes the limbo class — sessions '
+          '0c7c3266/11f52ea2/2b2e5d2f: raw conf ~0.13 below the re-blend '
+          'gate, wrong tempo never revalidated. 0 = legacy behaviour.');
+  static final nativeReblendConf = DspParam('native_reblend_conf',
+      defaultValue: 0.30, min: 0.05, max: 0.60,
+      description: 'Resonator confidence gate above which the winner is '
+          're-blended into nativeTempoBpm (revalidation). Default stays at '
+          'the historical 0.3; lower via remote config to let low-conf '
+          'sources revalidate (68% of bpm jumps are 3:2/4:3 aliases at raw '
+          'conf ~0.13, permanently below the 0.3 gate).');
   static final nativeBandNormEnabled = DspParam('native_band_norm_enabled',
       defaultValue: 1, min: 0, max: 1,
       description: 'Per-band running-max normalization in computeBands + ring-'
@@ -753,7 +779,9 @@ abstract final class DspParams {
     nativeAltBeats, nativeOctaveStickyFrames,
     nativeTsCompEnabled, nativeWhiteningEnabled, nativeSuperfluxEnabled,
     nativeAdaptiveOsfEnabled, nativeAdaptiveOsfK, nativeAdaptiveOsfIos,
+    nativeAdaptiveOsfFloor,
     nativeAltBassRatio, nativeBandNormEnabled,
+    nativeStaleEnabled, nativeReblendConf,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.
@@ -818,8 +846,11 @@ abstract final class DspParams {
     'native_adaptive_osf_enabled',
     'native_adaptive_osf_k',
     'native_adaptive_osf_ios',
+    'native_adaptive_osf_floor',
     'native_alt_bass_ratio',
     'native_band_norm_enabled',
+    'native_stale_enabled',
+    'native_reblend_conf',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

@@ -15,6 +15,31 @@
 ///   (negative lead = fire after the grid beat, for grids that anchor early).
 library;
 
+/// Group-mode shared fire lead (gs_shared_lead_enabled, dark-launched
+/// 2026-07-27).
+///
+/// Every phone runs its own AdaptiveFireLead closed loop, so in a group the
+/// members converge on *different* leads (−80..+120 ms range observed across
+/// devices) and fire at visibly different instants even though SP2 already
+/// gives them one shared beat grid. The host's lead is the group's reference:
+/// clients adopt it, but only within [maxDeviationMs] of their own measured
+/// lead so a device with genuinely different mic→pixel latency is not dragged
+/// off its own physical reality.
+///
+/// Returns [localLeadMs] unchanged when there is no host lead (solo mode, old
+/// host build, non-Swap host effect) — that is the bit-exact legacy path.
+/// Pure.
+double sharedFireLead({
+  required double localLeadMs,
+  required double? hostLeadMs,
+  double maxDeviationMs = 30.0,
+}) {
+  if (hostLeadMs == null || !hostLeadMs.isFinite) return localLeadMs;
+  final lo = localLeadMs - maxDeviationMs;
+  final hi = localLeadMs + maxDeviationMs;
+  return hostLeadMs.clamp(lo, hi);
+}
+
 class AdaptiveFireLead {
   AdaptiveFireLead({
     this.targetTotalEarlyMs = 85.0,

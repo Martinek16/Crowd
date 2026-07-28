@@ -111,6 +111,18 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var pendingBeatCount = 0
     private var nativeOsf: Float = 0
 
+    // ── Tempo staleness (native_stale_*, dark-launched 2026-07-27) ───────────
+    // Android parity — see AudioReactivePlugin.kt. When enabled, the reported
+    // confidence decays ~0.98/s while the resonator winner has not been
+    // re-validated (> staleAfterSec without a re-blend), and the staleness
+    // bit is emitted in the feature map. NOTE: `nowMs` in this file is a
+    // TimeInterval in SECONDS despite its name.
+    private var staleEnabled = false            // native_stale_enabled
+    private var reblendConfThresh: Float = 0.30 // native_reblend_conf
+    private var lastReblendMs: TimeInterval = 0
+    private var nativeTempoStale = false
+    private let staleAfterSec: TimeInterval = 8.0
+
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
     // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
     private var osfBeatThresh: Float = 0.70
@@ -134,6 +146,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var adaptiveOsfFrame = 0
     private var adaptiveOsfScratch = [Float](repeating: 0, count: 180)
     private var adaptiveOsfThresh: Float = 0.70
+    // Lower clamp of the adaptive threshold; only binds at distance/low SNR
+    // (compressed+low distribution). Pushed via native_adaptive_osf_floor.
+    private var adaptiveOsfFloor: Float = 0.35
     private var adaptiveOsfActive: Bool { adaptiveOsfEnabled && adaptiveOsfIosEnabled }
 
     // Telemetry
@@ -251,6 +266,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = args["native_adaptive_osf_enabled"] as? Double { adaptiveOsfEnabled = v >= 0.5 }
         if let v = args["native_adaptive_osf_ios"]     as? Double { adaptiveOsfIosEnabled = v >= 0.5 }
         if let v = args["native_adaptive_osf_k"]       as? Double { adaptiveOsfK = Float(v) }
+        if let v = args["native_adaptive_osf_floor"]   as? Double { adaptiveOsfFloor = Float(v) }
+        if let v = args["native_stale_enabled"]        as? Double { staleEnabled = v >= 0.5 }
+        if let v = args["native_reblend_conf"]         as? Double { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
         // Remaining Android keys (native_octave_fix_enabled, native_alt_*,
         // native_ts_comp_enabled, native_whitening_enabled,
         // native_superflux_enabled) have no iOS implementation yet — ignored.
@@ -442,6 +460,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         nativeBeatPhase = 0
         nativeIsBeat = false
         nativeOsf = 0
+        lastReblendMs = 0
+        nativeTempoStale = false
         lastTempoUpdateMs = 0
         for i in 0..<adaptiveOsfRing.count { adaptiveOsfRing[i] = 0 }
         adaptiveOsfHead = 0
@@ -616,7 +636,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                              spectralFlux: spectralFluxValue,
                              tempoBpm: nativeTempoBpm, tempoConf: nativeTempoConf,
                              beatPhase: nativeBeatPhase, isBeatNative: beatToSend,
-                             osfValue: nativeOsf)
+                             osfValue: nativeOsf,
+                             tempoStale: staleEnabled ? nativeTempoStale : nil)
             lastFeatureTime = now
             nativeIsBeat = false
             pendingBeatCount = 0
@@ -840,9 +861,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let detectedBpm: Float = bestIdx >= 0 ? tempoCandidates[bestIdx] : 0
 
         nativeTempoConf = nativeTempoConf * 0.9 + conf * 0.1
-        if conf > 0.3 && detectedBpm > 0 {
+        if conf > reblendConfThresh && detectedBpm > 0 {
             nativeTempoBpm = nativeTempoBpm == 0 ? detectedBpm
                 : nativeTempoBpm * 0.92 + detectedBpm * 0.08
+            lastReblendMs = nowMs  // winner revalidated against live OSF
             if nativeTempoConf > 0.6 { memorizedBpm = nativeTempoBpm }
         } else if nativeTempoConf < 0.25 && memorizedBpm > 0 {
             if osf > 0.35 && osfRingCount > 5 {
@@ -855,6 +877,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                         nativeTempoBpm = memorizedBpm
                         nativeTempoConf = 0.55
                         memorizedOnsetCount = 0
+                        lastReblendMs = nowMs  // memory re-lock = revalidation
                     }
                 } else {
                     memorizedOnsetCount = 0
@@ -862,12 +885,21 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             }
         }
 
+        // Tempo staleness (dark-launched): decay the reported confidence while
+        // the resonator winner has not been revalidated, and publish the bit.
+        let tempoStale = nativeTempoBpm > 0 && lastReblendMs > 0 &&
+            (nowMs - lastReblendMs) > staleAfterSec
+        nativeTempoStale = staleEnabled && tempoStale
+        if nativeTempoStale {
+            nativeTempoConf *= pow(0.98, frameMs / 1000)
+        }
+
         updatePLL(osf: osf, nowMs: nowMs)
         nativeBeatPhase = pllPhase
     }
 
     /// Adaptive direct-onset threshold: p50 + k×(p90−p50) of the recent gated
-    /// OSF distribution, clamped to [0.35, osfBeatThresh] (Android parity).
+    /// OSF distribution, clamped to [adaptiveOsfFloor, osfBeatThresh] (Android parity).
     private func recomputeAdaptiveOsfThresh() {
         let n = adaptiveOsfCount
         guard n > 0 else { return }
@@ -875,7 +907,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         adaptiveOsfScratch[0..<n].sort()
         let p50 = adaptiveOsfScratch[n / 2]
         let p90 = adaptiveOsfScratch[min(n * 9 / 10, n - 1)]
-        adaptiveOsfThresh = min(max(p50 + adaptiveOsfK * (p90 - p50), 0.35), osfBeatThresh)
+        let adaptiveOsfLo = min(adaptiveOsfFloor, osfBeatThresh)
+        adaptiveOsfThresh = min(max(p50 + adaptiveOsfK * (p90 - p50), adaptiveOsfLo), osfBeatThresh)
     }
 
     /// Phase-Locked Loop (PLL) oscillator — continues during breakdowns.
@@ -954,9 +987,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                                   spectralFlux: Float,
                                   tempoBpm: Float = 0, tempoConf: Float = 0,
                                   beatPhase: Float = 0, isBeatNative: Bool = false,
-                                  osfValue: Float = 0) {
+                                  osfValue: Float = 0,
+                                  tempoStale: Bool? = nil) {
         let t = Int(now * 1000)
-        let event: [String: Any] = [
+        var event: [String: Any] = [
             "type": "features",
             "t": t,
             "env": Double(min(env, 1.0)),
@@ -973,6 +1007,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             "nativeOsf": Double(osfValue),
             "bassRaw": Double(lastBassRaw),
         ]
+        // Absent while native_stale_enabled is off → Dart arbiter keeps its
+        // local freshness heuristic (dark-launch identical behaviour).
+        if let tempoStale = tempoStale {
+            event["nativeTempoStale"] = tempoStale
+        }
 
         DispatchQueue.main.async {
             self.eventSink?(event)
