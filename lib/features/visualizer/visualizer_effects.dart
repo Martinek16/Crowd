@@ -12,6 +12,7 @@ import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
+import '../../audio/beat_anticipator.dart';
 import '../../audio/swap_color_gate.dart';
 import '../../audio/noise_floor_gate.dart';
 import '../../core/beta_telemetry_service.dart';
@@ -3033,6 +3034,10 @@ class PulseEffectV2 extends VisualizerEffect {
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 220, decayK: 5.5);
 
+  // Own instance on purpose: the fire/echo state is per-effect, so Pulse and
+  // Flash can never consume each other's beats. Shared logic, separate state.
+  final BeatAnticipator _anticipator = BeatAnticipator();
+
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
@@ -3041,6 +3046,7 @@ class PulseEffectV2 extends VisualizerEffect {
     _thickness    = (cfg['pe_thickness'] as num?)?.toDouble() ?? _thickness;
     final minHold = (cfg['pe_min_hold_ms'] as num?)?.toInt();
     if (minHold != null) _vsm.setMinHoldMs(minHold);
+    _anticipator.applyRemoteConfig(cfg);
   }
 
   void _spawnWave(int nowMs, double intensity,
@@ -3167,7 +3173,19 @@ class PulseEffectV2 extends VisualizerEffect {
 
     // Beat-priority trigger: at high confidence only confirmed beats spawn waves.
     // This prevents a kick + snare + hi-hat from spawning 3 waves per beat.
-    if (beatTrigger(a) && _vsm.trigger(peakIntensity)) {
+    //
+    // The edge is anticipated (ant_*) so the ring starts travelling ~a lead
+    // before the beat lands and READS on-beat after the mic→pixel latency —
+    // the same compensation the unified chain gives Basic. Everything below
+    // (wave spawning, accent, intensity envelope) is untouched: Pulse keeps
+    // its own look, it just stops being a pipeline-latency late.
+    final beatEdge = _anticipator.step(
+      msToNextBeat: a.msToNextBeat,
+      nowMs: nowMs.toDouble(),
+      locked: a.beatClockState != BeatConfidence.searching,
+      reactiveEdge: beatTrigger(a),
+    );
+    if (beatEdge && _vsm.trigger(peakIntensity)) {
       // The bar downbeat gets an accented shockwave — thicker and brighter —
       // so the musical structure (every 4th beat) reads visually.
       final isAccent = a.isDownbeat &&
@@ -3287,6 +3305,7 @@ class PulseEffectV2 extends VisualizerEffect {
     _centroid = 0.5;
     _subBass = 0.0;
     _vsm.reset();
+    _anticipator.reset();
   }
 }
 
@@ -3494,6 +3513,10 @@ class BarsEffect extends VisualizerEffect {
 class FlashEffect extends VisualizerEffect {
   bool active = false;    // torch state (on/off) — mirrors _screenOn
   bool _screenOn = false; // screen state: instant attack, short afterglow decay
+  // Own instance (see PulseEffectV2): shared timing logic, per-effect state.
+  // Flash's trust gate, stride and toggle-gap below are untouched — this only
+  // moves WHEN the edge arrives, not which edges Flash chooses to act on.
+  final BeatAnticipator _anticipator = BeatAnticipator();
   double _energy = 0.0;   // smoothed section energy — drives flash brightness
   double _lum = 0.0;      // rendered luminance: 1.0 on attack, exp decay to 0
   double _peakHold = 0.5; // peak brightness captured at the ON attack — the
@@ -3550,6 +3573,7 @@ class FlashEffect extends VisualizerEffect {
     // Trusted-beat gate 2026-07-18. Kill: fe_trust_gate=0.0.
     final trustGate = (cfg['fe_trust_gate'] as num?)?.toDouble();
     if (trustGate != null) _trustGateEnabled = trustGate >= 0.5;
+    _anticipator.applyRemoteConfig(cfg);
     _trustConfMin =
         ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
             .clamp(0.0, 0.9);
@@ -3583,7 +3607,12 @@ class FlashEffect extends VisualizerEffect {
 
     _energy += (a.normalizedEnv * 0.6 + a.normalizedRms * 0.4 - _energy) * 0.15;
 
-    if (beatTrigger(a)) {
+    if (_anticipator.step(
+      msToNextBeat: a.msToNextBeat,
+      nowMs: nowMs.toDouble(),
+      locked: a.beatClockState != BeatConfidence.searching,
+      reactiveEdge: beatTrigger(a),
+    )) {
       // Trusted-beat gate: only grid-trusted beats drive the concert cadence.
       // Untrusted triggers (heuristic pulses, fallback pulses, searching
       // clock) take the slow keep-alive path instead of pumping the stride.
@@ -3722,6 +3751,7 @@ class FlashEffect extends VisualizerEffect {
   void reset() {
     active = false;
     _screenOn = false;
+    _anticipator.reset();
     _energy = 0.0;
     _lum = 0.0;
     _peakHold = 0.5;
