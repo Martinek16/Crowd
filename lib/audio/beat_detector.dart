@@ -230,6 +230,16 @@ class BeatDetector {
   // active when a session ran, enabling A/B comparison across app versions.
   static double get kMinBpm             => _minBpm;
   static double get kMaxBpm             => _maxBpm;
+
+  /// True while the IOI histogram is pinned at its own upper clamp.
+  ///
+  /// A railed histogram is NOT a tempo estimate — it is the estimator running
+  /// out of range. Every interval faster than the clamp collapses onto the
+  /// same value, so the intervals "agree" with each other and the confidence
+  /// it reports is an artifact of the clamp rather than evidence. Field
+  /// session 07-29 09:51 sat at dart_bpm 192.0 (the exact `bpm_range_max`)
+  /// for the whole session while the native source correctly tracked 110.
+  bool get isRailed => _bpm >= _maxBpm - 1.0;
   static double get kBpmSmoothing       => _bpmSmoothing;
   static double get kBpmDecayBase       => 0.94; // raised 0.88→0.92→0.94
   static int    get kMaxMissedBeats     => _maxMissedBeats;

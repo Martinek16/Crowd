@@ -442,6 +442,15 @@ class AudioAnalyzer {
   // the last good tempo instead of chasing them: BeatClock's native steer and
   // onset phase correction are scaled by [_satGainMult]. A/B expectation:
   // goff variance in loud sessions drops.
+  // Railed-IOI guard (2026-07-29, dark-launched aa_railed_ioi_guard). See
+  // BeatDetector.isRailed: a histogram pinned at its clamp is not evidence.
+  bool _railedIoiGuard = false;
+  bool _railedIoiNow = false;
+
+  /// Telemetry: true on frames where the IOI histogram was disqualified for
+  /// sitting at its clamp.
+  bool get railedIoi => _railedIoiNow;
+
   bool _satEnabled = false;      // sat_enabled
   double _satGainMult = 0.5;     // sat_gain_mult, clamp [0.2, 1.0]
   // Hard time bound on the countermeasure. Saturation is NOT a transient in
@@ -747,6 +756,10 @@ class AudioAnalyzer {
     final nativeBpm = features.nativeTempoBpm;
     final nativeConf = features.nativeTempoConf;
 
+    // Railed-IOI guard (aa_railed_ioi_guard, 2026-07-29). Computed once here
+    // so the arbiter below and the BeatClock feed above agree on it.
+    _railedIoiNow = _railedIoiGuard && _beatDetector.isRailed;
+
     double effectiveBpm;
     final double effectiveConf;
     if (_bpmSrcHystEnabled) {
@@ -815,7 +828,10 @@ class AudioAnalyzer {
           }
         }
       }
-      if (_useNativeBpm && nativeUsable) {
+      // A railed histogram must never win the arbiter: it is at the clamp, so
+      // it is definitively wrong, whereas native is at least tracking
+      // something. Mirrors the existing `dartRailed` bar in the limbo escape.
+      if ((_useNativeBpm || _railedIoiNow) && nativeUsable) {
         effectiveBpm = nativeBpm;
         effectiveConf = nativeConf;
       } else {
@@ -1054,7 +1070,12 @@ class AudioAnalyzer {
       nativePhaseHint: htgFold == 1.0 ? features.nativeBeatPhase : null,
       nativeIsBeat: htgFold == 1.0 ? (features.nativeIsBeat ?? false) : false,
       ioiBpm: _beatDetector.bpm * htgFold,
-      ioisConf: _beatDetector.bpmConfidence,
+      // A histogram pinned at its own clamp is not evidence — feeding it here
+      // put the flywheel in a tug-of-war (native steering toward 110 while the
+      // railed IOI blend pulled toward 192, session 07-29 09:51: searching
+      // 12.4 %, locked 0.82). Zero confidence disables the blend outright;
+      // BeatClock's own relock gate then falls back to its conservative count.
+      ioisConf: _railedIoiNow ? 0.0 : _beatDetector.bpmConfidence,
       nowMs: features.timestamp,
       softPassage: softPassage,
       spectralKickWeight: spectralKickWeight,
@@ -1701,6 +1722,8 @@ class AudioAnalyzer {
     if (nfMult != null) _nfFloorMult = nfMult.clamp(1.0, 3.0);
     final nfAbsMin = (cfg['aa_nf_abs_min'] as num?)?.toDouble();
     if (nfAbsMin != null) _nfAbsMin = nfAbsMin.clamp(0.0005, 0.005);
+    final railedGuard = (cfg['aa_railed_ioi_guard'] as num?)?.toDouble();
+    if (railedGuard != null) _railedIoiGuard = railedGuard >= 0.5;
     // Saturation countermeasure 2026-07-27 (dark-launched, default OFF).
     final satEnabled = (cfg['sat_enabled'] as num?)?.toDouble();
     if (satEnabled != null) _satEnabled = satEnabled >= 0.5;
