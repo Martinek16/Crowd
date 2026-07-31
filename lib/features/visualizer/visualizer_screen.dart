@@ -52,6 +52,7 @@ import '../../core/analytics.dart';
 import '../../core/app_info.dart';
 import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
+import '../../core/device_param_store.dart';
 import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
 import '../../core/session_report.dart';
@@ -850,6 +851,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         if (widget.role == VisualizerRole.client && _timeSync.enabled) {
           _startTimeSyncPings();
         }
+        // Shared beatTrigger floors (clar_*) + their degradation relief
+        // (clar_dgi_relief). Style-independent on purpose: the effect built
+        // below gets its own applyRemoteConfig, but these are module-level
+        // globals every effect reads, so Pulse/Flash-only sessions used to run
+        // them on Dart defaults.
+        applyBeatTriggerRemoteConfig(cfg);
         // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
         _swapQuality.applyRemoteConfig(cfg);
         // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
@@ -871,6 +878,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           bandNorm: (cfg['native_band_norm_enabled'] as num?)?.toDouble(),
           dwell: (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble(),
         );
+        _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
         _audioController.analyzer.applyRemoteConfig(cfg);
         _applyQualityIconConfig(cfg);
         // Same ae_* thresholds as SwapEffect's gate instance, so the reported
@@ -2099,6 +2107,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dwellCommits:    analyzer.tempoDwellCommits,
       dwellBypasses:   analyzer.tempoDwellBypasses,
       osfGateEff: _audioController.lastAdaptiveOsfThresh,
+      octaveHalves: _audioController.lastOctaveHalves,
     );
 
     // Universal grid-offset (all effects). Same measurement as SwapEffect's

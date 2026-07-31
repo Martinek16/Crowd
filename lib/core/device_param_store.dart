@@ -21,6 +21,15 @@ abstract final class DeviceParamStore {
   static const _prefsKey = 'dsp_device_overrides_v1';
   static const _prefsStatsKey = 'dsp_device_stats_v1';
 
+  /// Number of learned overrides applied by the last [load]. 0 = cold device
+  /// (fresh install, or the user reset learning). Logged once per session: the
+  /// learner needs several sessions to converge, and while cold the detection
+  /// thresholds are fleet defaults, so behaviour is genuinely worse. Without
+  /// this, a cold device is indistinguishable from a broken one — exactly the
+  /// confusion that cost a full debugging session on 2026-07-31.
+  static int get lastLoadedCount => _lastLoadedCount;
+  static int _lastLoadedCount = 0;
+
   /// Load persisted overrides and push them into [DspParams].
   /// Safe to call multiple times — each invocation re-reads SharedPreferences
   /// so a "reset" from settings UI is reflected immediately.
@@ -28,15 +37,16 @@ abstract final class DeviceParamStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_prefsKey);
-      if (raw == null || raw.isEmpty) return 0;
+      if (raw == null || raw.isEmpty) return _lastLoadedCount = 0;
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) return 0;
+      if (decoded is! Map) return _lastLoadedCount = 0;
       // Cast-safe copy — jsonDecode returns Map<String, dynamic>.
-      return DspParams.applyMap(Map<String, dynamic>.from(decoded));
+      return _lastLoadedCount =
+          DspParams.applyMap(Map<String, dynamic>.from(decoded));
     } catch (_) {
       // A corrupted prefs entry must not crash startup — silently ignore
       // and rely on defaults / fleet config for this session.
-      return 0;
+      return _lastLoadedCount = 0;
     }
   }
 

@@ -149,6 +149,13 @@ class SessionEventLogger {
   double _osfGateSum   = 0;
   int    _osfGateN     = 0;
 
+  // Native octave demotions (2026-07-30). Cumulative from the plugin; emitted
+  // as the per-window DELTA so a half-tempo stretch can be attributed: `oct`
+  // present ⇒ the Kotlin halving path fired, absent ⇒ the resonator locked onto
+  // the sub-harmonic by itself. Different bug, different fix.
+  int _octHalvesCum  = 0;
+  int _octHalvesPrev = 0;
+
   // ── Per-swap anomaly tracking (v1.1.1) ──────────────────────────────────
   // Aggregated counters give per-10s totals but hide *when* within the window
   // problems happened. These per-incident events capture exactly the two
@@ -367,6 +374,13 @@ class SessionEventLogger {
     });
   }
 
+  /// One-shot: how many per-device learned overrides were active this session.
+  /// 0 means the device is cold and running fleet-default thresholds.
+  void logLearnedState(int overrideCount) {
+    if (!isStarted) return;
+    _log({'e': 'learned_state', 'n': overrideCount});
+  }
+
   // ── Periodic beat sampling ────────────────────────────────────────────────
 
   /// Call at ~20–30 Hz from audio frames.  Flushes a [beat_sample] event every
@@ -400,6 +414,7 @@ class SessionEventLogger {
     int    dwellCommits    = 0,
     int    dwellBypasses   = 0,
     double osfGateEff  = 0.0,
+    int    octaveHalves = 0,
   }) {
     if (!isStarted) return;
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
@@ -422,6 +437,10 @@ class SessionEventLogger {
     if (gainMult > 0)   { _gainSum  += gainMult;   _gainCount++;  }
     if (onsetThresh > 0){ _threshSum += onsetThresh; _threshCount++; }
     if (osfGateEff > 0) { _osfGateSum += osfGateEff; _osfGateN++; }
+    // Cumulative native octave demotions — latest value wins, same pattern as
+    // the dwell counters above. Emitted as `oct` so a rising count identifies
+    // the halving path as the cause of a half-tempo grid.
+    _octHalvesCum = octaveHalves;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -579,9 +598,13 @@ class SessionEventLogger {
       // Effective native direct-onset gate (2026-07-12).
       if (_osfGateN > 0)
         'osf_gate': double.parse((_osfGateSum / _osfGateN).toStringAsFixed(3)),
+      // Native octave demotions in this window (2026-07-30).
+      if (_octHalvesCum - _octHalvesPrev > 0)
+        'oct': _octHalvesCum - _octHalvesPrev,
     }, nowMs: nowMs);
 
     _prevAvgRms = avgRms;
+    _octHalvesPrev = _octHalvesCum;
     _dwlHoldPrev   = _dwlHoldCum;
     _dwlCommitPrev = _dwlCommitCum;
     _dwlBypPrev    = _dwlBypCum;
