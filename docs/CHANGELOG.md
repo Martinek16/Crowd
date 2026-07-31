@@ -33,6 +33,682 @@ Format vnosa:
 > Namenoma **niso** commitane: `.swarm/`, `ruvector.db`, `docs/*.docx` (osebno),
 > `prod.bat`.
 
+### 2026-07-31 — oba popravka zagona umaknjena; učenje pospešeno na hladni napravi
+
+**Kaj:** Iz kode odstranjena `se_warmup_hold_color` in `se_warmup_settle_ms` /
+`se_warmup_stride`; v configu na 0/null. Novo: `learned_state` in `oct` telemetrija,
+`DspLearner.stepScaleForSessions`. Migracija:
+`supabase/dsp_config_2026_07_31_warmup_retire_migration.sql`.
+Commiti: `5a0334e`, `b4b9af3`, `cb69283`.
+
+**Prijava:** "na začetku potrebuje skoraj pol minute, stoji pri miru, potem se spreminja
+vsakih par sekund niti ne na beat; verjetno ima veze, ker sem resetiral audio learning".
+
+**Oba moja popravka zagona sta bila napačna in gresta ven.**
+
+`se_warmup_settle_ms=20000` + `stride=4` je pri 130 BPM pomenil ~1,9 s med barvami —
+natanko prijavljeno "vsakih par sekund". Deloval je točno po načrtu; načrt je bil napačen.
+`se_warmup_hold_color` pa se je sprostil ob prvem zaklepu ure, ta pa pade ~2 s v sejo,
+ko je tempo še napačen (seja `73fa85dd`: zaklep na 183,7 ob ~2 s, pravi 129,7 šele ob 9,5 s).
+Ni bil predolg ne prekratek — gledal je napačen signal.
+
+**Nadomestilo je bilo simulirano in zavrnjeno, preden bi ga napisal.** Kandidat: zadrži,
+dokler se oba ocenjevalnika tempa ne strinjata. Simulacija na šestih terenskih sejah
+(`bpm` / `dart_bpm` iz `beta_dsp_log`):
+
+| seja | strinjanje | + zavrni ob stropu |
+|---|---|---|
+| 73fa85dd | 14,0 s ventil | 14,0 s ventil |
+| e02aa44e | **6,0 s "strinjata se" pri 192,0** | 14,0 s ventil |
+| 5ab6f403 | **6,0 s pri 192,0** | 14,0 s ventil |
+| bbe6a74b | 14,0 s ventil | 14,0 s ventil |
+| ec89809d | **6,0 s pri 192,0** | 14,0 s ventil |
+| 51db82d0 | 14,0 s ventil | 14,0 s ventil |
+
+Brez zaščite se "strinjata" pri 192,0 — kar je **clamp, ne tempo**. Strinjanje na napačni
+številki ni dokaz; ista past kot 07-30 ("vrednost, enaka meji, ni ocena"), v novi preobleki.
+Z zaščito pravo strinjanje nikoli ne pride znotraj okna in vse seje padejo na varnostni
+ventil — modul bi bil zapleten `if (minilo je 12 s)`, mrtev zaslon pa je izrecno zavrnjen.
+
+**Sklep:** zadržanje ob zagonu nima pravilnega signala za sprostitev v podatkih, ki jih
+imamo. Namesto šibkejše različice gre oboje ven; zagon se vrne v stanje pred 07-30.
+Prvih ~10 s lahko še vedno lovi tempo — to je sprejeto ("ker na začetku nimamo dovolj
+podatkov, bo verjetno malo čudno, ampak naj deluje kar se da dobro").
+
+**Dve slepi pegi zaprti (telemetrija):**
+- `learned_state` — nič ni beležilo, ali ima naprava naučene parametre. Resetirana naprava
+  je bila neločljiva od pokvarjene, kar je to sejo poslalo po napačni poti.
+- `oct` — Kotlin je vedno štel namerne prepolovitve oktave, Dart pa jih ni bral. Prva
+  meritev: 1 prepolovitev v 43 min, kar je razbremenilo to pot kot vzrok pol-tempa.
+
+**Učenje na hladni napravi:** `stepScaleForSessions` — 3× prvi dve seji, 2× naslednji dve,
+nato 1×. Konvergenca ~3 seje namesto ~10. Varnost je strukturna, ne optimistična:
+`nudgeGuarded` vsak rezultat obreže na notranji pas (±20 % razpona), zato večji korak
+prej doseže rob pasu, ne more pa iz njega; regret zavora še vedno razveljavi slab premik.
+
+**Preverjeno:** `flutter analyze` čist, 725 testov zelenih (11 novih).
+
+**Povrnitev:** `se_warmup_hold_color = 1` ni smiselno — koda, ki ga je brala, je izbrisana.
+
+### 2026-07-31 — "zaklenjeno" ni "ustaljeno": nastavitveno okno ob zagonu
+
+**Kaj:** Nova ključa `se_warmup_settle_ms` (20000) in `se_warmup_stride` (4) za 1.4.3.
+Migracija: `dsp_config_warmup_settle`.
+
+**Prijava:** "na začetku deluje precej slabo, premika preveč in skače sem in tja".
+
+**Izmerjeno** (seja `5ab6f403`, 1.4.3, 60 min — prva z zadržanjem barve v buildu):
+
+```
+ 1,2 s  drifting, bpm 185
+ 3,2 s  venue_cal: profile 'loud'
+ 4,4 s  → LOCKED pri 185          ← zadržanje barve se tu sprosti (wu = 7 blokad)
+ 6,5 s  swap_burst, in nato vsakih ~2,5 s
+10–50 s dbpm = 192.0 (clamp), src_nat = 1.0   ← tempo je še vedno napačen
+60   s  dbpm = 182.5, src_nat = 0.07          ← šele tu se ustali
+```
+
+**Ugotovitev, ki jo prejšnji popravek ni zajel:** ura se zaklene v 4,4 s, kar sprosti
+zadržanje — ampak tempo, na katerega se je zaklenila, je še vedno artefakt clampa. IOI
+histogram še ni videl dovolj onsetov, adaptive whitening pa potrebuje čas, da njegovi
+tekoči maksimumi po binih sploh kaj pomenijo. **"Locked" torej ni isto kot "settled".**
+
+**Zakaj ne podaljšam trdega zadržanja:** mrtev zaslon minuto dolgo je slabši od napačne
+barve, in NEVER-FREEZE to tako ali tako prepoveduje. Namesto tega se v nastavitvenem oknu
+kadenca le **upočasni** — barva vsake 4 sprožitve namesto vsako. Show teče od prve dobe,
+samo ne premetava, dokler se ocena še premika. Stride se lahko samo dvigne, nikoli zniža,
+zato ne more pospešiti ničesar.
+
+**Kar je v tej seji že dobro:**
+
+| | vrednost |
+|---|---|
+| `off_mean` (odmik menjave) | **+2,6 ms** čez 5285 menjav — najboljše doslej |
+| `locked_pct` | 0,962 |
+| `wu` blokade | 7 — zadržanje ob zagonu deluje |
+
+**Kar ostaja:** `ontime` je 249 od 5285 (4,7 %), histogram je bimodalen — 1850 menjav > 60 ms
+zgodaj, 1779 > 60 ms pozno, sredina redka. Povprečje je pravo, posamezna menjava pa ne.
+To je razpršenost, ne zamik, in prehitevanje je ne bo popravilo — kar panel Diagnosis zdaj
+tudi izrecno pove.
+
+**Povrnitev:** `se_warmup_settle_ms = 0`.
+
+### 2026-07-30 — prehitevanje zadelo; zadržanje barve ob zagonu; držan ton
+
+**Prehitevanje je pristalo.** Seja `ec89809d` (DJ set, 12 min, `se_lead_target_early_ms=90`):
+
+| lead | `off_mean` |
+|---|---|
+| 75 | +45,8 ms (pozno) |
+| 110 | −43,1 ms (zgodaj) |
+| **90** | **−5,4 ms**, early 655 / late 643 — uravnoteženo |
+
+Sistematični zamik je odpravljen. **Ostaja razpršenost:** `ontime` je 7 od 1305 (0,5 %),
+histogram je bimodalen — 536 menjav > 60 ms zgodaj, 388 > 60 ms pozno, sredina prazna.
+Povprečje je pravo, posamezna menjava pa ne. To je uporabnikovo "ni konsistenten".
+
+**Zagon seje — nova koda, `se_warmup_hold_color` (dark, za 1.4.3 vklopljen na 1).**
+Terenska prijava: "na začetku kar menja neke odtenke, naj takoj začne delati kot je".
+V `ec89809d` se to vidi natanko:
+
+```
+0,7 s  bpm_state_change → drifting, bpm 192.0, conf 1.0   ← 192 je clamp, conf je artefakt
+2,5 s  prva menjava barve
+3,3 s  venue_cal: unreliable = true
+5,8 s  → locked, bpm 183.2                                 ← šele tu je tempo pravi
+```
+
+Šest sekund menjav na tempu, ki je bil artefakt clampa. Popravek: dokler se ura ni **enkrat**
+zaklenila, sprožitev utripne svetlost in **zadrži paleto** (`_logBlock('wu')`). Zapah je
+latched — poznejši padec nazaj v drifting ga NE ponovno naoroži, sicer bi vsak prelom sredi
+seta zamrznil barvo. NEVER-FREEZE je spoštovan: utrip gre na vsako dobo, watchdog nedotaknjen.
+
+**Držan ton:** `se_sustained_grace` 4 → **3**. Prijava: "za daljše tone inštrumentov deluje
+bolje, ni pa še čisto ok". Pri 4 dobah in 157 BPM traja ~1,5 s, preden glasnost neha šteti kot
+dokaz — prvi sekundi in pol držanega tona torej še vedno menjata. Pri 3 je to ~1,15 s.
+Zmerno, ker `se_wd_respect_hold=1` pomeni, da watchdog med zadržanjem ne rešuje.
+
+**Datoteke:** `visualizer_effects.dart` (+ getterja za test), migracija
+`dsp_config_warmup_hold_color` (nova kolona `se_warmup_hold_color`).
+`flutter analyze` čist, 727 testov zelenih (5 novih).
+
+**Povrnitev:** `se_warmup_hold_color = 0`, `se_sustained_grace = 4`.
+
+### 2026-07-30 — adaptive whitening je odlepil histogram od stropa (obdržati)
+
+**Rezultat.** Seja `bbe6a74b` (1.4.3, 17 min, `native_whitening_enabled=1`) proti vsem
+prejšnjim:
+
+| | prej | z whiteningom |
+|---|---|---|
+| `dart_bpm` | pripet na strop (192, pa 210) v 100 % oken | **134,5 — realna vrednost** |
+| vir tempa | native, drseč 166→65 | Dart, `src_nat` = **0,0** |
+| `cov_reg` (konsistentnost razmika) | 0,73–0,83 | **0,90** |
+| `lock` | 0,96–0,99 | 0,969 |
+
+**To je bil vzrok večine celodnevnih simptomov.** Histogram je z boljšim OSF prvič dobil
+udarce namesto notne gostote in nehal bežati na strop; s tem je odpadla tudi potreba po
+native viru, ki je drsel navzdol. Whitening ostane vklopljen — po dnevu premikanja pragov
+je to prva sprememba, ki je naslovila kakovost signala in ne mej nad njim.
+Ironija za zapisnik: parkiran je bil 2026-07-06 kot sokrivec SuperFluxa, ki je medtem padel
+sam. Štiri tedne smo tuning gradili nad signalom, ki ga je ta ena zastavica popravila.
+
+**Kaj ostaja, oboje izmerjeno prek `swq`:**
+
+```
+early 1295 (74 %) | late 434 (25 %) | ontime 21 (1,2 %) | off_mean −43,1 ms
+hist[<−60 ms] = 1105    gaps: 1 doba 1573 (90 %), 2 dobe 142
+```
+
+1. **Prehitevanje je prestreljeno.** Pri `se_lead_target_early_ms` = 75 je bil `off_mean`
+   **+45,8 ms** (pozno), pri 110 je **−43,1 ms** (zgodaj). Ničla leži vmes → **90**.
+2. **Grozdenje.** 90 % menjav je točno eno dobo narazen, ostalih 10 % pride prehitro:
+   pri 134 BPM je doba 447 ms, absolutna meja v `colorSwapAllowed` pa 250 ms, tako da se
+   sub-beat menjava prerine. `se_color_min_gap_frac` 0,7 → **0,9** (0,9 × 447 = 402 ms).
+
+**Zastavici:** `se_lead_target_early_ms` = 90, `se_color_min_gap_frac` = 0,9.
+Ortogonalni — `swq` meri `off_mean` in `cov_*` ločeno, zato ju je varno premakniti hkrati.
+
+**Pričakovanje:** `off_mean` proti 0 in `ontime` bistveno nad 1,2 %; `swap_burst` dol,
+`cov_reg` ostane ≥ 0,9.
+
+**Povrnitev:** `se_lead_target_early_ms = 110`, `se_color_min_gap_frac = 0.7`.
+
+### 2026-07-30 — dvig stropa ovržen; oba ocenjevalnika sta pokvarjena
+
+**Kaj:** `bpm_range_max` 210 → **192** (revert), `native_whitening_enabled` → **1**.
+`tfg_enabled` ostaja 1.
+
+**Kar je ovrglo dvig stropa.** Seja `9b0c2d45` (1.4.3, 27 min, `bpm_range_max=210`):
+
+```
+dart_bpm = 210.0 v VSEH oknih, celo sejo
+mreža:  166 → 147 → 107 → 82 → 65 → 68 → 83   (postopno drsenje navzdol)
+src_nat = 1.00, goff_sd 104 → 265 ms
+```
+
+210 je natanko novi strop. Prej je bil Dart pripet na 192, zdaj na 210 — **ne teče na 190,
+ker bi bila glasba 190, ampak se pripne na katerikoli strop dobi.** Prejšnja diagnoza
+("glasba je 190, strop 192 je pretesen") je bila napačna; pravilna je, da IOI histogram na tem
+materialu sistematično pobegne navzgor, ker prevladujejo 8./16.-notni onseti — kar je isti
+mehanizem, ki ga komentar pri `hb_fold` že opisuje za v1.2.7.
+
+Torej **noben od dveh ocenjevalnikov ni uporaben za to glasbo**: Dart je pripet na strop,
+native drsi navzdol. Zato tudi noben nadaljnji poseg v pragove ali arbitra ne more pomagati —
+oba vira sta slaba, izbira med njima pa ni rešitev.
+
+**`tfg` je bil vklopljen in ni pomagal — in zdaj vem zakaj.** Drsenje gre po majhnih korakih:
+147/166 = 0,88, 107/147 = 0,73, 98/107 = 0,92, 82/98 = 0,84, 65/87 = 0,75. Guard lovi padce
+pod `drop_ratio` = 0,80, torej ujame le nekatere, kumulativnega drifta pa ne vidi. **Varovalo z
+relativnim pragom na en korak ne ustavi kumulativnega drsenja.** Ostaja vklopljen (škode ne dela),
+ni pa to rešitev.
+
+**Zato `native_whitening_enabled = 1`.** To je edina obstoječa ročica, ki naslavlja **kakovost
+OSF** namesto pragov nad njim. Po literaturi (Stowell & Plumbley, adaptive whitening) normalizira
+vsak bin po njegovem nedavnem maksimumu in dvigne F-measure onset detekcije za >10 odstotnih
+točk; je kavzalna in poceni. Pri nas je bila parkirana 2026-07-06 **skupaj s SuperFluxom**, torej
+nikoli izmerjena sama — SuperFlux je medtem dobil svojo sodbo (upokojen 07-30), whitening pa ne.
+
+**Pričakovanje:** čistejši OSF ⇒ IOI histogram dobi udarce namesto notne gostote ⇒ `dart_bpm`
+se odlepi od stropa (192) in začne kazati različne vrednosti. To je edini pravi test: če
+`dart_bpm` ostane pripet na 192, whitening ni dovolj in naslednji korak je percussive-only OSF
+(NINOS² ali HPSS) iz raziskave.
+
+**Povrnitev:** `native_whitening_enabled = 0`, `bpm_range_max` je že nazaj na 192.
+
+### 2026-07-30 — `tfg_enabled=1`: sesutje tempa po prelomu
+
+**Prijava:** "deluje veliko bolje, samo po nekem času izgubi konsistentnost, zamuja, zamenja
+ravno vmes med beati".
+
+**Najdeno v časovnem poteku `beat_sample`** (seja `f41ee452`, 1.4.3, 27 min):
+
+```
+ 0–14,3 min   mreža 192 BPM   goff −15..−58 ms   goff_sd 71–110   ← dobro
+15,2 min      prelom          goff_sd 252        avg_thresh 0,09  ← mehek odsek
+16,8–27 min   mreža 73,3 BPM  goff −92..−200 ms  goff_sd 160–250  ← zataknjeno
+```
+
+Tempo se je po mehkem odseku sesul z 192 na 73,3 in tam ostal **12 minut**. `sphase` se je iz
+razpršenosti po sredini premaknil v skrajni koš ([…,0,8] / […,0,9]) — to je uporabnikovo
+"zamenja ravno vmes med beati". Prvih 14 minut je bilo dobrih; degradacija je dogodkovna,
+ne postopna.
+
+**Zakaj `tfg` in ne `toa`.** `TempoFloorGuard` je napisan natanko za ta mehanizem: med prelomi
+IOI histogram izgubi čist vrh, energija se razlije na dolge intervale in vrh pristane na
+najnižjem košu. Njegova motivacija navaja, da 31 od 91 izmerjenih padcev pristane pri ≤ 72 BPM
+— naših 73,3 je v tem oknu. Varen je po zasnovi: nikoli ne vsili novega tempa, najslabše kar
+naredi je, da zadrži trenutnega (`_maxHoldMs` 20 s).
+
+`TempoOctaveArbiter` bi bil tu **napačen**: po komentarju v `beat_detector.dart:47` zlaga
+izzivalce na *trenutni* tempo, torej bi napačen lock utrdil, ne popravil. Ostaja izklopljen.
+
+**Zastavica:** `tfg_enabled = 1` za 1.4.3 (privzeti pragovi: `drop_ratio` 0,80,
+`min_hold` 1,5 s, `release_frac` 0,92, `max_hold` 20 s).
+
+**Pričakovanje:** po mehkem odseku mreža ostane pri zavezanem tempu namesto padca proti 70;
+`goff_sd` ne skoči nad ~150 ms; ni več 10-minutnih odsekov na napačni oktavi. Če se sesutje
+vseeno zgodi, je prelom daljši od 20 s in `tfg_max_hold_ms` je naslednja ročica.
+
+**Povrnitev:** `tfg_enabled = 0`.
+
+**Opomba o merilu:** `swap_burst` (prag 3 menjave v 1 s) je pri hitri glasbi **neuporaben** —
+pri 189 BPM je menjava na vsako dobo 3,15/s, torej se sproži po definiciji. Zaradi tega sem
+zjutraj napačno vrnil fold; vrnjen je na 0. Prag bi moral biti relativen na tempo.
+
+### 2026-07-30 — 1.4.3: kadenca nazaj gor, strop dvignjen
+
+**Kaj:** Verzija **1.4.3+32**. Nova config vrstica (kopija 1.4.2) z `bpm_range_max = 210`.
+Na obeh vrsticah: `se_color_fold_min_ms` 400 → **0**, `se_lead_target_early_ms` 75 → **110**.
+Migracija: `supabase/dsp_config_2026_07_30_v143_lead_fold_ceiling_migration.sql`.
+
+**Zakaj fold proč:** dodan je bil, ko je mreža nihala 70↔190 in je barva utripala. Z odpravljeno
+oktavo (mreža 190 v 96 % oken) tistega vzroka ni več, fold pa zdaj samo še jemlje kadenco:
+veriga sproži na ~64 % dob, fold pa šteje **sprožitve**, ne dob, zato dve sprožitvi obsežeta tri
+dobe. Brez folda pade barva na vsako sprožitev ≈ 500 ms pri 188 BPM (~2/s), kar ostane pod
+pragom za burst (3/s). Absolutna meja 250 ms v `colorSwapAllowed` ostaja kot zaščita pred strobom.
+
+**Zakaj strop 210:** meje `BeatDetector` so v tem buildu prvič remote-nastavljive. 192 je bil
+strop, ob katerega je bil ~190 BPM material trajno pripet — natanko to je sprožalo `isRailed`
+in predajalo mrežo native oceni, zataknjeni na 70. Učinek šele ob 1.4.3 buildu.
+
+**Povrnitev:** `se_color_fold_min_ms = 400`, `se_lead_target_early_ms = 75`, `bpm_range_max = 192`.
+Če `swap_burst` spet naraste, je nestabilna mreža in ne fold.
+
+**POPRAVLJENO isti dan — izklop folda je bil napačna presoja.** Prva 1.4.3 seja (`e7b0ea17`,
+9 min, mreža stabilna na 189 BPM) je dala **`swap_burst` = 169** proti 2–3 s foldom. Domneva,
+da je bil fold potreben le zaradi nihanja oktave, je bila napačna: pri 189 BPM je sprožitev na
+vsako dobo že sama po sebi ~1,9/s in v grozdih preseže prag 3/s. Fold vrnjen na **400** na
+obeh vrsticah. Kar ostaja odprto, je da `colorFoldStride` šteje **sprožitve** in ne dob —
+pri ~64 % FIRE deležu zato stride 2 pomeni ~3 dobe. To je koda, ne konfiguracija, in čaka
+oceno leada iz prve zaključene 1.4.3 seje.
+
+**Kar dvig stropa je dal** (`e7b0ea17`, `bpm_range_max` še ni aktiven, guard=0 pa je):
+mreža 189 BPM, `goff_sd` **48,1 ms** — najboljši izmerjeni doslej (bilo 100–160), `lock` 0,992,
+`good_ratio` 0,465 — tudi najboljši. `oct` = 0.
+
+### 2026-07-30 (pozno) — oktava rešena, `swq` prvič izmeril, kje smo
+
+**Potrditev popravka.** Seja `51db82d0` (1.4.2, 10 min, `aa_railed_ioi_guard=0`) proti
+`880ea8ab` (isti build, guard=1):
+
+| | guard ON | guard OFF |
+|---|---|---|
+| mreža | 70 BPM v 65 % oken | **190 BPM v 96 %** |
+| `src_nat` | 1,0 | **0,013** |
+| razmerje dart/mreža | 2,7 | **1,00** |
+| `goff_sd` | 100–160 ms | **58,5 ms** |
+| `swap_burst` | 296 → 2 | **3** |
+| `good_ratio` | 0,422 | **0,459** (najboljši doslej) |
+
+Oktavni problem, ki je bil vzrok vseh treh terenskih simptomov, je odpravljen z eno
+konfiguracijsko vrstico.
+
+**Prvi `swap_quality` blob** (n=581) — modul, vklopljen zjutraj, je oddal svoj prvi podatek:
+
+```
+late 413 (71 %) | early 132 (23 %) | ontime 36 (6 %)   off_mean +31,8 ms
+hist [<-60: 73, -60..-30: 51, -30..-15: 19, ±15: 18, +15..+30: 16, +30..+60: 189, >+60: 215]
+cov_mode 3  cov_reg 0,73
+```
+
+Dve stvari, ki ju doslej nismo mogli videti:
+
+1. **71 % menjav je prepoznih, samo 6 % točnih** (±25 ms). 215 jih je več kot 60 ms pozno.
+   Ker je `goff` −52,6 ms (mreža prehiteva glasbo) in menjava zaostaja za mrežo 32 ms, pade
+   menjava ~20 ms pred zvok — cilj `se_lead_target_early_ms` pa je 75 ms. **Manjka ~55 ms.**
+   Vzrok je strukturen: `AdaptiveFireLead` zapira zanko na `goff`, torej meri, kje je
+   **mreža**, ne kje je **menjava**. Zamik med FIRE in dejansko zamenjano barvo zanka ne vidi.
+2. **Razmik med menjavami je 3 dobe** (73 % konsistentno), ne 2 kot bi dal fold 400.
+   Razlaga: veriga sproži na ~64 % dob (1233 FIRE-ov na ~1924 dob), fold pa šteje FIRE-e,
+   ne dob — 2 FIRE-a torej obsežeta 3 dobe. Pri 188 BPM to pomeni barvo vsakih ~1,05 s,
+   kar je uporabnikovo "ne zamenja, kjer je jasen beat".
+
+**Kaj sem spremenil:** `se_lead_target_early_ms` 75 → **110** (ena ročica, obstoječa, clamp
+40–140). Naslavlja točko 1 — pričakovanje: `off_mean` proti 0, `late` delež dol, `ontime` gor.
+Točke 2 se nisem dotaknil: zahteva odločitev med več menjavami in tveganjem, da se utripanje
+vrne, in to ni moja odločitev.
+
+**Povrnitev:** `se_lead_target_early_ms = 75`.
+
+**Izid:** še meri.
+
+### 2026-07-30 (večer) — strop tempa je bil past, ne varovalo
+
+**Kaj:** `aa_railed_ioi_guard = 0` za 1.4.2 (takoj, brez APK). Koda: `bpm_range_min` /
+`bpm_range_max` sta končno ožičena v `BeatDetector` — kolona je obstajala od začetka in
+ni bila povezana z ničimer, zato je bil strop 192 dejansko trdo kodiran.
+
+**Prijava:** webapp kaže, da je vse v redu, v resnici pa efekt pogosto ne menja na jasno
+dobo, ni konsistenten, in — najbolj povedno — *"menja na vsako drugo, potem vmes prestavi
+in je za dve premaknjen, potem spet vsako drugo"*.
+
+**Kaj so pokazali podatki** (seja `880ea8ab`, 1.4.2, 43 min):
+
+| | vrednost |
+|---|---|
+| Dart ocenjevalnik | **190 BPM v 100 % oken**, konsistentno |
+| mreža | **70 BPM v 65 % oken**, 190 v 24 % |
+| `src_nat` | 1,0 — ves čas native |
+| OSF pri dobah | p50 0,592 proti povprečju 0,373 — **zdrav** |
+| `oct` | **1** — Kotlinova pot prepolavljanja je sprožila enkrat |
+
+**Veriga vzrokov, končno cela.** Glasba teče ~190 BPM. `BeatDetector._maxBpm` je 192, torej
+sedi material eno enoto pod stropom — IOI histogram je trajno na svojem clampu, `isRailed`
+bere true, in `aa_railed_ioi_guard` (dodan 2026-07-29 z utemeljitvijo "histogram na stropu
+ni dokaz") preda mrežo native ocenjevalniku. Ta pa je zataknjen na 70 BPM. Guard je torej
+pravilno ugotovil, da Dartu ni za zaupati, in krmilo predal nečemu slabšemu.
+**Strop, ki ga resnični material doseže, ni varovalo — je generator napak.**
+
+**Zakaj "prestavi za dve":** `colorFoldStride` računa iz trenutnega tempa mreže. Pri 190
+(316 ms) je fold 2, pri 70 (857 ms) je 1. Mreža niha med njima, torej niha tudi fold —
+vzorec "vsaka druga" se ob vsakem preklopu prestavi. Fold ni kriv; le naredi nihanje vidno.
+
+**Zakaj webapp kaže zdravo:** `locked_pct` = 0,998. Mreža JE popolnoma stabilna — na napačni
+oktavi. Vsaka metrika, ki meri stabilnost namesto pravilnosti, bo tak posnetek ocenila kot
+odličen. Isti vzorec kot 2026-07-26 (glej `project_halftempo_visual_static`).
+
+**`oct = 1` zapre eno vejo:** Kotlinova oktavna degradacija je v 43 minutah sprožila enkrat,
+torej **ni kriva** in `native_alt_bass_ratio` ni tarča. Native resonator se zaklene nizko sam.
+Točno zato je bilo prav, da tega prejšnjič nismo ugibali.
+
+**Zastavica / ključ:** `aa_railed_ioi_guard = 0` (takoj). Nova ožičitev: `bpm_range_max`
+(clamp 150–260) in `bpm_range_min` (30–100), privzeti vrednosti nespremenjeni, torej je
+odsotnost kolone bit-enaka s prej. Rabi nov APK.
+
+**Pričakovanje:** `src_nat` pade proti 0 (Dart 190 namesto native 70), mreža se ustali
+okoli 190, fold ostane trdno 2 in "prestavljanje za dve" izgine. Po naslednjem APK-ju
+dvigni `bpm_range_max` na ~210, da material sploh ne bo več blizu stropa.
+
+**Povrnitev:** `aa_railed_ioi_guard = 1`; `bpm_range_max` nazaj na 192 (ali odstrani).
+
+**Izid:** še meri.
+
+### 2026-07-30 (popoldne) — meritev popravi jutranji popravek
+
+**Prva seja po jutranjih spremembah** (`b5007525`, 1.4.1, 23 min, 809 oken) je izmerila,
+kaj je vsaka od obeh sprememb naredila. Ena je bila prava, ena narobe:
+
+| | 22:42 (prej) | b5007525 (po) |
+|---|---|---|
+| `pg` + `up` blokade | 501 | **0** |
+| watchdog rešitve | 3 / 12 | **2** |
+| menjave/s | 1,31 | 2,04 |
+| **`swap_burst`** | 70 | **296** |
+
+**Kaj to pomeni.** Parkiranje in zamrzovanje barve sta odpravljena — to je držalo.
+Toda utripanje, ki ga je uporabnik prijavil takoj zatem, je **posledica te iste spremembe**:
+burstov je 4× več. Prijava ni opisovala prejšnjega stanja, ampak novo.
+
+**Zakaj `se_color_fold_min_ms = 320` tega ne bi rešil.** Porazdelitev tempa mreže v tej seji:
+p50 155,9 / p75 172,4 / p90 181,8 / max 191,9. Fold pri 320 ms ujame samo mreže nad ~187 BPM
+= **6,3 % oken**. Vrednost je bila izpeljana iz prejšnje seje, kjer je mreža nihala do 192, in
+ne velja za to porazdelitev.
+
+**Popravek (1.4.2):**
+- `se_color_fold_min_ms` 320 → **400** — ujame vse nad ~150 BPM, torej ~55 % oken. Pri p50
+  156 BPM (385 ms) korak 2 ⇒ barva ~770 ms, kar je ritem in ne strobo. Svetlost še naprej
+  utripne ob vsaki zadržani sprožitvi, zato se ne vrne prejšnje "zamrzne".
+- `se_ucm_pulse_only` 0 → **1** — revert jutranjega reverta. Podatki mu dajo prav: 193
+  `ucm` (grid-forced, šibek dokaz) sprožitev je zdaj šlo skozi kot polne barvne menjave in
+  prispevalo h grozdenju. Kot pulzi so bile pravilno obravnavane.
+- `se_phase_guard_enabled` **ostane 0** — ta polovica jutranje spremembe je dokazano dobra
+  (`pg` 379 → 0, `wd` 12 → 2, brez slabosti v `goff`).
+
+**Pričakovanje:** `swap_burst` nazaj proti ~70 ali niže, `pg`/`up` ostaneta 0, `wd` ostane ≤ 2.
+Če burst ostane visok, je grozdenje v samem nihanju mreže in ne v barvni kadenci — takrat je
+naslednji korak plast 1 (oktava), z `oct` telemetrijo kot dokazom.
+
+**Povrnitev:** `se_color_fold_min_ms = 320`, `se_ucm_pulse_only = 0` za `1.4.2`.
+
+**Opomba (varnost, ločeno od DSP):** anon ključ iz `dart_defines/prod.json` ima **pisalne
+pravice** na `dsp_version_config` — PATCH prek REST uspe. Ta ključ je v vsakem APK-ju, torej
+lahko kdorkoli z dekompiliranim APK-jem spremeni DSP konfiguracijo celotne flote. Za tuning
+je to udobno, za produkcijo ni. RLS bi moral dovoliti anon `select`, ne `update`.
+
+### 2026-07-30 — 1.4.2: utripanje med dvema barvama = ista nestabilna oktava, druga stran
+
+**Kaj:** Verzija `1.4.1+30` → **`1.4.2+31`**. Nov ključ `se_color_fold_min_ms = 320` in
+prenos celotne konfiguracijske vrstice na 1.4.2.
+Migracija: `supabase/dsp_config_2026_07_30_v142_row_and_colour_fold_migration.sql`.
+
+**Prijava:** "barva ena se na beat spremeni na barvo dve in potem nazaj na barvo eno" —
+bere se kot utripanje med dvema barvama, ne kot ritem.
+
+**Kaj NI hrošč:** Basic po zasnovi izmenjuje **točno dve** barvi palete (`_showingA` toggle;
+vsaka paleta v `models.dart` ima dve barvi). A→B→A samo po sebi je pravilno.
+
+**Kaj JE hrošč — hitrost.** Pri mreži 192 BPM se barva zamenja vsakih ~312 ms; trije preklopi
+v sekundi nehajo brati kot doba in začnejo brati kot strobo. To je **isti vzrok kot prejšnja
+prijava, viden z druge strani**: mreža ne stoji na pol tempa, ampak **niha** med pol in polnim
+(`src_nat` 0,50–0,62, razmerje 1,17–1,71, 20 BPM skokov v 11 min):
+
+| mreža | barva na | kako se bere |
+|---|---|---|
+| ~95 | ~630 ms, pol jih varovala parkirajo | "ne menja na vsak beat", "zamrzne" |
+| ~192 | ~312 ms | "menja tja in nazaj", utripanje |
+
+Ena nestabilna oktava, dva nasprotna simptoma. (70 `swap_burst` dogodkov v 660 s — prag za
+burst je **3** menjave v sekundi, ne 5; komentar nad konstanto je zastarel.)
+
+**Zakaj obstoječa varovala tega ne ujamejo:** `colorSwapAllowed` ima absolutno mejo 250 ms
+(hardcoded privzeti argument, brez remote ročice) in tempo-relativno 0,7 × `beatMs`. **Obe se
+računata iz trenutnega tempa mreže** — ko se mreža podvoji, se obe prepolovita
+(0,7 × 312 = 218 ms, pod absolutno mejo). Varovalo, umerjeno na količino, ki je napačna, te
+napake ne more ujeti.
+
+**Popravek:** `colorFoldStride` je zgrajen točno za to. Pri 320 ms:
+mreža 192 → korak 2 → barva ~625 ms (utripanje izgine); mreža 95 → korak 1 → **nespremenjeno**
+(počasna polovica nihanja se ne poslabša); mreža ≤158 → nedotaknjeno. Svetlost še vedno utripne
+ob vsaki zadržani sprožitvi.
+
+**Zakaj je bilo doslej 0:** Dart komentar ga veže na EVERY-BEAT mandat z 2026-07-06. Lastnik ga
+je 2026-07-29 zamenjal s pravilom "dokaz najprej", ki izrecno pravi, da je sprožitev na vsako
+drugo dobo sprejemljiva in da je polovično zvijanje dovoljeno. Ničla je ostanek preklicanega
+pravila, ne živa odločitev.
+
+**Prenos vrstice na 1.4.2 — obvezno pred buildom.** `fetchDspVersionConfig()` išče po
+`AppInfo.version`. Build 1.4.2 brez vrstice 1.4.2 ne prebere ničesar in vse pade na Dart
+privzete: `swq_enabled`, `clar_dgi_relief`, `native_superflux_enabled` (nazaj **ON** —
+upokojeni arm!), `se_ucm_pulse_only` in `se_phase_guard_enabled` (nazaj na parkiranje barve),
+htg/dgi/hb_fold. Točno tako se je izgubil prenos 1.3.0 → 1.3.1 (`bc_bias`, `ugoff`). Migracija
+zato kopira **celo vrstico**, ne našteva ključev.
+
+**Pričakovanje v A/B:** `swap_burst` → skoraj 0; menjave/min dol **samo** v oknih, kjer je
+mreža nad ~187 BPM; `sphase`/`goff` nespremenjena. Če menjave/min padejo tudi pri normalnem
+tempu, fold lovi legitimne hitre skladbe in je 320 prenizko.
+
+**Povrnitev:** `se_color_fold_min_ms = 0` za `1.4.2`.
+
+**Izid:** še meri.
+
+### 2026-07-30 — barva je bila parkirana, ne izgubljena (terenska prijava)
+
+**Prijava:** dve seji 1.4.1 (`1bf89275` 22:11, `f1f796d0` 22:42, obe basic, SM-G780G) —
+barva se ne menja na vsak beat, vidno obstane in se potem prebudi, ne premika se
+istočasno z glasbo, včasih kar preneha.
+
+**Past v številkah:** `swaps_total` pravi 82–99 % dob. To NE pomeni menjave barve —
+šteje sprožitve verige, ne dejanske zamenjave palete.
+
+**Izmerjeni vzrok, dve plasti.**
+
+*Plast 1 — mreža je oktavo prenizko.* Dart IOI tempo in tempo mreže se razlikujeta za
+skoraj natanko 2×, in to točno takrat, ko arbiter uporablja native vir:
+
+| `src_nat` | razmerje dart/mreža |
+|---|---|
+| ~1,00 | 1,87–2,20 (95,5 proti 192,0) |
+| ~0,00 | 1,00–1,04 |
+| 0,35–0,84 (preklaplja) | 1,17–1,71, 20 BPM skokov v 11 min |
+
+**Ni regresija 1.4.1:** 1.4.0 kaže isto (18:06 razmerje 1,97; 09:53 2,20). Zato je
+`hb_fold_enabled=1` — edina novost 1.4.1 na tem področju — **oproščen** in ostaja.
+
+*Plast 2 — in to je tisto, kar se vidi.* Pri mreži na pol tempa pade vsak pravi glasbeni
+beat **sredi** dobe mreže, in prav tam dva varovala zadržita barvo:
+
+| seja | dob | `pg` | `up` | zadržanih |
+|---|---|---|---|---|
+| 22:42 (660 s) | 992 | 379 | 122 | **501 (~50 %)** |
+| 22:11 (1754 s) | 2185 | 113 | 80 | 193 (~9 %) |
+
+`pg` = fazno varovalo sredi dobe (utrip da, barvo parkira do naslednjega roba).
+`up` = ucm→pulz degradacija. Veriga torej strelja na dobo, paleti pa je rečeno naj čaka.
+Nato pade `wd` (12 in 3 watchdog rešitve) — paleta stoji, dokler je 7-sekundna meja
+živosti ne prisili. **"Zamrzne in se prebudi" je natanko to** — izmerjeno, ne ugibano.
+
+**Zakaj zniževanje `se_phase_guard_prox` NE pomaga:** varovalo blokira, dokler je
+|faza − 0,5| < prox. Pri mreži na pol tempa pravi glasbeni beat leži **pri 0,5** — v
+mrtvem središču blokiranega okna. Vsak prox nad spodnjo mejo 0,05 torej blokira ravno
+tiste menjave, ki so glasbeno pravilne. Okno je treba umakniti, ne zožiti.
+
+**Kaj sem spremenil (samo plast 2, oba reverta na Dart privzeto — nobena nova ročica):**
+`se_ucm_pulse_only` 1 → **0** (A/B z 2026-07-20, nikoli potrjen, prenesen z vrstice 1.3.0)
+in `se_phase_guard_enabled` → **0** (dokumentirani kill switch z 2026-07-18).
+Migracija: `supabase/dsp_config_2026_07_30_unpark_colour_migration.sql`. **Deluje takoj,
+brez novega APK-ja.**
+
+**Pričakovanje:** menjave barve/min gor za približno delež zadržanih (~50 % v 22:42),
+`wd` → ~0, `pg`/`up` → 0. Vizual naj neha obstajati. Ostane pa **ena barva na en glasbeni
+beat pri mreži na pol tempa** — kar je tisto, kar uporabnik hoče — ne pa pravilna mreža.
+
+**Tveganje, odkrito:** brez varovala bo FIRE sredi dobe na *pravilni* mreži zdaj zamenjal
+barvo namesto zadržal — to je off-beat videz, ki ga je varovalo preprečevalo. Gledati je
+treba `goff` / `sphase` razmaz na sejah, kjer je mreža prava (`src_nat` ~0, razmerje ~1,0).
+Če se tam razmaže, gre varovalo nazaj gor in popravek se mora preseliti na plast 1.
+
+**Zakaj se plasti 1 nisem lotil:** Kotlin ima pot za oktavno degradacijo
+(`octaveFixEnabled` — prepolovi, ko so vmesne dobe šibke), katere bas-varovalo je zdaj
+`native_alt_bass_ratio = 1.0`. Pri 1,0 test `bassWeak < bassStrong × 1.0` prehaja ob
+**vsaki** najmanjši razliki, torej je varovalo praktično neaktivno in je utemeljen sum.
+**Ampak:** števec prepolovitev (`octaveHalvesCount`) je v Kotlinu obstajal in ga Dart ni
+nikoli prebral, zato ni nobenega dokaza, ali ta pot sploh sproži ali pa se resonator sam
+zaklene na sub-harmonik. To sta dva različna hrošča z dvema različnima popravkoma —
+ugibanje tu je natanko napaka, ki jo ta projekt ves čas plačuje.
+
+**Novo merilo (koda, gre z naslednjim APK-jem):** `dspOctaveHalves` je speljan v
+`beat_sample` kot `oct` (delta na okno). Prisoten ⇒ Kotlinova pot prepolavljanja je
+sprožila; odsoten ⇒ resonator se je sam zaklenil nižje. Naslednja seja to odloči.
+Datoteke: `performance_metrics.dart`, `audio_reactive_controller.dart`,
+`session_event_logger.dart`, `visualizer_screen.dart`.
+
+**Povrnitev:** `se_ucm_pulse_only = 1`, `se_phase_guard_enabled = 1` za `1.4.1`.
+
+**Izid:** še meri.
+
+### 2026-07-30 — Pulse in Flash dobila degradacijsko popuščanje (in našla starejšo luknjo)
+
+**Kaj:** `beatTrigger()` v `visualizer_effects.dart` popušča oba pragova nizkega tiera
+sorazmerno z degradacijo: `prag × (1 − clar_dgi_relief × degradationIndex)`. Nov ključ
+`clar_dgi_relief`, za 1.4.1 nastavljen na **0,30** (enako kot `dgi_fire_relief`).
+Migracija: `supabase/dsp_config_2026_07_30_clar_dgi_relief_migration.sql`.
+
+**Zakaj:** Degradacija je od 1.4.0 zvezna (`dgi_enabled=1`) in trije porabniki pragove
+popuščajo — adaptivni onset prag v detektorju, native gate, in fire-clarity v
+`UnifiedBeatChain`. Prva dva sta skupna, tretji je **samo Basic**: verigo poganja
+`SwapEffect` in nihče drug. Pulse in Flash sprožata prek `beatTrigger()`, katerega nizki
+tier zadrži vse, dokler ni `clarity ≥ 0,5` ALI `gridTrust ≥ 0,5` — in prav ta dva signala
+razdalja poteptata. Na drugem koncu dvorane je torej Basic streljal na popuščenem pragu,
+Pulse in Flash pa utihnila na fiksnem. Ista glasba, dve različni sodbi, razlika je bila
+samo v tem, po kateri poti efekt teče. 1.4.0 jima je dal časovni rob (`ant_enabled`),
+popuščanja pragov pa ne — ostala sta na pol pretvorjena.
+
+**Kar sem našel med tem — starejša in tišja napaka:** ključi `clar_*` so bili ožičeni
+**samo** v `SwapEffect.applyRemoteConfig`. `visualizer_screen` konfigurira le tisti efekt,
+ki ga zgradi, zato seja, začeta neposredno v Pulse ali Flash, `clar_*` **nikoli ni
+uporabila** in je tekla na Dart privzetih. Nov ključ bi bil torej brez učinka točno za tista
+dva efekta, za katera obstaja. Ožičenje je zdaj v `applyBeatTriggerRemoteConfig()`, klicano
+neodvisno od izbranega stila. Posledica za nazaj: vsako prejšnje terensko branje
+`clar_high_clarity` / `clar_grid_trust_min` je veljalo **samo za Basic seje**.
+
+**Obseg:** Pulse in Flash. Basic ne kliče `beatTrigger` — nespremenjen. Flow (`BarsEffect`)
+ima svoj gate na taktni mreži (`bpmConfidence ≥ 0,25`), ne na clarity, zato je namenoma
+nedotaknjen. Flashev `fe_trust_gate` (conf ≥ 0,28) **ni** popuščen — obstaja zato, da
+prepreči "vtripa preveč", in njegovo rahljanje je ločen poskus z nasprotnim tveganjem.
+
+**Zastavica / ključ:** `clar_dgi_relief` (Dart privzeto 0,0 = brez učinka; omejeno na 0,6,
+zato prag ne pade pod 0,2 — mrtev signal še vedno zadrži, kar pokriva test).
+
+**Pričakovanje v A/B** (Pulse/Flash seje na razdalji): aktivnost/min **gor**, `good_ratio`
+gor ali enako, `goff` / razmazanost faze **se ne sme razširiti** (tam bi se pokazalo, če
+popuščanje spusti skozi off-beat hevristične pulze), freeze/boredom dol ali enako.
+Basic seje morajo biti bit-enake — vsak premik tam pomeni, da je ušlo ožičenje.
+
+**Povrnitev:** `clar_dgi_relief = 0` za `1.4.1`.
+
+**Izid:** še meri — potrebuje nov APK (koda ni v trenutnem buildu).
+
+### 2026-07-30 — SuperFlux upokojen; merilnik kakovosti menjav vklopljen
+
+**Kaj:** Za 1.4.1: `native_superflux_enabled = 0` (bil 1 od 2026-07-29) in
+`swq_enabled = 1`. Samo konfiguracija, nobene spremembe kode.
+Migracija: `supabase/dsp_config_2026_07_30_superflux_retired_swq_on_migration.sql`.
+
+**Zakaj — najprej lestvica, ker od nje visijo vsi pragovi.** Telemetrijski `osf` je
+normaliziran (`osf / osfRunningMax`, `AudioReactivePlugin.kt:1050`), zato premik
+lestvice premakne vse OSF-pragove naenkrat. Surova povprečja bi mešala lestvico z
+glasnostjo, zato je OSF razdeljen po `rms_db` (isti telefon, isti dan; B = ena seja
+`1bf89275` z `remote_cfg n=14`, A = štiri seje istega dopoldneva z `n=13` + vsa 1.4.0):
+
+| rms_db | A povprečje → B | A p95 → B p95 |
+|--------|-----------------|---------------|
+| −40..−35 | 0,230 → 0,102 | 0,418 → 0,184 |
+| −35..−30 | 0,232 → 0,120 | 0,434 → 0,225 |
+| −30..−25 | 0,262 → 0,147 | 0,431 → 0,215 |
+| −25..−20 | 0,286 → 0,155 | 0,411 → 0,224 |
+
+Pri enaki glasnosti torej cela porazdelitev pade na ~45–55 % prejšnje. Ostrina
+(p95/p50), ki naj bi se dvignila, se ni: 1,66 v B proti 1,44–1,80 v izhodišču — v šumu.
+Max-filter je signal stisnil, ni pa bolje ločil vrhov od dna.
+
+**Ali je treba prekalibrirati tiste štiri pragove?** Ne. Adaptivna pot je pragu že sama
+sledila navzdol (`avg_thresh` 0,348 → 0,136 v locked, `osf_gate` 0,522 → 0,429). Prag ni
+stal na napačnem mestu — poslabšalo se je razmerje signal/dno. Zato bi prekalibracija
+`native_osf_beat_thresh` / `native_adaptive_osf_floor` / `htg_onset_min` / `sr_osf_gate_*`
+tega arma ne rešila; z izklopom SuperFluxa se lestvica vrne na staro in te štiri številke
+ostanejo veljavne, nespremenjene.
+
+**Izid SuperFluxa: povrnjeno.** Vse tri "ne sme" vrstice iz migracije 2026-07-29 so padle,
+v isto smer kot parkirani test v1.2.3:
+
+| Metrika | A → B | Zahteva |
+|---------|-------|---------|
+| `goff_sd`, locked | 100,7 → 161,6 ms (p50 91,6 → 158,1) | se ne sme razširiti |
+| BPM skoki/min | 0,38 → 0,67 | se ne sme dvigniti |
+| `locked_pct` | 0,93–0,99 → 0,907 | ≥ 0,93 |
+| `good_ratio` (na dobo) | 0,386–0,46 → 0,335 | naj se dvigne |
+
+Dva neodvisna testa (v1.2.3 na drugi strojni opremi in drugi glasbi, zdaj 1.4.1) kažeta
+isti podpis, zato velja klavzula o upokojitvi iz 07-29 migracije: arma ne ponavljamo.
+Pošteni zadržki: B je ena seja, nalaganje je bilo delno, material je bil bolj kaotičen
+(del seje `clock=drifting`). Verdikt nosi glasnostno izravnan premik lestvice in ponovitev
+v1.2.3 podpisa, ne posamične razlike te ene seje.
+
+**swq_enabled — zakaj zdaj.** `SwapQualityMonitor` je v kodi od 1.3.0, a ni nikoli tekel:
+zastavica je bila prižgana na vrstici 1.3.0, preden je bila koda v APK-ju, in se ni prenesla
+naprej. V 1.4.1 buildu koda JE, ožičena je v `visualizer_screen.dart:3207` (menjava →
+`recordSwap`) in oddana ob koncu seje (`:1796`). Meri odklon menjave v predznačenih
+milisekundah (predznak kot `goff`: + = prepozno) in histogram razmikov v dobah, samo v
+locked stanju. Vklop v isti migraciji kot izklop SuperFluxa je nameren: merilnik hočemo
+brati nad znano dobrim izhodiščem.
+
+**Zastavica / ključ:** `native_superflux_enabled=0`, `swq_enabled=1`.
+`swq_tol_ms` (25) in `swq_min_conf` (0,5) puščena na Dart privzetih — ena ročica naenkrat.
+
+**Pričakovanje v A/B:** v `app_sessions.events` se pojavi dogodek `swap_quality` z `n > 0`,
+`off_mean` v ms, `cov_mode` ≈ 2 in `cov_reg` kot delež pravilnosti. Nič drugega se ne sme
+premakniti — če se katera DSP metrika premakne, monitor ni tako pasiven, kot je zasnovan,
+in gre zastavica takoj nazaj na 0. Ker izhodiščni `goff` teče okoli −60 ms s sd ~100, bo
+pri toleranci 25 ms večina menjav uvrščena kot "prezgodaj", ne "točno" — to je poštena
+meritev, ne napačno nastavljena toleranca; podrobnost nosi histogram (±15/30/60 ms).
+
+**Povrnitev:** `native_superflux_enabled = 1` (vrne SuperFlux) oz. `swq_enabled = 0`
+(ugasne merilnik) za `1.4.1`.
+
+**Izid:** še meri — čaka naslednji večerni test.
+
 ### 2026-07-29 — držan ton je menjal barvo sredi tona ("trobenta")
 
 **Kaj:** Nova ključa `se_sustained_grace=4` in `se_wd_respect_hold=1` za 1.4.0.
