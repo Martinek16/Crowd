@@ -131,7 +131,11 @@ void main() {
         () async {
       await DspLearner.consume(session(searchingPct: 0.5));
       final p = DspParams.nativeBassVetoMin;
-      expect(p.value, closeTo(p.defaultValue - 0.01, 1e-9));
+      // 3x the base 0.01 step: this is session 0 on a store with no history,
+      // i.e. a cold device, where stepScaleForSessions returns 3.0. The nudge
+      // is still clamped to the inner band by nudgeGuarded, so a larger step
+      // only reaches the band's edge sooner — it cannot leave it.
+      expect(p.value, closeTo(p.defaultValue - 0.03, 1e-9));
       final stats = await DeviceParamStore.loadStats();
       expect((stats['last_nudge'] as Map).keys, ['native_bass_veto_min']);
       expect(stats['last_nudge_rules'], ['r2']);
@@ -199,6 +203,39 @@ void main() {
       final applied = await DeviceParamStore.load();
       expect(applied, learned.length);
       expect(DspParams.learnedOverrides(), learned);
+    });
+  });
+
+  group('cold-start step scaling', () {
+    // Field report 2026-07-31: "I reset audio learning and now it works really
+    // badly". The base steps target ~10 sessions to converge, which is far too
+    // slow to recover from a reset the user can trigger from a settings screen.
+    test('cold device takes larger steps, converged device does not', () {
+      expect(DspLearner.stepScaleForSessions(0), 3.0);
+      expect(DspLearner.stepScaleForSessions(1), 3.0);
+      expect(DspLearner.stepScaleForSessions(2), 2.0);
+      expect(DspLearner.stepScaleForSessions(3), 2.0);
+      expect(DspLearner.stepScaleForSessions(4), 1.0);
+      expect(DspLearner.stepScaleForSessions(50), 1.0);
+    });
+
+    test('scale stays within [1, 3] for any input, including nonsense', () {
+      // Breaking attempt: a corrupted prefs entry must not yield a runaway
+      // multiplier. An overshooting learner is worse than a slow one.
+      for (final n in [-100, -1, 0, 5, 1000, 999999]) {
+        final scale = DspLearner.stepScaleForSessions(n);
+        expect(scale, greaterThanOrEqualTo(1.0));
+        expect(scale, lessThanOrEqualTo(3.0));
+      }
+    });
+
+    test('scaling is monotonic — more sessions never means a bigger step', () {
+      var prev = DspLearner.stepScaleForSessions(0);
+      for (var n = 1; n <= 12; n++) {
+        final cur = DspLearner.stepScaleForSessions(n);
+        expect(cur, lessThanOrEqualTo(prev));
+        prev = cur;
+      }
     });
   });
 }

@@ -236,7 +236,11 @@ abstract final class DspLearner {
     // ── Rules (paused rules are skipped) ────────────────────────────────────
     final newNudge = <String, double>{};
     final newRules = <String>{};
-    _applyRules(stats, pauses, newNudge, newRules);
+    // Cold devices converge in ~3 sessions instead of ~10. `session_count` is
+    // already persisted by saveStats below, so no new counter is needed.
+    _applyRules(stats, pauses, newNudge, newRules,
+        stepScale:
+            stepScaleForSessions((stored['session_count'] as num?)?.toInt() ?? 0));
 
     if (newNudge.isNotEmpty) {
       // Fresh nudges supersede the pending record — the brake now watches
@@ -328,19 +332,44 @@ abstract final class DspLearner {
     );
   }
 
+  /// Step multiplier as a function of how many sessions this device has already
+  /// learned from.
+  ///
+  /// The `_step*` constants target a ~10-session convergence, which suits a
+  /// venue residency and badly fails a device that was just reset: field report
+  /// 2026-07-31 was "I reset audio learning and now it works really badly".
+  /// Ten sessions of recovery is not acceptable for something the user can do
+  /// from a settings screen. Larger early steps reach roughly the right place in
+  /// about three sessions, then hand back to the slow, stable régime.
+  ///
+  /// Capped at 3x. The step-size literature holds that the best fixed step is
+  /// the largest one that does not diverge, and here divergence is already
+  /// detected — the regret brake reverts a nudge whose session score got worse.
+  /// So this is bounded by an existing safeguard rather than by optimism, but an
+  /// unbounded multiplier would still be reckless.
+  static double stepScaleForSessions(int sessions) {
+    if (sessions < 2) return 3.0;
+    if (sessions < 4) return 2.0;
+    return 1.0;
+  }
+
   /// Rule table — one stat drives one parameter nudge. All nudges go through
   /// [nudgeGuarded] (allow-list + inner band); applied deltas are recorded
   /// into [nudges]/[rules] for the regret brake. Rules present in [pauses]
   /// with a positive count are skipped this session.
+  ///
+  /// [stepScale] multiplies every delta — see [stepScaleForSessions]. Applied
+  /// inside [apply] rather than at each call site so no rule can be forgotten.
   static void _applyRules(
     _LearnerStats s,
     Map<String, int> pauses,
     Map<String, double> nudges,
-    Set<String> rules,
-  ) {
+    Set<String> rules, {
+    double stepScale = 1.0,
+  }) {
     bool paused(String r) => (pauses[r] ?? 0) > 0;
     void apply(String rule, DspParam p, double delta) {
-      final applied = nudgeGuarded(p, delta);
+      final applied = nudgeGuarded(p, delta * stepScale);
       if (applied != 0.0) {
         nudges[p.key] = (nudges[p.key] ?? 0.0) + applied;
         rules.add(rule);
