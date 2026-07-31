@@ -12,6 +12,7 @@ AnalyzedAudio frame({
   double gridTrust = 0.0,
   bool isPulse = false,
   bool isBeat = false,
+  double degradationIndex = 0.0,
 }) {
   return AnalyzedAudio(
     raw: AudioFeatures.zero(),
@@ -20,7 +21,7 @@ AnalyzedAudio frame({
     spectralCentroid: 0.5, energyLevel: 0.3, energyProfile: EnergyProfile.calm,
     gainFactor: 1.0,
     beatClockState: state, clarity: clarity, gridTrust: gridTrust,
-    isPulse: isPulse,
+    isPulse: isPulse, degradationIndex: degradationIndex,
   );
 }
 
@@ -29,8 +30,15 @@ void main() {
   // clar_enabled=0.0 case below flips it, and any other test file that touches
   // it could leave it dirty. Pin it to the default before EVERY test so this
   // file is hermetic regardless of execution order, and restore after the file.
-  setUp(() => clarEnabled = true);
-  tearDownAll(() => clarEnabled = true);
+  void resetTriggerGlobals() {
+    clarEnabled = true;
+    clarHighClarity = 0.5;
+    clarGridTrustMin = 0.5;
+    clarDgiRelief = 0.0;
+  }
+
+  setUp(resetTriggerGlobals);
+  tearDownAll(resetTriggerGlobals);
 
   test('device-normalized P0 thresholds default to the legacy absolute floors', () {
     // Task 4 safety invariant: an unseeded normalizer yields exactly the old
@@ -86,4 +94,63 @@ void main() {
       expect(beatTrigger(a), isTrue);
     });
   });
+
+  group('degradation relief on the low-tier floors (clar_dgi_relief)', () {
+    // The frame that HOLDs today: clarity/gridTrust just under the 0.5 floors,
+    // which is what distance does to an otherwise fine beat.
+    AnalyzedAudio degraded({double index = 1.0}) => frame(
+        bpmConf: 0.15,
+        state: BeatConfidence.searching,
+        clarity: 0.36,
+        gridTrust: 0.36,
+        isPulse: true,
+        isBeat: true,
+        degradationIndex: index);
+
+    test('relief 0 (default) -> full degradation changes nothing', () {
+      expect(beatTrigger(degraded()), isFalse);
+    });
+
+    test('relief 0.3 at index 1.0 lets the same frame fire', () {
+      applyBeatTriggerRemoteConfig({'clar_dgi_relief': 0.3});
+      // clarity floor 0.5 -> 0.35, and 0.36 clears it.
+      expect(beatTrigger(degraded()), isTrue);
+    });
+
+    test('relief scales with the index, not on/off', () {
+      applyBeatTriggerRemoteConfig({'clar_dgi_relief': 0.3});
+      // index 0.2 -> floor 0.47, still above clarity 0.36 -> holds.
+      expect(beatTrigger(degraded(index: 0.2)), isFalse);
+      expect(beatTrigger(degraded(index: 1.0)), isTrue);
+    });
+
+    test('a genuinely dead signal still holds at maximum relief', () {
+      // Breaking attempt: relief must not open the gate outright. Clamped to
+      // 0.6, so the floor bottoms out at 0.2 — clarity 0.1 stays below it.
+      applyBeatTriggerRemoteConfig({'clar_dgi_relief': 5.0});
+      expect(clarDgiRelief, 0.6);
+      final dead = frame(bpmConf: 0.15, state: BeatConfidence.searching,
+          clarity: 0.1, gridTrust: 0.1, isPulse: true, degradationIndex: 1.0);
+      expect(beatTrigger(dead), isFalse);
+    });
+
+    test('grid-driven path is relieved too, and still needs a real edge', () {
+      applyBeatTriggerRemoteConfig({'clar_dgi_relief': 0.3});
+      final a = frame(bpmConf: 0.2, state: BeatConfidence.drifting,
+          clarity: 0.0, gridTrust: 0.36, degradationIndex: 1.0);
+      expect(beatTrigger(a, beatEdge: true), isTrue);
+      expect(beatTrigger(a, beatEdge: false), isFalse);
+    });
+
+    test('floors apply without ever building a SwapEffect (Pulse/Flash session)', () {
+      // Regression: the clar_* wiring used to live only on SwapEffect, so a
+      // session started in Pulse or Flash ran these floors on Dart defaults and
+      // never saw the remote values at all.
+      applyBeatTriggerRemoteConfig(
+          {'clar_high_clarity': 0.8, 'clar_grid_trust_min': 0.9});
+      expect(clarHighClarity, 0.8);
+      expect(clarGridTrustMin, 0.9);
+    });
+  });
+
 }

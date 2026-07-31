@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
 import '../../common/constants.dart';
+import '../../common/color_safety.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/adaptive_fire_lead.dart';
@@ -36,6 +37,29 @@ double _expDecay(double k, double dt) => exp(-k * dt);
 double clarHighClarity = 0.5;   // remote: clar_high_clarity
 double clarGridTrustMin = 0.5;  // remote: clar_grid_trust_min
 bool clarEnabled = true;        // remote: clar_enabled
+// Proportional degradation relief on both low-tier floors above (2026-07-30).
+// remote: clar_dgi_relief. 0.0 = no-op, which is the dark-launch default.
+double clarDgiRelief = 0.0;
+
+/// Apply the [beatTrigger] tunables. These are module-level globals shared by
+/// every effect, so the wiring must NOT live on one effect: it used to sit in
+/// `SwapEffect.applyRemoteConfig`, which meant a session started directly in
+/// Pulse or Flash never applied `clar_*` at all and silently ran Dart defaults
+/// (visualizer_screen only configures the effect it actually builds). Called
+/// once from the config fetch, independent of the selected style.
+void applyBeatTriggerRemoteConfig(Map<String, dynamic> cfg) {
+  final en = (cfg['clar_enabled'] as num?)?.toDouble();
+  if (en != null) clarEnabled = en >= 0.5;
+  clarHighClarity =
+      ((cfg['clar_high_clarity'] as num?)?.toDouble() ?? clarHighClarity)
+          .clamp(0.0, 1.0);
+  clarGridTrustMin =
+      ((cfg['clar_grid_trust_min'] as num?)?.toDouble() ?? clarGridTrustMin)
+          .clamp(0.0, 1.0);
+  clarDgiRelief =
+      ((cfg['clar_dgi_relief'] as num?)?.toDouble() ?? clarDgiRelief)
+          .clamp(0.0, 0.6);
+}
 
 /// Central beat trigger selector — single place that decides when an effect fires.
 ///
@@ -68,10 +92,19 @@ bool beatTrigger(AnalyzedAudio a, {bool beatEdge = false, bool isKick = false}) 
   if (!clarEnabled) {
     return a.isPulse || edge || a.isFallbackPulse || isKick; // legacy behaviour
   }
-  if (a.clarity >= clarHighClarity) {
+  // Degradation relief (clar_dgi_relief). At distance the same music yields
+  // lower clarity AND lower gridTrust, so these two fixed floors quietly retire
+  // Pulse and Flash exactly when they are hardest to hit — while Basic keeps
+  // firing, because UnifiedBeatChain already relieves its own fire-clarity floor
+  // by dgi_fire_relief. Same proportional rule here so all effects degrade
+  // together instead of only one surviving. a.degradationIndex is hard 0.0
+  // unless dgi_enabled, and the relief defaults to 0.0, so this is a no-op
+  // until the field turns it on.
+  final relief = 1.0 - clarDgiRelief * a.degradationIndex;
+  if (a.clarity >= clarHighClarity * relief) {
     return a.isPulse || edge || a.isFallbackPulse || isKick; // onset-driven
   }
-  if (a.gridTrust >= clarGridTrustMin) {
+  if (a.gridTrust >= clarGridTrustMin * relief) {
     return edge; // grid-driven: predicted beat edge only
   }
   return false; // HOLD
@@ -453,6 +486,10 @@ class SwapEffect extends VisualizerEffect {
   // palette; decays with the VSM (hold 150 ms, k=5.5 → ~0.17 by the next beat
   // at 126 BPM). Remote-tunable via se_pulse_gain (0.0 disables).
   double _pulseGain = 0.30;
+  // Dark launch (se_pulse_saturate): spend the pulse on HSV value headroom
+  // instead of mixing the fill toward white, so the palette keeps its chroma.
+  // See ColorSafety.brightenPreservingSaturation for the measured motivation.
+  bool _pulseSaturate = false;
 
   // ── Mid-beat phase guard (2026-07-18) ────────────────────────────────────
   // Telemetry (21 dni, sphase histogram): ~24 % of unified-chain colour swaps
@@ -1089,11 +1126,11 @@ class SwapEffect extends VisualizerEffect {
     if (v2Rescue != null) _v2RescueEnabled = v2Rescue >= 0.5;
     final dtnEnabled       = (cfg['dtn_enabled']               as num?)?.toDouble();
     if (dtnEnabled != null) _dtnEnabled = dtnEnabled >= 0.5;
-    // SP1 — clarity-gated low beat tier (module-level globals shared by beatTrigger).
-    final clarEnabledCfg = (cfg['clar_enabled'] as num?)?.toDouble();
-    if (clarEnabledCfg != null) clarEnabled = clarEnabledCfg >= 0.5;
-    clarHighClarity  = (cfg['clar_high_clarity']   as num?)?.toDouble() ?? clarHighClarity;
-    clarGridTrustMin = (cfg['clar_grid_trust_min'] as num?)?.toDouble() ?? clarGridTrustMin;
+    // SP1 — clarity-gated low beat tier (module-level globals shared by
+    // beatTrigger). Kept here so Basic is unchanged when it is the built effect;
+    // visualizer_screen also calls it style-independently, and re-applying the
+    // same cfg is idempotent.
+    applyBeatTriggerRemoteConfig(cfg);
     _clarQuietSnr    = (cfg['clar_quiet_snr']      as num?)?.toDouble() ?? _clarQuietSnr;
     _clarLoudSnr     = (cfg['clar_loud_snr']       as num?)?.toDouble() ?? _clarLoudSnr;
     final strideAnchor     = (cfg['se_stride_anchor_downbeat'] as num?)?.toDouble();
@@ -1217,6 +1254,10 @@ class SwapEffect extends VisualizerEffect {
     // se_pulse_gain=0 disables the per-beat brightness flash entirely.
     final pulseGain = (cfg['se_pulse_gain'] as num?)?.toDouble();
     if (pulseGain != null) _pulseGain = pulseGain.clamp(0.0, 0.6);
+    // se_pulse_saturate=1 → the pulse brightens the colour instead of mixing it
+    // toward white (chroma-preserving). Same gain, different delivery.
+    final pulseSaturate = (cfg['se_pulse_saturate'] as num?)?.toDouble();
+    if (pulseSaturate != null) _pulseSaturate = pulseSaturate >= 0.5;
     // Deploy-polish 2026-07-03 — tempo-relative colour min-gap (half-beat
     // rejection) + adaptive rms gate. Same dark-launch pattern as above.
     final colorMinGap = (cfg['se_color_min_gap_enabled'] as num?)?.toDouble();
@@ -2936,9 +2977,14 @@ class SwapEffect extends VisualizerEffect {
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
     final base = _showingA ? a : b;
-    _fillPaint.color = (pulse > 0.01 && _pulseGain > 0)
-        ? Color.lerp(base, const Color(0xFFFFFFFF), pulse * _pulseGain)!
-        : base;
+    if (pulse > 0.01 && _pulseGain > 0) {
+      final boost = pulse * _pulseGain;
+      _fillPaint.color = _pulseSaturate
+          ? ColorSafety.brightenPreservingSaturation(base, boost)
+          : Color.lerp(base, const Color(0xFFFFFFFF), boost)!;
+    } else {
+      _fillPaint.color = base;
+    }
     c.drawRect(Offset.zero & s, _fillPaint);
   }
 
