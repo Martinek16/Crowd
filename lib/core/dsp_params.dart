@@ -602,8 +602,17 @@ abstract final class DspParams {
   // Sent through `AudioReactivePlugin.setConfig` map.
   // ═══════════════════════════════════════════════════════════════════════
 
+  // 0.70 -> 0.55 on 2026-07-31: the fleet has run 0.55 via dsp_version_config
+  // for months, and measurement says the old default was simply too strict.
+  // Normalized OSF at detected beats sits at p50 0.59 / p90 0.88 (session
+  // 880ea8ab, 43 min), so 0.70 admits only ~25 % of beats where 0.55 admits
+  // ~63 %. Leaving the compile-time default above the value every device
+  // actually uses means a first launch with no network — the one case the LKG
+  // cache cannot cover — runs a materially worse detector than every other
+  // session, which is exactly the kind of hidden divergence that made
+  // half-tempo faults so hard to find. The remote key still overrides this.
   static final nativeOsfBeatThresh = DspParam('native_osf_beat_thresh',
-      defaultValue: 0.70, min: 0.45, max: 0.90,
+      defaultValue: 0.55, min: 0.45, max: 0.90,
       description: 'OSF above which native PLL fires a beat.');
   static final nativeBassVetoMin = DspParam('native_bass_veto_min',
       defaultValue: 0.13, min: 0.0, max: 0.40,

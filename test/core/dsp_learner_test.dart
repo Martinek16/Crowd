@@ -69,10 +69,16 @@ void main() {
   group('inner band', () {
     test('bounds are default ± 20% of the hard span, clamped to hard range',
         () {
-      final p = DspParams.nativeOsfBeatThresh; // 0.70, hard 0.45–0.90
+      // Derived from the param, not hard-coded: this test asserts the FORMULA.
+      // It previously pinned 0.70 and broke when that default was corrected to
+      // the fleet value on 2026-07-31 — a test that fails when a tuning value
+      // legitimately changes is testing the wrong thing.
+      final p = DspParams.nativeOsfBeatThresh; // hard 0.45–0.90
       final span = p.max - p.min; // 0.45
-      expect(DspLearner.innerMin(p), closeTo(0.70 - span * 0.20, 1e-9));
-      expect(DspLearner.innerMax(p), closeTo(0.70 + span * 0.20, 1e-9));
+      expect(DspLearner.innerMin(p),
+          closeTo(p.defaultValue - span * DspLearner.innerBandFrac, 1e-9));
+      expect(DspLearner.innerMax(p),
+          closeTo(p.defaultValue + span * DspLearner.innerBandFrac, 1e-9));
       // Param whose default sits near the hard edge: inner band must not
       // escape the hard range.
       final lat = DspParams.systemLatencyMs; // 40.0, hard 0.0–120.0

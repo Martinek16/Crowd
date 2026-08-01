@@ -125,7 +125,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
     // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
-    private var osfBeatThresh: Float = 0.70
+    // 0.70 -> 0.55 on 2026-07-31 — mirrors the Android default and the value
+    // dsp_version_config has shipped for months. See AudioReactivePlugin.kt.
+    private var osfBeatThresh: Float = 0.55
     private var bassVetoMin: Float = 0.13
     private var silenceRmsThresh: Float = 0.006
     private var refractoryPct: Float = 0.60
@@ -148,7 +150,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var adaptiveOsfThresh: Float = 0.70
     // Lower clamp of the adaptive threshold; only binds at distance/low SNR
     // (compressed+low distribution). Pushed via native_adaptive_osf_floor.
-    private var adaptiveOsfFloor: Float = 0.35
+    // 0.35 -> 0.28, mirrors Android.
+    private var adaptiveOsfFloor: Float = 0.28
     private var adaptiveOsfActive: Bool { adaptiveOsfEnabled && adaptiveOsfIosEnabled }
 
     // Telemetry

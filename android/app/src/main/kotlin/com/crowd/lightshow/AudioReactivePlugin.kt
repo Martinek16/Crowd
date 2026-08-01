@@ -182,7 +182,13 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
     // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
-    private var osfBeatThresh = 0.70f
+    // 0.70 -> 0.55 on 2026-07-31 to match what dsp_version_config has shipped
+    // for months. Measured normalized OSF at detected beats is p50 0.59 /
+    // p90 0.88, so 0.70 admits only ~25 % of beats against ~63 % at 0.55. The
+    // compile-time default only shows up on a first launch with no network
+    // (the LKG config cache covers every later one), and it should not be a
+    // worse detector than every other session. setConfig still overrides it.
+    private var osfBeatThresh = 0.55f
     private var bassVetoMin = 0.13f
     private var silenceRmsThresh = 0.006f
     private var refractoryPct = 0.60f
@@ -236,7 +242,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // Lower clamp of the adaptive threshold. Only binds when the distribution
     // is compressed+low (distance/low SNR); lowering it = more distant swaps,
     // close-mic untouched. Pushed via native_adaptive_osf_floor.
-    private var adaptiveOsfFloor = 0.35f
+    // 0.35 -> 0.28, same reason as osfBeatThresh above: the fleet value.
+    private var adaptiveOsfFloor = 0.28f
 
     // ─── Bass-band alternation (octave-demotion guard) ───────────────────────
     // OSF alternation alone can falsely halve a true 140+ BPM tempo when the
@@ -979,6 +986,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      * Perceptual frequency weighting: bass/kick get 4× weight vs hi-hat.
      * This makes the onset detector ~3× more sensitive to kick drums.
      * Uses double-buffer swap — zero heap allocation on the audio thread.
+     *
+     * Bin resolution matters when reading the weights below: at 48 kHz with a
+     * 512-pt FFT one bin is 93.75 Hz, so the 20–60 Hz sub-bass octave lies
+     * BELOW bin 1 and is not represented here at all (it reaches Dart only via
+     * the separate 2048-pt ring FFT injected into bands[0]). The OSF therefore
+     * already rests on the kick FUNDAMENTAL, which is exactly the band small
+     * speakers still reproduce — do not "retune" these weights for missing
+     * sub-bass, there is no sub-bass term in this sum to retune.
      */
     private fun computeMelWeightedOsf(magnitudes: FloatArray, halfN: Int): Float {
         // Fill the "current" slot. With whitening enabled each bin is divided
@@ -1007,7 +1022,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         for (i in 1 until halfN) {
             val binFreq = i * binHz
             val melWeight = when {
-                binFreq < 200f  -> 4.0f                          // sub-bass + bass: kick
+                binFreq < 200f  -> 4.0f                          // bins 1-2 (94/188 Hz): kick fundamental
                 binFreq < 1000f -> 2.0f                          // low-mid: snare
                 binFreq < 4000f -> 1.0f                          // mid: reference
                 else            -> 1f / sqrt(binFreq / 4000f)    // treble: pink noise decay
