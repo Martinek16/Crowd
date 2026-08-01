@@ -33,6 +33,35 @@ Format vnosa:
 > Namenoma **niso** commitane: `.swarm/`, `ruvector.db`, `docs/*.docx` (osebno),
 > `prod.bat`.
 
+### 2026-07-31 — 1.4.4: privzete vrednosti poravnane s floto
+
+**Kaj:** Verzija `1.4.3+32` → **`1.4.4+33`**, nova config vrstica (kopija 1.4.3).
+`native_osf_beat_thresh` 0,70 → **0,55** in `native_adaptive_osf_floor` 0,35 → **0,28**
+v Dart, Kotlin in Swift. Migracija: `supabase/dsp_config_2026_07_31_v144_row_migration.sql`.
+
+**Zakaj:** vprašanje z terena — "preveri, da stvar deluje dobro **brez** audio learninga;
+učenje je namenjeno le temu, da malce izboljša glede na napravo". Pravilna zahteva, in
+razkrila je neskladje: `dsp_version_config` že mesece pošilja 0,55/0,28, prevedene privzete
+vrednosti pa so ostale na 0,70/0,35.
+
+Izmerjeno (seja `880ea8ab`, 43 min): normaliziran OSF pri zaznanih dobah p50 **0,59**,
+p90 **0,88**. Prag 0,70 spusti ~25 % dob, 0,55 pa ~63 %. Stara privzeta vrednost je bila
+torej preprosto prestroga.
+
+Prevedena vrednost se pokaže samo ob **prvem zagonu brez omrežja** — edini primer, ki ga
+predpomnjena konfiguracija ne pokrije — a tam je naprava tekla z opazno slabšim
+zaznavanjem kot v vseh drugih sejah na isti napravi. To je natanko tista skrita
+razhojenost, zaradi katere so bile napake pol-tempa tako težko najdljive.
+Učenje sme obnašanje izboljšati, ne sme pa biti pogoj, da sploh deluje.
+
+**Ob tem popravljen test:** preverjanje notranjega pasu je imelo vpisano `0,70` in je padlo
+ob legitimni spremembi uglaševanja. Zdaj izpelje pričakovanje iz `p.defaultValue`, torej
+preverja pravilo in ne konkretne številke.
+
+**Preverjeno:** `flutter analyze` čist, 725 testov zelenih.
+
+**Povrnitev:** `native_osf_beat_thresh = 0.70`, `native_adaptive_osf_floor = 0.35`.
+
 ### 2026-07-31 — oba popravka zagona umaknjena; učenje pospešeno na hladni napravi
 
 **Kaj:** Iz kode odstranjena `se_warmup_hold_color` in `se_warmup_settle_ms` /
