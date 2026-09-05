@@ -1,187 +1,223 @@
-# DSP konfiguracija — stanje
+# DSP configuration — state
 
-Živi zapis o tem, **kaj je dejansko nastavljeno v produkciji**, ne kaj bi lahko bilo.
-Dopolni ga vsakič, ko spremeniš vrstico v `dsp_version_config`.
+A living record of **what is actually configured in production**, not what could be.
+Update it every time you change a row in `dsp_version_config`.
 
-Zgodovina sprememb je v [CHANGELOG.md](CHANGELOG.md). Seznam vseh A/B zastavic je v
+The change history is in [CHANGELOG.md](CHANGELOG.md). The list of all A/B flags is in
 [ab_flags.md](ab_flags.md).
 
 ---
 
-## Kako sploh nastane vrednost
+## How a value comes about in the first place
 
-Štiri plasti, vsaka naslednja povozi prejšnjo, vse pa se **klampajo ob branju**:
+Five layers, each one overrides the previous, and all of them **are clamped on read**:
 
-1. **Dart privzeta vrednost** — prevedena v APK (`lib/core/dsp_params.dart`, ali polje v modulu).
-2. **Fleet remote config** — vrstica v `dsp_version_config`, ključ = ime stolpca, izbrana po `app_version`.
-3. **Naučen override na napravo** — iz telemetrije, per-device.
-4. **Runtime seje** — kar se prilagodi med sejo.
+1. **Dart default** — compiled into the APK (`lib/core/dsp_params.dart`, or a field in the module).
+2. **Fleet remote config v1** — a row in `dsp_version_config`, key = column name, selected by `app_version`.
+3. **Fleet remote config v2** — a row in `dsp_config`, keys in a single `params` JSONB. No migration
+   for a new key, with a semver gate (`min_app_version`), gradual rollout (`rollout_pct` +
+   deterministic device hash) and an LKG cache. **On conflict v2 wins**
+   (`visualizer_screen.dart:839`). Revert = `active = false` on the row.
+4. **Learned per-device override** — from telemetry, per-device.
+5. **Runtime session** — whatever adapts during the session.
 
-Pomembna pravila:
+Important rules:
 
-- `applyMap()` uporabi samo vrednosti, ki pridejo kot `num`. **NULL stolpec = kot da ga ni** →
-  velja Dart privzeta vrednost. Zato je dodajanje NULL stolpca vedno brez učinka.
-- `fetchDspVersionConfig` namerno bere `.select()` (vsi stolpci). Eksplicitni seznam stolpcev je
-  nekoč povzročil napako 42703, ki je 18 dni tiho ubila **vso** remote konfiguracijo. Ne vračaj tega.
-- Zastavice za vklop so numerične: `>= 0.5` pomeni vklopljeno.
-- **Ključ brez stolpca v `dsp_version_config` je v praksi trdo zaklenjen** na Dart privzeto vrednost —
-  v terenu ga ni mogoče spremeniti.
+- `applyMap()` only uses values that arrive as `num`. **A NULL column = as if it were not there** →
+  the Dart default applies. That is why adding a NULL column always has no effect.
+- `fetchDspVersionConfig` deliberately reads `.select()` (all columns). An explicit column list
+  once caused error 42703, which silently killed **all** remote configuration for 18 days. Do not bring it back.
+- Enable flags are numeric: `>= 0.5` means on.
+- **A key without a column in `dsp_version_config` is in practice hard-locked** to the Dart default —
+  it cannot be changed in the field. Since v2 exists, this no longer holds: a key without a column goes through
+  `dsp_config.params`, if the module reads it from the raw cfg map.
 
-## Baze
+### Trap: the app writes to `dsp_version_config`
 
-| | projekt | vloga |
+`SupabaseService.upsertDspVersionConfig` writes the **compile-time constants** on the first session of a new version
+(`thresh_*`, `bpm_range_*`, `bpm_smoothing`, `bpm_decay_default`, `bpm_max_missed`,
+`phase_snap_win`, `phase_correction`). Until 2026-08-14 this was an updating upsert, so on
+**every** launch it overrode the fleet setting — `bpm_range_min` on 1.4.7 thus fell from 80 back to
+the compile-time 40. It is now `ignoreDuplicates: true` = insert only.
+
+The two consequences that remain:
+- An old build in the field still overrides these columns. A value that must hold on an already released
+  APK should be published through **v2** — the upsert does not reach that.
+- When you bump the version, create the row **manually** (`%ROWTYPE` copy of the previous one), do not leave that
+  to the app; otherwise the new version starts on compile-time defaults.
+
+## Databases
+
+| | project | role |
 |---|---|---|
-| prod | `imnamasuyayjhpnujrdj` | živa; Supabase MCP je priklopljen sem |
-| beta | `opgnspbhyatctxbtwpkx` | test; **pavziran, zagon blokiran zaradi omejitev plana** |
+| prod | `imnamasuyayjhpnujrdj` | live; Supabase MCP is hooked up here |
+| beta | `opgnspbhyatctxbtwpkx` | test; **paused, startup blocked by plan restrictions** |
 
-Mobilna app izbere bazo prek `dart_defines` (`prod.json` / `dev.json`).
-Webapp ima runtime preklop v `lib/supabase.ts`.
+The mobile app picks the database via `dart_defines` (`prod.json` / `dev.json`).
+The webapp has a runtime toggle in `lib/supabase.ts`.
 
 ---
 
-## Kaj je nastavljeno v produkciji
+## What is configured in production
 
-Stanje na dan **2026-07-26**. Vsi ostali stolpci so NULL = velja Dart privzeta vrednost.
+State as of **2026-08-17**. All other columns are NULL = the Dart default applies.
 
-### 1.3.2 (ustvarjeno 2026-07-26) — 26 ključev — **aktualno izhodišče**
-
-Vse iz 1.3.1 spodaj, **plus** šest vrednosti, povrnjenih iz 1.3.0:
-`bc_bias_enabled=1`, `ugoff_enabled=1`, `se_ucm_pulse_only=1`, `se_weak_grace_beats=3`,
-`se_lead_target_early_ms=75`, `se_color_fold_min_ms=0`; **plus** `htg_enabled=0`.
-
-To je namensko **konzervativno izhodišče**: nič novega ni vklopljenega. Naprej gremo po eni
-ročici naenkrat, vsakič z vnosom v changelog.
-
-**Ročica št. 1 (2026-07-26):** `se_color_min_gap_frac = 0.85` (prej Dart privzeto 0.7).
-Pri 177 BPM je doba 339 ms in 0,7 × 339 = 237 ms — **pod absolutnim dnom 250 ms**, zato je
-tempo-relativna veja vrat sploh ni delovala. Pri 0,85 → 288 ms, naslednja legitimna doba pri
-339 ms še vedno gre skozi. Povrnitev:
-`update dsp_version_config set se_color_min_gap_frac = null where app_version = '1.3.2';`
-
-Povrnitev cele verzije: `delete from dsp_version_config where app_version = '1.3.2';`
-(naprave brez vrstice padejo na Dart privzete vrednosti — ne pusti tega stanja v produkciji).
-
-### 1.3.1 (`first_seen_at` 2026-07-24) — 20 ključev
-
-| ključ | vrednost | modul | kaj dela |
+| version | `first_seen_at` | non-NULL keys | role |
 |---|---|---|---|
-| `bpm_range_min` | 40.0 | BeatDetector | spodnja meja iskanja tempa |
-| `bpm_range_max` | 192.0 | BeatDetector | zgornja meja iskanja tempa |
-| `bpm_smoothing` | 0.8 | BeatDetector | glajenje BPM |
-| `bpm_decay_default` | 0.94 | BeatDetector | razpad zaupanja v tempo |
-| `bpm_max_missed` | 6 | BeatDetector | koliko zgrešenih dob pred resetom |
-| `phase_correction` | 0.5 | BeatClock | moč P-korekcije faze |
-| `phase_snap_win` | 0.15 | BeatClock | okno za pripenjanje faze |
-| `thresh_base` | 0.45 | adaptivni prag | izhodiščni prag onseta |
-| `thresh_min` | 0.3 | adaptivni prag | spodnja meja |
-| `thresh_max` | 0.55 | adaptivni prag | zgornja meja |
-| `thresh_nudge` | 0.03 | adaptivni prag | korak prilagajanja |
-| `thresh_window_n` | 20 | adaptivni prag | dolžina okna |
-| `thresh_bad_min_pct` | 0.08 | adaptivni prag | spodnji cilj deleža slabih |
-| `thresh_bad_max_pct` | 0.45 | adaptivni prag | zgornji cilj deleža slabih |
-| `native_silence_rms` | 0.002 | native | prag tišine (Kotlin/Swift) |
-| `native_osf_beat_thresh` | 0.55 | native | prag OSF za dobo — **B-arm za nizek SNR** |
-| `native_adaptive_osf_floor` | 0.28 | native | dno adaptivnega OSF — **B-arm** |
-| `native_adaptive_osf_ios` | 1 | native | adaptivni OSF na iOS — **B-arm** |
-| `aa_ng_knee` | 0.6 | AudioAnalyzer | koleno noise-gate — **B-arm** |
+| 1.4.9 | 2026-08-16 | 97 | **live** — the build in the field reports 1.4.9, so this is the row it reads. Clone of 1.4.8 + `cm_min_gap_frac` 0.75, `se_phase_guard_enabled` 1, `se_lead_target_early_ms` 65 |
+| 1.4.8 | 2026-08-16 | 95 | history — the reference session `66ebfcf9` ran here; tuning done on this row after the 1.4.9 build shipped never reached the device |
+| 1.4.7 | 2026-08-14 | 94 | history — the first with `NativeOctaveGuard` |
+| 1.4.6 | 2026-08-13 | 93 | A-arm (`noct_enabled` NULL = off) |
+| 1.4.5 | 2026-08-05 | 93 | history |
+| 1.4.0–1.4.4 | 2026-07-27 → 08-01 | 70 → 88 | history |
+| 1.3.0–1.3.2 | 2026-07-17 → 07-26 | 17 → 26 | history, no longer in the field |
 
-### 1.3.0 (`first_seen_at` 2026-07-17) — 17 ključev
+### Differences 1.4.5 → 1.4.6 → 1.4.7
 
-Ista osnova kot 1.3.1 (brez `native_*` in `aa_ng_knee`), **plus šest, ki jih 1.3.1 ni podedovala**:
+Everything else is identical; each new row was a `%ROWTYPE` copy of the previous one.
 
-| ključ | 1.3.0 | 1.3.1 | modul |
-|---|---|---|---|
-| `bc_bias_enabled` | **1** | — | GridPhaseBias |
-| `ugoff_enabled` | **1** | — | UnifiedBeatChain (goff) |
-| `se_ucm_pulse_only` | **1** | — | SwapEffect |
-| `se_weak_grace_beats` | **3** | — | SwapEffect |
-| `se_lead_target_early_ms` | **75** | — | SwapEffect |
-| `se_color_fold_min_ms` | **0** | — | SwapEffect |
+| key | 1.4.5 | 1.4.6 | 1.4.7 | why |
+|---|---|---|---|---|
+| `bpm_range_min` | 40.0 | **80.0** | **80.0** | the grid must not lock an octave below the music |
+| `noct_enabled` | — | — | **1** | `NativeOctaveGuard`; 1.4.6 is the A-arm |
+| `se_weak_grace_beats` | 3 | 3 | **6** | 3 = 1.4 s at 127 BPM, too short; stops skipping |
+| `se_lead_target_early_ms` | 90 | 90 | 90 | 65 reverted the same day — at cadence 380/380 the light was late (`sphase` 69 % behind the beat) |
 
-> To je znana odprta regresija. Vrstica za 1.3.1 je nastala prazna in teh šest natuninganih
-> vrednosti ni bilo prenesenih. Ker so `se_*` točno parametri menjave efektov, je to
-> najverjetnejši razlog, da se efekti v 1.3.1 obnašajo drugače kot v 1.3.0.
+The last three are under measurement. Details, expectations and revert lines are in
+[CHANGELOG.md](CHANGELOG.md).
+
+### `dsp_config` v2 — active rows
+
+| id | `min_app_version` | `rollout_pct` | `params` | why v2 and not a column |
+|---|---|---|---|---|
+| 1 | 1.4.7 | 100 | `{"bpm_range_min": 80}` | the column was overridden by 1.4.7+36 on session start; v2 is merged after the columns and the upsert does not reach it |
+
+### All 94 keys of 1.4.7
+
+The base, inherited from 1.3.x and unchanged since:
+
+- **adaptive threshold** — `thresh_base=0.45`, `thresh_min=0.3`, `thresh_max=0.55`, `thresh_nudge=0.03`,
+  `thresh_window_n=20`, `thresh_bad_min_pct=0.08`, `thresh_bad_max_pct=0.45`
+- **BeatDetector** — `bpm_range_min=80.0`, `bpm_range_max=192.0`, `bpm_smoothing=0.8`,
+  `bpm_decay_default=0.94`, `bpm_max_missed=6`
+- **BeatClock** — `phase_correction=0.5`, `phase_snap_win=0.15`, `bc_bias_enabled=1`,
+  `bc_warmup_music_anchored=1`
+- **AudioAnalyzer** — `aa_ng_knee=0.6`, `aa_railed_ioi_guard=0`
+
+Native (Kotlin/Swift), pushed during the session via `pushNativeConfig`:
+
+- `native_silence_rms=0.002`, `native_osf_beat_thresh=0.55`, `native_adaptive_osf_floor=0.28`,
+  `native_adaptive_osf_ios=1`, `native_whitening_enabled=1`, `native_stale_enabled=1`,
+  `native_reblend_conf=0.3`, `native_superflux_enabled=0`, `native_mic_src=0`,
+  `native_mic_field_dim=0`
+- `native_mic_src=0` is the consequence of the killed VOICE_RECOGNITION arm (Samsung AGC), see memory.
+
+Tempo arbiter and octave:
+
+- `noct_enabled=1` (NativeOctaveGuard), `toa_enabled=1` (TempoOctaveArbiter),
+  `htg_enabled=1` with `htg_min_bpm=160`, `htg_hold_ms=6000`, `htg_strong=0.65`, `htg_weak=0.3`,
+  `htg_onset_min=0.45`
+- `hb_fold_enabled=1`, `hb_fold_min_frac=0.2`, `tfg_enabled=1`, `nsb_enabled=1`, `nsb_blend=0.7`,
+  `rgm_hyst_enabled=1`, `rgm_hyst_delta=0.05`, `rgm_hyst_ms=1500`
+
+Colour swap (SwapEffect / UnifiedBeatChain):
+
+- `se_weak_grace_beats=6`, `se_lead_target_early_ms=90`, `se_grid_quant_min_ms=600`,
+  `se_min_gap_ms=550`, `se_color_min_gap_frac=0.9`, `se_color_fold_min_ms=700`,
+  `se_color_anchor_downbeat=1`, `se_color_anchor_fold_ms=380`, `se_sustained_grace=3`,
+  `se_ucm_pulse_only=1`, `ugoff_enabled=1`
+- `se_phase_guard_enabled=0`, `se_phase_guard_prox=0.15`
+- `se_watchdog_max_hold_ms=4500`, `se_wd_respect_hold=1`
+- `se_pulse_gain=0.3`, `se_pulse_saturate=0`, `se_pulse_warmup_floor=0.4`,
+  `se_warmup_hold_color=0`, `se_warmup_settle_ms=0`
+- `ant_enabled=1`, `ant_lead_ms=75`, `ant_min_gap_ms=120`, `ant_echo_margin_ms=45`
+- `afl_lag_enabled=1`, `afl_lag_max_ms=60`, `afl_window_frac=0.25`
+- `sat_enabled=1`, `sat_gain_mult=0.5`, `sat_max_hold_ms=4000`
+
+Low SNR, device normalization, learning:
+
+- `dgi_enabled=1` with `dgi_w_clar=1`, `dgi_w_sharp=1`, `dgi_w_snr=1`, `dgi_max_step_per_s=0.25`,
+  `dgi_fire_relief=0.3`, `dgi_native_relief=0.3`, `dgi_onset_relief=0.12`, `clar_dgi_relief=0.3`
+- `dtn_ext_enabled=1`, `dtn_min_samples=300`, `dtn_nf_percentile=0.1`, `dtn_clar_percentile=0.85`,
+  `dtn_clar_floor=0.25`, `dtn_conf_percentile=0.85`, `dtn_conf_floor=0.08`
+- `learn_score_v2=1`, `learn_score_v3=1`, `vcal_recal_enabled=1`, `vcal_recal_max_step=0.005`,
+  `vcal_recal_min_silence_ms=2000`
+- `swq_enabled=1` (SwapQualityMonitor — source of `off_mean`, the only measurement-clean swap phase)
+
+Group mode:
+
+- `gs_shared_lead_enabled=1`, `gs_shared_lead_max_dev_ms=30`
+
+Reverting an entire version: `delete from dsp_version_config where app_version = '1.4.7';`
+Devices without a row fall back to the Dart defaults — do not leave that state in production.
 
 ---
 
-### 1.3.1 — dodatno `htg_enabled=0` (2026-07-26)
+## Schema state
 
-Nastavljeno naknadno na živi verziji, ker je `half_tempo_guard` tekel privzeto vklopljen in
-prepolavljal pravilno mrežo pri tišjem zvoku. Podrobnosti v changelogu.
+Prod `dsp_version_config` has **360 columns** (2026-08-14; 304 at the check on 2026-07-27, in between
+came `swq_*`, `hb_fold_*`, `afl_lag_*`, `afl_window_frac`, `learn_score_v3`, `sat_*`,
+`vcal_*`, `noct_*` and the rest).
 
-## Vklopljeni moduli
+The keys are of **two kinds** and both must be checked:
 
-**V 1.3.1 ni vklopljena nobena `*_enabled` zastavica.**
+1. **The `DspParams` registry** — all 136 keys have their own column (verified 2026-07-26).
+   Verification: compare `information_schema.columns` with the keys from `lib/core/dsp_params.dart`.
+2. **Module keys, read bypassing the registry** — the module takes them straight from the raw cfg map in
+   its own `applyRemoteConfig()`. A generator that walks the registry **does not see** them. There were
+   83 such keys without a column, i.e. hard-locked; added 2026-07-26 (`toa_*`, `tg_*`, `bdm_*`,
+   `bc_bias_*` gains, `se_color_min_gap_*`, `se_stride_*`, `se_rms_gate_*`, `se_watchdog_*` …).
+   Verification: `grep -rhoE "cfg\['[a-z0-9_]+'\]" lib` minus the existing columns.
 
-V produkcijski tabeli obstaja 21 `*_enabled` stolpcev. Vsi so NULL za 1.3.1, torej vsi
-dark-launchani moduli tečejo na Dart privzeti vrednosti — kar je za skoraj vse **izklopljeno**.
-To med drugim velja za: `half_tempo_guard`, `tempo_octave_arbiter`, `swap_quality`, `time_sync`,
-`grid_phase_bias`, `textural_novelty`, `clarity` ikono.
+**Prod (`imnamasuyayjhpnujrdj`) is fully synchronized** (verified 2026-07-27, columns
+recounted 2026-08-14): `beta_dsp_log.clarity` exists, `clar_icon_*` exist, the trigger
+`beta_dsp_log_append_arrays()` covers all 58 fields (0 missing). Nothing is needed for testing.
 
-Posledica: ti moduli v terenu **niso nikoli bili izmerjeni**.
+Since 2026-08-14 the `dsp_config` table (v2, JSONB) also exists. A new key there does **not** need a
+migration — but add a column in v1 anyway if you want the webapp to see it.
 
----
-
-## Stanje sheme
-
-Prod `dsp_version_config` ima **304 stolpce** — ujema se z `supabase/bootstrap.sql`.
-
-Ključi so **dveh vrst** in preveriti je treba obe:
-
-1. **Register `DspParams`** — vseh 136 ključev ima svoj stolpec (preverjeno 2026-07-26).
-   Preveritev: primerjaj `information_schema.columns` s ključi iz `lib/core/dsp_params.dart`.
-2. **Modulski ključi, brani mimo registra** — modul jih vzame naravnost iz surovega cfg mapa v
-   svojem `applyRemoteConfig()`. Generator, ki hodi po registru, jih **ne vidi**. Takih ključev je
-   bilo 83 brez stolpca, torej trdo zaklenjenih; dodani 2026-07-26 (`toa_*`, `tg_*`, `bdm_*`,
-   `bc_bias_*` ojačanja, `se_color_min_gap_*`, `se_stride_*`, `se_rms_gate_*`, `se_watchdog_*` …).
-   Preveritev: `grep -rhoE "cfg\['[a-z0-9_]+'\]" lib` minus obstoječi stolpci.
-
-**Prod (`imnamasuyayjhpnujrdj`) je popolnoma sinhroniziran** (preverjeno 2026-07-27): 304 stolpcev
-v `dsp_version_config`, `beta_dsp_log.clarity` obstaja, `clar_icon_*` obstajajo, prožilec
-`beta_dsp_log_append_arrays()` pokriva vseh 58 polj (0 manjkajočih). Za testiranje ni treba nič.
-
-**Beta (`opgnspbhyatctxbtwpkx`) je pavziran in ga trenutno ni mogoče zagnati** — organizacija je
-pod omejitvami brezplačnega plana (`"This organization is currently under service restrictions"`).
-Zato pet migracij iz 2026-07-26 tam ni pognanih in tudi ne more biti. To ni ovira: vse testiranje
-teče na prod (`dart_defines/prod.json`). Ko/če se beta odmrzne, je vrstni red:
+**Beta (`opgnspbhyatctxbtwpkx`) is paused and currently cannot be started** — the organization is
+under free-plan restrictions (`"This organization is currently under service restrictions"`).
+That is why the five migrations from 2026-07-26 have not been run there and cannot be. This is not a blocker: all testing
+runs on prod (`dart_defines/prod.json`). When/if beta thaws, the order is:
 `clarity_column` → `append_trigger_all_columns` → `clar_icon_columns` →
 `unlock_remaining_registry` → `unlock_module_cfg_keys`.
 
-**Migracij ni treba lepiti ročno.** Supabase MCP seže na prod; za katerikoli projekt v organizaciji
-gre SQL skozi Management API z osebnim žetonom (`sbp_…` v `~/.claude.json`):
-`POST https://api.supabase.com/v1/projects/{ref}/database/query` z `{"query": "…"}`.
-Opomba za to okolje: `curl` tu pade z napako 43, če uporabiš zastavico `-w`.
+**Migrations do not have to be pasted manually.** Supabase MCP reaches prod; for any project in the organization
+the SQL goes through the Management API with a personal token (`sbp_…` in `~/.claude.json`):
+`POST https://api.supabase.com/v1/projects/{ref}/database/query` with `{"query": "…"}`.
+Note for this environment: `curl` fails here with error 43 if you use the `-w` flag.
 
 ---
 
-## Posebni primeri
+## Special cases
 
-### Nov stolpec polja v `beta_dsp_log` mora v prožilec
+### A new array column in `beta_dsp_log` must go into the trigger
 
-Telemetrija se med sejo izpisuje po kosih. Prožilec `beta_dsp_log_append_arrays()` **doda** kos k
-obstoječemu polju; stolpec, ki ga prožilec ne našteje, navaden UPDATE **prepiše**. Rezultat je
-polje, ki vsebuje le zadnji kos in je zamaknjeno glede na `bpm`/`rms`/`swap_count`.
+Telemetry is written out in chunks during the session. The trigger `beta_dsp_log_append_arrays()` **appends** the chunk to
+the existing array; a column the trigger does not list is **overwritten** by a plain UPDATE. The result is an
+array that contains only the last chunk and is offset relative to `bpm`/`rms`/`swap_count`.
 
-Tako je 27 stolpcev tiho beležilo napačne podatke do 2026-07-26. Ko dodaš stolpec, ga dodaj tudi
-v prožilec — v `bootstrap.sql` in v migracijo. Pomočniki: `float_arr_take`, `int_arr_take`,
-`text_arr_take`, `jsonb_take`. Ozki tipi (`real[]`, `smallint[]`) gredo skozi s pretvorbo.
+That is how 27 columns silently logged wrong data until 2026-07-26. When you add a column, add it also
+to the trigger — in `bootstrap.sql` and in the migration. Helpers: `float_arr_take`, `int_arr_take`,
+`text_arr_take`, `jsonb_take`. Narrow types (`real[]`, `smallint[]`) pass through with a cast.
 
-### `clar_icon_*` ni v registru
+### `clar_icon_*` is not in the registry
 
-`clar_icon_enabled`, `clar_icon_good`, `clar_icon_bad` se berejo **neposredno iz surovega cfg
-mapa** v `visualizer_screen._applyQualityIconConfig()`, ne prek registra `DspParams`. Zato jih
-generirana migracija za register ni zajela in ikona kakovosti zvoka ni bila nikoli vklopljiva.
-Stolpci so od 2026-07-26 na produkciji (vsi NULL).
+`clar_icon_enabled`, `clar_icon_good`, `clar_icon_bad` are read **directly from the raw cfg
+map** in `visualizer_screen._applyQualityIconConfig()`, not via the `DspParams` registry. That is why the
+generated migration for the registry did not cover them and the sound-quality icon was never switchable.
+The columns have been in production since 2026-07-26 (all NULL).
 
-Če dodajaš podoben ključ, ki se bere mimo registra, ga **ročno** dopiši v `bootstrap.sql` —
-generator ga ne bo videl.
+If you add a similar key that is read bypassing the registry, add it **manually** to `bootstrap.sql` —
+the generator will not see it.
 
-### Umerjanje mikrofonskega merilnika
+### Microphone meter calibration
 
-Pragovi v `_SignalMeter` in privzete vrednosti v `soundQuality()` so umerjeni na **izmerjeno**
-koleno stradanja (54 302 telemetrijskih oken, 2026-07-26), ne na ročno izbrane vrednosti:
+The thresholds in `_SignalMeter` and the defaults in `soundQuality()` are calibrated on the **measured**
+starvation knee (54 302 telemetry windows, 2026-07-26), not on manually chosen values:
 
-| rms | delež mrtvih oken |
+| rms | share of dead windows |
 |---|---|
 | 0.0057 | 50 % |
 | 0.0090 | 35 % |
@@ -189,20 +225,35 @@ koleno stradanja (54 302 telemetrijskih oken, 2026-07-26), ne na ročno izbrane 
 | 0.0178 | 4 % |
 | 0.0563 | 0.7 % |
 
-Nad ~0.018 je gostota menjav ravna (2.4 → 3.1 na 2 s), zato tam saturiramo.
-Aktualni pragovi: `_floor 0.009 / _mid 0.0127 / _strong 0.018`; `soundQuality` 0.009 / 0.018.
+Above ~0.018 the swap density is flat (2.4 → 3.1 per 2 s), which is why we saturate there.
+Current thresholds: `_floor 0.009 / _mid 0.0127 / _strong 0.018`; `soundQuality` 0.009 / 0.018.
 
 ---
 
-## Postopek za spremembo konfiguracije
+## Procedure for changing the configuration
 
-1. Preveri, da stolpec sploh obstaja v ciljni bazi. Če ne → napiši migracijo v `supabase/`.
-2. **Ena ročica naenkrat.** Vnaprej zapiši vrstico za povrnitev.
-3. Zapiši vnos v [CHANGELOG.md](CHANGELOG.md): kaj, zakaj, katera metrika se mora premakniti in v katero smer.
-4. Po meritvi: obdrži ali povrni — in to spet zapiši.
+1. Check that the column exists in the target database at all. If not → write a migration in `supabase/`.
+2. If the value must hold on an already released APK, or if the column is among those written by
+   `upsertDspVersionConfig`, publish it through **v2** (`dsp_config.params`).
+3. **One lever at a time.** Write down the revert line in advance.
+4. Write an entry in [CHANGELOG.md](CHANGELOG.md): what, why, which metric must move and in which direction.
+5. After the measurement: keep or revert — and write that down again. Refresh the tables in this document.
 
-Vrstica za povrnitev je vedno oblike:
+The revert line is always of the form:
 
 ```sql
-update dsp_version_config set <kljuc> = null where app_version = '<verzija>';
+update dsp_version_config set <key> = null where app_version = '<version>';
+-- or, for v2:
+update dsp_config set active = false where id = <id>;
+```
+
+A query that prints the current state of any version:
+
+```sql
+select e.key, e.value::text
+from public.dsp_version_config t, jsonb_each(to_jsonb(t)) e
+where t.app_version = '1.4.7'
+  and e.value <> 'null'::jsonb
+  and e.key not in ('app_version','first_seen_at','notes')
+order by e.key;
 ```

@@ -80,7 +80,7 @@ lib/
 └── platform/                   # WiFi Aware / BLE / device-state channels, torch
 ```
 
-**Native:** `android/…/WifiAwarePlugin.kt`, `AudioReactivePlugin.kt` (512-pt FFT + 2048-pt sub-bass ring, binHz=23.44); `ios/Runner/*` same, pre-allocated arrays, iOS 26+ NAN.
+**Native:** `android/…/AudioReactivePlugin.kt` + `WifiAwarePlugin.kt`, `ios/Runner/*`. Details → `crowd-native` skill.
 
 ---
 
@@ -109,16 +109,6 @@ Every new pipeline module is written like `grid_phase_bias.dart` / `tempo_octave
 
 ---
 
-## Networking / Wire Formats
-
-- UDP port **4444** both sides; host broadcasts `255.255.255.255`; clients **bind 4444** (not ephemeral). NAN PSK `"crowd_nan_sync_2026"`, data-path port 4446.
-- Packet: `[Type:U8][Seq:U32LE][Len:U16LE][Payload:N]` (7-byte header).
-- AudioFeatures = 44 bytes (11×F32: Env, Onset, Band0–5, RMS, Peak, Centroid). SyncTick payload = 61 bytes: AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8).
-- SP2 group sync: host-driven shared beat grid (ClockSync + GridDescriptor + SwapScheduler), kill switch `grid_sync_enabled`.
-- Constraints that still bind: NAN-only transport; NAN data path ~4–8 peers/device; iOS 26+ with `com.apple.developer.wifi-aware` entitlement; Android SDF ↔ iOS Bonjour are NOT cross-compatible; client must call `connect(peerId)` after JOIN_ACK; UDP isolate dies on app pause → restart on resume.
-
----
-
 ## UI Conventions
 
 - Responsive: `context.dp(size)` / `context.sp(size)`; baseline 390 px, clamp 80–130%; drop `const` where helpers are used.
@@ -129,11 +119,10 @@ Every new pipeline module is written like `grid_phase_bias.dart` / `tempo_octave
 
 ---
 
-## Native Notes
+## Lazy-loaded reference skills
 
-- Android: `AudioCaptureService.kt` must start BEFORE `audioRecord.startRecording()` (foreground service; `FOREGROUND_SERVICE_MICROPHONE`, `foregroundServiceType="microphone"` on API 34+).
-- iOS: FFT arrays pre-allocated in `init()`; `AVAudioSession.interruptionNotification` → `restartAfterInterruption()` on `.shouldResume`; NAN via `NWParameters.dtls` + `.wifiAware`.
-- Native config subset is pushed mid-session via `pushNativeConfig(DspParams.nativeConfigMap())` — no restart needed for threshold changes.
+- `crowd-networking` — UDP/NAN wire formats, packet layout, group-sync constraints.
+- `crowd-native` — Android/iOS audio capture lifecycle, FFT buffers, native config push.
 
 ---
 

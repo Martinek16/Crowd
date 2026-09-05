@@ -62,6 +62,13 @@ android/key.properties
 
 # tooling / generated artifacts
 .claude-flow/
+.swarm/
 graphify-out/
+ruvector.db
 .posthog-events.json
 posthog-setup-report.md
+*.stackdump
+
+# local backups / private drafts
+archive/
+docs/*.docx
