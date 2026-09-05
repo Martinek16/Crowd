@@ -1,0 +1,55 @@
+-- 2026-08-14 — se_weak_grace_beats 3 -> 6 on 1.4.7: stop pausing on-grid fires
+-- after 1.4 s of weak onsets when the grid is demonstrably right.
+--
+-- Context: 1.4.7 is the first build with NativeOctaveGuard, and the octave
+-- failure is gone. Session 6e2dcc01 (36 min, 217 windows):
+--   grid 127.0 == dbpm 127.0, windows with grid < 80 BPM: 0, dbpm/grid ~ 2: 0
+--   src_nat 0.020 (native never took the grid), freeze_pct 0.0
+--   watchdog 0.06/min (was 1.90 on the native source in d3c08138), tx never
+--   high_conf 99.7 %, avg_bpm_conf 0.849, one bpm_jump in 36 min
+-- So the tempo evidence this session is as strong as it has ever been.
+--
+-- What is still wrong, from the field: "veliko preskoci ... mora spremeniti na
+-- vsak beat ali max na vsak drugi". swap_quality confirms it — gap histogram in
+-- beats over 1984 colour changes:
+--   1 -> 640   2 -> 676   3 -> 337   4 -> 189   5 -> 117   6 -> 20   7+ -> 4
+-- 1 or 2 beats is 66 %, but 33 % of gaps are 3 beats or longer, and 330 are 4+.
+-- At 127 BPM a 4-beat gap is 1.9 s of a held colour in the middle of a track.
+--
+-- Cause. UnifiedBeatChain suspends BOTH on-grid forcing paths once no STRONG
+-- live evidence has arrived for se_weak_grace_beats consecutive beat intervals
+-- (unified_beat_chain.dart:329). At 3 beats / 127 BPM that is 1.4 s — shorter
+-- than an ordinary quiet bar. good_ratio is 0.407, i.e. 59 % of beats do not
+-- carry strong onset support, so the drought latch is entered constantly and
+-- the 3/4/5-beat gaps are its footprint.
+--
+-- Why 6 and why now. 6 is the module's own Dart default; it was lowered to 3 on
+-- 1.3.0 to fix "menja efekt ceprav ni beatov" — strobing through a beat-less
+-- trumpet solo. That fix was made when the grid could not be trusted. It can be
+-- trusted here (freeze 0 %, high_conf 99.7 %, one jump in 36 min), and
+-- CLAUDE.md's EVIDENCE-FIRST rule licenses firing when the evidence is that the
+-- TEMPO is right, which is exactly the evidence we now have. 6 beats = 2.8 s at
+-- this tempo: still long enough that a genuine beat-less passage suspends
+-- firing, twice as forgiving for an ordinary quiet bar.
+--
+-- One lever only. The other finding this session — colour changes land
+-- off_mean -25.1 ms early — is NOT touched. Its histogram is a single
+-- wrap-around lobe ([798,495,132,81,5,52,421], bins 6+0+1 = 86 %), so it is a
+-- shift and not jitter, but goff correlates -0.742 with avg_thresh here, the
+-- strongest threshold artifact measured so far, so the lead must not be tuned
+-- off goff. Next session decides that separately.
+--
+-- Expected: gaps of 3+ beats fall from 33 % toward ~10 %; cov_mode stays 2;
+-- swaps per beat rises from 0.49 toward 0.6. off_mean should NOT move.
+--
+-- Kill signal: strobing returns during beat-less passages (a swap_burst rate
+-- above this session's 37 per 36 min, or the owner reporting "menja kar nekaj").
+--
+-- Config-only: no app rebuild required.
+--
+-- REVERT: update public.dsp_version_config set se_weak_grace_beats = 3
+--         where app_version = '1.4.7';
+
+update public.dsp_version_config
+set se_weak_grace_beats = 6
+where app_version = '1.4.7';

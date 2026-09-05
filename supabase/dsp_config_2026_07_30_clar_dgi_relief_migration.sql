@@ -1,0 +1,62 @@
+-- Degradation relief for Pulse / Flash beat gating — 2026-07-30
+--
+-- The gap this closes. Distance degradation was made continuous in 1.4.0
+-- (degradation_index.dart, dgi_enabled=1) and three consumers relieve their
+-- thresholds proportionally: BeatDetector's adaptive onset threshold, the native
+-- gate's conf/clarity floors, and UnifiedBeatChain's fire-clarity floor
+-- (dgi_fire_relief=0.30). The first two are shared by every effect, the third is
+-- Basic-only — the chain drives SwapEffect and nothing else.
+--
+-- Pulse and Flash fire through the top-level beatTrigger() instead
+-- (visualizer_effects.dart:55). Its low-confidence tier holds unless
+-- clarity >= clar_high_clarity (0.5) OR gridTrust >= clar_grid_trust_min (0.5),
+-- and BOTH of those are exactly what distance suppresses. So at the far end of a
+-- room Basic keeps firing on a relieved floor while Pulse and Flash go quiet on
+-- fixed ones — the same music, two different verdicts, purely because of which
+-- code path the effect happens to use. 1.4.0 gave Pulse and Flash the timing
+-- edge (ant_enabled, BeatAnticipator) but not the threshold relief, so they were
+-- left half-converted.
+--
+-- Code change: beatTrigger multiplies both floors by (1 - clar_dgi_relief *
+-- degradationIndex), the same proportional form the chain uses. Dart default is
+-- 0.0 ⇒ no-op, and degradationIndex is hard 0.0 unless dgi_enabled, so the path
+-- is bit-exact until this row turns it on. Clamped to 0.6, so the floors bottom
+-- out at 0.2 and a genuinely dead signal still holds (covered by a test).
+--
+-- Second, unrelated-looking but load-bearing fix in the same commit: the clar_*
+-- globals were wired ONLY inside SwapEffect.applyRemoteConfig. visualizer_screen
+-- configures just the effect it builds, so a session started directly in Pulse or
+-- Flash never applied clar_* at all and silently ran the Dart defaults — meaning
+-- this new key would have done nothing for the two effects it exists for. The
+-- wiring now lives in a style-independent applyBeatTriggerRemoteConfig() called
+-- from the config fetch. Consequence worth knowing: any earlier field reading of
+-- clar_high_clarity / clar_grid_trust_min applied to Basic sessions only.
+--
+-- Set to 0.30 to match dgi_fire_relief — the point is that all four effects
+-- degrade at the same rate, so a different number here would just reintroduce the
+-- split this migration removes.
+--
+-- Scope: Pulse and Flash. Basic is unaffected (it does not call beatTrigger).
+-- Flow (BarsEffect) gates on its own bar grid (bpmConfidence >= 0.25, clock past
+-- searching), not on clarity, so it is untouched by design — it calls beatTrigger
+-- only to emit swap telemetry. Flash additionally has its own trusted-beat gate
+-- (fe_trust_gate, bpmConfidence >= 0.28) which is NOT relieved here: that gate
+-- exists to stop the "vtripa preveč" flicker, and loosening it is a separate
+-- experiment with the opposite risk.
+--
+-- A/B expectation, on Pulse and Flash sessions at distance:
+--   * swap_count / visual activity per minute   UP (they stop going quiet)
+--   * good_ratio                                 UP or flat
+--   * goff / swap-phase smear                    MUST NOT widen — if relief lets
+--     off-beat heuristic pulses through, this is where it shows
+--   * freeze / boredom-force events              DOWN or flat
+-- Basic sessions must be bit-identical; any movement there means the wiring
+-- change leaked.
+--
+-- Kill switch / revert line: clar_dgi_relief = 0 (or NULL) for '1.4.1'.
+
+alter table public.dsp_version_config
+  add column if not exists clar_dgi_relief double precision;
+
+update public.dsp_version_config
+  set clar_dgi_relief = 0.30 where app_version = '1.4.1';

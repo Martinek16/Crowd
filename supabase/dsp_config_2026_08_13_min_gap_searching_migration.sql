@@ -1,0 +1,44 @@
+-- 2026-08-13 — calm the pre-lock swap cadence.
+--
+-- Why now: the grid-quantised rate limiter only runs once a grid exists —
+-- visualizer_effects.dart guards it with `a.beatClockState != searching`. While
+-- the clock is still searching the flat se_min_gap_ms applies, and at 330 ms
+-- that is SHORTER than one beat for anything below 180 BPM. On the 108-130 BPM
+-- material this app actually sees, a swap is therefore permitted on every single
+-- beat during the pre-lock window, with nothing constraining it to an even
+-- count. Session ff552ea6 shows it directly: the first window, clock still
+-- searching, logged 9 swaps across 11 beats. That window is what the owner
+-- reported from the field as a bad start.
+--
+-- This is the same defect the se_grid_quant_min_ms change fixed for the locked
+-- case, in the one branch that change does not reach.
+--
+-- Why 550: during searching there is no tempo to quantise against, so a flat
+-- value is all that is available. 550 ms caps the rate at ~1.8 swaps/s, which is
+-- below one-per-beat for everything under 109 BPM and comfortably below it for
+-- the 108-130 BPM range in the field data, while still leaving the pre-lock
+-- visual clearly alive. It stays under one beat only above ~109 BPM, where a
+-- faster cadence is musically defensible anyway.
+--
+-- Why not higher: the pre-lock window must not look dead. The NEVER-FREEZE
+-- mandate holds here — if swap_drought events or watchdog (wd) fires appear in
+-- the first 20 s, this value is too high and should come back down.
+--
+-- Prior lever, already validated, not changed here: se_grid_quant_min_ms 380 ->
+-- 600, measured across dbe92709 (before) and ff552ea6 (after) — the per-window
+-- swap-rate CV fell 0.555 -> 0.347 and the dominant swap spacing moved from 1
+-- beat to 2 beats.
+--
+-- Expected in telemetry: swaps in the FIRST beat_sample window (t ~ 10 s, clock
+-- usually still searching) should drop from ~9 per 11 beats toward ~5, and the
+-- swap-rate CV over the first minute should fall. Watch wd and swap_drought in
+-- the opening 20 s — any appearance means revert.
+--
+-- Config-only: no app rebuild required, picked up on the next config fetch.
+--
+-- REVERT: update public.dsp_version_config set se_min_gap_ms = 330
+--         where app_version = '1.4.5';
+
+update public.dsp_version_config
+set se_min_gap_ms = 550
+where app_version = '1.4.5';

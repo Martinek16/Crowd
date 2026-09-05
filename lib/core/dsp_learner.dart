@@ -71,7 +71,7 @@ abstract final class DspLearner {
     final target = (p.value + delta).clamp(innerMin(p), innerMax(p));
     final applied = target - p.value;
     if (applied == 0.0) return 0.0;
-    p.setOverride(target);
+    p.setOverride(target, learned: true);
     return applied;
   }
 
@@ -143,20 +143,66 @@ abstract final class DspLearner {
     return n == 0 ? 1.0 : acc / n;
   }
 
+  // ── Swap-phase consistency (learn_score_v3, 2026-08-14) ──────────────────
+  // v2 asks whether the tempo held and whether one beat event landed per beat.
+  // Neither notices WHERE inside the beat the colour actually commits. Field
+  // sessions 49316a46 / 653d8e0c: the per-window goff spread was 108-122 ms
+  // (peaks 190-210) against a between-window spread of the mean of only
+  // 27-32 ms, and the dominant swap-phase bin wandered from before the beat to
+  // mid-beat and back within one session. That is the owner's "it hits for a
+  // while, then mixes" — and v2 scores it identically to a session that held.
+  //
+  // The mean goff is deliberately NOT used: it tracks avg_thresh (r = -0.707),
+  // so it moves when the detector opens up rather than when the grid moves.
+  // The SPREAD has no such artifact. It is normalised to the beat length so a
+  // half-tempo grid cannot look better simply by having longer beats.
+
+  /// Sample-weighted mean per-window goff spread as a fraction of the beat.
+  /// Null when no window carried enough samples — the caller then drops the
+  /// term rather than inventing a value. Pure.
+  static double? phaseSpreadFrac(List<Map<String, dynamic>> snapshots) {
+    var weighted = 0.0;
+    var samples = 0;
+    for (final s in snapshots) {
+      final sd = (s['goff_sd_ms'] as num?)?.toDouble();
+      final n = (s['goff_n'] as num?)?.toInt() ?? 0;
+      final bpm = (s['bpm'] as num?)?.toDouble() ?? 0.0;
+      if (sd == null || !sd.isFinite || n < 3 || bpm <= 20) continue;
+      weighted += (sd / (60000.0 / bpm)) * n;
+      samples += n;
+    }
+    return samples == 0 ? null : weighted / samples;
+  }
+
+  /// Spread at or beyond this fraction of a beat scores zero on the phase
+  /// term. A quarter beat is the point where a sample is closer to the
+  /// mid-point than to the beat, i.e. where the phase stops meaning anything.
+  static const double phaseSpreadZeroFrac = 0.25;
+
   /// Consistency-weighted session score. Keeps the original failure terms —
-  /// they are real faults — but gives most of the weight to the two signals
-  /// that actually discriminate one session from another. Pure.
+  /// they are real faults — but gives most of the weight to the signals that
+  /// actually discriminate one session from another. [phaseSpreadFrac] adds
+  /// the swap-phase term (learn_score_v3); when null the v2 weights apply
+  /// unchanged, so the two versions stay bit-comparable. Pure.
   static double consistencyScore({
     required double freezePct,
     required double searchingPct,
     required double tempoStability,
     required double beatYield,
+    double? phaseSpreadFrac,
   }) {
     final base = (1.0 - 0.6 * searchingPct - 0.4 * freezePct).clamp(0.0, 1.0);
     final stab = tempoStability.clamp(0.0, 1.0);
     // Penalise both directions away from one beat event per beat.
     final yieldTerm = (1.0 - (beatYield - 1.0).abs()).clamp(0.0, 1.0);
-    return (100.0 * (0.40 * base + 0.35 * stab + 0.25 * yieldTerm))
+    if (phaseSpreadFrac == null) {
+      return (100.0 * (0.40 * base + 0.35 * stab + 0.25 * yieldTerm))
+          .clamp(0.0, 100.0);
+    }
+    final phase =
+        (1.0 - phaseSpreadFrac / phaseSpreadZeroFrac).clamp(0.0, 1.0);
+    return (100.0 *
+            (0.30 * base + 0.28 * stab + 0.20 * yieldTerm + 0.22 * phase))
         .clamp(0.0, 100.0);
   }
 
@@ -170,17 +216,23 @@ abstract final class DspLearner {
     if (stats.totalFrames < _minFramesForLearning) return;
 
     final useV2 = DspParams.learnScoreV2.value >= 0.5;
+    final useV3 = useV2 && DspParams.learnScoreV3.value >= 0.5;
+    final spread = useV3 ? phaseSpreadFrac(snapshots) : null;
     final score = useV2
         ? consistencyScore(
             freezePct: stats.freezePct,
             searchingPct: stats.searchingPct,
             tempoStability: tempoStability(snapshots),
             beatYield: beatYield(snapshots),
+            phaseSpreadFrac: spread,
           )
         : sessionScore(
             freezePct: stats.freezePct,
             searchingPct: stats.searchingPct,
           );
+    // A v3 session with no usable goff windows scores on the v2 scale, so it
+    // must be recorded as v2 — otherwise the brake compares two scales.
+    final scoreVer = spread != null ? 3 : (useV2 ? 2 : 1);
 
     // ── Regret brake bookkeeping ────────────────────────────────────────────
     final stored = await DeviceParamStore.loadStats();
@@ -189,7 +241,7 @@ abstract final class DspLearner {
     // rather than letting a scale change look like a regression and revert a
     // perfectly good nudge.
     final storedVer = (stored['learn_score_ver'] as num?)?.toInt() ?? 1;
-    final lastScore = storedVer == (useV2 ? 2 : 1)
+    final lastScore = storedVer == scoreVer
         ? (stored['learn_score'] as num?)?.toDouble()
         : null;
     var pendingNudge = <String, double>{
@@ -272,7 +324,8 @@ abstract final class DspLearner {
       'session_count': (stored['session_count'] as int? ?? 0) + 1,
       // Regret-brake state
       'learn_score': score,
-      'learn_score_ver': useV2 ? 2 : 1,
+      'learn_score_ver': scoreVer,
+      'phase_spread_frac': spread,
       'last_nudge': pendingNudge,
       'last_nudge_rules': pendingRules,
       'drops_since_nudge': dropsSinceNudge,

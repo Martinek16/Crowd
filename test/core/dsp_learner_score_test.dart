@@ -116,6 +116,92 @@ void main() {
       expect(score(stability: -1, yield_: 99), inInclusiveRange(0.0, 100.0));
     });
   });
+
+  group('phaseSpreadFrac', () {
+    List<Map<String, dynamic>> win(
+            List<(double bpm, double? sd, int n)> rows) =>
+        [
+          for (final r in rows)
+            {'bpm': r.$1, 'goff_sd_ms': r.$2, 'goff_n': r.$3},
+        ];
+
+    test('spread is normalised to the beat, so the octave cannot game it', () {
+      // 155 BPM -> 387 ms beat; 93 ms spread is 0.24 of a beat. The same
+      // physical wander at half tempo must NOT read as half as bad.
+      final fast = DspLearner.phaseSpreadFrac(win([(155.0, 96.8, 30)]));
+      final slow = DspLearner.phaseSpreadFrac(win([(77.5, 193.5, 30)]));
+      expect(fast, closeTo(0.25, 0.01));
+      expect(slow, closeTo(0.25, 0.01));
+    });
+
+    test('weighted by sample count, not by window', () {
+      // One busy clean window must outweigh one thin dirty one.
+      final v = DspLearner.phaseSpreadFrac(
+          win([(120.0, 25.0, 90), (120.0, 250.0, 3)]));
+      expect(v, lessThan(0.1));
+    });
+
+    test('windows with too few samples or no tempo are skipped', () {
+      expect(
+          DspLearner.phaseSpreadFrac(
+              win([(120.0, 250.0, 2), (0.0, 250.0, 50), (120.0, null, 50)])),
+          isNull);
+    });
+
+    test('null when there is nothing to measure — never a made-up value', () {
+      expect(DspLearner.phaseSpreadFrac(const []), isNull);
+    });
+  });
+
+  group('consistencyScore phase term (v3)', () {
+    double score({double? spread}) => DspLearner.consistencyScore(
+          freezePct: 0.0,
+          searchingPct: 0.02,
+          tempoStability: 1.0,
+          beatYield: 1.0,
+          phaseSpreadFrac: spread,
+        );
+
+    test('omitting the term reproduces v2 exactly', () {
+      expect(
+          score(),
+          closeTo(
+              DspLearner.consistencyScore(
+                freezePct: 0.0,
+                searchingPct: 0.02,
+                tempoStability: 1.0,
+                beatYield: 1.0,
+              ),
+              1e-9));
+    });
+
+    test('a wandering swap phase is what v2 could not see', () {
+      // Identical tempo stability, identical beat yield — only the phase
+      // differs. This pair is the whole point of v3.
+      final tight = score(spread: 0.02);
+      final wandering = score(spread: 0.25);
+      expect(tight, greaterThan(97));
+      expect(tight - wandering, greaterThan(15));
+    });
+
+    test('spread beyond a quarter beat cannot score below zero', () {
+      expect(score(spread: 5.0), score(spread: 0.25));
+      expect(score(spread: 5.0), inInclusiveRange(0.0, 100.0));
+    });
+
+    test('a negative spread cannot buy extra points', () {
+      expect(score(spread: -1.0), score(spread: 0.0));
+    });
+
+    test('the phase term is monotone', () {
+      var prev = 101.0;
+      for (var f = 0.0; f <= 0.30; f += 0.01) {
+        final v = score(spread: f);
+        expect(v, lessThanOrEqualTo(prev + 1e-9), reason: 'frac=$f');
+        prev = v;
+      }
+    });
+  });
 }
 
 double tempoStabilityOf(List<double> bpms) =>

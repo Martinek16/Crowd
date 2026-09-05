@@ -18,7 +18,11 @@ import 'dsp_params.dart';
 ///   3. Per-device learned overrides        (this store)
 ///   4. Per-session calibration             (VenueCalibrator, AdaptiveBeatThreshold)
 abstract final class DeviceParamStore {
-  static const _prefsKey = 'dsp_device_overrides_v1';
+  // v2 (2026-08-13): the v1 store was written from every override in the
+  // registry, so fleet A/B values landed in it and then outranked the fleet
+  // config on every later launch. The key bump drops those polluted stores;
+  // the learner re-converges in ~3 sessions on a cold device.
+  static const _prefsKey = 'dsp_device_overrides_v2';
   static const _prefsStatsKey = 'dsp_device_stats_v1';
 
   /// Number of learned overrides applied by the last [load]. 0 = cold device
@@ -41,8 +45,9 @@ abstract final class DeviceParamStore {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return _lastLoadedCount = 0;
       // Cast-safe copy — jsonDecode returns Map<String, dynamic>.
-      return _lastLoadedCount =
-          DspParams.applyMap(Map<String, dynamic>.from(decoded));
+      return _lastLoadedCount = DspParams.applyMap(
+          Map<String, dynamic>.from(decoded),
+          learned: true);
     } catch (_) {
       // A corrupted prefs entry must not crash startup — silently ignore
       // and rely on defaults / fleet config for this session.

@@ -1,0 +1,51 @@
+-- 2026-08-14 — se_lead_target_early_ms 90 -> 65 on 1.4.7: colour changes stop
+-- landing a quarter of a frame-and-a-half ahead of the grid beat.
+--
+-- Measurement. Session 6e2dcc01 (1.4.7, 36 min), swap_quality over 1984 counted
+-- colour changes: off_mean = -25.1 ms, early 1356 / ontime 155 / late 473,
+-- histogram [798, 495, 132, 81, 5, 52, 421]. Bins 6+0+1 hold 86 % — a single
+-- wrap-around lobe, so this is a systematic SHIFT, not jitter. Field report
+-- agrees: the light arrives a moment before the drum.
+--
+-- Why this number is trustworthy while goff is not. SwapQualityMonitor derives
+-- off_mean purely from the beat-grid PHASE at commit time (swap_quality_monitor
+-- .dart:88-91) — it measures the swap against the GRID and never touches the
+-- onset detector, so no threshold is involved. goff, by contrast, is measured
+-- at the gated-onset rising edge and correlates -0.742 with avg_thresh in this
+-- session, the strongest threshold artifact recorded so far. So: tune off the
+-- swap-vs-grid distance, never off goff. That is also why the lever is the
+-- lead TARGET and not bc_bias.
+--
+-- Arithmetic. AdaptiveFireLead emits
+--   lead = clamp(targetTotalEarlyMs + emaGoff + lag, -80, 120)
+-- and the session's mean lead was 54.0 ms with target 90. Lowering the target
+-- by 25 lowers the emitted lead by 25 (the loop is affine in the target and
+-- nothing else in the expression depends on it), which moves the commit 25 ms
+-- LATER, i.e. off_mean from -25.1 toward 0. Nothing else in the chain reads
+-- this key.
+--
+-- Why not lower still: the target exists to pay for the mic->pixel pipeline
+-- (~70-100 ms). off_mean is sampled at the Dart commit, before render and
+-- display, so a small residual earliness is correct — 65 removes the measured
+-- excess and no more. The clamp on this key is 40-140
+-- (visualizer_effects.dart:1323).
+--
+-- Independent of the same-day se_weak_grace_beats 3 -> 6 change: that one moves
+-- the gap-in-beats histogram, this one moves off_mean. Disjoint metrics, so the
+-- next session still attributes cleanly.
+--
+-- Expected: off_mean -25.1 -> about -5..0; ontime share up from 8 %; early
+-- share down from 68 %. The gap histogram must NOT move (that is the other
+-- lever's metric), and off_mean's single-lobe SHAPE must not spread.
+--
+-- Kill signal: the owner reports the light now arrives AFTER the drum, or
+-- off_mean goes positive.
+--
+-- Config-only: no app rebuild required.
+--
+-- REVERT: update public.dsp_version_config set se_lead_target_early_ms = 90
+--         where app_version = '1.4.7';
+
+update public.dsp_version_config
+set se_lead_target_early_ms = 65
+where app_version = '1.4.7';

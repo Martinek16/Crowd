@@ -1,0 +1,38 @@
+-- Fold the colour to every other beat from 121 BPM up (cm_slow_ms 400 -> 540).
+--
+-- Session 66ebfcf9 (1.4.8, 56 min, SM-G780G) is the healthiest grid measured so
+-- far: src_nat 0.00, dbpm/avg_bpm 1.000 in every locked window, 1 watchdog and
+-- 1 textural rescue in 318 windows, freeze 0 %. Nothing is wrong with the beat.
+-- The colour RATE is:
+--
+--   grid BPM   windows   swaps/s   swaps per beat
+--   100.2         54       1.62         0.97
+--   123.4         85       1.81         0.88
+--   138.9         90       1.97         0.85
+--   148.9         89       2.10         0.85
+--
+-- 6023 colour changes in 56 min, 93 % of gaps exactly one beat. Owner's report:
+-- "when the beats are very fast it just keeps changing, that is not the best".
+-- The webapp scores it "closer to a strobe than a light show that breathes".
+--
+-- cm_slow_ms was never set, so the Dart default 400 ms applied and the fold only
+-- started above 150 BPM — above everything this material actually plays. 540 ms
+-- puts the knee at 111 BPM, and with the module's +/-8 % hysteresis the real
+-- edges are: enter stride 2 at >= 120.8 BPM, return to stride 1 at <= 102.9 BPM.
+-- The 100 BPM bucket therefore keeps one colour per beat and the three faster
+-- buckets (264 of 318 windows) fold to one per two beats: 0.83-1.24 swaps/s.
+--
+-- This does not touch the beat chain, the grid or the metronome's phase — only
+-- which grid ticks are allowed to change colour. It cannot cause a freeze: the
+-- longest hold becomes 2 * beatMs = 993 ms at 120.8 BPM, far under the 7 s
+-- watchdog, and _clampToWatchdog would shrink it anyway.
+--
+-- Expected: swap rate ~halves in the >120 BPM windows, swaps/beat 0.85 -> ~0.45,
+-- freeze % and wd/tx stay at zero. If wd rises, the stride is holding too long.
+-- Not addressed here (separate levers, measured in the same session): colour
+-- lands 48 ms before the onset, the phase distribution is bimodal with only
+-- 12.3 % inside +/-25 ms, and init took 24 s.
+--
+-- Revert: update public.dsp_version_config set cm_slow_ms = null where app_version = '1.4.8';
+
+update public.dsp_version_config set cm_slow_ms = 540 where app_version = '1.4.8';

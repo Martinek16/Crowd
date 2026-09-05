@@ -1,0 +1,49 @@
+-- 2026-08-13 — restore the even swap cadence the octave fix removed.
+--
+-- Why now: the rate limiter in SwapEffect derives its gap from the beat grid:
+--   n = ceil(se_grid_quant_min_ms / beatMs);  gap = (n - se_grid_quant_margin) * beatMs
+-- With se_grid_quant_min_ms = 380 the value of n depends on the DETECTED tempo,
+-- and the out-of-band histogram fix shipped earlier today moved that tempo.
+--
+--   session 8f6edc9b, railed 192 BPM: beatMs 313 -> n = 2 -> gap 500 ms
+--   session dbe92709, correct 130 BPM: beatMs 464 -> n = 1 -> gap 278 ms
+--
+-- At n = 2 the limiter enforced a swap every second beat. At n = 1 the gap falls
+-- to 0.6 of a beat, so a swap is permitted on EVERY beat and nothing constrains
+-- the cadence to an even count any more — gaps land on one, two or three beats
+-- as the evidence happens to arrive. Measured: the coefficient of variation of
+-- the per-window swap rate rose from 0.330 to 0.555, a 68 % increase in
+-- irregularity, and the owner reported it directly from the field as "moves on
+-- three, which is off since music is usually in even counts".
+--
+-- The wrong octave had been holding the even cadence by accident. Fixing the
+-- octave removed that side effect; this restores it deliberately.
+--
+-- Why 600: n = 2 for every tempo from 101 to 200 BPM (beatMs 594 down to 300),
+-- and n = 1 below 100 BPM. Fast material swaps every second beat, slow material
+-- every beat — which is the musically right split. 500 was rejected because
+-- beatMs = 500 at exactly 120 BPM, a very common tempo, would sit on the n = 1/2
+-- boundary and flip. At 130 BPM the gap becomes 742 ms, i.e. exactly two beats.
+-- The Dart clamp on this key is 200-800 (visualizer_effects.dart:1180).
+--
+-- Secondary effect worth watching: at a 278 ms gap an 8th-note onset ~87 ms off
+-- the beat still passes the limiter. The sphase histogram for dbe92709 is
+-- bimodal for exactly that distance — bins 1 and 6 hold 51.4 % between them
+-- while bins 7 and 0 straddling the beat hold only 31.9 %. A 742 ms gap should
+-- suppress those off-beat swaps, so the two lobes should shrink toward the
+-- centre. This is a prediction, not the reason for the change.
+--
+-- Expected in telemetry: swaps/beat should settle near 0.50 and stop drifting;
+-- the per-window swap-rate CV should fall back toward 0.33; sphase mass should
+-- move from bins 1 and 6 into bins 7 and 0. Watch that swap_drought events do
+-- not appear — if the cadence is now too sparse the watchdog (wd) count will
+-- rise, which is the signal to go back.
+--
+-- Config-only: no app rebuild required, picked up on the next config fetch.
+--
+-- REVERT: update public.dsp_version_config set se_grid_quant_min_ms = 380
+--         where app_version = '1.4.5';
+
+update public.dsp_version_config
+set se_grid_quant_min_ms = 600
+where app_version = '1.4.5';

@@ -28,6 +28,14 @@ class DspParam {
   double _override;
   bool _hasOverride = false;
 
+  /// True only for values the device itself learned (DspLearner nudges, and
+  /// values restored from the device store). Fleet config arrives through the
+  /// same [setOverride], and persisting it turned every A/B value into a
+  /// permanent per-device override that outranked the next fetch: the retired
+  /// `native_mic_src = 1` arm kept opening VOICE_RECOGNITION a week after the
+  /// column went back to null (session bfde5630, clipping at −6 dBFS).
+  bool _learned = false;
+
   DspParam(
     this.key, {
     required this.defaultValue,
@@ -47,21 +55,23 @@ class DspParam {
 
   /// Push a new override. Values outside [min, max] are silently clamped
   /// (never throw — a bad remote config should not crash the audio pipeline).
-  void setOverride(double v) {
+  void setOverride(double v, {bool learned = false}) {
     _override = v.clamp(min, max);
     _hasOverride = true;
+    if (learned) _learned = true;
   }
 
   /// Nudge the current override by [delta] (clamped to bounds).
   /// Used by [DspLearner] for per-device adaptation.
   void nudge(double delta) {
-    setOverride(value + delta);
+    setOverride(value + delta, learned: true);
   }
 
   /// Drop any override; future reads return [defaultValue].
   void resetOverride() {
     _override = defaultValue;
     _hasOverride = false;
+    _learned = false;
   }
 
   @override
@@ -575,6 +585,10 @@ abstract final class DspParams {
   static final msBreakMinBars = DspParam('ms_break_min_bars',
       defaultValue: 2, min: 1, max: 8,
       description: 'Bars of low energy to classify as break.');
+  static final msBreakStrict = DspParam('ms_break_strict',
+      defaultValue: 0, min: 0, max: 1,
+      description: '1 = a break needs RMS *below* the running average by '
+          'ms_break_rms_mult; 0 = legacy test that is true almost always.');
 
   // ═══════════════════════════════════════════════════════════════════════
   // SessionReport — quality-score OSF gate (NOT live DSP)
@@ -618,16 +632,42 @@ abstract final class DspParams {
       defaultValue: 0.13, min: 0.0, max: 0.40,
       description: 'bands[1] floor; below vetoes nativeIsBeat. 0 disables.');
   static final nativeSilenceRms = DspParam('native_silence_rms',
-      defaultValue: 0.003, min: 0.002, max: 0.030,
+      defaultValue: 0.003, min: 0.001, max: 0.030,
       description: 'RMS below which audio is "silent" (gates OSF). 0.003 '
           'keeps the native OSF alive at ~1m listening distance '
-          '(rms 0.003–0.008); raise remotely to 0.006 for the old gate.');
+          '(rms 0.003–0.008); raise remotely to 0.006 for the old gate. '
+          'Floor 0.001 (was 0.002): session c76ec969 played at rms ~0.0018 '
+          '(−55 dBFS) and the old floor gated the music out entirely.');
   static final nativeRefractoryPct = DspParam('native_refractory_pct',
       defaultValue: 0.60, min: 0.30, max: 0.85,
       description: 'Fraction of beat period as native PLL refractory.');
   static final nativeRefractoryMinMs = DspParam('native_refractory_min_ms',
       defaultValue: 280, min: 150, max: 450,
       description: 'Absolute floor on native PLL refractory (ms).');
+  // ── Native capture (mic path) — 2026-08-05 far-field A/B ─────────────────
+  // Telemetry (1.4.4, 16 sessions / ~17 h): avg RMS −21..−35.5 dBFS, SNR
+  // 3–16 dB. The UNPROCESSED-first source order is deliberately raw but has
+  // documented-low gain — the main reason capture dies past ~1 m. These keys
+  // let the fleet trade rawness for sensitivity without an app release.
+  static final nativeMicSrc = DspParam('native_mic_src',
+      defaultValue: 0, min: 0, max: 3,
+      description: 'Android capture source order: 0 = UNPROCESSED→CAMCORDER→'
+          'MIC (status quo), 1 = VOICE_RECOGNITION first, 2 = CAMCORDER '
+          'first, 3 = MIC first. Applied at the next capture start.');
+  static final nativeMicFieldDim = DspParam('native_mic_field_dim',
+      defaultValue: 0, min: -1, max: 1,
+      description: 'Android mic field dimension (API 29+): −1 wide … 1 zoom. '
+          '0 = leave the OS default (no call). Applied live.');
+  static final nativeInputGain = DspParam('native_input_gain',
+      defaultValue: -1, min: -1, max: 1,
+      description: 'iOS analog input gain 0..1 where settable; '
+          '−1 = do not touch (status quo).');
+  static final nativePcmFloat = DspParam('native_pcm_float',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Android f32 capture (ENCODING_PCM_FLOAT) instead of '
+          'pcm16 — resolution headroom at distance on devices with a 24-bit '
+          'HAL path. Falls back to pcm16 if float refuses to init; active '
+          'sessions carry a "_f32" source suffix. Next capture start.');
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
   // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
   // parity flips). Demotion keys off beat-strength ALTERNATION (weak hi-hat
@@ -713,6 +753,18 @@ abstract final class DspParams {
           'the two signals that actually discriminate. Scores are on '
           'different scales; the regret brake ignores history from the '
           'other scorer instead of reading the switch as a regression.');
+  static final learnScoreV3 = DspParam('learn_score_v3',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Adds a swap-phase consistency term to the learner score '
+          '(requires learn_score_v2). v2 measures WHETHER the tempo holds and '
+          'whether one beat event lands per beat, but never WHERE inside the '
+          'beat the colour commits — a session whose swap phase wandered from '
+          'before the beat to mid-beat and back scores the same as one that '
+          'held it. The term is the per-window goff spread normalised to the '
+          'beat length, so it is octave- and tempo-independent, and it uses '
+          'the SPREAD rather than the mean because the mean goff is a known '
+          'threshold artifact. Scores are on different scales; the regret '
+          'brake ignores history from another scorer.');
   static final nativeStaleEnabled = DspParam('native_stale_enabled',
       defaultValue: 0, min: 0, max: 1,
       description: 'Dark-launch gate for native tempo staleness (2026-07-27). '
@@ -788,7 +840,7 @@ abstract final class DspParams {
     preScheduleMaxMs, systemLatencyMs, psFireWindowMs, psScheduleBiasMs,
     // P2
     beatsPerBar, msDropEnergyDelta, msDropSubBassDelta,
-    msBreakRmsMult, msBreakMinBars,
+    msBreakRmsMult, msBreakMinBars, msBreakStrict,
     // SessionReport score gate
     srOsfGateLo, srOsfGateMid, srOsfGateHi,
     // Native
@@ -801,8 +853,9 @@ abstract final class DspParams {
     nativeAdaptiveOsfFloor,
     nativeAltBassRatio, nativeBandNormEnabled,
     nativeStaleEnabled, nativeReblendConf,
+    nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
     // Learner
-    learnScoreV2,
+    learnScoreV2, learnScoreV3,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.
@@ -815,13 +868,15 @@ abstract final class DspParams {
 
   /// Apply a remote / learned config map. Unknown keys are silently ignored.
   /// Returns the number of keys applied (for telemetry).
-  static int applyMap(Map<String, dynamic> cfg) {
+  ///
+  /// [learned] must stay false for fleet config — see [DspParam._learned].
+  static int applyMap(Map<String, dynamic> cfg, {bool learned = false}) {
     int applied = 0;
     cfg.forEach((k, v) {
       if (v is num) {
         final p = _byKey[k];
         if (p != null) {
-          p.setOverride(v.toDouble());
+          p.setOverride(v.toDouble(), learned: learned);
           applied++;
         }
       }
@@ -829,12 +884,13 @@ abstract final class DspParams {
     return applied;
   }
 
-  /// Serialize overridden (learned) parameters for persistence.
-  /// Only parameters that differ from [defaultValue] are written.
+  /// Serialize the device-learned parameters for persistence.
+  /// Only parameters this device learned AND that differ from [defaultValue]
+  /// are written — fleet config is never persisted.
   static Map<String, double> learnedOverrides() {
     final out = <String, double>{};
     for (final p in registry) {
-      if (p._hasOverride && p._override != p.defaultValue) {
+      if (p._learned && p._override != p.defaultValue) {
         out[p.key] = p.value;
       }
     }
@@ -872,6 +928,10 @@ abstract final class DspParams {
     'native_band_norm_enabled',
     'native_stale_enabled',
     'native_reblend_conf',
+    'native_mic_src',
+    'native_mic_field_dim',
+    'native_input_gain',
+    'native_pcm_float',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

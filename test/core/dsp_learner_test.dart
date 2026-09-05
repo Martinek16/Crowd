@@ -108,6 +108,19 @@ void main() {
     });
   });
 
+  group('learnedOverrides()', () {
+    test('fleet config is never persisted, learner nudges are', () {
+      // A retired A/B arm (native_mic_src = 1) used to survive the DB revert
+      // because applyMap marked it as a learned override.
+      DspParams.applyMap({'native_mic_src': 1});
+      expect(DspParams.nativeMicSrc.value, 1);
+      expect(DspParams.learnedOverrides(), isEmpty);
+
+      DspParams.nativeBassVetoMin.nudge(0.01);
+      expect(DspParams.learnedOverrides().keys, ['native_bass_veto_min']);
+    });
+  });
+
   group('sessionScore', () {
     test('perfect session = 100, degrades with searching and freeze', () {
       expect(DspLearner.sessionScore(freezePct: 0, searchingPct: 0), 100.0);
