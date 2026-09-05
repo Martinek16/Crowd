@@ -1,0 +1,62 @@
+-- 2026-08-14 — stop the grid from locking an octave BELOW the music.
+--
+-- Why now: session 7b1e9adb (1.4.6, 47 min, 284 windows) spent 43 windows
+-- (15 %) with the detected tempo under 80 BPM, including one unbroken ~6 min
+-- stretch pinned at 71.2 BPM. The bpm_jump log proves it is a halving and not a
+-- slow track: at t = 2126.9 s the grid jumped "from 64.9 to 129.7" — exactly
+-- 2.00x. 71.2 is likewise half of the ~142 the material runs at, and the last
+-- 12 min of the session tracked 129.7-131.4 cleanly on the same music.
+--
+-- What that does to the picture the owner sees: at 71 BPM a grid beat is 845 ms,
+-- so an effect lands at best every 1.7 s and the strong beats in between get
+-- nothing. Reported from the field as exactly that — it does not move on the
+-- bigger beats, it is too shy. The telemetry agrees:
+--   rescue fires per minute   wd 0.74 / tx 0.36   (7b1e9adb, 1.4.6)
+--                        vs   wd 0.28 / tx 0.07   (ff552ea6, 1.4.5, same levers)
+-- i.e. 2.6x the watchdog and 5x the textural takeover — the NEVER-FREEZE net is
+-- carrying the show instead of the beat chain. Three swap_drought events with
+-- gaps of 9.8, 10.7 and 11.5 s land in the same session.
+--
+-- It also explains the cadence complaint. The swap rate limiter derives
+--   n = ceil(se_grid_quant_min_ms / beatMs)
+-- so n = 2 only above ~101 BPM. At 71-88 BPM n collapses to 1 and the even
+-- every-other-beat cadence restored on 2026-08-13 is silently switched off.
+-- swap_quality for this session: dominant spacing back to 1 beat at 34 %, and
+-- 41 % of all gaps are 3 beats or longer.
+--
+-- WHAT. bpm_range_min 40 -> 80 on 1.4.6. Since the 2026-08-13 BeatDetector fix
+-- this bound zeroes out-of-band histogram bins BEFORE the peak search (it is no
+-- longer only an output clamp), so a 71 or 65 BPM peak can no longer be
+-- selected at all and the detector must take the 142 / 130 octave instead. The
+-- Dart clamp on this key is 30-100 (beat_detector.dart:694).
+--
+-- Why 80 and not higher: the 80-95 BPM band still holds 24 windows in this
+-- session and 88 BPM is a defensible real tempo (176 would be its double, which
+-- this material does not contain). Leave that band alone. Everything below 80
+-- is, on the evidence here, a halving.
+--
+-- Why this is safe against NEVER-FREEZE: raising the floor DOUBLES the grid rate
+-- in the affected stretches, so it creates swap opportunities rather than
+-- removing them. It moves in the same direction as the field complaint.
+--
+-- Not changed here, deliberately, one lever at a time: se_min_gap_ms stays 550
+-- (only one window of this session was still `searching`, so it is untested
+-- either way) and se_grid_quant_min_ms stays 600.
+--
+-- Expected in telemetry: windows with dbpm < 80 should go to ~0; wd and tx per
+-- minute should fall back toward the ff552ea6 figures (0.28 / 0.07); dominant
+-- swap spacing should return to 2 beats and the share of 3+ beat gaps should
+-- drop from 41 %. Swap phase is NOT expected to move — it is already a single
+-- lobe, bins 5+6+0 hold 81 % of 1747 swaps with off_mean +12.2 ms.
+--
+-- Kill signal: if dbpm now sits at a doubled value on genuinely slow material
+-- (grid ~2x the music, swaps visibly frantic), go back.
+--
+-- Config-only: no app rebuild required, picked up on the next config fetch.
+--
+-- REVERT: update public.dsp_version_config set bpm_range_min = 40.0
+--         where app_version = '1.4.6';
+
+update public.dsp_version_config
+set bpm_range_min = 80.0
+where app_version = '1.4.6';

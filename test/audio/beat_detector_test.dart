@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/beat_detector.dart';
 
 void main() {
+  _railsTests();
+  _bandExclusionTests();
   late BeatDetector detector;
 
   setUp(() {
@@ -194,6 +196,134 @@ void main() {
       expect(distTo90, lessThan(distTo120),
           reason: 'after switching to 90 BPM the lock must favour 90 over the '
               'stale 120, got ${detector.bpm}');
+    });
+  });
+}
+
+// ── Tempo rails are remote-tunable (2026-07-30) ────────────────────────────
+// Regression: bpm_range_min/max existed as config columns but were wired to
+// nothing, so the 192 ceiling was effectively hard-coded. On ~190 BPM material
+// the histogram sat permanently at the clamp, isRailed read true, and the grid
+// was handed to a native estimator stuck at 70 BPM.
+void _railsTests() {
+  group('bpm range rails', () {
+    tearDown(() {
+      // Static state — restore the shipped defaults for every other test file.
+      BeatDetector().applyRemoteConfig(
+          {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
+    });
+
+    test('defaults unchanged when the keys are absent', () {
+      BeatDetector().applyRemoteConfig({});
+      expect(BeatDetector.kMinBpm, 40.0);
+      expect(BeatDetector.kMaxBpm, 192.0);
+    });
+
+    test('ceiling can be raised so 190 BPM material is no longer at the rail', () {
+      BeatDetector().applyRemoteConfig({'bpm_range_max': 210.0});
+      expect(BeatDetector.kMaxBpm, 210.0);
+      final d = BeatDetector();
+      expect(d.isRailed, isFalse);
+    });
+
+    test('out-of-range values are clamped, not obeyed', () {
+      BeatDetector().applyRemoteConfig(
+          {'bpm_range_min': 5.0, 'bpm_range_max': 9999.0});
+      expect(BeatDetector.kMinBpm, 30.0);
+      expect(BeatDetector.kMaxBpm, 260.0);
+    });
+
+    test('an inverted range cannot be configured', () {
+      BeatDetector().applyRemoteConfig(
+          {'bpm_range_min': 100.0, 'bpm_range_max': 150.0});
+      expect(BeatDetector.kMinBpm, 100.0);
+      expect(BeatDetector.kMaxBpm, greaterThan(BeatDetector.kMinBpm));
+    });
+
+    test('non-numeric and non-finite values are ignored', () {
+      BeatDetector().applyRemoteConfig({'bpm_range_max': 200.0});
+      BeatDetector().applyRemoteConfig(
+          {'bpm_range_max': 'x', 'bpm_range_min': double.nan});
+      expect(BeatDetector.kMaxBpm, 200.0);
+      expect(BeatDetector.kMinBpm, 40.0);
+    });
+  });
+}
+
+// ── Out-of-band histogram bins are excluded, not clamped (2026-08-13) ───────
+// Regression: the IOI histogram spans 30–240 BPM while the output is clamped
+// to [bpm_range_min, bpm_range_max]. A bin outside the rails could win the
+// peak search and then be clamped, so the RAIL was reported as a measurement —
+// session 8f6edc9b read dbpm exactly 192.0 in 84 of 84 windows over 13.9 min.
+// The clamped value also fed _applyHighBandFold, which then looked for
+// inter-onset support at a period the music never had, disabling the one path
+// that could have repaired the octave.
+void _bandExclusionTests() {
+  group('out-of-band bins', () {
+    tearDown(() {
+      BeatDetector().applyRemoteConfig(
+          {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
+    });
+
+    BeatDetector make({double rail = 192.0, double? foldFrac}) {
+      final d = BeatDetector();
+      d.applyRemoteConfig({
+        'bpm_range_min': 40.0,
+        'bpm_range_max': rail,
+        'hb_fold_enabled': 1.0,
+        'hb_fold_min_frac': ?foldFrac,
+      });
+      return d;
+    }
+
+    void click(BeatDetector d, int intervalMs, {int count = 60}) {
+      for (int i = 0; i < count; i++) {
+        final t = i * intervalMs;
+        d.process(0.05, 0.05, t - 2);
+        d.process(0.85, 0.25, t);
+      }
+    }
+
+    test('a click above the ceiling never reports the ceiling itself', () {
+      final d = make(rail: 150.0);
+      click(d, 333); // 180 BPM — above the 150 rail
+      expect(d.bpm, isNot(closeTo(150.0, 0.5)),
+          reason: 'the rail value must never be emitted as a measurement');
+      expect(d.bpm, lessThanOrEqualTo(150.0));
+      expect(d.bpm, greaterThan(60.0));
+    });
+
+    test('a 220 BPM click resolves to its in-band octave, not the 192 rail', () {
+      final d = make();
+      click(d, 273); // ~220 BPM, outside the shipped 192 ceiling
+      expect(d.bpm, isNot(closeTo(192.0, 0.5)));
+      expect(d.bpm, closeTo(110.0, 8.0));
+    });
+
+    test('genuinely fast material is still not folded', () {
+      for (final ms in [333, 345]) {
+        // 180 and 174 BPM
+        final d = make(foldFrac: 0.20);
+        click(d, ms);
+        expect(d.bpm, closeTo(60000.0 / ms, 8.0),
+            reason: 'clean ${60000 ~/ ms} BPM click must survive the fold');
+      }
+    });
+
+    test('doubled material folds once hb_fold sees the true period', () {
+      // 84 BPM kick (714ms) with an 8th-note hat between, every third hat
+      // missing — the missing hats are what leave direct quarter-note
+      // intervals for _applyHighBandFold to find.
+      final d = make(foldFrac: 0.20);
+      for (int i = 0; i < 60; i++) {
+        final isHat = i.isOdd;
+        if (isHat && (i ~/ 2) % 3 == 0) continue;
+        final t = i * 357;
+        d.process(0.05, 0.05, t - 2);
+        d.process(isHat ? 0.55 : 0.85, 0.25, t);
+      }
+      expect(d.bpm, closeTo(84.0, 6.0),
+          reason: 'the 8th-note grid must fold back to the quarter-note tempo');
     });
   });
 }

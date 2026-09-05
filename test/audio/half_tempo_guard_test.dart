@@ -28,6 +28,12 @@ class _Sim {
   /// (the measured grid-early bias, goff ≈ −90 ms in the field sessions).
   final double onsetDelayMs;
 
+  /// Level of the onset on the crossings BETWEEN the supported ones (0 = none).
+  /// Real doubled grids are rarely silent off-parity: 8th-note hats/ghost notes
+  /// sit there at a fraction of the beat onset, which is what htg_onset_min
+  /// exists to reject.
+  final double offParityOnset;
+
   double t = 0;
   double phase = 0;
   int crossings = 0;
@@ -37,6 +43,7 @@ class _Sim {
       {this.onsetEveryNCrossings = 2,
       this.onsetsFollowFold = true,
       this.onsetDelayMs = 0,
+      this.offParityOnset = 0,
       double? rawSourceBpm})
       : rawSourceBpm = rawSourceBpm ?? gridBpm;
 
@@ -60,6 +67,8 @@ class _Sim {
           } else {
             _dueOnsetAtMs = t + onsetDelayMs;
           }
+        } else {
+          onset = offParityOnset;
         }
       }
       if (_dueOnsetAtMs > 0 && t >= _dueOnsetAtMs) {
@@ -108,6 +117,28 @@ void main() {
       sim.run(20000);
       expect(g.active, isTrue,
           reason: 'the field bias must fit inside the 0.40 support window');
+    });
+
+    test('weak off-parity onsets below htg_onset_min do not count as support '
+        '(regression: sessions 63399eef / ee033843, 2026-08-13)', () {
+      // Field failure: a doubled 191 grid ran a whole session unfolded because
+      // htg_onset_min sat at 0.25 — the 8th-note ghost onsets between the real
+      // beats cleared the bar, both parities looked supported, and the trigger
+      // never saw an asymmetry.
+      final low = fastGuard();
+      low.applyRemoteConfig({'htg_onset_min': 0.25});
+      _Sim(low, 190, onsetEveryNCrossings: 2, offParityOnset: 0.35).run(20000);
+      expect(low.active, isFalse,
+          reason: 'setup: at 0.25 the ghost onsets mask the asymmetry');
+      expect(low.hasParity, isTrue);
+      expect(low.parityLo, greaterThan(0.35),
+          reason: 'both parities read as supported — this is the field defect');
+
+      final high = fastGuard();
+      high.applyRemoteConfig({'htg_onset_min': 0.45});
+      _Sim(high, 190, onsetEveryNCrossings: 2, offParityOnset: 0.35).run(20000);
+      expect(high.active, isTrue,
+          reason: 'raising the bar above the ghost level restores the fold');
     });
 
     test('clean fast click (support on every beat) never folds', () {

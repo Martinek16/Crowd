@@ -1,0 +1,37 @@
+-- SUPERSEDED — DO NOT RUN. Kept for the record. 2026-07-28
+--
+-- This file used to roll every 1.4.0 lever back to 0 after a field report of
+-- "lags or rushes" + "the basic effect often stops changing". Telemetry from
+-- the seven 1.4.0 sessions (07-28) then showed the rollback would have made
+-- things WORSE, so it was never applied.
+--
+-- What the data said, at MATCHED tempo (both ~123 BPM, the earlier raw
+-- comparison was confounded by 1.4.0 sessions running faster music):
+--
+--            1.3.2     1.4.0
+--   yield    0.937  ->  1.013   beat events per real beat
+--   locked   0.874  ->  0.957
+--   gate     0.902  ->  0.953
+--   swaps/b  0.601  ->  0.756
+--
+-- 1.4.0 is better on every metric. There is also no within-session decay:
+-- beat yield RISES slightly through each session in both versions.
+--
+-- The two hypotheses this file was built on were both disproved:
+--   * saturation countermeasure — agc_gain ran 2.0-6.9 all session, never
+--     near the 0.5 floor, so isSaturating was never true and the cut never
+--     ran. (The time bound added in code is harmless insurance.)
+--   * dtn nf-abs-min — its trigger clamps to <= 0.005 while the observed nf
+--     was 0.005-0.064, so it almost never bound. (The relax-only fix is
+--     still correct and stays.)
+--
+-- The REAL finding: the tempo grid rails at the bpm_range_max clamp for
+-- whole sessions — 96 % of windows at ~190 BPM in fe951790, 93 % in
+-- 6cf34d0b — while the swap layer thins the visual back down to roughly
+-- half that rate via the min-gap. Average swap RATE therefore looks correct
+-- in telemetry (score 73-76), but every swap is phased off a doubled grid,
+-- which is exactly what "lags or rushes" looks like on screen.
+--
+-- Next lever is the half-tempo guard (htg_enabled, currently 0) — pending
+-- the user's confirmation of what tempo the music actually was, because
+-- folding a genuinely fast track would break the EVERY-BEAT mandate.

@@ -24,6 +24,12 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
       ]);
+      // A cold start never fires `resumed`, so without this a session recorded
+      // offline sat in the outbox until the user happened to background the app
+      // and come back. main() awaits SupabaseService.init() before runApp, so
+      // the service is ready by the first frame. Fire-and-forget: flushOutbox
+      // swallows its own errors and stops on the first network failure.
+      SupabaseService.flushOutbox();
     });
   }
 

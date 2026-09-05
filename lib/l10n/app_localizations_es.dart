@@ -1148,6 +1148,53 @@ class AppLocalizationsEs extends AppLocalizations {
   String get audioLearningCancel => 'Cancelar';
 
   @override
+  String get latencyCalTitle => 'Sincronización del altavoz';
+
+  @override
+  String get latencyCalBody =>
+      'Cada teléfono necesita un instante para oír su propio altavoz. Crowd puede reproducir 12 tonos de prueba y medir ese retardo, para que las luces caigan justo en el ritmo. Hazlo una vez en una sala silenciosa y con el volumen multimedia alto.';
+
+  @override
+  String get latencyCalCta => 'Medir el retardo';
+
+  @override
+  String latencyCalStored(int ms) {
+    return 'Corrección actual: $ms ms';
+  }
+
+  @override
+  String get latencyCalRunning => 'Escuchando… guarda silencio unos segundos.';
+
+  @override
+  String latencyCalResult(int ms) {
+    return 'Retardo medido: $ms ms';
+  }
+
+  @override
+  String get latencyCalGood =>
+      'Buena medición. Guárdala para afinar la sincronización.';
+
+  @override
+  String get latencyCalNoisy =>
+      'Los tonos volvieron de forma irregular, así que la medición es menos fiable. En una sala más silenciosa saldrá mejor, pero puedes guardarla igualmente.';
+
+  @override
+  String get latencyCalFailed =>
+      'No se oyeron los tonos de prueba. Sube el volumen multimedia, deja el teléfono sobre una mesa e inténtalo de nuevo.';
+
+  @override
+  String get latencyCalSave => 'Guardar';
+
+  @override
+  String get latencyCalSaveAnyway => 'Guardar igualmente';
+
+  @override
+  String get latencyCalClose => 'Cerrar';
+
+  @override
+  String get latencyCalClear => 'Borrar medición';
+
+  @override
   String get privacyBetaHeader => 'Beta';
 
   @override

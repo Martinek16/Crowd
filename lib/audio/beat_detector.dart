@@ -135,8 +135,22 @@ class BeatDetector {
 
   // Configuration
   // Range widened 60→40 to track slow ballads/ambient (≈45–55 BPM).
-  static const double _minBpm = 40.0;
-  static const double _maxBpm = 192.0;
+  //
+  // NOT const since 2026-07-30: the `bpm_range_min` / `bpm_range_max` columns
+  // have existed in dsp_version_config since the beginning but were never wired
+  // to anything, so the ceiling was effectively hard-coded. That mattered:
+  // field session 880ea8ab ran on ~190 BPM material, which sits one BPM under
+  // this 192 ceiling, so the IOI histogram was permanently at its clamp,
+  // [isRailed] read true, and `aa_railed_ioi_guard` handed the grid to the
+  // native estimator — which was stuck at 70 BPM for 65 % of the session while
+  // Dart correctly reported 190 in 100 % of windows. A ceiling that the real
+  // material reaches is not a safety rail, it is a bug generator.
+  //
+  // Static because a raised ceiling is a fleet-wide decision, not per-instance,
+  // and [kMaxBpm] is read statically by AudioAnalyzer. Defaults unchanged, so
+  // an absent column is bit-exact with before.
+  static double _minBpm = 40.0;
+  static double _maxBpm = 192.0;
   static const double _bpmSmoothing = 0.80;
   static const double _thresholdSmoothing = 0.90;
   static const int _maxMissedBeats = 6;
@@ -230,6 +244,16 @@ class BeatDetector {
   // active when a session ran, enabling A/B comparison across app versions.
   static double get kMinBpm             => _minBpm;
   static double get kMaxBpm             => _maxBpm;
+
+  /// True while the IOI histogram is pinned at its own upper clamp.
+  ///
+  /// A railed histogram is NOT a tempo estimate — it is the estimator running
+  /// out of range. Every interval faster than the clamp collapses onto the
+  /// same value, so the intervals "agree" with each other and the confidence
+  /// it reports is an artifact of the clamp rather than evidence. Field
+  /// session 07-29 09:51 sat at dart_bpm 192.0 (the exact `bpm_range_max`)
+  /// for the whole session while the native source correctly tracked 110.
+  bool get isRailed => _bpm >= _maxBpm - 1.0;
   static double get kBpmSmoothing       => _bpmSmoothing;
   static double get kBpmDecayBase       => 0.94; // raised 0.88→0.92→0.94
   static int    get kMaxMissedBeats     => _maxMissedBeats;
@@ -477,13 +501,30 @@ class BeatDetector {
       if (_dancePrior[i]) smoothed[i] *= 1.20;
     }
 
+    // Out-of-band exclusion (2026-08-13) + sub-tempo penalty, one pass.
+    //
+    // The histogram spans 30–240 BPM but the detector's output is clamped to
+    // [_minBpm, _maxBpm]. A bin outside the rails could therefore win the peak
+    // search and then be clamped, which reports the RAIL as if it were a
+    // measurement: session 8f6edc9b read dbpm exactly 192.0 (= bpm_range_max)
+    // in 84 of 84 windows, 13.9 min, at dconf 0.31–0.39. Worse, the clamped
+    // value is what _applyHighBandFold below derives its candidate period
+    // from, so the octave-repair path was measuring inter-onset support at a
+    // period the music never had — the ceiling disabled its own escape hatch.
+    // Zeroing also drops those bins from _resolveHistogramPeak's candidate
+    // scan, which is score-based.
+    //
     // Sub-tempo penalty: suppress bins below 70 BPM (half-time of 140 BPM).
     // Even with the halved harmonic weight above, deep-sub bins can still
     // accumulate enough votes on halftime material to beat the dance prior.
     // A ×0.55 discount pushes the half-time trap below the in-range peak.
     for (int i = 0; i < _histBins; i++) {
       final bpm = 60000.0 / (_histMinMs + i * _histBinMs + _histBinMs / 2);
-      if (bpm < 70.0) smoothed[i] *= 0.55;
+      if (bpm < _minBpm || bpm > _maxBpm) {
+        smoothed[i] = 0.0;
+      } else if (bpm < 70.0) {
+        smoothed[i] *= 0.55;
+      }
     }
 
     // Find peak bin
@@ -505,12 +546,14 @@ class BeatDetector {
 
     // Convert bin to BPM
     final intervalMs = _histMinMs + resolvedBin * _histBinMs + _histBinMs / 2;
-    var rawDetectedBpm = (60000.0 / intervalMs).clamp(_minBpm, _maxBpm);
-
     // High-band octave fold (dark-launched): prefer the half tempo when
     // consecutive IOIs prove direct support at the half period. Runs before
-    // the arbiter so a fresh bootstrap commits the folded tempo directly.
-    rawDetectedBpm = _applyHighBandFold(rawDetectedBpm);
+    // the arbiter so a fresh bootstrap commits the folded tempo directly, and
+    // BEFORE the rail clamp so its candidate period is the one the histogram
+    // actually found — a clamped input made it search for support at a period
+    // the music never had (see the band-exclusion note above).
+    var rawDetectedBpm =
+        _applyHighBandFold(60000.0 / intervalMs).clamp(_minBpm, _maxBpm);
 
     // Confidence: peak strength relative to total histogram energy
     final confidence = totalScore > 0
@@ -642,6 +685,17 @@ class BeatDetector {
       if (raw is! num) return null;
       final v = raw.toDouble();
       return v.isFinite ? v : null;
+    }
+
+    // Tempo rails (2026-07-30). Clamped so a bad remote value can neither
+    // invert the range nor open it so wide that octave errors become free:
+    // min 30–100, max 150–260, and max is additionally forced above min.
+    final rMin = fin('bpm_range_min');
+    if (rMin != null) _minBpm = rMin.clamp(30.0, 100.0);
+    final rMax = fin('bpm_range_max');
+    if (rMax != null) {
+      _maxBpm = rMax.clamp(150.0, 260.0);
+      if (_maxBpm <= _minBpm + 20.0) _maxBpm = _minBpm + 20.0;
     }
 
     final snapFloor = fin('bd_snap_conf_floor');

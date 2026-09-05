@@ -59,8 +59,15 @@ class BeatChainResult {
   /// visual (tag 'ucm' vs the confident 'uc').
   final bool forced;
 
+  /// True on the first frame of each beat's due window — the lead-shifted grid
+  /// tick itself, exactly once per beat, independent of whether the chain
+  /// decided to show it. Frames between beats and the reset/silence path are
+  /// false. `ColorMetronome` uses this as its clock so a colour cadence keeps
+  /// counting beats through an evidence drought.
+  final bool due;
+
   const BeatChainResult(this.decision, this.nextBeatMs, this.windowMs,
-      [this.forced = false]);
+      [this.forced = false, this.due = false]);
 }
 
 /// Half-width (ms) of the window in which a predicted beat counts as "due".
@@ -173,11 +180,21 @@ class UnifiedBeatChain {
   double _lockSinceMs = -1;
   bool _wasLocked = false;
   double _prevStepNowMs = -1;
+  // Wall-clock ms of the last frame reported as the grid tick. The due test is
+  // a WINDOW (it opens one lead + one half-window before the beat and the
+  // schedule only advances once the lead itself is consumed), so several
+  // consecutive frames satisfy it. Fires are thinned by the anti-strobe gap;
+  // `due` is thinned here, to one edge per beat.
+  double _lastDueMs = -1;
   // Wall-clock ms of the last frame whose evidence tier was FIRE (strong live
   // clarity or grid trust). Seeded to "now" on lock acquisition so the weak
   // drought below is measured from the lock, not from t=0.
   double _lastStrongMs = -1;
   bool _weakDrought = false;
+  /// Wall-clock ms of the last frame that carried any onset at all. Feeds the
+  /// held-note guard: loudness may not stand in for a beat once this goes
+  /// stale. -1 until the first onset of the session.
+  double _lastOnsetMs = -1;
 
   /// Next scheduled beat (wall-clock ms); 0 when no schedule. Exposed for tests.
   double get nextBeatMs => _nextBeatMs;
@@ -193,8 +210,10 @@ class UnifiedBeatChain {
     _lockSinceMs = -1;
     _wasLocked = false;
     _prevStepNowMs = -1;
+    _lastDueMs = -1;
     _lastStrongMs = -1;
     _weakDrought = false;
+    _lastOnsetMs = -1;
   }
 
   /// Seed the anti-strobe clock from a swap emitted outside the chain (e.g. a
@@ -225,12 +244,53 @@ class UnifiedBeatChain {
     bool fireEveryBeatWhenLocked = true,
     double fireLeadMs = 0,
     double weakGraceBeats = 6,
+    // Beat intervals of ZERO onset activity after which loudness alone stops
+    // counting as live evidence — the held-note guard. 0 = off (legacy).
+    double sustainedGraceBeats = 0,
+    // Beat-relative tolerance for the "onset landed ON the grid" test that
+    // refreshes the drought clock. 0 = legacy: reuse the emission window.
+    //
+    // The emission window narrows to 0.06·beat once the lock settles, which is
+    // right for deciding WHEN to fire but far too tight for deciding whether an
+    // onset counts as evidence: measured goff_sd is ~75 ms against a ~400 ms
+    // beat (session 233c8e3d), so genuinely on-beat onsets fall outside 0.06
+    // (24 ms) most of the time. They then fail to refresh the clock, the
+    // drought engages during nothing worse than a loudness dip, and the visual
+    // stops for several consecutive beats. Measured in that session: every 10 s
+    // window with wkd > 0 ran 0.13–0.64 colour swaps per beat, every window with
+    // wkd = 0 ran 0.64–1.01.
+    double onsetRefreshFrac = 0,
+    // Beat intervals without LIVE evidence after which an on-grid FIRE is
+    // tagged [BeatChainResult.forced]. 0 = legacy: tag on `tier != fire`.
+    //
+    // The legacy test is dead code in practice. [confidenceTier] returns FIRE
+    // whenever `gridTrust >= 0.50`, and a locked flywheel holds gridTrust high
+    // straight through a passage with no beats in it — the exact defect the
+    // drought-refresh redesign above was written to fix, left uncorrected on
+    // this path. So `forced` almost never fires, and `se_ucm_pulse_only`, which
+    // consumes it, has been enabled fleet-side while doing nothing. Measured in
+    // session 6199343d (1.4.7, 132 BPM): the window at t=60 s logged 5 live
+    // onsets against 20 colour swaps in 22 beats, and tagged NONE of them
+    // forced. That is what "it stops listening and just carries on by itself"
+    // looks like.
+    //
+    // [_lastStrongMs] already carries the correct signal — strong live clarity
+    // or an onset on the grid — so the fix is to age against it. Recency, not
+    // same-frame: an onset may be detected a frame or two off the fire, and
+    // demanding simultaneity would demote nearly everything.
+    double forcedGraceBeats = 0,
     bool liveOnset = false,
     bool anchorForcedToGrid = false,
     // Live-clarity level treated as strong evidence. Callers may lower it in
     // degraded acoustics (DegradationIndex relief: kChainFireClarity ·
     // (1 − dgi_fire_relief · index)); the default is bit-exact legacy.
     double fireClarity = kChainFireClarity,
+    // Count only onsets landing near the scheduled grid beat as evidence that a
+    // beat is happening. Off-grid notes — a piano running sixteenths, a held
+    // chord retriggering — say nothing about the beat, yet on the legacy path
+    // every one of them refreshes the evidence clock, so the drought never
+    // engages and the colour keeps moving through passages that carry no beat.
+    bool onGridEvidence = false,
   }) {
     // Track lock dwell so the window can narrow once stable.
     if (locked && !_wasLocked) {
@@ -281,21 +341,52 @@ class UnifiedBeatChain {
     //   • a detected onset landing ON the grid (within the beat window of a
     //     scheduled beat) — quiet-but-real beats keep firing (every-beat
     //     mandate) while off-grid solo notes do not.
-    bool liveStrong = clarity >= fireClarity;
-    if (!liveStrong && liveOnset) {
-      if (_nextBeatMs <= 0) {
-        liveStrong = true; // no schedule yet — cannot judge, don't penalize
-      } else {
-        final phaseMs = (_nextBeatMs - nowMs) % beatMs;
-        final distMs = phaseMs < beatMs - phaseMs ? phaseMs : beatMs - phaseMs;
-        final tol = beatWindowMs(
-          locked: locked,
-          msSinceLock: locked ? nowMs - _lockSinceMs : -1,
-          beatIntervalMs: beatMs,
-        );
-        liveStrong = distMs <= tol;
-      }
+    // Sustained-tone leak (2026-07-29, "held trumpet note" case). The redesign
+    // above removed gridTrust from the drought clock because it stays high
+    // through a beat-less passage — but `clarity` has the SAME defect and was
+    // left in. Clarity is loudness × tempo-confidence: a long held note is
+    // loud, and the flywheel keeps coasting so the tempo stays confident, so
+    // clarity stays high, refreshes _lastStrongMs every frame, and the drought
+    // never engages. The chain then keeps firing on-grid straight through the
+    // held note and the colour changes mid-tone for no musical reason.
+    //
+    // Loudness is not evidence of a BEAT. Only an onset is. So once no onset
+    // at all has been seen for [sustainedGraceBeats] beat intervals, clarity
+    // alone may no longer keep the clock alive — a real on-grid onset still
+    // can, immediately, via the branch below. 0 disables (bit-exact legacy).
+    // Seed on the first step so a passage that opens ON a held note — no
+    // onset has EVER been seen — still has a reference to age against.
+    // Without the seed _lastOnsetMs stays -1 and the guard never arms.
+    final onsetTolMs = onsetRefreshFrac > 0
+        ? beatMs * onsetRefreshFrac
+        : beatWindowMs(
+            locked: locked,
+            msSinceLock: locked ? nowMs - _lockSinceMs : -1,
+            beatIntervalMs: beatMs,
+          );
+    // Distance from this frame's onset to the scheduled grid beat. Negative =
+    // no onset this frame, or no schedule yet to judge it against.
+    var onsetDistMs = -1.0;
+    if (liveOnset && _nextBeatMs > 0) {
+      final phaseMs = (_nextBeatMs - nowMs) % beatMs;
+      onsetDistMs = phaseMs < beatMs - phaseMs ? phaseMs : beatMs - phaseMs;
     }
+    final onGridOnset =
+        liveOnset && (onsetDistMs < 0 || onsetDistMs <= onsetTolMs);
+
+    if (_lastOnsetMs < 0) _lastOnsetMs = nowMs;
+    // Off-grid notes are not evidence of a beat (se_ongrid_evidence). A piano
+    // running sixteenths puts an onset in nearly every frame, so ageing against
+    // ANY onset keeps the clock alive through passages that carry no beat at
+    // all — measured in session fa406dd7 (2026-08-15): 20–25 colour swaps per
+    // 10 s window against 5–15 live beats, with `ucm` at 0 the whole session,
+    // i.e. not one of those swaps was tagged as unsupported.
+    if (onGridEvidence ? onGridOnset : liveOnset) _lastOnsetMs = nowMs;
+    final onsetStale = sustainedGraceBeats > 0 &&
+        (nowMs - _lastOnsetMs) > beatMs * sustainedGraceBeats;
+
+    bool liveStrong = clarity >= fireClarity && !onsetStale;
+    if (!liveStrong && liveOnset) liveStrong = onGridOnset;
     if (liveStrong) _lastStrongMs = nowMs;
     final weakDrought = weakGraceBeats > 0 &&
         _lastStrongMs >= 0 &&
@@ -355,8 +446,11 @@ class UnifiedBeatChain {
       _nextBeatMs = (anchorForcedToGrid && msToNextBeat > 0)
           ? nowMs + msToNextBeat
           : nowMs + beatMs;
+      // Marked due as well: the rescue consumes a beat, so a beat-counting
+      // consumer that skipped it would slip its stride phase permanently.
+      _lastDueMs = nowMs;
       return BeatChainResult(
-          BeatChainDecision.fire, _nextBeatMs, window, true);
+          BeatChainDecision.fire, _nextBeatMs, window, true, true);
     }
 
     // The lead shifts only the schedule tests (due + advance), NOT the
@@ -376,6 +470,9 @@ class UnifiedBeatChain {
       stepMs: beatMs,
       maxCoastSteps: maxCoastBeats,
     );
+
+    final due = _lastDueMs < 0 || (nowMs - _lastDueMs) >= beatMs * 0.5;
+    if (due) _lastDueMs = nowMs;
 
     final gapOk =
         _lastFireMs < 0 || (nowMs - _lastFireMs) >= absoluteMinGapMs;
@@ -399,10 +496,13 @@ class UnifiedBeatChain {
 
     if (wantFire && gapOk) {
       _lastFireMs = nowMs;
-      final weakOnGrid = fireOnGrid && tier != BeatChainDecision.fire;
+      final weakOnGrid = (forcedGraceBeats > 0 && _lastStrongMs >= 0)
+          ? fireOnGrid && (nowMs - _lastStrongMs) > beatMs * forcedGraceBeats
+          : fireOnGrid && tier != BeatChainDecision.fire;
       return BeatChainResult(
-          BeatChainDecision.fire, _nextBeatMs, window, weakOnGrid);
+          BeatChainDecision.fire, _nextBeatMs, window, weakOnGrid, due);
     }
-    return BeatChainResult(BeatChainDecision.coast, _nextBeatMs, window);
+    return BeatChainResult(
+        BeatChainDecision.coast, _nextBeatMs, window, false, due);
   }
 }

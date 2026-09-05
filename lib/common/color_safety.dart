@@ -89,6 +89,35 @@ class ColorSafety {
     return out;
   }
 
+  /// Per-beat brightness boost that keeps hue AND saturation.
+  ///
+  /// The per-beat flash used to be a straight lerp toward white, which mixes the
+  /// palette toward grey. Measured on the shipping palette
+  /// (`paletteColors` in models.dart, every entry already at 100 % of the chroma
+  /// sRGB allows at its lightness): `Color.lerp(c, white, 0.30)` leaves the
+  /// Barça blaugrana pair at 48 % / 58 % of that chroma. Dark colours lose the
+  /// most — mixing white into a colour at L≈0.44 is most of the way to pastel.
+  ///
+  /// Raising HSV value costs nothing in chroma, but only while there is
+  /// headroom, so [amount] is spent on value first and only the remainder falls
+  /// back to a white mix. That keeps the pulse visible on palettes that are
+  /// already at the top (Volt lime, V≈0.96) instead of silently removing it.
+  ///
+  /// [amount] is the same 0–1 pulse strength the white lerp took, so the two
+  /// paths are directly A/B-comparable at a fixed `se_pulse_gain`.
+  static Color brightenPreservingSaturation(Color c, double amount) {
+    final double a = amount.clamp(0.0, 1.0);
+    if (a <= 0.0) return c;
+    final HSVColor hsv = HSVColor.fromColor(c);
+    final double headroom = 1.0 - hsv.value;
+    final double byValue = a < headroom ? a : headroom;
+    final double rest = a - byValue;
+    final Color boosted =
+        byValue > 0.0 ? hsv.withValue(hsv.value + byValue).toColor() : c;
+    if (rest <= 0.0) return boosted;
+    return Color.lerp(boosted, const Color(0xFFFFFFFF), rest)!;
+  }
+
   /// Maps a palette list through [toSafeGamut] just before it is passed to the
   /// effects (or shown in a preview). Returns the input unchanged when both
   /// adjustments are disabled.

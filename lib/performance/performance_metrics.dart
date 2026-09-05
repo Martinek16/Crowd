@@ -50,6 +50,19 @@ class TelemetryData {
   /// (floor 0.35). 0.0 = not reported by this native build.
   final double dspAdaptiveOsfThresh;
 
+  /// Cumulative count of native octave DEMOTIONS (2×-lock halvings) since
+  /// capture started — `octaveHalvesCount` in AudioReactivePlugin.kt.
+  ///
+  /// Added 2026-07-30: the native estimator was observed sitting at exactly
+  /// half the Dart IOI tempo (95.5 vs 192.0, 108.2 vs 192.0, …) in every
+  /// session where the arbiter picked the native source, and the visual
+  /// consequence was a colour that changed on every other musical beat. The
+  /// halving path existed in Kotlin but was invisible to telemetry, so there
+  /// was no way to tell a deliberate demotion from a resonator that simply
+  /// locked onto the sub-harmonic — two different bugs with two different
+  /// fixes. This exposes it. 0 = never demoted (or a build that predates this).
+  final int dspOctaveHalves;
+
   const TelemetryData({
     required this.sampleRate,
     required this.bufferSize,
@@ -66,6 +79,7 @@ class TelemetryData {
     this.dspIsSilent = false,
     this.dspBpm = 0.0,
     this.dspAdaptiveOsfThresh = 0.0,
+    this.dspOctaveHalves = 0,
   });
 
   factory TelemetryData.fromMap(Map<dynamic, dynamic> map) {
@@ -89,6 +103,7 @@ class TelemetryData {
       dspBpm: (map['dspBpm'] as num?)?.toDouble() ?? 0.0,
       dspAdaptiveOsfThresh:
           (map['dspAdaptiveOsfThresh'] as num?)?.toDouble() ?? 0.0,
+      dspOctaveHalves: (map['dspOctaveHalves'] as num?)?.toInt() ?? 0,
     );
   }
 

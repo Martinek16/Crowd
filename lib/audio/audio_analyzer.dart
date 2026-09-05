@@ -14,6 +14,7 @@ import 'clarity_estimator.dart';
 import 'degradation_index.dart';
 import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
+import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_detector.dart';
@@ -246,6 +247,23 @@ class AnalyzedAudio {
   /// consumers apply `threshold · (1 − relief · index)` so 0 is a no-op.
   final double degradationIndex;
 
+  // ── Tempo-source observability (2026-07-29, telemetry only) ──────────────
+  // Field sessions park the grid at the BPM clamp (~190) for whole sessions
+  // while reporting an EXCELLENT lock, which reads on screen as rushing. Two
+  // estimators can commit that octave — the native resonator bank and the
+  // Dart IOI histogram — and the uploaded telemetry could not tell them
+  // apart, so the octave could only be guessed at. These two fields close
+  // that gap. Purely observational: nothing downstream reads them.
+
+  /// True when the BPM source arbiter is currently using the NATIVE resonant
+  /// filter bank; false when it fell back to the Dart IOI histogram.
+  final bool bpmSourceIsNative;
+
+  /// The Dart IOI histogram's own BPM this frame, regardless of which source
+  /// the arbiter picked. Comparing it against [bpm] shows which estimator
+  /// carries an octave error.
+  final double dartBpm;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -292,6 +310,8 @@ class AnalyzedAudio {
     this.gateNoiseFloor = 0.0,
     this.gateKneeMargin = 0.0,
     this.degradationIndex = 0.0,
+    this.bpmSourceIsNative = false,
+    this.dartBpm = 0.0,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -423,8 +443,39 @@ class AudioAnalyzer {
   // the last good tempo instead of chasing them: BeatClock's native steer and
   // onset phase correction are scaled by [_satGainMult]. A/B expectation:
   // goff variance in loud sessions drops.
+  // Railed-IOI guard (2026-07-29, dark-launched aa_railed_ioi_guard). See
+  // BeatDetector.isRailed: a histogram pinned at its clamp is not evidence.
+  bool _railedIoiGuard = false;
+  bool _railedIoiNow = false;
+
+  /// Telemetry: true on frames where the IOI histogram was disqualified for
+  /// sitting at its clamp.
+  bool get railedIoi => _railedIoiNow;
+
   bool _satEnabled = false;      // sat_enabled
   double _satGainMult = 0.5;     // sat_gain_mult, clamp [0.2, 1.0]
+  // Hard time bound on the countermeasure. Saturation is NOT a transient in
+  // real use: with a speaker close to the phone AutoGain sits at its floor
+  // for the WHOLE session, so an unbounded gain cut leaves the grid
+  // permanently unable to correct and it drifts late/early — the opposite of
+  // the intent. After this long the gain returns to normal even while still
+  // saturating: a flattened peak is still better evidence than none.
+  double _satMaxHoldMs = 4000;   // sat_max_hold_ms, clamp [500, 20000]
+  int _satOnsetMs = -1;
+
+  /// Effective phase-correction gain multiplier for BeatClock. Pure so the
+  /// time bound is unit-testable without driving AutoGain to its floor.
+  static double saturationGainMult({
+    required bool enabled,
+    required bool saturating,
+    required double msSinceOnset,
+    required double maxHoldMs,
+    required double mult,
+  }) {
+    if (!enabled || !saturating) return 1.0;
+    if (maxHoldMs > 0 && msSinceOnset >= maxHoldMs) return 1.0;
+    return mult;
+  }
 
   // ── Tunable analyzer parameters (remote configurable) ────────────────────
   double _ngKnee          = 0.8;   // SNR ratio where the gate starts to open
@@ -486,6 +537,10 @@ class AudioAnalyzer {
   // escape only fires on a genuinely stale value.
   int _lastNativeFreshMs = -1;
   double _lastNativeBpmSeen = -1.0;
+
+  /// Octave check on the native tempo, independent of its confidence
+  /// (session d3c08138 — see module header). Dark-launched: noct_enabled.
+  final NativeOctaveGuard _nativeOctaveGuard = NativeOctaveGuard();
 
   // Tempo dwell guard state — see the guard block after the source arbiter.
   // Kill switch: aa_tempo_dwell_enabled.
@@ -574,8 +629,14 @@ class AudioAnalyzer {
     //      The gain getter returns the raw multiplier; _minGain = 0.5.
     if (agResult.gain <= 0.51) {
       _gainFloorFrames++;
+      // Stamp the instant saturation is first declared, so the countermeasure
+      // below can be time-bounded from its onset rather than running forever.
+      if (_gainFloorFrames == _gainFloorSaturationFrames) {
+        _satOnsetMs = features.timestamp;
+      }
     } else {
       _gainFloorFrames = 0;
+      _satOnsetMs = -1;
     }
 
     // 1c. Noise floor gate — smooth 0→1 ramp that suppresses onset signal
@@ -597,10 +658,10 @@ class AudioAnalyzer {
         ? _venueCalibrator.settings.noiseFloor
         : (_venueCalibrator.recalNoiseFloor ?? 0.015);
     // Device parity (dtn_ext_*): the abs-min under the live tracked floor is
-    // self-normalized to this device's quietest observed rms once active.
-    final nfAbsMinEff = _deviceThresholds.extActive
-        ? _deviceThresholds.nfAbsMinTrigger
-        : _nfAbsMin;
+    // self-normalized to this device's quietest observed rms once active —
+    // relax-only, so a session that never goes quiet can never RAISE the
+    // floor and close the gate.
+    final nfAbsMinEff = _deviceThresholds.nfAbsMin(_nfAbsMin);
     final nf = _nfAdaptEnabled
         ? min(baseNf, max(_nfTracker.floor * _nfFloorMult, nfAbsMinEff))
         : baseNf;
@@ -700,6 +761,10 @@ class AudioAnalyzer {
     final nativeBpm = features.nativeTempoBpm;
     final nativeConf = features.nativeTempoConf;
 
+    // Railed-IOI guard (aa_railed_ioi_guard, 2026-07-29). Computed once here
+    // so the arbiter below and the BeatClock feed above agree on it.
+    _railedIoiNow = _railedIoiGuard && _beatDetector.isRailed;
+
     double effectiveBpm;
     final double effectiveConf;
     if (_bpmSrcHystEnabled) {
@@ -723,8 +788,20 @@ class AudioAnalyzer {
           _lastNativeFreshMs = nowMs;
         }
         _lastNativeBpmSeen = nativeBpm;
+        final dartRailed = _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
+        // Octave check runs every frame, not only on switch-eligible ones, so
+        // the evidence counters see the whole session.
+        _nativeOctaveGuard.update(
+          nativeBpm: nativeBpm,
+          dartBpm: _beatDetector.bpm,
+          dartConf: _beatDetector.bpmConfidence,
+          dartRailed: dartRailed,
+        );
+        final octaveSuspect = _nativeOctaveGuard.suspect;
         if (nowMs - _lastBpmSrcSwitchMs > 3000) {
-          if (!_useNativeBpm && _nativeConfEma > _nativeReenterThresh) {
+          if (!_useNativeBpm &&
+              !octaveSuspect &&
+              _nativeConfEma > _nativeReenterThresh) {
             _useNativeBpm = true;
             _lastBpmSrcSwitchMs = nowMs;
             _nativeReenterThresh = 0.12;
@@ -754,13 +831,14 @@ class AudioAnalyzer {
             final nativeStale = features.nativeTempoStale ??
                 (_lastNativeFreshMs < 0 ||
                     nowMs - _lastNativeFreshMs > 10000);
-            final dartRailed =
-                _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
             final limbo = nativeStale &&
                 !dartRailed &&
                 _nativeConfEma < 0.12 &&
                 dartConf > 2.5 * _nativeConfEma;
-            if (weak || limbo) {
+            // Octave escape: unlike weak/limbo this ignores confidence — a
+            // halved native tempo stays confident and live, which is exactly
+            // why the other two exits never fired in session d3c08138.
+            if (weak || limbo || octaveSuspect) {
               _useNativeBpm = false;
               _lastBpmSrcSwitchMs = nowMs;
               if (limbo) _nativeReenterThresh = 0.18;
@@ -768,7 +846,10 @@ class AudioAnalyzer {
           }
         }
       }
-      if (_useNativeBpm && nativeUsable) {
+      // A railed histogram must never win the arbiter: it is at the clamp, so
+      // it is definitively wrong, whereas native is at least tracking
+      // something. Mirrors the existing `dartRailed` bar in the limbo escape.
+      if ((_useNativeBpm || _railedIoiNow) && nativeUsable) {
         effectiveBpm = nativeBpm;
         effectiveConf = nativeConf;
       } else {
@@ -1007,7 +1088,12 @@ class AudioAnalyzer {
       nativePhaseHint: htgFold == 1.0 ? features.nativeBeatPhase : null,
       nativeIsBeat: htgFold == 1.0 ? (features.nativeIsBeat ?? false) : false,
       ioiBpm: _beatDetector.bpm * htgFold,
-      ioisConf: _beatDetector.bpmConfidence,
+      // A histogram pinned at its own clamp is not evidence — feeding it here
+      // put the flywheel in a tug-of-war (native steering toward 110 while the
+      // railed IOI blend pulled toward 192, session 07-29 09:51: searching
+      // 12.4 %, locked 0.82). Zero confidence disables the blend outright;
+      // BeatClock's own relock gate then falls back to its conservative count.
+      ioisConf: _railedIoiNow ? 0.0 : _beatDetector.bpmConfidence,
       nowMs: features.timestamp,
       softPassage: softPassage,
       spectralKickWeight: spectralKickWeight,
@@ -1035,8 +1121,17 @@ class AudioAnalyzer {
       // Silence flag — used only by the music-anchored warm-up gate to hold the
       // fast-lock window until the first non-silent frame (silent lead-in).
       isSilent: _silentState,
-      // Saturation countermeasure: coast the grid on flattened-limiter frames.
-      phaseCorrGainMult: (_satEnabled && isSaturating) ? _satGainMult : 1.0,
+      // Saturation countermeasure: coast the grid on flattened-limiter frames,
+      // but only for a bounded window after onset (see _satMaxHoldMs).
+      phaseCorrGainMult: saturationGainMult(
+        enabled: _satEnabled,
+        saturating: isSaturating,
+        msSinceOnset: _satOnsetMs >= 0
+            ? (features.timestamp - _satOnsetMs).toDouble()
+            : 0.0,
+        maxHoldMs: _satMaxHoldMs,
+        mult: _satGainMult,
+      ),
     );
 
     // When the flywheel still trusts the grid (not searching) and native PLL
@@ -1117,15 +1212,11 @@ class AudioAnalyzer {
       // worth more — lower both floors proportionally (no-op at index 0).
       final dgiRelief = 1.0 - _dgiNativeRelief * _degradation.index;
       // Device parity (dtn_ext_*): floors self-normalized to this device's
-      // own clarity / native-conf distributions, capped at the static values
-      // so parity can only relax a gate, never tighten it. Inactive (or flag
-      // off) keeps the static floors bit-exact.
-      final confFloor = _deviceThresholds.extActive
-          ? min(_nativeGateConf, _deviceThresholds.nativeConfTrigger)
-          : _nativeGateConf;
-      final clarFloor = _deviceThresholds.extActive
-          ? min(_nativeGateClarity, _deviceThresholds.clarityTrigger)
-          : _nativeGateClarity;
+      // own clarity / native-conf distributions, relax-only (see
+      // DeviceThresholdNormalizer._relax). Inactive or flag off keeps the
+      // static floors bit-exact.
+      final confFloor = _deviceThresholds.nativeConfFloor(_nativeGateConf);
+      final clarFloor = _deviceThresholds.clarityFloor(_nativeGateClarity);
       final bool gridTrusted = rawNativeConf >= confFloor * dgiRelief ||
           _clarity.clarity >= clarFloor * dgiRelief;
       effectiveIsBeat =
@@ -1418,6 +1509,8 @@ class AudioAnalyzer {
       gateNoiseFloor: nf,
       gateKneeMargin: snr - _ngKnee,
       degradationIndex: _degradation.index,
+      bpmSourceIsNative: _useNativeBpm,
+      dartBpm: _beatDetector.bpm,
     );
     _sectionDetector.onAnalyzedAudio(provisional, features.timestamp);
     final isDrop = _sectionDetector.consumeDropEdge();
@@ -1490,6 +1583,8 @@ class AudioAnalyzer {
       gateNoiseFloor: provisional.gateNoiseFloor,
       gateKneeMargin: provisional.gateKneeMargin,
       degradationIndex: provisional.degradationIndex,
+      bpmSourceIsNative: provisional.bpmSourceIsNative,
+      dartBpm: provisional.dartBpm,
     );
   }
 
@@ -1645,11 +1740,16 @@ class AudioAnalyzer {
     if (nfMult != null) _nfFloorMult = nfMult.clamp(1.0, 3.0);
     final nfAbsMin = (cfg['aa_nf_abs_min'] as num?)?.toDouble();
     if (nfAbsMin != null) _nfAbsMin = nfAbsMin.clamp(0.0005, 0.005);
+    final railedGuard = (cfg['aa_railed_ioi_guard'] as num?)?.toDouble();
+    if (railedGuard != null) _railedIoiGuard = railedGuard >= 0.5;
     // Saturation countermeasure 2026-07-27 (dark-launched, default OFF).
     final satEnabled = (cfg['sat_enabled'] as num?)?.toDouble();
     if (satEnabled != null) _satEnabled = satEnabled >= 0.5;
     _satGainMult = ((cfg['sat_gain_mult'] as num?)?.toDouble() ?? _satGainMult)
         .clamp(0.2, 1.0);
+    _satMaxHoldMs =
+        ((cfg['sat_max_hold_ms'] as num?)?.toDouble() ?? _satMaxHoldMs)
+            .clamp(500.0, 20000.0);
     // No-sub-bass mode 2026-07-27 (dark-launched, default OFF).
     final nsbEnabled = (cfg['nsb_enabled'] as num?)?.toDouble();
     if (nsbEnabled != null) _nsbEnabled = nsbEnabled >= 0.5;
@@ -1673,6 +1773,7 @@ class AudioAnalyzer {
 
     // Fan out to child DSP components.
     halfTempoGuard.applyRemoteConfig(cfg);
+    _nativeOctaveGuard.applyRemoteConfig(cfg);
     _tempoFloorGuard.applyRemoteConfig(cfg);
     _venueCalibrator.applyRemoteConfig(cfg);
     _beatDetector.applyRemoteConfig(cfg);
@@ -1700,6 +1801,7 @@ class AudioAnalyzer {
     _sectionDetector.reset();
     _tempoFloorGuard.reset();
     halfTempoGuard.reset();
+    _nativeOctaveGuard.reset();
     _prevBeatInBar = 0;
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;
@@ -1714,6 +1816,7 @@ class AudioAnalyzer {
     _fallbackAccumulatorMs = 0.0;
     _lastTimestampMs = 0;
     _gainFloorFrames = 0;
+    _satOnsetMs = -1;
     _peakComposite = 0.0;
     _beatIntensity = 0.0;
     _silentState = false;

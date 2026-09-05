@@ -30,6 +30,9 @@ class MusicalSectionDetector {
   double _slowEnergy = 0.0;  // long EMA (~8 s)
   double _fastEnergy = 0.0;  // short EMA (~0.5 s)
   double _slowRms = 0.0;
+  // Genuinely long RMS baseline (τ ≈ 8 s). `_slowRms` settles inside a second,
+  // so a break measured against it stops looking like one as soon as it starts.
+  double _baseRms = 0.0;
   int _breakBarsAccum = 0;
   int _buildupBarsAccum = 0;
   int _prevBarIndex = -1;
@@ -67,15 +70,26 @@ class MusicalSectionDetector {
     _slowEnergy = _slowEnergy * (1 - slowAlpha) + a.energyLevel * slowAlpha;
     _fastEnergy = _fastEnergy * (1 - fastAlpha) + a.energyLevel * fastAlpha;
     _slowRms = _slowRms * (1 - slowAlpha) + a.raw.rms * slowAlpha;
+    const baseAlpha = 0.0025; // τ ≈ 8 s at 60 Hz
+    _baseRms = _baseRms * (1 - baseAlpha) + a.raw.rms * baseAlpha;
 
     final energyDelta = _fastEnergy - _slowEnergy;
     final subBass = a.raw.bands.isNotEmpty ? a.raw.bands[0] : 0.0;
 
     // Break: long stretch of low RMS relative to the long-term RMS.
+    //
+    // The legacy test asks whether the instantaneous RMS is below 1.5x its own
+    // running average, which is true except on a big transient — measured
+    // break_pct 0.7 across every 1.4.7 session, i.e. the app believed 70 % of
+    // ordinary music was a breakdown. `ms_break_strict` inverts the comparison
+    // to what the knob's description always claimed: RMS must sit a factor
+    // BELOW the long baseline. Same knob direction (higher = harder to enter).
     final breakRmsMult = DspParams.msBreakRmsMult.value;
     final breakBars = DspParams.msBreakMinBars.intValue;
-    final isBreaklike = a.raw.rms < _slowRms * breakRmsMult &&
-        _slowRms > 0.005;
+    final strict = DspParams.msBreakStrict.value >= 0.5;
+    final isBreaklike = strict
+        ? _baseRms > 0.005 && a.raw.rms * breakRmsMult < _baseRms
+        : _slowRms > 0.005 && a.raw.rms < _slowRms * breakRmsMult;
 
     // Buildup: energy rising monotonically for several bars.
     final isBuilding = energyDelta > 0.03 && _fastEnergy > _slowEnergy * 1.1;
@@ -143,6 +157,7 @@ class MusicalSectionDetector {
     _slowEnergy = 0.0;
     _fastEnergy = 0.0;
     _slowRms = 0.0;
+    _baseRms = 0.0;
     _breakBarsAccum = 0;
     _buildupBarsAccum = 0;
     _prevBarIndex = -1;

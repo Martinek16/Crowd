@@ -1,0 +1,65 @@
+-- 2026-08-14 — colour cadence gets a millisecond target instead of a beat count.
+--
+-- Supersedes dsp_config_2026_08_14_color_anchor_fold_migration.sql (that one set
+-- se_color_anchor_fold_ms = 320 alone; reverted the same day, see below).
+--
+-- Field report: "sometimes it changes too often and sometimes too rarely, it
+-- makes no sense." That is variance, not rate — and the measurement names the
+-- source.
+--
+-- Evidence (18 588 beat_sample windows, all 1.4.x sessions over 300 s):
+--   * 18.9 % of windows report BPM >= 185, against a hard detector ceiling of
+--     192 (BeatDetector.kMaxBpm, a compile-time constant). 33.0 % sit in
+--     150-200. Session 8f6edc9b held exactly 192.0 for 14 min. In this material
+--     that band is overwhelmingly a DOUBLED grid, not fast music.
+--   * 31.9 % of windows are below 110 BPM.
+--   * swaps/fire is 0.45-0.54 in every session, i.e. the anchor's fixed
+--     minStride of 2 is what sets the rate, at every tempo.
+--
+-- Put those together and the visible rate swings by exactly 2x with the octave:
+--   grid 96 BPM  + floor 2  -> colour every 1250 ms   ("too rarely")
+--   grid 192 BPM + floor 2  -> colour every  625 ms   (correct)
+-- Same music, same setting, half the rate — because the cadence was counted in
+-- BEATS while the beat length itself was flipping octave.
+--
+-- Ruled out by measurement, not by argument:
+--   * grid-forced fires being demoted to pulses: ucm = 339 of 279 945 fires.
+--   * the brightness pulse running at the full fire rate: 0.34 pulses/fire.
+--   * blocked swaps: blocked_share 0.9-8.6 %.
+--
+-- The fix is to target a colour INTERVAL IN MILLISECONDS, which is invariant
+-- under an octave flip, and to stop the two rate limiters stacking:
+--   * se_color_fold_min_ms = 380 — colorFoldStride folds to
+--     ceil(380 / beatMs) fires, so the colour interval never drops below
+--     380 ms whatever octave the grid is on.
+--   * se_color_anchor_fold_ms = 380 — the downbeat anchor's stride floor drops
+--     from 2 to 1 at the SAME beat length, so below the threshold the fold
+--     alone sets the rate and the floor cannot silently double it.
+-- One threshold, one rule: beat >= 380 ms -> colour every fired beat;
+-- beat < 380 ms -> every second one. Resulting interval is 380-730 ms at every
+-- tempo in the measured range, instead of 625-1250 ms depending on the octave.
+--
+-- Why 380 ms and not a round number: 380 ms = 158 BPM, which sits inside the
+-- sparsest part of the measured tempo histogram (150-165 BPM is 2.2 % of
+-- windows). colorFoldStride has no hysteresis, so the 1<->2 boundary is placed
+-- where the fewest windows can flap across it.
+--
+-- Note se_color_fold_min_ms = 380 is INERT on builds that predate
+-- se_color_anchor_fold_ms: the fixed floor of 2 dominates it everywhere. This
+-- config only takes effect on a build containing anchorMinStrideFor().
+--
+-- A/B expectation: the spread of the colour interval collapses. swaps/fire
+-- rises toward ~0.9 on sub-158-BPM sessions and stays near 0.5 above it, so the
+-- per-session figure stops tracking the octave. goff, sphase and off_mean must
+-- NOT move — nothing changes about WHEN a fire happens, only whether a fired
+-- beat carries a colour.
+--
+-- REVERT (restores the fixed every-other-beat floor at every tempo):
+--   update public.dsp_version_config
+--      set se_color_fold_min_ms = 0, se_color_anchor_fold_ms = 0
+--    where app_version = '1.4.7';
+
+update public.dsp_version_config
+  set se_color_fold_min_ms    = 380,
+      se_color_anchor_fold_ms = 380
+  where app_version = '1.4.7';

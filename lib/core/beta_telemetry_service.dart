@@ -61,6 +61,9 @@ abstract final class BetaTelemetryService {
   static double _winCentroidSum = 0;
   static double _winAgcSum = 0;
   static int _winBeatCount = 0;
+  static int _winSrcNativeN = 0;
+  static double _winDartBpmSum = 0;
+  static int _winDartBpmN = 0;
   static int _lastSnapshotMs = 0;
 
   // OSF diagnostic accumulators (per 2-second window)
@@ -134,6 +137,14 @@ abstract final class BetaTelemetryService {
   // confirmation buffer.  High count = room with frequent claps/applause;
   // also confirms the guard is active and protecting the beat grid.
   static int _winTransientGuardRejects = 0;
+
+  // Grid-vs-music offset (goff, ms) accumulators. The MEAN is a known
+  // threshold artifact (it tracks avg_thresh), so only the per-window SPREAD
+  // is exported: that is how far the swap phase wanders inside one window,
+  // which is what the learner scores.
+  static double _winGoffSum = 0;
+  static double _winGoffSqSum = 0;
+  static int _winGoffN = 0;
 
   // Acoustic presence accumulator (0–1 EMA from AcousticEvidence).
   // Lets the webapp plot when presence damping was active (presence < 0.60).
@@ -316,6 +327,15 @@ abstract final class BetaTelemetryService {
     _winTransientGuardRejects++;
   }
 
+  /// Records one grid-vs-music offset sample (ms, positive = grid late).
+  /// Fed from the same gated-onset rising edge that drives GridPhaseBias.
+  static void recordGridOffset(double offsetMs) {
+    if (_sessionId.isEmpty || !offsetMs.isFinite) return;
+    _winGoffSum += offsetMs;
+    _winGoffSqSum += offsetMs * offsetMs;
+    _winGoffN++;
+  }
+
   /// Call once per audio frame with the current acoustic presence (0–1).
   /// Used to verify presence-damping is active when music fades.
   static void onPresenceSample(double presence) {
@@ -479,6 +499,7 @@ abstract final class BetaTelemetryService {
     _winConfSum = 0; _winEnergySum = 0; _winRmsSum = 0; _winClaritySum = 0;
     _winBands.fillRange(0, 6, 0.0);
     _winCentroidSum = 0; _winAgcSum = 0; _winBeatCount = 0;
+    _winSrcNativeN = 0; _winDartBpmSum = 0; _winDartBpmN = 0;
     _winOsfSum = 0; _winOsfMax = 0; _winSilentFrames = 0;
     _winOsfGateSum = 0; _winOsfGateN = 0;
     _winGateSnrSum = 0; _winGateMaskSum = 0; _winGateNfSum = 0;
@@ -492,6 +513,7 @@ abstract final class BetaTelemetryService {
     _winForceSwaps = 0; _winPreSchedules = 0;
     _winEvidenceSilentSkips = 0; _winMaskedRescues = 0;
     _winTransientGuardRejects = 0;
+    _winGoffSum = 0; _winGoffSqSum = 0; _winGoffN = 0;
     _winPresenceSum = 0; _winPresenceFrames = 0;
     _winMainBeatSideRejects = 0;
     _winLatSampleSum = 0; _winLatSampleCount = 0; _winLatSampleMax = 0;
@@ -526,6 +548,11 @@ abstract final class BetaTelemetryService {
     _winCentroidSum += audio.spectralCentroid;
     _winAgcSum += audio.gainFactor;
     if (audio.isBeat) _winBeatCount++;
+    // Tempo-source observability (2026-07-29): which estimator the arbiter is
+    // on, and what the Dart histogram thought regardless. Lets a timeline
+    // query attribute an octave error to native vs Dart. Observational only.
+    if (audio.bpmSourceIsNative) _winSrcNativeN++;
+    if (audio.dartBpm > 0) { _winDartBpmSum += audio.dartBpm; _winDartBpmN++; }
 
     // OSF accumulators
     final osf = audio.raw.nativeOsf ?? 0.0;
@@ -608,9 +635,12 @@ abstract final class BetaTelemetryService {
 
     // Per-beat event: capture exact DSP values at each beat trigger
     if (audio.isBeat && _beatEvents.length < _maxBeatEvents) {
+      // Millisecond resolution: at 128 BPM beats are ~469 ms apart, so whole-second
+      // truncation collapsed 2–3 beats onto one x-value and made inter-beat spacing
+      // unreadable in the dashboard. Column is double precision[] already.
       final tS = _sessionStart != null
-          ? (nowMs - _sessionStart!.millisecondsSinceEpoch) ~/ 1000
-          : 0;
+          ? _r3((nowMs - _sessionStart!.millisecondsSinceEpoch) / 1000.0)
+          : 0.0;
       _beatEvents.add({
         't_s':      tS,
         'osf':      _r3(osf),
@@ -660,6 +690,10 @@ abstract final class BetaTelemetryService {
       'bpm_vel_avg':  _r3(_winBpmVelSum / n),        // avg BPM/s drift (signed)
       'bpm_vel_max':  _r3(_winBpmVelAbsMax),          // peak absolute drift
       'is_beat_pct':  _r3(_winBeatCount / n),
+      // Fraction of the window the arbiter spent on the native tempo source,
+      // and the Dart histogram's own BPM — see the accumulators above.
+      'src_nat':      _r3(_winSrcNativeN / n),
+      'dart_bpm':     _r1(_winDartBpmN > 0 ? _winDartBpmSum / _winDartBpmN : 0.0),
       'energy':       _r3(_winEnergySum / n),
       'rms':          _r3(avgRms),
       'rms_db':       _r1(rmsDb),                     // dBFS — more intuitive in webapp
@@ -718,6 +752,16 @@ abstract final class BetaTelemetryService {
       'boredom_soft_events':  _winBoredomSoftEvents,
       // v1.0.2: transient guard + acoustic presence
       'tg_rejects':     _winTransientGuardRejects,
+      // Swap-phase wander inside this window (ms). Needs >= 3 samples for the
+      // sd to mean anything; 0 samples reports null so the learner can skip.
+      'goff_sd_ms': _winGoffN >= 3
+          ? _r1(() {
+              final mean = _winGoffSum / _winGoffN;
+              final varr = (_winGoffSqSum / _winGoffN) - mean * mean;
+              return varr > 0 ? sqrt(varr) : 0.0;
+            }())
+          : null,
+      'goff_n': _winGoffN,
       'presence_avg':   _r3(_winPresenceFrames > 0 ? _winPresenceSum / _winPresenceFrames : 0.0),
       // Frame render performance for this window. p95 in ms; drop rate is a
       // 0–1 fraction of frames over 33.3 ms (30 fps budget), matching the
@@ -792,11 +836,17 @@ abstract final class BetaTelemetryService {
 
     if (beatsChanged && _beatEvents.isNotEmpty) {
       try {
-        await SupabaseService.sendBeatEvents(
+        // Only record the flush when the row actually landed. A rejected upsert
+        // used to advance the counter anyway, so once the buffer hit
+        // _maxBeatEvents and stopped growing, beatsChanged went false and the
+        // row was never retried — leaving whichever earlier, shorter payload
+        // last succeeded (session 66ebfcf9: one searching-state sample).
+        if (await SupabaseService.sendBeatEvents(
           sessionId: sessionId,
           events: List.from(_beatEvents),
-        );
-        _lastFlushedBeatCount = beatCount;
+        )) {
+          _lastFlushedBeatCount = beatCount;
+        }
       } catch (_) {
         // Network error — keep full buffer.
       }

@@ -1,0 +1,93 @@
+-- SuperFlux retired + swap-quality monitor turned on — 2026-07-30
+--
+-- ============================================================================
+-- 1. native_superflux_enabled -> 0 for '1.4.1'  (B arm read, verdict: RETIRE)
+-- ============================================================================
+--
+-- The 2026-07-29 arm ran on exactly one session (1bf89275, SM-G780G, 22:11 UTC,
+-- 14 min). It is identifiable because remote_cfg logs the key count: n=14 that
+-- evening vs n=13 in the four baseline sessions earlier the same day on the same
+-- phone, the extra key being native_superflux_enabled.
+--
+-- FIRST the calibration question, because every threshold reading depends on it.
+-- Telemetry `osf` is normalized (osf / osfRunningMax, AudioReactivePlugin.kt:1050),
+-- so a scale shift moves every OSF-referenced threshold at once. Comparing raw
+-- session means would confound scale with loudness, so OSF was binned by rms_db
+-- (same phone, same day, A = 4 baseline sessions + all of 1.4.0):
+--
+--   rms_db bin   A mean -> B mean    A p95 -> B p95
+--   -40..-35     0.230 -> 0.102      0.418 -> 0.184
+--   -35..-30     0.232 -> 0.120      0.434 -> 0.225
+--   -30..-25     0.262 -> 0.147      0.431 -> 0.215
+--   -25..-20     0.286 -> 0.155      0.411 -> 0.224
+--
+-- At matched loudness the whole distribution lands at ~45-55% of baseline. So the
+-- scale DID move, and it moved down by roughly half. Sharpness, the metric this
+-- arm was supposed to improve, did not: p95/p50 was 1.66 in B vs 1.44-1.80 across
+-- baseline sessions — inside the noise. The max-filter compressed the signal
+-- without separating peaks from floor any better.
+--
+-- The four thresholds pinned to the old distribution (native_osf_beat_thresh 0.55,
+-- native_adaptive_osf_floor 0.28, htg_onset_min 0.25, sr_osf_gate_* 0.62/0.72/0.79)
+-- did NOT need re-aiming to explain the result: the adaptive path already followed
+-- the signal down on its own (avg_thresh 0.348 -> 0.136 locked, osf_gate 0.522 ->
+-- 0.429). The threshold tracked the drop, which is exactly why re-calibrating them
+-- would not have rescued this arm — the loss is in the signal-to-floor ratio, not
+-- in a threshold sitting in the wrong place. SuperFlux takes more beat energy off
+-- this material than it takes noise.
+--
+-- All three "must not" lines from dsp_config_2026_07_29_superflux_141_migration.sql
+-- regressed, in the same direction as the parked v1.2.3 test:
+--
+--   goff_sd, clock=locked   100.7 -> 161.6 ms  (p50 91.6 -> 158.1)  MUST NOT widen
+--   bpm jumps / min         0.38  -> 0.67                            MUST NOT rise
+--   locked_pct              0.93-0.99 -> 0.907                       needed >= 0.93
+--   good_ratio (on-beat)    0.386-0.46 -> 0.335                     wanted UP
+--
+-- Two independent tests (v1.2.3 on other hardware and other music, 1.4.1 here)
+-- now show the same signature. Per the retirement clause in the 07-29 migration,
+-- the arm is retired rather than re-run: the max-filter is wrong for this material.
+-- Caveats recorded honestly: n=1 session, upload was partial, and the material was
+-- more chaotic than the baseline set (clock=drifting for part of it). What carries
+-- the verdict is the loudness-matched scale shift plus the repeat of the v1.2.3
+-- signature, not the single-session deltas on their own.
+--
+-- Kill switch / revert line: set native_superflux_enabled = 1 for '1.4.1'.
+--
+-- ============================================================================
+-- 2. swq_enabled -> 1 for '1.4.1'  (measurement only, no behaviour change)
+-- ============================================================================
+--
+-- SwapQualityMonitor (lib/audio/swap_quality_monitor.dart) has shipped compiled-in
+-- since 1.3.0 but has never run: the flag was set on 1.3.0's row before the code
+-- was in an APK, and that row never carried forward. The code IS in the 1.4.1
+-- build, and it is wired at visualizer_screen.dart:3207 (SwapEffect ->
+-- recordSwap, nowMs stamped at the edge) and emitted at session end
+-- (visualizer_screen.dart:1796 -> logSwapQuality, before finish()).
+--
+-- What it adds: swap timing as signed milliseconds against the beat instead of
+-- unitless grid phase (sign matches goff: + = swap landed late), plus a
+-- gap-in-beats histogram so "is it on every beat" becomes measurable against an
+-- adaptive cadence. Counted only while locked and bpm confidence >= swq_min_conf.
+--
+-- Defaults left alone deliberately (swq_tol_ms 25, swq_min_conf 0.5) — one lever
+-- at a time. Note the expected shape of the first read: baseline goff runs about
+-- -60 ms with sd ~100, so a 25 ms tolerance will classify most swaps as early
+-- rather than on-time. That is the honest reading, not a mis-set tolerance; the
+-- 7-bucket histogram (+-15/30/60 ms) carries the detail.
+--
+-- Turning it on in the same migration that retires SuperFlux is intentional: the
+-- measurement wants a known-good baseline underneath it, which is what arm A is.
+--
+-- A/B expectation: a new 'swap_quality' event appears in app_sessions.events with
+-- n > 0, off_mean in ms, and cov_mode ~2 (the adaptive cadence floor) with
+-- cov_reg as the regularity share. Nothing else in the session should move —
+-- if any DSP metric shifts, the monitor is not as passive as designed and the
+-- flag comes straight back off.
+--
+-- Kill switch / revert line: set swq_enabled = 0 for '1.4.1'.
+
+update public.dsp_version_config
+  set native_superflux_enabled = 0,
+      swq_enabled = 1
+  where app_version = '1.4.1';

@@ -149,6 +149,34 @@ class SessionEventLogger {
   double _osfGateSum   = 0;
   int    _osfGateN     = 0;
 
+  // Native octave demotions (2026-07-30). Cumulative from the plugin; emitted
+  // as the per-window DELTA so a half-tempo stretch can be attributed: `oct`
+  // present ⇒ the Kotlin halving path fired, absent ⇒ the resonator locked onto
+  // the sub-harmonic by itself. Different bug, different fix.
+  int _octHalvesCum  = 0;
+  int _octHalvesPrev = 0;
+
+  // HalfTempoGuard visibility (2026-08-13). Two field sessions ran a whole set
+  // on a doubled grid while the guard stayed silent, and telemetry could not
+  // tell "no evidence" from "evidence below the trigger bar". `htg_hi`/`htg_lo`
+  // are the measured parity support rates the trigger compares against
+  // htg_strong / htg_weak.
+  // Fire lead + measured commit lag (2026-08-13). swap_quality reports where
+  // the swap landed but not what the loop asked for, so an afl_lag arm that
+  // never engaged and one whose correction saturated look identical.
+  double _leadSum  = 0;
+  int    _leadN    = 0;
+  double _lagSum   = 0;
+  int    _lagN     = 0;
+
+  int _htgActCum   = 0;
+  int _htgActPrev  = 0;
+  int _htgFrames   = 0;
+  int _htgActiveN  = 0;
+  double _htgHiSum = 0;
+  double _htgLoSum = 0;
+  int _htgParityN  = 0;
+
   // ── Per-swap anomaly tracking (v1.1.1) ──────────────────────────────────
   // Aggregated counters give per-10s totals but hide *when* within the window
   // problems happened. These per-incident events capture exactly the two
@@ -358,13 +386,29 @@ class SessionEventLogger {
   /// change runtime behaviour. Ground truth for "did the fetch deliver the
   /// switch" — sessions 744b8855/2595ebd4 (2026-07-10) had bass pinned at 1.0
   /// with no way to tell whether the running build ever received the flag.
-  void logRemoteConfig({required int applied, double? bandNorm, double? dwell}) {
+  /// [applied] counts only keys the DspParams registry knows, so a module that
+  /// reads its own keys (opg_*) never moves it — such flags must be logged
+  /// explicitly or an A/B has no proof the switch was delivered at all.
+  void logRemoteConfig({
+    required int applied,
+    double? bandNorm,
+    double? dwell,
+    double? opg,
+  }) {
     _log({
       'e': 'remote_cfg',
       'n': applied,
       'band_norm': ?bandNorm,
       'dwell': ?dwell,
+      'opg': ?opg,
     });
+  }
+
+  /// One-shot: how many per-device learned overrides were active this session.
+  /// 0 means the device is cold and running fleet-default thresholds.
+  void logLearnedState(int overrideCount) {
+    if (!isStarted) return;
+    _log({'e': 'learned_state', 'n': overrideCount});
   }
 
   // ── Periodic beat sampling ────────────────────────────────────────────────
@@ -400,6 +444,14 @@ class SessionEventLogger {
     int    dwellCommits    = 0,
     int    dwellBypasses   = 0,
     double osfGateEff  = 0.0,
+    int    octaveHalves = 0,
+    bool   htgActive      = false,
+    int    htgActivations = 0,
+    bool   htgHasParity   = false,
+    double htgHi          = 0.0,
+    double htgLo          = 0.0,
+    double fireLeadMs     = 0.0,
+    double commitLagMs    = 0.0,
   }) {
     if (!isStarted) return;
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
@@ -422,6 +474,16 @@ class SessionEventLogger {
     if (gainMult > 0)   { _gainSum  += gainMult;   _gainCount++;  }
     if (onsetThresh > 0){ _threshSum += onsetThresh; _threshCount++; }
     if (osfGateEff > 0) { _osfGateSum += osfGateEff; _osfGateN++; }
+    // Cumulative native octave demotions — latest value wins, same pattern as
+    // the dwell counters above. Emitted as `oct` so a rising count identifies
+    // the halving path as the cause of a half-tempo grid.
+    _octHalvesCum = octaveHalves;
+    _htgActCum = htgActivations;
+    _htgFrames++;
+    if (htgActive) _htgActiveN++;
+    if (htgHasParity) { _htgHiSum += htgHi; _htgLoSum += htgLo; _htgParityN++; }
+    if (fireLeadMs != 0) { _leadSum += fireLeadMs; _leadN++; }
+    if (commitLagMs != 0) { _lagSum += commitLagMs; _lagN++; }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -579,9 +641,27 @@ class SessionEventLogger {
       // Effective native direct-onset gate (2026-07-12).
       if (_osfGateN > 0)
         'osf_gate': double.parse((_osfGateSum / _osfGateN).toStringAsFixed(3)),
+      // Native octave demotions in this window (2026-07-30).
+      if (_octHalvesCum - _octHalvesPrev > 0)
+        'oct': _octHalvesCum - _octHalvesPrev,
+      // HalfTempoGuard (2026-08-13).
+      if (_htgActCum - _htgActPrev > 0) 'htg': _htgActCum - _htgActPrev,
+      if (_htgActiveN > 0)
+        'htg_pct':
+            double.parse((_htgActiveN / _htgFrames).toStringAsFixed(2)),
+      if (_htgParityN > 0)
+        'htg_hi': double.parse((_htgHiSum / _htgParityN).toStringAsFixed(2)),
+      if (_htgParityN > 0)
+        'htg_lo': double.parse((_htgLoSum / _htgParityN).toStringAsFixed(2)),
+      if (_leadN > 0)
+        'lead': double.parse((_leadSum / _leadN).toStringAsFixed(1)),
+      if (_lagN > 0)
+        'lag': double.parse((_lagSum / _lagN).toStringAsFixed(1)),
     }, nowMs: nowMs);
 
     _prevAvgRms = avgRms;
+    _octHalvesPrev = _octHalvesCum;
+    _htgActPrev = _htgActCum;
     _dwlHoldPrev   = _dwlHoldCum;
     _dwlCommitPrev = _dwlCommitCum;
     _dwlBypPrev    = _dwlBypCum;
@@ -827,6 +907,9 @@ class SessionEventLogger {
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0;
     _osfGateSum = 0; _osfGateN = 0;
+    _htgFrames = 0; _htgActiveN = 0;
+    _htgHiSum = 0; _htgLoSum = 0; _htgParityN = 0;
+    _leadSum = 0; _leadN = 0; _lagSum = 0; _lagN = 0;
   }
 
   /// Count one brightness-only beat pulse (colour withheld by the stride).

@@ -1,0 +1,53 @@
+-- SuperFlux onset isolation B-arm, retargeted to 1.4.1 — 2026-07-29
+--
+-- The max-filter itself already ships in AudioReactivePlugin.kt
+-- (computeMelWeightedOsf, behind `superfluxEnabled`); this is config only, no
+-- code change. dsp_config_superflux_isolation_barm_migration.sql added the
+-- column and aimed the B-arm at 1.4.1's predecessor, but that file was only
+-- committed on 2026-07-28 (release 1.4.0) — after 1.3.1's last live session on
+-- 2026-07-26. The column reads NULL on every version row and no commit in the
+-- history records a verdict, so the arm never actually ran on live traffic.
+-- This migration re-aims it at the build that is in the field today.
+--
+-- Why it is safe to retry now. The 2026-07-06 v1.2.3 test that parked
+-- SuperFlux (BPM thrash 60-80 jumps/min, 88-195 BPM wander, swap-phase smear)
+-- was confounded three ways: per-bin whitening ran at the same time, adaptive
+-- OSF ran at the same time, and the Dart BPM-source selector was flapping
+-- between the native and IOI-histogram tempo. That flap was root-caused and
+-- fixed with hysteresis on 2026-07-07 — the same fix that let adaptive OSF
+-- back in on its own, where it has been default-ON ever since without the
+-- regression returning. Preconditions verified before writing this:
+--
+--   * aa_bpm_src_hyst_enabled  Dart default 1.0, config NULL -> flap fix ACTIVE
+--   * native_whitening_enabled Dart default 0,   config NULL -> stays OFF
+--
+-- So the arm is genuinely single-variable this time.
+--
+-- Mechanism: each bin is diffed against the MAX over +-2 bins of the PREVIOUS
+-- frame instead of the same bin, so energy that merely SHIFTS one bin over --
+-- vibrato, pitch slides, and the frequency-smeared tail of a reverberant
+-- transient -- no longer reads as new onset energy. Only genuinely new energy
+-- contributes. Expected to help distant / reverberant capture, where the
+-- degradation index already shows the OSF distribution compressing
+-- (p95/median falling from >=6 close-mic toward 1-2); expected near-no-op on
+-- close-mic kick-driven EDM, where the kick dominates and there is little
+-- spectral wobble to suppress.
+--
+-- Scope limit: Android only. AudioReactivePlugin.swift:274 states the
+-- whitening/SuperFlux keys have no iOS implementation and are ignored, so iOS
+-- devices reading this row are unaffected (they are neither arm). Port behind
+-- a native_superflux_ios gate only if the Android arm promotes.
+--
+-- A/B expectation, in the direction each metric must move:
+--   * dgi OSF sharpness (p95/median) UP  — fewer smeared frames counted as onsets
+--   * on-beat % at distance             UP
+--   * goff sd / swap-phase smear        MUST NOT widen  (regressed in v1.2.3)
+--   * BPM jumps/min                     MUST NOT rise   (bad arm hit 60-80)
+--   * lock% >= 93, freeze <= 0.3%, wd ~0, swaps/min >~ 55
+-- If any of the three "must not" lines regress, SuperFlux really does feed the
+-- estimator bad onsets on our music and it should be retired for good.
+--
+-- Kill switch: native_superflux_enabled = 0 (or NULL) for '1.4.1'.
+
+update public.dsp_version_config
+  set native_superflux_enabled = 1 where app_version = '1.4.1';

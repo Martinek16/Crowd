@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
+import '../../../audio/latency_calibration.dart';
 import '../../../common/app_colors.dart';
 import '../../../common/responsive.dart';
 import '../../../core/analytics.dart';
@@ -10,11 +12,12 @@ import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
+import '../../../core/permissions_service.dart';
 import '../../../core/supabase_service.dart';
 import 'feedback_sheet.dart';
 import 'privacy_sheet.dart';
 
-enum _Page { main, privacy, feedback, reset }
+enum _Page { main, privacy, feedback, reset, calibration }
 
 /// App settings + privacy entry point. All secondary items (feedback, reset,
 /// privacy text) are rendered as in-sheet sub-pages reached via the header back
@@ -58,6 +61,14 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   int _learnedAdjustments = 0;
   double? _beatMatch;
 
+  // Persisted loopback-latency correction (ms), 0 when never measured.
+  double _calOffsetMs = 0;
+  // Live state of the calibration page: the last measurement, whether a pass is
+  // in flight, and the platform error text if the native side refused.
+  LatencyCalibrationStats? _calStats;
+  bool _calRunning = false;
+  String? _calError;
+
   @override
   void initState() {
     super.initState();
@@ -66,8 +77,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   Future<void> _loadLearningStatus() async {
     final stats = await DeviceParamStore.loadStats();
+    final calOffset = await LatencyCalibrationStore.loadOffsetMs();
     if (!mounted) return;
     setState(() {
+      _calOffsetMs = calOffset;
       final overrides = DspParams.learnedOverrides();
       _hasLearned = overrides.isNotEmpty;
       _learnedAdjustments = overrides.length;
@@ -87,6 +100,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         return l10n.privacyFeedbackButton;
       case _Page.reset:
         return l10n.audioLearningTitle;
+      case _Page.calibration:
+        return l10n.latencyCalTitle;
     }
   }
 
@@ -97,6 +112,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       setState(() {
         _page = _Page.main;
         _resetConfirm = false;
+        _calStats = null;
+        _calError = null;
       });
     }
   }
@@ -117,6 +134,175 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(l10n.privacyResetDone)),
+    );
+  }
+
+  /// Loopback self-calibration: plays test tones and measures how late this
+  /// phone hears its own speaker. The measured offset is the only correction
+  /// the goff closed loop cannot find on its own (grid and onsets shift
+  /// together), so it is worth exposing to everyone, not just testers.
+  Future<void> _runLatencyCalibration() async {
+    final micOk = await PermissionsService.ensureMic(
+      context: mounted ? context : null,
+    );
+    if (!micOk || !mounted) return;
+    setState(() {
+      _calRunning = true;
+      _calStats = null;
+      _calError = null;
+    });
+    try {
+      final s = await LatencyCalibrator.run();
+      if (!mounted) return;
+      setState(() => _calStats = s);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() => _calError = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _calRunning = false);
+    }
+  }
+
+  Future<void> _saveCalibration(LatencyCalibrationStats s) async {
+    await LatencyCalibrationStore.save(s);
+    final offset = await LatencyCalibrationStore.loadOffsetMs();
+    if (!mounted) return;
+    setState(() {
+      _calOffsetMs = offset;
+      _calStats = null;
+    });
+  }
+
+  Widget _calibrationPage(BuildContext context, AppLocalizations l10n) {
+    const mutedColor = Color(0xFF9EABB2);
+    final navBarInset = MediaQuery.of(context).viewPadding.bottom;
+    final s = _calStats;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(context.dp(20), context.dp(8),
+          context.dp(20), context.dp(28) + navBarInset),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.latencyCalBody,
+            style: TextStyle(
+              fontSize: context.sp(12.5),
+              height: 1.45,
+              color: _subtitleColor,
+            ),
+          ),
+          if (_calOffsetMs != 0) ...[
+            SizedBox(height: context.dp(12)),
+            Text(
+              l10n.latencyCalStored(_calOffsetMs.round()),
+              style: TextStyle(
+                fontSize: context.sp(12),
+                fontWeight: FontWeight.w600,
+                color: AppColors.brand,
+              ),
+            ),
+          ],
+          SizedBox(height: context.dp(18)),
+          if (_calRunning) ...[
+            Row(
+              children: [
+                SizedBox(
+                  width: context.dp(18),
+                  height: context.dp(18),
+                  child: const CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: context.dp(12)),
+                Expanded(
+                  child: Text(
+                    l10n.latencyCalRunning,
+                    style: TextStyle(
+                      fontSize: context.sp(12.5),
+                      color: _subtitleColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (_calError != null) ...[
+            Text(l10n.latencyCalFailed,
+                style: TextStyle(fontSize: context.sp(12.5), height: 1.45)),
+            SizedBox(height: context.dp(8)),
+            Text(_calError!,
+                style: TextStyle(fontSize: context.sp(10), color: mutedColor)),
+          ] else if (s != null && !s.ok && !s.spreadOnlyFailure) ...[
+            Text(l10n.latencyCalFailed,
+                style: TextStyle(fontSize: context.sp(12.5), height: 1.45)),
+            SizedBox(height: context.dp(8)),
+            Text(
+              '${s.reason} · HAL '
+              '${s.halLatencyMs < 0 ? 'n/a' : s.halLatencyMs.toStringAsFixed(1)}'
+              '\n${s.debug}',
+              style: TextStyle(fontSize: context.sp(10), color: mutedColor),
+            ),
+          ] else if (s != null) ...[
+            Text(
+              l10n.latencyCalResult(s.offsetMs.round()),
+              style: TextStyle(
+                fontSize: context.sp(16),
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            SizedBox(height: context.dp(6)),
+            Text(
+              s.ok ? l10n.latencyCalGood : l10n.latencyCalNoisy,
+              style: TextStyle(
+                fontSize: context.sp(12.5),
+                height: 1.45,
+                color: _subtitleColor,
+              ),
+            ),
+            SizedBox(height: context.dp(8)),
+            // Raw numbers for diagnosing a device in the field.
+            Text(
+              '${s.medianMs.toStringAsFixed(1)} ±${s.spreadMs.toStringAsFixed(1)}'
+              ' · HAL ${s.halLatencyMs < 0 ? 'n/a' : s.halLatencyMs.toStringAsFixed(1)}'
+              ' · ${s.kept}/${s.played}'
+              '${s.ok ? '' : '\n${s.debug}'}',
+              style: TextStyle(fontSize: context.sp(10), color: mutedColor),
+            ),
+            SizedBox(height: context.dp(14)),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => _saveCalibration(s),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 50),
+                  backgroundColor: AppColors.brand,
+                ),
+                child: Text(
+                    s.ok ? l10n.latencyCalSave : l10n.latencyCalSaveAnyway),
+              ),
+            ),
+          ],
+          SizedBox(height: context.dp(14)),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _calRunning ? null : _runLatencyCalibration,
+              icon: Icon(Icons.speaker_phone_rounded, size: context.dp(18)),
+              label: Text(l10n.latencyCalCta),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 50),
+              ),
+            ),
+          ),
+          if (_calOffsetMs != 0 && !_calRunning)
+            TextButton(
+              onPressed: () async {
+                await LatencyCalibrationStore.clear();
+                if (!mounted) return;
+                setState(() => _calOffsetMs = 0);
+              },
+              child: Text(l10n.latencyCalClear),
+            ),
+        ],
+      ),
     );
   }
 
@@ -202,6 +388,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         return _feedbackPage(context);
       case _Page.reset:
         return _resetPage(context, l10n);
+      case _Page.calibration:
+        return _calibrationPage(context, l10n);
       case _Page.main:
         return _mainPage(context, l10n);
     }
@@ -334,6 +522,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           SizedBox(height: context.dp(10)),
           _settingsRow(
             context,
+            icon: Icons.speaker_phone_rounded,
+            label: l10n.latencyCalTitle,
+            onTap: () => setState(() {
+              _page = _Page.calibration;
+              _calStats = null;
+              _calError = null;
+            }),
+          ),
+          SizedBox(height: context.dp(10)),
+          _settingsRow(
+            context,
             icon: Icons.shield_outlined,
             label: l10n.privacyPolicy,
             onTap: () => setState(() => _page = _Page.privacy),
@@ -448,23 +647,16 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           _learningStatusCard(context, l10n),
           SizedBox(height: context.dp(16)),
 
-          // Short intro line
+          // One line on what the learner does; the long What/How/When prose was
+          // dropped because the page then needed scrolling to reach the reset.
           Text(
             l10n.audioLearningIntro,
             style: TextStyle(
-              fontSize: context.sp(13),
-              height: 1.5,
+              fontSize: context.sp(12.5),
+              height: 1.45,
               color: _subtitleColor,
             ),
           ),
-          SizedBox(height: context.dp(18)),
-
-          // --- Explanatory sections ---
-          _infoBlock(context, l10n.audioLearningWhatTitle, l10n.audioLearningWhatBody),
-          SizedBox(height: context.dp(14)),
-          _infoBlock(context, l10n.audioLearningHowTitle, l10n.audioLearningHowBody),
-          SizedBox(height: context.dp(14)),
-          _infoBlock(context, l10n.audioLearningWhenTitle, l10n.audioLearningWhenBody),
 
           SizedBox(height: context.dp(20)),
           const Divider(height: 1, color: Color(0xFFE5E0D8)),
@@ -640,8 +832,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               ),
             ],
           ),
-          // When the learner has data, show a small stat strip + a one-line
-          // plain-language explanation of what those numbers actually mean.
+          // When the learner has data, show a small stat strip.
           if (active) ...[
             SizedBox(height: context.dp(14)),
             Row(
@@ -676,15 +867,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                   ),
                 ),
               ],
-            ),
-            SizedBox(height: context.dp(12)),
-            Text(
-              l10n.audioLearningStatExplain,
-              style: TextStyle(
-                fontSize: context.sp(11.5),
-                height: 1.4,
-                color: _subtitleColor,
-              ),
             ),
           ],
         ],
@@ -747,33 +929,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     final m = _beatMatch;
     if (m == null) return '—';
     return '${(m * 100).round()}%';
-  }
-
-  /// Heading + body paragraph used by the Audio learning explanatory sections.
-  Widget _infoBlock(BuildContext context, String title, String body) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: context.sp(14),
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        SizedBox(height: context.dp(3)),
-        Text(
-          body,
-          style: TextStyle(
-            fontSize: context.sp(12.5),
-            height: 1.45,
-            color: _subtitleColor,
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _settingsRow(

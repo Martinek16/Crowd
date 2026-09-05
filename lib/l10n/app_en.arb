@@ -490,6 +490,33 @@
   "audioLearningResetCta": "Reset audio learning",
   "audioLearningResetConfirm": "Yes, reset tuning",
   "audioLearningCancel": "Cancel",
+  "latencyCalTitle": "Speaker timing",
+  "latencyCalBody": "Every phone needs a moment to hear its own speaker. Crowd can play 12 short test tones and measure that delay, so the lights land exactly on the beat. Do it once in a quiet room with the media volume up.",
+  "latencyCalCta": "Measure timing",
+  "latencyCalStored": "Current correction: {ms} ms",
+  "@latencyCalStored": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "latencyCalRunning": "Listening… stay quiet for a few seconds.",
+  "latencyCalResult": "Measured delay: {ms} ms",
+  "@latencyCalResult": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "latencyCalGood": "Good measurement. Save it to sharpen the timing.",
+  "latencyCalNoisy": "The tones came back unevenly, so this reading is less certain. A quieter room gives a better one — or save this anyway.",
+  "latencyCalFailed": "Could not hear the test tones. Turn the media volume up, put the phone on a table and try again.",
+  "latencyCalSave": "Save",
+  "latencyCalSaveAnyway": "Save anyway",
+  "latencyCalClose": "Close",
+  "latencyCalClear": "Clear measurement",
   "privacyBetaHeader": "Beta",
   "privacyBetaTitle": "Crowd is in beta",
   "privacyBetaBody": "Crowd is in beta — an early version we're still actively building. Some effects or Group Mode connections may not work perfectly yet, and things can change between updates. Turning on \"Help improve Crowd\" shares anonymous crash and usage reports so we can find and fix problems faster and make the app better for everyone. No audio, name, or anything that identifies you is ever collected.",

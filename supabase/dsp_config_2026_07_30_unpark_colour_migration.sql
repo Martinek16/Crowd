@@ -1,0 +1,81 @@
+-- Stop parking the colour swap — 2026-07-30
+--
+-- Field report after two 1.4.1 sessions (1bf89275 22:11, f1f796d0 22:42, both
+-- basic, SM-G780G): the colour does not change on every beat, it visibly stalls
+-- and then wakes up, and it does not move in time with the music. Telemetry says
+-- 82-99 % of beats got a swap, which is the trap — swaps_total counts the chain
+-- firing, not the palette actually changing.
+--
+-- MEASURED CAUSE, in two layers.
+--
+-- Layer 1 — the grid is an octave low. Per beat_sample, the Dart IOI tempo and
+-- the grid tempo disagree by almost exactly 2x whenever the arbiter is on the
+-- native source, and agree when it is not:
+--
+--   src_nat ~1.00  ->  dart/grid ratio 1.87-2.20   (95.5 vs 192.0, 108.2 vs 192.0)
+--   src_nat ~0.00  ->  ratio 1.00-1.04
+--   src_nat 0.35-0.84 (flapping) -> ratio 1.17-1.71, 20 bpm_jump in 11 min
+--
+-- This is NOT a 1.4.1 regression: 1.4.0 sessions show the same pattern
+-- (18:06 ratio 1.97, 09:53 ratio 2.20), so hb_fold_enabled=1 — the one thing
+-- 1.4.1 newly turned on in this area — is exonerated and stays as it is.
+--
+-- Layer 2 — and this is what is actually visible: with a half-tempo grid, every
+-- real musical beat lands MID-BEAT on that grid, and two guards specifically
+-- withhold the colour there. Counted from the blocks map:
+--
+--   session 22:42 (660 s, 992 beats): pg 379 + up 122 = 501 withheld
+--   session 22:11 (1754 s, 2185 beats): pg 113 + up 80 = 193 withheld
+--
+--   'pg' = mid-beat phase guard: FIRE pulses the brightness, colour is parked
+--          for the next edge (se_phase_guard_enabled, Dart default ON, prox 0.25)
+--   'up' = ucm->pulse demotion: grid-forced FIRE pulses only (se_ucm_pulse_only)
+--
+-- So the chain fires on the beat and the palette is told to wait. Then wd fires
+-- (12 and 3 watchdog rescues) — the palette sits until the 7 s liveness floor
+-- forces it. "It freezes and then wakes up" is exactly that, and it is measured,
+-- not inferred.
+--
+-- Why lowering se_phase_guard_prox does NOT fix it. The guard blocks while
+-- |phase - 0.5| < prox. On a half-tempo grid the true musical beat sits AT 0.5,
+-- i.e. at the dead centre of the blocked window, so any prox above the 0.05 clamp
+-- still blocks precisely the swaps that are musically right. The window has to go
+-- away, not shrink.
+--
+-- THIS MIGRATION TREATS LAYER 2 ONLY, and does it by reverting two withholding
+-- experiments to their Dart defaults — neither is a new lever:
+--
+--   se_ucm_pulse_only    1 -> 0   (A/B from 2026-07-20, Dart default OFF, never
+--                                  confirmed; carried from the 1.3.0 row)
+--   se_phase_guard_enabled  -> 0  (documented kill switch, added 2026-07-18)
+--
+-- Expected: colour swaps per minute UP by roughly the withheld share (~50 % in
+-- 22:42, ~9 % in 22:11), wd rescues -> ~0, 'pg'/'up' -> 0 in the blocks map.
+-- The visual should stop stalling. It will still be ONE COLOUR PER MUSICAL BEAT
+-- at a half-tempo grid — which is what the user is asking for — rather than the
+-- grid being correct. Layer 1 is not fixed here.
+--
+-- Risk, stated plainly: with the guard off, a mid-beat FIRE on a CORRECT grid now
+-- swaps the colour instead of holding it, which is the off-beat look the guard was
+-- added to prevent. Watch goff / sphase spread on the sessions where the grid is
+-- right (src_nat ~0, ratio ~1.0). If those smear, the guard comes back on and the
+-- fix has to move to layer 1 instead.
+--
+-- Layer 1 is deliberately left alone until it can be attributed. The Kotlin
+-- estimator has an octave-demotion path (octaveFixEnabled, halves when alternate
+-- beats are weak) whose bass safeguard is currently native_alt_bass_ratio = 1.0 —
+-- at 1.0 the test `bassWeak < bassStrong * 1.0` passes on any difference at all,
+-- so the safeguard is effectively inert and worth suspecting. But the halving
+-- counter (octaveHalvesCount) existed in Kotlin and was never read by Dart, so
+-- there is NO evidence yet whether that path fires or whether the resonator simply
+-- locks onto the sub-harmonic on its own. Those are two different bugs with two
+-- different fixes, so guessing here would be exactly the mistake this project
+-- keeps paying for. The counter is now plumbed into beat_sample as `oct` (delta
+-- per window) and lands with the next APK; the next session decides it.
+--
+-- Kill switch / revert line: se_ucm_pulse_only = 1, se_phase_guard_enabled = 1.
+
+update public.dsp_version_config
+  set se_ucm_pulse_only = 0,
+      se_phase_guard_enabled = 0
+  where app_version = '1.4.1';

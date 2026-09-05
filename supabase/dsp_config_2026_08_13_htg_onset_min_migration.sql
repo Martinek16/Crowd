@@ -1,0 +1,47 @@
+-- HalfTempoGuard: raise the onset bar so ghost 8th-notes stop faking support
+-- 2026-08-13
+--
+-- WHY. Two of today's three sessions ran an entire set on a doubled grid and
+-- the guard never fired:
+--
+--   63399eef  grid 191.5 BPM vs onset rate 87.9  (ratio 0.46; pinned at the
+--             192 ceiling in 127 of 130 windows), swap cadence cov_mode 3,
+--             swap_quality ontime 1.8 %
+--   ee033843  grid 168.2 BPM vs onset rate 110.7 (ratio 0.68)
+--
+-- TempoOctaveArbiter cannot repair this — it folds challengers ONTO the
+-- committed tempo, so it defends the wrong octave. HalfTempoGuard is the only
+-- module that can undo a doubled lock, and it judges on-grid onset support
+-- PARITY: a doubled grid should show onsets on every second beat and silence
+-- on the beats in between.
+--
+-- The silence is what the fleet value broke. htg_onset_min = 0.25 counts a
+-- gated onset of 0.25 as a real beat, and on this material the 8th-note
+-- hats/ghost notes between the real beats sit well above that. Both parities
+-- then read as supported, `lo` never falls to <= htg_weak (0.30), and the
+-- trigger is never even evaluated as a suspect.
+--
+-- WHAT. htg_onset_min 0.25 -> 0.45 on 1.4.4 and 1.4.5. Clamp is 0.2..0.8, so
+-- 0.45 is well inside; the Dart default is 0.5.
+--
+-- htg_win_frac is deliberately NOT touched (stays null = Dart default 0.40).
+-- Narrowing it to 0.30 was considered and rejected: the regression test for
+-- session 3a18bfd3 shows that a 7-minute doubled 189 lock fails to fold at
+-- 0.30 because the measured grid-early bias (goff ~ -90 ms = 0.28 beat at 189)
+-- pushes true-beat onsets onto the window edge.
+--
+-- A/B EXPECTATION. On material with a doubled grid: `htg` (activations) and
+-- `htg_pct` appear in beat_sample where they were absent, avg_bpm halves on
+-- the affected stretches, and swap_quality cov_mode moves from 3 to 1-2.
+-- The measured parity rates are now exported as `htg_lo` / `htg_hi` — the
+-- fold is expected only when htg_lo <= 0.30 while htg_hi >= 0.65.
+-- Watch: on genuinely fast music htg_lo must stay high and no fold may occur;
+-- a fold on correct material would show up as `htg` rising together with a
+-- collapse in swap rate.
+--
+-- Revert: update public.dsp_version_config set htg_onset_min = 0.25
+--           where app_version in ('1.4.4', '1.4.5');
+
+update public.dsp_version_config
+  set htg_onset_min = 0.45
+  where app_version in ('1.4.4', '1.4.5');

@@ -1142,6 +1142,53 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioLearningCancel => 'Batal';
 
   @override
+  String get latencyCalTitle => 'Penyelarasan speaker';
+
+  @override
+  String get latencyCalBody =>
+      'Setiap ponsel butuh sesaat untuk mendengar speakernya sendiri. Crowd dapat memutar 12 nada uji singkat dan mengukur jeda itu, agar lampu jatuh tepat pada ketukan. Lakukan sekali di ruangan sepi dengan volume media dinaikkan.';
+
+  @override
+  String get latencyCalCta => 'Ukur jeda';
+
+  @override
+  String latencyCalStored(int ms) {
+    return 'Koreksi saat ini: $ms ms';
+  }
+
+  @override
+  String get latencyCalRunning => 'Mendengarkan… tetap tenang beberapa detik.';
+
+  @override
+  String latencyCalResult(int ms) {
+    return 'Jeda terukur: $ms ms';
+  }
+
+  @override
+  String get latencyCalGood =>
+      'Pengukuran bagus. Simpan agar ketukannya lebih presisi.';
+
+  @override
+  String get latencyCalNoisy =>
+      'Nada kembali tidak merata, jadi hasilnya kurang pasti. Ruangan yang lebih sepi memberi hasil lebih baik — tapi kamu tetap bisa menyimpannya.';
+
+  @override
+  String get latencyCalFailed =>
+      'Nada uji tidak terdengar. Naikkan volume media, letakkan ponsel di meja, lalu coba lagi.';
+
+  @override
+  String get latencyCalSave => 'Simpan';
+
+  @override
+  String get latencyCalSaveAnyway => 'Tetap simpan';
+
+  @override
+  String get latencyCalClose => 'Tutup';
+
+  @override
+  String get latencyCalClear => 'Hapus pengukuran';
+
+  @override
   String get privacyBetaHeader => 'Beta';
 
   @override

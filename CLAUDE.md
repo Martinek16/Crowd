@@ -15,7 +15,7 @@ Flutter audio-reactive light-show app (Android + iOS), v1.2.4+21. Phones turn in
 3. **No git commit/push unless explicitly asked.** Work happens on `main`; the user commits at release points himself.
 4. **Use Bash `flutter analyze` / `flutter test`** — not Dart/Flutter MCP tools (user rejected them).
 5. **Dark-launch everything** (see below). New runtime behavior ships compiled-in but OFF, enabled via remote config. Never change live behavior without a kill switch.
-6. **EVERY-BEAT mandate:** the effect must fire on every real beat. No half-time folding of the effect cadence (beat folding stays OFF). Late > skipped.
+6. **EVIDENCE-FIRST cadence** (replaces the former EVERY-BEAT mandate, owner decision 2026-07-29): swap only on evidence the tempo is actually right — not to keep something happening. Getting the TEMPO right matters more than catching every transient; the tempo tells us far more than individual jumps do. A very fast grid is a suspect, not an achievement: genuinely fast rhythms are rare in this material, and rapid effect spam is the wrong look. **Firing on every other beat is acceptable.** When the evidence is not there, hold — a colour that stands still is better than one that changes at the wrong moment. Half-time folding of a doubled grid is therefore ALLOWED (htg_*), which the old rule forbade.
 7. **NEVER-FREEZE mandate:** the visual must never go dark/static during music. The watchdog (`wd`) + textural takeover exist for this — do not weaken them.
 8. **New DSP work must be unit-testable offline** — pure Dart modules, no music, no device needed. If you can't write a deterministic test for it, redesign it.
 9. **Prefer editing existing files.** No new docs/README unless asked. Reports go in chat (Slovenian), not in .md files.
@@ -80,7 +80,7 @@ lib/
 └── platform/                   # WiFi Aware / BLE / device-state channels, torch
 ```
 
-**Native:** `android/…/WifiAwarePlugin.kt`, `AudioReactivePlugin.kt` (512-pt FFT + 2048-pt sub-bass ring, binHz=23.44); `ios/Runner/*` same, pre-allocated arrays, iOS 26+ NAN.
+**Native:** `android/…/AudioReactivePlugin.kt` + `WifiAwarePlugin.kt`, `ios/Runner/*`. Details → `crowd-native` skill.
 
 ---
 
@@ -109,16 +109,6 @@ Every new pipeline module is written like `grid_phase_bias.dart` / `tempo_octave
 
 ---
 
-## Networking / Wire Formats
-
-- UDP port **4444** both sides; host broadcasts `255.255.255.255`; clients **bind 4444** (not ephemeral). NAN PSK `"crowd_nan_sync_2026"`, data-path port 4446.
-- Packet: `[Type:U8][Seq:U32LE][Len:U16LE][Payload:N]` (7-byte header).
-- AudioFeatures = 44 bytes (11×F32: Env, Onset, Band0–5, RMS, Peak, Centroid). SyncTick payload = 61 bytes: AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8).
-- SP2 group sync: host-driven shared beat grid (ClockSync + GridDescriptor + SwapScheduler), kill switch `grid_sync_enabled`.
-- Constraints that still bind: NAN-only transport; NAN data path ~4–8 peers/device; iOS 26+ with `com.apple.developer.wifi-aware` entitlement; Android SDF ↔ iOS Bonjour are NOT cross-compatible; client must call `connect(peerId)` after JOIN_ACK; UDP isolate dies on app pause → restart on resume.
-
----
-
 ## UI Conventions
 
 - Responsive: `context.dp(size)` / `context.sp(size)`; baseline 390 px, clamp 80–130%; drop `const` where helpers are used.
@@ -129,11 +119,10 @@ Every new pipeline module is written like `grid_phase_bias.dart` / `tempo_octave
 
 ---
 
-## Native Notes
+## Lazy-loaded reference skills
 
-- Android: `AudioCaptureService.kt` must start BEFORE `audioRecord.startRecording()` (foreground service; `FOREGROUND_SERVICE_MICROPHONE`, `foregroundServiceType="microphone"` on API 34+).
-- iOS: FFT arrays pre-allocated in `init()`; `AVAudioSession.interruptionNotification` → `restartAfterInterruption()` on `.shouldResume`; NAN via `NWParameters.dtls` + `.wifiAware`.
-- Native config subset is pushed mid-session via `pushNativeConfig(DspParams.nativeConfigMap())` — no restart needed for threshold changes.
+- `crowd-networking` — UDP/NAN wire formats, packet layout, group-sync constraints.
+- `crowd-native` — Android/iOS audio capture lifecycle, FFT buffers, native config push.
 
 ---
 

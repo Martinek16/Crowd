@@ -125,11 +125,21 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
     // Native-configurable DSP thresholds (pushed from DspParams.nativeConfigMap)
     // MUST match DspParams.nativeOsfBeatThresh default (Dart pushes it on every start anyway)
-    private var osfBeatThresh: Float = 0.70
+    // 0.70 -> 0.55 on 2026-07-31 — mirrors the Android default and the value
+    // dsp_version_config has shipped for months. See AudioReactivePlugin.kt.
+    private var osfBeatThresh: Float = 0.55
     private var bassVetoMin: Float = 0.13
     private var silenceRmsThresh: Float = 0.006
     private var refractoryPct: Float = 0.60
     private var refractoryMinMs: Float = 280.0
+
+    // Analog input gain (far-field A/B, 2026-08-05). .measurement mode gives a
+    // raw but quiet capture (1.4.4 telemetry: −21..−35.5 dBFS avg RMS); on
+    // devices where the OS exposes the analog stage this raises it without
+    // adding AGC. −1 (default) = never touch the session's gain — status quo.
+    // Pushed via native_input_gain (0..1); applied on session activation and
+    // on the setConfig-triggered restart.
+    private var inputGainCfg: Float = -1
 
     // Adaptive direct-onset threshold (Android parity, recomputeAdaptiveOsfThresh).
     // Hardware AGC at max speaker volume squashes OSF dynamics: normalized peaks
@@ -148,7 +158,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var adaptiveOsfThresh: Float = 0.70
     // Lower clamp of the adaptive threshold; only binds at distance/low SNR
     // (compressed+low distribution). Pushed via native_adaptive_osf_floor.
-    private var adaptiveOsfFloor: Float = 0.35
+    // 0.35 -> 0.28, mirrors Android.
+    private var adaptiveOsfFloor: Float = 0.28
     private var adaptiveOsfActive: Bool { adaptiveOsfEnabled && adaptiveOsfIosEnabled }
 
     // Telemetry
@@ -244,9 +255,22 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             result(nil)
         case "getPlatformInfo":
             result(getPlatformInfo())
+        case "getMicSource":
+            // Active input port so the session's audio_config event can tell a
+            // built-in mic from a headset/BT route in the far-field A/B.
+            let port = AVAudioSession.sharedInstance().currentRoute.inputs.first
+            result(port?.portType.rawValue ?? "unknown")
         default:
             result(FlutterMethodNotImplemented)
         }
+    }
+
+    // Best-effort analog input gain. Only touches the session when the config
+    // asked for it (>= 0) AND the route's gain is settable; errors are silent —
+    // a failed gain set must never block capture start.
+    private func applyInputGain(_ session: AVAudioSession) {
+        guard inputGainCfg >= 0, session.isInputGainSettable else { return }
+        try? session.setInputGain(inputGainCfg)
     }
 
     private func applyConfig(_ args: [String: Any]) {
@@ -269,6 +293,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = args["native_adaptive_osf_floor"]   as? Double { adaptiveOsfFloor = Float(v) }
         if let v = args["native_stale_enabled"]        as? Double { staleEnabled = v >= 0.5 }
         if let v = args["native_reblend_conf"]         as? Double { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
+        if let v = args["native_input_gain"]           as? Double { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
         // Remaining Android keys (native_octave_fix_enabled, native_alt_*,
         // native_ts_comp_enabled, native_whitening_enabled,
         // native_superflux_enabled) have no iOS implementation yet — ignored.
@@ -321,6 +346,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             result?(FlutterError(code: "SESSION_ERROR", message: error.localizedDescription, details: nil))
             return
         }
+        applyInputGain(session)
 
         // Register for interruption notifications (phone calls, Siri, etc.)
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
@@ -415,7 +441,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
     private func restartAfterInterruption() {
         do {
-            try AVAudioSession.sharedInstance().setActive(true)
+            let session = AVAudioSession.sharedInstance()
+            try session.setActive(true)
+            applyInputGain(session)  // an interruption resets the analog stage
             setupAudioTap()
             audioEngine.prepare()
             try audioEngine.start()
@@ -887,12 +915,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
         // Tempo staleness (dark-launched): decay the reported confidence while
         // the resonator winner has not been revalidated, and publish the bit.
-        let tempoStale = nativeTempoBpm > 0 && lastReblendMs > 0 &&
-            (nowMs - lastReblendMs) > staleAfterSec
-        nativeTempoStale = staleEnabled && tempoStale
-        if nativeTempoStale {
-            nativeTempoConf *= pow(0.98, frameMs / 1000)
-        }
+        // The confidence decay that used to sit here was removed 2026-07-28 for
+        // the reason documented in AudioReactivePlugin.kt — the conf EMA
+        // overwhelms it ~100:1, and a decay strong enough to matter would drop
+        // conf under this file's own 0.45 / 0.3 gates and kill native beat
+        // emission on a stale-but-correct tempo. Android parity.
+        nativeTempoStale = staleEnabled && nativeTempoBpm > 0 &&
+            lastReblendMs > 0 && (nowMs - lastReblendMs) > staleAfterSec
 
         updatePLL(osf: osf, nowMs: nowMs)
         nativeBeatPhase = pllPhase

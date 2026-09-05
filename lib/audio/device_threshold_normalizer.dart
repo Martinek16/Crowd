@@ -88,6 +88,30 @@ class DeviceThresholdNormalizer {
     return rel.clamp(0.0005, 0.005);
   }
 
+  // ── Relax-only accessors ─────────────────────────────────────────────────
+  // THE invariant of this extension: device parity may only ever LOOSEN a
+  // gate, never tighten one. A phone that is merely loud (so its session
+  // percentiles all sit high) must not end up with stricter thresholds than
+  // the static defaults — that turns "parity" into a regression on exactly
+  // the devices that were working.
+  //
+  // The rule lives here, in one place, because re-deriving it at each call
+  // site got it wrong once already: the nf-abs-min consumer used the raw
+  // trigger and could RAISE the floor in a session that never goes quiet,
+  // closing the SNR gate and starving beat detection.
+  double _relax(double staticFloor, double trigger) =>
+      extActive && trigger < staticFloor ? trigger : staticFloor;
+
+  /// Clarity gate floor, never above [staticFloor].
+  double clarityFloor(double staticFloor) => _relax(staticFloor, clarityTrigger);
+
+  /// Raw native tempo-conf gate floor, never above [staticFloor].
+  double nativeConfFloor(double staticFloor) =>
+      _relax(staticFloor, nativeConfTrigger);
+
+  /// Noise-floor absolute minimum, never above [staticFloor].
+  double nfAbsMin(double staticFloor) => _relax(staticFloor, nfAbsMinTrigger);
+
   /// Apply dtn_ext_* remote config (clamped). Legacy dtn_osf_* keys are
   /// applied field-directly by AudioAnalyzer, unchanged.
   void applyRemoteConfig(Map<String, dynamic> cfg) {

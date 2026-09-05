@@ -155,4 +155,117 @@ void main() {
       expect(colorFoldStride(bpm: 0, foldMinMs: 380), 1);
     });
   });
+
+  group('barDivisorAtMost', () {
+    test('snaps to the largest divisor of the bar not exceeding desired', () {
+      expect(barDivisorAtMost(2, 4), 2); // 0,2
+      expect(barDivisorAtMost(4, 4), 4); // 0 only
+      expect(barDivisorAtMost(1, 4), 1); // every beat
+      // 3 does not divide a 4-beat bar → snap DOWN to 2, never 3 (which would
+      // land 0,3,2,1 across bars — irregular).
+      expect(barDivisorAtMost(3, 4), 2);
+    });
+
+    test('3/4 has no even divisor so min-stride 2 falls back to 1', () {
+      expect(barDivisorAtMost(2, 3), 1);
+      expect(barDivisorAtMost(3, 3), 3);
+    });
+
+    test('6/8 exposes 2 and 3', () {
+      expect(barDivisorAtMost(2, 6), 2);
+      expect(barDivisorAtMost(3, 6), 3);
+      expect(barDivisorAtMost(5, 6), 3); // no divisor 4 or 5 → 3
+    });
+
+    test('guards bad inputs', () {
+      expect(barDivisorAtMost(2, 0), 2); // beatsPerBar 0 → treated as 4
+      expect(barDivisorAtMost(0, 4), 1); // desired < 1 → floor 1
+    });
+  });
+
+  group('anchoredStrideAllows', () {
+    test('min-stride 2 swaps only on beats 0 and 2 of a 4-bar', () {
+      // desired 1 (no fold) is floored to min-stride 2 → stride 2.
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 0, beatsPerBar: 4, desiredStride: 1, firesSinceSwap: 1),
+        isTrue,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 2, beatsPerBar: 4, desiredStride: 1, firesSinceSwap: 1),
+        isTrue,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 1, beatsPerBar: 4, desiredStride: 1, firesSinceSwap: 1),
+        isFalse,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 3, beatsPerBar: 4, desiredStride: 1, firesSinceSwap: 1),
+        isFalse,
+      );
+    });
+
+    test('liveness rescue swaps off-anchor after 2x stride fires', () {
+      // stride 2, off-anchor beat 1: held for 4 fires → rescue fires.
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 1, beatsPerBar: 4, desiredStride: 1, firesSinceSwap: 3),
+        isFalse,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 1, beatsPerBar: 4, desiredStride: 1, firesSinceSwap: 4),
+        isTrue,
+      );
+    });
+
+    test('unknown bar position falls back to plain fire-count stride', () {
+      expect(
+        anchoredStrideAllows(
+            beatInBar: -1, beatsPerBar: 4, desiredStride: 2, firesSinceSwap: 1),
+        isFalse,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: -1, beatsPerBar: 4, desiredStride: 2, firesSinceSwap: 2),
+        isTrue,
+      );
+    });
+
+    test('odd fold stride snaps to a bar divisor (3 -> 2)', () {
+      // desired 3 snaps to stride 2 → beat 2 swaps, beat 1 waits for rescue.
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 2, beatsPerBar: 4, desiredStride: 3, firesSinceSwap: 1),
+        isTrue,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 1, beatsPerBar: 4, desiredStride: 3, firesSinceSwap: 1),
+        isFalse,
+      );
+    });
+
+    test('deep fold (stride 4) swaps on the downbeat only', () {
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 0, beatsPerBar: 4, desiredStride: 4, firesSinceSwap: 1),
+        isTrue,
+      );
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 2, beatsPerBar: 4, desiredStride: 4, firesSinceSwap: 1),
+        isFalse,
+      );
+      // rescue at 2x stride = 8 fires.
+      expect(
+        anchoredStrideAllows(
+            beatInBar: 2, beatsPerBar: 4, desiredStride: 4, firesSinceSwap: 8),
+        isTrue,
+      );
+    });
+  });
 }

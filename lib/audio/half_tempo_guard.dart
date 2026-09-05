@@ -85,6 +85,23 @@ class HalfTempoGuard {
   /// Diagnostic: total activations this session.
   int activations = 0;
 
+  // Last evaluated parity rates, exported so telemetry can answer "why did the
+  // guard not fold?" — the field cannot distinguish "no evidence collected"
+  // from "evidence collected but below the trigger bar" without them.
+  double _parityHi = 0.0;
+  double _parityLo = 0.0;
+  bool _hasParity = false;
+
+  /// Supported fraction of the stronger parity at the last evaluation.
+  double get parityHi => _parityHi;
+
+  /// Supported fraction of the weaker parity at the last evaluation.
+  double get parityLo => _parityLo;
+
+  /// True once a full evidence ring has been judged at least once since the
+  /// last clear — [parityHi] / [parityLo] are meaningless before that.
+  bool get hasParity => _hasParity;
+
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['htg_enabled'] as num?)?.toDouble();
     if (en != null) _enabled = en >= 0.5;
@@ -120,6 +137,9 @@ class HalfTempoGuard {
     _asymSinceMs = -1.0;
     _bpmBandLo = 0.0;
     _bpmBandHi = 0.0;
+    _parityHi = 0.0;
+    _parityLo = 0.0;
+    _hasParity = false;
   }
 
   /// One step per analyzed frame. [bpm] is the fused output tempo the effects
@@ -217,6 +237,9 @@ class HalfTempoGuard {
     final hi = evenRate > oddRate ? evenRate : oddRate;
     final lo = evenRate < oddRate ? evenRate : oddRate;
     final overall = (evenHit + oddHit) / _support.length;
+    _parityHi = hi;
+    _parityLo = lo;
+    _hasParity = true;
 
     if (_active) {
       // Folded-grid health: the folded grid should now be supported on most

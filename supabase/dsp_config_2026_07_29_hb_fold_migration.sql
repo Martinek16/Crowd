@@ -1,0 +1,43 @@
+-- High-band octave fold in the IOI histogram — 2026-07-29
+--
+-- Measured this morning on 1.4.1: in two of four sessions the Dart IOI
+-- histogram sat at exactly 192.0 (BeatDetector._maxBpm) for 100 % of windows
+-- while the native source correctly tracked ~110.
+--
+--   09:51  dart 192.0 railed 100%  grid 110.3  locked 0.82  searching 12.4%
+--   11:29  dart 192.0 railed 100%  grid 112.4  locked 0.97  searching  1.4%
+--
+-- aa_railed_ioi_guard (enabled earlier today) already stops that value from
+-- steering the flywheel, and the improvement is visible above — same
+-- pathology, locked 0.82 -> 0.97. But disqualifying the histogram leaves the
+-- tempo resting on the native source ALONE, with no backup: the remaining
+-- 1.54 lock losses per hour are the clock having nothing to catch it when
+-- native wavers.
+--
+-- hb_fold repairs the histogram instead of merely ignoring it. Its own
+-- motivation cites this exact shape ("BPM pinned flat at 185/192 (= _maxBpm)
+-- for 7-22 min"): 8th-note onsets dominate the histogram at bootstrap, the
+-- detector commits the 2x octave, and octave stickiness then defends the
+-- wrong lock. TempoOctaveArbiter cannot repair it — it folds challengers onto
+-- the CURRENT tempo, so it would reinforce 192 against true-96 candidates.
+--
+-- Why this is safer than the htg attempt: the evidence is CONSECUTIVE
+-- inter-onset intervals, not histogram bins. The 2x-period bin is strong on
+-- any clean fast material (second-order pairs), so a bin gate cannot separate
+-- doubling from genuinely fast music — the module's own unit test caught
+-- exactly that, folding a clean 180 click to 90. Direct adjacent intervals
+-- can separate them: a clean 174 D&B click has essentially no ~690 ms
+-- consecutive intervals, while a hi-hat 8th over a ~96 kick keeps producing
+-- raw quarter-note intervals whenever an 8th is missed. Requires >= 2 direct
+-- half-period intervals and >= 35 % of the fast-grid count.
+--
+-- Bounds: only fires at >= 165 BPM with the half landing in the 75-130 dance
+-- band. 11 unit tests pass, including "lock at 192 with fold OFF, then
+-- enable — detector snaps to ~96".
+--
+-- A/B expectation: dart_bpm stops railing at 192; the histogram becomes a
+-- usable second source again; lock_lost and freeze (which are the same event
+-- counted twice, both 1.54/h) fall. Telemetry: BeatDetector.highBandFoldCount.
+-- Guard: if a genuinely fast track gets halved, hb_fold_enabled = 0.
+
+update public.dsp_version_config set hb_fold_enabled = 1 where app_version = '1.4.1';

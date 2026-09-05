@@ -1,130 +1,193 @@
-# DSP moduli — kaj kateri dela in ali teče
+# DSP modules — what each one does and whether it runs
 
-Referenca pipeline-a. Stanje **2026-07-26**, preverjeno v kodi.
-Konkretne nastavljene vrednosti so v [DSP_CONFIG.md](DSP_CONFIG.md), zgodovina v
+Pipeline reference. State as of **2026-08-14**, verified in code (live version 1.4.7).
+Concrete configured values are in [DSP_CONFIG.md](DSP_CONFIG.md), history in
 [CHANGELOG.md](CHANGELOG.md).
 
-Legenda stolpca **privzeto**:
-- **vedno** — modul nima zastavice za vklop, teče zmeraj.
-- **kill switch (ON)** — v Dartu privzeto vklopljen; konfiguracija ga lahko samo **ugasne** (`0.0`).
-- **dark (OFF)** — v Dartu privzeto izklopljen; konfiguracija ga lahko **prižge** (`>= 0.5`).
+Legend for the **default** column:
+- **always** — the module has no enable flag, it always runs.
+- **kill switch (ON)** — enabled by default in Dart; config can only **turn it off** (`0.0`).
+- **dark (OFF)** — disabled by default in Dart; config can **turn it on** (`>= 0.5`).
 
 ---
 
-## Jedro takta — vedno teče
+## Beat core — always running
 
-| modul | prefiks | privzeto | kaj dela |
+| module | prefix | default | what it does |
 |---|---|---|---|
-| `beat_detector.dart` | `bd_`, `hb_fold_` | vedno | IOI histogram tempa (250–2000 ms, ločljivost 5 ms). Hrani TempoOctaveArbiter in meša z native PLL. |
-| `beat_clock.dart` | `bc_` | vedno | Vztrajnik faze 0–1 s tremi stanji (locked / drifting / searching). P-korekcija, TransientGuard, GridPhaseBias. |
-| `transient_guard.dart` | `tg_` | vedno | Zahteva 2 predhodna dogodka z ujemajočo fazo, preden sprejme off-beat dogodek native PLL-a. Blokira ploskanje. |
-| `pulse_detector.dart` | `pd_` | vedno | Tristopenjska detekcija: energijska razlika po pasovih, histogram prevladujočega intervala, tempo-fazni gate. |
-| `unified_beat_chain.dart` | — | vedno | Ena sama veriga FIRE / COAST / RESET namesto osmih prekrivajočih se poti do menjave. |
-| `adaptive_fire_lead.dart` | — | vedno | Zaprta zanka: `lead = targetTotalEarlyMs + emaGoff`, klampano. Kompenzira zamik zvok→vizual. |
+| `beat_detector.dart` | `bd_`, `hb_fold_` | always | IOI tempo histogram (250–2000 ms, 5 ms resolution). Holds the TempoOctaveArbiter and blends with the native PLL. |
+| `beat_clock.dart` | `bc_` | always | Phase flywheel 0–1 with three states (locked / drifting / searching). P-correction, TransientGuard, GridPhaseBias. |
+| `transient_guard.dart` | `tg_` | always | Requires 2 prior events with matching phase before accepting an off-beat event from the native PLL. Blocks clapping. |
+| `pulse_detector.dart` | `pd_` | always | Three-stage detection: per-band energy difference, histogram of the dominant interval, tempo-phase gate. |
+| `unified_beat_chain.dart` | — | always | A single FIRE / COAST / RESET chain instead of eight overlapping paths to a colour swap. |
+| `adaptive_fire_lead.dart` | — | always | Closed loop: `lead = targetTotalEarlyMs + emaGoff`, clamped. Compensates the audio→visual lag. |
 
-## Prilagajanje na zvok in napravo — vedno teče
+## Adaptation to sound and device — always running
 
-To je plast, ki dejansko dela »app se prilagodi na vsak zvok in napravo«.
+This is the layer that actually delivers "the app adapts to any sound and device".
 
-| modul | prefiks | privzeto | kaj dela |
+| module | prefix | default | what it does |
 |---|---|---|---|
-| `auto_gain.dart` | `ag_` | vedno | Normalizacija RMS z dvema oknoma (hitro / dolgo), O(1) ring buffer. Cilj ojačenja iz VenueCalibrator. |
-| `venue_calibrator.dart` | — | vedno | Samodejni profil prostora (tih / srednji / glasen) iz prvih ~5 s RMS. Ponovna umeritev vsakih 60 s, če ambient odplava >2×. |
-| `noise_floor_gate.dart` | — | vedno | Adaptivni RMS gate: počasen dvig (tau 10 s), hiter padec. Okno zadržanja prepreči plapolanje sredi dobe. |
-| `device_threshold_normalizer.dart` | `dtn_` | vedno | Na napravo vezan EMA izhodišča OSF in sub-basa + tekoči maksimum → sprožilci, relativni na napravo. |
-| `clarity_estimator.dart` | `clar_` | vedno | Jasnost 0–1 = glasno × tempo-zanesljivo. `gridTrust` razpada ob izgubi zaklepa. |
-| `musical_section.dart` | — | vedno | Grobi klasifikator v 4 stanja (mirno / gradnja / drop / prelom) iz para energijskih EMA + opazovanja sub-basa. |
-| `signal_memory.dart` | `sm_` | vedno | Drseče okno 90 okvirjev (~2 s) BPM in zaupanja. Zazna ustaljeno stanje in zaduši hevristično pulzno pot. Uporabljen v SwapEffect. |
+| `auto_gain.dart` | `ag_` | always | RMS normalization with two windows (fast / long), O(1) ring buffer. Gain target from the VenueCalibrator. |
+| `venue_calibrator.dart` | — | always | Automatic room profile (quiet / medium / loud) from the first ~5 s of RMS. Re-calibrates every 60 s if the ambient drifts by more than 2×. |
+| `noise_floor_gate.dart` | — | always | Adaptive RMS gate: slow rise (tau 10 s), fast fall. A hold window prevents flapping mid-beat. |
+| `device_threshold_normalizer.dart` | `dtn_` | always | Per-device EMA baseline of OSF and sub-bass plus a running maximum → triggers relative to the device. |
+| `clarity_estimator.dart` | `clar_` | always | Clarity 0–1 = loud × tempo-reliable. `gridTrust` decays when the lock is lost. |
+| `musical_section.dart` | — | always | Coarse classifier into 4 states (calm / build / drop / breakdown) from a pair of energy EMAs plus sub-bass observation. |
+| `signal_memory.dart` | `sm_` | always | Sliding window of 90 frames (~2 s) of BPM and confidence. Detects steady state and suppresses the heuristic pulse path. Used in SwapEffect. |
 
-## Varovala pred nikoli-temno / nikoli-statično
+## Never-dark / never-static safeguards
 
-| modul | prefiks | privzeto | kaj dela |
+| module | prefix | default | what it does |
 |---|---|---|---|
-| `pipeline_watchdog.dart` | — | vedno | Nadzornik, ki prepreči, da bi vizual obstal med glasbo. |
-| `textural_novelty.dart` | — | vedno | Pretočna Foote novost iz 7 timbralnih značilk. Daje časovnico, ko dob ni — prevzem brez takta. |
-| `visual_boredom_detector.dart` | — | vedno | Opazi »glasba se je spremenila, vizual pa ne«. Odda namig za mehko ali prisilno rotacijo. |
-| `silence_detector.dart` | — | vedno | Samo ob zagonu: zazna tišino. Ko je zvok enkrat slišan, se prekrivka nikoli več ne pokaže. |
+| `pipeline_watchdog.dart` | — | always | Supervisor that prevents the visual from stalling during music. |
+| `textural_novelty.dart` | — | always | Streaming Foote novelty from 7 timbral features. Provides a timeline when there are no beats — beat-less takeover. |
+| `visual_boredom_detector.dart` | — | always | Notices "the music changed but the visual did not". Emits a hint for a soft or forced rotation. |
+| `silence_detector.dart` | — | always | Startup only: detects silence. Once sound has been heard, the overlay never shows again. |
 
-## Disciplina menjave barve
+## Colour swap discipline
 
-| modul | prefiks | privzeto | kaj dela |
+| module | prefix | default | what it does |
 |---|---|---|---|
-| `swap_color_gate.dart` | — | vedno | Čista logika: absolutni minimalni razmik 250 ms + razmik, vezan na dobo. Prepreči strobo. |
-| `beat_drift_monitor.dart` | `bdm_` | vedno | O(1) predznačeni odklon na dobo (dejansko proti napovedanemu) prek 4-vzorčnega ringa. |
-| `beat_twin_detector.dart` | `btd_` | vedno | Loči profil glavne dobe od off-beat udarcev (snare, ploskanje). Dvojno menjavo dovoli le, če je stranska dovolj močna. |
-| `latency_calibration.dart` | `se_lat_cal_` | kill switch (ON) | Samoumeritev prek loopbacka: 12 tonskih sunkov → zamik HAL. Hrani `SwapEffect.calibrationLatencyLeadMs`. |
+| `swap_color_gate.dart` | — | always | Pure logic: absolute minimum spacing of 250 ms plus beat-relative spacing. Prevents strobing. |
+| `beat_drift_monitor.dart` | `bdm_` | always | O(1) signed per-beat deviation (actual vs. predicted) via a 4-sample ring. |
+| `beat_twin_detector.dart` | `btd_` | always | Separates the main beat profile from off-beat hits (snare, clapping). Allows a double swap only if the secondary one is strong enough. |
+| `latency_calibration.dart` | `se_lat_cal_` | kill switch (ON) | Self-calibration via loopback: 12 tone bursts → HAL latency. Feeds `SwapEffect.calibrationLatencyLeadMs`. |
 
-## Skupinski način
+## Group mode
 
-| modul | prefiks | privzeto | kaj dela |
+| module | prefix | default | what it does |
 |---|---|---|---|
-| `clock_sync.dart` | — | vedno | Enosmerna ocena zamika ure (gostitelj→odjemalec) prek min-RTT v drsečem oknu. |
-| `grid_descriptor.dart` | — | vedno | Format za žico: čas gostitelja, sidro, korak menjave, seme palete, epoha. |
-| `swap_scheduler.dart` | — | vedno | Gostitelj določa: naslednji čas menjave in indeks palete iz opisa mreže. Čista funkcija. |
-| `time_sync.dart` | `ts2_` | **dark (OFF)** | Dvosmerna sinhronizacija v slogu NTP. Izbira min-RTT + omejena hitrost premika. Rezerva za ClockSync. |
+| `clock_sync.dart` | — | always | One-way clock offset estimate (host→client) via min-RTT over a sliding window. |
+| `grid_descriptor.dart` | — | always | Wire format: host time, anchor, swap stride, palette seed, epoch. |
+| `swap_scheduler.dart` | — | always | The host decides: the next swap time and palette index from the grid descriptor. Pure function. |
+| `time_sync.dart` | `ts2_` | **dark (OFF)** | Two-way NTP-style synchronization. Min-RTT selection plus rate-limited slew. Backup for ClockSync. |
 
-## Kill switchi v `audio_analyzer.dart` — privzeto VKLOPLJENI
+## Kill switches in `audio_analyzer.dart` — ENABLED by default
 
-Pomembno: ti **niso** dark-launch. Tečejo, dokler jih izrecno ne ugasneš z `0.0`.
+Important: these are **not** dark launches. They run until you explicitly turn them off with `0.0`.
 
-| ključ | privzeto | kaj dela |
+| key | default | what it does |
 |---|---|---|
-| `aa_native_gate_enabled` | ON | Gate za native PLL (`aa_native_gate_conf`, `aa_native_gate_clarity`). |
-| `aa_bpm_src_hyst_enabled` | ON | Histereza pri izbiri vira BPM (native proti IOI). |
-| `aa_tempo_dwell_enabled` | ON | Varovalo zadrževanja tempa — blokira preskoke, brez mnenja o oktavi. |
-| `aa_nf_adapt_enabled` | ON | Prilagajanje šumnega dna. |
+| `aa_native_gate_enabled` | ON | Gate for the native PLL (`aa_native_gate_conf`, `aa_native_gate_clarity`). |
+| `aa_bpm_src_hyst_enabled` | ON | Hysteresis when choosing the BPM source (native vs. IOI). |
+| `aa_tempo_dwell_enabled` | ON | Tempo dwell safeguard — blocks jumps, has no opinion about the octave. |
+| `aa_nf_adapt_enabled` | ON | Noise floor adaptation. |
 
-## Dark-launch — v produkciji IZKLOPLJENO
+## Dark launch — all of these are ALREADY ENABLED on 1.4.7
 
-| modul | ključ | kaj bi delal | zakaj še ni vklopljen |
+This section used to list what was still pending. On 1.4.7 only `ts2_` is pending (see Group mode).
+
+| module | key | what it does | since |
 |---|---|---|---|
-| `grid_phase_bias.dart` | `bc_bias_enabled` | Integralni člen za trajni fazni odklon: EMA goff → sunek faze na dobo. Samo v zaklepu, zahteva minimalno število vzorcev, zamrzne ob zastarelih podatkih. | Bil je vklopljen v 1.3.0, izgubljen v 1.3.1, **povrnjen v 1.3.2**. |
-| `grid_offset_probe.dart` | `ugoff_enabled` | Merjenje odklona mreža↔glasba, neodvisno od efekta — za vse efekte, ne le SwapEffect. | Enako: vklopljen v 1.3.0, izgubljen, **povrnjen v 1.3.2**. |
-| `tempo_octave_arbiter.dart` | `toa_enabled` | Časovna histereza pri zvijanju oktave (1/3, 1/2, 2/3, 1.5, 2, 3). Izzivalec mora prevladovati 8 s, nato 30 s premora. | Ni bil nikoli izmerjen. |
-| `tempo_floor_guard.dart` | `tfg_enabled` | Zaduši sesutje tempa proti spodnji meji med prelomi. Zadrži zavezani tempo skozi mehke odseke. | Ni bil nikoli izmerjen. |
-| `swap_quality_monitor.dart` | `swq_enabled` | Telemetrija kakovosti menjav: odklon (prezgodaj / točno / prepozno v ms) in histogram razmikov v dobah. Samo merilnik, ne spreminja obnašanja. | **Naslednji kandidat za vklop** — nič ne tvega, da pa merilo. |
-| `beat_detector` visokopasovni fold | `hb_fold_enabled` | Zvijanje oktave v histogramski poti detektorja. | Ni bil nikoli izmerjen. |
-| `half_tempo_guard.dart` | `htg_enabled` | Zvije podvojeno mrežo (≥160 BPM) na polovico prek parnosti podpore onsetov. | **Namensko izklopljen 2026-07-26** — pri nizkem SNR je lažno sprožal in prepolavljal pravilno mrežo. Glej changelog. |
+| `grid_phase_bias.dart` | `bc_bias_enabled` | Integral term for persistent phase deviation: EMA goff → per-beat phase nudge. Locked only, requires a minimum sample count, freezes on stale data. | 1.3.0, lost in 1.3.1, restored in 1.3.2 |
+| `grid_offset_probe.dart` | `ugoff_enabled` | Measures the grid↔music offset, independent of the effect. | Same |
+| `tempo_octave_arbiter.dart` | `toa_enabled` | Time hysteresis for octave folding (1/3, 1/2, 2/3, 1.5, 2, 3). The challenger must dominate for 8 s, then a 30 s cooldown. | 1.4.4, 2026-08-05 — BPM jumps −85 % |
+| `tempo_floor_guard.dart` | `tfg_enabled` | Suppresses tempo collapse toward the lower bound during breakdowns. | 1.4.x |
+| `swap_quality_monitor.dart` | `swq_enabled` | Swap quality telemetry: deviation (early / on time / late in ms) and a histogram of spacing in beats. Measurement only. | 1.4.1, 2026-07-30 |
+| `beat_detector` high-band fold | `hb_fold_enabled` | Octave folding in the detector's histogram path, `hb_fold_min_frac`=0.2. | 1.4.5 |
+| `half_tempo_guard.dart` | `htg_enabled` | Folds a doubled grid (≥160 BPM) in half via the parity of onset support. | 1.4.0, 2026-07-29 |
+
+Historical note on `htg_`: it used to be disabled because at low SNR it halved a correct
+grid. The cause was not the module but `htg_onset_min=0.5` being **above** the measured `osf_avg` of
+0.18–0.33 — real intermediate hits were not counted. Today it is 0.45.
+
+Rule #6 in CLAUDE.md (EVIDENCE-FIRST) replaced the old EVERY-BEAT requirement on 2026-07-29. That is why
+folding a doubled grid in half is now **allowed** — it used to be forbidden, and that is exactly what
+kept `hb_fold_`/`htg_` disabled.
+
+## Octave defence — five layers, all enabled
+
+Order from the most blunt to the most specific:
+
+| module | key | what it defends against |
+|---|---|---|
+| `native_octave_guard.dart` | `noct_` | **Tempo source arbiter.** When the Dart IOI is a credible reference (not at the clamp, `conf ≥ 0.25`) and 30 consecutive frames report ~2× the native tempo, the native source loses the grid until 30 frames agree again. The latch only looks at the ×2 ratio, so a 3:2 alias does not bite. New 2026-08-14 (1.4.7) |
+| `tempo_octave_arbiter.dart` | `toa_` | Octave folding with time hysteresis in the detector |
+| `half_tempo_guard.dart` | `htg_` | Doubled grid above 160 BPM via onset parity |
+| `beat_detector` hb_fold | `hb_fold_` | Octave in the histogram path |
+| `bpm_range_min` / `_max` | — | Zeroes out out-of-range bins **before** the peak search; a peak below the bound can no longer be picked |
+
+Why `noct_` was needed: the first four layers sit in the **detector**. Session `d3c08138` (4 h)
+showed that the Dart detector was right the whole time (121–123 BPM) while the grid ran at half
+whenever the arbiter picked the native source. The arbiter could not rescue itself — entry requires EMA > 0.12,
+exit < 0.08, and limbo requires staleness, while a halved native tempo is confident and alive. Both thresholds
+are hard-coded with no remote key, so a new build was required.
+
+**Lesson for next time:** when `src_nat` is high **and** `dbpm/avg_bpm ≈ 2`, look at the arbiter, not the detector.
 
 ---
 
-## Kako se plasti nanašajo druga na drugo
+## Added in 1.4.0 / 1.4.1
 
-Vrstni red je pomemben; vsaka plast predpostavlja, da spodnja deluje.
+| module | key | default | what it does |
+|---|---|---|---|
+| `degradation_index.dart` | `dgi_` | dark (OFF), **enabled for 1.4.0** | Continuous index 0–1 (0 = near/sharp, 1 = far/smeared) from gateSnr + OSF sharpness (p95/median) + clarity. Rate-limited change. Consumers relax thresholds proportionally; at index 0 everything is bit-identical. |
+| `regime_hysteresis.dart` | `rgm_` | dark (OFF), **enabled** | Time hysteresis on the chain↔textural boundary so that conf around `kChainResetBpmConf` does not flip the regime every few frames. |
+| `no_sub_bass.dart` | `nsb_` | dark (OFF), **enabled** | When sub-bass is missing (small speakers), kick evidence and downbeat accent bleed continuously onto bands[1] + flux. On a healthy device k = 0 and nothing changes. |
+| `beat_anticipator.dart` | `ant_` | dark (OFF), **enabled** | Shares **only the timing edge** with Pulse and Flash, which previously fired reactively and were therefore late by the entire microphone→pixel path. Each effect has its own instance, its own gates and its own look. Flow is deliberately not wired in — it runs on the bar grid. |
+| sustained tone in `unified_beat_chain.dart` | `se_sustained_grace`, `se_wd_respect_hold` | dark (OFF), **both enabled** | Loudness does not count as beat evidence if there has been no onset for N beats; a deliberate chain hold is exempt from the watchdog. Fixes "the trumpet holds a note but the colour keeps changing". |
+| learner score | `learn_score_v2` | dark (OFF), **enabled** | `DspLearner` optimizes tempo stability + on-beat events instead of a score that is always 97–100 in the field. |
+| relief in `beatTrigger()` | `clar_dgi_relief` | dark (0.0 = no effect), **0.30 for 1.4.1 (2026-07-30)** | The low-tier thresholds (`clar_high_clarity`, `clar_grid_trust_min`) relax proportionally with degradation — the same rule as `dgi_fire_relief` in the chain. Closes the gap where Basic still fired at a distance while Pulse and Flash went quiet. Capped at 0.6, so the threshold never drops below 0.2. **Fixed alongside this:** `clar_*` were wired only into `SwapEffect`, so Pulse/Flash sessions never received them. |
+
+**Observational, no flag:** `src_nat` and `dart_bpm` in `beta_dsp_log` — they tell you which
+estimator (native resonator or Dart IOI) commits the octave error. Both are also in the
+`beta_dsp_log_append_arrays()` trigger; a field missing there gets overwritten instead of
+appended on flush and ends up shifted.
+
+---
+
+## How the layers build on one another
+
+Order matters; each layer assumes the one below it works.
 
 ```
-zvok
- └─ VenueCalibrator ─ profil prostora
-     └─ AutoGain ─ normalizira raven
-         └─ NoiseFloorGate ─ odloči, kaj sploh je signal
-             └─ DeviceThresholdNormalizer ─ pragovi, relativni na napravo
+sound
+ └─ VenueCalibrator ─ room profile
+     └─ AutoGain ─ normalizes the level
+         └─ NoiseFloorGate ─ decides what counts as signal at all
+             └─ DeviceThresholdNormalizer ─ device-relative thresholds
                  └─ BeatDetector + native PLL ─ tempo
-                     └─ (oktavna obramba: toa / hb_fold / htg / tfg)
-                         └─ BeatClock ─ faza mreže
-                             └─ (poravnava: bc_bias / ugoff / TransientGuard)
+                     └─ (octave defence: toa / hb_fold / htg / tfg)
+                         └─ BeatClock ─ grid phase
+                             └─ (alignment: bc_bias / ugoff / TransientGuard)
                                  └─ UnifiedBeatChain ─ FIRE / COAST / RESET
                                      └─ SwapColorGate + BeatTwin + BeatDrift
-                                         └─ efekt
+                                         └─ effect
 ```
 
-Vzporedno tečeta dve varovali, ki lahko prevzameta, kadar zgornja veriga nima takta:
-**TexturalNovelty** (časovnica brez dob) in **VisualBoredomDetector** + **PipelineWatchdog**
-(vizual se ne sme ustaviti).
+Two safeguards run in parallel and can take over whenever the chain above has no beat:
+**TexturalNovelty** (a beat-less timeline) and **VisualBoredomDetector** + **PipelineWatchdog**
+(the visual must not stop).
 
-Praktična posledica pri tihem ali oddaljenem zvoku: prva popusti plast onsetov, ne plast tempa.
-Zato napake pri nizkem SNR **izgledajo** kot napačen tempo, čeprav je vzrok nižje — točno to se je
-zgodilo s `half_tempo_guard`.
+Practical consequence with quiet or distant sound: the onset layer gives way first, not the tempo layer.
+That is why low-SNR failures **look** like a wrong tempo even though the cause is lower down — exactly what
+happened with `half_tempo_guard`.
 
-## Vrstni red vklapljanja — ena ročica naenkrat
+## Enablement order — one lever at a time
 
-1. **`swq_enabled`** — samo merilnik, ne spreminja obnašanja. Da nam številke, na katerih temelji vse naslednje.
-2. Šele nato oktavna obramba (`toa_`, `tfg_`), ker je brez `swq` ne moremo oceniti.
-3. `ts2_` samo, ko se lotimo skupinskega načina.
+1. ~~`swq_enabled`~~ — enabled 2026-07-30 (1.4.1). The meter everything else rests on.
+2. ~~Octave defence (`toa_`, `tfg_`, `hb_fold_`, `htg_`)~~ — enabled in 1.4.0–1.4.5.
+3. ~~`noct_`~~ — enabled 2026-08-14 (1.4.7). The last missing layer.
+4. **Open:** `native_mic_field_dim` (distance), then float capture. Capture-source arms
+   need **separate learned state per source** — the adapters are trained on raw input.
+5. `ts2_` only when we tackle group mode.
 
-Pred vsakim korakom vnos v changelog: katera metrika, v katero smer, in vrstica za povrnitev.
+**Retired 2026-07-30:** `native_superflux_enabled`. At the same loudness it halved even the
+normalized OSF distribution (p95 0.42 → 0.22) without improving sharpness; `goff_sd` when locked went
+100.7 → 161.6 ms, BPM jumps 0.38 → 0.67/min. Same signature as the parked v1.2.3 test — two
+independent tests, so we are not repeating it. Important consequence: those four OSF thresholds
+(`native_osf_beat_thresh`, `native_adaptive_osf_floor`, `htg_onset_min`, `sr_osf_gate_*`)
+**did not need recalibrating** — turning it off returns the scale to the old one.
 
-## Vrzeli v testih
+Before every step, a changelog entry: which metric, in which direction, and the revert line.
 
-Brez lastne testne datoteke: `beat_drift_monitor`, `beat_twin_detector`, `signal_memory`,
-`silence_detector`, `venue_calibrator`, `musical_section`, `pipeline_watchdog`.
-`transient_guard` je pokrit posredno prek `beat_clock_test.dart`.
+## Test gaps
+
+No test file of their own: `beat_drift_monitor`, `beat_twin_detector`, `signal_memory`,
+`silence_detector`, `musical_section`, `swap_scheduler` (only partially covered via
+`swap_scheduler_test.dart`). `transient_guard` is covered indirectly via `beat_clock_test.dart`, `venue_calibrator`
+via `venue_recal_test.dart`, and `pipeline_watchdog` has its own file.
+
+`test/audio/` has 44 files (2026-08-14). Every new module gets its own — `native_octave_guard_test.dart`
+has 14 tests, written to try to break the module (3:2 alias, flapping, Dart at the clamp).

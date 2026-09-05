@@ -1,0 +1,46 @@
+-- 2026-08-14 — se_lead_target_early_ms 65 -> 90 (1.4.7). Reverts the same-day
+-- lever documented in dsp_config_2026_08_14 / CHANGELOG "menjave nehajo
+-- prehitevati za 25 ms". Its own kill signal has now fired.
+--
+-- That change was written with this exit condition: "owner reports the light
+-- now arrives AFTER the drum, or off_mean turns positive." The owner reported
+-- exactly that after the colour-cadence fold went live ("zdi se mi da zamuja").
+--
+-- Measurement (sphase, 8 bins over the beat period; bin 0 = on-beat, 1-3 =
+-- after the beat, 4 = off-beat, 5-7 = before the beat):
+--   session 6e2dcc01 (target 90, morning)  bins 6+7 = 56 %  -> swaps land
+--                                          just BEFORE the grid beat
+--   session db5027fb (target 90)           bins 6+7 = 56 %
+--   session 49316a46 (target 65, live)     bins 0+1 = 69 %, bin 1 alone 48.5 %
+--                                          -> swaps land 45-95 ms AFTER the beat
+--
+-- The rest of the timing chain is unchanged and rules out the alternatives:
+--   * a2v_lat_avg_ms is 19-20 ms in all three sessions — render latency did not
+--     move, so this is fire phase, not display delay.
+--   * goff is -53 ms (grid EARLY vs the onset) in the live session, in line with
+--     -47/-48 in the morning sessions.
+-- Net at the eye: swap sits ~17 ms after the musical onset plus ~20 ms pipeline
+-- = ~37 ms late, against ~130 ms early on the 90 sessions. Human AV tolerance
+-- is strongly asymmetric — a visual that LAGS audio is noticed near 40 ms, one
+-- that LEADS it is not — which is why 65 measured "closer to zero" and still
+-- looks worse.
+--
+-- Why it only surfaced now: se_color_fold_min_ms/se_color_anchor_fold_ms = 380
+-- raised the colour rate from 0.49 to 0.70-1.05 swaps per beat. A constant
+-- offset that repeats every beat is far more visible than one that repeats
+-- every other beat. The 65 lever was measured on a session where the colour
+-- swapped half as often, i.e. its A/B was run under a different cadence.
+--
+-- The cadence fold itself is NOT reverted — it is doing what it was set to do.
+-- One lever at a time: only the lead target moves here.
+--
+-- A/B expectation: sphase mass returns to bins 6-7. swaps/beat, the beat-gap
+-- histogram and goff must NOT move — this lever shifts only WHERE inside the
+-- beat the swap commits.
+--
+-- REVERT: update public.dsp_version_config
+--            set se_lead_target_early_ms = 65 where app_version = '1.4.7';
+
+update public.dsp_version_config
+  set se_lead_target_early_ms = 90
+  where app_version = '1.4.7';

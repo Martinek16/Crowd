@@ -10,7 +10,6 @@ import 'package:screen_brightness/screen_brightness.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/di.dart';
-import '../../audio/latency_calibration.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/models.dart';
@@ -130,105 +129,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } catch (_) {}
   }
 
-  /// Hidden tester tool (long-press on the "Setup" title): runs the native
-  /// loopback latency self-calibration and optionally persists the measured
-  /// unreported-latency offset. English-only on purpose — dark-launch dev
-  /// tool, not user-facing UI (no l10n entries until it graduates).
-  Future<void> _showLatencyCalibrationDialog() async {
-    final micOk = await PermissionsService.ensureMic(
-      context: mounted ? context : null,
-    );
-    if (!micOk || !mounted) return;
-    final storedOffset = await LatencyCalibrationStore.loadOffsetMs();
-    if (!mounted) return;
-
-    var phase = 0; // 0 intro, 1 running, 2 done, 3 error
-    LatencyCalibrationStats? stats;
-    String error = '';
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> start() async {
-            setDialogState(() => phase = 1);
-            try {
-              final s = await LatencyCalibrator.run();
-              setDialogState(() {
-                stats = s;
-                phase = 2;
-              });
-            } on PlatformException catch (e) {
-              setDialogState(() {
-                error = e.message ?? e.code;
-                phase = 3;
-              });
-            }
-          }
-
-          final s = stats;
-          return AlertDialog(
-            title: const Text('Latency calibration'),
-            content: switch (phase) {
-              0 => Text(
-                  'Plays 12 short test tones (~6 s) and measures this '
-                  'device\'s real input latency through its own mic.\n\n'
-                  '• media volume up (~80%)\n'
-                  '• quiet room, phone on a table\n\n'
-                  'Stored offset: ${storedOffset.toStringAsFixed(0)} ms',
-                ),
-              1 => const SizedBox(
-                  height: 64,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              2 => Text(
-                  'Measured: ${s!.medianMs.toStringAsFixed(1)} ms '
-                  '(±${s.spreadMs.toStringAsFixed(1)})\n'
-                  'HAL reports: ${s.halLatencyMs < 0 ? 'n/a' : '${s.halLatencyMs.toStringAsFixed(1)} ms'}\n'
-                  'Unreported offset: ${s.offsetMs.toStringAsFixed(1)} ms\n'
-                  'Clicks: ${s.kept}/${s.played} kept\n\n'
-                  '${s.ok ? 'Quality OK — save to apply to the show.' : 'Rejected — too noisy or too few detections. Retry in a quieter spot.'}',
-                ),
-              _ => Text('Failed: $error'),
-            },
-            actions: [
-              if (phase == 0 && storedOffset != 0)
-                TextButton(
-                  onPressed: () async {
-                    await LatencyCalibrationStore.clear();
-                    if (dialogContext.mounted) {
-                      Navigator.pop(dialogContext);
-                    }
-                  },
-                  child: const Text('Clear stored'),
-                ),
-              if (phase != 1)
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close'),
-                ),
-              if (phase == 0)
-                FilledButton(onPressed: start, child: const Text('Start')),
-              if (phase == 2 && s != null && s.ok)
-                FilledButton(
-                  onPressed: () async {
-                    await LatencyCalibrationStore.save(s);
-                    if (dialogContext.mounted) {
-                      Navigator.pop(dialogContext);
-                    }
-                  },
-                  child: const Text('Save'),
-                ),
-              if (phase == 3 || (phase == 2 && s != null && !s.ok))
-                FilledButton(onPressed: start, child: const Text('Retry')),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
   @override
   void dispose() {
     _scrollController.dispose();
@@ -274,19 +174,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           color: AppColors.textBody,
                         ),
                         Expanded(
-                          // Hidden tester tool: long-press the title runs the
-                          // loopback latency self-calibration (dark-launch —
-                          // no visible UI entry until validated on devices).
-                          child: GestureDetector(
-                            onLongPress: _showLatencyCalibrationDialog,
-                            child: Text(
-                              AppLocalizations.of(context).settingsSetup,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: context.sp(20),
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textBody,
-                              ),
+                          child: Text(
+                            AppLocalizations.of(context).settingsSetup,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: context.sp(20),
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textBody,
                             ),
                           ),
                         ),
@@ -422,8 +316,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   final c2 = settings.customColor2 ?? const Color(0xFFFFFFFF);
                   final c3 = settings.customColor3 ?? const Color(0xFFFFFFFF);
                   return _PaletteCard(
-                    // Show the same gamut-softened colors the light show renders
-                    // (see ColorSafety), so the swatch matches the real output.
+                    // Custom palette really does render the user's own colors,
+                    // so gamut-softening them (see ColorSafety) makes this
+                    // swatch match the real output exactly.
                     colors: ColorSafety.toSafeGamutList([c1, c2]),
                     isSelected: isSelected,
                     accentColor: colorScheme.primary,
@@ -436,8 +331,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 }
 
                 return _PaletteCard(
-                  // Preview the gamut-softened colors the show renders (see
-                  // ColorSafety) so the swatch matches the real output.
+                  // Gamut-softened preview swatch. Note this is ColorPalettes'
+                  // calmer preview table, NOT the far more saturated
+                  // `paletteColors` the show actually renders — same hues,
+                  // deliberately lower saturation so the grid reads well on the
+                  // light surface. Don't "fix" the mismatch here.
                   colors: ColorSafety.toSafeGamutList(stylePalette.colors),
                   isSelected: isSelected,
                   accentColor: colorScheme.primary,

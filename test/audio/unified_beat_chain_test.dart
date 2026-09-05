@@ -116,6 +116,47 @@ void main() {
   });
 
   group('UnifiedBeatChain.step', () {
+    test('due marks exactly one frame per grid beat', () {
+      // ColorMetronome counts colour beats off this flag, so a missed or a
+      // doubled `due` slips the cadence phase permanently.
+      final c = UnifiedBeatChain();
+      var due = 0;
+      var frames = 0;
+      // 120 BPM, 20 ms frames, 10 s: 20 beats' worth of grid.
+      for (var t = 1000.0; t < 11000.0; t += 20) {
+        final r = c.step(
+          nowMs: t,
+          bpm: 120,
+          bpmConf: 0.8,
+          msToNextBeat: 500 - (t - 1000) % 500,
+          locked: true,
+          clarity: 0.7,
+          gridTrust: 0.7,
+          isSilent: false,
+        );
+        frames++;
+        if (r.due) due++;
+        if (r.decision == BeatChainDecision.reset) fail('unexpected reset');
+      }
+      expect(frames, 500);
+      expect(due, inInclusiveRange(19, 21));
+    });
+
+    test('a silent frame is never due', () {
+      final c = UnifiedBeatChain();
+      final r = c.step(
+        nowMs: 1000,
+        bpm: 120,
+        bpmConf: 0.8,
+        msToNextBeat: 100,
+        locked: true,
+        clarity: 0.0,
+        gridTrust: 0.0,
+        isSilent: true,
+      );
+      expect(r.due, isFalse);
+    });
+
     test('resets and clears schedule when silent', () {
       final c = UnifiedBeatChain();
       final r = c.step(
@@ -455,6 +496,7 @@ void main() {
       double clarity = 0.1,
       bool Function(double nowMs)? onsetAt,
       double weakGraceBeats = 6,
+      double onsetRefreshFrac = 0,
     }) {
       final fires = <double>[];
       for (var now = fromMs; now < toMs; now += frameMs) {
@@ -469,6 +511,7 @@ void main() {
           gridTrust: 0.9,
           isSilent: false,
           weakGraceBeats: weakGraceBeats,
+          onsetRefreshFrac: onsetRefreshFrac,
           liveOnset: onsetAt?.call(now) ?? false,
         );
         if (r.decision == BeatChainDecision.fire) fires.add(now);
@@ -510,11 +553,204 @@ void main() {
       expect(fires, isNotEmpty);
     });
 
+    // se_onset_refresh_frac. Real onsets scatter ~75 ms around the grid
+    // (goff_sd, session 233c8e3d) while the settled emission window is only
+    // 0.06·beat = 30 ms here, so on-beat onsets stopped feeding the clock and
+    // the drought engaged on a mere loudness dip.
+    test('on-beat onset outside the settled window starves the clock at frac 0',
+        () {
+      final c = UnifiedBeatChain();
+      run(c, 1000, 10000, onsetAt: (now) => now % beatMs == 75);
+      expect(c.weakDrought, isTrue);
+    });
+
+    test('the same onset keeps the drought disengaged at frac 0.2', () {
+      final c = UnifiedBeatChain();
+      final fires = run(c, 1000, 10000,
+          onsetAt: (now) => now % beatMs == 75, onsetRefreshFrac: 0.2);
+      expect(c.weakDrought, isFalse);
+      expect(fires.where((t) => t >= 8000), isNotEmpty);
+    });
+
+    test('frac 0.2 still rejects a half-beat off-grid onset', () {
+      final c = UnifiedBeatChain();
+      run(c, 1000, 10000,
+          onsetAt: (now) => now % beatMs == 250, onsetRefreshFrac: 0.2);
+      expect(c.weakDrought, isTrue);
+    });
+
     test('weakGraceBeats = 0 disables the suspension', () {
       final c = UnifiedBeatChain();
       final fires = run(c, 1000, 8000, weakGraceBeats: 0);
       expect(c.weakDrought, isFalse);
       expect(fires.where((t) => t >= 6000), isNotEmpty);
+    });
+  });
+
+  group('forcedGraceBeats (live-evidence basis for the forced tag)', () {
+    const bpm = 120.0;
+    const beatMs = 500.0;
+    const frameMs = 25.0;
+
+    // Locked flywheel with gridTrust 0.9 — the field condition. Returns
+    // (fires, forcedFires) so a test can measure the demotion share.
+    (int, int) run(
+      UnifiedBeatChain c,
+      double fromMs,
+      double toMs, {
+      bool Function(double nowMs)? onsetAt,
+      double forcedGraceBeats = 0,
+    }) {
+      var fires = 0;
+      var forced = 0;
+      for (var now = fromMs; now < toMs; now += frameMs) {
+        final r = c.step(
+          nowMs: now,
+          bpm: bpm,
+          bpmConf: 0.8,
+          msToNextBeat: beatMs - (now % beatMs),
+          locked: true,
+          clarity: 0.1,
+          gridTrust: 0.9,
+          isSilent: false,
+          weakGraceBeats: 0,
+          forcedGraceBeats: forcedGraceBeats,
+          liveOnset: onsetAt?.call(now) ?? false,
+        );
+        if (r.decision == BeatChainDecision.fire) {
+          fires++;
+          if (r.forced) forced++;
+        }
+      }
+      return (fires, forced);
+    }
+
+    test('legacy: gridTrust keeps the tag off even with zero live evidence',
+        () {
+      final (fires, forced) = run(UnifiedBeatChain(), 1000, 21000);
+      expect(fires, greaterThan(20));
+      expect(forced, 0, reason: 'the defect this flag exists to fix');
+    });
+
+    test('grace 1.5 tags the same beat-less run as forced', () {
+      final (fires, forced) =
+          run(UnifiedBeatChain(), 1000, 21000, forcedGraceBeats: 1.5);
+      expect(fires, greaterThan(20));
+      expect(forced, greaterThan(fires - 4),
+          reason: 'only the first beats before the grace expires are live');
+    });
+
+    test('an onset on every beat is never tagged forced', () {
+      final (fires, forced) = run(UnifiedBeatChain(), 1000, 21000,
+          onsetAt: (now) => now % beatMs == 0, forcedGraceBeats: 1.5);
+      expect(fires, greaterThan(20));
+      expect(forced, 0);
+    });
+
+    test('an onset every 4th beat leaves most fires forced', () {
+      final (fires, forced) = run(UnifiedBeatChain(), 1000, 21000,
+          onsetAt: (now) => now % (beatMs * 4) == 0, forcedGraceBeats: 1.5);
+      expect(forced / fires, greaterThan(0.4));
+      expect(forced / fires, lessThan(0.9),
+          reason: 'the live beats themselves must survive');
+    });
+
+    test('live evidence clears the tag on the very next fire', () {
+      final c = UnifiedBeatChain();
+      final (_, forcedBefore) = run(c, 1000, 11000, forcedGraceBeats: 1.5);
+      expect(forcedBefore, greaterThan(5));
+      final (fires, forced) = run(c, 11000, 21000,
+          onsetAt: (now) => now % beatMs == 0, forcedGraceBeats: 1.5);
+      expect(fires, greaterThan(10));
+      expect(forced, 0);
+    });
+  });
+
+  // se_ongrid_evidence. The held-note guard ages against ANY onset, so dense
+  // off-grid material — a piano running sixteenths — keeps the clock alive
+  // through a passage with no beat in it. Session fa406dd7 (2026-08-15) logged
+  // 20–25 colour swaps per 10 s window against 5–15 live beats and tagged not
+  // one of them forced.
+  group('onGridEvidence (off-grid notes are not beat evidence)', () {
+    const bpm = 120.0;
+    const beatMs = 500.0;
+    const frameMs = 25.0;
+
+    /// Loud material (clarity above the fire floor) with onsets on the
+    /// sixteenths between the beats — never on the grid itself.
+    (int, int) run(
+      UnifiedBeatChain c,
+      double fromMs,
+      double toMs, {
+      required bool onGridEvidence,
+      bool Function(double nowMs)? onsetAt,
+    }) {
+      var fires = 0;
+      var forced = 0;
+      for (var now = fromMs; now < toMs; now += frameMs) {
+        final r = c.step(
+          nowMs: now,
+          bpm: bpm,
+          bpmConf: 0.8,
+          msToNextBeat: beatMs - (now % beatMs),
+          locked: true,
+          clarity: 0.9,
+          gridTrust: 0.9,
+          isSilent: false,
+          weakGraceBeats: 6,
+          sustainedGraceBeats: 3,
+          forcedGraceBeats: 1.5,
+          onsetRefreshFrac: 0.2,
+          onGridEvidence: onGridEvidence,
+          liveOnset: onsetAt?.call(now) ?? false,
+        );
+        if (r.decision == BeatChainDecision.fire) {
+          fires++;
+          if (r.forced) forced++;
+        }
+      }
+      return (fires, forced);
+    }
+
+    bool offGrid(double now) => (now % beatMs) == 125 || (now % beatMs) == 375;
+    bool onGrid(double now) => now % beatMs == 0;
+
+    test('legacy: off-grid notes plus loudness keep the drought asleep', () {
+      final c = UnifiedBeatChain();
+      final (fires, forced) =
+          run(c, 1000, 21000, onGridEvidence: false, onsetAt: offGrid);
+      expect(c.weakDrought, isFalse);
+      expect(fires, greaterThan(20));
+      expect(forced, 0, reason: 'the defect this flag exists to fix');
+    });
+
+    test('enabled: the same material stops firing on a grid it cannot hear',
+        () {
+      final c = UnifiedBeatChain();
+      final (fires, _) =
+          run(c, 1000, 21000, onGridEvidence: true, onsetAt: offGrid);
+      expect(c.weakDrought, isTrue);
+      expect(fires, lessThan(12),
+          reason: 'only the beats before the grace expires are live');
+    });
+
+    test('enabled: onsets on the grid are untouched', () {
+      final c = UnifiedBeatChain();
+      final (fires, forced) =
+          run(c, 1000, 21000, onGridEvidence: true, onsetAt: onGrid);
+      expect(c.weakDrought, isFalse);
+      expect(fires, greaterThan(20));
+      expect(forced, 0);
+    });
+
+    test('enabled: a real beat returning re-arms the chain', () {
+      final c = UnifiedBeatChain();
+      run(c, 1000, 11000, onGridEvidence: true, onsetAt: offGrid);
+      expect(c.weakDrought, isTrue);
+      final (fires, _) =
+          run(c, 11000, 21000, onGridEvidence: true, onsetAt: onGrid);
+      expect(c.weakDrought, isFalse);
+      expect(fires, greaterThan(10));
     });
   });
 

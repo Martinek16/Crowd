@@ -430,6 +430,11 @@ abstract final class SupabaseService {
           'tx_peak_k':                  ?txPeakK,
         },
         onConflict: 'app_version',
+        // Insert-only. Several columns in this map (bpm_range_min/max since
+        // 2026-07-30) are ALSO live remote-tunable keys, so an updating upsert
+        // silently reverts fleet tuning to compile-time defaults on every
+        // session start — it did exactly that to bpm_range_min on 1.4.7.
+        ignoreDuplicates: true,
       );
       AppLogger.i('Supabase', 'upsertDspVersionConfig OK — v$appVersion');
     } catch (e) {
@@ -904,6 +909,8 @@ abstract final class SupabaseService {
       'bpm':         [for (final s in snapshots) s['bpm']],
       'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
       'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
+      'src_nat':     [for (final s in snapshots) s['src_nat'] ?? 0.0],
+      'dart_bpm':    [for (final s in snapshots) s['dart_bpm'] ?? 0.0],
       'energy':      [for (final s in snapshots) s['energy']],
       'rms':         [for (final s in snapshots) s['rms']],
       'bands':       [for (final s in snapshots) s['bands']],
@@ -1004,6 +1011,8 @@ abstract final class SupabaseService {
           'bpm':         [for (final s in snapshots) s['bpm']],
           'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
           'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
+          'src_nat':     [for (final s in snapshots) s['src_nat'] ?? 0.0],
+          'dart_bpm':    [for (final s in snapshots) s['dart_bpm'] ?? 0.0],
           'energy':      [for (final s in snapshots) s['energy']],
           'rms':         [for (final s in snapshots) s['rms']],
           'bands':       [for (final s in snapshots) s['bands']],
@@ -1039,6 +1048,8 @@ abstract final class SupabaseService {
             'bpm':         [for (final s in snapshots) s['bpm']],
             'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
             'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
+            'src_nat':     [for (final s in snapshots) s['src_nat'] ?? 0.0],
+            'dart_bpm':    [for (final s in snapshots) s['dart_bpm'] ?? 0.0],
             'energy':      [for (final s in snapshots) s['energy']],
             'rms':         [for (final s in snapshots) s['rms']],
             'bands':       [for (final s in snapshots) s['bands']],
@@ -1068,11 +1079,18 @@ abstract final class SupabaseService {
   ///   bass_raw — unclamped bass band (can exceed 1.0 at loud venues)
   ///
   /// This reduces 300 rows → 1 row per session, matching beta_dsp_log layout.
-  static Future<void> sendBeatEvents({
+  /// Returns true when the row actually landed (or was queued to the offline
+  /// outbox). A false means every schema fallback was rejected by the server,
+  /// so the caller must NOT record the buffer as flushed — otherwise the row
+  /// keeps whichever earlier, shorter payload last succeeded. Measured on
+  /// session 66ebfcf9 (1.4.8): 5674 beats detected, 1676 dsp snapshots stored,
+  /// but beta_beat_events held a single searching-state sample from the first
+  /// checkpoint, which the dashboard reads as "no beat data".
+  static Future<bool> sendBeatEvents({
     required String sessionId,
     required List<Map<String, dynamic>> events,
   }) async {
-    if (_notReady('sendBeatEvents') || events.isEmpty) return;
+    if (_notReady('sendBeatEvents') || events.isEmpty) return false;
     // Build payload progressively: try the fullest schema first, fall back on error.
     // Each older fallback simply drops the newest columns so old DB schemas still work.
     final base = <String, dynamic>{
@@ -1105,6 +1123,7 @@ abstract final class SupabaseService {
     try {
       await _db.from('beta_beat_events').upsert(withRaw, onConflict: 'session_id');
       AppLogger.i('Supabase', 'sendBeatEvents OK — ${events.length} beats → 1 row');
+      return true;
     } catch (e) {
       // Offline → queue the full payload and stop (the ladder below is for
       // server-reachable schema drift only).
@@ -1116,24 +1135,28 @@ abstract final class SupabaseService {
           onConflict: 'session_id',
           dedupKey: 'beta_beat_events_$sessionId',
         ));
-        return;
+        return true;
       }
       AppLogger.w('Supabase', 'sendBeatEvents (with raw) failed: $e — retrying without raw channels');
       try {
         await _db.from('beta_beat_events').upsert(withClk, onConflict: 'session_id');
         AppLogger.i('Supabase', 'sendBeatEvents OK (no raw) — ${events.length} beats');
+        return true;
       } catch (e2) {
         AppLogger.w('Supabase', 'sendBeatEvents (with clk) failed: $e2 — retrying without clk');
         try {
           await _db.from('beta_beat_events').upsert(withSection, onConflict: 'session_id');
           AppLogger.i('Supabase', 'sendBeatEvents OK (no clk) — ${events.length} beats');
+          return true;
         } catch (e3) {
           AppLogger.w('Supabase', 'sendBeatEvents (with section) failed: $e3 — retrying legacy');
           try {
             await _db.from('beta_beat_events').upsert(base, onConflict: 'session_id');
             AppLogger.i('Supabase', 'sendBeatEvents OK (legacy schema) — ${events.length} beats');
+            return true;
           } catch (e4) {
             AppLogger.w('Supabase', 'sendBeatEvents failed: $e4');
+            return false;
           }
         }
       }
