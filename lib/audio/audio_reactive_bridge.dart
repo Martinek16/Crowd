@@ -57,6 +57,21 @@ class AudioReactiveBridge {
     }
   }
 
+  /// Capture source the native layer actually initialized — Android returns
+  /// the AudioSource name ("unprocessed" / "voice_recognition" / "camcorder" /
+  /// "mic"), iOS the active input port type. Null when the plugin predates the
+  /// call or isn't running; the caller falls back to the generic 'native'.
+  Future<String?> getMicSource() async {
+    try {
+      final r = await _methodChannel
+          .invokeMethod('getMicSource')
+          .timeout(const Duration(seconds: 1));
+      return r as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Get platform information for device profiling.
   Future<PlatformInfo> getPlatformInfo() async {
     try {

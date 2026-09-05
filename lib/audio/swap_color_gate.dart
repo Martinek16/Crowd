@@ -42,3 +42,49 @@ int colorFoldStride({
   final beatMs = 60000.0 / bpm;
   return (foldMinMs / beatMs).ceil().clamp(1, maxStride);
 }
+
+/// Largest divisor of [beatsPerBar] that is `<= desired` (floor 1). Snapping
+/// the stride to a bar divisor guarantees `beatInBar % stride == 0` selects a
+/// *regular* in-bar subdivision (e.g. bar 4, desired 3 → 2 = beats 0,2; a raw
+/// stride of 3 against a 4-beat bar would land 0,3,2,1… — irregular). In 3/4
+/// no divisor ≤ 2 exists above 1, so a min-stride of 2 falls back to 1 (every
+/// beat) rather than jumping up to bar-only.
+int barDivisorAtMost(int desired, int beatsPerBar) {
+  final bpb = beatsPerBar >= 1 ? beatsPerBar : 4;
+  final d = desired < 1 ? 1 : desired;
+  var best = 1;
+  for (var s = 1; s <= bpb; s++) {
+    if (bpb % s == 0 && s <= d) best = s;
+  }
+  return best;
+}
+
+/// Bar-anchored colour-cadence decision (dark launch `se_color_anchor_downbeat`).
+///
+/// The unified chain FIREs on ~60 % of beats under evidence-first cadence, so
+/// swapping colour on every FIRE lands random 1-or-2-beat gaps (`cov_reg` 0.49
+/// measured on session 295ada5b) — the "not consistent" look. This regularises
+/// the *phase*: among the beats that already FIRE, only those on a downbeat-
+/// anchored grid swap colour, at a minimum stride of [minStride] (2 = every
+/// other beat). Evidence-first is preserved by the caller — only fired beats
+/// reach here; this just picks a regular bar-aligned subset.
+///
+/// [beatInBar] is 0..beatsPerBar-1 from BeatClock (−1 = unknown → falls back to
+/// the plain fire-count stride so an unreliable bar never drives the cadence).
+/// [firesSinceSwap] is the FIRE count since the last colour swap; it powers a
+/// liveness rescue (`>= 2×stride`) so a mis-anchored bar can never hold the
+/// palette longer than two stride windows (the 7 s watchdog stays the hard
+/// floor above this).
+bool anchoredStrideAllows({
+  required int beatInBar,
+  required int beatsPerBar,
+  required int desiredStride,
+  required int firesSinceSwap,
+  int minStride = 2,
+}) {
+  if (beatInBar < 0) return firesSinceSwap >= desiredStride; // no bar info
+  final desired = desiredStride < minStride ? minStride : desiredStride;
+  final stride = barDivisorAtMost(desired, beatsPerBar);
+  if (beatInBar % stride == 0) return true;
+  return firesSinceSwap >= stride * 2; // liveness rescue
+}

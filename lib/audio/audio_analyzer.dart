@@ -14,6 +14,7 @@ import 'clarity_estimator.dart';
 import 'degradation_index.dart';
 import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
+import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_detector.dart';
@@ -537,6 +538,10 @@ class AudioAnalyzer {
   int _lastNativeFreshMs = -1;
   double _lastNativeBpmSeen = -1.0;
 
+  /// Octave check on the native tempo, independent of its confidence
+  /// (session d3c08138 — see module header). Dark-launched: noct_enabled.
+  final NativeOctaveGuard _nativeOctaveGuard = NativeOctaveGuard();
+
   // Tempo dwell guard state — see the guard block after the source arbiter.
   // Kill switch: aa_tempo_dwell_enabled.
   bool _tempoDwellEnabled = true;   // aa_tempo_dwell_enabled
@@ -783,8 +788,20 @@ class AudioAnalyzer {
           _lastNativeFreshMs = nowMs;
         }
         _lastNativeBpmSeen = nativeBpm;
+        final dartRailed = _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
+        // Octave check runs every frame, not only on switch-eligible ones, so
+        // the evidence counters see the whole session.
+        _nativeOctaveGuard.update(
+          nativeBpm: nativeBpm,
+          dartBpm: _beatDetector.bpm,
+          dartConf: _beatDetector.bpmConfidence,
+          dartRailed: dartRailed,
+        );
+        final octaveSuspect = _nativeOctaveGuard.suspect;
         if (nowMs - _lastBpmSrcSwitchMs > 3000) {
-          if (!_useNativeBpm && _nativeConfEma > _nativeReenterThresh) {
+          if (!_useNativeBpm &&
+              !octaveSuspect &&
+              _nativeConfEma > _nativeReenterThresh) {
             _useNativeBpm = true;
             _lastBpmSrcSwitchMs = nowMs;
             _nativeReenterThresh = 0.12;
@@ -814,13 +831,14 @@ class AudioAnalyzer {
             final nativeStale = features.nativeTempoStale ??
                 (_lastNativeFreshMs < 0 ||
                     nowMs - _lastNativeFreshMs > 10000);
-            final dartRailed =
-                _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
             final limbo = nativeStale &&
                 !dartRailed &&
                 _nativeConfEma < 0.12 &&
                 dartConf > 2.5 * _nativeConfEma;
-            if (weak || limbo) {
+            // Octave escape: unlike weak/limbo this ignores confidence — a
+            // halved native tempo stays confident and live, which is exactly
+            // why the other two exits never fired in session d3c08138.
+            if (weak || limbo || octaveSuspect) {
               _useNativeBpm = false;
               _lastBpmSrcSwitchMs = nowMs;
               if (limbo) _nativeReenterThresh = 0.18;
@@ -1755,6 +1773,7 @@ class AudioAnalyzer {
 
     // Fan out to child DSP components.
     halfTempoGuard.applyRemoteConfig(cfg);
+    _nativeOctaveGuard.applyRemoteConfig(cfg);
     _tempoFloorGuard.applyRemoteConfig(cfg);
     _venueCalibrator.applyRemoteConfig(cfg);
     _beatDetector.applyRemoteConfig(cfg);
@@ -1782,6 +1801,7 @@ class AudioAnalyzer {
     _sectionDetector.reset();
     _tempoFloorGuard.reset();
     halfTempoGuard.reset();
+    _nativeOctaveGuard.reset();
     _prevBeatInBar = 0;
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;

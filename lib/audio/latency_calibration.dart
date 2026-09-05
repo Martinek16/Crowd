@@ -34,6 +34,10 @@ class LatencyCalibrationStats {
     required this.played,
     required this.halLatencyMs,
     required this.ok,
+    this.detected = 0,
+    this.reason = '',
+    this.spreadOnlyFailure = false,
+    this.debug = '',
   });
 
   /// Median loopback latency after outlier rejection (ms).
@@ -48,11 +52,29 @@ class LatencyCalibrationStats {
   /// Clicks played by the native side.
   final int played;
 
+  /// Onsets the native detector found in the recording. Far below [played]
+  /// means the speaker was not heard; far above means the room was noisy.
+  /// Healthy [detected] with [kept] at 0 points at the pairing, not the audio.
+  final int detected;
+
   /// HAL-reported input latency during calibration (ms), -1 if unavailable.
   final double halLatencyMs;
 
   /// True when the measurement is trustworthy enough to persist.
   final bool ok;
+
+  /// Which gate(s) refused the run, ready to show; empty when [ok].
+  final String reason;
+
+  /// Only the click-to-click agreement gate failed: enough clicks were
+  /// detected and the median is a plausible latency, so the run is worth
+  /// showing to a tester who can accept it by eye.
+  final bool spreadOnlyFailure;
+
+  /// Raw per-click nearest-onset deltas, for reading a failed run by eye:
+  /// agreeing numbers mean the pairing gate is wrong, scattered numbers mean
+  /// the detector is, and a short list means the mic never heard the speaker.
+  final String debug;
 
   /// Unreported input latency = what the fire lead must additionally cover.
   /// A missing HAL estimate means the live pipeline compensates by 0 as
@@ -65,9 +87,11 @@ class LatencyCalibrationStats {
   factory LatencyCalibrationStats.fromSamples(
     List<double> samples, {
     required int played,
+    int detected = 0,
     double halLatencyMs = -1.0,
     int minKept = 6,
     double maxSpreadMs = 15.0,
+    String debug = '',
   }) {
     final finite =
         samples.where((s) => s.isFinite && s > 0 && s < 500).toList()..sort();
@@ -77,8 +101,12 @@ class LatencyCalibrationStats {
         spreadMs: 0,
         kept: finite.length,
         played: played,
+        detected: detected,
         halLatencyMs: halLatencyMs,
         ok: false,
+        reason: 'only ${finite.length}/$played clicks matched, need $minKept '
+            '($detected onsets heard)',
+        debug: debug,
       );
     }
     final med = _median(finite);
@@ -91,18 +119,111 @@ class LatencyCalibrationStats {
     final keptMed = _median(keptList);
     final keptDev = keptList.map((s) => (s - keptMed).abs()).toList()..sort();
     final spread = 1.4826 * _median(keptDev);
-    final ok = keptList.length >= minKept &&
-        spread <= maxSpreadMs &&
-        keptMed >= 5.0 &&
-        keptMed <= 400.0;
+    final tooFew = keptList.length < minKept;
+    final tooWide = spread > maxSpreadMs;
+    final implausible = keptMed < 5.0 || keptMed > 400.0;
+    final fails = <String>[
+      if (tooFew)
+        'only ${keptList.length}/$played clicks kept (need $minKept)',
+      if (tooWide)
+        'clicks disagree by ±${spread.toStringAsFixed(1)} ms '
+            '(max ${maxSpreadMs.toStringAsFixed(0)})',
+      if (implausible)
+        'median ${keptMed.toStringAsFixed(1)} ms is not a plausible latency',
+    ];
     return LatencyCalibrationStats(
       medianMs: keptMed,
       spreadMs: spread,
       kept: keptList.length,
       played: played,
+      detected: detected,
       halLatencyMs: halLatencyMs,
-      ok: ok,
+      ok: fails.isEmpty,
+      reason: fails.join('; '),
+      spreadOnlyFailure: tooWide && !tooFew && !implausible,
+      debug: debug,
     );
+  }
+
+  /// Pairs played clicks with detected onsets (both in one timebase, ms) and
+  /// returns one latency per click.
+  ///
+  /// A greedy left-to-right walk cannot do this: the first missed click makes
+  /// every later detection pair with the wrong click, and the resulting
+  /// samples still look like plausible latencies. Measured on a SM-G780G, that
+  /// produced 254 ms ± 81 ms — a median inflated by mispairs, not a device
+  /// property.
+  ///
+  /// Instead every (click, onset) delta votes into a [binMs] histogram; the
+  /// heaviest bin plus its neighbours is the true lag, because only the real
+  /// pairing repeats across clicks. Each click then keeps the single onset
+  /// within [tolMs] of that consensus, so a missed click drops out and a stray
+  /// noise burst is simply never voted for.
+  static List<double> matchLatencies(
+    List<double> clickMs,
+    List<double> onsetMs, {
+    double minMs = 3.0,
+    // Just below the 380 ms minimum click spacing: a longer lag is
+    // indistinguishable from the NEXT click arriving early, and voting for both
+    // aliases lets the wrong one win.
+    double maxMs = 370.0,
+    double binMs = 5.0,
+    double tolMs = 20.0,
+  }) {
+    final votes = <int, int>{};
+    for (final c in clickMs) {
+      for (final o in onsetMs) {
+        final d = o - c;
+        if (d < minMs || d > maxMs) continue;
+        final b = (d / binMs).floor();
+        votes[b] = (votes[b] ?? 0) + 1;
+      }
+    }
+    if (votes.isEmpty) return const <double>[];
+    var bestBin = 0;
+    var bestScore = -1;
+    votes.forEach((b, n) {
+      // Score with the neighbours so a peak straddling a bin edge is not split.
+      final score = n + (votes[b - 1] ?? 0) + (votes[b + 1] ?? 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestBin = b;
+      }
+    });
+    final centre = (bestBin + 0.5) * binMs;
+
+    final out = <double>[];
+    for (final c in clickMs) {
+      double? best;
+      for (final o in onsetMs) {
+        final d = o - c;
+        if (d < minMs || d > maxMs || (d - centre).abs() > tolMs) continue;
+        if (best == null || (d - centre).abs() < (best - centre).abs()) {
+          best = d;
+        }
+      }
+      if (best != null) out.add(best);
+    }
+    return out;
+  }
+
+  /// Every click's delta to its NEAREST onset, unfiltered — the one view that
+  /// separates the three ways this can fail. Agreeing numbers mean the pairing
+  /// rejected a good run; scattered numbers mean the onset detector is at
+  /// fault; a short list means the mic never heard the speaker.
+  static String rawDeltas(List<double> clickMs, List<double> onsetMs) {
+    if (clickMs.isEmpty || onsetMs.isEmpty) {
+      return 'c=${clickMs.length} o=${onsetMs.length}';
+    }
+    final deltas = <int>[];
+    for (final c in clickMs) {
+      var best = onsetMs.first - c;
+      for (final o in onsetMs) {
+        if ((o - c).abs() < best.abs()) best = o - c;
+      }
+      deltas.add(best.round());
+    }
+    return 'o=${onsetMs.length} d=${deltas.join(",")}';
   }
 
   static double _median(List<double> sorted) {
@@ -175,14 +296,18 @@ class LatencyCalibrator {
         message: (res?['error'] as String?) ?? 'unknown',
       );
     }
-    final raw = res['samplesMs'];
-    final samples = raw is List
-        ? raw.whereType<num>().map((n) => n.toDouble()).toList()
-        : const <double>[];
+    final clicks = _msList(res['clickDacMs']);
+    final onsets = _msList(res['onsetMs']);
     return LatencyCalibrationStats.fromSamples(
-      samples,
+      LatencyCalibrationStats.matchLatencies(clicks, onsets),
       played: (res['played'] as num?)?.toInt() ?? 0,
+      detected: (res['detected'] as num?)?.toInt() ?? 0,
       halLatencyMs: (res['halLatencyMs'] as num?)?.toDouble() ?? -1.0,
+      debug: LatencyCalibrationStats.rawDeltas(clicks, onsets),
     );
   }
+
+  static List<double> _msList(Object? raw) => raw is List
+      ? raw.whereType<num>().map((n) => n.toDouble()).toList()
+      : const <double>[];
 }

@@ -61,6 +61,12 @@ class AudioReactiveController {
   double get lastAdaptiveOsfThresh => _lastAdaptiveOsfThresh;
   double _lastAdaptiveOsfThresh = 0.0;
 
+  /// Cumulative native octave demotions (2×-lock halvings) this capture, logged
+  /// per beat_sample window as `oct`. Tells a deliberate demotion apart from a
+  /// resonator locking onto the sub-harmonic — see [TelemetryData.dspOctaveHalves].
+  int get lastOctaveHalves => _lastOctaveHalves;
+  int _lastOctaveHalves = 0;
+
   /// Push a native DSP config update without restarting capture.
   /// Called by [VisualizerScreen] after the `dsp_version_config` fetch
   /// completes, so values learned by the fleet reach the plugin immediately.
@@ -72,6 +78,10 @@ class AudioReactiveController {
       // Plugin may not be running (simulated fallback) — safe to ignore.
     }
   }
+
+  /// Which capture source the native layer initialized (see
+  /// [AudioReactiveBridge.getMicSource]); null on fallback / old plugins.
+  Future<String?> micSourceLabel() => _bridge.getMicSource();
 
   /// Error message if state is error.
   String? get errorMessage => _errorMessage;
@@ -197,6 +207,7 @@ class AudioReactiveController {
       // noise floor and sensitivity from the previous venue.
       _analyzer.reset();
       _lastAdaptiveOsfThresh = 0.0;
+      _lastOctaveHalves = 0;
     } catch (e) {
       _state = AudioReadinessState.error;
       _errorMessage = e.toString();
@@ -217,6 +228,7 @@ class AudioReactiveController {
         if (telemetry.dspAdaptiveOsfThresh > 0) {
           _lastAdaptiveOsfThresh = telemetry.dspAdaptiveOsfThresh;
         }
+        _lastOctaveHalves = telemetry.dspOctaveHalves;
         _performanceManager.onTelemetry(telemetry);
         break;
     }
