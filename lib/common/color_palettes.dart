@@ -10,10 +10,17 @@ class StyleColorPalette {
 class ColorPalettes {
   ColorPalettes._();
 
-  // Colours sit a touch brighter than fully muted so each swatch reads clearly
-  // in the palette grid against the app's #F7F4EE surface, while the two hues
-  // in every pair stay well separated (e.g. a distinct orange vs. a distinct
-  // yellow) — still calm enough not to look like raw neon.
+  // PREVIEW ONLY — these are NOT the colours the light show renders. The show
+  // reads `paletteColors` in lib/common/models.dart, which is deliberately far
+  // more saturated (every entry sits at 100 % of the chroma sRGB allows at its
+  // lightness). This table is the calmer swatch set: colours sit a touch
+  // brighter than fully muted so each swatch reads clearly in the palette grid
+  // against the app's #F7F4EE surface, while the two hues in every pair stay
+  // well separated (e.g. a distinct orange vs. a distinct yellow) — still calm
+  // enough not to look like raw neon. Keep the HUES in step with
+  // `paletteColors` so a swatch still identifies its palette; the saturation
+  // difference is intentional and must not be "fixed" by copying either table
+  // onto the other.
   static const List<StyleColorPalette> all = [
     StyleColorPalette(name: 'Mono', colors: [
       Color(0xFF262626),

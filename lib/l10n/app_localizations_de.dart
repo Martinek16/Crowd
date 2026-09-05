@@ -1146,6 +1146,54 @@ class AppLocalizationsDe extends AppLocalizations {
   String get audioLearningCancel => 'Abbrechen';
 
   @override
+  String get latencyCalTitle => 'Lautsprecher-Timing';
+
+  @override
+  String get latencyCalBody =>
+      'Jedes Handy braucht einen Moment, um den eigenen Lautsprecher zu hören. Crowd kann 12 kurze Testtöne abspielen und diese Verzögerung messen, damit das Licht genau auf dem Beat sitzt. Einmal in einem ruhigen Raum bei hoher Medienlautstärke ausführen.';
+
+  @override
+  String get latencyCalCta => 'Timing messen';
+
+  @override
+  String latencyCalStored(int ms) {
+    return 'Aktuelle Korrektur: $ms ms';
+  }
+
+  @override
+  String get latencyCalRunning =>
+      'Höre zu … bitte ein paar Sekunden leise sein.';
+
+  @override
+  String latencyCalResult(int ms) {
+    return 'Gemessene Verzögerung: $ms ms';
+  }
+
+  @override
+  String get latencyCalGood =>
+      'Gute Messung. Speichern, damit das Timing sitzt.';
+
+  @override
+  String get latencyCalNoisy =>
+      'Die Töne kamen ungleichmäßig zurück, die Messung ist daher unsicherer. In einem ruhigeren Raum wird sie besser – du kannst sie aber trotzdem speichern.';
+
+  @override
+  String get latencyCalFailed =>
+      'Die Testtöne waren nicht zu hören. Medienlautstärke erhöhen, Handy auf den Tisch legen und erneut versuchen.';
+
+  @override
+  String get latencyCalSave => 'Speichern';
+
+  @override
+  String get latencyCalSaveAnyway => 'Trotzdem speichern';
+
+  @override
+  String get latencyCalClose => 'Schließen';
+
+  @override
+  String get latencyCalClear => 'Messung löschen';
+
+  @override
   String get privacyBetaHeader => 'Beta';
 
   @override

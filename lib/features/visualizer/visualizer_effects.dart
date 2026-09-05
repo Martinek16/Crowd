@@ -11,10 +11,13 @@ import '../../audio/audio_analyzer.dart';
 import '../../audio/adaptive_fire_lead.dart';
 import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
+import '../../audio/color_metronome.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
 import '../../audio/swap_color_gate.dart';
+import '../../audio/onset_density_cadence.dart';
+import '../../audio/onset_peak_goff.dart';
 import '../../audio/noise_floor_gate.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../audio/beat_drift_monitor.dart';
@@ -369,8 +372,23 @@ class SwapEffect extends VisualizerEffect {
   // Beat intervals of zero onset activity after which loudness alone stops
   // counting as a live beat (held-note guard). 0 = off. se_sustained_grace.
   double _sustainedGraceBeats = 0;
+  // Beat-relative tolerance for the chain's drought-refresh onset test.
+  // 0 = legacy (reuse the emission window). se_onset_refresh_frac.
+  double _onsetRefreshFrac = 0;
   // Let a deliberate chain hold suppress the watchdog rescue. se_wd_respect_hold.
   bool _wdRespectHold = false;
+  // Feed the chain a REAL spectral onset (gated-onset rising edge) instead of
+  // `a.isBeat`. se_live_onset_real. `a.isBeat` is a native-PLL / flywheel tick
+  // gated on tempo confidence or clarity — both stay high through a held note,
+  // so the tick keeps arriving on the grid, keeps refreshing the guard's onset
+  // clock, and the held-note guard above can never arm. Same class of leak as
+  // gridTrust (2026-07-07) and clarity (2026-07-29), one layer further out.
+  bool _liveOnsetReal = false;
+  // Count only onsets near the grid beat as beat evidence. se_ongrid_evidence.
+  // Off-grid notes carry no information about the beat, yet on the legacy path
+  // each one refreshes the evidence clock, so the drought never engages and the
+  // colour keeps moving through beat-less passages.
+  bool _onGridEvidence = false;
   // Time hysteresis on that chain↔textural boundary (dark-launched,
   // rgm_hyst_enabled) — conf hovering at kChainResetBpmConf must not flap
   // the regime every few frames. See lib/audio/regime_hysteresis.dart.
@@ -405,12 +423,21 @@ class SwapEffect extends VisualizerEffect {
   // blind to this error — late timestamps shift grid and onsets together — so
   // it must enter as a constant lead term on top of the adaptive lead.
   // 0 until the user runs the calibration; se_lat_cal_enabled=0 kills it.
-  double _calLatencyLeadMs = 0;
+  double _calLatencyLeadRawMs = 0;
   bool _latCalEnabled = true;
+  // Ceiling on the measured correction (se_lat_cal_max_ms). 150 ms covers a
+  // normal phone; a HAL that reports no input latency at all can measure far
+  // more, and capping that silently leaves the show late by the remainder.
+  double _latCalMaxMs = 150.0;
 
   set calibrationLatencyLeadMs(double v) {
-    _calLatencyLeadMs = v.isFinite ? v.clamp(-30.0, 150.0) : 0.0;
+    _calLatencyLeadRawMs = v.isFinite ? v : 0.0;
   }
+
+  // Clamped where it is used, not where it is set, so the ceiling and the
+  // measurement may arrive in either order.
+  double get _calLatencyLeadMs =>
+      _calLatencyLeadRawMs.clamp(-30.0, _latCalMaxMs);
 
   // ── Group-mode shared fire lead (gs_shared_lead_enabled, dark-launched) ───
   // In a group every phone runs its own closed loop and converges on its own
@@ -434,6 +461,12 @@ class SwapEffect extends VisualizerEffect {
   /// True while the host lead is actually driving this effect — the local
   /// AdaptiveFireLead is frozen in this state.
   bool get sharedLeadActive => _sharedLeadEnabled && _hostFireLeadMs != null;
+
+  /// Smoothed decision->commit delay (ms) measured by the commit-lag leg, 0
+  /// before the first sample. Telemetry only: without it the field cannot tell
+  /// an afl_lag arm that never engaged from one whose correction hit its
+  /// ceiling — both look identical in swap_quality.
+  double get commitLagMs => _adaptiveLead.emaLagMs ?? 0.0;
 
   /// The lead this effect feeds the chain right now (ms). The host publishes
   /// this value to the group; it always reports the LOCAL loop's lead so a
@@ -474,6 +507,35 @@ class SwapEffect extends VisualizerEffect {
   // adaptive OSF); this stays as a remote emergency lever only
   // (se_color_fold_min_ms, e.g. 320 folds only >187 BPM grids).
   double _colorFoldMinMs = 0;
+  // Suspend the fold while the grid is not locked (se_fold_locked_only, dark
+  // launch OFF). The fold divides by the DETECTED tempo, and before lock that
+  // estimate is routinely the double octave — session d02e5897 opened at
+  // 169.9 BPM avg, which folds to stride 2 and turns most of the first 30 s
+  // into brightness-only pulses (10 pulses vs 7 swaps in the first window).
+  // Folding on a tempo we do not yet trust is folding on noise; the searching
+  // gap floor and the min-gap fraction still bound the rate.
+  bool _foldLockedOnly = false;
+  // Bar-anchored colour cadence (2026-08-03, dark launch se_color_anchor_downbeat,
+  // DEFAULT OFF). When on AND the grid is locked, the colour swaps on a
+  // downbeat-anchored grid at a minimum stride of 2 (every other beat) instead
+  // of on every FIRE. Fixes the random 1-or-2-beat gaps the evidence-first FIRE
+  // pattern produces (cov_reg 0.49, session 295ada5b): the colour rides a
+  // regular in-bar subdivision, not whichever beats happened to have onset
+  // evidence. Evidence-first is preserved — only fired beats swap, we pick a
+  // regular subset; the liveness rescue + 7 s watchdog keep NEVER-FREEZE. When
+  // unlocked or bar position is unknown it reverts to the plain fire-count
+  // stride, so an unreliable bar never drives the cadence.
+  bool _colorAnchorDownbeat = false;
+  static const int _colorAnchorMinStride = 2;
+  // The min-stride-2 floor above was measured to hold the colour rate at
+  // 0.45-0.54 swaps/beat in every 1.4.4-1.4.7 session, i.e. the colour changes
+  // on every OTHER tempo beat at every tempo. Owner call 2026-08-14: at normal
+  // tempi that reads as skipping; the floor should only bite when a beat is
+  // genuinely too short to watch. 0.0 = legacy (floor always 2); a non-zero
+  // value drops the floor to 1 whenever a beat is at least this long. 320 ms
+  // = 187.5 BPM, which leaves ~95 % of measured windows on every-beat colour
+  // while still folding a 192-BPM octave lock.
+  double _colorAnchorFoldMs = 0.0;
   // Adaptive replacement for the fixed rms<0.005 silence gate: tracks the
   // running noise floor and opens on dynamics above it, so a phone ~1m from
   // the speaker (rms 0.003–0.008) keeps feeding the chain while true silence
@@ -490,6 +552,29 @@ class SwapEffect extends VisualizerEffect {
   // instead of mixing the fill toward white, so the palette keeps its chroma.
   // See ColorSafety.brightenPreservingSaturation for the measured motivation.
   bool _pulseSaturate = false;
+  // Warm-up softening of the brightness pulse (se_pulse_warmup_floor).
+  // Field report 2026-08-14: "at the start it changes brightness too hard, it
+  // looks like different shades are flickering." Before the grid is trusted the
+  // chain fires at irregular intervals, so each pulse is an isolated brightness
+  // STEP (the VSM has no attack — it jumps to peak in one frame) instead of part
+  // of a rhythm, and at gain 0.30 the white mix also visibly desaturates the
+  // fill, which is what reads as a shade change. Scaling only the pulse
+  // AMPLITUDE with grid confidence keeps every fire visible — the colour swap,
+  // the cadence and the watchdog are untouched, so NEVER-FREEZE is unaffected —
+  // while the step stays small until the tempo is actually established. This is
+  // deliberately not a hold or a settle window: those were tried and retired
+  // 2026-07-31 because they had no correct release signal. A continuous ramp on
+  // confidence needs none. 1.0 = inert (legacy behaviour).
+  double _pulseWarmupFloor = 1.0;
+
+  /// Pulse gain at a given grid [confidence]: [_pulseGain] scaled down while the
+  /// grid is still unconfident, ramping linearly back to full at
+  /// [_warmupConfThresh]. Pure — the paint loop passes the live confidence.
+  double pulseGainAt(double confidence) {
+    if (_pulseWarmupFloor >= 1.0) return _pulseGain;
+    final t = (confidence / _warmupConfThresh).clamp(0.0, 1.0);
+    return _pulseGain * (_pulseWarmupFloor + (1.0 - _pulseWarmupFloor) * t);
+  }
 
   // ── Mid-beat phase guard (2026-07-18) ────────────────────────────────────
   // Telemetry (21 dni, sphase histogram): ~24 % of unified-chain colour swaps
@@ -530,6 +615,21 @@ class SwapEffect extends VisualizerEffect {
   // tag appears, 'ucm' share of colour swaps ↓, freeze%/wd unchanged.
   bool _ucmPulseOnly = false;
   int _ucmMaxHoldFires = 6;
+  // Beat intervals without live evidence after which the chain tags an on-grid
+  // FIRE as forced. 0 = legacy tier test, which gridTrust keeps permanently
+  // false — see the doc on UnifiedBeatChain.step. se_forced_grace_beats.
+  double _forcedGraceBeats = 0;
+
+  // ── Metronomic colour cadence 2026-08-16 (cm_*, dark launch) ──────────────
+  // While [ColorMetronome.active] it is the sole colour-rate authority for the
+  // chain path: one swap every N grid beats, counted on the chain's `due` tick
+  // so a drought in the onset detector can no longer withhold the colour. The
+  // stride/gap/demotion gauntlet below is bypassed wholesale — leaving any of
+  // it in place would reintroduce the bursts and the holes it exists to fix.
+  final ColorMetronome _metronome = ColorMetronome();
+  // A drop rarely lands on the tick frame, so it is latched until the next one
+  // and spent there — an out-of-pattern swap still on the grid.
+  bool _cmDropPending = false;
 
   /// Optional hook fired on a brightness-only beat pulse (chain FIRE that did
   /// NOT swap the colour because of the stride). Telemetry only.
@@ -543,6 +643,15 @@ class SwapEffect extends VisualizerEffect {
 
   /// Previous frame's gated onset — rising-edge detector for [onGridOffset].
   double _prevGatedOnset = 0.0;
+
+  /// Colour stride from measured note density (se_density_cadence, dark launch
+  /// OFF ⇒ stride 1). Dense material (a piano running sixteenths) widens the
+  /// cadence to the bar subdivision that fits; a backbeat leaves it at 1.
+  final OnsetDensityCadence _densityCadence = OnsetDensityCadence();
+
+  /// Threshold-free `goff` sampling (opg_enabled, dark launch OFF ⇒ the legacy
+  /// rising edge still feeds the lead loop).
+  final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
 
   // ── Beatless energy pulses (2026-07-06) ──────────────────────────────────
   // In the textural (beatless) regime only the sparse novelty boundaries move
@@ -1026,7 +1135,28 @@ class SwapEffect extends VisualizerEffect {
     while (n > 1 && beat * (n ~/ 2) >= lowerAbove) {
       n ~/= 2;
     }
+    // Downbeat-anchor parity (se_color_anchor_downbeat): the solo colour path
+    // swaps at min every-other-beat when anchored, so the shared grid must
+    // carry the same floor or a group show flips 2x faster than the same phone
+    // solo — the exact cadence inconsistency the anchor exists to fix. Floor
+    // applied AFTER the band loops so hysteresis can't undercut it; flag off =
+    // byte-identical. A stride change bumps the grid epoch upstream, so every
+    // follower re-anchors together.
+    final floor = anchorMinStrideFor(bpm);
+    if (_colorAnchorDownbeat && n < floor) {
+      n = floor;
+    }
     return n;
+  }
+
+  /// Downbeat-anchor stride floor at [bpm]. Stays [_colorAnchorMinStride] while
+  /// a beat is shorter than [_colorAnchorFoldMs] (too fast to watch a colour on
+  /// every beat), drops to 1 otherwise. Returns the legacy floor unchanged when
+  /// the fold is off (0) or the tempo is unknown.
+  @visibleForTesting
+  int anchorMinStrideFor(double bpm) {
+    if (_colorAnchorFoldMs <= 0 || bpm <= 0) return _colorAnchorMinStride;
+    return (60000.0 / bpm) < _colorAnchorFoldMs ? _colorAnchorMinStride : 1;
   }
 
   /// True when the beat at bar position [beatInBar] is a "swap beat" under the
@@ -1186,6 +1316,11 @@ class SwapEffect extends VisualizerEffect {
     if (ucmMaxHold != null) {
       _ucmMaxHoldFires = ucmMaxHold.clamp(2.0, 16.0).round();
     }
+    // Live-evidence basis for the forced tag 2026-08-15 (dark launch, 0 = inert).
+    final forcedGrace = (cfg['se_forced_grace_beats'] as num?)?.toDouble();
+    if (forcedGrace != null) _forcedGraceBeats = forcedGrace.clamp(0.0, 4.0);
+    // Metronomic colour cadence 2026-08-16. Enable: cm_enabled=1.0.
+    _metronome.applyRemoteConfig(cfg);
     // Textural novelty 2026-06-29 — beat-less segment-length swap path. Default
     // OFF; remote flag (or A/B build) turns it on. tx_* tune the detector and
     // rebuild it so a remote config change takes effect without a restart.
@@ -1258,6 +1393,12 @@ class SwapEffect extends VisualizerEffect {
     // toward white (chroma-preserving). Same gain, different delivery.
     final pulseSaturate = (cfg['se_pulse_saturate'] as num?)?.toDouble();
     if (pulseSaturate != null) _pulseSaturate = pulseSaturate >= 0.5;
+    // se_pulse_warmup_floor<1 softens the brightness pulse while the grid is
+    // unconfident; 1.0 (default) is inert.
+    final pulseWarmupFloor = (cfg['se_pulse_warmup_floor'] as num?)?.toDouble();
+    if (pulseWarmupFloor != null) {
+      _pulseWarmupFloor = pulseWarmupFloor.clamp(0.2, 1.0);
+    }
     // Deploy-polish 2026-07-03 — tempo-relative colour min-gap (half-beat
     // rejection) + adaptive rms gate. Same dark-launch pattern as above.
     final colorMinGap = (cfg['se_color_min_gap_enabled'] as num?)?.toDouble();
@@ -1274,6 +1415,8 @@ class SwapEffect extends VisualizerEffect {
     // itself is per-device (SharedPreferences), only the gate is remote.
     final latCal = (cfg['se_lat_cal_enabled'] as num?)?.toDouble();
     if (latCal != null) _latCalEnabled = latCal >= 0.5;
+    final latCalMax = (cfg['se_lat_cal_max_ms'] as num?)?.toDouble();
+    if (latCalMax != null) _latCalMaxMs = latCalMax.clamp(0.0, 400.0);
     // Group-mode shared fire lead 2026-07-27 (dark-launched, default OFF).
     final sharedLead = (cfg['gs_shared_lead_enabled'] as num?)?.toDouble();
     if (sharedLead != null) _sharedLeadEnabled = sharedLead >= 0.5;
@@ -1288,14 +1431,46 @@ class SwapEffect extends VisualizerEffect {
     // Held-note guard 2026-07-29.
     final sustGrace = (cfg['se_sustained_grace'] as num?)?.toDouble();
     if (sustGrace != null) _sustainedGraceBeats = sustGrace.clamp(0.0, 32.0);
+    final onsetRefresh = (cfg['se_onset_refresh_frac'] as num?)?.toDouble();
+    if (onsetRefresh != null) {
+      _onsetRefreshFrac = onsetRefresh.clamp(0.0, 0.5);
+    }
     final wdHold = (cfg['se_wd_respect_hold'] as num?)?.toDouble();
     if (wdHold != null) _wdRespectHold = wdHold >= 0.5;
-    final leadTarget = (cfg['se_lead_target_early_ms'] as num?)?.toDouble();
+    final liveOnsetReal = (cfg['se_live_onset_real'] as num?)?.toDouble();
+    if (liveOnsetReal != null) _liveOnsetReal = liveOnsetReal >= 0.5;
+    final onGridEvidence = (cfg['se_ongrid_evidence'] as num?)?.toDouble();
+    if (onGridEvidence != null) _onGridEvidence = onGridEvidence >= 0.5;
+    final leadTarget =(cfg['se_lead_target_early_ms'] as num?)?.toDouble();
     if (leadTarget != null) {
       _adaptiveLead.targetTotalEarlyMs = leadTarget.clamp(40.0, 140.0);
     }
+    // Commit-lag leg of the lead loop 2026-08-13 (dark launch, default OFF).
+    final aflLag = (cfg['afl_lag_enabled'] as num?)?.toDouble();
+    if (aflLag != null) _adaptiveLead.lagEnabled = aflLag >= 0.5;
+    final aflLagMax = (cfg['afl_lag_max_ms'] as num?)?.toDouble();
+    if (aflLagMax != null) _adaptiveLead.maxLagMs = aflLagMax.clamp(0.0, 120.0);
+    // Beat-relative goff acceptance window 2026-08-14 (dark launch, 0 = inert).
+    final aflWin = (cfg['afl_window_frac'] as num?)?.toDouble();
+    if (aflWin != null) _adaptiveLead.sampleWindowFrac = aflWin.clamp(0.0, 0.5);
+    // Long-run lead smoothing 2026-08-14 (dark launch, 0 = inert).
+    final aflSlow = (cfg['afl_slow_alpha'] as num?)?.toDouble();
+    if (aflSlow != null) _adaptiveLead.slowAlpha = aflSlow.clamp(0.0, 0.04);
     final colorFold = (cfg['se_color_fold_min_ms'] as num?)?.toDouble();
     if (colorFold != null) _colorFoldMinMs = colorFold.clamp(0.0, 800.0);
+    // Fold only once the grid is locked 2026-08-14 (dark launch, default OFF).
+    final foldLocked = (cfg['se_fold_locked_only'] as num?)?.toDouble();
+    if (foldLocked != null) _foldLockedOnly = foldLocked >= 0.5;
+    // Bar-anchored colour cadence 2026-08-03 (dark launch, default OFF).
+    final anchorDb = (cfg['se_color_anchor_downbeat'] as num?)?.toDouble();
+    if (anchorDb != null) _colorAnchorDownbeat = anchorDb >= 0.5;
+    // Tempo-dependent anchor floor 2026-08-14 (dark launch, default 0 = inert).
+    // Density-driven colour stride 2026-08-15 (dark launch, default OFF).
+    _densityCadence.applyRemoteConfig(cfg);
+    // Threshold-free goff sampling 2026-08-15 (dark launch, default OFF).
+    _peakGoff.applyRemoteConfig(cfg);
+    final anchorFold = (cfg['se_color_anchor_fold_ms'] as num?)?.toDouble();
+    if (anchorFold != null) _colorAnchorFoldMs = anchorFold.clamp(0.0, 600.0);
     final energyPulse = (cfg['se_energy_pulse_enabled'] as num?)?.toDouble();
     if (energyPulse != null) _energyPulseEnabled = energyPulse >= 0.5;
     final energyPulseGap =
@@ -1455,7 +1630,8 @@ class SwapEffect extends VisualizerEffect {
   /// source differs. Path tag 'uc' distinguishes these in session logs; 'ucm'
   /// marks a swap forced by the chain's anti-freeze max-hold (coasted too long
   /// on weak evidence) so the A/B can see how often the freeze escape engages.
-  void _commitUnifiedSwap(int nowMs, AnalyzedAudio a, {bool forced = false}) {
+  void _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
+      {bool forced = false, String? path}) {
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
     _showingA = !_showingA;
@@ -1470,8 +1646,27 @@ class SwapEffect extends VisualizerEffect {
     // empty (every swap returns here before the P0/legacy latency sites).
     BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
     _recordSpacing(nowMs);
-    _logPath(forced ? 'ucm' : 'uc');
+    _logPath(path ?? (forced ? 'ucm' : 'uc'));
     _logPhase(a);
+    _sampleCommitLag(a);
+  }
+
+  /// Feed the closed loop the distance between where this swap was SCHEDULED
+  /// to land (one fire lead before the grid beat) and where it actually
+  /// committed. Only the unified chain is sampled — watchdog / textural /
+  /// silence-wake commits are not lead-scheduled, so their offset is not lag.
+  void _sampleCommitLag(AnalyzedAudio a) {
+    if (!_leadAutoEnabled ||
+        a.beatClockState != BeatConfidence.locked ||
+        a.bpm <= 0) {
+      return;
+    }
+    final beatMs = 60000.0 / a.bpm;
+    var p = a.beatPhase % 1.0;
+    if (p < 0) p += 1.0;
+    // Fold to (−0.5, 0.5]: negative = committed before the grid beat.
+    final offMs = (p <= 0.5 ? p : p - 1.0) * beatMs;
+    _adaptiveLead.addLagSample(offMs + effectiveFireLeadMs);
   }
 
   /// Brightness-only beat pulse: a chain FIRE whose colour swap is withheld by
@@ -1600,23 +1795,48 @@ class SwapEffect extends VisualizerEffect {
     // the number that answers "beats feel late" objectively.
     // The same samples also feed the closed-loop lead adapter, so the goff
     // measurement must run even when no telemetry hook is attached.
-    if (a.gatedOnset >= 0.5 &&
-        _prevGatedOnset < 0.5 &&
-        a.beatClockState != BeatConfidence.searching &&
-        a.bpm > 0 &&
-        a.msToNextBeat > 0) {
-      final beatMs = 60000.0 / a.bpm;
-      final toNext = a.msToNextBeat;
-      final offset = toNext <= beatMs / 2 ? toNext : -(beatMs - toNext);
-      // Freeze the local lead loop while the host drives it — otherwise the
-      // EMA keeps chasing a target the chain is not using, and the moment the
-      // group ends the visual would jump to a lead learned under someone
-      // else's timing. GridPhaseBias still gets every sample: the grid is
-      // local physics, only the LEAD is delegated.
-      if (!sharedLeadActive) _adaptiveLead.addSample(offset);
-      onGridOffset?.call(offset);
-    }
+    final bool onsetEdge = a.gatedOnset >= 0.5 && _prevGatedOnset < 0.5;
     _prevGatedOnset = a.gatedOnset;
+    final bool gridTrusted =
+        a.beatClockState != BeatConfidence.searching && a.bpm > 0;
+    // Note density feeds the colour stride. Only measured on a tempo we trust —
+    // a searching grid has no beat length to normalise against.
+    if (gridTrusted) {
+      if (onsetEdge) _densityCadence.onOnset();
+      _densityCadence.update(
+        nowMs: nowMs.toDouble(),
+        beatMs: 60000.0 / a.bpm,
+      );
+    } else {
+      _densityCadence.reset();
+    }
+    if (gridTrusted) {
+      final beatMs = 60000.0 / a.bpm;
+      // Where in the attack the offset is sampled decides whether the lead loop
+      // sees the music or the detector threshold — see OnsetPeakGoff. Exactly
+      // one of the two paths yields a sample per onset event.
+      final peakToNext = _peakGoff.onFrame(
+        onset: a.gatedOnset,
+        msToNextBeat: a.msToNextBeat,
+        nowMs: nowMs.toDouble(),
+        beatMs: beatMs,
+      );
+      final double? toNext = _peakGoff.enabled
+          ? peakToNext
+          : (onsetEdge && a.msToNextBeat > 0 ? a.msToNextBeat : null);
+      if (toNext != null) {
+        final offset = toNext <= beatMs / 2 ? toNext : -(beatMs - toNext);
+        // Freeze the local lead loop while the host drives it — otherwise the
+        // EMA keeps chasing a target the chain is not using, and the moment the
+        // group ends the visual would jump to a lead learned under someone
+        // else's timing. GridPhaseBias still gets every sample: the grid is
+        // local physics, only the LEAD is delegated.
+        if (!sharedLeadActive) _adaptiveLead.addSample(offset, beatMs: beatMs);
+        onGridOffset?.call(offset);
+      }
+    } else {
+      _peakGoff.reset();
+    }
 
     // v1.1.0 Phase 2 predict-correct gate.  Ingests BPM + onset edges and
     // decides — using TempoLock + BeatPhasePredictor — when a "clean" tick
@@ -1684,6 +1904,10 @@ class SwapEffect extends VisualizerEffect {
       if (gapOk) {
         _commitUnifiedSwap(nowMs, a);
         _unifiedChain.notePriorFire(nowMs.toDouble());
+        // The colour just moved outside the cadence — restart the bar phase
+        // here so the metronome continues from this swap instead of firing
+        // again on its own next beat.
+        _metronome.notePhaseAnchor();
       }
       _wasSilent = false;
       _texturalNovelty.reset();
@@ -1808,12 +2032,61 @@ class SwapEffect extends VisualizerEffect {
             : effectiveFireLeadMs,
         weakGraceBeats: _weakGraceBeats,
         sustainedGraceBeats: _sustainedGraceBeats,
-        liveOnset: a.isBeat,
+        onsetRefreshFrac: _onsetRefreshFrac,
+        forcedGraceBeats: _forcedGraceBeats,
+        liveOnset: _liveOnsetReal ? onsetEdge : a.isBeat,
         anchorForcedToGrid: _ucmGridAnchor,
+        onGridEvidence: _onGridEvidence,
         fireClarity:
             kChainFireClarity * (1.0 - _dgiFireRelief * a.degradationIndex),
       );
       _wasSilent = _evidence.isSilent;
+
+      // Metronomic cadence: count the grid tick whether or not the chain shows
+      // it, then let the metronome — not the evidence — decide the colour.
+      _cmDropPending = _cmDropPending || a.isDropEdge;
+      var cmSwap = false;
+      if (r.due) {
+        cmSwap = _metronome.onTick(
+          nowMs: nowMs.toDouble(),
+          bpm: a.bpm,
+          locked: a.beatClockState == BeatConfidence.locked,
+          bpmConf: a.bpmConfidence,
+          isDownbeat: a.isDownbeat,
+          breakdown: a.musicalSection == MusicalSection.breakSection,
+          dropEdge: _cmDropPending,
+        );
+        if (_metronome.active) _cmDropPending = false;
+      }
+      if (_metronome.active) {
+        if (cmSwap) {
+          // The metronome owns the RATE, not the instant: its tick is the
+          // chain's lead-shifted `due`, which can land far from the grid edge
+          // when the grid re-phases. Sessions 3dfdf2f2 / 7df10429 (1.4.9)
+          // committed 97 % of colours on this path and never reached the
+          // mid-beat guard below, so blocks.pg was 0 while 27 % of swaps sat
+          // in the middle half of the beat and 44 % landed >60 ms late.
+          if (phaseGuardDefers(
+            enabled: _phaseGuardEnabled,
+            locked: a.beatClockState == BeatConfidence.locked,
+            isBeat: a.isBeat,
+            phase: _beatAlignmentPhase(a),
+            prox: _phaseGuardProx,
+          )) {
+            _pgPending = true;
+            _pgPendingSinceMs = nowMs;
+            _pgPendingForced = r.forced;
+            _logBlock('pg');
+            _commitUnifiedPulse(nowMs, a);
+          } else {
+            _commitUnifiedSwap(nowMs, a, path: 'cm');
+          }
+        } else if (r.decision == BeatChainDecision.fire) {
+          _commitUnifiedPulse(nowMs, a);
+        }
+        return;
+      }
+
       if (r.decision == BeatChainDecision.fire) {
         // Pulse/colour hierarchy: every FIRE pulses the brightness; the colour
         // swaps when both the stride and the tempo-relative min-gap agree.
@@ -1825,10 +2098,28 @@ class SwapEffect extends VisualizerEffect {
         // for 96 → beatMs ~312 < fold 380 → colour every 2nd fire = the true
         // musical beat). Brightness still pulses on every withheld fire.
         final foldStride =
-            colorFoldStride(bpm: a.bpm, foldMinMs: _colorFoldMinMs);
+            (_foldLockedOnly && a.beatClockState != BeatConfidence.locked)
+                ? 1
+                : colorFoldStride(bpm: a.bpm, foldMinMs: _colorFoldMinMs);
         final baseStride = _colorStrideEnabled ? _colorStrideBeats : 1;
-        final effStride = foldStride > baseStride ? foldStride : baseStride;
-        final strideOk = _beatsSinceColorSwap >= effStride;
+        final densityStride = _densityCadence.stride;
+        var effStride = foldStride > baseStride ? foldStride : baseStride;
+        if (densityStride > effStride) effStride = densityStride;
+        // Bar-anchored cadence (dark launch): when locked, swap on a downbeat-
+        // anchored grid (min every-other-beat) so the colour rides a regular
+        // subdivision instead of the random 1-or-2-beat gaps the evidence-first
+        // FIRE pattern produces. Reverts to the plain fire-count stride when off
+        // or unlocked. Evidence-first is preserved — only fired beats reach here.
+        final strideOk =
+            (_colorAnchorDownbeat && a.beatClockState == BeatConfidence.locked)
+                ? anchoredStrideAllows(
+                    beatInBar: a.beatInBar,
+                    beatsPerBar: a.beatsPerBar,
+                    desiredStride: effStride,
+                    firesSinceSwap: _beatsSinceColorSwap,
+                    minStride: anchorMinStrideFor(a.bpm),
+                  )
+                : _beatsSinceColorSwap >= effStride;
         final gapOk = !_colorMinGapEnabled ||
             colorSwapAllowed(
               nowMs: nowMs.toDouble(),
@@ -2977,8 +3268,9 @@ class SwapEffect extends VisualizerEffect {
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
     final base = _showingA ? a : b;
-    if (pulse > 0.01 && _pulseGain > 0) {
-      final boost = pulse * _pulseGain;
+    final gain = pulseGainAt(_bpmConfidence);
+    if (pulse > 0.01 && gain > 0) {
+      final boost = pulse * gain;
       _fillPaint.color = _pulseSaturate
           ? ColorSafety.brightenPreservingSaturation(base, boost)
           : Color.lerp(base, const Color(0xFFFFFFFF), boost)!;
@@ -2997,6 +3289,8 @@ class SwapEffect extends VisualizerEffect {
     _lastColorSwapMs = 0;
     _beatsSinceColorSwap = 0;
     _prevGatedOnset = 0.0;
+    _densityCadence.reset();
+    _peakGoff.reset();
     _adaptiveLead.reset();
     _hostFireLeadMs = null;
     _lastEnergyPulseMs = 0;

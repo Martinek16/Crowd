@@ -112,7 +112,7 @@ class VisualizerSettings {
 }
 
 final Map<ColorPalette, List<Color>> paletteColors = {
-  ColorPalette.monochrome: const [Color(0xFF111111), Color(0xFFFFFFFF)],
+  ColorPalette.monochrome: const [Color(0xFF000000), Color(0xFFFFFFFF)],
   ColorPalette.nature:     const [Color(0xFF004D98), Color(0xFFA50044)], // Barça
   ColorPalette.opulence:   const [Color(0xFFFF7A00), Color(0xFF00BFFF)], // Surf
   ColorPalette.prestige:   const [Color(0xFFFF00C0), Color(0xFFFFD000)], // Glam

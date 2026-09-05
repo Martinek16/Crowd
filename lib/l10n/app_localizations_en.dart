@@ -1135,6 +1135,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioLearningCancel => 'Cancel';
 
   @override
+  String get latencyCalTitle => 'Speaker timing';
+
+  @override
+  String get latencyCalBody =>
+      'Every phone needs a moment to hear its own speaker. Crowd can play 12 short test tones and measure that delay, so the lights land exactly on the beat. Do it once in a quiet room with the media volume up.';
+
+  @override
+  String get latencyCalCta => 'Measure timing';
+
+  @override
+  String latencyCalStored(int ms) {
+    return 'Current correction: $ms ms';
+  }
+
+  @override
+  String get latencyCalRunning => 'Listening… stay quiet for a few seconds.';
+
+  @override
+  String latencyCalResult(int ms) {
+    return 'Measured delay: $ms ms';
+  }
+
+  @override
+  String get latencyCalGood =>
+      'Good measurement. Save it to sharpen the timing.';
+
+  @override
+  String get latencyCalNoisy =>
+      'The tones came back unevenly, so this reading is less certain. A quieter room gives a better one — or save this anyway.';
+
+  @override
+  String get latencyCalFailed =>
+      'Could not hear the test tones. Turn the media volume up, put the phone on a table and try again.';
+
+  @override
+  String get latencyCalSave => 'Save';
+
+  @override
+  String get latencyCalSaveAnyway => 'Save anyway';
+
+  @override
+  String get latencyCalClose => 'Close';
+
+  @override
+  String get latencyCalClear => 'Clear measurement';
+
+  @override
   String get privacyBetaHeader => 'Beta';
 
   @override

@@ -1146,6 +1146,52 @@ class AppLocalizationsHr extends AppLocalizations {
   String get audioLearningCancel => 'Odustani';
 
   @override
+  String get latencyCalTitle => 'Usklađivanje zvučnika';
+
+  @override
+  String get latencyCalBody =>
+      'Svaki telefon treba trenutak da čuje vlastiti zvučnik. Crowd može odsvirati 12 kratkih probnih tonova i izmjeriti to kašnjenje, kako bi svjetla pala točno na ritam. Napravi jednom, u tihoj prostoriji i s pojačanom glasnoćom medija.';
+
+  @override
+  String get latencyCalCta => 'Izmjeri kašnjenje';
+
+  @override
+  String latencyCalStored(int ms) {
+    return 'Trenutačni ispravak: $ms ms';
+  }
+
+  @override
+  String get latencyCalRunning => 'Slušam… budi tiho nekoliko sekundi.';
+
+  @override
+  String latencyCalResult(int ms) {
+    return 'Izmjereno kašnjenje: $ms ms';
+  }
+
+  @override
+  String get latencyCalGood => 'Dobro mjerenje. Spremi ga za precizniji ritam.';
+
+  @override
+  String get latencyCalNoisy =>
+      'Tonovi su se vratili neujednačeno pa je mjerenje manje pouzdano. U tišoj prostoriji bit će bolje — ali ga možeš i ovako spremiti.';
+
+  @override
+  String get latencyCalFailed =>
+      'Probne tonove nije bilo moguće čuti. Pojačaj glasnoću medija, stavi telefon na stol i pokušaj ponovno.';
+
+  @override
+  String get latencyCalSave => 'Spremi';
+
+  @override
+  String get latencyCalSaveAnyway => 'Ipak spremi';
+
+  @override
+  String get latencyCalClose => 'Zatvori';
+
+  @override
+  String get latencyCalClear => 'Izbriši mjerenje';
+
+  @override
   String get privacyBetaHeader => 'Beta';
 
   @override

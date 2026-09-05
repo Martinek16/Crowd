@@ -1153,6 +1153,54 @@ class AppLocalizationsFr extends AppLocalizations {
   String get audioLearningCancel => 'Annuler';
 
   @override
+  String get latencyCalTitle => 'Synchronisation du haut-parleur';
+
+  @override
+  String get latencyCalBody =>
+      'Chaque téléphone met un instant à entendre son propre haut-parleur. Crowd peut jouer 12 tonalités de test et mesurer ce délai, pour que les lumières tombent pile sur le rythme. À faire une fois, dans une pièce calme et avec le volume média élevé.';
+
+  @override
+  String get latencyCalCta => 'Mesurer le délai';
+
+  @override
+  String latencyCalStored(int ms) {
+    return 'Correction actuelle : $ms ms';
+  }
+
+  @override
+  String get latencyCalRunning =>
+      'À l\'écoute… restez silencieux quelques secondes.';
+
+  @override
+  String latencyCalResult(int ms) {
+    return 'Délai mesuré : $ms ms';
+  }
+
+  @override
+  String get latencyCalGood =>
+      'Bonne mesure. Enregistrez-la pour affiner la synchronisation.';
+
+  @override
+  String get latencyCalNoisy =>
+      'Les tonalités sont revenues de façon irrégulière, la mesure est donc moins sûre. Une pièce plus calme donnera mieux — vous pouvez tout de même l\'enregistrer.';
+
+  @override
+  String get latencyCalFailed =>
+      'Les tonalités de test n\'ont pas été entendues. Augmentez le volume média, posez le téléphone sur une table et réessayez.';
+
+  @override
+  String get latencyCalSave => 'Enregistrer';
+
+  @override
+  String get latencyCalSaveAnyway => 'Enregistrer quand même';
+
+  @override
+  String get latencyCalClose => 'Fermer';
+
+  @override
+  String get latencyCalClear => 'Effacer la mesure';
+
+  @override
   String get privacyBetaHeader => 'Bêta';
 
   @override

@@ -2188,6 +2188,84 @@ abstract class AppLocalizations {
   /// **'Cancel'**
   String get audioLearningCancel;
 
+  /// No description provided for @latencyCalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaker timing'**
+  String get latencyCalTitle;
+
+  /// No description provided for @latencyCalBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Every phone needs a moment to hear its own speaker. Crowd can play 12 short test tones and measure that delay, so the lights land exactly on the beat. Do it once in a quiet room with the media volume up.'**
+  String get latencyCalBody;
+
+  /// No description provided for @latencyCalCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure timing'**
+  String get latencyCalCta;
+
+  /// No description provided for @latencyCalStored.
+  ///
+  /// In en, this message translates to:
+  /// **'Current correction: {ms} ms'**
+  String latencyCalStored(int ms);
+
+  /// No description provided for @latencyCalRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening… stay quiet for a few seconds.'**
+  String get latencyCalRunning;
+
+  /// No description provided for @latencyCalResult.
+  ///
+  /// In en, this message translates to:
+  /// **'Measured delay: {ms} ms'**
+  String latencyCalResult(int ms);
+
+  /// No description provided for @latencyCalGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good measurement. Save it to sharpen the timing.'**
+  String get latencyCalGood;
+
+  /// No description provided for @latencyCalNoisy.
+  ///
+  /// In en, this message translates to:
+  /// **'The tones came back unevenly, so this reading is less certain. A quieter room gives a better one — or save this anyway.'**
+  String get latencyCalNoisy;
+
+  /// No description provided for @latencyCalFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not hear the test tones. Turn the media volume up, put the phone on a table and try again.'**
+  String get latencyCalFailed;
+
+  /// No description provided for @latencyCalSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get latencyCalSave;
+
+  /// No description provided for @latencyCalSaveAnyway.
+  ///
+  /// In en, this message translates to:
+  /// **'Save anyway'**
+  String get latencyCalSaveAnyway;
+
+  /// No description provided for @latencyCalClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get latencyCalClose;
+
+  /// No description provided for @latencyCalClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear measurement'**
+  String get latencyCalClear;
+
   /// No description provided for @privacyBetaHeader.
   ///
   /// In en, this message translates to:

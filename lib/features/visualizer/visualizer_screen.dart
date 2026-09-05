@@ -877,6 +877,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           applied: applied,
           bandNorm: (cfg['native_band_norm_enabled'] as num?)?.toDouble(),
           dwell: (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble(),
+          opg: (cfg['opg_enabled'] as num?)?.toDouble(),
         );
         _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
         _audioController.analyzer.applyRemoteConfig(cfg);
@@ -1528,11 +1529,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // requested buffer, etc.). Fired once per session, not per resume.
         if (!_audioConfigLogged && _sessionEventLogger.isStarted) {
           _audioConfigLogged = true;
+          // Concrete capture source (far-field A/B 2026-08-05): "unprocessed"
+          // vs "voice_recognition" etc. — without it the native_mic_src arms
+          // are indistinguishable in telemetry. Falls back to 'native'.
+          final micSrc = _audioController.isUsingFallback
+              ? 'fallback'
+              : (await _audioController.micSourceLabel() ?? 'native');
           _sessionEventLogger.logAudioConfig(
             sampleRate: 48000,
             bufferSize: _audioController.currentProfile.preferredBufferSize,
             format: 'pcm16',
-            source: _audioController.isUsingFallback ? 'fallback' : 'native',
+            source: micSrc,
           );
         }
         _analyzedSubscription = _audioController.analyzedStream.listen(
@@ -2108,6 +2115,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dwellBypasses:   analyzer.tempoDwellBypasses,
       osfGateEff: _audioController.lastAdaptiveOsfThresh,
       octaveHalves: _audioController.lastOctaveHalves,
+      htgActive:      analyzer.halfTempoGuard.active,
+      htgActivations: analyzer.halfTempoGuard.activations,
+      htgHasParity:   analyzer.halfTempoGuard.hasParity,
+      htgHi:          analyzer.halfTempoGuard.parityHi,
+      htgLo:          analyzer.halfTempoGuard.parityLo,
+      fireLeadMs:  effect is SwapEffect ? effect.effectiveFireLeadMs : 0.0,
+      commitLagMs: effect is SwapEffect ? effect.commitLagMs : 0.0,
     );
 
     // Universal grid-offset (all effects). Same measurement as SwapEffect's
@@ -3227,8 +3241,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onBeatPulse   = _sessionEventLogger.logBeatPulse;
           swap.onGridOffset  = (offsetMs) {
             _sessionEventLogger.logGridOffset(offsetMs);
-            // Same samples close the grid-phase loop (bc_bias_enabled).
+            // Same samples close the grid-phase loop (bc_bias_enabled) and
+            // feed the learner's swap-phase consistency term.
             _audioController.analyzer.addGridOffsetSample(offsetMs);
+            BetaTelemetryService.recordGridOffset(offsetMs);
           };
           swap.calibrationLatencyLeadMs = _latCalLeadMs;
           if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);

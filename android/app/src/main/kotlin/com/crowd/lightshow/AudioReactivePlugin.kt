@@ -211,6 +211,25 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // native_alt_bass_ratio once the guard keys off bass FLUX, not level.
     private var altBassRatioThresh = 1.0f
 
+    // ─── Mic capture path (far-field A/B, 2026-08-05) ────────────────────────
+    // UNPROCESSED-first is deliberately raw but documented-low gain — 1.4.4
+    // telemetry ran at −21..−35.5 dBFS avg RMS, which is why capture dies past
+    // ~1 m. micSrcPref reorders the source fallback list (applied at the NEXT
+    // startRecording — changing a live AudioRecord's source needs a re-init and
+    // a mid-show restart is not worth the gap). micFieldDim drives the API 29+
+    // "mic zoom" and IS applied live. 0 / defaults = byte-identical behavior.
+    @Volatile private var micSrcPref = 0
+    @Volatile private var micFieldDim = 0f
+    @Volatile private var activeMicSource = "none"
+    // Float (f32) capture path (dark, native_pcm_float): at −35 dBFS pcm16
+    // leaves ~10 effective bits; devices whose HAL exposes a 24-bit path give
+    // the FFT a real resolution win at distance. Falls back to pcm16 whenever
+    // ENCODING_PCM_FLOAT refuses to initialize. Applied at next capture start;
+    // active sessions are attributable via the "_f32" suffix on
+    // audio_config.source.
+    @Volatile private var pcmFloatPref = false
+    private var captureIsFloat = false
+
     // ─── Capture-latency compensation (AudioTimestamp) ──────────────────────
     // System.currentTimeMillis() at send time includes the full capture path
     // (HAL buffering + resampler + our buffer queue), so the emitted `t` reads
@@ -314,6 +333,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 applyConfig(args)
                 result.success(null)
             }
+            "getMicSource" -> {
+                // Which source actually initialized — logged to the session's
+                // audio_config event so the far-field A/B is attributable.
+                result.success(activeMicSource)
+            }
             "getPlatformInfo" -> {
                 result.success(getPlatformInfo())
             }
@@ -367,6 +391,63 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_band_norm_enabled"]    as? Number)?.let { bandNormEnabled    = it.toFloat() >= 0.5f }
         (args["native_stale_enabled"]        as? Number)?.let { staleEnabled       = it.toFloat() >= 0.5f }
         (args["native_reblend_conf"]         as? Number)?.let { reblendConfThresh  = it.toFloat().coerceIn(0.05f, 0.60f) }
+        (args["native_mic_src"]              as? Number)?.let { micSrcPref = it.toInt().coerceIn(0, 3) }
+        (args["native_pcm_float"]            as? Number)?.let { pcmFloatPref = it.toFloat() >= 0.5f }
+        (args["native_mic_field_dim"]        as? Number)?.let {
+            micFieldDim = it.toFloat().coerceIn(-1f, 1f)
+            applyMicFieldDimension()
+        }
+    }
+
+    // Capture-source fallback order under the current micSrcPref. 0 keeps the
+    // historical order exactly; every list still ends in plain MIC so a device
+    // rejecting the preferred source degrades instead of failing to capture.
+    private fun micSourceOrder(): IntArray = when (micSrcPref) {
+        1 -> intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.CAMCORDER,
+            MediaRecorder.AudioSource.MIC
+        )
+        2 -> intArrayOf(
+            MediaRecorder.AudioSource.CAMCORDER,
+            MediaRecorder.AudioSource.MIC
+        )
+        3 -> intArrayOf(
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.CAMCORDER
+        )
+        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            intArrayOf(
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.MIC
+            )
+        } else {
+            intArrayOf(
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.MIC
+            )
+        }
+    }
+
+    private fun micSourceName(source: Int): String = when (source) {
+        MediaRecorder.AudioSource.UNPROCESSED -> "unprocessed"
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "voice_recognition"
+        MediaRecorder.AudioSource.CAMCORDER -> "camcorder"
+        MediaRecorder.AudioSource.MIC -> "mic"
+        else -> "unknown"
+    }
+
+    // Live "mic zoom" (API 29+). 0 = leave the OS default untouched. The call
+    // is best-effort: unsupported devices return false / throw and we move on.
+    private fun applyMicFieldDimension() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (micFieldDim == 0f) return
+        val rec = audioRecord ?: return
+        try {
+            rec.setPreferredMicrophoneFieldDimension(micFieldDim)
+        } catch (_: Exception) {
+        }
     }
 
     private fun getPlatformInfo(): Map<String, Any> {
@@ -468,38 +549,58 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val finalBuffSize = max(minBuff, fftSize * 2)
 
         try {
-            // Priority: UNPROCESSED (API 24+) → raw signal, no AGC/NR
-            //           CAMCORDER              → less processing than MIC, good fallback
-            //           MIC                   → most processing, last resort
-            // VOICE_RECOGNITION is intentionally omitted — applies hardware AGC and
-            // noise suppression that flattens transients and deforms the signal before DSP.
-            val audioSources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                intArrayOf(
-                    MediaRecorder.AudioSource.UNPROCESSED,
-                    MediaRecorder.AudioSource.CAMCORDER,
-                    MediaRecorder.AudioSource.MIC
+            // Float (f32) capture first when the flag asks for it; any failure
+            // falls straight through to the proven pcm16 path below.
+            captureIsFloat = false
+            if (pcmFloatPref && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val minBuffF = AudioRecord.getMinBufferSize(
+                    sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT
                 )
-            } else {
-                intArrayOf(
-                    MediaRecorder.AudioSource.CAMCORDER,
-                    MediaRecorder.AudioSource.MIC
-                )
+                if (minBuffF > 0) {
+                    for (source in micSourceOrder()) {
+                        audioRecord = AudioRecord(
+                            source,
+                            sampleRate,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_FLOAT,
+                            max(minBuffF, fftSize * 4)
+                        )
+                        if (audioRecord?.state == AudioRecord.STATE_INITIALIZED) {
+                            captureIsFloat = true
+                            activeMicSource = micSourceName(source) + "_f32"
+                            break
+                        }
+                        audioRecord?.release()
+                        audioRecord = null
+                    }
+                }
             }
 
-            for (source in audioSources) {
-                audioRecord = AudioRecord(
-                    source,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    finalBuffSize
-                )
-                if (audioRecord?.state == AudioRecord.STATE_INITIALIZED) break
-                audioRecord?.release()
-                audioRecord = null
+            // Source order is remote-configurable (native_mic_src, far-field
+            // A/B 2026-08-05); pref 0 keeps the historical priority:
+            //   UNPROCESSED (API 24+) → raw signal, no AGC/NR
+            //   CAMCORDER             → less processing than MIC, good fallback
+            //   MIC                   → most processing, last resort
+            if (audioRecord == null) {
+                for (source in micSourceOrder()) {
+                    audioRecord = AudioRecord(
+                        source,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        finalBuffSize
+                    )
+                    if (audioRecord?.state == AudioRecord.STATE_INITIALIZED) {
+                        activeMicSource = micSourceName(source)
+                        break
+                    }
+                    audioRecord?.release()
+                    audioRecord = null
+                }
             }
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) return false
+            applyMicFieldDimension()
 
             // Start foreground service before beginning capture (API 26+ requirement)
             startForegroundService()
@@ -541,6 +642,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     private fun processAudioLoop() {
         val buffer = ShortArray(fftSize)
+        // Normalized −1..1 samples: float capture reads straight into this;
+        // pcm16 capture converts into it once (was: two /32767 loops below).
+        val samples = FloatArray(fftSize)
+        val isFloat = captureIsFloat
 
         // FFT working arrays (pre-allocated, not on stack per-iteration)
         val fftReal = FloatArray(fftSize)
@@ -601,13 +706,20 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         while (isRunning.get()) {
             val startDsp = System.nanoTime()
 
-            val readSize = audioRecord?.read(buffer, 0, fftSize) ?: -1
+            val readSize = if (isFloat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                audioRecord?.read(samples, 0, fftSize, AudioRecord.READ_BLOCKING) ?: -1
+            } else {
+                audioRecord?.read(buffer, 0, fftSize) ?: -1
+            }
             if (readSize < 0) {
                 audioDrops++
                 Thread.sleep(10)
                 continue
             }
             if (readSize == 0) continue
+            if (!isFloat) {
+                for (i in 0 until readSize) samples[i] = buffer[i] / 32767.0f
+            }
 
             framesReadTotal += readSize
             if (tsCompEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
@@ -619,7 +731,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
             // --- Fill sub-bass ring buffer ---
             for (i in 0 until readSize) {
-                subBassRingBuf[subBassRingPos] = buffer[i] / 32767.0f
+                subBassRingBuf[subBassRingPos] = samples[i]
                 subBassRingPos++
                 if (subBassRingPos >= subBassSize) {
                     subBassRingPos = 0
@@ -640,7 +752,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             var peakVal = 0f
 
             for (i in 0 until readSize) {
-                val sample = buffer[i] / 32767.0f
+                val sample = samples[i]
                 val absSample = abs(sample)
                 rmsSum += sample * sample
                 if (absSample > peakVal) peakVal = absSample
@@ -1443,10 +1555,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     // ─── Loopback latency self-calibration ──────────────────────────────────
     // Plays short tone bursts through the speaker and detects them in this
-    // app's own mic capture. AudioTrack.getTimestamp maps each burst's frame
-    // position to the DAC presentation time on CLOCK_MONOTONIC (±1 ms per
-    // Android docs; same method as the CTS loopback test), and the capture
-    // side records System.nanoTime() at every read() return — so
+    // app's own mic capture. Both sides are anchored the same way: the earliest
+    // (nanoTime − framePosition) offset any timestamp reports, which is the
+    // monotonic instant frame 0 crossed the hardware. A late or stale answer
+    // can only raise that offset, never lower it, so the minimum is the honest
+    // one on both the AudioTrack (±1 ms per Android docs; same method as the
+    // CTS loopback test) and the AudioRecord side — so
     //   latency_i = appReadTime(detected sample) − dacPresentationTime(click)
     // is the TRUE end-to-end input latency (speaker→mic acoustic travel ≈ 0
     // on the same device). Compared against the AudioRecord.getTimestamp HAL
@@ -1460,13 +1574,16 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val clickLen = rate * 5 / 1000          // 5 ms burst
         val preRollFrames = rate / 2            // 500 ms lead-in silence
 
-        // Jittered spacing 380–545 ms so periodic room noise cannot land on
-        // every expected window.
+        // Jittered spacing 380–528 ms so periodic room noise cannot land on
+        // every expected window. The step must be coprime with the modulus or
+        // the "jitter" is a short cycle: (i*55)%165 repeated 0,55,110 every
+        // three clicks, which made the whole click train periodic at 1305 ms
+        // and gave every mispairing four consistent votes to win with.
         val clickFrames = IntArray(clickCount)
         var pos = preRollFrames
         for (i in 0 until clickCount) {
             clickFrames[i] = pos
-            pos += rate * (380 + (i * 55) % 165) / 1000
+            pos += rate * (380 + (i * 37) % 149) / 1000
         }
         val totalPlayFrames = pos + rate / 2    // 500 ms tail
 
@@ -1510,8 +1627,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         }
         track.setVolume(1.0f)
 
-        // Same source priority as the live pipeline (UNPROCESSED → CAMCORDER
-        // → MIC) so the measured path matches what the show actually uses.
+        // Same source priority as the live pipeline (micSourceOrder honours
+        // native_mic_src) so the measured path matches what the show uses.
         val minBuff = AudioRecord.getMinBufferSize(
             rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
@@ -1520,19 +1637,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             return mapOf("ok" to false, "error" to "mic_rate")
         }
         var rec: AudioRecord? = null
-        val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            intArrayOf(
-                MediaRecorder.AudioSource.UNPROCESSED,
-                MediaRecorder.AudioSource.CAMCORDER,
-                MediaRecorder.AudioSource.MIC
-            )
-        } else {
-            intArrayOf(
-                MediaRecorder.AudioSource.CAMCORDER,
-                MediaRecorder.AudioSource.MIC
-            )
-        }
-        for (source in sources) {
+        for (source in micSourceOrder()) {
             try {
                 rec = AudioRecord(
                     source, rate, AudioFormat.CHANNEL_IN_MONO,
@@ -1561,9 +1666,20 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val chunkEndNanos = ArrayList<Long>(captureFrames / chunkLen + 16)
         var framesCaptured = 0
 
-        var trackTsFrame = -1L
-        var trackTsNano = 0L
-        var halLatencyMs = -1.0
+        // Earliest honest (nanoTime − framePosition) offset, i.e. the monotonic
+        // instant DAC frame 0 reached the speaker — the mirror of the mic
+        // anchor computed below, and needed for the mirror-image reason. The
+        // capture loop outlives the track by ~0.8 s, and once playback ends a
+        // HAL keeps answering getTimestamp with a FROZEN framePosition and a
+        // FRESH nanoTime; keeping the last valid timestamp therefore anchors on
+        // a sample that claims frame N was presented up to 0.8 s after it
+        // really was, and extrapolating back puts every click that much late.
+        // Field evidence (SM-G780G, 12/12 clicks detected): all twelve onsets
+        // landed exactly 617 ms BEFORE their click — a constant, i.e. staleness
+        // in this anchor and not a property of the device. A stale sample has a
+        // LARGER offset than an honest one, so the minimum discards it.
+        var dacBaseNano = Long.MAX_VALUE
+        val halSamples = ArrayList<Double>(16)
         val ts = AudioTimestamp()
 
         try {
@@ -1600,14 +1716,17 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 framesCaptured += n
                 chunkEndFrames.add(framesCaptured.toLong())
                 chunkEndNanos.add(System.nanoTime())
-                // Keep the LAST valid output timestamp — they get more
-                // accurate as the DMA pipeline settles.
-                if (track.getTimestamp(ts)) {
-                    trackTsFrame = ts.framePosition
-                    trackTsNano = ts.nanoTime
+                if (track.getTimestamp(ts) && ts.framePosition > 0) {
+                    val b = ts.nanoTime -
+                        ts.framePosition * 1_000_000_000L / rate
+                    if (b < dacBaseNano) dacBaseNano = b
                 }
-                // HAL's own opinion of the input latency, for the unreported-
-                // latency delta (same query the live pipeline compensates by).
+                // HAL's own opinion of the input latency. This must be the
+                // SAME quantity updateCaptureLatency subtracts at runtime —
+                // including its half-FFT-window analysis-centre term and its
+                // clamp — or the persisted offset silently carries the
+                // difference. Collected rather than overwritten: a single
+                // sample is one scheduling wobble away from being wrong.
                 if (chunkEndFrames.size % 25 == 0 &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                     rec.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) ==
@@ -1615,7 +1734,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 ) {
                     val capturedNano = ts.nanoTime +
                         (framesCaptured - ts.framePosition) * 1_000_000_000L / rate
-                    halLatencyMs = (chunkEndNanos.last() - capturedNano) / 1e6
+                    val l = (chunkEndNanos.last() - capturedNano) / 1e6 +
+                        (fftSize / 2.0) / rate * 1000.0
+                    halSamples.add(l.coerceIn(0.0, 250.0))
                 }
             }
         } finally {
@@ -1625,9 +1746,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             track.release()
         }
 
-        if (trackTsFrame < 0) {
+        if (dacBaseNano == Long.MAX_VALUE) {
             return mapOf("ok" to false, "error" to "no_track_timestamp")
         }
+        halSamples.sort()
+        val halLatencyMs =
+            if (halSamples.isEmpty()) -1.0 else halSamples[halSamples.size / 2]
         if (framesCaptured < totalPlayFrames / 2) {
             return mapOf("ok" to false, "error" to "capture_short")
         }
@@ -1672,36 +1796,39 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
         }
 
-        // ── Match detections to clicks via DAC presentation times ──────────
-        val samplesMs = ArrayList<Double>()
-        var det = 0
+        // Both trains are handed to Dart in one timebase (ms on the mic frame
+        // clock). Pairing them is a consensus problem — a missed click or a
+        // stray noise burst must not shift every later pair — and that belongs
+        // in unit-tested Dart, not here.
+        //
+        // Timing every onset off the nanoTime of its own read() call cannot
+        // work: when the scheduler delays the loop, several 20 ms chunks come
+        // back at once and their timestamps bunch up, which reached the field
+        // as +/-81 ms of spread on a path that is physically constant. The mic
+        // frame counter has no such jitter, so all onsets share ONE clock,
+        // anchored on the least-delayed read — a read can return late, never
+        // early, so the minimum offset is the honest one.
+        var micBaseNano = Long.MAX_VALUE
+        for (c in chunkEndFrames.indices) {
+            val b = chunkEndNanos[c] - chunkEndFrames[c] * 1_000_000_000L / rate
+            if (b < micBaseNano) micBaseNano = b
+        }
+
+        val clickDacMs = ArrayList<Double>(clickCount)
         for (i in 0 until clickCount) {
-            val dacNano = trackTsNano +
-                (clickFrames[i] - trackTsFrame) * 1_000_000_000L / rate
-            while (det < detectedFrames.size) {
-                val s = detectedFrames[det]
-                // App-side time of sample s: interpolate inside the chunk that
-                // contained it.
-                var c = 0
-                while (c < chunkEndFrames.size - 1 && chunkEndFrames[c] <= s) c++
-                val appNano = chunkEndNanos[c] -
-                    (chunkEndFrames[c] - s) * 1_000_000_000L / rate
-                val latencyMs = (appNano - dacNano) / 1e6
-                if (latencyMs < 3.0) {
-                    det++            // noise before this click — consume
-                } else if (latencyMs > 380.0) {
-                    break            // belongs to a later click
-                } else {
-                    samplesMs.add(latencyMs)
-                    det++
-                    break
-                }
-            }
+            val dacNano = dacBaseNano +
+                clickFrames[i].toLong() * 1_000_000_000L / rate
+            clickDacMs.add((dacNano - micBaseNano) / 1e6)
+        }
+        val onsetMs = ArrayList<Double>(detectedFrames.size)
+        for (s in detectedFrames) {
+            onsetMs.add(s * 1000.0 / rate)
         }
 
         return mapOf(
             "ok" to true,
-            "samplesMs" to samplesMs,
+            "clickDacMs" to clickDacMs,
+            "onsetMs" to onsetMs,
             "played" to clickCount,
             "detected" to detectedFrames.size,
             "halLatencyMs" to halLatencyMs,
