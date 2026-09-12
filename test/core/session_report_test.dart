@@ -7,6 +7,7 @@
 // grace window still produces one (starting at t_s ≥ 10). Other scanners
 // (silence, bpm_jump, …) must remain un-graced.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/core/session_report.dart';
 
 /// One healthy 2-s snapshot.
@@ -79,23 +80,34 @@ void main() {
     });
   });
 
-  group('bootstrap grace — freeze', () {
-    test('freeze only during warmup → no finding', () {
-      final snapshots = [
-        for (int i = 0; i < 5; i++) snap(freezePct: 0.8),
-        for (int i = 0; i < 25; i++) snap(),
-      ];
+  group('freeze is not a finding', () {
+    // freeze_pct is `bpm_conf < 0.28 && energy > 0.25 && clock != locked` —
+    // the lock_lost condition, sliced differently, and it says nothing about
+    // the screen. 2026-09-06…09-12: 33 freeze findings over 10 sessions with a
+    // clean render pipeline throughout. Real visual stalls are swap_drought's.
+    test('a whole session of freeze_pct produces no freeze finding', () {
+      final snapshots = [for (int i = 0; i < 30; i++) snap(freezePct: 0.9)];
       expect(ofType(findings(snapshots), 'freeze'), isEmpty);
     });
 
-    test('freeze persisting past the grace still reports', () {
+    test('the raw field survives for plotting', () {
+      final report = SessionReport.compute(
+        snapshots: [for (int i = 0; i < 30; i++) snap(freezePct: 0.9)],
+        beatEvents: const [],
+        durationS: 60,
+        appVersion: '1.5.2',
+        role: 'solo',
+      );
+      final beat = report.data['beat'] as Map<String, dynamic>;
+      expect(beat['freeze_pct'], closeTo(0.9, 0.001));
+    });
+
+    test('lock_lost still fires on its own condition', () {
       final snapshots = [
-        for (int i = 0; i < 7; i++) snap(freezePct: 0.8),
-        for (int i = 0; i < 23; i++) snap(),
+        for (int i = 0; i < 8; i++) snap(searchingPct: 0.9),
+        for (int i = 0; i < 22; i++) snap(),
       ];
-      final found = ofType(findings(snapshots), 'freeze');
-      expect(found, hasLength(1));
-      expect(found.first['t_s'], 10.0);
+      expect(ofType(findings(snapshots), 'lock_lost'), hasLength(1));
     });
   });
 
@@ -145,6 +157,138 @@ void main() {
       final found = ofType(findings(snapshots), 'bpm_jump');
       expect(found, hasLength(1));
       expect(found.first['t_s'], 2.0);
+    });
+  });
+
+  group('visual cadence section + score', () {
+    Map<String, dynamic> window(double evS) => {
+          'e': 'beat_sample',
+          'ev_s': evS,
+          'ev_beat': evS / 2.0,
+          'gap_p50': (1000 / evS).round(),
+          'gap_p05': 200,
+          'grid_frac': 0.9,
+          'off_p50': 55.0,
+          'pulses': 10,
+        };
+
+    SessionReport report(List<Map<String, dynamic>>? events) =>
+        SessionReport.compute(
+          snapshots: [for (int i = 0; i < 30; i++) snap()],
+          beatEvents: const [],
+          durationS: 60,
+          appVersion: '1.4.10',
+          role: 'solo',
+          sessionEvents: events,
+        );
+
+    test('no cadence data → empty section, score keeps the old split', () {
+      final r = report(null);
+      expect(r.data['visual'], isEmpty);
+      expect(r.data['score'], report(const []).data['score']);
+    });
+
+    test('the section aggregates the beat_sample windows', () {
+      final v = report([for (int i = 0; i < 6; i++) window(1.0)])
+          .data['visual'] as Map<String, dynamic>;
+      expect(v['ev_s'], 1.0);
+      expect(v['gap_p50'], 1000);
+      expect(v['grid_frac'], 0.9);
+      expect(v['off_p50'], 55.0);
+      expect(v['pulses'], 60);
+      expect(v['windows'], 6);
+    });
+
+    test('a strobing session scores below one on the target rate', () {
+      // 2.37 events/s is what 1.4.9 measured — 1.37 over the target, so the
+      // whole 5-point cadence term is lost.
+      final fast = report([for (int i = 0; i < 6; i++) window(2.37)]);
+      final good = report([for (int i = 0; i < 6; i++) window(1.0)]);
+      expect((good.data['score'] as int) - (fast.data['score'] as int), 5);
+    });
+  });
+
+  group('good_ratio gate — scale-free anchor', () {
+    // The native OSF is divided by a running max, so it measures contrast and
+    // has no fixed scale. native_superflux_enabled arriving on 2026-09-12
+    // rescaled it wholesale: beat-OSF p50 0.59 -> 0.41 with p90 unchanged at
+    // ~0.99 (contrast IMPROVED), while the absolute gate scored the session
+    // 0.40 -> 0.25. sr_osf_gate_rel_k anchors the gate to the session's own
+    // median adaptive threshold, which rides the same rescaling.
+    tearDown(DspParams.srOsfGateRelK.resetOverride);
+
+    List<Map<String, dynamic>> beats(List<double> osf) =>
+        [for (final v in osf) {'osf': v}];
+
+    List<Map<String, dynamic>> snaps(double gateEff) => [
+          for (int i = 0; i < 30; i++)
+            {...snap(), 'osf_gate_eff': gateEff, 'bass_ratio_avg': 0.30}
+        ];
+
+    Map<String, dynamic> beat({
+      required double gateEff,
+      required List<double> osf,
+      double? relK,
+    }) {
+      if (relK != null) DspParams.srOsfGateRelK.setOverride(relK);
+      final r = SessionReport.compute(
+        snapshots: snaps(gateEff),
+        beatEvents: beats(osf),
+        durationS: 60,
+        appVersion: '1.5.2',
+        role: 'solo',
+      );
+      return r.data['beat'] as Map<String, dynamic>;
+    }
+
+    // Same detector quality either side of the rescale: every beat sits at
+    // 1.2x the running threshold. The old gate cannot see that.
+    const preScale  = [0.66, 0.72, 0.78, 0.84];   // gate_eff 0.55
+    const postScale = [0.36, 0.39, 0.42, 0.46];   // gate_eff 0.30
+
+    test('off (default) — the absolute gate reports the rescale as a drop', () {
+      final pre  = beat(gateEff: 0.55, osf: preScale);
+      final post = beat(gateEff: 0.30, osf: postScale);
+      expect(pre['good_ratio'], 1.0);
+      expect(post['good_ratio'], 0.0, reason: 'all four below the 0.62 gate');
+      expect(pre['good_gate'], 0.62);
+    });
+
+    test('k = 1.0 — the same quality reads the same on both scales', () {
+      final pre  = beat(gateEff: 0.55, osf: preScale,  relK: 1.0);
+      final post = beat(gateEff: 0.30, osf: postScale, relK: 1.0);
+      expect(pre['good_ratio'], post['good_ratio']);
+      expect(pre['good_ratio'], 1.0);
+      expect(pre['good_gate'], 0.55);
+      expect(post['good_gate'], 0.3);
+    });
+
+    test('k still discriminates — beats under the threshold stay bad', () {
+      final b = beat(
+          gateEff: 0.30, osf: const [0.20, 0.25, 0.42, 0.46], relK: 1.0);
+      expect(b['good_ratio'], 0.5);
+    });
+
+    test('k scales the gate', () {
+      // 0.35 clears 1.0x the threshold but not 1.2x; the rest clear both.
+      const osf = [0.35, 0.39, 0.42, 0.46];
+      expect(beat(gateEff: 0.30, osf: osf, relK: 1.0)['good_ratio'], 1.0);
+      final strict = beat(gateEff: 0.30, osf: osf, relK: 1.2);
+      expect(strict['good_gate'], closeTo(0.36, 1e-9));
+      expect(strict['good_ratio'], 0.75);
+    });
+
+    test('no adaptive threshold (iOS) falls back to the absolute gate', () {
+      final b = beat(gateEff: 0.0, osf: preScale, relK: 1.0);
+      expect(b['good_gate'], 0.62);
+      expect(b['good_ratio'], 1.0);
+    });
+
+    test('out-of-range k is clamped, never disabling the gate by accident', () {
+      DspParams.srOsfGateRelK.setOverride(99.0);
+      expect(DspParams.srOsfGateRelK.value, 3.0);
+      DspParams.srOsfGateRelK.setOverride(-5.0);
+      expect(DspParams.srOsfGateRelK.value, 0.0);
     });
   });
 }

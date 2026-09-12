@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../audio/audio_analyzer.dart';
 import 'device/device_checker.dart';
@@ -265,6 +265,18 @@ abstract final class BetaTelemetryService {
   static void onColorSwap() {
     if (_sessionId.isEmpty) return;
     _winSwapCount++;
+  }
+
+  /// Swaps counted in the window that has not been flushed yet.
+  @visibleForTesting
+  static int get winSwapCount => _winSwapCount;
+
+  /// Arms the visual-event counters without [startSession]'s battery timers and
+  /// platform channels. Tests only.
+  @visibleForTesting
+  static void debugArmCounters(String sessionId) {
+    _sessionId = sessionId;
+    _winSwapCount = 0;
   }
 
   /// v1.1.0 Phase 2 shadow telemetry.  Called every time the new

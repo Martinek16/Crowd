@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'accent_profile.dart';
 import 'grid_phase_bias.dart';
 import 'transient_guard.dart';
 
@@ -37,6 +38,12 @@ class BeatClock {
   // the established beat grid while locked. Requires [TransientGuard._required]
   // prior off-beat events before allowing full phase correction.
   final _transientGuard = TransientGuard();
+
+  /// Which beat of a repeating group carries the main drum (ap_enabled, dark).
+  /// Fed the same per-beat accent as the downbeat anchor below, but it MEASURES
+  /// the group length instead of assuming [_beatsPerBar]. Public so the
+  /// analyzer can publish its verdict and fan config out to it.
+  final AccentProfile accentProfile = AccentProfile();
 
   /// Closed-loop integral phase bias (dark-launched, bc_bias_enabled).
   /// Fed goff samples by AudioAnalyzer.addGridOffsetSample; applied each
@@ -257,6 +264,7 @@ class BeatClock {
     _accentStableBarsNeeded = (cfg['bc_accent_stable_bars'] as num?)?.toInt() ?? _accentStableBarsNeeded;
     _transientGuard.applyRemoteConfig(cfg);
     gridPhaseBias.applyRemoteConfig(cfg);
+    accentProfile.applyRemoteConfig(cfg);
   }
 
   BeatConfidence get confidence => _confidence;
@@ -363,6 +371,7 @@ class BeatClock {
   ///                     behaviour.
   bool update({
     required double dtMs,
+    double? authoritativeBpm,
     required double onsetStrength,
     double? nativePhaseHint,
     bool nativeIsBeat = false,
@@ -453,6 +462,9 @@ class BeatClock {
         final b = (base * blendMul).clamp(0.005, 0.40);
         _bpm = _bpm * (1.0 - b) + ioiBpm * b;
       }
+    }
+    if (authoritativeBpm != null && authoritativeBpm.isFinite && authoritativeBpm > 0) {
+      _bpm = authoritativeBpm;
     }
     _bpm = _bpm.clamp(_bpmClampMin, _bpmClampMax);
 
@@ -592,6 +604,11 @@ class BeatClock {
               _beatAccent[_beatInBar] * (1.0 - _accentAlpha) +
                   downbeatAccent * _accentAlpha;
         }
+        // Same evidence, different question: the anchor asks "which slot of a
+        // 4-bar is loudest", this asks "how long is the group at all". Fed
+        // unconditionally of the anchor flag so the two can be A/B'd apart.
+        accentProfile.onBeat(
+            accent: downbeatAccent, nowMs: nowMs.toDouble());
         // At each bar boundary, in a stable lock, consider re-anchoring beat 0
         // to the loudest-kick slot.
         if (barWrapped &&
@@ -675,6 +692,8 @@ class BeatClock {
           // Bias estimate belongs to the lost grid/song; a fresh lock must
           // re-measure from zero.
           gridPhaseBias.reset();
+          // The accent slot labels are indices into the grid we just lost.
+          accentProfile.reset();
         }
         break;
       case BeatConfidence.searching:
@@ -782,6 +801,7 @@ class BeatClock {
     _accentWinnerStableBars = 0;
     _transientGuard.reset();
     gridPhaseBias.reset();
+    accentProfile.reset();
   }
 
   /// True when [candidate] BPM is approximately half or double of [base].

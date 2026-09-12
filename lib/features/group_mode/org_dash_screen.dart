@@ -1,3 +1,4 @@
+import '../../core/dsp_params.dart';
 import 'dart:async';
 import 'dart:convert' as dart_convert;
 import 'dart:io';
@@ -370,7 +371,16 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     }
     setState(() => _permissionError = false);
 
+    // No row for this version (or offline) is not a reason to skip the fan-out:
+    // an empty map makes every module apply its Dart default explicitly, which
+    // is deterministic, whereas skipping the call leaves whatever the previous
+    // session left behind.
+    final dsp = await SupabaseService.fetchDspVersionConfig(AppInfo.version) ??
+        const <String, dynamic>{};
+    _audioController.analyzer.applyRemoteConfig(dsp);
+    ref.read(groupRepositoryProvider).configureBasic(dsp);
     await _audioController.start();
+    await _audioController.pushNativeConfig(DspParams.nativeConfigMap());
     _audioSub = _audioController.analyzedStream.listen(
       _onAnalyzedData, onError: (_) {}, cancelOnError: false,
     );
@@ -506,6 +516,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   // ── Audio frame ────────────────────────────────────────────────────────────
 
   void _onAnalyzedData(AnalyzedAudio analyzed) {
+    ref.read(groupRepositoryProvider).observeBasic(analyzed);
     final effectiveBpm = _bpmLock ? _bpmLockValue.toDouble() : analyzed.bpm;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastSyncMs >= _syncIntervalMs) {

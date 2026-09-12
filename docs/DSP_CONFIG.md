@@ -60,11 +60,18 @@ The webapp has a runtime toggle in `lib/supabase.ts`.
 
 ## What is configured in production
 
-State as of **2026-08-17**. All other columns are NULL = the Dart default applies.
+State as of **2026-09-05**, read back from the column, not from `notes`. All other columns are
+NULL = the Dart default applies.
+
+> **Correction 2026-09-05.** The 2026-08-17 entry below used to claim the 1.4.9 row carried
+> `se_phase_guard_enabled` 1 and `se_lead_target_early_ms` 65. A `select` against prod says
+> **`se_phase_guard_enabled = 0` and `se_lead_target_early_ms = 90`** — that UPDATE never landed.
+> Every 1.4.7–1.4.9 field session therefore ran with **no phase guard at all**, which is why
+> `blocks.pg` is 0 in all of them. Read the column before trusting any statement in this file.
 
 | version | `first_seen_at` | non-NULL keys | role |
 |---|---|---|---|
-| 1.4.9 | 2026-08-16 | 97 | **live** — the build in the field reports 1.4.9, so this is the row it reads. Clone of 1.4.8 + `cm_min_gap_frac` 0.75, `se_phase_guard_enabled` 1, `se_lead_target_early_ms` 65 |
+| 1.4.9 | 2026-08-16 | 97 | **live** — the build in the field reports 1.4.9, so this is the row it reads. Clone of 1.4.8 + `cm_min_gap_frac` 0.75. `se_phase_guard_enabled` **0**, `se_lead_target_early_ms` **90**, `se_density_cadence` **1** |
 | 1.4.8 | 2026-08-16 | 95 | history — the reference session `66ebfcf9` ran here; tuning done on this row after the 1.4.9 build shipped never reached the device |
 | 1.4.7 | 2026-08-14 | 94 | history — the first with `NativeOctaveGuard` |
 | 1.4.6 | 2026-08-13 | 93 | A-arm (`noct_enabled` NULL = off) |
@@ -147,6 +154,21 @@ Low SNR, device normalization, learning:
 Group mode:
 
 - `gs_shared_lead_enabled=1`, `gs_shared_lead_max_dev_ms=30`
+
+### Report metrics (2026-09-13)
+
+- `sr_osf_gate_rel_k` — **1.0 on 1.5.2**, null elsewhere (Dart default 0.0 = off). Good-beat gate as
+  `k x osf_gate_eff_p50` instead of the absolute `sr_osf_gate_lo/mid/hi`. Report score only, never
+  visuals. Exists because the native OSF is divided by a running max: it measures contrast, so any
+  change to the onset function rescales it. `native_superflux_enabled` on 2026-09-12 halved `osf_avg`
+  and dropped `good_ratio` 0.40 → 0.25 while the detector's onset contrast improved. The relative gate
+  reads 0.594 / 0.598 / 0.573 / 0.607 across 09-06/07/08/12. `report.beat.good_gate` records which gate
+  was used. Fallback to absolute when the build reports no adaptive threshold (iOS).
+
+Not config, same window: `app_sessions.app_build` (the pubspec build number — six 09-12 sessions
+reported `app_version` 1.4.9 while running the 1.5.x pipeline) and `remote_cfg` `k` / `h` (key count
+and FNV-1a fingerprint of the delivered config, so "did the flag arrive" no longer depends on the
+hand-maintained flag list — see the `applyMap` gotcha in CLAUDE.md).
 
 Reverting an entire version: `delete from dsp_version_config where app_version = '1.4.7';`
 Devices without a row fall back to the Dart defaults — do not leave that state in production.

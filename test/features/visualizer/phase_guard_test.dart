@@ -61,7 +61,44 @@ void main() {
     });
   });
 
+  group('commitWindowHit (asymmetric trailing half)', () {
+    test('null proxLate is the symmetric 1.4.9 window', () {
+      expect(commitWindowHit(0.20, 0.25, null), isTrue);
+      expect(commitWindowHit(0.80, 0.25, null), isTrue);
+      expect(commitWindowHit(0.50, 0.25, null), isFalse);
+    });
+    test('a tight trailing half rejects the late side only', () {
+      // 0.20 past the beat is 111 ms late at 108 BPM — the visible hump.
+      expect(commitWindowHit(0.20, 0.25, 0.05), isFalse);
+      // The same distance BEFORE the beat still commits: early is not seen.
+      expect(commitWindowHit(0.80, 0.25, 0.05), isTrue);
+    });
+    test('exactly on the beat always commits', () {
+      expect(commitWindowHit(0.0, 0.25, 0.0), isTrue);
+      expect(commitWindowHit(1.0, 0.25, 0.0), isTrue);
+    });
+  });
+
   group('phaseGuardDefers', () {
+    test('a late-side FIRE defers once the trailing half is tightened', () {
+      expect(
+        phaseGuardDefers(
+            enabled: true,
+            locked: true,
+            isBeat: false,
+            phase: 0.20,
+            prox: 0.25,
+            proxLate: 0.05),
+        isTrue,
+      );
+      // Same frame under the symmetric window commits — this is the A/B delta.
+      expect(
+        phaseGuardDefers(
+            enabled: true, locked: true, isBeat: false, phase: 0.20, prox: 0.25),
+        isFalse,
+      );
+    });
+
     test('mid-beat locked FIRE without a beat edge defers', () {
       expect(
         phaseGuardDefers(

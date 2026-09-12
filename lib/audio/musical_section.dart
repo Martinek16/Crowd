@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'audio_analyzer.dart';
 import '../core/dsp_params.dart';
 
@@ -26,6 +27,8 @@ enum MusicalSection {
 /// just watches the medium-term energy + sub-bass envelopes for the four
 /// inflections above, using hysteresis to avoid flapping.
 class MusicalSectionDetector {
+  bool timeBased = false;
+  int? _lastTime;
   MusicalSection _state = MusicalSection.steady;
   double _slowEnergy = 0.0;  // long EMA (~8 s)
   double _fastEnergy = 0.0;  // short EMA (~0.5 s)
@@ -61,20 +64,29 @@ class MusicalSectionDetector {
   }
 
   /// Drive the classifier from a single analyzed frame.
-  void onAnalyzedAudio(AnalyzedAudio a, int nowMs) {
+  void onAnalyzedAudio(AnalyzedAudio a, int nowMs) => process(
+      energyLevel: a.energyLevel, rawRms: a.raw.rms,
+      subBass: a.raw.bands.isEmpty ? 0 : a.raw.bands[0],
+      barIndex: a.barIndex, nowMs: nowMs);
+
+  void process({required double energyLevel, required double rawRms,
+      required double subBass, required int barIndex, required int nowMs}) {
+    final dt = _lastTime == null ? 1000 / 60 : (nowMs - _lastTime!).clamp(0, 200);
+    _lastTime = nowMs;
+    double alpha(double a) => timeBased ? 1 - pow(1 - a, dt * 60 / 1000).toDouble() : a;
     // Slow / fast energy envelopes — same idea as the built-in `_smoothEnergy`
     // but with *very* different time constants so we can see the difference
     // between them (= onset of a section transition).
-    const slowAlpha = 0.02; // τ ≈ 1 s at 60 Hz
-    const fastAlpha = 0.25; // τ ≈ 70 ms
-    _slowEnergy = _slowEnergy * (1 - slowAlpha) + a.energyLevel * slowAlpha;
-    _fastEnergy = _fastEnergy * (1 - fastAlpha) + a.energyLevel * fastAlpha;
-    _slowRms = _slowRms * (1 - slowAlpha) + a.raw.rms * slowAlpha;
-    const baseAlpha = 0.0025; // τ ≈ 8 s at 60 Hz
-    _baseRms = _baseRms * (1 - baseAlpha) + a.raw.rms * baseAlpha;
+    final slowAlpha = alpha(0.02); // τ ≈ 1 s at 60 Hz
+    final fastAlpha = alpha(0.25); // τ ≈ 70 ms
+    _slowEnergy = _slowEnergy * (1 - slowAlpha) + energyLevel * slowAlpha;
+    _fastEnergy = _fastEnergy * (1 - fastAlpha) + energyLevel * fastAlpha;
+    _slowRms = _slowRms * (1 - slowAlpha) + rawRms * slowAlpha;
+    final baseAlpha = alpha(0.0025); // τ ≈ 8 s at 60 Hz
+    _baseRms = _baseRms * (1 - baseAlpha) + rawRms * baseAlpha;
 
     final energyDelta = _fastEnergy - _slowEnergy;
-    final subBass = a.raw.bands.isNotEmpty ? a.raw.bands[0] : 0.0;
+
 
     // Break: long stretch of low RMS relative to the long-term RMS.
     //
@@ -88,8 +100,8 @@ class MusicalSectionDetector {
     final breakBars = DspParams.msBreakMinBars.intValue;
     final strict = DspParams.msBreakStrict.value >= 0.5;
     final isBreaklike = strict
-        ? _baseRms > 0.005 && a.raw.rms * breakRmsMult < _baseRms
-        : _slowRms > 0.005 && a.raw.rms < _slowRms * breakRmsMult;
+        ? _baseRms > 0.005 && rawRms * breakRmsMult < _baseRms
+        : _slowRms > 0.005 && rawRms < _slowRms * breakRmsMult;
 
     // Buildup: energy rising monotonically for several bars.
     final isBuilding = energyDelta > 0.03 && _fastEnergy > _slowEnergy * 1.1;
@@ -106,7 +118,7 @@ class MusicalSectionDetector {
     // Advance bar-counted accumulators on bar boundaries.
     // We rely on the BeatClock's bar index reaching us via the analyzed
     // audio (piped through AnalyzedAudio in a follow-up edit).
-    final barIndex = a.barIndex;
+
     if (barIndex != _prevBarIndex) {
       _prevBarIndex = barIndex;
       if (isBreaklike) {
@@ -153,6 +165,7 @@ class MusicalSectionDetector {
   }
 
   void reset() {
+    _lastTime = null;
     _state = MusicalSection.steady;
     _slowEnergy = 0.0;
     _fastEnergy = 0.0;

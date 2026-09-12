@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.4.9+38
+version: 1.5.2+41
 
 environment:
   sdk: ^3.10.7
@@ -37,7 +37,6 @@ dependencies:
   uuid: ^4.0.0
   wakelock_plus: ^1.2.8
   flutter_riverpod: ^2.5.1
-  state_notifier: ^1.0.0
   logger: ^2.0.2
   equatable: ^2.0.5
   permission_handler: ^12.0.1
@@ -51,7 +50,6 @@ dependencies:
   supabase_flutter: ^2.9.0
   url_launcher: ^6.3.0
   image_picker: ^1.1.2
-  flutter_svg: ^2.0.10+1
   flutter_native_splash: ^2.4.0
   flutter_displaymode: ^0.6.0
 
@@ -104,11 +102,13 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
+  # Only what is loaded at RUNTIME. The launcher/store icon sets stay in the
+  # repo but are not bundled: flutter_launcher_icons and flutter_native_splash
+  # read them from the path at build time, so declaring the folders here only
+  # shipped ~2.2 MB of unreachable PNGs inside the APK. Exactly one image is
+  # ever loaded through the bundle — keep this list that short.
   assets:
-    - assets/icons/
-    - assets/icons/transparent/
-    - assets/icons/turquoise/
-    - assets/ilustrations/
+    - assets/icons/transparent/android_launcher_round_96x96.png
 
   # Bundled variable fonts — shipped in-app so text renders in its final
   # typeface on the very first frame (no runtime download, no reflow/flicker).

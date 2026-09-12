@@ -65,6 +65,8 @@ class CalibrationSettings {
 /// **Zero user interaction required.** The host simply starts the event and
 /// calibration runs silently in the background during the warmup phase.
 class VenueCalibrator {
+  bool _timeBased = false;
+  double? _nextSampleMs;
   // Collect for ~5 seconds at 30 Hz = 150 frames.
   static const int _collectFrames = 150;
 
@@ -133,6 +135,7 @@ class VenueCalibrator {
 
   /// Apply vcal_* remote config keys (clamped).
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _timeBased = (cfg['aa_time_based'] as num? ?? 0) >= 0.5;
     final en = (cfg['vcal_recal_enabled'] as num?)?.toDouble();
     if (en != null) _recalEnabled = en >= 0.5;
     _recalMinSilenceMs =
@@ -177,6 +180,12 @@ class VenueCalibrator {
   /// [nowMs] (frame timestamp) enables the mid-session quiet-window
   /// re-calibration; when omitted that path is inert (legacy callers).
   bool process(double rms, {double? nowMs}) {
+    if (_timeBased && nowMs != null) {
+      _nextSampleMs ??= nowMs;
+      if (nowMs < _nextSampleMs!) return false;
+      _nextSampleMs = _nextSampleMs! + 1000 / 30;
+      if (_nextSampleMs! < nowMs - 100) _nextSampleMs = nowMs + 1000 / 30;
+    }
     if (_recalEnabled && _calibrated && !_calibrationReliable && nowMs != null) {
       _recalStep(rms, nowMs);
     }
@@ -370,6 +379,7 @@ class VenueCalibrator {
 
   /// Reset calibration state (call when a new session starts).
   void reset() {
+    _nextSampleMs = null;
     _samples.fillRange(0, _maxSamples, 0.0);
     _frameCount = 0;
     _samplesFilled = 0;

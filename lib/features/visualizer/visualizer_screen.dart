@@ -1,3 +1,5 @@
+import '../../audio/session_clock.dart';
+import '../../audio/analyzed_noise_gate.dart';
 import 'dart:async';
 import 'dart:convert' as dart_convert;
 import 'dart:math';
@@ -90,6 +92,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Auto-close after >60 s of continuous silence (battery + clean session end).
   Timer? _silenceAutoCloseTimer;
   static const Duration _silenceAutoCloseAfter = Duration(seconds: 60);
+
+  // Mid-session auto-close. SilenceDetector stops reporting once it has heard
+  // audio even once, by design — it drives the startup overlay, which must not
+  // reappear during a quiet passage. So the timer above can only ever arm
+  // before the first note, and a session whose music is switched off runs on
+  // until the phone is picked up. This watches the analyzer's own hysteretic
+  // silence state instead, and needs no timer: the audio callback is the clock.
+  int? _quietSinceMs;
+  static const int _idleAutoCloseMs = 3 * 60 * 1000;
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
@@ -600,6 +611,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _connectedCount = 0;
   Timer? _clientCountTimer;
 
+  /// `cfg_refresh_min` re-fetch timer (one-shot, rescheduled after each apply).
+  Timer? _cfgRefreshTimer;
+
   /// Returns beat phase interpolated forward from the last received sync tick.
   /// Only meaningful in client mode when a BPM has been detected.
   double get _interpolatedBeatPhase {
@@ -621,6 +635,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _guestEffectsAllowed = widget.session?.allowGuestEffects ?? false;
     _guestPhase = widget.session?.initialGuestPhase ?? 0;
     _allowedHostAddress = widget.session?.hostAddress;
+    if (widget.role == VisualizerRole.client && widget.session != null) {
+      _groupRepo.startBasicClient(widget.session!);
+    }
     // Cache provider references before any async work
     _audioController = ref.read(audioControllerProvider);
     _udpTransport = ref.read(udpTransportProvider);
@@ -684,6 +701,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // (Throttling can only ever delay a frame, never speed up flashing, so
       // it cannot affect photosensitivity-safe flash timing.)
       final eff = _currentEffect;
+      if (eff is SwapEffect) {
+        final link = _groupRepo.basicLink;
+        final group = widget.role != VisualizerRole.solo && link.active;
+        eff.groupBasicShow = group ? link.show : null;
+        eff.groupBasicTime = group ? () => link.hostTime(SessionClock.nowMs) : null;
+      }
+
       final swapChanged = eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
       // Host follows its OWN grid when grid-follow is on: suppress the reactive
       // gauntlet (followerMode) so the only thing flipping the colour is the
@@ -831,72 +855,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Two sources, merged: legacy per-version columns (dsp_version_config) and
     // v2 JSONB overrides (dsp_config — no migration per key, LKG-cached,
     // staged rollout). v2 wins on key conflicts.
-    unawaited(() async {
-      final results = await Future.wait([
-        SupabaseService.fetchDspVersionConfig(AppInfo.version),
-        SupabaseService.fetchDspConfigV2(AppInfo.version),
-      ]);
-      final cfg = <String, dynamic>{...?results[0], ...?results[1]};
-      if (cfg.isNotEmpty && mounted && !_isDisposed) {
-        _remoteConfig = cfg;
-        // SP2 — group shared-grid kill switch. Default ON in Dart; field config
-        // ships 0.0 (dark launch) so the grid stays measured-only until cross-
-        // device spread is verified. Absent column ⇒ keep the Dart default.
-        final gridFlag = cfg['grid_sync_enabled'];
-        if (gridFlag is num) _gridSyncEnabled = gridFlag >= 0.5;
-        // ts2 — two-way clock sync (dark launch, default OFF in Dart). One flag
-        // gates both sides: the host answers pings, the client sends them.
-        _timeSync.applyRemoteConfig(cfg);
-        _groupRepo.timeSyncPongEnabled = _timeSync.enabled;
-        if (widget.role == VisualizerRole.client && _timeSync.enabled) {
-          _startTimeSyncPings();
-        }
-        // Shared beatTrigger floors (clar_*) + their degradation relief
-        // (clar_dgi_relief). Style-independent on purpose: the effect built
-        // below gets its own applyRemoteConfig, but these are module-level
-        // globals every effect reads, so Pulse/Flash-only sessions used to run
-        // them on Dart defaults.
-        applyBeatTriggerRemoteConfig(cfg);
-        // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
-        _swapQuality.applyRemoteConfig(cfg);
-        // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
-        _gridOffsetProbe.applyRemoteConfig(cfg);
-        // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
-        // amplitude (0.03–0.10). Absent columns keep the Dart defaults so the
-        // feature can be disabled or tuned fleet-wide without an app release.
-        final brandFlag = cfg['brand_enabled'];
-        if (brandFlag is num) _brandEnabledRemote = brandFlag >= 0.5;
-        final brandAmp = cfg['brand_amplitude'];
-        if (brandAmp is num) {
-          _brandAmplitude = brandAmp.toDouble().clamp(0.03, 0.10);
-        }
-        // Register values in the central DspParams registry so learners /
-        // diagnostics can see the current fleet default.
-        final applied = DspParams.applyMap(cfg);
-        _sessionEventLogger.logRemoteConfig(
-          applied: applied,
-          bandNorm: (cfg['native_band_norm_enabled'] as num?)?.toDouble(),
-          dwell: (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble(),
-          opg: (cfg['opg_enabled'] as num?)?.toDouble(),
-        );
-        _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
-        _audioController.analyzer.applyRemoteConfig(cfg);
-        _applyQualityIconConfig(cfg);
-        // Same ae_* thresholds as SwapEffect's gate instance, so the reported
-        // presence matches what the swap gate would have reported.
-        _telemetryEvidence.applyRemoteConfig(cfg);
-        // Push the native subset to the plugin mid-session so updated
-        // thresholds (bass veto, OSF, silence) take effect without restart.
-        unawaited(_audioController.pushNativeConfig(DspParams.nativeConfigMap()));
-        // Apply to any effects that are already created.
-        for (final effect in _effectCache.values) {
-          if (effect is SwapEffect) effect.applyRemoteConfig(cfg);
-          if (effect is PulseEffectV2) effect.applyRemoteConfig(cfg);
-          if (effect is FlashEffect) effect.applyRemoteConfig(cfg);
-        }
-        debugPrint('[Visualizer] Remote DSP config applied: $cfg');
-      }
-    }());
+    unawaited(_fetchAndApplyRemoteConfig());
 
     // Analytics + Supabase session init
     _supabaseSessionId = Analytics.startSession();
@@ -1068,6 +1027,111 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // gate blocks grid_swap telemetry when no boundary crossings are logged.
       _startGridDiag();
     }
+  }
+
+  /// Fetches the merged remote DSP config and fans it out to every module that
+  /// reads one. Safe to call again mid-session: every applyRemoteConfig is a
+  /// plain assignment of clamped values, and the ts2 ping timer documents its
+  /// own restart as safe.
+  ///
+  /// `cfg_refresh_min` (0 = off, else 1–60 minutes) re-runs this on a timer, so
+  /// a lever can be moved while the music plays instead of costing an APK and
+  /// an evening. The interval comes from the config itself, so the refresh can
+  /// also be switched off remotely.
+  Future<void> _fetchAndApplyRemoteConfig() async {
+    final results = await Future.wait([
+      SupabaseService.fetchDspVersionConfig(AppInfo.version),
+      SupabaseService.fetchDspConfigV2(AppInfo.version),
+    ]);
+    final cfg = <String, dynamic>{...?results[0], ...?results[1]};
+    if (cfg.isEmpty || !mounted || _isDisposed) return;
+    _remoteConfig = cfg;
+    // SP2 — group shared-grid kill switch. Default ON in Dart; field config
+    // ships 0.0 (dark launch) so the grid stays measured-only until cross-
+    // device spread is verified. Absent column ⇒ keep the Dart default.
+    final gridFlag = cfg['grid_sync_enabled'];
+    if (gridFlag is num) _gridSyncEnabled = gridFlag >= 0.5;
+    // ts2 — two-way clock sync (dark launch, default OFF in Dart). One flag
+    // gates both sides: the host answers pings, the client sends them.
+    _timeSync.applyRemoteConfig(cfg);
+    _groupRepo.timeSyncPongEnabled = _timeSync.enabled;
+    if (widget.role == VisualizerRole.client && _timeSync.enabled) {
+      _startTimeSyncPings();
+    }
+    // Shared beatTrigger floors (clar_*) + their degradation relief
+    // (clar_dgi_relief). Style-independent on purpose: the effect built
+    // below gets its own applyRemoteConfig, but these are module-level
+    // globals every effect reads, so Pulse/Flash-only sessions used to run
+    // them on Dart defaults.
+    applyBeatTriggerRemoteConfig(cfg);
+    // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
+    _swapQuality.applyRemoteConfig(cfg);
+    // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
+    _gridOffsetProbe.applyRemoteConfig(cfg);
+    // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
+    // amplitude (0.03–0.10). Absent columns keep the Dart defaults so the
+    // feature can be disabled or tuned fleet-wide without an app release.
+    final brandFlag = cfg['brand_enabled'];
+    if (brandFlag is num) _brandEnabledRemote = brandFlag >= 0.5;
+    final brandAmp = cfg['brand_amplitude'];
+    if (brandAmp is num) {
+      _brandAmplitude = brandAmp.toDouble().clamp(0.03, 0.10);
+    }
+    // Register values in the central DspParams registry so learners /
+    // diagnostics can see the current fleet default.
+    final applied = DspParams.applyMap(cfg);
+    // Wire name -> config key. Convenience only: the raw `cfg` passed below
+    // carries the key count and fingerprint, so a flag missing from this list
+    // no longer makes its delivery unprovable.
+    double? cfgNum(String key) => (cfg[key] as num?)?.toDouble();
+    _sessionEventLogger.logRemoteConfig(
+      applied: applied,
+      cfg: cfg,
+      flags: {
+        'band_norm': cfgNum('native_band_norm_enabled'),
+        'dwell': cfgNum('aa_tempo_dwell_enabled'),
+        'opg': cfgNum('opg_enabled'),
+        'pg': cfgNum('se_phase_guard_enabled'),
+        'pgl': cfgNum('se_phase_guard_prox_late'),
+        // 2026-09-12 levers — the three that changed the live cadence.
+        'sfx': cfgNum('native_superflux_enabled'),
+        'cmt': cfgNum('cm_target_ms'),
+        'gc': cfgNum('se_grid_commit'),
+        'odf': cfgNum('se_onset_domain_fix'),
+        // AccentProfile: 'ap' starts the measurement, 'cma' hands it the rate.
+        'ap': cfgNum('ap_enabled'),
+        'cma': cfgNum('cm_accent'),
+      },
+    );
+    _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
+    _audioController.analyzer.applyRemoteConfig(cfg);
+    _groupRepo.configureBasic(cfg);
+    _applyQualityIconConfig(cfg);
+    // Same ae_* thresholds as SwapEffect's gate instance, so the reported
+    // presence matches what the swap gate would have reported.
+    _telemetryEvidence.applyRemoteConfig(cfg);
+    // Push the native subset to the plugin mid-session so updated
+    // thresholds (bass veto, OSF, silence) take effect without restart.
+    unawaited(_audioController.pushNativeConfig(DspParams.nativeConfigMap()));
+    // Apply to any effects that are already created.
+    for (final effect in _effectCache.values) {
+      if (effect is SwapEffect) effect.applyRemoteConfig(cfg);
+      if (effect is PulseEffectV2) effect.applyRemoteConfig(cfg);
+      if (effect is FlashEffect) effect.applyRemoteConfig(cfg);
+    }
+    _scheduleConfigRefresh(cfg);
+    debugPrint('[Visualizer] Remote DSP config applied: $cfg');
+  }
+
+  void _scheduleConfigRefresh(Map<String, dynamic> cfg) {
+    final raw = (cfg['cfg_refresh_min'] as num?)?.toDouble() ?? 0.0;
+    _cfgRefreshTimer?.cancel();
+    if (raw < 1.0) return;
+    final minutes = raw.clamp(1.0, 60.0).round();
+    _cfgRefreshTimer = Timer(Duration(minutes: minutes), () {
+      if (!mounted || _isDisposed) return;
+      unawaited(_fetchAndApplyRemoteConfig());
+    });
   }
 
   /// ts2 client probing: an initial BURST (default 8 pings / 60 ms apart) so a
@@ -1947,6 +2011,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _statusBadgeTimer?.cancel();
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
+    _cfgRefreshTimer?.cancel();
     _overlayTimer?.cancel();
     _sessionMaxTimer?.cancel();
     _sessionWarnTimer?.cancel();
@@ -2062,7 +2127,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     });
   }
 
-  void _onAnalyzedData(AnalyzedAudio analyzed) {
+  void _onAnalyzedData(AnalyzedAudio analyzed) { 
+    if (widget.role == VisualizerRole.host) _groupRepo.observeBasic(analyzed);
+
     if (!mounted || _isDisposed) return;
     _resetWatchdog();
 
@@ -2108,6 +2175,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       nativeConfEma: analyzer.nativeConfEma,
       dartConf:   analyzer.dartBpmConfidence,
       dartBpm:    analyzer.dartBpm,
+      nativeBpm:  analyzer.nativeBpmRaw,
       weakDrought: effect is SwapEffect && effect.weakDrought,
       brightness: _smoothBrightness,
       dwellHoldFrames: analyzer.tempoDwellHoldFrames,
@@ -2122,6 +2190,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       htgLo:          analyzer.halfTempoGuard.parityLo,
       fireLeadMs:  effect is SwapEffect ? effect.effectiveFireLeadMs : 0.0,
       commitLagMs: effect is SwapEffect ? effect.commitLagMs : 0.0,
+      section:  analyzed.musicalSection.name,
+      dropEdge: analyzed.isDropEdge,
+      rawRms:   analyzed.raw.rms,
+      accentCycle:    analyzed.accentCycle,
+      accentContrast: analyzed.accentContrast,
     );
 
     // Universal grid-offset (all effects). Same measurement as SwapEffect's
@@ -2222,6 +2295,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     // Process silence detection
     _silenceDetector.process(analyzed.raw);
+
+    // Solo only: a group client's audio is the host's business, not the local
+    // mic's, so it must never self-terminate on local quiet.
+    if (widget.role == VisualizerRole.solo) {
+      // The SNR gate alone is not enough to end a session on: it has been seen
+      // pinned shut at ~1 m in a quiet venue while music was playing (see the
+      // noise-floor bound in audio_analyzer.dart). A locked grid is the veto —
+      // if the beat clock still holds lock, something is audible whatever the
+      // gate says. Three minutes is far longer than any lock survives silence.
+      if (analyzer.isSilent &&
+          analyzed.beatClockState != BeatConfidence.locked) {
+        _quietSinceMs ??= nowMs;
+        if (nowMs - _quietSinceMs! >= _idleAutoCloseMs && !_exiting) {
+          _sessionEventLogger.logSilenceAutoClose();
+          _exitVisualizer();
+          return;
+        }
+      } else {
+        _quietSinceMs = null;
+      }
+    }
 
     final settings = _appState.settings;
     if (_currentStyle != settings.style) {
@@ -2684,7 +2778,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// True when the client should actually drive swaps off the shared grid
   /// instead of the reactive packet-arrival mirror. The kill switch gates only
   /// the *action*; measurement always runs while [_gridMeasurable].
-  bool get _gridActive => _gridSyncEnabled && _gridMeasurable;
+  bool get _gridActive => !_groupRepo.basicLink.active && _gridSyncEnabled && _gridMeasurable;
 
   /// Per-frame client grid handler. Detects shared swap-boundary crossings on
   /// the host clock, advances the A/B colour parity, logs the crossing for the
@@ -2721,7 +2815,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         swapIndex: idx,
       );
     }
-    if (_gridSyncEnabled) eff.applyHostSwap(showingA);
+    if (_gridSyncEnabled && !eff.basicActive) eff.applyHostSwap(showingA);
   }
 
   /// True once the host has a usable grid (bpm locked + anchored). Mirrors the
@@ -2732,7 +2826,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// True when the host should drive its OWN display off the shared grid instead
   /// of the reactive gauntlet. The kill switch gates the action; the grid is
   /// always steered + measured while [_hostGridReady].
-  bool get _gridActiveHost => _gridSyncEnabled && _hostGridReady;
+  bool get _gridActiveHost => !_groupRepo.basicLink.active && _gridSyncEnabled && _hostGridReady;
 
   /// Detection-steered host grid. bpm + musical stride come from the analyzed
   /// beat stream (so cadence still tracks the music exactly as the reactive
@@ -2800,7 +2894,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       epoch: _hostGridEpoch,
       swapIndex: idx,
     );
-    if (_gridSyncEnabled) eff.applyHostSwap(showingA);
+    if (_gridSyncEnabled && !eff.basicActive) eff.applyHostSwap(showingA);
   }
 
   /// Build sync payload into the pre-allocated 61-byte buffer.
@@ -2920,7 +3014,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       var isDownbeat = false;
       var isDropEdge = false;
       if (payload.length >= audioSize + 17 + 14 &&
-          payload[audioSize + 17] == _syncVersion) {
+          payload[audioSize + 17] >= 2 && payload[audioSize + 17] <= 4) {
         final extBase = audioSize + 17 + 1;
         final extView = ByteData.sublistView(payload, extBase, extBase + 13);
         final rawMsToNext = extView.getFloat32(0, Endian.little);
@@ -3112,36 +3206,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// suppress all audio-reactive features to prevent ambient noise from
   /// triggering colour changes. Silence detector and debug overlay are
   /// unaffected and always receive the original signal.
-  AnalyzedAudio _applyNoiseGate(AnalyzedAudio a) {
-    final rawRms = a.raw.rms;
-    if (rawRms >= _noiseFloorRms) return a;
-    final gate = (rawRms / _noiseFloorRms).clamp(0.0, 1.0);
-    final gatedRaw = AudioFeatures(
-      env: a.raw.env * gate,
-      onset: a.raw.onset * gate,
-      bands: [for (final b in a.raw.bands) b * gate],
-      rms: rawRms * gate,
-      peak: a.raw.peak * gate,
-      timestamp: a.raw.timestamp,
-      spectralCentroid: a.raw.spectralCentroid,
-      spectralFlux: a.raw.spectralFlux != null ? a.raw.spectralFlux! * gate : null,
-    );
-    return AnalyzedAudio(
-      raw: gatedRaw,
-      normalizedEnv: a.normalizedEnv * gate,
-      normalizedOnset: a.normalizedOnset * gate,
-      normalizedRms: a.normalizedRms * gate,
-      bpm: a.bpm,
-      bpmConfidence: a.bpmConfidence,
-      beatPhase: a.beatPhase,
-      isBeat: gate > 0.6 && a.isBeat,
-      spectralCentroid: a.spectralCentroid,
-      energyLevel: a.energyLevel * gate,
-      energyProfile: a.energyProfile,
-      gainFactor: a.gainFactor,
-      onsetBufferCount: a.onsetBufferCount,
-    );
-  }
+  AnalyzedAudio _applyNoiseGate(AnalyzedAudio a) =>
+      applyAnalyzedNoiseGate(a, _noiseFloorRms);
 
   void _invalidateStaleEffectCacheIfNeeded() {
     if (_effectCacheSchemaApplied >= _kEffectCacheSchemaVersion) return;
@@ -3359,9 +3425,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
   }
 
-  /// Long press → toggle debug overlay.
+  /// Long press → toggle debug overlay, and stamp a `mark` event so a verbal
+  /// report ("it drifted after a while") can be aligned with the 10 s windows.
   void _handleLongPress() {
     setState(() => _debugOverlayVisible = !_debugOverlayVisible);
+    _sessionEventLogger.logMark();
     HapticFeedback.heavyImpact();
   }
 

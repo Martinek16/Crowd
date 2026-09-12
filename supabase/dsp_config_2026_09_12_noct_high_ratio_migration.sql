@@ -1,0 +1,40 @@
+-- NativeOctaveGuard: catch a native tempo running HIGH — 2026-09-12
+--
+-- Session 8509c4eb (1.4.9, SM-G780G, 16 min, 119 locked beat_sample windows):
+--   windows with |dbpm/avg_bpm - 1| > 0.15      16
+--     of those with src_nat > 0.5               13
+--     native running LOW  (dbpm/avg_bpm > 1.2)   0
+--     native running HIGH (dbpm/avg_bpm < 0.8)  14
+--
+-- Every tempo disagreement in the session was native-HIGH, and nothing in the
+-- pipeline can see that direction:
+--   * NativeOctaveGuard tests dartBpm / nativeBpm against 2.0, 1.5 and
+--     noct_ratio_any — all one-sided, native-LOW only.
+--   * HalfTempoGuard only looks above htg_min_bpm (160 live) and only folds by
+--     x0.5; the measured case is x0.65 at 129 BPM.
+--   * The arbiter's own exits need the native value to be weak or stale. It was
+--     neither: avg_conf 0.85, src_nat 1.0, refreshing normally.
+--
+-- Worst episode: from t = 880 s the Dart histogram moved to 82-84 BPM and held
+-- it for six consecutive windows while the grid stayed pinned at exactly
+-- 128.7 BPM — the native PLL kept the previous song's tempo across a track
+-- change for about a minute. Owner: "kdaj primen napacne beate za tempo".
+--
+-- noct_high_ratio is the mirror knob: native suspect while it stays faster than
+-- a credible Dart reference by this fraction for noct_min_frames consecutive
+-- frames. Being fractional it also covers an octave-HIGH native, which overlaps
+-- HalfTempoGuard above 160 BPM — both point at the same slower tempo, so they
+-- agree rather than fight. 0 / NULL = off, clamped to [0.05, 0.50].
+--
+-- Dark launch: the Dart default is 0.0, and this column ships NULL. Set it on
+-- the row for the build that actually carries the code (1.4.9 does NOT).
+-- Suggested first arm: 0.20.
+--
+-- A/B expectation: in windows where dbpm/avg_bpm < 0.8, src_nat must fall
+-- toward 0 and avg_bpm must converge on dbpm within ~1 window instead of ~6.
+-- Sessions with no such window must be byte-identical: bpm_jump count,
+-- swaps/beat and sphase may not move at all.
+--
+-- Revert: update public.dsp_version_config set noct_high_ratio = null;
+alter table public.dsp_version_config
+  add column if not exists noct_high_ratio double precision;

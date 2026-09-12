@@ -1,0 +1,50 @@
+-- BeatDetector: lower the adaptive onset-threshold ceiling (bd_adaptive_ceiling)
+--
+-- WHY
+-- Owner report: on material where the beat is obvious and the tempo does not
+-- move, the colour intermittently thins out. Session a8440b2b (2026-09-06,
+-- 1.4.9, 59 min, 347 locked windows) shows it directly. Bucketing locked
+-- windows by avg_thresh:
+--
+--     band              n    %   thresh  pulses  uc/b  cm/b  tot/b  bpm
+--     railed >=0.53    43   12%   0.544     6.4  0.27  0.39   0.66  119
+--     high  0.45-0.53  94   27%   0.490     9.5  0.44  0.36   0.81  120
+--     mid   0.30-0.45 126   36%   0.385    11.0  0.58  0.44   1.02  122
+--     low    <0.30     84   24%   0.226    12.1  0.62  0.40   1.03  122
+--
+-- The tempo is the same in every band (119-122 BPM) and the grid stays locked,
+-- so nothing musical is happening. What changes is detection: pulses halve and
+-- the onset-driven path (uc) loses 56 % of its swaps. The grid-driven path (cm)
+-- barely moves, which is why the stall reads as "it thins out" rather than
+-- "it freezes". Longest continuous railed stretch was 40 s, and railing gets
+-- markedly denser in the second half of the session.
+--
+-- MECHANISM
+-- beat_detector.dart:420 sets rawThreshold = median(recent onsets) * 1.5 + 0.05,
+-- clamped to _adaptiveCeiling (Dart default 0.55, and bd_adaptive_ceiling was
+-- null on every version row, so 0.55 was in force). Dense material lifts the
+-- median, the threshold rides to the ceiling, and genuine kicks then sit below
+-- it. With _thresholdSmoothing = 0.90 the climb unwinds slowly. This is the
+-- same failure that already forced 0.75 -> 0.55 on TC53E telemetry; the ceiling
+-- is simply still too high for this material.
+--
+-- It is not a loudness effect: r(avg_gain, avg_thresh) = 0.095. So this is
+-- independent of cm_quiet_gain_knee, which keys on gain.
+--
+-- A/B EXPECTATION
+-- Windows that previously railed (avg_thresh >= 0.53) should disappear;
+-- pulses in those windows rise from ~6.4 toward ~10, uc/b from 0.27 toward
+-- ~0.45. Windows already below 0.46 must not move at all. Watch for the
+-- failure mode: if sphase buckets b2-b5 grow (currently 4.6 %) or bpm_jump
+-- events increase, the lower ceiling is admitting noise and this reverts.
+-- freeze_escapes must stay 0.
+--
+-- Config-only: bd_adaptive_ceiling is parsed by the shipped 1.4.9 build, so
+-- this takes effect on the next session without a new APK.
+--
+-- REVERT: update public.dsp_version_config
+--            set bd_adaptive_ceiling = null where app_version = '1.4.9';
+
+update public.dsp_version_config
+   set bd_adaptive_ceiling = 0.46
+ where app_version = '1.4.9';

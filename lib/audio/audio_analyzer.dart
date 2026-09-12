@@ -264,6 +264,41 @@ class AnalyzedAudio {
   /// carries an octave error.
   final double dartBpm;
 
+  /// RAW tempo-estimator confidence for this frame — the arbiter's winning
+  /// source (native PLL or Dart IOI), before the flywheel state is fused in.
+  ///
+  /// [bpmConfidence] is deliberately NOT this value: it is
+  /// `max(rawConf, {locked 0.85, drifting 0.55, searching 0.20})`, so every
+  /// threshold between 0.20 and 0.55 placed on it only asks "is the clock not
+  /// searching?" and every threshold between 0.55 and 0.85 only asks "is it
+  /// locked?". Consumers that want to know how well the TEMPO is actually
+  /// measured (rather than how the state machine feels) must read this.
+  final int beatSerial;
+  final double liveConf;
+
+  /// The gated onset in the SAME domain the onset detector adapts in —
+  /// `nativeOsf * gatingMask` when native OSF exists, else the sub-bass-boosted
+  /// fallback. This is literally the value [onsetThreshold] is learned from.
+  ///
+  /// [gatedOnset] is a DIFFERENT signal: AutoGain-normalized `features.onset`
+  /// times the same mask. Comparing that one against [onsetThreshold] compares
+  /// two unrelated scales — see `se_onset_domain_fix`.
+  final double gatedOsf;
+
+  /// Beats per accent group as measured by [AccentProfile] — how many beats
+  /// pass between two hits of the main drum. 0 = no verdict, the consumer must
+  /// fall back to its own cadence rule.
+  final int accentCycle;
+
+  /// Position of THIS frame's beat inside the accent group: 0 = the accent beat
+  /// itself. -1 while [accentCycle] is 0.
+  final int accentPhase;
+
+  /// Loudest accent slot over the mean of all slots. 1.0 = flat, no pattern.
+  /// Reported even when no verdict was adopted, so telemetry can see how close
+  /// the material came to one.
+  final double accentContrast;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -312,7 +347,123 @@ class AnalyzedAudio {
     this.degradationIndex = 0.0,
     this.bpmSourceIsNative = false,
     this.dartBpm = 0.0,
+    this.beatSerial = 0,
+    this.liveConf = 0.0,
+    this.gatedOsf = 0.0,
+    this.accentCycle = 0,
+    this.accentPhase = -1,
+    this.accentContrast = 0.0,
   });
+
+  AnalyzedAudio copyWith({
+    AudioFeatures? raw,
+    double? normalizedEnv,
+    double? normalizedOnset,
+    double? normalizedRms,
+    double? bpm,
+    double? bpmConfidence,
+    double? beatPhase,
+    bool? isBeat,
+    double? spectralCentroid,
+    double? energyLevel,
+    EnergyProfile? energyProfile,
+    double? gainFactor,
+    int? onsetBufferCount,
+    double? gatedOnset,
+    double? phaseIntensity,
+    double? energyDelta,
+    double? pulseConfidence,
+    bool? isPulse,
+    bool? isFallbackPulse,
+    double? medianPulseIntervalMs,
+    bool? isOnBeatPulse,
+    double? msToNextBeat,
+    BeatConfidence? beatClockState,
+    double? flywheelPhase,
+    double? bpmVelocity,
+    double? onsetThreshold,
+    int? barIndex,
+    int? beatInBar,
+    int? beatsPerBar,
+    bool? isDownbeat,
+    MusicalSection? musicalSection,
+    bool? isDropEdge,
+    double? beatIntensity,
+    WatchdogState? pipelineState,
+    bool? pluginFrozen,
+    RotateUrgency? visualRotateHint,
+    double? clarity,
+    double? gridTrust,
+    double? osfTrigger,
+    double? subBassTrigger,
+    double? gateSnr,
+    double? gatingMask,
+    double? gateNoiseFloor,
+    double? gateKneeMargin,
+    double? degradationIndex,
+    bool? bpmSourceIsNative,
+    double? dartBpm,
+    int? beatSerial,
+    double? liveConf,
+    int? accentCycle,
+    int? accentPhase,
+    double? accentContrast,
+    double? gatedOsf,
+  }) => AnalyzedAudio(
+    raw: raw ?? this.raw,
+    normalizedEnv: normalizedEnv ?? this.normalizedEnv,
+    normalizedOnset: normalizedOnset ?? this.normalizedOnset,
+    normalizedRms: normalizedRms ?? this.normalizedRms,
+    bpm: bpm ?? this.bpm,
+    bpmConfidence: bpmConfidence ?? this.bpmConfidence,
+    beatPhase: beatPhase ?? this.beatPhase,
+    isBeat: isBeat ?? this.isBeat,
+    spectralCentroid: spectralCentroid ?? this.spectralCentroid,
+    energyLevel: energyLevel ?? this.energyLevel,
+    energyProfile: energyProfile ?? this.energyProfile,
+    gainFactor: gainFactor ?? this.gainFactor,
+    onsetBufferCount: onsetBufferCount ?? this.onsetBufferCount,
+    gatedOnset: gatedOnset ?? this.gatedOnset,
+    phaseIntensity: phaseIntensity ?? this.phaseIntensity,
+    energyDelta: energyDelta ?? this.energyDelta,
+    pulseConfidence: pulseConfidence ?? this.pulseConfidence,
+    isPulse: isPulse ?? this.isPulse,
+    isFallbackPulse: isFallbackPulse ?? this.isFallbackPulse,
+    medianPulseIntervalMs: medianPulseIntervalMs ?? this.medianPulseIntervalMs,
+    isOnBeatPulse: isOnBeatPulse ?? this.isOnBeatPulse,
+    msToNextBeat: msToNextBeat ?? this.msToNextBeat,
+    beatClockState: beatClockState ?? this.beatClockState,
+    flywheelPhase: flywheelPhase ?? this.flywheelPhase,
+    bpmVelocity: bpmVelocity ?? this.bpmVelocity,
+    onsetThreshold: onsetThreshold ?? this.onsetThreshold,
+    barIndex: barIndex ?? this.barIndex,
+    beatInBar: beatInBar ?? this.beatInBar,
+    beatsPerBar: beatsPerBar ?? this.beatsPerBar,
+    isDownbeat: isDownbeat ?? this.isDownbeat,
+    musicalSection: musicalSection ?? this.musicalSection,
+    isDropEdge: isDropEdge ?? this.isDropEdge,
+    beatIntensity: beatIntensity ?? this.beatIntensity,
+    pipelineState: pipelineState ?? this.pipelineState,
+    pluginFrozen: pluginFrozen ?? this.pluginFrozen,
+    visualRotateHint: visualRotateHint ?? this.visualRotateHint,
+    clarity: clarity ?? this.clarity,
+    gridTrust: gridTrust ?? this.gridTrust,
+    osfTrigger: osfTrigger ?? this.osfTrigger,
+    subBassTrigger: subBassTrigger ?? this.subBassTrigger,
+    gateSnr: gateSnr ?? this.gateSnr,
+    gatingMask: gatingMask ?? this.gatingMask,
+    gateNoiseFloor: gateNoiseFloor ?? this.gateNoiseFloor,
+    gateKneeMargin: gateKneeMargin ?? this.gateKneeMargin,
+    degradationIndex: degradationIndex ?? this.degradationIndex,
+    bpmSourceIsNative: bpmSourceIsNative ?? this.bpmSourceIsNative,
+    dartBpm: dartBpm ?? this.dartBpm,
+    beatSerial: beatSerial ?? this.beatSerial,
+    liveConf: liveConf ?? this.liveConf,
+    accentCycle: accentCycle ?? this.accentCycle,
+    accentPhase: accentPhase ?? this.accentPhase,
+    accentContrast: accentContrast ?? this.accentContrast,
+    gatedOsf: gatedOsf ?? this.gatedOsf,
+  );
 
   /// Silent/zero analyzed audio for initialization.
   factory AnalyzedAudio.zero() {
@@ -335,12 +486,43 @@ class AnalyzedAudio {
   }
 }
 
+/// Pure decision for the tempo dwell guard's fast path: true when a >=25 %
+/// tempo change may propagate immediately instead of having to persist ~2.5 s.
+///
+/// The shipped 0.45 bar was calibrated against the NATIVE PLL, whose windowed
+/// confidence EMA lives at 0.14-0.29 — so on that source the bypass was the
+/// exception. It is now the rule. Session 3dda6199 (1.5.0, 23 min) ran at
+/// `src_nat` 0.125, i.e. the Dart IOI detector was the tempo source, and its
+/// confidence plateaus at 0.85 while locked. The EMA therefore sits far above
+/// 0.45 for the whole session and every large change waves straight through:
+/// 17 bypasses against 1 proper commit, and 32 logged `bpm_jump` events at an
+/// average confidence of 0.81.
+///
+/// The jumps are not an octave problem — 0 of 32 were near 2.0 and only 10 near
+/// 1.5; 19 sat between 1.15 and 1.40, a non-harmonic re-pick of the tempo that
+/// no octave machinery can fold. The guard that exists for exactly this was
+/// simply never closed.
+///
+/// Raising [bypassConf] above the detector's plateau restores the dwell for the
+/// Dart source. Cost: a genuine song change needs ~2.5 s to propagate instead
+/// of one frame.
+bool dwellBypassesDwell({
+  required double confEma,
+  required double bypassConf,
+}) =>
+    confEma >= bypassConf;
+
 /// Central audio analysis brain.
 ///
 /// Combines [BeatDetector], [AutoGain], and [PulseDetector] with spectral
 /// centroid and energy classification to produce [AnalyzedAudio] from raw
 /// [AudioFeatures].
 class AudioAnalyzer {
+  bool _unifiedClock = false;
+  bool _timeBased = false;
+  int _beatSerial = 0, _canonicalLastBeatMs = -10000;
+  int _timeFrameMs = -1;
+
   final BeatDetector _beatDetector = BeatDetector();
   final AutoGain _autoGain = AutoGain();
   final PulseDetector _pulseDetector = PulseDetector();
@@ -537,6 +719,8 @@ class AudioAnalyzer {
   // escape only fires on a genuinely stale value.
   int _lastNativeFreshMs = -1;
   double _lastNativeBpmSeen = -1.0;
+  // Latest raw native tempo, for telemetry only — never a decision input.
+  double _nativeBpmSeen = 0.0;
 
   /// Octave check on the native tempo, independent of its confidence
   /// (session d3c08138 — see module header). Dark-launched: noct_enabled.
@@ -545,6 +729,11 @@ class AudioAnalyzer {
   // Tempo dwell guard state — see the guard block after the source arbiter.
   // Kill switch: aa_tempo_dwell_enabled.
   bool _tempoDwellEnabled = true;   // aa_tempo_dwell_enabled
+  // aa_dwell_bypass_conf. Smoothed confidence at or above which a >=25 % tempo
+  // change skips the dwell entirely. 0.45 is the shipped value and keeps the
+  // behaviour bit-exact; see [dwellBypassesDwell] for why it needs raising once
+  // the Dart detector, not the native PLL, is the tempo source.
+  double _dwellBypassConf = 0.45;
   double _committedBpm = 0.0;
   double _pendingBpm = 0.0;
   int _pendingSinceMs = -1;
@@ -572,6 +761,10 @@ class AudioAnalyzer {
   /// Telemetry: cumulative large changes passed on sustained high confidence.
   int get tempoDwellBypasses => _dwellBypasses;
 
+  /// Hysteretic silence state: the SNR gate has been shut long enough that no
+  /// audio is reaching the pipeline. Opens again at gatingMask >= 0.20.
+  bool get isSilent => _silentState;
+
   /// Telemetry: current BPM source per the hysteresis arbiter.
   bool get bpmSourceIsNative => _useNativeBpm;
 
@@ -584,6 +777,17 @@ class AudioAnalyzer {
   /// Telemetry: Dart IOI detector BPM — lets analysis compare the two tempo
   /// sources when the arbiter picked the wrong one.
   double get dartBpm => _beatDetector.bpm;
+
+  /// Telemetry: the RAW native filter-bank tempo, whether or not the arbiter is
+  /// currently using it. 0 when native reports nothing.
+  ///
+  /// Without this the guards on the native source cannot be evaluated at all:
+  /// the moment the arbiter leaves native, `avg_bpm` follows the Dart estimate,
+  /// so `avg_bpm / dbpm` is 1.0 by construction and the telemetry can no longer
+  /// show whether native was wrong or whether a guard fired on nothing. That
+  /// blind spot is exactly what made the first `noct_high_ratio` session
+  /// unreadable (3dda6199: src_nat 0.59 -> 0.035 with no way to see why).
+  double get nativeBpmRaw => _nativeBpmSeen;
 
   // Native PLL beat gate (quick-win 2026-06-22). When enabled, a native
   // `nativeIsBeat` tick only counts as a beat if either unified timing
@@ -608,12 +812,17 @@ class AudioAnalyzer {
 
   /// Process raw audio features and produce enriched analysis.
   AnalyzedAudio analyze(AudioFeatures features) {
+    final frameDt = _timeFrameMs < 0 ? 1000 / 60 :
+        (features.timestamp - _timeFrameMs).clamp(0, 200).toDouble();
+    _timeFrameMs = features.timestamp;
+    double alpha(double a) => _timeBased ? 1 - pow(1 - a, frameDt * 60 / 1000).toDouble() : a;
     // 1. Auto-gain normalization
     final agResult = _autoGain.process(
       features.rms,
       features.peak,
       features.env,
       features.onset,
+      dtMs: _timeBased ? frameDt : null,
     );
 
     // 1b. Venue calibration — samples ambient noise for the first ~5 s and
@@ -730,10 +939,10 @@ class AudioAnalyzer {
         (agResult.normalizedRms * 0.6 + agResult.normalizedEnv * 0.4);
     if (rawEnergy > _smoothEnergy) {
       _smoothEnergy =
-          _smoothEnergy * (1.0 - _energyAttack) + rawEnergy * _energyAttack;
+          _smoothEnergy * (1.0 - alpha(_energyAttack)) + rawEnergy * alpha(_energyAttack);
     } else {
       _smoothEnergy =
-          _smoothEnergy * (1.0 - _energyRelease) + rawEnergy * _energyRelease;
+          _smoothEnergy * (1.0 - alpha(_energyRelease)) + rawEnergy * alpha(_energyRelease);
     }
 
     // 5. Update rolling energy average — O(1) circular buffer.
@@ -776,6 +985,7 @@ class AudioAnalyzer {
       // ~0.12 level real music actually produces.
       final nativeUsable =
           nativeBpm != null && nativeConf != null && nativeBpm > 0;
+      _nativeBpmSeen = nativeUsable ? nativeBpm : 0.0;
       final nowMs = features.timestamp;
       if (!nativeUsable) {
         _useNativeBpm = false;
@@ -796,6 +1006,7 @@ class AudioAnalyzer {
           dartBpm: _beatDetector.bpm,
           dartConf: _beatDetector.bpmConfidence,
           dartRailed: dartRailed,
+          nowMs: nowMs.toDouble(),
         );
         final octaveSuspect = _nativeOctaveGuard.suspect;
         if (nowMs - _lastBpmSrcSwitchMs > 3000) {
@@ -923,7 +1134,8 @@ class AudioAnalyzer {
         if (rel < 0.25) {
           _committedBpm = effectiveBpm;
           _pendingSinceMs = -1;
-        } else if (_effConfEma >= 0.45) {
+        } else if (dwellBypassesDwell(
+            confEma: _effConfEma, bypassConf: _dwellBypassConf)) {
           _dwellBypasses++;
           _committedBpm = effectiveBpm;
           _pendingSinceMs = -1;
@@ -976,7 +1188,7 @@ class AudioAnalyzer {
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
-    final effectivePhase =
+    var effectivePhase =
         features.nativeBeatPhase ?? _beatDetector.beatPhase;
 
     // ── Phase-crossing beat detection ──────────────────────────────────────────
@@ -1078,7 +1290,8 @@ class AudioAnalyzer {
 
     _beatClock.update(
       dtMs: deltaMs.clamp(1.0, 80.0),
-      onsetStrength: features.nativeOsf ?? onsetForDetector,
+      authoritativeBpm: _unifiedClock ? effectiveBpm : null,
+      onsetStrength: _unifiedClock ? onsetForDetector : (features.nativeOsf ?? onsetForDetector),
       // Half-tempo fold: while folded the native PLL runs at 2× our grid, so
       // its phase advances twice per beat and its beat edges land on both the
       // true and the phantom beats — both hints must be muted or they steer
@@ -1133,6 +1346,11 @@ class AudioAnalyzer {
         mult: _satGainMult,
       ),
     );
+
+    if (_unifiedClock) {
+      effectiveBpm = _beatClock.bpm;
+      effectivePhase = _beatClock.phase;
+    }
 
     // When the flywheel still trusts the grid (not searching) and native PLL
     // phase exists, allow phase-crossing beats slightly below the usual conf
@@ -1234,6 +1452,14 @@ class AudioAnalyzer {
     // cos²(phase × π): peaks at 1.0 exactly on the beat (phase=0), falls to
     // 0.0 at mid-cycle (phase=0.5). Provides effects with a noise-immune
     // continuous tempo pulse.
+    if (_unifiedClock) {
+      effectiveIsBeat = !_silentState && _beatClock.didBeatFire &&
+          features.timestamp - _canonicalLastBeatMs >= 0.65 * 60000 / effectiveBpm;
+    }
+    if (effectiveIsBeat) {
+      _canonicalLastBeatMs = features.timestamp;
+      _beatSerial++;
+    }
     final cosVal = cos(effectivePhase * pi);
     final phaseIntensity = effectiveConf > _phaseIntConfMin && effectiveBpm > 0
         ? cosVal * cosVal
@@ -1359,7 +1585,7 @@ class AudioAnalyzer {
     } else {
       final timeToNextMs = (1.0 - effectivePhase) * beatIntervalCalc;
       if (_beatClock.confidence != BeatConfidence.searching &&
-          bpmVel.abs() > 0.2) {
+          !_unifiedClock && bpmVel.abs() > 0.2) {
         // Project BPM at the midpoint of the remaining interval.
         final projectedBpm =
             (effectiveBpm + bpmVel * (timeToNextMs / 2000.0)).clamp(60.0, 220.0);
@@ -1460,11 +1686,33 @@ class AudioAnalyzer {
       if (_beatIntensity < 0.002) _beatIntensity = 0.0;
     }
 
-    // Build a provisional analyzed frame (with defaults for section fields)
-    // and feed it to the section detector. The detector needs `energyLevel`
-    // and the new barIndex, which are already set — it does not need the
-    // `musicalSection` field to be populated.
-    final provisional = AnalyzedAudio(
+    _sectionDetector.process(energyLevel: _smoothEnergy, rawRms: features.rms,
+        subBass: features.bands.isEmpty ? 0 : features.bands[0],
+        barIndex: _beatClock.barIndex, nowMs: features.timestamp);
+    final isDrop = _sectionDetector.consumeDropEdge();
+
+    // Half-tempo guard evidence step: judged on the FINAL fused values of this
+    // frame (folded bpm, flywheel phase, gated onset). The decision feeds the
+    // NEXT frame's htgFold — one frame of latency is irrelevant at 30–60 Hz.
+    halfTempoGuard.step(
+      nowMs: features.timestamp.toDouble(),
+      bpm: effectiveBpm,
+      rawSourceBpm: rawSourceBpmForHtg,
+      locked: _beatClock.confidence == BeatConfidence.locked,
+      phase: _beatClock.phase,
+      gatedOnset: (agResult.normalizedOnset * gatingMask).clamp(0.0, 1.0),
+    );
+
+    // ── Visual boredom detector ──────────────────────────────────────────
+    // Run after the section detector so the drop edge is final.
+    final boredomVerdict = _boredom.tick(BoredomInput(
+      nowMs: features.timestamp,
+      beatIntensity: _beatIntensity,
+      profile: _currentProfile,
+      isDropEdge: isDrop,
+    ));
+
+    return AnalyzedAudio(
       raw: features,
       normalizedEnv: agResult.normalizedEnv,
       normalizedOnset: agResult.normalizedOnset,
@@ -1511,80 +1759,15 @@ class AudioAnalyzer {
       degradationIndex: _degradation.index,
       bpmSourceIsNative: _useNativeBpm,
       dartBpm: _beatDetector.bpm,
-    );
-    _sectionDetector.onAnalyzedAudio(provisional, features.timestamp);
-    final isDrop = _sectionDetector.consumeDropEdge();
-
-    // Half-tempo guard evidence step: judged on the FINAL fused values of this
-    // frame (folded bpm, flywheel phase, gated onset). The decision feeds the
-    // NEXT frame's htgFold — one frame of latency is irrelevant at 30–60 Hz.
-    halfTempoGuard.step(
-      nowMs: features.timestamp.toDouble(),
-      bpm: provisional.bpm,
-      rawSourceBpm: rawSourceBpmForHtg,
-      locked: _beatClock.confidence == BeatConfidence.locked,
-      phase: _beatClock.phase,
-      gatedOnset: provisional.gatedOnset,
-    );
-
-    // ── Visual boredom detector ──────────────────────────────────────────
-    // Run after the section detector so the drop edge is final.
-    final boredomVerdict = _boredom.tick(BoredomInput(
-      nowMs: features.timestamp,
-      beatIntensity: _beatIntensity,
-      profile: _currentProfile,
-      isDropEdge: isDrop,
-    ));
-
-    // Re-emit with the section fields populated.
-    return AnalyzedAudio(
-      raw: provisional.raw,
-      normalizedEnv: provisional.normalizedEnv,
-      normalizedOnset: provisional.normalizedOnset,
-      normalizedRms: provisional.normalizedRms,
-      bpm: provisional.bpm,
-      bpmConfidence: provisional.bpmConfidence,
-      beatPhase: provisional.beatPhase,
-      isBeat: provisional.isBeat,
-      spectralCentroid: provisional.spectralCentroid,
-      energyLevel: provisional.energyLevel,
-      energyProfile: provisional.energyProfile,
-      gainFactor: provisional.gainFactor,
-      onsetBufferCount: provisional.onsetBufferCount,
-      gatedOnset: provisional.gatedOnset,
-      phaseIntensity: provisional.phaseIntensity,
-      energyDelta: provisional.energyDelta,
-      pulseConfidence: provisional.pulseConfidence,
-      isPulse: provisional.isPulse,
-      isFallbackPulse: provisional.isFallbackPulse,
-      medianPulseIntervalMs: provisional.medianPulseIntervalMs,
-      isOnBeatPulse: provisional.isOnBeatPulse,
-      msToNextBeat: provisional.msToNextBeat,
-      beatClockState: provisional.beatClockState,
-      flywheelPhase: provisional.flywheelPhase,
-      bpmVelocity: provisional.bpmVelocity,
-      onsetThreshold: provisional.onsetThreshold,
-      barIndex: provisional.barIndex,
-      beatInBar: provisional.beatInBar,
-      beatsPerBar: provisional.beatsPerBar,
-      isDownbeat: provisional.isDownbeat,
+      beatSerial: _beatSerial,
       musicalSection: _sectionDetector.state,
       isDropEdge: isDrop,
-      beatIntensity: provisional.beatIntensity,
-      pipelineState: provisional.pipelineState,
-      pluginFrozen: provisional.pluginFrozen,
       visualRotateHint: boredomVerdict.urgency,
-      clarity: provisional.clarity,
-      gridTrust: provisional.gridTrust,
-      osfTrigger: provisional.osfTrigger,
-      subBassTrigger: provisional.subBassTrigger,
-      gateSnr: provisional.gateSnr,
-      gatingMask: provisional.gatingMask,
-      gateNoiseFloor: provisional.gateNoiseFloor,
-      gateKneeMargin: provisional.gateKneeMargin,
-      degradationIndex: provisional.degradationIndex,
-      bpmSourceIsNative: provisional.bpmSourceIsNative,
-      dartBpm: provisional.dartBpm,
+      liveConf: effectiveConf,
+      gatedOsf: onsetForDetector,
+      accentCycle: _beatClock.accentProfile.cycle,
+      accentPhase: _beatClock.accentProfile.phase,
+      accentContrast: _beatClock.accentProfile.contrast,
     );
   }
 
@@ -1690,6 +1873,10 @@ class AudioAnalyzer {
   /// also fanned out to child DSP components (BeatClock, PulseDetector,
   /// AutoGain) and registered in [DspParams] so learners can nudge them.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _unifiedClock = (cfg['aa_unified_clock'] as num? ?? 0) >= 0.5;
+    _timeBased = (cfg['aa_time_based'] as num? ?? 0) >= 0.5;
+    _sectionDetector.timeBased = _timeBased;
+
     // BeatDetector
     final threshBase = (cfg['thresh_base'] as num?)?.toDouble();
     if (threshBase != null) _beatDetector.setBaseThreshold(threshBase);
@@ -1724,6 +1911,10 @@ class AudioAnalyzer {
     if (aaNativeGate != null) _nativeGateEnabled = aaNativeGate >= 0.5;
     final srcHyst = (cfg['aa_bpm_src_hyst_enabled'] as num?)?.toDouble();
     if (srcHyst != null) _bpmSrcHystEnabled = srcHyst >= 0.5;
+    final dwellBypassConf = (cfg['aa_dwell_bypass_conf'] as num?)?.toDouble();
+    if (dwellBypassConf != null) {
+      _dwellBypassConf = dwellBypassConf.clamp(0.30, 1.0);
+    }
     final tempoDwell = (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble();
     if (tempoDwell != null) _tempoDwellEnabled = tempoDwell >= 0.5;
     _nativeGateConf    = (cfg['aa_native_gate_conf']    as num?)?.toDouble() ?? _nativeGateConf;
@@ -1791,6 +1982,7 @@ class AudioAnalyzer {
 
   /// Reset all state (e.g. when audio restarts).
   void reset() {
+    _beatSerial = 0; _canonicalLastBeatMs = -10000; _timeFrameMs = -1;
     _beatDetector.reset();
     _autoGain.reset();
     _pulseDetector.reset();

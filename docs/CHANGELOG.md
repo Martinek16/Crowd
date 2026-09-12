@@ -33,7 +33,241 @@ Entry format:
 > Deliberately **not** committed: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal),
 > `prod.bat`.
 
+### 2026-09-13 — a retired arm was live again: `native_superflux_enabled` back to 0
+
+**What:** `native_superflux_enabled` set to **0** on the 1.4.9, 1.5.0, 1.5.1 and 1.5.2 rows.
+Config only, no build.
+
+**Why:** The flag is in `docs/ab_flags.md` under *Retired (tested, failed, we do not repeat
+it)* — killed on 1.2.3 and again on 1.4.1 (2026-07-29). It was live again on the 1.4.9+
+rows and arrived in the field on 2026-09-12, where it reproduced the retired signature a
+third time (same phone, same source, sessions > 2 min, 09-06 / 09-07 / 09-08 → 09-12):
+
+| | 09-06 | 09-07 | 09-08 | 09-12 |
+|---|---|---|---|---|
+| `good_ratio` | 0.403 | 0.412 | 0.397 | **0.262** |
+| bpm_jump / min | 0.20 | 0.29 | 0.25 | **0.59** |
+| `avg_bpm_conf` | 0.818 | 0.829 | 0.813 | 0.792 |
+| `osf_avg` | 0.33–0.41 | 0.31–0.39 | 0.24–0.30 | **0.10–0.20** |
+
+The 1.4.1 kill measured 0.43 → 0.335 and 0.38 → 0.67 jumps/min for the same two metrics.
+The apparent onset-contrast gain (p90/p50 1.53 → 2.43) is the artifact, not the benefit:
+the OSF is divided by a running max, so p90 sits at 0.99 in all 20 sessions and halving the
+median raises the ratio without anything getting sharper.
+
+**Flag / key:** `native_superflux_enabled = 0` on 1.4.9 / 1.5.0 / 1.5.1 / 1.5.2. Android
+only — iOS never read the key. In
+`supabase/dsp_config_2026_09_13_report_metrics_migration.sql`.
+
+**A/B expectation:** the next session returns to `osf_avg` 0.25–0.40, bpm_jump ≤ 0.3/min and
+`good_ratio` ≈ 0.40 on the absolute gate. If `good_ratio` does not recover, the arm was not
+the cause and the relative gate (same day, below) says so independently.
+
+**Revert:** `update dsp_version_config set native_superflux_enabled = 1 where app_version =
+'1.5.2';` — only with a reason the three kills did not cover.
+
+**Outcome:** still measuring.
+
+### 2026-09-13 — the report was measuring the ruler, not the room
+
+**What:** Four telemetry corrections. No DSP or visual behaviour changed.
+
+1. **`swap_count` now counts every visible colour flip.** It used to be incremented only
+   inside the three reactive `_commit*` paths in `SwapEffect`. A group host runs with
+   `followerMode = _gridActiveHost`, which returns out of `onAnalyzedAudio` before any of
+   them, so the host grid, the follower path, the basic show and the legacy `onAudio` path
+   all flipped the colour without reporting. Counting moved to the single assignment site
+   (`SwapEffect._showing`), which every path goes through; a write that changes nothing
+   (two grid boundaries in one frame, the basic show rewriting the same value every frame)
+   is not counted.
+2. **`good_ratio` can be anchored to the session's own OSF scale** (`sr_osf_gate_rel_k`,
+   dark launch, 0 = off). The native OSF is divided by a running max, so it measures
+   contrast and has no fixed scale.
+3. **The `freeze` finding is gone.** `freeze_pct` is `bpm_conf < 0.28 && energy > 0.25 &&
+   clock != locked` — the `lock_lost` condition sliced differently, and it says nothing
+   about the screen. The field stays in the report; only the finding is removed.
+4. **`app_sessions.app_build` + `remote_cfg` `k`/`h`.** The build number separates builds
+   that report the same `app_version`; `k` is the number of keys the server sent and `h` an
+   FNV-1a fingerprint of all key=value pairs, so two sessions that ran the same config are
+   identifiable without enumerating flags by hand.
+
+**Why:** The 2026-09-06…09-12 window (20 sessions, SM-G780G) produced three findings that
+were all measurement artifacts. `swap_drought` reported 2830 s of "no visual swap while
+music playing" in two group sessions that logged 2695 and 859 `grid_swap` events —
+the single highest-severity issue in the window, against a working show. `good_ratio` fell
+0.40 → 0.25 on 09-12 when `native_superflux_enabled` arrived: SuperFlux diffs against the
+max-filtered previous frame, so the energy between onsets dies and the whole max-normalised
+scale shifts — `osf_avg` 0.31–0.39 → 0.10–0.20, beat-OSF p50 0.59 → 0.41 with p90 unchanged
+at ≈0.99. Onset contrast (p90/p50) went 1.53 → 1.79 → 2.43; the detector improved and the
+metric reported a regression. `freeze` fired 33 times over 10 sessions against a render
+pipeline that was clean throughout (frame p95 16.7 ms, jank 0). And six of the 09-12
+sessions reported `app_version` 1.4.9 while running the 1.5.x pipeline, which put a new
+build's numbers into the old build's baseline and cost the first two hours of the analysis.
+
+**Flag / key:** `sr_osf_gate_rel_k` (new column, 0–3, Dart default 0.0 = off; set to **1.0**
+on 1.5.2). New column `app_sessions.app_build`. Migration
+`supabase/dsp_config_2026_09_13_report_metrics_migration.sql`.
+
+**A/B expectation:** `report.beat.good_ratio` on 1.5.2 lands at **0.57–0.61** instead of
+0.21–0.35, and stops moving when an onset-function flag moves — measured over 09-06/07/08/12
+the k = 1.0 metric reads 0.594 / 0.598 / 0.573 / 0.607 while the absolute one reads
+0.407 / 0.404 / 0.389 / 0.251. Group and client sessions report `swap_count > 0` and their
+`swap_drought` findings drop to zero. `findings` no longer contains `freeze`.
+`report.beat.good_gate` says which gate produced the number.
+
+**Revert:** `update dsp_version_config set sr_osf_gate_rel_k = 0 where app_version = '1.5.2';`
+restores the absolute gate. The counting, the finding removal and the two identity fields
+are code — revert the commit.
+
+**Outcome:** still measuring.
+
+### 2026-09-12 — 1.5.0: the refractory was eating the colour, the native tempo was running fast
+
+**What:** Version 1.4.9+38 → **1.5.0+39**, four changes.
+
+1. `se_beat_refractory` 0.9 → **0** on the live 1.4.9 row (config only, no build).
+2. `cm_target_ms` 540 → **950** on the same row.
+3. `NativeOctaveGuard` gains a native-HIGH test, `noct_high_ratio` (dark, 0).
+4. A parked phase-guard swap no longer pays the beat refractory twice, and the
+   downbeat attribution in `_logPhase` is corrected.
+
+**Why:**
+
+*(1)* The owner reported the visual standing still for minutes on very clear
+music. Detection was fine — the clock was locked at conf 0.85 for most of
+session `da0dee20`. The flag met its own documented kill condition from
+[ab_flags.md](ab_flags.md): `blocks.rf` 862 against `blocks.rfp` 82, a 10.5×
+ratio, i.e. colour was being eaten rather than flash. The phase guard parks a
+mid-beat FIRE and fires the substitute brightness pulse, which stamps
+`_lastVisualEventMs`; the parked colour then commits at the next grid edge
+~0.5 beat later — inside the 0.9-beat window — and `_commitUnifiedSwap`
+returned early *after* `_pgPending` had already been cleared, destroying the
+intent instead of deferring it. 889 parked, 862 killed = 97 % loss. Surviving
+swaps 437 of 1311 beats = 0.33/beat, and with `se_pulse_gain` = 0 the 920
+pulses painted nothing, so the screen changed about once every three beats.
+
+*(2)* With the colour flowing again the owner asked for one change per two
+tempo beats with equal gaps. `targetStride` is `round(cm_target_ms / beatMs)`,
+so 540 rounded to 1 across the whole 85–155 BPM band. Note for future reading:
+`blocks.pg` ≈ beats means nearly every metronome swap is parked and then
+commits with `path: null`, which logs as `uc` — the `cm` count in telemetry
+badly understates who owns the cadence.
+
+*(3)* Session `8509c4eb`, 119 locked windows: 16 disagreed by more than 15 %
+between `dbpm` and `avg_bpm`, 13 of them with `src_nat` > 0.5, and the
+direction was **native HIGH 14, native LOW 0**. Nothing could see it — the
+guard's three tests are one-sided native-LOW, `HalfTempoGuard` only looks above
+`htg_min_bpm` (160) and only folds ×0.5 against a measured ×0.65 at 129 BPM,
+and the arbiter's exits need native weak or stale while it was confident (0.85)
+and live. Worst episode: from t = 880 s the Dart histogram sat at 82–84 BPM for
+six consecutive windows while the grid stayed pinned at exactly 128.7 — the
+native PLL carried the previous song's tempo across a track change for a minute.
+
+*(4)* `sdb` was an artifact. Swaps commit with a fire lead, so 2451 of 2677
+(91.6 %) land in grid phase 0.75–1.0, where `BeatClock.beatInBar` still carries
+the PREVIOUS beat's label; a swap landing exactly on the downbeat was therefore
+filed as beat 3 of the bar before it. A stride-2 cadence in 4/4 can only score
+0 % or 50 %, so the measured 2.9 % was never a musical fact — and the same
+artifact sits under the older "0.6 % of swaps hit a downbeat" reading.
+
+**Flag / key:** `se_beat_refractory` = 0, `cm_target_ms` = 950 (both live on
+1.4.9 and carried to 1.5.0); `noct_high_ratio` = 0.20 on the **1.5.0** row only
+— 1.4.9 does not carry the code. `swapOnDownbeat` and the parked-swap bypass
+have no flag: the first is telemetry-only and the second restores the phase
+guard's documented intent, with `se_phase_guard_enabled` = 0 and
+`se_beat_refractory` = 0 as the two existing kill switches.
+
+**A/B expectation:** `blocks.rf` → 0 and swaps/beat 0.33 → ~1.0 *(confirmed in
+`b37f57c5`)*; then swaps/beat → ~0.5 with `gap_p50` ~900 ms *(confirmed in
+`8509c4eb`: 0.51/beat at 128.7 BPM, 1.07 at 90 BPM)*. For `noct_high_ratio`:
+in windows with `dbpm/avg_bpm` < 0.8, `src_nat` falls toward 0 and `avg_bpm`
+converges on `dbpm` within about one window instead of six; sessions without
+such a window must be unchanged in `bpm_jump`, swaps/beat and `sphase`. `sdb`
+and `sob` are **not comparable across this version boundary**.
+
+**Revert:** `se_beat_refractory = 0.9`, `cm_target_ms = 540`,
+`noct_high_ratio = null`.
+
+**Outcome:** (1) and (2) kept — confirmed in the field the same day. (3) and (4)
+still measuring, they need the 1.5.0 APK.
+
+---
+
+### 2026-09-05 — the phase guard is actually turned on this time
+
+**What:** `update public.dsp_version_config set se_phase_guard_enabled = 1 where app_version = '1.4.9';`
+applied to prod and verified by reading the column back. Config only — no code, no APK. This is the
+change the 2026-08-17 entry claimed to have made and did not.
+
+**Why:** a `select` on 2026-09-05 returned `se_phase_guard_enabled = 0` on 1.4.7, 1.4.8 and 1.4.9,
+so every field session since 2026-08-14 ran with no guard. `blocks.pg` is 0 in all 33 of them,
+which had been read as evidence about the code rather than evidence the flag was off.
+
+**Flag / key:** `se_phase_guard_enabled = 1`. `se_phase_guard_prox` left at **0.15**,
+`se_lead_target_early_ms` left at **90** — one lever at a time, and the lead is a dead lever
+(r = 0.049 against the late share over 33 sessions).
+
+**A/B expectation:** `blocks.pg` becomes non-zero for the first time. The commit window at prox
+0.15 is ±83 ms at 108 BPM, so roughly a third of swaps — the ones currently in bins 0 and 6 — defer
+to the next grid edge instead of committing where they land. Expect swaps/beat to fall from ~1.08
+toward every-other-beat and the `swap_quality` histogram to pull in toward the centre bins.
+`freeze_escapes` must stay 0; if `wd`/`tx` rise, 0.15 is too tight and the first move is
+`se_phase_guard_prox = 0.25` (the Dart default), not switching the guard back off.
+
+**Watch for the 2026-07-30 failure mode:** back then the guard blocked the *right* beats because a
+half-tempo grid put the real beat at phase 0.5. `noct_enabled = 1` since 1.4.7 is what fixed that,
+so the precondition is gone — but if the visual goes wooden, this is the thing to suspect.
+
+**Revert:** `update public.dsp_version_config set se_phase_guard_enabled = 0 where app_version = '1.4.9';`
+
+**Outcome:** still measuring — needs one field session.
+
+### 2026-09-05 — the swap-commit window becomes asymmetric
+
+**What:** `commitWindowHit(phase, prox, proxLate)` in `visualizer_effects.dart` splits the phase
+guard's commit window into a leading half (`se_phase_guard_prox`, unchanged) and a trailing half
+(`se_phase_guard_prox_late`, new). `phaseGuardDefers` and `phaseGuardCommitDue` take the trailing
+half as an optional argument; null keeps the symmetric window and is byte-identical to 1.4.9.
+Code only — the key is unset, so nothing changes until it is written on a row.
+
+**Why:** owner report on the 2026-08-18 field session, "dela super, samo čisto malo zamuja".
+`swap_quality` on 1.4.9 shows 1–2 % of swaps within ±15 ms of the beat and **16–18 % later than
++60 ms**, `off_mean` −30.6 / −45.2 ms. The distribution is bimodal, so this is not a shifted lead:
+most swaps are designed early (lead ≈ 74 ms), and a second hump sits well past the beat. The
+symmetric window is what admits it — a swap that misses the leading edge may still commit a
+quarter beat late, 139 ms at 108 BPM, against the ~40 ms at which a late colour becomes visible.
+Early is not seen, late is; the two halves should not be equal.
+
+**Flag / key:** `se_phase_guard_prox_late`, clamped [0.0, 0.45], Dart default null. B arm **0.12**
+(67 ms at 108 BPM). Migration `supabase/dsp_config_2026_09_05_phase_guard_prox_late_migration.sql`.
+
+**Value chosen from the distribution, 33 field sessions:** the late share is material-dependent,
+not constant — bin 6 runs 7–38 % and correlates with input level (`avg_thresh` r = +0.56,
+`clarity` r = +0.44), so the loud clean sessions are the late ones. 0.05 would have deferred up to
+a third of all colour changes in the worst session. 0.12 × 555 ms = 67 ms lands on the bin-6 edge:
+it clips exactly the population already measured as too late and leaves +15…60 ms alone.
+
+**Not paired with a lead change:** over the same 33 sessions the effective lead swings 30–121 ms
+while its correlation with the late share is **r = 0.049**. `se_lead_target_early_ms` does not move
+this outcome and was left at 65.
+
+**A/B expectation:** `swap_quality` bin 6 falls toward single digits; `blocks.pg` is non-zero for
+the first time (0 in every session so far — 97 % of swaps commit on the ColorMetronome path, which
+did not reach the guard before this change); swaps/beat may drop from ~1.08 toward every-other-beat,
+which rule 6 allows. `freeze_escapes` must stay 0 and `wd`/`tx` must not rise — if they do, the
+trailing half is too tight.
+
+**Revert:** `update public.dsp_version_config set se_phase_guard_prox_late = null where app_version = '1.4.9';`
+
+**Outcome:** still measuring — needs an APK with this change plus one field session.
+
 ### 2026-08-17 — the mid-beat phase guard goes back on (the 2026-07-30 risk came true)
+
+> **NEVER LANDED — verified against prod 2026-09-05.** `select` on `dsp_version_config` returns
+> `se_phase_guard_enabled = 0` and `se_lead_target_early_ms = 90` for 1.4.7, 1.4.8 and 1.4.9. The
+> UPDATE described below was not applied. All field data since is a **no-guard** baseline, and the
+> 2026-08-17 experiment is still pending. Nothing below this line was measured.
+
 
 **What:** on the **1.4.9** row `se_phase_guard_enabled` **0 → 1** and `se_lead_target_early_ms`
 **90 → 65** (back to the value the field actually ran on). Config only — no code change, no APK.

@@ -15,6 +15,26 @@ void main() {
     expect(snap['mid']![0], 0);
   });
 
+  group('gridGapFrac — does the cadence follow the tempo', () {
+    // 120 BPM = 500 ms per beat.
+    test('whole beat multiples count, fractions do not', () {
+      expect(gridGapFrac([500, 1000, 1500], 500), 1.0);
+      expect(gridGapFrac([250], 500), 0.0, reason: 'half a beat is off-grid');
+      expect(gridGapFrac([700], 500), 0.0, reason: '1.4 beats is off-grid');
+    });
+
+    test('the ±15 % tolerance widens with the multiple', () {
+      expect(gridGapFrac([570], 500), 1.0); // 1 beat + 14 %
+      expect(gridGapFrac([580], 500), 0.0); // 1 beat + 16 %
+      expect(gridGapFrac([1140], 500), 1.0); // 2 beats + 14 %
+    });
+
+    test('nothing to judge → 0', () {
+      expect(gridGapFrac(const [], 500), 0.0);
+      expect(gridGapFrac([500], 0), 0.0);
+    });
+  });
+
   test('logSwapHold counts skipped predicted grid beats per bucket', () {
     final logger = SessionEventLogger();
     logger.start(effect: 'pulse', palette: 'neon', role: 'solo');

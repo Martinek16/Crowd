@@ -56,7 +56,8 @@ class SessionReport {
     final audioInput  = _computeAudioInput(snapshots, beatEvents);
     final beatQuality = _computeBeatQuality(snapshots, beatEvents);
     final lockQuality = _computeLockQuality(snapshots);
-    final score       = _qualityScore(beatQuality, lockQuality);
+    final visual      = _computeVisual(sessionEvents);
+    final score       = _qualityScore(beatQuality, lockQuality, visual);
 
     final device = _computeDevice(
       identity: deviceIdentity,
@@ -96,6 +97,7 @@ class SessionReport {
       'audio_input': audioInput,
       'beat':        beatQuality,
       'lock':        lockQuality,
+      'visual':      visual,
       'device':      device,
       'power':       power,
       'perf':        perf,
@@ -158,14 +160,31 @@ class SessionReport {
     final osfAvg   = _avg(snapshots, 'osf_avg');
     final osfMax   = _avgMax(snapshots, 'osf_max');
 
-    // good_ratio from beat events — adaptive OSF gate based on bass content.
-    // A fixed 0.79 gate is calibrated for club kicks; halftime/DnB/acoustic
-    // material (bass_ratio < 0.35) has structurally lower OSF values and would
-    // always score poorly regardless of clock quality.
-    // Remote-tunable via sr_osf_gate_* (webapp OSF-calibration tab pushes
-    // recalibrated values through remote_config; defaults 0.62/0.72/0.79).
+    // good_ratio from beat events — share of beats whose OSF cleared the gate.
+    //
+    // The absolute gates below (0.62/0.72/0.79 by bass content) assume a fixed
+    // OSF scale. The native OSF has no fixed scale: it is divided by a running
+    // max (AudioReactivePlugin.computeMelWeightedOsf), so it measures CONTRAST,
+    // and anything that changes the onset function rescales it wholesale.
+    // `native_superflux_enabled=1` arriving on 2026-09-12 did exactly that —
+    // the max-filtered reference kills the energy between onsets, so over the
+    // same 20-session window osf_avg halved (0.31–0.39 → 0.10–0.20) and
+    // beat-OSF p50 fell 0.59 → 0.41 while p90 stayed ≈ 0.99. The detector got
+    // BETTER (onset contrast p90/p50 rose 1.53 → 2.43) and good_ratio recorded
+    // 0.40 → 0.25, i.e. the metric reported the improvement as a regression.
+    //
+    // `sr_osf_gate_rel_k` > 0 switches the gate to k × the session's own median
+    // adaptive threshold (osf_gate_eff_p50), which rides the same rescaling.
+    // Measured over 2026-09-06…09-12, k = 1.0 reads 0.594 / 0.598 / 0.573 /
+    // 0.607 per day — flat across the SuperFlux step that moved the absolute
+    // metric by 38 %. 0 = off (absolute gates, pre-2026-09-13 behaviour); the
+    // fallback also applies when the build reports no adaptive threshold (iOS).
     final bassRatioAvg = _avg(snapshots, 'bass_ratio_avg');
-    final osfGate = bassRatioAvg < 0.35 ? DspParams.srOsfGateLo.value
+    final osfGateEffP50 = _p50(snapshots, 'osf_gate_eff');
+    final relK = DspParams.srOsfGateRelK.value;
+    final osfGate = (relK > 0 && osfGateEffP50 > 0)
+        ? relK * osfGateEffP50
+        : bassRatioAvg < 0.35 ? DspParams.srOsfGateLo.value
         : bassRatioAvg < 0.50 ? DspParams.srOsfGateMid.value
         : DspParams.srOsfGateHi.value;
     final totalBeats = beatEvents.length;
@@ -181,6 +200,9 @@ class SessionReport {
 
     return {
       'good_ratio':    _r3(goodRatio),
+      // Which gate produced good_ratio this session — without it a fleet
+      // comparison silently mixes the absolute and relative definitions.
+      'good_gate':     _r3(osfGate),
       'good_beats':    goodBeats,
       'total_beats':   totalBeats,
       'avg_bpm_conf':  _r3(avgConf),
@@ -195,7 +217,7 @@ class SessionReport {
       // near 0.35–0.50 in "inaccurate" sessions confirm the ghost-beat
       // hypothesis and justify raising native_adaptive_osf_k remotely.
       // 0.0 = native build doesn't report dspAdaptiveOsfThresh yet.
-      'osf_gate_eff_p50': _r3(_p50(snapshots, 'osf_gate_eff')),
+      'osf_gate_eff_p50': _r3(osfGateEffP50),
     };
   }
 
@@ -352,14 +374,14 @@ class SessionReport {
         (firstActiveIdx < 0 ? 0 : firstActiveIdx) + _bootstrapGraceSnapshots;
 
     // -------- Snapshot-derived findings (contiguous run coalescing) -------
-    _scanRun(snapshots, out,
-        type: 'freeze',
-        cause: 'screen frozen ≥30% of window',
-        predicate: (s) => _d(s, 'freeze_pct') > 0.30,
-        sev: (avg) => avg > 0.70 ? 'high' : avg > 0.50 ? 'mid' : 'low',
-        data: (avg) => {'freeze_pct_avg': _r3(avg)},
-        startIndex: graceStart);
-
+    // No `freeze` finding: freeze_pct is `bpm_conf < 0.28 && energy > 0.25 &&
+    // clock != locked` (BetaTelemetryService.onAudioFrame) — the same state as
+    // lock_lost below, sliced differently, and it says nothing about the screen.
+    // Over 2026-09-06…09-12 it produced 33 findings in 10 sessions against a
+    // render pipeline that was clean throughout (frame p95 16.7 ms, jank 0).
+    // Real visual stalls are swap_drought's job, and that one now sees group
+    // and follower sessions too (SwapEffect._showing). The field stays in the
+    // report for plotting; only the finding is gone.
     _scanRun(snapshots, out,
         type: 'lock_lost',
         cause: 'BeatClock searching ≥60% of window',
@@ -551,24 +573,69 @@ class SessionReport {
     };
   }
 
+  // ── Visual cadence section (2026-09-08) ────────────────────────────────────
+
+  /// What the eye actually saw, aggregated from the `beat_sample` windows: a
+  /// colour swap and a full-amplitude brightness pulse count as one kind of
+  /// event, because that is how they read on screen. The webapp reads these
+  /// fields instead of re-deriving them, so the two instruments cannot drift
+  /// apart again.
+  static Map<String, dynamic> _computeVisual(
+    List<Map<String, dynamic>>? sessionEvents,
+  ) {
+    final rows = (sessionEvents ?? const <Map<String, dynamic>>[])
+        .where((e) => e['e'] == 'beat_sample' && e['ev_s'] != null)
+        .toList();
+    if (rows.isEmpty) return {};
+    var pulses = 0;
+    for (final r in rows) {
+      pulses += (r['pulses'] as num?)?.toInt() ?? 0;
+    }
+    return {
+      'ev_s':      _r2(_avgOf(rows, 'ev_s')),
+      'ev_beat':   _r2(_avgOf(rows, 'ev_beat')),
+      'gap_p50':   _p50(rows, 'gap_p50').round(),
+      'gap_p05':   _p50(rows, 'gap_p05').round(),
+      'off_p50':   _r1(_p50(rows, 'off_p50')),
+      'grid_frac': _r2(_avgOf(rows, 'grid_frac')),
+      'pulses':    pulses,
+      'windows':   rows.length,
+    };
+  }
+
   // ── Composite score (0–100) ────────────────────────────────────────────────
+
+  /// Perceived-rate target in visual events per second. One change per second
+  /// is the cadence the basic effect aims at; 2.37/s was measured on 1.4.9 and
+  /// is the rate the owner reports as "utripa prehitro".
+  static const double kTargetEventsPerS = 1.0;
 
   static int _qualityScore(
     Map<String, dynamic> beat,
     Map<String, dynamic> lock,
+    Map<String, dynamic> visual,
   ) {
     if (beat.isEmpty && lock.isEmpty) return 0;
     final goodRatio  = _d(beat, 'good_ratio');
     final avgConf    = _d(beat, 'avg_bpm_conf');
     final lockedPct  = _d(lock, 'locked_pct');
     final freezePct  = _d(beat, 'freeze_pct');
+    final evS        = _d(visual, 'ev_s');
 
-    // Weighted sum of four 0..1 sub-scores → already in 0..100 range.
+    // Weighted sum of 0..1 sub-scores → already in 0..100 range.
     // (Historical bug: multiplied by *100 again, clamping every session to 100.)
+    // The last 10 points used to be freeze alone, which is why a strobing
+    // session could still read EXCELLENT. Half of them now go to the cadence.
+    // Sessions with no cadence data keep the old all-freeze split.
+    final tail = evS > 0
+        ? (1.0 - freezePct) * 5.0 +
+            (1.0 - (evS - kTargetEventsPerS).abs().clamp(0.0, 1.0)) * 5.0
+        : (1.0 - freezePct) * 10.0;
+
     final s = goodRatio  * 35.0
             + avgConf    * 30.0
             + lockedPct  * 25.0
-            + (1.0 - freezePct) * 10.0;
+            + tail;
 
     return s.clamp(0.0, 100.0).round();
   }
@@ -585,6 +652,15 @@ class SessionReport {
         .map((r) => _d(r, key))
         .where((v) => !skipZero || v > 0)
         .toList();
+    if (vals.isEmpty) return 0.0;
+    return vals.fold(0.0, (a, b) => a + b) / vals.length;
+  }
+
+  /// Mean over rows that actually carry [key] — a window that never emitted it
+  /// must not be read as a zero.
+  static double _avgOf(List<Map<String, dynamic>> rows, String key) {
+    final vals =
+        rows.where((r) => r[key] != null).map((r) => _d(r, key)).toList();
     if (vals.isEmpty) return 0.0;
     return vals.fold(0.0, (a, b) => a + b) / vals.length;
   }

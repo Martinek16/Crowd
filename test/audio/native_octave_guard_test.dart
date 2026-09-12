@@ -7,6 +7,13 @@ NativeOctaveGuard _on({Map<String, dynamic> extra = const {}}) {
   return g;
 }
 
+/// Monotonic clock shared by the helpers, so a test that feeds several stretches
+/// sees one continuous timeline instead of restarting at zero.
+double _clockMs = 0;
+
+/// One analysis frame every 10 ms — the real cadence at 48 kHz / 512.
+const double _frameMs = 10.0;
+
 void _feed(
   NativeOctaveGuard g, {
   required double nativeBpm,
@@ -16,16 +23,44 @@ void _feed(
   bool dartRailed = false,
 }) {
   for (var i = 0; i < frames; i++) {
+    _clockMs += _frameMs;
     g.update(
       nativeBpm: nativeBpm,
       dartBpm: dartBpm,
       dartConf: dartConf,
       dartRailed: dartRailed,
+      nowMs: _clockMs,
     );
   }
 }
 
+/// The "Paris" shape: native wanders low, back through the correct value, high,
+/// and back again, against a steady Dart reference. The pass through agreement
+/// is the important part — that is what resets the one-sided evidence counters
+/// before any of them can reach [minFrames]. Measured nbpm/dbpm on session
+/// 7c4e729b: 0.84, 0.96, 0.99, 1.18, 1.30, 0.89, 0.91.
+void _feedWandering(
+  NativeOctaveGuard g, {
+  required double lowBpm,
+  required double highBpm,
+  required double dartBpm,
+  required double holdMs,
+  required double totalMs,
+}) {
+  final end = _clockMs + totalMs;
+  final legFrames = (holdMs / _frameMs).round();
+  final legs = <double>[lowBpm, dartBpm, highBpm, dartBpm];
+  var i = 0;
+  while (_clockMs < end) {
+    _feed(g, nativeBpm: legs[i % legs.length], dartBpm: dartBpm,
+        frames: legFrames);
+    i++;
+  }
+}
+
 void main() {
+  setUp(() => _clockMs = 0);
+
   group('NativeOctaveGuard', () {
     test('dark by default — never latches while disabled', () {
       final g = NativeOctaveGuard();
@@ -224,6 +259,200 @@ void main() {
       // Clamped to 0.50, so a 1.3x disagreement must not latch.
       _feed(g, nativeBpm: 78.8, dartBpm: 102.4, frames: 500);
       expect(g.suspect, isFalse);
+    });
+
+    test('noct_high_ratio is off by default — native-HIGH never latches', () {
+      // Session 8509c4eb: grid pinned at 128.7 while Dart read 83 (ratio 0.65).
+      final g = _on();
+      _feed(g, nativeBpm: 128.7, dartBpm: 83.2, frames: 500);
+      expect(g.suspect, isFalse);
+    });
+
+    test('noct_high_ratio latches a persistently FAST native tempo', () {
+      final g = _on(extra: {'noct_high_ratio': 0.2});
+      _feed(g, nativeBpm: 128.7, dartBpm: 83.2, frames: 29);
+      expect(g.suspect, isFalse, reason: 'must not latch before minFrames');
+      _feed(g, nativeBpm: 128.7, dartBpm: 83.2);
+      expect(g.suspect, isTrue);
+      // Agreement of the same length clears it — a real tempo change recovers.
+      _feed(g, nativeBpm: 83.2, dartBpm: 83.2, frames: 30);
+      expect(g.suspect, isFalse);
+    });
+
+    test('noct_high_ratio ignores a disagreement under its threshold', () {
+      final g = _on(extra: {'noct_high_ratio': 0.2});
+      _feed(g, nativeBpm: 128.7, dartBpm: 115.0, frames: 500); // 1/0.894 = 1.12
+      expect(g.suspect, isFalse);
+    });
+
+    test('noct_high_ratio stops below the octave', () {
+      // Halving is the Dart histogram's own classic failure. An unbounded high
+      // side would answer "native 128, Dart 64" by forcing the grid onto 64 —
+      // under htg_min_bpm, where HalfTempoGuard cannot correct it either. That
+      // is the half-tempo static visual this guard family exists to prevent.
+      final g = _on(extra: {'noct_high_ratio': 0.2});
+      _feed(g, nativeBpm: 128.0, dartBpm: 64.0, frames: 500); // 2.0
+      expect(g.suspect, isFalse);
+      _feed(g, nativeBpm: 160.0, dartBpm: 80.0, frames: 500); // 2.0
+      expect(g.suspect, isFalse);
+    });
+
+    test('noct_high_ratio covers the whole measured band and stops after it',
+        () {
+      // Every 1.4.9 window of 2026-09-12 with avg_bpm/dbpm >= 1.2 sat between
+      // 1.21 and 1.58. The band must be caught end to end.
+      for (final r in [1.21, 1.35, 1.47, 1.55, 1.58, 1.80]) {
+        final g = _on(extra: {'noct_high_ratio': 0.2});
+        _feed(g, nativeBpm: 100.0 * r, dartBpm: 100.0, frames: 40);
+        expect(g.suspect, isTrue, reason: 'ratio $r must latch');
+      }
+      // The cut is 2 - ratioTol = 1.85. Asserted a little past it: the bound
+      // itself lands on a float boundary and is not worth pinning to the bit.
+      final off = _on(extra: {'noct_high_ratio': 0.2});
+      _feed(off, nativeBpm: 195.0, dartBpm: 100.0, frames: 500);
+      expect(off.suspect, isFalse);
+    });
+
+    test('noct_high_ratio: 0 disables, small values snap to the 0.05 floor', () {
+      final off = _on(extra: {'noct_high_ratio': 0});
+      _feed(off, nativeBpm: 128.7, dartBpm: 83.2, frames: 500);
+      expect(off.suspect, isFalse);
+      final floored = _on(extra: {'noct_high_ratio': 0.001});
+      _feed(floored, nativeBpm: 124.0, dartBpm: 121.0, frames: 500); // 1.025
+      expect(floored.suspect, isFalse);
+      _feed(floored, nativeBpm: 130.0, dartBpm: 121.0, frames: 30); // 1.074
+      expect(floored.suspect, isTrue);
+    });
+
+    test('a railed or unconfident Dart reference cannot drive the high side',
+        () {
+      final railed = _on(extra: {'noct_high_ratio': 0.2});
+      _feed(railed,
+          nativeBpm: 128.7, dartBpm: 83.2, frames: 500, dartRailed: true);
+      expect(railed.suspect, isFalse);
+      final unsure = _on(extra: {'noct_high_ratio': 0.2});
+      _feed(unsure, nativeBpm: 128.7, dartBpm: 83.2, frames: 500, dartConf: 0.1);
+      expect(unsure.suspect, isFalse);
+    });
+
+    // ── noct_jitter: the direction-agnostic case ──────────────────────────
+    // Session 7c4e729b ("Paris"): Dart held 98.8-104.4 BPM for eighty seconds
+    // while native swung 85.9-129.8 and the grid followed native. The ratio
+    // crossed back through ~1.0 every few seconds, so no one-sided counter
+    // could ever accumulate.
+
+    test('the Paris shape defeats every ratio test — this is the bug', () {
+      // Every one-sided knob armed, jitter off. Native alternates around the
+      // Dart reference, so _halvedFrames resets before it can reach minFrames.
+      // The live 1.5.1 values.
+      final g = _on(extra: {
+        'noct_ratio_15': 1,
+        'noct_ratio_any': 0.1,
+        'noct_high_ratio': 0.35,
+      });
+      _feedWandering(g,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 30000);
+      expect(g.suspect, isFalse,
+          reason: 'ratio tests cannot latch on a source wrong both ways');
+    });
+
+    test('noct_jitter latches on exactly that shape', () {
+      final g = _on(extra: {'noct_jitter': 0.25});
+      _feedWandering(g,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 30000);
+      expect(g.suspect, isTrue);
+      // 130/86 - 1 = 0.51, an order of magnitude over the Dart spread.
+      expect(g.jitterSpread, greaterThan(0.45));
+    });
+
+    test('a steady native is left alone, even when it disagrees', () {
+      // Disagreement is the ratio tests' business; jitter must not double-judge
+      // a source that is merely offset but stable.
+      final g = _on(extra: {'noct_jitter': 0.25});
+      _feed(g, nativeBpm: 88.0, dartBpm: 100.0, frames: 3000); // 30 s
+      expect(g.jitterSpread, 0.0);
+      expect(g.suspect, isFalse);
+    });
+
+    test('the real Dart spread from that session stays well under the knob', () {
+      // dbpm ranged 98.8-104.4 = 0.057 relative. Fed as if it were the native
+      // estimate, it must not latch — the threshold is not delicate.
+      final g = _on(extra: {'noct_jitter': 0.25});
+      for (final bpm in [98.8, 104.4, 99.5, 101.7, 99.6, 103.0]) {
+        _feed(g, nativeBpm: bpm, dartBpm: 100.0, frames: 500); // 5 s each
+      }
+      expect(g.jitterSpread, lessThan(0.10));
+      expect(g.suspect, isFalse);
+    });
+
+    test('a short swing cannot latch — the evidence floor holds', () {
+      // Under _jitterMinSamples (16 samples = 4 s) the spread reports 0.
+      final g = _on(extra: {'noct_jitter': 0.25});
+      _feedWandering(g,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 2000);
+      expect(g.jitterSpread, 0.0);
+      expect(g.suspect, isFalse);
+    });
+
+    test('the latch clears once native settles', () {
+      final g = _on(extra: {'noct_jitter': 0.25});
+      _feedWandering(g,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 30000);
+      expect(g.suspect, isTrue);
+      // A whole window of one steady value: the spread collapses and the
+      // agreement counter clears the latch.
+      _feed(g, nativeBpm: 100.0, dartBpm: 100.0, frames: 3000);
+      expect(g.jitterSpread, 0.0);
+      expect(g.suspect, isFalse);
+    });
+
+    test('noct_jitter is off by default and 0 disables it', () {
+      final off = _on();
+      _feedWandering(off,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 30000);
+      expect(off.suspect, isFalse);
+      final zeroed = _on(extra: {'noct_jitter': 0});
+      _feedWandering(zeroed,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 30000);
+      expect(zeroed.suspect, isFalse);
+    });
+
+    test('reset clears the jitter window', () {
+      final g = _on(extra: {'noct_jitter': 0.25});
+      _feedWandering(g,
+          lowBpm: 86.0,
+          highBpm: 130.0,
+          dartBpm: 100.0,
+          holdMs: 200,
+          totalMs: 30000);
+      expect(g.suspect, isTrue);
+      g.reset();
+      expect(g.suspect, isFalse);
+      expect(g.jitterSpread, 0.0);
     });
 
     test('disabling at runtime drops the latch', () {

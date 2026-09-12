@@ -12,6 +12,8 @@ import 'package:crowd/audio/color_metronome.dart';
   bool Function(int i)? downbeat,
   bool breakdown = false,
   double Function(int i)? bpmAt,
+  double gainFactor = 1.0,
+  bool Function(int i)? onsetAt,
 }) {
   final swaps = <double>[];
   var now = startMs;
@@ -25,6 +27,8 @@ import 'package:crowd/audio/color_metronome.dart';
       isDownbeat: downbeat?.call(i) ?? false,
       breakdown: breakdown,
       dropEdge: false,
+      gainFactor: gainFactor,
+      onsetConfirmed: onsetAt?.call(i) ?? true,
     );
     if (fired) swaps.add(now);
     now += 60000.0 / b;
@@ -504,6 +508,230 @@ void main() {
       expect(m.minGapFrac, 0.50, reason: '0.01 must snap to the floor, not off');
       m.applyRemoteConfig({'cm_min_gap_frac': 0.0});
       expect(m.minGapFrac, 0.0);
+    });
+  });
+
+  group('quiet-room stride (cm_quiet_gain_knee)', () {
+    // 120 BPM sits above slow_ms 400, so the tempo alone never asks for
+    // stride 2 — every difference below is the gain knee.
+    const bpm = 120.0;
+    const beatMs = 500.0;
+
+    test('is off by default, however quiet the room gets', () {
+      final r = _run(_on(), bpm: bpm, beats: 60, gainFactor: 8.0);
+      expect(r.swaps, hasLength(60));
+    });
+
+    test('a quiet room halves the cadence, a loud one keeps it', () {
+      final quiet = _run(
+        _on()..applyRemoteConfig({'cm_quiet_gain_knee': 3.0}),
+        bpm: bpm, beats: 60, gainFactor: 4.5,
+      );
+      final loud = _run(
+        _on()..applyRemoteConfig({'cm_quiet_gain_knee': 3.0}),
+        bpm: bpm, beats: 60, gainFactor: 2.2,
+      );
+      expect(loud.swaps, hasLength(60));
+      expect(quiet.swaps.length, lessThan(45));
+      // Once committed the pattern is every other beat, not a random thinning.
+      final tail = quiet.swaps.sublist(quiet.swaps.length - 10);
+      for (var i = 1; i < tail.length; i++) {
+        expect(tail[i] - tail[i - 1], closeTo(2 * beatMs, 1.0));
+      }
+    });
+
+    test('the knee is honoured exactly, and clamped', () {
+      final m = _on()..applyRemoteConfig({'cm_quiet_gain_knee': 3.0});
+      // Just under the knee is still a loud room.
+      expect(_run(m, bpm: bpm, beats: 60, gainFactor: 2.99).swaps, hasLength(60));
+      m.applyRemoteConfig({'cm_quiet_gain_knee': 99.0});
+      expect(m.quietGainKnee, 6.0);
+      m.applyRemoteConfig({'cm_quiet_gain_knee': 0.1});
+      expect(m.quietGainKnee, 2.5, reason: '0.1 must snap to the floor, not off');
+      m.applyRemoteConfig({'cm_quiet_gain_knee': 0.0});
+      expect(m.quietGainKnee, 0.0);
+    });
+
+    test('a breakdown still overrides the quiet floor', () {
+      final r = _run(
+        _on()..applyRemoteConfig({'cm_quiet_gain_knee': 3.0}),
+        bpm: bpm, beats: 60, gainFactor: 8.0, breakdown: true,
+      );
+      // break_stride 4 is coarser than the quiet floor of 2 — the section wins.
+      final tail = r.swaps.sublist(r.swaps.length - 5);
+      for (var i = 1; i < tail.length; i++) {
+        expect(tail[i] - tail[i - 1], closeTo(4 * beatMs, 1.0));
+      }
+    });
+
+    test('a NaN gain never trips the floor', () {
+      final r = _run(
+        _on()..applyRemoteConfig({'cm_quiet_gain_knee': 3.0}),
+        bpm: bpm, beats: 60, gainFactor: double.nan,
+      );
+      expect(r.swaps, hasLength(60));
+    });
+  });
+
+  group('weak-evidence stride (cm_weak_osf_knee)', () {
+    const bpm = 100.0;
+    const beatMs = 600.0;
+
+    test('is off by default, however weak the evidence gets', () {
+      final r = _run(_on(), bpm: bpm, beats: 60, onsetAt: (_) => false);
+      expect(r.swaps, hasLength(60));
+    });
+
+    test('an uncorroborated passage halves the cadence, a clear one does not',
+        () {
+      final weak = _run(
+        _on()..applyRemoteConfig({'cm_weak_osf_knee': 0.5}),
+        bpm: bpm, beats: 60, onsetAt: (_) => false,
+      );
+      final clear = _run(
+        _on()..applyRemoteConfig({'cm_weak_osf_knee': 0.5}),
+        bpm: bpm, beats: 60, onsetAt: (_) => true,
+      );
+      expect(clear.swaps, hasLength(60));
+      expect(weak.swaps.length, lessThan(45));
+      final tail = weak.swaps.sublist(weak.swaps.length - 10);
+      for (var i = 1; i < tail.length; i++) {
+        expect(tail[i] - tail[i - 1], closeTo(2 * beatMs, 1.0));
+      }
+    });
+
+    test('weakEvidence is the flag the uc path reads, and it warms up first',
+        () {
+      final m = _on()..applyRemoteConfig({'cm_weak_osf_knee': 0.5});
+      expect(m.weakEvidence, isFalse, reason: 'no evidence yet');
+      _run(m, bpm: bpm, beats: 7, onsetAt: (_) => false);
+      expect(m.weakEvidence, isFalse, reason: 'under the 8-tick minimum');
+      _run(m, bpm: bpm, beats: 20, onsetAt: (_) => false, startMs: 10000);
+      expect(m.weakEvidence, isTrue);
+      _run(m, bpm: bpm, beats: 60, onsetAt: (_) => true, startMs: 40000);
+      expect(m.weakEvidence, isFalse, reason: 'clear beats lift it back');
+      m.reset();
+      expect(m.weakEvidence, isFalse);
+    });
+
+    test('a run of clear beats among weak ones does not damp the cadence', () {
+      // 3 of every 4 beats corroborated is a clarity of 0.75, well over the knee.
+      final r = _run(
+        _on()..applyRemoteConfig({'cm_weak_osf_knee': 0.5}),
+        bpm: bpm, beats: 80, onsetAt: (i) => i % 4 != 0,
+      );
+      expect(r.swaps, hasLength(80));
+    });
+
+    test('the first beats never open in the damped state', () {
+      final m = _on()..applyRemoteConfig({'cm_weak_osf_knee': 0.9});
+      final r = _run(m, bpm: bpm, beats: 8, onsetAt: (_) => false);
+      expect(r.swaps, hasLength(8),
+          reason: 'the knee must wait for evidence before it damps anything');
+    });
+
+    test('the knee is clamped and reset clears the evidence', () {
+      final m = _on()..applyRemoteConfig({'cm_weak_osf_knee': 9.0});
+      expect(m.weakOsfKnee, 0.90);
+      m.applyRemoteConfig({'cm_weak_osf_knee': 0.01});
+      expect(m.weakOsfKnee, 0.10, reason: '0.01 must snap to the floor, not off');
+      m.applyRemoteConfig({'cm_weak_osf_knee': 0.0});
+      expect(m.weakOsfKnee, 0.0);
+      m.applyRemoteConfig({'cm_weak_osf_knee': 0.5});
+      _run(m, bpm: bpm, beats: 40, onsetAt: (_) => false);
+      expect(m.clarity, lessThan(0.5));
+      m.reset();
+      expect(m.clarity, 1.0);
+    });
+
+    test('cm_target_ms: the stride is the nearest whole number of beats', () {
+      expect(targetStride(targetMs: 1000, beatMs: 500), 2);   // 120 BPM
+      expect(targetStride(targetMs: 1000, beatMs: 690), 1);   //  87 BPM
+      expect(targetStride(targetMs: 1000, beatMs: 300), 3);   // 200 BPM
+      expect(targetStride(targetMs: 1000, beatMs: 120), 4,
+          reason: 'clamped: never rarer than every 4th beat');
+      expect(targetStride(targetMs: 1000, beatMs: 4000), 1,
+          reason: 'clamped: a very slow beat still swaps every beat');
+      expect(targetStride(targetMs: 0, beatMs: 500), 0, reason: 'off');
+      expect(targetStride(targetMs: 1000, beatMs: 0), 0, reason: 'no tempo');
+    });
+
+    test('cm_target_ms holds the wall-clock interval across tempos', () {
+      for (final bpm in [90.0, 124.0, 150.0]) {
+        final m = _on()..applyRemoteConfig({'cm_target_ms': 1000});
+        final r = _run(m, bpm: bpm, beats: 200);
+        final tail = r.swaps.sublist(r.swaps.length - 10);
+        for (var i = 1; i < tail.length; i++) {
+          expect(tail[i] - tail[i - 1], inInclusiveRange(600, 1500),
+              reason: '$bpm BPM drifted off the ~1 s target');
+        }
+      }
+    });
+
+    test('cm_target_ms replaces the weak-evidence and quiet floors', () {
+      final m = _on()
+        ..applyRemoteConfig({
+          'cm_target_ms': 1000,
+          'cm_weak_osf_knee': 0.5,
+          'cm_quiet_gain_knee': 3.0,
+        });
+      // 70 BPM = 857 ms per beat → target stride 1. Without the target both
+      // floors would raise it to 2.
+      final r = _run(m, bpm: 70, beats: 120,
+          onsetAt: (_) => false, gainFactor: 5.0);
+      final tail = r.swaps.sublist(r.swaps.length - 10);
+      for (var i = 1; i < tail.length; i++) {
+        expect(tail[i] - tail[i - 1], closeTo(60000.0 / 70.0, 1));
+      }
+    });
+
+    test('cm_target_ms is clamped and switchable off', () {
+      final m = _on()..applyRemoteConfig({'cm_target_ms': 50});
+      expect(m.targetMs, 400.0);
+      m.applyRemoteConfig({'cm_target_ms': 99999});
+      expect(m.targetMs, 3000.0);
+      m.applyRemoteConfig({'cm_target_ms': 0});
+      expect(m.targetMs, 0.0);
+    });
+
+    test('cm_target_ms: a downbeat never inserts a swap between pattern ticks', () {
+      // The owner's requirement is one interval, always the same: an extra
+      // colour change on the bar line is exactly the unevenness to remove.
+      final m = _on()..applyRemoteConfig({'cm_target_ms': 1000});
+      final r = _run(m, bpm: 120, beats: 64, downbeat: (i) => i % 4 == 0);
+      final gaps = [
+        for (var i = 1; i < r.swaps.length; i++) r.swaps[i] - r.swaps[i - 1],
+      ];
+      expect(gaps, everyElement(closeTo(1000, 1)));
+    });
+
+    test('cm_target_ms: a drop does not break the interval either', () {
+      final m = _on()..applyRemoteConfig({'cm_target_ms': 1000});
+      final swaps = <double>[];
+      var now = 0.0;
+      for (var i = 0; i < 64; i++) {
+        final fired = m.onTick(
+          nowMs: now, bpm: 120, locked: true, bpmConf: 0.9,
+          isDownbeat: false, breakdown: false, dropEdge: i == 21,
+        );
+        if (fired) swaps.add(now);
+        now += 500.0;
+      }
+      final gaps = [
+        for (var i = 1; i < swaps.length; i++) swaps[i] - swaps[i - 1],
+      ];
+      expect(gaps, everyElement(closeTo(1000, 1)));
+    });
+
+    test('a burst still overrides the weak floor', () {
+      final m = _on()..applyRemoteConfig({'cm_weak_osf_knee': 0.5});
+      // Sustained ramp past cm_burst_ms while nothing corroborates the beat.
+      final r = _run(m, bpm: bpm, beats: 120,
+          onsetAt: (_) => false, bpmAt: (i) => 100.0 + i * 0.6);
+      final tail = r.swaps.sublist(r.swaps.length - 6);
+      for (var i = 1; i < tail.length; i++) {
+        expect(tail[i] - tail[i - 1], lessThan(1.5 * (60000.0 / 160.0)));
+      }
     });
   });
 }

@@ -34,6 +34,18 @@
 /// caller keeps the legacy gauntlet.
 library;
 
+/// Beats between colour swaps for a wanted wall-clock interval, clamped 1–4.
+/// 0 ms (or an unusable tempo) means the caller keeps its own stride rule.
+///
+/// This is the "constant perceived rate" law: the eye judges a light show in
+/// seconds, not in beats, so at 90 BPM one beat is close enough to a second
+/// and at 150 BPM two are. Snapping to a whole number of beats is what keeps
+/// the change on the tempo instead of drifting through it.
+int targetStride({required double targetMs, required double beatMs}) {
+  if (targetMs <= 0 || !beatMs.isFinite || beatMs <= 0) return 0;
+  return (targetMs / beatMs).round().clamp(1, 4);
+}
+
 class ColorMetronome {
   /// cm_enabled. While false the module is inert and reports nothing.
   bool enabled = false;
@@ -62,6 +74,21 @@ class ColorMetronome {
   /// cm_drop_break. Allows one out-of-pattern swap on a drop / section change.
   bool dropBreak = true;
 
+  /// cm_accent. Hand the RATE to [AccentProfile] whenever it has a verdict: the
+  /// colour then changes on the beat that carries the main drum, every
+  /// `accentCycle` beats, instead of on `round(targetMs / beatMs)`.
+  ///
+  /// Session `0d5a1cae` is what this answers: `sdb` = 2 against `sob` = 351, so
+  /// 0.6 % of colours landed on a downbeat while `sphase` showed the phase was
+  /// fine (70 % in buckets 5-7). The cadence knew when a beat was, never which
+  /// beat mattered. Separate from `ap_enabled` on purpose: that one only starts
+  /// MEASURING, so a session can report the verdict in telemetry before any
+  /// colour moves because of it.
+  ///
+  /// No verdict (flat material, a pad, an intro) falls straight back to the
+  /// target/tempo stride below — the module never blocks the colour.
+  bool useAccent = false;
+
   /// cm_min_gap_frac. Shortest gap between two colour swaps, as a fraction of
   /// the anchor beat. 0 = off (legacy: every tick the chain reports is trusted
   /// to be a whole beat).
@@ -75,6 +102,63 @@ class ColorMetronome {
   /// quality was poor (bad 10.9 vs good 5.0 per window at ~90 BPM). A tick
   /// inside the gap is treated as spurious and does not advance the bar phase.
   double minGapFrac = 0.0;
+
+  /// cm_quiet_gain_knee. Auto-gain factor above which the room counts as quiet
+  /// or distant and the cadence drops to every other beat. 0 = off.
+  ///
+  /// Loudness is invisible everywhere downstream of AutoGain: session a8440b2b
+  /// (59 min, 1.4.9) held `avg_rms` at 0.240–0.297 across four fifths of its
+  /// windows while the gain ranged 1.94–8.00, so `presence` reads full in a
+  /// quiet room and the presence damper never engages. Bucketed by gain, the
+  /// same session swapped 0.88 colours per beat at gain 2.20 and 1.26 at gain
+  /// 4.15 — the cadence ran FASTER exactly where the evidence was weakest.
+  ///
+  /// The stride, not the gap, carries this: `minGapFrac` clamps below one beat
+  /// by construction, so it cannot express "every other beat", and the stride
+  /// already owns hysteresis ([strideHoldMs]) and the watchdog clamp.
+  double quietGainKnee = 0.0;
+
+  /// cm_weak_osf_knee. Share of recent grid beats that must carry a real onset
+  /// for the cadence to run at full rate. Below it the stride floor rises to 2.
+  /// 0 = off.
+  ///
+  /// The stride is picked from tempo alone, and tempo confidence survives a
+  /// calm passage on the flywheel, so the metronome keeps swapping at full rate
+  /// on material where nothing corroborates the beat. Session aa03a84c
+  /// (2026-09-06, 1.4.9, 28 min, 165 locked windows) bucketed by the share of
+  /// beats whose onset cleared the gate:
+  ///
+  ///     good ratio   n    cm/beat   total/beat
+  ///     0.34        35     0.67       1.03
+  ///     0.85        36     0.40       0.64
+  ///
+  /// i.e. the colour moved FASTEST where the beat was least audible. This is
+  /// the direct measurement of that; [quietGainKnee] is a room-level proxy for
+  /// the same failure.
+  double weakOsfKnee = 0.0;
+
+  /// cm_target_ms. Wanted wall-clock interval between colour swaps. When set,
+  /// the stride is [targetStride] and nothing else: the tempo band, the quiet
+  /// and weak-evidence floors and the acceleration burst all stop touching the
+  /// rate. 0 = off, keep the four-rule stack.
+  ///
+  /// The four rules were each right on their own and together produced a rate
+  /// nobody could predict — 2.37 visual events/s on 1.4.9, one every 0.42 s.
+  /// A breakdown still uses [breakStride] and the watchdog clamp still applies:
+  /// those are a musical event and a safety floor, not cadence opinions.
+  double targetMs = 0.0;
+
+  /// Share of recent ticks that carried a corroborating onset. Seeded on the
+  /// first tick so a session never opens in the damped state.
+  double _clarity = 1.0;
+  int _clarityN = 0;
+
+  /// Ticks of evidence required before [weakOsfKnee] may damp anything.
+  static const int _clarityMinTicks = 8;
+
+  /// ~8 ticks of memory. Short enough to follow a section change, long enough
+  /// that two missed beats do not halve the cadence.
+  static const double _clarityAlpha = 0.12;
 
   /// Smoothing of the anchor tempo, applied once per beat. 0.06 ≈ 16 beats.
   /// Used only to PICK the stride, never as a timebase.
@@ -125,6 +209,16 @@ class ColorMetronome {
   /// Smoothed tempo the stride is chosen from. Telemetry / tests.
   double get anchorBpm => _anchorBpm;
 
+  /// Running share of ticks with a corroborating onset. Telemetry / tests.
+  double get clarity => _clarity;
+
+  /// True once enough ticks have been seen AND the corroborated share sits
+  /// below [weakOsfKnee]. The metronome damps itself on this; the evidence
+  /// path (`uc`) reads the same flag so both cadences agree on what "the beat
+  /// is not really audible" means.
+  bool get weakEvidence =>
+      weakOsfKnee > 0 && _clarityN >= _clarityMinTicks && _clarity < weakOsfKnee;
+
   void reset() {
     _anchorBpm = 0;
     _stride = 1;
@@ -139,6 +233,8 @@ class ColorMetronome {
     _riseTopMs = -1;
     _lastTickMs = -1;
     _active = false;
+    _clarity = 1.0;
+    _clarityN = 0;
   }
 
   /// Restart the bar phase without losing the committed stride. Called when
@@ -162,6 +258,10 @@ class ColorMetronome {
     required bool isDownbeat,
     required bool breakdown,
     required bool dropEdge,
+    double gainFactor = 1.0,
+    bool onsetConfirmed = true,
+    int accentCycle = 0,
+    int accentPhase = -1,
   }) {
     if (!enabled) {
       _active = false;
@@ -187,7 +287,29 @@ class ColorMetronome {
     final tempoStride = _stride >= 2
         ? (anchorBeatMs >= slowMs * 1.08 ? 1 : 2)
         : (anchorBeatMs <= slowMs * 0.92 ? 2 : 1);
-    var desired = breakdown ? breakStride : (bursting ? 1 : tempoStride);
+    final observed = onsetConfirmed ? 1.0 : 0.0;
+    _clarity = _clarityN == 0
+        ? observed
+        : _clarity + _clarityAlpha * (observed - _clarity);
+    if (_clarityN < _clarityMinTicks) _clarityN++;
+
+    // A quiet room or a passage where the beat is not corroborated raises the
+    // stride floor, but never over a burst or a breakdown: those are musical
+    // events the cadence must follow.
+    final quiet = quietGainKnee > 0 &&
+        gainFactor.isFinite &&
+        gainFactor >= quietGainKnee;
+    final target = targetStride(targetMs: targetMs, beatMs: anchorBeatMs);
+    var desired = breakdown
+        ? breakStride
+        : (target > 0 ? target : (bursting ? 1 : tempoStride));
+    if (target <= 0 &&
+        (quiet || weakEvidence) &&
+        !breakdown &&
+        !bursting &&
+        desired < 2) {
+      desired = 2;
+    }
     desired = _clampToWatchdog(desired, anchorBeatMs);
 
     // Shrinking for the watchdog is a safety action and skips the commitment
@@ -195,7 +317,15 @@ class ColorMetronome {
     _stride = _clampToWatchdog(_stride, anchorBeatMs);
     // A burst is itself a [burstMs]-long observation; making it wait out the
     // commitment timer as well would put the colour a full 9 s behind the DJ.
-    if (bursting && !breakdown && desired < _stride) {
+    if (target > 0 && _tickCount == 0) {
+      // Nothing has been counted yet, so there is no pattern to protect: adopt
+      // the target at once instead of running the first strideHoldMs at every
+      // beat. The target is a function of the tempo, not of evidence, so the
+      // commitment timer below has nothing to weigh.
+      _stride = desired;
+      _candidate = 0;
+      _candidateSinceMs = -1;
+    } else if (target <= 0 && bursting && !breakdown && desired < _stride) {
       _stride = desired;
       _candidate = 0;
       _candidateSinceMs = -1;
@@ -224,7 +354,26 @@ class ColorMetronome {
     }
     _lastTickMs = nowMs;
 
-    if (dropBreak && dropEdge) {
+    // ── Accent ownership ────────────────────────────────────────────────────
+    // A verdict from AccentProfile answers the question the stride cannot:
+    // WHICH of the beats is the one the ear is waiting for. Taken only while
+    // the whole group still fits inside the watchdog's max hold — beyond that
+    // the safety floor would cut the pattern mid-cycle and the colour would
+    // land on an arbitrary beat anyway, which is the failure this replaces.
+    if (useAccent &&
+        accentCycle > 0 &&
+        accentPhase >= 0 &&
+        accentCycle * anchorBeatMs <= maxHoldMs) {
+      _stride = accentCycle;
+      _tickCount = 0;
+      return accentPhase == 0;
+    }
+
+    // Both exceptions below insert a colour change between two pattern ticks,
+    // which is exactly the uneven gap `cm_target_ms` exists to remove: with a
+    // target the interval IS the effect, so a drop and a downbeat are events the
+    // cadence rides through rather than reacts to.
+    if (dropBreak && dropEdge && target <= 0) {
       _tickCount = 0;
       return true;
     }
@@ -234,7 +383,8 @@ class ColorMetronome {
 
     // Soft correction only: re-anchor the pattern onto a downbeat when the two
     // have drifted apart, at most once per [realignMs].
-    if (isDownbeat &&
+    if (target <= 0 &&
+        isDownbeat &&
         (_lastRealignMs < 0 || nowMs - _lastRealignMs >= realignMs)) {
       _lastRealignMs = nowMs;
       _tickCount = 0;
@@ -297,5 +447,13 @@ class ColorMetronome {
     if (drop != null) dropBreak = drop >= 0.5;
     final gap = (cfg['cm_min_gap_frac'] as num?)?.toDouble();
     if (gap != null) minGapFrac = gap <= 0 ? 0.0 : gap.clamp(0.50, 0.95);
+    final knee = (cfg['cm_quiet_gain_knee'] as num?)?.toDouble();
+    if (knee != null) quietGainKnee = knee <= 0 ? 0.0 : knee.clamp(2.5, 6.0);
+    final osf = (cfg['cm_weak_osf_knee'] as num?)?.toDouble();
+    if (osf != null) weakOsfKnee = osf <= 0 ? 0.0 : osf.clamp(0.10, 0.90);
+    final acc = (cfg['cm_accent'] as num?)?.toDouble();
+    if (acc != null) useAccent = acc >= 0.5;
+    final tgt = (cfg['cm_target_ms'] as num?)?.toDouble();
+    if (tgt != null) targetMs = tgt <= 0 ? 0.0 : tgt.clamp(400.0, 3000.0);
   }
 }

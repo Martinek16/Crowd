@@ -2,6 +2,55 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+/// Share of [gapsMs] that sit within ±15 % of a whole number of beats — the
+/// objective form of "does the colour follow the tempo". 0 when there is no
+/// tempo to judge against or nothing to judge.
+///
+/// A gap of half a beat, or of 1.4 beats, means the change did not land on the
+/// grid; the tolerance widens with the multiple because a 3-beat gap inherits
+/// three beats' worth of grid jitter.
+/// Colour-swap gaps expressed in whole beats, as a 6-bucket histogram:
+/// `[sub-beat, 1, 2, 3, 4, 5+]`.
+///
+/// `gap_p05` / `gap_p50` cannot answer "how many beats between colour changes":
+/// they are built from [_visualGapsMs], which counts brightness pulses as well
+/// as swaps, and with `se_pulse_gain` = 0 those pulses are invisible on screen.
+/// So the owner's report — clear beats at 120 BPM, "zadene, dva izpusti,
+/// zadene", i.e. a three-beat gap where the cadence should hold two — had no
+/// metric at all. The mean does not show it either: a mix of 1-, 2- and
+/// 3-beat gaps averages to the same 0.56 swaps/beat that a clean stride 2
+/// would produce. This histogram is the shape.
+///
+/// A clean stride-2 cadence is one tall bar at index 2 and nothing else.
+/// Index 0 is a swap inside the same beat (two controllers, or a re-phase);
+/// index 3+ is a dropped metronome tick — the chain's `due` flag is what
+/// ColorMetronome counts, and it can both double and drop when the grid
+/// re-phases, so its "exactly one swap per stride beats" holds only as far as
+/// that tick stream does.
+List<int> swapGapBeatHistogram(List<int> gapsMs, double beatMs) {
+  final h = List<int>.filled(6, 0);
+  if (!beatMs.isFinite || beatMs <= 0) return h;
+  for (final g in gapsMs) {
+    final beats = g / beatMs;
+    if (beats < 0.75) {
+      h[0]++;
+    } else {
+      h[beats.round().clamp(1, 5)]++;
+    }
+  }
+  return h;
+}
+
+double gridGapFrac(List<int> gapsMs, double beatMs) {
+  if (gapsMs.isEmpty || !beatMs.isFinite || beatMs <= 0) return 0.0;
+  var onGrid = 0;
+  for (final g in gapsMs) {
+    final n = (g / beatMs).round();
+    if (n >= 1 && (g - n * beatMs).abs() <= 0.15 * n * beatMs) onGrid++;
+  }
+  return onGrid / gapsMs.length;
+}
+
 /// Lightweight in-memory event logger for any visualizer session.
 ///
 /// Records a timestamped timeline of everything that happens during a session:
@@ -40,6 +89,21 @@ class SessionEventLogger {
   double _bpmSum    = 0;
   int    _bpmCount  = 0;
   int    _beatCount = 0;
+  double _liveConfSum = 0;
+  int _liveConfCount = 0;
+
+  // AccentProfile verdict (ap_enabled). `acyc` is the LAST verdict of the
+  // window rather than a mean: a cycle length is a label, and averaging 3 and 4
+  // into 3.5 would describe music that does not exist. `apct` is what says
+  // whether the label held — a verdict present on 5 % of frames is noise
+  // however clean the number looks. The slot index is deliberately NOT logged:
+  // it is relative to the profile's own beat counter, which is never published,
+  // so the number would not be interpretable outside the module.
+  int _accCycle = 0;
+  double _accConSum = 0;
+  int _accConN = 0;
+  int _accVerdictFrames = 0;
+  int _accFrames = 0;
   double _confSum   = 0;
   int    _confCount = 0;
   double _minConf   = 1.0; // lowest confidence seen in the current window
@@ -98,6 +162,24 @@ class SessionEventLogger {
   // music offset (ms) sampled on gated-onset edges while locked: mean > 0 =
   // grid late vs the music — the objective answer to "beats feel late".
   int    _beatPulses   = 0;
+
+  // ── Visual-event cadence (2026-09-08) ─────────────────────────────────────
+  // To the eye a colour swap and a full-amplitude brightness pulse are the same
+  // event, so the only honest cadence metric counts both. Measured over the
+  // three 2026-09-07 sessions: 1.23 swaps/s + 1.14 pulses/s = 2.37 events/s,
+  // one every 0.42 s — the number behind "utripa prehitro", which swaps/beat
+  // alone cannot show. [_lastVisualMs] deliberately survives the window reset:
+  // the gap across a flush boundary is a real gap.
+  int _visualEvents = 0;
+  int _lastVisualMs = 0;
+  final List<int> _visualGapsMs = <int>[];
+  // Swap-to-swap gaps only — no pulses. See [swapGapBeatHistogram].
+  final List<int> _swapGapsMs = <int>[];
+  // |phase error| of each colour swap in beat fractions (0 = on the grid edge,
+  // 0.5 = the far side of the beat). Fed by [logSwapPhase]; the 8-bin histogram
+  // is too coarse to answer "does the colour land on the tempo".
+  final List<double> _swapPhaseErr = <double>[];
+
   double _gridOffSumMs = 0;
   int    _gridOffN     = 0;
   // goff distribution (2026-07-20): min/max/stddev over the window so a stable
@@ -139,6 +221,9 @@ class SessionEventLogger {
   int    _dConfN       = 0;
   double _dBpmSum      = 0;
   int    _dBpmN        = 0;
+  // Raw native filter-bank tempo, logged whether or not the arbiter is on it.
+  double _nBpmSum      = 0;
+  int    _nBpmN        = 0;
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
@@ -168,6 +253,23 @@ class SessionEventLogger {
   int    _leadN    = 0;
   double _lagSum   = 0;
   int    _lagN     = 0;
+
+  // Musical-section visibility (2026-09-06). The colour cadence is driven by
+  // tempo alone; the only structural inputs are MusicalSection.breakSection and
+  // the drop edge, and neither has ever been logged. So "the DJ drop changed
+  // nothing" could not be told apart from "the detector never saw a drop".
+  // `raw_rms/min/max` is the PRE-gain level span the detector cannot use today
+  // — it reads energyLevel, which AutoGain has already flattened (session
+  // 50cd5cfd: avg_rms pinned 0.233–0.308 while avg_gain swung 2.5–7.7).
+  int _secFrames  = 0;
+  int _secBuildN  = 0;
+  int _secDropN   = 0;
+  int _secBreakN  = 0;
+  int _dropEdges  = 0;
+  double _rawRmsSum = 0;
+  int    _rawRmsN   = 0;
+  double _rawRmsMin = 0;
+  double _rawRmsMax = 0;
 
   int _htgActCum   = 0;
   int _htgActPrev  = 0;
@@ -389,19 +491,52 @@ class SessionEventLogger {
   /// [applied] counts only keys the DspParams registry knows, so a module that
   /// reads its own keys (opg_*) never moves it — such flags must be logged
   /// explicitly or an A/B has no proof the switch was delivered at all.
+  /// [flags] is the echo set, keyed by its WIRE name (`pg`, `opg`, `band_norm`,
+  /// `dwell`, `pgl`, ...). A null value means the column was null in the config
+  /// row and is omitted, so "key absent" reads as "not delivered" rather than
+  /// as a zero. Passing the echoes as a map instead of one named parameter per
+  /// switch is what keeps a newly-shipped lever from being invisible simply
+  /// because nobody widened the signature.
+  /// [applied] counts only keys the DspParams registry knows, so it never moves
+  /// for a module that parses its own prefix — `remote_cfg n` has never been
+  /// proof that a flag arrived. [cfg] is the raw merged server config, from
+  /// which this logs two things that are proof: `k` (how many keys the server
+  /// actually sent) and `h` (a fingerprint of all key=value pairs). Two
+  /// sessions with the same `h` ran the same config, whatever the flag list
+  /// below happens to name — the 2026-09-12 window needed three queries to
+  /// establish that, because the row was edited live between sessions
+  /// (cm_target_ms 900 → 540 → 950 → 1100) with nothing in the log to show it.
+  /// [flags] stays for eyeballing the current A/B arms in a raw event dump.
   void logRemoteConfig({
     required int applied,
-    double? bandNorm,
-    double? dwell,
-    double? opg,
+    required Map<String, dynamic> cfg,
+    Map<String, double?> flags = const {},
   }) {
-    _log({
+    final m = <String, dynamic>{
       'e': 'remote_cfg',
       'n': applied,
-      'band_norm': ?bandNorm,
-      'dwell': ?dwell,
-      'opg': ?opg,
-    });
+      'k': cfg.length,
+      'h': _configFingerprint(cfg),
+    };
+    for (final entry in flags.entries) {
+      final v = entry.value;
+      if (v != null) m[entry.key] = v;
+    }
+    _log(m);
+  }
+
+  /// FNV-1a over the sorted `key=value` pairs. Deliberately not `hashCode`:
+  /// this number is compared across app runs and builds, so it must depend on
+  /// nothing but the content.
+  static int _configFingerprint(Map<String, dynamic> cfg) {
+    final keys = cfg.keys.toList()..sort();
+    var h = 0x811c9dc5;
+    for (final k in keys) {
+      for (final unit in '$k=${cfg[k]};'.codeUnits) {
+        h = ((h ^ unit) * 0x01000193) & 0xffffffff;
+      }
+    }
+    return h;
   }
 
   /// One-shot: how many per-device learned overrides were active this session.
@@ -438,6 +573,7 @@ class SessionEventLogger {
     double nativeConfEma = 0.0,
     double dartConf    = 0.0,
     double dartBpm     = 0.0,
+    double nativeBpm   = 0.0,
     bool   weakDrought = false,
     double brightness  = -1,
     int    dwellHoldFrames = 0,
@@ -452,8 +588,24 @@ class SessionEventLogger {
     double htgLo          = 0.0,
     double fireLeadMs     = 0.0,
     double commitLagMs    = 0.0,
+    String section        = 'steady',
+    bool   dropEdge       = false,
+    double rawRms         = 0.0,
+    double? liveConf,
+    int    accentCycle    = 0,
+    double accentContrast = 0.0,
   }) {
     if (!isStarted) return;
+    if (liveConf != null && liveConf.isFinite) { _liveConfSum += liveConf; _liveConfCount++; }
+    _accFrames++;
+    if (accentCycle > 0) {
+      _accVerdictFrames++;
+      _accCycle = accentCycle;
+    }
+    if (accentContrast.isFinite && accentContrast > 0) {
+      _accConSum += accentContrast;
+      _accConN++;
+    }
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
     _srcFrames++;
     if (bpmSrcNative) _srcNativeN++;
@@ -463,6 +615,7 @@ class SessionEventLogger {
     if (nativeConfEma > 0) { _nConfEmaSum += nativeConfEma; _nConfEmaN++; }
     if (dartConf > 0)      { _dConfSum    += dartConf;      _dConfN++;    }
     if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
+    if (nativeBpm > 0)     { _nBpmSum     += nativeBpm;     _nBpmN++;     }
     if (weakDrought) _weakDroughtN++;
     if (brightness >= 0) { _brtSum += brightness; _brtN++; }
     if (bpmConf > 0){
@@ -484,6 +637,20 @@ class SessionEventLogger {
     if (htgHasParity) { _htgHiSum += htgHi; _htgLoSum += htgLo; _htgParityN++; }
     if (fireLeadMs != 0) { _leadSum += fireLeadMs; _leadN++; }
     if (commitLagMs != 0) { _lagSum += commitLagMs; _lagN++; }
+
+    _secFrames++;
+    switch (section) {
+      case 'buildup':      _secBuildN++; break;
+      case 'drop':         _secDropN++;  break;
+      case 'breakSection': _secBreakN++; break;
+    }
+    if (dropEdge) _dropEdges++;
+    if (rawRms > 0) {
+      if (_rawRmsN == 0 || rawRms < _rawRmsMin) _rawRmsMin = rawRms;
+      if (rawRms > _rawRmsMax) _rawRmsMax = rawRms;
+      _rawRmsSum += rawRms;
+      _rawRmsN++;
+    }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -564,6 +731,13 @@ class SessionEventLogger {
       domClock = 'searching';
     }
 
+    // ── Visual-event cadence: what the eye actually saw in this window ───────
+    final winS   = (nowMs - _lastBeatSampleMs) / 1000.0;
+    final beatMs = avgBpm > 0 ? 60000.0 / avgBpm : 0.0;
+    final evS    = winS > 0 ? _visualEvents / winS : 0.0;
+    final gaps   = List<int>.from(_visualGapsMs)..sort();
+    final phaseErr = List<double>.from(_swapPhaseErr)..sort();
+
     _log({
       'e':         'beat_sample',
       'avg_bpm':   avgBpm,
@@ -571,6 +745,14 @@ class SessionEventLogger {
       'good':      _goodBeats,
       'bad':       _badBeats,
       'avg_conf':  avgConf,
+      if (_liveConfCount > 0) 'live_conf': _liveConfSum / _liveConfCount,
+      // AccentProfile: which beat carried the main drum this window.
+      if (_accCycle > 0) 'acyc': _accCycle,
+      if (_accConN > 0)
+        'acon': double.parse((_accConSum / _accConN).toStringAsFixed(2)),
+      if (_accFrames > 0 && _accVerdictFrames > 0)
+        'apct': double.parse(
+            (_accVerdictFrames / _accFrames).toStringAsFixed(2)),
       'min_conf':  minConf,
       'avg_rms':   avgRms,
       'rms_delta': rmsDelta,
@@ -599,6 +781,20 @@ class SessionEventLogger {
       if (_swapHoldBySnr['loud']!  > 0) 'swap_hold_loud':  _swapHoldBySnr['loud'],
       // Pulse/colour hierarchy + grid-offset diagnostics (2026-07-02).
       if (_beatPulses > 0) 'pulses': _beatPulses,
+      // Visual-event cadence (2026-09-08): swaps AND pulses together.
+      if (winS > 0) 'ev_s': double.parse(evS.toStringAsFixed(2)),
+      if (winS > 0 && avgBpm > 0)
+        'ev_beat': double.parse((evS * 60.0 / avgBpm).toStringAsFixed(2)),
+      if (gaps.isNotEmpty) 'gap_p50': gaps[gaps.length ~/ 2],
+      if (gaps.isNotEmpty) 'gap_p05': gaps[(gaps.length * 0.05).floor()],
+      if (_swapGapsMs.isNotEmpty && beatMs > 0)
+        'sgap': swapGapBeatHistogram(_swapGapsMs, beatMs),
+      if (gaps.isNotEmpty && beatMs > 0)
+        'grid_frac':
+            double.parse(gridGapFrac(gaps, beatMs).toStringAsFixed(2)),
+      if (phaseErr.isNotEmpty && beatMs > 0)
+        'off_p50': double.parse(
+            (phaseErr[phaseErr.length ~/ 2] * beatMs).toStringAsFixed(1)),
       if (_gridOffN > 0)
         'goff': double.parse((_gridOffSumMs / _gridOffN).toStringAsFixed(1)),
       if (_gridOffN > 0) 'goff_n': _gridOffN,
@@ -629,6 +825,12 @@ class SessionEventLogger {
         'dconf': double.parse((_dConfSum / _dConfN).toStringAsFixed(3)),
       if (_dBpmN > 0)
         'dbpm': double.parse((_dBpmSum / _dBpmN).toStringAsFixed(1)),
+      // The native estimate the arbiter is choosing for or against. Once the
+      // arbiter leaves native, avg_bpm follows dbpm and their ratio is 1.0 by
+      // construction, so without nbpm no guard on the native source can be
+      // evaluated from telemetry at all.
+      if (_nBpmN > 0)
+        'nbpm': double.parse((_nBpmSum / _nBpmN).toStringAsFixed(1)),
       if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
       // Tempo dwell guard activity in this window (2026-07-10).
       if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
@@ -657,6 +859,21 @@ class SessionEventLogger {
         'lead': double.parse((_leadSum / _leadN).toStringAsFixed(1)),
       if (_lagN > 0)
         'lag': double.parse((_lagSum / _lagN).toStringAsFixed(1)),
+      // Musical section shares + drop edges (2026-09-06). Steady is the
+      // remainder, so an empty set of keys means the section machinery never
+      // left steady in this window.
+      if (_secBuildN > 0)
+        'sec_bu': double.parse((_secBuildN / _secFrames).toStringAsFixed(2)),
+      if (_secDropN > 0)
+        'sec_dr': double.parse((_secDropN / _secFrames).toStringAsFixed(2)),
+      if (_secBreakN > 0)
+        'sec_br': double.parse((_secBreakN / _secFrames).toStringAsFixed(2)),
+      if (_dropEdges > 0) 'drops': _dropEdges,
+      // Pre-gain level span — what a gain-blind section detector would see.
+      if (_rawRmsN > 0)
+        'raw_rms': double.parse((_rawRmsSum / _rawRmsN).toStringAsFixed(4)),
+      if (_rawRmsN > 0) 'raw_min': double.parse(_rawRmsMin.toStringAsFixed(4)),
+      if (_rawRmsN > 0) 'raw_max': double.parse(_rawRmsMax.toStringAsFixed(4)),
     }, nowMs: nowMs);
 
     _prevAvgRms = avgRms;
@@ -750,7 +967,17 @@ class SessionEventLogger {
       }
     }
 
+    if (_lastSwapMs > 0) _swapGapsMs.add(nowMs - _lastSwapMs);
     _lastSwapMs = nowMs;
+    _noteVisualEvent(nowMs);
+  }
+
+  /// One thing the eye saw: a colour swap or a brightness pulse. See the
+  /// [_visualEvents] field comment for why both count as one kind.
+  void _noteVisualEvent(int nowMs) {
+    if (_lastVisualMs > 0) _visualGapsMs.add(nowMs - _lastVisualMs);
+    _lastVisualMs = nowMs;
+    _visualEvents++;
   }
 
   /// SP2: record one shared-grid swap boundary crossing on this device, for the
@@ -831,6 +1058,7 @@ class SessionEventLogger {
     if (bucket < 0) bucket = 0;
     if (bucket > 7) bucket = 7;
     _swapPhaseBuckets[bucket]++;
+    _swapPhaseErr.add(p <= 0.5 ? p : 1.0 - p);
     (_swapPhaseBySnr[snrBucket] ?? _swapPhaseBySnr['mid']!)[bucket]++;
     if (isDownbeat) {
       _swapOnDownbeat++;
@@ -877,6 +1105,9 @@ class SessionEventLogger {
 
   void _resetAccumulators() {
     _bpmSum    = 0; _bpmCount  = 0; _beatCount = 0;
+    _liveConfSum = 0; _liveConfCount = 0;
+    _accCycle = 0; _accConSum = 0; _accConN = 0;
+    _accVerdictFrames = 0; _accFrames = 0;
     _confSum   = 0; _confCount = 0; _minConf   = 1.0;
     _goodBeats = 0; _badBeats  = 0;
     _rmsSum    = 0; _rmsCount  = 0;
@@ -896,6 +1127,9 @@ class SessionEventLogger {
     }
     _swapHoldBySnr.updateAll((key, value) => 0);
     _beatPulses = 0;
+    // _lastVisualMs is NOT cleared: the gap across a window boundary is real.
+    _visualEvents = 0; _visualGapsMs.clear(); _swapGapsMs.clear();
+    _swapPhaseErr.clear();
     _gridOffSumMs = 0; _gridOffN = 0;
     _gridOffMin = 0; _gridOffMax = 0; _gridOffSumSq = 0;
     _uGridOffSumMs = 0; _uGridOffN = 0;
@@ -904,12 +1138,16 @@ class SessionEventLogger {
     _nConfEmaSum = 0; _nConfEmaN = 0;
     _dConfSum = 0; _dConfN = 0;
     _dBpmSum = 0; _dBpmN = 0;
+    _nBpmSum = 0; _nBpmN = 0;
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0;
     _osfGateSum = 0; _osfGateN = 0;
     _htgFrames = 0; _htgActiveN = 0;
     _htgHiSum = 0; _htgLoSum = 0; _htgParityN = 0;
     _leadSum = 0; _leadN = 0; _lagSum = 0; _lagN = 0;
+    _secFrames = 0; _secBuildN = 0; _secDropN = 0; _secBreakN = 0;
+    _dropEdges = 0;
+    _rawRmsSum = 0; _rawRmsN = 0; _rawRmsMin = 0; _rawRmsMax = 0;
   }
 
   /// Count one brightness-only beat pulse (colour withheld by the stride).
@@ -918,6 +1156,7 @@ class SessionEventLogger {
   void logBeatPulse() {
     if (!isStarted) return;
     _beatPulses++;
+    _noteVisualEvent(DateTime.now().millisecondsSinceEpoch);
   }
 
   /// Record one grid-vs-music offset sample (ms). Positive = the musical onset
@@ -969,6 +1208,15 @@ class SessionEventLogger {
   void logSwapQuality(Map<String, dynamic>? blob) {
     if (!isStarted || blob == null || blob.isEmpty) return;
     _log(Map<String, dynamic>.from(blob));
+  }
+
+  /// Ground truth from the person watching: "it looks wrong right now".
+  /// Telemetry is aggregated into 10 s windows, so without a human timestamp
+  /// there is nothing to align a verbal report ("it drifted after a while")
+  /// against. Fired from the visualizer's existing long-press.
+  void logMark() {
+    if (!isStarted) return;
+    _log({'e': 'mark'});
   }
 
   void _resetSwapAnomalyState() {

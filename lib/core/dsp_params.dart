@@ -609,6 +609,17 @@ abstract final class DspParams {
   static final srOsfGateHi = DspParam('sr_osf_gate_hi',
       defaultValue: 0.79, min: 0.40, max: 0.95,
       description: 'Good-beat OSF gate when bass_ratio ≥ 0.50 (score only).');
+  // Dark launch 2026-09-13. The three gates above are absolute, but the native
+  // OSF is normalised by a running max, so any change to the onset function
+  // rescales it (native_superflux_enabled on 2026-09-12: osf_avg halved,
+  // good_ratio 0.40 → 0.25, while onset contrast actually improved). Anchoring
+  // the gate to the session's own median adaptive threshold removes the scale:
+  // k = 1.0 reads 0.594/0.598/0.573/0.607 across the four field days that span
+  // the step. 0 = off (absolute gates).
+  static final srOsfGateRelK = DspParam('sr_osf_gate_rel_k',
+      defaultValue: 0.0, min: 0.0, max: 3.0,
+      description: 'Good-beat gate as k × osf_gate_eff_p50; 0 = use the '
+          'absolute sr_osf_gate_lo/mid/hi (score only).');
 
   // ═══════════════════════════════════════════════════════════════════════
   // Native DSP (Android + iOS) — mirrored parameters
@@ -842,7 +853,7 @@ abstract final class DspParams {
     beatsPerBar, msDropEnergyDelta, msDropSubBassDelta,
     msBreakRmsMult, msBreakMinBars, msBreakStrict,
     // SessionReport score gate
-    srOsfGateLo, srOsfGateMid, srOsfGateHi,
+    srOsfGateLo, srOsfGateMid, srOsfGateHi, srOsfGateRelK,
     // Native
     nativeOsfBeatThresh, nativeBassVetoMin, nativeSilenceRms,
     nativeRefractoryPct, nativeRefractoryMinMs,

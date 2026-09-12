@@ -1,148 +1,160 @@
 # CLAUDE.md — Crowd App
 
-## Project Summary
+Flutter audio-reactive light-show app (Android + iOS). Phones become synchronized
+concert lights: the mic listens, the DSP pipeline finds the beat, effects fire on it.
+Group mode syncs many phones over Wi-Fi Aware (NAN) P2P — no internet, no router,
+no hotspot. Current version: read `pubspec.yaml`, never assume.
 
-Flutter audio-reactive light-show app (Android + iOS), v1.2.4+21. Phones turn into synchronized concert lights: the mic listens, the DSP pipeline finds the beat, effects fire on it. Group mode syncs many phones via Wi-Fi Aware (NAN) P2P — **no internet, no router, no hotspot required**.
-
-**Product philosophy (hard):** Crowd is an intentionally simple auto-utility, not a social or pro app. It must "just work" — no tuning UI for end users. The mic stores nothing. All tuning happens fleet-side via remote config + telemetry.
-
----
-
-## How We Work (HARD RULES)
-
-1. **Communicate with the user in Slovenian.** Short, simple explanations — no jargon walls. Code and comments stay in English.
-2. **NEVER run `flutter build`.** The user builds and self-tests APKs himself from cmd. Your job ends at green tests + clean analyze.
-3. **No git commit/push unless explicitly asked.** Work happens on `main`; the user commits at release points himself.
-4. **Use Bash `flutter analyze` / `flutter test`** — not Dart/Flutter MCP tools (user rejected them).
-5. **Dark-launch everything** (see below). New runtime behavior ships compiled-in but OFF, enabled via remote config. Never change live behavior without a kill switch.
-6. **EVIDENCE-FIRST cadence** (replaces the former EVERY-BEAT mandate, owner decision 2026-07-29): swap only on evidence the tempo is actually right — not to keep something happening. Getting the TEMPO right matters more than catching every transient; the tempo tells us far more than individual jumps do. A very fast grid is a suspect, not an achievement: genuinely fast rhythms are rare in this material, and rapid effect spam is the wrong look. **Firing on every other beat is acceptable.** When the evidence is not there, hold — a colour that stands still is better than one that changes at the wrong moment. Half-time folding of a doubled grid is therefore ALLOWED (htg_*), which the old rule forbade.
-7. **NEVER-FREEZE mandate:** the visual must never go dark/static during music. The watchdog (`wd`) + textural takeover exist for this — do not weaken them.
-8. **New DSP work must be unit-testable offline** — pure Dart modules, no music, no device needed. If you can't write a deterministic test for it, redesign it.
-9. **Prefer editing existing files.** No new docs/README unless asked. Reports go in chat (Slovenian), not in .md files.
-10. Expensive deep analyses of telemetry are done on cheaper models / in the webapp — don't burn tokens re-deriving session stats.
+**Product philosophy (hard):** Crowd is an intentionally simple auto-utility, not a
+social or pro app. It must "just work" — no tuning UI for end users. The mic stores
+nothing. All tuning happens fleet-side via remote config + telemetry.
 
 ---
 
-## Development Commands
+## Hard rules
+
+1. **Talk to the user in Slovenian.** Short, plain explanations. Code, identifiers
+   and comments stay in English.
+2. **Never run `flutter build` or `flutter run`.** The user builds and field-tests
+   APKs himself. Your job ends at green tests + clean analyze.
+3. **No git commit/push unless explicitly asked.** Work happens on `main`; the user
+   commits at release points. (This overrides the global feature-branch rule.)
+4. **Use Bash `flutter analyze` / `flutter test`** — not the Dart/Flutter MCP tools
+   (user rejected them).
+5. **Dark-launch everything.** New runtime behavior ships compiled-in but OFF,
+   enabled via remote config. Never change live behavior without a kill switch.
+6. **Evidence-first cadence** (owner decision 2026-07-29, replaced the every-beat
+   mandate): swap only on evidence the tempo is actually right — not to keep
+   something happening. Tempo matters more than catching every transient. A very
+   fast grid is a suspect, not an achievement. Firing on every other beat is fine.
+   No evidence ⇒ hold: a colour that stands still beats one that changes at the
+   wrong moment. Half-time folding of a doubled grid is therefore allowed (`htg_*`).
+7. **Never-freeze mandate:** the visual must never go dark or static during music.
+   The watchdog (`wd`) + textural takeover exist for this — do not weaken them.
+8. **New DSP work must be unit-testable offline** — pure Dart, no music, no device.
+   If you cannot write a deterministic test for it, redesign it.
+9. **Prefer editing existing files.** Reports go in chat (Slovenian), not into new
+   .md files. The four docs under `docs/` (CHANGELOG, DSP_CONFIG, DSP_MODULES,
+   ab_flags) are the exception — they are maintained, keep them current.
+10. **Don't re-derive telemetry stats here.** Deep session analysis belongs in the
+    webapp or on a cheaper model.
+
+---
+
+## Commands
 
 ```bash
 flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 0 infos)
-flutter test test/audio       # DSP suite — 241 tests green as of 2026-07-08
-flutter test                  # full suite
+flutter test test/audio       # DSP suite — 645 tests green, 2026-09-12
+flutter test                  # full suite — 957 tests green, 2026-09-12
 flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 ```
-
-Do NOT run: `flutter build`, `flutter run` (user runs on-device himself).
 
 ---
 
 ## Stack
 
-- Flutter, Dart. State: **Riverpod** `StateNotifier`, providers in `lib/app/di.dart`.
-- Backend: **Supabase** (telemetry upload, remote DSP config, org events). PostHog analytics.
-- Native DSP capture: Kotlin (`AudioReactivePlugin.kt`) / Swift (`AudioReactivePlugin.swift`) — FFT + onset strength (OSF) + native PLL; Dart side does beat tracking, grid, effects.
-- Companion telemetry dashboard: **`C:\Crowd\webapp`** (Next.js). Internal only — never user-facing.
+Flutter/Dart, Riverpod `StateNotifier` (providers in `lib/app/di.dart`), Supabase
+(telemetry, remote DSP config, org events), PostHog analytics. Native capture is
+Kotlin (`AudioReactivePlugin.kt`) / Swift (`AudioReactivePlugin.swift`) — FFT +
+onset strength (OSF) + native PLL; Dart owns beat tracking, grid and effects.
+Telemetry dashboard lives in `C:\Crowd\webapp` (Next.js, internal only).
 
----
-
-## Architecture Map (current)
+## Where things live
 
 ```
-lib/
-├── main.dart / app/            # Entry, MaterialApp, Riverpod DI
-├── audio/                      # DSP pipeline — pure Dart, unit-tested in test/audio
-│   ├── audio_analyzer.dart     # Orchestrator; applyRemoteConfig fan-out hub
-│   ├── beat_detector.dart      # IOI histogram BPM + tempoOctaveArbiter
-│   ├── beat_clock.dart         # Beat grid: phase 0–1, native steer, P-correction,
-│   │                           #   TransientGuard, GridPhaseBias (integral leg)
-│   ├── grid_phase_bias.dart    # Closes steady-state grid-early bias (bc_bias_*)
-│   ├── tempo_octave_arbiter.dart # Time-hysteresis octave fold (toa_*)
-│   ├── adaptive_fire_lead.dart # Closed-loop FIRE lead = 85 + emaGoff ms
-│   ├── unified_beat_chain.dart # FIRE/COAST/RESET single chain (replaces 8 swap paths)
-│   ├── textural_novelty.dart   # Beat-less timing (Foote novelty) for takeover
-│   ├── clarity_estimator.dart / device_threshold_normalizer.dart  # low-SNR (SP1)
-│   ├── clock_sync.dart / grid_descriptor.dart / swap_scheduler.dart # group grid (SP2)
-│   └── ... (pulse/silence/noise-floor/watchdog/auto-gain/etc.)
-├── core/
-│   ├── session_event_logger.dart / session_report.dart / beta_telemetry_service.dart
-│   ├── supabase_service.dart / supabase_outbox.dart   # config fetch + resilient upload
-│   ├── dsp_params.dart         # Central param registry (defaults → remote → learned)
-│   └── binary_protocol.dart / udp_transport.dart
-├── features/
-│   ├── visualizer/             # Runtime UI: visualizer_screen.dart (large), effects,
-│   │   │                       #   painter, visual_state_machine, camera brand overlay
-│   │   └── timing/             # BeatScheduler, TempoLock, phase predictor + gates
-│   ├── group_mode/             # NAN/UDP join, QR, org dashboard
-│   ├── org_event/              # Organizer events (Supabase)
-│   ├── home/ settings/ startup/
-├── l10n/                       # 9 locales via ARB (en, sl, de, es, fr, hr, id, it, pt)
-├── performance/                # Device profiling, runtime monitor
-└── platform/                   # WiFi Aware / BLE / device-state channels, torch
+lib/audio/        ~50 pure-Dart DSP modules, unit-tested in test/audio (1:1 file map)
+lib/core/         telemetry, Supabase + outbox, dsp_params.dart registry, wire protocol
+lib/features/     visualizer (runtime UI + effects + timing), group_mode, org_event,
+                  home, settings, startup
+lib/platform/     WiFi Aware / BLE / device-state channels, torch
+lib/l10n/         9 locales via ARB
+lib/styles/       PREVIEW-ONLY styles — runtime effects live in
+                  lib/features/visualizer/visualizer_effects.dart
+android/ ios/     native plugins
+supabase/         *_migration.sql, one per config change
+docs/             CHANGELOG, DSP_CONFIG (every remote key), DSP_MODULES, ab_flags
 ```
 
-**Native:** `android/…/AudioReactivePlugin.kt` + `WifiAwarePlugin.kt`, `ios/Runner/*`. Details → `crowd-native` skill.
+Do not keep a file-by-file map here — it goes stale. To find code, run
+`graphify query "<question>"` (graph in `graphify-out/`), then `graphify update .`
+after changing code. Platform details → `crowd-native` skill; wire formats and
+group-sync → `crowd-networking` skill.
+
+Entry points worth knowing: `audio_analyzer.dart` (orchestrator +
+`applyRemoteConfig` fan-out hub), `beat_clock.dart` (the grid),
+`unified_beat_chain.dart` (FIRE/COAST/RESET), `color_metronome.dart` (owns most
+colour swaps), `dsp_params.dart` (param registry), `visualizer_screen.dart` (config
+fetch + wiring).
 
 ---
 
-## DSP Module Convention (follow this pattern for ALL new audio work)
+## DSP module convention
 
-Every new pipeline module is written like `grid_phase_bias.dart` / `tempo_octave_arbiter.dart`:
+Every new pipeline module follows `grid_phase_bias.dart` / `tempo_octave_arbiter.dart`:
 
-1. **Pure Dart class** in `lib/audio/` — no Flutter imports, deterministic, injectable time (`nowMs` passed in, never `DateTime.now()` inside the loop).
-2. **`applyRemoteConfig(Map<String, dynamic> cfg)`** with a module prefix for keys (e.g. `bc_bias_*`, `toa_*`, `clar_*`). Every key is **clamped** to a safe range. Enable flags are numeric: `>= 0.5` ⇒ on.
-3. **Dark launch:** `_enabled = false` by default in Dart. The field turns it on per app version via Supabase config. (Rare inverse case: default ON in Dart with field shipping 0.0 — e.g. `grid_sync_enabled` — only when the code must be reachable but muted.)
-4. **`reset()`** clears all evidence; called on state regressions (e.g. drifting→searching).
-5. **Guards over cleverness:** min-sample counts, stale freezes, per-step clamps. A grid/effect must never lurch.
-6. **Unit tests in `test/audio/<module>_test.dart`** including at least one closed-loop/convergence simulation where applicable. Tests have caught real design bugs (integral overshoot, challenger-run starvation) — write them to try to break the module, not to confirm it.
-7. Big header doc-comment: motivation with measured numbers + session IDs, sign conventions, why this design.
+1. **Pure Dart class** in `lib/audio/` — no Flutter imports, deterministic, injected
+   time (`nowMs` passed in, never `DateTime.now()` inside the loop).
+2. **`applyRemoteConfig(Map<String, dynamic> cfg)`** with a module key prefix
+   (`bc_bias_*`, `toa_*`, `clar_*`). Every key **clamped** to a safe range. Enable
+   flags are numeric: `>= 0.5` ⇒ on.
+3. **Dark launch:** `_enabled = false` by default in Dart, turned on per app version
+   via Supabase. (Rare inverse: default ON in Dart with the field shipping 0.0 — e.g.
+   `grid_sync_enabled` — only when the code must be reachable but muted.)
+4. **`reset()`** clears all evidence; called on state regressions (drifting→searching).
+5. **Guards over cleverness:** min-sample counts, stale freezes, per-step clamps. A
+   grid or effect must never lurch.
+6. **Tests in `test/audio/<module>_test.dart`**, including a closed-loop convergence
+   simulation where applicable. Write them to break the module, not to confirm it —
+   they have caught real design bugs (integral overshoot, challenger-run starvation).
+7. Header doc-comment: motivation with measured numbers + session IDs, sign
+   conventions, why this design.
 
-**Remote config flow:** Supabase per-version row → `SupabaseService.fetchDspVersionConfig(AppInfo.version)` in visualizer_screen → `DspParams.applyMap(cfg)` + `analyzer.applyRemoteConfig(cfg)` (fans out to detector/clock/sub-modules) + effects' `applyRemoteConfig`. New config columns need a migration in `supabase/` (see existing `dsp_config_*_migration.sql` files) — write the SQL, the user runs it.
+**Remote config flow:** Supabase per-version row → `fetchDspVersionConfig(AppInfo.version)`
+in `visualizer_screen` → `DspParams.applyMap(cfg)` + `analyzer.applyRemoteConfig(cfg)`
+(fans out to detector/clock/sub-modules) + effects' `applyRemoteConfig`. New columns
+need a `supabase/*_migration.sql`; apply it yourself via MCP, never hand the user SQL.
 
----
-
-## Telemetry & A/B Loop (how tuning actually happens)
-
-- `SessionEventLogger` records per-session DSP telemetry (goff, sphase, bpm jumps, swap stats, watchdog fires…) → uploaded to Supabase at session end (`SupabaseOutbox` retries).
-- Analysis happens in the **webapp** (`C:\Crowd\webapp`), never in-app.
-- Workflow: implement dark-launched → user builds APK → user live-tests in the evening with `<flag>=1` as the B arm → compare telemetry vs baseline → promote or kill via config, no app release needed.
-- **goff sign convention (memorize):** measured at gated-onset rising edge vs. grid, locked only. Positive = onset before next grid beat = grid LATE; negative = grid EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
-
----
-
-## UI Conventions
-
-- Responsive: `context.dp(size)` / `context.sp(size)`; baseline 390 px, clamp 80–130%; drop `const` where helpers are used.
-- Effects: `paint(canvas, size, features, deltaTimeMs)`; time-based smoothing `exp(-k * dt)`, never fixed lerp. `lib/styles/` is preview-only; `lib/features/visualizer/visualizer_effects.dart` is runtime.
-- Color: sRGB forced (no wide gamut); `ColorSafety` clamp at the painter seam.
-- Logging: `AppLogger.d/i/w/e('Tag', 'msg')` — never `print()`. Production level = warning.
-- Strings: all user-facing text through `lib/l10n/app_*.arb` (9 locales) — no hardcoded UI strings.
+**Gotcha:** `DspParams.applyMap()` only counts keys the central registry knows. A
+module that parses its own prefix (`opg_*`, `toa_*`) never moves that count, so
+`remote_cfg n` is **not** proof a flag arrived — log such flags explicitly.
 
 ---
 
-## Lazy-loaded reference skills
+## Telemetry & A/B loop
 
-- `crowd-networking` — UDP/NAN wire formats, packet layout, group-sync constraints.
-- `crowd-native` — Android/iOS audio capture lifecycle, FFT buffers, native config push.
+`SessionEventLogger` records per-session DSP telemetry (goff, sphase, bpm jumps, swap
+stats, watchdog fires) → Supabase at session end (`SupabaseOutbox` retries). Analysis
+happens in the webapp, never in-app.
+
+Workflow: implement dark-launched → user builds APK → user field-tests in the evening
+with `<flag>=1` as the B arm → compare telemetry against baseline → promote or kill
+via config, no app release needed.
+
+**goff sign convention (memorize):** measured at the gated-onset rising edge vs. the
+grid, locked only. Positive = onset before next grid beat = grid LATE; negative = grid
+EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
+
+---
+
+## UI conventions
+
+- Responsive: `context.dp(size)` / `context.sp(size)`; baseline 390 px, clamp 80–130 %;
+  drop `const` where the helpers are used.
+- Effects: `paint(canvas, size, features, deltaTimeMs)`; time-based smoothing
+  `exp(-k * dt)`, never a fixed lerp.
+- Colour: sRGB forced (no wide gamut); `ColorSafety` clamp at the painter seam.
+- Logging: `AppLogger.d/i/w/e('Tag', 'msg')` — never `print()`. Production = warning.
+- All user-facing text through `lib/l10n/app_*.arb` — no hardcoded UI strings.
 
 ---
 
 ## Definition of Done
 
-Work is finished only when ALL of these hold:
-
-1. `flutter analyze --no-pub` → **No issues found.** Zero tolerance, including infos.
-2. `flutter test test/audio` (and any other touched suite) → all green. New module ⇒ new test file with breaking-attempt tests.
-3. New behavior is behind a default-OFF remote-config flag with clamped keys, `reset()`, and documented A/B expectation (which telemetry metric moves, in which direction).
-4. If new config keys: matching `supabase/*_migration.sql` written.
-5. No `flutter build`, no commit, no push, no new .md files.
-6. Short Slovenian report in chat: what changed, which flag enables it, what to expect in the A/B, test/analyze results.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+1. `flutter analyze --no-pub` → **No issues found.** Zero tolerance, infos included.
+2. Touched suites green. New module ⇒ new test file with breaking-attempt tests.
+3. New behavior behind a default-OFF remote flag with clamped keys, `reset()`, and a
+   documented A/B expectation (which telemetry metric moves, in which direction).
+4. New config keys ⇒ matching `supabase/*_migration.sql`, applied by you.
+5. Short Slovenian report in chat: what changed, which flag enables it, what to expect
+   in the A/B, analyze + test results, and the revert line.

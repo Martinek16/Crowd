@@ -12,6 +12,7 @@ enum PacketType {
   roomAnnounce(0x50), // host → broadcast: presence beacon so the room is auto-discoverable on a LAN
   timeSyncPing(0x60), // client → host: [clientTxMs:u64] two-way clock sync probe (ts2)
   timeSyncPong(0x61), // host → client: [clientTxMs:u64][hostRxMs:u64][hostTxMs:u64] reply
+  basicShow(0x62), // negotiated finite visual timeline and monotonic probes
   unknown(0xFF);
 
   final int id;
@@ -30,6 +31,7 @@ enum PacketType {
       0x50 => PacketType.roomAnnounce,
       0x60 => PacketType.timeSyncPing,
       0x61 => PacketType.timeSyncPong,
+      0x62 => PacketType.basicShow,
       _    => PacketType.unknown,
     };
   }

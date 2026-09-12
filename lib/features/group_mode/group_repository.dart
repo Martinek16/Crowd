@@ -1,3 +1,6 @@
+import '../../audio/basic_show_link.dart';
+import '../../audio/session_clock.dart';
+import '../../audio/audio_analyzer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -179,7 +182,59 @@ class GroupRepository {
 
   static const int _nanPort = 4445;
 
+  final BasicShowLink basicLink = BasicShowLink();
+  Timer? _basicTimer;
+  String? _basicHostAddress;
   GroupRepository(this._transport, this._wifiAware, this._ble);
+
+  void configureBasic(Map<String, dynamic> cfg) => basicLink.configure(cfg);
+
+  void startBasicClient(GroupSession session) {
+    if (basicLink.room == session.roomId && !basicLink.host) return;
+    _basicHostAddress = session.hostAddress;
+    basicLink.start(session.roomId, isHost: false, nowMs: SessionClock.nowMs);
+    _startBasicTimer();
+  }
+
+  void observeBasic(AnalyzedAudio a) {
+    if (_hostSession == null || !basicLink.enabled) return;
+    basicLink.show.observe(a, SessionClock.nowMs,
+        captureAgeMs: (DateTime.now().millisecondsSinceEpoch - a.raw.timestamp).clamp(0, 500));
+  }
+
+  void _startBasicTimer() {
+    _basicTimer?.cancel();
+    _basicTimer = Timer.periodic(const Duration(milliseconds: 40), (_) {
+      basicLink.expectedPeers = (_memberCount - 1).clamp(0, 10000);
+      final bytes = basicLink.poll(SessionClock.nowMs);
+      if (bytes != null) sendSyncPacket(BinaryPacket(type: PacketType.basicShow, payload: bytes));
+    });
+  }
+
+  void _mergePacket(BinaryPacket packet) {
+    if (packet.type == PacketType.basicShow) {
+      final source = packet.nanPeerId ?? packet.sourceAddress;
+      final allowed = source != null && (_hostSession != null
+          ? _acceptedSources.contains(source) || _clientAddresses.any((a) => a.address == source) || _nanClientIpv6List.contains(source)
+          : source == _basicHostAddress || source == _nanPeerIpv6 || source == _hostNanPeerId);
+      if (!allowed) return;
+      final reply = basicLink.receive(packet.payload, source, SessionClock.nowMs);
+      if (reply != null) _replyBasic(packet, reply);
+    }
+    _mergedController.add(packet);
+  }
+
+  void _replyBasic(BinaryPacket request, Uint8List payload) {
+    final packet = BinaryPacket(type: PacketType.basicShow, payload: payload);
+    final addr = request.sourceAddress;
+    if (request.nanPeerId != null) {
+      _wifiAware.sendNanMessageNoWait(request.nanPeerId!, packet.toBytes());
+    } else if (addr != null && addr.contains(':')) {
+      _wifiAware.sendNanDataNoWait(packet.toBytes(), addr, request.sourcePort ?? _nanPort);
+    } else if (addr != null) {
+      _transport.send(packet, InternetAddress(addr), request.sourcePort ?? 4444);
+    }
+  }
 
   // ─── Public streams ───────────────────────────────────────────────────────
 
@@ -246,7 +301,7 @@ class GroupRepository {
 
     // Merge UDP packets into combined stream
     await _udpMergeSubscription?.cancel();
-    _udpMergeSubscription = _transport.packets.listen(_mergedController.add);
+    _udpMergeSubscription = _transport.packets.listen(_mergePacket);
 
     // Client: turn UDP presence beacons into discovered rooms (LAN auto-discovery).
     await _announceRxSubscription?.cancel();
@@ -288,6 +343,8 @@ class GroupRepository {
 
   Future<void> startHosting(GroupSession session) async {
     _hostSession = session;
+    basicLink.start(session.roomId, isHost: true, nowMs: SessionClock.nowMs);
+    _startBasicTimer();
     // Immediate-live events are live from the moment hosting begins, so the
     // joinAck reports phase=1 and guests skip the waiting overlay. Organized
     // events pass liveOnStart=false: they wait in the warmup lobby until the
@@ -306,7 +363,7 @@ class GroupRepository {
 
     // Merge UDP packets into combined stream
     await _udpMergeSubscription?.cancel();
-    _udpMergeSubscription = _transport.packets.listen(_mergedController.add);
+    _udpMergeSubscription = _transport.packets.listen(_mergePacket);
 
     // Handle NAN join requests and NAN UDP packets
     await _nanDataSubscription?.cancel();
@@ -700,7 +757,7 @@ class GroupRepository {
     if (packet == null) return;
 
     // Route to merged stream for all consumers
-    _mergedController.add(packet);
+    _mergePacket(packet);
 
     // Host: also process join requests arriving via NAN
     if (_hostSession != null && packet.type == PacketType.joinRequest) {
@@ -1351,7 +1408,7 @@ class GroupRepository {
       final intervalMs = overflow > 12
           ? (overflow * 25).clamp(_nanMsgSyncIntervalMs, 2000)
           : _nanMsgSyncIntervalMs;
-      if (now - _lastNanMsgSyncMs >= intervalMs) {
+      if (packet.type == PacketType.basicShow || now - _lastNanMsgSyncMs >= intervalMs) {
         _lastNanMsgSyncMs = now;
         for (final peerId in _nanJoinedPeerIds) {
           _wifiAware.sendNanMessageNoWait(peerId, bytes);
@@ -1381,7 +1438,7 @@ class GroupRepository {
     await _packetSubscription?.cancel();
     _packetSubscription = _transport.packets.listen(_onHostPacket);
     await _udpMergeSubscription?.cancel();
-    _udpMergeSubscription = _transport.packets.listen(_mergedController.add);
+    _udpMergeSubscription = _transport.packets.listen(_mergePacket);
     // Re-arm periodic timers if they were cancelled during stop().
     _approvalExpiryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
       _expireOldApprovals();
@@ -1413,7 +1470,7 @@ class GroupRepository {
     await _transport.stop();
     await _transport.startClient();
     await _udpMergeSubscription?.cancel();
-    _udpMergeSubscription = _transport.packets.listen(_mergedController.add);
+    _udpMergeSubscription = _transport.packets.listen(_mergePacket);
     AppLogger.d('GroupRepo', 'Client UDP transport restarted after resume');
   }
 
@@ -1439,6 +1496,8 @@ class GroupRepository {
   // ─── Lifecycle ────────────────────────────────────────────────────────────
 
   Future<void> stop() async {
+    _basicTimer?.cancel(); _basicTimer = null; basicLink.reset();
+    _basicHostAddress = null;
     // If we're the host, tell guests the session is truly ending BEFORE we tear
     // down the transport. This is the single authoritative "Show ended" signal:
     // leaving the visualizer back to setup sends showPhase(3) (paused) instead,

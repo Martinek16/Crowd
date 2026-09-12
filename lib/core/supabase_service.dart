@@ -703,6 +703,13 @@ abstract final class SupabaseService {
       'palette': paletteColors,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'app_version': appVersion,
+      // The version string picks the dsp_version_config row AND groups every
+      // telemetry aggregate, and it is only as honest as the last pubspec bump.
+      // On 2026-09-12 six sessions reported 1.4.9 while running the 1.5.x
+      // pipeline, which put a new build's numbers straight into the old build's
+      // baseline. The build number is bumped by the release tooling, so it
+      // separates them even when the semantic version repeats.
+      'app_build': AppInfo.buildNumber,
       if (eventCode != null && eventCode.isNotEmpty) 'event_code': eventCode,
       'device_grade': ?deviceGrade,
       'has_native_dsp': ?hasNativeDsp,
@@ -733,7 +740,8 @@ abstract final class SupabaseService {
           'insertAppSession (full) failed: $e — retrying without manufacturer/api_level');
       final fallback = Map<String, dynamic>.from(payload)
         ..remove('manufacturer')
-        ..remove('api_level');
+        ..remove('api_level')
+        ..remove('app_build');
       try {
         await _db.from('app_sessions').insert(fallback);
       } catch (e2) {
