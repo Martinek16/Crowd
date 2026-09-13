@@ -980,7 +980,27 @@ class GridEngine {
   /// built, tested and dark; choosing between the two rules is the owner's,
   /// not a side effect of landing the code.
   static const int kDefaultNoBeatToHoldUs = 0;
-  /// 0 = off. See the note at the HOLD entry test for why.
+
+  /// The door never fires sooner than this many beat periods, whatever
+  /// `grid_hold_nobeat_ms` says: `max(grid_hold_nobeat_ms, 4 beats)`.
+  ///
+  /// At 120 BPM four beats is 2 s and the millisecond floor governs. At 60 BPM
+  /// it is 4 s and the beat floor governs — slow music is not punished for
+  /// being slow, and the longest rest in acceptance test 12 (2.1 s) keeps a
+  /// margin instead of sitting just inside the door.
+  static const int kHoldMinBeats = 4;
+  /// **Permanently 0, and the field is kept only to say so.**
+  ///
+  /// Clarity is the wrong signal for this door, and the distinction is the
+  /// owner's (2026-09-13):
+  ///
+  /// * `clarity = 0` means **the analysis does not understand what it hears** —
+  ///   noise, a distorted PA, a crowd. The music is playing and the hits ARE
+  ///   there. That is COAST: keep the period from memory and keep ticking.
+  /// * **no hits** means there is nothing to understand. That is HOLD.
+  ///
+  /// Absence of evidence is not evidence of absence, and a door keyed on
+  /// clarity confuses the two.
   static const double kDefaultHoldClarityFloor = 0.0;
   int _noBeatToHoldUs = kDefaultNoBeatToHoldUs;
   double _holdClarityFloor = kDefaultHoldClarityFloor;
@@ -1030,6 +1050,7 @@ class GridEngine {
   /// Recent inter-onset intervals, for "4 coherent IOI" (§4.1).
   final List<int> _iois = <int>[];
   int _lastBeatUs = -1 << 40;
+  int _lastAttackUs = -1 << 40;
 
   /// §4.0. Computed here and never supplied from outside: the phaseAgreement
   /// term is the error against this grid's own phase, which no other module can
@@ -1114,7 +1135,10 @@ class GridEngine {
     _lastConfidence = input.bpmConfidence;
     _clarity = _computeClarity(input);
 
-    if (input.attackDetected) _attackTimes.add(input.nowUs);
+    if (input.attackDetected) {
+      _attackTimes.add(input.nowUs);
+      _lastAttackUs = input.nowUs;
+    }
 
     // Silence timer.
     if (input.isSilent || input.energy <= 0.02) {
@@ -1197,9 +1221,27 @@ class GridEngine {
     // clarity` is parsed and clamped but reads as "off" at its default, so the
     // lever exists without silently overriding an acceptance criterion. Raising
     // it above 0 is a decision to retire test 11, and should be taken as one.
-    final noBeatFor = input.nowUs - _lastBeatUs;
+    // The timer runs on HITS, not on beats alone.
+    //
+    // `beatDetected` and `attackDetected` are different inputs, and rubato
+    // material carries its hits as ATTACKS: acceptance test 12 feeds 30 s of
+    // attacks with `beatDetected` false throughout. A door keyed on
+    // `beatDetected` alone fires straight through it — which is what actually
+    // broke test 12 the first time the door was armed, not the 2.1 s rest.
+    //
+    // "A colour change means a beat" read literally: in ATTACK mode the thing
+    // that moves a colour IS an attack, so the thing whose absence stops the
+    // colour has to be either.
+    final lastHitUs = _lastBeatUs > _lastAttackUs ? _lastBeatUs : _lastAttackUs;
+    final noBeatFor = input.nowUs - lastHitUs;
+    final beatUsNow = input.bpm > 0 ? (60000000 / input.bpm).round() : 0;
+    final doorUs = beatUsNow > 0
+        ? (_noBeatToHoldUs > kHoldMinBeats * beatUsNow
+            ? _noBeatToHoldUs
+            : kHoldMinBeats * beatUsNow)
+        : _noBeatToHoldUs;
     if (_mode != GridMode.hold &&
-        ((_noBeatToHoldUs > 0 && noBeatFor >= _noBeatToHoldUs) ||
+        ((_noBeatToHoldUs > 0 && noBeatFor >= doorUs) ||
             (_holdClarityFloor > 0 && _clarity <= _holdClarityFloor))) {
       _heldFromGrid = _wasTicking;
       _enter(GridMode.hold, input.nowUs);
@@ -1228,7 +1270,7 @@ class GridEngine {
         // is a pure function of time and the missed interval simply did not
         // happen.
         if (_heldFromGrid &&
-            input.beatDetected &&
+            (input.beatDetected || input.attackDetected) &&
             !input.isSilent &&
             input.bpm > 0 &&
             !_densityHolds(input.nowUs)) {
@@ -1255,8 +1297,12 @@ class GridEngine {
             _ioisCoherent() &&
             (_noBeatToHoldUs <= 0 ||
                 input.nowUs - _lastBeatUs < _noBeatToHoldUs)) {
+          // NOT thawed: this is the COLD start path, which has its own
+          // minting downstream. Thawing here mints a second epoch with a
+          // different anchor, and acceptance test 16 counted the cost — one
+          // uneven interval after a 128 -> 174 cut, from the session's very
+          // first lock. `_thaw` belongs only to a hold that froze a grid.
           _enter(GridMode.gridLock, input.nowUs);
-          if (_noBeatToHoldUs > 0) _thaw(input);
           break;
         }
         // §4.2: one attack swaps a colour but does not start the machine.
@@ -1417,6 +1463,7 @@ class GridEngine {
     _sparseSinceUs = -1 << 40;
     _iois.clear();
     _lastBeatUs = -1 << 40;
+    _lastAttackUs = -1 << 40;
     _onTickN = 0;
     _offTickN = 0;
     _onTickStrength = 0;
