@@ -75,3 +75,10 @@ docs/*.docx
 
 # Generated golden audio (dart run tool/generate_golden_audio.dart)
 test/assets/*.wav
+
+# Secrets — never committed. The DB connection string lives in the
+# SUPABASE_DB_URL environment variable, not in a file.
+.env
+.env.*
+*.env
+secrets.json

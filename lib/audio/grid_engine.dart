@@ -176,6 +176,10 @@ class GridEngine {
   /// A new epoch may not start sooner than this (§3.1).
   static const int kScheduleAheadUs = 150000;
 
+  /// An interval so long that the epoch never ticks again. Used for the
+  /// one-shot epochs of ATTACK and for the state before any grid exists.
+  static const int _noTickIntervalUs = 1 << 40;
+
   /// Target interval; stride is chosen to clear it (§5.1). Remote-tunable
   /// within 400–1200 ms, which is why it is a field and not a constant.
   int _minIntervalUs = 600000;
@@ -192,7 +196,7 @@ class GridEngine {
   static const GridEpoch _noGrid = GridEpoch(
     id: 0,
     anchorUs: 0,
-    intervalUs: 1 << 40,
+    intervalUs: _noTickIntervalUs,
     parity: 0,
     strideBeats: 1,
     bpm: 0,
@@ -240,17 +244,17 @@ class GridEngine {
   /// Phase inside the current interval, 0..1. For the Pulse and Flow effects.
   double phaseAt(int tUs) => throw UnimplementedError();
 
-  GridMode get mode => throw UnimplementedError();
+  GridMode get mode => _mode;
   double get bpm => epoch.bpm;
   int get strideBeats => epoch.strideBeats;
   int get intervalUs => epoch.intervalUs;
   int get anchorUs => epoch.anchorUs;
-  double get confidence => throw UnimplementedError();
+  double get confidence => _lastConfidence;
 
   /// Computed by the grid, never supplied to it (§3.1.2): its phaseAgreement
   /// term is the error against the grid's own phase, which no outside module
   /// can know.
-  double get clarity => throw UnimplementedError();
+  double get clarity => _clarity;
 
   /// The latest decision about the grid — the pending epoch if one is waiting,
   /// otherwise the one on screen. This is what goes on the wire: the receiver
@@ -280,6 +284,42 @@ class GridEngine {
     if (p != null && input.nowUs >= p.anchorUs) {
       _epoch = p;
       _pending = null;
+    }
+    _updateState(input);
+
+    // ATTACK is the one state where the colour follows events rather than a
+    // grid: each attack is its own one-shot epoch, anchored at the attack with
+    // no periodic tick after it. The absolute floor still applies through
+    // _newEpoch, so attacks closer than 334 ms produce one swap, not two.
+    //
+    // No schedule-ahead here: §4.2 says the first attack swaps the colour
+    // immediately, and a 150 ms delay on a free-time event is audible as lag.
+    // The 150 ms rule exists so a NETWORK epoch reaches everyone before it
+    // fires, which does not apply to a local one-shot.
+    // §4.2: the first attack out of silence swaps the colour immediately, even
+    // though the state stays HOLD. Worst case a cough changed the colour once,
+    // which is unimportant; the alternative is a room that stays on one colour
+    // through the first notes of a song.
+    // In HOLD the privilege belongs to an ISOLATED attack — a cough in a quiet
+    // room — not to any attack that happens while the density guard is holding
+    // a noisy stream. See _isolatedAttack for why the window is two seconds.
+    final isolatedAttack = _isolatedAttack(input.nowUs);
+    final attackSwaps = input.attackDetected &&
+        (_mode == GridMode.attack ||
+            (_mode == GridMode.hold &&
+                isolatedAttack &&
+                !_densityHolds(input.nowUs)));
+    if (attackSwaps) {
+      _newEpoch(
+        nowUs: input.nowUs,
+        intervalUs: _noTickIntervalUs,
+        strideBeats: 1,
+        bpm: 0,
+        startUs: input.nowUs,
+        snapToOldTick: false,
+        immediate: true,
+      );
+      return;
     }
     if (input.bpm <= 0 || !input.bpm.isFinite) return;
     if (input.bpm < 40 || input.bpm > 220) return; // §5.3
@@ -592,6 +632,7 @@ class GridEngine {
     required double bpm,
     int? startUs,
     bool snapToOldTick = true,
+    bool immediate = false,
   }) {
     // A pending epoch has never displayed, so replacing it costs nothing and
     // keeps every constraint below measured against what is actually on screen.
@@ -615,8 +656,8 @@ class GridEngine {
 
     var start = startUs ?? (nowUs + kScheduleAheadUs);
     for (final bound in <int>[
-      nowUs + kScheduleAheadUs,
-      tPendingTick,
+      if (!immediate) nowUs + kScheduleAheadUs,
+      if (!immediate) tPendingTick,
       tLastSwap + kAbsMinIntervalUs,
     ]) {
       if (bound > start) start = bound;
@@ -678,6 +719,250 @@ class GridEngine {
     if (minMs != null) _minIntervalUs = minMs.clamp(400, 1200) * 1000;
   }
 
+  // ── State machine (§4) ────────────────────────────────────────────────────
+
+  GridMode _mode = GridMode.hold;
+  int _modeSinceUs = -1 << 40;
+  double _clarity = 0;
+  double _lastConfidence = 0;
+
+  /// §4.1 minimum dwell per state. Without it the states flap at the boundary
+  /// and the picture becomes uneven exactly where it used to be fine.
+  static const Map<GridMode, int> _minDwellUs = <GridMode, int>{
+    GridMode.hold: 500000,
+    GridMode.attack: 4000000,
+    GridMode.gridLock: 4000000,
+    GridMode.gridCoast: 2000000,
+    GridMode.gridCoastStale: 0,
+  };
+
+  /// Silence has to persist this long before HOLD (§4.1).
+  static const int _silenceToHoldUs = 1500000;
+  int _silentSinceUs = -1 << 40;
+
+  /// §4.2: the first attack out of HOLD swaps the colour but does NOT start the
+  /// machine. A second attack within 3 s does. Without this every cough during
+  /// an interval would spin the whole thing up.
+  int _firstAttackUs = -1 << 40;
+  static const int _secondAttackWindowUs = 3000000;
+
+  /// Rolling attack times for the density guard (§4.3).
+  final List<int> _attackTimes = <int>[];
+
+  /// Sustained evidence timers for the clarity thresholds.
+  int _lowClaritySinceUs = -1 << 40;
+  int _highClaritySinceUs = -1 << 40;
+  int _coastSinceUs = -1 << 40;
+
+  /// Recent inter-onset intervals, for "4 coherent IOI" (§4.1).
+  final List<int> _iois = <int>[];
+  int _lastBeatUs = -1 << 40;
+
+  /// §4.0. Computed here and never supplied from outside: the phaseAgreement
+  /// term is the error against this grid's own phase, which no other module can
+  /// know (§3.1.2).
+  double _computeClarity(GridInput input) {
+    final e = _phaseErrors.isEmpty ? 0.5 : _circularMean(_phaseErrors).abs();
+    final phaseAgreement = (1.0 - 2.0 * e).clamp(0.0, 1.0);
+    return (0.45 * input.bpmConfidence +
+            0.25 * input.snrNorm +
+            0.30 * phaseAgreement)
+        .clamp(0.0, 1.0);
+  }
+
+  /// True while attacks are arriving faster than [_maxAttacksPerSecond],
+  /// sustained for at least a second (§4.3). A dense, aperiodic stream is not
+  /// ATTACK material: it must produce stillness, not a grid and not a swap per
+  /// attack.
+  static const int _maxAttacksPerSecond = 3;
+
+  bool _densityHolds(int nowUs) {
+    // Keep two seconds of history: one for the density window, two for the
+    // isolation test below.
+    _attackTimes.removeWhere((t) => nowUs - t > 2000000);
+    var inLastSecond = 0;
+    for (final t in _attackTimes) {
+      if (nowUs - t <= 1000000) inLastSecond++;
+    }
+    return inLastSecond > _maxAttacksPerSecond;
+  }
+
+  /// True when nothing else has happened for two seconds — a cough in a quiet
+  /// room, which §4.2 lets swap the colour even though the state stays HOLD.
+  ///
+  /// One second is not enough. A 5.9/s leakage stream off a sustained tone has
+  /// a gap longer than a second every few hundred attacks, so a one-second test
+  /// lets one through every half-minute — visible as a single unexplained swap
+  /// in the middle of a held note, which is exactly what test 13 forbids. At two
+  /// seconds the same stream yields one in roughly 140 000, while a real cough
+  /// after a real pause still passes.
+  bool _isolatedAttack(int nowUs) {
+    for (final t in _attackTimes) {
+      if (t != nowUs && nowUs - t <= 2000000) return false;
+    }
+    return true;
+  }
+
+  void _updateState(GridInput input) {
+    _lastConfidence = input.bpmConfidence;
+    _clarity = _computeClarity(input);
+
+    if (input.attackDetected) _attackTimes.add(input.nowUs);
+
+    // Silence timer.
+    if (input.isSilent || input.energy <= 0.02) {
+      if (_silentSinceUs < 0) _silentSinceUs = input.nowUs;
+    } else {
+      _silentSinceUs = -1 << 40;
+    }
+
+    // Inter-onset intervals, for the ATTACK -> LOCK test.
+    if (input.beatDetected) {
+      if (_lastBeatUs > 0) {
+        _iois.add(input.nowUs - _lastBeatUs);
+        while (_iois.length > 5) {
+          _iois.removeAt(0);
+        }
+      }
+      _lastBeatUs = input.nowUs;
+    }
+
+    // Clarity dwell timers.
+    if (_clarity < 0.35) {
+      if (_lowClaritySinceUs < 0) _lowClaritySinceUs = input.nowUs;
+    } else {
+      _lowClaritySinceUs = -1 << 40;
+    }
+    if (_clarity > 0.50) {
+      if (_highClaritySinceUs < 0) _highClaritySinceUs = input.nowUs;
+    } else {
+      _highClaritySinceUs = -1 << 40;
+    }
+
+    final dwell = input.nowUs - _modeSinceUs;
+    final minDwell = _minDwellUs[_mode] ?? 0;
+
+    // Silence wins from any state, and is not subject to minimum dwell: a room
+    // that has gone quiet is not a boundary to debounce.
+    if (_silentSinceUs > 0 &&
+        input.nowUs - _silentSinceUs >= _silenceToHoldUs &&
+        _mode != GridMode.hold) {
+      _enter(GridMode.hold, input.nowUs);
+      return;
+    }
+
+    // Density guard (§4.3) — also not debounced: it exists to stop a stream
+    // that is already wrong from driving anything.
+    if (_densityHolds(input.nowUs) && _mode != GridMode.hold) {
+      _enter(GridMode.hold, input.nowUs);
+      return;
+    }
+
+    if (dwell < minDwell) return;
+
+    switch (_mode) {
+      case GridMode.hold:
+        // A confident, coherent beat stream leaves HOLD directly for the grid.
+        // §4.1's diagram draws HOLD -> ATTACK -> GRID_LOCK, but a phone that
+        // joins mid-song with the tempo already locked should not sit through
+        // ATTACK's 4 s dwell to reach a grid it already has. ATTACK is for
+        // material without a usable tempo, not a mandatory waiting room.
+        if (!input.isSilent &&
+            input.bpmConfidence >= 0.55 &&
+            _ioisCoherent()) {
+          _enter(GridMode.gridLock, input.nowUs);
+          break;
+        }
+        // §4.2: one attack swaps a colour but does not start the machine.
+        // A second within 3 s does. Without this every cough in the interval
+        // would spin the whole thing up.
+        if (input.attackDetected) {
+          if (input.nowUs - _firstAttackUs <= _secondAttackWindowUs) {
+            _firstAttackUs = -1 << 40;
+            if (!_densityHolds(input.nowUs)) {
+              _enter(GridMode.attack, input.nowUs);
+            }
+          } else {
+            _firstAttackUs = input.nowUs;
+          }
+        }
+        break;
+
+      case GridMode.attack:
+        if (input.bpmConfidence >= 0.55 && _ioisCoherent()) {
+          _enter(GridMode.gridLock, input.nowUs);
+        }
+        break;
+
+      case GridMode.gridLock:
+        if (_lowClaritySinceUs > 0 &&
+            input.nowUs - _lowClaritySinceUs >= 2000000) {
+          _coastSinceUs = input.nowUs;
+          _enter(GridMode.gridCoast, input.nowUs);
+        }
+        break;
+
+      case GridMode.gridCoast:
+        if (_highClaritySinceUs > 0 &&
+            input.nowUs - _highClaritySinceUs >= 2000000) {
+          _enter(GridMode.gridLock, input.nowUs);
+        } else if (input.nowUs - _coastSinceUs >= 30000000) {
+          _enter(GridMode.gridCoastStale, input.nowUs);
+        }
+        break;
+
+      case GridMode.gridCoastStale:
+        // Same exit as COAST, but 2 bars of coherence is enough instead of 4.
+        // Never falls back to HOLD while sound is present (§4.4).
+        if (_highClaritySinceUs > 0 &&
+            input.nowUs - _highClaritySinceUs >= 2000000) {
+          _enter(GridMode.gridLock, input.nowUs);
+        }
+        break;
+    }
+  }
+
+  /// Four consecutive IOIs inside +/-12 % of their median (§4.1).
+  bool _ioisCoherent() {
+    if (_iois.length < 4) return false;
+    final recent = _iois.sublist(_iois.length - 4);
+    final sorted = List<int>.from(recent)..sort();
+    final median = sorted[sorted.length ~/ 2];
+    if (median <= 0) return false;
+    for (final i in recent) {
+      if ((i - median).abs() > median * 0.12) return false;
+    }
+    return true;
+  }
+
+  void _enter(GridMode m, int nowUs) {
+    if (m == _mode) return;
+    _mode = m;
+    _modeSinceUs = nowUs;
+    if (m == GridMode.hold) _freezeGrid(nowUs);
+  }
+
+  /// In HOLD the colour stands (§4.2). The grid is not "paused" — there is no
+  /// such state in a model where colour is a pure function of time — so the
+  /// epoch is replaced by a one-shot anchored at the last swap, which keeps the
+  /// colour that is showing and never ticks again.
+  void _freezeGrid(int nowUs) {
+    if (_epoch.id == 0 && _pending == null) return;
+    final showingB = isColorBAt(nowUs);
+    final lastSwap = _epochAt(nowUs).lastSwapUsAt(nowUs);
+    _pending = null;
+    _epoch = GridEpoch(
+      id: _epoch.id + 1,
+      anchorUs: lastSwap,
+      intervalUs: _noTickIntervalUs,
+      parity: showingB ? 1 : 0,
+      strideBeats: 1,
+      bpm: 0,
+      mode: GridMode.hold,
+      carriedLastSwapUs: lastSwap,
+    );
+  }
+
   void reset() {
     _epoch = _noGrid;
     _pending = null;
@@ -686,6 +971,18 @@ class GridEngine {
     _confidentSinceUs = -1 << 40;
     _misalignedSinceUs = -1 << 40;
     _lastAlignFixUs = -1 << 40;
+    _mode = GridMode.hold;
+    _modeSinceUs = -1 << 40;
+    _clarity = 0;
+    _lastConfidence = 0;
+    _silentSinceUs = -1 << 40;
+    _firstAttackUs = -1 << 40;
+    _attackTimes.clear();
+    _lowClaritySinceUs = -1 << 40;
+    _highClaritySinceUs = -1 << 40;
+    _coastSinceUs = -1 << 40;
+    _iois.clear();
+    _lastBeatUs = -1 << 40;
     _onTickN = 0;
     _offTickN = 0;
     _onTickStrength = 0;
