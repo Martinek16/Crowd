@@ -34,6 +34,7 @@ class GridTraceFrame {
     this.gainFactor = 1,
     this.gatedOnset = 0,
     this.gatedOsf = 0,
+    this.nativeOsf = 0,
     this.osfTrigger = 0,
     this.subBassTrigger = 0,
     this.onsetThreshold = 0,
@@ -63,6 +64,17 @@ class GridTraceFrame {
   final double gainFactor;
   final double gatedOnset;
   final double gatedOsf;
+
+  /// The mel-weighted OSF as the native pipeline produced it, before the venue
+  /// gate and before any device normalisation.
+  ///
+  /// Recorded because §4.3's attack rule is defined on exactly this signal and
+  /// nothing else: an absolute floor of 0.25, a local maximum over +/-3 frames,
+  /// a 1.6x median test, and a decay within 3 frames. No module owns that rule
+  /// yet (phase 4), so a trace captured without this column could not be used
+  /// to build or tune it — every trace would have to be recaptured, and a
+  /// capture needs a device. One column now, or six sessions again later.
+  final double nativeOsf;
   final double osfTrigger;
   final double subBassTrigger;
   final double onsetThreshold;
@@ -94,6 +106,7 @@ class GridTraceFrame {
         gainFactor: a.gainFactor,
         gatedOnset: a.gatedOnset,
         gatedOsf: a.gatedOsf,
+        nativeOsf: a.raw.nativeOsf ?? 0,
         osfTrigger: a.osfTrigger,
         subBassTrigger: a.subBassTrigger,
         onsetThreshold: a.onsetThreshold,
@@ -164,6 +177,7 @@ class GridTraceFrame {
         'gain': gainFactor,
         'gonset': gatedOnset,
         'gosf': gatedOsf,
+        'osf': nativeOsf,
         'osfTrig': osfTrigger,
         'subTrig': subBassTrigger,
         'thresh': onsetThreshold,
@@ -196,6 +210,7 @@ class GridTraceFrame {
       gainFactor: d('gain'),
       gatedOnset: d('gonset'),
       gatedOsf: d('gosf'),
+      nativeOsf: d('osf'),
       osfTrigger: d('osfTrig'),
       subBassTrigger: d('subTrig'),
       onsetThreshold: d('thresh'),

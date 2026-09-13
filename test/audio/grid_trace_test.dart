@@ -34,6 +34,7 @@ void main() {
         gainFactor: 2.5,
         gatedOnset: 0.31,
         gatedOsf: 0.52,
+        nativeOsf: 0.48,
         osfTrigger: 0.63,
         subBassTrigger: 0.22,
         onsetThreshold: 0.45,
