@@ -63,6 +63,11 @@ The webapp has a runtime toggle in `lib/supabase.ts`.
 State as of **2026-09-05**, read back from the column, not from `notes`. All other columns are
 NULL = the Dart default applies.
 
+> **Version state 2026-09-13.** `pubspec.yaml` is **1.5.2+41**. Field sessions exist for
+> **1.5.0** (1) and **1.5.1** (3); 1.5.2 has a config row but no sessions yet. The 1.4.x table
+> below is history — the row a device reads is picked by the version the APK reports, so check
+> `app_sessions.app_version` before attributing any behaviour to a row.
+
 > **Correction 2026-09-05.** The 2026-08-17 entry below used to claim the 1.4.9 row carried
 > `se_phase_guard_enabled` 1 and `se_lead_target_early_ms` 65. A `select` against prod says
 > **`se_phase_guard_enabled = 0` and `se_lead_target_early_ms = 90`** — that UPDATE never landed.

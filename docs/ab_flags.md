@@ -11,8 +11,10 @@ default to ON**, so `null` does NOT mean "off". Enable is numeric: `>= 0.5` ⇒ 
 `visualizer_effects.dart` are mostly historical and default to `true` — there the flag is a kill
 switch, not an experiment.
 
-**Snapshot: 2026-08-14.** Live version **1.4.7** (B arm), **1.4.6** is the A arm. For the fresh state
-run the query at the bottom.
+**Snapshot: 2026-09-13.** Live rows in the field are **1.5.0** and **1.5.1**; `pubspec.yaml` is
+**1.5.2+41**, whose row exists but has no sessions yet. The tables below headed "1.4.7" are a
+2026-08-14 snapshot kept as history — **read the column, not this file**, and run the query at
+the bottom for the current state.
 
 ---
 
@@ -125,10 +127,11 @@ The most common source of misreading the table. All of the below are `null` on 1
 | `native_mic_src=1` (VOICE_RECOGNITION) | 1.4.5, 2026-08-06 | Samsung AGC: input −7.7 dBFS and compressed, AutoGain and threshold railed, ~5 min of dead visuals. The adapters are trained on raw input, so source arms need separate learned state |
 | `afl_lag_max_ms` raise | 1.4.5 | Rejected, stayed at 60 |
 | `se_ucm_pulse_only=0` | 1.4.1, 2026-07-30 | Revert; on 1.4.7 it is 1 again |
+| `TempoSettle` (never built) | simulated 2026-07-31 | Proposed holding the palette until the Dart IOI estimator and the grid *agreed* for N seconds, on the theory that "locked" is not "settled". Simulated against six real sessions from `beta_dsp_log` **before a line was written** and rejected: on two of them the gate "agreed" at 6.0 s only because `dart_bpm` was sitting on its 192.0 clamp — agreement with a railed estimator, not with the music. Adding a reject-when-railed term pushed every session to the 14 s safety valve, i.e. the gate never fired usefully. Do not rebuild it; the cold-start window is a `bpmConfidence` gate on the P0 path, not a slow lock |
 
 ## Dead keys — the column exists, the reader does not
 
-| Key | 1.4.7 | State |
+| Key | value | State |
 |---|---|---|
 | `se_warmup_hold_color` | 0 | Code removed 2026-08-14 ("retire warm-up hold and settle window"). The database record now has no effect |
 | `se_warmup_settle_ms` | 0 | Same |
@@ -146,7 +149,7 @@ All non-NULL flags of the selected version:
 ```sql
 select e.key, e.value::text
 from public.dsp_version_config t, jsonb_each(to_jsonb(t)) e
-where t.app_version = '1.4.7'
+where t.app_version = '1.5.2'
   and e.value <> 'null'::jsonb
   and e.key like '%enabled%'
 order by e.key;

@@ -1,8 +1,24 @@
 # DSP modules — what each one does and whether it runs
 
-Pipeline reference. State as of **2026-08-14**, verified in code (live version 1.4.7).
-Concrete configured values are in [DSP_CONFIG.md](DSP_CONFIG.md), history in
-[CHANGELOG.md](CHANGELOG.md).
+Pipeline reference. Concrete configured values are in [DSP_CONFIG.md](DSP_CONFIG.md),
+history in [CHANGELOG.md](CHANGELOG.md), dark-launch state in [ab_flags.md](ab_flags.md).
+
+> **Incomplete, verified 2026-09-13.** The tables below were written against 1.4.7 on
+> 2026-08-14 and never caught up. Thirteen modules that exist in `lib/audio/` are missing
+> from them, including `color_metronome.dart` — which commits 21–25 % of all colour swaps
+> and owns the cadence rate. Do not read an absence here as "does not exist"; check
+> `ls lib/audio/` first. Modules known missing:
+>
+> `accent_profile` · `analyzed_noise_gate` · `audio_features` · `audio_reactive_bridge` ·
+> `audio_reactive_controller` · `basic_show` · `basic_show_link` · `color_metronome` ·
+> `onset_density_cadence` · `onset_peak_goff` · `quality_profile` · `session_clock` ·
+> `simulated_audio_source`
+>
+> Also missing from `lib/features/visualizer/`: `flash_limiter` (WCAG guard, last step of
+> the render chain, `fl_enabled`), `swap_cadence`, `visual_state_machine`, `main_beat_gate`.
+>
+> Filling these in is queued behind the `GridEngine` work, which will delete or absorb
+> several of them — writing the rows now would document a pipeline that is about to change.
 
 Legend for the **default** column:
 - **always** — the module has no enable flag, it always runs.
