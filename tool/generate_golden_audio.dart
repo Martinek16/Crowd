@@ -30,22 +30,367 @@ const int kSampleRate = 48000; // matches AudioReactivePlugin.kt
 const String kOutDir = 'test/assets';
 
 void main(List<String> args) {
+  final opts = _Options.parse(args);
   final dir = Directory(kOutDir);
   if (!dir.existsSync()) dir.createSync(recursive: true);
 
-  write('click_128.wav', clickTrack(bpm: 128, seconds: 60));
-  write('click_174.wav', clickTrack(bpm: 174, seconds: 60));
-  write('click_68.wav', clickTrack(bpm: 68, seconds: 60));
-  write('tempo_ramp_126_130.wav',
-      tempoRamp(fromBpm: 126, toBpm: 130, seconds: 30));
-  write('cut_128_to_174.wav', hardCut());
-  write('held_tone_30s.wav', heldTone(seconds: 30));
-  write('rubato.wav', rubato());
-  write('silence_30s.wav', List<double>.filled(kSampleRate * 30, 0.0));
-  write('crowd_noise_30s.wav', crowdNoise(seconds: 30));
-  write('spinback.wav', spinback());
+  final sources = <String, List<double> Function()>{
+    'click_128': () => clickTrack(bpm: 128, seconds: 60),
+    'click_174': () => clickTrack(bpm: 174, seconds: 60),
+    'click_68': () => clickTrack(bpm: 68, seconds: 60),
+    'tempo_ramp_126_130': () =>
+        tempoRamp(fromBpm: 126, toBpm: 130, seconds: 30),
+    'cut_128_to_174': hardCut,
+    'held_tone_30s': () => heldTone(seconds: 30),
+    'rubato': rubato,
+    'silence_30s': () => List<double>.filled(kSampleRate * 30, 0.0),
+    'crowd_noise_30s': () => crowdNoise(seconds: 30),
+    'spinback': spinback,
+  };
+
+  for (final entry in sources.entries) {
+    final clean = entry.value();
+    for (final room in opts.rooms) {
+      final withRoom =
+          room == null ? clean : convolve(clean, roomImpulseResponse(room));
+      for (final snrDb in opts.snrs) {
+        final out = snrDb == null
+            ? withRoom
+            : addNoiseAtSnr(withRoom, snrDb, seed: entry.key.length * 7919);
+        write('${entry.key}${_suffix(room, snrDb)}.wav', out);
+      }
+    }
+  }
 
   stdout.writeln('Done. ${dir.absolute.path}');
+}
+
+String _suffix(RoomPreset? room, double? snrDb) {
+  final r = room == null ? '' : '_${room.name}';
+  final n = snrDb == null ? '' : '_snr${snrDb.round()}';
+  return '$r$n';
+}
+
+/// `--room` (clean + every preset), `--room=club`, `--snr=30,15,6`.
+/// No flags reproduces the original clean corpus exactly, so the existing tests
+/// and any already-captured traces are unaffected.
+class _Options {
+  _Options(this.rooms, this.snrs);
+
+  final List<RoomPreset?> rooms;
+  final List<double?> snrs;
+
+  static _Options parse(List<String> args) {
+    var rooms = <RoomPreset?>[null];
+    var snrs = <double?>[null];
+
+    for (final a in args) {
+      if (a == '--room') {
+        rooms = <RoomPreset?>[null, ...RoomPreset.values];
+      } else if (a.startsWith('--room=')) {
+        rooms = <RoomPreset?>[
+          for (final n in a.substring(7).split(','))
+            RoomPreset.values.firstWhere((r) => r.name == n.trim()),
+        ];
+      } else if (a == '--snr') {
+        snrs = <double?>[null, 30.0, 15.0, 6.0];
+      } else if (a.startsWith('--snr=')) {
+        snrs = <double?>[
+          for (final n in a.substring(6).split(',')) double.parse(n.trim()),
+        ];
+      } else if (a == '--help' || a == '-h') {
+        stdout.writeln('usage: dart run tool/generate_golden_audio.dart '
+            '[--room[=small,club,hall]] [--snr[=30,15,6]]');
+        exit(0);
+      } else {
+        stderr.writeln('unknown argument: $a');
+        exit(2);
+      }
+    }
+    return _Options(rooms, snrs);
+  }
+}
+
+// ── Room and noise ──────────────────────────────────────────────────────────
+
+/// Room sizes. Each is a piece of geometry, not a taste setting: the numbers
+/// that matter downstream are the EARLY REFLECTION delays, because those decide
+/// whether the 70 ms echo dedup in the spec is the right value. Measured by
+/// `tool/measure_attack_robustness.dart`.
+enum RoomPreset { small, club, hall }
+
+/// Physical layout behind each preset, in metres: a listener holding a phone
+/// [micDistance] from the PA, [sideWall] from the nearest side wall, [backWall]
+/// behind them.
+///
+/// Reflection delay = extra path length / 343 m/s. The back wall is the one
+/// that decides the dedup question: its echo arrives at `2 * backWall / 343`,
+/// which passes 70 ms as soon as the wall is more than ~12 m away. A club does
+/// not reach that. A hall does.
+/// [drrDb] is the direct-to-reverberant ratio: how much louder the direct sound
+/// is than the diffuse tail, in dB. It is the parameter that decides how hard
+/// the room actually is, and it has to be set deliberately — the first version
+/// of this file used an arbitrary tail amplitude and produced a cathedral, with
+/// the direct transient 24 dB below the peak.
+({
+  double micDistance,
+  double sideWall,
+  double backWall,
+  double rt60,
+  double drrDb
+}) _roomGeometry(RoomPreset p) => switch (p) {
+      RoomPreset.small => (
+          micDistance: 3.0,
+          sideWall: 2.5,
+          backWall: 4.0,
+          rt60: 0.4,
+          drrDb: 6.0,
+        ),
+      RoomPreset.club => (
+          micDistance: 4.0,
+          sideWall: 4.0,
+          backWall: 8.0,
+          rt60: 1.2,
+          drrDb: 0.0,
+        ),
+      RoomPreset.hall => (
+          micDistance: 6.0,
+          sideWall: 9.0,
+          backWall: 22.0,
+          rt60: 2.0,
+          drrDb: -3.0,
+        ),
+    };
+
+/// Speed of sound at 20 degrees C.
+const double kSpeedOfSound = 343.0;
+
+/// Discrete early reflections of [p] as (delayMs, gain) pairs. Public so the
+/// measurement tool can state what it expects to find before it looks.
+List<({double delayMs, double gain})> roomReflections(RoomPreset p) {
+  final g = _roomGeometry(p);
+  final direct = g.micDistance;
+
+  ({double delayMs, double gain}) tap(double pathM, double absorption) => (
+        delayMs: 1000.0 * (pathM - direct) / kSpeedOfSound,
+        // 1/r spreading plus one surface absorption.
+        gain: (direct / pathM) * absorption,
+      );
+
+  // Image-source paths for a single bounce off each surface. Source 2.0 m high,
+  // mic 1.2 m, ceiling 3.5 m.
+  final floor = sqrt(direct * direct + 3.2 * 3.2);
+  final ceiling = sqrt(direct * direct + 4.6 * 4.6);
+  final side = sqrt(direct * direct + 4 * g.sideWall * g.sideWall);
+  final back = direct + 2 * g.backWall;
+
+  return <({double delayMs, double gain})>[
+    tap(floor, 0.7),
+    tap(ceiling, 0.6),
+    tap(side, 0.55),
+    tap(back, 0.45),
+  ];
+}
+
+/// Room impulse response: direct sound, discrete early reflections, then an
+/// exponentially decaying noise tail.
+///
+/// A pure decaying-noise IR — the obvious implementation — has no distinct
+/// early reflections at all, only a diffuse tail. It would sound plausible and
+/// answer nothing: the question the corpus exists to settle is whether one hit
+/// arrives twice, far enough apart to beat the echo dedup, and only discrete
+/// taps can produce that.
+List<double> roomImpulseResponse(RoomPreset p, {int seed = 4242}) {
+  final g = _roomGeometry(p);
+  final rng = Random(seed);
+  final taps = roomReflections(p);
+  final tailN = (g.rt60 * kSampleRate).round();
+  final maxDelayN =
+      (taps.map((t) => t.delayMs).reduce(max) * kSampleRate / 1000).ceil();
+  final ir = List<double>.filled(max(tailN, maxDelayN) + 1, 0.0);
+
+  ir[0] = 1.0; // direct sound
+  for (final t in taps) {
+    final n = (t.delayMs * kSampleRate / 1000).round();
+    if (n < ir.length) ir[n] += t.gain;
+  }
+
+  // Diffuse tail: noise under an exponential envelope reaching -60 dB at RT60,
+  // starting after the last discrete tap so the two do not smear together.
+  // Built at unit amplitude first, then scaled to hit the preset's DRR against
+  // the unit direct impulse.
+  final decay = log(1000.0) / (g.rt60 * kSampleRate);
+  final tail = List<double>.filled(ir.length, 0.0);
+  var tailEnergy = 0.0;
+  for (var i = maxDelayN; i < ir.length; i++) {
+    tail[i] = (rng.nextDouble() * 2 - 1) * exp(-decay * (i - maxDelayN));
+    tailEnergy += tail[i] * tail[i];
+  }
+  if (tailEnergy > 0) {
+    // E_direct is 1.0 (the unit impulse), so the target tail energy is simply
+    // 10^(-drr/10).
+    final targetEnergy = pow(10.0, -g.drrDb / 10.0).toDouble();
+    final k = sqrt(targetEnergy / tailEnergy);
+    for (var i = maxDelayN; i < ir.length; i++) {
+      ir[i] += tail[i] * k;
+    }
+  }
+  return ir;
+}
+
+/// In-place radix-2 complex FFT. [re] and [im] must be the same power-of-two
+/// length. [inverse] runs the conjugate transform and scales by 1/n.
+///
+/// Written out rather than pulled from a package because it is used by two
+/// offline tools and nothing that ships, and because the measurement tool has
+/// to match `AudioReactivePlugin.kt`'s window and size exactly — a package with
+/// its own normalisation convention would be one more thing to reconcile.
+void fft(List<double> re, List<double> im, {bool inverse = false}) {
+  final n = re.length;
+  if (n <= 1) return;
+
+  // Bit-reversal permutation.
+  for (var i = 1, j = 0; i < n; i++) {
+    var bit = n >> 1;
+    for (; j & bit != 0; bit >>= 1) {
+      j ^= bit;
+    }
+    j ^= bit;
+    if (i < j) {
+      var t = re[i];
+      re[i] = re[j];
+      re[j] = t;
+      t = im[i];
+      im[i] = im[j];
+      im[j] = t;
+    }
+  }
+
+  for (var len = 2; len <= n; len <<= 1) {
+    final ang = 2 * pi / len * (inverse ? 1 : -1);
+    final wRe = cos(ang);
+    final wIm = sin(ang);
+    for (var i = 0; i < n; i += len) {
+      var curRe = 1.0;
+      var curIm = 0.0;
+      for (var j = 0; j < len ~/ 2; j++) {
+        final uRe = re[i + j];
+        final uIm = im[i + j];
+        final vRe = re[i + j + len ~/ 2] * curRe - im[i + j + len ~/ 2] * curIm;
+        final vIm = re[i + j + len ~/ 2] * curIm + im[i + j + len ~/ 2] * curRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + len ~/ 2] = uRe - vRe;
+        im[i + j + len ~/ 2] = uIm - vIm;
+        final nextRe = curRe * wRe - curIm * wIm;
+        curIm = curRe * wIm + curIm * wRe;
+        curRe = nextRe;
+      }
+    }
+  }
+
+  if (inverse) {
+    for (var i = 0; i < n; i++) {
+      re[i] /= n;
+      im[i] /= n;
+    }
+  }
+}
+
+int _nextPow2(int v) {
+  var n = 1;
+  while (n < v) {
+    n <<= 1;
+  }
+  return n;
+}
+
+/// Overlap-add FFT convolution, trimmed back to the input length.
+///
+/// The naive O(n*m) version was the first thing written here and it was not
+/// slow, it was unusable: the hall preset is a 96 000-sample impulse response
+/// against 2.9 M samples of audio, i.e. 2.8e11 multiply-adds for one file.
+/// This is the same result in seconds.
+List<double> convolve(List<double> x, List<double> h) {
+  if (x.isEmpty || h.isEmpty) return List<double>.from(x);
+
+  final fftSize = _nextPow2(h.length * 2);
+  final blockLen = fftSize - h.length + 1;
+
+  final hRe = List<double>.filled(fftSize, 0.0);
+  final hIm = List<double>.filled(fftSize, 0.0);
+  for (var i = 0; i < h.length; i++) {
+    hRe[i] = h[i];
+  }
+  fft(hRe, hIm);
+
+  final out = List<double>.filled(x.length + h.length, 0.0);
+  final bRe = List<double>.filled(fftSize, 0.0);
+  final bIm = List<double>.filled(fftSize, 0.0);
+
+  for (var start = 0; start < x.length; start += blockLen) {
+    final end = min(start + blockLen, x.length);
+    for (var i = 0; i < fftSize; i++) {
+      bRe[i] = (start + i < end) ? x[start + i] : 0.0;
+      bIm[i] = 0.0;
+    }
+    fft(bRe, bIm);
+    for (var i = 0; i < fftSize; i++) {
+      final r = bRe[i] * hRe[i] - bIm[i] * hIm[i];
+      final m = bRe[i] * hIm[i] + bIm[i] * hRe[i];
+      bRe[i] = r;
+      bIm[i] = m;
+    }
+    fft(bRe, bIm, inverse: true);
+    for (var i = 0; i < fftSize && start + i < out.length; i++) {
+      out[start + i] += bRe[i];
+    }
+  }
+
+  return out.sublist(0, x.length);
+}
+
+/// Adds pink noise at the given signal-to-noise ratio in dB, measured as
+/// `20*log10(rmsSignal / rmsNoise)` over the whole file.
+///
+/// Pink rather than white because venue noise is: crowd murmur, HVAC and stage
+/// hum all fall off with frequency. White noise puts most of its energy in the
+/// treble, where the OSF's mel weighting barely looks, and the gate would come
+/// out looking far more robust than it is.
+List<double> addNoiseAtSnr(List<double> x, double snrDb, {int seed = 99}) {
+  final rng = Random(seed);
+  final noise = pinkNoise(x.length, rng);
+
+  final sigRms = rms(x);
+  final noiseRms = rms(noise);
+  if (sigRms <= 0 || noiseRms <= 0) return List<double>.from(x);
+
+  final k = (sigRms / pow(10.0, snrDb / 20.0)) / noiseRms;
+  return <double>[for (var i = 0; i < x.length; i++) x[i] + noise[i] * k];
+}
+
+double rms(List<double> x) {
+  var s = 0.0;
+  for (final v in x) {
+    s += v * v;
+  }
+  return sqrt(s / x.length);
+}
+
+List<double> pinkNoise(int n, Random rng) {
+  final states = List<double>.filled(6, 0.0);
+  final out = List<double>.filled(n, 0.0);
+  for (var i = 0; i < n; i++) {
+    final w = rng.nextDouble() * 2 - 1;
+    var sum = 0.0;
+    for (var b = 0; b < states.length; b++) {
+      final a = 1.0 - pow(0.5, b + 1).toDouble();
+      states[b] = a * states[b] + (1 - a) * w;
+      sum += states[b];
+    }
+    out[i] = sum / states.length;
+  }
+  return out;
 }
 
 // ── Sources ─────────────────────────────────────────────────────────────────
@@ -139,12 +484,13 @@ List<double> hardCut() {
 /// Tremolo depth is deliberately shallow (12 %) and slow (3.5 Hz). Push the
 /// depth up and each tremolo peak becomes a legitimate onset, at which point
 /// the file stops testing what it claims to test.
-List<double> heldTone({required int seconds}) {
+List<double> heldTone({required int seconds, double tremoloDepth = 0.12}) {
   final buf = List<double>.filled(kSampleRate * seconds, 0.0);
   const f0 = 220.0; // A3, with harmonics so it is not a bare sine
   for (var i = 0; i < buf.length; i++) {
     final t = i / kSampleRate;
-    final trem = 1.0 - 0.12 * (0.5 - 0.5 * cos(2 * pi * 3.5 * t));
+    final trem =
+        1.0 - tremoloDepth * (0.5 - 0.5 * cos(2 * pi * 3.5 * t));
     // Slow 1.5 s fade-in so the note's own start is not a cliff edge.
     final onset = (t / 1.5).clamp(0.0, 1.0);
     buf[i] = 0.55 *
@@ -195,17 +541,9 @@ List<double> crowdNoise({required int seconds}) {
   final rng = Random(31337);
   final buf = List<double>.filled(kSampleRate * seconds, 0.0);
 
-  // Pink-ish: sum of octave-spaced one-pole filtered white noise.
-  final states = List<double>.filled(6, 0.0);
+  final pink = pinkNoise(buf.length, rng);
   for (var i = 0; i < buf.length; i++) {
-    final w = rng.nextDouble() * 2 - 1;
-    var sum = 0.0;
-    for (var b = 0; b < states.length; b++) {
-      final a = 1.0 - pow(0.5, b + 1).toDouble();
-      states[b] = a * states[b] + (1 - a) * w;
-      sum += states[b];
-    }
-    buf[i] = 0.22 * sum / states.length;
+    buf[i] = 0.22 * pink[i];
   }
 
   // Claps: short, bright, no bass — deliberately unlike renderHit's kick.

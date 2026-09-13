@@ -123,6 +123,127 @@ void main() {
     expect(hit / tone, greaterThan(50.0),
         reason: 'hit $hit vs tone $tone — must be orders apart');
   });
+
+  group('room impulse response', () {
+    test('every preset starts with the direct sound at unit gain', () {
+      for (final p in RoomPreset.values) {
+        expect(roomImpulseResponse(p)[0], closeTo(1.0, 0.35),
+            reason: '${p.name}: tail noise may sit on top, direct must dominate');
+      }
+    });
+
+    test('reflection delays follow the geometry, not a taste setting', () {
+      // 2 * backWall / 343 m/s. small 4 m -> 23 ms, club 8 m -> 47 ms,
+      // hall 22 m -> 128 ms. The last one is what breaks the 70 ms dedup.
+      expect(roomReflections(RoomPreset.small).last.delayMs, closeTo(23.3, 1));
+      expect(roomReflections(RoomPreset.club).last.delayMs, closeTo(46.6, 1));
+      expect(roomReflections(RoomPreset.hall).last.delayMs, closeTo(128.3, 1));
+      expect(roomReflections(RoomPreset.hall).last.delayMs, greaterThan(70));
+      expect(roomReflections(RoomPreset.club).last.delayMs, lessThan(70));
+    });
+
+    test('later reflections are quieter than earlier ones', () {
+      for (final p in RoomPreset.values) {
+        final r = roomReflections(p);
+        for (var i = 1; i < r.length; i++) {
+          expect(r[i].gain, lessThan(r[i - 1].gain), reason: '${p.name} tap $i');
+        }
+      }
+    });
+
+    test('a bigger room rings longer', () {
+      final lengths = <int>[
+        for (final p in RoomPreset.values) roomImpulseResponse(p).length,
+      ];
+      expect(lengths[0], lessThan(lengths[1]));
+      expect(lengths[1], lessThan(lengths[2]));
+    });
+
+    test('is deterministic', () {
+      expect(roomImpulseResponse(RoomPreset.club),
+          roomImpulseResponse(RoomPreset.club));
+    });
+  });
+
+  group('convolution', () {
+    test('a unit impulse response is the identity', () {
+      final x = clickTrack(bpm: 128, seconds: 1);
+      final y = convolve(x, <double>[1.0]);
+      expect(y.length, x.length);
+      for (var i = 0; i < x.length; i++) {
+        expect(y[i], closeTo(x[i], 1e-9));
+      }
+    });
+
+    test('a delayed impulse shifts the signal by exactly that many samples', () {
+      final x = <double>[1.0, 2.0, 3.0, 4.0, ...List<double>.filled(60, 0.0)];
+      final h = <double>[0.0, 0.0, 0.0, 0.5];
+      final y = convolve(x, h);
+      expect(y[3], closeTo(0.5, 1e-9));
+      expect(y[4], closeTo(1.0, 1e-9));
+      expect(y[5], closeTo(1.5, 1e-9));
+      expect(y[0], closeTo(0.0, 1e-9));
+    });
+
+    test('matches a direct O(n*m) convolution', () {
+      // The FFT overlap-add replaced a naive loop that was correct but
+      // unusably slow. This pins that the replacement kept the result.
+      final rng = Random(5);
+      final x = <double>[for (var i = 0; i < 3000; i++) rng.nextDouble() * 2 - 1];
+      final h = <double>[for (var i = 0; i < 400; i++) rng.nextDouble() * 2 - 1];
+      final naive = List<double>.filled(x.length, 0.0);
+      for (var i = 0; i < h.length; i++) {
+        for (var j = 0; j < x.length && i + j < x.length; j++) {
+          naive[i + j] += h[i] * x[j];
+        }
+      }
+      final fast = convolve(x, h);
+      for (var i = 0; i < x.length; i++) {
+        expect(fast[i], closeTo(naive[i], 1e-6), reason: 'sample $i');
+      }
+    });
+  });
+
+  group('noise at a target SNR', () {
+    test('lands within a tenth of a dB of the requested ratio', () {
+      final x = clickTrack(bpm: 128, seconds: 3);
+      for (final target in <double>[30, 15, 6, 0]) {
+        final y = addNoiseAtSnr(x, target);
+        final noise = <double>[
+          for (var i = 0; i < x.length; i++) y[i] - x[i],
+        ];
+        final measured = 20 * log(rms(x) / rms(noise)) / ln10;
+        expect(measured, closeTo(target, 0.1), reason: 'target $target dB');
+      }
+    });
+
+    test('leaves a silent signal alone rather than dividing by zero', () {
+      final silent = List<double>.filled(1000, 0.0);
+      expect(addNoiseAtSnr(silent, 15), silent);
+    });
+
+    test('is deterministic for a given seed', () {
+      final x = clickTrack(bpm: 128, seconds: 1);
+      expect(addNoiseAtSnr(x, 12, seed: 7), addNoiseAtSnr(x, 12, seed: 7));
+    });
+
+    test('pink noise really does fall with frequency', () {
+      // If it came out white, the SNR sweep would flatter the detector: the
+      // OSF mel weighting barely looks above 4 kHz.
+      final n = pinkNoise(1 << 15, Random(3));
+      var lowEnergy = 0.0;
+      var highEnergy = 0.0;
+      // Crude split: energy of the signal vs energy of its first difference,
+      // which emphasises high frequencies.
+      for (var i = 1; i < n.length; i++) {
+        lowEnergy += n[i] * n[i];
+        final d = n[i] - n[i - 1];
+        highEnergy += d * d;
+      }
+      expect(highEnergy, lessThan(lowEnergy),
+          reason: 'a white sequence would have highEnergy ~ 2x lowEnergy');
+    });
+  });
 }
 
 // Same seed every call — the generator's own sources do the same.
