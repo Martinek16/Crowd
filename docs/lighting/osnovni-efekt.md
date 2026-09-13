@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.16** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.21** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.21 | §17.7a obseg mreže po vlogi, **s pridržkom za Q-4 v istem zapisu**; §17.9 seznam paritete iOS — dva mehanizma, ne dvanajst; §17.4 iOS izven kandidature za gosta; pasti §15.29 (izpeljana številka, pravilna v ustaljenem, napačna v robnem) in §15.30 (skupen ključ z dodatnim pogojem na eni platformi) |
 | 3.16 | §4.3 mediana z razlogom in prelom izenačenja; §14.-1a neopazljiva varovalka se dokumentira; pasti §15.26 (ista številka, dva pomena čez platformi), §15.27 (mrtev geter z napačnim pragom je past), §15.28 (popravek POMENA doda polje); §17.7 latentna razhajanja med platformama; §17.8 prag, postavljen proti drugi količini, ni več umerjen |
 | 3.15 | **§14.-1: vsak nov test se mora enkrat pokazati rdeč** — in mutacijski pregled je našel 9 testov, ki niso padli od ničesar, in 16 mehanizmov brez testa; `tPendingTick` odstranjen kot druga pot do istega učinka (§3.1); meja 9a vezana na `kPhaseCorrFrac`; pasti §15.24 in §15.25 |
 | 3.14 | `GridInput.minScheduleAheadUs` (§3.1.1, §4.2), splošno pravilo popravka ure (§7.2), sidro spada na dobo (§3.1), faza se meri na LASTNI mreži dob (§6.2), dno se meri od tika, ki ga odhajajoča epoha res sproži (§3.1), pripenjanje in vrsta tikov sta isto pravilo (§6.2.0), zmanjšano utripanje izvedeno (§11.4), **test ne sme brati za nazaj (§14.0)**, pasti §15.21–§15.23 |
@@ -1535,6 +1536,34 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     > bazo, in ne teče — `TelemetryEvent` gre samo v `PerformanceManager`.
     > Zgodovine ni in tu ni česa varovati. Pravilo vseeno velja; primera tukaj
     > ni imelo.
+29. **Izpeljana številka, pravilna v ustaljenem primeru in napačna v robnem.**
+    Hitrost čez prekratko okno; števec, ki šteje **poskuse** namesto sprememb;
+    dejstvo, izpeljano iz razmika, ki ga še ni. **Robni primer je praviloma
+    tisti, zaradi katerega si številko sploh meril** — zadnji flush seje,
+    naprava, ki je že na dnu profila, prva menjava v seji.
+
+    > **Zato: poleg vsake izpeljane številke hrani SUROVO ŠTEVILO.**
+    > `grid_epoch_n` ob `grid_epoch_rate`, `shadow_epoch_n` ob
+    > `shadow_epoch_rate`. Brez surovega števila se izpeljanke ne da ne
+    > preveriti ne rekonstruirati, kadar okno ni tipično.
+
+    Trikrat v eni izmeni: hitrost epoh čez okno pod sekundo (dve epohi berete
+    kot 120 na minuto), števec znižanj profila (telefon že na `safe` kliče
+    znižanje ob vsakem okvirju z izpadi in ne spremeni ničesar), in »ali se je
+    barva zamenjala«, izpeljano iz razmika do prejšnje menjave — kar skrije
+    **prvo** menjavo vsake seje. Isto velja za svetlost in latenco v fazi 5.
+30. **Skupen ključ z dodatnim pogojem na eni platformi.** Najbolj zahrbtna
+    oblika §15.26, ker se preseli s polja meritve na polje konfiguracije:
+    `native_adaptive_osf_enabled` je na Androidu dovolj, na iOS pa velja
+    `adaptiveOsfEnabled && adaptiveOsfIosEnabled`. Konfiguracijska tabela pokaže
+    ključ kot prisoten in nastavljen, telemetrija ne pokaže ničesar.
+    Preizkusiš na svoji napravi, deluje, odpošlješ — in polovica flote je brez.
+
+    > **Skupen ključ ima ISTI UČINEK na obeh platformah, ali pa NI skupen.**
+    > Če ena platforma rabi dodatni pogoj, gre ta v **ime** ključa ali se ključ
+    > razdeli.
+
+    Pregledano ob najdbi: to je edini tak primer v obeh vtičnikih.
 
 ---
 
@@ -1674,6 +1703,14 @@ se zabila v strop in slika je bila ~5 minut mrtva.
 
 ### 17.4 Izvolitev gosta po sluhu
 
+> **iOS naprava ni kandidat za gosta, dokler ni paritete (§17.9).** Ne zaradi
+> mikrofona — zaradi tega, kar manjka za njim: OSF brez beljenja, tempo brez
+> oktavne varovalke, žig oddaje namesto zajema. Gost postavlja mrežo za vso
+> dvorano; gost na oktavno napačnem tempu je **enakomerno in samozavestno
+> napačen**, kar je najhujši način odpovedi, ki ga ta arhitektura pozna.
+> Vsaka druga naprava mu pri tem sledi brezhibno.
+
+
 Danes je gost tisti, ki **prvi odpre aplikacijo**. V dvorani s 300 telefoni jih ima
 nekaj zagotovo odličen mikrofon in dobro lego — pred odrom, v roki, ne v žepu.
 
@@ -1737,6 +1774,35 @@ uglasil in drugo podrl.
 | `native_octave_fix_enabled`, `native_alt_*` | Android ima, iOS nima | `nativeTempoBpm` je na iOS lahko oktavno napačen tam, kjer bi Android popravil |
 | `native_ts_comp_enabled` | Android ima, iOS nima | Zato je `t` na iOS čas oddaje, ne čas zajema (G-19) |
 
+### 17.7a Obseg mreže po VLOGI, ne po platformi
+
+Vrzel iz §17.9 ne zadene vseh vlog enako. Preverjeno v kodi, ne sklepano:
+klientski tik (`visualizer_screen.dart:2851-2885`) bere **samo** uro gosta,
+sidro in interval iz gostove epohe ter parnost iz gostovega paketa. Nobenega
+OSF, nobenega tempa, nobene zajemne latence, nobenega nativnega `t`.
+`followerMode` se v `visualizer_effects.dart:1659` vrne **pred** vsemi lokalnimi
+odločitvami.
+
+| Vloga | Mreža na iOS | Zakaj |
+|---|---|---|
+| **klient, dokler sledi gostu** | **DA** | epoha je `(sidro, interval, parnost)`, `colorAt` je aritmetika. Rabi samo sinhronizirano uro |
+| **klient po izteku coasta** | **stara reaktivna pot**, crossfade 1 takt | glej pridržek |
+| **gost** | **NE** | postavlja mrežo za vso dvorano (§17.4) |
+| **solo** | **NE** | ostane na stari poti |
+
+> **Pridržek, ki pripada temu pravilu in ne sme biti zapisan ločeno.** Q-4
+> predvideva, da klient po izteku coasta preide na **lokalni** `GridEngine` — in
+> ta bere natanko vsa štiri manjkajoča polja. Pravilo »klient DA« brez tega
+> dodatka bi vrata tiho odprlo nazaj, tri stopnje pozneje, ko ga nekdo uporabi.
+>
+> Na iOS gre po izteku coasta **stara reaktivna pot**, ne neskončno coastanje.
+> Razlog: iOS ima tako **eno samo vedenje izven skupine** — isto v solo in po
+> izgubi gosta. Coastanje na tempu, starem več minut, je slabše od ene vidne
+> degradacije.
+
+Brez tega pravila bi bila v mešani množici polovica dvorane na mreži in polovica
+reaktivna, kar je **vidno slabše** od tega, kar imamo danes.
+
 ### 17.8 Prag, postavljen proti drugi količini, po redefiniciji ni več umerjen
 
 Ko se **pomen** merjene količine spremeni, star prag ni »približno pravi« — je
@@ -1760,6 +1826,31 @@ ne ponovno uglašen (§15.27).
 teče na kateri napravi, med zbiranjem A-roke pomeni dve konfiguraciji, poročani
 kot ena. Zato `quality_profile` in `profile_downgrades` v `session_end` — isto
 ravnanje kot pri stanju baterije (§7.2, QUERIES Q9).
+---
+
+### 17.9 Pariteta iOS — SEZNAM, ne delo
+
+Ne lotevaj se je zdaj. Zapisano, da se ve, kaj manjka in koliko tega je.
+
+**Dva mehanizma, ne dvanajst.** Devet pravih vrzeli, a sedem od njih so
+podporni parametri ali posledice prvih dveh:
+
+| Mehanizem | Ključi | Posledica, dokler manjka |
+|---|---|---|
+| **beljenje po binih** | `native_whitening_enabled` | `nativeOsf` je druga porazdelitev ⇒ dno 0,25 iz §4.3 ni umerjeno |
+| **oktavna varovalka + izmenjava** | `native_octave_fix_enabled`, `native_octave_sticky_frames`, `native_alt_ratio`, `native_alt_beats`, `native_alt_min_bpm`, `native_alt_bass_ratio` | `nativeTempoBpm` je lahko oktavno napačen, in `dspOctaveHalves` na iOS ni, zato se to iz telemetrije **ne vidi** |
+| latenčni popravek žiga | `native_ts_comp_enabled`, `dspCaptureLatencyMs` | `t` je čas oddaje, ne zajema; `leadUs` tega ne more nadomestiti |
+| (upokojeno) | `native_superflux_enabled` | brez posledic — arm je mrtev |
+
+**Legitimne izjeme, ki NISO vrzeli** — iOS teh možnosti nima:
+`native_mic_src`, `native_mic_field_dim`, `native_pcm_float` (iOS je vedno float).
+
+**iOS ima dva svoja:** `native_input_gain` (`AVAudioSession.setInputGain`) in
+`native_adaptive_osf_ios` — slednji je past iz §15.30, ne funkcija.
+
+Preostalih enajst skupnih ključev je na iOS ne le razčlenjenih, ampak tudi
+uporabljenih. Preverjeno.
+
 ---
 
 ## 18. Svetlost

@@ -127,7 +127,11 @@ class GridTraceFrame {
   /// Every line below is a judgement that phase 4 will confirm or replace, and
   /// the reason the trace stores raw features rather than the result: changing
   /// a line here re-derives every existing golden instead of invalidating it.
-  GridInput toGridInput() => GridInput(
+  /// [attackDetected] replaces the stand-in below when a real `AttackDetector`
+  /// has judged this frame. One seam, in the one place the mapping lives — a
+  /// caller building its own `GridInput` would be a second copy of every line
+  /// here, and the first of them to drift would do it silently.
+  GridInput toGridInput({bool? attackDetected}) => GridInput(
         nowUs: tUs,
         bpm: bpm,
         bpmConfidence: bpmConfidence,
@@ -147,7 +151,8 @@ class GridTraceFrame {
         // osfTrigger is already device-normalised and already above the
         // absolute floor, so the threshold crossing is the closest honest
         // stand-in. It is NOT the rule; it is the part of the rule that exists.
-        attackDetected: osfTrigger > onsetThreshold && gatingMask > 0.0,
+        attackDetected:
+            attackDetected ?? (osfTrigger > onsetThreshold && gatingMask > 0.0),
         beatInBar: beatInBar >= 0 ? beatInBar : null,
         meter: _meterOf(beatsPerBar),
         section: section,

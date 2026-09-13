@@ -118,6 +118,8 @@ The most common source of misreading the table. All of the below are `null` on 1
 | `clar_icon_enabled` | `visualizer_screen.dart` | Audio quality coaching icon. Read outside the registry, thresholds `clar_icon_good`=0.6 / `clar_icon_bad`=0.3 |
 | `se_locked_free_run_enabled` | `visualizer_effects.dart` | Predictive free run in the locked state |
 | `fl_enabled` | `flash_limiter.dart:47` | **Photosensitivity limiter, last step of the render chain.** Counts WCAG general flashes in a sliding 1 s window and holds the previous colour past 3. Companions: `fl_max_per_s` (clamp [1,3], default 3), `fl_delta_l` (clamp [0.02,0.50], default 0.10). Ships 2026-09-13 dark; turn on per version after the build lands. A/B: `swap_burst` with n ≥ 4 → 0, total swaps/beat moves < 2 %. Rejections land in `beat_sample.blocks.fl` |
+| `grid_shadow` | `grid_shadow.dart` | **GridEngine running beside the live path, drawing nothing.** Records `shadow_*` metrics so one field session gives both the baseline of the old path and the grid's answer on the same audio. **ANDROID ONLY, enforced in the constructor** — on iOS the OSF is not whitened, the tempo has no octave guard, the timestamp is the emit instant and the capture latency is never sent (spec 15.26, 17.7), so its numbers would read as the grid failing. Column does not exist yet: migration written, not applied |
+| `atk_enabled` | `attack_detector.dart` | **The owner of spec 4.3's attack rule**, which until now nothing owned. Four clauses; companions `atk_floor` (0.25, clamp 0..1), `atk_median_mult` (1.6, clamp 1..5), `atk_decay_frac` (0.5, clamp 0.1..1). The floor is calibrated on the ANDROID OSF. Feeds `grid_shadow` only — nothing else reads it yet |
 
 ## Retired (tested, failed, we do not repeat it)
 

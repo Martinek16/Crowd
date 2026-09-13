@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:convert' as dart_convert;
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +18,7 @@ import '../../common/color_safety.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../audio/grid_shadow.dart';
 import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
@@ -556,6 +559,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // (basic mode is a constant fill between swaps) and repaint immediately.
   bool _lastPaintedShowingA = true;
 
+  /// GridEngine running beside the live path, drawing nothing (§13 shadow).
+  ///
+  /// Android only, decided here once and not at every call site: iOS cannot
+  /// supply what the grid needs (§15.26, §17.7) and its shadow numbers would
+  /// read as the grid failing rather than as the platform missing.
+  final GridShadowRunner _gridShadow =
+      GridShadowRunner(isAndroid: defaultTargetPlatform == TargetPlatform.android);
+
   // Frame performance tracking — sampled each ticker tick, reported at session end.
   // Capped at 3600 samples (~60s at 60fps) to bound memory; p95 is accurate above ~200 samples.
   final List<double> _frameTimesMs = [];
@@ -803,6 +814,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // A throttled (idle) frame would paint +A twice and flash visibly.
       if (_brandActive) idle = false;
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
+      // A swap the viewer actually saw, measured against the shadow grid's
+      // nearest tick. The only number that needs both paths alive at once,
+      // which is why it has to be collected before the switch, not after.
+      if (swapChanged && _sessionEventLogger.isStarted) {
+        final delta = _gridShadow.onActualSwap();
+        if (delta != null) _sessionEventLogger.logShadowVsActual(delta);
+      }
       if (eff is SwapEffect) _lastPaintedShowingA = eff.isShowingA;
       _paintDeltaMs = _lastRepaintUs > 0
           ? ((nowUs - _lastRepaintUs) / 1000.0).clamp(0.0, _maxPaintDeltaMs)
@@ -1092,6 +1110,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // device spread is verified. Absent column ⇒ keep the Dart default.
     final gridFlag = cfg['grid_sync_enabled'];
     if (gridFlag is num) _gridSyncEnabled = gridFlag >= 0.5;
+    _gridShadow.applyRemoteConfig(cfg);
     // ts2 — two-way clock sync (dark launch, default OFF in Dart). One flag
     // gates both sides: the host answers pings, the client sends them.
     _timeSync.applyRemoteConfig(cfg);
@@ -1135,6 +1154,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // the telemetry to say so (v3 §12.2).
     final missing = missingConfigKeys(cfg, <String>[
       ...FlashLimiter.configKeys,
+      ...GridShadowRunner.configKeys,
     ]);
     if (missing.isNotEmpty) {
       AppLogger.w('Visualizer', 'remote config missing keys: ${missing.join(', ')}');
@@ -1161,6 +1181,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // AccentProfile: 'ap' starts the measurement, 'cma' hands it the rate.
         'ap': cfgNum('ap_enabled'),
         'cma': cfgNum('cm_accent'),
+        // Phase 4. 'gsh' is the shadow run, 'atk' the attack detector that
+        // feeds it. Both parse their own prefix, so neither moves `applied`.
+        'gsh': cfgNum('grid_shadow'),
+        'atk': cfgNum('atk_enabled'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
@@ -2202,6 +2226,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     _lastFeatures = analyzed.raw;
     _lastAnalyzed = analyzed;
+
+    // Shadow grid: compute and record, never draw. No-op unless grid_shadow is
+    // on AND the platform is Android — both, decided in the runner.
+    final shadow = _gridShadow.onAnalyzed(analyzed);
+    if (shadow != null && _sessionEventLogger.isStarted) {
+      _sessionEventLogger.logShadowFrame(
+        mode: shadow.mode.name,
+        epochId: shadow.epochId,
+        lockAfterS: shadow.lockAfterS,
+      );
+      if (shadow.swapped && shadow.swapGapMs >= 0) {
+        _sessionEventLogger.logShadowSwap(shadow.swapGapMs);
+      }
+    }
     _signalRmsEma += (analyzed.raw.rms - _signalRmsEma) * 0.03;
     // Latest normalised sound quality for the coaching icon. Host/solo listen
     // locally → clarity (SNR × tempo confidence). A client has no mic; its

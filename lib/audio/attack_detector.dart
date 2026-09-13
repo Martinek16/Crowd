@@ -72,6 +72,13 @@ class AttackDetector {
   /// and not a threshold.
   static const int _halfWindow = 3;
 
+  /// How many frames behind the newest one the confirmed attack sits.
+  ///
+  /// Public because a caller that feeds the grid has to delay its own input
+  /// stream by exactly this much, or every attack lands a frame late and the
+  /// two drift apart the moment either number changes.
+  static const int lookaheadFrames = _halfWindow;
+
   /// Frames of history for the median. Structural for the same reason.
   static const int _medianFrames = 5;
 
