@@ -552,20 +552,65 @@ void main() {
           reason: 'the correction never happens at all');
     });
 
-    test('11. clarity 0 for 60 s: keeps ticking, CV < 3 %, never HOLD', () {
+    // Test 11 was ONE test with an under-specified input: 60 s of energy with
+    // no beats and no attacks. Its comment said COAST ("sound is still
+    // present, but nothing corroborates the grid") and its input said HOLD
+    // (nothing to corroborate WITH). Split on the owner's distinction of
+    // 2026-09-13 rather than retired, so the case the single version could not
+    // express becomes an assertion instead of a hole:
+    //
+    //   clarity 0   the analysis does not understand what it hears. The music
+    //               is playing and the hits ARE there -> COAST.
+    //   no hits     there is nothing to understand -> HOLD.
+    //
+    // Absence of EVIDENCE is not evidence of ABSENCE.
+    //
+    // §14.-1, both confirmed red for the right reason and reverted:
+    //   * the no-hit door disabled -> 11b and 'STALE WITHOUT hits falls to
+    //     HOLD' both fail; the grid coasts on into an empty room.
+    //   * the door keyed on CLARITY instead of hits -> 'STALE WITH hits keeps
+    //     running' fails, which is the whole point of the distinction.
+
+    test('11a. clarity 0 but the hits are there: COAST, CV < 3 %, never HOLD',
+        () {
       final g = _runSteady(bpm: 120, seconds: 20);
-      // Sound is still present, but nothing corroborates the grid.
+      const beatUs = 500000;
+      var nextBeatUs = 20000000;
       for (var t = 20000000; t < 80000000; t += 10 * _us) {
-        _feed(g, GridInput(nowUs: t, energy: 0.4, snrNorm: 0.05));
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          // Low, not absent: the tempo is still believed, the corroboration is
+          // what has gone. That is a distorted PA or a crowd, not a rest.
+          bpmConfidence: 0.2,
+          snrNorm: 0.05,
+          energy: 0.4,
+          beatDetected: isBeat,
+        ));
         expect(g.mode, isNot(GridMode.hold),
-            reason: 'fell to HOLD while sound was present');
+            reason: 'fell to HOLD while the hits were arriving');
       }
-      expect(
-        g.mode,
-        anyOf(GridMode.gridCoast, GridMode.gridCoastStale),
-      );
+      expect(g.mode, anyOf(GridMode.gridCoast, GridMode.gridCoastStale));
       expect(_cv(_intervals(_swapTimes(g, 25000000, 80000000))),
           lessThan(0.03));
+    });
+
+    test('11b. energy but NO hits for 60 s: HOLD', () {
+      // Bed of Roses in the engine's own language, and the other half of the
+      // owner's decision. Armed explicitly — `grid_hold_nobeat_ms` ships at 0
+      // until the A/B baseline exists, so the default path is 11a's.
+      final g = GridEngine()
+        ..applyRemoteConfig(<String, dynamic>{'grid_hold_nobeat_ms': 3500});
+      _runSteady(bpm: 120, seconds: 20, into: g);
+      for (var t = 20000000; t < 80000000; t += 10 * _us) {
+        _feed(g, GridInput(nowUs: t, energy: 0.4, snrNorm: 0.05));
+      }
+      expect(g.mode, GridMode.hold,
+          reason: 'no beat and no attack for 60 s is not a fault to ride out');
+      // And it really stopped: nothing ticked after the door closed.
+      expect(_swapTimes(g, 26000000, 80000000), isEmpty);
     });
 
     test('12. rubato: ATTACK, one swap per attack, nothing in the 2100 ms gap',
@@ -1374,8 +1419,35 @@ void main() {
       expect(h.clarity, closeTo(0.25, 0.001));
     });
 
-    test('COAST becomes STALE after 30 s and never falls back to HOLD', () {
-      final g = _runSteady(bpm: 120, seconds: 20);
+    // Rewritten 2026-09-13 on the same distinction as 11a/11b. The old
+    // criterion read "never falls back to HOLD", full stop, which makes a
+    // grid tick into an empty room forever.
+
+    test('STALE WITH hits keeps running — it does not fall to HOLD', () {
+      final g = GridEngine()
+        ..applyRemoteConfig(<String, dynamic>{'grid_hold_nobeat_ms': 3500});
+      _runSteady(bpm: 120, seconds: 20, into: g);
+      const beatUs = 500000;
+      var nextBeatUs = 20000000;
+      for (var t = 20000000; t < 60000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.2,
+          snrNorm: 0.0,
+          energy: 0.5,
+          beatDetected: isBeat,
+        ));
+      }
+      expect(g.mode, GridMode.gridCoastStale);
+    });
+
+    test('STALE WITHOUT hits falls to HOLD', () {
+      final g = GridEngine()
+        ..applyRemoteConfig(<String, dynamic>{'grid_hold_nobeat_ms': 3500});
+      _runSteady(bpm: 120, seconds: 20, into: g);
       for (var t = 20000000; t < 60000000; t += 10 * _us) {
         _feed(g, GridInput(
           nowUs: t,
@@ -1385,7 +1457,9 @@ void main() {
           energy: 0.5,
         ));
       }
-      expect(g.mode, GridMode.gridCoastStale);
+      expect(g.mode, GridMode.hold,
+          reason: 'a stale grid with nothing hitting it is not coasting, '
+              'it is ticking into an empty room');
     });
 
     test('a hard re-anchor waits 2 s after the tempo becomes trustworthy', () {

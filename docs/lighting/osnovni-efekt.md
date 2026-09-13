@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.27** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.28** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.28 | **§6.5 popravljen: F-mera samo nad NAPADI, okno v DOGODKIH, log-normalna prednost z merilom umerjanja namesto številke**; vrata HOLD štejejo UDARCE (bit ali napad), prag `max(3,5 s, 4 dobe)`; test 11 razcepljen na 11a/11b, merilo COAST→STALE prepisano |
 | 3.27 | **§4.2-a: tišina ni okvara** — lastnikova odločitev s sprejetim tveganjem, vrata `grid_hold_nobeat_ms` zgrajena in ZAPRTA (trčijo s tremi merili sprejemljivosti); **§6.5: predlog arbitra po POJASNJEVALNI MOČI** — brezdimenzijska F-mera namesto primerjave dveh nezdružljivih zaupljivosti; `se_pulse_gain` omejen na 0,30 v kodi (§11.5) |
 | 3.26 | **§11.5: varovalka, ki pokriva eno od več risalnih poti, ni varovalka** — `FlashLimiter` se seli na zadnjo skupno točko pred izrisom; **§13.4: dogodek brez svoje velikosti je nemerljiv** — vsak narisan okvir zapiše svoj ΔL in vir; `sha` v `session_start`; `brt_dhist` z mejo natanko na `brt_write_eps` |
 | 3.25 | **§12.6: privzetek v kodi je edina zagotovljena vrednost** — revizija 327 ključev, dva nevarna privzetka popravljena (`se_pulse_gain` 0,30 → 0,0, `fl_enabled` false → true); **§15.31: prazna poverilnica ni napaka, je tišina** — vidno opozorilo v aplikaciji in zavrnitev izdajne gradnje brez `--dart-define-from-file`; §14 popravek številke WCAG (ev_s je štel nevidne pulze) |
@@ -426,7 +427,7 @@ brez klientov ni koga čakati.
 
 | | Pravilo |
 |---|---|
-| vstop | ni bita **>= 3–4 s** → barva obstane, **0 menjav** |
+| vstop | ni **udarca** (bit **ali** napad) `max(3,5 s, 4 dobe)` → barva obstane, **0 menjav** |
 | izstop | bobni nazaj → prva menjava na **NASLEDNJEM TIKU mreže**, ne takoj |
 | nadomeščanje | **nobenega.** Intervali, ki jih je hold presedel, se niso zgodili |
 | nesimetrija | vstop počasen (sekunde dokazov), izstop hiter (**en bit**) |
@@ -444,24 +445,69 @@ vedenje**, zato ne more biti več alarm. Alarm je `beatsInHold > 0`.
 > Ublažitev: zaslon ostane prižgan (§18.6), svetlost sledi glasnosti po nivojih
 > (§18.1-a), in v skupinskem načinu ima organizator ročni vzvod (§18.5).
 
-#### Trčenje, in zakaj vrata ODPREJO šele z odločitvijo
+#### Odsotnost DOKAZA proti dokazu o ODSOTNOSTI
 
-Pravilo in `COAST`/`COAST_STALE` ne moreta oba veljati. Tri merila
-sprejemljivosti so napisana na drugem:
+Prva izvedba je vrata obesila na napačen signal in je zato izgledalo, da pravilo
+trči s `COAST`. Protislovje je bilo **navidezno** (lastnikov popravek,
+13. 9. 2026):
+
+| signal | kaj pomeni | kam vodi |
+|---|---|---|
+| `clarity = 0` | **analiza ne razume, kar sliši** — hrup, popačen PA, množica. Glasba igra, udarci **so** | `COAST`, tika naprej |
+| ni udarcev | **ni česa razumeti** | `HOLD` |
+
+Zato vrata **niso** vezana na clarity in **niso** vezana na glasnost. Vezana so
+na **odsotnost udarcev**, in s tem je pravilo »menjava pomeni bit« izpolnjeno
+dobesedno.
+
+**Udarec je bit ALI napad.** Ti dve nista isti vhod: rubato gradivo nosi svoje
+udarce kot **napade**, in merilo 12 pelje 30 s napadov z `beatDetected` ves čas
+`false`. Vrata, ki štejejo samo bite, gredo naravnost skoznje — in prav to,
+ne dolžina praga, je prvo izvedbo polomilo. Časovnik zato teče na
+`max(_lastBeatUs, _lastAttackUs)`.
+
+**Prag `max(3,5 s, 4 dobe)`:** pri 120 BPM vladajo milisekunde, pri 60 BPM štiri
+dobe (4 s). Počasna glasba ni kaznovana, ker je počasna, in najdaljši premor
+merila 12 (2,1 s) ostane z rezervo zunaj vrat.
+
+#### Kaj se je zgodilo z merili
+
+Po popravku vrat padeta od štirih ogroženih meril **dve**, in obe sta bili
+prepisani namesto upokojeni:
+
+| merilo | prej | po popravku |
+|---|---|---|
+| 12. rubato | padlo | **preživi nedotaknjeno** |
+| 16. rez 128 → 174 z energijsko vrzeljo | padlo | **preživi nedotaknjeno** |
+| 11. clarity 0 šestdeset sekund | padlo | **razcepljeno na 11a/11b** |
+| COAST → STALE nikoli nazaj v HOLD | padlo | **prepisano** |
+
+**Test 11 je bil RAZCEPLJEN, ne upokojen in ne spremenjen.** Njegov vhod je bil
+premalo določen: 60 s energije brez bitov in brez napadov. Komentar je trdil
+`COAST` (»zvok je, nič ne potrjuje mreže«), vhod je trdil `HOLD` (ni česa
+potrjevati **s čim**). Če bi vhodu samo dodali udarce, bi izgubili pokritost
+primera, ki zdaj ni več nedefiniran:
 
 ```
-11.  clarity 0 šestdeset sekund: še naprej tika, CV < 3 %, NIKOLI hold
-12.  rubato: ATTACK, ena menjava na napad, nič v 2100 ms vrzeli
---.  COAST postane STALE po 30 s in NIKOLI ne pade nazaj v HOLD
+11a  energija + udarci + snrNorm 0,05, 60 s  ->  COAST, tika, CV < 3 %, nikoli HOLD
+11b  energija BREZ udarcev, 60 s             ->  HOLD
 ```
 
-`COAST` obstaja prav zato, da mreža, ki ji je dokazov zmanjkalo, **pelje
-periodo iz spomina** namesto da se ustavi. Obe pravili sta koherentni; skupaj ne
-gresta.
+`11b` je Bed of Roses v jeziku motorja: lastnikova odločitev je s tem postala
+**trditev namesto izbrisa**.
 
-Zato je mehanizem **zgrajen, testiran in temen**: `grid_hold_nobeat_ms = 0`.
-Vklop je odločitev, da se tista tri merila upokojijo — in mora biti sprejeta kot
-odločitev, ne prispeti kot stranski učinek.
+Enako `COAST → STALE`, po isti logiki:
+
+```
+STALE Z udarci      ->  teče naprej ali znova zaskoči
+STALE BREZ udarcev  ->  pade v HOLD
+```
+
+Staro merilo je reklo »nikoli nazaj v HOLD«, pika — kar pomeni mrežo, ki tika v
+prazno sobo za vedno.
+
+Mehanizem ostane **temen**: `grid_hold_nobeat_ms = 0` do A/B izhodišča. Oba nova
+testa vrata vklopita izrecno.
 
 #### Sprejemni test »Bed of Roses«
 
@@ -479,12 +525,14 @@ odlomek bobni → 24 s petja brez tolkal, glasno → bobni nazaj.
 > trditev o **motorju**; ni golden, ker golden pride z resničnega DSP (§14.1,
 > člen 1), in ta pot še ni zgrajena.
 
-Tri mutacije potrjene rdeče in vrnjene (§14.-1): vrata na 0; hiter izstop
-odstranjen (prva menjava 3 s pozneje namesto enega intervala); `_freezeGrid`
-izpuščen ((a) pušča in (c) najde 5 namesto največ 4 — nadomeščanje, ki ga model
-ne sme dopustiti).
+Mutacije potrjene rdeče in vrnjene (§14.-1): vrata na 0; hiter izstop odstranjen
+(prva menjava 3 s pozneje namesto enega intervala); `_freezeGrid` izpuščen ((a)
+pušča in (c) najde 5 namesto največ 4 — nadomeščanje, ki ga model ne sme
+dopustiti); vrata obešena na **clarity** namesto na udarce (»STALE z udarci teče
+naprej« pade, kar je ves smisel razlikovanja); vrata izklopljena (11b in »STALE
+brez udarcev« padeta).
 
-**Dve najdbi iz izvedbe, obe izmerjeni:**
+**Tri najdbe iz izvedbe, vse izmerjene:**
 
 1. HOLD je **ušel nazaj v mrežo brez bita**: obroč IOI še vedno nosi zadnjih
    pet intervalov bobnov, ki so pravkar utihnili, in zaupljivost tempa pevca
@@ -493,8 +541,12 @@ ne sme dopustiti).
    bit prav tako kot menjava.
 2. `_beatAlignedStart` čez hold vrne sidro **12 dni v prihodnosti**
    (1 099 538 127 776 us), ker projicira iz `_lastBeatUs`. Ob izstopu je
-   `nowUs` po konstrukciji bit, zato se sidro postavi na `nowUs + interval` in
-   projekcije ni.
+   `nowUs` po konstrukciji udarec, zato se sidro postavi na `nowUs + interval`
+   in projekcije ni.
+3. `_thaw` se je klical tudi na **hladni** poti iz HOLD, ki ima svoje minting
+   spodaj — prvi zaklep seje je skoval drugo epoho z drugim sidrom. Merilo 16
+   je strošek preštelo: **en neenakomeren interval** po rezu 128 → 174. `_thaw`
+   pripada samo holdu, ki je res zamrznil mrežo.
 
 ### 4.3 `ATTACK` — rubato, redki dogodki, zadržani toni
 
@@ -896,14 +948,15 @@ lestvici**, brez vsakršnega dokaza o tem, kateri estimator je boljši.
 #### Predlagana mera
 
 Za vsak kandidatni **beat period** `P` (native, Dart, trenutna mreža) in fazo
-`φ`, čez okno zadnjih `W` sekund onsetov `(t_i, s_i)`:
+`φ`, čez okno zadnjih napadov `(t_i, s_i)`:
 
 ```
 d_i        = razdalja t_i do najbližjega tika mreže (φ + kP)
 hit_i      = max(0, 1 - d_i / (τ·P))          τ ≈ 0,10
-precision  = Σ s_i·hit_i / Σ s_i            koliko ONSETOV mreža pojasni
-recall     = delež TIKOV, ki imajo onset blizu sebe
+precision  = Σ s_i·hit_i / Σ s_i            koliko NAPADOV mreža pojasni
+recall     = delež TIKOV, ki imajo napad blizu sebe
 F(P)       = 2·precision·recall / (precision + recall)
+ocena(P)   = F(P) · w(P)                    w je prednost iz odstavka spodaj
 ```
 
 `φ` se izbere tako, da `F` maksimizira — kar je ista operacija, ki jo mreža
@@ -914,54 +967,108 @@ je `gridTrust`, zapisan eksplicitno.
 kandidata** ne glede na to, od kod je prišel. Dve številki `F` sta primerljivi
 po konstrukciji; `nconf` in `dconf` nista.
 
-#### Kaj se zgodi pri stride >= 2
+#### Samo NAPADI, ne vsi onseti — in zakaj brez tega mera odpove
 
-Mera se računa na **mreži DOB**, ne na mreži menjav. Ocenjevanje na intervalu
-menjav bi nagradilo dvakrat daljšo periodo za to, da pojasni pol manj onsetov.
-Stride je ločena odločitev (§6.2) iz `grid_min_interval_ms` in pride **po**
-izbiri periode, ne vanjo.
+Prva različica tega predloga je računala čez **vse** onsete, in bi zato
+sistematično izbrala **najgostejšo mrežo, ki vse pojasni**. Pri sinkopirani
+glasbi z onseti na osminkah dobi osminska mreža `F = 1,00`, prava doba pa
+`0,67` — arbiter bi vedno izbral dvojni tempo. Uteževanje po moči to omili,
+ne odpravi.
 
-#### Kaj se zgodi pri polovičnem in dvojnem tempu
+Zato se mera računa **samo nad napadi po §4.3**, torej nad dogodki, ki so
+prešli **vse štiri** člene: absolutno dno 0,25, lokalni maksimum čez ±3
+okvirje, > 1,6× mediane prejšnjih petih, in zaton pod polovico v treh okvirjih.
 
-Tu se mera obnese tam, kjer zaupljivost odpove, in to je glavni razlog zanjo.
-Vlak onsetov na periodi `P`:
+Sinkopirane osminke praviloma padejo na **drugem in tretjem** členu: niso
+lokalni maksimum proti okoliškim udarcem, in redko presežejo 1,6× tekoče
+mediane — ker mediano postavljajo prav močnejši udarci na dobah.
 
-| kandidat | precision | recall | F |
+| gradivo | osminska mreža | dobna mreža | zmaga |
 |---|---|---|---|
-| `P` | 1,0 | 1,0 | **1,00** |
-| `2P` (polovičen tempo) | 0,5 — pojasni vsak drugi onset | 1,0 | 0,67 |
-| `P/2` (dvojni tempo) | 1,0 | 0,5 — polovica tikov je prazna | 0,67 |
+| sinkopirana melodija, napadi na dobah | precision 1,0, **recall 0,5** → 0,67 | 1,00 | **doba** |
+| half-time (kick na 1 in 3) | četrtinska: recall 0,5 → 0,67 | 1,00 | **doba** |
+| breakbeat, napadi res mimo mreže | pojasni več | precision pade | **osminska** |
 
-**Vsaka smer oktavne napake pade na svojem členu**: podvojitev na
-`precision`, razpolovitev na `recall`. Zato mora biti mera **F**, ne sam
-`precision` — sam `precision` bi razpolovitev ocenil enako dobro kot resnico,
-in prav to je napaka, ki jo `NativeOctaveGuard` danes lovi s histerezo za nazaj.
+**Cena, ki jo to prinese:** napadi so redkejši od onsetov — približno 2/s proti
+8/s — zato mora biti okno daljše in mera je počasnejša. Glej naslednji odstavek.
 
-#### Kaj se zgodi v tišini, ko onsetov ni
+#### Okno v DOGODKIH, ne v sekundah
 
 ```
-število onsetov v oknu < 4  →  F = null
+okno = zadnjih 16–24 napadov, z zgornjo časovno mejo ≈ 12 s
+```
+
+Fiksno časovno okno nosi protislovje, ki ga ni mogoče razrešiti z izbiro
+številke: **dovolj dolgo za statistiko pri redkih napadih je predolgo za prehod
+med komadoma.** Štetje dogodkov se prilagodi samo — v gosti glasbi je 20 napadov
+nekaj sekund, v redki dlje — in časovna meja skrbi, da okno ne preživi prehoda,
+kjer se je tempo res spremenil.
+
+Pod **štirimi** napadi v oknu:
+
+```
+F = null
 ```
 
 **Ne 0 in ne 1.** `null` pomeni »ta mera nima mnenja«, in arbiter takrat
 **obdrži, kar je imel**. Ničla bi vir prevrgla ob vsakem tihem taktu; enica bi
-zabetonirala, kar je bilo nazadnje res. To je ista poteza kot §4.2-a: odsotnost
+zabetonirala, kar je bilo nazadnje res. Ista poteza kot §4.2-a: odsotnost
 dokaza ni dokaz odsotnosti.
+
+#### Prednost za človeški razpon — in MERILO, ne številka
+
+```
+w(P) = exp( -(ln(BPM/120))² / (2σ²) )
+```
+
+| σ | kazen za faktor 2 | branje |
+|---|---|---|
+| 0,35 | ×0,14 | ni prednost, je trd rez |
+| 0,69 | ×0,61 | še vedno premočno |
+| **1,1** | **×0,86** | izhodišče, **izrecno začasno** |
+
+> **Merilo umerjanja ni številka, ampak lastnost:**
+>
+> **Prednost sme prelomiti IZENAČENJE in ne sme premagati DOKAZA.**
+>
+> Operativno, na trasah: če prednost premakne odločitev tam, kjer je razlika v
+> `F` **nad ≈ 0,2**, je premočna in `σ` se poveča. Če ne prelomi niti
+> izenačenja pod ≈ 0,05, je prevelika in se zmanjša. `σ ≈ 1,1` je prvi poskus,
+> ne ugotovitev.
 
 #### Pravilo preklopa
 
 Namesto Schmittovega prožilnika na `nconf`:
 
 ```
-preklopi, ko F(izzivalec) - F(trenutni) > marža, vzdržano N sekund
+preklopi, ko ocena(izzivalec) - ocena(trenutni) > marža, vzdržano N sekund
 ```
 
-Marže v `F` so primerljive med viroma, ker je `F` brezdimenzijska in računana
-enako. Pragov 0,12 / 0,08 ni več — bila sta umerjena na `nconf` na glasbi
-(0,17), in na kliku je bil isti `nconf` **0,954** (§17.8).
+Marže so primerljive med viroma, ker je `F` brezdimenzijska in računana enako.
+Pragov 0,12 / 0,08 ni več — bila sta umerjena na `nconf` na glasbi (0,17), na
+kliku pa je bil isti `nconf` **0,954** (§17.8).
 
-**Odprto in nameščeno, ne rešeno:** `W`, `τ`, marža in `N`. Te štiri številke
-se določijo na trasah, ne za mizo.
+#### Kaj se zgodi pri stride >= 2
+
+Mera se računa na mreži **DOB**, ne na mreži menjav. Ocenjevanje na intervalu
+menjav bi nagradilo dvakrat daljšo periodo za to, da pojasni pol manj napadov.
+Stride je ločena odločitev (§6.2) iz `grid_min_interval_ms` in pride **po**
+izbiri periode, ne vanjo.
+
+#### ZNANA OMEJITEV: hitra glasba v človeškem razponu
+
+Pri drum'n'bassu okoli 174 BPM mera **ne more** ločiti pristnega dvojnega tempa
+od napake. Obe branji sta glasbeno zagovorljivi in `F` ju oceni skoraj enako.
+Prednost tu ne pomaga: `ln(174/120) = 0,37`, kazen `×0,94` — skoraj nič.
+
+To je **zapisana omejitev, ne rešena**. Pot iz nje obstaja — organizator žanr
+pozna, in namig o razponu tempa je v skupinskem načinu legitimen vhod — a ni
+del tega predloga in ne pride zdaj.
+
+#### Kaj ostaja odprto
+
+Šest številk, in vse se določijo **na trasah, ne za mizo**: `τ`, velikost okna
+v dogodkih, njegova časovna meja, `σ`, marža in `N`.
 
 ### 6.4 Tabela situacij v DJ setu
 

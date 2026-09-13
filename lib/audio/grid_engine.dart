@@ -1345,7 +1345,13 @@ class GridEngine {
 
       case GridMode.gridCoastStale:
         // Same exit as COAST, but 2 bars of coherence is enough instead of 4.
-        // Never falls back to HOLD while sound is present (§4.4).
+        //
+        // It used to say "never falls back to HOLD while sound is present",
+        // and that is now too strong: sound is not the test, HITS are. A stale
+        // grid with hits arriving keeps running or re-locks; a stale grid with
+        // nothing hitting it is ticking into an empty room, and the generic
+        // no-hit door above takes it to HOLD. Clarity is still not a door —
+        // a distorted PA is a grid nobody can HEAR, not a grid that stopped.
         if (_highClaritySinceUs > 0 &&
             input.nowUs - _highClaritySinceUs >= 2000000) {
           _enter(GridMode.gridLock, input.nowUs);
