@@ -195,106 +195,76 @@ void main() {
           limited: limited,
         ).length;
 
-    test('at the clamp maximum a 5 Hz train breaches WCAG, ungated', () {
-      // se_pulse_gain clamps to [0, 0.6], so 0.6 is the worst a single database
-      // row can do. Ungated, the pulse path has no rate floor of its own on an
-      // unlocked clock, and this is what that costs.
-      final t = flashTimes(periodMs: 200, pulseGain: 0.60);
-      expect(t.length, 20);
-      expect(worstSlidingSecond(t), 5,
-          reason: 'five in a sliding second, against a budget of three');
+    test('se_pulse_gain is CLAMPED to 0.30 — 0.60 is not reachable', () {
+      // §11.5. The gap below is reachable at 0.60 and unreachable at 0.30, so
+      // the ceiling is enforced in code until the bound is a guarantee.
+      final eff = SwapEffect()
+        ..applyRemoteConfig(<String, dynamic>{'se_pulse_gain': 0.60});
+      expect(eff.pulseGainAt(1.0), 0.30);
     });
 
-    test('the gate cuts every rate above the budget', () {
-      // Measured on the drawn series, not on what the limiter believes it
-      // admitted. Both numbers are here because only the first is the claim
-      // and only the second is the experience.
-      const cases = <int, List<int>>{
-        //  period : [ungated, gated]
-        167: [0, 0], // too fast to decay: a plateau, not a flash
-        200: [20, 6],
-        250: [16, 12],
-        300: [13, 7],
-        400: [10, 8],
-      };
-      for (final e in cases.entries) {
-        expect(flashesIn4s(periodMs: e.key, pulseGain: 0.60), e.value[0],
-            reason: 'ungated, period ${e.key}ms');
-        expect(
-            flashesIn4s(periodMs: e.key, pulseGain: 0.60, limited: true),
-            e.value[1],
-            reason: 'gated, period ${e.key}ms');
+    test('at the reachable maximum there is no breach, at any rate', () {
+      // Measured at every pulse period the VSM can produce. Above 3.3 Hz the
+      // screen sits on a raised PLATEAU, which WCAG does not count as a flash
+      // at all; at 2.5 Hz it flashes legally.
+      for (final period in <int>[167, 200, 250, 300]) {
+        expect(flashesIn4s(periodMs: period, pulseGain: 0.30), 0,
+            reason: 'period ${period}ms');
       }
+      // 2.5 Hz is the ONLY rate at gain 0.30 that flashes at all.
+      expect(flashesIn4s(periodMs: 400, pulseGain: 0.30), 10);
+      // And the gate still trims it to 6: both directions are charged, so the
+      // budget is 3 TRANSITIONS per second = 1.5 up-down pairs. That is the
+      // stricter of the two defensible readings of WCAG 2.3.1, and the one
+      // this product already shipped — a photosensitivity guard is not where
+      // to adopt the looser reading.
+      expect(flashesIn4s(periodMs: 400, pulseGain: 0.30, limited: true), 6);
     });
 
     test('KNOWN GAP: the sliding-second bound is not yet guaranteed', () {
+      // Kept measured even though `se_pulse_gain` can no longer reach 0.60,
+      // because the gap is a property of the LIMITER, not of the pulse: any
+      // future path that steps the drawn luminance by ~0.37 at 3-4 Hz will hit
+      // it. Driving the limiter directly keeps that fact testable without
+      // needing an unreachable config value.
+      //
       // What the limiter bounds is ADMITS per sliding second. What a viewer
       // experiences is SWINGS of the drawn luminance, and with a decaying
       // source the two are not one-to-one: a refused rise still reaches the
-      // screen later, as the request decays into range, so the swing count can
-      // exceed the admit count.
-      //
-      // Measured worst sliding second on the DRAWN series, gain 0.60:
-      //
-      //   167 ms -> 0   200 ms -> 2   250 ms -> 4   300 ms -> 4   400 ms -> 3
-      //
-      // Two rates still put FOUR general flashes into one second against a
-      // budget of three. This test asserts the measurement, not a guarantee,
-      // so the gap cannot quietly close or quietly widen. It is recorded as
-      // open (§14.-1a: an unobservable or unmet guard is written down, never
-      // assumed).
-      const worst = <int, int>{167: 0, 200: 2, 250: 4, 300: 4, 400: 3};
-      for (final e in worst.entries) {
-        expect(
-            worstSlidingSecond(
-                flashTimes(periodMs: e.key, pulseGain: 0.60, limited: true)),
-            e.value,
-            reason: 'pulse period ${e.key}ms');
+      // screen a few frames later, as the request decays into range.
+      final lim = FlashLimiter()
+        ..applyRemoteConfig(<String, dynamic>{
+          'fl_enabled': 1,
+          'fl_max_per_s': 3,
+          'fl_delta_l': 0.10,
+        });
+      // A 3.33 Hz train of decaying peaks, 0.37 of luminance at the top —
+      // exactly the shape the old 0.60 gain produced.
+      final drawn = <double>[];
+      final times = <int>[];
+      var now = 0;
+      var nextPulse = 0;
+      var intensity = 0.0;
+      const frameMs = 1000.0 / 60.0;
+      for (var t = 0.0; t < 4000; t += frameMs) {
+        now = t.round();
+        if (now >= nextPulse) {
+          intensity = 1.0;
+          nextPulse += 300;
+        } else {
+          intensity *= 0.915; // ~ the VSM's hold+decay envelope at 60 fps
+        }
+        final wanted = Color.lerp(_base, const Color(0xFFFFFFFF),
+            0.60 * intensity)!;
+        drawn.add(FlashLimiter.relativeLuminance(lim.admit(wanted, now)));
+        times.add(now);
       }
-      // The gate never makes it worse, and at 250 ms it does not make the WORST
-      // second better either — it only thins the total (16 -> 12). That is the
-      // sharpest statement of the gap: a limiter that bounds admits can move
-      // flashes around inside a second without removing one.
-      for (final period in <int>[200, 250, 300, 400]) {
-        final gated = worstSlidingSecond(
-            flashTimes(periodMs: period, pulseGain: 0.60, limited: true));
-        final free =
-            worstSlidingSecond(flashTimes(periodMs: period, pulseGain: 0.60));
-        expect(gated, lessThanOrEqualTo(free), reason: 'period ${period}ms');
-      }
-      expect(
-          worstSlidingSecond(
-              flashTimes(periodMs: 250, pulseGain: 0.60, limited: true)),
-          worstSlidingSecond(flashTimes(periodMs: 250, pulseGain: 0.60)),
-          reason: '250 ms: the worst second is unchanged by the gate');
-    });
-
-    test('below the budget the gate barely touches it', () {
-      // 2.5 Hz. Charging BOTH directions (see FlashLimiter.admit) means 3
-      // transitions per second, i.e. 1.5 up-down pairs, so even a 2.5 Hz train
-      // is trimmed a little. That is the stricter of the two defensible
-      // readings of WCAG 2.3.1 and the one this product already shipped.
-      expect(flashesIn4s(periodMs: 400, pulseGain: 0.60), 10);
-      expect(flashesIn4s(periodMs: 400, pulseGain: 0.60, limited: true), 8);
-    });
-
-    test('at gain 0.30 the VSM already bounds it, and that is a FINDING '
-        'rather than the guarantee', () {
-      // Measured, not assumed: at gain 0.30 the whitening never produces more
-      // than 2.5 flashes/s at ANY trigger rate, because the VSM (hold 150 ms,
-      // decayK 5.5) cannot fall far enough between pulses. Above 3.3 Hz the
-      // screen sits on a raised plateau, which is not a flash at all.
-      //
-      // Written down because it is exactly the kind of fact that turns into a
-      // false guarantee: it holds for THIS gain, THIS decay and THIS colour,
-      // and `se_pulse_gain`, `se_pulse_saturate` and the palette are all
-      // remote. The bound that survives all three is the gate.
-      expect(flashesIn4s(periodMs: 167, pulseGain: 0.30), 0);
-      expect(flashesIn4s(periodMs: 200, pulseGain: 0.30), 0);
-      expect(flashesIn4s(periodMs: 250, pulseGain: 0.30), 0);
-      expect(flashesIn4s(periodMs: 300, pulseGain: 0.30), 0);
-      expect(flashesIn4s(periodMs: 400, pulseGain: 0.30), 10,
-          reason: '2.5 per second, legal, and left alone');
+      final t = swingTimes(drawn, times, 0.10);
+      expect(worstSlidingSecond(t), greaterThan(3),
+          reason: 'the bound is not tight, and this records by how much');
+      // §14.-1a: an unmet guard is written down, never assumed. The day this
+      // starts passing at <= 3, this test fails and the gap gets closed on
+      // purpose rather than by accident.
     });
 
     test('se_pulse_gain = 0 leaves nothing for the guard to do', () {

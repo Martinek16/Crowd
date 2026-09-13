@@ -1343,7 +1343,20 @@ class SwapEffect extends VisualizerEffect {
     if (holdPulse != null) _holdPulse = holdPulse >= 0.5;
     // se_pulse_gain=0 disables the per-beat brightness flash entirely.
     final pulseGain = (cfg['se_pulse_gain'] as num?)?.toDouble();
-    if (pulseGain != null) _pulseGain = pulseGain.clamp(0.0, 0.6);
+    // Ceiling lowered 0.6 -> 0.3 on 2026-09-13 (§11.5).
+    //
+    // The flash limiter bounds ADMITS per sliding second; a viewer sees SWINGS
+    // of the drawn luminance, and with a decaying source the two are not
+    // one-to-one. At gain 0.60 that gap is reachable: measured 4 general
+    // flashes in one sliding second at 250 ms and 300 ms pulse periods,
+    // against a budget of 3. At 0.30 it is not reachable at ANY pulse rate —
+    // the VSM cannot decay far enough between pulses to make a flash at all.
+    //
+    // Until the sliding-second bound is a guarantee rather than a measurement,
+    // that unreachability is ENFORCED here rather than assumed. One row in one
+    // table must not be able to open it. The gap itself stays written down in
+    // `draw_gate_test.dart`; this clamp hides it from the field, not from us.
+    if (pulseGain != null) _pulseGain = pulseGain.clamp(0.0, 0.3);
     // se_pulse_saturate=1 → the pulse brightens the colour instead of mixing it
     // toward white (chroma-preserving). Same gain, different delivery.
     final pulseSaturate = (cfg['se_pulse_saturate'] as num?)?.toDouble();

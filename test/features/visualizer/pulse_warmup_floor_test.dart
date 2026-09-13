@@ -68,13 +68,16 @@ void main() {
       expect(over.pulseGainAt(0.0), 0.30);
     });
 
-    test('scales with a remote se_pulse_gain', () {
+    test('scales with a remote se_pulse_gain, AFTER the 0.30 clamp', () {
+      // 0.5 is clamped to 0.30 (§11.5), so the warm-up floor scales the
+      // clamped value, not the requested one. Asserting 0.5 here would have
+      // documented a gain the field can no longer produce.
       final eff = SwapEffect()..applyRemoteConfig({
             'se_pulse_gain': 0.5,
             'se_pulse_warmup_floor': 0.5,
           });
-      expect(eff.pulseGainAt(0.0), closeTo(0.25, 1e-9));
-      expect(eff.pulseGainAt(0.28), closeTo(0.5, 1e-9));
+      expect(eff.pulseGainAt(0.0), closeTo(0.15, 1e-9));
+      expect(eff.pulseGainAt(0.28), closeTo(0.30, 1e-9));
     });
   });
 }

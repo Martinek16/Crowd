@@ -865,7 +865,21 @@ class GridEngine {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final minMs = (cfg['grid_min_interval_ms'] as num?)?.toInt();
     if (minMs != null) _minIntervalUs = minMs.clamp(400, 1200) * 1000;
+    final nbMs = (cfg['grid_hold_nobeat_ms'] as num?)?.toInt();
+    if (nbMs != null) {
+      _noBeatToHoldUs = nbMs <= 0 ? 0 : nbMs.clamp(1500, 8000) * 1000;
+    }
+    final hc = (cfg['grid_hold_clarity'] as num?)?.toDouble();
+    if (hc != null) _holdClarityFloor = hc.clamp(0.0, 0.50);
   }
+
+  /// Every remote key this engine reads. `GridShadowRunner.configKeys` carries
+  /// them to `remote_cfg.miss`.
+  static const List<String> configKeys = <String>[
+    'grid_min_interval_ms',
+    'grid_hold_nobeat_ms',
+    'grid_hold_clarity',
+  ];
 
   // ── Clock and lifecycle (§7) ──────────────────────────────────────────────
 
@@ -915,6 +929,11 @@ class GridEngine {
   // ── State machine (§4) ────────────────────────────────────────────────────
 
   GridMode _mode = GridMode.hold;
+
+  bool get _wasTicking =>
+      _mode == GridMode.gridLock ||
+      _mode == GridMode.gridCoast ||
+      _mode == GridMode.gridCoastStale;
   int _modeSinceUs = -1 << 40;
   double _clarity = 0;
   double _lastConfidence = 0;
@@ -931,6 +950,67 @@ class GridEngine {
 
   /// Silence has to persist this long before HOLD (§4.1).
   static const int _silenceToHoldUs = 1500000;
+
+  // ── HOLD: silence is not a fault (owner decision, 2026-09-13) ─────────────
+  //
+  // §4.1 draws HOLD as the state before the machine spins up. This makes it
+  // also the state it RETURNS to, and fixes what happens there:
+  //
+  //   **When there is no beat, nothing moves. Not at 40 s, not at a minute,
+  //   never. A colour change MEANS a beat.**
+  //
+  // The live reactive path does the opposite — its watchdog throws a colour
+  // every ~7 s so the screen is never static — and that watchdog is NOT
+  // touched here. This lives inside `GridEngine`, which is dark
+  // (`grid_enabled = 0`), so the A/B baseline sessions A and B measure is
+  // unchanged.
+  //
+  // Deliberately asymmetric: slow in, fast out. Entering costs seconds of
+  // evidence that the music really stopped; leaving costs ONE beat, because a
+  // hall that has started again must not wait.
+  //
+  // ACCEPTED RISK, recorded with its date: during an MC talking over a quiet
+  // bed the hall stands on one colour, possibly for minutes. The owner accepts
+  // this on 2026-09-13. Mitigations: the screen stays lit (§18.6 wakelock,
+  // brightness follows loudness by level under §18.1-a and is NOT a swap), and
+  // in group mode the organiser keeps a manual lever (§18.5).
+  /// **0 = off, and off is the shipped default.** See the collision note at
+  /// the entry test: this rule and COAST/COAST_STALE cannot both be true, and
+  /// three acceptance criteria are written on the other one. The mechanism is
+  /// built, tested and dark; choosing between the two rules is the owner's,
+  /// not a side effect of landing the code.
+  static const int kDefaultNoBeatToHoldUs = 0;
+  /// 0 = off. See the note at the HOLD entry test for why.
+  static const double kDefaultHoldClarityFloor = 0.0;
+  int _noBeatToHoldUs = kDefaultNoBeatToHoldUs;
+  double _holdClarityFloor = kDefaultHoldClarityFloor;
+
+  /// True while HOLD was entered FROM a ticking grid, i.e. the music paused
+  /// rather than never started. Only this case gets the one-beat exit; a cold
+  /// start still has to earn its tempo.
+  bool _heldFromGrid = false;
+
+  /// Diagnostics. A stuck engine is not "nothing is moving" — that is the
+  /// designed behaviour now — it is **beats are arriving and the epoch is not
+  /// advancing**. Without the distinction the two are indistinguishable from
+  /// telemetry, and the second one is a bug.
+  int _holdEnters = 0;
+  int _holdUs = 0;
+  int _beatsInHold = 0;
+
+  /// Times HOLD was entered this session.
+  int get holdEnters => _holdEnters;
+
+  /// Microseconds spent in HOLD, completed spells only.
+  int get holdUs => _holdUs;
+
+  /// Beats seen while in HOLD without the engine leaving it. Non-zero for more
+  /// than one input frame means the exit is not firing — a stuck engine.
+  int get beatsInHold => _beatsInHold;
+
+  /// The invariant the owner's decision rests on: in HOLD the colour is a
+  /// constant. Nothing schedules, nothing catches up, nothing expires.
+  bool get isHolding => _mode == GridMode.hold;
   int _silentSinceUs = -1 << 40;
 
   /// §4.2: the first attack out of HOLD swaps the colour but does NOT start the
@@ -1043,6 +1123,8 @@ class GridEngine {
       _silentSinceUs = -1 << 40;
     }
 
+    if (input.beatDetected && _mode == GridMode.hold) _beatsInHold++;
+
     // Inter-onset intervals, for the ATTACK -> LOCK test.
     if (input.beatDetected) {
       if (_lastBeatUs > 0) {
@@ -1074,6 +1156,52 @@ class GridEngine {
     if (_silentSinceUs > 0 &&
         input.nowUs - _silentSinceUs >= _silenceToHoldUs &&
         _mode != GridMode.hold) {
+      _heldFromGrid = _wasTicking;
+      _enter(GridMode.hold, input.nowUs);
+      return;
+    }
+
+    // No beat for long enough, OR clarity gone, and the grid stops — it does
+    // not coast, and it does not throw a colour to prove it is alive. A colour
+    // change means a beat (owner decision, 2026-09-13).
+    //
+    // Not the same test as silence: an MC over a quiet bed is loud and has no
+    // beat, and that is the case this exists for. Clarity is the second door,
+    // for material that is loud and rhythmically shapeless.
+    // COLLISION, AND WHY THIS DOOR SHIPS CLOSED.
+    //
+    // The owner's decision of 2026-09-13 is "when there is no beat, nothing
+    // moves — not at 40 s, not at a minute, never". Three acceptance criteria
+    // in `grid_engine_test.dart` say the opposite in as many words:
+    //
+    //   11. clarity 0 for 60 s: keeps ticking, CV < 3 %, NEVER HOLD
+    //   12. rubato: ATTACK, one swap per attack, nothing in the 2100 ms gap
+    //   --. COAST becomes STALE after 30 s and NEVER falls back to HOLD
+    //
+    // COAST and COAST_STALE exist precisely so a grid whose evidence has
+    // thinned keeps its period from memory rather than stopping. Both rules
+    // are coherent; they are not compatible. So the mechanism is built and
+    // tested, and `grid_hold_nobeat_ms` ships at 0. Turning it on is a
+    // decision to retire those three criteria, and should be taken as one
+    // rather than arrive as a side effect.
+    //
+    // CLARITY IS NOT A DOOR INTO HOLD, and that conflict is the same one.
+    //
+    // The owner's note offered "no beat for 3-4 s (or clarity below a
+    // threshold)". Acceptance test 11 says the opposite in as many words:
+    // "clarity 0 for 60 s: keeps ticking, CV < 3 %, never HOLD". That is what
+    // COAST and COAST_STALE exist for — a grid whose evidence has thinned but
+    // whose tempo is still true keeps its period from memory.
+    //
+    // The two cannot both hold, so only the BEAT door is wired. `grid_hold_
+    // clarity` is parsed and clamped but reads as "off" at its default, so the
+    // lever exists without silently overriding an acceptance criterion. Raising
+    // it above 0 is a decision to retire test 11, and should be taken as one.
+    final noBeatFor = input.nowUs - _lastBeatUs;
+    if (_mode != GridMode.hold &&
+        ((_noBeatToHoldUs > 0 && noBeatFor >= _noBeatToHoldUs) ||
+            (_holdClarityFloor > 0 && _clarity <= _holdClarityFloor))) {
+      _heldFromGrid = _wasTicking;
       _enter(GridMode.hold, input.nowUs);
       return;
     }
@@ -1089,15 +1217,46 @@ class GridEngine {
 
     switch (_mode) {
       case GridMode.hold:
+        // Fast exit, one beat. The drums came back; the hall must not wait for
+        // 4 s of dwell or for the IOI histogram to re-agree. Only from a grid
+        // we already had — a cold start still earns its tempo the slow way.
+        //
+        // The first colour lands on the NEXT GRID TICK, not on this frame:
+        // `_newEpoch` anchors at `_beatAlignedStart(now + kScheduleAheadUs)`,
+        // so the swap is scheduled onto the beat lattice rather than fired at
+        // the instant the beat was noticed. Nothing is caught up — the colour
+        // is a pure function of time and the missed interval simply did not
+        // happen.
+        if (_heldFromGrid &&
+            input.beatDetected &&
+            !input.isSilent &&
+            input.bpm > 0 &&
+            !_densityHolds(input.nowUs)) {
+          _heldFromGrid = false;
+          _enter(GridMode.gridLock, input.nowUs);
+          _thaw(input);
+          break;
+        }
         // A confident, coherent beat stream leaves HOLD directly for the grid.
         // §4.1's diagram draws HOLD -> ATTACK -> GRID_LOCK, but a phone that
         // joins mid-song with the tempo already locked should not sit through
         // ATTACK's 4 s dwell to reach a grid it already has. ATTACK is for
         // material without a usable tempo, not a mandatory waiting room.
+        //
+        // When the door is armed this path needs beat evidence too, or HOLD
+        // leaks straight back out: the IOI ring still holds the last five
+        // intervals of the drumming that stopped, and the tempo confidence of
+        // a singer over a held chord never collapses. Measured: HOLD entered
+        // at 27.0 s and left again at 27.5 s, on the dwell, with no beat —
+        // 53 times over one sung passage. A colour change means a beat, and
+        // so does a return to the grid.
         if (!input.isSilent &&
             input.bpmConfidence >= 0.55 &&
-            _ioisCoherent()) {
+            _ioisCoherent() &&
+            (_noBeatToHoldUs <= 0 ||
+                input.nowUs - _lastBeatUs < _noBeatToHoldUs)) {
           _enter(GridMode.gridLock, input.nowUs);
+          if (_noBeatToHoldUs > 0) _thaw(input);
           break;
         }
         // §4.2: one attack swaps a colour but does not start the machine.
@@ -1164,15 +1323,57 @@ class GridEngine {
 
   void _enter(GridMode m, int nowUs) {
     if (m == _mode) return;
+    if (_mode == GridMode.hold) {
+      _holdUs += nowUs - _modeSinceUs;
+      _beatsInHold = 0;
+    }
     _mode = m;
     _modeSinceUs = nowUs;
-    if (m == GridMode.hold) _freezeGrid(nowUs);
+    if (m == GridMode.hold) {
+      _holdEnters++;
+      _beatsInHold = 0;
+      _freezeGrid(nowUs);
+    }
   }
 
   /// In HOLD the colour stands (§4.2). The grid is not "paused" — there is no
   /// such state in a model where colour is a pure function of time — so the
   /// epoch is replaced by a one-shot anchored at the last swap, which keeps the
   /// colour that is showing and never ticks again.
+  /// Leaving HOLD for the grid: mint a fresh epoch on the beat lattice.
+  ///
+  /// [_freezeGrid] replaced the epoch with a one-shot whose interval is
+  /// effectively infinite, and nothing downstream re-mints it — measured: the
+  /// drums returned at 54.0 s, the mode went back to `gridLock` on that frame,
+  /// and the screen never changed colour again.
+  ///
+  /// The anchor is `_beatAlignedStart(now + kScheduleAheadUs)`, which is what
+  /// makes the first colour land on the NEXT GRID TICK rather than on the frame
+  /// the beat was noticed. Nothing is caught up: the colour is a pure function
+  /// of time and the intervals the hold sat through simply did not happen.
+  void _thaw(GridInput input) {
+    if (input.bpm <= 0) return;
+    final beatUs = (60000000 / input.bpm).round();
+    final stride = _strideFor(beatUs, Meter.unknown);
+    // Anchored on the beat we are standing on, one interval ahead.
+    //
+    // NOT `_beatAlignedStart`: that helper projects from `_lastBeatUs`, and
+    // across a hold it produced an anchor 12 days out (measured: 1 099 538 127
+    // 776 us), so the grid never ticked again. Here the exit condition is
+    // `beatDetected`, so `nowUs` IS a beat and `nowUs + interval` is on the
+    // lattice by construction — no projection needed, and nothing to be stale.
+    _newEpoch(
+      nowUs: input.nowUs,
+      intervalUs: beatUs * stride,
+      strideBeats: stride,
+      bpm: input.bpm,
+      startUs: input.nowUs + beatUs * stride,
+      movesPhase: true,
+    );
+    _gridBeatUs = beatUs;
+    _phaseErrors.clear();
+  }
+
   void _freezeGrid(int nowUs) {
     if (_epoch.id == 0 && _pending == null) return;
     final showingB = isColorBAt(nowUs);
