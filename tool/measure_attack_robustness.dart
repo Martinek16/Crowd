@@ -114,14 +114,15 @@ void _reportRawVsNormalised(Map<String, (List<double>, String)> cases) {
 /// literally is rise-then-fall, repeated. That is a different problem from the
 /// one the v3.3 wording was changed to solve, and no threshold fixes it.
 void _reportTremoloSweep() {
-  stdout.writeln('### Held tone, by tremolo depth (30 s, 3.5 Hz)\n');
+  stdout.writeln('### Held tone, SuperFlux off vs on (30 s, tremolo 3.5 Hz)\n');
   stdout.writeln('`isolated` is the tone alone in the file. `after music` '
-      'prepends 10 s of 128 BPM clicks and counts only the attacks inside the '
-      'tone, which is the realistic case: `osfRunningMax` is a session-wide '
-      'value set by whatever was loudest recently, and an isolated-tone file '
-      'lets it decay onto the tone\'s own noise floor. Both numbers are real, '
-      'they answer different questions.\n');
-  stdout.writeln('| depth | isolated | after music | raw p95 | note |');
+      'prepends 10 s of 128 BPM clicks and counts only attacks inside the tone, '
+      'which is the realistic case: `osfRunningMax` is session-wide, set by '
+      'whatever was loudest recently, and an isolated file lets it decay onto '
+      'the tone\'s own noise floor. Both numbers are real; they answer '
+      'different questions. Absolute floor 0.25 throughout (spec v3.4).\n');
+  stdout.writeln('| depth | SF off, isolated | SF off, after music '
+      '| SF **on**, isolated | SF **on**, after music |');
   stdout.writeln('|---|---|---|---|---|');
 
   final lead = clickTrack(bpm: 128, seconds: 10);
@@ -129,30 +130,160 @@ void _reportTremoloSweep() {
 
   for (final d in <double>[0.0, 0.02, 0.05, 0.12, 0.25]) {
     final tone = heldTone(seconds: 30, tremoloDepth: d);
-    final pair = osfTracePair(tone);
-    final raw = pair.map((v) => v.raw).toList()..sort();
-    final isolated = detectAttacks(pair.map((v) => v.norm).toList()).length;
-
     final ctx = <double>[...lead, ...tone];
-    final ctxNorm = osfTracePair(ctx).map((v) => v.norm).toList();
-    // Only attacks after the music stops. +2 frames of slack for the boundary.
-    final afterMusic = detectAttacks(ctxNorm)
-        .where((f) => f > leadFrames + 2)
-        .length;
-
-    final note = d == 0.0
-        ? 'pure sustain'
-        : d == 0.12
-            ? 'the corpus value'
-            : d >= 0.25
-                ? 'strong tremulant'
-                : '';
-    stdout.writeln('| ${(d * 100).toStringAsFixed(0)} % | $isolated '
-        '| $afterMusic '
-        '| ${raw[(raw.length * 0.95).floor()].toStringAsExponential(1)} '
-        '| $note |');
+    final cells = <String>[];
+    for (final sf in <bool>[false, true]) {
+      final isolated =
+          detectAttacks(osfTrace(tone, superflux: sf)).length;
+      final after = detectAttacks(osfTrace(ctx, superflux: sf))
+          .where((f) => f > leadFrames + 2)
+          .length;
+      cells.addAll(<String>['$isolated', '$after']);
+    }
+    stdout.writeln('| ${(d * 100).toStringAsFixed(0)} % '
+        '| ${cells[0]} | ${cells[1]} | **${cells[2]}** | **${cells[3]}** |');
   }
   stdout.writeln();
+  _reportSuperfluxCost();
+}
+
+/// SuperFlux is not free. It was retired three times for tempo reasons — the
+/// register records the normalised OSF distribution halving (p95 0.42 -> 0.22)
+/// and `goff_sd` going 100.7 -> 161.6 ms. Anything it fixes on the held tone has
+/// to be weighed against what it costs on material that does have a beat, so
+/// this measures both sides on the same corpus.
+void _reportSuperfluxCost() {
+  stdout.writeln('### What SuperFlux costs on material that HAS a beat\n');
+  stdout.writeln('| source | SF | recall | false/s | median error | norm p95 |');
+  stdout.writeln('|---|---|---|---|---|---|');
+
+  final cases = <String, List<double>>{
+    'click 128, dry': clickTrack(bpm: 128, seconds: 30),
+    'click 128, club': convolve(
+        clickTrack(bpm: 128, seconds: 30), roomImpulseResponse(RoomPreset.club)),
+    'click 128, club + 6 dB': addNoiseAtSnr(
+        convolve(clickTrack(bpm: 128, seconds: 30),
+            roomImpulseResponse(RoomPreset.club)),
+        6.0,
+        seed: 5150),
+    'click 174, dry': clickTrack(bpm: 174, seconds: 30),
+  };
+
+  for (final e in cases.entries) {
+    final bpm = e.key.contains('174') ? 174.0 : 128.0;
+    final truth = <int>[];
+    for (var beat = 0;; beat++) {
+      final smp = (beat * 60.0 / bpm * kSampleRate).round();
+      if (smp >= 30 * kSampleRate) break;
+      truth.add((smp / kHop).round());
+    }
+    for (final sf in <bool>[false, true]) {
+      final pair = osfTracePair(e.value, superflux: sf);
+      final norm = pair.map((v) => v.norm).toList();
+      final sorted = List<double>.from(norm)..sort();
+      final m = _match(truth, detectAttacks(norm), tolFrames: 2);
+      stdout.writeln('| ${e.key} | ${sf ? 'on' : 'off'} '
+          '| ${(100 * m.recall).toStringAsFixed(0)} % '
+          '| ${(m.falsePositives / 30).toStringAsFixed(2)} '
+          '| ${m.medianErrorFrames == null ? '\u2014' : '${(m.medianErrorFrames! * kFrameMs).toStringAsFixed(0)} ms'} '
+          '| ${sorted[(sorted.length * 0.95).floor()].toStringAsFixed(2)} |');
+    }
+  }
+  stdout.writeln();
+  _reportDensityGuard();
+}
+
+/// The v3.4 density guard: attacks denser than 6/s sustained for >= 1 s means
+/// the stream is not sparse, so it is not ATTACK material and the state machine
+/// holds. Measured here as "would the guard fire, and for what fraction of the
+/// signal", because a guard that fires on real rubato would be worse than the
+/// problem it solves.
+void _reportDensityGuard() {
+  stdout.writeln('### Density guard (> 6 attacks/s sustained >= 1 s)\n');
+  stdout.writeln('| source | SF | attacks/s | guard fires | % of time held |');
+  stdout.writeln('|---|---|---|---|---|');
+
+  final cases = <String, List<double>>{
+    'held tone 30 s': heldTone(seconds: 30),
+    'rubato': rubato(),
+    'crowd noise 30 s': crowdNoise(seconds: 30),
+    'click 128, dry': clickTrack(bpm: 128, seconds: 30),
+    'click 174, dry': clickTrack(bpm: 174, seconds: 30),
+  };
+
+  for (final e in cases.entries) {
+    for (final sf in <bool>[false, true]) {
+      final frames = osfTrace(e.value, superflux: sf);
+      final hits = detectAttacks(frames);
+      final seconds = frames.length * kFrameMs / 1000.0;
+      final held = _densityHeldFraction(hits, frames.length);
+      stdout.writeln('| ${e.key} | ${sf ? 'on' : 'off'} '
+          '| ${(hits.length / seconds).toStringAsFixed(1)} '
+          '| ${held > 0 ? '**yes**' : 'no'} '
+          '| ${(100 * held).toStringAsFixed(0)} % |');
+    }
+  }
+  stdout.writeln();
+  _reportDensityThresholdSweep();
+}
+
+/// The guard's threshold is a free parameter and 6/s was a guess. The held tone
+/// measures at ~6/s, i.e. exactly ON the threshold, so the guard fires only
+/// intermittently in the one case it exists for. Rubato sits at 0.8/s. The gap
+/// between them is where the threshold belongs.
+void _reportDensityThresholdSweep() {
+  stdout.writeln('### Density threshold sweep — % of time the guard holds');
+  stdout.writeln();
+
+  final cases = <String, List<double>>{
+    'held tone': heldTone(seconds: 30),
+    'crowd noise': crowdNoise(seconds: 30),
+    'rubato': rubato(),
+    'click 128': clickTrack(bpm: 128, seconds: 30),
+    'click 174': clickTrack(bpm: 174, seconds: 30),
+  };
+  const thresholds = <int>[2, 3, 4, 5, 6];
+
+  stdout.write('| source | attacks/s |');
+  for (final t in thresholds) {
+    stdout.write(' > $t/s |');
+  }
+  stdout.writeln();
+  stdout.write('|---|---|');
+  for (final _ in thresholds) {
+    stdout.write('---|');
+  }
+  stdout.writeln();
+
+  for (final e in cases.entries) {
+    final frames = osfTrace(e.value);
+    final hits = detectAttacks(frames);
+    final seconds = frames.length * kFrameMs / 1000.0;
+    stdout.write('| ${e.key} | ${(hits.length / seconds).toStringAsFixed(1)} |');
+    for (final t in thresholds) {
+      final f = _densityHeldFraction(hits, frames.length, maxPerSecond: t);
+      stdout.write(' ${(100 * f).toStringAsFixed(0)} % |');
+    }
+    stdout.writeln();
+  }
+  stdout.writeln();
+}
+
+/// Fraction of frames where a 1 s trailing window already holds more than 6
+/// attacks — i.e. where the guard would have the state machine in HOLD.
+double _densityHeldFraction(List<int> attackFrames, int totalFrames,
+    {int maxPerSecond = 6}) {
+  if (totalFrames == 0) return 0.0;
+  final windowFrames = (1000.0 / kFrameMs).round();
+  final set = attackFrames.toSet();
+  var held = 0;
+  var count = 0;
+  for (var f = 0; f < totalFrames; f++) {
+    if (set.contains(f)) count++;
+    if (f >= windowFrames && set.contains(f - windowFrames)) count--;
+    if (count > maxPerSecond) held++;
+  }
+  return held / totalFrames;
 }
 
 // ── (b) Reflections and the 70 ms dedup ─────────────────────────────────────
@@ -333,13 +464,13 @@ void _reportSnrCurve() {
 /// rises inside a single 10.67 ms frame. What separates them is whether a FALL
 /// follows.
 ///
-/// [absFloor] is NOT in the spec. It is added here because the first run of this
+/// [absFloor] is the first clause as of spec v3.4, and it is first because it is
+/// the cheapest and removes the most. It was added after the first run of this
 /// tool showed the rule firing on numerical dust in silence and on the reverb
-/// tail of a single hit — both because every clause is RELATIVE. With
-/// `median(prev) ~ 0`, `v > 1.6 * median` is satisfied by anything at all.
-/// Passing 0 measures the rule exactly as written; passing a value measures what
-/// it would take to fix it.
-List<int> detectAttacks(List<double> flux, {double absFloor = 0.0}) {
+/// tail of a single hit — both because every other clause is RELATIVE, and with
+/// `median(prev) ~ 0` the test `v > 1.6 * median` admits anything at all. Pass 0
+/// to measure the pre-v3.4 wording.
+List<int> detectAttacks(List<double> flux, {double absFloor = 0.25}) {
   final out = <int>[];
   for (var t = 5; t < flux.length - 3; t++) {
     final v = flux[t];
@@ -380,7 +511,10 @@ List<int> detectAttacks(List<double> flux, {double absFloor = 0.0}) {
 /// max decays down to meet it and numerical dust comes back out at full scale.
 /// An absolute floor applied to the normalised value cannot see that; one
 /// applied to the raw value can.
-List<({double raw, double norm})> osfTracePair(List<double> signal) {
+List<({double raw, double norm})> osfTracePair(
+  List<double> signal, {
+  bool superflux = false,
+}) {
   final halfN = kFftSize ~/ 2;
   final window = <double>[
     for (var i = 0; i < kFftSize; i++)
@@ -430,7 +564,20 @@ List<({double raw, double norm})> osfTracePair(List<double> signal) {
               : f < 4000
                   ? 1.0
                   : 1.0 / sqrt(f / 4000.0);
-      final delta = cur[i] - prev[i];
+      // SuperFlux (Bock & Widmer, DAFx 2013): difference against the
+      // MAX-FILTERED previous frame over +/-2 bins, so energy that merely
+      // shifted bins — vibrato, a pitch slide, or the leakage ripple a steady
+      // tone produces when the frame boundary walks through its period — does
+      // not read as new onset energy. Only genuinely new energy survives.
+      var prevRef = prev[i];
+      if (superflux) {
+        final lo = max(1, i - 2);
+        final hi = min(halfN - 1, i + 2);
+        for (var k = lo; k <= hi; k++) {
+          if (prev[k] > prevRef) prevRef = prev[k];
+        }
+      }
+      final delta = cur[i] - prevRef;
       if (delta > 0) osf += delta * melWeight;
     }
     osf /= halfN;
@@ -445,66 +592,5 @@ List<({double raw, double norm})> osfTracePair(List<double> signal) {
 /// Normalised onset-strength per frame. Whitening on, SuperFlux off — the live
 /// config (`native_whitening_enabled` = 1, `native_superflux_enabled` = 0,
 /// killed three times).
-List<double> osfTrace(List<double> signal) {
-  final halfN = kFftSize ~/ 2;
-  final window = <double>[
-    for (var i = 0; i < kFftSize; i++)
-      0.5 * (1 - cos(2 * pi * i / (kFftSize - 1))),
-  ];
-  final binHz = kSampleRate / kFftSize;
-
-  final whiteningPeaks = List<double>.filled(halfN, 1e-4);
-  var prev = List<double>.filled(halfN, 0.0);
-  var initialised = false;
-  var runningMax = 0.01;
-
-  final out = <double>[];
-  final re = List<double>.filled(kFftSize, 0.0);
-  final im = List<double>.filled(kFftSize, 0.0);
-
-  for (var start = 0; start + kFftSize <= signal.length; start += kHop) {
-    for (var i = 0; i < kFftSize; i++) {
-      re[i] = signal[start + i] * window[i];
-      im[i] = 0.0;
-    }
-    fft(re, im);
-
-    final cur = List<double>.filled(halfN, 0.0);
-    for (var i = 0; i < halfN; i++) {
-      final mag = sqrt(re[i] * re[i] + im[i] * im[i]);
-      // Per-bin whitening: divide by the bin's own slowly-decaying peak.
-      final peak = max(mag, whiteningPeaks[i] * 0.997).clamp(1e-4, double.infinity);
-      whiteningPeaks[i] = peak;
-      cur[i] = mag / peak;
-    }
-
-    if (!initialised) {
-      initialised = true;
-      prev = cur;
-      out.add(0.0);
-      continue;
-    }
-
-    var osf = 0.0;
-    for (var i = 1; i < halfN; i++) {
-      final f = i * binHz;
-      final melWeight = f < 200
-          ? 4.0
-          : f < 1000
-              ? 2.0
-              : f < 4000
-                  ? 1.0
-                  : 1.0 / sqrt(f / 4000.0);
-      final delta = cur[i] - prev[i];
-      if (delta > 0) osf += delta * melWeight;
-    }
-    osf /= halfN;
-    prev = cur;
-
-    // No silence freeze here: these signals never go silent mid-file, and
-    // adding the gate would import a second behaviour to keep in sync.
-    runningMax = max(runningMax * 0.998, max(osf, 0.001));
-    out.add((osf / runningMax).clamp(0.0, 1.0));
-  }
-  return out;
-}
+List<double> osfTrace(List<double> signal, {bool superflux = false}) =>
+    osfTracePair(signal, superflux: superflux).map((e) => e.norm).toList();
