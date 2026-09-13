@@ -105,6 +105,7 @@ class GridEpoch {
     required this.strideBeats,
     required this.bpm,
     required this.mode,
+    this.carriedLastSwapUs = -1 << 40,
   });
 
   /// Monotonically increasing. Higher always wins.
@@ -135,6 +136,24 @@ class GridEpoch {
   /// The first tick strictly after [tUs].
   int nextSwapUs(int tUs) =>
       anchorUs + (floorDiv(tUs - anchorUs, intervalUs) + 1) * intervalUs;
+
+  /// When the colour last changed, as of [tUs]. **Derived, never tracked.**
+  ///
+  /// A tracked copy is updated when someone samples it — every 10 ms in the
+  /// audio loop — while the real swap happens at the exact time the epoch
+  /// arithmetic says. The two disagree by up to one sampling period, which is
+  /// enough to let a new epoch land inside the 334 ms floor. That failure is
+  /// rare, non-deterministic and only shows up in the field. See §15.17.
+  ///
+  /// Before the anchor there is no tick of this epoch to point at, so the value
+  /// carried over from the epoch this one replaced is the answer.
+  int lastSwapUsAt(int tUs) => tUs >= anchorUs
+      ? anchorUs + floorDiv(tUs - anchorUs, intervalUs) * intervalUs
+      : carriedLastSwapUs;
+
+  /// The last swap of the epoch this one replaced, so [lastSwapUsAt] has an
+  /// answer for times before [anchorUs].
+  final int carriedLastSwapUs;
 }
 
 /// One source of time for every effect.
@@ -155,41 +174,59 @@ class GridEngine {
   static const List<int> _strideSetFourFour = <int>[1, 2, 4];
   static const List<int> _strideSetThreeFour = <int>[1, 3];
 
-  GridEpoch _epoch = const GridEpoch(
+  /// The epoch before there is a grid. Its interval is effectively infinite on
+  /// purpose: a placeholder that ticks would run a phantom 1 Hz metronome from
+  /// power-on, and every time before the first real anchor would read a colour
+  /// off it. Before there is music there is one colour, and it does not change.
+  static const GridEpoch _noGrid = GridEpoch(
     id: 0,
     anchorUs: 0,
-    intervalUs: 1000000,
+    intervalUs: 1 << 40,
     parity: 0,
     strideBeats: 1,
     bpm: 0,
     mode: GridMode.hold,
   );
 
-  /// Time of the last tick this engine actually produced, for the absolute
-  /// floor. Not the same as the last epoch's anchor: an epoch can be minted
-  /// long after the tick that preceded it.
-  int _lastSwapUs = -1 << 40;
+  GridEpoch _epoch = _noGrid;
+
+  /// An epoch whose anchor is still in the future. It does NOT display yet.
+  ///
+  /// §8.2: "an epoch with anchorUs in the future takes effect AT anchorUs, not
+  /// immediately". Installing it straight away looks harmless and is not: the
+  /// new epoch's arithmetic extends backwards with the NEW interval, so the
+  /// colour it reports for *now* generally differs from what is on screen. The
+  /// screen then flips when the epoch is installed and flips back at the
+  /// anchor — two swaps, zero apart, from a change that was supposed to be
+  /// invisible. That is what the §14 property test caught.
+  GridEpoch? _pending;
+
+  /// Whichever epoch actually governs [tUs].
+  GridEpoch _epochAt(int tUs) {
+    final p = _pending;
+    return (p != null && tUs >= p.anchorUs) ? p : _epoch;
+  }
 
   /// Which swap index is in force at [tUs]. Pure function of time.
   ///
   /// The index is numbered WITHIN an epoch, so minting a new epoch renumbers
   /// it: "the index changed" is not the same as "the colour changed". Anything
   /// asserting about what the viewer sees must use [isColorBAt] (§14).
-  int swapIndexAt(int tUs) => _epoch.swapIndexAt(tUs);
+  int swapIndexAt(int tUs) => _epochAt(tUs).swapIndexAt(tUs);
 
   /// `false` = colour A, `true` = colour B. The viewer-facing read, and the one
   /// that survives an epoch change: parity is chosen so a new epoch never
   /// changes the colour before its first tick.
-  bool isColorBAt(int tUs) => _epoch.isColorBAt(tUs);
+  bool isColorBAt(int tUs) => _epochAt(tUs).isColorBAt(tUs);
 
   /// Phase inside the current interval, 0..1. For the Pulse and Flow effects.
   double phaseAt(int tUs) => throw UnimplementedError();
 
   GridMode get mode => throw UnimplementedError();
-  double get bpm => _epoch.bpm;
-  int get strideBeats => _epoch.strideBeats;
-  int get intervalUs => _epoch.intervalUs;
-  int get anchorUs => _epoch.anchorUs;
+  double get bpm => epoch.bpm;
+  int get strideBeats => epoch.strideBeats;
+  int get intervalUs => epoch.intervalUs;
+  int get anchorUs => epoch.anchorUs;
   double get confidence => throw UnimplementedError();
 
   /// Computed by the grid, never supplied to it (§3.1.2): its phaseAgreement
@@ -197,8 +234,10 @@ class GridEngine {
   /// can know.
   double get clarity => throw UnimplementedError();
 
-  /// The current epoch. Also what goes on the wire.
-  GridEpoch get epoch => _epoch;
+  /// The latest decision about the grid — the pending epoch if one is waiting,
+  /// otherwise the one on screen. This is what goes on the wire: the receiver
+  /// applies the same "not before anchorUs" rule.
+  GridEpoch get epoch => _pending ?? _epoch;
 
   /// Measured audio-to-photon lead, used to schedule a tick early (§10.1).
   int get leadUs => throw UnimplementedError();
@@ -218,7 +257,12 @@ class GridEngine {
   /// correction (§6.2), the state machine (§4) and rupture detection (§6.3) are
   /// not here yet and their tests are still red.
   void ingest(GridInput input) {
-    _trackLastSwap(input.nowUs);
+    // Promote a pending epoch the moment its anchor passes.
+    final p = _pending;
+    if (p != null && input.nowUs >= p.anchorUs) {
+      _epoch = p;
+      _pending = null;
+    }
     if (input.bpm <= 0 || !input.bpm.isFinite) return;
     if (input.bpm < 40 || input.bpm > 220) return; // §5.3
 
@@ -229,23 +273,30 @@ class GridEngine {
     // The grid already runs at the wanted interval. The tolerance is what keeps
     // a 1 BPM wobble from minting an epoch per frame; the real slew rule (§6.1)
     // replaces it.
-    if (_epoch.id != 0 &&
-        (wantIntervalUs - _epoch.intervalUs).abs() <=
-            _epoch.intervalUs * 0.02) {
+    // Compare against the latest DECISION, not the epoch on screen. A pending
+    // epoch already carries the wanted interval, and comparing against the
+    // displayed one re-mints it on every frame — each time 150 ms further out,
+    // so it never arrives and the grid never ticks at all.
+    final latest = epoch;
+    if (latest.id != 0 &&
+        (wantIntervalUs - latest.intervalUs).abs() <=
+            latest.intervalUs * 0.02) {
       // A half/double-time reading is a STRIDE question, not a tempo question
       // (§6.1): 87 -> 174 BPM leaves the interval where it is and changes how
       // many beats it spans. The grid must not move, but it must stop claiming
       // the old tempo — so the metadata is refreshed in place, keeping the
       // anchor AND the parity, which is what "the grid does not move" means.
-      if (stride != _epoch.strideBeats || (input.bpm - _epoch.bpm).abs() > 0.5) {
+      if (stride != latest.strideBeats ||
+          (input.bpm - latest.bpm).abs() > 0.5) {
         _epoch = GridEpoch(
-          id: _epoch.id + 1,
+          id: epoch.id + 1,
           anchorUs: _epoch.anchorUs,
           intervalUs: _epoch.intervalUs,
           parity: _epoch.parity,
           strideBeats: stride,
           bpm: input.bpm,
           mode: _epoch.mode,
+          carriedLastSwapUs: _epoch.carriedLastSwapUs,
         );
       }
       _trackPhase(input, beatUs);
@@ -346,20 +397,22 @@ class GridEngine {
     // next tick towards the swap that just happened, and 4 % of a 667 ms
     // interval is 27 ms — enough to breach 334 ms if the previous swap was
     // close. Clamp the shift rather than skip the correction.
+    final lastSwapUs = _epoch.lastSwapUsAt(input.nowUs);
     final tickAfterShift = nextTick + shiftUs;
-    if (tickAfterShift - _lastSwapUs < kAbsMinIntervalUs) {
-      shiftUs = _lastSwapUs + kAbsMinIntervalUs - nextTick;
+    if (tickAfterShift - lastSwapUs < kAbsMinIntervalUs) {
+      shiftUs = lastSwapUs + kAbsMinIntervalUs - nextTick;
       if (shiftUs >= 0) return;
     }
 
     _epoch = GridEpoch(
-      id: _epoch.id + 1,
+      id: epoch.id + 1,
       anchorUs: _epoch.anchorUs + shiftUs,
       intervalUs: _epoch.intervalUs,
       parity: _epoch.parity,
       strideBeats: _epoch.strideBeats,
       bpm: _epoch.bpm,
       mode: _epoch.mode,
+      carriedLastSwapUs: lastSwapUs,
     );
     _phaseErrors.clear();
   }
@@ -405,67 +458,82 @@ class GridEngine {
     required double bpm,
     int? startUs,
   }) {
+    // A pending epoch has never displayed, so replacing it costs nothing and
+    // keeps every constraint below measured against what is actually on screen.
+    _pending = null;
     final safeInterval =
         intervalUs < kAbsMinIntervalUs ? kAbsMinIntervalUs : intervalUs;
 
+    // Every constraint at once, as a max. Applying them as a sequence of `if`s
+    // lets a later one undo an earlier one depending on which happens to bind;
+    // a max cannot.
+    //
+    //   desired        what the caller asked for
+    //   scheduleAhead  no epoch starts sooner than 150 ms out (§3.1)
+    //   pendingTick    the outgoing epoch has a tick booked. Starting before it
+    //                  silently deletes that tick — a dropped swap (§14 test 4)
+    //   floor          334 ms after the last swap, derived not tracked (§15.17)
+    final tLastSwap =
+        _epoch.id == 0 ? (-1 << 40) : _epoch.lastSwapUsAt(nowUs);
+    final tPendingTick =
+        _epoch.id == 0 ? (-1 << 40) : _epoch.nextSwapUs(nowUs);
+
     var start = startUs ?? (nowUs + kScheduleAheadUs);
-    if (start < nowUs + kScheduleAheadUs) start = nowUs + kScheduleAheadUs;
-    if (start - _lastSwapUs < kAbsMinIntervalUs) {
-      start = _lastSwapUs + kAbsMinIntervalUs;
+    for (final bound in <int>[
+      nowUs + kScheduleAheadUs,
+      tPendingTick,
+      tLastSwap + kAbsMinIntervalUs,
+    ]) {
+      if (bound > start) start = bound;
     }
-    // The outgoing epoch has a tick already scheduled. A new epoch that starts
-    // before it silently deletes that tick, which is the "takes effect only at
-    // the next tick" rule in §14 test 4 — and the shape a dropped swap takes.
+
+    // Snap the start UP to a tick of the outgoing epoch.
+    //
+    // The max above is not sufficient on its own: the old epoch keeps ticking
+    // between `now` and `start`, so a start that lands, say, 40 ms after an old
+    // tick produces two visible swaps 40 ms apart — the old tick, then the new
+    // anchor. Measuring the floor from `now` cannot see that, because the tick
+    // that breaches it has not happened yet.
+    //
+    // Landing exactly ON an old tick makes the handover free: every old tick up
+    // to that point fires normally, the new epoch takes over at one of them,
+    // and no interval is shortened.
     if (_epoch.id != 0) {
-      final pending = _epoch.nextSwapUs(nowUs);
-      if (start < pending) start = pending;
+      start = _epoch.nextSwapUs(start - 1);
     }
 
-    final showingB = _epoch.id == 0 ? false : _epoch.isColorBAt(nowUs);
-    // parity is the colour AT the anchor, and the anchor is a tick, so it must
-    // be the opposite of what is showing.
+    // Colour just BEFORE the handover, not at `now`: the old epoch may tick
+    // several times in between, and parity has to flip against whatever is
+    // actually showing when the new epoch takes over.
+    final showingB = _epoch.id == 0 ? false : _epoch.isColorBAt(start - 1);
     final parity = showingB ? 0 : 1;
+    final carried =
+        _epoch.id == 0 ? (-1 << 40) : _epoch.lastSwapUsAt(start - 1);
 
-    _epoch = GridEpoch(
-      id: _epoch.id + 1,
+    _pending = GridEpoch(
+      id: epoch.id + 1,
       anchorUs: start,
       intervalUs: safeInterval,
       parity: parity,
       strideBeats: strideBeats,
       bpm: bpm,
       mode: _epoch.mode,
+      carriedLastSwapUs: carried,
     );
   }
 
   /// Remembers when the shown colour last changed, so [_newEpoch] can keep the
   /// absolute floor across an epoch boundary — the one place where a naive
   /// implementation produces two swaps in quick succession.
-  /// Colour, not index: the index is renumbered by every new epoch, so tracking
-  /// it would record a swap the viewer never saw and then refuse a real one
-  /// 334 ms later.
-  bool _lastColorB = false;
-  bool _seeded = false;
-
-  void _trackLastSwap(int nowUs) {
-    final b = _epoch.isColorBAt(nowUs);
-    if (!_seeded) {
-      _lastColorB = b;
-      _seeded = true;
-      return;
-    }
-    if (b != _lastColorB) {
-      _lastSwapUs = nowUs;
-      _lastColorB = b;
-    }
-  }
-
   /// Adopt an epoch received from the host. Accepted only when
   /// `e.id > epoch.id` (§3.2) — which is what makes out-of-order and duplicate
   /// packets a non-problem without any extra logic.
   void applyEpoch(GridEpoch e) {
-    if (e.id <= _epoch.id) return;
-    _epoch = e;
-    _seeded = false;
+    if (e.id <= epoch.id) return;
+    // Same rule as a locally minted epoch: it governs from its anchor, never
+    // before. _epochAt does the rest.
+    _pending = e;
+    if (_epoch.id == 0) _epoch = e;
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -474,18 +542,8 @@ class GridEngine {
   }
 
   void reset() {
-    _epoch = const GridEpoch(
-      id: 0,
-      anchorUs: 0,
-      intervalUs: 1000000,
-      parity: 0,
-      strideBeats: 1,
-      bpm: 0,
-      mode: GridMode.hold,
-    );
-    _lastSwapUs = -1 << 40;
-    _lastColorB = false;
-    _seeded = false;
+    _epoch = _noGrid;
+    _pending = null;
     _phaseErrors.clear();
     _lastReanchorUs = -1 << 40;
     _confidentSinceUs = -1 << 40;

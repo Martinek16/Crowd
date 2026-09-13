@@ -163,8 +163,15 @@ void main() {
               continue;
             }
             if (b != lastColorB) {
-              if (t - lastSwapUs < GridEngine.kAbsMinIntervalUs) violations++;
-              lastSwapUs = t;
+              // The EXACT tick time, not the 10 ms sample time. Sampling at the
+              // ingest rate quantises a legal 334 ms gap down to 330 ms and
+              // reports a violation that never happened — the measurement
+              // breaking the thing it measures.
+              final swapUs = g.epoch.lastSwapUsAt(t);
+              if (swapUs - lastSwapUs < GridEngine.kAbsMinIntervalUs) {
+                violations++;
+              }
+              lastSwapUs = swapUs;
               lastColorB = b;
             }
           }
