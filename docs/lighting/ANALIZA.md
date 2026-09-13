@@ -7,11 +7,15 @@ Zadnja terenska seja v telemetriji: **1.5.1** (2026-09-12) · Read-only analiza,
 
 ## 0. Povzetek
 
-Referenčna specifikacija `docs/lighting/svetlobna-pravila.md` **ne obstaja** — ne v delovnem
-drevesu, ne v git zgodovini (`git log --all --diff-filter=A`), ne v `.claude/worktrees/*`,
-ne v `git stash`. Zato je **Korak 3 (30 vprašanj iz §14) neizvedljiv** in poglavje 3 je prazno
-z razlago. Varnostne zahteve §11 so bile navedene v sami nalogi, zato je poglavje 4 popolno.
-Poglavje 5 ima stolpec "vrednost v spec" povsod označen kot nedosegljiv.
+**Posodobljeno 2026-09-13 (faza 1).** Referenčni specifikaciji sta prispeli kot
+[svetlobna-pravila.md](svetlobna-pravila.md) in
+[osnovni-efekt.md](osnovni-efekt.md). Poglavje 3 je zato
+izpolnjeno (26 od 30 vprašanj; 5, 6, 7 in 9 preskočena po naročilu — pokrito v §5, sloj
+se nadomešča), poglavje 5 pa ima izpolnjen stolpec "spec". Pripis: naloga je navajala
+v3.1, na disku je **v3.0** — glej zadnjo točko §3.
+
+Diagnostika faze 0 je ločena v [FAZA0.md](FAZA0.md); izhodiščne poizvedbe za primerjavo
+po fazi 4 so v [QUERIES.md](QUERIES.md).
 
 Stanje kode: pipeline od mikrofona do piksla je dovršen in obsežno merjen, a **nima ločenega
 slojnega modela in nima končnega varnostnega omejevalnika**. Omejitve hitrosti so raztresene
@@ -267,19 +271,104 @@ ozkem smislu A-GAP-1 ni "isti izraz". Ampak:
 
 ---
 
-## 3. Kontrolni seznam (30 vprašanj iz §14)
+## 3. Kontrolni seznam (26 od 30 vprašanj iz §14)
 
-**NI IZVEDLJIVO.** Datoteka `docs/lighting/svetlobna-pravila.md` ne obstaja.
+Vir vprašanj: [svetlobna-pravila.md:573-612](svetlobna-pravila.md).
+Dopolnjeno 2026-09-13, ko je dokument prispel.
 
-Kje sem iskal:
-* `ls docs/` — obstajajo samo `CHANGELOG.md`, `DSP_CONFIG.md`, `DSP_MODULES.md`, `ab_flags.md`, `specs/`, `superpowers/`, `Diploma_Miha_Martinek_osnutek.docx`
-* `find . -iname "*svetlobna*" -o -iname "*lighting*"` — 0 zadetkov
-* `git log --all --diff-filter=A --name-only | grep -iE "lighting|svetlob|pravila"` — 0 zadetkov
-* `git stash list` — prazno
-* `find . -name "*.md"` po celotnem drevesu vključno z `.claude/worktrees/` — datoteke ni
+**Preskočena po naročilu:** vprašanja **5, 6, 7 in 9** (pragovi razmikov v odločitveni
+verigi) — pokrito v §5, sloj se nadomešča z `GridEngine`.
 
-Vprašanj si ne izmišljujem in nanje ne odgovarjam po spominu. Ko dokument dodaš,
-je to poglavje edino, ki ga je treba dopolniti — poglavja 1, 2, 4–9 stojijo samostojno.
+### Arhitektura
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 1 | Ločitev L0/L1/L2/L3? | **NE.** En sloj (polnilo) z dvema modulatorjema. Podrobno v §2. | [visualizer_effects.dart:2077-2086](../../lib/features/visualizer/visualizer_effects.dart#L2077-L2086) — en `Color`, en `drawRect` |
+| 2 | Kje `hue += x` (mavrica)? | **NIKJER.** Odtenka koda sploh ne računa — barva je binarna izbira iz palete. `ColorSafety` hue namenoma pusti pri miru. | `grep -rn "hue +="` v `lib/features/visualizer/` in `lib/styles/` → 0 zadetkov; [visualizer_effects.dart:2077](../../lib/features/visualizer/visualizer_effects.dart#L2077); [color_safety.dart:74-76](../../lib/common/color_safety.dart#L74-L76) |
+| 3 | Lokalno ali multicast z `startAt`? | **Oboje obstaja: za solo lokalno, za skupino razporejeno.** Skupna mreža potuje v repu `syncTick` paketa in klient barvo izračuna kot čisto funkcijo indeksa. Za solo napravo ni nobenega razporejanja. | opis paketa [visualizer_screen.dart:446-471](../../lib/features/visualizer/visualizer_screen.dart#L446-L471); klient [:2788-2800](../../lib/features/visualizer/visualizer_screen.dart#L2788-L2800); `_gridSyncEnabled = true` [:325](../../lib/features/visualizer/visualizer_screen.dart#L325), `grid_sync_enabled` je `NULL` na 1.5.0–1.5.2 ⇒ velja Dart privzetek **vklopljeno** |
+| 4 | Se L2 (pulz) pošilja po omrežju? | **Pulz ne, svetlost zaslona da.** Bajt [76] nosi gostov `_smoothBrightness` — sistemska svetlost panela, ne pulz na dobo. Klient pulz izpelje sam iz `isBeat`/`energyLevel`/`beatPhase` v istem paketu. | [visualizer_screen.dart:464](../../lib/features/visualizer/visualizer_screen.dart#L464), [:240](../../lib/features/visualizer/visualizer_screen.dart#L240), [:1369](../../lib/features/visualizer/visualizer_screen.dart#L1369) |
+
+### Časovna pravila
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 5–7, 9 | pragovi razmikov, `ColorChangeGate`, histereza | **preskočeno** | pokrito v §5, sloj se nadomešča |
+| 8 | Anticipacija (`preTrigger`) ali izvedba ob detekciji? | **Delno.** Obstaja fire-lead (`_systemLatencyMs 40` + `_psScheduleBiasMs 20` = 60 ms) in pre-beat ogrevanje bliska, a **izvedba je vseeno takojšnja** — lead premakne trenutek odločitve, ne ustvari razporejenega dogodka. Edini pravi `startAt` sistem je `BasicShow`, ki je izklopljen. | [visualizer_effects.dart:1080-1097](../../lib/features/visualizer/visualizer_effects.dart#L1080-L1097); pre-beat [visualizer_screen.dart:2409-2418](../../lib/features/visualizer/visualizer_screen.dart#L2409-L2418) (**izvzet za `basic`**); §6.7; [basic_show.dart:95-107](../../lib/audio/basic_show.dart#L95-L107) |
+
+### Struktura glasbe
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 10 | Detekcija sekcij (build/drop/breakdown)? | **DA, obstaja.** `MusicalSectionDetector` s štirimi stanji `steady` / `buildup` / `drop` / `breakSection`, s histerezo. Ni le "energija". | [musical_section.dart:9-24](../../lib/audio/musical_section.dart#L9-L24), [:29-45](../../lib/audio/musical_section.dart#L29-L45); poraba [audio_analyzer.dart:1101-1105](../../lib/audio/audio_analyzer.dart#L1101-L1105), [visualizer_effects.dart:1916-1917](../../lib/features/visualizer/visualizer_effects.dart#L1916-L1917), [:2307](../../lib/features/visualizer/visualizer_effects.dart#L2307); po omrežju bajt [73] [visualizer_screen.dart:2923](../../lib/features/visualizer/visualizer_screen.dart#L2923) |
+| 11 | Števec fraz (32 dob) in `nextPhraseBoundary()`? | **NE.** Obstajata samo `_barIndex` in `_beatInBar` (takti, ne fraze). `grep` za `nextPhraseBoundary`, `phraseBoundary`, `phraseLen` da 0 zadetkov v celotnem `lib/`. | [beat_clock.dart:591-597](../../lib/audio/beat_clock.dart#L591-L597) |
+| 12 | Je build→drop poseben primer (dark bar / whiteout)? | **NE.** `dropEdge` je samo boolean v `ColorMetronome` in množitelj 1,18 na `PulseEffectV2`. Ni zatemnitve pred dropom, ni whiteouta, ni posebne tranzicije. | [visualizer_effects.dart:1917](../../lib/features/visualizer/visualizer_effects.dart#L1917), [:2307](../../lib/features/visualizer/visualizer_effects.dart#L2307) |
+
+### Tempo
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 13 | `pulseDivision(bpm)` s half-time nad 160–180 BPM? | **Funkcije ni; ekvivalent je razpršen čez tri module.** `strideForBpm()` podvoji stride, ko `beat × n < 520 ms` (≈ nad 115 BPM), `SwapCadence` ima svoje half-time pragove po **gostoti**, ne po BPM, `HalfTempoGuard` pa lovi podvojene mreže nad `htg_min_bpm = 160`. Ni ene tabele in ni enega vira resnice. | [visualizer_effects.dart:404-430](../../lib/features/visualizer/visualizer_effects.dart#L404-L430), `_strideBandMinMs = 560` / `_strideHystMs = 40` [:477](../../lib/features/visualizer/visualizer_effects.dart#L477); [swap_cadence.dart:51-56](../../lib/features/visualizer/swap_cadence.dart#L51-L56), `_bpmCapHalfTime = 240` [:68](../../lib/features/visualizer/swap_cadence.dart#L68); [half_tempo_guard.dart:47](../../lib/audio/half_tempo_guard.dart#L47) |
+| 14 | Sta `attack`/`decay` funkciji BPM ali fiksni? | **Mešano.** `hold` **je** funkcija BPM (`beatMs × 0,62`, clamp [privzetek, 1000]), `decay` pa je **fiksna konstanta** v konstruktorju (`decayK = 5.5` za `SwapEffect`, 4,0 privzeto, 9,0 za afterglow svetilke). | [visual_state_machine.dart:93-101](../../lib/features/visualizer/visual_state_machine.dart#L93-L101); [visualizer_effects.dart:1424-1425](../../lib/features/visualizer/visualizer_effects.dart#L1424-L1425), [:2837](../../lib/features/visualizer/visualizer_effects.dart#L2837) |
+| 15 | Kaj pri `clarity < 0.4` — free-running LFO? | **LFO-ja ni.** Pod `cm_min_conf = 0.5` je `ColorMetronome` **neaktiven**, ostaneta flywheel `BeatClock` in watchdog. Sliko v tem režimu nosi varnostna mreža (`wd`, 4500 ms), ne prostotekoča ura. To je natanko to, kar v3 §4.4 prepoveduje. | [color_metronome.dart:72](../../lib/audio/color_metronome.dart#L72); `se_watchdog_max_hold_ms = 4500` živo; [visualizer_effects.dart:1596-1608](../../lib/features/visualizer/visualizer_effects.dart#L1596-L1608) |
+| 16 | Zaščita pred double/half tempo napako flywheela? | **DA, štirje moduli.** `TempoOctaveArbiter`, `NativeOctaveGuard`, `HalfTempoGuard` (`htg_*`), `TempoFloorGuard`. Oktavna napaka je najbolje pokrito področje v pipelineu. | [tempo_octave_arbiter.dart](../../lib/audio/tempo_octave_arbiter.dart), [native_octave_guard.dart](../../lib/audio/native_octave_guard.dart), [half_tempo_guard.dart](../../lib/audio/half_tempo_guard.dart), [tempo_floor_guard.dart](../../lib/audio/tempo_floor_guard.dart) |
+
+### Barva
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 17 | V katerem prostoru se interpolira? | **RGB tam, kjer se sploh interpolira — osnovni efekt pa ne interpolira, ampak preklopi.** `Color.lerp` dela linearno po sRGB bajtih. HSV se pojavi samo znotraj `ColorSafety`. Po specifikaciji je RGB napaka; v praksi je snap, kar je za v3 pravilno. | snap [visualizer_effects.dart:2077](../../lib/features/visualizer/visualizer_effects.dart#L2077); `Color.lerp` [:2062-2063](../../lib/features/visualizer/visualizer_effects.dart#L2062-L2063) (prelivanje `BasicShow`), [:2083](../../lib/features/visualizer/visualizer_effects.dart#L2083); HSV [color_safety.dart:111](../../lib/common/color_safety.dart#L111), [:140](../../lib/common/color_safety.dart#L140) |
+| 18 | Izbere hue interpolacija krajšo pot? | **Vprašanje ne velja — hue interpolacije ni.** `_compressSaturation` hue ohrani nespremenjen. | [color_safety.dart:74-76](../../lib/common/color_safety.dart#L74-L76), [:140-148](../../lib/common/color_safety.dart#L140-L148) |
+| 19 | Gamma korekcija? | **NE.** Edini `pow()` v render poti je mehčanje vala v `PulseEffectV2`. Barvna matematika je HSV + bajtni lerp, brez linearizacije. | `grep "pow(\|gamma\|linearize"` v `color_safety.dart`, `visualizer_effects.dart`, `visualizer_painter.dart` → samo [visualizer_effects.dart:2406](../../lib/features/visualizer/visualizer_effects.dart#L2406) |
+| 20 | Koliko barv hkrati v najgostejšem primeru? (meja 5) | **Osnovni efekt: 1.** Paleta ponudi 2, Custom do 3. Ostali efekti ostanejo pod mejo. | [visualizer_effects.dart:2085-2086](../../lib/features/visualizer/visualizer_effects.dart#L2085-L2086); [models.dart:132-139](../../lib/common/models.dart#L132-L139) |
+| 21 | `stageColor` iz senzorja svetlobe, ≤ 1 posodobitev / 4 takte? | **Vprašanje ne velja — senzorja svetlobe ni.** Edini senzor v aplikaciji je pospeškomer v `BarsEffect`. Ni ambientne svetlobe, ni `stageColor`. | [visualizer_effects.dart:2505](../../lib/features/visualizer/visualizer_effects.dart#L2505), [:2518](../../lib/features/visualizer/visualizer_effects.dart#L2518); `sensors_plus: ^4.0.2` [pubspec.yaml:44](../../pubspec.yaml#L44) |
+
+### Varnost — najvišja prioriteta
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 22 | Globalni omejevalnik ≤ 3 bliski/s? | **NE. Blokirna napaka.** Sedem neodvisnih pragov po vejah, nobenega drsečega okna. Izmerjeno 4 menjave v 879 ms (1.4.9), 3 v 659 ms (1.5.1). | §4.1, §4.2 |
+| 23 | Preverjen prag nasičene rdeče `R/(R+G+B) ≥ 0.8`? | **NE.** Dobavljene palete so pod pragom (max 0,708), Custom pa dovoli `#FF0000` = 1,000. | §4.3; [models.dart:132-139](../../lib/common/models.dart#L132-L139) |
+| 24 | Teče omejevalnik **zadnji** v verigi? | **NE — omejevalnika ni.** Zadnji korak je `currentEffect?.paint(...)` brez pogoja. `ColorSafety` se kliče pri viru palete, ne na seamu, in `brightenPreservingSaturation` vrednost **dviguje po** clampu. | §4.5; [visualizer_painter.dart:22-27](../../lib/features/visualizer/visualizer_painter.dart#L22-L27) |
+| 25 | Način "reduced flashing" in upoštevanje sistemske nastavitve? | **NE OBSTAJA.** Nikjer se ne bere `MediaQuery.disableAnimations` ali kaka druga sistemska nastavitev dostopnosti. Nova vrzel — **G-16**. | `grep -rni "reduced\|disableAnimation\|accessib"` v `lib/` → nič relevantnega |
+| 26 | Je največja frekvenca strobo trdo omejena? | **DA.** `_minToggleGapMs` clamp **[334, 5000]** ⇒ ≤ 1,5 Hz na cikel; `_toggleEveryNBeats` clamp [1, 8]. Edina varnostna zahteva, ki je res implementirana kot clamp v kodi. | [visualizer_effects.dart:2726-2728](../../lib/features/visualizer/visualizer_effects.dart#L2726-L2728) |
+| 27 | Cooldown med strobo odseki? | **Delno — samo med posameznimi preklopi, ne med odseki.** `_minToggleGapMs` je razmik med preklopoma; edini odsekovni mehanizem je watchdog tišine, ki po 1500 ms ugasne svetilko. | [visualizer_effects.dart:2807](../../lib/features/visualizer/visualizer_effects.dart#L2807), [:2755](../../lib/features/visualizer/visualizer_effects.dart#L2755) |
+
+### Odpornost
+
+| # | Vprašanje | Odgovor | Dokaz |
+|---|---|---|---|
+| 28 | Izguba multicasta za 5 s? | **Predstava se ne prekine.** Mreža coasta do 30 s, barva teče naprej iz deljene ure; vidna je samo UI prekrivka. **Tveganje po 30 s:** `followerMode` ostane `true` in klient lahko obstane na eni barvi. | §6.8; [visualizer_screen.dart:2772-2781](../../lib/features/visualizer/visualizer_screen.dart#L2772-L2781), [:1470-1481](../../lib/features/visualizer/visualizer_screen.dart#L1470-L1481), [:3272](../../lib/features/visualizer/visualizer_screen.dart#L3272) |
+| 29 | Spreminja baterijsko dušenje hue ali samo V? | **Hue ne, V da — ampak spreminja tudi ČASOVNICO.** Multiplikator 1,0 / 1,5 / 2,5 raztegne `_gapFloorLockedMs`, `_gapFloorSearchingMs` in `_strongMinGapMs`. To je izrecno prepovedano v v3 §15.11 ("samo svetlost in fps"). Nova vrzel — **G-17**. | [visualizer_effects.dart:1404-1419](../../lib/features/visualizer/visualizer_effects.dart#L1404-L1419); svetlost [visualizer_screen.dart:1221-1225](../../lib/features/visualizer/visualizer_screen.dart#L1221-L1225) |
+| 30 | Vplivata `speechLikelihood` in `pitchStability` na `clarity`? | **NE — ne obstajata.** `grep` po `lib/`, `android/`, `ios/` da 0 zadetkov v izvorni kodi. `ClarityEstimator.update()` sprejme samo `snr`, `bpmConfidence`, `state`, `dtMs`. Nova vrzel — **G-19**. | [clarity_estimator.dart:32-37](../../lib/audio/clarity_estimator.dart#L32-L37); klic [audio_analyzer.dart:1380-1385](../../lib/audio/audio_analyzer.dart#L1380-L1385) |
+
+### Nove vrzeli iz tega pregleda
+
+| ID | Vprašanje | Stanje | Prioriteta |
+|---|---|---|---|
+| **G-16** | Q25 — način "reduced flashing" (v3 §11.4) | MANJKA | **P1** — dostopnost; ceneje pred izdajo kot po njej |
+| **G-17** | Q29 — baterijsko dušenje spreminja časovnico, ne samo svetlosti (v3 §15.11) | NASPROTUJE | **P1** — po `GridEngine` mora dušenje pustiti `intervalUs` pri miru |
+| **G-18** | Q11 — ni števca fraz / `nextPhraseBoundary()` | MANJKA | **P2** — `GridEngine` ga ne rabi; rabil bi ga šele sloj sekcij |
+| **G-19** | Q30 — `speechLikelihood` / `pitchStability` ne obstajata (§2.2 pravil ju navaja kot izpeljani metriki) | MANJKA | **P3** — `clarity` danes teče iz SNR in confidence, kar zadošča |
+
+### Kje se specifikacija moti glede kode
+
+1. **v3 §10 "Preveri prvo: `_idleRepaintIntervalUs = 250000` … menjave se kvantizirajo na
+   250 ms".** Izmerjeno: ne. Reaktivne menjave se izrišejo v 16,7 ms, mrežne v 33,3 ms.
+   Glej [FAZA0.md](FAZA0.md) §0.1.
+2. **v3 §12 "`se_beat_refractory = 0` je tiho izklopil edino varovalko".** Drži za
+   `_commitUnifiedSwap`, a ni bila edina — tri druge veje imajo trdi 250 ms prag
+   ([:1751](../../lib/features/visualizer/visualizer_effects.dart#L1751),
+   [:1861](../../lib/features/visualizer/visualizer_effects.dart#L1861),
+   [:2007-2013](../../lib/features/visualizer/visualizer_effects.dart#L2007-L2013)).
+3. **v3 §6.3 "`TexturalNovelty` dobi novo vlogo: ne sproža menjav, samo javlja prelom".**
+   Izvedljivo — modul je že pisan kot detektor meje in trenutno odda 0,1 % menjav.
+   Odstranitev poti menjave je poceni.
+4. **v3 §11.3 tabela palet (Barça `V 0,60 / 0,65`).** Preveril: vrednosti se ujemajo z
+   [models.dart:114-122](../../lib/common/models.dart#L114-L122).
+5. **Naloga navaja `docs/lighting/osnovni-efekt.md` kot v3.1.** Datoteka na disku je
+   `docs/lighting/osnovni-efekt.md` in se predstavi kot **"Verzija 3.0"**
+   ([:3](osnovni-efekt.md)); njen časovni žig se od faze 0 ni spremenil.
+   **v3.1 ni na disku** — ta analiza je narejena proti v3.0.
 
 ---
 
@@ -461,140 +550,184 @@ množi obe barvi enako, zato **razmerja** relativnih luminanc ne spremeni.
 
 ## 5. Tabela pragov (magic numbers)
 
-Stolpec "spec" je povsod `n/a` — dokumenta ni (§3).
-Stolpec "živo" = dejanska vrednost v `dsp_version_config` za `app_version = '1.5.2'`,
+Stolpec **"živo"** = dejanska vrednost v `dsp_version_config` za `app_version = '1.5.2'`;
 `NULL` pomeni, da velja Dart privzeta vrednost.
+Stolpec **"spec"** = vrednost iz [osnovni-efekt.md](osnovni-efekt.md)
+(v3.0) oz. [svetlobna-pravila.md](svetlobna-pravila.md), z navedbo poglavja.
+**⚠ = živa vrednost in spec se razhajata za več kot 20 %.**
+"sloj odpade" pomeni, da v ciljni arhitekturi tega parametra ni več — ne razhajanja.
 
 ### 5.1 Hitrost menjav in varnost
 
 | Vrednost | Kje | Kaj predstavlja | Živo 1.5.2 | Spec | Opomba |
 |---|---|---|---|---|---|
-| `334` | [visual_state_machine.dart:46](../../lib/features/visualizer/visual_state_machine.dart#L46) | `kPhotosensitivityFloorMs` = 1000/3 Hz | konst. | n/a | **Definiran, a ga `SwapEffect` ne uporablja** |
-| `250` | [visualizer_effects.dart:1078](../../lib/features/visualizer/visualizer_effects.dart#L1078) | `_absoluteMinSwapGapMs` (`final`, ni remote) | 250 | n/a | Velja na 3 od 7 vej; komentar trdi "EVERY path" |
-| `334.0` | [visualizer_effects.dart:1067](../../lib/features/visualizer/visualizer_effects.dart#L1067) | `_strongMinGapMs` (P0 force-swap) | `se_strong_min_gap` NULL | n/a | clamp [334, 1000] |
-| `0.0` | [visualizer_effects.dart:940](../../lib/features/visualizer/visualizer_effects.dart#L940) | `_beatRefractoryFrac` | **`se_beat_refractory = 0`** | n/a | ⇒ `beatRefractoryBlocks` vedno `false` ⇒ **B-4** |
-| `0.7` | [visualizer_effects.dart:747](../../lib/features/visualizer/visualizer_effects.dart#L747) | `_colorMinGapFrac` (delež beata) | **0.55** | n/a | Pri 180 BPM = 183 ms, zato prevlada 250 ms dno |
-| `true` | [visualizer_effects.dart:746](../../lib/features/visualizer/visualizer_effects.dart#L746) | `_colorMinGapEnabled` | NULL ⇒ true | n/a | |
-| `330.0` | [visualizer_effects.dart:1115](../../lib/features/visualizer/visualizer_effects.dart#L1115) | `_minGapMs` | `se_min_gap_ms = 550` | n/a | |
-| `250` | [swap_color_gate.dart:15](../../lib/audio/swap_color_gate.dart#L15) | `colorSwapAllowed` privzeti `absoluteMinGapMs` | ni remote | n/a | Klicno mesto ga **ne** prepiše |
-| `250` | [unified_beat_chain.dart:231](../../lib/audio/unified_beat_chain.dart#L231) | `step(absoluteMinGapMs:)` privzeto | — | n/a | "anti-strobe floor" |
-| `250` | [textural_novelty.dart:204](../../lib/audio/textural_novelty.dart#L204) | `TexturalNovelty.absoluteMinGapMs` | — | n/a | |
-| `200` | [main_beat_gate.dart:70](../../lib/features/visualizer/main_beat_gate.dart#L70) | `_mainMinGapMs`, clamp dol na **80** | — | n/a | **`allow()` se nikoli ne kliče** — mrtvo |
+| `334` | [visual_state_machine.dart:46](../../lib/features/visualizer/visual_state_machine.dart#L46) | `kPhotosensitivityFloorMs` = 1000/3 Hz | konst. | **334**, `const` v kodi, neizklopljiv (v3 §2 inv. 2, §12.3) | vrednost se ujema; **`SwapEffect` je ne uporablja** |
+| `250` | [visualizer_effects.dart:1078](../../lib/features/visualizer/visualizer_effects.dart#L1078) | `_absoluteMinSwapGapMs` (`final`, ni remote) | 250 | **334** (v3 §2 inv. 2) | **⚠ −25 %**; komentar trdi "EVERY path", velja na 3 od 7 vej |
+| `334.0` | [visualizer_effects.dart:1067](../../lib/features/visualizer/visualizer_effects.dart#L1067) | `_strongMinGapMs` (P0 force-swap) | `se_strong_min_gap` NULL | **334** — a P0 bypass v3 ne pozna (v3 §2) | vrednost se ujema, pot odpade |
+| `0.0` | [visualizer_effects.dart:940](../../lib/features/visualizer/visualizer_effects.dart#L940) | `_beatRefractoryFrac` | **`se_beat_refractory = 0`** | varnostni parametri **niso remote** (v3 §12.3) | **NASPROTUJE zasnovi**, ne le vrednosti ⇒ **B-4** |
+| `0.7` | [visualizer_effects.dart:747](../../lib/features/visualizer/visualizer_effects.dart#L747) | `_colorMinGapFrac` (delež beata) | **0.55** | sloj odpade — razmik da `stride × beatPeriod` (v3 §5) | |
+| `true` | [visualizer_effects.dart:746](../../lib/features/visualizer/visualizer_effects.dart#L746) | `_colorMinGapEnabled` | NULL ⇒ true | sloj odpade | |
+| `330.0` | [visualizer_effects.dart:1115](../../lib/features/visualizer/visualizer_effects.dart#L1115) | `_minGapMs` | `se_min_gap_ms = 550` | **600** (`grid_min_interval_ms`, v3 §5.1, §12) | živo 550 vs 600 = −8 % ✅; **⚠ Dart privzetek 330 = −45 %** |
+| `250` | [swap_color_gate.dart:15](../../lib/audio/swap_color_gate.dart#L15) | `colorSwapAllowed` privzeti `absoluteMinGapMs` | ni remote | **334** | **⚠ −25 %**; klicno mesto ga ne prepiše |
+| `250` | [unified_beat_chain.dart:231](../../lib/audio/unified_beat_chain.dart#L231) | `step(absoluteMinGapMs:)` privzeto | — | **334** | **⚠ −25 %** |
+| `250` | [textural_novelty.dart:204](../../lib/audio/textural_novelty.dart#L204) | `TexturalNovelty.absoluteMinGapMs` | — | **334**; modul naj menjav sploh ne sproža (v3 §6.3) | **⚠ −25 %** + pot odpade |
+| `200` | [main_beat_gate.dart:70](../../lib/features/visualizer/main_beat_gate.dart#L70) | `_mainMinGapMs`, clamp dol na **80** | — | sloj odpade | **`allow()` se nikoli ne kliče** — mrtvo |
 
 ### 5.2 ColorMetronome (dejanska avtoriteta hitrosti)
 
+Cel modul v3 nadomesti `GridEngine`. Primerjava je zato "kateri parameter se preslika v kaj".
+
 | Vrednost | Kje | Kaj | Živo 1.5.2 | Spec |
 |---|---|---|---|---|
-| `false` | [color_metronome.dart:51](../../lib/audio/color_metronome.dart#L51) | `enabled` | **`cm_enabled = 1`** | n/a |
-| — | [color_metronome.dart:140](../../lib/audio/color_metronome.dart#L140) | `cm_target_ms` — želeni razmik | **1100** | n/a |
-| `0.0` | [color_metronome.dart:104](../../lib/audio/color_metronome.dart#L104) | `minGapFrac` | **0.75** | n/a |
-| `400` | [color_metronome.dart:55](../../lib/audio/color_metronome.dart#L55) | `slowMs` (≈150 BPM) | NULL | n/a |
-| `5000` | [color_metronome.dart:60](../../lib/audio/color_metronome.dart#L60) | `strideHoldMs` | NULL | n/a |
-| `0.5` | [color_metronome.dart:72](../../lib/audio/color_metronome.dart#L72) | `minConf` | NULL | n/a |
-| `4` | [color_metronome.dart:64](../../lib/audio/color_metronome.dart#L64) | `breakStride` | NULL | n/a |
-| clamp `1..4` | [color_metronome.dart:46](../../lib/audio/color_metronome.dart#L46) | `targetStride` | — | n/a |
+| `false` | [color_metronome.dart:51](../../lib/audio/color_metronome.dart#L51) | `enabled` | **`cm_enabled = 1`** | `grid_enabled = false` (dark launch, v3 §12) |
+| — | [color_metronome.dart:140](../../lib/audio/color_metronome.dart#L140) | `cm_target_ms` — želeni razmik | **1100** | **600** (`grid_min_interval_ms`, dovoljeno 400–1200) | **⚠ +83 %** — a v3 §16.1 izrecno pravi, da je to **A/B vprašanje, ne predpis** (predlog: 600 / 800 / 1000) |
+| `0.0` | [color_metronome.dart:104](../../lib/audio/color_metronome.dart#L104) | `minGapFrac` | **0.75** | sloj odpade — interval je absoluten, ne delež |
+| `400` | [color_metronome.dart:55](../../lib/audio/color_metronome.dart#L55) | `slowMs` (≈150 BPM) | NULL | **400** = spodnja meja `grid_min_interval_ms` (v3 §12) | ujema se |
+| `5000` | [color_metronome.dart:60](../../lib/audio/color_metronome.dart#L60) | `strideHoldMs` | NULL | **≥ 5000** (v3 §5.2), + sprememba samo na meji takta | ujema se; **meja takta manjka** |
+| `0.5` | [color_metronome.dart:72](../../lib/audio/color_metronome.dart#L72) | `minConf` | NULL | **0.55** za vstop v `GRID_LOCK` (v3 §4.1) | +10 % ✅ |
+| `4` | [color_metronome.dart:64](../../lib/audio/color_metronome.dart#L64) | `breakStride` | NULL | max stride **4** pri 4/4 (v3 §5.1) | ujema se |
+| clamp `1..4` | [color_metronome.dart:46](../../lib/audio/color_metronome.dart#L46) | `targetStride` | — | **{1,2}** privzeto, **{1,2,4}** pri 4/4, **{1,3}** pri 3/4 (v3 §5.1) | **manjka stride 3** — valček ni podprt |
 
 ### 5.3 Svetlost (pulz in zaslon)
 
 | Vrednost | Kje | Kaj | Živo | Spec |
 |---|---|---|---|---|
-| — | [visualizer_effects.dart:2078](../../lib/features/visualizer/visualizer_effects.dart#L2078) | `se_pulse_gain` | **0** ⇒ pulz nevidnen | n/a |
-| `false` | [visualizer_effects.dart:804](../../lib/features/visualizer/visualizer_effects.dart#L804) | `_pulseSaturate` | `se_pulse_saturate = 0` | n/a |
-| `400` | [visual_state_machine.dart:68](../../lib/features/visualizer/visual_state_machine.dart#L68) | `minHoldMs` privzeto | — | n/a |
-| `4.0` | [visual_state_machine.dart:68](../../lib/features/visualizer/visual_state_machine.dart#L68) | `decayK` (~250 ms razpolovna) | — | n/a |
-| `0.62` | [visual_state_machine.dart:95](../../lib/features/visualizer/visual_state_machine.dart#L95) | hold = 62 % beata, clamp [default, 1000] | — | n/a |
-| `0.30` | [visual_state_machine.dart:79](../../lib/features/visualizer/visual_state_machine.dart#L79) | `_lowConfidenceCutoff` | — | n/a |
-| `700` | [visual_state_machine.dart:99](../../lib/features/visualizer/visual_state_machine.dart#L99) | hold pri nizki confidence (≈86 BPM) | — | n/a |
-| `0.15–0.22` | [visualizer_screen.dart:1324-1325](../../lib/features/visualizer/visualizer_screen.dart#L1324-L1325) | auto-brightness floor | — | n/a |
-| `0.40–0.75` | ista | auto-brightness ceiling | — | n/a |
-| `0.85/0.95/1.0` | [visualizer_screen.dart:1221-1225](../../lib/features/visualizer/visualizer_screen.dart#L1221-L1225) | `_deviceBrightnessFactor` (low/mid/high) | — | n/a |
-| `0.60` | [visualizer_screen.dart:1207](../../lib/features/visualizer/visualizer_screen.dart#L1207) | ročna svetlost × `_maxBrightness` | — | n/a |
-| `90 s` | [visualizer_screen.dart:1305](../../lib/features/visualizer/visualizer_screen.dart#L1305) | interval ponovnega izračuna capa | — | n/a |
+| — | [visualizer_effects.dart:2078](../../lib/features/visualizer/visualizer_effects.dart#L2078) | `se_pulse_gain` | **0** ⇒ pulz neviden | **sloja pulza v osnovnem efektu ni** ("brez utripanja", v3 §1) | 0 je torej že ciljno stanje |
+| `false` | [visualizer_effects.dart:804](../../lib/features/visualizer/visualizer_effects.dart#L804) | `_pulseSaturate` | `se_pulse_saturate = 0` | sloj odpade |
+| `400` | [visual_state_machine.dart:68](../../lib/features/visualizer/visual_state_machine.dart#L68) | `minHoldMs` privzeto | — | sloj odpade (VSM izgine iz `SwapEffect`) |
+| `4.0` | [visual_state_machine.dart:68](../../lib/features/visualizer/visual_state_machine.dart#L68) | `decayK` (~250 ms razpolovna) | — | sloj odpade |
+| `0.62` | [visual_state_machine.dart:95](../../lib/features/visualizer/visual_state_machine.dart#L95) | hold = 62 % beata, clamp [privzetek, 1000] | — | sloj odpade |
+| `0.30` | [visual_state_machine.dart:79](../../lib/features/visualizer/visual_state_machine.dart#L79) | `_lowConfidenceCutoff` | — | sloj odpade |
+| `700` | [visual_state_machine.dart:99](../../lib/features/visualizer/visual_state_machine.dart#L99) | hold pri nizki confidence (≈86 BPM) | — | sloj odpade |
+| `0.15–0.22` | [visualizer_screen.dart:1324-1325](../../lib/features/visualizer/visualizer_screen.dart#L1324-L1325) | auto-brightness floor | — | **HSV V ≥ 0,85 za obe barvi palete** (v3 §11.3) — druga količina, a isti namen: telefon mora svetiti |
+| `0.40–0.75` | ista | auto-brightness ceiling | — | ni predpisano |
+| `0.85/0.95/1.0` | [visualizer_screen.dart:1221-1225](../../lib/features/visualizer/visualizer_screen.dart#L1221-L1225) | `_deviceBrightnessFactor` (low/mid/high) | — | dušenje sme vplivati **samo** na svetlost in fps (v3 §15.11) ✅ |
+| `0.60` | [visualizer_screen.dart:1207](../../lib/features/visualizer/visualizer_screen.dart#L1207) | ročna svetlost × `_maxBrightness` | — | omejevalnik mora teči **za** drsnikom svetlosti (v3 §11.1) — danes ga ni |
+| `90 s` | [visualizer_screen.dart:1305](../../lib/features/visualizer/visualizer_screen.dart#L1305) | interval ponovnega izračuna capa | — | ni predpisano |
 
 ### 5.4 Fazni in stride pragovi
 
 | Vrednost | Kje | Kaj | Živo | Spec |
 |---|---|---|---|---|
-| `0.18` | [visualizer_effects.dart:486](../../lib/features/visualizer/visualizer_effects.dart#L486) | `_phaseProximity` | `se_phase_proximity` NULL | n/a |
-| `0.25` | [visualizer_effects.dart:844](../../lib/features/visualizer/visualizer_effects.dart#L844) | `_phaseGuardProx` | **0.15** | n/a |
-| `true` | [visualizer_effects.dart:843](../../lib/features/visualizer/visualizer_effects.dart#L843) | `_phaseGuardEnabled` | **1** | n/a |
-| `560.0` | [visualizer_effects.dart:477](../../lib/features/visualizer/visualizer_effects.dart#L477) | `_strideBandMinMs` (meja N=1→2 ≈120 BPM) | NULL | n/a |
-| `40.0` | [visualizer_effects.dart:477](../../lib/features/visualizer/visualizer_effects.dart#L477) | `_strideHystMs` (mrtvi pas ~100–120 BPM) | NULL | n/a |
-| `380.0` | [visualizer_effects.dart:1117](../../lib/features/visualizer/visualizer_effects.dart#L1117) | `_gridQuantMinMs` | NULL | n/a |
-| `0.40` | [visualizer_effects.dart:1118](../../lib/features/visualizer/visualizer_effects.dart#L1118) | `_gridQuantMargin` | NULL | n/a |
-| `2` | [visualizer_effects.dart:779](../../lib/features/visualizer/visualizer_effects.dart#L779) | `_colorAnchorMinStride` | — | n/a |
+| `0.18` | [visualizer_effects.dart:486](../../lib/features/visualizer/visualizer_effects.dart#L486) | `_phaseProximity` | `se_phase_proximity` NULL | sloj odpade — mreža tiktaka, parkiranja ni (v3 §2) |
+| `0.25` | [visualizer_effects.dart:844](../../lib/features/visualizer/visualizer_effects.dart#L844) | `_phaseGuardProx` | **0.15** | sloj odpade; **cilj `blocks.pg = 0`** |
+| `true` | [visualizer_effects.dart:843](../../lib/features/visualizer/visualizer_effects.dart#L843) | `_phaseGuardEnabled` | **1** | sloj odpade |
+| — | v3 §6.2 | fazni popravek na bit | ni ekvivalenta | **≤ 0,04 periode/bit** (`grid_phase_corr_frac`, 0,01–0,10) |
+| — | v3 §6.2 | trd re-anchor | ni ekvivalenta | **največ 1× / 10 s** (`grid_reanchor_cooldown_ms`, 4000–30000) |
+| — | v3 §6.1 | slew tempa | ni ekvivalenta | **≤ 2 BPM/s** pod 3 % odstopanja (`grid_tempo_slew_bpm_s`, 0,5–8) |
+| `560.0` | [visualizer_effects.dart:477](../../lib/features/visualizer/visualizer_effects.dart#L477) | `_strideBandMinMs` (meja N=1→2 ≈ 115 BPM) | NULL | **600** (`kMinIntervalMs`) | −6,7 % ✅ |
+| `40.0` | [visualizer_effects.dart:477](../../lib/features/visualizer/visualizer_effects.dart#L477) | `_strideHystMs` (mrtvi pas) | NULL | **−5 % / +15 %** okoli `kMinInterval` = 30 ms dol / 90 ms gor (v3 §5.2) | simetrična histereza proti asimetrični — razlika v zasnovi, ne v velikosti |
+| `380.0` | [visualizer_effects.dart:1117](../../lib/features/visualizer/visualizer_effects.dart#L1117) | `_gridQuantMinMs` | NULL | **334** absolutno dno / **600** ciljno | **⚠ +14 % proti 334, −37 % proti 600** |
+| `0.40` | [visualizer_effects.dart:1118](../../lib/features/visualizer/visualizer_effects.dart#L1118) | `_gridQuantMargin` | NULL | sloj odpade |
+| `2` | [visualizer_effects.dart:779](../../lib/features/visualizer/visualizer_effects.dart#L779) | `_colorAnchorMinStride` | — | stride iz tabele v3 §5.1, ne iz spodnje meje |
+| — | v3 §3.1 | `kScheduleAheadUs` | ni ekvivalenta | **150 ms** — nova epoha ne sme začeti prej |
 
 ### 5.5 Prag "močnega" beata (P0 bypass)
 
+Cela pot v v3 odpade: nobena zvočna lastnost ne sme mimo mreže sprožiti menjave (v3 §2).
+
 | Vrednost | Kje | Kaj | Živo | Spec |
 |---|---|---|---|---|
-| `0.78` | [visualizer_effects.dart:1059](../../lib/features/visualizer/visualizer_effects.dart#L1059) | `_strongOsfThresh` | `se_strong_osf` NULL | n/a |
-| `0.40` | [visualizer_effects.dart:1063](../../lib/features/visualizer/visualizer_effects.dart#L1063) | `_strongConfThresh` (znižano z 0.55) | NULL | n/a |
-| `0.30` | [visualizer_effects.dart:1064](../../lib/features/visualizer/visualizer_effects.dart#L1064) | `_strongSubBassThresh` | NULL | n/a |
+| `0.78` | [visualizer_effects.dart:1059](../../lib/features/visualizer/visualizer_effects.dart#L1059) | `_strongOsfThresh` | `se_strong_osf` NULL | sloj odpade |
+| `0.40` | [visualizer_effects.dart:1063](../../lib/features/visualizer/visualizer_effects.dart#L1063) | `_strongConfThresh` (znižano z 0.55) | NULL | sloj odpade; 0,55 ostane kot prag vstopa v `GRID_LOCK` (v3 §4.1) |
+| `0.30` | [visualizer_effects.dart:1064](../../lib/features/visualizer/visualizer_effects.dart#L1064) | `_strongSubBassThresh` | NULL | sloj odpade |
 
 ### 5.6 Never-freeze / watchdog
 
+v3 §15.9 je izrecen: **"V mreži drought ni mogoč, zato watchdog ni potreben."**
+`ATTACK` po v3 §4.3 nima maksimalnega razmika — zadržan akord 30 s pomeni barvo, ki stoji 30 s.
+To je neposredno nasprotje današnjega `never-freeze` mandata iz `CLAUDE.md` (pravilo 7) in
+**zahteva izdelčno odločitev pred fazo 4.**
+
 | Vrednost | Kje | Kaj | Živo | Spec |
 |---|---|---|---|---|
-| `true` | [visualizer_effects.dart:617](../../lib/features/visualizer/visualizer_effects.dart#L617) | `_watchdogEnabled` | NULL ⇒ true | n/a |
-| `7000` | [visualizer_effects.dart:618](../../lib/features/visualizer/visualizer_effects.dart#L618) | `_watchdogMaxHoldMs`, clamp [3000, 20000] | **4500** | n/a |
-| `0.25` | [visualizer_effects.dart:1048](../../lib/features/visualizer/visualizer_effects.dart#L1048) | `_freezeEscapeEnergyThresh` | NULL | n/a |
-| `6000/2000/24000` | [textural_novelty.dart:201-203](../../lib/audio/textural_novelty.dart#L201-L203) | `minHoldMs`/`takeoverHoldMs`/`maxHoldMs` | — | n/a |
-| `8000` | `_droughtThresholdMs`, [session_event_logger.dart](../../lib/core/session_event_logger.dart) | prag za `swap_drought` | — | n/a |
+| `true` | [visualizer_effects.dart:617](../../lib/features/visualizer/visualizer_effects.dart#L617) | `_watchdogEnabled` | NULL ⇒ true | **false / odstranjeno** (v3 §15.9) |
+| `7000` | [visualizer_effects.dart:618](../../lib/features/visualizer/visualizer_effects.dart#L618) | `_watchdogMaxHoldMs`, clamp [3000, 20000] | **4500** | **brez zgornje meje** v `ATTACK` (v3 §4.3) | **⚠ nasprotje zasnove** |
+| `0.25` | [visualizer_effects.dart:1048](../../lib/features/visualizer/visualizer_effects.dart#L1048) | `_freezeEscapeEnergyThresh` | NULL | sloj odpade |
+| `6000/2000/24000` | [textural_novelty.dart:201-203](../../lib/audio/textural_novelty.dart#L201-L203) | `minHoldMs`/`takeoverHoldMs`/`maxHoldMs` | — | modul obdrži samo vlogo **detektorja preloma** (v3 §6.3) |
+| `8000` | `_droughtThresholdMs`, [session_event_logger.dart:296](../../lib/core/session_event_logger.dart#L296) | prag za `swap_drought` | — | `grid_drought` = interval > **1,25 ×** nominalnega (v3 §13) | **⚠ druga definicija** — nove metrike ni mogoče primerjati s staro |
 
 ### 5.7 Detekcija sekcij in kadenca
 
+Celoten `SwapCadence` v v3 odpade: hitrost določa `stride × beatPeriod`, ne gostota dogodkov.
+
 | Vrednost | Kje | Kaj | Spec |
 |---|---|---|---|
-| `1.8 / 3.0` | [swap_cadence.dart:51-52](../../lib/features/visualizer/swap_cadence.dart#L51-L52) | `_raiseToHalfTime` / `_raiseToBarOnly` | n/a |
-| `2.2 / 1.2` | [swap_cadence.dart:55-56](../../lib/features/visualizer/swap_cadence.dart#L55-L56) | `_lowerToHalfTime` / `_lowerToFull` | n/a |
-| `4000` | [swap_cadence.dart:44](../../lib/features/visualizer/swap_cadence.dart#L44) | `_densityWindowMs` | n/a |
-| `800` | [swap_cadence.dart:63](../../lib/features/visualizer/swap_cadence.dart#L63) | `_minHoldMs` | n/a |
-| `240.0` | [swap_cadence.dart:68](../../lib/features/visualizer/swap_cadence.dart#L68) | `_bpmCapHalfTime` | n/a |
-| `0.60 / 3.0` | [visualizer_effects.dart:1041-1042](../../lib/features/visualizer/visualizer_effects.dart#L1041-L1042) | `_presenceDampThresh` / `Scale` (do 2.8×) | n/a |
+| `1.8 / 3.0` | [swap_cadence.dart:51-52](../../lib/features/visualizer/swap_cadence.dart#L51-L52) | `_raiseToHalfTime` / `_raiseToBarOnly` | sloj odpade |
+| `2.2 / 1.2` | [swap_cadence.dart:55-56](../../lib/features/visualizer/swap_cadence.dart#L55-L56) | `_lowerToHalfTime` / `_lowerToFull` | sloj odpade |
+| `4000` | [swap_cadence.dart:44](../../lib/features/visualizer/swap_cadence.dart#L44) | `_densityWindowMs` | sloj odpade |
+| `800` | [swap_cadence.dart:63](../../lib/features/visualizer/swap_cadence.dart#L63) | `_minHoldMs` | stride drži **≥ 5000 ms** (v3 §5.2) | **⚠ −84 %** |
+| `240.0` | [swap_cadence.dart:68](../../lib/features/visualizer/swap_cadence.dart#L68) | `_bpmCapHalfTime` | veljaven BPM **40–220** (v3 §5.3) | **⚠ +9 % nad zgornjo mejo spec-a** |
+| `0.60 / 3.0` | [visualizer_effects.dart:1041-1042](../../lib/features/visualizer/visualizer_effects.dart#L1041-L1042) | `_presenceDampThresh` / `Scale` (do 2.8×) | sloj odpade |
 
 ### 5.8 Flash efekt
 
+Samostojen efekt, ne osnovni. Velja mu samo varnostni del specifikacije (v3 §11.1).
+
 | Vrednost | Kje | Kaj | Živo | Spec |
 |---|---|---|---|---|
-| `2` | [visualizer_effects.dart:2703](../../lib/features/visualizer/visualizer_effects.dart#L2703) | `_toggleEveryNBeats`, clamp [1,8] | `fe_flash_every_n` NULL | n/a |
-| `700` | [visualizer_effects.dart:2706](../../lib/features/visualizer/visualizer_effects.dart#L2706) | `_minToggleGapMs`, **clamp [334, 5000]** | NULL | n/a |
-| `true` | [visualizer_effects.dart:2721](../../lib/features/visualizer/visualizer_effects.dart#L2721) | `_trustGateEnabled` — komentar pravi "BEFORE STORE SHIP revert to false" | `fe_trust_gate` NULL ⇒ **ostane true** | n/a |
-| `1500` | [visualizer_effects.dart:2721](../../lib/features/visualizer/visualizer_effects.dart#L2721) | `_untrustedGapMs` | NULL | n/a |
-| `9.0` | [visualizer_effects.dart:2837](../../lib/features/visualizer/visualizer_effects.dart#L2837) | afterglow decay k (~250 ms rep) | — | n/a |
-| `0.85 / 0.40–0.65` | [visualizer_effects.dart:2851](../../lib/features/visualizer/visualizer_effects.dart#L2851) | `_peakHold` drop / normal | — | n/a |
-| `0.12` | [visualizer_effects.dart:2856](../../lib/features/visualizer/visualizer_effects.dart#L2856) | delež barve A v beli | — | n/a |
-| `1500` | [visualizer_effects.dart:2755](../../lib/features/visualizer/visualizer_effects.dart#L2755) | silence watchdog ⇒ svetilka ugasne | — | n/a |
+| `2` | [visualizer_effects.dart:2703](../../lib/features/visualizer/visualizer_effects.dart#L2703) | `_toggleEveryNBeats`, clamp [1,8] | `fe_flash_every_n` NULL | ni predpisano |
+| `700` | [visualizer_effects.dart:2706](../../lib/features/visualizer/visualizer_effects.dart#L2706) | `_minToggleGapMs`, **clamp [334, 5000]** | NULL | **≥ 334 ms** (v3 §11.1) | ✅ edini clamp v kodi, ki ustreza specifikaciji |
+| `true` | [visualizer_effects.dart:2721](../../lib/features/visualizer/visualizer_effects.dart#L2721) | `_trustGateEnabled` — komentar pravi "BEFORE STORE SHIP revert to false" | `fe_trust_gate` NULL ⇒ **ostane true** | ni predpisano |
+| `1500` | [visualizer_effects.dart:2721](../../lib/features/visualizer/visualizer_effects.dart#L2721) | `_untrustedGapMs` | NULL | ni predpisano |
+| `9.0` | [visualizer_effects.dart:2837](../../lib/features/visualizer/visualizer_effects.dart#L2837) | afterglow decay k (~250 ms rep) | — | ni predpisano |
+| `0.85 / 0.40–0.65` | [visualizer_effects.dart:2851](../../lib/features/visualizer/visualizer_effects.dart#L2851) | `_peakHold` drop / normal | — | ni predpisano |
+| `0.12` | [visualizer_effects.dart:2856](../../lib/features/visualizer/visualizer_effects.dart#L2856) | delež barve A v beli | — | ni predpisano |
+| `1500` | [visualizer_effects.dart:2755](../../lib/features/visualizer/visualizer_effects.dart#L2755) | silence watchdog ⇒ svetilka ugasne | — | `HOLD` po **1500 ms** tišine (v3 §4) | ✅ ujema se |
 
 ### 5.9 ColorSafety
 
 | Vrednost | Kje | Kaj | Spec |
 |---|---|---|---|
-| `0.04` | [color_safety.dart:51](../../lib/common/color_safety.dart#L51) | `defaultClampAmount` ⇒ kanali ≤ 245 | n/a |
-| `0.92` | [color_safety.dart:55](../../lib/common/color_safety.dart#L55) | `defaultSaturationCap` | n/a |
-| `0.85` | [color_safety.dart:59](../../lib/common/color_safety.dart#L59) | `coldSaturationCap` (hladni pas) | n/a |
-| `0.70` | [color_safety.dart:63](../../lib/common/color_safety.dart#L63) | `softKneeSaturation` | n/a |
-| `0.40` | [color_safety.dart:67](../../lib/common/color_safety.dart#L67) | `valueCompensation` | n/a |
-| `175–280°` | [color_safety.dart:71-72](../../lib/common/color_safety.dart#L71-L72) | hladni pas (cyan→violet) | n/a |
+| `0.04` | [color_safety.dart:51](../../lib/common/color_safety.dart#L51) | `defaultClampAmount` ⇒ kanali ≤ 245 | ni predpisano |
+| `0.92` | [color_safety.dart:55](../../lib/common/color_safety.dart#L55) | `defaultSaturationCap` | ni predpisano |
+| `0.85` | [color_safety.dart:59](../../lib/common/color_safety.dart#L59) | `coldSaturationCap` (hladni pas) | ni predpisano |
+| `0.70` | [color_safety.dart:63](../../lib/common/color_safety.dart#L63) | `softKneeSaturation` | ni predpisano |
+| `0.40` | [color_safety.dart:67](../../lib/common/color_safety.dart#L67) | `valueCompensation` | ni predpisano |
+| `175–280°` | [color_safety.dart:71-72](../../lib/common/color_safety.dart#L71-L72) | hladni pas (cyan→violet) | ni predpisano |
+| — | **manjka** | prag nasičene rdeče | **`R/(R+G+B) < 0.8`** ob izbiri palete (v3 §11.3) | **MANJKA ⇒ G-3** |
+| — | **manjka** | spodnja meja svetlosti barve | **HSV `V ≥ 0.85`** za obe barvi (v3 §11.3) | **MANJKA** — Barča (0,60 / 0,65) in Mono (0,0) padeta |
+| — | **manjka** | največja luminančna razlika | **`|ΔL| ≤ 0.45`** (v3 §11.3) | **MANJKA** — Volt 0,630 in Mono 1,000 padeta |
 
 ### 5.10 Nativni DSP in omrežje
 
-| Vrednost | Kje | Kaj | Spec |
+| Vrednost | Kje | Kaj | Živo | Spec |
+|---|---|---|---|---|
+| `512` | [AudioReactivePlugin.kt:39](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt#L39) | `fftSize` | — | ni predpisano |
+| `48000` | [AudioReactivePlugin.kt:35](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt#L35) | `sampleRate` | — | ni predpisano |
+| `30/60/60` | [quality_profile.dart:24-29](../../lib/audio/quality_profile.dart#L24-L29) | `featureHz` safe/balanced/high | — | render mora teči na **vsync** v vseh stanjih razen `HOLD` (v3 §10) |
+| `2048` | [AudioReactivePlugin.kt](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt) | sub-bass FFT, vsak 3. frame (~15 Hz) | — | ni predpisano |
+| `0–250 ms` | [AudioReactivePlugin.kt:1389](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt#L1389) | clamp `captureLatencyMs` | — | ponovna meritev ob **vsaki zamenjavi avdio poti** (v3 §7.2) | **MANJKA** |
+| `40.0` | [visualizer_effects.dart:1087](../../lib/features/visualizer/visualizer_effects.dart#L1087) | `_systemLatencyMs` | — | `leadUs` iz **meritve**; rezerva **60 ms** (v3 §10.1) |
+| `20.0` | [visualizer_effects.dart:1097](../../lib/features/visualizer/visualizer_effects.dart#L1097) | `_psScheduleBiasMs`, clamp [−20, 30] | — | vsota 40 + 20 = **60 ms** ✅ ujema se z rezervo |
+| `0` | `se_lat_cal_enabled` | loopback kalibracija zakasnitve | **0 (izklopljeno)** | **vklopljeno**, `leadUs` iz meritve (v3 §10.1) | **NASPROTUJE** ⇒ faza 5 |
+| `38.0` | [visualizer_effects.dart:1092](../../lib/features/visualizer/visualizer_effects.dart#L1092) | `_psFireWindowWidthMs` | — | sloj odpade |
+| `4000.0` | [clock_sync.dart:25](../../lib/audio/clock_sync.dart#L25) | `ClockSync._windowMs` | — | ni predpisano |
+| `4000` | [visualizer_screen.dart:345](../../lib/features/visualizer/visualizer_screen.dart#L345) | `_gridStaleMs` | — | ni predpisano |
+| `30000` | [visualizer_screen.dart:354](../../lib/features/visualizer/visualizer_screen.dart#L354) | `_gridCoastMs` | — | **30000** (`grid_coast_stale_ms`, 10000–120000, v3 §12) | ✅ ujema se |
+| `5 s / 2 min` | [visualizer_screen.dart:379-380](../../lib/features/visualizer/visualizer_screen.dart#L379-L380) | `_heartbeatTimeout` / `_hostGoneTimeout` | — | ni predpisano |
+| `1500 / 500` | [visualizer_screen.dart:438-439](../../lib/features/visualizer/visualizer_screen.dart#L438-L439) | `_audioStallMs` / `_stallHeartbeatMs` | — | ni predpisano |
+| `120 ms` | [basic_show.dart:36](../../lib/audio/basic_show.dart#L36) | `leadMs`, clamp [80, 300] | `basic_show_enabled = 0` | **150 ms** (`kScheduleAheadUs`, v3 §3.1) | **⚠ −20 %** (točno na meji) |
+
+### 5.11 Telemetrijski cilji (nova tabela, v3 §13)
+
+Izhodiščne vrednosti so iz [QUERIES.md](QUERIES.md), zajem 2026-09-13, `app_version like '1.5%'`.
+
+| Metrika | Izhodišče 1.5.1 | Cilj (v3 §13) | Obstaja danes? |
 |---|---|---|---|
-| `512` | [AudioReactivePlugin.kt:39](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt#L39) | `fftSize` | n/a |
-| `48000` | [AudioReactivePlugin.kt:35](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt#L35) | `sampleRate` | n/a |
-| `30/60/60` | [quality_profile.dart:24-29](../../lib/audio/quality_profile.dart#L24-L29) | `featureHz` safe/balanced/high | n/a |
-| `2048` | [AudioReactivePlugin.kt](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt) | sub-bass FFT, vsak 3. frame (~15 Hz) | n/a |
-| `0–250 ms` | [AudioReactivePlugin.kt:1389](../../android/app/src/main/kotlin/com/crowd/lightshow/AudioReactivePlugin.kt#L1389) | clamp `captureLatencyMs` | n/a |
-| `40.0` | [visualizer_effects.dart:1087](../../lib/features/visualizer/visualizer_effects.dart#L1087) | `_systemLatencyMs` | n/a |
-| `20.0` | [visualizer_effects.dart:1097](../../lib/features/visualizer/visualizer_effects.dart#L1097) | `_psScheduleBiasMs`, clamp [−20, 30] | n/a |
-| `38.0` | [visualizer_effects.dart:1092](../../lib/features/visualizer/visualizer_effects.dart#L1092) | `_psFireWindowWidthMs` | n/a |
-| `4000.0` | [clock_sync.dart:25](../../lib/audio/clock_sync.dart#L25) | `ClockSync._windowMs` | n/a |
-| `4000` | [visualizer_screen.dart:345](../../lib/features/visualizer/visualizer_screen.dart#L345) | `_gridStaleMs` | n/a |
-| `30000` | [visualizer_screen.dart:354](../../lib/features/visualizer/visualizer_screen.dart#L354) | `_gridCoastMs` | n/a |
-| `5 s / 2 min` | [visualizer_screen.dart:379-380](../../lib/features/visualizer/visualizer_screen.dart#L379-L380) | `_heartbeatTimeout` / `_hostGoneTimeout` | n/a |
-| `1500 / 500` | [visualizer_screen.dart:438-439](../../lib/features/visualizer/visualizer_screen.dart#L438-L439) | `_audioStallMs` / `_stallHeartbeatMs` | n/a |
-| `120 ms` | [basic_show.dart:36](../../lib/audio/basic_show.dart#L36) | `leadMs`, clamp [80, 300] | n/a |
+| `swap_interval_cv` | **ni merljivo** | < 3 % | **NE** — dodati pred vklopom |
+| `grid_jitter_p95` | ni merljivo | < 25 ms | NE |
+| `grid_mode_ratio` | ni merljivo | — | NE |
+| `grid_epoch_rate` | ni merljivo | < 6 / min | NE |
+| `grid_reanchor_count` | ni merljivo | < 10 / sejo | NE |
+| `grid_drought` | ni merljivo (stari `swap_drought` = 0, druga definicija) | 0 | NE |
+| `swap_burst` z n ≥ 4 | **0** (max n = 3, najkrajše okno 659 ms) | 0 | DA |
+| `fl_blocked` | — | 0 v `GRID` | NE (pride s `FlashLimiter`, faza 2) |
+| `swap_path` = `grid` | **0 %** (`uc` 71,3 · `cm` 24,6 · `ucm` 2,7 · `wd` 1,4 · `tx` 0,1) | 100 % | DA |
+| `blocks.pg` | **4 855** proti 7 474 menjavam = **39 %** | 0 | DA |
+| `cfg_missing_keys` | ni merljivo | 0 | NE |
+| `latency_cal_ms` | `se_lat_cal_enabled = 0` | izmerjeno | NE |
+| `spread_pct` | ni v zajemu (solo seje) | > 97 % | DA |
 
 ---
 
@@ -849,6 +982,11 @@ tako da se skupina ne zamrzne.
 | **G-13** | Senzorji (fuzija) | MANJKA — samo accelerometer v `BarsEffect` | Ni ambientne kompenzacije svetlosti, ni orientacije | **M** | **P3** |
 | **G-14** | `fe_trust_gate` komentar "revert before store ship" neizpolnjen | DELNO | Stikalo je `NULL` ⇒ ostane `true`; ni jasno, ali je namerno | **S** | **P3** |
 | **G-15** | `CLAUDE.md` trdi "ColorSafety clamp at painter seam" — v kodi je pri viru | Dokumentacijska napaka | Zavaja pri prihodnjem delu na varnosti | **S** | **P3** |
+| **G-16** | v3 §11.4 način "reduced flashing" | MANJKA — nikjer se ne bere sistemska nastavitev dostopnosti | Fotosenzitivni uporabnik nima izhoda razen zapreti aplikacijo | **S** | **P1** |
+| **G-17** | v3 §15.11 dušenje sme vplivati samo na svetlost in fps | NASPROTUJE — `setRuntimeQualityMultiplier` raztegne tri razmike menjav (×1,5 / ×2,5) | Nizka baterija spremeni ritem predstave; v skupini razsinhronizira napravo | **S** | **P1** |
+| **G-18** | §3 pravil: števec fraz / `nextPhraseBoundary()` | MANJKA — obstajajo samo takti | `GridEngine` ga ne rabi; potreben šele za sloj sekcij | **M** | **P2** |
+| **G-19** | §2.2 pravil: `speechLikelihood`, `pitchStability` | MANJKA — ne obstajata v izvorni kodi | `clarity` teče iz SNR + confidence; zadošča, a ne loči govora od glasbe | **M** | **P3** |
+| **G-20** | v3 §15.9 "watchdog ni potreben" proti `CLAUDE.md` pravilu 7 (never-freeze) | **IZDELČNA ODLOČITEV**, ne tehnična — v `ATTACK` po v3 barva sme stati 30 s | Zadržan akord = mirna slika (v3) proti zagotovljenemu gibanju (danes) | **S** | **P0 odločitev pred fazo 4** |
 
 ---
 
@@ -1026,6 +1164,58 @@ Koraka 1–3 sta en APK. Korak 4 je samo SQL. Koraka 5–6 lahko počakata na na
 `ClockSync` in `BasicShow` sta pravilno zasnovana; `ColorSafety` je premišljen;
 telemetrijska zanka je izjemna. Manjka en varovalni sloj (~90 vrstic) in trije
 majhni popravki. Vse drugo v tem poročilu je P2/P3 higiena.
+
+---
+
+### 8.7 Stanje faze 2 in prenos v fazo 4
+
+**Faza 2 zaključena 2026-09-13.** Izvedeno po vrstnem redu iz §8.6:
+
+| Korak | Stanje | Kje |
+|---|---|---|
+| §8.2 — komentar o ΔL, 250 → 334 na petih mestih | ✅ | `visualizer_effects.dart` (`_absoluteMinSwapGapMs`, `_strongMinGapMs` komentar), `swap_color_gate.dart`, `unified_beat_chain.dart` (privzetek + doc), `textural_novelty.dart` |
+| §8.3 — kodno dno v treh `_commit*` | ✅ | `absoluteFloorBlocks()` + `_logBlock('abs')`; izjema za prvi frame seje ostane |
+| §8.1 — `FlashLimiter` + testi + migracija | ✅ koda in testi, ⚠ **migracija ni pognana** | `lib/features/visualizer/flash_limiter.dart`, klic v `visualizer_painter.dart`, `supabase/dsp_config_2026_09_13_flash_limiter_migration.sql` |
+| §8.1 G-3 — zavrnitev nasičene rdeče ob izbiri | ✅ | `settings_screen.dart` `_setActiveColor` |
+| Popravek delte (0.1 iz FAZA0) | ✅ | `visualizer_screen.dart` `_paintDeltaMs` |
+
+Testi: `flash_limiter_test.dart` (19), `swap_absolute_floor_test.dart` (12),
+`idle_repaint_throttle_diagnostic_test.dart` (8). Cel paket 1042 zelenih,
+`flutter analyze --no-pub` čist.
+
+**Znana posledica praga 334 ms:** pri 180 BPM je doba 333 ms, zato barva na vsako
+dobo pri tem tempu ni več dovoljena. Stride logika ima nad ~115 BPM itak `stride >= 2`
+(`_strideBandMinMs = 560`), zato se vidna kadenca ne spremeni — spremeni se to, da
+nobena pot ne more več mimo 3 Hz.
+
+### Prenos v fazo 4 — kontrolni seznam
+
+Odločeno z uporabnikom 2026-09-13; ne sme se izgubiti.
+
+1. **Vrstni red v tikerju:** vzorčenje `swapChanged` mora biti **za** grid tikom
+   ([visualizer_screen.dart:711](../../lib/features/visualizer/visualizer_screen.dart#L711)
+   proti [:726](../../lib/features/visualizer/visualizer_screen.dart#L726) /
+   [:762](../../lib/features/visualizer/visualizer_screen.dart#L762)). 33 ms sistematične
+   zamude samo po sebi preseže cilj p95 < 30 ms iz v3 §10.1.
+2. **G-17:** baterijsko dušenje sme spreminjati samo svetlost in fps, ne razmikov
+   ([visualizer_effects.dart:1415-1419](../../lib/features/visualizer/visualizer_effects.dart#L1415-L1419)).
+3. **G-16:** način zmanjšanega utripanja (v3 §11.4) — naprava ostane v isti epohi in
+   menja vsak drugi tik, da ne razpade sinhronizacija z množico.
+4. **Q-4:** klient po izteku 30 s coasta ne sme obstati v `followerMode`
+   ([visualizer_screen.dart:3272](../../lib/features/visualizer/visualizer_screen.dart#L3272)).
+   Potrebuje test.
+5. **G-20:** brisanje `_commitWatchdogSwap` **in** preformulacija pravila 7 v `CLAUDE.md`
+   v *istem* commitu ("pipeline nikoli ne sme zamrzniti"), da zgodovina pokaže zakaj.
+   Merjena količina se seli v `pipeline_watchdog.dart`: čas od zadnjega **avdio okvirja**,
+   ne od zadnje menjave.
+6. **Omejitev:** watchdoga ni dovoljeno izbrisati pred `GridEngine`. Pod `cm_min_conf = 0.5`
+   danes sliko v tihih odsekih nosi prav watchdog (§3, Q15) — brisanje brez `COAST`
+   nadomestila pusti tihe odseke brez slike. `COAST` in brisanje gresta v isto spremembo,
+   za istim flagom.
+7. **`blocks.pg` mora pasti z 39 % na 0**, `blocks.abs` in `blocks.fl` pa ostati 0 — če ne,
+   obstaja pot menjave, ki je nismo našli.
+8. **Merjenje:** `swap_interval_cv` segmentiraj po stanju baterije
+   ([QUERIES.md](QUERIES.md) Q9), sicer primerjaš dve različni predstavi kot eno.
 
 ---
 

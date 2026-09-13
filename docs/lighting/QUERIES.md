@@ -1,0 +1,262 @@
+# Izhodiščne poizvedbe za osnovni efekt (faza 0 → faza 4)
+
+Namen: iste poizvedbe pognati **znova po fazi 4** in primerjati z izhodiščem.
+Brez tega izhodišča refaktorja ni mogoče dokazati.
+
+Baza: prod `imnamasuyayjhpnujrdj`, tabela `app_sessions`. Vse pognano prek Supabase MCP
+`execute_sql`, brez zapisovanja. Zajem 2026-09-13.
+
+**Obseg izhodišča:** `app_version like '1.5%'`, `ended_at is not null` — 4 seje,
+10 354 s, vse `effect_style = 'basic'` (1.5.1 × 3, 1.5.0 × 1). Ozko. Pred fazo 4 je
+smiselno nabrati še nekaj sej na isti kodi, da primerjava ne sloni na treh večerih.
+
+---
+
+## Q1 — Razdelitev menjav po poti
+
+Meri: kolikšen delež slike je metronomski. Cilj po fazi 4: `grid` 100 %, `wd`/`tx`/`force` 0 %.
+
+```sql
+with ev as (
+  select s.app_version, s.session_id, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.app_version like '1.5%' and s.ended_at is not null
+), sw as (
+  select app_version, k as path, sum((v)::text::numeric) n
+  from ev, lateral jsonb_each(ev.e->'swaps') as x(k,v)
+  where ev.e->>'e' = 'beat_sample'
+  group by 1,2
+)
+select app_version, path, n,
+       round(100*n/sum(n) over (partition by app_version),1) pct
+from sw order by app_version desc, n desc;
+```
+
+**Izhodišče 1.5.1:** `uc` 5 329 (71,3 %) · `cm` 1 835 (24,6 %) · `ucm` 199 (2,7 %) ·
+`wd` 101 (1,4 %) · `tx` 10 (0,1 %).
+**Izhodišče 1.5.0:** `uc` 900 (76,1 %) · `cm` 257 (21,7 %) · `ucm` 11 (0,9 %) ·
+`wd` 12 (1,0 %) · `tx` 2 (0,2 %).
+
+---
+
+## Q2 — Menjave, pulzi in anomalije po seji
+
+Meri: hitrost menjav in razmerje menjava/pulz. Po fazi 4 mora `pulses` pri osnovnem
+efektu iti na 0 (sloj pulza se odstrani), `swaps_per_s` pa se stisniti okoli
+`1000/grid_min_interval_ms`.
+
+```sql
+with ev as (
+  select s.session_id, s.app_version, s.duration_s, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.app_version like '1.5%' and s.ended_at is not null
+)
+select session_id, app_version, max(duration_s) dur_s,
+  count(*) filter (where e->>'e'='beat_sample')  bs,
+  count(*) filter (where e->>'e'='swap_drought') drought,
+  count(*) filter (where e->>'e'='swap_burst')   burst,
+  sum(coalesce((e->>'pulses')::numeric,0)) filter (where e->>'e'='beat_sample') pulses
+from ev group by 1,2 order by 2 desc, 3 desc;
+```
+
+**Izhodišče:**
+
+| Seja | Verzija | Trajanje | Menjav/s | Pulzov/s | `swap_drought` | `swap_burst` |
+|---|---|---|---|---|---|---|
+| `866c8859` | 1.5.1 | 5 643 s | 0,742 | 1,32 | 0 | 9 |
+| `4e455394` | 1.5.1 | 2 643 s | 1,002 | 1,18 | 0 | 10 |
+| `7c4e729b` | 1.5.1 | 697 s | 0,918 | 1,66 | 0 | 0 |
+| `3dda6199` | 1.5.0 | 1 371 s | 0,862 | 1,36 | 0 | 23 |
+
+Skupaj 1.5.1: 7 474 menjav / 8 983 s = **0,83 menjave/s**; 11 749 pulzov = **1,31 pulza/s**.
+
+---
+
+## Q3 — Menjave in razdelitev po seji v enem izpisu
+
+```sql
+with ev as (
+  select s.session_id, s.app_version, s.duration_s, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.app_version like '1.5%' and s.ended_at is not null and e->>'e'='beat_sample'
+), sw as (
+  select session_id, app_version, duration_s, k path, sum(v::text::numeric) n
+  from ev, lateral jsonb_each(ev.e->'swaps') x(k,v) group by 1,2,3,4
+)
+select session_id, app_version, duration_s,
+  sum(n) swaps, round(sum(n)/duration_s,3) swaps_per_s,
+  jsonb_object_agg(path, n) by_path
+from sw group by 1,2,3 order by 2 desc, 3 desc;
+```
+
+**Izhodišče:** glej tabelo v Q2; razdelitve po seji so v
+[FAZA0.md](FAZA0.md) §0.3.
+
+---
+
+## Q4 — Blokade odločitvene verige
+
+Meri: koliko odločitev se parkira namesto izvede. **To je izhodišče za cilj
+`blocks.pg = 0`** — v modelu epoh se ne parkira nič.
+
+```sql
+with ev as (
+  select s.app_version, s.duration_s, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.app_version like '1.5%' and s.ended_at is not null and e->>'e'='beat_sample'
+), b as (
+  select app_version, k reason, sum(v::text::numeric) n
+  from ev, lateral jsonb_each(ev.e->'blocks') x(k,v) group by 1,2
+)
+select app_version, jsonb_object_agg(reason, n) blocks, sum(n) total
+from b group by 1 order by 1 desc;
+```
+
+**Izhodišče 1.5.1:** `pg` 4 855, `up` 53 (skupaj 4 908) proti 7 474 potrjenim menjavam
+⇒ **39 % vseh odločitev parkiranih**.
+**Izhodišče 1.5.0:** `pg` 802, `up` 2 (skupaj 804) proti 1 182 menjavam ⇒ 40 %.
+
+---
+
+## Q5 — Bas proti deležu reševalnih poti
+
+Meri: ali nizek bas potiska sliko na watchdog/textural. Odgovor v fazi 0: ne.
+Po fazi 4 mora biti delež reševalnih poti 0 v vseh koših — ker poti ni več.
+
+```sql
+with s as (
+  select session_id, app_version, duration_s,
+         (report->'audio_input'->>'bass_ratio')::numeric bass,
+         (report->'audio_input'->>'clarity_score')::numeric clarity, events
+  from app_sessions
+  where ended_at is not null and duration_s > 300
+    and report->'audio_input'->>'bass_ratio' is not null
+    and effect_style='basic'
+), ev as (
+  select s.*, e from s, lateral jsonb_array_elements(s.events) e where e->>'e'='beat_sample'
+), sw as (
+  select session_id, app_version, duration_s, bass, clarity, k path, sum(v::text::numeric) n
+  from ev, lateral jsonb_each(ev.e->'swaps') x(k,v) group by 1,2,3,4,5,6
+)
+select case when bass < 0.20 then 'a_bass<0.20'
+            when bass < 0.28 then 'b_0.20-0.28'
+            else 'c_bass>=0.28' end bucket,
+  count(distinct session_id) sessions, round(avg(bass),3) avg_bass, sum(n) swaps,
+  round(sum(n) filter (where path in ('wd','tx','txm'))*100.0/sum(n),2) pct_rescue,
+  round(sum(n) filter (where path='cm')*100.0/sum(n),1) pct_cm,
+  round(sum(n) filter (where path in ('uc','ucm'))*100.0/sum(n),1) pct_uc
+from sw group by 1 order by 1;
+```
+
+**Izhodišče:** `bass < 0,20` — **0 sej**. `0,20–0,28` — 82 sej, reševalne poti 1,71 %.
+`≥ 0,28` — 84 sej, reševalne poti 1,79 %.
+
+---
+
+## Q6 — Porazdelitev `bass_ratio` čez vse verzije
+
+Meri: ali je akustično gradivo sploh kdaj bilo na terenu. Odgovor: ne.
+
+```sql
+select count(*) n,
+ min((report->'audio_input'->>'bass_ratio')::numeric) min_bass,
+ percentile_disc(0.05) within group (order by (report->'audio_input'->>'bass_ratio')::numeric) p05,
+ percentile_disc(0.50) within group (order by (report->'audio_input'->>'bass_ratio')::numeric) p50,
+ max((report->'audio_input'->>'bass_ratio')::numeric) max_bass
+from app_sessions
+where ended_at is not null and report->'audio_input'->>'bass_ratio' is not null
+  and duration_s > 60;
+```
+
+**Izhodišče:** n = 188, min 0,218, p05 0,235, p50 0,279, max 0,371.
+
+---
+
+## Q7 — Žive vrednosti konfiguracije pulza
+
+Meri: ali je sloj pulza sploh viden. Odgovor: ni — `se_pulse_gain = 0` na vseh
+verzijah, torej je `_vsm` v `SwapEffect` vezan na izhod, ki se nikoli ne izriše.
+
+```sql
+select app_version, se_pulse_gain, se_hold_pulse, se_pulse_saturate,
+       se_pulse_warmup_floor, se_pulse_conf_thresh, se_ucm_pulse_only
+from dsp_version_config
+where app_version in ('1.4.9','1.5.0','1.5.1','1.5.2')
+order by app_version;
+```
+
+**Izhodišče:** `se_pulse_gain = 0` za 1.4.9, 1.5.0, 1.5.1 in 1.5.2.
+`se_pulse_saturate = 0`, `se_pulse_warmup_floor = 0,4`, `se_ucm_pulse_only = 1`,
+`se_hold_pulse` in `se_pulse_conf_thresh` sta `NULL` (velja Dart privzetek).
+
+---
+
+## Q8 — Seje po verziji in stilu (kontekst zajema)
+
+Vedno pognati prvo — pove, katera vrstica `dsp_version_config` je sploh bila živa
+(glej opozorilo o napačni vrstici v projektnem spominu).
+
+```sql
+select app_version, effect_style, count(*) n, sum(duration_s) dur_s, max(started_at) last_seen
+from app_sessions
+where app_version like '1.5%' and ended_at is not null
+group by 1,2 order by 1 desc, 3 desc;
+```
+
+**Izhodišče:** 1.5.1 `basic` 3 seje / 8 983 s (zadnja 2026-09-12 18:12 UTC);
+1.5.0 `basic` 1 seja / 1 371 s. Verzije 1.5.2 v bazi še ni, čeprav je to HEAD.
+
+---
+
+## Q9 — Razmiki menjav, segmentirani po stanju baterije
+
+**Obvezno pred vsako izhodiščno meritvijo razmikov.** `setRuntimeQualityMultiplier`
+([visualizer_effects.dart:1415-1419](../../lib/features/visualizer/visualizer_effects.dart#L1415-L1419))
+raztegne `_gapFloorLockedMs`, `_gapFloorSearchingMs` in `_strongMinGapMs` z 1,0 / 1,5
+/ 2,5 glede na baterijo in termalno stanje ob začetku seje. Seja pri 10 % baterije
+teče v drugačnem ritmu kot ista skladba pri 90 %. Nesegmentirano povprečje meša dve
+različni predstavi v eno številko (vrzel **G-17**; popravek je v fazi 4).
+
+```sql
+with ev as (
+  select s.session_id, s.app_version, s.duration_s, s.battery_start,
+         s.low_power_mode, s.thermal_peak, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.app_version like '1.5%' and s.ended_at is not null
+    and e->>'e'='beat_sample' and s.effect_style='basic'
+), sw as (
+  select session_id, app_version, duration_s, battery_start, low_power_mode,
+         thermal_peak, sum(v::text::numeric) n
+  from ev, lateral jsonb_each(ev.e->'swaps') x(k,v)
+  group by 1,2,3,4,5,6
+)
+select case
+         when low_power_mode then 'x_low_power'
+         when thermal_peak in ('critical','serious') then 'y_thermal'
+         when battery_start < 5  then 'a_batt<5'
+         when battery_start < 15 then 'b_batt<15'
+         else 'c_normal' end bucket,
+       count(*) sessions, round(avg(battery_start),1) avg_batt,
+       sum(n) swaps, round(sum(n)/sum(duration_s),3) swaps_per_s
+from sw group by 1 order by 1;
+```
+
+**Izhodišče:** vse štiri 1.5.x seje padejo v `c_normal` (multiplikator 1,0), zato je
+izhodišče 0,83 menjave/s **nesegmentirano veljavno za ta zajem** — a samo zanj. Ko
+bo sej več, ta poizvedba pokaže, ali se primerjava sploh sme sešteti.
+
+**Pravilo za fazo 4:** `swap_interval_cv` primerjaj samo znotraj istega koša. Če je
+koš `c_normal` premajhen, raje počakaj na več sej, kot da mešaš koše.
+
+---
+
+## Česar te poizvedbe NE zmorejo
+
+- **`swap_interval_cv`** — telemetrija ne beleži histograma intervalov med menjavami.
+  `gap_p05` meri razmike med *vizualnimi dogodki* (menjava **ali** pulz), ne med
+  dvema menjavama ([session_event_logger.dart:738](../../lib/core/session_event_logger.dart#L738)).
+  Metriko je treba dodati **pred** vklopom mreže, sicer izhodišča za glavni cilj ni.
+- **`swap_burst` je tumbling, ne sliding** okno
+  ([session_event_logger.dart:952](../../lib/core/session_event_logger.dart#L952)) —
+  števila so spodnja meja.
+- **Števca vetov basa ni**, zato Q5 ostane opazovalen, ne vzročen.

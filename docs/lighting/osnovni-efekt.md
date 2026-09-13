@@ -1,0 +1,649 @@
+# CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
+
+Verzija 3.0 · 13. 9. 2026 · **nadomešča v2 v celoti**
+Pot: `docs/lighting/osnovni-efekt.md`
+
+v2 je opisal pravilno idejo, a je imel luknje, ki bi se pokazale šele na terenu.
+Ta verzija je prehod čez vse robne primere, ki sem jih našel. Kjer nečesa ne vem
+zanesljivo, je to označeno v §16, ne skrito.
+
+---
+
+## 1. Definicija in domet
+
+> Dve barvi. Ena gori do bita, druga do naslednjega. Enakomerno, v hitrosti glasbe.
+> Brez utripanja. Brez zamujanja in prehitevanja.
+
+**Domet:** ta dokument opisuje `GridEngine` — skupno časovno os za vse štiri efekte —
+in `SwapEffect`, ki je njen najpreprostejši odjemalec.
+
+**Zunaj dometa:** izbira palete (organizator), sekcije glasbe, razpoloženjske barve.
+
+---
+
+## 2. Osrednje pravilo
+
+```
+NAROBE:    zvok → vratarji → mogoče menjava
+PRAVILNO:  mreža tiktaka sama → menjava ob tiku
+           zvok NE sproža menjav; zvok samo definira novo epoho
+```
+
+**Invarianta 1.** Barva je **čista funkcija časa in trenutne epohe**. Ni polja
+`_showingA`, ki bi se lahko razsinhroniziralo.
+
+**Invarianta 2.** Med dvema menjavama ne sme miniti manj kot `kAbsMinIntervalUs = 334 000`.
+Ta meja je v kodi, ne v konfiguraciji, in je noben remote flag ne more izklopiti.
+
+**Invarianta 3.** Vsaka časovna vrednost je `int` mikrosekund iz `SyncedClock`.
+Nikjer v mreži, efektih ali renderju ni `DateTime.now()`.
+
+---
+
+## 3. Model epoh — osrednja podatkovna struktura
+
+Tu je v2 imel resno luknjo: rekel je "barva je funkcija časa", ni pa povedal, kaj se
+zgodi ob spremembi tempa ali stride. Ob spremembi intervala se **parnost indeksa skoči
+poljubno** — kar pomeni izpuščeno menjavo ali dve menjavi v istem trenutku.
+
+Rešitev: mreža ni par (sidro, interval), ampak **epoha**.
+
+```dart
+class GridEpoch {
+  final int id;            // monotono naraščajoč; višji vedno zmaga
+  final int anchorUs;      // čas PRVEGA tika te epohe, v skupni uri
+  final int intervalUs;    // >= 334 000
+  final int parity;        // barva ob anchorUs: 0 = A, 1 = B
+  final int strideBeats;   // 1, 2, 3 ali 4
+  final double bpm;
+  final GridMode mode;
+}
+
+Color colorAt(int tUs) {
+  final k = floorDiv(tUs - anchorUs, intervalUs);   // POZOR: floor, ne truncate
+  return ((k + parity) & 1) == 0 ? colorA : colorB;
+}
+
+int nextSwapUs(int tUs) =>
+    anchorUs + (floorDiv(tUs - anchorUs, intervalUs) + 1) * intervalUs;
+```
+
+### 3.1 Ustvarjanje nove epohe
+
+Nova epoha se ustvari samo ob: spremembi tempa čez prag, spremembi stride, preloma,
+re-anchoringa faze, prevzema od gosta, ali vstopa iz `HOLD`/`ATTACK`.
+
+```
+newEpoch(tStartUs, intervalUs):
+  zahteva:  tStartUs >= now + kScheduleAheadUs      (150 ms)
+  zahteva:  tStartUs - lastSwapUs >= kAbsMinIntervalUs
+  parity  = trenutnoPrikazanaJeA ? 1 : 0    // ob tStart mora biti NASPROTNA barva
+  anchor  = tStartUs
+  id      = prejsnjiId + 1
+```
+
+To zagotavlja tri stvari hkrati: trenutna barva se ne spremeni pred časom, naslednja
+menjava pade tja, kamor mora, in med njima je varen razmik. **Vsaka sprememba mreže gre
+skozi to funkcijo. Nikjer drugje se `anchorUs` ali `intervalUs` ne spreminjata.**
+
+### 3.2 Zakaj je to pomembno za omrežje
+
+Epoha je hkrati sinhronizacijsko sporočilo. Je majhna, absolutna in idempotentna.
+Naprava, ki jo prejme, ne rabi vedeti ničesar o preteklosti.
+
+```
+EPOCH { id, anchorUs, intervalUs, parity, strideBeats, bpm, mode }   // periodična glasba
+SWAP_AT { id, atUs }                                                 // ATTACK način, posamezen dogodek
+```
+
+Pravilo sprejema: **sprejmi samo, če `id > trenutniId`.** S tem so paketi izven vrstnega
+reda in podvojitve rešeni brez dodatne logike.
+
+---
+
+## 4. Stanja
+
+```
+HOLD ──prvi napad──► ATTACK ──4 skladni IOI──► GRID_LOCK
+  ▲                    ▲  │                       │  ▲
+  │                    │  └───razpad periodike────┘  │
+  │                 clarity                    clarity│
+  │                 se vrne                      pade │
+  │                    │  ┌──────────────────────────┘
+  │                    │  ▼
+  │              GRID_COAST ──30 s brez potrditve──► GRID_COAST_STALE
+  └──────tišina 1500 ms, iz kateregakoli stanja───────────────┘
+```
+
+### 4.1 Pragovi in obvezno zadrževanje
+
+| Stanje | Vstop | Min. zadrževanje | Izstop |
+|---|---|---|---|
+| `HOLD` | `rms < noiseFloor` **1500 ms** | 500 ms | prvi napad `conf > 0.5` |
+| `ATTACK` | zvok je, `tempoConf < 0.45` ali IOI ne grupirajo | **4 s** | 4 zaporedni IOI znotraj ±12 % |
+| `GRID_LOCK` | `tempoConf ≥ 0.55` + 4 skladni IOI | **4 s** | `clarity < 0.35` za 2 s |
+| `GRID_COAST` | `clarity < 0.35` za 2 s | **2 s** | `clarity > 0.50` za 2 s **in** `|e| < 0.20` |
+| `GRID_COAST_STALE` | 30 s v `COAST` brez potrditve | — | ista kot COAST, a zadošča **2 takta** skladnosti namesto 4 |
+
+**Min. zadrževanje je obvezno.** Brez njega stanja plapolajo na meji in slika postane
+neenakomerna ravno tam, kjer je bila prej v redu. To je bila luknja v v2.
+
+### 4.2 `HOLD` — tišina
+
+Barva stoji. Nič se ne dogaja. Render sme pasti na 4 fps. Ekran sme zatemniti.
+
+**Izstop je poseben:** prvi napad zamenja barvo **takoj** (to je ena sama menjava, ki v
+najslabšem primeru pomeni, da je kašelj zamenjal barvo — nepomembno), a stanje ostane
+`HOLD`, dokler ne pride drugi napad v 3 s. Šele takrat gremo v `ATTACK`.
+
+Brez tega bi vsak zvok v dvorani med odmorom zagnal celoten stroj.
+
+### 4.3 `ATTACK` — rubato, redki dogodki, zadržani toni
+
+Menjava ob vsakem napadu. **Nobenega maksimalnega razmika. Nobenega watchdoga.**
+Klavirist drži akord 30 sekund → barva stoji 30 sekund.
+
+| Pravilo | Vrednost |
+|---|---|
+| Kaj je napad | vrh fluxa: `flux[t] > 1.6 × mediana(flux[t−5..t−1])`, z vzponom ≥ 2 okvirja in padcem v ≤ 3 okvirjih. **Plato ni napad** |
+| Dedup odmeva | dva napada bližje od **70 ms** = en napad (direktni zvok + odboj v dvorani) |
+| Minimalni razmik menjav | 334 ms; napadi bližje se izpustijo brez menjave |
+| Veto ob rokovanju | če je `|Δaccel| > prag` v oknu ±100 ms, napad zavrni (drgnjenje telefona, žep) |
+| Visokopasovni filter | detekcija napadov ignorira < 80 Hz (veter, rumble, rokovanje) |
+
+### 4.4 `GRID_LOCK` in `GRID_COAST`
+
+`COAST`: mreža tiktaka naprej, popravki tempa in faze **zamrznjeni**.
+Vizualno **mora biti nerazločljivo** od `LOCK` — to je merilo sprejemljivosti, ne želja.
+
+`COAST_STALE` (po 30 s): mreža še vedno tiktaka. Edina razlika je, da se prag za ponovni
+zaklep zniža. **Ne pada v `HOLD`, dokler je zvok prisoten.** v2 je tu imel napako:
+predpisal je vrnitev v `ATTACK` po 30 s, kar bi pri telefonu v žepu povzročilo vidno
+zaustavitev sredi skladbe.
+
+---
+
+## 5. Mreža: kako pogosto
+
+```
+beatPeriodUs = 60 000 000 / bpm
+intervalUs   = strideBeats × beatPeriodUs
+```
+
+### 5.1 Izbira stride
+
+```
+stride = najmanjši iz dovoljenega nabora, za katerega velja
+         stride × beatPeriod >= kMinIntervalMs        (privzeto 600 ms)
+če takega ni → največji iz nabora
+```
+
+**Nabor je odvisen od takta** — v2 je predpostavljal 4/4, kar je napaka za valček:
+
+| Zaznan takt | Dovoljeni stride |
+|---|---|
+| neznan (privzeto) | {1, 2} |
+| 4/4 potrjen (`AccentProfile`) | {1, 2, 4} |
+| 3/4 potrjen | {1, 3} |
+| 6/8 | {1, 3} če je bit osminka, sicer {1, 2} |
+
+Rezultat pri `kMinIntervalMs = 600`:
+
+| BPM | beat | stride | interval | menjav/s |
+|---|---|---|---|---|
+| 50 | 1200 | 1 | 1200 | 0,83 |
+| 60 | 1000 | 1 | 1000 | 1,00 |
+| 75 | 800 | 1 | 800 | 1,25 |
+| 90 | 667 | 1 | 667 | 1,50 |
+| 110 | 545 | 2 | 1091 | 0,92 |
+| 120 | 500 | 2 | 1000 | 1,00 |
+| 128 | 469 | 2 | 938 | 1,07 |
+| 140 | 429 | 2 | 857 | 1,17 |
+| 160 | 375 | 2 | 750 | 1,33 |
+| 174 | 345 | 2 | 690 | 1,45 |
+| 180 | 333 | 2 | 667 | 1,50 |
+
+Razpon intervala **667–1200 ms**, najhitreje **1,5 menjave/s**. To je 2× pod varnostno
+mejo 3 Hz — burst je po konstrukciji nemogoč, ne glede na to, kaj naredi glasba.
+
+`kMinIntervalMs` je edini nastavljiv parameter te tabele (dovoljeno 400–1200).
+Pri 1000 dobiš vedenje, podobno današnjemu `cm_target_ms = 1100`. **To je številka,
+ki jo je treba A/B testirati, ne predpisati** — glej §16.
+
+### 5.2 Histereza stride
+
+Brez nje sistem "lovi" na meji (pri `kMinIntervalMs = 600` je meja pri 100 BPM):
+
+```
+stride gor:   ko stride × beatPeriod < kMinInterval × 0.95
+stride dol:   ko (stride−1 nivo) × beatPeriod > kMinInterval × 1.15
+poleg tega:   držanje >= 5 s  IN  sprememba samo na meji takta
+```
+
+Meja takta zato, ker se tam poravnajo mreže vseh stride vrednosti — sprememba ne
+proizvede ne podvojenega ne izpuščenega tika. Če takt ni znan, dovoli spremembo na
+sodem bitu in zahtevaj 8 s držanja.
+
+### 5.3 Meje tempa
+
+| Parameter | Vrednost |
+|---|---|
+| Veljaven BPM | **40–220**. Izven → zavrni oceno, ne prilagajaj |
+| Preferirana oktava | tista, katere `beatPeriod` je najbližje **500 ms** (človeško preferirano tapkanje), razen če `AccentProfile` pove drugače |
+| `bpm` NaN / 0 / ∞ | zavrni, ohrani zadnjo epoho, poveči števec napak |
+
+---
+
+## 6. Krmiljenje
+
+### 6.1 Tempo
+
+| `|Δbpm|` | Ukrep |
+|---|---|
+| < 1 % | nič (šum) |
+| 1–3 % | slew ≤ **2 BPM/s** |
+| 3–8 % | zahtevaj 4 skladne takte, nato slew ≤ 4 BPM/s |
+| 8–12 % | zahtevaj 8 skladnih taktov, nato nova epoha |
+| razmerje 1,98–2,02 ali 0,49–0,51 | **oktavna napaka ali pol/dvojni čas**: tempo ostane, spremeni se samo stride. Mreža se ne premakne |
+| > 12 % | kandidat za prelom (§6.3) |
+
+Slew pomeni: `intervalUs` se spreminja postopoma, vsaka sprememba skozi `newEpoch()`
+na naslednji meji tika. Nikoli sredi intervala.
+
+### 6.2 Faza
+
+`e` = krožno povprečje faznih napak zadnjih 8 zaznanih bitov, v območju −0,5 … +0,5.
+
+| `|e|` | Ukrep |
+|---|---|
+| < 0,04 | nič |
+| 0,04–0,20 | popravek **≤ 4 % periode na bit**; pri 500 ms je to 20 ms |
+| 0,20–0,35 | isto, a zahtevaj `clarity > 0,6` |
+| > 0,35 | trd re-anchor, **največ 1× na 10 s**, po 2 s visoke zanesljivosti |
+
+Fazni popravek se **ne sme** izvesti manj kot 100 ms pred naslednjim tikom — sicer bi
+menjava lahko skočila nazaj ali se podvojila. Popravke zbiraj in uveljavi takoj **po** tiku.
+
+### 6.3 Prelom (DJ rez, menjava skladbe)
+
+Zahtevana **dva** neodvisna znaka v oknu 2 s:
+
+| Znak | Prag |
+|---|---|
+| Energijska vrzel | `E < 0.40 ×` drseče povprečje, ≥ 300 ms |
+| Timbralni skok | `TexturalNovelty` nad pragom — modul dobi **novo vlogo**: ne sproža menjav, samo javlja prelom |
+| Trajna fazna napaka | `|e| > 0.30` štiri zaporedne bite kljub zaklepu |
+| Tempo izven slewa | `|Δbpm| > 12 %` pri `conf > 0.6` |
+
+Ravnanje:
+1. Mreža **coasta naprej s starim tempom** skozi prehod.
+2. Ocenjevalnik tempa se popolnoma ponastavi (ne slew).
+3. Re-anchor na prvi zanesljiv downbeat nove skladbe: **2 takta** skladnosti, ne 8.
+4. Nastane natanko en neenakomeren interval, poravnan z rezom v glasbi.
+
+Cilj: ponovni zaklep ≤ 2 takta (~4 s pri 120 BPM). Med tem nobena menjava ni bližja od 334 ms.
+
+**Kaj NI prelom:** spinback, rewind, loop roll, stutter, filter sweep, en sam preskočen
+bit. Vse motnje krajše od **1 s** se ignorirajo brez izjeme.
+
+### 6.4 Tabela situacij v DJ setu
+
+| Situacija | Kaj mreža naredi | Vidno? |
+|---|---|---|
+| Beatmatchan crossfade | **nič** — tempo in faza nespremenjena | ne |
+| Pitch fader ±2 % | slew | ne |
+| 126 → 130 postopno | slew, morda stride na meji takta | ne |
+| 87 → 174 (pol/dvojni) | tempo ostane, spremeni se stride | ne |
+| Trd rez 128 house → 174 DnB | prelom: coast → reset → re-anchor v 2 taktih | en interval, poravnan z rezom |
+| Spinback, rewind, stutter | ignorira | ne |
+| Acapella čez beat | `COAST` | ne |
+| MC na mikrofonu | `COAST`, nato `COAST_STALE` | ne |
+| Silence drop | coast 1,5 s, nato `HOLD` | barva obstane — pravilno |
+| Swing / shuffle | neenakomerne so osminke, ne biti | ne |
+| Živ bend, tempo drsi | slew, neprekinjeno | ne |
+| Bend se ustavi med skladbama | `HOLD`, nato sveže sidro | ne |
+| Dva odra na festivalu | glasnejši zmaga; ob dvoumnosti `COAST` | ne |
+| Občinstvo ploska v ritmu | mreža se lahko zaklene na ploskanje — sprejemljivo | ne |
+
+---
+
+## 7. Čas, ura in življenjski cikel — **največja luknja v v2**
+
+v2 je predpisal "vse iz `SyncedClock`", ni pa povedal, kaj se zgodi, ko se telefon
+uspava, zamenja avdio pot ali izgubi mikrofon. Vsaka od teh stvari premakne sidro.
+
+### 7.1 Ura
+
+```
+SyncedClock.nowUs() = monotonicUs + offsetUs
+```
+
+| Zahteva | Vrednost |
+|---|---|
+| Osnova | **monotona** ura (`Stopwatch` / `SystemClock.elapsedRealtimeNanos`) |
+| `DateTime.now()` | dovoljen **samo** za omrežno korelacijo z gostom, nikoli za mrežo ali render |
+| Ocena odmika | mediana zadnjih **9** meritev (odporna na en zakasnjen paket) |
+| Uveljavljanje odmika | slew **≤ 2 ms/s**, nikoli skok |
+| Prepoved | popravek ure v oknu **±100 ms** okoli tika |
+| Zaznava preskoka | če `monotonicUs` skoči za > 2 s naenkrat, obravnavaj kot `suspend` (§7.2) |
+
+### 7.2 Življenjski cikel aplikacije
+
+| Dogodek | Kaj naredi mreža |
+|---|---|
+| Aplikacija gre v ozadje | mreža teče naprej, če foreground service drži mikrofon; sicer zamrzni |
+| Vrnitev iz ozadja / zaslon nazaj | **preveri starost epohe.** Če je `now − lastAudioUs > 5 s`: nova epoha z re-anchorom. Če manj: nadaljuj obstoječo |
+| Zaslon ugasne | render ustavi, mreža teče naprej; ob prižigu barva takoj pravilna (čista funkcija) |
+| Klic / avdio fokus izgubljen | `HOLD`, epoha zamrznjena. Ob vrnitvi fokusa: nova epoha |
+| Druga aplikacija vzame mikrofon | isto kot zgoraj |
+| **Zamenjava avdio poti** (BT slušalke, USB, priklop) | **`captureLatency` se spremeni** ⇒ obvezno ponovno meri in ustvari novo epoho. Brez tega mreža obvisi 50–200 ms mimo |
+| Termalno dušenje | mreža nespremenjena, render lahko pade na 30 fps, svetlost pada |
+| Battery saver | isto — **časovnica se nikoli ne spreminja zaradi baterije**, samo svetlost in fps |
+| Doze / aggressive OEM killer | foreground service; ob vrnitvi kot "vrnitev iz ozadja" |
+| Posodobitev aplikacije med dogodkom | nova seja, sveže sidro |
+
+**Pravilo:** baterija, toplota in svetlost smejo spreminjati **samo svetlost in fps**.
+Nikoli intervala, nikoli stride, nikoli sidra. Ta ločnica mora biti vidna v kodi.
+
+---
+
+## 8. Skupina in omrežje
+
+### 8.1 Načelo: skladnost pred točnostjo
+
+Množica, kjer so **vsi** 40 ms pozni, izgleda popolno.
+Množica, kjer je polovica točna in polovica 40 ms zamaknjena, izgleda pokvarjeno.
+
+Zato: ko je gost prisoten, naprava **vedno** sledi gostovi epohi, tudi če lokalni
+mikrofon meni drugače in tudi če je ocena odmika ure nepopolna. Lokalni `GridEngine`
+teče naprej v senci, a ne riše.
+
+### 8.2 Pravila
+
+| Situacija | Ravnanje |
+|---|---|
+| Epoha prejeta | sprejmi, če `id > trenutni`; sicer zavrzi |
+| Epoha z `anchorUs` v prihodnosti | uveljavi ob `anchorUs`, ne takoj |
+| Pozen pridružitelj | dobi trenutno epoho ob `joinAck` — takoj pravilna barva |
+| Ponovna oddaja | vsaka epoha 3× z 15 ms zamika + periodično vsakih 500 ms |
+| Izguba gosta < 10 s | **ne delaj nič** — epoha teče naprej, nihče ne opazi |
+| Izguba gosta > 10 s | preklopi na lokalni `GridEngine`, a **nadaljuj obstoječo epoho**, dokler zvok ne zahteva nove. Brez vidnega skoka |
+| Gost se vrne | njegov `id` je višji ⇒ prevzame; če se tempo ujema, je prehod neviden |
+| Dva gosta (razcep omrežja) | zmaga višji `id`; ob izenačenju višji `deviceId` |
+| Odmik ure negotov > 30 ms | vseeno sledi gostu (§8.1) |
+| Indeks bi šel nazaj (jitter ure) | **forward-only varovalka** — indeks se nikoli ne zmanjša |
+
+**Napaka, ki jo je treba popraviti:** danes klient po 30 s ostane v `followerMode` in
+obstane na eni barvi (Q-4 iz analize). Zgornja tabela to odpravlja.
+
+### 8.3 Izbira gosta
+
+Gost naj bo telefon, ki najbolje sliši. Dodaj v UI: priporočilo, da je gostiteljska
+naprava blizu miksete ali PA, in prikaz kakovosti signala (`clarity`, `tempoConf`),
+da organizator vidi, ali je dobro postavljena.
+
+---
+
+## 9. Zvok: da telefon "sliši" bolje
+
+| Problem | Ukrep |
+|---|---|
+| AutoGain splošči dinamiko | detekcija naj uporablja **relativni flux po pasovih**, ne absolutne glasnosti |
+| Bass-veto ubije beate pri klavirju/akustiki | veto velja **samo, ko mreža ni zaklenjena**; v `GRID_LOCK` ga ignoriraj |
+| Zadržani toni s tremolom/swellom | napad = vrh z vzponom in padcem, ne plato (§4.3) |
+| Odboji v dvorani (dvojni onset) | dedup 70 ms |
+| Rokovanje, veter, žep | visokopasovni filter > 80 Hz + veto iz pospeškomera |
+| Klipanje mikrofona pri močnem PA | zaznaj nasičenje ⇒ `confidence` dol ⇒ `COAST`, ne napačen zaklep |
+| Oktavna dvoumnost | `AccentProfile` + preferenca 500 ms (§5.3) |
+| En sam tempo kandidat | avtokorelacija / comb filter za **3 kandidate**, izbor po skladnosti čez 4 takte |
+| Sub-bass FFT teče ~15 Hz | dovolj za tempo, premalo za fazo — za fazo širokopasovni OSF (hop 10,67 ms) |
+| Zunanji vir tempa (CDJ, Ableton Link) | `setExternalClock(bpm, downbeatUs, confidence)` povozi mikrofon; zaklep je trenuten |
+
+**Zlato pravilo:** za zaklep potrebujemo nekaj sekund dobrega zvoka, potem lahko coastamo
+minute. Vsa energija gre v **zanesljivost zaklepa**, ne v detekcijo vsakega bita.
+
+---
+
+## 10. Render
+
+| Zahteva | Vrednost |
+|---|---|
+| Frekvenca | vsync (60/120 Hz) v `ATTACK`, `LOCK`, `COAST`, `COAST_STALE` |
+| Idle throttle na 4 fps | dovoljen **samo** v `HOLD` |
+| Izris menjave | ob prvem okvirju `≥ tSwap`. **Nikoli pred njim.** Zamuda do 1 okvirja (8–16 ms) je sprejemljiva, prehitevanje ni |
+| Izpuščen okvir | menjava se izriše z zamudo, mreža se **ne** popravlja |
+| Sprememba osveževanja (120 → 60) | brez vpliva na mrežo |
+| Barva | `colorAt(tRenderUs)` — ne predpomnjena vrednost iz `onAnalyzedAudio` |
+
+**Preveri prvo:** `_idleRepaintIntervalUs = 250000` pri `EffectStyle.basic`. Če se
+uporablja med glasbo, se menjave kvantizirajo na 250 ms in to samo po sebi pojasni
+celotno neenakomernost.
+
+### 10.1 Zakasnitev
+
+```
+tRender = tSwap − leadUs
+leadUs  = captureLatency + analysisLatency + renderLatency + panelLatency
+```
+
+| Zahteva | Vrednost |
+|---|---|
+| `leadUs` vir | **meritev**, ne konstanta. Vklopi `se_lat_cal_enabled` (loopback kalibracija že obstaja) |
+| Ponovna meritev | ob vsaki zamenjavi avdio poti (§7.2) |
+| Rezerva | kjer kalibracija ni mogoča, tabela po razredu naprave; privzeto 60 ms (današnja vrednost) |
+| Verifikacija | kamera 240 fps, p95 `|tMenjave − tBita|` < 30 ms |
+
+---
+
+## 11. Varnost in palete
+
+### 11.1 Trde meje (nespremenjene iz v1 §11)
+
+| Pravilo | Vrednost |
+|---|---|
+| Največ bliskov | **3 v katerikoli 1 s** (WCAG 2.3.1) |
+| Minimalni interval | 334 ms, v kodi, neizklopljiv |
+| Nasičena rdeča | `R/(R+G+B) ≥ 0.8` se ne sme utripati |
+| PWM / osvežitev | izven 3–30 Hz |
+| `FlashLimiter` | zadnji korak verige, za vsemi efekti in za drsnikom svetlosti |
+
+Pri `kMinIntervalMs = 600` je najhitrejša menjava 1,5 Hz. `FlashLimiter` v osnovnem
+efektu **nikoli ne bi smel sprožiti**. Če se sproži, je to napaka mreže — logiraj in
+preišči, ne obravnavaj kot normalno delovanje.
+
+### 11.2 Če limiter vseeno blokira
+
+Blokirana menjava pomeni, da indeks teče naprej, prikazana barva pa ne. Posledica je
+ena podvojena dolžina intervala, nato se samo popravi. **Ne poskušaj dohitevati** —
+dohitevanje bi proizvedlo ravno burst, ki ga preprečujemo.
+
+### 11.3 Pravila za palete — novo
+
+Dve pravili, ki izhajata iz merjenih vrednosti v analizi:
+
+```
+1. OBE barvi:  HSV V >= 0.85     — telefon mora dejansko svetiti
+2. |ΔL| <= 0.45                  — razlika relativnih luminanc (WCAG sRGB)
+```
+
+Presoja obstoječih palet:
+
+| Paleta | ΔL | V obeh | Presoja |
+|---|---|---|---|
+| Barça `#004D98`/`#A50044` | 0,008 | 0,60 / 0,65 | ⚠ zelo temni — telefon komaj sveti |
+| Surf `#FF7A00`/`#00BFFF` | 0,093 | 1,0 / 1,0 | ✅ |
+| Glam `#FF00C0`/`#FFD000` | 0,413 | 1,0 / 1,0 | ✅ |
+| Rush `#FF1060`/`#00EAB0` | 0,395 | 1,0 / 0,92 | ✅ |
+| Volt `#CCFF00`/`#9B59FF` | 0,630 | 1,0 / 1,0 | ❌ presega ΔL |
+| **Mono `#000000`/`#FFFFFF`** | 1,000 | 0,0 / 1,0 | ❌❌ **odstrani** — črna pomeni ugasnjen telefon, kar je v svetlobni predstavi nesmisel, in hkrati največji možni blisk |
+
+Priporočilo: Mono odstrani ali zamenjaj črno z globoko modro (`#101840`).
+Volt uravnotež — zamenjaj `#CCFF00` z nekaj temnejšim (`#9BC400`, ΔL pade pod 0,45).
+Barça je brand paleta; če ostane, zvišaj V obeh barv.
+
+**Custom paleta:** validacija ob izbiri, ne ob vsakem okvirju. Zavrni `R/(R+G+B) ≥ 0.8`,
+zavrni `V < 0.85`, opozori pri `|ΔL| > 0.45`.
+
+### 11.4 Način "zmanjšano utripanje" (dostopnost)
+
+Naiven pristop (podvoji interval) razsinhronizira napravo z množico.
+Pravilno: naprava ostane v isti epohi in **menja barvo vsak drugi tik**.
+Ostane usklajena, le pol počasnejša. Dodatno: `|ΔL|` se zmanjša z zmehčanjem obeh barv
+proti skupni srednji svetlosti.
+
+---
+
+## 12. Konfiguracija — lekcija iz `basic_*`
+
+V analizi je bilo ugotovljeno, da `BasicShow` nikoli ni deloval, ker **stolpcev v bazi
+ni bilo** in je `applyRemoteConfig` tiho ničesar ne prebral. Isto se je zgodilo z
+`se_beat_refractory = 0`, ki je tiho izklopil edino varovalko.
+
+Tri pravila, ki to preprečita za vedno:
+
+1. **Privzete vrednosti živijo v kodi.** Baza samo povozi. Manjkajoč stolpec nikoli ne
+   sme izklopiti funkcije — mora pustiti kodni privzetek.
+2. **Ob zagonu preveri prisotnost.** `GridEngine.applyRemoteConfig` naj zabeleži, kateri
+   pričakovani ključi so manjkali, in to pošlje v telemetrijo. Tiho manjkanje je prepovedano.
+3. **Varnostni parametri niso remote.** `kAbsMinIntervalMs`, prag nasičene rdeče in
+   `FlashLimiter` so `const` v kodi. Remote lahko naredi sistem samo **bolj** konzervativen,
+   nikoli manj.
+
+Ključi za `GridEngine`:
+
+| Ključ | Privzeto | Območje | Remote? |
+|---|---|---|---|
+| `grid_enabled` | false (dark launch) | bool | da |
+| `grid_min_interval_ms` | 600 | 400–1200 | da |
+| `grid_tempo_slew_bpm_s` | 2.0 | 0,5–8 | da |
+| `grid_phase_corr_frac` | 0.04 | 0,01–0,10 | da |
+| `grid_reanchor_cooldown_ms` | 10000 | 4000–30000 | da |
+| `grid_coast_stale_ms` | 30000 | 10000–120000 | da |
+| `grid_rupture_signals` | 2 | 2–3 | da |
+| `kAbsMinIntervalMs` | **334** | — | **ne** |
+
+---
+
+## 13. Telemetrija
+
+Brez teh metrik ne moremo dokazati izboljšave. **Izmeri jih na trenutni kodi, preden
+karkoli vklopiš** — potrebujemo izhodišče.
+
+| Metrika | Kaj meri | Cilj |
+|---|---|---|
+| `swap_interval_cv` | koeficient variacije intervalov v `LOCK`/`COAST` | < 3 % |
+| `grid_jitter_p95` | p95 odstopanje od nominalnega intervala | < 25 ms |
+| `grid_mode_ratio` | delež časa v vsakem od 5 stanj | — |
+| `grid_epoch_rate` | novih epoh na minuto | < 6 |
+| `grid_reanchor_count` | trdi re-anchori na sejo | < 10 |
+| `grid_rupture_count` | zaznani prelomi | ≈ število skladb |
+| `grid_drought` | interval > 1,25 × nominalnega v `GRID` | 0 |
+| `swap_burst` (obstaja) | ≥ 3 menjave v 1 s | n ≥ 4 mora biti 0 |
+| `fl_blocked` | kolikokrat je `FlashLimiter` blokiral | 0 v `GRID` |
+| `swap_path` (obstaja) | izvor menjave | 100 % `grid` |
+| `cfg_missing_keys` | manjkajoči remote ključi | 0 |
+| `latency_cal_ms` | izmerjena zakasnitev | — |
+| `spread_pct` (obstaja) | delež naprav v isti barvi | > 97 % |
+
+---
+
+## 14. Testi
+
+Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.dart`):
+
+**Mreža**
+1. 120 BPM, 60 s: CV < 1 %, vsi intervali 1000 ± 5 ms.
+2. `floorDiv` pri `t < anchor`: indeks pravilen, ni podvojenega intervala na meji.
+3. Sprememba stride 1 → 2: **nobena** menjava ni izpuščena ali podvojena; barva ob prehodu se ne skoči.
+4. Sprememba intervala sredi intervala: nova epoha se uveljavi šele na naslednjem tiku.
+5. 10 000 naključnih zaporedij sprememb epohe: nikoli dve menjavi < 334 ms narazen (property test).
+
+**Tempo in faza**
+6. 120 → 124: konvergira < 3 s, noben interval ne odstopa > 25 ms.
+7. 120 → 60: mreža se ne premakne prej kot po 8 taktih.
+8. 87 → 174: tempo ostane, stride se spremeni, **nobene** vidne spremembe ritma.
+9. Offbeat sidro (faza 0,5): popravi se < 10 s, natanko en interval odstopa.
+10. Fazni popravek 50 ms pred tikom: se **ne** uveljavi pred tikom.
+
+**Stanja**
+11. `clarity` = 0 za 60 s: mreža tiktaka, CV < 3 %, stanje `COAST` → `COAST_STALE`, **nikoli `HOLD`**.
+12. Rubato (IOI 700, 1400, 500, 2100): `ATTACK`, menjava ob vsakem napadu, nič med 2100 ms.
+13. Zadržan ton 30 s (flux plato): **0 menjav**.
+14. Kašelj v tišini: ena menjava, stanje ostane `HOLD`.
+15. Plapolanje na meji `clarity` = 0,35: min. zadrževanje prepreči > 1 prehod v 4 s.
+
+**Prelom**
+16. Rez 128 → 174 z energijsko vrzeljo: zaklep v ≤ 2 taktih, natanko en neenakomeren interval.
+17. Spinback 800 ms: **nobene** spremembe epohe.
+18. En sam znak preloma (samo energijska vrzel): **ne** sproži preloma.
+
+**Ura in cikel**
+19. Preskok monotone ure za 10 s (suspend): nova epoha, ne divji indeks.
+20. Slew odmika ure ±30 ms med tekom: indeks se nikoli ne zmanjša.
+21. Sprememba `captureLatency` (BT slušalke): nova epoha, `lead` posodobljen.
+
+**Omrežje**
+22. Epohe prispejo izven vrstnega reda: obvelja najvišji `id`.
+23. Pozen pridružitelj sredi epohe: takoj pravilna barva.
+24. Gost izgine 15 s: klient nadaljuje isto epoho, brez vidnega skoka, nato preide na lokalno.
+25. Dve instanci, 80 ms zamika ure: `colorAt` enak v > 99 % vzorcev.
+
+**Varnost**
+26. `FlashLimiter` blokira eno menjavo: en podvojen interval, **brez** dohitevanja.
+27. Vsaka paleta: `ΔL ≤ 0.45`, `V ≥ 0.85`, `R/(R+G+B) < 0.8`.
+28. Način zmanjšanega utripanja: naprava ostane v epohi, menja na vsak drugi tik.
+
+**Golden**
+29. `test/assets/*.wav` (vsaj: house 128, DnB 174, balada 68, solo klavir, DJ mix z rezom,
+    živ bend) → zapis epoh in menjav → primerjava z referenco.
+30. 100 ponovitev istega WAV → identičen hash (determinizem).
+
+---
+
+## 15. Implementacijske pasti
+
+Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
+
+1. **`~/` v Dartu reže proti ničli, ne navzdol.** `(t − anchor) ~/ interval` pri `t < anchor`
+   da napačen indeks in podvojen interval na meji. Uporabi `floorDiv`. Pokrito s testom 2.
+2. **`%` v Dartu je evklidski** (`-1 % 2 == 1`), torej parnost je varna — ampak samo, če
+   je indeks pravilen. Glej točko 1.
+3. **Mešanje `ms` in `µs`.** En sam tip v celotni mreži: `int` mikrosekunde. Brez `double ms`.
+4. **Predpomnjena barva.** Render mora klicati `colorAt(tRender)`, ne brati vrednosti,
+   izračunane v `onAnalyzedAudio`. Sicer se vrne zamik enega avdio okvirja (do 33 ms).
+5. **Popravek ure sredi tika.** Prepovedano okno ±100 ms (§7.1).
+6. **Dva vira resnice za barvo.** Ko `GridEngine` pride v produkcijo, mora `_showingA`
+   izginiti. Če ostane kot cache, se bo nekje razsinhroniziral.
+7. **Remote flag brez kodnega dna.** Lekcija `se_beat_refractory = 0`. Glej §12.
+8. **Manjkajoč stolpec v bazi tiho izklopi funkcijo.** Lekcija `basic_*`. Glej §12.
+9. **Watchdog, ki "pomaga".** Vsak mehanizem, ki prisili menjavo, ker se dolgo nič ni
+   zgodilo, uniči `ATTACK` način. V mreži drought ni mogoč, zato watchdog ni potreben.
+10. **Dohitevanje po blokadi.** Nikoli. Glej §11.2.
+11. **Baterijsko dušenje, ki spremeni časovnico.** Samo svetlost in fps. Glej §7.2.
+12. **Test, ki uporablja pravi čas.** Vsi testi z vbrizganim `nowUs`, sicer so nestabilni.
+
+---
+
+## 16. Odprte odločitve — kjer nisem prepričan
+
+Poštena lista. To so mesta, kjer specifikacija ugiba in kjer pričakujem, da bo teren
+povedal drugače.
+
+1. **`kMinIntervalMs = 600` proti današnjemu `cm_target_ms = 1100`.** 600 daje tesnejši
+   razpon (667–1200 ms) in večjo varnostno rezervo; 1100 je bil potrjen na terenu, a
+   na drugačni arhitekturi. **To A/B testiraj, ne predpiši.** Predlagam 600, 800 in 1000.
+2. **Prag `clarity < 0.35` za vstop v `COAST`.** Izmišljen. Kalibriraj iz terenskih
+   posnetkov: poišči vrednost, pri kateri je fazna napaka še uporabna.
+3. **4 skladni IOI za vstop v `GRID_LOCK`.** Lahko je prepočasno za kratke skladbe in
+   prehitro za rubato. Preveri na golden posnetkih.
+4. **Veto iz pospeškomera pri napadih.** Teoretično pravilno, a ne vem, ali je šum
+   pospeškomera v žepu dovolj majhen. Če ne deluje, izpusti — ni kritično.
+5. **Ali sploh potrebujemo `ATTACK` način v v1 izdaji?** Če je 95 % dogodkov ritmičnih,
+   je `ATTACK` veliko kode za redek primer. Možna poenostavitev prve izdaje:
+   `ATTACK` = `HOLD` (barva stoji, dokler ni tempa). Manj pravilno, veliko manj kode.
+   **Odloči pred fazo 3.**
+6. **Pol/dvojni čas prek stride.** Predpostavljam, da je vizualno neopazno. Preveri z ljudmi.
+7. **Mono paleta.** Priporočam odstranitev, a je morda nekomu všeč. Odločitev je izdelčna,
+   ne tehnična — varnostno pa je najhujša od vseh.
+8. **`TexturalNovelty` kot detektor preloma.** Modul je bil umerjen za drug namen.
+   Morda bo potreboval drugačen prag ali pa ne bo uporaben.
