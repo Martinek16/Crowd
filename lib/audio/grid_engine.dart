@@ -207,6 +207,10 @@ class GridEngine {
   /// within 400–1200 ms, which is why it is a field and not a constant.
   int _minIntervalUs = 600000;
 
+  /// The configured target interval, so a test can see that a remote value
+  /// reached the engine rather than only reaching the database.
+  int get minIntervalUs => _minIntervalUs;
+
   /// Stride set when the meter is unknown (§5.1).
   static const List<int> _strideSetDefault = <int>[1, 2];
   static const List<int> _strideSetFourFour = <int>[1, 2, 4];

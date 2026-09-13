@@ -67,8 +67,12 @@ class GridShadowRunner {
   /// never counts them. Handed to `missingConfigKeys` at the call site: a
   /// column that was never created is exactly how BasicShow stayed off for
   /// months with nothing in the telemetry to say so (§12.2).
+  /// Every key that something behind this runner reads. Keep it in step with
+  /// the `applyRemoteConfig` calls below, because the two together are the only
+  /// thing that makes a missing column visible.
   static const List<String> configKeys = <String>[
     'grid_shadow',
+    'grid_min_interval_ms',
     'atk_enabled',
     'atk_floor',
     'atk_median_mult',
@@ -79,6 +83,12 @@ class GridShadowRunner {
     final v = (cfg['grid_shadow'] as num?)?.toDouble();
     if (v != null) _flag = v >= 0.5;
     _attacks.applyRemoteConfig(cfg);
+    // The engine too. Its `applyRemoteConfig` existed and `grid_min_interval_ms`
+    // was in the database, and nothing joined them — the value was delivered
+    // every session and read by nobody. `remote_cfg.miss` cannot catch that: it
+    // proves DELIVERY, not application. A key that arrives and is never read is
+    // invisible to it by construction.
+    engine.applyRemoteConfig(cfg);
   }
 
   /// What the shadow grid did on this frame, or null when it is not running.
