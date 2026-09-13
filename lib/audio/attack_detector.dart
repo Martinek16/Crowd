@@ -58,13 +58,17 @@ class AttackDetector {
   bool _enabled = false;
 
   /// §4.3 clause 1. The one number the measurements are about.
-  double _floor = 0.25;
+  static const double kDefaultFloor = 0.25;
 
   /// §4.3 clause 3.
-  double _medianMult = 1.6;
+  static const double kDefaultMedianMult = 1.6;
 
   /// §4.3 clause 4.
-  double _decayFrac = 0.5;
+  static const double kDefaultDecayFrac = 0.5;
+
+  double _floor = kDefaultFloor;
+  double _medianMult = kDefaultMedianMult;
+  double _decayFrac = kDefaultDecayFrac;
 
   /// Frames either side for the local-maximum test, and frames of lookahead
   /// for the decay test. Structural, not configurable: changing it changes how

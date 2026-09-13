@@ -199,13 +199,22 @@ class GridEngine {
   /// forbids the mechanism it is testing.
   static const double kPhaseCorrFrac = 0.04;
 
+  /// At most one hard re-anchor per this long (§6.2).
+  static const int kReanchorCooldownUs = 10000000;
+
+  /// COAST becomes STALE after this long (§4.4).
+  static const int kCoastStaleUs = 30000000;
+
+  /// Target interval before a remote value arrives (§5.1).
+  static const int kDefaultMinIntervalUs = 600000;
+
   /// An interval so long that the epoch never ticks again. Used for the
   /// one-shot epochs of ATTACK and for the state before any grid exists.
   static const int _noTickIntervalUs = 1 << 40;
 
   /// Target interval; stride is chosen to clear it (§5.1). Remote-tunable
   /// within 400–1200 ms, which is why it is a field and not a constant.
-  int _minIntervalUs = 600000;
+  int _minIntervalUs = kDefaultMinIntervalUs;
 
   /// The configured target interval, so a test can see that a remote value
   /// reached the engine rather than only reaching the database.
@@ -519,7 +528,7 @@ class GridEngine {
       // Hard re-anchor. Rationed, needs 2 s of trustworthy tempo behind it, and
       // costs exactly one uneven interval.
       if (input.nowUs - _confidentSinceUs < 2000000) return;
-      if (input.nowUs - _lastReanchorUs < 10000000) return;
+      if (input.nowUs - _lastReanchorUs < kReanchorCooldownUs) return;
       _lastReanchorUs = input.nowUs;
       _phaseErrors.clear();
       // Anchor on the beat we just heard, one interval ahead so the colour on
@@ -671,7 +680,7 @@ class GridEngine {
     if (_misalignedSinceUs < 0) _misalignedSinceUs = input.nowUs;
     if (input.nowUs - _misalignedSinceUs < 2000000) return;
     if (input.bpmConfidence < _phaseConfFloor) return;
-    if (input.nowUs - _lastAlignFixUs < 10000000) return;
+    if (input.nowUs - _lastAlignFixUs < kReanchorCooldownUs) return;
 
     _lastAlignFixUs = input.nowUs;
     _misalignedSinceUs = -1 << 40;
@@ -1124,7 +1133,7 @@ class GridEngine {
         if (_highClaritySinceUs > 0 &&
             input.nowUs - _highClaritySinceUs >= 2000000) {
           _enter(GridMode.gridLock, input.nowUs);
-        } else if (input.nowUs - _coastSinceUs >= 30000000) {
+        } else if (input.nowUs - _coastSinceUs >= kCoastStaleUs) {
           _enter(GridMode.gridCoastStale, input.nowUs);
         }
         break;

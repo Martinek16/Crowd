@@ -1,3 +1,5 @@
+import 'package:crowd/audio/attack_detector.dart';
+import 'package:crowd/audio/grid_engine.dart';
 import 'package:crowd/audio/grid_shadow.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/flash_limiter.dart';
@@ -16,6 +18,11 @@ const Map<String, dynamic> _serverRow = <String, dynamic>{
   'grid_reanchor_cooldown_ms': 10000.0,
   'grid_coast_stale_ms': 30000.0,
   'grid_rupture_signals': 2.0,
+  // Added 2026-09-13 after remote_cfg.miss named them: the first migration was
+  // written from spec §12, which names the flags and not the thresholds.
+  'atk_floor': 0.25,
+  'atk_median_mult': 1.6,
+  'atk_decay_frac': 0.5,
   // The flash limiter's three, which the same call checks.
   'fl_enabled': 0.0,
   'fl_max_per_s': 3.0,
@@ -28,10 +35,8 @@ void main() {
       ...FlashLimiter.configKeys,
       ...GridShadowRunner.configKeys,
     ]);
-    // The three AttackDetector companions were never created: the migration was
-    // written from spec §12, which names the flags and not the thresholds.
-    expect(missing..sort(),
-        <String>['atk_decay_frac', 'atk_floor', 'atk_median_mult']);
+    expect(missing, isEmpty,
+        reason: 'every key some module reads now exists in the row');
   });
 
   test('a delivered 0 is not missing — that distinction is the whole point', () {
@@ -74,6 +79,39 @@ void main() {
     final r = GridShadowRunner(isAndroid: true)
       ..applyRemoteConfig(<String, dynamic>{'grid_min_interval_ms': 9999.0});
     expect(r.engine.minIntervalUs, 1200000);
+  });
+
+  group('the code and the database hold the SAME numbers', () {
+    // The other half of this file. Names matching is not enough: two sides can
+    // agree on `grid_phase_corr_frac` and disagree on what it is. Where a value
+    // lives in both places today, a test says so, and a divergence is a red
+    // test rather than a field session where the grid behaves unlike the row
+    // that is supposed to describe it.
+
+    test('GridEngine', () {
+      expect(GridEngine.kDefaultMinIntervalUs,
+          (_serverRow['grid_min_interval_ms']! as double) * 1000);
+      expect(GridEngine.kPhaseCorrFrac, _serverRow['grid_phase_corr_frac']);
+      expect(GridEngine.kReanchorCooldownUs,
+          (_serverRow['grid_reanchor_cooldown_ms']! as double) * 1000);
+      expect(GridEngine.kCoastStaleUs,
+          (_serverRow['grid_coast_stale_ms']! as double) * 1000);
+    });
+
+    test('AttackDetector', () {
+      expect(AttackDetector.kDefaultFloor, _serverRow['atk_floor']);
+      expect(AttackDetector.kDefaultMedianMult, _serverRow['atk_median_mult']);
+      expect(AttackDetector.kDefaultDecayFrac, _serverRow['atk_decay_frac']);
+    });
+
+    test('the two with no constant yet are recorded, not forgotten', () {
+      // §6.1's tempo slew and §6.3's rupture-sign count have columns and no
+      // code. When stage C introduces the constants, these are the values they
+      // must take — written down here so the number does not get re-invented
+      // from memory three stages later.
+      expect(_serverRow['grid_tempo_slew_bpm_s'], 2.0);
+      expect(_serverRow['grid_rupture_signals'], 2.0);
+    });
   });
 
   test('the five stage-C columns exist ahead of the code that reads them', () {

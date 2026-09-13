@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.21** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.22** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.22 | **§12.4: vsak remote ključ ima test, ki ga nastavi na NE-privzeto vrednost in trdi o opazljivi razliki**; §12.5 stolpec pred kodo prisili preverbo poti; §16 opomba o obeh robovih izpeljane številke |
 | 3.21 | §17.7a obseg mreže po vlogi, **s pridržkom za Q-4 v istem zapisu**; §17.9 seznam paritete iOS — dva mehanizma, ne dvanajst; §17.4 iOS izven kandidature za gosta; pasti §15.29 (izpeljana številka, pravilna v ustaljenem, napačna v robnem) in §15.30 (skupen ključ z dodatnim pogojem na eni platformi) |
 | 3.16 | §4.3 mediana z razlogom in prelom izenačenja; §14.-1a neopazljiva varovalka se dokumentira; pasti §15.26 (ista številka, dva pomena čez platformi), §15.27 (mrtev geter z napačnim pragom je past), §15.28 (popravek POMENA doda polje); §17.7 latentna razhajanja med platformama; §17.8 prag, postavljen proti drugi količini, ni več umerjen |
 | 3.15 | **§14.-1: vsak nov test se mora enkrat pokazati rdeč** — in mutacijski pregled je našel 9 testov, ki niso padli od ničesar, in 16 mehanizmov brez testa; `tPendingTick` odstranjen kot druga pot do istega učinka (§3.1); meja 9a vezana na `kPhaseCorrFrac`; pasti §15.24 in §15.25 |
@@ -1087,6 +1088,48 @@ Ključi za `GridEngine`:
 
 ---
 
+### 12.4 Vsak remote ključ ima test, ki dokazuje, da ga kdo BERE
+
+Tri generacije iste lekcije, in tretja je najhujša, ker vsi obstoječi mehanizmi
+rečejo, da je vse v redu:
+
+| Kaj se zgodi | Primer | Kaj ujame |
+|---|---|---|
+| stolpca **ni** | `basic_*` | `remote_cfg.miss` |
+| stolpec je, vrednost **0** | `se_beat_refractory = 0` | pregled konfiguracije |
+| stolpec je, **dostavljen**, in **nihče ga ne bere** | `grid_min_interval_ms` | **nič** |
+
+`miss` dokazuje **dostavo**, ne **uporabe**. Ključ, ki pride in ga nihče ne
+prebere, mu je po konstrukciji neviden.
+
+> **Pravilo.** Vsak remote ključ ima **en test**, ki ga nastavi na **ne-privzeto**
+> vrednost in trdi o **opazljivi razliki**. Če take trditve ni mogoče napisati,
+> je ključ bodisi **neuporabljen** bodisi **neopazljiv** — in oboje se **zapiše**,
+> ne domneva (§14.-1a).
+
+To je §14.-1, prenesen na konfiguracijo: **ključ, ki ga je mogoče nastaviti na
+vrednost, ki ne spremeni ničesar, je prazen zelen test v drugi obliki.**
+
+Poleg tega: kjer vrednost živi na **obeh** straneh — v kodi kot konstanta in v
+migraciji kot stolpec — to trdi test. Ujemanje **imen** ne zadošča; dve strani se
+lahko strinjata o `grid_phase_corr_frac` in razhajata o tem, koliko je.
+
+### 12.5 Stolpec, dodan PREJ, kot ga koda rabi
+
+Metoda, ne naključje. Stolpec, ki obstaja pred kodo, prisili preverbo **poti do
+konca** namesto preverbe **imena**: nekdo mora vprašati, kaj to vrednost prebere,
+in tam se pokaže, če je ne prebere nihče.
+
+`grid_min_interval_ms` je bil natanko tak primer — brez stolpca, dodanega
+vnaprej, bi manjkajoče ožičenje ostalo skrito do stopnje C, kjer bi se kazalo kot
+»mreža ne upošteva nastavitve intervala« in bi ga iskali v **motorju**, ne v
+posredovanju.
+
+Nasprotna smer je nevarna: **koda, ki čaka na stolpec, je funkcija, ki tiho nikoli
+ne teče** (§12.2).
+
+---
+
 ## 13. Telemetrija
 
 Brez teh metrik ne moremo dokazati izboljšave. **Izmeri jih na trenutni kodi, preden
@@ -1629,6 +1672,11 @@ povedal drugače.
 >
 > Pri naslednjem kosu poglej najprej: **stanje × prelom, stanje × omrežje,
 > meritev × zgodovina.**
+>
+> **In pri vsaki novi izpeljani številki: kaj vrne PRVIČ in kaj ZADNJIČ.** Oba
+> robova sta tam, kjer se skriva (§15.29). Trikrat v eni izmeni: hitrost čez
+> zadnje, prekratko okno seje; števec na napravi, ki je že na dnu profila;
+> prva menjava seje, ki nima razmika do prejšnje.
 
 12. **Poravnava brez dokazov (§6.2.1).** Pri neznanem taktu in prešibkem
     `beatStrength` ostane 50 % možnost backbeat poravnave pri stride 2.
