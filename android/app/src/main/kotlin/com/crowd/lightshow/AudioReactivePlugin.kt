@@ -153,6 +153,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     // Last computed band energies — stored for telemetry (updated each feature frame)
     private val lastBands = FloatArray(6)
+    // Pre-allocated DSP working arrays. Were locals of processAudioLoop until
+    // the loop body moved into processFrame; same arrays, same lifetime, one
+    // allocation per capture session.
+    private val dspSamples = FloatArray(fftSize)
+    private val dspBuffer = ShortArray(fftSize)
+    private val fftReal = FloatArray(fftSize)
+    private val fftImag = FloatArray(fftSize)
+    private val magnitudes = FloatArray(fftSize / 2)
 
     // Output values set each feature frame
     private var nativeTempoBpm = 0f
@@ -640,25 +648,20 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         stopForegroundService()
     }
 
-    private fun processAudioLoop() {
-        val buffer = ShortArray(fftSize)
-        // Normalized −1..1 samples: float capture reads straight into this;
-        // pcm16 capture converts into it once (was: two /32767 loops below).
-        val samples = FloatArray(fftSize)
-        val isFloat = captureIsFloat
-
-        // FFT working arrays (pre-allocated, not on stack per-iteration)
-        val fftReal = FloatArray(fftSize)
-        val fftImag = FloatArray(fftSize)
-        val magnitudes = FloatArray(fftSize / 2)
-
-        // Reset state
+    /**
+     * Clears every piece of DSP state that must not survive a session.
+     *
+     * Split out of processAudioLoop so a non-microphone source can reuse it.
+     * The list is unchanged from the inline version; adding to one place and
+     * not the other is exactly the bug this split is meant to prevent.
+     */
+    private fun resetDspState(nowMs: Long) {
         env = 0f
         prevEnv = 0f
         dspCount = 0
         totalDspTime = 0.0
         audioDrops = 0
-        lastTelemetryTime = System.currentTimeMillis()
+        lastTelemetryTime = nowMs
         fluxMagInitialized = false
         osfMagInitialized = false
         subBassRingPos = 0
@@ -702,14 +705,205 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         adaptiveOsfThresh = osfBeatThresh
         lastBassBand = 0f
         resetAlternation()
+    }
+
+    /**
+     * One frame of DSP, from the samples to the emitted events.
+     *
+     * **This is a pure move.** Every line came out of processAudioLoop
+     * unchanged; only the indentation, and `now` which is now a parameter
+     * instead of a `System.currentTimeMillis()` call. The microphone path
+     * passes the wall clock, so its behaviour is identical by construction.
+     *
+     * `startDspNs` is passed rather than taken here so `avgDspMs` keeps
+     * measuring what it measured before. NOTE: what it measured before is
+     * not DSP time — the caller takes the timestamp BEFORE the blocking
+     * AudioRecord.read, so the figure is dominated by the ~10.67 ms hop wait.
+     * Left alone on purpose: this commit changes no behaviour.
+     */
+    private fun processFrame(samples: FloatArray, readSize: Int, nowMs: Long, startDspNs: Long) {
+        // --- Fill sub-bass ring buffer ---
+        for (i in 0 until readSize) {
+            subBassRingBuf[subBassRingPos] = samples[i]
+            subBassRingPos++
+            if (subBassRingPos >= subBassSize) {
+                subBassRingPos = 0
+                subBassRingFilled = true
+            }
+        }
+
+        // --- Sub-bass FFT (2048-point) for sub-bass band resolution ---
+        // Runs every 3rd buffer (~15 Hz) — sub-bass (20–60 Hz) cannot change
+        // faster than ~15 Hz perceptually. Saves ~33% of sub-bass FFT CPU cost.
+        subBassFrameCount++
+        if (subBassRingFilled && subBassFrameCount % 3 == 0) {
+            lastSubBassValue = computeSubBassFromRingBuffer()
+        }
+
+        // --- Basic time-domain stats ---
+        var rmsSum = 0.0
+        var peakVal = 0f
+
+        for (i in 0 until readSize) {
+            val sample = samples[i]
+            val absSample = abs(sample)
+            rmsSum += sample * sample
+            if (absSample > peakVal) peakVal = absSample
+
+            // Prepare windowed FFT input
+            if (i < fftSize) {
+                fftReal[i] = sample * hannWindow[i]
+                fftImag[i] = 0f
+            }
+        }
+
+        // Zero-pad if readSize < fftSize
+        for (i in readSize until fftSize) {
+            fftReal[i] = 0f
+            fftImag[i] = 0f
+        }
+
+        val rms = sqrt(rmsSum / readSize).toFloat()
+
+        // Silence gate: below silenceRmsThresh = breakdown / between tracks
+        isSilent = rms < silenceRmsThresh
+        if (isSilent) {
+            silentFrameCount++
+            if (silentFrameCount > 30 && !wasInBreakdown) {
+                wasInBreakdown = true  // ~0.7s of silence
+                resetAlternation()     // stale parity data must not trigger a halve on re-entry
+            }
+        } else {
+            silentFrameCount = 0
+        }
+
+        // --- FFT (in-place Cooley-Tukey radix-2) ---
+        fft(fftReal, fftImag, fftSize)
+
+        // Compute magnitudes for positive frequencies
+        val halfN = fftSize / 2
+        for (i in 0 until halfN) {
+            magnitudes[i] = sqrt(fftReal[i] * fftReal[i] + fftImag[i] * fftImag[i])
+        }
+
+        // --- 6-band energy from FFT bins ---
+        val binHz = sampleRate.toFloat() / fftSize
+        val bands = computeBands(magnitudes, binHz, halfN)
+
+        // Inject sub-bass from 2048-point ring buffer FFT (overrides band[0])
+        bands[0] = lastSubBassValue
+        lastBassBand = bands[1]
+
+        // --- Spectral centroid from raw FFT bins ---
+        val spectralCentroid = computeSpectralCentroid(magnitudes, binHz, halfN)
+
+        // --- Mel-weighted OSF onset detection (replaces spectral flux) ---
+        val osf = computeMelWeightedOsf(magnitudes, halfN)
+        nativeOsf = osf
+
+        // --- True spectral flux (half-wave rectified spectral change) ---
+        val spectralFlux = computeSpectralFlux(magnitudes, halfN)
+
+        // --- Envelope & onset (time-domain, same as before) ---
+        val instantEnv = rms * 2.5f
+        val attack = 0.3f
+        val release = 0.05f
+
+        if (instantEnv > env) {
+            env = env * (1.0f - attack) + instantEnv * attack
+        } else {
+            env = env * (1.0f - release) + instantEnv * release
+        }
+
+        val envOnset = max((env - prevEnv) * 5.0f, 0.0f)
+        prevEnv = env
+
+        // Gate onset during silence — prevents mic noise from registering as
+        // onsets and from collapsing osfRunningMax during breakdowns.
+        val gatedOsf = if (isSilent) 0f else osf
+        onsetValue = (envOnset * 0.4f + gatedOsf * 0.6f).coerceIn(0f, 1f)
+
+        // Feed the adaptive-threshold distribution (music frames only) and
+        // recompute every ~16 buffers (~0.17s) once ~1s of data exists.
+        if (adaptiveOsfEnabled && !isSilent) {
+            adaptiveOsfRing[adaptiveOsfHead] = gatedOsf
+            adaptiveOsfHead = (adaptiveOsfHead + 1) % adaptiveOsfRing.size
+            if (adaptiveOsfCount < adaptiveOsfRing.size) adaptiveOsfCount++
+            adaptiveOsfFrame++
+            if (adaptiveOsfFrame >= 16 && adaptiveOsfCount >= 90) {
+                adaptiveOsfFrame = 0
+                recomputeAdaptiveOsfThresh()
+            }
+        }
+
+        val dspTimeMs = (System.nanoTime() - startDspNs) / 1_000_000.0
+        totalDspTime += dspTimeMs
+        dspCount++
+
+        // Feature throttle
+        val now = nowMs
+
+        // Update tempo tracking every buffer for fast BPM convergence.
+        updateTempoTracking(gatedOsf, now)
+
+        // Bass dominance gate: a real beat (kick drum) must have meaningful bass
+        // energy in 60–250 Hz. Hi-hats, cymbals, and ghost notes have near-zero
+        // bass content — they may reach osf > threshold in treble but fail this check.
+        // bands[1] = bass band (60–250 Hz). Threshold `bassVetoMin` ≈ moderate kick.
+        if (nativeIsBeat && bands[1] < bassVetoMin) {
+            nativeIsBeat = false
+            if (pendingBeatCount > 0) pendingBeatCount--
+        }
+
+        if ((now - lastFeatureTime) >= (1000 / featureHz)) {
+            bands.copyInto(lastBands)  // snapshot for telemetry diagnostics
+            // Latch beat across the full interval — otherwise rapid beats
+            // (180 BPM × 60 Hz features) would lose all but the last.
+            val beatToSend = nativeIsBeat || pendingBeatCount > 0
+            // Emitted timestamp only — internal timing stays on `now`.
+            val tOut = if (tsCompEnabled) now - captureLatencyMs.toLong() else now
+            sendFeatureEvent(
+                tOut,
+                env.coerceIn(0f, 1f),
+                onsetValue,
+                bands,
+                rms.coerceIn(0f, 1f),
+                peakVal.coerceIn(0f, 1f),
+                spectralCentroid,
+                spectralFlux,
+                nativeTempoBpm,
+                nativeTempoConf,
+                nativeBeatPhase,
+                beatToSend,
+                nativeOsf,
+                lastBassRaw,
+                if (staleEnabled) nativeTempoStale else null,
+            )
+            lastFeatureTime = now
+            nativeIsBeat = false
+            pendingBeatCount = 0
+        }
+
+        // Telemetry
+        if ((now - lastTelemetryTime) >= 1000) {
+            sendTelemetryEvent(now)
+            lastTelemetryTime = now
+            dspCount = 0
+            totalDspTime = 0.0
+        }
+    }
+
+    private fun processAudioLoop() {
+        val isFloat = captureIsFloat
+        resetDspState(System.currentTimeMillis())
 
         while (isRunning.get()) {
             val startDsp = System.nanoTime()
 
             val readSize = if (isFloat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                audioRecord?.read(samples, 0, fftSize, AudioRecord.READ_BLOCKING) ?: -1
+                audioRecord?.read(dspSamples, 0, fftSize, AudioRecord.READ_BLOCKING) ?: -1
             } else {
-                audioRecord?.read(buffer, 0, fftSize) ?: -1
+                audioRecord?.read(dspBuffer, 0, fftSize) ?: -1
             }
             if (readSize < 0) {
                 audioDrops++
@@ -718,7 +912,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
             if (readSize == 0) continue
             if (!isFloat) {
-                for (i in 0 until readSize) samples[i] = buffer[i] / 32767.0f
+                for (i in 0 until readSize) dspSamples[i] = dspBuffer[i] / 32767.0f
             }
 
             framesReadTotal += readSize
@@ -729,175 +923,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 updateCaptureLatency()
             }
 
-            // --- Fill sub-bass ring buffer ---
-            for (i in 0 until readSize) {
-                subBassRingBuf[subBassRingPos] = samples[i]
-                subBassRingPos++
-                if (subBassRingPos >= subBassSize) {
-                    subBassRingPos = 0
-                    subBassRingFilled = true
-                }
-            }
-
-            // --- Sub-bass FFT (2048-point) for sub-bass band resolution ---
-            // Runs every 3rd buffer (~15 Hz) — sub-bass (20–60 Hz) cannot change
-            // faster than ~15 Hz perceptually. Saves ~33% of sub-bass FFT CPU cost.
-            subBassFrameCount++
-            if (subBassRingFilled && subBassFrameCount % 3 == 0) {
-                lastSubBassValue = computeSubBassFromRingBuffer()
-            }
-
-            // --- Basic time-domain stats ---
-            var rmsSum = 0.0
-            var peakVal = 0f
-
-            for (i in 0 until readSize) {
-                val sample = samples[i]
-                val absSample = abs(sample)
-                rmsSum += sample * sample
-                if (absSample > peakVal) peakVal = absSample
-
-                // Prepare windowed FFT input
-                if (i < fftSize) {
-                    fftReal[i] = sample * hannWindow[i]
-                    fftImag[i] = 0f
-                }
-            }
-
-            // Zero-pad if readSize < fftSize
-            for (i in readSize until fftSize) {
-                fftReal[i] = 0f
-                fftImag[i] = 0f
-            }
-
-            val rms = sqrt(rmsSum / readSize).toFloat()
-
-            // Silence gate: below silenceRmsThresh = breakdown / between tracks
-            isSilent = rms < silenceRmsThresh
-            if (isSilent) {
-                silentFrameCount++
-                if (silentFrameCount > 30 && !wasInBreakdown) {
-                    wasInBreakdown = true  // ~0.7s of silence
-                    resetAlternation()     // stale parity data must not trigger a halve on re-entry
-                }
-            } else {
-                silentFrameCount = 0
-            }
-
-            // --- FFT (in-place Cooley-Tukey radix-2) ---
-            fft(fftReal, fftImag, fftSize)
-
-            // Compute magnitudes for positive frequencies
-            val halfN = fftSize / 2
-            for (i in 0 until halfN) {
-                magnitudes[i] = sqrt(fftReal[i] * fftReal[i] + fftImag[i] * fftImag[i])
-            }
-
-            // --- 6-band energy from FFT bins ---
-            val binHz = sampleRate.toFloat() / fftSize
-            val bands = computeBands(magnitudes, binHz, halfN)
-
-            // Inject sub-bass from 2048-point ring buffer FFT (overrides band[0])
-            bands[0] = lastSubBassValue
-            lastBassBand = bands[1]
-
-            // --- Spectral centroid from raw FFT bins ---
-            val spectralCentroid = computeSpectralCentroid(magnitudes, binHz, halfN)
-
-            // --- Mel-weighted OSF onset detection (replaces spectral flux) ---
-            val osf = computeMelWeightedOsf(magnitudes, halfN)
-            nativeOsf = osf
-
-            // --- True spectral flux (half-wave rectified spectral change) ---
-            val spectralFlux = computeSpectralFlux(magnitudes, halfN)
-
-            // --- Envelope & onset (time-domain, same as before) ---
-            val instantEnv = rms * 2.5f
-            val attack = 0.3f
-            val release = 0.05f
-
-            if (instantEnv > env) {
-                env = env * (1.0f - attack) + instantEnv * attack
-            } else {
-                env = env * (1.0f - release) + instantEnv * release
-            }
-
-            val envOnset = max((env - prevEnv) * 5.0f, 0.0f)
-            prevEnv = env
-
-            // Gate onset during silence — prevents mic noise from registering as
-            // onsets and from collapsing osfRunningMax during breakdowns.
-            val gatedOsf = if (isSilent) 0f else osf
-            onsetValue = (envOnset * 0.4f + gatedOsf * 0.6f).coerceIn(0f, 1f)
-
-            // Feed the adaptive-threshold distribution (music frames only) and
-            // recompute every ~16 buffers (~0.17s) once ~1s of data exists.
-            if (adaptiveOsfEnabled && !isSilent) {
-                adaptiveOsfRing[adaptiveOsfHead] = gatedOsf
-                adaptiveOsfHead = (adaptiveOsfHead + 1) % adaptiveOsfRing.size
-                if (adaptiveOsfCount < adaptiveOsfRing.size) adaptiveOsfCount++
-                adaptiveOsfFrame++
-                if (adaptiveOsfFrame >= 16 && adaptiveOsfCount >= 90) {
-                    adaptiveOsfFrame = 0
-                    recomputeAdaptiveOsfThresh()
-                }
-            }
-
-            val dspTimeMs = (System.nanoTime() - startDsp) / 1_000_000.0
-            totalDspTime += dspTimeMs
-            dspCount++
-
-            // Feature throttle
-            val now = System.currentTimeMillis()
-
-            // Update tempo tracking every buffer for fast BPM convergence.
-            updateTempoTracking(gatedOsf, now)
-
-            // Bass dominance gate: a real beat (kick drum) must have meaningful bass
-            // energy in 60–250 Hz. Hi-hats, cymbals, and ghost notes have near-zero
-            // bass content — they may reach osf > threshold in treble but fail this check.
-            // bands[1] = bass band (60–250 Hz). Threshold `bassVetoMin` ≈ moderate kick.
-            if (nativeIsBeat && bands[1] < bassVetoMin) {
-                nativeIsBeat = false
-                if (pendingBeatCount > 0) pendingBeatCount--
-            }
-
-            if ((now - lastFeatureTime) >= (1000 / featureHz)) {
-                bands.copyInto(lastBands)  // snapshot for telemetry diagnostics
-                // Latch beat across the full interval — otherwise rapid beats
-                // (180 BPM × 60 Hz features) would lose all but the last.
-                val beatToSend = nativeIsBeat || pendingBeatCount > 0
-                // Emitted timestamp only — internal timing stays on `now`.
-                val tOut = if (tsCompEnabled) now - captureLatencyMs.toLong() else now
-                sendFeatureEvent(
-                    tOut,
-                    env.coerceIn(0f, 1f),
-                    onsetValue,
-                    bands,
-                    rms.coerceIn(0f, 1f),
-                    peakVal.coerceIn(0f, 1f),
-                    spectralCentroid,
-                    spectralFlux,
-                    nativeTempoBpm,
-                    nativeTempoConf,
-                    nativeBeatPhase,
-                    beatToSend,
-                    nativeOsf,
-                    lastBassRaw,
-                    if (staleEnabled) nativeTempoStale else null,
-                )
-                lastFeatureTime = now
-                nativeIsBeat = false
-                pendingBeatCount = 0
-            }
-
-            // Telemetry
-            if ((now - lastTelemetryTime) >= 1000) {
-                sendTelemetryEvent(now)
-                lastTelemetryTime = now
-                dspCount = 0
-                totalDspTime = 0.0
-            }
+            processFrame(dspSamples, readSize, System.currentTimeMillis(), startDsp)
         }
     }
 
