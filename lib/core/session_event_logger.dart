@@ -41,6 +41,67 @@ List<int> swapGapBeatHistogram(List<int> gapsMs, double beatMs) {
   return h;
 }
 
+/// Regularity of the colour cadence inside one 10 s window, from swap-to-swap
+/// gaps only (no pulses).
+///
+/// This is the baseline for the metronome rework: the target after `GridEngine`
+/// is `cv < 0.03`, and there is no way to compute it from the telemetry that
+/// existed before 2026-09-13. `gap_p05`/`gap_p50` are built from
+/// [_visualGapsMs], which counts brightness pulses as well, and `sgap` is a
+/// shape, not a number you can put a threshold on.
+///
+/// **Nominal = the window median, not a configured interval.** Before
+/// `GridEngine` there is no epoch to compare against, so the cadence is judged
+/// against itself. That keeps working unchanged afterwards, when the median
+/// converges on `intervalUs`. Two consequences worth knowing when reading the
+/// numbers:
+///
+/// * A cleanly bimodal window (half the gaps at 1 beat, half at 2) reports a
+///   high `cv` and **zero** drought — the median lands between the two humps.
+///   That is the correct reading: it is a regularity failure, not a dropout.
+/// * A window that is uniformly wrong (every gap 2x too long, but even) reports
+///   `cv` 0. Rate is `ev_s`/`sgap`'s job; this measures evenness.
+///
+/// Returns null below [minSamples] rather than a noisy number from three gaps.
+({double cv, double jitterP95, int drought, int n})? swapRegularity(
+  List<int> gapsMs, {
+  int minSamples = 5,
+  double droughtFactor = 1.25,
+}) {
+  if (gapsMs.length < minSamples) return null;
+  final sorted = List<int>.from(gapsMs)..sort();
+  final n = sorted.length;
+  final median = sorted[n ~/ 2].toDouble();
+
+  var sum = 0.0;
+  for (final g in sorted) {
+    sum += g;
+  }
+  final mean = sum / n;
+  if (!mean.isFinite || mean <= 0) return null;
+
+  var sumSq = 0.0;
+  for (final g in sorted) {
+    final d = g - mean;
+    sumSq += d * d;
+  }
+  final sigma = sqrt(sumSq / n);
+
+  // Nearest-rank p95, same convention as the `gap_p05` above: conservative on
+  // purpose, so a single 8 s dropout in a ten-gap window is reported instead of
+  // being averaged away. At n < 20 this degenerates to "worst deviation in the
+  // window", which is the right reading for a jitter ceiling.
+  final dev = <double>[for (final g in sorted) (g - median).abs()]..sort();
+  final jitterP95 = dev[(dev.length * 0.95).floor().clamp(0, dev.length - 1)];
+
+  var drought = 0;
+  for (final g in sorted) {
+    if (g > droughtFactor * median) drought++;
+  }
+
+  return (cv: sigma / mean, jitterP95: jitterP95, drought: drought, n: n);
+}
+
 double gridGapFrac(List<int> gapsMs, double beatMs) {
   if (gapsMs.isEmpty || !beatMs.isFinite || beatMs <= 0) return 0.0;
   var onGrid = 0;
@@ -737,6 +798,7 @@ class SessionEventLogger {
     final evS    = winS > 0 ? _visualEvents / winS : 0.0;
     final gaps   = List<int>.from(_visualGapsMs)..sort();
     final phaseErr = List<double>.from(_swapPhaseErr)..sort();
+    final swapReg = swapRegularity(_swapGapsMs);
 
     _log({
       'e':         'beat_sample',
@@ -789,6 +851,19 @@ class SessionEventLogger {
       if (gaps.isNotEmpty) 'gap_p05': gaps[(gaps.length * 0.05).floor()],
       if (_swapGapsMs.isNotEmpty && beatMs > 0)
         'sgap': swapGapBeatHistogram(_swapGapsMs, beatMs),
+      // Colour-cadence regularity — the GridEngine baseline (v3 §13). Measured
+      // on the current code so the A/B has an A arm; targets after the rework
+      // are cv < 0.03, jitter p95 < 25 ms, drought 0. Absent when the window
+      // holds fewer than 5 gaps.
+      if (swapReg != null)
+        'swap_interval_cv':
+            double.parse(swapReg.cv.toStringAsFixed(3)),
+      if (swapReg != null)
+        'grid_jitter_p95':
+            double.parse(swapReg.jitterP95.toStringAsFixed(1)),
+      if (swapReg != null && swapReg.drought > 0)
+        'grid_drought': swapReg.drought,
+      if (swapReg != null) 'swap_gap_n': swapReg.n,
       if (gaps.isNotEmpty && beatMs > 0)
         'grid_frac':
             double.parse(gridGapFrac(gaps, beatMs).toStringAsFixed(2)),

@@ -250,12 +250,60 @@ koš `c_normal` premajhen, raje počakaj na več sej, kot da mešaš koše.
 
 ---
 
+## Q10 — `swap_interval_cv` (glavna metrika faze 4)
+
+Doda se v `beat_sample` 2026-09-13. **Na 1.5.x sej s to metriko še ni** — izhodišče
+nastane šele s prvim buildom, ki jo nosi. Zato ta poizvedba danes vrne prazno; poženi
+jo po prvem terenskem večeru na novem buildu, **preden** se `GridEngine` vklopi.
+
+```sql
+with ev as (
+  select s.session_id, s.app_version, s.battery_start, s.low_power_mode,
+         s.thermal_peak, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.ended_at is not null and s.effect_style='basic'
+    and e->>'e'='beat_sample'
+    and e ? 'swap_interval_cv'
+)
+select app_version,
+       case when low_power_mode
+              or thermal_peak in ('critical','serious')
+              or battery_start < 15 then 'damped' else 'normal' end bucket,
+       count(*) windows,
+       round(avg((e->>'swap_interval_cv')::numeric), 3)  cv_mean,
+       percentile_disc(0.5) within group (
+         order by (e->>'swap_interval_cv')::numeric)     cv_p50,
+       percentile_disc(0.95) within group (
+         order by (e->>'swap_interval_cv')::numeric)     cv_p95,
+       percentile_disc(0.95) within group (
+         order by (e->>'grid_jitter_p95')::numeric)      jitter_p95,
+       sum(coalesce((e->>'grid_drought')::int, 0))       droughts,
+       round(avg((e->>'swap_gap_n')::numeric), 1)        gaps_per_window
+from ev group by 1,2 order by 1 desc, 2;
+```
+
+**Cilji po fazi 4** (v3 §13): `cv_p50 < 0.03`, `jitter_p95 < 25` ms, `droughts = 0`.
+
+**Kako brati:**
+- Metrika meri **enakomernost, ne hitrosti.** Enakomerno napačen tempo (vsak razmik 2×
+  predolg, a enak) da `cv = 0`. Hitrost je `ev_s` in `sgap`.
+- Bimodalno okno (pol razmikov 1 doba, pol 2) se pokaže kot **visok `cv` in `drought = 0`**
+  — mediana pade med grbi. To je pravilno branje: neenakomernost, ne izpad.
+- `swap_gap_n < 5` ⇒ metrike v tistem oknu ni (premalo vzorcev, da bi bila smiselna).
+  Pri 0,83 menjave/s je v 10 s oknu ~7 razmikov, torej večina oken kvalificira.
+- Povprečje CV-jev čez okna je namenoma boljše od CV-ja čez celo sejo: sejni CV bi
+  zlil menjave tempa med skladbami v "neenakomernost", ki to ni.
+- Stolpec `bucket` je obvezen — glej Q9 (G-17).
+
+---
+
 ## Česar te poizvedbe NE zmorejo
 
-- **`swap_interval_cv`** — telemetrija ne beleži histograma intervalov med menjavami.
-  `gap_p05` meri razmike med *vizualnimi dogodki* (menjava **ali** pulz), ne med
+- **`swap_interval_cv`** — **rešeno 2026-09-13**, glej Q10. Prej je telemetrija imela
+  samo `gap_p05`, ki meri razmike med *vizualnimi dogodki* (menjava **ali** pulz), ne med
   dvema menjavama ([session_event_logger.dart:738](../../lib/core/session_event_logger.dart#L738)).
-  Metriko je treba dodati **pred** vklopom mreže, sicer izhodišča za glavni cilj ni.
+  Metrika je zdaj v `beat_sample`, a **izhodišča iz starih sej ni** — nastane šele s
+  prvim buildom, ki jo nosi, in mora nastati **pred** vklopom mreže.
 - **`swap_burst` je tumbling, ne sliding** okno
   ([session_event_logger.dart:952](../../lib/core/session_event_logger.dart#L952)) —
   števila so spodnja meja.

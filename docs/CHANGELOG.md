@@ -33,6 +33,37 @@ Entry format:
 > Deliberately **not** committed: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal),
 > `prod.bat`.
 
+### 2026-09-13 — baseline telemetry for the metronome rework: `swap_interval_cv`
+
+**What:** New pure helper `swapRegularity()` in `session_event_logger.dart` and three
+fields in every `beat_sample`: `swap_interval_cv` (σ/μ over swap-to-swap gaps in the
+window), `grid_jitter_p95` (nearest-rank p95 of |gap − median|, ms), `grid_drought`
+(gaps past 1.25 × median, emitted only when non-zero), plus `swap_gap_n`. Absent below
+5 gaps in the window. Measurement only — no behaviour change, no flag, no migration:
+`_swapGapsMs` already collected the gaps and only fed the `sgap` histogram.
+
+**Why:** `swap_interval_cv < 3 %` is the headline target for phase 4, and it could not
+be computed from any existing field data. `gap_p05`/`gap_p50` are built from
+`_visualGapsMs`, which counts brightness pulses as well as swaps. If the metric shipped
+in the same build as `GridEngine` there would be no A arm at all — every field evening
+run without it is a lost baseline sample, which is why this goes out first.
+
+**Nominal is the window median, not a configured interval** — there is no epoch to
+compare against yet, and the definition keeps working unchanged once there is. Two
+readings to know: a bimodal window (half the gaps one beat, half two) reports a high
+`cv` and **zero** drought, and a uniformly-wrong-but-even cadence reports `cv` 0
+(rate is `ev_s`/`sgap`'s job; this measures evenness).
+
+**Flag / key:** none — telemetry only.
+
+**A/B expectation:** on the current code, well above 3 %. Baseline query and the
+reading rules are in `docs/lighting/QUERIES.md` Q10; segment by battery state (Q9,
+gap floors scale ×1.5/×2.5 under damping — gap G-17).
+
+**Revert:** commit only.
+
+**Outcome:** still measuring — needs one field build to produce the A arm.
+
 ### 2026-09-13 — photosensitivity: WCAG floor raised to 334 ms, `FlashLimiter` dark-launched
 
 **What:** Four changes, all from the lighting audit (`docs/lighting/ANALIZA.md` §4, §8.1–§8.3):
