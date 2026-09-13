@@ -26,6 +26,20 @@ import 'package:flutter_test/flutter_test.dart';
 
 const int _us = 1000; // microseconds per millisecond
 
+/// WCAG 2.3.1: at most three general flashes per second, so 334 ms between
+/// colour changes.
+///
+/// Written out here rather than read from `GridEngine.kAbsMinIntervalUs`. A
+/// test that takes its threshold from the constant it is checking asserts
+/// `x >= x`: lowering the floor to 1 ms moved the assertion with it and the
+/// property test stayed green. The number belongs to WCAG, not to the code, so
+/// the test carries its own copy and [_floorMatchesWcag] checks the code
+/// against it in one place.
+const int _wcagFloorUs = 334000;
+
+/// §6.2: no correction may land inside this window before a tick.
+const int _correctionBlackoutUs = 100000;
+
 /// Feeds the grid a steady beat at [bpm] for [seconds], one frame every 10 ms
 /// (the pipeline's hop), and returns the engine.
 GridEngine _runSteady({
@@ -33,6 +47,7 @@ GridEngine _runSteady({
   required int seconds,
   double confidence = 0.85,
   int startUs = 0,
+  Meter meter = Meter.unknown,
   GridEngine? into,
 }) {
   final g = into ?? GridEngine();
@@ -48,6 +63,7 @@ GridEngine _runSteady({
       snrNorm: 0.8,
       energy: 0.6,
       beatDetected: isBeat,
+      meter: meter,
     ));
   }
   return g;
@@ -238,7 +254,7 @@ void main() {
         // version: that asks the LATEST epoch — possibly one still pending,
         // whose carried last-swap lies in the future — about a past instant.
         for (final i in _intervals(_swapTimes(g, -1 << 40, 1 << 52))) {
-          if (i < GridEngine.kAbsMinIntervalUs) violations++;
+          if (i < _wcagFloorUs) violations++;
         }
         _forget(g);
       }
@@ -403,17 +419,19 @@ void main() {
       expect(frac.abs(), lessThan(0.04), reason: 'phase error after 15 s');
 
       // 2. Exactly one uneven interval — the re-anchor's. Every other one is
-      //    within the §6.2 nudge cap of 4 %, not the 25 ms this assertion used
-      //    to demand: 4 % of 800 ms is 32 ms, so the old bound forbade the very
-      //    mechanism the test exists to exercise.
-      final cap = nominal * 0.04;
+      //    within `max(25 ms, kPhaseCorrFrac * interval)`: the bound is tied to
+      //    the mechanism, not to a fixed number. The old flat 25 ms forbade a
+      //    legal correction at any interval above 625 ms, which is most of
+      //    them — 4 % of 800 ms is 32 ms.
+      final cap = (nominal * GridEngine.kPhaseCorrFrac)
+          .clamp(25000.0, double.infinity);
       final uneven = ivals.where((i) => (i - nominal).abs() > cap).toList();
       expect(uneven.length, 1,
           reason: 'one re-anchor, not $uneven against nominal $nominal');
 
       // 3. Never under the floor.
       for (final i in ivals) {
-        expect(i, greaterThanOrEqualTo(GridEngine.kAbsMinIntervalUs));
+        expect(i, greaterThanOrEqualTo(_wcagFloorUs));
       }
     });
 
@@ -447,8 +465,7 @@ void main() {
       final nominal = g.intervalUs;
       final short = ivals.where((i) => i < nominal * 0.9).toList();
       expect(short.length, 1, reason: 'exactly one shortened interval');
-      expect(short.first,
-          greaterThanOrEqualTo(GridEngine.kAbsMinIntervalUs));
+      expect(short.first, greaterThanOrEqualTo(_wcagFloorUs));
     });
 
     test('9c. stride 2, one beat off, metre UNKNOWN and strength flat: no guess',
@@ -478,28 +495,63 @@ void main() {
     });
 
     test('10. a phase correction 50 ms before a tick does not land early', () {
-      final g = _runSteady(bpm: 120, seconds: 20);
-      final tick = g.epoch.nextSwapUs(20000000);
-      final before = g.swapIndexAt(tick - 60 * _us);
+      // The grid has to be carrying a REAL, still-uncorrected error, or nothing
+      // was going to move and the blackout is never the reason the anchor
+      // stayed put. Feeding one beat to a converged grid asserts that an
+      // unnecessary correction did not happen — true with the blackout removed
+      // too, which is why this test survived every mutation.
+      //
+      // §6.2 acts on a full window of 8 beats and clears it afterwards. Ten
+      // late beats leave seven in the window, so the eleventh is the one that
+      // decides, and the two halves below differ only in where it lands
+      // relative to the next tick.
+      const beatUs = 500000;
+      const lateBy = 60 * _us;
 
-      // A late beat arriving 50 ms before the scheduled tick.
-      _feed(g, GridInput(
-        nowUs: tick - 50 * _us,
-        bpm: 120,
-        bpmConfidence: 0.9,
-        snrNorm: 0.8,
-        beatDetected: true,
-      ));
+      GridEngine tenLateBeats() {
+        final g = _runSteady(bpm: 120, seconds: 20);
+        for (var i = 0; i < 10; i++) {
+          _feed(g, GridInput(
+            nowUs: 20000000 + lateBy + i * beatUs,
+            bpm: 120,
+            bpmConfidence: 0.9,
+            snrNorm: 0.8,
+            energy: 0.6,
+            beatDetected: true,
+          ));
+        }
+        return g;
+      }
 
-      // The tick must not have been pulled forward.
-      expect(g.swapIndexAt(tick - 40 * _us), before);
-      expect(g.swapIndexAt(tick - 1), before);
+      void decidingBeatAt(GridEngine g, int nowUs) {
+        _feed(g, GridInput(
+          nowUs: nowUs,
+          bpm: 120,
+          bpmConfidence: 0.9,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: true,
+        ));
+      }
+
+      // (a) inside the 100 ms blackout: nothing moves.
+      final a = tenLateBeats();
+      final anchorA = a.epoch.anchorUs;
+      final tick = a.epoch.nextSwapUs(25060000);
+      expect(tick - 25060000, greaterThan(_correctionBlackoutUs),
+          reason: 'the natural beat is itself inside the blackout');
+      decidingBeatAt(a, tick - 50 * _us);
+      expect(a.epoch.anchorUs, anchorA, reason: 'corrected inside blackout');
+
+      // (b) the same evidence, clear of the blackout: it DOES move. Without
+      //     this half, (a) passes for a grid that never corrects at all.
+      final b = tenLateBeats();
+      final anchorB = b.epoch.anchorUs;
+      decidingBeatAt(b, 25060000);
+      expect(b.epoch.anchorUs, isNot(anchorB),
+          reason: 'the correction never happens at all');
     });
-  });
 
-  // ── States ────────────────────────────────────────────────────────────────
-
-  group('states', () {
     test('11. clarity 0 for 60 s: keeps ticking, CV < 3 %, never HOLD', () {
       final g = _runSteady(bpm: 120, seconds: 20);
       // Sound is still present, but nothing corroborates the grid.
@@ -615,19 +667,32 @@ void main() {
     });
 
     test('15. flapping at the clarity boundary: max one transition in 4 s', () {
+      // The input has to CROSS the threshold, not hover at it. The first
+      // version jittered confidence between 0.35 and 0.40, where clarity never
+      // cleanly reached either side, so the state was never going to move and
+      // the assertion held with both sustain timers set to zero — an empty
+      // test asserting the absence of something that could not happen.
+      //
+      // Here clarity is driven hard to both sides in 900 ms blocks: shorter
+      // than the 2 s §4.1 asks for, so nothing may move, and long enough that
+      // removing the timers makes it flap once a block.
       final g = _runSteady(bpm: 120, seconds: 20);
-      final modes = <GridMode>[];
-      final rng = Random(3);
+      expect(g.mode, GridMode.gridLock);
 
-      for (var t = 20000000; t < 24000000; t += 10 * _us) {
-        // snr jitters either side of whatever puts clarity at 0.35.
+      final modes = <GridMode>[];
+      final beatUs = (60000000 / 120).round();
+      var nextBeatUs = 20000000;
+      for (var t = 20000000; t < 28000000; t += 10 * _us) {
+        final high = ((t - 20000000) ~/ 900000).isEven;
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
         _feed(g, GridInput(
           nowUs: t,
           bpm: 120,
-          bpmConfidence: 0.35 + rng.nextDouble() * 0.05,
-          snrNorm: 0.3 + rng.nextDouble() * 0.1,
+          bpmConfidence: high ? 0.9 : 0.15,
+          snrNorm: high ? 0.9 : 0.0,
           energy: 0.5,
-          beatDetected: t % 500000 < 10000,
+          beatDetected: isBeat,
         ));
         modes.add(g.mode);
       }
@@ -739,12 +804,30 @@ void main() {
       final rng = Random(11);
       final epochId = g.epoch.id;
       var last = g.swapIndexAt(20000000);
+      var lastColorB = g.isColorBAt(20000000);
+      var lastSwapUs = 20000000;
+      final gaps = <int>[];
 
       for (var t = 20000000; t < 40000000; t += 50 * _us) {
         final skew = (rng.nextDouble() * 60000 - 30000).round();
         final idx = g.swapIndexAt(t + skew);
         expect(idx, greaterThanOrEqualTo(last));
         last = idx;
+
+        // And what the viewer sees: the colour may not flip back and forth as
+        // the query time jitters across a tick. A skewed sample either sees the
+        // swap or does not; it never un-sees one.
+        final b = g.isColorBAt(t + skew);
+        if (b != lastColorB) {
+          gaps.add(t - lastSwapUs);
+          lastSwapUs = t;
+          lastColorB = b;
+        }
+      }
+      expect(gaps.length, greaterThan(15), reason: 'the grid stopped ticking');
+      for (final gap in gaps) {
+        expect(gap, greaterThanOrEqualTo(_wcagFloorUs),
+            reason: 'a skewed sample produced a flicker');
       }
       // The index is only comparable inside one epoch; a re-anchor mid-test
       // would mean the assertion above compared two numbering schemes.
@@ -806,6 +889,18 @@ void main() {
       // Joins 7.5 intervals in.
       const joinUs = 17500000;
       joiner.applyEpoch(host.epoch);
+
+      // Comparing the two engines alone proves nothing: they run the same code,
+      // so any bug in it cancels out and the test agrees with itself. The
+      // expectation is computed here, from the epoch the host sent.
+      const anchorUs = 10000000;
+      const intervalUs = 1000000;
+      const wantIndex = (joinUs - anchorUs) ~/ intervalUs; // 7
+      expect(wantIndex, 7);
+      expect(joiner.swapIndexAt(joinUs), wantIndex);
+      // parity 0, so index 7 is colour B.
+      expect(joiner.epoch.isColorBAt(joinUs), isTrue);
+
       expect(joiner.swapIndexAt(joinUs), host.swapIndexAt(joinUs));
       expect(joiner.epoch.isColorBAt(joinUs), host.epoch.isColorBAt(joinUs));
     });
@@ -907,7 +1002,7 @@ void main() {
       // No interval anywhere may be shorter than the absolute floor — the
       // shape a catch-up would take.
       for (final i in _intervals(swaps)) {
-        expect(i, greaterThanOrEqualTo(GridEngine.kAbsMinIntervalUs));
+        expect(i, greaterThanOrEqualTo(_wcagFloorUs));
       }
     });
 
@@ -946,4 +1041,427 @@ void main() {
       expect(r, closeTo(n / 2, 1));
     });
   });
+
+  // ── Mechanism tests ───────────────────────────────────────────────────────
+  //
+  // NOT acceptance criteria (§14 keeps those to the 30 above, and they assert
+  // about what the viewer sees). These exist because of §14.-1: every mechanism
+  // has to fall over when it is broken, and a mutation sweep found sixteen that
+  // did not. Each test below names the mutation it answers.
+  //
+  // A mechanism with no test here is either covered above or should not exist.
+
+  group('mechanism', () {
+    test('the floor is 334 ms, and this is where that number lives', () {
+      // The property test used to read its threshold from the constant it was
+      // checking, so lowering the floor to 1 ms moved the assertion with it and
+      // nothing failed. The number is WCAG 2.3.1's, not the code's.
+      expect(GridEngine.kAbsMinIntervalUs, _wcagFloorUs);
+    });
+
+    test('an attack that is not isolated does not swap while HOLD is settling',
+        () {
+      // The isolation rule (§4.2) only bites in one window: HOLD has just been
+      // entered, so the minimum dwell blocks promotion to ATTACK, and a second
+      // attack arrives before the 2 s isolation window has cleared. Everywhere
+      // else the promotion path reaches the same answer, which is why a
+      // mutation that made every attack isolated killed nothing.
+      final g = _runSteady(bpm: 120, seconds: 10);
+      // 1.6 s of silence -> HOLD, and the dwell timer restarts there.
+      var t = 10000000;
+      for (; t < 11700000; t += 10 * _us) {
+        _feed(g, GridInput(nowUs: t, isSilent: true));
+      }
+      expect(g.mode, GridMode.hold);
+      final swapsBefore = _swapTimes(g, 0, t).length;
+
+      // Two attacks 150 ms apart, both inside HOLD's 500 ms dwell.
+      for (final at in <int>[t + 100 * _us, t + 250 * _us]) {
+        for (; t <= at; t += 10 * _us) {
+          _feed(g, GridInput(
+            nowUs: t,
+            energy: 0.5,
+            attackDetected: t == at,
+          ));
+        }
+      }
+      for (; t < 12500000; t += 10 * _us) {
+        _feed(g, GridInput(nowUs: t, energy: 0.5));
+      }
+
+      expect(_swapTimes(g, 0, t).length - swapsBefore, 1,
+          reason: 'the second attack was not isolated and must not swap');
+    });
+
+    test('the minimum dwell holds a state past the point its exit is legal',
+        () {
+      // ATTACK dwells 4 s; its exit needs confidence and four coherent IOIs,
+      // which a clean 120 BPM stream supplies in about 2 s. So there is a
+      // window where the exit condition is satisfied and the state must not
+      // move anyway — the whole content of §4.1's dwell, and no acceptance test
+      // noticed when every dwell was set to zero.
+      //
+      // Measured from ENTERING the state, which is why aiming this at
+      // GRID_LOCK does not work: by the time clarity drops, the 4 s are long
+      // spent.
+      final g = GridEngine();
+      var t = 0;
+      for (final at in <int>[500000, 1500000]) {
+        for (; t <= at; t += 10 * _us) {
+          _feed(g, GridInput(nowUs: t, energy: 0.5, attackDetected: t == at));
+        }
+      }
+      expect(g.mode, GridMode.attack);
+      final enteredUs = t;
+
+      final beatUs = (60000000 / 120).round();
+      var nextBeatUs = t;
+      GridMode runTo(int untilUs) {
+        for (; t < untilUs; t += 10 * _us) {
+          final isBeat = t >= nextBeatUs;
+          if (isBeat) nextBeatUs += beatUs;
+          _feed(g, GridInput(
+            nowUs: t,
+            bpm: 120,
+            bpmConfidence: 0.9,
+            snrNorm: 0.8,
+            energy: 0.6,
+            beatDetected: isBeat,
+          ));
+        }
+        return g.mode;
+      }
+
+      // Coherent and confident well before this, but the dwell runs to +4 s.
+      expect(runTo(enteredUs + 3500000), GridMode.attack,
+          reason: 'left before the dwell was up');
+      expect(runTo(enteredUs + 6000000), GridMode.gridLock,
+          reason: 'never left at all');
+    });
+
+    test('a clarity excursion shorter than 2 s moves nothing, either way', () {
+      // §4.1 asks for the clarity threshold to be crossed and HELD for 2 s in
+      // both directions. Test 15 asserts the consequence — no flapping — but it
+      // jitters around the boundary, where the state was never going to move,
+      // so setting both timers to zero left it green. The timers need the
+      // clean excursion neither test provides.
+      final beatUs = (60000000 / 120).round();
+      var nextBeatUs = 0;
+
+      GridEngine g = _runSteady(bpm: 120, seconds: 20);
+      expect(g.mode, GridMode.gridLock);
+      nextBeatUs = 20000000;
+
+      void run(int fromUs, int toUs, {required double conf}) {
+        for (var t = fromUs; t < toUs; t += 10 * _us) {
+          final isBeat = t >= nextBeatUs;
+          if (isBeat) nextBeatUs += beatUs;
+          _feed(g, GridInput(
+            nowUs: t,
+            bpm: 120,
+            bpmConfidence: conf,
+            snrNorm: conf > 0.5 ? 0.8 : 0.0,
+            energy: 0.6,
+            beatDetected: isBeat,
+          ));
+        }
+      }
+
+      // 1.5 s of low clarity, then back: the grid must not have left LOCK.
+      run(20000000, 21500000, conf: 0.2);
+      expect(g.mode, GridMode.gridLock, reason: 'left on a 1.5 s dip');
+      run(21500000, 24000000, conf: 0.9);
+      expect(g.mode, GridMode.gridLock);
+
+      // 2.5 s of it, and it does leave. Without this the first claim holds for
+      // a grid that never coasts at all.
+      run(24000000, 26600000, conf: 0.2);
+      expect(g.mode, GridMode.gridCoast, reason: 'never left at all');
+
+      // Coming back is symmetric: 1.5 s of clarity is not a re-lock, 2.5 s is.
+      // The COAST dwell is 2 s, so this starts after that has elapsed.
+      run(26600000, 28700000, conf: 0.2);
+      run(28700000, 30200000, conf: 0.9);
+      expect(g.mode, GridMode.gridCoast, reason: 're-locked on a 1.5 s spell');
+      run(30200000, 32000000, conf: 0.9);
+      expect(g.mode, GridMode.gridLock, reason: 'never re-locked at all');
+    });
+
+    test('a nudged anchor crossing a beat boundary is not an alignment error',
+        () {
+      // §15.25: the beat index of an EVENT is rounded, not floored. With floor,
+      // a 40 ms nudge that carries the anchor across a beat boundary flips
+      // posInStride and the alignment check reports a whole beat of error on a
+      // grid that did not move. 9b stopped catching this once the anchor
+      // started landing on a beat, so it gets its own test.
+      final g = _runWithAccents(
+        bpm: 120,
+        seconds: 20,
+        strength: (i) => i.isEven ? 0.9 : 0.3,
+        withBar: true,
+        meter: Meter.fourFour,
+      );
+      expect(g.strideBeats, 2);
+
+      // Shift the stream 60 ms EARLY, so the grid is late and each beat sits at
+      // roughly 0.88 of a grid beat after the anchor. That is the fraction
+      // where floor and round disagree: floor calls the beat the previous one,
+      // round calls it the next, and at stride 2 the two answers have opposite
+      // parity. A late shift puts the fraction near 0.12, where both agree and
+      // the bug is invisible — which is why the first version of this test
+      // survived the mutation.
+      //
+      // The bar labelling is continuous across the shift: nothing has actually
+      // moved relative to the bar, so any alignment fix here is spurious.
+      final anchors = <int>[];
+      var prev = g.epoch.anchorUs;
+      final beatUs = (60000000 / 120).round();
+      var nextBeatUs = 20000000 - 60 * _us;
+      var beatIndex = 40;
+      for (var t = 20000000; t < 45000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+          beatStrength: isBeat ? (beatIndex.isEven ? 0.9 : 0.3) : 0,
+          beatInBar: isBeat ? beatIndex % 4 : null,
+          meter: Meter.fourFour,
+        ));
+        if (isBeat) beatIndex++;
+        if (g.epoch.anchorUs != prev) {
+          anchors.add((g.epoch.anchorUs - prev).abs());
+          prev = g.epoch.anchorUs;
+        }
+      }
+
+      // Every anchor move is a nudge. A whole-beat jump is an alignment fix,
+      // and there is nothing here to align: the accents never moved.
+      for (final d in anchors) {
+        expect(d, lessThan(beatUs ~/ 2),
+            reason: 'a $d us jump is an alignment fix, not a nudge');
+      }
+    });
+
+    test('incoherent IOIs do not reach the grid, however confident the tempo',
+        () {
+      // §4.1 asks for four consecutive IOIs inside +/-12 % of their median
+      // BEFORE locking. Confidence alone is not evidence of a pulse.
+      // A deterministic limp, not a random one: over 30 s of random IOIs four
+      // consecutive ones land inside 12 % of their median by chance, and the
+      // grid locks for a correct reason. 350 / 800 alternating never does.
+      final g = GridEngine();
+      var nextBeatUs = 0;
+      var longBeat = false;
+      for (var t = 0; t < 30000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) {
+          nextBeatUs += longBeat ? 800000 : 350000;
+          longBeat = !longBeat;
+        }
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.9,
+          snrNorm: 0.9,
+          energy: 0.6,
+          beatDetected: isBeat,
+        ));
+      }
+      expect(g.mode, isNot(GridMode.gridLock));
+    });
+
+    test('silence for 1.5 s reaches HOLD from any state', () {
+      final g = _runSteady(bpm: 120, seconds: 20);
+      expect(g.mode, GridMode.gridLock);
+      for (var t = 20000000; t < 22000000; t += 10 * _us) {
+        _feed(g, GridInput(nowUs: t, isSilent: true));
+      }
+      expect(g.mode, GridMode.hold);
+    });
+
+    test('two attacks more than 3 s apart do not start the machine', () {
+      // §4.2: the first attack out of HOLD swaps a colour but does not spin
+      // the state machine up. A second within 3 s does. Two coughs a minute
+      // apart are two coughs.
+      final g = GridEngine();
+      var t = 0;
+      for (final at in <int>[1000000, 6000000]) {
+        for (; t <= at; t += 10 * _us) {
+          _feed(g, GridInput(
+            nowUs: t,
+            energy: 0.5,
+            attackDetected: t == at,
+          ));
+        }
+      }
+      for (; t < 7000000; t += 10 * _us) {
+        _feed(g, GridInput(nowUs: t, energy: 0.5));
+      }
+      expect(g.mode, GridMode.hold);
+    });
+
+    test('the density guard holds between its two thresholds', () {
+      // Entry above 3/s, exit below 1.5/s. At 2/s — between them — a latched
+      // guard must stay latched, or the state machine flaps and every
+      // promotion costs a visible swap (§4.3).
+      final g = GridEngine();
+      var t = 0;
+      // 6/s for 4 s: latches.
+      for (; t < 4000000; t += 10 * _us) {
+        _feed(g, GridInput(
+          nowUs: t,
+          energy: 0.6,
+          attackDetected: t % 167000 < 10000,
+        ));
+      }
+      expect(g.mode, GridMode.hold);
+      final swapsBefore = _swapTimes(g, 0, t).length;
+
+      // 2/s for 6 s: between the thresholds, so nothing is released.
+      for (; t < 10000000; t += 10 * _us) {
+        _feed(g, GridInput(
+          nowUs: t,
+          energy: 0.6,
+          attackDetected: t % 500000 < 10000,
+        ));
+      }
+      expect(g.mode, GridMode.hold);
+      expect(_swapTimes(g, 0, t).length, swapsBefore,
+          reason: 'the guard released between its thresholds');
+    });
+
+    test('4/4 above 200 BPM reaches stride 4, not stride 2', () {
+      // §5.1: the smallest stride that clears the minimum interval. At 210 BPM
+      // the beat is 286 ms, so stride 2 is 571 ms — under the 600 ms floor —
+      // and only stride 4 clears it. The 4 has to be in the set.
+      final g = _runSteady(bpm: 210, seconds: 30, meter: Meter.fourFour);
+      expect(g.strideBeats, 4);
+      expect(g.intervalUs, closeTo(4 * 60000000 / 210, 5000));
+    });
+
+    test('a tempo outside 40-220 BPM moves nothing (§5.3)', () {
+      final g = _runSteady(bpm: 120, seconds: 20);
+      final before = g.epoch;
+      for (var t = 20000000; t < 30000000; t += 10 * _us) {
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 300,
+          bpmConfidence: 0.9,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: t % 200000 < 10000,
+        ));
+      }
+      expect(g.intervalUs, before.intervalUs);
+      expect(g.strideBeats, before.strideBeats);
+    });
+
+    test('clarity is 0.45*conf + 0.25*snr + 0.30*phaseAgreement (§4.0)', () {
+      // The weights are published in the spec and quoted in telemetry. Pin
+      // them: a silent re-weighting would move every state threshold at once.
+      final g = GridEngine();
+      _feed(g, const GridInput(nowUs: 0, bpmConfidence: 1.0, snrNorm: 0.0));
+      // No phase history yet -> |e| = 0.5 -> phaseAgreement = 0.
+      expect(g.clarity, closeTo(0.45, 0.001));
+
+      final h = GridEngine();
+      _feed(h, const GridInput(nowUs: 0, bpmConfidence: 0.0, snrNorm: 1.0));
+      expect(h.clarity, closeTo(0.25, 0.001));
+    });
+
+    test('COAST becomes STALE after 30 s and never falls back to HOLD', () {
+      final g = _runSteady(bpm: 120, seconds: 20);
+      for (var t = 20000000; t < 60000000; t += 10 * _us) {
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.2,
+          snrNorm: 0.0,
+          energy: 0.5,
+        ));
+      }
+      expect(g.mode, GridMode.gridCoastStale);
+    });
+
+    test('a hard re-anchor waits 2 s after the tempo becomes trustworthy', () {
+      // §6.2. The 8-beat window usually satisfies this on its own — seven
+      // intervals at 220 BPM is 1.91 s — so the gate only bites when the first
+      // beat lands on the same frame confidence returns, at the top of the
+      // tempo range. Narrow, and real: it is the shape of a beat arriving at
+      // the instant a detector re-acquires.
+      const beatUs = 272727; // 220 BPM, the fastest §5.3 allows
+      final g = _runSteady(bpm: 220, seconds: 20);
+      expect(g.strideBeats, 2);
+
+      // The moment confidence returns has to be BOTH a frame and half a beat
+      // off the grid, or the error is some other fraction and §6.2 nudges
+      // instead of re-anchoring — which is a different mechanism and would make
+      // this test about nothing.
+      final anchorUs = g.epoch.anchorUs;
+      var t0 = 23000000;
+      while (((t0 - anchorUs) % beatUs - beatUs ~/ 2).abs() > 4000) {
+        t0 += 10 * _us;
+      }
+
+      // Untrustworthy tempo up to there clears the window and the confidence
+      // timer together, so both restart at t0.
+      for (var t = 20000000; t < t0; t += 10 * _us) {
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 220,
+          bpmConfidence: 0.3,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: t % beatUs < 10 * _us,
+        ));
+      }
+
+      final anchorBefore = g.epoch.anchorUs;
+      var nextBeatUs = t0;
+      var movedAtUs = -1;
+      for (var t = t0; t < t0 + 4000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 220,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+        ));
+        if (movedAtUs < 0 && g.epoch.anchorUs != anchorBefore) movedAtUs = t;
+      }
+
+      expect(movedAtUs, greaterThanOrEqualTo(t0 + 2000000),
+          reason: 'the window filled at 1.91 s and nothing held it back');
+      expect(movedAtUs, lessThan(t0 + 3000000), reason: 'never corrected');
+    });
+
+    test('a pending epoch reports the OLD last swap for times before its anchor',
+        () {
+      // carriedLastSwapUs. Without it, `lastSwapUsAt` answers a question about
+      // a time the epoch did not cover by extending itself backwards, and the
+      // floor in _newEpoch is then measured against a swap that never happened.
+      const e = GridEpoch(
+        id: 2,
+        anchorUs: 10000000,
+        intervalUs: 1000000,
+        parity: 0,
+        strideBeats: 1,
+        bpm: 60,
+        mode: GridMode.gridLock,
+        carriedLastSwapUs: 9400000,
+      );
+      expect(e.lastSwapUsAt(9900000), 9400000);
+      expect(e.lastSwapUsAt(10000000), 10000000);
+      expect(e.lastSwapUsAt(10500000), 10000000);
+    });
+  });
+
 }

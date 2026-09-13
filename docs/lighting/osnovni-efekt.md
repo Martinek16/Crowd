@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.14** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.15** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.15 | **§14.-1: vsak nov test se mora enkrat pokazati rdeč** — in mutacijski pregled je našel 9 testov, ki niso padli od ničesar, in 16 mehanizmov brez testa; `tPendingTick` odstranjen kot druga pot do istega učinka (§3.1); meja 9a vezana na `kPhaseCorrFrac`; pasti §15.24 in §15.25 |
 | 3.14 | `GridInput.minScheduleAheadUs` (§3.1.1, §4.2), splošno pravilo popravka ure (§7.2), sidro spada na dobo (§3.1), faza se meri na LASTNI mreži dob (§6.2), dno se meri od tika, ki ga odhajajoča epoha res sproži (§3.1), pripenjanje in vrsta tikov sta isto pravilo (§6.2.0), zmanjšano utripanje izvedeno (§11.4), **test ne sme brati za nazaj (§14.0)**, pasti §15.21–§15.23 |
 | 3.10–3.13 | presečišča stanje × epoha (§4.2), razporeditveni odlog po poslušalcih (§4.2), nesimetrična histereza gostote — dvojna (§4.3), razlikovalec pripenjanja je namen (§6.2.0), test 13 trdi od zaskočitve (§14), pasti §15.19 in §15.20, metodološka opomba o presečiščih (§16), **§18 svetlost prepisana v celoti** |
 | 3.9 | §6.2.0: sunek proti prehodu. §3.1 (pripni na stari tik) in §6.2 (premakni sidro) sta si nasprotovala — fazni popravek se je ob pripenjanju vsakič izničil in faza se ni popravila nikoli, pri nobeni toleranci. Trditev 9a popravljena: postopen popravek premakne vsak interval, "natanko en" velja samo za prehod |
@@ -97,7 +98,7 @@ newEpoch(tStartDesired, intervalUs):
 
   tFloor = max( tStartDesired,
                 now + kScheduleAheadUs,          // 150 ms
-                tPendingTick,                    // stara epoha ima tik v vrsti
+                minScheduleAheadUs,              // omrežna omejitev (§3.1.1)
                 tLastSwap + kAbsMinIntervalUs )  // 334 ms, IZPELJAN (§15.17)
 
   tStart = staraEpoha == null
@@ -112,6 +113,14 @@ newEpoch(tStartDesired, intervalUs):
 
 **Zakaj max in ne zaporedje preverb.** Zaporedje `if`-ov pusti, da poznejši
 razveljavi prejšnjega, odvisno od tega, kateri slučajno veže. Max tega ne more.
+
+> **`tPendingTick` je bil v maxu do 3.15 in je odstranjen.** Pravilo »stara epoha
+> ima tik v vrsti, ne začni pred njim« je **isti učinek** kot pripenjanje spodaj,
+> dosežen po drugi poti: `nextSwapUsAtOrAfter(tStart)` vrne prvi star tik na ali
+> po `tStart`, `tStart` pa je vedno za `now`, zato rezultat nikoli ni pred
+> naročenim tikom. Dokaz, da sta bila odveč drug drugemu: mutacijski pregled je
+> vsakega posebej odstranil in **noben test ni padel**, ker je drugi opravil delo
+> — §15.24 v živo. Eno pravilo, eno mesto.
 
 **Zakaj pripenjanje na tik stare epohe.** Max da spodnjo mejo, stara epoha pa med
 `now` in novim sidrom **še tiktaka**. Start, ki pristane 40 ms za starim tikom, da
@@ -1134,6 +1143,57 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 > Test, ki trdi o notranjem signalu, se pokvari ob vsaki spremembi implementacije, ki
 > gledalcu ni vidna.
 
+### 14.-1 Vsak nov test se mora ENKRAT pokazati rdeč iz pravega razloga
+
+```
+pokvari tisto, kar test preverja
+potrdi, da pade
+popravi nazaj
+```
+
+Če ne pade, test ne preverja tega, kar misliš. **Zelen test, ki ne trdi ničesar,
+je slabši od rdečega:** rdeč pove, da nekaj ne dela, prazen zelen pove, da vse dela.
+
+Posebej za teste, ki berejo stanje **po** teku: motor je čista funkcija brez
+zgodovine, zato mora biti vsako vprašanje o preteklosti posneto **sproti**, med
+tekom, in ne postavljeno po njem (§14.0).
+
+#### Kaj je pokazal prvi sistematičen pregled
+
+54 mutacij čez `grid_engine.dart` in `grid_trace.dart`, vsaka posamična in
+povrnjena. Rezultat pred popravki:
+
+| Najdba | Število |
+|---|---|
+| testov, ki jih ni ubila **nobena** mutacija | **9** (10, 15, 20, 23, 25, 27 in trije trasni) |
+| mehanizmov, ki jim ni padel **noben** test | **16** |
+
+Tri vrste napak, vse tri splošne:
+
+1. **Tavtologija.** Property test je bral prag iz konstante, ki jo preverja
+   (`GridEngine.kAbsMinIntervalUs`). Znižanje dna na 1 ms je premaknilo tudi
+   trditev in ni padlo nič. Številka pripada WCAG 2.3.1, ne kodi — test nosi
+   svojo kopijo, koda se primerja z njo na enem mestu.
+2. **Simetrična primerjava.** Test 23 je primerjal gosta s klientom; oba tečeta
+   isto kodo, zato se vsaka napaka v njej izniči in test se strinja sam s sabo.
+   Pričakovanje mora biti izračunano **v testu**, iz epohe, ne prebrano iz
+   drugega izvoda iste kode.
+3. **Vhod, ki mehanizma ne doseže.** Test 15 je podrsaval ob pragu jasnosti,
+   kjer se stanje tako ali tako ne bi premaknilo — trditev »največ en prehod«
+   je držala tudi z obema časovnikoma na nič. Vhod mora prag **prečkati**, ne
+   lebdeti ob njem.
+
+Ista tri vprašanja postavi vsakemu novemu testu: *ali bere svojo mejo iz tega,
+kar preverja; ali primerja dva izvoda istega; ali njegov vhod mehanizem sploh
+doseže.*
+
+#### Mehanizemski testi so ločeni od meril sprejemljivosti
+
+Trideset testov iz §14 trdi o tem, kar gledalec vidi. Mehanizem, ki ga nobeden
+od njih ne pokrije, dobi **ločen** test v skupini `mechanism`, ki pove, katero
+mutacijo odgovarja. Mehanizem brez takega testa je ali pokrit zgoraj ali pa ne bi
+smel obstajati — tretje možnosti ni.
+
 ### 14.0 Menjave se **snemajo sproti**, nikoli ne berejo za nazaj
 
 Motor nima zgodovine. Vprašanje »katera barva je gorela ob 25 s«, postavljeno po
@@ -1180,7 +1240,9 @@ ampak zadnjo obliko njegovih parametrov.
     torej trajalo ducat oken, več kot minuto, test pa zahteva 15 s. Trditve:
     `|e| < 0,04` v ≤ **15 s** (ne 10 — okno 8 bitov zaostaja za popravkom),
     **natanko en** neenakomeren interval (re-anchorjev), vsi ostali znotraj
-    sunkove kapice 4 %, noben interval < 334 ms.
+    `max(25 ms, kPhaseCorrFrac × interval)`, noben interval < 334 ms.
+    Meja je vezana na **mehanizem**, ne na fiksno številko: ravna meja 25 ms
+    prepove legalen popravek pri vsakem intervalu nad 625 ms.
     Fazo meri **ob bitu**, ne ob okrogli uri: ob poljubnem trenutku meriš
     razdaljo do najbližjega tika, kar je na pravilno poravnani mreži karkoli.
     > Prejšnja oblika te trditve je zahtevala »nobeno odstopanje > 25 ms« in si
@@ -1399,6 +1461,17 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     in niso trdili ničesar, ker so po koncu teča spraševali motor brez zgodovine o
     preteklosti. Glej §14.0. Splošni znak: **test, ki ga nobena sprememba
     implementacije ne spravi v rdeče.**
+24. **Dve pravili z istim učinkom po dveh poteh.** Odprava enega ne odpravi
+    učinka. **Ko popravek ničesar ne spremeni, poišči drugo pot, preden
+    skleneš, da je popravek nepopoln.** Stalo eno izmeno pri testu 5 in eno pri
+    9b, kjer sta `tPendingTick` in pripenjanje oba postavljala novo sidro na
+    star tik. Diagnostični znak: mutacija, ki mehanizem odstrani, ne ubije
+    nobenega testa — ne zato, ker mehanizem ni pomemben, ampak zato, ker ga
+    nekaj drugega še vedno opravlja.
+25. **Ista aritmetika je pravilna za stanje in napačna za dogodek.** Stanje je
+    interval — `floor`. Dogodek je najbližja točka — `round`. `floorDiv` je
+    pravi za »v katerem intervalu je ta trenutek« in napačen za »katera doba
+    mreže je ta bit«: 27,00 in 26,94 dobe za sidrom sta ista doba.
 
 ---
 

@@ -66,9 +66,39 @@ void main() {
     });
 
     test('an unknown bar position stays unknown, it does not become beat 0', () {
-      const f = GridTraceFrame(tUs: 0, beatInBar: -1);
-      expect(f.toGridInput().beatInBar, isNull);
-      expect(GridTraceFrame.fromJson(f.toJson()).beatInBar, -1);
+      const unknown = GridTraceFrame(tUs: 0, beatInBar: -1);
+      expect(unknown.toGridInput().beatInBar, isNull);
+      expect(GridTraceFrame.fromJson(unknown.toJson()).beatInBar, -1);
+
+      // And the sentinel is not swallowing real positions: beat 0 of the bar is
+      // a known position and must arrive as 0, not as null.
+      const downbeat = GridTraceFrame(tUs: 0, beatInBar: 0);
+      expect(downbeat.toGridInput().beatInBar, 0);
+    });
+
+    test('silence comes from the gate, not from the absence of a beat', () {
+      // gatingMask at zero means the frame is under the venue noise floor,
+      // which is what silence means in a loud room. The energy test is the
+      // second route, for a microphone that has died and taken the noise floor
+      // with it.
+      expect(
+        const GridTraceFrame(tUs: 0, gatingMask: 0.0, energyLevel: 0.9)
+            .toGridInput()
+            .isSilent,
+        isTrue,
+      );
+      expect(
+        const GridTraceFrame(tUs: 0, gatingMask: 1.0, energyLevel: 0.01)
+            .toGridInput()
+            .isSilent,
+        isTrue,
+      );
+      expect(
+        const GridTraceFrame(tUs: 0, gatingMask: 1.0, energyLevel: 0.6)
+            .toGridInput()
+            .isSilent,
+        isFalse,
+      );
     });
 
     test('the capture path survives the file — §14.1 requires it', () {
@@ -99,6 +129,7 @@ void main() {
       }
       expect(r.finalEpoch.intervalUs, closeTo(1000000, 20000));
       expect(r.modeChanges.map((m) => m.$2), contains(GridMode.gridLock));
+
     });
 
     test('30. the same trace twice gives the same swaps — determinism', () {
@@ -109,6 +140,29 @@ void main() {
       expect(b.epochIds, a.epochIds);
       expect(b.finalEpoch.anchorUs, a.finalEpoch.anchorUs);
       expect(b.finalEpoch.parity, a.finalEpoch.parity);
+
+      // Two runs of the same code agreeing is the weakest possible claim, so
+      // the run is also pinned to a value computed here: 174 BPM, stride 2,
+      // 30 s, which is 689.7 ms per swap once the grid has locked.
+      expect(a.finalEpoch.intervalUs, closeTo(2 * 60000000 / 174, 5000));
+      expect(a.swapUs.length, greaterThan(35));
+      expect(a.swapUs.length, lessThan(45));
+
+      // Swap instants are bisected, not read off the frame they were noticed
+      // in. 174 BPM at stride 2 is 689 655 us, which is deliberately NOT a
+      // multiple of the 10 ms frame: a quantised reading lands on 690 000 and a
+      // bisected one within a microsecond. At 120 BPM the interval is itself a
+      // multiple of the frame and the two are indistinguishable, so this claim
+      // has to live at this tempo.
+      const nominalUs = 689655;
+      final even = a.intervalsUs
+          .where((i) => (i - nominalUs).abs() < nominalUs ~/ 10)
+          .toList();
+      expect(even.length, greaterThan(30), reason: 'grid never settled');
+      for (final i in even) {
+        expect((i - nominalUs).abs(), lessThan(2000),
+            reason: '${i}us is frame-quantised, not bisected');
+      }
 
       // A fresh engine, not a reused one: state left over from the previous
       // replay would make the second run agree for the wrong reason.

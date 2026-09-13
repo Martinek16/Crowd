@@ -190,6 +190,15 @@ class GridEngine {
   /// A new epoch may not start sooner than this (§3.1).
   static const int kScheduleAheadUs = 150000;
 
+  /// Largest share of the interval one nudge may move the anchor (§6.2.0).
+  ///
+  /// Named rather than inlined because every assertion about interval evenness
+  /// has to be stated against THIS number. "No interval off by more than 25 ms"
+  /// forbids a legal correction at any interval above 625 ms, which is most of
+  /// them — the bound has to be `max(25 ms, kPhaseCorrFrac * interval)` or it
+  /// forbids the mechanism it is testing.
+  static const double kPhaseCorrFrac = 0.04;
+
   /// An interval so long that the epoch never ticks again. Used for the
   /// one-shot epochs of ATTACK and for the state before any grid exists.
   static const int _noTickIntervalUs = 1 << 40;
@@ -534,8 +543,8 @@ class GridEngine {
     // the order of ticks cannot change and a double swap is impossible. That is
     // why it does not snap to an old tick — snapping would cancel it.
     //
-    // Capped at 4 % of the period per beat.
-    final capUs = (_epoch.intervalUs * 0.04).round();
+    // Capped at [kPhaseCorrFrac] of the period per beat.
+    final capUs = (_epoch.intervalUs * kPhaseCorrFrac).round();
     var shiftUs = (e * beatUs).round();
     if (shiftUs > capUs) shiftUs = capUs;
     if (shiftUs < -capUs) shiftUs = -capUs;
@@ -735,20 +744,18 @@ class GridEngine {
     //
     //   desired        what the caller asked for
     //   scheduleAhead  no epoch starts sooner than 150 ms out (§3.1)
-    //   pendingTick    the outgoing epoch has a tick booked. Starting before it
-    //                  silently deletes that tick — a dropped swap (§14 test 4).
-    //                  Dropped only for a PHASE-MOVING transition, where that
-    //                  booked tick is precisely what is in the wrong place: the
-    //                  new anchor does not delete it, it fires earlier in its
-    //                  stead, which is the one shortened interval §6.2.1 asks
-    //                  for. Waiting for it instead lands the new anchor on a
-    //                  whole number of old intervals — the same self-cancelling
-    //                  correction that snapping produces, by a second route.
     //   floor          334 ms after the last swap, derived not tracked (§15.17)
+    //
+    // §3.1 also lists `tPendingTick` — "the outgoing epoch has a tick booked,
+    // starting before it deletes that tick". It is not here, because the snap
+    // below already does it: `nextSwapUs(start - 1)` returns the first old tick
+    // at or after `start`, and `start` is always past `now`, so the result is
+    // never earlier than the next booked tick. The two were a single effect
+    // reachable by two routes (§15.24), and removing either one alone left the
+    // other doing the job — which is why no test could tell them apart. One
+    // rule, one place.
     final tLastSwap =
         _epoch.id == 0 ? (-1 << 40) : _epoch.lastSwapUsAt(nowUs);
-    final tPendingTick =
-        _epoch.id == 0 ? (-1 << 40) : _epoch.nextSwapUs(nowUs);
 
     // Periodic epochs take the larger of the spec floor and the network's;
     // one-shots (ATTACK) take only the network's, because the 150 ms exists so
@@ -757,7 +764,6 @@ class GridEngine {
     var start = startUs ?? (nowUs + kScheduleAheadUs);
     for (final bound in <int>[
       if (!immediate) nowUs + kScheduleAheadUs,
-      if (!immediate && !movesPhase) tPendingTick,
       nowUs + _minScheduleAheadUs,
       tLastSwap + kAbsMinIntervalUs,
     ]) {
