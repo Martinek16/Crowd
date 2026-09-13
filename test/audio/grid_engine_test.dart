@@ -792,19 +792,66 @@ void main() {
       expect(client.epoch.id, greaterThanOrEqualTo(idBefore));
     });
 
-    test('25. two instances 80 ms apart agree on colour in > 99 % of samples',
-        () {
-      final a = GridEngine()..applyEpoch(epochOf(1, 10000000));
-      final b = GridEngine()..applyEpoch(epochOf(1, 10000000));
-      const skewUs = 80000;
+    test('25. agreement follows the clock residual, not the raw skew', () {
+      // The 99 % figure in the spec was unreachable and the arithmetic says so:
+      // two devices whose clocks differ by d disagree about the colour for
+      // exactly d/interval of the time. At 80 ms of UNCORRECTED skew on a
+      // 1000 ms grid that is 8 %, so 92 % agreement, and no implementation can
+      // do better. 99 % would need an interval over 8 s.
+      //
+      // The number only makes sense once ClockSync has done its job. §8 promises
+      // that, so the test models it: 80 ms is the raw skew, the residual after
+      // correction is the §7.1 budget of 20 ms, and the claim is DERIVED from
+      // the residual rather than prescribed.
+      const residualUs = 20000; // §7.1 budget
+      const shortestIntervalUs = 667000; // §5.1, the worst case
+      final expected = 1.0 - residualUs / shortestIntervalUs; // 0.970
+
+      final a = GridEngine()
+        ..applyEpoch(const GridEpoch(
+          id: 1,
+          anchorUs: 10000000,
+          intervalUs: shortestIntervalUs,
+          parity: 0,
+          strideBeats: 2,
+          bpm: 180,
+          mode: GridMode.gridLock,
+        ));
+      final b = GridEngine()..applyEpoch(a.epoch);
 
       var agree = 0;
       var total = 0;
-      for (var t = 10000000; t < 70000000; t += _us) {
+      for (var tt = 10000000; tt < 70000000; tt += _us) {
         total++;
-        if (a.epoch.isColorBAt(t) == b.epoch.isColorBAt(t + skewUs)) agree++;
+        if (a.isColorBAt(tt) == b.isColorBAt(tt + residualUs)) agree++;
       }
-      expect(agree / total, greaterThan(0.99));
+      expect(agree / total, greaterThanOrEqualTo(expected - 0.001));
+
+      // And the same number §13 sets as the spread_pct target, reached from the
+      // other side: 20 ms of residual and > 97 % of devices on the same colour
+      // are one requirement written twice. Neither may be changed alone.
+      expect(expected, greaterThan(0.97));
+
+      // Secondary, documenting the property rather than hiding it: without
+      // clock correction the agreement is exactly 1 - 80/1000.
+      final c = GridEngine()
+        ..applyEpoch(const GridEpoch(
+          id: 1,
+          anchorUs: 10000000,
+          intervalUs: 1000000,
+          parity: 0,
+          strideBeats: 2,
+          bpm: 120,
+          mode: GridMode.gridLock,
+        ));
+      final d = GridEngine()..applyEpoch(c.epoch);
+      var rawAgree = 0;
+      var rawTotal = 0;
+      for (var tt = 10000000; tt < 70000000; tt += _us) {
+        rawTotal++;
+        if (c.isColorBAt(tt) == d.isColorBAt(tt + 80000)) rawAgree++;
+      }
+      expect(rawAgree / rawTotal, closeTo(0.92, 0.005));
     });
   });
 

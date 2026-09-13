@@ -262,7 +262,30 @@ class GridEngine {
   GridEpoch get epoch => _pending ?? _epoch;
 
   /// Measured audio-to-photon lead, used to schedule a tick early (§10.1).
-  int get leadUs => throw UnimplementedError();
+  ///
+  /// `captureLatency` is the only part the device reports; the rest of the
+  /// chain — analysis, render, panel — is the fixed remainder. With no measured
+  /// capture latency the whole thing falls back to the documented 60 ms.
+  int get leadUs => _captureLatencyUs > 0
+      ? _captureLatencyUs + _pipelineLeadUs
+      : kDefaultLeadUs;
+
+  /// Everything after capture: analysis, render, panel.
+  static const int _pipelineLeadUs = 20000;
+
+  /// §10.1 fallback where capture latency is unknown.
+  static const int kDefaultLeadUs = 60000;
+
+  int _captureLatencyUs = 0;
+
+  /// A change this large means a different audio path (§7.2) — Bluetooth
+  /// connected, USB plugged in — and the grid is now that many ms off.
+  static const int _latencyChangeUs = 20000;
+
+  /// A gap this large between frames is a suspend, not a slow frame (§7.1).
+  static const int _clockJumpUs = 2000000;
+
+  int _lastInputUs = -1 << 40;
 
   /// Accessibility mode (§11.4): the device stays in the same epoch and swaps
   /// on every second tick, so it stays in step with the crowd at half rate
@@ -286,6 +309,7 @@ class GridEngine {
       _pending = null;
     }
     _updateState(input);
+    _handleClock(input);
 
     // ATTACK is the one state where the colour follows events rather than a
     // grid: each attack is its own one-shot epoch, anchored at the attack with
@@ -719,6 +743,51 @@ class GridEngine {
     if (minMs != null) _minIntervalUs = minMs.clamp(400, 1200) * 1000;
   }
 
+  // ── Clock and lifecycle (§7) ──────────────────────────────────────────────
+
+  /// Suspend and audio-path changes, and what each state does about them.
+  ///
+  /// The answer differs by state, and that is the state × clock intersection
+  /// the spec does not spell out:
+  ///
+  /// * A **periodic** grid (`gridLock`, `gridCoast`, `gridCoastStale`) has
+  ///   future ticks whose position is now wrong, so it must re-anchor.
+  /// * `HOLD` is already frozen on a one-shot epoch. There is no future tick to
+  ///   be wrong about, so a suspend changes nothing and no epoch is minted.
+  /// * `ATTACK` is a sequence of one-shot epochs and has no future ticks
+  ///   either. A latency change affects only the NEXT attack, through [leadUs].
+  ///
+  /// So the rule is not "a clock jump re-anchors". It is "a clock jump
+  /// re-anchors a grid that is ticking", and the other two states need nothing.
+  void _handleClock(GridInput input) {
+    final prev = _lastInputUs;
+    _lastInputUs = input.nowUs;
+
+    final latencyChanged =
+        (input.captureLatencyUs - _captureLatencyUs).abs() >= _latencyChangeUs;
+    if (latencyChanged) _captureLatencyUs = input.captureLatencyUs;
+
+    final jumped = prev > 0 && input.nowUs - prev >= _clockJumpUs;
+    if (!jumped && !latencyChanged) return;
+
+    final ticking = _mode == GridMode.gridLock ||
+        _mode == GridMode.gridCoast ||
+        _mode == GridMode.gridCoastStale;
+    if (!ticking) return;
+
+    // Re-anchor onto the grid as it should be NOW, not as the stale epoch
+    // believes. Not snapped: the old anchor is exactly the thing that is wrong.
+    _phaseErrors.clear();
+    _newEpoch(
+      nowUs: input.nowUs,
+      intervalUs: _epoch.intervalUs,
+      strideBeats: _epoch.strideBeats,
+      bpm: _epoch.bpm,
+      startUs: input.nowUs + _epoch.intervalUs,
+      snapToOldTick: false,
+    );
+  }
+
   // ── State machine (§4) ────────────────────────────────────────────────────
 
   GridMode _mode = GridMode.hold;
@@ -1006,6 +1075,8 @@ class GridEngine {
     _confidentSinceUs = -1 << 40;
     _misalignedSinceUs = -1 << 40;
     _lastAlignFixUs = -1 << 40;
+    _captureLatencyUs = 0;
+    _lastInputUs = -1 << 40;
     _mode = GridMode.hold;
     _modeSinceUs = -1 << 40;
     _clarity = 0;

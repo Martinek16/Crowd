@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.9** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.13** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.10–3.13 | presečišča stanje × epoha (§4.2), razporeditveni odlog po poslušalcih (§4.2), nesimetrična histereza gostote — dvojna (§4.3), razlikovalec pripenjanja je namen (§6.2.0), test 13 trdi od zaskočitve (§14), pasti §15.19 in §15.20, metodološka opomba o presečiščih (§16), **§18 svetlost prepisana v celoti** |
 | 3.9 | §6.2.0: sunek proti prehodu. §3.1 (pripni na stari tik) in §6.2 (premakni sidro) sta si nasprotovala — fazni popravek se je ob pripenjanju vsakič izničil in faza se ni popravila nikoli, pri nobeni toleranci. Trditev 9a popravljena: postopen popravek premakne vsak interval, "natanko en" velja samo za prehod |
 | 3.7–3.8 | prevzem epohe: pripenjanje na tik stare epohe (§3.1), čakajoča epoha s tremi pravili (§3.1.0-a), poravnava pri stride ≥ 2 (§6.2.1) in `beatStrength` v `GridInput`, test 9 razdeljen na 9a/9b/9c, pasti §15.17 in §15.18 ločeni, §16.12 znana omejitev |
 | 3.6 | §17 raznolikost naprav: naprava se prilagaja z enim samim številom (`leadUs`); preverjanje dejanskega avdio vira (§17.3); izvolitev gosta po sluhu (§17.4); seznam, kaj se ne sme prilagajati (§17.5); testna matrika (§17.6). Palete popravljene: Mono → bela/topla bela, Volt → `#AEDD00`/`#B583FF`, Barça → `#2E7FE8`/`#E84D8A` (§11.3). Rezidualni proračun ure (§7.1) in njegova vez z `spread_pct` (§13). Nova past §15.16 (indeks ni menjava). |
@@ -320,6 +321,30 @@ najslabšem primeru pomeni, da je kašelj zamenjal barvo — nepomembno), a stan
 
 Brez tega bi vsak zvok v dvorani med odmorom zagnal celoten stroj.
 
+#### Presečišča stanje × epoha
+
+Tri mesta, kjer stanje in model epoh trčita. Nobenega ni v nobenem pravilu
+posebej — vsa tri so **med** pravili, kar je razlog, da jih je našla šele
+implementacija.
+
+| Presečišče | Pravilo |
+|---|---|
+| `HOLD` → `GRID_LOCK` **neposredno** | Diagram §4 riše `HOLD → ATTACK → GRID_LOCK`, a telefon, ki se pridruži sredi skladbe z že zaklenjenim tempom, ne sme presedeti 4 s v `ATTACK`, da pride do mreže, ki jo že ima. `ATTACK` je za gradivo brez uporabnega tempa, ne obvezna čakalnica |
+| `HOLD` **ustavi** mrežo | V modelu, kjer je barva čista funkcija časa, stanja "pavza" ni. Vstop v `HOLD` zamenja epoho z **enkratno**, zasidrano ob zadnji menjavi: barva, ki gori, in noben tik za njo |
+| `ATTACK` je **zaporedje enkratnih epoh** | Vsak napad je svoja epoha, zasidrana ob napadu, z intervalom, ki nikoli več ne tikne. `colorAt` ostane čista funkcija, absolutno dno pa velja skozi `newEpoch` — dva napada znotraj 334 ms data **eno** menjavo, ne dveh |
+
+#### Razporeditveni odlog v `ATTACK` je odvisen od poslušalcev
+
+```
+scheduleAheadUs = (smoGost && imamoKliente) ? max(20 ms, p95_rtt / 2) : 0
+```
+
+Fiksnih 150 ms iz §3.1 v `ATTACK` **ne uporabljaj niti v skupini.** Napad je
+zaznan že 35–60 ms po dogodku; s 150 ms povrhu bi bili ~200 ms pozni, kar je
+daleč čez prag, pri katerem se zamuda vidi. Pravilo 150 ms obstaja zato, da
+**omrežna** epoha doseže vse pred sprožitvijo — pri lokalnem enkratnem dogodku
+brez klientov ni koga čakati.
+
 ### 4.3 `ATTACK` — rubato, redki dogodki, zadržani toni
 
 Menjava ob vsakem napadu. **Nobenega maksimalnega razmika. Nobenega watchdoga.**
@@ -374,6 +399,32 @@ Prag 3/s ni ugibanje. Izmerjeno, delež časa, ko bi varovalka zadrževala:
 | rubato | 0,8 | 0 % | **0 %** | 0 % | 0 % |
 | klik 128 BPM | 1,9 | 11 % | **0 %** | 0 % | 0 % |
 | klik 174 BPM (DnB) | 2,7 | **73 %** | **1 %** | 0 % | 0 % |
+
+#### Histereza varovalke je nesimetrična v **dveh** stvareh
+
+```
+vstop:  gostota > 3,0/s, merjeno čez drseče 2 s okno, BREZ števca vzdržanosti
+izstop: gostota < 1,5/s, vzdržano >= 2 s, S števcem
+```
+
+Nesimetričen ni samo prag — nesimetričen je tudi **način merjenja**, in to je
+splošno pravilo, ne posebnost te varovalke:
+
+> **Količina, merjena čez okno, ne rabi zahteve po vzdržanosti** — ta le podvoji
+> glajenje in zamakne odziv. **Stanje, ki mora vztrajati, jo rabi.**
+
+Izmerjeno: napadi prihajajo kot Poissonov tok, zato se pri resničnih 5,4/s
+števec v posamezni sekundi vsakih nekaj sekund spusti na 3 ali manj. Zahteva po
+**neprekinjeni** vzdržanosti nad pragom je zato vsak padec ponastavila in
+varovalka se je zaskočila šele po **5,2 s** na toku, ki je bil gost od prvega
+trenutka. Z 2 s oknom kot edinim glajenjem se zaskoči po 2,9 s in ne popusti.
+
+> **Kaj se zgodi brez histereze — ne tisto, kar bi človek pričakoval.** Padec
+> gostote ne spusti napada mimo varovalke v `HOLD`. Promovira `HOLD → ATTACK`,
+> kjer se po zasnovi menja ob **vsakem** napadu. Izmerjeno na zadržanem tonu:
+> `gridLock → hold` ob 11,8 s, `hold → attack` ob 17,9 s, menjava, `attack →
+> hold` 240 ms pozneje, in spet ob 23,1 s. Stanjski avtomat plapola, vsaka
+> promocija pa stane vidno menjavo sredi zadržanega tona.
 
 Ločnica leži med 2,7 (174 BPM) in 5,9 (zadržan ton). **2/s je trda spodnja meja** — tam
 varovalka začne zadrževati legitimen DnB 73 % časa. **6/s je previsoko** — zadržan ton
@@ -549,12 +600,17 @@ naslednji tik ne sme biti bližje od 334 ms zadnji menjavi.
 **Trdi re-anchor (`|e| > 0,35`) je PREHOD, ne sunek.** Sme dati en neenakomeren
 interval. Sunek ga ne sme nikoli.
 
-> **Izjema pri pripenjanju, ki jo je odkrila implementacija.** Prehod, ki mu je
-> namen **premakniti fazo** — trdi re-anchor in poravnava iz §6.2.1 — se ne sme
-> pripeti, iz istega razloga kot sunek: pripenjanje bi novo sidro postavilo na
-> natanko tisto fazo, ki jo zapuščamo. Pripenjanje velja za prehode, ki fazo
-> **ohranjajo** (sprememba intervala, stride, prevzem od gosta). Absolutno dno
-> iz §3.1 ščiti oba primera.
+> **Razlikovalec pripenjanja je NAMEN, ne ime.** Pravilo ni "sunek se ne pripne,
+> prehod se":
+>
+> | Pripenjanje | Kdaj |
+> |---|---|
+> | **velja** | prehodi, ki fazo **ohranjajo**: sprememba intervala, sprememba stride, prevzem od gosta |
+> | **ne velja** | vse, kar fazo **premika**: trdi re-anchor, poravnava §6.2.1, sunek |
+>
+> Pripenjanje bi novo sidro postavilo na natanko tisto fazo, ki jo zapuščamo —
+> popravek bi se izničil sam, vsakič, pri katerikoli toleranci. Absolutno dno iz
+> §3.1 ščiti oba primera, zato je cena en neenakomeren interval in nič hujšega.
 
 ### 6.2.1 Poravnava pri stride ≥ 2
 
@@ -996,7 +1052,12 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 **Stanja**
 11. `clarity` = 0 za 60 s: mreža tiktaka, CV < 3 %, stanje `COAST` → `COAST_STALE`, **nikoli `HOLD`**.
 12. Rubato (IOI 700, 1400, 500, 2100): `ATTACK`, menjava ob vsakem napadu, nič med 2100 ms.
-13. Zadržan ton 30 s: **0 MENJAV**. Ne "0 napadov" — napadi so notranji signal, menjava
+13. Zadržan ton 30 s: **0 MENJAV od trenutka, ko se varovalka gostote zaskoči**
+    (izmerjeno 2,9 s po začetku tona). Ne od nič: varovalka meri **rate**, rate
+    pa rabi okno, in dokler ga ne napolni, ne more vedeti, da je tok gost. V tem
+    času mreža **coasta**, kar §4.4 zahteva, da je vizualno nerazločljivo od
+    `LOCK` — glasba je pravkar utihnila in nič še ne pove drugače. Tiki v tem
+    oknu so **pravilni, ne kršitev**. Ne "0 napadov" — napadi so notranji signal, menjava
     je vidna pogodba. Ton sme proizvesti hrupen tok napadov (izmerjeno 5,9/s), dokler
     varovalka gostote iz §4.3 poskrbi, da iz njega ne pride nobena menjava. Gostoto
     napadov meri **ločen diagnostični test, ki ni merilo sprejemljivosti.**
@@ -1133,6 +1194,15 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     čas, ko še ni veljala. Zaslon preklopi ob namestitvi in nazaj ob sidru: dve
     menjavi, nič narazen, iz spremembe, ki bi morala biti nevidna.
     **Ni resničnost — je pravočasnost.**
+19. **Merjenje količine tam, kjer ni definirana.** Fazna napaka obstaja samo
+    **ob bitu**. Izmerjena ob poljubnem trenutku vrne razdaljo do najbližjega
+    tika, kar je na pravilno poravnani mreži karkoli — in pravilno poravnano
+    mrežo prijavi kot zamaknjeno. Stalo eno iteracijo testa 9a.
+20. **Ime, ki zasenči globalni simbol, ne poroča napake — poroča NAPAČNO
+    napako.** `const URL = ...` v `scripts/db.js` je zasenčil globalni razred
+    `URL`, zato je vsaka povezava javila *"unparseable connection string"*,
+    medtem ko se je povezovala brezhibno. Koda je delovala in poročala, da ne.
+    Stalo eno izmeno.
 
 ---
 
@@ -1178,6 +1248,20 @@ povedal drugače.
     normaliziranega OSF in razmaže `goff_sd` 100,7 → 161,6 ms. Sintetični korpus te cene
     **ne more izmeriti** (§14.2), zato je ni dovoljeno vklopiti na njegovi podlagi.
     Ostaja izklopljen.
+> **Metodološka opomba: presečišča.** Ko specifikacija raste po delih, so
+> **presečišča pravil najverjetnejši kraj luknje** — ker jih nihče ne piše.
+> Vsako pravilo je napisano samo zase, njuno srečanje pa ni napisano nikjer.
+>
+> Napoved je bila izrečena pred implementacijo stanjskega avtomata in se je
+> **v isti izmeni potrdila trikrat**: `HOLD` × epoha (dvakrat) in `ATTACK` ×
+> dogodek. Nobene od treh ni v nobenem pravilu posebej.
+>
+> Enako je bilo pri §3.1 × §6.2: obe pravili pravilni vsaka zase, njuno
+> presečišče pa je naredilo fazni popravek neizvedljiv (§6.2.0).
+>
+> Pri naslednjem kosu poglej najprej: **stanje × ura, stanje × prelom,
+> stanje × omrežje.**
+
 12. **Poravnava brez dokazov (§6.2.1).** Pri neznanem taktu in prešibkem
     `beatStrength` ostane 50 % možnost backbeat poravnave pri stride 2.
     **Sprejeto zavestno:** za dvobarvno menjavo je enakomernost pomembnejša od
@@ -1300,3 +1384,116 @@ sprejemljivo samo, če je enotno, prilagajanje navzgor pa nikoli.
 | dve napravi hkrati | `spread_pct` — edini test, ki meri, ali sta res ena luč |
 
 Zadnja vrstica je edina, ki je z eno napravo ni mogoče opraviti.
+---
+
+## 18. Svetlost
+
+### 18.0 Popravek: kar je 3.10 trdila, ni držalo
+
+3.10 je zahtevala **konstantno svetlost**. To je bilo napačno in napisano brez
+poznavanja kode. Tri meritve iz faze 3:
+
+| Trditev 3.10 | Dejansko |
+|---|---|
+| svetlost naj bo konstantna | dinamika **že obstaja** in je dobro zasnovana |
+| `_deviceBrightnessFactor` duši šibke panele | je **baterijski cap** za starejše naprave |
+| drsnik trajno omejen na 0,60 | je **začetna** vrednost, in samo kadar je auto izklopljen |
+
+Ostane ena sama prvotna pripomba, in ta drži: **mesto odločanja.**
+
+### 18.1 Dinamika je prava, mesto odločanja ni
+
+Obstoječa izvedba (`visualizer_screen.dart:1420`) že dela, kar je želeno:
+
+- nizkoprepustno povprečje energije, **τ ≈ 4 s** — ne utripa na dobo;
+- ob `isDropEdge` dvigne strop za **+12 % capa**, 4 s linearni zaton, napad
+  pospeši z α 0,05 na 0,25 — **ločen** mehanizem od τ in prav tako premišljen;
+- ob tišini pade na **8 % capa**;
+- razpon vezan na povprečno luminanco palete.
+
+τ = 4 s je natanko prava raven: **sekcijska, ne dobna.** Sunek ob dropu je
+svetlobna režija, ne utripanje. **Tega se ne dotikaj.**
+
+Edina napaka: računa se **lokalno**, iz mikrofona vsake naprave. Vsak telefon ima
+drug mikrofon, drugo lego, drug AGC. V množici to pomeni **pikčasto polje** — in
+svetlost se na daljavo vidi bolj kot barva.
+
+```
+gost:     izračuna ciljno svetlost po OBSTOJEČI logiki
+          in jo pošlje kot polje epohe:  brightnessTarget
+
+naprava:  effective = min(brightnessTarget, deviceCap, userMax)
+          rampa proti effective, τ >= 2 s
+```
+
+Lokalni izračun ostane kot **rezerva** za solo način in ob izgubi gosta — isto
+kot `GridEngine` teče v senci pri klientu (§8.1).
+
+S tem se dvorana dvigne in upade **skupaj** — učinek, ki ga posamezne naprave
+same od sebe ne dosežejo.
+
+### 18.2 `_deviceBrightnessFactor` ostane, a kot cap, ne kot množitelj cilja
+
+Utemeljitev v kodi je legitimna: starejše naprave imajo manjše in bolj izrabljene
+baterije. Danes se množi v `_maxBrightnessTarget`, torej stisne **tla in strop
+hkrati**.
+
+```
+effective = min(brightnessTarget, deviceCap)      // cap, ne skaliranje
+```
+
+Razlika: pri skaliranju je starejša naprava **vedno** sorazmerno temnejša; pri
+capu je **enaka kot vse druge**, dokler cilj ne preseže njenega stropa.
+
+V telemetrijo `brightness_capped_pct` — delež naprav, ki so na svojem stropu.
+Brez tega ne vemo, koliko množice ni na ciljni vrednosti.
+
+### 18.3 Dve številki za A/B, ne za zdaj
+
+| Količina | Danes | Predlog | Zakaj |
+|---|---|---|---|
+| tla v tišini | 8 % capa | **25–30 %** | pri 8 % telefon bere kot **ugasnjen** in uporabnik pomisli, da se je aplikacija ustavila. Isti razmislek kot črna v paleti (§11.3): telefon, ki ne sveti, je prazno mesto v polju |
+| strop | 75 % capa, trd | **dvignljiv na ravni dogodka** (§18.5) | zunanji dogodek podnevi rabi vse, kar panel zmore |
+
+Obe sta **predlog, ne meritev.** Ne spreminjaj ju zdaj.
+
+### 18.4 Uporabnikov drsnik — pripomba umaknjena
+
+0,60 je **začetna** vrednost ob vklopu zaslona in velja **samo**, kadar je
+samodejna svetlost izklopljena. Ni tekoča omejitev. Pripomba iz 3.10 je bila
+napačna.
+
+Ko je auto vklopljen, velja razpon iz `_brightnessRange()`: tla **15–22 %** in
+strop **40–75 %** capa, oboje odvisno od povprečne luminance palete. Ta vezava
+na paleto je premišljena in ostane.
+
+### 18.4-a Upadanje ob menjavi — NE v prvi izdaji
+
+"Ob menjavi do konca svetlosti, nato upad" je legitimno in pri redkih dogodkih
+(`ATTACK`) najlepše. Je pa **L2 sloj**, ki je v stari kodi jedel menjave — zaradi
+napake v izvedbi, ne zaradi ideje.
+
+Pride **ločeno, po dolgem loku**, da je ob težavi jasno, katero od dvojega je
+krivo. Pogoji, ko pride:
+
+- tla nikoli pod **60 % trenutnega stropa**;
+- upadanje **50–70 % intervala**;
+- globina **10 %** v tihem do **30 %** v vrhuncu.
+
+### 18.5 Svetlost na ravni dogodka (skupinski način)
+
+Organizator nastavi svetlost za vso množico prek **iste poti kot epoho**.
+
+| Situacija | Ravnanje |
+|---|---|
+| temna dvorana, večer | nižja vrednost zadošča, baterija zdrži ves večer |
+| zunanji dogodek podnevi | maksimum, sicer se ne vidi nič |
+| snemanje / fotografije | **enotnost** čez naprave je pomembnejša od višine |
+
+### 18.6 Kar mora ostati
+
+- zaslon prižgan (wakelock) ves čas predstave;
+- `FlashLimiter` teče **za** drsnikom in za vsemi omejitvami (§11.1);
+- baterija in toplota vplivata **samo** na svetlost in fps, nikoli na časovnico
+  (§7.2).
+
