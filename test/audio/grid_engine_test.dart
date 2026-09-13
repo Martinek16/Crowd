@@ -227,8 +227,9 @@ void main() {
         beatDetected: true,
       ));
 
-      // The colour in force right now must not have moved.
-      expect(g.swapIndexAt(mid), epochBefore.swapIndexAt(mid));
+      // The COLOUR in force right now must not have moved. Not the index —
+      // a new epoch renumbers it (§15.16).
+      expect(g.isColorBAt(mid), epochBefore.isColorBAt(mid));
       // Any new epoch must not start before the pending tick.
       if (g.epoch.id != epochBefore.id) {
         expect(g.epoch.anchorUs, greaterThanOrEqualTo(nextTick));
@@ -499,22 +500,38 @@ void main() {
         t += gap;
         if (t > 20800000) break;
       }
-      _runSteady(bpm: 128, seconds: 10, startUs: 20800000, into: g);
+      // A spinback returns to the SAME phase — that is what makes it a
+      // disturbance and not a cut. Resume the beat stream in phase with the
+      // grid, or the test measures an artificial discontinuity of its own
+      // making rather than the spinback.
+      final beatUs = (60000000 / 128).round();
+      var resume = g.epoch.anchorUs;
+      while (resume < 20800000) {
+        resume += beatUs;
+      }
+      _runSteady(bpm: 128, seconds: 10, startUs: resume, into: g);
 
       expect(g.epoch.id, epochBefore);
     });
 
     test('18. one rupture sign alone does not trigger a rupture', () {
       final g = _runSteady(bpm: 128, seconds: 20);
-      final epochBefore = g.epoch.id;
+      final intervalBefore = g.intervalUs;
+      final anchorBefore = g.anchorUs;
 
-      // Energy gap only: no tempo change, no textural novelty, no phase error.
+      // Energy gap only: no tempo change, no textural novelty.
       for (var t = 20000000; t < 20400000; t += 10 * _us) {
         g.ingest(GridInput(nowUs: t, bpm: 128, bpmConfidence: 0.8));
       }
       _runSteady(bpm: 128, seconds: 5, startUs: 20400000, into: g);
 
-      expect(g.epoch.id, epochBefore, reason: 'needs two signs (§6.3)');
+      // Not "no new epoch": a phase nudge is a legitimate epoch change (§6.2)
+      // and this test is about RUPTURE. What must not happen is the grid being
+      // torn down — tempo reset, interval moved, anchor jumped.
+      expect(g.intervalUs, intervalBefore, reason: 'needs two signs (§6.3)');
+      expect(g.bpm, closeTo(128, 0.5));
+      expect((g.anchorUs - anchorBefore).abs(), lessThan(g.intervalUs ~/ 2),
+          reason: 'a nudge, not a re-anchor');
     });
   });
 

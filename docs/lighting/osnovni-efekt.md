@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.5** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.6** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.6 | §17 raznolikost naprav: naprava se prilagaja z enim samim številom (`leadUs`); preverjanje dejanskega avdio vira (§17.3); izvolitev gosta po sluhu (§17.4); seznam, kaj se ne sme prilagajati (§17.5); testna matrika (§17.6). Palete popravljene: Mono → bela/topla bela, Volt → `#AEDD00`/`#B583FF`, Barça → `#2E7FE8`/`#E84D8A` (§11.3). Rezidualni proračun ure (§7.1) in njegova vez z `spread_pct` (§13). Nova past §15.16 (indeks ni menjava). |
 
 **Vsaka nadaljnja sprememba dvigne številko v tej tabeli in v glavi.**
 Če se ne ujemata, dokument ni veljaven.
@@ -530,6 +531,7 @@ SyncedClock.nowUs() = monotonicUs + offsetUs
 | `DateTime.now()` | dovoljen **samo** za omrežno korelacijo z gostom, nikoli za mrežo ali render |
 | Ocena odmika | mediana zadnjih **9** meritev (odporna na en zakasnjen paket) |
 | Uveljavljanje odmika | slew **≤ 2 ms/s**, nikoli skok |
+| **Rezidualna razpršenost po korekciji** | **< 20 ms** med napravami. To je proračun, ne meritev — glej §13 za to, kaj iz njega sledi |
 | Prepoved | popravek ure v oknu **±100 ms** okoli tika |
 | Zaznava preskoka | če `monotonicUs` skoči za > 2 s naenkrat, obravnavaj kot `suspend` (§7.2) |
 
@@ -789,6 +791,24 @@ karkoli vklopiš** — potrebujemo izhodišče.
 | `latency_cal_ms` | izmerjena zakasnitev | — |
 | `spread_pct` (obstaja) | delež naprav v isti barvi | > 97 % |
 
+**`spread_pct > 97 %` in `< 20 ms` iz §7.1 sta ista zahteva, zapisana dvakrat.**
+Dve napravi z rezidualnim odmikom `d` se ne strinjata o barvi natanko `d / interval`
+časa, torej:
+
+```
+soglasje >= 1 − rezidual / interval
+20 ms rezidual, najkrajši interval 667 ms (§5.1)  ⇒  soglasje >= 97,0 %
+```
+
+Številki sta se ujeli neodvisno — 20 ms je bilo zapisano v proračunu ure, 97 % kot
+telemetrijski cilj — in to ni naključje, ampak ista fizika z dveh strani.
+**Nobene od njiju ne spreminjaj brez druge.** Če rezidual naraste na 30 ms, pade
+`spread_pct` na 95,5 % in cilj je nedosegljiv, ne glede na to, kako dobra je mreža.
+
+Za primerjavo, kaj velja brez korekcije ure: 80 ms nepopravljenega odmika pri
+1000 ms intervalu da natanko 92 % soglasja. Test 25 trdi oboje — izpeljani prag s
+korekcijo kot primarno trditev in 92 % brez nje kot dokumentacijo lastnosti.
+
 **Zakaj je `max` primaren, ne `p95`.** Zanima nas najhujše **vidno** odstopanje, in eno
 samo 200 ms odstopanje se vidi — p95 ga skrije. Poleg tega nearest-rank p95 **je**
 maksimum, dokler okno ne drži vsaj ~20 razmikov: ista številka torej pomeni dve različni
@@ -957,6 +977,13 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     proizvede. Danes se `swapChanged` vzorči na `visualizer_screen.dart:711`, mrežni tik
     pa teče na `:726` / `:762` — sprememba iz mreže se zato opazi šele naslednji okvir,
     kar je 33 ms sistematične zamude in samo po sebi preseže cilj p95 < 30 ms.
+16. **Indeks ni menjava.** Indeks je oštevilčen **znotraj** epohe in ga vsaka nova
+    epoha preštevilči. Menjava je sprememba **barve**. Vsaka trditev, vsak števec in
+    vsako dno, ki šteje menjave, mora brati `isColorBAt`, ne `swapIndexAt`.
+    To je ujelo implementacijo pri prvem poskusu: property test iz §14 je javil
+    **66 107 kršitev** absolutnega dna, ker je vsaka nova epoha registrirala fantomsko
+    menjavo. Ista zmeda je bila v motorju, kjer bi zabeležil menjavo, ki je nihče ni
+    videl, in nato zavrnil pravo 334 ms pozneje.
 
 ---
 
@@ -1002,3 +1029,119 @@ povedal drugače.
     normaliziranega OSF in razmaže `goff_sd` 100,7 → 161,6 ms. Sintetični korpus te cene
     **ne more izmeriti** (§14.2), zato je ni dovoljeno vklopiti na njegovi podlagi.
     Ostaja izklopljen.
+
+---
+
+## 17. Raznolikost naprav
+
+Aplikacijo bo poganjalo na stotine različnih telefonov — od petletnega Androida do
+letošnjega iPhona. Odgovor je protiintuitiven: **prav ta arhitektura naredi
+raznolikost naprav skoraj nepomembno.**
+
+### 17.1 Zakaj
+
+| Lastnost arhitekture | Posledica za raznolikost |
+|---|---|
+| Iz zvoka se luščita **samo tempo in faza** | mikrofon, ki ujame 80 % bitov, zaklene tempo enako dobro kot odličen. Ne rabimo vsakega bita, rabimo periodo |
+| Zaklep traja **sekunde**, `COAST` traja **minute** | slab mikrofon pomeni več coastanja, ne drugačne slike |
+| V skupini posluša **samo gost** | najslabši mikrofon v dvorani ne vpliva na sliko. 299 telefonov samo riše |
+| Barva je **čista funkcija časa** | ni stanja, ki bi se na počasni napravi razvilo drugače. Ni akumulacije, ki bi se razšla |
+
+> **Naprava se prilagaja z enim samim številom: `leadUs`.**
+
+Vse ostalo je za vse naprave identično. To je merilo, po katerem se presoja vsak
+predlog prilagoditve napravi: če zahteva drugo številko, je verjetno napačen.
+
+### 17.2 Kaj se per-napravo res meri
+
+| Količina | Kje | Stanje |
+|---|---|---|
+| `leadUs` | loopback kalibracija, ponovno ob vsaki zamenjavi avdio poti (§7.2) | **manjka** — `se_lat_cal_enabled` je 0 |
+| Razred naprave | `DeviceChecker` | obstaja |
+| Zgornja meja svetlosti | auto-brightness | obstaja |
+| Osveževanje zaslona | `refresh_rate` v telemetriji | obstaja |
+
+Štiri stvari, tri od njih že delujejo.
+
+### 17.3 Avdio vir — preveri, kaj si RES dobil
+
+Največja neznanka ni občutljivost mikrofona, ampak **obdelava, ki jo telefon vsili
+sam**. Šumno dušenje, akustični echo canceller in strojni AGC pobijejo prav
+tranziente, iz katerih se lušči faza.
+
+Android zahteva `UNPROCESSED`, naprava pa lahko **tiho** pade na `VOICE_RECOGNITION`
+ali na `MIC` z obdelavo. iOS ima measurement mode. Nobeden od obeh ne javi
+degradacije sam od sebe.
+
+Zahteva:
+
+1. **Po odprtju vira preveri, kaj si dobil.** Android: `getAudioSource()` po
+   konstrukciji `AudioRecord`; preveri `NoiseSuppressor.isAvailable()` in
+   `AutomaticGainControl.isAvailable()` in ju **izrecno izklopi**, če sta prisotna.
+2. **V telemetrijo:** `audio_source_actual`, `audio_fx_disabled`.
+3. **Pragov NE spreminjaj.**
+
+Tretja točka je bistvena:
+
+> **Obdelan vir ne dobi popuščenih pravil. Dobi več coastanja, ker bo `clarity`
+> nižja. Slika ostane enaka.**
+
+Naprava s slabim virom, ki bi dobila drugačne pragove, bi risala drugačno predstavo.
+Takrat imamo toliko različnih predstav, kolikor je modelov telefonov — in v skupini
+se to vidi takoj.
+
+To je tudi razlog, zakaj je bila arma `native_mic_src = 1` (VOICE_RECOGNITION)
+ubita 2026-08-06: Samsungov AGC je vhod stisnil na −7,7 dBFS, AutoGain in prag sta
+se zabila v strop in slika je bila ~5 minut mrtva.
+
+### 17.4 Izvolitev gosta po sluhu
+
+Danes je gost tisti, ki **prvi odpre aplikacijo**. V dvorani s 300 telefoni jih ima
+nekaj zagotovo odličen mikrofon in dobro lego — pred odrom, v roki, ne v žepu.
+
+```
+vsaka naprava periodično poroča clarity in tempoConfidence
+gost = najvišja drseča mediana clarity čez zadnjih 30 s
+ponovna izvolitev samo če kandidat prekaša gosta za > 0.15 čez 30 s,
+                   in največ 1× na 2 minuti
+```
+
+**Histereza je obvezna.** Brez nje se gostovanje seli ob vsakem zamahu roke.
+
+Prehod je **neviden**, ker novi gost **nadaljuje obstoječo epoho** (§8.2) — spremeni
+se samo, kdo jo popravlja. To je isti mehanizem, ki pokriva izgubo gosta.
+
+Ni nujno za fazo 3. Implementacija po fazi 4.
+
+### 17.5 Kaj se NE sme prilagajati napravi
+
+Pomembnejše od vsega zgoraj:
+
+| Nikoli per-napravo |
+|---|
+| `intervalUs` |
+| `strideBeats` |
+| `anchorUs` |
+| paleta |
+| `kAbsMinIntervalMs` |
+| `FlashLimiter` in njegovi pragovi |
+| prag gostote 3/s (§4.3) |
+| dedup 70 ms (§9.1) |
+
+> **Dve napravi z različnima intervaloma nista ista predstava.**
+
+Varnostne meje so na tem seznamu iz drugega razloga: prilagajanje navzdol je
+sprejemljivo samo, če je enotno, prilagajanje navzgor pa nikoli.
+
+### 17.6 Testna matrika
+
+| Naprava | Kaj preverja |
+|---|---|
+| nizkocenovni Android, 60 Hz | zaklep pri slabem mikrofonu; `leadUs` na počasnem izrisu |
+| srednji Android, 120 Hz | referenca |
+| Android brez `UNPROCESSED` | §17.3 — tiha degradacija vira, več coastanja, **ista slika** |
+| iPhone | measurement mode, drugačna pot zajema |
+| ena naprava z bluetooth slušalkami | §7.2 — `captureLatency` skok 50–200 ms, nova epoha |
+| dve napravi hkrati | `spread_pct` — edini test, ki meri, ali sta res ena luč |
+
+Zadnja vrstica je edina, ki je z eno napravo ni mogoče opraviti.

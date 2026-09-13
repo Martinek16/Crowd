@@ -120,11 +120,19 @@ final Map<ColorPalette, List<Color>> paletteColors = {
   // white: both phones light up, the difference is colour temperature rather
   // than brightness. Measured dL 0.266, V 1.00/1.00.
   ColorPalette.monochrome: const [Color(0xFFFFFFFF), Color(0xFFFFD9A0)],
-  ColorPalette.nature:     const [Color(0xFF004D98), Color(0xFFA50044)], // Barça
+  // Barça. Hues kept, both lifted out of the dark: was #004D98/#A50044 at HSV
+  // value 0.60/0.65 against the 0.85 floor in spec v3.6 §11.3. dL was already
+  // the best of any palette (0.008) and stays there (0.027).
+  ColorPalette.nature:     const [Color(0xFF2E7FE8), Color(0xFFE84D8A)], // Barça
   ColorPalette.opulence:   const [Color(0xFFFF7A00), Color(0xFF00BFFF)], // Surf
   ColorPalette.prestige:   const [Color(0xFFFF00C0), Color(0xFFFFD000)], // Glam
   // Volt. Hues unchanged — acid lime against violet — but the brightness gap
   // is closed: was #CCFF00/#9B59FF at dL 0.630, now dL 0.274, V 0.87/1.00.
+  //
+  // The 0.85 floor is HARD and #AEDD00 clears it by 0.02. Nobody may darken
+  // this hue "a little" without re-measuring: one step down and the palette
+  // stops satisfying the rule, silently, with nothing on screen to show it.
+  // test/audio/grid_engine_test.dart test 27 is what catches it.
   ColorPalette.tenderness: const [Color(0xFFAEDD00), Color(0xFFB583FF)], // Volt
   ColorPalette.energy:     const [Color(0xFFFF1060), Color(0xFF00EAB0)], // Rush
   ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],

@@ -28,7 +28,7 @@ class ColorPalettes {
     ]),
     StyleColorPalette(name: 'Barça', colors: [
       Color(0xFF3D86DA), // brighter blue
-      Color(0xFFCB4258), // deeper red — matched to the blue's brightness
+      Color(0xFFD4657F), // rose — hue in step with paletteColors #E84D8A
     ]),
     StyleColorPalette(name: 'Surf', colors: [
       Color(0xFFF59331), // clear orange

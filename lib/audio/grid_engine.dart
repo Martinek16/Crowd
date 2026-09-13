@@ -1,3 +1,5 @@
+import 'dart:math' show atan2, cos, sin;
+
 import 'musical_section.dart' show MusicalSection;
 
 /// **PARTIAL IMPLEMENTATION — the epoch model only.**
@@ -224,12 +226,29 @@ class GridEngine {
     final stride = _strideFor(beatUs, input.meter);
     final wantIntervalUs = beatUs * stride;
 
-    // Nothing to do while the grid already runs at the wanted interval. The
-    // tolerance is what keeps a 1 BPM wobble from minting an epoch per frame;
-    // the real slew rule (§6.1) replaces it.
+    // The grid already runs at the wanted interval. The tolerance is what keeps
+    // a 1 BPM wobble from minting an epoch per frame; the real slew rule (§6.1)
+    // replaces it.
     if (_epoch.id != 0 &&
         (wantIntervalUs - _epoch.intervalUs).abs() <=
             _epoch.intervalUs * 0.02) {
+      // A half/double-time reading is a STRIDE question, not a tempo question
+      // (§6.1): 87 -> 174 BPM leaves the interval where it is and changes how
+      // many beats it spans. The grid must not move, but it must stop claiming
+      // the old tempo — so the metadata is refreshed in place, keeping the
+      // anchor AND the parity, which is what "the grid does not move" means.
+      if (stride != _epoch.strideBeats || (input.bpm - _epoch.bpm).abs() > 0.5) {
+        _epoch = GridEpoch(
+          id: _epoch.id + 1,
+          anchorUs: _epoch.anchorUs,
+          intervalUs: _epoch.intervalUs,
+          parity: _epoch.parity,
+          strideBeats: stride,
+          bpm: input.bpm,
+          mode: _epoch.mode,
+        );
+      }
+      _trackPhase(input, beatUs);
       return;
     }
 
@@ -239,6 +258,122 @@ class GridEngine {
       strideBeats: stride,
       bpm: input.bpm,
     );
+    _phaseErrors.clear();
+  }
+
+  // ── Phase (§6.2) ──────────────────────────────────────────────────────────
+
+  /// Signed phase errors of the last beats against the grid, folded to
+  /// (-0.5, 0.5]. Positive means the beat arrived AFTER the grid expected it.
+  final List<double> _phaseErrors = <double>[];
+  static const int _phaseWindow = 8;
+
+  /// Hard re-anchors are rationed: at most one per 10 s (§6.2).
+  int _lastReanchorUs = -1 << 40;
+
+  /// A correction must never land inside this window before a tick, or the tick
+  /// could jump backwards or fire twice (§6.2).
+  static const int _correctionBlackoutUs = 100000;
+
+  /// Since when the tempo estimate has been trustworthy. A hard re-anchor
+  /// needs 2 s of it (§6.2) — without that gate a spinback, a stutter or the
+  /// first beat after a gap moves the whole grid, which is exactly what §6.3
+  /// says must NOT happen.
+  int _confidentSinceUs = -1 << 40;
+  static const double _phaseConfFloor = 0.6;
+
+  void _trackPhase(GridInput input, int beatUs) {
+    if (_epoch.id == 0) return;
+
+    if (input.bpmConfidence >= _phaseConfFloor) {
+      if (_confidentSinceUs < 0) _confidentSinceUs = input.nowUs;
+    } else {
+      _confidentSinceUs = -1 << 40;
+      _phaseErrors.clear();
+      return;
+    }
+    if (!input.beatDetected) return;
+
+    // Measure against the BEAT grid, not the swap interval: at stride 2 the
+    // swap happens every other beat, but every beat still carries phase.
+    final sinceAnchor = input.nowUs - _epoch.anchorUs;
+    var frac = (sinceAnchor % beatUs) / beatUs;
+    if (frac > 0.5) frac -= 1.0; // fold to (-0.5, 0.5]
+
+    _phaseErrors.add(frac);
+    while (_phaseErrors.length > _phaseWindow) {
+      _phaseErrors.removeAt(0);
+    }
+    // A full window, not a partial one: a brief disturbance must not be able
+    // to move the grid before the evidence is in.
+    if (_phaseErrors.length < _phaseWindow) return;
+
+    final e = _circularMean(_phaseErrors);
+    final absE = e.abs();
+    if (absE < 0.04) return; // noise (§6.2)
+
+    // Never touch the grid close to a tick.
+    final nextTick = _epoch.nextSwapUs(input.nowUs);
+    if (nextTick - input.nowUs < _correctionBlackoutUs) return;
+
+    if (absE > 0.35) {
+      // Hard re-anchor. Rationed, needs 2 s of trustworthy tempo behind it, and
+      // costs exactly one uneven interval.
+      if (input.nowUs - _confidentSinceUs < 2000000) return;
+      if (input.nowUs - _lastReanchorUs < 10000000) return;
+      _lastReanchorUs = input.nowUs;
+      _phaseErrors.clear();
+      // Anchor on the beat we just heard, one interval ahead so the colour on
+      // screen does not change before its time.
+      _newEpoch(
+        nowUs: input.nowUs,
+        intervalUs: _epoch.intervalUs,
+        strideBeats: _epoch.strideBeats,
+        bpm: _epoch.bpm,
+        startUs: input.nowUs + _epoch.intervalUs,
+      );
+      return;
+    }
+
+    // Proportional nudge, capped at 4 % of the period per beat.
+    final capUs = (_epoch.intervalUs * 0.04).round();
+    var shiftUs = (e * beatUs).round();
+    if (shiftUs > capUs) shiftUs = capUs;
+    if (shiftUs < -capUs) shiftUs = -capUs;
+    if (shiftUs == 0) return;
+
+    // The floor applies to a nudge too. Moving the anchor backwards pulls the
+    // next tick towards the swap that just happened, and 4 % of a 667 ms
+    // interval is 27 ms — enough to breach 334 ms if the previous swap was
+    // close. Clamp the shift rather than skip the correction.
+    final tickAfterShift = nextTick + shiftUs;
+    if (tickAfterShift - _lastSwapUs < kAbsMinIntervalUs) {
+      shiftUs = _lastSwapUs + kAbsMinIntervalUs - nextTick;
+      if (shiftUs >= 0) return;
+    }
+
+    _epoch = GridEpoch(
+      id: _epoch.id + 1,
+      anchorUs: _epoch.anchorUs + shiftUs,
+      intervalUs: _epoch.intervalUs,
+      parity: _epoch.parity,
+      strideBeats: _epoch.strideBeats,
+      bpm: _epoch.bpm,
+      mode: _epoch.mode,
+    );
+    _phaseErrors.clear();
+  }
+
+  /// Mean of angles, so +0.49 and -0.49 average to +/-0.5 rather than to 0.
+  static double _circularMean(List<double> xs) {
+    var sx = 0.0;
+    var sy = 0.0;
+    for (final x in xs) {
+      final a = x * 2 * 3.141592653589793;
+      sx += cos(a);
+      sy += sin(a);
+    }
+    return atan2(sy, sx) / (2 * 3.141592653589793);
   }
 
   /// Smallest stride from the allowed set whose interval clears
@@ -277,6 +412,13 @@ class GridEngine {
     if (start < nowUs + kScheduleAheadUs) start = nowUs + kScheduleAheadUs;
     if (start - _lastSwapUs < kAbsMinIntervalUs) {
       start = _lastSwapUs + kAbsMinIntervalUs;
+    }
+    // The outgoing epoch has a tick already scheduled. A new epoch that starts
+    // before it silently deletes that tick, which is the "takes effect only at
+    // the next tick" rule in §14 test 4 — and the shape a dropped swap takes.
+    if (_epoch.id != 0) {
+      final pending = _epoch.nextSwapUs(nowUs);
+      if (start < pending) start = pending;
     }
 
     final showingB = _epoch.id == 0 ? false : _epoch.isColorBAt(nowUs);
@@ -344,5 +486,8 @@ class GridEngine {
     _lastSwapUs = -1 << 40;
     _lastColorB = false;
     _seeded = false;
+    _phaseErrors.clear();
+    _lastReanchorUs = -1 << 40;
+    _confidentSinceUs = -1 << 40;
   }
 }
