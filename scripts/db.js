@@ -11,9 +11,9 @@
 // Requires the `pg` package: npm install pg
 const { Client } = require('pg');
 
-const URL = process.env.SUPABASE_DB_URL;
+const CONN = process.env.SUPABASE_DB_URL;
 
-if (!URL) {
+if (!CONN) {
   console.error('SUPABASE_DB_URL is not set in this process.');
   console.error('');
   console.error('On Windows, a variable set with `set` or in another terminal');
@@ -26,7 +26,7 @@ if (!URL) {
 function describe(url) {
   // Host and user only. Never the password.
   try {
-    const u = new URL(url);
+    const u = new global.URL(url);
     return `${u.username}@${u.hostname}:${u.port || 5432}${u.pathname}`;
   } catch (e) {
     return '(unparseable connection string)';
@@ -71,10 +71,10 @@ async function run(client, label, sql) {
 
 (async () => {
   const mode = process.argv[2] || 'verify';
-  console.log(`connecting as ${describe(URL)}`);
+  console.log(`connecting as ${describe(CONN)}`);
 
   const client = new Client({
-    connectionString: URL,
+    connectionString: CONN,
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();

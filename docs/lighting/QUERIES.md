@@ -3,8 +3,17 @@
 Namen: iste poizvedbe pognati **znova po fazi 4** in primerjati z izhodiščem.
 Brez tega izhodišča refaktorja ni mogoče dokazati.
 
-Baza: prod `imnamasuyayjhpnujrdj`, tabela `app_sessions`. Vse pognano prek Supabase MCP
-`execute_sql`, brez zapisovanja. Zajem 2026-09-13.
+Baza: prod `imnamasuyayjhpnujrdj`. Pognano prek `scripts/baseline.js` z vlogo
+`crowd_agent` (session pooler, eu-west-1).
+
+> **IZHODIŠČE ZAJETO IN PREVERJENO: 2026-09-13.** Verzije v podatkih: **1.5.1**
+> (3 seje, 8 983 s) in **1.5.0** (1 seja, 1 371 s), vse `effect_style = 'basic'`.
+> Ponovi z `node scripts/baseline.js` po fazi 4 in primerjaj.
+>
+> Preverba `fl_*`, ki je čakala deset izmen: stolpci `fl_enabled`, `fl_max_per_s`
+> in `fl_delta_l` **obstajajo** (`double precision`), in na **vseh 16 verzijah**
+> (1.3.0 … 1.5.2) so `0 / 3 / 0.1`. 16 vrstic vidnih, `bypassrls` deluje.
+> `remote_cfg.miss` brez `fl_*` se preveri v naslednji seji z novim buildom.
 
 **Obseg izhodišča:** `app_version like '1.5%'`, `ended_at is not null` — 4 seje,
 10 354 s, vse `effect_style = 'basic'` (1.5.1 × 3, 1.5.0 × 1). Ozko. Pred fazo 4 je
@@ -233,8 +242,8 @@ with ev as (
 select case
          when low_power_mode then 'x_low_power'
          when thermal_peak in ('critical','serious') then 'y_thermal'
-         when battery_start < 5  then 'a_batt<5'
-         when battery_start < 15 then 'b_batt<15'
+         when battery_start < 0.05 then 'a_batt<5%'
+         when battery_start < 0.15 then 'b_batt<15%'
          else 'c_normal' end bucket,
        count(*) sessions, round(avg(battery_start),1) avg_batt,
        sum(n) swaps, round(sum(n)/sum(duration_s),3) swaps_per_s
