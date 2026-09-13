@@ -23,8 +23,8 @@ class ColorPalettes {
   // onto the other.
   static const List<StyleColorPalette> all = [
     StyleColorPalette(name: 'Mono', colors: [
-      Color(0xFF262626),
-      Color(0xFFF4F4F4),
+      Color(0xFFF4F4F4), // cool white
+      Color(0xFFF2D7A8), // warm white — hue in step with paletteColors
     ]),
     StyleColorPalette(name: 'Barça', colors: [
       Color(0xFF3D86DA), // brighter blue

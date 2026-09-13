@@ -3,7 +3,12 @@ import 'dart:ui' show Color;
 import 'package:crowd/features/visualizer/flash_limiter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// Shipping palettes (models.dart paletteColors).
+// Test vectors, not a copy of the shipping table. `rush` and `barca` are
+// shipping pairs; `mono` and `volt` are the pairs that USED to ship and were
+// corrected on 2026-09-13 (dL 1.000 -> 0.266 and 0.630 -> 0.274). They are kept
+// here on purpose: the limiter has to behave correctly on a worst-case
+// luminance step whether or not any palette currently produces one, and a
+// custom palette still can.
 const mono = (a: Color(0xFF000000), b: Color(0xFFFFFFFF)); // ΔL 1.000
 const rush = (a: Color(0xFFFF1060), b: Color(0xFF00EAB0)); // ΔL 0.395
 const barca = (a: Color(0xFF004D98), b: Color(0xFFA50044)); // ΔL 0.008

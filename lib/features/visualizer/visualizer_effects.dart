@@ -1117,9 +1117,12 @@ class SwapEffect extends VisualizerEffect {
   // Measured over the shipping palettes (WCAG sRGB relative luminance), that is
   // false for four of six — every swap on these is a general flash:
   //
-  //   Mono  #000000/#FFFFFF  ΔL 1.000    Volt  #CCFF00/#9B59FF  ΔL 0.630
   //   Glam  #FF00C0/#FFD000  ΔL 0.413    Rush  #FF1060/#00EAB0  ΔL 0.395
+  //   Volt  #AEDD00/#B583FF  ΔL 0.274    Mono  #FFFFFF/#FFD9A0  ΔL 0.266
   //   Surf  #FF7A00/#00BFFF  ΔL 0.093    Barça #004D98/#A50044  ΔL 0.008
+  //
+  // Mono and Volt were corrected on 2026-09-13 (they were 1.000 and 0.630);
+  // the floor is what protects the four that remain over the 0.10 threshold.
   //
   // WCAG counts a general flash at ΔL >= 0.10 over >25 % of the field of view;
   // a phone at arm's length in a dark room is far past 25 %. Field telemetry

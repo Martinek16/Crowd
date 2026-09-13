@@ -112,11 +112,20 @@ class VisualizerSettings {
 }
 
 final Map<ColorPalette, List<Color>> paletteColors = {
-  ColorPalette.monochrome: const [Color(0xFF000000), Color(0xFFFFFFFF)],
+  // Was #000000/#FFFFFF until 2026-09-13. Black means a phone that is not
+  // lit — a hole in the field during a light show — and the pair was also the
+  // largest possible flash (dL 1.000 against a 0.45 ceiling, spec v3.5 §11.3).
+  // No palette containing pure black can satisfy the rule: even deep navy
+  // #101840 against white is dL ~0.99. Replaced by cool white against warm
+  // white: both phones light up, the difference is colour temperature rather
+  // than brightness. Measured dL 0.266, V 1.00/1.00.
+  ColorPalette.monochrome: const [Color(0xFFFFFFFF), Color(0xFFFFD9A0)],
   ColorPalette.nature:     const [Color(0xFF004D98), Color(0xFFA50044)], // Barça
   ColorPalette.opulence:   const [Color(0xFFFF7A00), Color(0xFF00BFFF)], // Surf
   ColorPalette.prestige:   const [Color(0xFFFF00C0), Color(0xFFFFD000)], // Glam
-  ColorPalette.tenderness: const [Color(0xFFCCFF00), Color(0xFF9B59FF)], // Volt
+  // Volt. Hues unchanged — acid lime against violet — but the brightness gap
+  // is closed: was #CCFF00/#9B59FF at dL 0.630, now dL 0.274, V 0.87/1.00.
+  ColorPalette.tenderness: const [Color(0xFFAEDD00), Color(0xFFB583FF)], // Volt
   ColorPalette.energy:     const [Color(0xFFFF1060), Color(0xFF00EAB0)], // Rush
   ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };

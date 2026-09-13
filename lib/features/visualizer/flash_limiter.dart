@@ -17,8 +17,10 @@ import 'dart:ui' show Color;
 /// **A colour swap is a flash.** The code used to assert the opposite
 /// ("colour swaps (no luminance change)") and priced its floor at 4 Hz on that
 /// basis. Measured WCAG sRGB relative luminance over the shipping palettes:
-/// Mono ΔL 1.000, Volt 0.630, Glam 0.413, Rush 0.395, Surf 0.093, Barça 0.008.
-/// Four of six are past the 0.10 general-flash threshold, over far more than
+/// Glam ΔL 0.413, Rush 0.395, Volt 0.274, Mono 0.266, Surf 0.093, Barça 0.008.
+/// (Mono was 1.000 and Volt 0.630 until the palettes were corrected on
+/// 2026-09-13; four of six were past the threshold then, four of six still are.)
+/// Several are past the 0.10 general-flash threshold, over far more than
 /// the 25 % of the field of view a phone at arm's length occupies in a dark
 /// room. So the luminance rule applies to this product, not just to strobes.
 ///

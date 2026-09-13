@@ -53,15 +53,19 @@ GridEngine _runSteady({
   return g;
 }
 
-/// Every microsecond at which the shown colour changes, sampled at 1 ms.
+/// Every microsecond at which the shown COLOUR changes, sampled at 1 ms.
+///
+/// Colour, not swap index: the index is numbered within an epoch, so a new
+/// epoch renumbers it and an index-based helper reports a swap the viewer never
+/// saw. §14: an acceptance test asserts about what the viewer sees.
 List<int> _swapTimes(GridEngine g, int fromUs, int toUs) {
   final out = <int>[];
-  var prev = g.swapIndexAt(fromUs);
+  var prev = g.isColorBAt(fromUs);
   for (var t = fromUs; t <= toUs; t += _us) {
-    final i = g.swapIndexAt(t);
-    if (i != prev) {
+    final b = g.isColorBAt(t);
+    if (b != prev) {
       out.add(t);
-      prev = i;
+      prev = b;
     }
   }
   return out;
@@ -132,7 +136,7 @@ void main() {
         final g = GridEngine();
         var t = 1000000 + rng.nextInt(1000000);
         var lastSwapUs = -1 << 40;
-        var lastIndex = 0;
+        var lastColorB = false;
         var seeded = false;
 
         // A handful of abrupt tempo/stride changes per run.
@@ -152,16 +156,16 @@ void main() {
               energy: 0.3 + rng.nextDouble() * 0.7,
               beatDetected: isBeat,
             ));
-            final idx = g.swapIndexAt(t);
+            final b = g.isColorBAt(t);
             if (!seeded) {
-              lastIndex = idx;
+              lastColorB = b;
               seeded = true;
               continue;
             }
-            if (idx != lastIndex) {
+            if (b != lastColorB) {
               if (t - lastSwapUs < GridEngine.kAbsMinIntervalUs) violations++;
               lastSwapUs = t;
-              lastIndex = idx;
+              lastColorB = b;
             }
           }
         }
@@ -189,7 +193,7 @@ void main() {
       // 90 BPM (667 ms beat, stride 1) ramped to 130 (462 ms, stride 2).
       final g = _runSteady(bpm: 90, seconds: 20);
       final before = g.strideBeats;
-      final colourAtChange = g.swapIndexAt(20000000).isEven;
+      final colourAtChange = g.isColorBAt(20000000);
 
       _runSteady(bpm: 130, seconds: 40, startUs: 20000000, into: g);
       expect(before, 1);
@@ -204,7 +208,7 @@ void main() {
         expect(i, lessThan(nominal * 1.25));
       }
       // And the colour must not have jumped at the boundary: parity is carried.
-      expect(g.swapIndexAt(20000000).isEven, colourAtChange);
+      expect(g.isColorBAt(20000000), colourAtChange);
     });
 
     test('4. interval change mid-interval takes effect only at the next tick',
@@ -341,7 +345,7 @@ void main() {
       var tMs = 500;
       final attackTimes = <int>[];
       final swaps = <int>[];
-      var lastIndex = 0;
+      var lastColorB = false;
       var seeded = false;
       var i = 0;
 
@@ -358,13 +362,13 @@ void main() {
           snrNorm: 0.7,
           attackDetected: isAttack,
         ));
-        final idx = g.swapIndexAt(t);
+        final b = g.isColorBAt(t);
         if (!seeded) {
-          lastIndex = idx;
+          lastColorB = b;
           seeded = true;
-        } else if (idx != lastIndex) {
+        } else if (b != lastColorB) {
           swaps.add(t);
-          lastIndex = idx;
+          lastColorB = b;
         }
       }
 
@@ -383,7 +387,7 @@ void main() {
       // (§4.3, > 3/s sustained >= 1 s) is what has to stop it reaching the
       // screen. Attack density is measured by a separate diagnostic test.
       final g = _runSteady(bpm: 120, seconds: 10);
-      final indexBefore = g.swapIndexAt(10000000);
+      final colourBefore = g.isColorBAt(10000000);
 
       final rng = Random(7);
       for (var t = 10000000; t < 40000000; t += 10 * _us) {
@@ -398,7 +402,7 @@ void main() {
       }
 
       expect(_swapTimes(g, 11000000, 40000000), isEmpty);
-      expect(g.swapIndexAt(40000000), indexBefore);
+      expect(g.isColorBAt(40000000), colourBefore);
       expect(g.mode, GridMode.hold);
     });
 
@@ -408,7 +412,7 @@ void main() {
         g.ingest(GridInput(nowUs: t, isSilent: true));
       }
       expect(g.mode, GridMode.hold);
-      final before = g.swapIndexAt(3000000);
+      final before = g.isColorBAt(3000000);
 
       g.ingest(const GridInput(
         nowUs: 3000000,
@@ -420,7 +424,7 @@ void main() {
         g.ingest(GridInput(nowUs: t, isSilent: true));
       }
 
-      expect(g.swapIndexAt(9000000), before + 1,
+      expect(g.isColorBAt(9000000), !before,
           reason: 'exactly one swap from the single attack');
       expect(g.mode, GridMode.hold,
           reason: 'one attack must not start the machine');
@@ -520,19 +524,20 @@ void main() {
     test('19. a 10 s monotonic jump gives a new epoch, not a wild index', () {
       final g = _runSteady(bpm: 120, seconds: 20);
       final idBefore = g.epoch.id;
-      final indexBefore = g.swapIndexAt(20000000);
 
       // Device suspended: the next frame arrives 10 s later.
       _runSteady(bpm: 120, seconds: 5, startUs: 30000000, into: g);
 
       expect(g.epoch.id, greaterThan(idBefore));
-      // The index must not have run free across the gap.
-      expect(g.swapIndexAt(30000000) - indexBefore, lessThan(4));
+      // Re-anchored rather than counting 10 s of phantom ticks: the new anchor
+      // sits after the gap, not before it.
+      expect(g.epoch.anchorUs, greaterThan(29000000));
     });
 
     test('20. a +/-30 ms clock slew never makes the index go backwards', () {
       final g = _runSteady(bpm: 120, seconds: 20);
       final rng = Random(11);
+      final epochId = g.epoch.id;
       var last = g.swapIndexAt(20000000);
 
       for (var t = 20000000; t < 40000000; t += 50 * _us) {
@@ -541,6 +546,9 @@ void main() {
         expect(idx, greaterThanOrEqualTo(last));
         last = idx;
       }
+      // The index is only comparable inside one epoch; a re-anchor mid-test
+      // would mean the assertion above compared two numbering schemes.
+      expect(g.epoch.id, epochId);
     });
 
     test('21. a captureLatency change makes a new epoch and updates the lead',
