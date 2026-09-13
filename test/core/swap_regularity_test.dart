@@ -136,11 +136,48 @@ void main() {
     });
   });
 
+  group('jitterMax — the companion p95 needs', () {
+    test('equals p95 at small n, which is the point of reporting both', () {
+      // Nearest-rank p95 of 7 samples IS the maximum. A "< 25 ms" target read
+      // off a 7-gap window is therefore a different statistic from the same
+      // target read off a 50-gap window; publishing max makes that visible
+      // instead of leaving it to be discovered later.
+      final small = swapRegularity(<int>[
+        1000, 1000, 1000, 1000, 1000, 1000, 1400,
+      ])!;
+      expect(small.n, 7);
+      expect(small.jitterP95, closeTo(small.jitterMax, 1e-12));
+    });
+
+    test('separates from p95 once the window is big enough', () {
+      // 40 tight gaps plus one outlier: p95 lands inside the tight cluster,
+      // max is the outlier.
+      final gaps = <int>[...List<int>.filled(40, 1000), 5000];
+      final r = swapRegularity(gaps)!;
+      expect(r.n, 41);
+      expect(r.jitterMax, closeTo(4000.0, 1.0));
+      expect(r.jitterP95, lessThan(r.jitterMax));
+      expect(r.jitterP95, closeTo(0.0, 1e-12));
+    });
+
+    test('is never below p95', () {
+      for (final gaps in <List<int>>[
+        <int>[1000, 1000, 1000, 1000, 1000],
+        <int>[500, 1000, 1500, 2000, 2500, 3000, 3500],
+        <int>[1, 1, 1, 1, 1, 999999],
+      ]) {
+        final r = swapRegularity(gaps)!;
+        expect(r.jitterMax, greaterThanOrEqualTo(r.jitterP95));
+      }
+    });
+  });
+
   test('order of the input never changes the result', () {
     final a = swapRegularity(<int>[1000, 2000, 1000, 1500, 1000, 1200])!;
     final b = swapRegularity(<int>[1500, 1000, 1200, 1000, 2000, 1000])!;
     expect(b.cv, closeTo(a.cv, 1e-12));
     expect(b.jitterP95, closeTo(a.jitterP95, 1e-12));
+    expect(b.jitterMax, closeTo(a.jitterMax, 1e-12));
     expect(b.drought, a.drought);
   });
 }

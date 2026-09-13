@@ -277,7 +277,10 @@ select app_version,
          order by (e->>'swap_interval_cv')::numeric)     cv_p95,
        percentile_disc(0.95) within group (
          order by (e->>'grid_jitter_p95')::numeric)      jitter_p95,
+       max((e->>'grid_jitter_max')::numeric)             jitter_max,
        sum(coalesce((e->>'grid_drought')::int, 0))       droughts,
+       sum(coalesce((e->>'cad_chg')::int, 0))            cadence_changes,
+       count(*) filter (where (e->>'swap_gap_n')::int >= 20) windows_n20,
        round(avg((e->>'swap_gap_n')::numeric), 1)        gaps_per_window
 from ev group by 1,2 order by 1 desc, 2;
 ```
@@ -291,9 +294,51 @@ from ev group by 1,2 order by 1 desc, 2;
   — mediana pade med grbi. To je pravilno branje: neenakomernost, ne izpad.
 - `swap_gap_n < 5` ⇒ metrike v tistem oknu ni (premalo vzorcev, da bi bila smiselna).
   Pri 0,83 menjave/s je v 10 s oknu ~7 razmikov, torej večina oken kvalificira.
+- **Cilj `jitter_p95 < 25` ms velja SAMO za okna z `swap_gap_n >= 20`.** Nearest-rank
+  p95 je pri n = 7 kar maksimum in se od njega loči šele okoli n = 20 — ista številka
+  torej pomeni dve različni statistiki, odvisno od tega, koliko menjav je okno slučajno
+  vsebovalo. Zato je poleg izpisan `grid_jitter_max`: kjer sta enaka, gledaš maksimum.
+  Stolpec `windows_n20` pove, koliko oken sploh kvalificira. Pri današnjih ~7 razmikih
+  na okno jih **ne bo nobeno** — dokler je tako, beri `jitter_max`, ne `jitter_p95`.
+- **`cad_chg > 0` označuje okno s spremembo kadence (stride).** Tako okno je bimodalno
+  po konstrukciji in ima visok `cv` iz pravilnega razloga. Označena so, ne izločena —
+  filtriranje je odločitev bralca. Po `GridEngine` to postane sprememba `epoch_id`.
+  Za primerjavo "čiste" enakomernosti dodaj `and coalesce((e->>'cad_chg')::int,0) = 0`.
 - Povprečje CV-jev čez okna je namenoma boljše od CV-ja čez celo sejo: sejni CV bi
   zlil menjave tempa med skladbami v "neenakomernost", ki to ni.
 - Stolpec `bucket` je obvezen — glej Q9 (G-17).
+
+---
+
+## Q11 — `fol_stale`: koliko časa klient visi brez gostovega paketa (Q-4)
+
+Meri, ali je napaka Q-4 teoretična ali resnična. Klient po izteku `_gridCoastMs` (30 s)
+ostane v `followerMode` brez vira menjav in lahko obstane na eni barvi
+([visualizer_screen.dart:3272](../../lib/features/visualizer/visualizer_screen.dart#L3272)).
+Popravek je namenoma odložen v fazo 4 — pod `GridEngine` pravilno vedenje ni prehod na
+reaktivno pot, ki jo brišemo. Najprej meritev.
+
+```sql
+with ev as (
+  select s.session_id, s.app_version, e
+  from app_sessions s, lateral jsonb_array_elements(s.events) e
+  where s.ended_at is not null and s.role = 'client'
+    and e->>'e'='beat_sample' and e ? 'fol_stale'
+)
+select app_version, count(distinct session_id) sessions, count(*) windows,
+       percentile_disc(0.95) within group (
+         order by (e->>'fol_stale')::numeric) stale_p95_s,
+       max((e->>'fol_stale')::numeric)        stale_max_s,
+       count(*) filter (where (e->>'fol_stale')::numeric >= 30) over_coast,
+       count(*) filter (where (e->>'fol_stale')::numeric >= 4)  over_fresh
+from ev group by 1 order by 1 desc;
+```
+
+**Odločitveno pravilo:** `over_coast = 0` čez vse seje ⇒ napaka je teoretična, počakamo
+na fazo 4. `over_coast > 0` ⇒ popravimo prej. `over_fresh` (nad `_gridStaleMs` = 4 s) je
+zgodnji signal, da omrežje ni zdravo, tudi če coast nikoli ne poteče.
+
+**Izhodišče:** ni ga — metrika pride s tem buildom, in v zajemu 1.5.x ni skupinskih sej.
 
 ---
 

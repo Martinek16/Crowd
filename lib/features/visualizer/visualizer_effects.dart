@@ -401,6 +401,27 @@ class SwapEffect extends VisualizerEffect {
 
   void _logPath(String p)   { final cb = onSwapPath;    if (cb != null) cb(p); }
 
+  /// Effective colour stride in force this frame — `ColorMetronome.stride` on
+  /// the `cm` path, the folded/density/weak stride on the chain path. Both are
+  /// tracked because either can own the cadence depending on the material.
+  int _cadenceStride = 0;
+
+  /// Fired when the effective colour stride changes. Marks the telemetry window
+  /// so a cadence change is not misread as jitter: a window that holds half its
+  /// gaps at one beat and half at two is bimodal by construction, and
+  /// `swap_interval_cv` will report that as a large number even though the
+  /// behaviour was correct. The windows are marked, never dropped — filtering is
+  /// the reader's decision. After GridEngine this becomes an `epoch_id` change.
+  void Function()? onCadenceChange;
+
+  void _noteCadence(int stride) {
+    if (stride == _cadenceStride) return;
+    // The first observation seeds the value; it is not a change.
+    final seeded = _cadenceStride != 0;
+    _cadenceStride = stride;
+    if (seeded) onCadenceChange?.call();
+  }
+
   void _recordSpacing(int nowMs) {
     if (_prevSwapMsForSpacing > 0) {
       final gap = nowMs - _prevSwapMsForSpacing;
@@ -1981,6 +2002,7 @@ class SwapEffect extends VisualizerEffect {
       if (_metronome.active) _cmDropPending = false;
     }
     if (_metronome.active) {
+      _noteCadence(_metronome.stride);
       if (cmSwap) {
         // The metronome owns the RATE, not the instant: its tick is the
         // chain's lead-shifted `due`, which can land far from the grid edge
@@ -2042,6 +2064,7 @@ class SwapEffect extends VisualizerEffect {
       if (_weakStrideEnabled && _metronome.weakEvidence && effStride < 2) {
         effStride = 2;
       }
+      _noteCadence(effStride);
       // Bar-anchored cadence (dark launch): when locked, swap on a downbeat-
       // anchored grid (min every-other-beat) so the colour rides a regular
       // subdivision instead of the random 1-or-2-beat gaps the evidence-first
@@ -2155,6 +2178,7 @@ class SwapEffect extends VisualizerEffect {
     _hostFireLeadMs = null;
     _lastEnergyPulseMs = 0;
     _prevBeatlessOnset = 0.0;
+    _cadenceStride = 0;
     _dynamicMinGap = 350;
     _bpm = 0.0;
     _bpmConfidence = 0.0;

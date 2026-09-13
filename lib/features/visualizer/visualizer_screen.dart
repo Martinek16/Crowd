@@ -822,6 +822,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       if (mounted && !_isDisposed) {
         _recomputeBrandActive();
         _slowTicker.value++;
+        // Q-4 measurement, no behaviour change: how long a client has been in
+        // follower mode with no fresh host packet. 4 Hz is ample against a
+        // 30 s threshold.
+        if (widget.role == VisualizerRole.client && _lastPacketReceivedMs > 0) {
+          _sessionEventLogger.logFollowerStale(
+            (DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs) /
+                1000.0,
+          );
+        }
       }
     });
 
@@ -1120,6 +1129,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Register values in the central DspParams registry so learners /
     // diagnostics can see the current fleet default.
     final applied = DspParams.applyMap(cfg);
+    // Keys a module parses under its own prefix, so `applied` never counts
+    // them. Add every new module's `configKeys` here — a column that was never
+    // created is exactly how BasicShow stayed off for months with nothing in
+    // the telemetry to say so (v3 §12.2).
+    final missing = missingConfigKeys(cfg, <String>[
+      ...FlashLimiter.configKeys,
+    ]);
+    if (missing.isNotEmpty) {
+      AppLogger.w('Visualizer', 'remote config missing keys: ${missing.join(', ')}');
+    }
     // Wire name -> config key. Convenience only: the raw `cfg` passed below
     // carries the key count and fingerprint, so a flag missing from this list
     // no longer makes its delivery unprovable.
@@ -1127,6 +1146,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _sessionEventLogger.logRemoteConfig(
       applied: applied,
       cfg: cfg,
+      missing: missing,
       flags: {
         'band_norm': cfgNum('native_band_norm_enabled'),
         'dwell': cfgNum('aa_tempo_dwell_enabled'),
@@ -3345,6 +3365,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // brightness-only pulses and grid-vs-music offset samples, both
           // aggregated per beat_sample window ('pulses' / 'goff').
           swap.onBeatPulse   = _sessionEventLogger.logBeatPulse;
+          // Marks the telemetry window when the colour stride changes, so
+          // swap_interval_cv can be read without mistaking a deliberate
+          // cadence change for jitter.
+          swap.onCadenceChange = _sessionEventLogger.logCadenceChange;
           swap.onGridOffset  = (offsetMs) {
             _sessionEventLogger.logGridOffset(offsetMs);
             // Same samples close the grid-phase loop (bc_bias_enabled) and

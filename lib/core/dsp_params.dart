@@ -956,3 +956,36 @@ abstract final class DspParams {
     return m;
   }
 }
+
+/// Which of [expected] the server did not deliver — absent from [cfg], or
+/// present but null.
+///
+/// **Why this exists.** `BasicShow` never ran in the field, and the reason was
+/// not a bug in `BasicShow`: the `basic_*` columns were never added to
+/// `dsp_version_config`, so `applyRemoteConfig` read nothing, the module kept
+/// its Dart default of off, and nothing anywhere said so. `se_beat_refractory`
+/// failed the same way from the other side — a column that was there and set to
+/// 0, silently removing the only guard on the main swap path.
+///
+/// Neither failure is detectable from `remote_cfg.n`: that counts only keys the
+/// `DspParams` registry knows, so a module parsing its own prefix (`fl_*`,
+/// `htg_*`, `toa_*`, and soon `grid_*`) never moves it. `k` and `h` prove
+/// *something* arrived; this proves *what did not*.
+///
+/// Spec rule (v3 §12.2): a module must report its missing keys, and a missing
+/// column must never disable a feature by accident. A default of off that the
+/// code chose on purpose — a dark launch — is not an accident and is unaffected;
+/// this only makes the absence visible.
+///
+/// Result is sorted so the telemetry value is stable across runs and two
+/// sessions can be compared directly.
+List<String> missingConfigKeys(
+  Map<String, dynamic> cfg,
+  Iterable<String> expected,
+) {
+  final missing = <String>[
+    for (final k in expected)
+      if (!cfg.containsKey(k) || cfg[k] == null) k,
+  ]..sort();
+  return missing;
+}

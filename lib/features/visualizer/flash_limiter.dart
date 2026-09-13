@@ -134,6 +134,15 @@ class FlashLimiter {
     _current = null;
   }
 
+  /// Every remote key this module expects to find. Reported through
+  /// `remote_cfg.miss` when the server does not deliver one — see
+  /// `missingConfigKeys` in `dsp_params.dart` for why that matters.
+  static const List<String> configKeys = <String>[
+    'fl_enabled',
+    'fl_max_per_s',
+    'fl_delta_l',
+  ];
+
   /// `fl_*` remote keys. Every value clamped; the enable flag is numeric
   /// (>= 0.5 is on) like every other module in this pipeline.
   void applyRemoteConfig(Map<String, dynamic> cfg) {

@@ -64,6 +64,56 @@ gap floors scale ×1.5/×2.5 under damping — gap G-17).
 
 **Outcome:** still measuring — needs one field build to produce the A arm.
 
+### 2026-09-13 — phase-3 prerequisites: missing-key reporting, metric caveats, golden generator
+
+**What:** Five small pieces, all measurement or tooling, no visual behaviour change.
+
+1. **`cfg_missing_keys`** — new pure `missingConfigKeys()` in `dsp_params.dart`; each
+   module declares a `configKeys` list (`FlashLimiter.configKeys` first) and
+   `remote_cfg.miss` names any the server did not deliver. A null column counts as
+   missing, a delivered `0` does not.
+2. **`grid_jitter_max`** alongside `grid_jitter_p95`. Nearest-rank p95 *is* the maximum
+   below n ≈ 20, so a single "< 25 ms" target silently means two different things
+   depending on window size. Both are published so the reader can see which is which;
+   the target applies to windows with `swap_gap_n >= 20`.
+3. **`cad_chg`** — windows containing a colour-stride change are marked. Such a window is
+   bimodal by construction and reports a large `swap_interval_cv` for a correct reason.
+   Marked, never dropped: filtering is the reader's decision. Becomes an epoch change
+   under `GridEngine`.
+4. **`fol_stale`** — longest stretch in the window that a group client sat in follower
+   mode with no fresh host packet. Measurement for Q-4 only.
+5. **`tool/generate_golden_audio.dart`** — ten deterministic synthetic sources for the
+   golden corpus. WAVs are gitignored (36 MB) and regenerated on demand.
+
+**Why:** `basic_*` never ran in the field because the columns were never created and
+nothing said so; `fl_*` is in exactly that state right now. Item 1 makes that visible
+before `GridEngine` adds eight more keys. Items 2 and 3 are corrections to the baseline
+metric found before the baseline was captured, which is the only time they are free.
+
+**Q-4 deliberately NOT fixed.** Under `GridEngine` the correct behaviour for a client
+past the 30 s coast is "carry the epoch on, then fall back to a local `GridEngine`", not
+"switch to the reactive path we are deleting". Fixing it now would implement a transition
+onto a doomed path behind a flag we would then remove. Measure first: if `fol_stale`
+never approaches 30 s in the field, waiting costs nothing.
+
+**Known limit of the golden corpus:** synthetic material has no room, no recording chain
+and effectively infinite SNR, so the SNR gate, AutoGain and the noise-floor estimator are
+never exercised. Pink noise is explicitly **not** an applause substitute — applause has a
+high-variance flux envelope full of transients, stationary noise does not, so a clarity
+estimator calibrated against the latter would accept the former. `crowd_noise_30s.wav`
+adds a Poisson clap train to get closer, and is still only a "loud, broadband, no beat"
+negative control. Real recordings remain required for §16.9.
+
+**Flag / key:** none — telemetry and tooling only.
+
+**A/B expectation:** `remote_cfg.miss` should list `fl_delta_l`, `fl_enabled`,
+`fl_max_per_s` until the migration runs, and be absent afterwards. That is the
+mechanism's own first test.
+
+**Revert:** commit only.
+
+**Outcome:** still measuring.
+
 ### 2026-09-13 — photosensitivity: WCAG floor raised to 334 ms, `FlashLimiter` dark-launched
 
 **What:** Four changes, all from the lighting audit (`docs/lighting/ANALIZA.md` §4, §8.1–§8.3):
@@ -112,8 +162,26 @@ that tempo. The stride logic already runs stride ≥ 2 above ~115 BPM
 (`_strideBandMinMs = 560`), so the visible cadence does not change — what changes is that no
 path can talk its way past 3 Hz.
 
+**Deliberate exception to "nothing ships without a flag" (rule 5), recorded on purpose
+rather than left as a silent breach.** Three of the changes above are unflagged:
+
+* items 1 and 2 (the 334 ms floor and the code floor under `se_beat_refractory`) are the
+  code-level safety limit whose entire point is that a config row cannot remove it — a
+  flag would reintroduce the failure it exists to prevent;
+* the saturated-red rejection in the **custom colour picker** is live behaviour with no
+  flag. Approved knowingly by the owner: it is a safety guard that fails closed, it sits
+  in the settings UI rather than in the light engine, and WCAG 2.3.1 prohibits flashing
+  `R/(R+G+B) >= 0.8` outright — no rate limit makes it safe, so there is nothing for an
+  A/B arm to compare. The user-visible effect is that a deep-red custom colour stops at
+  the same silent haptic wall the existing too-similar guard already uses;
+* item 4 (the paint delta) is unflagged because it is unobservable in production —
+  `se_pulse_gain = 0` on every shipped version.
+
+`FlashLimiter` itself, the one change that alters what the light engine draws, **is**
+behind `fl_enabled` and ships dark.
+
 **Revert:** `update public.dsp_version_config set fl_enabled = 0 where app_version = '<v>';`
-for the limiter. Items 1, 2 and 4 revert only by commit.
+for the limiter. Items 1, 2, 4 and the picker guard revert only by commit.
 
 **Outcome:** still measuring — ships dark, awaiting the next field build.
 

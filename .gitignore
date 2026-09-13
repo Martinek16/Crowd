@@ -72,3 +72,6 @@ posthog-setup-report.md
 # local backups / private drafts
 archive/
 docs/*.docx
+
+# Generated golden audio (dart run tool/generate_golden_audio.dart)
+test/assets/*.wav

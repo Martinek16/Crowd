@@ -63,7 +63,8 @@ List<int> swapGapBeatHistogram(List<int> gapsMs, double beatMs) {
 ///   `cv` 0. Rate is `ev_s`/`sgap`'s job; this measures evenness.
 ///
 /// Returns null below [minSamples] rather than a noisy number from three gaps.
-({double cv, double jitterP95, int drought, int n})? swapRegularity(
+({double cv, double jitterP95, double jitterMax, int drought, int n})?
+    swapRegularity(
   List<int> gapsMs, {
   int minSamples = 5,
   double droughtFactor = 1.25,
@@ -89,8 +90,14 @@ List<int> swapGapBeatHistogram(List<int> gapsMs, double beatMs) {
 
   // Nearest-rank p95, same convention as the `gap_p05` above: conservative on
   // purpose, so a single 8 s dropout in a ten-gap window is reported instead of
-  // being averaged away. At n < 20 this degenerates to "worst deviation in the
-  // window", which is the right reading for a jitter ceiling.
+  // being averaged away.
+  //
+  // **p95 is not comparable across windows of different size.** At n = 7 it IS
+  // the maximum; only around n >= 20 does it separate from it. That makes a
+  // single "< 25 ms" target mean two different things depending on how many
+  // swaps the window happened to hold, so `jitterMax` is reported alongside it:
+  // at small n the two are equal and the reader can see that immediately.
+  // The target applies to windows with n >= 20 (see QUERIES.md Q10).
   final dev = <double>[for (final g in sorted) (g - median).abs()]..sort();
   final jitterP95 = dev[(dev.length * 0.95).floor().clamp(0, dev.length - 1)];
 
@@ -99,7 +106,13 @@ List<int> swapGapBeatHistogram(List<int> gapsMs, double beatMs) {
     if (g > droughtFactor * median) drought++;
   }
 
-  return (cv: sigma / mean, jitterP95: jitterP95, drought: drought, n: n);
+  return (
+    cv: sigma / mean,
+    jitterP95: jitterP95,
+    jitterMax: dev.last,
+    drought: drought,
+    n: n,
+  );
 }
 
 double gridGapFrac(List<int> gapsMs, double beatMs) {
@@ -236,6 +249,15 @@ class SessionEventLogger {
   final List<int> _visualGapsMs = <int>[];
   // Swap-to-swap gaps only — no pulses. See [swapGapBeatHistogram].
   final List<int> _swapGapsMs = <int>[];
+
+  /// Colour-stride changes inside the current window. A window holding one is
+  /// bimodal on purpose — see `cad_chg` in [sampleBeat].
+  int _cadenceChanges = 0;
+
+  /// Longest stretch this window, in seconds, that a group client sat in
+  /// follower mode with no fresh host packet. Measurement only — see
+  /// [logFollowerStale].
+  double _followerStaleMaxS = 0.0;
   // |phase error| of each colour swap in beat fractions (0 = on the grid edge,
   // 0.5 = the far side of the beat). Fed by [logSwapPhase]; the 8-bin histogram
   // is too coarse to answer "does the colour land on the tempo".
@@ -568,16 +590,23 @@ class SessionEventLogger {
   /// establish that, because the row was edited live between sessions
   /// (cm_target_ms 900 → 540 → 950 → 1100) with nothing in the log to show it.
   /// [flags] stays for eyeballing the current A/B arms in a raw event dump.
+  /// [missing] names the keys a module expected and the server did not send —
+  /// `miss` in the event. Emitted only when non-empty, so its presence alone is
+  /// the signal. This is the `basic_*` failure made visible: those columns never
+  /// existed, `applyRemoteConfig` read nothing, and the feature sat off for
+  /// months with no trace anywhere. See `missingConfigKeys` in `dsp_params.dart`.
   void logRemoteConfig({
     required int applied,
     required Map<String, dynamic> cfg,
     Map<String, double?> flags = const {},
+    List<String> missing = const [],
   }) {
     final m = <String, dynamic>{
       'e': 'remote_cfg',
       'n': applied,
       'k': cfg.length,
       'h': _configFingerprint(cfg),
+      if (missing.isNotEmpty) 'miss': List<String>.from(missing),
     };
     for (final entry in flags.entries) {
       final v = entry.value;
@@ -861,9 +890,22 @@ class SessionEventLogger {
       if (swapReg != null)
         'grid_jitter_p95':
             double.parse(swapReg.jitterP95.toStringAsFixed(1)),
+      // p95 == max below n ~20; reported so the reader can tell which they are
+      // looking at instead of comparing two different statistics.
+      if (swapReg != null)
+        'grid_jitter_max':
+            double.parse(swapReg.jitterMax.toStringAsFixed(1)),
       if (swapReg != null && swapReg.drought > 0)
         'grid_drought': swapReg.drought,
       if (swapReg != null) 'swap_gap_n': swapReg.n,
+      // Windows that contain a cadence/stride change are bimodal by
+      // construction and will show a large cv for a CORRECT reason. Marked,
+      // never dropped — filtering is the reader's call.
+      if (_cadenceChanges > 0) 'cad_chg': _cadenceChanges,
+      // Group client only: longest stretch this window in follower mode with
+      // no fresh host packet. Watching for the 30 s coast expiry (Q-4).
+      if (_followerStaleMaxS > 0)
+        'fol_stale': double.parse(_followerStaleMaxS.toStringAsFixed(1)),
       if (gaps.isNotEmpty && beatMs > 0)
         'grid_frac':
             double.parse(gridGapFrac(gaps, beatMs).toStringAsFixed(2)),
@@ -1121,6 +1163,29 @@ class SessionEventLogger {
     _swapBlocks[reason] = (_swapBlocks[reason] ?? 0) + 1;
   }
 
+  /// The effective colour stride changed. Marks the current window so
+  /// `swap_interval_cv` can be read without mistaking a deliberate cadence
+  /// change for jitter. After GridEngine this is an epoch change.
+  void logCadenceChange() {
+    if (!isStarted) return;
+    _cadenceChanges++;
+  }
+
+  /// How long this client has been in follower mode without a fresh host
+  /// packet, in seconds. Keeps the window maximum.
+  ///
+  /// Answers one question and changes nothing: a client whose grid has gone
+  /// stale past `_gridCoastMs` (30 s) keeps `followerMode = true` with no
+  /// `applyHostSwap` arriving, so it can sit on one colour. The fix belongs
+  /// with GridEngine — under it the correct behaviour is "carry the epoch on,
+  /// then fall back to a local GridEngine", not "switch to the reactive path
+  /// we are deleting". So measure first: if the field never approaches 30 s,
+  /// the bug is theoretical and waiting costs nothing.
+  void logFollowerStale(double seconds) {
+    if (!isStarted || !seconds.isFinite || seconds <= 0) return;
+    if (seconds > _followerStaleMaxS) _followerStaleMaxS = seconds;
+  }
+
   /// Record the beat-grid phase (0–1) at which a swap fired, for the
   /// swap-phase consistency histogram. [isDownbeat] is the bar-counter's view
   /// of whether this beat is the (anchored) musical downbeat. Aggregated into
@@ -1204,6 +1269,8 @@ class SessionEventLogger {
     _beatPulses = 0;
     // _lastVisualMs is NOT cleared: the gap across a window boundary is real.
     _visualEvents = 0; _visualGapsMs.clear(); _swapGapsMs.clear();
+    _cadenceChanges = 0;
+    _followerStaleMaxS = 0.0;
     _swapPhaseErr.clear();
     _gridOffSumMs = 0; _gridOffN = 0;
     _gridOffMin = 0; _gridOffMax = 0; _gridOffSumSq = 0;

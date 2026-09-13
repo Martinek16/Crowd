@@ -202,6 +202,25 @@ the key count.
 `kAbsMinIntervalMs` (334 ms) and the saturated-red ratio (0.8) are deliberately **not** keys.
 They are `const` in Dart — the `se_beat_refractory = 0` incident is the reason.
 
+### `remote_cfg.miss` — proof of what did *not* arrive
+
+`remote_cfg.n` counts only keys the `DspParams` registry knows, so a module parsing its own
+prefix never moves it, and `k`/`h` prove only that *something* arrived. Since 2026-09-13 each
+such module declares a `configKeys` list and `missingConfigKeys()` (in `dsp_params.dart`)
+reports the ones the server did not send, as `miss` on the `remote_cfg` event. Emitted only
+when non-empty, so its presence alone is the signal, and also logged at warning level.
+
+A null column counts as **missing**; a delivered `0` does not. That distinction is the whole
+point: `basic_show_enabled` was absent (no column) and read as off forever, while
+`se_beat_refractory` was present and set to 0. Both silently disabled a feature and neither
+was visible in telemetry.
+
+Add every new module's keys to the list in `visualizer_screen._applyRemoteConfig` — one line
+per module. Right now the list is `FlashLimiter.configKeys` and `grid_*` joins it in phase 3.
+
+> **Expect `miss: [fl_delta_l, fl_enabled, fl_max_per_s]` on the first build that ships this**,
+> until the FlashLimiter migration is applied. That is the mechanism working, not a fault.
+
 The keys are of **two kinds** and both must be checked:
 
 1. **The `DspParams` registry** — all 136 keys have their own column (verified 2026-07-26).
