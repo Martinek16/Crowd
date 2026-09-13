@@ -1,0 +1,213 @@
+// Turns a recording of the native pipeline into a golden feature trace (§14.1).
+//
+// Run:
+//   dart run tool/capture_trace.dart --in raw.jsonl --out test/audio/goldens/x.json \
+//       --name club_128 --capture nativeFile --device SM-G780G --app 1.5.1
+//   dart run tool/capture_trace.dart --replay test/audio/goldens/x.json
+//
+// THE CHAIN, AND WHY IT HAS THREE LINKS
+//
+//   1. device   WAV -> AudioReactivePlugin.kt -> event channel -> raw.jsonl
+//   2. here     raw.jsonl -> the real AudioAnalyzer -> GridTrace JSON
+//   3. tests    GridTrace -> GridEngine -> compare epochs and swaps
+//
+// Link 1 has to happen on a device and this tool does not do it. The reason is
+// the rule in §14.1: no Dart extractor. A ~250-line Dart copy of
+// `computeMelWeightedOsf` would drift from the Kotlin original, and the golden
+// would then measure the copy — worse than no golden, because it looks like
+// coverage. So the OSF, the FFT, the mel weights and the native PLL come from
+// the device or they do not come at all.
+//
+// Link 2 is offline and deterministic. `AudioAnalyzer` is pure Dart with no
+// Flutter imports and no clock of its own, so replaying the recorded frames
+// through it reproduces the real analysis exactly, on a laptop, in a second.
+//
+// HOW TO PRODUCE raw.jsonl
+//
+// Every line is one `type: "features"` map from `crowd/audio_reactive_stream`,
+// exactly as the plugin sends it, in order. A `type: "telemetry"` line is read
+// for `dspCaptureLatencyMs` and otherwise ignored; any other line is skipped.
+// Two ways to get one, and they are NOT the same signal:
+//
+//   nativeFile     the plugin reads the WAV itself. No room, no microphone.
+//                  The clean path, and the one to use for timeline goldens.
+//   speakerToMic   play the WAV through a speaker into the phone. Carries the
+//                  room and the microphone, which is the point for §14.2's
+//                  first row and useless for everything else.
+//
+// Which one was used is written into the trace, because a trace that does not
+// say cannot be compared with one that does.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/grid_trace.dart';
+
+void main(List<String> args) {
+  final opts = _parse(args);
+
+  final replay = opts['replay'];
+  if (replay != null) {
+    _replay(replay);
+    return;
+  }
+
+  final inPath = opts['in'];
+  final outPath = opts['out'];
+  if (inPath == null || outPath == null) {
+    stderr.writeln(_usage);
+    exitCode = 2;
+    return;
+  }
+
+  final capture = TraceCapture.values.firstWhere(
+    (c) => c.name == (opts['capture'] ?? 'nativeFile'),
+    orElse: () {
+      stderr.writeln('unknown --capture; expected one of '
+          '${TraceCapture.values.map((c) => c.name).join(", ")}');
+      exit(2);
+    },
+  );
+
+  final analyzer = AudioAnalyzer();
+  final frames = <GridTraceFrame>[];
+  var captureLatencyUs = 0;
+  var skipped = 0;
+  var lineNo = 0;
+
+  for (final line in File(inPath).readAsLinesSync()) {
+    lineNo++;
+    final text = line.trim();
+    if (text.isEmpty) continue;
+    final Map<String, dynamic> map;
+    try {
+      map = jsonDecode(text) as Map<String, dynamic>;
+    } on FormatException catch (e) {
+      stderr.writeln('$inPath:$lineNo: not JSON — $e');
+      exitCode = 1;
+      return;
+    }
+    switch (map['type']) {
+      case 'telemetry':
+        final ms = (map['dspCaptureLatencyMs'] as num?)?.toDouble();
+        if (ms != null && ms > 0) captureLatencyUs = (ms * 1000).round();
+      case 'features':
+        final analyzed = analyzer.analyze(AudioFeatures.fromMap(map));
+        frames.add(GridTraceFrame.fromAnalyzed(
+          analyzed,
+          captureLatencyUs: captureLatencyUs,
+        ));
+      default:
+        skipped++;
+    }
+  }
+
+  if (frames.isEmpty) {
+    stderr.writeln('$inPath holds no "features" lines — nothing to capture.');
+    exitCode = 1;
+    return;
+  }
+
+  final trace = GridTrace(
+    name: opts['name'] ?? _baseName(inPath),
+    capture: capture,
+    device: opts['device'] ?? 'unknown',
+    appVersion: opts['app'] ?? 'unknown',
+    micSource: opts['mic'] ?? 'unknown',
+    notes: opts['notes'] ?? '',
+    frames: frames,
+  );
+
+  File(outPath).writeAsStringSync(trace.toJsonString());
+
+  final spanUs = frames.last.tUs - frames.first.tUs;
+  stdout.writeln('${frames.length} frames, ${_s(spanUs)} s, '
+      'capture=${capture.name}, latency=${captureLatencyUs ~/ 1000} ms'
+      '${skipped > 0 ? ", $skipped other lines skipped" : ""}');
+  stdout.writeln('-> $outPath');
+  _report(trace);
+}
+
+void _replay(String path) {
+  final trace = GridTrace.fromJsonString(File(path).readAsStringSync());
+  stdout.writeln('${trace.name}: ${trace.frames.length} frames, '
+      'capture=${trace.capture.name}, device=${trace.device}, '
+      'app=${trace.appVersion}, mic=${trace.micSource}');
+  _report(trace);
+}
+
+void _report(GridTrace trace) {
+  final r = replayTrace(trace);
+  final ivals = r.intervalsUs;
+  stdout.writeln('swaps           ${r.swapUs.length}');
+  if (ivals.isNotEmpty) {
+    final sorted = List<int>.from(ivals)..sort();
+    final mean = ivals.reduce((a, b) => a + b) / ivals.length;
+    var sq = 0.0;
+    for (final i in ivals) {
+      sq += (i - mean) * (i - mean);
+    }
+    final cv = mean > 0 ? (sq / ivals.length) / mean / mean : 0.0;
+    stdout.writeln('interval  median ${_s(sorted[sorted.length ~/ 2])} s  '
+        'min ${_s(sorted.first)} s  max ${_s(sorted.last)} s');
+    stdout.writeln('cv              ${_f(cv > 0 ? _sqrt(cv) : 0)}');
+    final under = ivals.where((i) => i < 334000).length;
+    stdout.writeln('under 334 ms    $under'
+        '${under > 0 ? "   <-- INVARIANT 2 BROKEN" : ""}');
+  }
+  stdout.writeln('epochs          ${r.epochIds.length}');
+  stdout.writeln('final           interval ${_s(r.finalEpoch.intervalUs)} s, '
+      'stride ${r.finalEpoch.strideBeats}, '
+      'bpm ${_f(r.finalEpoch.bpm)}');
+  for (final (tUs, mode) in r.modeChanges) {
+    stdout.writeln('  ${_s(tUs).padLeft(8)} s  ${mode.name}');
+  }
+}
+
+double _sqrt(double x) {
+  var g = x;
+  for (var i = 0; i < 24; i++) {
+    g = 0.5 * (g + x / g);
+  }
+  return g;
+}
+
+String _s(int us) => (us / 1000000).toStringAsFixed(3);
+String _f(double v) => v.toStringAsFixed(3);
+String _baseName(String p) =>
+    p.split(Platform.pathSeparator).last.split('/').last.split('.').first;
+
+Map<String, String> _parse(List<String> args) {
+  final out = <String, String>{};
+  for (var i = 0; i < args.length; i++) {
+    final a = args[i];
+    if (!a.startsWith('--')) continue;
+    final key = a.substring(2);
+    final eq = key.indexOf('=');
+    if (eq >= 0) {
+      out[key.substring(0, eq)] = key.substring(eq + 1);
+    } else if (i + 1 < args.length && !args[i + 1].startsWith('--')) {
+      out[key] = args[++i];
+    } else {
+      out[key] = 'true';
+    }
+  }
+  return out;
+}
+
+const _usage = '''
+capture a golden feature trace (§14.1)
+
+  --in <raw.jsonl>     native event dump, one JSON map per line
+  --out <trace.json>   where to write the trace
+  --name <id>          trace name (default: the input's base name)
+  --capture <how>      nativeFile | speakerToMic | synthetic  (default nativeFile)
+  --device <model>     e.g. SM-G780G
+  --app <version>      the APK that produced the dump
+  --mic <source>       what getMicSource reported
+  --notes <text>       anything a reader of the golden needs to know
+
+  --replay <trace.json>   run an existing trace through GridEngine and report
+''';

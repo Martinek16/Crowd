@@ -1252,6 +1252,41 @@ uporabljena**, ker druga nosi sobo in mikrofon.
 **Testi 1–28 tega ne rabijo.** So čisti `GridEngine` z vbrizganim časom in brez zvoka.
 Samo 29 in 30 rabita trase.
 
+#### Orodje — tri členki, in ena od njih je na napravi
+
+```
+1. naprava   WAV → AudioReactivePlugin.kt → dogodkovni kanal → raw.jsonl
+2. offline   raw.jsonl → pravi AudioAnalyzer → GridTrace JSON
+3. testi     GridTrace → GridEngine → primerjava epoh in menjav
+```
+
+| Člen | Kje | Datoteka |
+|---|---|---|
+| 1 | **naprava, ročno** | še ni — glej spodaj |
+| 2 | `dart run tool/capture_trace.dart --in raw.jsonl --out ...` | `tool/capture_trace.dart` |
+| 3 | `flutter test test/audio/grid_trace_test.dart` | `lib/audio/grid_trace.dart` |
+
+Člen 2 je offline in determinstičen, ker je `AudioAnalyzer` čist Dart brez lastne
+ure in brez Flutter uvozov — ista datoteka da isto traso na prenosniku v sekundi.
+
+**Člen 1 manjka in ga ne izmislim.** Zahteva ali pot v vtičniku, ki sprejme
+datoteko, ali predvajanje skozi zvočnik v mikrofon. Kar je bilo uporabljeno, se
+**zapiše v traso** (`TraceCapture.nativeFile` / `speakerToMic` / `synthetic`),
+ker drugo nosi sobo in mikrofon, prvo pa ne — in trasa, ki ne pove katero, se ne
+da primerjati s traso, ki pove.
+
+#### Zlata trasa hrani ZNAČILKE, ne `GridInput`
+
+Preslikava iz značilk v `GridInput` je odločitev, ki se še sprejema (faza 4).
+Če bi bila zamrznjena v tisoče posnetih okvirjev, bi prva sprememba zahtevala
+ponoven zajem vseh tras. Zato trasa hrani, kar je cevovod **videl**, preslikava
+pa je na enem mestu, v `GridTraceFrame.toGridInput()`, in se ob spremembi vse
+obstoječe trase samo znova izpeljejo.
+
+Isto velja za »napad«: §4.3 pravi, da vse štiri klavzule uporabi analizator, in
+danes jih ne — noben modul še ne lasti pojma. V preslikavi je zato zapisano, kaj
+je namestek in zakaj, na enem mestu, ne razpršeno po trasah.
+
 ### 14.2 Meje sintetičnega korpusa
 
 Generator (`tool/generate_golden_audio.dart`) pokriva **časovnico točno** — mreža, tempo,
