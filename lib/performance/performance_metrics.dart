@@ -9,7 +9,21 @@ class TelemetryData {
   /// Count of audio drops/underruns since start.
   final int audioDrops;
 
-  /// Average DSP processing time in milliseconds.
+  /// **Not DSP time on Android, and not the same quantity on the two
+  /// platforms.** Reporting only — nothing decides on it, and nothing should
+  /// until `dsp_frame_ms` replaces it.
+  ///
+  /// Android takes the timestamp BEFORE the blocking `AudioRecord.read`, so the
+  /// figure is dominated by the ~10.67 ms hop wait and says almost nothing
+  /// about processing cost. iOS measures inside an `installTap` callback, where
+  /// there is no blocking read, so it really is processing time. Same name,
+  /// same field, two different quantities (§15.26).
+  ///
+  /// A `hasPerformanceIssues` getter used to test this against 5.0 ms. Nothing
+  /// called it, and had anything called it every Android device would have
+  /// reported trouble permanently. Deleted rather than re-thresholded: the
+  /// threshold would have to be calibrated against a measurement that does not
+  /// exist yet (§15.27).
   final double avgDspMs;
 
   /// Audio route (e.g., "built-in", "headphones", "bluetooth").
@@ -105,11 +119,6 @@ class TelemetryData {
           (map['dspAdaptiveOsfThresh'] as num?)?.toDouble() ?? 0.0,
       dspOctaveHalves: (map['dspOctaveHalves'] as num?)?.toInt() ?? 0,
     );
-  }
-
-  /// Check if this telemetry indicates performance issues.
-  bool get hasPerformanceIssues {
-    return audioDrops > 0 || avgDspMs > 5.0 || powerSaver || thermal != 'nominal';
   }
 
   /// Check if audio route is high-latency (bluetooth).

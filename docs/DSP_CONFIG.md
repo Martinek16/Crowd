@@ -8,6 +8,22 @@ The change history is in [CHANGELOG.md](CHANGELOG.md). The list of all A/B flags
 
 ---
 
+## Measurements that do not mean what their name says
+
+Not configuration, but the same failure mode: a value read without knowing what
+it measures.
+
+| Name | What it actually is | Use |
+|---|---|---|
+| `avgDspMs` (native event) | **Android:** the timestamp is taken BEFORE the blocking `AudioRecord.read`, so it is the ~10.67 ms hop wait plus DSP. **iOS:** measured inside an `installTap` callback, so it really is DSP. Same name, two quantities (§15.26). | Reporting only. Nothing decides on it, and nothing may. Never compare the two platforms on it. |
+| `dsp_frame_ms` | The replacement: the timestamp taken AFTER the read, the same way on both platforms. **Not implemented yet** — it needs a native change, which must not land before the A2 extraction has been verified on a device. | — |
+
+A `hasPerformanceIssues` getter tested `avgDspMs > 5.0`. Nothing called it, and
+had anything called it, every Android device would have reported trouble
+permanently. Deleted rather than re-thresholded (§15.27, §17.8).
+
+---
+
 ## How a value comes about in the first place
 
 Five layers, each one overrides the previous, and all of them **are clamped on read**:

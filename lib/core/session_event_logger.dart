@@ -828,6 +828,11 @@ class SessionEventLogger {
     final gaps   = List<int>.from(_visualGapsMs)..sort();
     final phaseErr = List<double>.from(_swapPhaseErr)..sort();
     final swapReg = swapRegularity(_swapGapsMs);
+    final shadowReg = swapRegularity(_shadowGapsMs);
+    final shadowVsActual = _shadowVsActualMs.isEmpty
+        ? null
+        : (List<int>.from(_shadowVsActualMs)..sort())[
+            _shadowVsActualMs.length ~/ 2];
 
     _log({
       'e':         'beat_sample',
@@ -902,6 +907,37 @@ class SessionEventLogger {
       // construction and will show a large cv for a CORRECT reason. Marked,
       // never dropped — filtering is the reader's call.
       if (_cadenceChanges > 0) 'cad_chg': _cadenceChanges,
+      // ── GridEngine (§13). Absent until the engine runs, and absent is the
+      //    honest reading: "not delivered", never a zero.
+      if (_modeRatio(_gridModeFrames) != null)
+        'grid_mode_ratio': _modeRatio(_gridModeFrames),
+      // Count AND rate. The count is the primitive and is always right; the
+      // rate needs a window and a window shorter than a second turns two
+      // epochs into "120 per minute". A truncated window is what the last
+      // flush of every session is, so the guard is not hypothetical.
+      if (_gridEpochs > 0) 'grid_epoch_n': _gridEpochs,
+      if (_gridEpochs > 0 && winS >= 1.0)
+        'grid_epoch_rate':
+            double.parse((_gridEpochs * 60.0 / winS).toStringAsFixed(2)),
+      if (_gridReanchors > 0) 'grid_reanchor_count': _gridReanchors,
+      if (_gridRuptures > 0) 'grid_rupture_count': _gridRuptures,
+      if (_latencyCalMs > 0)
+        'latency_cal_ms': double.parse(_latencyCalMs.toStringAsFixed(1)),
+      if (_brightnessFrames > 0)
+        'brightness_capped_pct': double.parse(
+            (_brightnessCappedFrames / _brightnessFrames).toStringAsFixed(3)),
+      // ── Shadow mode. Same window, same audio, nothing drawn.
+      if (_modeRatio(_shadowModeFrames) != null)
+        'shadow_mode_ratio': _modeRatio(_shadowModeFrames),
+      if (shadowReg != null)
+        'shadow_cv': double.parse(shadowReg.cv.toStringAsFixed(3)),
+      if (_shadowEpochs > 0) 'shadow_epoch_n': _shadowEpochs,
+      if (_shadowEpochs > 0 && winS >= 1.0)
+        'shadow_epoch_rate':
+            double.parse((_shadowEpochs * 60.0 / winS).toStringAsFixed(2)),
+      'shadow_vs_actual': ?shadowVsActual,
+      if (_shadowLockS >= 0)
+        'shadow_lock_time': double.parse(_shadowLockS.toStringAsFixed(1)),
       // Group client only: longest stretch this window in follower mode with
       // no fresh host packet. Watching for the 30 s coast expiry (Q-4).
       if (_followerStaleMaxS > 0)
@@ -1024,7 +1060,13 @@ class SessionEventLogger {
     // Write session_end directly, bypassing the event cap — SQL queries rely on
     // this marker to detect complete sessions and measure total duration.
     if (_events.isEmpty || _events.last['e'] != 'session_end') {
-      _events.add({'t': nowMs - _startMs!, 'e': 'session_end', 'duration_s': durationS});
+      _events.add({
+        't': nowMs - _startMs!,
+        'e': 'session_end',
+        'duration_s': durationS,
+        if (_qualityProfile.isNotEmpty) 'quality_profile': _qualityProfile,
+        if (_profileDowngrades > 0) 'profile_downgrades': _profileDowngrades,
+      });
     }
 
     return List.unmodifiable(_events);
@@ -1158,6 +1200,164 @@ class SessionEventLogger {
 
   /// Count one blocked swap candidate by block reason. See class header for
   /// reason keys. Aggregated like [logSwap] — no per-event log entry.
+  // ── GridEngine metrics (§13). Empty until the engine is wired ───────────
+  //
+  // Declared now, filled in B6. A metric that appears in the same release as
+  // the behaviour it measures has no A arm: there is no window where the old
+  // path was running and the number was already being recorded. These ship
+  // ahead of the engine so the baseline and the shadow run come from the same
+  // build.
+
+  /// Which state the grid was in, in frames, keyed by GridMode.name.
+  final Map<String, int> _gridModeFrames = <String, int>{};
+  int _gridEpochs = 0;
+  int _gridReanchors = 0;
+  int _gridRuptures = 0;
+
+  /// Measured audio-to-photon latency (§10.1), ms. 0 = never measured.
+  double _latencyCalMs = 0;
+
+  /// Share of frames where the brightness target was above the device cap
+  /// (§18.2). Without it there is no way to tell how much of the room is not
+  /// at the intended level.
+  int _brightnessFrames = 0;
+  int _brightnessCappedFrames = 0;
+
+  // ── Shadow-mode metrics (§13). The grid computes, nothing is drawn ───────
+  //
+  // The point of the shadow run: one field session yields the baseline of the
+  // OLD path AND what the grid would have done on the same audio, from the same
+  // build, without a single changed pixel.
+
+  final List<int> _shadowGapsMs = <int>[];
+  final Map<String, int> _shadowModeFrames = <String, int>{};
+  int _shadowEpochs = 0;
+
+  /// Distance from each ACTUAL swap to the nearest tick the shadow grid would
+  /// have produced, ms. The one number that says whether the old path was
+  /// already near the grid or somewhere else entirely.
+  final List<int> _shadowVsActualMs = <int>[];
+
+  /// Seconds from the first audio frame to the shadow grid's first GRID_LOCK.
+  /// -1 until it happens; it may never happen, and that is a result.
+  double _shadowLockS = -1;
+
+  /// One frame of shadow state. Cheap on purpose — called at the analysis rate.
+  void logShadowFrame({
+    required String mode,
+    required int epochId,
+    double? lockAfterS,
+  }) {
+    if (!isStarted) return;
+    _shadowModeFrames[mode] = (_shadowModeFrames[mode] ?? 0) + 1;
+    if (epochId != _lastShadowEpochId) {
+      if (_lastShadowEpochId >= 0) _shadowEpochs++;
+      _lastShadowEpochId = epochId;
+    }
+    if (lockAfterS != null && _shadowLockS < 0) _shadowLockS = lockAfterS;
+  }
+
+  int _lastShadowEpochId = -1;
+
+  /// One swap the shadow grid would have made.
+  void logShadowSwap(int gapMs) {
+    if (!isStarted) return;
+    if (gapMs > 0) _shadowGapsMs.add(gapMs);
+  }
+
+  /// How far an ACTUAL swap fell from the shadow grid's nearest tick.
+  void logShadowVsActual(int deltaMs) {
+    if (!isStarted) return;
+    _shadowVsActualMs.add(deltaMs.abs());
+  }
+
+  /// Close the 10 s window now.
+  ///
+  /// Test seam. The flush is wall-clock throttled, so without it nothing can
+  /// check the distinction the reset block depends on: a per-window counter
+  /// must be cleared and a session fact — the first lock, the measured latency
+  /// — must not. That distinction is invisible inside a single window, which is
+  /// the only window a unit test can otherwise reach.
+  @visibleForTesting
+  void flushWindowForTest() {
+    if (!isStarted) return;
+    _flushBeatSample(DateTime.now().millisecondsSinceEpoch);
+  }
+
+  /// One frame of the real grid, once it is drawing (stage C).
+  void logGridFrame({required String mode, required int epochId}) {
+    if (!isStarted) return;
+    _gridModeFrames[mode] = (_gridModeFrames[mode] ?? 0) + 1;
+    if (epochId != _lastGridEpochId) {
+      if (_lastGridEpochId >= 0) _gridEpochs++;
+      _lastGridEpochId = epochId;
+    }
+  }
+
+  int _lastGridEpochId = -1;
+
+  void logGridReanchor() {
+    if (isStarted) _gridReanchors++;
+  }
+
+  void logGridRupture() {
+    if (isStarted) _gridRuptures++;
+  }
+
+  /// The quality profile in force, and how many times it was downgraded.
+  ///
+  /// A CONFOUNDER, recorded so the baseline can be segmented by it — not a
+  /// judgement about the device. A downgrade changes `featureHz` and the buffer
+  /// size, so two sessions on the same phone in different profiles are two
+  /// different pipelines, and averaging them hides whichever effect is being
+  /// measured. Battery level got exactly this treatment (QUERIES.md Q9) after
+  /// it turned out to be doing the same thing to the swap-interval numbers.
+  ///
+  /// The downgrade trigger itself is wrong on one platform (§15.26, G-18) and
+  /// is deliberately NOT being fixed yet: changing which devices run which
+  /// profile while the A arm is being collected would put two configurations
+  /// into one baseline.
+  void logQualityProfile({required String profile, required int downgrades}) {
+    if (!isStarted) return;
+    _qualityProfile = profile;
+    _profileDowngrades = downgrades;
+  }
+
+  String _qualityProfile = '';
+  int _profileDowngrades = 0;
+
+  /// The measured audio-to-photon lead (§10.1), in ms.
+  ///
+  /// One guard, at emission, not two. A `ms > 0` test here as well would be a
+  /// second route to the same effect, and the mutation sweep showed what that
+  /// costs: removing either one alone changed nothing, so no test could tell
+  /// them apart and neither was verified (§15.24).
+  void logLatencyCalibration(double ms) {
+    if (isStarted) _latencyCalMs = ms;
+  }
+
+  /// One rendered frame, and whether the brightness target hit the device cap.
+  void logBrightnessFrame({required bool capped}) {
+    if (!isStarted) return;
+    _brightnessFrames++;
+    if (capped) _brightnessCappedFrames++;
+  }
+
+  /// Share of a window spent in each state, rounded to 2 decimals.
+  ///
+  /// The single most important number of the shadow run: mostly LOCK means the
+  /// grid had a tempo to stand on and the rework is solving the stated problem;
+  /// mostly COAST means the grid is coasting on a guess and the real problem is
+  /// tempo detection, which this rework does not touch.
+  static Map<String, double>? _modeRatio(Map<String, int> frames) {
+    final total = frames.values.fold<int>(0, (a, b) => a + b);
+    if (total == 0) return null;
+    return <String, double>{
+      for (final e in frames.entries)
+        e.key: double.parse((e.value / total).toStringAsFixed(2)),
+    };
+  }
+
   void logSwapBlocked(String reason) {
     if (!isStarted) return;
     _swapBlocks[reason] = (_swapBlocks[reason] ?? 0) + 1;
@@ -1271,6 +1471,16 @@ class SessionEventLogger {
     _visualEvents = 0; _visualGapsMs.clear(); _swapGapsMs.clear();
     _cadenceChanges = 0;
     _followerStaleMaxS = 0.0;
+    // Per-window GridEngine counters. `_shadowLockS` and `_latencyCalMs` are
+    // NOT cleared: both are session facts, not window facts, and a lock that
+    // happened in window 1 did not stop having happened in window 2.
+    _gridModeFrames.clear();
+    _shadowModeFrames.clear();
+    _gridEpochs = 0; _gridReanchors = 0; _gridRuptures = 0;
+    _shadowEpochs = 0;
+    _shadowGapsMs.clear();
+    _shadowVsActualMs.clear();
+    _brightnessFrames = 0; _brightnessCappedFrames = 0;
     _swapPhaseErr.clear();
     _gridOffSumMs = 0; _gridOffN = 0;
     _gridOffMin = 0; _gridOffMax = 0; _gridOffSumSq = 0;

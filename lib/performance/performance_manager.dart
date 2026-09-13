@@ -25,6 +25,19 @@ class PerformanceManager {
   PerformanceManager(this._bridge);
 
   QualityProfile get currentProfile => _currentProfile;
+
+  /// How many times the profile has been downgraded this session.
+  ///
+  /// Recorded, not acted on. The downgrade trigger is `audioDrops`, which
+  /// counts a different event on each platform — an `AudioRecord.read` error
+  /// per frame on Android, a failed restart after an audio-session interruption
+  /// on iOS (§15.26, G-18). Fixing that changes which devices run which
+  /// profile, so it must not land while the A arm of the GridEngine A/B is
+  /// being collected: the baseline would then contain two configurations
+  /// reported as one. Logging the confounder is what makes the baseline
+  /// segmentable in the meantime — the same treatment battery level got.
+  int get downgradeCount => _downgradeCount;
+  int _downgradeCount = 0;
   bool get isSelfTestComplete => _selfTestComplete;
   int get uiQualityLevel => _currentProfile.uiQualityLevel;
 
@@ -196,6 +209,11 @@ class PerformanceManager {
 
     // Only apply if actually changed
     if (oldProfile != _currentProfile) {
+      // Counted HERE and not at the top of the method: a phone already on
+      // `safe` calls this on every telemetry frame that shows drops and changes
+      // nothing, so counting attempts would climb without bound and the
+      // confounder would read as a broken device.
+      _downgradeCount++;
       _applyProfile(_currentProfile);
       _persistProfile(_currentProfile);
       _lastProfileChange = DateTime.now();

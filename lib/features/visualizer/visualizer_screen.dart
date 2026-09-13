@@ -1933,6 +1933,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // captured inside finish()'s snapshot (no-op unless swq_enabled).
     if (_sessionEventLogger.isStarted) {
       _sessionEventLogger.logSwapQuality(_swapQuality.toTelemetry());
+      // The quality profile is a confounder for every cadence metric in this
+      // session: a downgrade changes featureHz and the buffer size, so the same
+      // phone in two profiles is two pipelines. Recorded, not acted on.
+      _sessionEventLogger.logQualityProfile(
+        profile: _audioController.currentProfile.name,
+        downgrades: _audioController.profileDowngrades,
+      );
     }
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()

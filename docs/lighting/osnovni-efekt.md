@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.15** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.16** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.16 | §4.3 mediana z razlogom in prelom izenačenja; §14.-1a neopazljiva varovalka se dokumentira; pasti §15.26 (ista številka, dva pomena čez platformi), §15.27 (mrtev geter z napačnim pragom je past), §15.28 (popravek POMENA doda polje); §17.7 latentna razhajanja med platformama; §17.8 prag, postavljen proti drugi količini, ni več umerjen |
 | 3.15 | **§14.-1: vsak nov test se mora enkrat pokazati rdeč** — in mutacijski pregled je našel 9 testov, ki niso padli od ničesar, in 16 mehanizmov brez testa; `tPendingTick` odstranjen kot druga pot do istega učinka (§3.1); meja 9a vezana na `kPhaseCorrFrac`; pasti §15.24 in §15.25 |
 | 3.14 | `GridInput.minScheduleAheadUs` (§3.1.1, §4.2), splošno pravilo popravka ure (§7.2), sidro spada na dobo (§3.1), faza se meri na LASTNI mreži dob (§6.2), dno se meri od tika, ki ga odhajajoča epoha res sproži (§3.1), pripenjanje in vrsta tikov sta isto pravilo (§6.2.0), zmanjšano utripanje izvedeno (§11.4), **test ne sme brati za nazaj (§14.0)**, pasti §15.21–§15.23 |
 | 3.10–3.13 | presečišča stanje × epoha (§4.2), razporeditveni odlog po poslušalcih (§4.2), nesimetrična histereza gostote — dvojna (§4.3), razlikovalec pripenjanja je namen (§6.2.0), test 13 trdi od zaskočitve (§14), pasti §15.19 in §15.20, metodološka opomba o presečiščih (§16), **§18 svetlost prepisana v celoti** |
@@ -439,6 +440,18 @@ Izmerjena posledica (`tool/measure_attack_robustness.dart`):
 Kontraintuitivno in pomembno: **najhujše je pri ČISTEM zvoku.** Na terenu bi to odkrili
 šele, ko bi nekdo testiral z dobrim ozvočenjem in se čudil, zakaj je slabše kot v klubu.
 Priklic se z dnom ne poslabša za nobeno vrednost SNR.
+
+**Mediana, ne povprečje, in razlog ni statističen.** Pet okvirjev za drugim
+udarcem vsebuje prvega. Povprečje ta vrh prenese v prag — izmerjeno 0,22 proti
+resničnemu ozadju 0,05 — in tišji udarec izgine. Glasbeno je to mali boben tik
+za bas bobnom ali drugi udarec flama: **detektor, ki po vsakem glasnem dogodku
+za 50 ms ogluši**, in to na mestu, kjer je ritmične informacije največ.
+Mediana tega vrha ne vidi.
+
+**Izenačenje pri lokalnem maksimumu se prelomi NAZAJ.** Strogo večje nazaj,
+večje-ali-enako naprej. Raven vrh se tako javi na okvirju, ko je zvok **prišel**,
+ne ko je nehal biti glasen. Obratna izbira javi vsak tak udarec en okvir pozno,
+daljši ravni vrh pa še pozneje.
 
 **Vzpona se ne zahteva.** Prejšnja različica je zahtevala vzpon čez ≥ 2 okvirja, na
 teoriji, da hitrost vzpona loči tranzient od zadržanega tona. Ne loči: suh, blizu
@@ -1187,6 +1200,21 @@ Ista tri vprašanja postavi vsakemu novemu testu: *ali bere svojo mejo iz tega,
 kar preverja; ali primerja dva izvoda istega; ali njegov vhod mehanizem sploh
 doseže.*
 
+#### 14.-1a Neopazljiva varovalka se DOKUMENTIRA, ne pretvarja
+
+Ne da se vsake varovalke opazovati od zunaj. `atk_floor` je primer: omejitev na
+1,0 in neomejena vrednost 9,0 oba utišata modul, zato ju **noben test ne loči**.
+Varovalka ostane — CLAUDE.md jo zahteva pri vsakem oddaljenem ključu — in test
+zapiše, da je ne preverja in zakaj.
+
+> Test, ki pove »te omejitve ni mogoče opazovati in je ne preverjam«, je boljši
+> od testa, ki se dela, da jo preverja. Slednji je natanko prazen zelen test.
+
+Isto velja za mehanizem, ki ga okolje ne dopušča pognati: števec znižanj
+kakovostnega profila sedi v `_downgradeProfile`, do katerega se v enotskem testu
+ne pride brez ločenega pladnja in kanala do platforme. Zapisano v kodi ob števcu,
+ne zamolčano.
+
 #### Mehanizemski testi so ločeni od meril sprejemljivosti
 
 Trideset testov iz §14 trdi o tem, kar gledalec vidi. Mehanizem, ki ga nobeden
@@ -1472,6 +1500,41 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     interval — `floor`. Dogodek je najbližja točka — `round`. `floorDiv` je
     pravi za »v katerem intervalu je ta trenutek« in napačen za »katera doba
     mreže je ta bit«: 27,00 in 26,94 dobe za sidrom sta ista doba.
+26. **Ista številka, dva pomena čez platformi — tiho, in leta.** To ni §15.20,
+    kjer koda poroča napačno **napako**; tu poroča napačno **vrednost**, pod
+    istim imenom, v isto polje. Najdeno sedemkrat med Androidom in iOS:
+
+    | Polje | Android | iOS |
+    |---|---|---|
+    | `avgDspMs` | čakanje na hop + DSP (žig pred blokirajočim branjem) | samo DSP (tap callback) |
+    | `audioDrops` | napaka `AudioRecord.read`, na okvir | **neuspel restart po prekinitvi** — in ta **odloča** o kakovostnem profilu |
+    | `bufferSize` | `fftSize` | zahtevana velikost tap bufferja |
+    | `t` | `now − captureLatencyMs`, ocena trenutka **zajema** | `now`, trenutek **oddaje** — in mreža se opira nanj |
+    | `nativeOsf` | z beljenjem po binih | **brez** — `native_whitening_enabled` na iOS ni izveden |
+    | `nativeTempoBpm` | z oktavno varovalko in izmenjavo | brez obojega |
+    | `dspCaptureLatencyMs` | pošilja | ne pošilja ⇒ `leadUs` vedno 60 ms |
+
+    **Posledica, ki ni očitna:** absolutno dno 0,25 iz §4.3 je izmerjeno na
+    androidnem OSF. Na iOS je isto polje druga porazdelitev in dno ni umerjeno.
+
+    Pravilo: **polje, ki ga pišeta dve platformi, mora meriti isto količino ali
+    pa se mora drugače imenovati.** Pri vsakem novem skupnem skalarju preveri
+    obe izvedbi, preden mu daš ime.
+27. **Mrtev geter z napačnim pragom je PAST, ne mrtva koda.** Izgleda kot
+    pripravljena funkcija. `hasPerformanceIssues` je preverjal `avgDspMs > 5.0`
+    — klical ga ni nihče, in če bi ga kdo priklopil, bi **vsaka** androidna
+    naprava trajno ustrezala pogoju, ker je izmerjena vrednost strukturno nad
+    10 ms. Zbrisan, ne ponovno uglašen: prag bi bilo treba umeriti proti
+    meritvi, ki še ne obstaja.
+28. **Popravek POMENA meritve doda polje, ne popravi obstoječega.** Zgodovina ni
+    napačna, je **nekaj drugega**. Popravek v istem polju naredi vsak zgodovinski
+    graf lažniv natanko na eni točki v času in nobena poizvedba tega ne opazi —
+    čez pol leta nekdo primerja september z marcem in dobi razliko, ki je ni
+    bilo. Staro polje ostane s svojo zgodovino, novo dobi svoje ime.
+    > Povod za to pravilo je bil **napačen**: trdil sem, da `avg_dsp_ms` teče v
+    > bazo, in ne teče — `TelemetryEvent` gre samo v `PerformanceManager`.
+    > Zgodovine ni in tu ni česa varovati. Pravilo vseeno velja; primera tukaj
+    > ni imelo.
 
 ---
 
@@ -1660,6 +1723,43 @@ sprejemljivo samo, če je enotno, prilagajanje navzgor pa nikoli.
 | dve napravi hkrati | `spread_pct` — edini test, ki meri, ali sta res ena luč |
 
 Zadnja vrstica je edina, ki je z eno napravo ni mogoče opraviti.
+
+### 17.7 Latentna razhajanja med platformama — zapisano, ne popravljeno
+
+Nič od tega danes ne kvari slike. Vse je past za naslednjega, ki bo eno stran
+uglasil in drugo podrl.
+
+| Kaj | Stanje | Zakaj se pusti |
+|---|---|---|
+| `bufferSize` | Android pošilja `fftSize`, iOS zahtevano velikost tap bufferja. **Danes ista številka.** | Popravek zdaj spremeni polje, ki ga nihče ne bere; jutri nekdo uglasi eno in podre drugo |
+| sub-bass FFT | Android vsak **tretji** okvir, iOS **vsak** | Ni razhajanje imena, je razhajanje hitrosti osveževanja `bands[0]` — in `bands[0]` gre v zaznavo preloma (energijska vrzel) in morda v `clarity` |
+| `native_whitening_enabled` | Android ima, iOS nima izvedbe | Glej §15.26: dno 0,25 iz §4.3 je umerjeno na beljenem OSF |
+| `native_octave_fix_enabled`, `native_alt_*` | Android ima, iOS nima | `nativeTempoBpm` je na iOS lahko oktavno napačen tam, kjer bi Android popravil |
+| `native_ts_comp_enabled` | Android ima, iOS nima | Zato je `t` na iOS čas oddaje, ne čas zajema (G-19) |
+
+### 17.8 Prag, postavljen proti drugi količini, po redefiniciji ni več umerjen
+
+Ko se **pomen** merjene količine spremeni, star prag ni »približno pravi« — je
+neumerjen. Prenos starega praga na novo definicijo je **tiha regresija**.
+
+```
+1. redefiniraj količino
+2. MERI jo nekaj sej
+3. šele nato postavi prag
+```
+
+Primer, ki čaka: `audioDrops` (G-18). Pravilna definicija, ko pride na vrsto, je
+**vrzel v časovnici vzorcev** — pričakovano proti dejanskemu številu okvirjev —
+in ne »kar je vsaka platforma slučajno opazila«. Prag »dve zaporedni« je
+postavljen proti stari količini in po redefiniciji ne velja.
+
+Isto velja za `hasPerformanceIssues` in njegov prag 5,0 ms: zato je zbrisan in
+ne ponovno uglašen (§15.27).
+
+**Do takrat se motilec ZABELEŽI, ne popravi.** Sprememba tega, kateri profil
+teče na kateri napravi, med zbiranjem A-roke pomeni dve konfiguraciji, poročani
+kot ena. Zato `quality_profile` in `profile_downgrades` v `session_end` — isto
+ravnanje kot pri stanju baterije (§7.2, QUERIES Q9).
 ---
 
 ## 18. Svetlost

@@ -42,6 +42,9 @@ class AudioReactiveController {
   /// Current quality profile.
   QualityProfile get currentProfile => _performanceManager.currentProfile;
 
+  /// How many times the profile dropped this session (§13 confounder).
+  int get profileDowngrades => _performanceManager.downgradeCount;
+
   /// UI quality level (0=low, 1=medium, 2=high).
   int get uiQualityLevel => _performanceManager.uiQualityLevel;
 

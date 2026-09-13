@@ -19,6 +19,44 @@ Baza: prod `imnamasuyayjhpnujrdj`. Pognano prek `scripts/baseline.js` z vlogo
 10 354 s, vse `effect_style = 'basic'` (1.5.1 × 3, 1.5.0 × 1). Ozko. Pred fazo 4 je
 smiselno nabrati še nekaj sej na isti kodi, da primerjava ne sloni na treh večerih.
 
+## Senčne in mrežne metrike: **`platform = 'android'` v vsakem WHERE**
+
+Velja za vse: `shadow_cv`, `shadow_mode_ratio`, `shadow_epoch_rate`,
+`shadow_epoch_n`, `shadow_vs_actual`, `shadow_lock_time`, `grid_mode_ratio`,
+`grid_epoch_rate`, `grid_epoch_n`, `grid_reanchor_count`, `grid_rupture_count`.
+
+```sql
+-- OBVEZNO v vsaki poizvedbi o senčnih/mrežnih metrikah, dokler G-19 ni popravljen.
+where s.platform = 'android'
+```
+
+**Zakaj.** `GridInput.nowUs` je nativni žig `t`. Android pošilja
+`now − captureLatencyMs` — oceno trenutka **zajema**; iOS pošilja `now` —
+trenutek **oddaje**, ker `native_ts_comp_enabled` na iOS nima izvedbe. iOS tudi
+ne pošilja `dspCaptureLatencyMs`, zato tega ne more nadomestiti prek `leadUs`.
+Poleg tega `nativeOsf` na iOS ni beljen, zato je dno 0,25 iz §4.3 tam
+neumerjeno. Mreža na iOS torej meri **drugo količino** (§15.26, §17.7).
+
+Senčni način na iOS **teče** in podatki se zbirajo — uporabni bodo, ko bo G-19
+popravljen. Iz meril sprejemljivosti pa so zunaj.
+
+> Oznaka na polju ne zadošča. Prva agregatna poizvedba, ki jo bo kdo napisal čez
+> tri tedne, bo imela en filter manj in iOS bo tiho nazaj noter. Zato je pravilo
+> tukaj, in ko bo G-19 popravljen, se filter odstrani **na enem mestu**.
+
+### Motilec, ki ga je treba segmentirati
+
+`session_end.quality_profile` in `session_end.profile_downgrades`. Znižanje
+profila spremeni `featureHz` in velikost bufferja, torej je isti telefon v dveh
+profilih dva različna cevovoda. Prag za znižanje je na Androidu in iOS sprožen
+z **različnim dogodkom** (G-18), zato se profil beleži in **ne popravlja**, dokler
+A-roka ni zbrana.
+
+```sql
+-- primerjava mora biti znotraj profila, ne čez profile
+group by (e.value ->> 'quality_profile')
+```
+
 ---
 
 ## Q1 — Razdelitev menjav po poti
