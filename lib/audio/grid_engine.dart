@@ -62,6 +62,7 @@ class GridInput {
     this.section = MusicalSection.steady,
     this.texturalNovelty = false,
     this.captureLatencyUs = 0,
+    this.minScheduleAheadUs = 0,
   });
 
   final int nowUs;
@@ -100,6 +101,19 @@ class GridInput {
   /// A rupture sign, not a swap trigger (§6.3).
   final bool texturalNovelty;
   final int captureLatencyUs;
+
+  /// No epoch may begin sooner than this from now.
+  ///
+  /// Set by the network layer, which is the only part that knows who is
+  /// listening: 0 for solo or a host with no clients, `max(20 ms, p95_rtt / 2)`
+  /// for a host with clients, higher on a bad venue network.
+  ///
+  /// A constraint, not a fact. The grid takes decisions about time and does not
+  /// derive them from topology (§3.1.1) — handing it a client count or an RTT
+  /// would put a piece of network policy inside it, and would also need an
+  /// agreed value for "nobody is listening", where `max(20 ms, 0)` imposes
+  /// 20 ms of delay on a device that needs none.
+  final int minScheduleAheadUs;
 }
 
 /// The grid as one immutable value (§3).
@@ -239,7 +253,15 @@ class GridEngine {
   /// well defined but was never on screen. The render loop only ever asks about
   /// now, and a test that asks about the past is asking a question the grid
   /// cannot answer.
-  bool isColorBAt(int tUs) => _epochAt(tUs).isColorBAt(tUs);
+  bool isColorBAt(int tUs) {
+    final e = _epochAt(tUs);
+    if (!reducedFlashing) return e.isColorBAt(tUs);
+    // §11.4: stay in the SAME epoch and change on every second tick. The naive
+    // version — double the interval — would take the device out of step with
+    // the crowd, which is worse than flashing: one phone on its own rhythm is
+    // more conspicuous than one phone at half rate.
+    return ((floorDiv(e.swapIndexAt(tUs), 2) + e.parity) & 1) != 0;
+  }
 
   /// Phase inside the current interval, 0..1. For the Pulse and Flow effects.
   double phaseAt(int tUs) => throw UnimplementedError();
@@ -290,8 +312,7 @@ class GridEngine {
   /// Accessibility mode (§11.4): the device stays in the same epoch and swaps
   /// on every second tick, so it stays in step with the crowd at half rate
   /// rather than desynchronising.
-  bool get reducedFlashing => throw UnimplementedError();
-  set reducedFlashing(bool v) => throw UnimplementedError();
+  bool reducedFlashing = false;
 
   /// The only input from audio. Does NOT return "swap now" — it updates the
   /// grid, and the grid is then read as a function of time.
@@ -301,7 +322,11 @@ class GridEngine {
   /// no longer matches the epoch, mint a new one. Tempo slew (§6.1), phase
   /// correction (§6.2), the state machine (§4) and rupture detection (§6.3) are
   /// not here yet and their tests are still red.
+  /// Latest floor from [GridInput.minScheduleAheadUs].
+  int _minScheduleAheadUs = 0;
+
   void ingest(GridInput input) {
+    _minScheduleAheadUs = input.minScheduleAheadUs;
     // Promote a pending epoch the moment its anchor passes.
     final p = _pending;
     if (p != null && input.nowUs >= p.anchorUs) {
@@ -340,7 +365,7 @@ class GridEngine {
         strideBeats: 1,
         bpm: 0,
         startUs: input.nowUs,
-        snapToOldTick: false,
+        movesPhase: true,
         immediate: true,
       );
       return;
@@ -381,8 +406,14 @@ class GridEngine {
           carriedLastSwapUs: _epoch.carriedLastSwapUs,
         );
       }
-      _trackPhase(input, beatUs);
-      _trackAlignment(input, beatUs);
+      // Both measure against the grid's OWN beat lattice, never against the
+      // beat period just reported. A halved tempo reading (§6.1) leaves the
+      // grid where it is but doubles the reported beat period, and half of the
+      // grid's beats then look like a half-beat phase error — a hard re-anchor
+      // triggered by exactly the octave error §6.1 exists to ignore. The
+      // lattice changes only when a new epoch is minted.
+      _trackPhase(input, _gridBeatUs);
+      _trackAlignment(input, _gridBeatUs);
       return;
     }
 
@@ -391,8 +422,29 @@ class GridEngine {
       intervalUs: wantIntervalUs,
       strideBeats: stride,
       bpm: input.bpm,
+      startUs: _beatAlignedStart(input.nowUs + kScheduleAheadUs, beatUs),
     );
+    _gridBeatUs = beatUs;
     _phaseErrors.clear();
+  }
+
+  /// The beat period the current grid was built on — its own lattice, not the
+  /// tempo last reported. Set only where an epoch is minted.
+  int _gridBeatUs = 600000;
+
+  /// The first beat at or after [notBeforeUs], projected from the last one
+  /// heard. Null while no beat has been heard at all.
+  ///
+  /// §3.1's 150 ms is a FLOOR on when an epoch may start, not a prescription of
+  /// where its anchor goes. Anchoring at `now + 150 ms` puts the grid a sixth of
+  /// a beat behind the music on a stream that was perfectly steady from the
+  /// first frame, and §6.2 then spends four corrections crawling back — each one
+  /// a 40 ms shortened interval, visible, on a grid that had no reason to be
+  /// wrong. The anchor belongs on a beat.
+  int? _beatAlignedStart(int notBeforeUs, int beatUs) {
+    if (_lastBeatUs < 0) return null;
+    final k = floorDiv(notBeforeUs - _lastBeatUs + beatUs - 1, beatUs);
+    return _lastBeatUs + k * beatUs;
   }
 
   // ── Phase (§6.2) ──────────────────────────────────────────────────────────
@@ -472,7 +524,7 @@ class GridEngine {
         strideBeats: _epoch.strideBeats,
         bpm: _epoch.bpm,
         startUs: input.nowUs + _epoch.intervalUs,
-        snapToOldTick: false,
+        movesPhase: true,
       );
       return;
     }
@@ -537,11 +589,24 @@ class GridEngine {
   ///      consistently stronger, the grid is off.
   ///   3. Nothing. At stride 1 there is no ambiguity, and with too little
   ///      evidence we do not guess (§16.12).
+  /// Which beat of the grid a beat EVENT is, counted from the anchor.
+  ///
+  /// Rounded, not floored, and the difference is not cosmetic. `floorDiv`
+  /// answers "which interval contains this instant", which is the right
+  /// question for a colour and the wrong one for an event: a beat that lands
+  /// 27.00 beats after the anchor and the same beat after a 40 ms nudge, at
+  /// 26.94, are the same beat, but floor calls them 27 and 26. At stride 2 that
+  /// flips `posInStride` and the alignment check reports a full beat of error
+  /// from a grid that did not move — §6.2 nudges the anchor by up to 4 % per
+  /// correction, so it crosses that boundary every few seconds.
+  int _beatIndexOf(int nowUs, int beatUs) =>
+      floorDiv(nowUs - _epoch.anchorUs + beatUs ~/ 2, beatUs);
+
   int _alignErrorBeats(GridInput input, int beatUs) {
     final stride = _epoch.strideBeats;
     if (stride < 2) return 0;
 
-    final beatIndex = floorDiv(input.nowUs - _epoch.anchorUs, beatUs);
+    final beatIndex = _beatIndexOf(input.nowUs, beatUs);
     final posInStride = beatIndex % stride;
 
     // Source 1: the bar tells us directly.
@@ -567,7 +632,7 @@ class GridEngine {
     final stride = _epoch.strideBeats;
     if (stride < 2) return;
 
-    final beatIndex = floorDiv(input.nowUs - _epoch.anchorUs, beatUs);
+    final beatIndex = _beatIndexOf(input.nowUs, beatUs);
     if (beatIndex % stride == 0) {
       _onTickStrength += input.beatStrength;
       _onTickN++;
@@ -611,7 +676,7 @@ class GridEngine {
       strideBeats: stride,
       bpm: _epoch.bpm,
       startUs: _epoch.nextSwapUs(input.nowUs) - err * beatUs,
-      snapToOldTick: false,
+      movesPhase: true,
     );
   }
 
@@ -655,7 +720,7 @@ class GridEngine {
     required int strideBeats,
     required double bpm,
     int? startUs,
-    bool snapToOldTick = true,
+    bool movesPhase = false,
     bool immediate = false,
   }) {
     // A pending epoch has never displayed, so replacing it costs nothing and
@@ -671,17 +736,29 @@ class GridEngine {
     //   desired        what the caller asked for
     //   scheduleAhead  no epoch starts sooner than 150 ms out (§3.1)
     //   pendingTick    the outgoing epoch has a tick booked. Starting before it
-    //                  silently deletes that tick — a dropped swap (§14 test 4)
+    //                  silently deletes that tick — a dropped swap (§14 test 4).
+    //                  Dropped only for a PHASE-MOVING transition, where that
+    //                  booked tick is precisely what is in the wrong place: the
+    //                  new anchor does not delete it, it fires earlier in its
+    //                  stead, which is the one shortened interval §6.2.1 asks
+    //                  for. Waiting for it instead lands the new anchor on a
+    //                  whole number of old intervals — the same self-cancelling
+    //                  correction that snapping produces, by a second route.
     //   floor          334 ms after the last swap, derived not tracked (§15.17)
     final tLastSwap =
         _epoch.id == 0 ? (-1 << 40) : _epoch.lastSwapUsAt(nowUs);
     final tPendingTick =
         _epoch.id == 0 ? (-1 << 40) : _epoch.nextSwapUs(nowUs);
 
+    // Periodic epochs take the larger of the spec floor and the network's;
+    // one-shots (ATTACK) take only the network's, because the 150 ms exists so
+    // a NETWORK epoch reaches everyone before it fires and a local one-shot has
+    // nobody to wait for (§4.2).
     var start = startUs ?? (nowUs + kScheduleAheadUs);
     for (final bound in <int>[
       if (!immediate) nowUs + kScheduleAheadUs,
-      if (!immediate) tPendingTick,
+      if (!immediate && !movesPhase) tPendingTick,
+      nowUs + _minScheduleAheadUs,
       tLastSwap + kAbsMinIntervalUs,
     ]) {
       if (bound > start) start = bound;
@@ -698,10 +775,32 @@ class GridEngine {
     // Landing exactly ON an old tick makes the handover free: every old tick up
     // to that point fires normally, the new epoch takes over at one of them,
     // and no interval is shortened.
-    // An alignment fix (§6.2.1) deliberately lands BETWEEN old ticks — that is
-    // the whole point, one shortened interval — so it opts out.
-    if (_epoch.id != 0 && snapToOldTick) {
+    //
+    // The discriminator is INTENT, not the name of the caller (§6.2.0): a
+    // transition that PRESERVES phase — an interval change, a stride change, a
+    // handover from the host — snaps; anything whose purpose is to MOVE the
+    // phase must not, because the tick it would snap to is on exactly the phase
+    // being left behind.
+    if (_epoch.id != 0 && !movesPhase) {
       start = _epoch.nextSwapUs(start - 1);
+    }
+
+    // The floor must be measured from the last tick the OUTGOING epoch actually
+    // fires before the handover, not from the last one before `now`. The old
+    // epoch keeps ticking right up to `start`, and one of those ticks can land
+    // inside the floor even though the pre-`now` one did not. Snapping hides
+    // this by landing exactly on a tick — a phase-moving transition, which must
+    // not snap, gets no such protection and needs the check spelled out.
+    //
+    // Bounded loop, not `while`: pushing `start` forward can bring one further
+    // old tick in front of it, but only one, because old ticks are at least one
+    // floor apart to begin with.
+    if (_epoch.id != 0) {
+      for (var guard = 0; guard < 4; guard++) {
+        final prevTick = _epoch.lastSwapUsAt(start - 1);
+        if (start - prevTick >= kAbsMinIntervalUs) break;
+        start = prevTick + kAbsMinIntervalUs;
+      }
     }
 
     // Colour just BEFORE the handover, not at `now`: the old epoch may tick
@@ -734,6 +833,12 @@ class GridEngine {
     if (e.id <= epoch.id) return;
     // Same rule as a locally minted epoch: it governs from its anchor, never
     // before. _epochAt does the rest.
+    //
+    // The lattice comes with the epoch. Leaving it at whatever the local audio
+    // last produced makes every phase measurement against a host grid meaningless
+    // — the client corrects a grid it was handed towards a beat period nobody
+    // is playing.
+    if (e.strideBeats > 0) _gridBeatUs = e.intervalUs ~/ e.strideBeats;
     _pending = e;
     if (_epoch.id == 0) _epoch = e;
   }
@@ -784,7 +889,7 @@ class GridEngine {
       strideBeats: _epoch.strideBeats,
       bpm: _epoch.bpm,
       startUs: input.nowUs + _epoch.intervalUs,
-      snapToOldTick: false,
+      movesPhase: true,
     );
   }
 
@@ -839,10 +944,9 @@ class GridEngine {
         .clamp(0.0, 1.0);
   }
 
-  /// True while attacks are arriving faster than [_maxAttacksPerSecond],
-  /// sustained for at least a second (§4.3). A dense, aperiodic stream is not
-  /// ATTACK material: it must produce stillness, not a grid and not a swap per
-  /// attack.
+  /// A dense, aperiodic stream is not ATTACK material: it must produce
+  /// stillness, not a grid and not a swap per attack.
+  ///
   /// Asymmetric, and the asymmetry is the whole point (§4.3).
   ///
   /// A symmetric threshold flaps, and flapping here is not cosmetic: a
@@ -1075,8 +1179,10 @@ class GridEngine {
     _confidentSinceUs = -1 << 40;
     _misalignedSinceUs = -1 << 40;
     _lastAlignFixUs = -1 << 40;
+    _gridBeatUs = 600000;
     _captureLatencyUs = 0;
     _lastInputUs = -1 << 40;
+    _minScheduleAheadUs = 0;
     _mode = GridMode.hold;
     _modeSinceUs = -1 << 40;
     _clarity = 0;

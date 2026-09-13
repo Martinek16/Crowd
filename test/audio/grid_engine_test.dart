@@ -41,7 +41,7 @@ GridEngine _runSteady({
   for (var t = startUs; t < startUs + seconds * 1000000; t += 10 * _us) {
     final isBeat = t >= nextBeatUs;
     if (isBeat) nextBeatUs += beatUs;
-    g.ingest(GridInput(
+    _feed(g, GridInput(
       nowUs: t,
       bpm: bpm,
       bpmConfidence: confidence,
@@ -73,7 +73,7 @@ GridEngine _runWithAccents({
   for (var tt = startUs; tt < startUs + seconds * 1000000; tt += 10 * _us) {
     final isBeat = tt >= nextBeatUs;
     if (isBeat) nextBeatUs += beatUs;
-    g.ingest(GridInput(
+    _feed(g, GridInput(
       nowUs: tt,
       bpm: bpm,
       bpmConfidence: 0.85,
@@ -89,23 +89,60 @@ GridEngine _runWithAccents({
   return g;
 }
 
-/// Every microsecond at which the shown COLOUR changes, sampled at 1 ms.
+/// Every colour change the VIEWER saw, recorded frame by frame as it happened.
 ///
 /// Colour, not swap index: the index is numbered within an epoch, so a new
 /// epoch renumbers it and an index-based helper reports a swap the viewer never
 /// saw. §14: an acceptance test asserts about what the viewer sees.
-List<int> _swapTimes(GridEngine g, int fromUs, int toUs) {
-  final out = <int>[];
-  var prev = g.isColorBAt(fromUs);
-  for (var t = fromUs; t <= toUs; t += _us) {
-    final b = g.isColorBAt(t);
-    if (b != prev) {
-      out.add(t);
-      prev = b;
+///
+/// **Recorded live, never replayed.** The engine keeps no history, so asking it
+/// after the run what colour was showing at some past moment is answered by
+/// extending the CURRENT epoch backwards — which draws a perfectly even grid
+/// whatever actually happened. Every handover, every shortened interval and
+/// every dropped swap vanishes, and an assertion about intervals passes
+/// vacuously. The first version of these helpers replayed, and test 9b was the
+/// one assertion strict enough to notice.
+final Map<GridEngine, List<int>> _swapLog = <GridEngine, List<int>>{};
+final Map<GridEngine, bool> _lastSeen = <GridEngine, bool>{};
+final Map<GridEngine, int> _lastFrame = <GridEngine, int>{};
+
+/// One frame: feed the engine, then look at the screen.
+void _feed(GridEngine g, GridInput input) {
+  final prevFrame = _lastFrame[g];
+  g.ingest(input);
+  final log = _swapLog.putIfAbsent(g, () => <int>[]);
+  final now = g.isColorBAt(input.nowUs);
+  final was = _lastSeen[g];
+  if (prevFrame != null && was != null && now != was) {
+    // At most one tick can fall inside a frame — the absolute floor is 334 ms
+    // and a frame is 10 ms — so bisect for the instant instead of scanning.
+    var lo = prevFrame;
+    var hi = input.nowUs;
+    while (hi - lo > 1) {
+      final mid = lo + (hi - lo) ~/ 2;
+      if (g.isColorBAt(mid) == was) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
     }
+    log.add(hi);
   }
-  return out;
+  _lastSeen[g] = now;
+  _lastFrame[g] = input.nowUs;
 }
+
+/// Drop an engine's recording. Only needed where a test builds thousands.
+void _forget(GridEngine g) {
+  _swapLog.remove(g);
+  _lastSeen.remove(g);
+  _lastFrame.remove(g);
+}
+
+List<int> _swapTimes(GridEngine g, int fromUs, int toUs) =>
+    (_swapLog[g] ?? const <int>[])
+        .where((t) => t >= fromUs && t <= toUs)
+        .toList();
 
 List<int> _intervals(List<int> swapsUs) => <int>[
       for (var i = 1; i < swapsUs.length; i++) swapsUs[i] - swapsUs[i - 1],
@@ -171,9 +208,6 @@ void main() {
       for (var run = 0; run < 10000; run++) {
         final g = GridEngine();
         var t = 1000000 + rng.nextInt(1000000);
-        var lastSwapUs = -1 << 40;
-        var lastColorB = false;
-        var seeded = false;
 
         // A handful of abrupt tempo/stride changes per run.
         for (var step = 0; step < 6; step++) {
@@ -184,7 +218,7 @@ void main() {
           for (; t < until; t += 10 * _us) {
             final isBeat = t >= nextBeat;
             if (isBeat) nextBeat += beatUs;
-            g.ingest(GridInput(
+            _feed(g, GridInput(
               nowUs: t,
               bpm: bpm,
               bpmConfidence: 0.5 + rng.nextDouble() * 0.5,
@@ -192,26 +226,21 @@ void main() {
               energy: 0.3 + rng.nextDouble() * 0.7,
               beatDetected: isBeat,
             ));
-            final b = g.isColorBAt(t);
-            if (!seeded) {
-              lastColorB = b;
-              seeded = true;
-              continue;
-            }
-            if (b != lastColorB) {
-              // The EXACT tick time, not the 10 ms sample time. Sampling at the
-              // ingest rate quantises a legal 334 ms gap down to 330 ms and
-              // reports a violation that never happened — the measurement
-              // breaking the thing it measures.
-              final swapUs = g.epoch.lastSwapUsAt(t);
-              if (swapUs - lastSwapUs < GridEngine.kAbsMinIntervalUs) {
-                violations++;
-              }
-              lastSwapUs = swapUs;
-              lastColorB = b;
-            }
           }
         }
+
+        // The recorded swap instants, bisected to the microsecond, not the
+        // 10 ms sample times: sampling at the ingest rate quantises a legal
+        // 334 ms gap down to 330 ms and reports a violation that never
+        // happened — the measurement breaking the thing it measures.
+        //
+        // And not `epoch.lastSwapUsAt(t)` either, which was the previous
+        // version: that asks the LATEST epoch — possibly one still pending,
+        // whose carried last-swap lies in the future — about a past instant.
+        for (final i in _intervals(_swapTimes(g, -1 << 40, 1 << 52))) {
+          if (i < GridEngine.kAbsMinIntervalUs) violations++;
+        }
+        _forget(g);
       }
       expect(violations, 0);
     });
@@ -271,7 +300,7 @@ void main() {
 
       // Change the tempo halfway between two ticks.
       final mid = nextTick - epochBefore.intervalUs ~/ 2;
-      g.ingest(GridInput(
+      _feed(g, GridInput(
         nowUs: mid,
         bpm: 132,
         bpmConfidence: 0.9,
@@ -347,9 +376,12 @@ void main() {
         into: g,
       );
 
-      // NOT "exactly one uneven interval". A gradual correction moves EVERY
-      // interval by up to 4 % of the period; "exactly one" is the signature of a
-      // TRANSITION (§6.2.0), which is what 9b tests. Three claims instead:
+      // Half a beat is |e| = 0.5, which §6.2 routes to a HARD RE-ANCHOR, and
+      // claim 1 below is why that is the only possible answer: a gradual
+      // correction moves 4 % of the period per 8-beat window, so half a beat
+      // would take a dozen windows — over a minute — and the test demands 15 s.
+      // The re-anchor costs exactly one uneven interval, which is what the name
+      // of this test says. Three claims:
       final ivals = _intervals(_swapTimes(g, 20000000, 45000000));
       final nominal = g.intervalUs;
 
@@ -370,11 +402,14 @@ void main() {
       if (frac > 0.5) frac -= 1.0;
       expect(frac.abs(), lessThan(0.04), reason: 'phase error after 15 s');
 
-      // 2. No single interval off by more than 25 ms.
-      for (final i in ivals) {
-        expect((i - nominal).abs() / 1000.0, lessThan(25),
-            reason: 'interval ${i / 1000} ms vs nominal ${nominal / 1000}');
-      }
+      // 2. Exactly one uneven interval — the re-anchor's. Every other one is
+      //    within the §6.2 nudge cap of 4 %, not the 25 ms this assertion used
+      //    to demand: 4 % of 800 ms is 32 ms, so the old bound forbade the very
+      //    mechanism the test exists to exercise.
+      final cap = nominal * 0.04;
+      final uneven = ivals.where((i) => (i - nominal).abs() > cap).toList();
+      expect(uneven.length, 1,
+          reason: 'one re-anchor, not $uneven against nominal $nominal');
 
       // 3. Never under the floor.
       for (final i in ivals) {
@@ -448,7 +483,7 @@ void main() {
       final before = g.swapIndexAt(tick - 60 * _us);
 
       // A late beat arriving 50 ms before the scheduled tick.
-      g.ingest(GridInput(
+      _feed(g, GridInput(
         nowUs: tick - 50 * _us,
         bpm: 120,
         bpmConfidence: 0.9,
@@ -469,7 +504,7 @@ void main() {
       final g = _runSteady(bpm: 120, seconds: 20);
       // Sound is still present, but nothing corroborates the grid.
       for (var t = 20000000; t < 80000000; t += 10 * _us) {
-        g.ingest(GridInput(nowUs: t, energy: 0.4, snrNorm: 0.05));
+        _feed(g, GridInput(nowUs: t, energy: 0.4, snrNorm: 0.05));
         expect(g.mode, isNot(GridMode.hold),
             reason: 'fell to HOLD while sound was present');
       }
@@ -499,7 +534,7 @@ void main() {
           tMs += iois[i % iois.length];
           i++;
         }
-        g.ingest(GridInput(
+        _feed(g, GridInput(
           nowUs: t,
           energy: 0.5,
           snrNorm: 0.7,
@@ -535,7 +570,7 @@ void main() {
       for (var t = 10000000; t < 40000000; t += 10 * _us) {
         // ~5.9 attacks/s of leakage ripple, plus sustained energy.
         final isAttack = rng.nextDouble() < 0.059;
-        g.ingest(GridInput(
+        _feed(g, GridInput(
           nowUs: t,
           energy: 0.55,
           snrNorm: 0.6,
@@ -558,19 +593,19 @@ void main() {
     test('14. a cough in silence: one swap, state stays HOLD', () {
       final g = GridEngine();
       for (var t = 0; t < 3000000; t += 10 * _us) {
-        g.ingest(GridInput(nowUs: t, isSilent: true));
+        _feed(g, GridInput(nowUs: t, isSilent: true));
       }
       expect(g.mode, GridMode.hold);
       final before = g.isColorBAt(3000000);
 
-      g.ingest(const GridInput(
+      _feed(g, const GridInput(
         nowUs: 3000000,
         energy: 0.7,
         snrNorm: 0.5,
         attackDetected: true,
       ));
       for (var t = 3010000; t < 9000000; t += 10 * _us) {
-        g.ingest(GridInput(nowUs: t, isSilent: true));
+        _feed(g, GridInput(nowUs: t, isSilent: true));
       }
 
       expect(g.isColorBAt(9000000), !before,
@@ -586,7 +621,7 @@ void main() {
 
       for (var t = 20000000; t < 24000000; t += 10 * _us) {
         // snr jitters either side of whatever puts clarity at 0.35.
-        g.ingest(GridInput(
+        _feed(g, GridInput(
           nowUs: t,
           bpm: 120,
           bpmConfidence: 0.35 + rng.nextDouble() * 0.05,
@@ -613,7 +648,7 @@ void main() {
 
       // 400 ms of silence, then a new tempo.
       for (var t = 20000000; t < 20400000; t += 10 * _us) {
-        g.ingest(GridInput(nowUs: t, energy: 0.0, isSilent: true));
+        _feed(g, GridInput(nowUs: t, energy: 0.0, isSilent: true));
       }
       _runSteady(bpm: 174, seconds: 20, startUs: 20400000, into: g);
 
@@ -637,7 +672,7 @@ void main() {
       var t = 20000000;
       var gap = (60000000 / 128).round();
       for (var k = 0; k < 8; k++) {
-        g.ingest(GridInput(
+        _feed(g, GridInput(
           nowUs: t,
           bpm: 128,
           bpmConfidence: 0.4,
@@ -669,7 +704,7 @@ void main() {
 
       // Energy gap only: no tempo change, no textural novelty.
       for (var t = 20000000; t < 20400000; t += 10 * _us) {
-        g.ingest(GridInput(nowUs: t, bpm: 128, bpmConfidence: 0.8));
+        _feed(g, GridInput(nowUs: t, bpm: 128, bpmConfidence: 0.8));
       }
       _runSteady(bpm: 128, seconds: 5, startUs: 20400000, into: g);
 
@@ -724,7 +759,7 @@ void main() {
 
       // Bluetooth headphones connect: capture latency jumps 40 -> 180 ms.
       for (var t = 20000000; t < 22000000; t += 10 * _us) {
-        g.ingest(GridInput(
+        _feed(g, GridInput(
           nowUs: t,
           bpm: 120,
           bpmConfidence: 0.85,

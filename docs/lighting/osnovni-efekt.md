@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.13** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.14** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.14 | `GridInput.minScheduleAheadUs` (§3.1.1, §4.2), splošno pravilo popravka ure (§7.2), sidro spada na dobo (§3.1), faza se meri na LASTNI mreži dob (§6.2), dno se meri od tika, ki ga odhajajoča epoha res sproži (§3.1), pripenjanje in vrsta tikov sta isto pravilo (§6.2.0), zmanjšano utripanje izvedeno (§11.4), **test ne sme brati za nazaj (§14.0)**, pasti §15.21–§15.23 |
 | 3.10–3.13 | presečišča stanje × epoha (§4.2), razporeditveni odlog po poslušalcih (§4.2), nesimetrična histereza gostote — dvojna (§4.3), razlikovalec pripenjanja je namen (§6.2.0), test 13 trdi od zaskočitve (§14), pasti §15.19 in §15.20, metodološka opomba o presečiščih (§16), **§18 svetlost prepisana v celoti** |
 | 3.9 | §6.2.0: sunek proti prehodu. §3.1 (pripni na stari tik) in §6.2 (premakni sidro) sta si nasprotovala — fazni popravek se je ob pripenjanju vsakič izničil in faza se ni popravila nikoli, pri nobeni toleranci. Trditev 9a popravljena: postopen popravek premakne vsak interval, "natanko en" velja samo za prehod |
 | 3.7–3.8 | prevzem epohe: pripenjanje na tik stare epohe (§3.1), čakajoča epoha s tremi pravili (§3.1.0-a), poravnava pri stride ≥ 2 (§6.2.1) in `beatStrength` v `GridInput`, test 9 razdeljen na 9a/9b/9c, pasti §15.17 in §15.18 ločeni, §16.12 znana omejitev |
@@ -120,7 +121,38 @@ prevzem zastonj: vsi stari tiki do tja odtiktajo normalno, prevzem se zgodi na e
 od njih, noben interval se ne skrajša. **Neviden po konstrukciji, ne po sreči.**
 
 Izjema: poravnava iz §6.2.1 se namenoma **ne** pripne — njen namen je natanko en
-skrajšan interval.
+skrajšan interval. Splošno pravilo, katera sprememba se pripne in katera ne, je v
+§6.2.0.
+
+**Dno se meri od tika, ki ga odhajajoča epoha RES sproži.** `tLastSwap` v maxu je
+zadnja menjava pred `now`. Stara epoha pa tiktača še naprej do `tStart`, in eden
+izmed teh tikov lahko pade znotraj 334 ms pred novim sidrom, čeprav tisti pred
+`now` ni. Pripenjanje to skrije, ker pristane natanko **na** tiku; sprememba, ki se
+po §6.2.0 ne sme pripeti, te zaščite nima. Zato po izračunu `tStart`:
+
+```
+ponovi največ 4×:
+    tPrej = staraEpoha.lastSwapUsAt(tStart − 1)
+    če  tStart − tPrej >= kAbsMinIntervalUs:  končaj
+    tStart = tPrej + kAbsMinIntervalUs
+```
+
+Zanka je omejena, ne `while`: premik naprej lahko pripelje predse še **en** star
+tik, nikoli več, ker so stari tiki med sabo že vsaj eno dno narazen.
+
+**Sidro spada na DOBO, ne na `now + 150 ms`.** 150 ms iz maxa je **dno, kdaj se
+epoha sme začeti**, ne predpis, **kam** gre sidro. Sidro pri `now + 150 ms` postavi
+mrežo šestino dobe za glasbo na toku, ki je bil od prvega okvirja popolnoma
+enakomeren, §6.2 pa nato štiri popravke lazi nazaj — vsak en skrajšan interval po
+40 ms, viden, na mreži, ki ni imela razloga biti napačna. Zato:
+
+```
+tStartDesired = prva doba na ali po (now + kScheduleAheadUs)
+              = zadnjaDoba + ceil((now + 150 ms − zadnjaDoba) / beatUs) * beatUs
+```
+
+Izmerjeno: brez tega je bil test 1 (»vsak interval 1000 ± 5 ms«) 960 ms štirikrat
+zapored; s tem je razpršenost **nič**.
 
 ### 3.1.0-a Čakajoča epoha
 
@@ -222,6 +254,28 @@ in nič drugega. Če kak test potrebuje več kot štiri polja, da izrazi svoj pr
 znak, da je vmesnik prezapleten — to je treba povedati, ne obiti.
 
 Polja se ne dodajajo tiho: vsako je nova odvisnost na analizator.
+
+#### `minScheduleAheadUs` — omrežna omejitev, ne dejstvo
+
+```dart
+final int minScheduleAheadUs;   // privzeto 0
+```
+
+Nobena epoha se ne sme začeti prej kot toliko od zdaj. Vrednost postavi **omrežni
+sloj**, ker je edini, ki ve, kdo posluša: 0 za solo ali gosta brez klientov,
+`max(20 ms, p95_rtt / 2)` za gosta s klienti, več na slabem omrežju v dvorani.
+
+Uporaba:
+
+| Epoha | Dno |
+|---|---|
+| periodična | `max(kScheduleAheadUs, minScheduleAheadUs)` |
+| enkratna (`ATTACK`) | `minScheduleAheadUs` |
+
+**Zakaj omejitev in ne dejstvo.** Mreži bi lahko podali število klientov ali RTT —
+a mreža sprejema odločitve o **času** in jih ne izpeljuje iz topologije (§3.1.1).
+Poleg tega bi taka izvedba potrebovala dogovorjeno vrednost za »nihče ne posluša«,
+kjer `max(20 ms, 0)` napravi, ki ne rabi nobene zamude, vsili 20 ms.
 
 ### 3.1.2 `clarity` je IZHOD mreže, ne vhod
 
@@ -338,6 +392,9 @@ implementacija.
 ```
 scheduleAheadUs = (smoGost && imamoKliente) ? max(20 ms, p95_rtt / 2) : 0
 ```
+
+Od 3.14 to ni več formula v besedilu, ampak polje: `GridInput.minScheduleAheadUs`
+(§3.1.1). Izračun ostane pri omrežnem sloju, mreža ga samo upošteva.
 
 Fiksnih 150 ms iz §3.1 v `ATTACK` **ne uporabljaj niti v skupini.** Napad je
 zaznan že 35–60 ms po dogodku; s 150 ms povrhu bi bili ~200 ms pozni, kar je
@@ -612,6 +669,35 @@ interval. Sunek ga ne sme nikoli.
 > popravek bi se izničil sam, vsakič, pri katerikoli toleranci. Absolutno dno iz
 > §3.1 ščiti oba primera, zato je cena en neenakomeren interval in nič hujšega.
 
+> **Pripenjanje in `tPendingTick` sta ISTO pravilo, in oba morata odpasti.**
+> Odstraniti pripenjanje ni dovolj. V maxu iz §3.1 sedi še `tPendingTick` — »stara
+> epoha ima tik v vrsti« — in ta po drugi poti naredi natanko isto: potisne novo
+> sidro na star tik. Izmerjeno pri testu 9b: poravnava je hotela sidro pri
+> 22 500 000, `tPendingTick` ga je postavil na 23 000 000, kar je **celo število
+> starih intervalov** od prejšnjega sidra. Popravek se je izničil, mreža se ni
+> premaknila, in edini vidni znak je bil, da se poravnava ni nikoli zgodila.
+>
+> `tPendingTick` obstaja, da se naročena menjava ne izbriše (test 4). Pri
+> fazno-premikajočem prehodu pa ta naročeni tik ni izbrisan — je **prestavljen
+> naprej**, in to je natanko tisti en skrajšan interval, ki ga §6.2.1 zahteva.
+> Ostane samo dno iz §3.1, in to je dovolj.
+
+#### Faza se meri na LASTNI mreži dob, ne na zadnjem poročanem tempu
+
+Doba, proti kateri se meri fazna napaka, je **`interval / stride` trenutne epohe**,
+ne `60 / bpm` iz zadnjega vhoda. Razlika se pokaže natanko pri oktavni napaki, ki
+§6.1 obstaja, da jo prezre:
+
+> 120 → 60 BPM. Interval ostane 1000 ms (stride 2 → 1), mreža se pravilno **ne**
+> premakne. Poročana doba pa se podvoji s 500 na 1000 ms, in polovica dob mreže
+> naenkrat izgleda kot **pol dobe fazne napake** — `|e| = 0,5`, kar je trdi
+> re-anchor. Mreža bi se torej premaknila zaradi ravno tiste oktavne napake, ki jo
+> §6.1 zavrača.
+
+Mreža dob se spremeni **samo tam, kjer se ustvari nova epoha**, in ob prevzemu od
+gosta (`applyEpoch`) pride skupaj z epoho. Osvežitev metapodatkov na mestu (§6.1,
+pol/dvojni tempo) je ne spremeni — to je bistvo.
+
 ### 6.2.1 Poravnava pri stride ≥ 2
 
 Pri `stride = 1` dvoumnosti ni. Pri `stride >= 2` ima mreža **več veljavnih faz na
@@ -734,6 +820,20 @@ SyncedClock.nowUs() = monotonicUs + offsetUs
 | Battery saver | isto — **časovnica se nikoli ne spreminja zaradi baterije**, samo svetlost in fps |
 | Doze / aggressive OEM killer | foreground service; ob vrnitvi kot "vrnitev iz ozadja" |
 | Posodobitev aplikacije med dogodkom | nova seja, sveže sidro |
+
+> **Splošno pravilo, katero stanje se na preskok ure sploh odzove.** Tabela zgoraj
+> pove, *kaj* narediti, ne pa *komu*. Odgovor ni »preskok ure vedno re-anchora«:
+>
+> **Popravek ure je potreben tam, kjer obstaja načrtovana prihodnost, ki je zdaj
+> napačna. Kjer je ni, ni česa popravljati.**
+>
+> | Stanje | Načrtovana prihodnost | Ob preskoku / spremembi poti |
+> |---|---|---|
+> | `GRID_LOCK`, `GRID_COAST`, `GRID_COAST_STALE` | tiki naprej v času | **re-anchor**, nepripet: staro sidro je natanko tisto, kar je narobe |
+> | `HOLD` | nobene — enkratna epoha, zmrznjena barva | **nič** |
+> | `ATTACK` | nobene — zaporedje enkratnih epoh | **nič**; sprememba zakasnitve vpliva šele na naslednji napad, prek `leadUs` |
+>
+> Isto pravilo velja tudi zunaj ure: kjer ni naročenega tika, ni kaj premikati.
 
 **Pravilo:** baterija, toplota in svetlost smejo spreminjati **samo svetlost in fps**.
 Nikoli intervala, nikoli stride, nikoli sidra. Ta ločnica mora biti vidna v kodi.
@@ -921,6 +1021,16 @@ Pravilno: naprava ostane v isti epohi in **menja barvo vsak drugi tik**.
 Ostane usklajena, le pol počasnejša. Dodatno: `|ΔL|` se zmanjša z zmehčanjem obeh barv
 proti skupni srednji svetlosti.
 
+Izvedeno kot branje, ne kot druga epoha:
+
+```dart
+barvaJeB(t) = ((floorDiv(epoha.swapIndexAt(t), 2) + epoha.parity) & 1) != 0
+```
+
+Epoha, sidro in interval so **isti kot pri vseh drugih** — spremeni se samo, kako
+se iz indeksa dobi barva. Naprava s tem ostane na isti mreži kot množica; en telefon
+v svojem ritmu je bolj opazen kot en telefon pri polovični hitrosti.
+
 ---
 
 ## 12. Konfiguracija — lekcija iz `basic_*`
@@ -1024,6 +1134,35 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 > Test, ki trdi o notranjem signalu, se pokvari ob vsaki spremembi implementacije, ki
 > gledalcu ni vidna.
 
+### 14.0 Menjave se **snemajo sproti**, nikoli ne berejo za nazaj
+
+Motor nima zgodovine. Vprašanje »katera barva je gorela ob 25 s«, postavljeno po
+koncu teča, se odgovori tako, da se **trenutna** epoha razteže nazaj — in to
+nariše popolnoma enakomerno mrežo, karkoli se je v resnici zgodilo. Vsak prevzem,
+vsak skrajšan interval in vsaka izpuščena menjava izginejo.
+
+To ni teoretično. Prva izvedba pomožnih funkcij je brala za nazaj, in posledica je
+bila, da so štirje testi — 1, 6, 9a in 26 — **tekli zeleno, ne da bi karkoli
+trdili**. Test 1 (»vsak interval 1000 ± 5 ms«) je meril aritmetiko zadnje epohe same
+s sabo. Šele test 9b, ki je zahteval **natanko en** skrajšan interval, je bil dovolj
+strog, da mu raztežena mreža ni zadostila — in šele ta ena rdeča trditev je
+razkrila, da so ostale štiri prazne.
+
+```
+vsak okvir:  motor.ingest(vhod)
+             barva = motor.isColorBAt(now)
+             če se je barva spremenila:
+                 bisekcija med prejšnjim in tem okvirjem → točen čas menjave
+```
+
+Bisekcija, ne vzorčenje na 1 ms: znotraj okvirja je lahko največ en tik (dno je
+334 ms, okvir 10 ms), vzorčenje na hitrosti vhoda pa kvantizira legalnih 334 ms na
+330 ms in javi kršitev, ki se ni zgodila — meritev, ki pokvari to, kar meri.
+
+**Splošno:** kjer ima sistem čisto funkcijo časa **brez zgodovine**, je edini
+veljaven zapis tisti, ki nastane sproti. Rekonstrukcija za nazaj ne meri sistema,
+ampak zadnjo obliko njegovih parametrov.
+
 **Mreža**
 1. 120 BPM, 60 s: CV < 1 %, vsi intervali 1000 ± 5 ms.
 2. `floorDiv` pri `t < anchor`: indeks pravilen, ni podvojenega intervala na meji.
@@ -1035,13 +1174,18 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 6. 120 → 124: konvergira < 3 s, noben interval ne odstopa > 25 ms.
 7. 120 → 60: mreža se ne premakne prej kot po 8 taktih.
 8. 87 → 174: tempo ostane, stride se spremeni, **nobene** vidne spremembe ritma.
-9a. `stride 1`, premik pol bita, takt znan. **Ne** "natanko en interval": postopen
-    popravek premakne **vsak** interval za do 4 % periode, in "natanko en" je
-    podpis **prehoda** (§6.2.0), torej testa 9b. Tri trditve:
+9a. `stride 1`, premik pol bita, takt znan. Pol bita je `|e| = 0,5`, kar §6.2
+    usmeri v **trdi re-anchor** — in prva trditev je razlog, da je to edini možen
+    odgovor: postopen popravek premakne 4 % periode na okno 8 bitov, pol bita bi
+    torej trajalo ducat oken, več kot minuto, test pa zahteva 15 s. Trditve:
     `|e| < 0,04` v ≤ **15 s** (ne 10 — okno 8 bitov zaostaja za popravkom),
-    nobeno posamezno odstopanje intervala > 25 ms, noben interval < 334 ms.
+    **natanko en** neenakomeren interval (re-anchorjev), vsi ostali znotraj
+    sunkove kapice 4 %, noben interval < 334 ms.
     Fazo meri **ob bitu**, ne ob okrogli uri: ob poljubnem trenutku meriš
     razdaljo do najbližjega tika, kar je na pravilno poravnani mreži karkoli.
+    > Prejšnja oblika te trditve je zahtevala »nobeno odstopanje > 25 ms« in si
+    > s tem nasprotovala: 4 % od 800 ms je 32 ms, torej je prepovedovala prav
+    > mehanizem, ki ga preverja. Kapica in trditev morata biti **ista številka**.
 9b. `stride 2`, premik en bit, takt **znan**: §6.2.1 popravi < 10 s, natanko en
     **skrajšan** interval, ≥ 334 ms.
 9c. `stride 2`, premik en bit, takt **neznan**, `beatStrength` ploska:
@@ -1203,6 +1347,23 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     `URL`, zato je vsaka povezava javila *"unparseable connection string"*,
     medtem ko se je povezovala brezhibno. Koda je delovala in poročala, da ne.
     Stalo eno izmeno.
+21. **`floorDiv` odgovarja na vprašanje »v katerem intervalu sem«, ne »kateri tik
+    sem«.** Za barvo je prvo vprašanje pravo. Za **dogodek** — »katera doba mreže
+    je ta bit« — je pravo drugo, in odgovor mora biti **zaokrožen**, ne odrezan.
+    Bit 27,00 dobe za sidrom in isti bit po 40 ms sunku, torej 26,94, sta ista
+    doba; `floorDiv` jima reče 27 in 26. Pri stride 2 to obrne `posInStride` in
+    poravnava javi celo dobo napake na mreži, ki se ni premaknila — §6.2 pa sunkne
+    sidro vsakih nekaj sekund, tako da se meja prečka redno. Stalo testa 9b in
+    9c hkrati.
+22. **Meja, ki ščiti en primer, uniči drugega.** `tPendingTick` v §3.1 ščiti
+    naročeno menjavo (test 4) in **istemu** faznemu popravku prepreči, da bi se
+    sploh zgodil (test 9b). Odstranitev pripenjanja ni bila dovolj, ker je ista
+    zaobljuba sedela še v maxu. Ko odpravljaš pravilo, ki se izniči samo, poišči
+    **vse** poti do istega učinka, ne samo tiste z imenom.
+23. **Test, ki bere za nazaj, ni zelen — je prazen.** Štirje testi so tekli zeleno
+    in niso trdili ničesar, ker so po koncu teča spraševali motor brez zgodovine o
+    preteklosti. Glej §14.0. Splošni znak: **test, ki ga nobena sprememba
+    implementacije ne spravi v rdeče.**
 
 ---
 
@@ -1259,8 +1420,15 @@ povedal drugače.
 > Enako je bilo pri §3.1 × §6.2: obe pravili pravilni vsaka zase, njuno
 > presečišče pa je naredilo fazni popravek neizvedljiv (§6.2.0).
 >
-> Pri naslednjem kosu poglej najprej: **stanje × ura, stanje × prelom,
-> stanje × omrežje.**
+> Napoved se je potrdila še dvakrat. **Stanje × ura** je bila zadetek: odgovor je
+> odvisen od stanja in nobeno pravilo tega ni povedalo (§7.2). Še ena pa je bila
+> **meja × meja**: `tPendingTick` in pripenjanje sta dve različni pravili z istim
+> učinkom, in odprava enega je pustila drugega, da je popravek še naprej izničil
+> (§6.2.0, past §15.22). Razred je torej širši od prestičnih stanj: **dve pravili,
+> ki se izključujeta na istem cilju, sta luknja tudi takrat, kadar sta obe pravilni.**
+>
+> Pri naslednjem kosu poglej najprej: **stanje × prelom, stanje × omrežje,
+> meritev × zgodovina.**
 
 12. **Poravnava brez dokazov (§6.2.1).** Pri neznanem taktu in prešibkem
     `beatStrength` ostane 50 % možnost backbeat poravnave pri stride 2.
