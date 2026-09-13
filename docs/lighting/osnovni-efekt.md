@@ -1,7 +1,20 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-Verzija 3.0 · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.4** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
+
+### Dnevnik sprememb
+
+| Verzija | Kaj |
+|---|---|
+| 3.0 | prva utrjena verzija |
+| 3.1 | faza 0: bass-veto degradiran, `deltaTimeMs` in vrstni red tikerja (§10), izhodišča (§13) |
+| 3.2 | faza 1: definicija clarity (§4.0), `MusicalSectionDetector` (§5.4), never-freeze razrešen (§15.9) |
+| 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
+| 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
+
+**Vsaka nadaljnja sprememba dvigne številko v tej tabeli in v glavi.**
+Če se ne ujemata, dokument ni veljaven.
 
 v2 je opisal pravilno idejo, a je imel luknje, ki bi se pokazale šele na terenu.
 Ta verzija je prehod čez vse robne primere, ki sem jih našel. Kjer nečesa ne vem
@@ -115,6 +128,27 @@ HOLD ──prvi napad──► ATTACK ──4 skladni IOI──► GRID_LOCK
   └──────tišina 1500 ms, iz kateregakoli stanja───────────────┘
 ```
 
+### 4.0 Kaj je `clarity`
+
+v3.0 je `clarity` uporabljal v štirih pragovih, ni je pa nikjer definiral. Pregled kode
+je pokazal, zakaj je to problem: pravila §2.2 dokumenta o svetlobni režiji navajata
+`speechLikelihood` in `pitchStability` kot vhoda, **in nobeden od njiju v izvorni kodi ne
+obstaja** — `ClarityEstimator.update()` sprejme samo `snr`, `bpmConfidence`, `state` in
+`dtMs`. Prag brez definirane količine ni prag.
+
+```
+clarity = w1 * bpmConfidence + w2 * snr_norm + w3 * phaseAgreement
+privzeto: w1 = 0.45, w2 = 0.25, w3 = 0.30
+phaseAgreement = 1 − 2 × |e|,  kjer je e krožna fazna napaka iz §6.2
+```
+
+`phaseAgreement` je nova komponenta in najpomembnejša od treh: meri, ali mreža
+**dejansko drži**, ne ali je zvok glasen. Brez nje bi aplavz — širokopasoven, glasen,
+brez periodike — dal visoko clarity in sistem bi se zaklenil na ploskanje.
+
+Uteži so **predlog, ne meritev**. Kalibracija je blokirana do pravega posnetka aplavza
+in govora (§16.9); sintetični šum je za to neuporaben (§14.2).
+
 ### 4.1 Pragovi in obvezno zadrževanje
 
 | Stanje | Vstop | Min. zadrževanje | Izstop |
@@ -143,10 +177,69 @@ Brez tega bi vsak zvok v dvorani med odmorom zagnal celoten stroj.
 Menjava ob vsakem napadu. **Nobenega maksimalnega razmika. Nobenega watchdoga.**
 Klavirist drži akord 30 sekund → barva stoji 30 sekund.
 
+#### Kaj je napad
+
+```
+napad(t) ⟺  flux_norm[t] >= 0.25                      ← ABSOLUTNO DNO, prvi člen
+        ∧  flux[t] je lokalni maksimum čez ±3 okvirje
+        ∧  flux[t] > 1.6 × mediana(flux[t−5..t−1])
+        ∧  ∃ k ∈ {1,2,3} : flux[t+k] < 0.5 × flux[t]
+```
+
+**Absolutno dno je prvi člen, ker je najcenejše in pobriše največ.** Brez njega so vsi
+členi relativni, in ko je `mediana(prej) ≈ 0`, pogoj `v > 1,6 × mediana` prepusti karkoli.
+Izmerjena posledica (`tool/measure_attack_robustness.dart`):
+
+| pogoj | lažni napadi/s brez dna | z dnom 0,25 |
+|---|---|---|
+| čist klik 128 BPM, suho | **2,60** | 0,00 |
+| SNR 30 dB | 0,30 | 0,03 |
+| SNR 6 dB | 0,30 | 0,00 |
+| en udarec v klubu (poln sobni odziv) | **17 zaznav čez 832 ms** | **1** |
+
+Kontraintuitivno in pomembno: **najhujše je pri ČISTEM zvoku.** Na terenu bi to odkrili
+šele, ko bi nekdo testiral z dobrim ozvočenjem in se čudil, zakaj je slabše kot v klubu.
+Priklic se z dnom ne poslabša za nobeno vrednost SNR.
+
+**Vzpona se ne zahteva.** Prejšnja različica je zahtevala vzpon čez ≥ 2 okvirja, na
+teoriji, da hitrost vzpona loči tranzient od zadržanega tona. Ne loči: suh, blizu
+mikrofoniran bobnik naraste znotraj enega 10,67 ms okvirja, tako da bi pravilo zavrnilo
+ostro tolkalo. Loči ga **padec, ki sledi** — zadnji člen.
+
+#### Varovalka gostote
+
+```
+če je gostota napadov > 3/s, vzdržana >= 1 s
+   ⇒ tok ni redek ⇒ to ni ATTACK ⇒ stanje HOLD (barva stoji)
+```
+
+`ATTACK` obstaja za redke, razločne dogodke. Gost in neperiodičen tok ne sme dati ne
+mreže ne menjav ob napadih — dati mora **mirovanje**. To ni zaplata za detektor, je
+pravilo stanjskega avtomata.
+
+Prag 3/s ni ugibanje. Izmerjeno, delež časa, ko bi varovalka zadrževala:
+
+| vir | napadov/s | > 2/s | **> 3/s** | > 4/s | > 6/s |
+|---|---|---|---|---|---|
+| zadržan ton 30 s | 5,9 | 100 % | **93 %** | 71 % | 35 % |
+| množični šum | 7,7 | 99 % | **98 %** | 94 % | 71 % |
+| rubato | 0,8 | 0 % | **0 %** | 0 % | 0 % |
+| klik 128 BPM | 1,9 | 11 % | **0 %** | 0 % | 0 % |
+| klik 174 BPM (DnB) | 2,7 | **73 %** | **1 %** | 0 % | 0 % |
+
+Ločnica leži med 2,7 (174 BPM) in 5,9 (zadržan ton). **2/s je trda spodnja meja** — tam
+varovalka začne zadrževati legitimen DnB 73 % časa. **6/s je previsoko** — zadržan ton
+meri 5,9/s in sedi točno na pragu, zato bi se sprožil le 35 % časa prav tam, kjer je bil
+napisan.
+
+Z absolutnim dnom in to varovalko je zadržan ton rešen. **Novega spektralnega člena ne
+pišemo, in SuperFluxa ne vklapljamo** — glej §14.2 in §16.11.
+
+#### Ostala pravila
+
 | Pravilo | Vrednost |
 |---|---|
-| Kaj je napad | vrh fluxa: `flux[t] > 1.6 × mediana(flux[t−5..t−1])`, z vzponom ≥ 2 okvirja in padcem v ≤ 3 okvirjih. **Plato ni napad** |
-| Dedup odmeva | dva napada bližje od **70 ms** = en napad (direktni zvok + odboj v dvorani) |
+| Dedup odmeva | dva napada bližje od **70 ms** = en napad (glej §9.1 za dokaz, da 70 ms drži) |
 | Minimalni razmik menjav | 334 ms; napadi bližje se izpustijo brez menjave |
 | Veto ob rokovanju | če je `|Δaccel| > prag` v oknu ±100 ms, napad zavrni (drgnjenje telefona, žep) |
 | Visokopasovni filter | detekcija napadov ignorira < 80 Hz (veter, rumble, rokovanje) |
@@ -233,6 +326,26 @@ sodem bitu in zahtevaj 8 s držanja.
 | `bpm` NaN / 0 / ∞ | zavrni, ohrani zadnjo epoho, poveči števec napak |
 
 ---
+
+### 5.4 `MusicalSectionDetector` — obstaja, uporabi ga na enem mestu
+
+Pregled kode je pokazal, da detekcija sekcij **že obstaja** in je ni treba pisati:
+`MusicalSectionDetector` s stanji `steady` / `buildup` / `drop` / `breakSection`, s
+histerezo, in se že prenaša po omrežju (bajt [73] v `syncTick`).
+
+`GridEngine` ga uporabi na **enem** mestu in nikjer drugje:
+
+| Sekcija | Kaj sme |
+|---|---|
+| `breakSection` | podvoji stride — **samo** na meji takta in **samo** če traja ≥ 8 s |
+| `buildup` | **nič**. Ne sme pospešiti menjav |
+| `drop` | **nič** za mrežo |
+| `steady` | **nič** |
+
+Načelo: sekcija sme vplivati samo na to, kar je **odpustljivo, če je narobe**. Napačno
+zaznan breakdown pomeni, da se barva za nekaj taktov menja pol počasneje — tega nihče ne
+opazi. Napačno zaznan buildup, ki bi pospešil menjave, bi bil takoj viden in bi pri tem
+kršil varnostno mejo.
 
 ## 6. Krmiljenje
 
@@ -345,6 +458,17 @@ SyncedClock.nowUs() = monotonicUs + offsetUs
 **Pravilo:** baterija, toplota in svetlost smejo spreminjati **samo svetlost in fps**.
 Nikoli intervala, nikoli stride, nikoli sidra. Ta ločnica mora biti vidna v kodi.
 
+> **G-17 — danes kršeno.** `setRuntimeQualityMultiplier`
+> (`visualizer_effects.dart:1404-1419`) množi `_gapFloorLockedMs`,
+> `_gapFloorSearchingMs` in `_strongMinGapMs` z 1,0 / 1,5 / 2,5 glede na baterijo in
+> termalno stanje ob začetku seje. Telefon s prazno baterijo je torej **izven ritma
+> množice** — v skupinskem načinu to pomeni napravo, ki menja po svojem. Popravek v
+> fazo 4.
+>
+> **Posledica za meritve, ki velja že zdaj:** vsako izhodiščno merjenje razmikov je s
+> stanjem baterije onesnaženo. `swap_interval_cv` segmentiraj po `battery_level`
+> (`QUERIES.md` Q9), sicer primerjaš dve različni predstavi kot eno.
+
 ---
 
 ## 8. Skupina in omrežje
@@ -401,6 +525,32 @@ da organizator vidi, ali je dobro postavljena.
 
 **Zlato pravilo:** za zaklep potrebujemo nekaj sekund dobrega zvoka, potem lahko coastamo
 minute. Vsa energija gre v **zanesljivost zaklepa**, ne v detekcijo vsakega bita.
+
+### 9.1 Odboji v dvorani — 70 ms drži
+
+Vprašanje je bilo, ali dedup 70 ms ujame odboj, ki ga dvorana doda k direktnemu zvoku.
+Izmerjeno s sintetiziranim sobnim odzivom (`--room`, geometrija po metodi zrcalnih virov,
+odboj = dodatna pot / 343 m/s):
+
+| soba | tla | strop | stranska stena | **zadnja stena** | > 70 ms? |
+|---|---|---|---|---|---|
+| mali prostor (4 m) | 4,0 ms | 7,3 ms | 8,3 ms | **23,3 ms** (−18 dB) | ne |
+| klub (8 m) | 3,3 ms | 6,1 ms | 14,4 ms | **46,6 ms** (−21 dB) | ne |
+| dvorana (22 m) | 2,3 ms | 4,5 ms | 37,8 ms | **128,3 ms** (−25 dB) | **DA** |
+
+Meja je pri razdalji do zadnje stene ~12 m. Klub je pod njo, dvorana čez.
+
+**Kljub temu 70 ms ostane in okna ne podaljšujemo.** Razloga sta dva:
+
+1. Z absolutnim dnom 0,25 (§4.3) **nobena soba ne proizvede druge zaznave**. Odboj je
+   18–25 dB pod direktnim zvokom in normalizirani OSF, ki ga ustvari, je pod dnom.
+   Izmerjeno: en izoliran udarec da 1 zaznavo v vsaki od treh sob.
+2. Daljše okno bi bilo **škodljivo**. 128 ms je pri 117 BPM šestnajstinka — pravi
+   glasbeni dogodek. Okno, ki lovi odboj, požre hitre note.
+
+**Odboj od zadnje stene je problem praga, ne problem časovnega okna.** Dedup 70 ms
+ostane za zgodnje odboje (tla, strop, stranske stene — vsi pod 40 ms v vseh treh sobah),
+kjer je res dvojni onset istega dogodka.
 
 ---
 
@@ -532,7 +682,8 @@ karkoli vklopiš** — potrebujemo izhodišče.
 | Metrika | Kaj meri | Cilj |
 |---|---|---|
 | `swap_interval_cv` | koeficient variacije intervalov v `LOCK`/`COAST` | < 3 % |
-| `grid_jitter_p95` | p95 odstopanje od nominalnega intervala | < 25 ms |
+| **`grid_jitter_max`** | **največje** odstopanje od nominalnega intervala | **< 25 ms — PRIMARNO merilo** |
+| `grid_jitter_p95` | p95 odstopanja | sekundarno; velja **samo pri `swap_gap_n >= 20`** |
 | `grid_mode_ratio` | delež časa v vsakem od 5 stanj | — |
 | `grid_epoch_rate` | novih epoh na minuto | < 6 |
 | `grid_reanchor_count` | trdi re-anchori na sejo | < 10 |
@@ -545,11 +696,35 @@ karkoli vklopiš** — potrebujemo izhodišče.
 | `latency_cal_ms` | izmerjena zakasnitev | — |
 | `spread_pct` (obstaja) | delež naprav v isti barvi | > 97 % |
 
+**Zakaj je `max` primaren, ne `p95`.** Zanima nas najhujše **vidno** odstopanje, in eno
+samo 200 ms odstopanje se vidi — p95 ga skrije. Poleg tega nearest-rank p95 **je**
+maksimum, dokler okno ne drži vsaj ~20 razmikov: ista številka torej pomeni dve različni
+statistiki, odvisno od tega, koliko menjav je okno slučajno vsebovalo. Pri današnjih ~7
+razmikih na 10 s okno ne kvalificira nobeno okno.
+
+### Izhodišče, izmerjeno pred vklopom (1.5.1)
+
+| Metrika | Izhodišče | Cilj |
+|---|---|---|
+| `swap_path` | `uc` 71,3 % · `cm` 24,6 % · `ucm` 2,7 % · `wd` 1,4 % · `tx` 0,1 % | 100 % `grid` |
+| `blocks.pg` / menjave | 4 855 / 7 474 = **39 % odločitev parkiranih** | **0 %** |
+| `swap_burst` z n ≥ 4 | 0 (max n = 3, najkrajše okno 659 ms) | 0 |
+| `swap_interval_cv` | ni bilo merljivo pred 2026-09-13 | < 3 % |
+
+39 % parkiranih odločitev je merilo tega, koliko se današnja časovnica odloča s
+**parkiranjem in izpuščanjem** namesto z uro. V modelu epoh se ne parkira nič.
+
 ---
 
 ## 14. Testi
 
 Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.dart`):
+
+> **Pravilo, ki velja za vse teste:** merilo sprejemljivosti trdi o tem, **kar gledalec
+> vidi** — o menjavah, intervalih, barvah. Notranje signale (napade, flux, stanja
+> detektorja) merimo v ločenih diagnostičnih testih, ki niso merilo sprejemljivosti.
+> Test, ki trdi o notranjem signalu, se pokvari ob vsaki spremembi implementacije, ki
+> gledalcu ni vidna.
 
 **Mreža**
 1. 120 BPM, 60 s: CV < 1 %, vsi intervali 1000 ± 5 ms.
@@ -568,7 +743,10 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 **Stanja**
 11. `clarity` = 0 za 60 s: mreža tiktaka, CV < 3 %, stanje `COAST` → `COAST_STALE`, **nikoli `HOLD`**.
 12. Rubato (IOI 700, 1400, 500, 2100): `ATTACK`, menjava ob vsakem napadu, nič med 2100 ms.
-13. Zadržan ton 30 s (flux plato): **0 menjav**.
+13. Zadržan ton 30 s: **0 MENJAV**. Ne "0 napadov" — napadi so notranji signal, menjava
+    je vidna pogodba. Ton sme proizvesti hrupen tok napadov (izmerjeno 5,9/s), dokler
+    varovalka gostote iz §4.3 poskrbi, da iz njega ne pride nobena menjava. Gostoto
+    napadov meri **ločen diagnostični test, ki ni merilo sprejemljivosti.**
 14. Kašelj v tišini: ena menjava, stanje ostane `HOLD`.
 15. Plapolanje na meji `clarity` = 0,35: min. zadrževanje prepreči > 1 prehod v 4 s.
 
@@ -598,6 +776,41 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
     živ bend) → zapis epoh in menjav → primerjava z referenco.
 30. 100 ponovitev istega WAV → identičen hash (determinizem).
 
+### 14.1 Kako nastanejo golden testi — golden ni zvok, golden je trasa značilk
+
+```
+enkratno, orodje:  WAV → resnični Kotlin pipeline → AudioFeatures v JSON
+v testih, vedno:   JSON trasa → GridEngine → primerjava epoh in menjav
+```
+
+**Ekstraktorja v Dartu ne pišemo.** ~250 vrstic zrcala `AudioReactivePlugin.kt` bi bila
+druga implementacija DSP-ja. Od prve bo odstopala, in test bi potem preverjal zrcalo,
+ne resnične poti — kar je slabše od nobenega testa, ker izgleda kot pokritost.
+
+Zajem: če nativni vtičnik zna sprejeti datoteko neposredno, uporabi to — pot je čista.
+Če ne, predvajaj skozi zvočnik v mikrofon in **zapiši v orodje, katera pot je bila
+uporabljena**, ker druga nosi sobo in mikrofon.
+
+**Testi 1–28 tega ne rabijo.** So čisti `GridEngine` z vbrizganim časom in brez zvoka.
+Samo 29 in 30 rabita trase.
+
+### 14.2 Meje sintetičnega korpusa
+
+Generator (`tool/generate_golden_audio.dart`) pokriva **časovnico točno** — mreža, tempo,
+stride, faza, prehodi stanj, detekcija preloma. Kar ne pokriva:
+
+| Ne pokriva | Posledica |
+|---|---|
+| Sobe in snemalne verige | brez `--room` ni odbojev; brez `--snr` je SNR **neskončen**, torej SnrGate, AutoGain in ocenjevalnik šumnega praga niso preizkušeni |
+| Aplavza | sinteza ga **ne more** dati: aplavz je gost stohastičen niz ostrih tranzientov z visoko varianco flux ovojnice, stacionarni šum je raven. Estimator, umerjen proti drugemu, bo prvega sprejel |
+| Cene SuperFluxa | cena nastane na **vzdržani harmonski vsebini**, ki jo maksimumski filter čez bine poje. Sintetični klik je nima, zato korpus pokaže premik `norm p95` za 6–8 % namesto izmerjenih 48 % na terenu |
+
+Prvi dve vrstici sta razlog, da je §16.9 (uteži clarity) **blokiran** do pravega posnetka
+aplavza in govora. Tretja je razlog, da SuperFlux ostane izklopljen (§16.11).
+
+`--room` in `--snr` odpravita prvo omejitev za vse razen aplavza. Isti vir se zavrti pri
+SNR 30, 15 in 6 dB.
+
 ---
 
 ## 15. Implementacijske pasti
@@ -618,9 +831,39 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
 8. **Manjkajoč stolpec v bazi tiho izklopi funkcijo.** Lekcija `basic_*`. Glej §12.
 9. **Watchdog, ki "pomaga".** Vsak mehanizem, ki prisili menjavo, ker se dolgo nič ni
    zgodilo, uniči `ATTACK` način. V mreži drought ni mogoč, zato watchdog ni potreben.
+
+   **Razrešitev spora z never-freeze mandatom (`CLAUDE.md` pravilo 7).** Mandat se ne
+   ukine — **premakne se**. Danes meri napačno količino: *čas od zadnje menjave*. Zato ne
+   loči dveh stanj, ki nimata nič skupnega:
+
+   | Stanje | Kaj je | Kaj mora narediti |
+   |---|---|---|
+   | Avdio okvirji ne prihajajo | pipeline je crknil | **pravi never-freeze**, poseči je treba |
+   | Okvirji prihajajo, napadov ni | glasba stoji | **slika stoji — to je pravilno** |
+
+   Mandat seli v `pipeline_watchdog.dart`, kjer modul že obstaja. Merjena količina postane
+   **čas od zadnjega avdio okvirja**, ne čas od zadnje menjave. `CLAUDE.md` pravilo 7 se
+   preformulira v *"pipeline nikoli ne sme zamrzniti"*.
+
+   **Vrstni red je zavezujoč: watchdoga ne brišeš pred `GridEngine`.** Danes pod
+   `cm_min_conf = 0.5` `ColorMetronome` ni aktiven in sliko v tihih odsekih nosi prav
+   watchdog — brisanje brez nadomestila pusti tihe odseke brez slike. `COAST` in brisanje
+   watchdoga gresta v **isto spremembo, za istim flagom**.
 10. **Dohitevanje po blokadi.** Nikoli. Glej §11.2.
 11. **Baterijsko dušenje, ki spremeni časovnico.** Samo svetlost in fps. Glej §7.2.
 12. **Test, ki uporablja pravi čas.** Vsi testi z vbrizganim `nowUs`, sicer so nestabilni.
+13. **`deltaTimeMs`, ki ni resnična delta.** Izrisovalnik je do 2026-09-13 dobival delto
+    **tikerja**, ne razmika med izrisi. Ker se ta žigosa nad throttle `return`, je bila
+    enaka ne glede na to, ali je bil okvir narisan — animacijsko stanje je napredovalo na
+    izris namesto na vsync in pri 4 fps teklo ~15× prepočasi. Meri razmik med **narisanima**
+    okvirjema.
+14. **Animacijsko stanje v `paint()`.** `paint` samo **bere**. Stanje, ki se v njem
+    spreminja, ima hitrost vezano na hitrost izrisovanja — kar je ista napaka kot 13,
+    samo z drugega konca.
+15. **Vrstni red v tikerju.** Vzorčenje stanja mora biti **za** korakom, ki spremembo
+    proizvede. Danes se `swapChanged` vzorči na `visualizer_screen.dart:711`, mrežni tik
+    pa teče na `:726` / `:762` — sprememba iz mreže se zato opazi šele naslednji okvir,
+    kar je 33 ms sistematične zamude in samo po sebi preseže cilj p95 < 30 ms.
 
 ---
 
@@ -632,8 +875,11 @@ povedal drugače.
 1. **`kMinIntervalMs = 600` proti današnjemu `cm_target_ms = 1100`.** 600 daje tesnejši
    razpon (667–1200 ms) in večjo varnostno rezervo; 1100 je bil potrjen na terenu, a
    na drugačni arhitekturi. **To A/B testiraj, ne predpiši.** Predlagam 600, 800 in 1000.
-2. **Prag `clarity < 0.35` za vstop v `COAST`.** Izmišljen. Kalibriraj iz terenskih
-   posnetkov: poišči vrednost, pri kateri je fazna napaka še uporabna.
+2. **Prag `clarity < 0.35` za vstop v `COAST`.** Zdaj ima podlago, a ne še prevedbe.
+   Izmerjeno: pravilo napadov drži priklic **nad 90 % do T/N 24 dB** (RMS SNR 6 dB), pod
+   tem pade hitreje kot linearno — 88 % pri T/N 21 dB, 83 % pri 18 dB, s sobo 2–3 % manj.
+   `COAST` naj torej vstopi tam, ne nižje. **Odprto ostaja, kako to razmerje prevesti v
+   vrednost `clarity`** — to je naslednja stvar, ki jo je treba izmeriti.
 3. **4 skladni IOI za vstop v `GRID_LOCK`.** Lahko je prepočasno za kratke skladbe in
    prehitro za rubato. Preveri na golden posnetkih.
 4. **Veto iz pospeškomera pri napadih.** Teoretično pravilno, a ne vem, ali je šum
@@ -647,3 +893,19 @@ povedal drugače.
    ne tehnična — varnostno pa je najhujša od vseh.
 8. **`TexturalNovelty` kot detektor preloma.** Modul je bil umerjen za drug namen.
    Morda bo potreboval drugačen prag ali pa ne bo uporaben.
+9. **Uteži `clarity` iz §4.0 (0,45 / 0,25 / 0,30).** **BLOKIRANO** do pravega posnetka
+   aplavza in govora MC-ja. Sintetični šum jih ne more umeriti (§14.2), in narobe
+   umerjene uteži so slabše od predlaganih: predlagane vsaj vemo, da so ugib. Merilo, ko
+   posnetki pridejo: aplavz in govor pod 0,35, tiha akustična skladba nad njim.
+10. **Ali `MusicalSectionDetector` (§5.4) sploh vklopiti v prvi izdaji.** Modul obstaja in
+    je zastonj, a edina dovoljena raba je podvojitev stride v breakdownu — kar je malo
+    koristi za še eno stvar, ki lahko odpove. Predlagam dark launch in odločitev po
+    terenu.
+11. **SuperFlux — zavrnjen, ne odprt.** Predlagan je bil kot najcenejša rešitev
+    zadržanega tona in je zasnovan natanko za ta pojav (Böck & Widmer, DAFx 2013).
+    Izmerjeno: v realističnem primeru prepolovi problem (106 → 60 napadov v 30 s), torej
+    **ne reši** — 2/s še vedno ni redek tok. Hkrati je to arma, ki je v tem projektu
+    padla **trikrat** (`docs/ab_flags.md` → *Retired*): razpolovi porazdelitev
+    normaliziranega OSF in razmaže `goff_sd` 100,7 → 161,6 ms. Sintetični korpus te cene
+    **ne more izmeriti** (§14.2), zato je ni dovoljeno vklopiti na njegovi podlagi.
+    Ostaja izklopljen.
