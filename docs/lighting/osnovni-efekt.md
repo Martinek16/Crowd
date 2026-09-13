@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.4** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.5** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -12,6 +12,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.2 | faza 1: definicija clarity (§4.0), `MusicalSectionDetector` (§5.4), never-freeze razrešen (§15.9) |
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
+| 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
 
 **Vsaka nadaljnja sprememba dvigne številko v tej tabeli in v glavi.**
 Če se ne ujemata, dokument ni veljaven.
@@ -98,6 +99,98 @@ newEpoch(tStartUs, intervalUs):
 To zagotavlja tri stvari hkrati: trenutna barva se ne spremeni pred časom, naslednja
 menjava pade tja, kamor mora, in med njima je varen razmik. **Vsaka sprememba mreže gre
 skozi to funkcijo. Nikjer drugje se `anchorUs` ali `intervalUs` ne spreminjata.**
+
+### 3.1.1 `GridInput` — kaj sme čez mejo
+
+`GridEngine` ne sprejema `AnalyzedAudio`. Ta tip vleče odvisnosti iz
+`lib/features/` v modul, ki mora biti čisti Dart, in test bi moral zgraditi cel objekt,
+da izrazi primer, ki uporablja tri polja.
+
+Načelo, iz katerega sledi vse ostalo v tem razdelku:
+
+> **`GridEngine` sprejema odločitve o signalu in proizvaja odločitve o času.
+> Znotraj njega ni obdelave signala.**
+
+Razmejitev, ki iz tega sledi:
+
+| Kaj | Kje | Zakaj |
+|---|---|---|
+| Detekcija napada (§4.3, vsi štirje členi) | **zunaj**, v analizatorju | je obdelava signala. Mreža dobi `bool` |
+| Varovalka gostote (3/s) | **znotraj** | je politika, ne DSP — odloča, v katero stanje gremo |
+| Stride, slew tempa, fazni popravek, epohe | **znotraj** | je čas |
+| Detekcija sekcije, textural novelty | **zunaj** | signal; mreža dobi rezultat |
+
+```dart
+enum Meter { unknown, fourFour, threeFour, sixEight }
+
+class GridInput {
+  const GridInput({
+    required this.nowUs,
+    this.bpm = 0,                 // 0 = tempo neznan
+    this.bpmConfidence = 0,
+    this.snrNorm = 0,
+    this.energy = 0,              // AGC-normalizirana; za prelom in tišino
+    this.isSilent = false,
+    this.beatDetected = false,    // bit je padel v tem okvirju
+    this.attackDetected = false,  // napad po §4.3, vsi štirje členi uveljavljeni
+    this.beatInBar,               // null, če takt ni znan
+    this.meter = Meter.unknown,
+    this.section = MusicalSection.steady,
+    this.texturalNovelty = false, // znak preloma, §6.3
+    this.captureLatencyUs = 0,
+  });
+
+  final int nowUs;
+  final double bpm;
+  final double bpmConfidence;
+  final double snrNorm;
+  final double energy;
+  final bool isSilent;
+  final bool beatDetected;
+  final bool attackDetected;
+  final int? beatInBar;
+  final Meter meter;
+  final MusicalSection section;
+  final bool texturalNovelty;
+  final int captureLatencyUs;
+}
+```
+
+**Privzetki so obvezni, ne kozmetika.** Test mora znati napisati
+
+```dart
+GridInput(nowUs: t, bpm: 120, bpmConfidence: 0.8, beatDetected: true)
+```
+
+in nič drugega. Če kak test potrebuje več kot štiri polja, da izrazi svoj primer, je to
+znak, da je vmesnik prezapleten — to je treba povedati, ne obiti.
+
+Polja se ne dodajajo tiho: vsako je nova odvisnost na analizator.
+
+### 3.1.2 `clarity` je IZHOD mreže, ne vhod
+
+§4.0 definira
+
+```
+clarity = w1*bpmConfidence + w2*snr_norm + w3*phaseAgreement
+phaseAgreement = 1 − 2 × |e|
+```
+
+`e` je krožna fazna napaka **proti lastni mreži**. Zunanji modul je ne more izračunati,
+ker `e` obstaja samo znotraj `GridEngine`. Če bi `clarity` prišla po `GridInput`, bi
+nastala krožna odvisnost — in odkrila bi se šele med implementacijo, ko bi bil vmesnik
+že povsod.
+
+Zato:
+
+| Količina | Smer |
+|---|---|
+| `bpmConfidence`, `snrNorm` | **v** mrežo, po `GridInput` |
+| `clarity` | **iz** mreže, kot `grid.clarity` |
+
+`grid.clarity` je hkrati vir za telemetrijo in za odločitve o stanjih (§4.1). Pragovi
+`clarity < 0.35` in `clarity > 0.50` se torej ocenjujejo na vrednosti, ki jo mreža
+izračuna sama.
 
 ### 3.2 Zakaj je to pomembno za omrežje
 
