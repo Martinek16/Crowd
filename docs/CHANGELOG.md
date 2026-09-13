@@ -33,6 +33,59 @@ Entry format:
 > Deliberately **not** committed: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal),
 > `prod.bat`.
 
+### 2026-09-13 — photosensitivity: WCAG floor raised to 334 ms, `FlashLimiter` dark-launched
+
+**What:** Four changes, all from the lighting audit (`docs/lighting/ANALIZA.md` §4, §8.1–§8.3):
+
+1. **The 250 ms anti-strobe floor became 334 ms** in five places —
+   `visualizer_effects.dart` `_absoluteMinSwapGapMs` (now
+   `VisualStateMachine.kPhotosensitivityFloorMs`, `static const`, no longer claiming to be
+   remote-tunable), `swap_color_gate.dart`, `unified_beat_chain.dart` (default + doc) and
+   `textural_novelty.dart`. The comment asserting that a colour swap carries "no luminance
+   change" is replaced by the measured ΔL table.
+2. **A code floor under `se_beat_refractory`** — new pure `absoluteFloorBlocks()`, called from
+   `_commitUnifiedSwap`, `_commitTexturalSwap` and `_commitWatchdogSwap`. Rejections log
+   `blocks.abs`. The first swap of a session (`_lastColorSwapMs <= 0`) stays exempt so
+   power-on still lights the show.
+3. **`FlashLimiter`** (`lib/features/visualizer/flash_limiter.dart`, new) — sliding 1 s window
+   over WCAG general flashes, wired as the last step of the render chain in
+   `visualizer_painter.dart`. Dark launch, `fl_enabled = 0`. Rejections log `blocks.fl`.
+   The custom colour picker now also refuses `R/(R+G+B) >= 0.8` at pick time
+   (`settings_screen.dart` `_setActiveColor`).
+4. **`paint()` gets the real inter-paint delta.** The painter was handed `_frameTimeMs`, the
+   ticker delta (~16.67 ms), which is stamped above the idle-throttle `return` — so animation
+   state advanced 16.67 ms per *paint*, not per vsync, and ran ~15× slow at the basic-style
+   4 fps idle floor. Now measured from `_lastRepaintUs`, clamped to 1000 ms.
+
+**Why:** There was no global flash limiter — seven independent per-branch thresholds, none
+counting across a window, two inert on the live config. Field telemetry measured the
+consequence: **4 colour swaps in 879 ms** on the Rush palette (ΔL 0.395, full screen) on
+1.4.9, 8 separate occurrences, and 3 in 659 ms on 1.5.1. WCAG 2.3.1 allows 3 per second.
+The 250 ms floor was priced on a claim that is false for four of six shipping palettes:
+Mono ΔL 1.000, Volt 0.630, Glam 0.413, Rush 0.395 (Surf 0.093, Barça 0.008).
+
+**Flag / key:** `fl_enabled` (0 = dark), `fl_max_per_s` (clamp [1,3]), `fl_delta_l`
+(clamp [0.02,0.50]) — `supabase/dsp_config_2026_09_13_flash_limiter_migration.sql`.
+Changes 1, 2 and 4 are not behind a flag: 1 and 2 are the code-level safety floor the
+`se_beat_refractory = 0` incident showed cannot live in the database, and 4 is a time-base
+correctness fix that is invisible in production (`se_pulse_gain = 0` on every shipped
+version, so the only consumer never runs).
+
+**A/B expectation:** `swap_burst` with n ≥ 4 → 0. Total swaps/beat moves < 2 % (bursts are
+rare: 23 across 3 sessions on 1.5.1). `blocks.abs` should be ≈ 0 in normal operation — if it
+is not, there is a swap path we have not found. `blocks.fl` should be 0 once the grid engine
+lands; a correct grid never asks for a swap inside 334 ms.
+
+**Known consequence:** at 180 BPM the beat is 333 ms, so colour-per-beat is now refused at
+that tempo. The stride logic already runs stride ≥ 2 above ~115 BPM
+(`_strideBandMinMs = 560`), so the visible cadence does not change — what changes is that no
+path can talk its way past 3 Hz.
+
+**Revert:** `update public.dsp_version_config set fl_enabled = 0 where app_version = '<v>';`
+for the limiter. Items 1, 2 and 4 revert only by commit.
+
+**Outcome:** still measuring — ships dark, awaiting the next field build.
+
 ### 2026-09-13 — a retired arm was live again: `native_superflux_enabled` back to 0
 
 **What:** `native_superflux_enabled` set to **0** on the 1.4.9, 1.5.0, 1.5.1 and 1.5.2 rows.

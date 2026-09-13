@@ -29,7 +29,10 @@ void main() {
       );
     });
 
-    test('absolute 250ms floor applies even with frac 0', () {
+    test('absolute 334ms floor applies even with frac 0', () {
+      // Raised 250 -> 334 on 2026-09-13: 4 Hz was priced on the claim that a
+      // colour swap carries no luminance change, and four of six shipping
+      // palettes step across ΔL 0.395-1.000. 334 ms = the WCAG 2.3.1 3 Hz cap.
       expect(
         colorSwapAllowed(
           nowMs: 10200,
@@ -41,7 +44,16 @@ void main() {
       );
       expect(
         colorSwapAllowed(
-          nowMs: 10260,
+          nowMs: 10333,
+          lastColorSwapMs: 10000,
+          bpm: 96,
+          minGapFrac: 0,
+        ),
+        isFalse,
+      );
+      expect(
+        colorSwapAllowed(
+          nowMs: 10334,
           lastColorSwapMs: 10000,
           bpm: 96,
           minGapFrac: 0,
@@ -62,7 +74,7 @@ void main() {
       );
       expect(
         colorSwapAllowed(
-          nowMs: 10251,
+          nowMs: 10334,
           lastColorSwapMs: 10000,
           bpm: 0,
           minGapFrac: 0.7,
@@ -114,12 +126,25 @@ void main() {
       );
     });
 
-    test('at 180 BPM every on-beat fire passes (floor dominates)', () {
-      // beat 333ms, frac 0.7 -> 233ms < absolute 250ms floor; gap of one
-      // full beat (333ms) must pass.
+    test('at 180 BPM a colour per beat is now refused, a colour per bar passes',
+        () {
+      // beat 333ms sits just under the 334ms WCAG floor, so colour-per-beat is
+      // no longer legal at this tempo — deliberately. The stride logic already
+      // runs stride >= 2 above ~115 BPM (_strideBandMinMs 560), so the visible
+      // cadence does not change; what changes is that no path can talk its way
+      // past 3 Hz. Two beats (667ms) pass.
       expect(
         colorSwapAllowed(
           nowMs: 10333,
+          lastColorSwapMs: 10000,
+          bpm: 180,
+          minGapFrac: 0.7,
+        ),
+        isFalse,
+      );
+      expect(
+        colorSwapAllowed(
+          nowMs: 10667,
           lastColorSwapMs: 10000,
           bpm: 180,
           minGapFrac: 0.7,

@@ -115,6 +115,7 @@ The most common source of misreading the table. All of the below are `null` on 1
 | `ts2_enabled` | `time_sync.dart:45` | Two-way (NTP) clock sync in a group. Has not been measured since group mode was reworked |
 | `clar_icon_enabled` | `visualizer_screen.dart` | Audio quality coaching icon. Read outside the registry, thresholds `clar_icon_good`=0.6 / `clar_icon_bad`=0.3 |
 | `se_locked_free_run_enabled` | `visualizer_effects.dart` | Predictive free run in the locked state |
+| `fl_enabled` | `flash_limiter.dart:47` | **Photosensitivity limiter, last step of the render chain.** Counts WCAG general flashes in a sliding 1 s window and holds the previous colour past 3. Companions: `fl_max_per_s` (clamp [1,3], default 3), `fl_delta_l` (clamp [0.02,0.50], default 0.10). Ships 2026-09-13 dark; turn on per version after the build lands. A/B: `swap_burst` with n ≥ 4 → 0, total swaps/beat moves < 2 %. Rejections land in `beat_sample.blocks.fl` |
 
 ## Retired (tested, failed, we do not repeat it)
 

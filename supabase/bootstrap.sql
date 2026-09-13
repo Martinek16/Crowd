@@ -599,6 +599,10 @@ create table if not exists public.dsp_version_config (
   swq_enabled double precision,
   swq_tol_ms double precision,
   swq_min_conf double precision,
+  -- FlashLimiter (photosensitivity guard, last step of the render chain).
+  fl_enabled double precision,
+  fl_max_per_s double precision,
+  fl_delta_l double precision,
   tfg_enabled double precision,
   tfg_drop_ratio double precision,
   tfg_min_hold_ms double precision,

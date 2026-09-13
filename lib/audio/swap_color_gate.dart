@@ -12,7 +12,10 @@ bool colorSwapAllowed({
   required double lastColorSwapMs,
   required double bpm,
   required double minGapFrac,
-  double absoluteMinGapMs = 250,
+  // 334 ms = 3 Hz, the WCAG 2.3.1 general-flash floor. Was 250 (4 Hz) until
+  // 2026-09-13 on the claim that a colour swap carries no luminance change —
+  // measured ΔL is 0.395–1.000 on four of six shipping palettes, so it does.
+  double absoluteMinGapMs = 334,
 }) {
   if (lastColorSwapMs <= 0) return true;
   final elapsed = nowMs - lastColorSwapMs;

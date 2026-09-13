@@ -36,6 +36,8 @@ import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'visualizer_effects.dart';
+import '../../core/logger.dart';
+import 'flash_limiter.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
 import 'audio_status_banner.dart';
@@ -275,6 +277,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Swap-timing / beat-coverage quality monitor (dark launch `swq_enabled`).
   // Fed at each SwapEffect commit; its aggregate blob is emitted at session end.
   final SwapQualityMonitor _swapQuality = SwapQualityMonitor();
+
+  /// Photosensitivity guard, last step of the render chain (dark launch
+  /// `fl_enabled`). Owned here rather than by the painter because the painter is
+  /// rebuilt every frame and the limiter's 1 s window has to survive that.
+  /// Rejections land in `beat_sample.blocks.fl` — the `fl_blocked` metric.
+  final FlashLimiter _flashLimiter = FlashLimiter();
 
   // Effect-independent grid-offset probe (dark launch `ugoff_enabled`). Emits
   // the same offset measurement as SwapEffect's goff but for ALL effects, so
@@ -527,6 +535,23 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Idle repaint floor: even when idle we still flip the notifier this often so
   // chrome/freshness stays responsive and any missed wake is bounded.
   static const int _idleRepaintIntervalUs = 250000; // ~4fps
+  // Wall time between the last two PAINTED frames — what every effect's
+  // `paint(..., deltaTimeMs)` must advance its animation state by.
+  //
+  // Until 2026-09-13 the painter was handed `_frameTimeMs`, which is the TICKER
+  // delta (~16.67 ms) and is stamped above the idle-throttle `return`, so it is
+  // ~16.67 whether a frame was painted or skipped. Animation state therefore
+  // advanced 16.67 ms per PAINT, not per vsync: at the basic-style 4 fps idle
+  // floor every `paint`-driven animation ran ~15x slow. Measured on SwapEffect's
+  // VSM: an 866 ms pulse took 10.6 s of wall clock at the field paint rate
+  // (test/features/visualizer/idle_repaint_throttle_diagnostic_test.dart).
+  // Nothing was visible in the field because `se_pulse_gain = 0` on every
+  // shipped version — this is a correctness fix, not a visual change.
+  //
+  // Clamped: the idle floor's real 250 ms must pass through untouched, but an
+  // app-backgrounded stall must not teleport an animation.
+  static const double _maxPaintDeltaMs = 1000.0;
+  double _paintDeltaMs = 16.67;
   // Last SwapEffect colour state we painted — lets the idle path detect a swap
   // (basic mode is a constant fill between swaps) and repaint immediately.
   bool _lastPaintedShowingA = true;
@@ -672,6 +697,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       }
     }));
 
+    // Photosensitivity rejections go into the same per-10s `blocks` map as the
+    // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
+    _flashLimiter.onBlocked = () => _sessionEventLogger.logSwapBlocked('fl');
+
     // Ticker drives rendering at screen refresh rate (60fps+).
     // Audio data updates effect state; ticker ensures smooth animation.
     _renderTicker = createTicker((elapsed) {
@@ -775,6 +804,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       if (_brandActive) idle = false;
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
       if (eff is SwapEffect) _lastPaintedShowingA = eff.isShowingA;
+      _paintDeltaMs = _lastRepaintUs > 0
+          ? ((nowUs - _lastRepaintUs) / 1000.0).clamp(0.0, _maxPaintDeltaMs)
+          : _frameTimeMs;
       _lastRepaintUs = nowUs;
       // Flip parity in lockstep with the repaint so the brand overlay alternates
       // exactly once per painted frame (parity desync = visible flicker).
@@ -1066,6 +1098,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     applyBeatTriggerRemoteConfig(cfg);
     // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
     _swapQuality.applyRemoteConfig(cfg);
+    // Photosensitivity limiter (dark launch `fl_enabled`). Parses its own
+    // `fl_*` prefix, so DspParams' key count never moves for it — log the flag
+    // explicitly or `remote_cfg n` will look like it never arrived.
+    _flashLimiter.applyRemoteConfig(cfg);
+    AppLogger.i('Visualizer',
+        'flash_limiter enabled=${_flashLimiter.enabled} '
+        'max/s=${_flashLimiter.maxFlashesPerSecond} '
+        'dL=${_flashLimiter.deltaLThreshold}');
     // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
     _gridOffsetProbe.applyRemoteConfig(cfg);
     // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
@@ -3598,7 +3638,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                           colors: _safeEffectColors,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
-                          deltaTimeMs: _frameTimeMs > 0 ? _frameTimeMs : 16.67,
+                          deltaTimeMs: _paintDeltaMs > 0 ? _paintDeltaMs : 16.67,
+                          limiter: _flashLimiter,
                         ),
                       );
                     },

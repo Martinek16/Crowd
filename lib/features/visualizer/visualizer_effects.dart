@@ -227,6 +227,25 @@ bool swapOnDownbeat({
   return beat == 0;
 }
 
+/// Pure decision for the code-level WCAG 2.3.1 floor: true when committing a
+/// colour swap at [nowMs] would land closer than [minGapMs] to the previous one.
+///
+/// Checked at every `_commit*` site and deliberately NOT remote-configurable.
+/// `se_beat_refractory = 0` on the live config turned [beatRefractoryBlocks]
+/// into a constant `false`, which left `_commitUnifiedSwap` — 71–97 % of all
+/// colour depending on the version — with no rate guard at all. A safety limit
+/// one SQL row can delete is not a safety limit.
+///
+/// Exception: the first swap of a session ([lastColorSwapMs] <= 0). There is no
+/// previous colour to flash against, and the watchdog needs this to light the
+/// show on the very first analyzed frame.
+bool absoluteFloorBlocks({
+  required int nowMs,
+  required int lastColorSwapMs,
+  int minGapMs = VisualStateMachine.kPhotosensitivityFloorMs,
+}) =>
+    lastColorSwapMs > 0 && nowMs - lastColorSwapMs < minGapMs;
+
 /// Pure decision for the shared one-visual-event-per-beat floor: true when
 /// [nowMs] still sits inside the beat that the previous visual event (colour
 /// swap OR brightness pulse) already claimed. [frac] is `se_beat_refractory`
@@ -1051,10 +1070,11 @@ class SwapEffect extends VisualizerEffect {
   // When the beat is unambiguously loud (native OSF + bpm confidence +
   // sub-bass all high), SwapEffect bypasses `_dynamicMinGap` and the VSM
   // hold so the user always sees a swap on every strong kick.
-  // Floor is 334 ms (= 3 Hz) — at WCAG 2.3.1 limit. Even though color
-  // changes are not strictly covered by the flash rule, 4 Hz (250 ms)
-  // testing showed users perceive it as "changes too often". 3 Hz is
-  // the perceptual sweet spot: snappy on hard kicks, not stroboscopic.
+  // Floor is 334 ms (= 3 Hz) — the WCAG 2.3.1 limit. Colour changes ARE
+  // covered by the flash rule on this product: four of six shipping palettes
+  // swap across ΔL 0.395–1.000, well past the 0.10 general-flash threshold
+  // (table in `_absoluteMinSwapGapMs` below). 3 Hz is therefore the safety
+  // ceiling, not just the perceptual sweet spot.
   double _strongOsfThresh = 0.78;
   // Lowered 0.55 → 0.40 after real-device telemetry (TC53E, 2026-05) showed
   // avg_conf in the 0.25–0.32 band for the entire session — the force-swap
@@ -1066,16 +1086,28 @@ class SwapEffect extends VisualizerEffect {
   // at 4 Hz on dense drum'n'bass / DJ pitch-up read as "changes too much".
   double _strongMinGapMs = 334.0;
 
-  // ── v1.1.0 absolute swap-rate floor ───────────────────────────────────────
-  // Hard floor enforced on EVERY swap path — main, force, pre-schedule,
-  // freeze-escape, side. No matter what the music does, no two colour
-  // changes can happen closer than this gap.  Direct response to user
-  // feedback: "naj cetrt sekunde vedno mora ostati ta barva, potem pa
-  // sele lahko zamenja".  250 ms = 4 Hz; below WCAG 2.3.1's 3 Hz flash
-  // floor for luminance, but for *colour* swaps (no luminance change)
-  // 4 Hz is the perceptual sweet spot.  Tunable via remote config so we
-  // can experiment with 200/300/400 without rebuilding.
-  final int _absoluteMinSwapGapMs = 250;
+  // ── Absolute swap-rate floor (WCAG 2.3.1) ─────────────────────────────────
+  // Hard floor on every swap path. Enforced at the three _commit* sites, so a
+  // remote flag cannot remove it (the `se_beat_refractory = 0` lesson: that one
+  // config value silently disabled the only guard _commitUnifiedSwap had).
+  //
+  // Raised 250 → 334 ms (4 Hz → 3 Hz) on 2026-09-13. The old comment claimed a
+  // colour swap carries "no luminance change" and that 4 Hz was therefore safe.
+  // Measured over the shipping palettes (WCAG sRGB relative luminance), that is
+  // false for four of six — every swap on these is a general flash:
+  //
+  //   Mono  #000000/#FFFFFF  ΔL 1.000    Volt  #CCFF00/#9B59FF  ΔL 0.630
+  //   Glam  #FF00C0/#FFD000  ΔL 0.413    Rush  #FF1060/#00EAB0  ΔL 0.395
+  //   Surf  #FF7A00/#00BFFF  ΔL 0.093    Barça #004D98/#A50044  ΔL 0.008
+  //
+  // WCAG counts a general flash at ΔL >= 0.10 over >25 % of the field of view;
+  // a phone at arm's length in a dark room is far past 25 %. Field telemetry
+  // confirmed the consequence: 4 swaps in 879 ms on Rush (1.4.9, 8 occurrences).
+  // So the luminance floor applies and 334 ms is the correct value, not 250.
+  //
+  // Not remote-tunable by design — see FlashLimiter for the tunable layer.
+  static const int _absoluteMinSwapGapMs =
+      VisualStateMachine.kPhotosensitivityFloorMs;
 
   // ── P1 pre-scheduling ─────────────────────────────────────────────────────
   // When BeatClock is confident, we know when the next beat will land. The
@@ -1463,6 +1495,10 @@ class SwapEffect extends VisualizerEffect {
       _logBlock('rf');
       return;
     }
+    if (_absoluteFloorBlocks(nowMs)) {
+      _logBlock('abs');
+      return;
+    }
     _lastVisualEventMs = nowMs;
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
@@ -1516,6 +1552,13 @@ class SwapEffect extends VisualizerEffect {
     onBeatPulse?.call();
   }
 
+  /// Code-level WCAG floor for this instance — see [absoluteFloorBlocks].
+  bool _absoluteFloorBlocks(int nowMs) => absoluteFloorBlocks(
+        nowMs: nowMs,
+        lastColorSwapMs: _lastColorSwapMs,
+        minGapMs: _absoluteMinSwapGapMs,
+      );
+
   /// True while this frame still sits inside the beat the previous visual event
   /// claimed. Locked grid only — see [_beatRefractoryFrac].
   bool _visualRefractoryBlocks(int nowMs, AnalyzedAudio a) => beatRefractoryBlocks(
@@ -1534,6 +1577,10 @@ class SwapEffect extends VisualizerEffect {
   /// whether textural is finding segment edges or just timing out.
   void _commitTexturalSwap(int nowMs, AnalyzedAudio a,
       {bool maxHoldForced = false}) {
+    if (_absoluteFloorBlocks(nowMs)) {
+      _logBlock('abs');
+      return;
+    }
     _lastVisualEventMs = nowMs;
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
@@ -1553,6 +1600,12 @@ class SwapEffect extends VisualizerEffect {
   /// keep-alive, not a beat. Path tag 'wd' so session logs show exactly how
   /// often the safety net (rather than a musical decision) carried the visual.
   void _commitWatchdogSwap(int nowMs, AnalyzedAudio a) {
+    // The first-frame case (`_lastColorSwapMs <= 0`) is exempt inside
+    // [_absoluteFloorBlocks], so power-on still lights the show immediately.
+    if (_absoluteFloorBlocks(nowMs)) {
+      _logBlock('abs');
+      return;
+    }
     _lastVisualEventMs = nowMs;
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;

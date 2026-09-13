@@ -17,6 +17,7 @@ import '../../common/app_state.dart' show AppStateData;
 import '../../common/responsive.dart';
 import '../../common/color_palettes.dart';
 import '../../common/color_safety.dart';
+import '../visualizer/flash_limiter.dart';
 import '../visualizer/visualizer_screen.dart';
 import '../group_mode/group_state.dart';
 import '../group_mode/group_session.dart';
@@ -1377,7 +1378,12 @@ class _CustomColorPickerSheetState extends State<_CustomColorPickerSheet> {
     // hue bar too (the swatches already disable such picks via `taken`), so a
     // drag along the bar stops at the boundary instead of muddying the gradient.
     final other = _editingIndex == 0 ? _color2 : _color1;
-    if (_tooSimilar(other, color)) {
+    // WCAG 2.3.1 forbids flashing saturated red (R/(R+G+B) >= 0.8) outright —
+    // no rate limit makes it safe, so it has to be rejected at pick time. The
+    // shipped palettes all sit under the threshold (Rush #FF1060 is the highest
+    // at 0.695); only Custom could reach #FF0000 = 1.000. Same silent-haptic
+    // wall as the too-similar guard, so the hue-bar drag just stops there.
+    if (_tooSimilar(other, color) || FlashLimiter.isSaturatedRed(color)) {
       if (!_wasBlocked) {
         _wasBlocked = true;
         HapticFeedback.lightImpact();

@@ -225,7 +225,9 @@ class UnifiedBeatChain {
   ///
   /// [msToNextBeat] is the authoritative phase from BeatClock (<= 0 means
   /// "now"/unknown). [locked] reflects a confident clock state. [absoluteMinGapMs]
-  /// is the hard anti-strobe / double-fire floor (WCAG 2.3.1 < 3 Hz → >= 250 ms).
+  /// is the hard anti-strobe / double-fire floor (WCAG 2.3.1 max 3 Hz → >= 334 ms;
+  /// raised from 250 on 2026-09-13 — a colour swap IS a luminance flash on four
+  /// of six shipping palettes, ΔL 0.395–1.000).
   /// [fireLeadMs] shifts the "due" test forward so a FIRE lands that many ms
   /// BEFORE the predicted beat — compensating the render pipeline latency and
   /// biasing toward audio-lead, which human AV-synchrony perception tolerates
@@ -239,7 +241,7 @@ class UnifiedBeatChain {
     required double clarity,
     required double gridTrust,
     required bool isSilent,
-    double absoluteMinGapMs = 250,
+    double absoluteMinGapMs = 334,
     double maxCoastBeats = 8,
     bool fireEveryBeatWhenLocked = true,
     double fireLeadMs = 0,

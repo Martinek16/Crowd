@@ -181,6 +181,27 @@ Prod `dsp_version_config` has **360 columns** (2026-08-14; 304 at the check on 2
 came `swq_*`, `hb_fold_*`, `afl_lag_*`, `afl_window_frac`, `learn_score_v3`, `sat_*`,
 `vcal_*`, `noct_*` and the rest).
 
+**Pending, not yet applied:** `supabase/dsp_config_2026_09_13_flash_limiter_migration.sql`
+adds `fl_enabled`, `fl_max_per_s`, `fl_delta_l` (+3 → 363). Written 2026-09-13; the Supabase
+MCP connection dropped mid-session, so it has **not** been run against prod yet. Until it is,
+`FlashLimiter` reads its Dart defaults, which means off — no behaviour depends on it.
+
+### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
+
+Parsed by the module's own `applyRemoteConfig`, **not** through the `DspParams` registry — so
+`remote_cfg n` never moves for these keys. `visualizer_screen` logs the effective values on
+every config apply (`AppLogger.i('Visualizer', 'flash_limiter enabled=…')`); read the log, not
+the key count.
+
+| Key | Dart default | Clamp | What it does |
+|---|---|---|---|
+| `fl_enabled` | `false` | `>= 0.5` = on | Dark launch. Off = `admit()` is a pass-through |
+| `fl_max_per_s` | 3 | [1, 3] | WCAG general flashes admitted per sliding 1 s window. Cannot be raised above 3 — remote may only make the system stricter |
+| `fl_delta_l` | 0.10 | [0.02, 0.50] | Minimum WCAG relative-luminance step counted as a flash. Palettes for scale: Mono 1.000, Volt 0.630, Glam 0.413, Rush 0.395, Surf 0.093, Barça 0.008 |
+
+`kAbsMinIntervalMs` (334 ms) and the saturated-red ratio (0.8) are deliberately **not** keys.
+They are `const` in Dart — the `se_beat_refractory = 0` incident is the reason.
+
 The keys are of **two kinds** and both must be checked:
 
 1. **The `DspParams` registry** — all 136 keys have their own column (verified 2026-07-26).

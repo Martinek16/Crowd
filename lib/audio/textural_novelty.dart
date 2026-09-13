@@ -201,7 +201,9 @@ class TexturalNovelty {
     this.minHoldMs = 6000,
     this.takeoverHoldMs = 2000,
     this.maxHoldMs = 24000,
-    this.absoluteMinGapMs = 250,
+    // 334 ms = 3 Hz (WCAG 2.3.1). Raised from 250 on 2026-09-13; see the ΔL
+    // table in visualizer_effects.dart `_absoluteMinSwapGapMs`.
+    this.absoluteMinGapMs = 334,
   });
 
   final List<List<double>> _ring = <List<double>>[];
