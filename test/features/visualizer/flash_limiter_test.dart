@@ -54,9 +54,19 @@ void main() {
     });
   });
 
-  group('dark launch', () {
-    test('admits everything until fl_enabled arrives', () {
-      final fl = FlashLimiter();
+  group('default and kill switch', () {
+    test('armed with no config at all (§12.6)', () {
+      // Inverted 2026-09-13. A photosensitivity guard that is off until a
+      // server says otherwise is absent in exactly the build nobody is
+      // watching — the one that reads no config (§15.31). Every
+      // dsp_version_config row still carries fl_enabled = 0, so this changes
+      // no field behaviour; it removes the case where the guard is missing.
+      expect(FlashLimiter().enabled, isTrue);
+    });
+
+    test('fl_enabled = 0 still disables it, and then it admits everything', () {
+      final fl = FlashLimiter()
+        ..applyRemoteConfig(<String, dynamic>{'fl_enabled': 0});
       expect(fl.enabled, isFalse);
       for (var i = 0; i < 20; i++) {
         final wanted = i.isEven ? mono.a : mono.b;

@@ -1706,4 +1706,8 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get introTapToStart => 'Toca em qualquer lugar para começar';
+
+  @override
+  String get homeMisbuildNoBackend =>
+      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 }

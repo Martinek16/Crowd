@@ -187,6 +187,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: EdgeInsets.only(bottom: context.dp(18)),
                 child: Column(
                   children: [
+                    // §15.31: an empty credential is silence, not an error.
+                    // A build without --dart-define-from-file runs perfectly,
+                    // reads no remote config and uploads no telemetry, and
+                    // 1.6.0+42 shipped that way and lost a field session before
+                    // anyone noticed. A correctly built APK never renders this.
+                    if (!SupabaseService.isInitialized) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: EdgeInsets.only(bottom: context.dp(10)),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: context.dp(12), vertical: context.dp(8)),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFB3261E),
+                          borderRadius: BorderRadius.circular(context.dp(8)),
+                        ),
+                        child: Text(
+                          l10n.homeMisbuildNoBackend,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: context.sp(11),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Row(

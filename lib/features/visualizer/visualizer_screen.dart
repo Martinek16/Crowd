@@ -40,6 +40,7 @@ import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'visualizer_effects.dart';
 import '../../core/logger.dart';
+import 'brightness_steps.dart';
 import 'flash_limiter.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
@@ -286,6 +287,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// rebuilt every frame and the limiter's 1 s window has to survive that.
   /// Rejections land in `beat_sample.blocks.fl` — the `fl_blocked` metric.
   final FlashLimiter _flashLimiter = FlashLimiter();
+
+  /// §18.1-a. Off by default, so the continuous path below stays live;
+  /// its write gate runs in BOTH modes so `brt_writes_min` has an A arm.
+  final BrightnessSteps _brightnessSteps = BrightnessSteps();
 
   // Effect-independent grid-offset probe (dark launch `ugoff_enabled`). Emits
   // the same offset measurement as SwapEffect's goff but for ALL effects, so
@@ -711,6 +716,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Photosensitivity rejections go into the same per-10s `blocks` map as the
     // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
     _flashLimiter.onBlocked = () => _sessionEventLogger.logSwapBlocked('fl');
+    // §18.1-a: the logger pulls the panel-write counters on its own window
+    // boundary, so they reset with every other window metric.
+    _sessionEventLogger.brightnessDrain = _brightnessSteps.drain;
 
     // Ticker drives rendering at screen refresh rate (60fps+).
     // Audio data updates effect state; ticker ensures smooth animation.
@@ -1130,6 +1138,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // `fl_*` prefix, so DspParams' key count never moves for it — log the flag
     // explicitly or `remote_cfg n` will look like it never arrived.
     _flashLimiter.applyRemoteConfig(cfg);
+    _brightnessSteps.applyRemoteConfig(cfg);
+    // Keep the telemetry's idea of "this is a flash" identical to the guard's,
+    // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
+    _sessionEventLogger.drawFlashThreshold = _flashLimiter.deltaLThreshold;
     AppLogger.i('Visualizer',
         'flash_limiter enabled=${_flashLimiter.enabled} '
         'max/s=${_flashLimiter.maxFlashesPerSecond} '
@@ -1155,6 +1167,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final missing = missingConfigKeys(cfg, <String>[
       ...FlashLimiter.configKeys,
       ...GridShadowRunner.configKeys,
+      ...BrightnessSteps.configKeys,
     ]);
     if (missing.isNotEmpty) {
       AppLogger.w('Visualizer', 'remote config missing keys: ${missing.join(', ')}');
@@ -1289,7 +1302,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       final initialBrightness = _appState.settings.autoBrightness
           ? _smoothBrightness
           : 0.60 * _maxBrightness;
-      await ScreenBrightness.instance.setApplicationScreenBrightness(initialBrightness);
+      _writeBrightness(initialBrightness);
       _startBrightnessRecheck();
     } catch (_) {
       // Non-critical — brightness control not available on all devices
@@ -1394,8 +1407,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // manual level now. When ON, _updateAutoBrightness re-clamps to the
         // new palette-aware range on the next frame automatically.
         if (!_appState.settings.autoBrightness) {
-          await ScreenBrightness.instance
-              .setApplicationScreenBrightness(0.60 * _maxBrightness);
+          _writeBrightness(0.60 * _maxBrightness);
         }
       } catch (_) {}
     });
@@ -1451,10 +1463,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _easeMaxBrightnessCap();
     final target = hostFraction.clamp(0.0, _maxBrightness);
     _smoothBrightness += (target - _smoothBrightness) * 0.20;
+    _writeBrightness(_smoothBrightness);
+  }
+
+  /// The ONLY place this screen writes the panel (§18.1-a).
+  ///
+  /// Every call is offered to [BrightnessSteps.admit], which drops it when the
+  /// value has not moved more than `brt_write_eps` since the last write. That
+  /// gate runs in the continuous mode too, on purpose: `brt_writes_min` needs
+  /// an A arm, and the continuous path is it.
+  void _writeBrightness(double value) {
+    if (!_brightnessSteps.admit(value)) return;
     try {
-      ScreenBrightness.instance.setApplicationScreenBrightness(_smoothBrightness);
+      ScreenBrightness.instance.setApplicationScreenBrightness(value);
     } catch (_) {
-      // Brightness control not available on all devices — non-critical.
+      // Brightness control is not available on every device — non-critical.
     }
   }
 
@@ -1487,10 +1510,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // playing at all a dimmer screen reads as intentional rest, not a bug.
       final silentTarget = 0.08 * _maxBrightness;
       _smoothBrightness += (silentTarget - _smoothBrightness) * 0.05;
-      try {
-        ScreenBrightness.instance
-            .setApplicationScreenBrightness(_smoothBrightness);
-      } catch (_) {}
+      _writeBrightness(_smoothBrightness);
       return;
     }
 
@@ -1511,13 +1531,25 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     // Slow uniform smoothing (τ ≈ 2 s) normally; faster attack while the
     // drop boost is live so the lift lands within the boost window.
+    // §18.1-a: in stepped mode the level decides, and between levels NOTHING
+    // happens. The continuous smoothing below is the A arm and stays exactly as
+    // it was — `brt_stepped` chooses which of the two produces the value.
+    final stepTarget = _brightnessSteps.target(
+      nowMs: nowMs,
+      level01: _brightnessEnergyAvg,
+      floor: floor,
+      ceiling: effCeiling,
+    );
+    if (stepTarget != null) {
+      _smoothBrightness = stepTarget.clamp(floor, effCeiling);
+      _writeBrightness(_smoothBrightness);
+      return;
+    }
+
     final alpha = boosting && target > _smoothBrightness ? 0.25 : 0.05;
     _smoothBrightness += (target - _smoothBrightness) * alpha;
     _smoothBrightness = _smoothBrightness.clamp(floor, effCeiling);
-
-    try {
-      ScreenBrightness.instance.setApplicationScreenBrightness(_smoothBrightness);
-    } catch (_) {}
+    _writeBrightness(_smoothBrightness);
   }
 
   /// Release the app-level brightness override when leaving the visualizer.
@@ -2278,6 +2310,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       onsetThresh: analyzed.onsetThreshold,
       bpmSrcNative: analyzer.bpmSourceIsNative,
       nativeConfEma: analyzer.nativeConfEma,
+      clockConfirms: analyzer.clockConfirms,
+      clockMisses: analyzer.clockMisses,
+      clockConfirmsNative: analyzer.clockConfirmsNative,
+      clockConfirmsOnset: analyzer.clockConfirmsOnset,
       dartConf:   analyzer.dartBpmConfidence,
       dartBpm:    analyzer.dartBpm,
       nativeBpm:  analyzer.nativeBpmRaw,
@@ -3385,6 +3421,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
             // clients (followerMode short-circuits before any local flip).
             _swapPendingSend = true;
           };
+          // §11.5 + §13.4 — the last common point before pixels. Every fill
+          // in SwapEffect.paint goes through here, whatever produced it:
+          //   * the guard sees the ACTUAL drawn value, so it measures the real
+          //     luminance step instead of the palette pair's;
+          //   * every drawn frame records its own size and source, so a count
+          //     of events can be compared against a WCAG threshold at all.
+          // The per-path floors inside SwapEffect stay, as an optimisation —
+          // they are no longer the guarantee.
+          swap.drawGate = (colour, source) {
+            final out = _flashLimiter.admit(colour, SessionClock.nowMs);
+            _sessionEventLogger.logDrawn(
+                FlashLimiter.relativeLuminance(out), source);
+            return out;
+          };
           // Item A: diagnostic logging for swap trigger paths and block reasons.
           // SessionEventLogger aggregates these per 10s window inside beat_sample,
           // so this stays cheap even at >1 swap/sec.
@@ -3708,7 +3758,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _paintDeltaMs > 0 ? _paintDeltaMs : 16.67,
-                          limiter: _flashLimiter,
                         ),
                       );
                     },

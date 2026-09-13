@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_info.dart';
+
 /// Share of [gapsMs] that sit within ±15 % of a whole number of beats — the
 /// objective form of "does the colour follow the tempo". 0 when there is no
 /// tempo to judge against or nothing to judge.
@@ -301,6 +303,12 @@ class SessionEventLogger {
   double _nConfEmaSum  = 0;
   int    _nConfEmaN    = 0;
   double _dConfSum     = 0;
+  // §13.4 on the clock: cumulative in, per-window deltas out, so a state
+  // transition resetting the clock's internal counters cannot erase evidence.
+  int _bcConfirmCum = 0, _bcConfirmPrev = 0;
+  int _bcMissCum = 0, _bcMissPrev = 0;
+  int _bcConfNatCum = 0, _bcConfNatPrev = 0;
+  int _bcConfOsfCum = 0, _bcConfOsfPrev = 0;
   int    _dConfN       = 0;
   double _dBpmSum      = 0;
   int    _dBpmN        = 0;
@@ -418,7 +426,12 @@ class SessionEventLogger {
     _rmsSilenceStartMs = 0;
     _lastClockTransMs = 0;
     _currentEffect = effect;
-    _log({'e': 'session_start', 'effect': effect, 'palette': palette, 'role': role});
+    // `sha` identifies the BINARY; app_version/app_build identify the
+    // release. Two binaries shared 1.6.1+43 once and nothing could tell
+    // them apart. It rides in the event rather than a column so it needs
+    // no migration to start being useful.
+    _log({'e': 'session_start', 'effect': effect, 'palette': palette,
+      'role': role, 'sha': AppInfo.gitSha});
   }
 
   // ── Event log helpers ─────────────────────────────────────────────────────
@@ -666,6 +679,10 @@ class SessionEventLogger {
     double nativeBpm   = 0.0,
     bool   weakDrought = false,
     double brightness  = -1,
+    int? clockConfirms,
+    int? clockMisses,
+    int? clockConfirmsNative,
+    int? clockConfirmsOnset,
     int    dwellHoldFrames = 0,
     int    dwellCommits    = 0,
     int    dwellBypasses   = 0,
@@ -699,6 +716,10 @@ class SessionEventLogger {
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
     _srcFrames++;
     if (bpmSrcNative) _srcNativeN++;
+    if (clockConfirms != null) _bcConfirmCum = clockConfirms;
+    if (clockMisses != null) _bcMissCum = clockMisses;
+    if (clockConfirmsNative != null) _bcConfNatCum = clockConfirmsNative;
+    if (clockConfirmsOnset != null) _bcConfOsfCum = clockConfirmsOnset;
     _dwlHoldCum   = dwellHoldFrames;
     _dwlCommitCum = dwellCommits;
     _dwlBypCum    = dwellBypasses;
@@ -827,6 +848,11 @@ class SessionEventLogger {
     final evS    = winS > 0 ? _visualEvents / winS : 0.0;
     final gaps   = List<int>.from(_visualGapsMs)..sort();
     final phaseErr = List<double>.from(_swapPhaseErr)..sort();
+    final brtDrained = brightnessDrain?.call();
+    final brtWrites = brtDrained?.$1;
+    final brtHist = (brtDrained != null && brtDrained.$2.any((n) => n > 0))
+        ? brtDrained.$2
+        : null;
     final swapReg = swapRegularity(_swapGapsMs);
     final shadowReg = swapRegularity(_shadowGapsMs);
     final shadowVsActual = _shadowVsActualMs.isEmpty
@@ -926,6 +952,41 @@ class SessionEventLogger {
       if (_brightnessFrames > 0)
         'brightness_capped_pct': double.parse(
             (_brightnessCappedFrames / _brightnessFrames).toStringAsFixed(3)),
+      // ── Clock confirmation evidence (§13.4). `clock` says WHICH state; these
+      //    say WHY it is there. A crossing is confirmed by the native PLL or by
+      //    onset strength over the confirm threshold, and the two failures need
+      //    very different answers.
+      if (_bcConfirmCum - _bcConfirmPrev > 0)
+        'bc_conf_n': _bcConfirmCum - _bcConfirmPrev,
+      if (_bcMissCum - _bcMissPrev > 0) 'bc_miss_n': _bcMissCum - _bcMissPrev,
+      if (_bcConfNatCum - _bcConfNatPrev > 0)
+        'bc_conf_nat': _bcConfNatCum - _bcConfNatPrev,
+      if (_bcConfOsfCum - _bcConfOsfPrev > 0)
+        'bc_conf_osf': _bcConfOsfCum - _bcConfOsfPrev,
+      // ── Drawn events (§13.4). A count of events cannot say anything about
+      //    WCAG without the size of each one, so the size ships beside it.
+      //    `dl_flash` is keyed by the path that drew it — the question "which
+      //    path is producing the flashes" has no answer otherwise.
+      if (_drawChanges > 0) 'dl_n': _drawChanges,
+      if (_drawChanges > 0)
+        'dl_max': double.parse(_drawMaxDl.toStringAsFixed(3)),
+      if (_drawChanges > 0) 'dl_hist': List<int>.from(_drawDlHist),
+      if (_drawFlashSrc.isNotEmpty)
+        'dl_flash': Map<String, int>.from(_drawFlashSrc),
+      if (_drawChanges > 0 && winS >= 1.0)
+        'dl_flash_s': double.parse(
+            (_drawFlashSrc.values.fold(0, (a, b) => a + b) / winS)
+                .toStringAsFixed(2)),
+      // ── Panel writes (§18.1-a). The COUNT is the primitive and is always
+      //    right; the rate needs a window, and the last flush of every session
+      //    is a truncated one (§15.29). The histogram is the measurement the
+      //    rule is judged on: a mean |delta| stays small even while the app
+      //    makes 600 micro-moves a minute, which is the case the rule forbids.
+      if (brtWrites != null && brtWrites > 0) 'brt_writes_n': brtWrites,
+      if (brtWrites != null && brtWrites > 0 && winS >= 1.0)
+        'brt_writes_min':
+            double.parse((brtWrites * 60.0 / winS).toStringAsFixed(1)),
+      'brt_dhist': ?brtHist,
       // ── Shadow mode. Same window, same audio, nothing drawn.
       if (_modeRatio(_shadowModeFrames) != null)
         'shadow_mode_ratio': _modeRatio(_shadowModeFrames),
@@ -1336,6 +1397,64 @@ class SessionEventLogger {
     if (isStarted) _latencyCalMs = ms;
   }
 
+  /// §18.1-a — pulled once per window, from whoever owns the panel writes.
+  ///
+  /// Returns `(writes, |delta| histogram)` and clears them. A pull rather than
+  /// a push so the counters reset on the same boundary as every other window
+  /// metric; a push would drift by one window whenever a flush is truncated.
+  (int, List<int>) Function()? brightnessDrain;
+
+  // ── §13.4 Every drawn event carries its own size ─────────────────────────
+  //
+  // `_visualGapsMs` mixed colour swaps and brightness pulses into one list and
+  // misled two separate analyses: a 9 ms "gap" was a pulse next to a swap, and
+  // 87 % of windows looked like WCAG breaches that were not. Splitting out
+  // `_swapGapsMs` cured that one case. The rule cures all of them: whatever
+  // changes pixels records HOW BIG the change was and WHICH path made it, and
+  // the filtering happens at analysis time.
+  //
+  // Size is WCAG relative luminance, the same quantity `fl_delta_l` is set in,
+  // so a count and a threshold can finally be compared.
+
+  /// Luminance step at or above which a change counts as a general flash. Set
+  /// from the live `FlashLimiter` so the two never drift apart.
+  double drawFlashThreshold = 0.10;
+
+  double? _lastDrawnL;
+  int _drawChanges = 0;
+  double _drawMaxDl = 0.0;
+  final List<int> _drawDlHist = <int>[0, 0, 0, 0];
+  final Map<String, int> _drawFlashSrc = <String, int>{};
+
+  /// One frame's worth of drawn colour, as its WCAG relative luminance, tagged
+  /// with the path that produced it ('swap', 'pulse', 'grp', …).
+  ///
+  /// Called on EVERY painted frame, not only on changes: the size of a step is
+  /// only defined against what was on screen the frame before, and deciding
+  /// "nothing changed" is this method's job, not the caller's (§15.29).
+  void logDrawn(double luminance, String source) {
+    if (!isStarted) return;
+    final prev = _lastDrawnL;
+    _lastDrawnL = luminance;
+    if (prev == null) return;
+    final dl = (luminance - prev).abs();
+    if (dl <= 0.0) return;
+    _drawChanges++;
+    if (dl > _drawMaxDl) _drawMaxDl = dl;
+    if (dl < 0.02) {
+      _drawDlHist[0]++;
+    } else if (dl < 0.10) {
+      _drawDlHist[1]++;
+    } else if (dl < 0.25) {
+      _drawDlHist[2]++;
+    } else {
+      _drawDlHist[3]++;
+    }
+    if (dl >= drawFlashThreshold) {
+      _drawFlashSrc[source] = (_drawFlashSrc[source] ?? 0) + 1;
+    }
+  }
+
   /// One rendered frame, and whether the brightness target hit the device cap.
   void logBrightnessFrame({required bool capped}) {
     if (!isStarted) return;
@@ -1481,6 +1600,12 @@ class SessionEventLogger {
     _shadowGapsMs.clear();
     _shadowVsActualMs.clear();
     _brightnessFrames = 0; _brightnessCappedFrames = 0;
+    _bcConfirmPrev = _bcConfirmCum; _bcMissPrev = _bcMissCum;
+    _bcConfNatPrev = _bcConfNatCum; _bcConfOsfPrev = _bcConfOsfCum;
+    _drawChanges = 0; _drawMaxDl = 0.0; _drawFlashSrc.clear();
+    for (var i = 0; i < _drawDlHist.length; i++) {
+      _drawDlHist[i] = 0;
+    }
     _swapPhaseErr.clear();
     _gridOffSumMs = 0; _gridOffN = 0;
     _gridOffMin = 0; _gridOffMax = 0; _gridOffSumSq = 0;

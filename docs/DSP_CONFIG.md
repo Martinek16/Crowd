@@ -198,14 +198,20 @@ Devices without a row fall back to the Dart defaults — do not leave that state
 
 ## Schema state
 
-Prod `dsp_version_config` has **360 columns** (2026-08-14; 304 at the check on 2026-07-27, in between
-came `swq_*`, `hb_fold_*`, `afl_lag_*`, `afl_window_frac`, `learn_score_v3`, `sat_*`,
-`vcal_*`, `noct_*` and the rest).
+Prod `dsp_version_config` has **423 columns** (counted 2026-09-13; 360 on 2026-08-14, 304 on
+2026-07-27 — in between came `swq_*`, `hb_fold_*`, `afl_lag_*`, `afl_window_frac`,
+`learn_score_v3`, `sat_*`, `vcal_*`, `noct_*`, then `fl_*`, `grid_*` and `atk_*`).
 
-**Pending, not yet applied:** `supabase/dsp_config_2026_09_13_flash_limiter_migration.sql`
-adds `fl_enabled`, `fl_max_per_s`, `fl_delta_l` (+3 → 363). Written 2026-09-13; the Supabase
-MCP connection dropped mid-session, so it has **not** been run against prod yet. Until it is,
-`FlashLimiter` reads its Dart defaults, which means off — no behaviour depends on it.
+`fl_*`, `grid_*` and `atk_*` are **applied** — the flash-limiter migration was run and its
+three columns are present and set to 0 on every version. Rows exist for every app version up
+to and including **1.6.1**.
+
+**Pending, not yet applied:** `supabase/dsp_config_2026_09_13_brightness_steps_migration.sql`
+adds the seven `brt_*` keys (+7 → 430). `crowd_agent` is not the table owner
+(`must be owner of table dsp_version_config`) and the Supabase MCP server is not connected, so
+it has to be run by hand. Until it is, `BrightnessSteps` runs on its Dart defaults — which are
+the same numbers the migration writes, so nothing behaves differently; only the A/B lever is
+missing (§12.6).
 
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 
@@ -216,12 +222,39 @@ the key count.
 
 | Key | Dart default | Clamp | What it does |
 |---|---|---|---|
-| `fl_enabled` | `false` | `>= 0.5` = on | Dark launch. Off = `admit()` is a pass-through |
+| `fl_enabled` | **`true`** | `>= 0.5` = on | **Inverted 2026-09-13 (§12.6).** A photosensitivity guard whose compile-time default is `false` is absent in exactly the build that reads no config at all (§15.31) — which is the build nobody is watching. The column is `0` on every version, so the field behaviour is unchanged; what is gone is the case where the guard is silently missing. Off = `admit()` is a pass-through |
 | `fl_max_per_s` | 3 | [1, 3] | WCAG general flashes admitted per sliding 1 s window. Cannot be raised above 3 — remote may only make the system stricter |
 | `fl_delta_l` | 0.10 | [0.02, 0.50] | Minimum WCAG relative-luminance step counted as a flash. Palettes for scale: Mono 1.000, Volt 0.630, Glam 0.413, Rush 0.395, Surf 0.093, Barça 0.008 |
 
 `kAbsMinIntervalMs` (334 ms) and the saturated-red ratio (0.8) are deliberately **not** keys.
 They are `const` in Dart — the `se_beat_refractory = 0` incident is the reason.
+
+### `brt_*` — screen brightness in steps (`brightness_steps.dart`)
+
+Spec §18.1-a. Parsed by the module, not through the registry — `remote_cfg n` never moves for
+these. Every Dart default equals the migration value on purpose (§12.6): the row **moves** the
+value for an A/B, it does not make it correct.
+
+| Key | Dart default | Clamp | What it does |
+|---|---|---|---|
+| `brt_stepped` | `false` | `>= 0.5` = on | Dark launch. Off = the continuous 10 Hz tracker keeps the screen, exactly as before |
+| `brt_levels` | 4 | [2, 8] | Discrete levels the floor→ceiling range is cut into |
+| `brt_level_low` | 0.35 | [0.05, 0.95] | Where the lowest level sits in that range. N=4, low=0.35 → 0.35 / 0.567 / 0.783 / 1.0 |
+| `brt_hysteresis` | 0.08 | [0, 0.30] | Dead band around each edge, in `level01` units. Up and down do not share a boundary |
+| `brt_dwell_ms` | 12000 | [0, 60000] | Minimum time on a level before another move is allowed |
+| `brt_ramp_ms` | 3000 | [0, 10000] | Duration of a move between adjacent levels |
+| `brt_write_eps` | 0.005 | [0, 0.10] | `setApplicationScreenBrightness` is skipped below this `\|delta\|` **from the last value actually written** |
+
+**`brt_write_eps` is cumulative, and that is the whole design.** It compares against the last
+WRITE, not the last tick, so skipped ticks accumulate and the cost of any move is
+`travel / eps` — independent of sampling rate and of `brt_ramp_ms`. Measured: the 0.027 → 0.180
+approach costs **24 writes** instead of 600. It therefore runs in **both** modes, so
+`brt_writes_min` has an A arm before the stepped mode is ever switched on.
+
+Telemetry: `brt_writes_n` (raw count, always right), `brt_writes_min` (rate, needs `winS >= 1`),
+`brt_dhist` (4 buckets of `|delta|`: `<0.01 / 0.01–0.05 / 0.05–0.15 / >0.15`). The histogram is
+the measurement the rule is judged on — a *mean* stays small even while the app makes 600
+micro-moves a minute, which is the case §18.1-a forbids (§15.29).
 
 ### `remote_cfg.miss` — proof of what did *not* arrive
 
@@ -239,8 +272,13 @@ was visible in telemetry.
 Add every new module's keys to the list in `visualizer_screen._applyRemoteConfig` — one line
 per module. Right now the list is `FlashLimiter.configKeys` and `grid_*` joins it in phase 3.
 
-> **Expect `miss: [fl_delta_l, fl_enabled, fl_max_per_s]` on the first build that ships this**,
-> until the FlashLimiter migration is applied. That is the mechanism working, not a fault.
+> Verified on 1.6.1 (session `2240e19d`, 2026-09-13): `remote_cfg` carried `k: 423, n: 22` and
+> **no `miss` field at all** — every declared key existed. That is the first end-to-end proof
+> the mechanism reports the truth rather than silence.
+>
+> **Expect `miss: [brt_dwell_ms, brt_hysteresis, brt_level_low, brt_levels, brt_ramp_ms,
+> brt_stepped, brt_write_eps]` on the next build**, until the brightness-steps migration is
+> applied. That is the mechanism working, not a fault.
 
 The keys are of **two kinds** and both must be checked:
 

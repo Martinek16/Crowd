@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -67,6 +68,52 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// §15.31 — an empty credential is silence, not an error.
+//
+// `String.fromEnvironment('SUPABASE_URL')` returns "" when the build was run
+// without --dart-define-from-file. SupabaseService.init() then returns early,
+// nothing throws, nothing warns, and the APK reads no remote config and
+// uploads no telemetry for the rest of its life. 1.6.0+42 shipped that way:
+// the whitening pulse ran on its Dart default and a whole field session was
+// lost before anyone noticed.
+//
+// A release build is the only build that reaches a phone in the field, so it
+// is the one that must refuse to exist without credentials. Only KEY NAMES are
+// read and printed here — never a value.
+gradle.taskGraph.whenReady {
+    val buildingRelease = allTasks.any { t ->
+        (t.name.startsWith("assemble") || t.name.startsWith("bundle")) &&
+            t.name.contains("Release")
+    }
+    if (!buildingRelease) return@whenReady
+
+    val raw: String = (project.findProperty("dart-defines") as String?) ?: ""
+    val declared: List<String> = raw.split(",")
+        .filter { it.isNotBlank() }
+        .mapNotNull { entry: String ->
+            try {
+                String(Base64.getDecoder().decode(entry), Charsets.UTF_8)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        .map { decoded: String -> decoded.substringBefore('=') }
+
+    // GIT_SHA joined the list on 2026-09-13: app_version + app_build identify a
+    // RELEASE, not a BINARY, and two different binaries shipped as 1.6.1+43.
+    val missing = listOf("SUPABASE_URL", "SUPABASE_KEY", "GIT_SHA")
+        .filter { it !in declared }
+    if (missing.isNotEmpty()) {
+        throw GradleException(
+            "Release build is missing dart-defines: $missing\n" +
+                "  flutter build apk --release \\\n" +
+                "    --dart-define-from-file=dart_defines/prod.json \\\n" +
+                "    --dart-define=GIT_SHA=$(git rev-parse --short HEAD)\n" +
+                "See docs/lighting/osnovni-efekt.md §15.31."
+        )
+    }
 }
 
 // Copy APK to Flutter's expected location after build

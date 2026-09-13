@@ -3201,6 +3201,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap anywhere to start'**
   String get introTapToStart;
+
+  /// Shown only when the APK was compiled without SUPABASE_URL/SUPABASE_KEY. Unreachable in a correctly built app; see spec osnovni-efekt.md §15.31.
+  ///
+  /// In en, this message translates to:
+  /// **'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.'**
+  String get homeMisbuildNoBackend;
 }
 
 class _AppLocalizationsDelegate

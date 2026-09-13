@@ -36,7 +36,13 @@ abstract final class SupabaseService {
     if (_url.isEmpty || _anonKey.isEmpty) {
       // Credentials not injected — launched without --dart-define-from-file=dart_defines/dev.json
       // All telemetry is silently disabled. App functions normally.
-      AppLogger.w('Supabase', 'Not initialized — SUPABASE_URL/KEY missing. '
+      // §15.31: this branch is silence, not an error — nothing throws and the
+      // app runs perfectly while reading no remote config and uploading no
+      // telemetry. The log line below is invisible in a release build, so the
+      // VISIBLE half of the rule lives on the home screen (`isInitialized`),
+      // and the build itself is refused in android/app/build.gradle.kts.
+      AppLogger.e('Supabase', 'Not initialized — SUPABASE_URL/KEY missing. '
+          'Remote config and telemetry are OFF for this whole run. '
           'Run with: --dart-define-from-file=dart_defines/dev.json');
       return;
     }

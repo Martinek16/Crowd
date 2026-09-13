@@ -528,6 +528,15 @@ class AudioAnalyzer {
   final PulseDetector _pulseDetector = PulseDetector();
   final VenueCalibrator _venueCalibrator = VenueCalibrator();
   final BeatClock _beatClock = BeatClock();
+
+  /// §13.4 — cumulative confirmation evidence from the clock, for telemetry.
+  /// "The clock will not lock" has two causes (no native beat, or onset
+  /// strength under the confirm threshold) and they are indistinguishable
+  /// without the split.
+  int get clockConfirms => _beatClock.confirmsTotal;
+  int get clockMisses => _beatClock.missesTotal;
+  int get clockConfirmsNative => _beatClock.confirmsByNative;
+  int get clockConfirmsOnset => _beatClock.confirmsByOnset;
   final MusicalSectionDetector _sectionDetector = MusicalSectionDetector();
   final PipelineWatchdog _watchdog = PipelineWatchdog();
   final VisualBoredomDetector _boredom = VisualBoredomDetector();

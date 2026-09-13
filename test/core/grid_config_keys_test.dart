@@ -1,6 +1,7 @@
 import 'package:crowd/audio/attack_detector.dart';
 import 'package:crowd/audio/grid_engine.dart';
 import 'package:crowd/audio/grid_shadow.dart';
+import 'package:crowd/features/visualizer/brightness_steps.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/flash_limiter.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,16 @@ const Map<String, dynamic> _serverRow = <String, dynamic>{
   'fl_enabled': 0.0,
   'fl_max_per_s': 3.0,
   'fl_delta_l': 0.1,
+  // §18.1-a, migration 2026-09-13. Every value is the module's compile-time
+  // default on purpose (§12.6): the row MOVES the value for an A/B, it does not
+  // make it correct.
+  'brt_stepped': 0.0,
+  'brt_levels': 4.0,
+  'brt_level_low': 0.35,
+  'brt_hysteresis': 0.08,
+  'brt_dwell_ms': 12000.0,
+  'brt_ramp_ms': 3000.0,
+  'brt_write_eps': 0.005,
 };
 
 void main() {
@@ -34,6 +45,7 @@ void main() {
     final missing = missingConfigKeys(_serverRow, <String>[
       ...FlashLimiter.configKeys,
       ...GridShadowRunner.configKeys,
+      ...BrightnessSteps.configKeys,
     ]);
     expect(missing, isEmpty,
         reason: 'every key some module reads now exists in the row');
@@ -102,6 +114,18 @@ void main() {
       expect(AttackDetector.kDefaultFloor, _serverRow['atk_floor']);
       expect(AttackDetector.kDefaultMedianMult, _serverRow['atk_median_mult']);
       expect(AttackDetector.kDefaultDecayFrac, _serverRow['atk_decay_frac']);
+    });
+
+    test('BrightnessSteps', () {
+      expect(BrightnessSteps.kDefaultLevels, _serverRow['brt_levels']);
+      expect(BrightnessSteps.kDefaultLevelLow, _serverRow['brt_level_low']);
+      expect(BrightnessSteps.kDefaultHysteresis, _serverRow['brt_hysteresis']);
+      expect(BrightnessSteps.kDefaultDwellMs, _serverRow['brt_dwell_ms']);
+      expect(BrightnessSteps.kDefaultRampMs, _serverRow['brt_ramp_ms']);
+      expect(BrightnessSteps.kDefaultWriteEps, _serverRow['brt_write_eps']);
+      // And the flag is the one value where row and code must BOTH be off.
+      expect(_serverRow['brt_stepped'], 0.0);
+      expect(BrightnessSteps().stepped, isFalse);
     });
 
     test('the two with no constant yet are recorded, not forgotten', () {

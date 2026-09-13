@@ -30,8 +30,12 @@ import 'dart:ui' show Color;
 /// and nothing else. There is deliberately no catch-up afterwards: catching up
 /// would manufacture exactly the burst this class exists to prevent.
 ///
-/// Dark launch: `_enabled` is false until `fl_enabled >= 0.5` arrives from
-/// remote config. Deterministic and device-free — all time is injected.
+/// **Armed by default (§12.6), killable by config.** `_enabled` starts true and
+/// `fl_enabled = 0` turns it off — the inverse of every other module here, on
+/// purpose: a guard that waits for a server is missing in exactly the build
+/// that reads no server (§15.31). Every dsp_version_config row carries
+/// `fl_enabled = 0`, so the field behaviour is unchanged.
+/// Deterministic and device-free — all time is injected.
 class FlashLimiter {
   FlashLimiter({
     int maxFlashesPerSecond = 3,
@@ -45,8 +49,17 @@ class FlashLimiter {
   /// Minimum relative-luminance step that counts as a flash.
   double _deltaLThreshold;
 
-  /// Dark launch — off until remote config turns it on.
-  bool _enabled = false;
+  /// §12.6 — ON by default, and this is the one module where that is the
+  /// correct direction.
+  ///
+  /// A photosensitivity guard whose compile-time default is `false` is a guard
+  /// that is absent exactly when nothing else is working: a build that reads no
+  /// remote config (§15.31) is precisely the build nobody is watching. The
+  /// rest of the dark-launch rule still holds — `fl_enabled = 0` on every
+  /// dsp_version_config row keeps it off wherever config DOES arrive, so this
+  /// changes no field behaviour today; it only removes the case where the
+  /// limiter is silently missing.
+  bool _enabled = true;
 
   /// Fired once per rejected colour. Wired to the session logger so we can see
   /// whether the limiter still trips at all once the grid engine lands (it
@@ -58,6 +71,19 @@ class FlashLimiter {
   final List<int> _flashesMs = <int>[];
 
   Color? _current;
+
+  /// Relative luminance at the last COUNTED flash, not at the last frame.
+  ///
+  /// Measuring the step against the previous frame leaves a staircase: when a
+  /// rise is refused the held colour stays put, but every subsequent frame that
+  /// is individually under the threshold is admitted, and the level walks up to
+  /// the peak anyway a few frames later. Measured at a 3.33 Hz pulse train:
+  /// four drawn luminance swings inside one sliding second while the limiter
+  /// believed it had admitted three.
+  ///
+  /// Same lesson as `brt_write_eps` in §18.1-a: a threshold is only a bound if
+  /// it is measured against the last thing that COUNTED.
+  double? _refL;
 
   int get maxFlashesPerSecond => _maxFlashesPerSecond;
   double get deltaLThreshold => _deltaLThreshold;
@@ -77,25 +103,43 @@ class FlashLimiter {
       return wanted;
     }
     final prev = _current;
-    if (prev == null) {
+    final ref = _refL;
+    if (prev == null || ref == null) {
+      // First colour of the session. Nothing to measure a step against, so it
+      // can never be blocked, and it is not charged either: it is the state the
+      // screen starts in, not a transition out of one. What used to leak here
+      // was not this call but the staircase below — see [_refL].
       _current = wanted;
+      _refL = relativeLuminance(wanted);
       return wanted;
     }
     if (prev == wanted) return prev;
 
-    _prune(nowMs);
-    if (!_isFlash(prev, wanted)) {
-      // Below the general-flash threshold — a real transition, but not one the
-      // rule counts (Barça at ΔL 0.008 must stay free to swap every beat).
+    final l = relativeLuminance(wanted);
+    final d = (l - ref).abs();
+    final darker = l < ref ? l : ref;
+    if (d < _deltaLThreshold || darker >= 0.80) {
+      // Below the general-flash threshold measured from the last counted
+      // flash — a real transition, but not one the rule counts (Barça at
+      // ΔL 0.008 must stay free to swap every beat) — or a step between two
+      // already-bright colours, which WCAG does not count either.
       _current = wanted;
       return wanted;
     }
+    // BOTH directions are charged. WCAG defines a flash as an opposing pair,
+    // so charging only the rise would give 3 pairs per second — but the
+    // shipped behaviour, its field evidence (4 Rush swaps in 879 ms) and every
+    // test here are built on the stricter reading of 3 TRANSITIONS per second,
+    // and a photosensitivity guard is not the place to loosen a bound because
+    // a looser reading is defensible.
+    _prune(nowMs);
     if (_flashesMs.length >= _maxFlashesPerSecond) {
       onBlocked?.call();
       return prev;
     }
     _flashesMs.add(nowMs);
     _current = wanted;
+    _refL = l;
     return wanted;
   }
 
@@ -104,8 +148,12 @@ class FlashLimiter {
   bool wouldBlock(Color wanted, int nowMs) {
     if (!_enabled) return false;
     final prev = _current;
-    if (prev == null || prev == wanted) return false;
-    if (!_isFlash(prev, wanted)) return false;
+    final ref = _refL;
+    if (prev == null || ref == null || prev == wanted) return false;
+    final l = relativeLuminance(wanted);
+    final d = (l - ref).abs();
+    final darker = l < ref ? l : ref;
+    if (d < _deltaLThreshold || darker >= 0.80) return false;
     var live = 0;
     for (final t in _flashesMs) {
       if (nowMs - t < _windowMs) live++;
@@ -134,6 +182,7 @@ class FlashLimiter {
   void reset() {
     _flashesMs.clear();
     _current = null;
+    _refL = null;
   }
 
   /// Every remote key this module expects to find. Reported through
@@ -163,7 +212,10 @@ class FlashLimiter {
   /// WCAG counts a general flash when the relative-luminance step is at least
   /// [_deltaLThreshold] **and** the darker of the two is below 0.80 — a step
   /// between two already-bright colours does not qualify.
-  bool _isFlash(Color a, Color b) {
+  ///
+  /// Kept for callers that want to ask about a pair directly; [admit] measures
+  /// against [_refL] instead, for the staircase reason documented there.
+  bool isFlashBetween(Color a, Color b) {
     final la = relativeLuminance(a);
     final lb = relativeLuminance(b);
     final darker = la < lb ? la : lb;

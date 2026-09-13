@@ -730,5 +730,9 @@
   "introTapToStart": "Tap anywhere to start",
   "@introTapToStart": {
     "description": "Intro overlay: dismiss hint at the bottom"
+  },
+  "homeMisbuildNoBackend": "MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.",
+  "@homeMisbuildNoBackend": {
+    "description": "Shown only when the APK was compiled without SUPABASE_URL/SUPABASE_KEY. Unreachable in a correctly built app; see spec osnovni-efekt.md §15.31."
   }
 }

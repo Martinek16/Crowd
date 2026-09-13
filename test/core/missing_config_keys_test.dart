@@ -80,8 +80,15 @@ void main() {
           'max': fl.maxFlashesPerSecond,
           'dl': fl.deltaLThreshold,
         };
+        // §12.4: the probe value has to be NON-default, and for `fl_enabled`
+        // the default flipped to true on 2026-09-13 (§12.6). Sending 1 then
+        // proves nothing — it is what the module already holds.
         fl.applyRemoteConfig(<String, dynamic>{
-          key: key == 'fl_delta_l' ? 0.42 : 1,
+          key: switch (key) {
+            'fl_delta_l' => 0.42,
+            'fl_enabled' => 0,
+            _ => 1,
+          },
         });
         final after = <String, Object>{
           'enabled': fl.enabled,

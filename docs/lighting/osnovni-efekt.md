@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.23** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.26** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,9 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.26 | **§11.5: varovalka, ki pokriva eno od več risalnih poti, ni varovalka** — `FlashLimiter` se seli na zadnjo skupno točko pred izrisom; **§13.4: dogodek brez svoje velikosti je nemerljiv** — vsak narisan okvir zapiše svoj ΔL in vir; `sha` v `session_start`; `brt_dhist` z mejo natanko na `brt_write_eps` |
+| 3.25 | **§12.6: privzetek v kodi je edina zagotovljena vrednost** — revizija 327 ključev, dva nevarna privzetka popravljena (`se_pulse_gain` 0,30 → 0,0, `fl_enabled` false → true); **§15.31: prazna poverilnica ni napaka, je tišina** — vidno opozorilo v aplikaciji in zavrnitev izdajne gradnje brez `--dart-define-from-file`; §14 popravek številke WCAG (ev_s je štel nevidne pulze) |
+| 3.24 | **§18.1-a: svetlost v stopnjah, ne zvezno** — 4–5 nivojev, histereza, zadrževanje, rampa, prag zapisa 0,005 in `brt_writes_min` kot merilo, ali pravilo drži; §18.1-b sunek ob dropu pod vprašajem; **§18.6-a popravljena z meritvijo: solo pot NI čista** — izrisana barva je `lerp(paleta, bela, x)` z x do 0,27 |
 | 3.23 | **§18.6-a: izrisana barva == paletna barva, bit za bitom** — svetlost izključno prek panela; §18.7 odprto vprašanje o stopnjah panela, z izmerjenim delom |
 | 3.22 | **§12.4: vsak remote ključ ima test, ki ga nastavi na NE-privzeto vrednost in trdi o opazljivi razliki**; §12.5 stolpec pred kodo prisili preverbo poti; §16 opomba o obeh robovih izpeljane številke |
 | 3.21 | §17.7a obseg mreže po vlogi, **s pridržkom za Q-4 v istem zapisu**; §17.9 seznam paritete iOS — dva mehanizma, ne dvanajst; §17.4 iOS izven kandidature za gosta; pasti §15.29 (izpeljana številka, pravilna v ustaljenem, napačna v robnem) in §15.30 (skupen ključ z dodatnim pogojem na eni platformi) |
@@ -1058,6 +1061,58 @@ v svojem ritmu je bolj opazen kot en telefon pri polovični hitrosti.
 
 ---
 
+### 11.5 Varovalka, ki pokriva ENO od več risalnih poti, ni varovalka
+
+`FlashLimiter` je stal v `VisualizerPainter`, pred klicem `effect.paint`. Tam
+vidi **paletni par** in nič drugega. Preverjal je torej menjavo barve, in bil
+slep za vse, kar `SwapEffect.paint` z barvo naredi **potem**:
+
+| Pot | Kaj naredi z barvo | Ali jo je varovalka videla |
+|---|---|---|
+| menjava A/B | `base = _showingA ? a : b` | da |
+| svetlostni pulz | `lerp(base, bela, pulz × se_pulse_gain)` | **ne** |
+| skupinsko prelivanje | `lerp(a, b, mix)` + `brightenPreservingSaturation` | **ne** |
+
+Pulzna pot je pri tem **edina brez lastnega dna**: `_commitUnifiedSwap` gre skozi
+absolutno dno 334 ms, `_commitUnifiedPulse` pa **ne** — njegova edina zapora je
+udarna refraktorna doba, ki velja **samo ob zaklenjeni uri**. Na nezaklenjeni uri
+pulzna pot nima nobene omejitve hitrosti.
+
+Danes je tiha samo zato, ker je `se_pulse_gain = 0`. To je **remote ključ**: ena
+vrstica v eni tabeli jo oživi (§12.6).
+
+> **Pravilo.** Varovalka stoji na **zadnji skupni točki pred izrisom**, meri
+> **dejansko vrednost**, ki bo narisana, in šteje **vse** poti. Dna na
+> posameznih poteh smejo ostati kot **optimizacija**; jamstvo niso več.
+
+Izvedeno kot `SwapEffect.drawGate` — en šiv, skozi katerega gre vsako polnjenje
+zaslona skupaj z oznako poti (`swap`, `pulse`, `grp`).
+
+**Izmerjeno (`test/features/visualizer/draw_gate_test.dart`), zelena podlaga,
+`fl_delta_l = 0,10`, 4 sekunde:**
+
+| `se_pulse_gain` | hitrost pulzov | brez šiva | s šivom |
+|---|---|---|---|
+| 0,60 (največ, kar dovoli omejitev) | 5,0 Hz | **20 bliskov** = 5,0/s | 13 = 3,25/s |
+| 0,60 | 4,0 Hz | 16 | 13 |
+| 0,60 | 3,3 Hz | 13 | 12 |
+| 0,60 | 2,5 Hz | 10 | 10 (nedotaknjeno) |
+| 0,30 | 6,0 / 5,0 / 4,0 / 3,3 Hz | **0** | 0 |
+| 0,30 | 2,5 Hz | 10 | 10 |
+
+Dve stvari iz te tabele:
+
+1. **Pri `se_pulse_gain = 0,30` kršitve ni pri nobeni hitrosti.** VSM (drži
+   150 ms, `decayK = 5,5`) med pulzi ne pade dovolj globoko, da bi nastal
+   *blisk*; nad 3,3 Hz zaslon sedi na **dvignjenem platoju**, kar po WCAG ni
+   blisk. To je **najdba, ne jamstvo**: velja za to ojačanje, ta zaton in to
+   barvo, ta trije pa so vsi remote.
+2. **Pri 0,60 — kar en zapis v bazo lahko naredi — je kršitev takojšnja.**
+
+Pod dovoljeno hitrostjo šiv **ne spremeni ničesar** (10 → 10). Varovalka, ki
+reže tudi tisto, kar je dovoljeno, duši efekt, in mandat proti zamrznitvi je
+razlog, zakaj to šteje.
+
 ## 12. Konfiguracija — lekcija iz `basic_*`
 
 V analizi je bilo ugotovljeno, da `BasicShow` nikoli ni deloval, ker **stolpcev v bazi
@@ -1129,6 +1184,60 @@ posredovanju.
 Nasprotna smer je nevarna: **koda, ki čaka na stolpec, je funkcija, ki tiho nikoli
 ne teče** (§12.2).
 
+### 12.6 Privzetek v kodi je EDINA zagotovljena vrednost
+
+Konfiguracija je **izboljšava, ne pogoj.** Gradnja brez poverilnic ne pogreša
+ničesar in ne prijavi ničesar: `miss` dokazuje dostavo **ključa**, ne dostave
+**konfiguracije kot take**. Ključa, ki ga ni s čim primerjati, ni mogoče
+pogrešati.
+
+> **Pravilo.** Za vsak remote ključ velja vprašanje: **če konfiguracija nikoli
+> ne pride, ali je ta vrednost tista, ki jo hočem?** Če ne, privzetek v kodi je
+> napačen — ne stolpec.
+
+**Revizija, opravljena 13. 9. 2026.** 327 različnih ključev, ki jih moduli
+razčlenjujejo iz `cfg`. Razdelitev:
+
+| Skupina | Koliko | Ali vprašanje grize |
+|---|---|---|
+| številski pragovi (`*_ms`, `*_frac`, `*_thresh`, …) | 287 | **Ne.** Privzetek je *ista* uglašena številka, ki jo hočemo; stolpec obstaja za A/B, ne za pravilnost |
+| stikala, privzeto `false` (temni zagon) | 25 | **Ne**, z eno izjemo: kadar je »izklopljeno« samo po sebi nevarno |
+| stikala, privzeto `true` | 8 | **Ne po sebi**, a 7 od 8 ima v bazi `null` — torej je privzetek v kodi **trajno** dostavljena vrednost, ne rezerva |
+| **našlo se: privzetek ≠ tisto, kar hočemo** | **2** | popravljena, glej spodaj |
+
+#### Dva popravka
+
+| Ključ | Privzetek prej | Varen? | Zdaj |
+|---|---|---|---|
+| `se_pulse_gain` (`_pulseGain`) | **0,30** | **NE** — krši §18.6-a ob zagonu: izrisana barva postane `lerp(paleta, bela, t)`. Izmerjeno na 1.6.0+42, `t` do 0,27 | **0,0** |
+| `fl_enabled` (`FlashLimiter._enabled`) | **false** | **NE** — varovalka proti fotoobčutljivosti je odsotna natanko v gradnji, ki je nihče ne gleda | **true** |
+
+`fl_enabled` je nameščena **obrnjeno** glede na pravilo temnega zagona, in to je
+edini modul, kjer je to pravilna smer. Ostalo pravilo drži: `fl_enabled = 0` je
+na **vseh** vrsticah `dsp_version_config`, torej se v terenskem vedenju **ni
+spremenilo nič** — odpadel je samo primer, ko varovalke sploh ni.
+
+Oba popravka imata test, ki se je **enkrat pokazal rdeč iz pravega razloga**
+(§14.-1): `test/features/visualizer/default_safety_test.dart`.
+
+#### Kar revizija ni popravila, a je zapisala
+
+`grid_sync_enabled` ima kodni privzetek **`true`** in v bazi **`null`**. To ni
+rezerva — to je dostavljena vrednost na vsaki gradnji, in posledica je
+zapisana že prej: skupinski način kaže navaden metronom namesto glasbe. Ostaja
+odprto, ker ni v obsegu tega popravka; **zapisano je, ne domnevano** (§14.-1a).
+
+#### Zakaj je 287 številskih pragov varnih brez pregleda enega po enem
+
+Ker je pri njih privzetek **po konstrukciji** tisti, ki ga hočemo: to je
+uglašena vrednost, zapisana v kodi in v komentarju z meritvijo. Stolpec obstaja,
+da jo je mogoče **premakniti** v A/B, ne da bi bila koda brez njega napačna.
+Vprašanje §12.6 grize samo tam, kjer se privzetek in želena vrednost
+**razhajata** — in razhajata se natanko v dveh primerih: ko je privzetek
+**A/B vrednost** (kot `se_pulse_gain`), in ko je »izklopljeno« **samo po sebi
+nevarno** (kot `fl_enabled`). Ta dva vzorca sta iskalni obrazec za naslednjič,
+ne seznam 327 vrstic.
+
 ---
 
 ## 13. Telemetrija
@@ -1184,12 +1293,69 @@ razmikih na 10 s okno ne kvalificira nobeno okno.
 | `swap_path` | `uc` 71,3 % · `cm` 24,6 % · `ucm` 2,7 % · `wd` 1,4 % · `tx` 0,1 % | 100 % `grid` |
 | `blocks.pg` / menjave | 4 855 / 7 474 = **39 % odločitev parkiranih** | **0 %** |
 | `swap_burst` z n ≥ 4 | 0 (max n = 3, najkrajše okno 659 ms) | 0 |
-| `swap_interval_cv` | ni bilo merljivo pred 2026-09-13 | < 3 % |
+| `swap_interval_cv` | **0,151** (dobro okno) · **0,543** (okno z lovljenjem tempa) | < 0,03 |
 
 39 % parkiranih odločitev je merilo tega, koliko se današnja časovnica odloča s
 **parkiranjem in izpuščanjem** namesto z uro. V modelu epoh se ne parkira nič.
 
+#### `swap_interval_cv`: prva meritev, 13. 9. 2026
+
+Obstajal je 0-krat v 30 000 oknih vseh prejšnjih verzij — ne zato, ker bi bil
+prag previsok, ampak ker koda, ki ga oddaja, **še nikoli ni bila v nameščeni
+gradnji** (§15.31). Prva gradnja s poverilnicami (1.6.1+43) ga je dala v 2 od
+15 oken:
+
+| bpm | `cv` | `jitter p95` | `n` | `drought` | `sgap` |
+|---|---|---|---|---|---|
+| 123,1 | **0,151** | 462 ms | 10 | 1 | `[0,0,9,1,0,0]` — devet razmikov po 2 dobi |
+| 155,5 | **0,543** | 2 979 ms | 5 | 2 | `[0,0,0,1,2,2]` — 3, 4 in 5 dob |
+
+Cilj je 0,03. Današnja koda je torej **5× do 18× dlje**, in to je številka, ki
+je v celotni fazi 3 manjkala.
+
+> **Kaj ta meritev NI.** Vir je bil umeten klik na 120 BPM, ne glasba; `n` je 5
+> oziroma 10. Detektor je iz enakomernega klika bral 123 in 155 BPM, kar pove
+> več o sterilnosti vira kot o kodi. Številka zdaj **obstaja** — njena
+> vrednost za A/B pride iz prve seje z resnično glasbo.
+
 ---
+
+### 13.4 Dogodek brez svoje VELIKOSTI je nemerljiv
+
+`_visualGapsMs` je bil mešanica menjav barve in svetlostnih pulzov v enem
+seznamu, in je zavedel dve ločeni analizi:
+
+| Trditev iz mešanega seznama | Kaj je bilo v resnici |
+|---|---|
+| »najkrajši razmik je 9 ms« | pulz tik ob menjavi — dve **različni** poti z različnima zaporama |
+| »87,5 % oken krši prag 334 ms« | po samih menjavah: **0,41 %** razmikov pod 0,75 dobe |
+| »73 oken čez 3 dogodke/s« | pulzi so bili pri `se_pulse_gain = 0` **nevidni**; po menjavah največ **2,00/s** |
+
+Ločitev `_swapGapsMs` je pozdravila ta primer. Pravilo naj pozdravi vse:
+
+> **Vsak dogodek, ki spremeni slikovne pike, zapiše svojo VELIKOST in svoj
+> VIR.** Velikost je `ΔL` po WCAG relativni luminanci — ista količina, v kateri
+> je nastavljen `fl_delta_l`, da sta števec in prag sploh primerljiva.
+> Filtriranje se zgodi pri **analizi**, ne pri štetju.
+
+Števec dogodkov brez `ΔL` ne more trditi **ničesar** o WCAG. Lahko reče samo,
+kolikokrat se je nekaj zgodilo, in prav ta stavek je bil trikrat prebran kot
+kršitev.
+
+**Polja v `beat_sample`:**
+
+| Polje | Kaj |
+|---|---|
+| `dl_n` | število okvirjev, v katerih se je izrisana luminanca spremenila |
+| `dl_max` | največji `\|ΔL\|` v oknu |
+| `dl_hist` | porazdelitev `\|ΔL\|`: `<0,02 / 0,02–0,10 / 0,10–0,25 / >=0,25` — meja 0,10 je prav prag splošnega bliska |
+| `dl_flash` | preslikava **vir → število** dogodkov nad pragom. Vprašanje »katera pot dela bliske« brez tega nima odgovora |
+| `dl_flash_s` | bliski na sekundo, za neposredno primerjavo s 3/s |
+
+Prag, po katerem se šteje `dl_flash`, se ob vsaki uveljavitvi konfiguracije
+prepiše iz `FlashLimiter.deltaLThreshold`, da se števec in varovalka ne moreta
+razhajati (§17.8).
+
 
 ## 14. Testi
 
@@ -1608,6 +1774,41 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     > razdeli.
 
     Pregledano ob najdbi: to je edini tak primer v obeh vtičnikih.
+31. **Prazna poverilnica ni napaka, je TIŠINA.** `supabase_service.dart` se ob
+    praznem `SUPABASE_URL` vrne takoj. Nič ne pade, nič ne opozori, aplikacija
+    dela brezhibno — in cela seja terenskega testa je izgubljena, skupaj z
+    vsako remote nastavitvijo, ki bi tisto sejo vodila.
+
+    ```
+    static String get _url => const String.fromEnvironment('SUPABASE_URL');
+    if (_url.isEmpty || _anonKey.isEmpty) { AppLogger...; return; }
+    ```
+
+    `String.fromEnvironment` vrne `""` — **ne vrže**. Gradnja brez
+    `--dart-define-from-file` se prevede, podpiše, namesti in teče. Gradnja
+    1.6.0+42 je bila natanko taka: 423 stolpcev v bazi, nobene vrstice
+    telemetrije, `_pulseGain` na kodnem privzetku 0,30 in izrisana barva v
+    kršitvi §18.6-a. Odsotnost opozorila `remote_cfg.miss` je bila brana kot
+    dokaz, da je vse dostavljeno; bila je dokaz, da ni bilo poslano nič.
+
+    > **Prazna poverilnica mora biti VIDNA.** Trije sloji, vsak zase premalo:
+    >
+    > | Sloj | Kaj | Zakaj sam ne zadošča |
+    > |---|---|---|
+    > | dnevnik | `AppLogger.e` | izdajna gradnja ga ne izpiše — zato je bil ta primer tih |
+    > | aplikacija | rdeč trak na domačem zaslonu ob `!SupabaseService.isInitialized` | vidi ga šele tisti, ki telefon vzame v roke |
+    > | **gradnja** | izdajna gradnja brez `SUPABASE_URL`/`SUPABASE_KEY` se **zavrne** | edini sloj, ki prepreči nastanek |
+    >
+    > Zavrnitev v gradnji bere **imena** ključev iz `dart-defines`, nikoli
+    > vrednosti (`android/app/build.gradle.kts`).
+
+    Pravilo je splošnejše od Supabase: **vsaka pot, ki se ob manjkajoči
+    odvisnosti tiho vrne, mora imeti vidno posledico ali pa pasti.** Tiha vrnitev
+    je §12.2 v drugi obliki — funkcija, ki nikoli ne teče — samo da tu ne teče
+    cel podsistem.
+
+    Vez na §12.6: dokler ta primer obstaja, je **privzetek v kodi edina
+    zagotovljena vrednost**, in obe pravili sta brani skupaj ali pa nobeno.
 
 ---
 
@@ -1948,6 +2149,144 @@ kot `GridEngine` teče v senci pri klientu (§8.1).
 S tem se dvorana dvigne in upade **skupaj** — učinek, ki ga posamezne naprave
 same od sebe ne dosežejo.
 
+### 18.1-a Svetlost v STOPNJAH, ne zvezno
+
+Zvezni sledilnik iz §18.1 prešteje cilj vsakih 100 ms in ga vsakič tudi
+**zapiše**. Panel s tem dobi premikajočo se tarčo, na katero polaga še svojo
+rampo (§18.7). Dve glajenji vrh sebe: vrednost se ne ustali nikoli.
+
+Stopenjski sledilnik ima nasproten privzetek: **vrednost stoji, dokler nima
+razloga, da se premakne.**
+
+| Kaj | Vrednost | Ključ | Kodni privzetek |
+|---|---|---|---|
+| število nivojev | 4–5 diskretnih vrednosti čez razpon | `brt_levels` | 4 |
+| lega nivojev | kje leži **najnižji** nivo v razponu; ostali so enakomerno do vrha | `brt_level_low` | 0,35 → 0,35 / 0,567 / 0,783 / 1,0 |
+| histereza | prehod navzgor in navzdol si **ne** delita meje | `brt_hysteresis` | 0,08 |
+| zadrževanje | najmanj toliko na nivoju, preden je dovoljen nov premik | `brt_dwell_ms` | 12 000 |
+| rampa | trajanje prehoda med sosednjima nivojema | `brt_ramp_ms` | 3 000 |
+| prag zapisa | pod tem se `setApplicationScreenBrightness` **ne pokliče** | `brt_write_eps` | 0,005 |
+| stikalo | 0 = zvezno (danes), 1 = stopenjsko | `brt_stepped` | 0 |
+
+> **Zakaj `brt_level_low` in ne seznam odstotkov.** Stolpci
+> `dsp_version_config` so `double precision`; seznam vanje ne gre. Dve številki
+> (`brt_levels`, `brt_level_low`) opišeta isto lestvico in obe sta premakljivi
+> v A/B. Predznak `brt_`, ne `br_`: `brand_enabled` že ima ta prefiks.
+
+```
+vsakih 100 ms:
+  raven = nizkoprepustna energija (τ ≈ 4 s, nespremenjena iz §18.1)
+  kandidat = nivo, v katerega raven pade PO histerezi
+  če kandidat != trenutni nivo IN je od zadnjega premika minilo >= brt_dwell_ms:
+      zacni rampo proti kandidatu, brt_ramp_ms
+  sicer:
+      NIC
+```
+
+**Vmes se ne zgodi nič.** Ne zapis, ne popravek, ne mikropremik. To ni
+optimizacija, to je definicija stopenjskega načina — in edini način, da se
+sistemska rampa nima na kaj obešati.
+
+#### Prag zapisa in števec, ki pove, ali pravilo drži
+
+```
+if ((target - _lastWritten).abs() > brt_write_eps) {
+  ScreenBrightness.instance.setApplicationScreenBrightness(target);
+  _lastWritten = target;
+  _brtWrites++;
+}
+```
+
+Telemetrija, oboje v `beat_sample`:
+
+| Polje | Kaj je | Zakaj |
+|---|---|---|
+| `brt_writes_min` | zapisi na minuto | **merilo pravila.** Zvezni način dela do 600/min; stopenjski mora biti za red velikosti nižje |
+| `brt_dhist` | porazdelitev `\|delta\|` po razredih (`<0,01` / `0,01–0,05` / `0,05–0,15` / `>0,15`) | povprečje `\|delta\|` je majhno tudi takrat, ko sistem dela 600 mikropremikov — **natanko primer, ki ga pravilo prepoveduje.** Porazdelitev to loči, povprečje ne (§15.29) |
+
+> **Kaj prag odreže, točno — in popravek prve različice tega odstavka.**
+>
+> Prva različica je računala prag **proti prejšnjemu tiku**: korak je
+> `0,05 × razmik`, torej `korak > 0,005` šele pri razmiku > 0,1. Izvedba dela
+> nekaj boljšega in ta številka za njo ne velja: `admit` primerja z **zadnjo
+> ZAPISANO** vrednostjo, ne s prejšnjim tikom, zato se odstopanje preskočenih
+> tikov **sešteva** in naslednji zapis pade, ko skupni premik preseže prag.
+>
+> ```
+> zapisi na en premik  =  PREVOŽENA POT / brt_write_eps
+> ```
+>
+> Hitrost vzorčenja in trajanje rampe v to **ne vstopata**. Izmerjeno v testu:
+> približevanje 0,027 → 0,180 stane **24 zapisov** namesto 600; ista rampa,
+> vzorčena trikrat pogosteje, stane enako.
+>
+> **Zato skrb iz prve različice odpade.** Bala se je, da bo rampa, izvedena kot
+> zvezno glajenje, stala `brt_ramp_ms / 100` zapisov na prehod (30 pri 3 s) in
+> stopenjski način spet spremenila v zveznega. Ne stane: stane
+> `pot / eps`, in to je pri prehodu med sosednjima nivojema ~31 zapisov, kolikor
+> koli gosto jo vzorčiš. **Rampe ni treba pisati v korakih** — kumulativni prag
+> jo že kvantizira.
+>
+> Kar ostaja: **sunek ob dropu (`α = 0,25`) preživi prag petkrat lažje od
+> navadnega sledenja**, ker prevozi več poti v manj časa. To je še en razlog, da
+> se §18.1-b meri, ne ugiba.
+
+#### §12.4 velja za vseh sedem ključev
+
+Vsak od `brt_*` rabi **en test**, ki ga nastavi na **ne-privzeto** vrednost in
+trdi o **opazljivi razliki**:
+
+| Ključ | Opazljiva razlika |
+|---|---|
+| `brt_stepped` | 0 → zapis ob vsakem tiku; 1 → zapis samo ob prehodu |
+| `brt_levels` | 4 → štiri različne zapisane vrednosti čez rampo energije; 5 → pet |
+| `brt_level_low` | druga lega dna → druga najnižja zapisana vrednost |
+| `brt_hysteresis` | 0 → raven na meji preklaplja; 0,08 → ne |
+| `brt_dwell_ms` | dva prehoda v 5 s → pri 12 000 se drugi **ne** zgodi |
+| `brt_ramp_ms` | število zapisov na prehod |
+| `brt_write_eps` | 0 → zapis ob vsaki spremembi; 0,005 → mikropremiki izpadejo |
+
+Če katere od teh trditev **ni mogoče napisati**, je ključ neuporabljen ali
+neopazljiv — in oboje se **zapiše** (§14.-1a), ne domneva. Ključ, ki tega testa
+nima, je četrta generacija `basic_*`: stolpec, ki obstaja, ga nekdo nastavlja in
+ne naredi ničesar.
+
+**Izvedeno 13. 9. 2026.** `lib/features/visualizer/brightness_steps.dart`,
+`test/features/visualizer/brightness_steps_test.dart` (22 trditev, vseh sedem
+ključev po §12.4), migracija
+`supabase/dsp_config_2026_09_13_brightness_steps_migration.sql`. Pet mutacij
+potrjenih rdečih iz pravega razloga in vrnjenih (§14.-1): brez zadrževanja, brez
+histereze, brez praga zapisa, brez rampe, histogram na vrednosti namesto na
+razliki.
+
+Prag zapisa teče v **obeh** načinih, tudi pri `brt_stepped = 0`. Brez tega bi
+A/B primerjal »novi način piše 70-krat na minuto« z ničimer.
+
+### 18.1-b Sunek ob dropu — pod vprašajem, dokler ni meritve
+
+V zveznem načinu je sunek ob dropu (§18.1: +12 % capa, 4 s zaton, α 0,05 → 0,25)
+imel jasno vlogo: 4-sekundna nizkoprepustna ni mogla osvetliti dropa samega.
+
+V stopenjskem načinu je njegov položaj drugačen, in v obe smeri:
+
+| Za | Proti |
+|---|---|
+| redki veliki cilji namesto premikajoče se tarče — sistemska rampa ima manj škode | to je **druga pot**, ki premika vrednost mimo nivojev, mimo histereze in mimo zadrževanja |
+| drop je natanko dogodek, za katerega stopnja obstaja | če nivoji sami dovolj hitro sledijo energiji, je sunek podvajanje istega učinka |
+
+> **Ne odstrani ga po mnenju.** Dve poti, ki premikata isto vrednost, sta
+> §15.24 v svetlobni obliki — in tam je pravilo, da se najprej poišče, katera
+> od dveh res kaj naredi. Meritev, ki to razsodi:
+>
+> ```
+> A: brt_stepped = 1, sunek ob dropu VKLOPLJEN
+> B: brt_stepped = 1, sunek ob dropu IZKLOPLJEN
+> ```
+>
+> Razsodi `brt_writes_min` in `brt_dhist`: če A doda razred `>0,15` z nekaj
+> zapisi na minuto, sunek dela svoje delo. Če doda razred `<0,01` s stotinami,
+> je samo še ena pot, ki premika vrednost, in gre ven.
+
 ### 18.2 `_deviceBrightnessFactor` ostane, a kot cap, ne kot množitelj cilja
 
 Utemeljitev v kodi je legitimna: starejše naprave imajo manjše in bolj izrabljene
@@ -2032,8 +2371,51 @@ kanale enakomerno, zato barva ostane ista in je je le manj.
 
 | Pot | Stanje |
 |---|---|
-| solo / gost, `EffectStyle.basic` | **Čista.** `_fillPaint.color = base` — paletna barva nespremenjena. Pulzni boost je za `se_pulse_gain = 0` nedosegljiv, `ColorSafety.toSafeGamutList` je predpomnjen na paleto in konstanten, `FlashLimiter` je pri `fl_enabled = 0` `null` |
+| solo / gost, `EffectStyle.basic` | **KRŠI — izmerjeno 13. 9. 2026 na napravi.** Glej spodaj |
 | skupinska (`basicActive`) | **KRŠI.** `Color.lerp(a, b, frame.mix)` je zvezno prelivanje med paletnima barvama |
+
+#### Popravek prve vrstice: bral sem kodo, ne zaslona
+
+Prva različica te tabele je trdila, da je solo pot čista, in utemeljitev se je
+glasila: pulzni boost je nedosegljiv, **ker je `se_pulse_gain = 0`**. Stolpec res
+je 0, na vseh 16 verzijah.
+
+Meritev pove drugo. 50 zajemov zaslona (`screencap`, ki bere površino **pred**
+svetlostjo panela) med glasbo, sredinski slikovni element, naprava SM-G780G,
+gradnja 1.6.0+42:
+
+```
+modra:  (68,138,229)   (91,152,232)   (116,168,235)
+zelena: (27,228,178)   (68,233,192)   (89,235,199)
+roza:   (246,58,122)   (247,70,130)   (247,78,136)   (248,98,149)
+```
+
+Vsaka trojka je ista barva pri treh različnih vrednostih `t` v
+`Color.lerp(base, bela, t)`. Iz kanalov R in G, ki se ujemata na tri decimalke:
+`t ∈ {0; 0,06; 0,10; 0,12; 0,20; 0,26}`, največ **0,27** — natanko
+`_pulseGain = 0,30` × pulz.
+
+**Zakaj je bila utemeljitev napačna.** `se_pulse_gain = 0` živi v bazi. Kodni
+privzetek je `double _pulseGain = 0.30`. Med njima stoji dostava konfiguracije —
+in ta v tej gradnji **ne obstaja**: `libapp.so` gradnje 1.6.0+42 ne vsebuje
+nobenega niza `supabase.co` (edini vgrajeni gostitelji so `crowdapp.live` in trije
+Flutterjevi). `SUPABASE_URL` / `SUPABASE_KEY` ob prevajanju nista bila podana,
+`SupabaseService.init()` se vrne takoj, in **vsak** modul teče na kodnem
+privzetku.
+
+> **Pravilo, ki iz tega sledi — §12.4, tretja stran istega kovanca.**
+> Vrednost v bazi ni dokaz, da ta vrednost velja v aplikaciji. `miss` dokazuje
+> dostavo ključa, ne dostave **konfiguracije kot take**: gradnja brez poverilnic
+> nima kaj pogrešati in ne prijavi ničesar. Trditev oblike »to je izklopljeno,
+> ker je stolpec 0« je veljavna šele, ko je dokazano, da je vrstica sploh prispela.
+> Isti zapis velja za `fl_enabled`, `grid_shadow`, `atk_enabled` in vse ostalo:
+> na tej gradnji so izklopljeni zaradi **kodnega privzetka**, ne zaradi baze —
+> in `_pulseGain` je edini, katerega kodni privzetek ni varen.
+
+**Kar mora §18.6-a zahtevati, da tega ne ponovi:** kodni privzetek vsakega
+ključa, ki vpliva na izrisano barvo, mora biti **enak** varni vrednosti iz
+§18.6-a, ne tisti, ki jo hočemo v A/B. `_pulseGain` je edina izjema v celotnem
+naboru in prav ta se je pokazala na zaslonu.
 
 Skupinska pot je danes **nedosegljiva**: `basicLink.active` zahteva
 `show.enabled`, ta pa bere `basic_show_enabled`, in tega stolpca v bazi **ni**

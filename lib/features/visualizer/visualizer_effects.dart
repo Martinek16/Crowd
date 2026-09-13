@@ -834,10 +834,16 @@ class SwapEffect extends VisualizerEffect {
   final NoiseFloorGate _rmsGate = NoiseFloorGate();
   bool _rmsGateEnabled = true;
   // How far the fill is lerped toward white at pulse peak (VSM intensity 1.0).
-  // 0.30 reads as a clear per-beat brightness flash without washing out the
-  // palette; decays with the VSM (hold 150 ms, k=5.5 → ~0.17 by the next beat
-  // at 126 BPM). Remote-tunable via se_pulse_gain (0.0 disables).
-  double _pulseGain = 0.30;
+  // Remote-tunable via se_pulse_gain; 0.0 disables the whitening entirely.
+  //
+  // §12.6 — the compile-time default is the only value that is guaranteed to
+  // run. 0.30 was the tuned A/B value and it was wrong to leave here: every
+  // dsp_version_config row on all 16 versions carries se_pulse_gain = 0, so
+  // nothing ever wanted 0.30 in the field — but a build that reads no config
+  // gets it anyway. 1.6.0+42 was such a build, and the measured drawn colour
+  // was lerp(palette, white, t) with t up to 0.27, in direct breach of
+  // §18.6-a. The safe value and the shipped value are now the same number.
+  double _pulseGain = 0.0;
   // Dark launch (se_pulse_saturate): spend the pulse on HSV value headroom
   // instead of mixing the fill toward white, so the palette keeps its chroma.
   // See ColorSafety.brightenPreservingSaturation for the measured motivation.
@@ -1479,6 +1485,14 @@ class SwapEffect extends VisualizerEffect {
 
   final VisualStateMachine _vsm =
       VisualStateMachine(minHoldMs: 150, decayK: 5.5);
+
+  /// Test seam: fire the visual state machine the way a chain FIRE does.
+  ///
+  /// §11.5's test needs a pulse train without an audio pipeline behind it, and
+  /// the pulse is precisely the drawing path the old painter-level guard could
+  /// not see.
+  @visibleForTesting
+  void debugTriggerPulse() => _vsm.trigger(1.0);
 
   /// Tracks BPM stability over the last ~2 seconds.
   /// When [SignalMemory.isInSteadyState] is true, only the PLL beat edge
@@ -2133,14 +2147,40 @@ class SwapEffect extends VisualizerEffect {
 
 
 
+  /// The LAST COMMON POINT before pixels (§11.5).
+  ///
+  /// Every path in [paint] that fills the screen hands its final colour here,
+  /// with a tag saying which path it was. The screen wires the photosensitivity
+  /// guard and the drawn-event telemetry onto this one seam. Null = draw as-is.
+  ///
+  /// Why it is here and not in `VisualizerPainter`: the painter only ever saw
+  /// the palette PAIR, so it could count a colour swap and was blind to the
+  /// whitening pulse and to the group crossfade. A guard that covers one of
+  /// several drawing paths is not a guard.
+  Color Function(Color colour, String source)? drawGate;
+
+  void _fill(Canvas c, Size s, Color colour, String source) {
+    _fillPaint.color = drawGate?.call(colour, source) ?? colour;
+    c.drawRect(Offset.zero & s, _fillPaint);
+  }
+
+  /// Test seam: the colour that last filled the screen, AFTER [drawGate]. The
+  /// canvas cannot be read back, and what the guard actually let through is the
+  /// only thing worth asserting on.
+  @visibleForTesting
+  Color get debugFillColour => _fillPaint.color;
+
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     if (basicActive) {
       final frame = activeBasicShow.frame(groupBasicTime?.call() ?? SessionClock.nowMs);
       _showing = frame.mix < 0.5;
-      _fillPaint.color = ColorSafety.brightenPreservingSaturation(
-          Color.lerp(a, b, frame.mix)!, frame.pulse);
-      c.drawRect(Offset.zero & s, _fillPaint);
+      _fill(
+          c,
+          s,
+          ColorSafety.brightenPreservingSaturation(
+              Color.lerp(a, b, frame.mix)!, frame.pulse),
+          'grp');
       return;
     }
     // Track render frame time for FPS-aware gap damping in onAnalyzedAudio.
@@ -2157,13 +2197,16 @@ class SwapEffect extends VisualizerEffect {
     final gain = pulseGainAt(_bpmConfidence);
     if (pulse > 0.01 && gain > 0) {
       final boost = pulse * gain;
-      _fillPaint.color = _pulseSaturate
-          ? ColorSafety.brightenPreservingSaturation(base, boost)
-          : Color.lerp(base, const Color(0xFFFFFFFF), boost)!;
+      _fill(
+          c,
+          s,
+          _pulseSaturate
+              ? ColorSafety.brightenPreservingSaturation(base, boost)
+              : Color.lerp(base, const Color(0xFFFFFFFF), boost)!,
+          'pulse');
     } else {
-      _fillPaint.color = base;
+      _fill(c, s, base, 'swap');
     }
-    c.drawRect(Offset.zero & s, _fillPaint);
   }
 
   @override

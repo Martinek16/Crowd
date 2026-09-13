@@ -268,6 +268,37 @@ class BeatClock {
   }
 
   BeatConfidence get confidence => _confidence;
+
+  // ── §13.4 applied to the clock: the confirmation path had no counter ──────
+  //
+  // Session 2240e19d sat in `searching` for 101 s on a metronomic 120 BPM
+  // click while the IOI tempo held 119.4 at confidence 0.98. The state machine
+  // needs 2 (or 4) CONFIRMED crossings to leave `searching`, and a crossing is
+  // confirmed by `nativeIsBeat || onsetStrength > confirmThresh`. Neither
+  // branch is counted anywhere, and `good`/`bad` cannot stand in: they only
+  // increment once `isBeat` has already fired, which is the very thing that
+  // was not happening.
+  //
+  // Cumulative and monotonic; the logger takes per-window deltas, so a state
+  // transition resetting the internal counters does not erase the evidence.
+  int _confirmsTotal = 0;
+  int _missesTotal = 0;
+  int _confirmsByNative = 0;
+  int _confirmsByOnset = 0;
+
+  /// Crossings corroborated, since the session began.
+  int get confirmsTotal => _confirmsTotal;
+
+  /// Crossings that arrived with neither corroboration.
+  int get missesTotal => _missesTotal;
+
+  /// Of [confirmsTotal], how many the native PLL vouched for …
+  int get confirmsByNative => _confirmsByNative;
+
+  /// … and how many came from onset strength alone. The split is the whole
+  /// point: "the clock will not lock" has two very different causes and they
+  /// are indistinguishable without it.
+  int get confirmsByOnset => _confirmsByOnset;
   double get phase => _phase;
   double get bpm => _bpm;
 
@@ -636,9 +667,16 @@ class BeatClock {
     if (phaseCrossed) {
       final confirmed = nativeIsBeat || onsetStrength > confirmThresh;
       if (confirmed) {
+        _confirmsTotal++;
+        if (nativeIsBeat) {
+          _confirmsByNative++;
+        } else {
+          _confirmsByOnset++;
+        }
         _confirmedBeats++;
         _missedBeats = 0;
       } else {
+        _missesTotal++;
         _missedBeats++;
         // Leaky counter: one miss subtracts 1 instead of resetting to 0.
         // At 64% confirm rate, the old full-reset required ~39 beats for 6
@@ -649,6 +687,8 @@ class BeatClock {
       }
     } else if (nativeIsBeat) {
       // Native fired between crossings (phase slightly off) — still a confirmation.
+      _confirmsTotal++;
+      _confirmsByNative++;
       _confirmedBeats++;
       _missedBeats = 0;
     }
