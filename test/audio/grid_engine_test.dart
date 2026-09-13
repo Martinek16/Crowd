@@ -53,6 +53,42 @@ GridEngine _runSteady({
   return g;
 }
 
+/// Steady beat with per-beat strength and an optional bar position, for the
+/// alignment tests (§6.2.1).
+GridEngine _runWithAccents({
+  required double bpm,
+  required int seconds,
+  required double Function(int beatIndex) strength,
+  int startUs = 0,
+  int beatsPerBar = 4,
+  Meter meter = Meter.unknown,
+  bool withBar = false,
+  GridEngine? into,
+  int firstBeatIndex = 0,
+}) {
+  final g = into ?? GridEngine();
+  final beatUs = (60000000 / bpm).round();
+  var nextBeatUs = startUs;
+  var beatIndex = firstBeatIndex;
+  for (var tt = startUs; tt < startUs + seconds * 1000000; tt += 10 * _us) {
+    final isBeat = tt >= nextBeatUs;
+    if (isBeat) nextBeatUs += beatUs;
+    g.ingest(GridInput(
+      nowUs: tt,
+      bpm: bpm,
+      bpmConfidence: 0.85,
+      snrNorm: 0.8,
+      energy: 0.6,
+      beatDetected: isBeat,
+      beatStrength: isBeat ? strength(beatIndex) : 0,
+      beatInBar: withBar ? (beatIndex % beatsPerBar) : null,
+      meter: meter,
+    ));
+    if (isBeat) beatIndex++;
+  }
+  return g;
+}
+
 /// Every microsecond at which the shown COLOUR changes, sampled at 1 ms.
 ///
 /// Colour, not swap index: the index is numbered within an epoch, so a new
@@ -200,7 +236,6 @@ void main() {
       // 90 BPM (667 ms beat, stride 1) ramped to 130 (462 ms, stride 2).
       final g = _runSteady(bpm: 90, seconds: 20);
       final before = g.strideBeats;
-      final colourAtChange = g.isColorBAt(20000000);
 
       _runSteady(bpm: 130, seconds: 40, startUs: 20000000, into: g);
       expect(before, 1);
@@ -214,8 +249,18 @@ void main() {
         expect(i, greaterThan(nominal * 0.75));
         expect(i, lessThan(nominal * 1.25));
       }
-      // And the colour must not have jumped at the boundary: parity is carried.
-      expect(g.isColorBAt(20000000), colourAtChange);
+      // The handover itself must be invisible: the colour holds right up to the
+      // new anchor and flips exactly there, once.
+      //
+      // Not a retrospective read of 20 s: the engine keeps no history, so
+      // asking about a time before the current epoch's anchor extends the
+      // CURRENT interval backwards over ground it never covered. That is a
+      // question the grid cannot answer, and asking it was the bug in the first
+      // version of this test.
+      final anchor = g.epoch.anchorUs;
+      expect(g.isColorBAt(anchor - 1), isNot(g.isColorBAt(anchor)));
+      expect(g.isColorBAt(anchor - 2000), g.isColorBAt(anchor - 1),
+          reason: 'colour holds up to the anchor');
     });
 
     test('4. interval change mid-interval takes effect only at the next tick',
@@ -288,12 +333,15 @@ void main() {
       expect(g.strideBeats, greaterThan(strideBefore));
     });
 
-    test('9. offbeat anchor: corrects in < 10 s, exactly one odd interval', () {
-      final g = _runSteady(bpm: 120, seconds: 20);
-      // Shift the beat stream by half a period and keep it there.
-      final halfBeatUs = (60000000 / 120 / 2).round();
+    test('9a. stride 1, half-beat offset: corrects, one odd interval', () {
+      // 75 BPM -> 800 ms beat, clears the 600 ms minimum at stride 1, so there
+      // is no parity ambiguity and §6.2 owns the whole error.
+      final g = _runSteady(bpm: 75, seconds: 20);
+      expect(g.strideBeats, 1);
+
+      final halfBeatUs = (60000000 / 75 / 2).round();
       _runSteady(
-        bpm: 120,
+        bpm: 75,
         seconds: 20,
         startUs: 20000000 + halfBeatUs,
         into: g,
@@ -301,10 +349,69 @@ void main() {
 
       final ivals = _intervals(_swapTimes(g, 20000000, 40000000));
       final nominal = g.intervalUs;
-      final odd = ivals
-          .where((i) => (i - nominal).abs() > nominal * 0.1)
-          .length;
+      final odd =
+          ivals.where((i) => (i - nominal).abs() > nominal * 0.1).length;
       expect(odd, 1, reason: 'a re-anchor costs exactly one uneven interval');
+    });
+
+    test('9b. stride 2, one beat off, metre KNOWN: aligns, one short interval',
+        () {
+      // 120 BPM -> 500 ms beat -> stride 2 -> 1000 ms interval. Being one beat
+      // off is an INTEGER error: the continuous phase term of §6.2 reads it as
+      // exactly zero, which is why §6.2.1 exists.
+      final g = _runWithAccents(
+        bpm: 120,
+        seconds: 20,
+        strength: (i) => i.isEven ? 0.9 : 0.3,
+        withBar: true,
+        meter: Meter.fourFour,
+      );
+      expect(g.strideBeats, 2);
+
+      // Now the accents move to the beats BETWEEN the ticks.
+      _runWithAccents(
+        bpm: 120,
+        seconds: 30,
+        strength: (i) => i.isEven ? 0.3 : 0.9,
+        withBar: true,
+        meter: Meter.fourFour,
+        startUs: 20000000,
+        firstBeatIndex: 1,
+        into: g,
+      );
+
+      final ivals = _intervals(_swapTimes(g, 20000000, 50000000));
+      final nominal = g.intervalUs;
+      final short = ivals.where((i) => i < nominal * 0.9).toList();
+      expect(short.length, 1, reason: 'exactly one shortened interval');
+      expect(short.first,
+          greaterThanOrEqualTo(GridEngine.kAbsMinIntervalUs));
+    });
+
+    test('9c. stride 2, one beat off, metre UNKNOWN and strength flat: no guess',
+        () {
+      // The documented limit (§16.12). With no bar and no strength difference
+      // there is no evidence, and the grid must NOT guess: an even grid on the
+      // backbeat is better than one that flips on a coin toss.
+      final g = _runWithAccents(
+        bpm: 120,
+        seconds: 20,
+        strength: (i) => 0.6,
+      );
+      final anchorBefore = g.epoch.anchorUs;
+      final idBefore = g.epoch.id;
+
+      _runWithAccents(
+        bpm: 120,
+        seconds: 30,
+        strength: (i) => 0.6,
+        startUs: 20000000,
+        firstBeatIndex: 1,
+        into: g,
+      );
+
+      expect(g.epoch.anchorUs, anchorBefore, reason: 'no alignment guess');
+      expect(g.epoch.id, idBefore);
     });
 
     test('10. a phase correction 50 ms before a tick does not land early', () {

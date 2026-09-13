@@ -55,6 +55,7 @@ class GridInput {
     this.energy = 0,
     this.isSilent = false,
     this.beatDetected = false,
+    this.beatStrength = 0,
     this.attackDetected = false,
     this.beatInBar,
     this.meter = Meter.unknown,
@@ -76,6 +77,16 @@ class GridInput {
 
   /// A beat landed in this frame.
   final bool beatDetected;
+
+  /// Onset strength at that beat, 0–1. Only meaningful when [beatDetected].
+  ///
+  /// Exists for one job: §6.2.1 alignment when the metre is unknown. At
+  /// stride >= 2 the grid has more than one valid phase per interval, and being
+  /// on the wrong one is an INTEGER error that the continuous phase term of
+  /// §6.2 reads as exactly zero. Comparing the average strength of beats that
+  /// land on ticks against beats between them is the only way to tell, short of
+  /// knowing the bar.
+  final double beatStrength;
 
   /// An attack per §4.3 — all four clauses already applied by the analyser,
   /// including the absolute floor. The grid does not re-derive this.
@@ -217,6 +228,13 @@ class GridEngine {
   /// `false` = colour A, `true` = colour B. The viewer-facing read, and the one
   /// that survives an epoch change: parity is chosen so a new epoch never
   /// changes the colour before its first tick.
+  ///
+  /// **Valid from the current epoch's anchor onward.** The engine keeps no
+  /// history, so a query about a time before that is answered by extending the
+  /// current epoch backwards with the current interval — arithmetic that is
+  /// well defined but was never on screen. The render loop only ever asks about
+  /// now, and a test that asks about the past is asking a question the grid
+  /// cannot answer.
   bool isColorBAt(int tUs) => _epochAt(tUs).isColorBAt(tUs);
 
   /// Phase inside the current interval, 0..1. For the Pulse and Flow effects.
@@ -300,6 +318,7 @@ class GridEngine {
         );
       }
       _trackPhase(input, beatUs);
+      _trackAlignment(input, beatUs);
       return;
     }
 
@@ -417,6 +436,108 @@ class GridEngine {
     _phaseErrors.clear();
   }
 
+  // ── Alignment (§6.2.1) ────────────────────────────────────────────────────
+
+  /// Rolling average onset strength of beats that land ON a tick, and of beats
+  /// that land between ticks. At stride 1 the two are the same set and the
+  /// comparison is meaningless — which is correct, because at stride 1 there is
+  /// no ambiguity to resolve.
+  double _onTickStrength = 0;
+  int _onTickN = 0;
+  double _offTickStrength = 0;
+  int _offTickN = 0;
+
+  /// Since when the grid has looked misaligned. Needs 2 s, like a re-anchor.
+  int _misalignedSinceUs = -1 << 40;
+  int _lastAlignFixUs = -1 << 40;
+
+  /// How far the grid is off, in whole beats. 0 means aligned.
+  ///
+  /// Two sources, in order of trust (§6.2.1):
+  ///   1. [GridInput.beatInBar] with a known metre — deterministic.
+  ///   2. [GridInput.beatStrength] — compare beats on ticks against beats
+  ///      between them over >= 8 intervals. If the ones between are
+  ///      consistently stronger, the grid is off.
+  ///   3. Nothing. At stride 1 there is no ambiguity, and with too little
+  ///      evidence we do not guess (§16.12).
+  int _alignErrorBeats(GridInput input, int beatUs) {
+    final stride = _epoch.strideBeats;
+    if (stride < 2) return 0;
+
+    final beatIndex = floorDiv(input.nowUs - _epoch.anchorUs, beatUs);
+    final posInStride = beatIndex % stride;
+
+    // Source 1: the bar tells us directly.
+    final bib = input.beatInBar;
+    if (bib != null && input.meter != Meter.unknown) {
+      // The tick should land on the downbeat, so the offset is how far the
+      // current tick position sits from beat 0 of the bar.
+      final want = bib % stride;
+      return (want - posInStride) % stride;
+    }
+
+    // Source 2: strength. Only judged on a full window.
+    if (_onTickN < 8 || _offTickN < 8) return 0;
+    final on = _onTickStrength / _onTickN;
+    final off = _offTickStrength / _offTickN;
+    // A clear margin, not a coin flip: 15 % of the stronger of the two.
+    if (off > on * 1.15) return 1;
+    return 0;
+  }
+
+  void _trackAlignment(GridInput input, int beatUs) {
+    if (!input.beatDetected || _epoch.id == 0) return;
+    final stride = _epoch.strideBeats;
+    if (stride < 2) return;
+
+    final beatIndex = floorDiv(input.nowUs - _epoch.anchorUs, beatUs);
+    if (beatIndex % stride == 0) {
+      _onTickStrength += input.beatStrength;
+      _onTickN++;
+    } else {
+      _offTickStrength += input.beatStrength;
+      _offTickN++;
+    }
+    // Keep the window rolling rather than growing without bound.
+    if (_onTickN > 32) {
+      _onTickStrength *= 0.5;
+      _onTickN ~/= 2;
+    }
+    if (_offTickN > 32) {
+      _offTickStrength *= 0.5;
+      _offTickN ~/= 2;
+    }
+
+    final err = _alignErrorBeats(input, beatUs);
+    if (err == 0) {
+      _misalignedSinceUs = -1 << 40;
+      return;
+    }
+    if (_misalignedSinceUs < 0) _misalignedSinceUs = input.nowUs;
+    if (input.nowUs - _misalignedSinceUs < 2000000) return;
+    if (input.bpmConfidence < _phaseConfFloor) return;
+    if (input.nowUs - _lastAlignFixUs < 10000000) return;
+
+    _lastAlignFixUs = input.nowUs;
+    _misalignedSinceUs = -1 << 40;
+    _onTickN = 0;
+    _offTickN = 0;
+    _onTickStrength = 0;
+    _offTickStrength = 0;
+
+    // Shift the grid by whole beats. The phase is already right, so this must
+    // not touch it: one SHORTENED interval, never a re-phase. At stride 2 and
+    // 120 BPM that is 1000 -> 500 ms, comfortably over the 334 ms floor.
+    _newEpoch(
+      nowUs: input.nowUs,
+      intervalUs: _epoch.intervalUs,
+      strideBeats: stride,
+      bpm: _epoch.bpm,
+      startUs: _epoch.nextSwapUs(input.nowUs) - err * beatUs,
+      snapToOldTick: false,
+    );
+  }
+
   /// Mean of angles, so +0.49 and -0.49 average to +/-0.5 rather than to 0.
   static double _circularMean(List<double> xs) {
     var sx = 0.0;
@@ -457,6 +578,7 @@ class GridEngine {
     required int strideBeats,
     required double bpm,
     int? startUs,
+    bool snapToOldTick = true,
   }) {
     // A pending epoch has never displayed, so replacing it costs nothing and
     // keeps every constraint below measured against what is actually on screen.
@@ -498,7 +620,9 @@ class GridEngine {
     // Landing exactly ON an old tick makes the handover free: every old tick up
     // to that point fires normally, the new epoch takes over at one of them,
     // and no interval is shortened.
-    if (_epoch.id != 0) {
+    // An alignment fix (§6.2.1) deliberately lands BETWEEN old ticks — that is
+    // the whole point, one shortened interval — so it opts out.
+    if (_epoch.id != 0 && snapToOldTick) {
       start = _epoch.nextSwapUs(start - 1);
     }
 
@@ -547,5 +671,11 @@ class GridEngine {
     _phaseErrors.clear();
     _lastReanchorUs = -1 << 40;
     _confidentSinceUs = -1 << 40;
+    _misalignedSinceUs = -1 << 40;
+    _lastAlignFixUs = -1 << 40;
+    _onTickN = 0;
+    _offTickN = 0;
+    _onTickStrength = 0;
+    _offTickStrength = 0;
   }
 }

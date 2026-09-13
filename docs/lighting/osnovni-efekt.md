@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.6** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.8** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.7–3.8 | prevzem epohe: pripenjanje na tik stare epohe (§3.1), čakajoča epoha s tremi pravili (§3.1.0-a), poravnava pri stride ≥ 2 (§6.2.1) in `beatStrength` v `GridInput`, test 9 razdeljen na 9a/9b/9c, pasti §15.17 in §15.18 ločeni, §16.12 znana omejitev |
 | 3.6 | §17 raznolikost naprav: naprava se prilagaja z enim samim številom (`leadUs`); preverjanje dejanskega avdio vira (§17.3); izvolitev gosta po sluhu (§17.4); seznam, kaj se ne sme prilagajati (§17.5); testna matrika (§17.6). Palete popravljene: Mono → bela/topla bela, Volt → `#AEDD00`/`#B583FF`, Barça → `#2E7FE8`/`#E84D8A` (§11.3). Rezidualni proračun ure (§7.1) in njegova vez z `spread_pct` (§13). Nova past §15.16 (indeks ni menjava). |
 
 **Vsaka nadaljnja sprememba dvigne številko v tej tabeli in v glavi.**
@@ -89,13 +90,65 @@ Nova epoha se ustvari samo ob: spremembi tempa čez prag, spremembi stride, prel
 re-anchoringa faze, prevzema od gosta, ali vstopa iz `HOLD`/`ATTACK`.
 
 ```
-newEpoch(tStartUs, intervalUs):
-  zahteva:  tStartUs >= now + kScheduleAheadUs      (150 ms)
-  zahteva:  tStartUs - lastSwapUs >= kAbsMinIntervalUs
-  parity  = trenutnoPrikazanaJeA ? 1 : 0    // ob tStart mora biti NASPROTNA barva
-  anchor  = tStartUs
-  id      = prejsnjiId + 1
+newEpoch(tStartDesired, intervalUs):
+
+  tFloor = max( tStartDesired,
+                now + kScheduleAheadUs,          // 150 ms
+                tPendingTick,                    // stara epoha ima tik v vrsti
+                tLastSwap + kAbsMinIntervalUs )  // 334 ms, IZPELJAN (§15.17)
+
+  tStart = staraEpoha == null
+             ? tFloor
+             : staraEpoha.nextSwapUsAtOrAfter(tFloor)   // PRIPNI na stari tik
+
+  parity            = trenutnoPrikazanaJeA(tStart − 1) ? 1 : 0
+  carriedLastSwapUs = staraEpoha.lastSwapUsAt(tStart − 1)
+  anchor            = tStart
+  id                = prejsnjiId + 1
 ```
+
+**Zakaj max in ne zaporedje preverb.** Zaporedje `if`-ov pusti, da poznejši
+razveljavi prejšnjega, odvisno od tega, kateri slučajno veže. Max tega ne more.
+
+**Zakaj pripenjanje na tik stare epohe.** Max da spodnjo mejo, stara epoha pa med
+`now` in novim sidrom **še tiktaka**. Start, ki pristane 40 ms za starim tikom, da
+dve vidni menjavi 40 ms narazen — stari tik, nato novo sidro — in dno, merjeno od
+`now`, tika, ki se še ni zgodil, ne more videti. Pristanek **na** starem tiku naredi
+prevzem zastonj: vsi stari tiki do tja odtiktajo normalno, prevzem se zgodi na enem
+od njih, noben interval se ne skrajša. **Neviden po konstrukciji, ne po sreči.**
+
+Izjema: poravnava iz §6.2.1 se namenoma **ne** pripne — njen namen je natanko en
+skrajšan interval.
+
+### 3.1.0-a Čakajoča epoha
+
+```dart
+GridEpoch? _current;   // velja zdaj
+GridEpoch? _pending;   // sidro v prihodnosti, še ne velja
+
+GridEpoch? _epochAt(int tUs) =>
+    (_pending != null && tUs >= _pending!.anchorUs) ? _pending : _current;
+```
+
+Epoha s sidrom v prihodnosti se uveljavi **ob sidru, ne ob prihodu** (§8.2).
+Namestitev takoj izgleda neškodljivo in ni: aritmetika nove epohe sega nazaj z
+**novim** intervalom, zato barva, ki jo poroča za *zdaj*, ni ista kot tista na
+zaslonu. Zaslon preklopi ob namestitvi in nazaj ob sidru — dve menjavi, nič
+narazen, iz spremembe, ki bi morala biti nevidna. Glej §15.18.
+
+Tri pravila, vsa izpeljana iz odpovedi, ki so se zgodile med implementacijo:
+
+1. **Največ ena čakajoča epoha.** Dokler ena čaka, se nova za isti cilj ne kuje.
+   Sicer se prestavi vsak okvir 150 ms naprej in **nikoli ne prispe**.
+2. **Primerjaj proti odločitvi** (`_pending ?? _current`), **nikoli proti zaslonu.**
+   Primerjava proti prikazani epohi je natanko tisto, kar sproži pravilo 1.
+3. **Pred prvo pravo epoho ni nadomestne, ki bi tiktakala.** `_current == null`
+   pomeni eno mirujočo barvo.
+
+Tretje je bilo najbolj zahrbtno: nadomestna epoha z intervalom 1 s je pomenila,
+da je vsako branje pred prvim pravim sidrom padlo na fantomski 1 Hz metronom. V
+testu se je pokazalo kot **"0 menjav v 55 s"** — kar izgleda kot mrtva mreža, v
+resnici pa je bila epoha, ki se je ves čas prestavljala.
 
 To zagotavlja tri stvari hkrati: trenutna barva se ne spremeni pred časom, naslednja
 menjava pade tja, kamor mora, in med njima je varen razmik. **Vsaka sprememba mreže gre
@@ -471,6 +524,46 @@ na naslednji meji tika. Nikoli sredi intervala.
 Fazni popravek se **ne sme** izvesti manj kot 100 ms pred naslednjim tikom — sicer bi
 menjava lahko skočila nazaj ali se podvojila. Popravke zbiraj in uveljavi takoj **po** tiku.
 
+### 6.2.1 Poravnava pri stride ≥ 2
+
+Pri `stride = 1` dvoumnosti ni. Pri `stride >= 2` ima mreža **več veljavnih faz na
+interval**, in biti na napačni od njih **ni fazna napaka — je celoštevilska**:
+
+```
+premik pol bita       →  |e| = 0,2   →  §6.2 gladko popravi
+premik cel bit        →  |e| = 0,0   →  §6.2 je SLEPA
+```
+
+Zvezni fazni člen iz §6.2 tega ne more videti. Na terenu bi se pokazalo kot
+"luči gredo na off-beat", ob popolnoma **enakomerni** sliki — najtežja vrsta
+napake za diagnozo.
+
+```
+alignErr = (dobaTika − 1) mod strideBeats        // 0 = poravnano
+popravek = premik sidra za alignErr × beatPeriod  // cel bit, faza nedotaknjena
+```
+
+Trije viri, po zanesljivosti:
+
+| # | Vir | Kdaj |
+|---|---|---|
+| 1 | `beatInBar` + `meter` | takt znan ⇒ deterministično |
+| 2 | `beatStrength` | takt neznan: primerjaj povprečno moč bitov **na** tikih proti bitom **med** njimi, čez ≥ 8 intervalov. Če so vmesni dosledno močnejši, smo zamaknjeni |
+| 3 | nič | `stride = 1`, ali premalo podatkov — **ne ugibamo** |
+
+Vir 2 zahteva polje `GridInput.beatStrength` (moč onseta ob zaznanem bitu, 0–1).
+To je **namerna razširitev vmesnika, ne tiha**: brez nje je poravnava pri neznanem
+taktu nerešljiva. To je tudi drugi razlog, zakaj `meter` in `beatInBar` obstajata.
+
+Kdaj se popravi:
+
+- **ob vsakem nastanku epohe** — zastonj, sidro se izbere tako, da je `alignErr = 0`;
+- **med zaklepom** — `alignErr != 0` neprekinjeno ≥ 2 s pri `bpmConfidence >= 0,6`
+  ⇒ nova epoha s popravkom, največ **1× na 10 s** (ista omejitev kot trdi re-anchor).
+
+Nastane natanko **en skrajšan interval**. Pri stride 2 in 120 BPM je to 1000 → 500 ms,
+varno nad dnom 334 ms.
+
 ### 6.3 Prelom (DJ rez, menjava skladbe)
 
 Zahtevana **dva** neodvisna znaka v oknu 2 s:
@@ -492,6 +585,10 @@ Cilj: ponovni zaklep ≤ 2 takta (~4 s pri 120 BPM). Med tem nobena menjava ni b
 
 **Kaj NI prelom:** spinback, rewind, loop roll, stutter, filter sweep, en sam preskočen
 bit. Vse motnje krajše od **1 s** se ignorirajo brez izjeme.
+
+**Spinback se vrne v isto fazo — to ga dela motnjo in ne rez.** Po tem se loči od
+preloma bolj zanesljivo kot po trajanju: rez pusti glasbo drugje, spinback jo pusti
+tam, kjer je bila.
 
 ### 6.4 Tabela situacij v DJ setu
 
@@ -850,7 +947,13 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 6. 120 → 124: konvergira < 3 s, noben interval ne odstopa > 25 ms.
 7. 120 → 60: mreža se ne premakne prej kot po 8 taktih.
 8. 87 → 174: tempo ostane, stride se spremeni, **nobene** vidne spremembe ritma.
-9. Offbeat sidro (faza 0,5): popravi se < 10 s, natanko en interval odstopa.
+9a. `stride 1`, premik pol bita, takt znan: §6.2 konvergira < 10 s, natanko en
+    interval odstopa.
+9b. `stride 2`, premik en bit, takt **znan**: §6.2.1 popravi < 10 s, natanko en
+    **skrajšan** interval, ≥ 334 ms.
+9c. `stride 2`, premik en bit, takt **neznan**, `beatStrength` ploska:
+    **nobenega popravka**. Dokumentirana omejitev (§16.12), ne napaka — trdi, da
+    sistem ne ugiba, ko ne ve.
 10. Fazni popravek 50 ms pred tikom: se **ne** uveljavi pred tikom.
 
 **Stanja**
@@ -984,6 +1087,15 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     **66 107 kršitev** absolutnega dna, ker je vsaka nova epoha registrirala fantomsko
     menjavo. Ista zmeda je bila v motorju, kjer bi zabeležil menjavo, ki je nihče ni
     videl, in nato zavrnil pravo 334 ms pozneje.
+17. **Sledena kopija izpeljane količine → NAPAČNA VREDNOST.** Kar je mogoče
+    izračunati iz `(epoha, t)`, se ne sme hraniti kot spremenljivo stanje. Kopija
+    se od resnice razide na mejah vzorčenja — torej redko, nedeterministično in
+    šele na terenu.
+18. **Stanje, uveljavljeno prej, kot bi smelo → PRAVA VREDNOST OB NAPAČNEM
+    TRENUTKU.** Epoha s sidrom v prihodnosti, ki se namesti takoj, poroča barvo za
+    čas, ko še ni veljala. Zaslon preklopi ob namestitvi in nazaj ob sidru: dve
+    menjavi, nič narazen, iz spremembe, ki bi morala biti nevidna.
+    **Ni resničnost — je pravočasnost.**
 
 ---
 
@@ -1029,6 +1141,12 @@ povedal drugače.
     normaliziranega OSF in razmaže `goff_sd` 100,7 → 161,6 ms. Sintetični korpus te cene
     **ne more izmeriti** (§14.2), zato je ni dovoljeno vklopiti na njegovi podlagi.
     Ostaja izklopljen.
+12. **Poravnava brez dokazov (§6.2.1).** Pri neznanem taktu in prešibkem
+    `beatStrength` ostane 50 % možnost backbeat poravnave pri stride 2.
+    **Sprejeto zavestno:** za dvobarvno menjavo je enakomernost pomembnejša od
+    tega, na kateri dobi pade. Mreža, ki ugiba, je slabša od mreže, ki je
+    dosledno na napačni polovici — prva se vidi, druga ne.
+
 
 ---
 
