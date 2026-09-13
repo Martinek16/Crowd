@@ -389,6 +389,165 @@ zgodnji signal, da omrežje ni zdravo, tudi če coast nikoli ne poteče.
 
 ---
 
+## Q12 — Karta seje: vse, kar rabi večer A/B, v štirih poizvedbah
+
+Napisano 13. 9. 2026 **pred** sejama A in B, in **preizkušeno** na
+`4763923d`, `e19576de` in `2240e19d`, da naslednji dan ni presenečenj.
+
+> **Dve tabeli, ne ena.** Naloga je govorila o `beta_dsp_log`, a polovice teh
+> meritev tam ni in nikoli ni bilo: `swap_interval_cv`, razdelitev menjav po
+> poti, `dl_flash_s`, `brt_dhist` in `bc_conf_*` živijo v `app_sessions.events`
+> (dogodek `beat_sample`). `beta_dsp_log` ima stanja ure in RMS kot **polja na
+> sejo**, eno vrednost na vedro. Ključ je `session_id` v obeh.
+
+Vsi štirje bloki vzamejo isti seznam sej.
+
+### Q12a — glasnost in čas v stanjih ure (`beta_dsp_log`)
+
+```sql
+with b as (
+  select session_id,
+         unnest(t_s) as t, unnest(locked_pct) as lk, unnest(drifting_pct) as dr,
+         unnest(searching_pct) as se, unnest(rms) as rms
+    from beta_dsp_log
+   where session_id in ('<SEJA>')
+)
+select session_id,
+       count(*) as buckets, max(t) as span_s,
+       round(avg(lk)::numeric, 3)  as locked,
+       round(avg(dr)::numeric, 3)  as drifting,
+       round(avg(se)::numeric, 3)  as searching,
+       round(avg(rms)::numeric, 4) as rms_avg,
+       round(max(rms)::numeric, 4) as rms_max
+  from b group by 1 order by 3 desc;
+```
+
+**Izmerjeno 13. 9. 2026:**
+
+| seja | span | locked | drifting | searching | rms_avg |
+|---|---|---|---|---|---|
+| `4763923d` prava glasba | 1020 s | **0,964** | 0,030 | 0,006 | 0,0377 |
+| `e19576de` prava glasba | 233 s | **0,838** | 0,070 | 0,092 | 0,0313 |
+| `2240e19d` tih klik | 150 s | **0,182** | 0,126 | **0,692** | **0,0072** |
+
+> `rms` je **po AutoGainu**. Za surovo raven je `raw_rms` v `beat_sample`, Q12b.
+
+### Q12b — dobe, enakomernost menjav, nova števca ure (`app_sessions`)
+
+```sql
+select s.session_id, s.app_version, s.duration_s,
+       count(*) filter (where e->>'e' = 'beat_sample')            as win,
+       sum(coalesce((e->>'beats')::int, 0))                       as beats,
+       round(avg((e->>'raw_rms')::numeric), 4)                    as raw_rms,
+       count(*) filter (where e ? 'swap_interval_cv')             as cv_win,
+       round(avg((e->>'swap_interval_cv')::numeric)
+             filter (where e ? 'swap_interval_cv'), 3)            as cv_avg,
+       min((e->>'swap_interval_cv')::numeric)                     as cv_min,
+       -- od gradnje 1.6.1+45 naprej: kateri člen potrditve pada
+       sum(coalesce((e->>'bc_conf_nat')::int, 0))                 as conf_native,
+       sum(coalesce((e->>'bc_conf_osf')::int, 0))                 as conf_onset,
+       sum(coalesce((e->>'bc_miss_n')::int, 0))                   as misses
+  from app_sessions s, jsonb_array_elements(s.events) e
+ where s.session_id in ('<SEJA>')
+ group by 1, 2, 3;
+```
+
+**Izmerjeno:** `4763923d` cv **0,189** čez 105 oken, `e19576de` **0,227** čez 21,
+`2240e19d` 0,347 čez 2. Cilj je **0,03**.
+
+`bc_conf_*` je v teh treh **0** — števci so prišli z gradnjo **+45**, te seje so
+iz **+44**. Jutri bodo polni, in razmerje `conf_native : conf_onset` je tisto,
+kar pove, kateri člen potrditve pada.
+
+### Q12c — razdelitev menjav po poti, posebej `wd`
+
+```sql
+with w as (
+  select s.session_id, e
+    from app_sessions s, jsonb_array_elements(s.events) e
+   where s.session_id in ('<SEJA>') and e->>'e' = 'beat_sample'
+)
+select session_id,
+       sum(case when k = 'uc'  then v::int else 0 end) as uc,
+       sum(case when k = 'cm'  then v::int else 0 end) as cm,
+       sum(case when k = 'ucm' then v::int else 0 end) as ucm,
+       sum(case when k = 'wd'  then v::int else 0 end) as wd,
+       sum(case when k = 'tx'  then v::int else 0 end) as tx,
+       sum(v::int)                                     as total,
+       round(100.0 * sum(case when k = 'wd' then v::int else 0 end)
+             / nullif(sum(v::int), 0), 1)              as wd_pct
+  from w, jsonb_each_text(w.e->'swaps') as kv(k, v)
+ group by 1 order by 6 desc;
+```
+
+**Izmerjeno, in to popravlja prejšnje branje:**
+
+| seja | uc | cm | wd | **wd %** |
+|---|---|---|---|---|
+| `4763923d` | 511 | 265 | 8 | **1,0 %** |
+| `e19576de` | 40 | 167 | 6 | **2,8 %** |
+| `2240e19d` tih klik | 12 | 2 | 27 | **62,8 %** |
+
+> »Barvo premika samo watchdog« je bilo **dejstvo o tihem kliku, ne o kodi.**
+> Na pravi glasbi je watchdog 1–3 %.
+
+### Q12d — bliski in zapisi svetlosti (`dl_*`, `brt_*`, od 1.6.1+44)
+
+```sql
+with w as (
+  select s.session_id, e
+    from app_sessions s, jsonb_array_elements(s.events) e
+   where s.session_id in ('<SEJA>') and e->>'e' = 'beat_sample'
+)
+select session_id,
+       round(avg((e->>'dl_flash_s')::numeric), 2)                as dl_flash_s,
+       max((e->>'dl_flash_s')::numeric)                          as dl_flash_s_max,
+       count(*) filter (where (e->>'dl_flash_s')::numeric > 3)   as win_over_3,
+       round(avg((e->>'dl_max')::numeric), 3)                    as dl_max,
+       sum((e->>'brt_writes_n')::int)                            as brt_writes,
+       round(avg((e->>'brt_writes_min')::numeric), 1)            as brt_per_min
+  from w group by 1;
+```
+
+```sql
+-- porazdelitev |delta| svetlosti; prvi razred je TOČNO pod brt_write_eps
+with w as (
+  select s.session_id, e
+    from app_sessions s, jsonb_array_elements(s.events) e
+   where s.session_id in ('<SEJA>')
+     and e->>'e' = 'beat_sample' and e ? 'brt_dhist'
+),
+h as (
+  select session_id, ord, val::int as n
+    from w, lateral jsonb_array_elements_text(w.e->'brt_dhist')
+         with ordinality as t(val, ord)
+)
+select session_id,
+       sum(n) filter (where ord = 1) as lt_eps,
+       sum(n) filter (where ord = 2) as eps_to_10x,
+       sum(n) filter (where ord = 3) as x10_to_30,
+       sum(n) filter (where ord = 4) as gt_30x,
+       round(100.0 * sum(n) filter (where ord = 1) / nullif(sum(n), 0), 1)
+         as pct_too_small
+  from h group by 1;
+```
+
+**Izmerjeno:**
+
+| seja | `dl_flash_s` | max | okna > 3/s | zapisi/min | delta pod pragom |
+|---|---|---|---|---|---|
+| `4763923d` | 0,76 | 1,7 | **0** | **25,1** | **96,2 %** |
+| `e19576de` | 0,94 | 1,31 | **0** | **41,9** | **92,7 %** |
+
+Tri stvari naenkrat:
+
+1. **Nobenega okna čez 3 bliske/s na pravi glasbi.** §13.4 je odgovoril na
+   vprašanje, ki ga števec dogodkov brez ΔL ni mogel.
+2. **Prag zapisa že dela:** 600 zapisov/min → 25–42, brez stopenjskega načina.
+3. **96 % ponujenih vrednosti je pod pragom**, in vsak zapis, ki pade skozi, je
+   v razredu `eps..10·eps` — nobenega čez 0,05. Natanko »veliko majhnih delt«,
+   in to je A roka, proti kateri se meri `brt_stepped = 1`.
+
 ## Česar te poizvedbe NE zmorejo
 
 - **`swap_interval_cv`** — **rešeno 2026-09-13**, glej Q10. Prej je telemetrija imela
