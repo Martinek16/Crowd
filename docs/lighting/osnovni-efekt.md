@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.22** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.23** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.23 | **§18.6-a: izrisana barva == paletna barva, bit za bitom** — svetlost izključno prek panela; §18.7 odprto vprašanje o stopnjah panela, z izmerjenim delom |
 | 3.22 | **§12.4: vsak remote ključ ima test, ki ga nastavi na NE-privzeto vrednost in trdi o opazljivi razliki**; §12.5 stolpec pred kodo prisili preverbo poti; §16 opomba o obeh robovih izpeljane številke |
 | 3.21 | §17.7a obseg mreže po vlogi, **s pridržkom za Q-4 v istem zapisu**; §17.9 seznam paritete iOS — dva mehanizma, ne dvanajst; §17.4 iOS izven kandidature za gosta; pasti §15.29 (izpeljana številka, pravilna v ustaljenem, napačna v robnem) in §15.30 (skupen ključ z dodatnim pogojem na eni platformi) |
 | 3.16 | §4.3 mediana z razlogom in prelom izenačenja; §14.-1a neopazljiva varovalka se dokumentira; pasti §15.26 (ista številka, dva pomena čez platformi), §15.27 (mrtev geter z napačnim pragom je past), §15.28 (popravek POMENA doda polje); §17.7 latentna razhajanja med platformama; §17.8 prag, postavljen proti drugi količini, ni več umerjen |
@@ -2004,6 +2005,75 @@ Organizator nastavi svetlost za vso množico prek **iste poti kot epoho**.
 | temna dvorana, večer | nižja vrednost zadošča, baterija zdrži ves večer |
 | zunanji dogodek podnevi | maksimum, sicer se ne vidi nič |
 | snemanje / fotografije | **enotnost** čez naprave je pomembnejša od višine |
+
+### 18.6-a Izrisana barva == PALETNA barva, bit za bitom
+
+**Dve barvi, ki sta vedno enaki, in se izmenjujeta. Edino, kar se spreminja, je
+svetlost zaslona.**
+
+Prepovedano v izrisni poti, brez izjeme:
+
+```
+Color.lerp(base, white, x)
+brightenPreservingSaturation(base, x)
+kakršnokoli skaliranje RGB komponent
+spreminjanje HSV V pred izrisom
+```
+
+Svetlost gre izključno prek panela (`ScreenBrightness`). Panel skalira vse
+kanale enakomerno, zato barva ostane ista in je je le manj.
+
+> **To ni estetična izbira.** Vsa varnostna presoja palet iz §11.3 — `ΔL <= 0,45`,
+> `V >= 0,85`, prag nasičene rdeče — je izračunana na **paletnih** vrednostih.
+> Če izris barvo spremeni, tiste številke ne veljajo za to, kar je na zaslonu, in
+> test 27 jamči nekaj drugega, kot gledalec vidi.
+
+**Stanje ob zapisu pravila (preverjeno, ne domnevano):**
+
+| Pot | Stanje |
+|---|---|
+| solo / gost, `EffectStyle.basic` | **Čista.** `_fillPaint.color = base` — paletna barva nespremenjena. Pulzni boost je za `se_pulse_gain = 0` nedosegljiv, `ColorSafety.toSafeGamutList` je predpomnjen na paleto in konstanten, `FlashLimiter` je pri `fl_enabled = 0` `null` |
+| skupinska (`basicActive`) | **KRŠI.** `Color.lerp(a, b, frame.mix)` je zvezno prelivanje med paletnima barvama |
+
+Skupinska pot je danes **nedosegljiva**: `basicLink.active` zahteva
+`show.enabled`, ta pa bere `basic_show_enabled`, in tega stolpca v bazi **ni**
+(preverjeno: noč en stolpec `basic%`). Poleg tega je `_gridActive` definiran kot
+`!basicLink.active && …`, torej sta poti **strukturno izključujoči** — mreža in
+BasicShow ne moreta hkrati voziti slike.
+
+Zato se ta kršitev **ne popravlja posebej**: ko mreža prevzame skupinsko pot
+(D-13), veja odpade. Do takrat je vezana na stikalo, ki ne obstaja, in to je
+zapisano v `ab_flags.md`, da vklop tistega stikala ni tiha vrnitev kršitve.
+
+### 18.7 Odprto vprašanje: koliko stopenj ima panel
+
+Če so stopnice panela vidne, bo **celotni načrt §18** — svetlost, ki se
+spreminja z glasbo — na nekaterih napravah izgledal stopničasto. To ni hrošč,
+ampak omejitev, ki jo je treba poznati **preden** se gradi §18.1.
+
+**Izmerjeno na SM-G780G (Android 14):**
+
+| Kaj | Rezultat |
+|---|---|
+| stopnje, ki jih izpostavi Android | **256, linearno**: `Display Brightness == screen_brightness / 255` natanko, in vsak enotski korak da razločljivo vrednost (preverjeno 9→18, deset zaporednih, vseh deset različnih) |
+| stopnje panela same | **ni bilo mogoče prebrati.** `/sys/class/backlight/panel0-backlight/{brightness,max_brightness}` je *Permission denied* brez roota |
+| `dumpsys display → Display Brightness` | je **trenutna, rampana** vrednost, ne cilj. Vsako branje med skokom zaostaja |
+
+**Kar iz tega že sledi za §18.1:** karkoli aplikacija zahteva, do panela pride
+**rampano**, s sistemsko časovno konstanto **vrh** aplikacijine (τ ≈ 2 s). Dve
+zaporedni glajenji nista bili načrtovani in ju je treba izmeriti, preden se
+§18.1 uglašuje.
+
+**Kar ostaja odprto in rabi roko na napravi:**
+
+1. koliko stopenj je **perceptivno** razločljivih, posebej v **spodnji tretjini**
+   obsega, kjer §18.3 predlaga tla 25–30 % — rabi fotometer ali kamero z
+   ročno ekspozicijo, adb tega ne more;
+2. kolikšna je sistemska hitrost rampe — meritev prek adb ni uspela, ker
+   zahteva prižgan in odklenjen zaslon, ki ga ne morem zagotoviti na daljavo.
+
+Če je razločljivih stopenj nekaj deset in ne 256, mora rampa iz §18.1 to
+**upoštevati** namesto da računa zvezno in upa.
 
 ### 18.6 Kar mora ostati
 
