@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.8** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.9** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.9 | §6.2.0: sunek proti prehodu. §3.1 (pripni na stari tik) in §6.2 (premakni sidro) sta si nasprotovala — fazni popravek se je ob pripenjanju vsakič izničil in faza se ni popravila nikoli, pri nobeni toleranci. Trditev 9a popravljena: postopen popravek premakne vsak interval, "natanko en" velja samo za prehod |
 | 3.7–3.8 | prevzem epohe: pripenjanje na tik stare epohe (§3.1), čakajoča epoha s tremi pravili (§3.1.0-a), poravnava pri stride ≥ 2 (§6.2.1) in `beatStrength` v `GridInput`, test 9 razdeljen na 9a/9b/9c, pasti §15.17 in §15.18 ločeni, §16.12 znana omejitev |
 | 3.6 | §17 raznolikost naprav: naprava se prilagaja z enim samim številom (`leadUs`); preverjanje dejanskega avdio vira (§17.3); izvolitev gosta po sluhu (§17.4); seznam, kaj se ne sme prilagajati (§17.5); testna matrika (§17.6). Palete popravljene: Mono → bela/topla bela, Volt → `#AEDD00`/`#B583FF`, Barça → `#2E7FE8`/`#E84D8A` (§11.3). Rezidualni proračun ure (§7.1) in njegova vez z `spread_pct` (§13). Nova past §15.16 (indeks ni menjava). |
 
@@ -524,6 +525,37 @@ na naslednji meji tika. Nikoli sredi intervala.
 Fazni popravek se **ne sme** izvesti manj kot 100 ms pred naslednjim tikom — sicer bi
 menjava lahko skočila nazaj ali se podvojila. Popravke zbiraj in uveljavi takoj **po** tiku.
 
+### 6.2.0 Sunek proti prehodu — dve vrsti spremembe mreže
+
+§3.1 zahteva, da se nova epoha **pripne na tik stare**. §6.2 hoče **premakniti
+sidro za 20 ms**. Če se fazni popravek pripne, se vsakič izniči na tik, s katerega
+je hotel oditi — in faza se ne popravi **nikoli**, koliko koli toleranc uglašuješ.
+
+Razrešitev: to nista ista vrsta spremembe.
+
+| | **SUNEK** (nudge) | **PREHOD** (transition) |
+|---|---|---|
+| Kdaj | samo fazni popravek | interval, stride, re-anchor, poravnava, prelom, prevzem od gosta |
+| Interval | **nespremenjen** | se lahko spremeni |
+| Premik sidra | **≤ 4 % intervala** | poljuben |
+| Parnost | **nespremenjena** | preračunana |
+| Pripenjanje na stari tik | **NE** | **DA** (§3.1) |
+| Vidni učinek | naslednji tik 20 ms drugje | prevzem na tiku, neviden |
+
+**Sunek je varen brez pripenjanja**, ker je premik manjši od intervala in vrstni
+red tikov ostane — dvojna menjava ni mogoča. Vseeno velja preverba: po sunku
+naslednji tik ne sme biti bližje od 334 ms zadnji menjavi.
+
+**Trdi re-anchor (`|e| > 0,35`) je PREHOD, ne sunek.** Sme dati en neenakomeren
+interval. Sunek ga ne sme nikoli.
+
+> **Izjema pri pripenjanju, ki jo je odkrila implementacija.** Prehod, ki mu je
+> namen **premakniti fazo** — trdi re-anchor in poravnava iz §6.2.1 — se ne sme
+> pripeti, iz istega razloga kot sunek: pripenjanje bi novo sidro postavilo na
+> natanko tisto fazo, ki jo zapuščamo. Pripenjanje velja za prehode, ki fazo
+> **ohranjajo** (sprememba intervala, stride, prevzem od gosta). Absolutno dno
+> iz §3.1 ščiti oba primera.
+
 ### 6.2.1 Poravnava pri stride ≥ 2
 
 Pri `stride = 1` dvoumnosti ni. Pri `stride >= 2` ima mreža **več veljavnih faz na
@@ -947,8 +979,13 @@ Vsi brez naprave, brez zvoka, z vbrizganim časom (`test/audio/grid_engine_test.
 6. 120 → 124: konvergira < 3 s, noben interval ne odstopa > 25 ms.
 7. 120 → 60: mreža se ne premakne prej kot po 8 taktih.
 8. 87 → 174: tempo ostane, stride se spremeni, **nobene** vidne spremembe ritma.
-9a. `stride 1`, premik pol bita, takt znan: §6.2 konvergira < 10 s, natanko en
-    interval odstopa.
+9a. `stride 1`, premik pol bita, takt znan. **Ne** "natanko en interval": postopen
+    popravek premakne **vsak** interval za do 4 % periode, in "natanko en" je
+    podpis **prehoda** (§6.2.0), torej testa 9b. Tri trditve:
+    `|e| < 0,04` v ≤ **15 s** (ne 10 — okno 8 bitov zaostaja za popravkom),
+    nobeno posamezno odstopanje intervala > 25 ms, noben interval < 334 ms.
+    Fazo meri **ob bitu**, ne ob okrogli uri: ob poljubnem trenutku meriš
+    razdaljo do najbližjega tika, kar je na pravilno poravnani mreži karkoli.
 9b. `stride 2`, premik en bit, takt **znan**: §6.2.1 popravi < 10 s, natanko en
     **skrajšan** interval, ≥ 334 ms.
 9c. `stride 2`, premik en bit, takt **neznan**, `beatStrength` ploska:

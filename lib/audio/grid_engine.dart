@@ -395,17 +395,30 @@ class GridEngine {
       _phaseErrors.clear();
       // Anchor on the beat we just heard, one interval ahead so the colour on
       // screen does not change before its time.
+      //
+      // **No snapping.** A hard re-anchor is a TRANSITION (§6.2.0) whose entire
+      // purpose is to move the phase, and snapping the start to a tick of the
+      // outgoing epoch puts the new anchor on exactly the phase we are trying
+      // to leave — the correction cancels itself, every time, at any tolerance.
+      // The absolute floor in the max still applies, so this costs one uneven
+      // interval and nothing worse.
       _newEpoch(
         nowUs: input.nowUs,
         intervalUs: _epoch.intervalUs,
         strideBeats: _epoch.strideBeats,
         bpm: _epoch.bpm,
         startUs: input.nowUs + _epoch.intervalUs,
+        snapToOldTick: false,
       );
       return;
     }
 
-    // Proportional nudge, capped at 4 % of the period per beat.
+    // Proportional NUDGE (§6.2.0), not a transition: the interval and the
+    // parity are untouched and the anchor moves by less than one interval, so
+    // the order of ticks cannot change and a double swap is impossible. That is
+    // why it does not snap to an old tick — snapping would cancel it.
+    //
+    // Capped at 4 % of the period per beat.
     final capUs = (_epoch.intervalUs * 0.04).round();
     var shiftUs = (e * beatUs).round();
     if (shiftUs > capUs) shiftUs = capUs;

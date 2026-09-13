@@ -347,11 +347,39 @@ void main() {
         into: g,
       );
 
-      final ivals = _intervals(_swapTimes(g, 20000000, 40000000));
+      // NOT "exactly one uneven interval". A gradual correction moves EVERY
+      // interval by up to 4 % of the period; "exactly one" is the signature of a
+      // TRANSITION (§6.2.0), which is what 9b tests. Three claims instead:
+      final ivals = _intervals(_swapTimes(g, 20000000, 45000000));
       final nominal = g.intervalUs;
-      final odd =
-          ivals.where((i) => (i - nominal).abs() > nominal * 0.1).length;
-      expect(odd, 1, reason: 'a re-anchor costs exactly one uneven interval');
+
+      // 1. Converged within 15 s. Not 10: the 8-beat window lags the
+      //    correction, so convergence is slower than the naive arithmetic.
+      //
+      //    Measured AT A BEAT of the shifted stream, not at a round wall-clock
+      //    time. Phase error is only defined where a beat is: sampling at an
+      //    arbitrary instant reports the distance to the nearest tick, which on
+      //    a correctly aligned grid is anything at all. The first version of
+      //    this assertion sampled at 40 s — 24.5 beats after the shift — and
+      //    reported a perfect grid as being half a beat out.
+      final beatUs = (60000000 / 75).round();
+      final firstShiftedBeat = 20000000 + halfBeatUs;
+      final lateBeat = firstShiftedBeat + 18 * beatUs; // ~34.8 s
+      final sinceAnchor = lateBeat - g.epoch.anchorUs;
+      var frac = (sinceAnchor % beatUs) / beatUs;
+      if (frac > 0.5) frac -= 1.0;
+      expect(frac.abs(), lessThan(0.04), reason: 'phase error after 15 s');
+
+      // 2. No single interval off by more than 25 ms.
+      for (final i in ivals) {
+        expect((i - nominal).abs() / 1000.0, lessThan(25),
+            reason: 'interval ${i / 1000} ms vs nominal ${nominal / 1000}');
+      }
+
+      // 3. Never under the floor.
+      for (final i in ivals) {
+        expect(i, greaterThanOrEqualTo(GridEngine.kAbsMinIntervalUs));
+      }
     });
 
     test('9b. stride 2, one beat off, metre KNOWN: aligns, one short interval',
