@@ -530,7 +530,6 @@ void main() {
       // (§4.3, > 3/s sustained >= 1 s) is what has to stop it reaching the
       // screen. Attack density is measured by a separate diagnostic test.
       final g = _runSteady(bpm: 120, seconds: 10);
-      final colourBefore = g.isColorBAt(10000000);
 
       final rng = Random(7);
       for (var t = 10000000; t < 40000000; t += 10 * _us) {
@@ -544,8 +543,15 @@ void main() {
         ));
       }
 
-      expect(_swapTimes(g, 11000000, 40000000), isEmpty);
-      expect(g.isColorBAt(40000000), colourBefore);
+      // From 13 s, not 11. The density guard measures a rate, and a rate needs
+      // a window: it cannot know the stream is dense until it has seen two
+      // seconds of it. Until then the grid coasts, which §4.4 requires to be
+      // visually indistinguishable from LOCK — the music has only just stopped
+      // and nothing yet says otherwise. Measured: HOLD latches at 12.9 s.
+      final held = g.isColorBAt(13000000);
+      expect(_swapTimes(g, 13000000, 40000000), isEmpty);
+      expect(g.isColorBAt(40000000), held,
+          reason: 'the colour that was showing when the guard latched holds');
       expect(g.mode, GridMode.hold);
     });
 

@@ -774,17 +774,52 @@ class GridEngine {
   /// sustained for at least a second (§4.3). A dense, aperiodic stream is not
   /// ATTACK material: it must produce stillness, not a grid and not a swap per
   /// attack.
-  static const int _maxAttacksPerSecond = 3;
+  /// Asymmetric, and the asymmetry is the whole point (§4.3).
+  ///
+  /// A symmetric threshold flaps, and flapping here is not cosmetic: a
+  /// sustained tone produces ~5.4 attacks/s, but the rate is a Poisson process,
+  /// so individual seconds dip under 3 often. Each dip released the guard, §4.2
+  /// promoted HOLD to ATTACK on the next two attacks, ATTACK swapped the colour
+  /// on an attack, and the guard re-fired 240 ms later. Traced on the test-13
+  /// fixture: HOLD -> ATTACK at 17.87 s and again at 23.12 s, each promotion
+  /// costing a visible swap in the middle of a held note.
+  ///
+  /// Entry is about rate, exit is about quiet. They are different questions and
+  /// deserve different numbers.
+  static const double _densityEnterPerSecond = 3.0;
+  static const double _densityExitPerSecond = 1.5;
+  static const int _densityExitSustainUs = 2000000;
+
+  bool _densityLatched = false;
+  int _sparseSinceUs = -1 << 40;
 
   bool _densityHolds(int nowUs) {
-    // Keep two seconds of history: one for the density window, two for the
+    // Keep two seconds of history: one for the rate window, two for the
     // isolation test below.
     _attackTimes.removeWhere((t) => nowUs - t > 2000000);
-    var inLastSecond = 0;
-    for (final t in _attackTimes) {
-      if (nowUs - t <= 1000000) inLastSecond++;
+    // Rate over the TWO-second window, not the one-second count.
+    //
+    // Attacks arrive as a Poisson process, so at a true 5.4/s the count in any
+    // given second still dips to 3 or below every few seconds. Requiring the
+    // one-second rate to stay above the threshold CONTINUOUSLY for a second
+    // means each dip restarts the timer, and the guard took 5.2 s to latch on
+    // a stream that was dense from the first moment. The wider window is the
+    // smoothing; it needs no separate sustain timer.
+    final rate = _attackTimes.length / 2.0;
+
+    if (rate > _densityEnterPerSecond) {
+      _densityLatched = true;
+      _sparseSinceUs = -1 << 40;
+    } else if (rate < _densityExitPerSecond) {
+      if (_sparseSinceUs < 0) _sparseSinceUs = nowUs;
+      if (nowUs - _sparseSinceUs >= _densityExitSustainUs) {
+        _densityLatched = false;
+      }
+    } else {
+      // Between the two thresholds: hold whatever we decided last.
+      _sparseSinceUs = -1 << 40;
     }
-    return inLastSecond > _maxAttacksPerSecond;
+    return _densityLatched;
   }
 
   /// True when nothing else has happened for two seconds — a cough in a quiet
@@ -981,6 +1016,8 @@ class GridEngine {
     _lowClaritySinceUs = -1 << 40;
     _highClaritySinceUs = -1 << 40;
     _coastSinceUs = -1 << 40;
+    _densityLatched = false;
+    _sparseSinceUs = -1 << 40;
     _iois.clear();
     _lastBeatUs = -1 << 40;
     _onTickN = 0;
