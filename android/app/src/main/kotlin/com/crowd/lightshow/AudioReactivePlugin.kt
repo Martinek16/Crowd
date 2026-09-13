@@ -246,6 +246,29 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // real capture latency and subtract it from the emitted timestamp only —
     // all internal timing keeps using the uncompensated `now`.
     private var framesReadTotal = 0L
+
+    // ── Link 1 of the golden-trace chain (§14.1) ────────────────────────────
+    //
+    // The plugin reads a WAV instead of the microphone. Same DSP, same code
+    // path, same event map — only the source of the samples differs, and the
+    // clock becomes the sample counter instead of the wall.
+    //
+    // ARMED BY A FILE, NOT BY A FLAG, and deliberately: the trigger lives in
+    // the app's own external files directory, which only adb and the app can
+    // write, so a user device never has one. No Dart change, no UI, no build
+    // variant, and nothing to leave switched on by accident.
+    //
+    //   adb push click.wav /sdcard/Android/data/com.crowd.lightshow/files/golden_in.wav
+    //   (start the show as usual)
+    //   adb pull /sdcard/Android/data/com.crowd.lightshow/files/golden_out.jsonl
+    //
+    // Every emitted frame also carries "src": "file" so a trace, or telemetry
+    // from such a run, can never be mistaken for a microphone session.
+    private var fileSource: WavFileSource? = null
+    private var fileSink: java.io.BufferedWriter? = null
+
+    /** True while the samples come from a file rather than AudioRecord. */
+    private val fileMode: Boolean get() = fileSource != null
     private var captureLatencyMs = 0f
     private var lastTsQueryMs = 0L
     private val audioTimestamp = AudioTimestamp()
@@ -530,8 +553,56 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         }
     }
 
+    /**
+     * §14.1 link 1. Returns true when a golden-trace WAV was found and the
+     * capture thread was started against it; false means "no file, carry on
+     * with the microphone" — the only thing this may ever do to a normal run.
+     */
+    private fun startFileCapture(): Boolean {
+        val dir = context.getExternalFilesDir(null) ?: return false
+        val wav = java.io.File(dir, "golden_in.wav")
+        if (!wav.isFile) return false
+
+        val why = StringBuilder()
+        val src = WavFileSource.open(wav.absolutePath, why)
+        if (src == null) {
+            // Loud, not silent. A refused file is the one case where the
+            // operator is standing right there wondering why nothing happened.
+            android.util.Log.w("Crowd/Audio", "golden_in.wav refused: $why")
+            return false
+        }
+
+        // The file's rate is adopted rather than the file resampled: a
+        // resampler would be a second implementation of part of the pipeline,
+        // which is exactly what §14.1 forbids.
+        sampleRate = src.sampleRate
+        captureIsFloat = false
+        fileSource = src
+        fileSink = try {
+            java.io.BufferedWriter(
+                java.io.FileWriter(java.io.File(dir, "golden_out.jsonl"), false)
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("Crowd/Audio", "golden_out.jsonl: ${e.message}")
+            null
+        }
+        android.util.Log.w(
+            "Crowd/Audio",
+            "GOLDEN FILE CAPTURE: ${wav.name} ${src.sampleRate} Hz " +
+                "${src.totalFrames} frames — the microphone is NOT in use"
+        )
+
+        isRunning.set(true)
+        recordingThread = Thread { processAudioLoop() }
+        recordingThread?.priority = Thread.MAX_PRIORITY
+        recordingThread?.start()
+        return true
+    }
+
     private fun startRecording(): Boolean {
         if (isRunning.get()) return true
+
+        if (startFileCapture()) return true
 
         // Find valid sample rate
         val rates = intArrayOf(48000, 44100)
@@ -638,6 +709,16 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             e.printStackTrace()
         }
         audioRecord = null
+        // The loop closes these on its own at end of file; this covers a stop
+        // that arrives first.
+        try {
+            fileSink?.flush()
+            fileSink?.close()
+        } catch (_: Exception) {
+        }
+        fileSink = null
+        fileSource?.close()
+        fileSource = null
 
         try {
             recordingThread?.join(500)
@@ -895,35 +976,71 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     private fun processAudioLoop() {
         val isFloat = captureIsFloat
-        resetDspState(System.currentTimeMillis())
+        val file = fileSource
+        // The file run's clock is the sample counter, so frame 0 is t = 0 and
+        // the whole trace is reproducible. A wall clock would put a different
+        // timestamp on every replay of the same audio, which is the one thing
+        // a golden may not have.
+        resetDspState(if (file != null) 0L else System.currentTimeMillis())
 
         while (isRunning.get()) {
             val startDsp = System.nanoTime()
 
-            val readSize = if (isFloat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val readSize = if (file != null) {
+                file.read(dspSamples, fftSize)
+            } else if (isFloat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 audioRecord?.read(dspSamples, 0, fftSize, AudioRecord.READ_BLOCKING) ?: -1
             } else {
                 audioRecord?.read(dspBuffer, 0, fftSize) ?: -1
             }
             if (readSize < 0) {
+                if (file != null) {
+                    // End of file: the run is over, and it ends cleanly so the
+                    // JSONL is flushed and complete.
+                    android.util.Log.w(
+                        "Crowd/Audio",
+                        "GOLDEN FILE CAPTURE done: $framesReadTotal frames"
+                    )
+                    isRunning.set(false)
+                    break
+                }
                 audioDrops++
                 Thread.sleep(10)
                 continue
             }
             if (readSize == 0) continue
-            if (!isFloat) {
+            if (!isFloat && file == null) {
                 for (i in 0 until readSize) dspSamples[i] = dspBuffer[i] / 32767.0f
             }
 
             framesReadTotal += readSize
-            if (tsCompEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            // Wall clock for the microphone, sample clock for the file. This is
+            // the ONLY behavioural difference between the two sources, and it
+            // is the reason the file path exists.
+            val nowMs = if (file != null) {
+                framesReadTotal * 1000L / sampleRate
+            } else {
+                System.currentTimeMillis()
+            }
+            if (file == null && tsCompEnabled &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                 (System.currentTimeMillis() - lastTsQueryMs) >= 1000
             ) {
                 lastTsQueryMs = System.currentTimeMillis()
                 updateCaptureLatency()
             }
 
-            processFrame(dspSamples, readSize, System.currentTimeMillis(), startDsp)
+            processFrame(dspSamples, readSize, nowMs, startDsp)
+        }
+        if (file != null) {
+            try {
+                fileSink?.flush()
+                fileSink?.close()
+            } catch (_: Exception) {
+            }
+            fileSink = null
+            file.close()
+            fileSource = null
         }
     }
 
@@ -1085,9 +1202,60 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "bassRaw" to bassRaw,
             "nativeTempoStale" to tempoStale,
         )
+        val sink = fileSink
+        if (sink != null) {
+            // The SAME map, serialised. Not a second construction of it: a
+            // golden written from a parallel map would drift from what the
+            // event channel carries, and then the trace would measure the
+            // writer instead of the DSP.
+            try {
+                sink.write(jsonOf(event + ("src" to "file")))
+                sink.newLine()
+            } catch (_: Exception) {
+            }
+            // And NOT to Dart. A file run is not paced by the audio hardware —
+            // it goes as fast as the CPU allows, so a 2-minute WAV posts ~11000
+            // frames to the main thread in seconds. That floods the platform
+            // channel (ANR) and, worse, drives the live Dart pipeline with a
+            // 200x-speed timeline whose state would then be nonsense. The JSONL
+            // IS the output of a file run; the screen stays dark on purpose.
+            return
+        }
         mainHandler.post {
             eventSink?.success(event)
         }
+    }
+
+    /** Minimal JSON for the golden sink. Only the types this map contains. */
+    private fun jsonOf(m: Map<String, Any?>): String {
+        val sb = StringBuilder(256)
+        sb.append('{')
+        var first = true
+        for ((k, v) in m) {
+            if (!first) sb.append(',')
+            first = false
+            sb.append('"').append(k).append("\":")
+            when (v) {
+                null -> sb.append("null")
+                is String -> sb.append('"').append(v).append('"')
+                is Boolean -> sb.append(v)
+                is Float -> sb.append(if (v.isFinite()) v.toString() else "0")
+                is Double -> sb.append(if (v.isFinite()) v.toString() else "0")
+                is Number -> sb.append(v)
+                is List<*> -> {
+                    sb.append('[')
+                    for ((i, e) in v.withIndex()) {
+                        if (i > 0) sb.append(',')
+                        val f = (e as? Number)?.toFloat() ?: 0f
+                        sb.append(if (f.isFinite()) f.toString() else "0")
+                    }
+                    sb.append(']')
+                }
+                else -> sb.append('"').append(v.toString()).append('"')
+            }
+        }
+        sb.append('}')
+        return sb.toString()
     }
 
     private fun sendTelemetryEvent(t: Long) {

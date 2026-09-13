@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.28** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.29** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.29 | **§14.1a: člen 1 zgrajen** — Kotlin bere WAV skozi isti DSP; štiri razlike proti mikrofonski poti naštete, nobena skrita |
 | 3.28 | **§6.5 popravljen: F-mera samo nad NAPADI, okno v DOGODKIH, log-normalna prednost z merilom umerjanja namesto številke**; vrata HOLD štejejo UDARCE (bit ali napad), prag `max(3,5 s, 4 dobe)`; test 11 razcepljen na 11a/11b, merilo COAST→STALE prepisano |
 | 3.27 | **§4.2-a: tišina ni okvara** — lastnikova odločitev s sprejetim tveganjem, vrata `grid_hold_nobeat_ms` zgrajena in ZAPRTA (trčijo s tremi merili sprejemljivosti); **§6.5: predlog arbitra po POJASNJEVALNI MOČI** — brezdimenzijska F-mera namesto primerjave dveh nezdružljivih zaupljivosti; `se_pulse_gain` omejen na 0,30 v kodi (§11.5) |
 | 3.26 | **§11.5: varovalka, ki pokriva eno od več risalnih poti, ni varovalka** — `FlashLimiter` se seli na zadnjo skupno točko pred izrisom; **§13.4: dogodek brez svoje velikosti je nemerljiv** — vsak narisan okvir zapiše svoj ΔL in vir; `sha` v `session_start`; `brt_dhist` z mejo natanko na `brt_write_eps` |
@@ -1830,6 +1831,46 @@ uporabljena**, ker druga nosi sobo in mikrofon.
 
 **Testi 1–28 tega ne rabijo.** So čisti `GridEngine` z vbrizganim časom in brez zvoka.
 Samo 29 in 30 rabita trase.
+
+### 14.1a Člen 1 — zgrajen 13. 9. 2026, in štiri razlike, ki jih nosi
+
+Vtičnik **zna** sprejeti datoteko neposredno, torej velja čista pot.
+`WavFileSource.kt` bere 16-bitni PCM, mono ali stereo (povpreči v mono), pri
+**katerikoli** frekvenci vzorčenja — ki jo vtičnik **prevzame**. Datoteke ne
+prevzorčujemo: prevzorčevalnik bi bil druga implementacija dela cevovoda, in prav
+to §14.1 prepoveduje. Datoteka, ki ne ustreza, je **zavrnjena z razlogom**,
+nikoli tiho pretvorjena.
+
+**Sproži jo datoteka, ne stikalo:**
+
+```
+adb push click.wav /sdcard/Android/data/com.crowd.lightshow/files/golden_in.wav
+(zaženi predstavo kot običajno)
+adb pull /sdcard/Android/data/com.crowd.lightshow/files/golden_out.jsonl
+```
+
+Sprožilec živi v aplikacijinem lastnem imeniku, kamor lahko pišeta samo adb in
+aplikacija — uporabnikova naprava ga nima nikoli. Brez spremembe v Dartu, brez
+vmesnika, brez posebne različice gradnje, in ničesar, kar bi ostalo vklopljeno
+po pomoti.
+
+#### Razlike proti mikrofonski poti — vse štiri, nobena skrita
+
+| # | Razlika | Zakaj je neizogibna |
+|---|---|---|
+| 1 | **Ura je števec vzorcev**, `framesReadTotal × 1000 / sampleRate`, ne stenska ura | To je **namen** datotečne poti. Stenska ura bi isti glasbi ob vsakem predvajanju dala druge časovne žige, kar je edina stvar, ki je golden ne sme imeti |
+| 2 | `updateCaptureLatency()` **ne teče** | Ni `AudioRecord`-a, torej ni časovnega žiga HAL. `dspCaptureLatencyMs` ostane na začetni vrednosti |
+| 3 | Okvirji **ne gredo na kanal do Darta** | Datotečni tek ni uravnan s strojno opremo — teče tako hitro, kot zmore CPU. Dvominutni WAV bi v nekaj sekundah poslal ~11 000 okvirjev na glavno nit (ANR) in živi Dart cevovod gnal po 200× pospešeni časovnici, katere stanje bi bilo nesmisel. **JSONL JE izhod datotečnega teka; zaslon ostane temen namerno** |
+| 4 | Ni ospredne storitve in ni `applyMicFieldDimension()` | Oboje pripada zajemu z mikrofona. Nima učinka na DSP, ima pa na razvrščanje niti — zato je `avgDspMs` iz datotečnega teka **neprimerljiv** s terenskim |
+
+`processFrame` in vse pod njim uporabljata **izključno** posredovani `nowMs`, ne
+stenske ure — preverjeno, ne domnevano: edini trije klici
+`System.currentTimeMillis()` v vtičniku so v zanki in v telemetriji, nobeden v
+DSP-ju. Zato je vse od FFT do nativnega PLL na datotečnem teku **bitno ista
+koda** kot na terenu.
+
+Vsak zapisan okvir nosi `"src": "file"`, da trase ali telemetrije iz takega teka
+ni mogoče zamenjati z mikrofonsko sejo.
 
 #### Orodje — tri členki, in ena od njih je na napravi
 
