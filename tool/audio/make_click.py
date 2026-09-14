@@ -6,6 +6,7 @@
 #   python tool/audio/make_click.py kick          -> click120_kick.wav     60 s
 #   python tool/audio/make_click.py kick_hat8     -> click120_kick_hat8.wav 60 s
 #   python tool/audio/make_click.py phase         -> click120_ph0..7.wav   30 s each
+#   python tool/audio/make_click.py ramp          -> click120to124_ramp.wav 60 s
 #
 #   adb push <wav> /sdcard/Android/data/com.crowd.lightshow/files/golden_in.wav
 #   (run the show as usual, then pull golden_out.jsonl)
@@ -66,6 +67,28 @@ def write(path, buf):
     print('written', path, len(buf), 'frames')
 
 
+def build_ramp(dur_s, bpm0, bpm1):
+    # A tempo that MOVES. A perfectly periodic click cannot tell a grid that
+    # follows the music from one that free-wheels: on it the phase corrector
+    # never runs, and a mechanism that never runs is not tested.
+    #
+    # Linear in BPM, so the beat times come from integrating the rate:
+    # phase(t) = integral of bpm(t)/60, and a beat falls at every whole phase.
+    n = int(SR * dur_s)
+    buf = [0.0] * n
+    phase = 0.0
+    next_beat = 0.0
+    step = 1.0 / SR
+    for i in range(n):
+        t = i * step
+        bpm = bpm0 + (bpm1 - bpm0) * t / dur_s
+        phase += bpm / 60.0 * step
+        if phase >= next_beat:
+            kick(buf, i)
+            next_beat += 1.0
+    return buf
+
+
 def build(dur_s, hats, offset_s=0.0):
     n = int(SR * dur_s)
     buf = [0.0] * n
@@ -93,6 +116,8 @@ def main():
         write('click120_kick.wav', build(60.0, None))
     elif variant == 'kick_hat8':
         write('click120_kick_hat8.wav', build(60.0, 'eighths'))
+    elif variant == 'ramp':
+        write('click120to124_ramp.wav', build_ramp(60.0, 120.0, 124.0))
     elif variant == 'phase':
         for i in range(8):
             random.seed(120)

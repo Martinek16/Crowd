@@ -1570,6 +1570,115 @@ void main() {
       expect(e.lastSwapUsAt(10500000), 10000000);
     });
 
+    test('a tempo RAMP: the grid follows the music, and says so by moving', () {
+      // cv = 0.000 on a perfectly periodic click does not prove the grid
+      // follows the music. It proves it free-wheels. The phase corrector is
+      // INACTIVE in that run, and a mechanism that never runs is not tested —
+      // §14.-1a, one level up from a single test.
+      //
+      // So: 120 -> 124 BPM, linear, over 60 s. Measured on this input, with the
+      // epoch events split by kind:
+      //   mints 2   metadata refreshes 6   nudges 12   (21 epoch ids in 60 s)
+      //   final 123.673 bpm, interval 978 ms, cv 0.019, intervals 940..1000 ms
+      //   largest single correction 39 945 us against its own cap of 39 929
+      //
+      // A grid that ignored the ramp would end at 120.000 with cv 0.000, and
+      // every claim below is chosen to fail in that case.
+      final g = GridEngine();
+      final epochIds = <int>[];
+      var phase = 0.0;
+      var nextBeat = 1.0;
+      const dtS = 0.01;
+      const seconds = 60;
+      for (var i = 0; i * dtS < seconds; i++) {
+        final tS = i * dtS;
+        final bpm = 120.0 + 4.0 * tS / seconds;
+        phase += bpm / 60.0 * dtS;
+        var isBeat = false;
+        if (phase >= nextBeat) {
+          isBeat = true;
+          nextBeat += 1.0;
+        }
+        final tUs = (tS * 1000000).round();
+        // Through `_feed`, which BISECTS the swap instant. Reading the frame it
+        // was noticed in quantises every interval to 10 ms, and a 4 % cap on a
+        // 1 s interval is 40 — a claim about the cap cannot be made with 10 ms
+        // of noise in the measurement.
+        _feed(g, GridInput(
+          nowUs: tUs,
+          bpm: bpm,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+        ));
+        if (epochIds.isEmpty || epochIds.last != g.epoch.id) {
+          epochIds.add(g.epoch.id);
+        }
+      }
+
+      // 1. It followed. The band is the engine's own 2 % interval tolerance,
+      // because that is what it is allowed to sit still inside.
+      final trueFinalUs = 2 * 60000000 / 124.0;
+      expect(g.intervalUs! / trueFinalUs, closeTo(1.0, 0.02),
+          reason: 'grid interval ${g.intervalUs} us against ${trueFinalUs.round()}');
+
+      // 2. It moved WITH the music, which a free-wheeling grid cannot fake: the
+      // second half of the ramp is faster than the first.
+      final locked = _swapTimes(g, 10000000, seconds * 1000000);
+      final ivals = _intervals(locked);
+      int median(List<int> xs) {
+        final ys = List<int>.from(xs)..sort();
+        return ys[ys.length ~/ 2];
+      }
+
+      final early = median(_intervals(_swapTimes(g, 10000000, 30000000)));
+      final late =
+          median(_intervals(_swapTimes(g, 40000000, seconds * 1000000)));
+      expect(late, lessThan(early - 10000),
+          reason: 'early median ${early / 1000} ms, late ${late / 1000} ms — '
+              'the grid did not speed up with the music');
+
+      // 3. Still even. The target is the owner's 0.03, and the floor of ZERO is
+      // as much a failure as a high value: on a moving input, zero means the
+      // corrector never ran.
+      final mean = ivals.reduce((a, b) => a + b) / ivals.length;
+      var sq = 0.0;
+      for (final i in ivals) {
+        sq += (i - mean) * (i - mean);
+      }
+      final cv = sqrt(sq / ivals.length) / mean;
+      expect(cv, lessThanOrEqualTo(0.03), reason: 'cv $cv');
+      expect(cv, greaterThan(0.0), reason: 'cv is exactly 0 on a MOVING input: '
+          'the grid is free-wheeling, not following');
+
+      // 4. No correction beyond the mechanism's own cap. Measured against the
+      // LOCAL nominal, not against the mean: the nominal itself shrinks by 32 ms
+      // across this ramp, so a mean taken over the whole run calls the last
+      // intervals corrections when they are simply the new tempo. The running
+      // median of five neighbours tracks the ramp and ignores single
+      // corrections, which is exactly the quantity a cap is defined against.
+      //
+      // The 5 ms slack is the frame: swaps are observed at 10 ms frames here,
+      // so an interval can read half a frame either side of its true length.
+      for (var k = 0; k < ivals.length; k++) {
+        final lo = max(0, k - 2);
+        final hi = min(ivals.length, k + 3);
+        final nominal = median(ivals.sublist(lo, hi));
+        final bound =
+            (nominal * (1 - GridEngine.kPhaseCorrFrac)).round() - 1000;
+        expect(ivals[k], greaterThanOrEqualTo(bound),
+            reason: 'interval ${ivals[k] / 1000} ms against a local nominal of '
+                '${nominal / 1000} ms and a 4 % cap');
+        expect(ivals[k], greaterThanOrEqualTo(_wcagFloorUs));
+      }
+
+      // 5. A ramp may mint epochs. It may not mint one per frame: 6000 frames
+      // went by, and 21 epoch ids came out of them.
+      expect(epochIds.length, lessThan(60),
+          reason: '${epochIds.length} epoch ids in $seconds s');
+    });
+
     test('the start-up runs at the same rate as the grid that follows', () {
       // Criterion 2b. ATTACK swaps on events and the grid swaps on ticks, so
       // the two are never averaged together — but the viewer sees one show, and

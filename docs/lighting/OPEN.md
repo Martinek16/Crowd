@@ -8,6 +8,24 @@ Trditev brez številke tukaj ni najdba, ampak domneva — in tako je označena.
 
 ---
 
+## 0. NA VRHU — čas do mreže (zagon), cilja še ni
+
+Lastnikova največja pritožba, in zelene točke 1 in 2 jo zlahka skrijejo, ker se
+merita na **zaklenjeni** mreži. Zato stoji tukaj, ne na dnu.
+
+**Izmerjeno** (klik 120 BPM in osem podokvirnih zamikov): mreža prevzame po
+**5,08–7,02 s = 10,2–14,0 dob**. Hitrost menjav v zagonu proti mreži je po
+§4.2-b **1,19–1,38×** (prej 1,98–2,21×), najkrajši interval v zagonu 0,490 s
+(prej 0,334; dno 0,334 drži).
+
+**Cilj se ne postavi na kliku.** Ni počasen zaklep, ampak hitrost potrjevanja
+(`bpmConfidence` na poti P0) — zapisano v projektnem spominu kot »cold-start
+dead window«, in `bc_*` se zato ne rahlja. Številka za (a) pride po meritvi na
+pravi glasbi.
+
+Merilo se ne meša: številka čez celo traso je **podatek**, nikoli cilj — ATTACK
+menja na dogodek, mreža na tik, in povprečje čez oba ne opisuje nobenega.
+
 ## 1. Detektor napadov služi dvema namenoma hkrati
 
 **Izmerjeno.** Peak-hold OSF (§15.33) je dvignil občutljivost:
@@ -88,17 +106,3 @@ lastnik hoče predlog, ne spremembe. Znani kandidati: 560 ms, absolutno dno 0,25
 3 napadi/s, `kAbsMinIntervalUs` 334 ms, okno 8 dob, 2 s zaupanja, 10 s razmika
 med re-sidranji, 150 ms `kScheduleAheadUs`. Cilj ni prag, ki se uči — cilj je
 prag, izražen v dobah ali v razmerju do okolice.
-
-## 9. Zagon: čas do mreže je 10–14 dob, in cilja še ni
-
-**Izmerjeno** (klik 120 BPM in osem podokvirnih zamikov): mreža prevzame po
-**5,08–7,02 s = 10,2–14,0 dob**. Hitrost menjav v zagonu proti mreži je po
-popravku **1,19–1,38×** (prej 1,98–2,21×), najkrajši interval v zagonu 0,490 s
-(prej 0,334).
-
-Kar ostaja odprto, je **a**: cilj za čas do mreže. Postavi se po meritvi na
-pravi glasbi, ne na kliku — §4.2-b. Znano je, da to ni počasen zaklep, ampak
-hitrost potrjevanja (`bpmConfidence`) na poti P0 — zapisano v projektnem
-spominu kot »cold-start dead window«, in `bc_*` se zato ne rahlja.
-
-Merilo se ne meša: številka čez celo traso je **podatek**, nikoli cilj.

@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.34** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.35** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.35 | **§14.-1d: popolnoma periodičen vhod ne preizkusi korektorja** — `cv = 0,000` na kliku pomeni prosti tek, ne sledenje; trasa z rampo 120 → 124 BPM in njene štiri trditve. Generator dobi varianto `ramp` |
 | 3.34 | **§4.2-b: zagon teče v istem udobnem pasu kot mreža** — razmerje hitrosti menjav ATTACK : mreža **2,21x → 1,35x**, najkrajši interval v zagonu 0,334 → 0,490 s; **nikoli ne povpreči čez dva namerno različna režima** (lastnikovo pravilo). Zaklenjena mreža na kliku: cv **0,000** |
 | 3.33 | **§3.1.0-b: kovanje epohe je DOGODEK, ne kadenca** — dokaz v dobah, ne v milisekundah; epohe na kliku **17** (prej 41, pred tem 30), interval točno 1,000 s. Prehod se ne pripne ob rezu, dno ne stisne sidra z lastne mreže |
 | 3.32 | **§15.34: magična vrednost v polju navadnega tipa bo uporabljena kot navadna vrednost** — »ne tikne« postane `null`, ne `1 << 40`; prevajalnik je naštel **15 mest**, ki so oznako brala kot razmik. §15.33 (podokvirna faza) zapisan z meritvijo. Menjave na kliku **65 / 60 (110 %)** — prej 10 / 60 (17 %) |
@@ -2081,6 +2082,40 @@ Isto družino §15.x že opisuje pri `_thaw` (»sidro 12 dni stran, izmerjeno
 Kovanje epoh kot kadenca (636 + 44 na minuto v ustaljenem `gridLock`) je torej
 **druga** napaka, ne ista. Popravek gre po vrsti: najprej sidro, ki ni v
 prihodnjem tisočletju, nato kovanje kot dogodek.
+
+### 14.-1d Popolnoma periodičen vhod ne preizkusi korektorja
+
+`cv = 0,000` na kliku 120 BPM, mediana = min = max = 1,000 s, je videti kot
+najboljši možni rezultat. Ni. Na vhodu, ki se **ne premika**, je fazni korektor
+**nedejaven**, in mehanizem, ki ne teče, ni preizkušen — §14.-1a, samo na ravni
+celega podsistema namesto enega testa. Prosti tek in sledenje dasta na takem
+vhodu **isto številko**.
+
+Zato mora korpus vsebovati traso, ki se premika. Najcenejša je rampa tempa:
+**120 → 124 BPM, linearno, čez 60 s** (`python tool/audio/make_click.py ramp`).
+
+Štiri trditve, in vsaka je izbrana tako, da **pade**, če mreža ne sledi:
+
+| trditev | izmerjeno |
+|---|---|
+| mreža sledi rampi | končni interval **978 ms** proti resničnim 968 ms (+1,1 %, znotraj lastne 2 % tolerance) |
+| mreža se premika z glasbo | mediana intervala pade z **1000 → 980 ms** med prvo in zadnjo tretjino |
+| ostane enakomerna, in cv **ni nič** | **0,019** (cilj ≤ 0,03; nič bi pomenilo prosti tek) |
+| noben popravek čez lastno mejo | največji **39 945 µs** proti kapici 39 929 µs istega intervala |
+| kovanja ostanejo redka | **2 kovanji**, 6 osvežitev metapodatkov, 12 sunkov = 21 epoh v 60 s |
+
+Kontrola, da trditve niso prazne: z `kMintEvidenceBeats` na 100 000 (mreža ne
+skuje nikoli več) test pade na prvi trditvi — interval 998 618 µs proti 967 742,
+**3,2 % mimo glasbe**.
+
+> **Pravilo.** Nobena trditev o sledenju se ne sme sprejeti na gradivu, ki
+> stoji. Enakomernost se meri na mirnem vhodu, **sledenje na premikajočem**, in
+> obe številki sta potrebni.
+
+Ta test je sintetičen (vbrizgan `GridInput`, brez DSP) in zato **ni zlata
+trasa**: pove, kaj naredi motor, ne kaj vidi detektor. WAV z isto rampo je v
+generatorju, da se ista trditev izmeri tudi skozi pravi cevovod, ko bo naprava
+na voljo.
 
 ### 14.0 Menjave se **snemajo sproti**, nikoli ne berejo za nazaj
 
