@@ -155,7 +155,7 @@ void main() {
       expect(d, isNotNull);
       // Half the interval is the worst case; anything beyond means the "next
       // tick" was measured instead of the nearest.
-      expect(d!, lessThanOrEqualTo(r.engine.intervalUs ~/ 2000 + 1));
+      expect(d!, lessThanOrEqualTo(r.engine.intervalUs! ~/ 2000 + 1));
     });
 
     test('no grid means no comparison, not a zero', () {

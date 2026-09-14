@@ -225,9 +225,12 @@ void _report(GridTrace trace, {double? expectBpm}) {
     stdout.writeln('mode            ${dwell.entries.map((e) =>
         '${e.key.name} ${(100 * e.value / total).round()} %').join('  ')}');
   }
+  // Null when the run ended on an epoch that does not tick, and then there is
+  // no expected swap count to compare against (§15.34).
+  final finalInterval = r.finalEpoch.intervalUs;
   stdout.writeln('swaps           ${_vs(r.swapUs.length,
-      r.finalEpoch.intervalUs > 0
-          ? spanS / (r.finalEpoch.intervalUs / 1000000.0)
+      finalInterval != null && finalInterval > 0
+          ? spanS / (finalInterval / 1000000.0)
           : null)}');
   if (ivals.isNotEmpty) {
     final sorted = List<int>.from(ivals)..sort();
@@ -248,7 +251,8 @@ void _report(GridTrace trace, {double? expectBpm}) {
   final err = expectBpm != null && expectBpm > 0
       ? '  (${(100 * (r.finalEpoch.bpm - expectBpm) / expectBpm).toStringAsFixed(1)} % vs $expectBpm)'
       : '';
-  stdout.writeln('final           interval ${_s(r.finalEpoch.intervalUs)} s, '
+  stdout.writeln('final           interval '
+      '${finalInterval == null ? "none (does not tick)" : _s(finalInterval)} s, '
       'stride ${r.finalEpoch.strideBeats}, '
       'bpm ${_f(r.finalEpoch.bpm)}$err');
   for (final (tUs, mode) in r.modeChanges) {

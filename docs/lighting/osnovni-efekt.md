@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.31** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.32** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.32 | **§15.34: magična vrednost v polju navadnega tipa bo uporabljena kot navadna vrednost** — »ne tikne« postane `null`, ne `1 << 40`; prevajalnik je naštel **15 mest**, ki so oznako brala kot razmik. §15.33 (podokvirna faza) zapisan z meritvijo. Menjave na kliku **65 / 60 (110 %)** — prej 10 / 60 (17 %) |
 | 3.31 | **§14.-1c dopolnjen z meritvijo: številki 49 % in »`_pending` se zavrže« sta zastareli.** Napadi na kliku so **91 %** (peak-hold §15.33), mreža pa ne tikne iz drugega razloga — sidro pristane **12,7 dneva** v prihodnosti. Zlate trase v repozitoriju, `docs/lighting/OPEN.md` odprt |
 | 3.30 | **§15.32: čas v DSP je štetje vzorcev, ne branje ure** — 5,7 % napake tempa, izmerjeno in popravljeno; **§14.1b: replika z nadomestkom ni replika**; **§6.6: mreža ne preglasuje lastnega tika** (fazna varovalka vanjo ne gre); §6.2.2 faza na glavno dobo; §6.2.3 pas se meri po varovalkah; §11.6 `swap_bar`; §12.6 konfiguracija sme uglaševati, ne ugasniti |
 | 3.29 | **§14.1a: člen 1 zgrajen** — Kotlin bere WAV skozi isti DSP; štiri razlike proti mikrofonski poti naštete, nobena skrita |
@@ -2472,7 +2473,63 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     Ista lekcija kot ura golden trase (§14.1a), **drugič** — in drugič je
     pravilo, ne naključje.
 
-33. **Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga.** Glej §12.6.
+33. **Količina, odvisna od PODOKVIRNE FAZE, ni izmerjena količina.** OSF se
+    računa enkrat na medpomnilnik DSP (93,75 Hz pri 48 kHz / 512) in poroča
+    enkrat na okvir značilk (46,9 Hz) — vsak drugi medpomnilnik. Tranzient
+    bobna živi v natanko enem medpomnilniku, zato je bilo od tega, v katerega
+    od dveh je padel, odvisno, ali je sploh **poročan**.
+
+    Izmerjeno na kliku, kjer je doba natanko 47 preskokov — **liho** število,
+    zato kicki padajo izmenično na poročan in neporočan medpomnilnik: OSF je
+    bral 1,000, 0,000, 1,000, 0,000 na **identičnih** udarcih, in detektor je
+    potrdil 49 % od njih.
+
+    Doba je bila že zadržana čez interval iz istega razloga (»sicer bi hitre
+    dobe izgubile vse razen zadnje«). Moč, ki dobo upraviči, ni bila. To je
+    bila nedoslednost.
+
+    Popravljeno s **peak-hold** čez interval značilk. Izmerjeno po popravku:
+    napadi **109 / 120 (91 %)** proti prej 59 (49 %), sprejemni test osmih
+    podokvirnih zamikov pa da **59, 59, 60, 59, 59, 59, 59, 59** od 60 — enako
+    čez vseh osem, kjer je prej nihalo za faktor dve.
+
+34. **Magična vrednost v polju navadnega tipa bo prej ali slej uporabljena kot
+    navadna vrednost. Stanje se izrazi s TIPOM, ne z rezervirano številko.**
+
+    `_noTickIntervalUs = 1 << 40` je pomenil »ta epoha nikoli več ne tikne« in
+    je živel v polju `int intervalUs`. Vsak bralec intervala je aritmetika, in
+    aritmetika ne loči oznake od meritve:
+
+    ```dart
+    start = _epoch.nextSwapUs(start - 1);   // §3.1, pripni na tik stare epohe
+    ```
+
+    Odhajajoča epoha je bila enkratna epoha iz ATTACK, zato je vrnila
+    `sidro + 2^40 µs` in mreža se je zasidrala **12,7 dneva** v prihodnost.
+    Izmerjeno na zlati trasi: po vstopu v `gridLock` **0 menjav / pričakovano
+    ~55**.
+
+    > **Pravilo.** Varovalka na enem klicišču ni popravek. Popravek je, da
+    > oznaka postane **nepredstavljiva kot vrednost** — `null`, ločeno polje,
+    > lasten tip — da je noben izračun ne more zaužiti, **tudi tisti, ki še ni
+    > napisan**.
+
+    Koliko bi jih varovalka zgrešila: ko je `intervalUs` postal `int?`, je
+    prevajalnik naštel **15 mest** v motorju in še **tri** zunaj njega
+    (senca, orodje trase), ki so oznako brala kot razmik.
+
+    Druga najdba istega popravka: dva testa `grid_hold_test` sta bila zelena
+    **iz napačnega razloga.** Zamrznjena mreža je ostala zamrznjena zato, ker
+    je periodično kovanje takoj za njo pristalo 12,7 dneva stran — ne zato,
+    ker bi kdo kovanje ustavil. Z oznako kot tipom se je to takoj pokazalo:
+    barva je začela tikati skozi tiho mesto, in šele takrat je bilo vidno, da
+    v `HOLD` sploh ne sme biti periodičnega kovanja.
+
+    Sorodniki, vsi štirje ista napaka na različnih ravneh — neštevilka,
+    shranjena kot številka: §15.26 (isto ime, dve količini), §15.32 (čas iz ure
+    namesto iz vzorcev), §15.33 (količina, odvisna od podokvirne faze).
+
+35. **Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga.** Glej §12.6.
 
 ---
 

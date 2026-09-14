@@ -139,8 +139,22 @@ class GridEpoch {
   /// Time of the FIRST tick of this epoch, in the shared clock.
   final int anchorUs;
 
-  /// >= [GridEngine.kAbsMinIntervalUs].
-  final int intervalUs;
+  /// Time between ticks, `>= [GridEngine.kAbsMinIntervalUs]` — or **null,
+  /// meaning this epoch does not tick at all** (§15.34).
+  ///
+  /// "Does not tick" used to be a reserved number, `1 << 40` us, held in a
+  /// plain `int`. Every reader of an interval is arithmetic, and arithmetic
+  /// cannot tell a marker from a measurement: the snap in `_newEpoch` asked the
+  /// outgoing epoch for its next tick, got `anchor + 2^40 us`, and anchored the
+  /// new grid **12.7 days** into the future. Measured on the golden click: 0
+  /// swaps out of an expected 55 after the engine reached gridLock.
+  ///
+  /// As `null` the marker is unrepresentable as a duration, so no calculation
+  /// can consume it — including the ones not written yet.
+  final int? intervalUs;
+
+  /// Whether this epoch produces ticks at all.
+  bool get ticks => intervalUs != null;
 
   /// Colour at [anchorUs]: 0 = A, 1 = B.
   final int parity;
@@ -149,7 +163,15 @@ class GridEpoch {
   final GridMode mode;
 
   /// Which swap index is in force at [tUs]. Pure function of time.
-  int swapIndexAt(int tUs) => floorDiv(tUs - anchorUs, intervalUs);
+  ///
+  /// A non-ticking epoch has exactly one: index 0 from its anchor onward, -1
+  /// before it. That is what a one-shot IS — one change of colour, then never
+  /// again — and it keeps [isColorBAt] a total function.
+  int swapIndexAt(int tUs) {
+    final iv = intervalUs;
+    if (iv == null) return tUs >= anchorUs ? 0 : -1;
+    return floorDiv(tUs - anchorUs, iv);
+  }
 
   /// `false` = colour A, `true` = colour B. Pure function of time.
   ///
@@ -158,9 +180,14 @@ class GridEpoch {
   /// separate branch.
   bool isColorBAt(int tUs) => ((swapIndexAt(tUs) + parity) & 1) != 0;
 
-  /// The first tick strictly after [tUs].
-  int nextSwapUs(int tUs) =>
-      anchorUs + (floorDiv(tUs - anchorUs, intervalUs) + 1) * intervalUs;
+  /// The first tick strictly after [tUs], or **null when there is no next
+  /// tick** — an epoch that does not tick has none, and every caller has to
+  /// answer that case rather than receive a number that looks like a time.
+  int? nextSwapUs(int tUs) {
+    final iv = intervalUs;
+    if (iv == null) return null;
+    return anchorUs + (floorDiv(tUs - anchorUs, iv) + 1) * iv;
+  }
 
   /// When the colour last changed, as of [tUs]. **Derived, never tracked.**
   ///
@@ -172,9 +199,13 @@ class GridEpoch {
   ///
   /// Before the anchor there is no tick of this epoch to point at, so the value
   /// carried over from the epoch this one replaced is the answer.
-  int lastSwapUsAt(int tUs) => tUs >= anchorUs
-      ? anchorUs + floorDiv(tUs - anchorUs, intervalUs) * intervalUs
-      : carriedLastSwapUs;
+  int lastSwapUsAt(int tUs) {
+    if (tUs < anchorUs) return carriedLastSwapUs;
+    final iv = intervalUs;
+    // A non-ticking epoch changed the colour once, at its anchor.
+    if (iv == null) return anchorUs;
+    return anchorUs + floorDiv(tUs - anchorUs, iv) * iv;
+  }
 
   /// The last swap of the epoch this one replaced, so [lastSwapUsAt] has an
   /// answer for times before [anchorUs].
@@ -208,9 +239,6 @@ class GridEngine {
   /// Target interval before a remote value arrives (§5.1).
   static const int kDefaultMinIntervalUs = 600000;
 
-  /// An interval so long that the epoch never ticks again. Used for the
-  /// one-shot epochs of ATTACK and for the state before any grid exists.
-  static const int _noTickIntervalUs = 1 << 40;
 
   /// Target interval; stride is chosen to clear it (§5.1). Remote-tunable
   /// within 400–1200 ms, which is why it is a field and not a constant.
@@ -232,7 +260,7 @@ class GridEngine {
   static const GridEpoch _noGrid = GridEpoch(
     id: 0,
     anchorUs: 0,
-    intervalUs: _noTickIntervalUs,
+    intervalUs: null,
     parity: 0,
     strideBeats: 1,
     bpm: 0,
@@ -291,7 +319,9 @@ class GridEngine {
   GridMode get mode => _mode;
   double get bpm => epoch.bpm;
   int get strideBeats => epoch.strideBeats;
-  int get intervalUs => epoch.intervalUs;
+  /// Null while the grid does not tick — before the first epoch, in ATTACK,
+  /// and while a hold has frozen it.
+  int? get intervalUs => epoch.intervalUs;
   int get anchorUs => epoch.anchorUs;
   double get confidence => _lastConfidence;
 
@@ -383,7 +413,7 @@ class GridEngine {
     if (attackSwaps) {
       _newEpoch(
         nowUs: input.nowUs,
-        intervalUs: _noTickIntervalUs,
+        intervalUs: null,
         strideBeats: 1,
         bpm: 0,
         startUs: input.nowUs,
@@ -392,6 +422,18 @@ class GridEngine {
       );
       return;
     }
+
+    // HOLD froze the grid on purpose (§4.2-a): no beat, nothing moves. A frozen
+    // epoch does not tick, so the interval test below never matches it and the
+    // periodic path would mint a ticking grid on the very next frame — undoing
+    // the freeze one frame after it was decided.
+    //
+    // This was invisible until the marker became unrepresentable (§15.34): the
+    // mint DID happen, and its anchor landed 12.7 days out, so nothing ticked
+    // and the hold tests passed for the wrong reason. `_thaw` mints when the
+    // drums come back; nothing else needs to.
+    if (_mode == GridMode.hold) return;
+
     if (input.bpm <= 0 || !input.bpm.isFinite) return;
     if (input.bpm < 40 || input.bpm > 220) return; // §5.3
 
@@ -407,9 +449,10 @@ class GridEngine {
     // displayed one re-mints it on every frame — each time 150 ms further out,
     // so it never arrives and the grid never ticks at all.
     final latest = epoch;
+    final latestInterval = latest.intervalUs;
     if (latest.id != 0 &&
-        (wantIntervalUs - latest.intervalUs).abs() <=
-            latest.intervalUs * 0.02) {
+        latestInterval != null &&
+        (wantIntervalUs - latestInterval).abs() <= latestInterval * 0.02) {
       // A half/double-time reading is a STRIDE question, not a tempo question
       // (§6.1): 87 -> 174 BPM leaves the interval where it is and changes how
       // many beats it spans. The grid must not move, but it must stop claiming
@@ -492,6 +535,10 @@ class GridEngine {
 
   void _trackPhase(GridInput input, int beatUs) {
     if (_epoch.id == 0) return;
+    // An epoch that does not tick has no phase to correct, and nothing here
+    // would mean anything measured against it.
+    final epochInterval = _epoch.intervalUs;
+    if (epochInterval == null) return;
 
     if (input.bpmConfidence >= _phaseConfFloor) {
       if (_confidentSinceUs < 0) _confidentSinceUs = input.nowUs;
@@ -522,6 +569,7 @@ class GridEngine {
 
     // Never touch the grid close to a tick.
     final nextTick = _epoch.nextSwapUs(input.nowUs);
+    if (nextTick == null) return;
     if (nextTick - input.nowUs < _correctionBlackoutUs) return;
 
     if (absE > 0.35) {
@@ -542,10 +590,10 @@ class GridEngine {
       // interval and nothing worse.
       _newEpoch(
         nowUs: input.nowUs,
-        intervalUs: _epoch.intervalUs,
+        intervalUs: epochInterval,
         strideBeats: _epoch.strideBeats,
         bpm: _epoch.bpm,
-        startUs: input.nowUs + _epoch.intervalUs,
+        startUs: input.nowUs + epochInterval,
         movesPhase: true,
       );
       return;
@@ -557,7 +605,7 @@ class GridEngine {
     // why it does not snap to an old tick — snapping would cancel it.
     //
     // Capped at [kPhaseCorrFrac] of the period per beat.
-    final capUs = (_epoch.intervalUs * kPhaseCorrFrac).round();
+    final capUs = (epochInterval * kPhaseCorrFrac).round();
     var shiftUs = (e * beatUs).round();
     if (shiftUs > capUs) shiftUs = capUs;
     if (shiftUs < -capUs) shiftUs = -capUs;
@@ -682,6 +730,10 @@ class GridEngine {
     if (input.bpmConfidence < _phaseConfFloor) return;
     if (input.nowUs - _lastAlignFixUs < kReanchorCooldownUs) return;
 
+    final epochInterval = _epoch.intervalUs;
+    final nextTick = _epoch.nextSwapUs(input.nowUs);
+    if (epochInterval == null || nextTick == null) return;
+
     _lastAlignFixUs = input.nowUs;
     _misalignedSinceUs = -1 << 40;
     _onTickN = 0;
@@ -694,10 +746,10 @@ class GridEngine {
     // 120 BPM that is 1000 -> 500 ms, comfortably over the 334 ms floor.
     _newEpoch(
       nowUs: input.nowUs,
-      intervalUs: _epoch.intervalUs,
+      intervalUs: epochInterval,
       strideBeats: stride,
       bpm: _epoch.bpm,
-      startUs: _epoch.nextSwapUs(input.nowUs) - err * beatUs,
+      startUs: nextTick - err * beatUs,
       movesPhase: true,
     );
   }
@@ -738,7 +790,9 @@ class GridEngine {
   /// current colour would silently drop a swap.
   void _newEpoch({
     required int nowUs,
-    required int intervalUs,
+    /// Null mints a ONE-SHOT: an epoch that changes the colour at its anchor
+    /// and never ticks again (§15.34).
+    required int? intervalUs,
     required int strideBeats,
     required double bpm,
     int? startUs,
@@ -748,8 +802,9 @@ class GridEngine {
     // A pending epoch has never displayed, so replacing it costs nothing and
     // keeps every constraint below measured against what is actually on screen.
     _pending = null;
-    final safeInterval =
-        intervalUs < kAbsMinIntervalUs ? kAbsMinIntervalUs : intervalUs;
+    final safeInterval = intervalUs == null
+        ? null
+        : (intervalUs < kAbsMinIntervalUs ? kAbsMinIntervalUs : intervalUs);
 
     // Every constraint at once, as a max. Applying them as a sequence of `if`s
     // lets a later one undo an earlier one depending on which happens to bind;
@@ -801,7 +856,12 @@ class GridEngine {
     // phase must not, because the tick it would snap to is on exactly the phase
     // being left behind.
     if (_epoch.id != 0 && !movesPhase) {
-      start = _epoch.nextSwapUs(start - 1);
+      // Null when the outgoing epoch does not tick — a one-shot from ATTACK,
+      // or a frozen grid. There is then nothing to land on and nothing to
+      // preserve, so the start stays where the constraints put it. This is the
+      // line that used to anchor the grid 12.7 days out (§15.34).
+      final tick = _epoch.nextSwapUs(start - 1);
+      if (tick != null) start = tick;
     }
 
     // The floor must be measured from the last tick the OUTGOING epoch actually
@@ -857,7 +917,8 @@ class GridEngine {
     // last produced makes every phase measurement against a host grid meaningless
     // — the client corrects a grid it was handed towards a beat period nobody
     // is playing.
-    if (e.strideBeats > 0) _gridBeatUs = e.intervalUs ~/ e.strideBeats;
+    final iv = e.intervalUs;
+    if (iv != null && e.strideBeats > 0) _gridBeatUs = iv ~/ e.strideBeats;
     _pending = e;
     if (_epoch.id == 0) _epoch = e;
   }
@@ -912,16 +973,20 @@ class GridEngine {
         _mode == GridMode.gridCoast ||
         _mode == GridMode.gridCoastStale;
     if (!ticking) return;
+    // The mode can say gridLock while the epoch on screen is a one-shot. There
+    // is no grid to re-anchor then, and the next periodic mint will build one.
+    final epochInterval = _epoch.intervalUs;
+    if (epochInterval == null) return;
 
     // Re-anchor onto the grid as it should be NOW, not as the stale epoch
     // believes. Not snapped: the old anchor is exactly the thing that is wrong.
     _phaseErrors.clear();
     _newEpoch(
       nowUs: input.nowUs,
-      intervalUs: _epoch.intervalUs,
+      intervalUs: epochInterval,
       strideBeats: _epoch.strideBeats,
       bpm: _epoch.bpm,
-      startUs: input.nowUs + _epoch.intervalUs,
+      startUs: input.nowUs + epochInterval,
       movesPhase: true,
     );
   }
@@ -1442,7 +1507,7 @@ class GridEngine {
     _epoch = GridEpoch(
       id: _epoch.id + 1,
       anchorUs: lastSwap,
-      intervalUs: _noTickIntervalUs,
+      intervalUs: null,
       parity: showingB ? 1 : 0,
       strideBeats: 1,
       bpm: 0,

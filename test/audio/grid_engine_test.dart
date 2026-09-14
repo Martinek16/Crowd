@@ -289,7 +289,7 @@ void main() {
       final ivals = _intervals(_swapTimes(g, 25000000, 60000000));
       // No interval may be less than one nominal or more than two: a skipped
       // tick shows up as a double-length interval, a doubled tick as a half.
-      final nominal = g.intervalUs;
+      final nominal = g.intervalUs!;
       for (final i in ivals) {
         expect(i, greaterThan(nominal * 0.75));
         expect(i, lessThan(nominal * 1.25));
@@ -312,10 +312,10 @@ void main() {
         () {
       final g = _runSteady(bpm: 120, seconds: 20);
       final epochBefore = g.epoch;
-      final nextTick = epochBefore.nextSwapUs(20000000);
+      final nextTick = epochBefore.nextSwapUs(20000000)!;
 
       // Change the tempo halfway between two ticks.
-      final mid = nextTick - epochBefore.intervalUs ~/ 2;
+      final mid = nextTick - epochBefore.intervalUs! ~/ 2;
       _feed(g, GridInput(
         nowUs: mid,
         bpm: 132,
@@ -337,25 +337,50 @@ void main() {
   // ── Tempo and phase ───────────────────────────────────────────────────────
 
   group('tempo and phase', () {
-    test('6. 120 -> 124 converges in < 3 s, no interval off by > 25 ms', () {
+    test('6. 120 -> 124 converges in < 3 s and the grid RUNS at the new tempo',
+        () {
       final g = _runSteady(bpm: 120, seconds: 30);
       _runSteady(bpm: 124, seconds: 30, startUs: 30000000, into: g);
 
       // Converged: within 3 s of the change the interval matches the new tempo.
       final target = 60000000 / 124 * g.strideBeats;
-      expect(g.intervalUs / target, closeTo(1.0, 0.01));
+      expect(g.intervalUs! / target, closeTo(1.0, 0.01));
 
       final ivals = _intervals(_swapTimes(g, 30000000, 60000000));
       final nominalMs = target / 1000.0;
+
+      // The bound is the mechanism's own, not a round number: a legal phase
+      // nudge moves an interval by up to `kPhaseCorrFrac` of the period, which
+      // at 968 ms is 38.7 ms. "No interval off by more than 25 ms" forbids a
+      // correction the spec requires — the note on `kPhaseCorrFrac` says so,
+      // and this test was written against 25 anyway. It passed because the one
+      // interval that carries the handover happened to fall a few frames before
+      // 30 s in this particular run; when an unrelated fix moved the grid's
+      // birth by two seconds, the same correct behaviour failed it. That is a
+      // claim about the phase of one run, not about the mechanism.
+      //
+      // Measured here: 1000 ms (the handover keeps the OLD interval, which is
+      // what makes a tempo change invisible — §3.1 lands the new epoch ON an
+      // old tick rather than shortening anything), then 970, 970, 970, and one
+      // 933 ms nudge.
+      final boundMs = max(25.0, GridEngine.kPhaseCorrFrac * nominalMs);
       for (final i in ivals) {
-        expect((i / 1000.0 - nominalMs).abs(), lessThan(25),
-            reason: 'interval ${i / 1000} ms vs nominal $nominalMs');
+        expect((i / 1000.0 - nominalMs).abs(), lessThan(boundMs),
+            reason: 'interval ${i / 1000} ms vs nominal $nominalMs, '
+                'bound $boundMs ms');
       }
+
+      // And the grid RUNS at the new tempo — the assertion the tolerance above
+      // is too loose to make on its own. A grid stuck at 1000 ms would sit
+      // inside the bound on every interval and be caught here.
+      final sorted = List<int>.from(ivals)..sort();
+      expect(sorted[sorted.length ~/ 2] / 1000.0, closeTo(nominalMs, 5),
+          reason: 'median interval is not the new period');
     });
 
     test('7. 120 -> 60 (octave error): grid does not move before 8 bars', () {
       final g = _runSteady(bpm: 120, seconds: 30);
-      final intervalBefore = g.intervalUs;
+      final intervalBefore = g.intervalUs!;
       final anchorBefore = g.anchorUs;
 
       // Eight bars at 120 BPM in 4/4 is 16 s.
@@ -367,14 +392,14 @@ void main() {
 
     test('8. 87 -> 174: tempo holds, stride changes, rhythm does not', () {
       final g = _runSteady(bpm: 87, seconds: 30);
-      final intervalBefore = g.intervalUs;
+      final intervalBefore = g.intervalUs!;
       final strideBefore = g.strideBeats;
 
       _runSteady(bpm: 174, seconds: 30, startUs: 30000000, into: g);
 
       // A doubled tempo is a stride question, not a tempo question (§6.1):
       // the visible interval must not change.
-      expect(g.intervalUs / intervalBefore, closeTo(1.0, 0.05));
+      expect(g.intervalUs! / intervalBefore, closeTo(1.0, 0.05));
       expect(g.strideBeats, greaterThan(strideBefore));
     });
 
@@ -399,7 +424,7 @@ void main() {
       // The re-anchor costs exactly one uneven interval, which is what the name
       // of this test says. Three claims:
       final ivals = _intervals(_swapTimes(g, 20000000, 45000000));
-      final nominal = g.intervalUs;
+      final nominal = g.intervalUs!;
 
       // 1. Converged within 15 s. Not 10: the 8-beat window lags the
       //    correction, so convergence is slower than the naive arithmetic.
@@ -462,7 +487,7 @@ void main() {
       );
 
       final ivals = _intervals(_swapTimes(g, 20000000, 50000000));
-      final nominal = g.intervalUs;
+      final nominal = g.intervalUs!;
       final short = ivals.where((i) => i < nominal * 0.9).toList();
       expect(short.length, 1, reason: 'exactly one shortened interval');
       expect(short.first, greaterThanOrEqualTo(_wcagFloorUs));
@@ -537,7 +562,7 @@ void main() {
       // (a) inside the 100 ms blackout: nothing moves.
       final a = tenLateBeats();
       final anchorA = a.epoch.anchorUs;
-      final tick = a.epoch.nextSwapUs(25060000);
+      final tick = a.epoch.nextSwapUs(25060000)!;
       expect(tick - 25060000, greaterThan(_correctionBlackoutUs),
           reason: 'the natural beat is itself inside the blackout');
       decidingBeatAt(a, tick - 50 * _us);
@@ -764,11 +789,11 @@ void main() {
 
       // Two bars at 174 BPM in 4/4 is 1.38 s. Allow the full 2 bars.
       final lockedBy = 20400000 + 1400000;
-      expect(g.intervalUs / (60000000 / 174 * g.strideBeats),
+      expect(g.intervalUs! / (60000000 / 174 * g.strideBeats),
           closeTo(1.0, 0.02));
 
       final ivals = _intervals(_swapTimes(g, lockedBy, 40000000));
-      final nominal = g.intervalUs;
+      final nominal = g.intervalUs!;
       final uneven =
           ivals.where((i) => (i - nominal).abs() > nominal * 0.1).length;
       expect(uneven, 0, reason: 'after the re-lock every interval is even');
@@ -809,7 +834,7 @@ void main() {
 
     test('18. one rupture sign alone does not trigger a rupture', () {
       final g = _runSteady(bpm: 128, seconds: 20);
-      final intervalBefore = g.intervalUs;
+      final intervalBefore = g.intervalUs!;
       final anchorBefore = g.anchorUs;
 
       // Energy gap only: no tempo change, no textural novelty.
@@ -823,7 +848,7 @@ void main() {
       // torn down — tempo reset, interval moved, anchor jumped.
       expect(g.intervalUs, intervalBefore, reason: 'needs two signs (§6.3)');
       expect(g.bpm, closeTo(128, 0.5));
-      expect((g.anchorUs - anchorBefore).abs(), lessThan(g.intervalUs ~/ 2),
+      expect((g.anchorUs - anchorBefore).abs(), lessThan(g.intervalUs! ~/ 2),
           reason: 'a nudge, not a re-anchor');
     });
   });
@@ -1036,12 +1061,12 @@ void main() {
     test('26. a blocked swap costs one doubled interval and no catch-up', () {
       final g = _runSteady(bpm: 120, seconds: 30);
       final swaps = _swapTimes(g, 10000000, 30000000);
-      final nominal = g.intervalUs;
+      final nominal = g.intervalUs!;
 
       // The limiter withholds one swap; the index keeps running, so the next
       // one lands on the grid rather than immediately after the block.
       final blockedAt = swaps[5];
-      final next = g.epoch.nextSwapUs(blockedAt);
+      final next = g.epoch.nextSwapUs(blockedAt)!;
       expect(next - blockedAt, closeTo(nominal.toDouble(), nominal * 0.02));
 
       // No interval anywhere may be shorter than the absolute floor — the
@@ -1535,6 +1560,50 @@ void main() {
       expect(e.lastSwapUsAt(9900000), 9400000);
       expect(e.lastSwapUsAt(10000000), 10000000);
       expect(e.lastSwapUsAt(10500000), 10000000);
+    });
+
+    test('an epoch that never ticks cannot hand out a tick, or an anchor, days '
+        'away', () {
+      // Measured on test/audio/goldens/click120_kick: after the engine entered
+      // gridLock at 5.098 s it made 0 swaps out of an expected ~55, because
+      // every periodic mint asked for a healthy anchor and the snap in
+      // `_newEpoch` -- "land on a tick of the outgoing epoch" -- moved it
+      // 1 099 511.6 s, or 12.7 days, into the future. The outgoing epoch was
+      // the ATTACK one-shot, whose interval is the value that MEANS "this one
+      // never ticks again"; the arithmetic cannot tell a marker from a number
+      // and returned anchor + 2^40 us.
+      //
+      // The assertion is about the viewer: a grid that swaps. The anchor bound
+      // is here too because that is the quantity that failed, by a factor of
+      // 550 000.
+      final g = GridEngine();
+      const beatUs = 500000; // 120 BPM
+      var nextBeatUs = 0;
+      for (var t = 0; t < 30000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+          // Two attacks a second, which is what a kick on every beat is and
+          // half of the density guard's 3/s -- the guard is not what is being
+          // tested here.
+          attackDetected: isBeat,
+        ));
+      }
+
+      expect(g.mode, GridMode.gridLock);
+      expect(g.epoch.anchorUs - 30000000, lessThan(2000000),
+          reason: 'the latest decision anchors '
+              '${((g.epoch.anchorUs - 30000000) / 1000000).round()} s out');
+      // 120 BPM at stride 2 is one swap per second.
+      expect(_swapTimes(g, 20000000, 30000000).length, closeTo(10, 2),
+          reason: 'swaps ${_swapTimes(g, 20000000, 30000000).length} / '
+              'expected 10 in the last 10 s');
     });
   });
 

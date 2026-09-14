@@ -159,9 +159,12 @@ class GridShadowRunner {
   int? onActualSwap() {
     if (!enabled || _lastFrameUs < 0 || engine.epoch.id == 0) return null;
     final e = engine.epoch;
-    if (e.intervalUs <= 0) return null;
-    final prev = e.lastSwapUsAt(_lastFrameUs);
+    // No grid to measure against when the shadow epoch does not tick — a
+    // one-shot from ATTACK, or a frozen grid (§15.34).
+    final iv = e.intervalUs;
     final next = e.nextSwapUs(_lastFrameUs);
+    if (iv == null || iv <= 0 || next == null) return null;
+    final prev = e.lastSwapUsAt(_lastFrameUs);
     final toPrev = (_lastFrameUs - prev).abs();
     final toNext = (next - _lastFrameUs).abs();
     return ((toPrev < toNext ? toPrev : toNext) / 1000).round();
