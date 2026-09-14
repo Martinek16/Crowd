@@ -325,6 +325,11 @@ class SessionEventLogger {
   int    _srcBexN      = 0;
   int    _bexStableN   = 0;
   int    _bexHeldN     = 0;
+  // The LONGEST unbroken run on a held tempo, in ms. A share cannot show
+  // this: 30 % held can be a hundred short gaps or one dead minute, and only
+  // the second is a fault. Measured, not acted on (owner, 2026-09-14).
+  int    _holdRunStartMs = -1;
+  int    _holdMaxMs      = 0;
   int    _bexN         = 0;
   double _bexBpmSum    = 0;
   double _bexScoreSum  = 0;
@@ -832,6 +837,13 @@ class SessionEventLogger {
     }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (bexIsHeld) {
+      if (_holdRunStartMs < 0) _holdRunStartMs = nowMs;
+      final run = nowMs - _holdRunStartMs;
+      if (run > _holdMaxMs) _holdMaxMs = run;
+    } else {
+      _holdRunStartMs = -1;
+    }
 
     if (isBeat) {
       _beatCount++;
@@ -1239,6 +1251,8 @@ class SessionEventLogger {
         // §13-b and §2b, in two fields that can be read next to each other.
         if (_firstLockedMs >= 0) 'lock_ms': _firstLockedMs,
         if (_bexFirstStableMs >= 0) 'bex_first_ms': _bexFirstStableMs,
+        if (_holdMaxMs > 0)
+          'bex_hold_max_s': double.parse((_holdMaxMs / 1000).toStringAsFixed(1)),
         if (_sessionSwapGapsMs.isNotEmpty)
           'sgap_ms_p50': _medianOf(_sessionSwapGapsMs),
         if (_qualityProfile.isNotEmpty) 'quality_profile': _qualityProfile,

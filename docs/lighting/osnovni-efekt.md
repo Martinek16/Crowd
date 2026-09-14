@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.49** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.50** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.50 | **§13-c: POVPREČJE DVEH ODGOVOROV NI ODGOVOR** — zaključek, ne opomba: predstava je tekla pri 149,3, medtem ko so viri govorili 128,4 / 127,8 / 134,5; **telemetrijsko polje se izpiše tudi ob ničli** (§13-d), in `bex_hold_max_s` meri najdaljše neprekinjeno zadržanje |
 | 3.49 | **§6.5-g: vir tempa se menja ob DOKAZU, nikoli ob odsotnosti dokaza** — mera ob nestabilnem odgovoru **zadrži** zadnjo sprejeto vrednost; skoki tempa čez 10 % **25 → 1**; polja `src_bex`, `bex_take`, `bex_hold` se izpišejo tudi pri 0 |
 | 3.48 | **§6.5-f: prevzem je STABILNOST + dno, ne prag** — stabilnost sama pusti zadržan ton čez v 27 % odločitev, ker si zaporedne odločitve delijo 97 % okna; N = 8 in dno 0,55 dasta **nič** lažnih prevzemov in glasbo v 2,75–4,5 s |
 | 3.47 | **§13-b: ujemanje na oko ni dokaz** — pri 200 BPM na 97,5 BPM pesmi sta se dve napaki izničili v muzikalno pravilno kadenco 600 ms; **vsaj ena metrika mora biti v absolutnem času** in to je zdaj `sgap_ms` |
@@ -2222,6 +2223,45 @@ samo 200 ms odstopanje se vidi — p95 ga skrije. Poleg tega nearest-rank p95 **
 maksimum, dokler okno ne drži vsaj ~20 razmikov: ista številka torej pomeni dve različni
 statistiki, odvisno od tega, koliko menjav je okno slučajno vsebovalo. Pri današnjih ~7
 razmikih na 10 s okno ne kvalificira nobeno okno.
+
+### 13-c Povprečje dveh odgovorov ni odgovor
+
+Prva seja z mero (`56c7ab48`): štiri števke iz istih oken.
+
+| vir | BPM |
+|---|---|
+| mera (`bex_bpm`) | **128,4** |
+| Dartov detektor (`dbpm`) | **127,8** |
+| nativna banka (`nbpm`) | 134,5 |
+| **kar je predstava res uporabila** (`avg_bpm`) | **149,3** |
+
+Predstava ni tekla po **nobenem** viru. Tekla je po nečem vmes — po vrednosti, ki
+nastane, ker se vir med sejo menja in se rezultati mešajo.
+
+> **Zaključek.** Povprečje dveh odgovorov ni odgovor. **En vir z zadržanjem je
+> boljši od dveh z arbitrom, tudi če bi bila oba posamezno boljša od mere** —
+> ker uporabnik ne sliši, kateri vir ima prav, ampak sliši **menjavo**.
+
+Izmerjeno (§6.5-g): skoki tempa čez 10 % **25 → 1**, mera vir **98 %** časa.
+
+### 13-d Telemetrijsko polje se izpiše tudi ob ničli
+
+`src_bex` in `bex_take` sta bila pogojena na vrednost **nad nič**. V oknih brez
+prevzema ju torej ni bilo — in odsotnost je takrat pomenila **dvoje**: »vrednost
+je bila 0« ali »mehanizem sploh ni tekel«. Prva seja z mero je bila zaradi tega
+prebrana kot »polj ni«, čeprav sta bila v 135 od 155 oken.
+
+> **Pravilo.** Telemetrijsko polje se izpiše **vedno, ko je mehanizem tekel**,
+> tudi ob ničli. Pogojevanje izpisa na »več kot nič« je **prepovedano**.
+
+Isti razred kot §15.32–36: nekaj, kar ni vrednost — tu **odsotnost** — nosi dva
+različna pomena hkrati.
+
+**Kar iz tega sledi za zadržanje:** delež (`bex_hold`) ne pove, ali je bilo
+zadržanje eno dolgo ali sto kratkih, in samo prvo je okvara. Zato se meri tudi
+**`bex_hold_max_s`** — najdaljše neprekinjeno zadržanje v seji. Zadržanje, daljše
+od ~20 s med glasbo, ki jasno igra, je nova okvara; meri se, da jo vidimo prej,
+kot jo sliši lastnik. Na tem se **ne gradi ničesar**, dokler se ne pokaže.
 
 ### 13-b Ujemanje na oko ni dokaz — in zakaj tega ni videla nobena metrika
 
