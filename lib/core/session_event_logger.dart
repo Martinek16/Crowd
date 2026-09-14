@@ -324,6 +324,7 @@ class SessionEventLogger {
   // §6.5 accumulators.
   int    _srcBexN      = 0;
   int    _bexStableN   = 0;
+  int    _bexHeldN     = 0;
   int    _bexN         = 0;
   double _bexBpmSum    = 0;
   double _bexScoreSum  = 0;
@@ -723,6 +724,7 @@ class SessionEventLogger {
     double bexPrec     = 0.0,
     bool   bexStable   = false,
     bool   bexIsSource = false,
+    bool   bexIsHeld   = false,
     int    bexFirstStableMs = -1,
     double nativeConfEma = 0.0,
     double dartConf    = 0.0,
@@ -772,6 +774,7 @@ class SessionEventLogger {
     // the problem and have to know that on the first session, not in a week.
     if (bexIsSource) _srcBexN++;
     if (bexStable) _bexStableN++;
+    if (bexIsHeld) _bexHeldN++;
     if (bexBpm > 0) {
       _bexBpmSum += bexBpm;
       _bexScoreSum += bexScore;
@@ -1125,11 +1128,17 @@ class SessionEventLogger {
       if (_srcFrames > 0)
         'src_nat':
             double.parse((_srcNativeN / _srcFrames).toStringAsFixed(2)),
-      if (_srcFrames > 0 && _srcBexN > 0)
+      // Emitted whenever the measure SPOKE, including when the value is 0.00.
+      // A field that vanishes at zero cannot be told apart from a field that
+      // was never implemented — which is exactly how this one was read as
+      // missing on its first session (§12.2, one level down).
+      if (_srcFrames > 0 && _bexN > 0)
         'src_bex': double.parse((_srcBexN / _srcFrames).toStringAsFixed(2)),
-      if (_srcFrames > 0 && _bexStableN > 0)
+      if (_srcFrames > 0 && _bexN > 0)
         'bex_take':
             double.parse((_bexStableN / _srcFrames).toStringAsFixed(2)),
+      if (_srcFrames > 0 && _bexN > 0)
+        'bex_hold': double.parse((_bexHeldN / _srcFrames).toStringAsFixed(2)),
       if (_bexN > 0) 'bex_bpm': double.parse((_bexBpmSum / _bexN).toStringAsFixed(1)),
       if (_bexN > 0)
         'bex_score': double.parse((_bexScoreSum / _bexN).toStringAsFixed(3)),
@@ -1754,7 +1763,7 @@ class SessionEventLogger {
     _uGridOffSumMs = 0; _uGridOffN = 0;
     _uGridOffMin = 0; _uGridOffMax = 0; _uGridOffSumSq = 0;
     _srcFrames = 0; _srcNativeN = 0;
-    _srcBexN = 0; _bexStableN = 0; _bexN = 0;
+    _srcBexN = 0; _bexStableN = 0; _bexHeldN = 0; _bexN = 0;
     _bexBpmSum = 0; _bexScoreSum = 0; _bexPrecSum = 0;
     _nConfEmaSum = 0; _nConfEmaN = 0;
     _dConfSum = 0; _dConfN = 0;

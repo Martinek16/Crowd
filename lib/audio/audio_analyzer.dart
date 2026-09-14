@@ -788,6 +788,10 @@ class AudioAnalyzer {
   int _bexFirstStableMs = -1;
   int _bexSourceFrames = 0;
   bool _bexWasSource = false;
+  double _bexHeldBpm = 0;
+  double _bexHeldConf = 0;
+  bool _bexHeldFresh = false;
+  int _bexHeldFrames = 0;
   int _bexFrames = 0;
 
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
@@ -814,6 +818,16 @@ class AudioAnalyzer {
 
   /// Whether the measure was the tempo SOURCE on the last frame.
   bool get bexIsTempoSource => _bexWasSource;
+
+  /// Whether that source was a HELD value rather than a fresh answer.
+  ///
+  /// "The measure decided" and "the measure decided a while ago and nothing
+  /// has replaced it" are different states, and a share drifting toward the
+  /// second is the signal that the material stopped being explainable.
+  bool get bexIsHeld => _bexWasSource && !_bexHeldFresh;
+
+  /// Frames served from the held value rather than a fresh one.
+  int get bexHeldFrames => _bexHeldFrames;
 
   /// Share of frames in which the measure was the tempo SOURCE, 0..1.
   double get bexSourceShare => _bexFrames == 0 ? 0 : _bexSourceFrames / _bexFrames;
@@ -1169,14 +1183,41 @@ class AudioAnalyzer {
     // Takeable means stable (§6.5-f): the same period for eight decisions with
     // the score above its floor. A held tone and applause never reach it; music
     // reaches it in 2.75-4.5 s.
+    // **The source changes on EVIDENCE, never on the absence of it** (owner,
+    // 2026-09-14). When the measure has no takeable answer the tempo does NOT
+    // fall back to the old arbiter — it HOLDS the last accepted value until a
+    // new one arrives.
+    //
+    // What the owner hears as stopping is not a bad source, it is a CHANGING
+    // one. Measured on session 56c7ab48: the measure was the source in 63 % of
+    // frames and the arbiter in the rest, and the fused tempo averaged 149.3
+    // while both estimators sat near 128. The average of two answers is not an
+    // answer.
+    //
+    // The risk this accepts, named: if the material changes and the measure
+    // never becomes stable again, the held tempo is stale until it does. On
+    // every material measured so far it becomes stable within 2.75-4.5 s, and
+    // `bex_hold` is in the telemetry so a drift toward held-forever is seen.
     _bexFrames++;
     final bexTake = _bexResult;
-    if (_bexTempoSrc && bexTake != null && bexTake.stable && bexTake.bpm > 0) {
-      effectiveBpm = bexTake.bpm;
-      // Its own score is the honest confidence: it is what decided the answer.
-      effectiveConf = bexTake.score.clamp(0.0, 1.0);
-      _bexSourceFrames++;
-      _bexWasSource = true;
+    if (_bexTempoSrc) {
+      if (bexTake != null && bexTake.stable && bexTake.bpm > 0) {
+        _bexHeldBpm = bexTake.bpm;
+        // Its own score is the honest confidence: it decided the answer.
+        _bexHeldConf = bexTake.score.clamp(0.0, 1.0);
+        _bexHeldFresh = true;
+      } else {
+        _bexHeldFresh = false;
+      }
+      if (_bexHeldBpm > 0) {
+        effectiveBpm = _bexHeldBpm;
+        effectiveConf = _bexHeldConf;
+        _bexSourceFrames++;
+        _bexWasSource = true;
+        if (!_bexHeldFresh) _bexHeldFrames++;
+      } else {
+        _bexWasSource = false;
+      }
     } else {
       _bexWasSource = false;
     }

@@ -2319,6 +2319,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       bexPrec:     analyzer.bexPrecision,
       bexStable:   analyzer.bexStable,
       bexIsSource: analyzer.bexIsTempoSource,
+      bexIsHeld:   analyzer.bexIsHeld,
       bexFirstStableMs: analyzer.bexFirstStableMs,
       nativeConfEma: analyzer.nativeConfEma,
       clockConfirms: analyzer.clockConfirms,

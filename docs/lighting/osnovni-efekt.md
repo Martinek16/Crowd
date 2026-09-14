@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.48** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.49** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.49 | **§6.5-g: vir tempa se menja ob DOKAZU, nikoli ob odsotnosti dokaza** — mera ob nestabilnem odgovoru **zadrži** zadnjo sprejeto vrednost; skoki tempa čez 10 % **25 → 1**; polja `src_bex`, `bex_take`, `bex_hold` se izpišejo tudi pri 0 |
 | 3.48 | **§6.5-f: prevzem je STABILNOST + dno, ne prag** — stabilnost sama pusti zadržan ton čez v 27 % odločitev, ker si zaporedne odločitve delijo 97 % okna; N = 8 in dno 0,55 dasta **nič** lažnih prevzemov in glasbo v 2,75–4,5 s |
 | 3.47 | **§13-b: ujemanje na oko ni dokaz** — pri 200 BPM na 97,5 BPM pesmi sta se dve napaki izničili v muzikalno pravilno kadenco 600 ms; **vsaj ena metrika mora biti v absolutnem času** in to je zdaj `sgap_ms` |
 | 3.46 | **§13-a: izhodišče se je z 1.6.2 premaknilo in še ni izmerjeno** — `frameMs` in peak-hold OSF spreminjata Živo pot, zato primerjave s 1.5.1 in 1.6.1 niso več konsistentne; **§15.36 velja tudi nativno**: banka ima celice **na 5 BPM** brez interpolacije |
@@ -1253,6 +1254,48 @@ Posledica za besedilo, ki kroži: trditev **»brez klasifikatorja« velja za
 periodo**, ne za fazo. Faza uporabi eno skalarno lastnost dogodka — njegovo moč —
 in nič drugega; to ni razvrščanje v razrede, je pa uporaba moči, in če se to
 zamolči, bo pravilo prebrano napačno.
+
+#### 6.5-g Vir tempa se menja ob DOKAZU, nikoli ob njegovi odsotnosti
+
+Prva seja z mero na napravi (`56c7ab48`, 1.6.2+54, `bex_tempo_src = 1`):
+
+| | vrednost |
+|---|---|
+| `bex_score` | **0,613** (dno 0,55 — rezerva 0,06) |
+| `bex_prec` | 0,639 |
+| `src_bex` | **0,634** — mera je bila vir v 63 % okvirjev |
+| `bex_bpm` | **128,4** |
+| `dbpm` | 127,8 |
+| `nbpm` | 134,5 |
+| `avg_bpm` (fused) | **149,3** |
+| hitrost dob iz `beats` | 94,1/min |
+
+**Mera in Dartov detektor se ujemata na 0,6 BPM.** Nativna banka je 6 BPM višje,
+**fused pa 21 BPM nad obema** — torej se ne ujema z nobenim od virov. To ni
+vprašanje, kateri ocenjevalnik je boljši: povprečje dveh odgovorov ni odgovor.
+
+> **Pravilo (lastnik, 14. 9. 2026).** Vir tempa se sme zamenjati samo ob
+> **dokazu**, nikoli ob **odsotnosti dokaza**. Ko mera nima prevzemljivega
+> odgovora, se `effectiveBpm` **ne vrne** k staremu arbitru, ampak **zadrži**
+> zadnjo sprejeto vrednost, dokler ne pride nova.
+
+Izmerjeno na toku, kjer nativna banka niha med 140 in 200, tretjina dob pa je
+šibkih — 8572 okvirjev:
+
+| | skoki tempa > 10 % | delež, ko je vir mera |
+|---|---|---|
+| star arbiter (`bex_tempo_src = 0`) | **25** | — |
+| mera z zadržanjem (`= 1`) | **1** | **98 %** |
+
+Tveganje, poimenovano: če se gradivo spremeni in mera nikoli več ne postane
+stabilna, je zadržani tempo star, dokler ne postane. Na vsem izmerjenem gradivu
+postane stabilna v 2,75–4,5 s, in `bex_hold` v telemetriji pokaže, če bi se to
+začelo premikati proti »zadržano za vedno«.
+
+**Polja se izpišejo tudi, ko so 0.** `src_bex`, `bex_take` in `bex_hold` so bila
+prej pogojena na vrednost nad nič, zato jih v oknih brez prevzema ni bilo — in
+polja, ki pri ničli izgine, ni mogoče ločiti od polja, ki ni bilo nikoli
+izvedeno. To je §12.2 eno raven nižje.
 
 #### 6.5-f Prevzem: stabilnost odgovora, z dnom pod njo
 
