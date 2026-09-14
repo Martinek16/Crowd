@@ -1271,12 +1271,19 @@ class GridEngine {
   // this on 2026-09-13. Mitigations: the screen stays lit (§18.6 wakelock,
   // brightness follows loudness by level under §18.1-a and is NOT a swap), and
   // in group mode the organiser keeps a manual lever (§18.5).
-  /// **0 = off, and off is the shipped default.** See the collision note at
-  /// the entry test: this rule and COAST/COAST_STALE cannot both be true, and
-  /// three acceptance criteria are written on the other one. The mechanism is
-  /// built, tested and dark; choosing between the two rules is the owner's,
-  /// not a side effect of landing the code.
-  static const int kDefaultNoBeatToHoldUs = 0;
+  /// **3500 ms, and that IS the shipped default** (owner, 14. 9. 2026).
+  ///
+  /// It shipped at 0 while the door cost something. It did: with the grid
+  /// forgetting its phase on the way into a hold, opening the door answered a
+  /// drop 1.96 beats late and on beat 3 of the bar. Now that a hold keeps
+  /// counting silently (§4.2-c), the same measurement is 2 swaps in a 25 s
+  /// breakdown AND the drop answered 0.33 beats late, on the downbeat — the
+  /// door costs nothing, so "a swap means a beat" is simply the behaviour.
+  ///
+  /// §12.6: the default in code is the only guaranteed value, so the correct
+  /// value belongs here rather than in a column somebody has to remember to
+  /// set. A remote 0 still switches it off.
+  static const int kDefaultNoBeatToHoldUs = 3500000;
 
   /// The door never fires sooner than this many beat periods, whatever
   /// `grid_hold_nobeat_ms` says: `max(grid_hold_nobeat_ms, 4 beats)`.
@@ -1778,7 +1785,7 @@ class GridEngine {
   }
 
   /// The lattice a hold went to sleep on: period, phase and stride, kept so the
-  /// grid can carry on where it left off (§4.2-b).
+  /// grid can carry on where it left off (§4.2-c).
   ///
   /// **HOLD means DO NOT SPOIL, not FORGET.** Owner's decision, 14. 9. 2026.
   /// Measured cost of forgetting: after a 25 s breakdown the drop was answered

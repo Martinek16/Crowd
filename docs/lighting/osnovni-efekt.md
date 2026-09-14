@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.39** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.40** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.40 | **§4.2-c: HOLD ne kvari in ne POZABI** — vrata `grid_hold_nobeat_ms` so odslej **3500 ms kodni privzetek**, ker s hranjeno fazo ne stanejo ničesar; **§15.35: količina, odrezana pri 1,0, ne more razvrščati**; **§6.5 potrjena z meritvijo** — položaj loči hi-hat od kicka brez novega klasifikatorja |
 | 3.39 | **§14.3: sintetični DJ odsek = merilo 3a, ne 3** — rez, breakdown in drop na motorju; sledi rezu v **6 dobah**, cv po odsekih 0,017 / 0,013 / 0,009, drop odgovorjen v **0,36 dobe na prvi dobi**; pas 0,5 % ostaja začasen |
 | 3.38 | **Merilo 1 preformulirano** (lastnik, 14. 9. 2026): »tempo 120,000« je zahtevalo pas 0 in je bilo v protislovju s §6.1-a; zdaj |napaka tempa| ≤ širina pasu. §14.-1e dobi vrstico o napaki, ki podre VSE trditve hkrati |
 | 3.37 | **Dokaz je MEDIANA okna, ne dvoje enakih zaporednih okvirjev** — pri šumu ocene 6 % je mreža po rezu obtičala 15,7 % mimo glasbe; z mediano 0,3 %. **§6.2-a: dve varovalki dna**, obe izmerjeni kot prelom invariante 2 |
@@ -596,8 +597,32 @@ STALE BREZ udarcev  ->  pade v HOLD
 Staro merilo je reklo »nikoli nazaj v HOLD«, pika — kar pomeni mrežo, ki tika v
 prazno sobo za vedno.
 
-Mehanizem ostane **temen**: `grid_hold_nobeat_ms = 0` do A/B izhodišča. Oba nova
-testa vrata vklopita izrecno.
+### 4.2-c HOLD pomeni NE KVARI, ne POZABI — in zato so vrata odprta
+
+Do 14. 9. 2026 so vrata `grid_hold_nobeat_ms` ostala **0**, ker je bila izbira
+med dvema napakama. Izmerjeno na sintetičnem DJ odseku (25 s breakdowna brez
+bobnov, nato drop):
+
+| vrata | menjave v breakdownu | prva menjava po dropu |
+|---|---|---|
+| 0 | 27 (krši »menjava pomeni bit«) | 0,36 dobe, na prvi dobi |
+| 3500 | 2 (pravilno) | **1,96 dobe, na tretji dobi** |
+
+Drop je najpomembnejši trenutek v komadu in dve dobi zamude sta hujši od obojega
+— a vzrok ni bil v vratih, ampak v **pomenu** HOLD: mreža je fazo vrgla stran in
+jo je morala po dropu znova pridobiti.
+
+> **Pravilo (lastnik, 14. 9. 2026).** HOLD pomeni **NE KVARI**, ne **POZABI**.
+> Mreža v HOLD tiho šteje naprej po zadnji znani periodi in fazi; samo barve ne
+> premika. Ob vrnitvi udarcev nadaljuje na **prvem naslednjem tiku** te iste
+> mreže — brez ponovnega iskanja.
+
+Po popravku sta obe številki pravi hkrati: **2 menjavi** v breakdownu **in** prva
+menjava po dropu **0,33 dobe, na prvi dobi**.
+
+Cena vrat je s tem nič, zato ni več razloga, da bi bila zaprta: **3500 ms je
+kodni privzetek** (§12.6 — privzetek v kodi je edina zagotovljena vrednost, torej
+mora biti pravilna vrednost tam). Oddaljena `0` jih še vedno ugasne.
 
 #### Sprejemni test »Bed of Roses«
 
@@ -1126,6 +1151,36 @@ bit. Vse motnje krajše od **1 s** se ignorirajo brez izjeme.
 **Spinback se vrne v isto fazo — to ga dela motnjo in ne rez.** Po tem se loči od
 preloma bolj zanesljivo kot po trajanju: rez pusti glasbo drugje, spinback jo pusti
 tam, kjer je bila.
+
+#### Izmerjeno 14. 9. 2026: ista mera reši tudi hi-hat
+
+Lastnikova hipoteza: hi-hata ni treba ločiti od kicka **po zvoku**. Osminski
+hi-hat je resničen tranzient na napovedljivo **NE-dobnem mestu**, torej ga
+razlikuje **položaj**, in to je natanko količina, ki jo §6.5 že meri — katera
+perioda in faza najbolje **pojasni** opaženi tok dogodkov.
+
+Preizkušeno na obeh zlatih trasah, F-mera nad napadi (toleranca ±50 ms, faza
+pretaknjena v korakih po 5 ms):
+
+| trasa | najboljše v dovoljenem pasu 40–220 BPM | recall | **precision** |
+|---|---|---|---|
+| klik, samo kick | **120 BPM / 500 ms**, F = **0,956** | 0,916 | **1,000** |
+| klik + hi-hat | **120 BPM / 500 ms**, F = **0,654** | 0,899 | **0,514** |
+
+Ista perioda in ista faza zmagata na obeh. Na trasi s hi-hatom je **precision
+0,514**: mreža pojasni **natanko polovico** napadov — kicke — ostali pa so
+**med** njimi. To je dobesedno »kandidati za dobo«, brez novega klasifikatorja,
+brez novega praga in brez merjenja barve zvoka.
+
+**Past, ki jo mora pas tempa ujeti.** Brez omejitve 40–220 BPM zmaga
+**240 BPM / 250 ms** s F = 0,928 (pojasni tudi hi-hate, precision 0,995). Mera
+sama po sebi torej **ne** rešuje oktave — reši jo skupaj z mejami tempa (§5.3)
+oziroma z log-normalno prednostjo iz tega razdelka. To je isti razred kot
+half-time/double-time in ga ne odpravlja.
+
+**Meritev je offline** (globalni optimum čez celo traso). Kar manjka, je
+**okenska** izvedba v motorju — to je naslednja gradnja, ne ta.
+
 
 ### 6.5 PREDLOG: arbiter po POJASNJEVALNI MOČI, ne po zaupljivosti
 
@@ -2827,6 +2882,37 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     Sorodniki, vsi štirje ista napaka na različnih ravneh — neštevilka,
     shranjena kot številka: §15.26 (isto ime, dve količini), §15.32 (čas iz ure
     namesto iz vzorcev), §15.33 (količina, odvisna od podokvirne faze).
+
+35. **Količina, ODREZANA pri 1,0, ne more razvrščati ničesar nad tem pragom.**
+    Četrti član iste družine (§15.26, §15.32, §15.33, §15.34): nekaj, kar ni
+    številka, je shranjeno kot številka — tu je to **informacija, izgubljena,
+    preden jo je kdo vprašal**.
+
+    `computeMelWeightedOsf` vrne `(osf / osfRunningMax).coerceIn(0f, 1f)`.
+    Vsak udarec na ali nad tekočim maksimumom prebere **točno 1,000**, ne glede
+    na to, koliko močnejši je od naslednjega. Na tej vrednosti sem izmeril
+    »uvrstitev po moči je šibka, ker hi-hat doseže p90 = 1,000 enako kot kick«
+    in iz tega sklenil, da uvrstitev ne deluje.
+
+    > **Sklep je bil napačen, in napačen na poučen način** (lastnikov popravek,
+    > 14. 9. 2026): to ni ugotovitev o uvrstitvi, ampak o **merilu**. Uvrstitev
+    > ni bila preizkušena — bila je **nemogoča**.
+
+    Ponovljeno na vrednostih, ki niso odrezane, ob istih zaznanih napadih:
+
+    | količina | kick | hi-hat | prekrivanje |
+    |---|---|---|---|
+    | `nativeOsf` (odrezan) | p50 0,833, **p90 1,000** | p50 0,498, **p90 1,000** | popolno na vrhu |
+    | `onset` | p10 **0,571** | p90 **0,600** | komaj se dotakneta |
+    | `peak` | p10 **0,429** | p90 **0,160** | **nobenega** |
+    | `rms` | p10 0,232 | p90 0,050 | nobenega |
+    | `bassRaw` (surov) | p50 130,6 | p50 1,13 | nobenega |
+
+    Uvrstitev torej **deluje**; merilo je bilo pokvarjeno. Pravilo za naprej:
+    preden se o razvrščanju karkoli sklene, se pogleda, ali je količina sploh
+    ohranila red — nasičena, normalizirana ali kvantizirana vrednost odgovarja
+    na drugo vprašanje.
+
 
 35. **Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga.** Glej §12.6.
 

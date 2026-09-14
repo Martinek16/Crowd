@@ -61,10 +61,13 @@ class _Run {
   late GridEngine g;
 }
 
-_Run _play({int doorMs = 0}) {
+/// [doorMs] null means "whatever ships" — since 14. 9. 2026 that is 3500.
+_Run _play({int? doorMs}) {
   final r = _Run();
-  final g = r.g = GridEngine()
-    ..applyRemoteConfig(<String, dynamic>{'grid_hold_nobeat_ms': doorMs});
+  final g = r.g = GridEngine();
+  if (doorMs != null) {
+    g.applyRemoteConfig(<String, dynamic>{'grid_hold_nobeat_ms': doorMs});
+  }
   final hits = _hits();
   final iois = <double>[];
   var hi = 0;
@@ -217,7 +220,7 @@ void main() {
       // Measured after the change: 2 swaps in the breakdown AND the drop
       // answered 0.33 beats later, on the downbeat. The door itself still
       // ships CLOSED — this test states what opening it would now cost.
-      final held = _play(doorMs: 3500);
+      final held = _play();
       final inBreak =
           held.swaps.where((s) => s >= 92000000 && s < _dropUs).length;
       expect(inBreak, lessThanOrEqualTo(2),
@@ -230,9 +233,11 @@ void main() {
       expect(held.barOfSwap[first], 0,
           reason: 'landed on beat ${held.barOfSwap[first]} of the bar');
 
-      // And the closed door, which is what ships, is not made worse by any of
-      // it: the same drop, the same beat.
-      final open = _play();
+      // And with the door explicitly OFF — which is what shipped until the
+      // owner moved the default — the drop is answered just as well. The
+      // change costs nothing on either setting; it only removes the reason the
+      // door had to stay shut.
+      final open = _play(doorMs: 0);
       final firstOpen =
           open.swaps.firstWhere((s) => s >= _dropUs, orElse: () => -1);
       expect((firstOpen - _dropUs) / (60000000 / 140), lessThan(0.5));

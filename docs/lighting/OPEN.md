@@ -77,10 +77,20 @@ Dve smeri, ki sta bili izmerjeni in **zavrženi**, da ju kdo ne poskusi znova:
 
 * **Sub-bas ne loči kicka od hi-hata.** `subBassTrigger` ob napadu: kick p50
   **0,828**, hi-hat p50 **0,837**. Ista številka.
-* **Uvrstitev po moči je šibka**, ker OSF nasiči: hi-hat ima p90 = **1,000**,
-  enako kot kick. Prag pri 0,4 × najmočnejši v dveh sekundah spusti gostoto s
-  3,47 na **2,82/s** in obdrži 106 od 107 kickov — pod 3,0, a z majhno rezervo in
-  odvisno od gradiva.
+* **Uvrstitev po moči NI bila preizkušena — bila je nemogoča** (lastnikov
+  popravek, 14. 9. 2026). `nativeOsf` je odrezan pri 1,0, zato nad tem pragom ne
+  more razvrstiti ničesar; »hi-hat ima p90 = 1,000 enako kot kick« je bila
+  ugotovitev o merilu, ne o uvrstitvi (§15.35). Na neodrezanih količinah se
+  ločita čisto: `peak` kick p10 **0,429** proti hat p90 **0,160**, `rms` 0,232
+  proti 0,050, `onset` 0,571 proti 0,600. Uvrstitev **deluje** — a je najbrž
+  ne rabimo, glej naslednjo vrstico.
+
+* **Položaj je boljši od barve zvoka, in že imamo mero zanj.** §6.5 (F-mera
+  pojasnjevalne moči) na obeh trasah izbere **120 BPM / 500 ms**; na trasi s
+  hi-hatom je precision **0,514** — mreža pojasni natanko kicke, hi-hati so med
+  njimi. Brez novega klasifikatorja in brez novega praga. **Past:** brez pasu
+  40–220 BPM zmaga 240 BPM (F 0,928), zato mera sama oktave ne reši.
+  Manjka **okenska** izvedba v motorju; meritev je offline.
 
 **Drugi podatek, 14. 9. 2026 (sintetični DJ odsek).** Isti efekt na gradivu z
 rezom, breakdownom in dropom: če hi-hat šteje kot napad, je motor v `hold`
