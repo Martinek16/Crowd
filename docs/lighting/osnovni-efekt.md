@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.29** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.30** · 13. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.30 | **§15.32: čas v DSP je štetje vzorcev, ne branje ure** — 5,7 % napake tempa, izmerjeno in popravljeno; **§14.1b: replika z nadomestkom ni replika**; **§6.6: mreža ne preglasuje lastnega tika** (fazna varovalka vanjo ne gre); §6.2.2 faza na glavno dobo; §6.2.3 pas se meri po varovalkah; §11.6 `swap_bar`; §12.6 konfiguracija sme uglaševati, ne ugasniti |
 | 3.29 | **§14.1a: člen 1 zgrajen** — Kotlin bere WAV skozi isti DSP; štiri razlike proti mikrofonski poti naštete, nobena skrita |
 | 3.28 | **§6.5 popravljen: F-mera samo nad NAPADI, okno v DOGODKIH, log-normalna prednost z merilom umerjanja namesto številke**; vrata HOLD štejejo UDARCE (bit ali napad), prag `max(3,5 s, 4 dobe)`; test 11 razcepljen na 11a/11b, merilo COAST→STALE prepisano |
 | 3.27 | **§4.2-a: tišina ni okvara** — lastnikova odločitev s sprejetim tveganjem, vrata `grid_hold_nobeat_ms` zgrajena in ZAPRTA (trčijo s tremi merili sprejemljivosti); **§6.5: predlog arbitra po POJASNJEVALNI MOČI** — brezdimenzijska F-mera namesto primerjave dveh nezdružljivih zaupljivosti; `se_pulse_gain` omejen na 0,30 v kodi (§11.5) |
@@ -946,6 +947,20 @@ lestvici**, brez vsakršnega dokaza o tem, kateri estimator je boljši.
 > **Lestvic NE poenotiti.** To bi bilo uglaševanje artefakta. Meriti je treba
 > nekaj, kar je **primerljivo po konstrukciji**.
 
+#### Prepričanost meri NOTRANJE SOGLASJE, ne resničnosti
+
+To ni načelna pripomba, ampak izmerjena (§15.32): resonatorska banka je na kliku
+120,0 BPM poročala **115 BPM pri `nativeTempoConf = 1,000`**. Prepričanost je
+bila upravičena — zmagovalec je res prevladoval — in odgovor je bil 5,7 % narobe.
+
+> **Nobena varovalka, zgrajena na prepričanosti, te napake ne more ujeti.**
+> Prepričanost pove, kako močno se estimator strinja sam s sabo. O tem, ali se
+> strinja z **glasbo**, ne pove ničesar.
+
+Mera pojasnjevalne moči bi jo ujela takoj: mreža pri 115 BPM čez onsete na 120
+zdrsne za **celo dobo v 12 sekundah**, torej bi `recall` in `precision` padla
+vidno že znotraj enega okna. To je utemeljitev te mere, ne njena opomba.
+
 #### Predlagana mera
 
 Za vsak kandidatni **beat period** `P` (native, Dart, trenutna mreža) in fazo
@@ -1070,6 +1085,87 @@ del tega predloga in ne pride zdaj.
 
 Šest številk, in vse se določijo **na trasah, ne za mizo**: `τ`, velikost okna
 v dogodkih, njegova časovna meja, `σ`, marža in `N`.
+
+### 6.6 Mreža NIKOLI ne preglasuje lastnega tika
+
+Odločitev lastnika, 14. 9. 2026. Razlog ni, da fazna varovalka škoduje — čeprav
+pri 146 BPM parkira **72 %** odločitev — ampak da je v mreži **protislovna**:
+
+> **Tik mreže JE faza.** Varovalka, ki tik parkira, ker mu ne zaupa, parkira
+> lastno trditev motorja.
+
+```
+če mreža fazi ne zaupa:  jo POPRAVI (§6.2)  ali  NEHA tikati (HOLD / COAST)
+tretje možnosti — tikniti in menjavo preskočiti — NI
+```
+
+Natanko tretja možnost proizvaja neenakomernost, ki je edina stvar, ki je efekt
+ne sme imeti.
+
+**Izmerjeno na stari poti** (seja `0fb58147`, 16 min, šest segmentov). Delež
+odločitev, ki jih je parkirala mid-beat varovalka, proti tempu:
+
+| BPM | 85,9 | 86,9 | 93,0 | 103,0 | 132,1 | 146,0 |
+|---|---|---|---|---|---|---|
+| **parki** | 20 % | 26 % | 30 % | 52 % | 77 % | **72 %** |
+| oblika razmikov `sgap` | | `[0,0,84,15,1,0]` | `[0,1,19,71,6,3]` | | | `[0,1,4,29,39,27]` |
+
+Parki rastejo s tempom **monotono**: doba se krajša, ista časovna napaka je večji
+delež dobe, več sprožitev pade sredi. Pri 87 BPM en visok stolpec pri dveh dobah
+(84 %); pri 146 BPM **noben stolpec** — razmiki 3, 4 in 5+ dob brez vzorca.
+
+**Stare poti se ne popravlja.** Je izhodišče, in popravek bi uničil primerjavo.
+Zgornja tabela je njena **izmerjena lastnost**, zapisana zato.
+
+### 6.2.2 Pri koraku >= 2 se faza VEDNO veže na glavno dobo takta
+
+Pri koraku 2 obstajata dve fazi — na 1 in 3, ali na 2 in 4. Popolnoma enakomerna
+menjava na napačni polovici je še vedno napačna: **to ni vprašanje natančnosti,
+ampak faze.**
+
+> **Pravilo.** Faza se veže na **prvo dobo takta**, nikoli na tisto, na kateri se
+> je mreža slučajno zagnala. Ob spremembi ritma se faza **postavi znova** na
+> glavno dobo, tudi če perioda ostane ista.
+
+**Izmerjeno na stari poti:** 209 od 919 menjav na glavni dobi = **22,7 %**.
+Standardna napaka je ~1,4 %, torej je to 1,6 sd od naključnih 25 % —
+**nerazločljivo od naključja**, in daleč od ~50 %, ki bi jih dala pravilno vezana
+faza pri koraku 2. Več od tega trditev ne pove.
+
+> **Omejitev, ki gre zraven:** telemetrija razdelitve po posamezni menjavi nima.
+> Sklep, da sta pokvarjeno sidranje in fazna varovalka **dva ločena mehanizma**,
+> stoji na korelaciji čez šest segmentov — delež parkov se giblje 20–77 %,
+> delež na glavni dobi ostane 18–29 % brez zveze — in je zato **delovna
+> resnica, ne dokaz.** §11.6 doda polje, ki to razsodi dokončno.
+
+### 6.2.3 Pas udobne hitrosti je merilo za IZBIRO koraka — in meri se PO varovalkah
+
+Korak ni privzeta vrednost, ampak posledica pravila: **vidna hitrost menjav naj
+leži v udobnem pasu, predlog 0,5–1,5 menjave/s**, in korak se izbere tako, da jo
+tja postavi.
+
+Pravilo pasu **obstaja** (`strideForBpm`), a cilja na `beat × stride ∈ [520, 600] ms`,
+kar je **1,67–1,92 menjave/s** — dvakrat do trikrat nad želenim pasom.
+
+In kar pride na zaslon, ni to:
+
+| segment | nominalno pri koraku 2 | **dejansko** |
+|---|---|---|
+| 146 BPM | 1,22/s | **0,63/s** |
+| 132 BPM | 1,10/s | 0,70/s |
+| 103 BPM | 0,86/s | 0,65/s |
+| 93 BPM | 0,77/s | 0,54/s |
+| 87 BPM | 0,72/s | 0,71/s |
+
+> **Kadenca, ki jo gledalec vidi, ni kadenca, ki jo pravilo izbere.** Pravilo
+> izbere ~1,8/s, varovalke zavržejo dve tretjini, in kar ostane pristane v
+> udobnem pasu **po naključju** — z neenakomernostjo kot ceno.
+>
+> **Zato se pas meri na DEJANSKI hitrosti po vseh varovalkah, nikoli na
+> nominalni.** Nominalna številka opisuje namen, ne slike.
+
+Posledica za §6.6: ko fazne varovalke v mreži ni, nominalna in dejanska hitrost
+sovpadeta — in šele takrat je pas mogoče uglasiti.
 
 ### 6.4 Tabela situacij v DJ setu
 
@@ -1340,6 +1436,34 @@ v svojem ritmu je bolj opazen kot en telefon pri polovični hitrosti.
 
 ---
 
+### 11.6 `swap_bar` — števec brez PORAZDELITVE ne loči dveh mehanizmov
+
+§6.2.2 je izmeril 22,7 % menjav na glavni dobi. Dva mehanizma bi to lahko
+proizvedla, in telemetrija ju ni mogla ločiti:
+
+1. sidranje ne deluje (§12.6: `se_color_anchor_fold_ms` ga pri <= 100 BPM izniči)
+2. fazna varovalka parkirano menjavo odda znova na naslednjem robu mreže — in
+   tam ni več glavna doba
+
+Šest-segmentna korelacija je rekla »dva ločena mehanizma«, kar je verjetnost,
+ne najdba.
+
+> **Pravilo (§13.4 na kadenco).** Dogodek brez svojega **položaja** je prav tako
+> nemerljiv kot dogodek brez svoje velikosti. Vsaka menjava zapiše **dobo v
+> taktu**, in ločeno za parkirane in neparkirane.
+
+```
+swap_bar      [n0, n1, n2, n3]   neparkirane, po dobi v taktu
+swap_bar_pg   [n0, n1, n2, n3]   parkirane
+```
+
+Pravilno sidran korak 2 da vse v reži 0 in 2 polja `swap_bar`. Če je `swap_bar`
+sidran in `swap_bar_pg` ploska, sidranje **deluje** in ga uniči varovalka; če sta
+ploski obe, sidranje **nikoli ni delalo**. Ena seja razsodi.
+
+Poročano iz **enega** mesta — tam, kjer se barva potrdi — da nobena pot ne more
+prispevati k števcu, ne da bi prispevala k porazdelitvi.
+
 ### 11.5 Varovalka, ki pokriva ENO od več risalnih poti, ni varovalka
 
 `FlashLimiter` je stal v `VisualizerPainter`, pred klicem `effect.paint`. Tam
@@ -1498,6 +1622,33 @@ spremenilo nič** — odpadel je samo primer, ko varovalke sploh ni.
 
 Oba popravka imata test, ki se je **enkrat pokazal rdeč iz pravega razloga**
 (§14.-1): `test/features/visualizer/default_safety_test.dart`.
+
+#### Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga
+
+Tretji primer iste družine, in prvi, kjer je smer obrnjena: ne privzetek, ki je
+nevaren, ampak **vrednost iz baze, ki tiho izklopi mehanizem, ki bi s kodnim
+privzetkom delal.**
+
+```dart
+int anchorMinStrideFor(double bpm) {
+  if (_colorAnchorFoldMs <= 0 || bpm <= 0) return _colorAnchorMinStride;  // 2
+  return (60000.0 / bpm) < _colorAnchorFoldMs ? _colorAnchorMinStride : 1;
+}
+```
+
+| `se_color_anchor_fold_ms` | pri 87 BPM (doba 691 ms) | učinek |
+|---|---|---|
+| **0,0** (kodni privzetek) | vrne **2** | sidranje na glavno dobo velja |
+| **600** (v bazi na 1.6.1) | vrne **1** | `anchoredStrideAllows(minStride: 1)` dovoli menjavo na **vsako** dobo — sidranje je **brez učinka** |
+
+Pri vsakem komadu na ali pod 100 BPM torej `se_color_anchor_downbeat = 1`
+**nima nobenega učinka**, čeprav je vklopljen. Izmerjeno se ujema: najnižji delež
+menjav na glavni dobi v seji je bil **17,8 %**, v segmentu pri 86,9 BPM.
+
+> **Pravilo.** Konfiguracija sme pravilo, ki ga spec zahteva, **uglaševati** —
+> premakniti prag, spremeniti časovno konstanto — ne sme pa ga **ugasniti**.
+> Kjer vrednost lahko mehanizem izniči, mora biti to v imenu ključa ali za
+> ločenim stikalom, ki se vidi.
 
 #### Kar revizija ni popravila, a je zapisala
 
@@ -1907,6 +2058,49 @@ Isto velja za »napad«: §4.3 pravi, da vse štiri klavzule uporabi analizator,
 danes jih ne — noben modul še ne lasti pojma. V preslikavi je zato zapisano, kaj
 je namestek in zakaj, na enem mestu, ne razpršeno po trasah.
 
+### 14.1b Replika, ki katerikoli člen NADOMESTI s približkom, ni replika
+
+`replayTrace` je motorju podajal `attackDetected` iz nadomestka:
+
+```dart
+attackDetected: osfTrigger > onsetThreshold && gatingMask > 0.0
+// komentar ob tem: "It is NOT the rule; it is the part of the rule that exists"
+```
+
+To je test **ravni**, ne dogodka: en udarec nad pragom traja več okvirjev in se
+šteje večkrat. Štirje členi §4.3 — absolutno dno, lokalni maksimum čez ±3
+okvirje, 1,6× mediane prejšnjih petih, zaton pod polovico v treh — se niso
+izvajali sploh.
+
+**Komentar je bil pravilen in nezadosten: koda je to vedela, poizvedba pa ne.**
+
+> **Pravilo.** Vsak nadomestek mora biti:
+> **(a)** poimenovan na mestu, **(b)** glasen — replika ob zagonu izpiše seznam
+> členov, ki niso pravi, **(c)** prepovedan v vsaki trditvi o skladnosti.
+>
+> Prazen seznam nadomestkov je edina vrednost, ki sme nastopiti v trditvi o
+> skladnosti.
+
+Izvedeno: `replayTrace` po novem privzeto vrti **pravi** `AttackDetector` (z
+zamikom `lookaheadFrames`, kot na živi poti), nadomestek je na izrecno zahtevo
+(`allowStandIns: true`), in `GridTraceResult.substitutes` ga nosi. Orodje izpiše
+`rule §4.3 applied in full` ali `!! NOT A CONFORMANCE RUN` **pred vsako številko**.
+
+#### Kaj se je spremenilo, ko je bil vezan pravi člen
+
+| trditev iz sence | prej (nadomestek) | zdaj (pravilo) |
+|---|---|---|
+| menjave na kliku | **0** | **6** (kick) · 7 (kick+hi-hat) |
+| epohe | 750 | **15** (kick) · 415 (kick+hi-hat) |
+| končni tempo | 113,225 | **120,000** (kick) |
+| `swap_interval_cv` | ni izračunljiv | **0,354** (kick) · 0,388 |
+| gostota napadov | »4/s, varovalka zaskoči« | **0,98/s** (kick) · **1,82/s** (kick+hi-hat) |
+
+**Vsaka od teh trditev je bila o nadomestku, ne napačna — o nečem drugem.**
+Posebej zadnja: z resničnim pravilom je gostota **daleč pod pragom 3,0/s**, torej
+enakomeren osminski hi-hat res pade na členu »> 1,6× mediane«, kot bi moral.
+Sum na varovalko gostote je bil artefakt nadomestka.
+
 ### 14.2 Meje sintetičnega korpusa
 
 Generator (`tool/generate_golden_audio.dart`) pokriva **časovnico točno** — mreža, tempo,
@@ -2128,6 +2322,39 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
 
     Vez na §12.6: dokler ta primer obstaja, je **privzetek v kodi edina
     zagotovljena vrednost**, in obe pravili sta brani skupaj ali pa nobeno.
+
+32. **Čas v DSP je ŠTETJE VZORCEV, ne branje ure.** Resonatorska banka je na
+    kliku 120,0 BPM poročala **115 BPM pri prepričanosti 1,000**, medtem ko je
+    njen lastni PLL oddajal dobe na mediani 491 ms — perioda pravilna, ime
+    napačno za 5,7 %.
+
+    ```kotlin
+    val frameMs = (nowMs - lastTempoUpdateMs)          // cele milisekunde
+    val periodFrames = (60000f / bpm / frameMs).roundToInt()
+    ```
+
+    Obroč se prehodi v resničnih korakih `fftSize / sampleRate` = 10,667 ms pri
+    48 kHz, `nowMs` pa je v celih milisekundah, zato ta razlika bere **11 v dveh
+    klicih od treh in 10 v tretjem** (izmerjeno: 1333/666 na 2000 klicev,
+    povprečje 10,6668). Pri `frameMs = 11` je kandidat, ki gleda na resnično
+    periodo 500 ms, **115 BPM** (47 korakov = 501,3 ms); 120 BPM gleda 45 korakov
+    = 480 ms in se ne korelira.
+
+    > **Pravilo.** Vsak časovni korak v DSP se izpelje iz `HOP × 1000 / sampleRate`,
+    > **nikoli** iz razlike dveh odčitkov ure.
+
+    Merjenje je bilo **obrambno** — »če bi nas kdo klical po frekvenci značilk« —
+    in klic je brezpogojno enkrat na medpomnilnik. Obramba ni bila nikoli
+    potrebna in je stala 5,7 % vsake ocene tempa.
+
+    Popravljeno: `frameMs = fftSize * 1000 / sampleRate`. Izmerjeno po popravku
+    na kliku brez hi-hata: **mediana 120,00, p10 = p90 = 120,00, 98,9 % okvirjev
+    v 120 ± 0,5.**
+
+    Ista lekcija kot ura golden trase (§14.1a), **drugič** — in drugič je
+    pravilo, ne naključje.
+
+33. **Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga.** Glej §12.6.
 
 ---
 

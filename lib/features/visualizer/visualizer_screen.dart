@@ -3439,6 +3439,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // SessionEventLogger aggregates these per 10s window inside beat_sample,
           // so this stays cheap even at >1 swap/sec.
           swap.onSwapPath    = _sessionEventLogger.logSwap;
+          swap.onSwapBar     = (beatInBar, parked) =>
+              _sessionEventLogger.logSwapBar(beatInBar, parked: parked);
           swap.onSwapBlocked = _sessionEventLogger.logSwapBlocked;
           swap.onSwapPhase   = (phase, isDownbeat, snrBucket) =>
               _sessionEventLogger.logSwapPhase(

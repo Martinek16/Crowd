@@ -41,6 +41,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crowd/audio/attack_detector.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/grid_trace.dart';
@@ -141,6 +142,46 @@ void _replay(String path) {
 void _report(GridTrace trace) {
   final r = replayTrace(trace);
   final ivals = r.intervalsUs;
+  // §14.1b: a replay that substitutes any clause of the rule says so FIRST,
+  // before any number it produces, because every number below is then about
+  // the substitute rather than about the rule.
+  if (r.substitutes.isEmpty) {
+    stdout.writeln('rule            §4.3 applied in full (AttackDetector)');
+  } else {
+    stdout.writeln('!! NOT A CONFORMANCE RUN — ${r.substitutes.length} '
+        'clause(s) served by an approximation:');
+    for (final sub in r.substitutes) {
+      stdout.writeln('!!   $sub');
+    }
+  }
+  // §4.3 diagnostics: density is what the guard measures, PERIODICITY is what
+  // it is trying to approximate. Both printed so the two can be compared on
+  // the same material before anything is changed.
+  final det = AttackDetector()
+    ..applyRemoteConfig(<String, dynamic>{'atk_enabled': 1});
+  final atk = <int>[];
+  for (final f in trace.frames) {
+    final hit = det.ingest(tUs: f.tUs, osf: f.nativeOsf);
+    if (hit != null) atk.add(hit.tUs);
+  }
+  final spanS = trace.frames.isEmpty
+      ? 0.0
+      : (trace.frames.last.tUs - trace.frames.first.tUs) / 1000000.0;
+  final gaps = <int>[
+    for (var i = 1; i < atk.length; i++) atk[i] - atk[i - 1],
+  ];
+  var gcv = 0.0;
+  if (gaps.length > 1) {
+    final m = gaps.reduce((a, b) => a + b) / gaps.length;
+    var sq = 0.0;
+    for (final x in gaps) {
+      sq += (x - m) * (x - m);
+    }
+    gcv = m > 0 ? _sqrt(sq / gaps.length) / m : 0.0;
+  }
+  stdout.writeln('attacks         ${atk.length}  '
+      '(${spanS > 0 ? (atk.length / spanS).toStringAsFixed(2) : "-"}/s, '
+      'gap cv ${_f(gcv)})');
   stdout.writeln('swaps           ${r.swapUs.length}');
   if (ivals.isNotEmpty) {
     final sorted = List<int>.from(ivals)..sort();

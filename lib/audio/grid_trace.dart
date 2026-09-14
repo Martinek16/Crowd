@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'audio_analyzer.dart' show AnalyzedAudio;
+import 'attack_detector.dart';
 import 'grid_engine.dart';
 import 'musical_section.dart' show MusicalSection;
 
@@ -300,7 +301,17 @@ class GridTraceResult {
     required this.epochIds,
     required this.finalEpoch,
     required this.modeChanges,
+    this.substitutes = const <String>[],
   });
+
+  /// §14.1b. Every clause of the spec that this replay served with an
+  /// APPROXIMATION rather than the real rule, named on the spot.
+  ///
+  /// Empty is the only value that may appear in a claim about conformance. A
+  /// replay that substitutes any clause is not a replay of the rule; it is a
+  /// replay of something else, and every number it produces is about that
+  /// something else.
+  final List<String> substitutes;
 
   /// Every instant the shown COLOUR changed, to the microsecond.
   final List<int> swapUs;
@@ -321,8 +332,57 @@ class GridTraceResult {
 /// keeps no history, so asking it after the run what colour was showing at some
 /// past instant is answered by extending the CURRENT epoch backwards — an even
 /// grid whatever actually happened (§14.0).
-GridTraceResult replayTrace(GridTrace trace, {GridEngine? into}) {
+GridTraceResult replayTrace(
+  GridTrace trace, {
+  GridEngine? into,
+  AttackDetector? attacks,
+  bool allowStandIns = false,
+}) {
   final g = into ?? GridEngine();
+
+  // §14.1b — the REAL rule by default, the stand-in only when asked for.
+  //
+  // This used to call `toGridInput()` with no detector, which falls back to
+  // `osfTrigger > onsetThreshold`. That stand-in is a LEVEL test, so one drum
+  // hit registers as several consecutive attacks, and §4.3's four clauses —
+  // absolute floor, local maximum over +/-3 frames, 1.6x the median of the
+  // previous five, decay below half within three — were not applied at all.
+  // The density guard then latched on material no real detector would call
+  // dense, and every shadow number taken that way was about the stand-in.
+  //
+  // The code knew: the comment on that fallback says "It is NOT the rule".
+  // The caller did not, because nothing made it say so out loud.
+  final substitutes = <String>[];
+  final det = attacks ??
+      (allowStandIns
+          ? null
+          : (AttackDetector()
+            ..applyRemoteConfig(<String, dynamic>{'atk_enabled': 1})));
+  if (det == null) {
+    substitutes.add(
+        'attackDetected: osfTrigger > onsetThreshold (level test, not §4.3)');
+  }
+
+  // §4.3 confirms an attack three frames after it happened, so the engine is
+  // fed three frames behind the detector — the same delay `GridShadowRunner`
+  // uses on the live path, for the same reason.
+  final feed = <(GridTraceFrame, bool)>[];
+  if (det != null) {
+    final pending = <GridTraceFrame>[];
+    final flags = <bool>[];
+    for (final f in trace.frames) {
+      final hit = det.ingest(tUs: f.tUs, osf: f.nativeOsf);
+      pending.add(f);
+      flags.add(hit != null);
+      if (pending.length <= AttackDetector.lookaheadFrames) continue;
+      feed.add((pending.removeAt(0), flags.removeAt(0)));
+    }
+  } else {
+    for (final f in trace.frames) {
+      feed.add((f, false));
+    }
+  }
+
   final swaps = <int>[];
   final ids = <int>[];
   final modes = <(int, GridMode)>[];
@@ -330,8 +390,10 @@ GridTraceResult replayTrace(GridTrace trace, {GridEngine? into}) {
   bool? prevColorB;
   var prevMode = g.mode;
 
-  for (final f in trace.frames) {
-    g.ingest(f.toGridInput());
+  for (final (f, wasAttack) in feed) {
+    g.ingest(det != null
+        ? f.toGridInput(attackDetected: wasAttack)
+        : f.toGridInput());
     final nowB = g.isColorBAt(f.tUs);
     if (prevFrameUs != null && prevColorB != null && nowB != prevColorB) {
       // At most one tick can fall inside a frame: the absolute floor is 334 ms
@@ -362,5 +424,6 @@ GridTraceResult replayTrace(GridTrace trace, {GridEngine? into}) {
     epochIds: ids,
     finalEpoch: g.epoch,
     modeChanges: modes,
+    substitutes: substitutes,
   );
 }

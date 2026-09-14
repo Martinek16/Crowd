@@ -885,6 +885,9 @@ class SessionEventLogger {
       if (avgThresh > 0) 'avg_thresh': avgThresh,
       // Inline swap diagnostics — only when non-empty to keep JSON small.
       if (_swapPaths.isNotEmpty)  'swaps':  Map<String, int>.from(_swapPaths),
+      if (_swapBar.any((n) => n > 0)) 'swap_bar': List<int>.from(_swapBar),
+      if (_swapBarPg.any((n) => n > 0))
+        'swap_bar_pg': List<int>.from(_swapBarPg),
       if (_swapBlocks.isNotEmpty) 'blocks': Map<String, int>.from(_swapBlocks),
       // Swap-phase consistency: histogram + downbeat hit/miss for verification.
       if (_swapOnDownbeat + _swapOffDownbeat > 0)
@@ -1144,6 +1147,32 @@ class SessionEventLogger {
   /// [kind] distinguishes what visually changed: 'swap' (full colour swap,
   /// default), 'pulse' (brightness pulse) or 'colour' (colour-only change).
   /// Only non-default kinds are written to drought/burst events.
+  // ── §11.6 Where in the BAR the colour landed, parked and unparked ────────
+  //
+  // The session of 2026-09-14 measured 22.7 % of swaps on the downbeat against
+  // the ~25 % of chance and the ~50 % a correctly anchored stride 2 would give.
+  // Two mechanisms could produce that — a broken anchor, or the phase guard
+  // re-emitting a parked swap at a moment that is no longer the downbeat — and
+  // the telemetry could not tell them apart, because it had counts and not a
+  // DISTRIBUTION. A six-segment correlation said "two separate mechanisms",
+  // which is a likelihood, not a finding.
+  //
+  // Four slots, twice: unparked and parked. A correctly anchored stride 2 puts
+  // everything in slots 0 and 2 of `swap_bar`. If `swap_bar` is anchored and
+  // `swap_bar_pg` is flat, the guard is what destroys it; if both are flat, the
+  // anchor never worked. One session settles it.
+  final List<int> _swapBar = <int>[0, 0, 0, 0];
+  final List<int> _swapBarPg = <int>[0, 0, 0, 0];
+
+  /// One swap, with the beat of the bar it landed on and whether the phase
+  /// guard had parked it. [beatInBar] is 0-based; anything outside 0..3 is
+  /// dropped rather than folded, because a fold would invent a position.
+  void logSwapBar(int beatInBar, {required bool parked}) {
+    if (!isStarted) return;
+    if (beatInBar < 0 || beatInBar > 3) return;
+    (parked ? _swapBarPg : _swapBar)[beatInBar]++;
+  }
+
   void logSwap(String path, {String kind = 'swap'}) {
     if (!isStarted) return;
     _swapPaths[path] = (_swapPaths[path] ?? 0) + 1;
@@ -1575,6 +1604,10 @@ class SessionEventLogger {
     _lockedN   = 0; _driftingN = 0; _searchingN = 0;
     _clusters  = 0; _cwStart   = 0; _cwBeats    = 0;
     _swapPaths.clear(); _swapBlocks.clear();
+    for (var i = 0; i < 4; i++) {
+      _swapBar[i] = 0;
+      _swapBarPg[i] = 0;
+    }
     for (var i = 0; i < _swapPhaseBuckets.length; i++) {
       _swapPhaseBuckets[i] = 0;
     }

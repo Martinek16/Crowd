@@ -380,6 +380,9 @@ class SwapEffect extends VisualizerEffect {
   /// SessionEventLogger.logSwap / logSwapBlocked). Cheap — Map insert
   /// behind an if-null check. No effect when null.
   void Function(String path)?   onSwapPath;
+
+  /// §11.6 — `(beatInBar, parked)` for every committed colour swap.
+  void Function(int beatInBar, bool parked)? onSwapBar;
   void Function(String reason)? onSwapBlocked;
 
   /// Optional hook fired at the exact moment a swap commits, carrying the
@@ -1565,6 +1568,11 @@ class SwapEffect extends VisualizerEffect {
     BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
     _recordSpacing(nowMs);
     _logPath(path ?? (forced ? 'ucm' : 'uc'));
+    // §11.6: the bar position of what actually landed, split by whether the
+    // phase guard had parked it. Reported from the ONE place a colour is
+    // committed, so no path can contribute to the count without contributing
+    // to the distribution.
+    onSwapBar?.call(a.beatInBar, parked);
     _logPhase(a);
     _sampleCommitLag(a);
   }
