@@ -1151,6 +1151,14 @@ class SessionEventLogger {
             double.parse((_bexStableN / _srcFrames).toStringAsFixed(2)),
       if (_srcFrames > 0 && _bexN > 0)
         'bex_hold': double.parse((_bexHeldN / _srcFrames).toStringAsFixed(2)),
+      // Also per WINDOW, not only in session_end: session 59518c62 was killed
+      // rather than closed, so it has no session_end at all and every
+      // session-level number was lost. A diagnostic that survives only a
+      // clean exit is missing exactly when something went wrong.
+      if (_holdMaxMs > 0)
+        'hold_max_s': double.parse((_holdMaxMs / 1000).toStringAsFixed(1)),
+      if (_firstLockedMs >= 0) 'lock_ms': _firstLockedMs,
+      if (_bexFirstStableMs >= 0) 'bex_first_ms': _bexFirstStableMs,
       if (_bexN > 0) 'bex_bpm': double.parse((_bexBpmSum / _bexN).toStringAsFixed(1)),
       if (_bexN > 0)
         'bex_score': double.parse((_bexScoreSum / _bexN).toStringAsFixed(3)),

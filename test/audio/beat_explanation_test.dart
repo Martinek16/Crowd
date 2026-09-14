@@ -71,7 +71,11 @@ void main() {
       final r = _runW(_on(), _kickAndHat(120, 20))!;
       expect(r.bpm, closeTo(120, 2),
           reason: '${r.bpm.toStringAsFixed(1)} bpm — the hats won');
-      expect(r.precision, closeTo(0.5, 0.08),
+      // 0.61, not 0.50: precision is weighted by strength since §6.5-h, and
+      // the kicks carry more energy than the hats. The claim is unchanged —
+      // the hats are NOT explained — only the unit is now energy rather than
+      // event count.
+      expect(r.precision, closeTo(0.61, 0.06),
           reason: 'precision ${r.precision}');
       // And the two materials are not told apart by score alone: 0.68 against
       // 1.00 is a difference, but the number that carries the meaning is
@@ -159,7 +163,47 @@ void main() {
       final r = _runW(_on(), _kickAndHat(140, 20))!;
       expect((r.bpm - 140).abs() / 140, lessThan(0.001),
           reason: '${r.bpm.toStringAsFixed(2)} bpm');
-      expect(r.precision, closeTo(0.5, 0.08));
+      expect(r.precision, closeTo(0.62, 0.06));
+    });
+
+    test('a 3:2 error: weighting precision by strength is what catches it', () {
+      // Session 59518c62 held 187.2 BPM for fifteen minutes against a real
+      // ~125 — a 1.5x error, which no octave guard folds. The faster grid lives
+      // on weak events, so judging a grid by the ENERGY it explains rather than
+      // by the number of timestamps it touches is what refuses it.
+      const span = 30000000;
+      List<(int, double)> material(double weak) {
+        final out = <(int, double)>[];
+        const kickUs = 480000; // 125 BPM
+        const fastUs = 320000; // 187.5 BPM
+        for (var t = 0; t < span; t += kickUs) {
+          out.add((t, 0.90));
+        }
+        for (var t = 0; t < span; t += fastUs) {
+          final nearKick =
+              (t % kickUs) < 40000 || (kickUs - (t % kickUs)) < 40000;
+          if (!nearKick) out.add((t, weak));
+        }
+        out.sort((a, b) => a.$1.compareTo(b.$1));
+        return out;
+      }
+
+      double pick(double weak, {required bool weighted}) {
+        final e = _on(cfg: <String, dynamic>{'bex_weighted': weighted ? 1 : 0});
+        for (final (t, s) in material(weak)) {
+          e.addAttack(t, strength: s);
+        }
+        return e.best(span - 1)!.bpm;
+      }
+
+      // Weak off-beats: unweighted takes the 1.5x grid, weighted refuses it.
+      expect(pick(0.30, weighted: false), closeTo(187.5, 3));
+      expect(pick(0.30, weighted: true), closeTo(125, 3));
+      expect(pick(0.45, weighted: true), closeTo(125, 3));
+      // And the boundary, stated rather than hidden: when the off-beats carry
+      // two thirds of the kick's energy, the faster grid explains most of the
+      // music and the measure says so.
+      expect(pick(0.60, weighted: true), closeTo(187.5, 3));
     });
 
     test('takeover: music takes it, a held tone and applause never do', () {

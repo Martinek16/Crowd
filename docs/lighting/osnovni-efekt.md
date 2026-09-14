@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.50** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.51** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.51 | **§6.5-h: precision se teži z močjo** — napaka 3:2 (187,2 proti 125) gre skozi oktavne varovalke nedotaknjena; utežena mera jo zavrne (187,5 → 125,0). **§6.5-i: metrični sorodniki so znana luknja** — primerja se samo z oktavami |
 | 3.50 | **§13-c: POVPREČJE DVEH ODGOVOROV NI ODGOVOR** — zaključek, ne opomba: predstava je tekla pri 149,3, medtem ko so viri govorili 128,4 / 127,8 / 134,5; **telemetrijsko polje se izpiše tudi ob ničli** (§13-d), in `bex_hold_max_s` meri najdaljše neprekinjeno zadržanje |
 | 3.49 | **§6.5-g: vir tempa se menja ob DOKAZU, nikoli ob odsotnosti dokaza** — mera ob nestabilnem odgovoru **zadrži** zadnjo sprejeto vrednost; skoki tempa čez 10 % **25 → 1**; polja `src_bex`, `bex_take`, `bex_hold` se izpišejo tudi pri 0 |
 | 3.48 | **§6.5-f: prevzem je STABILNOST + dno, ne prag** — stabilnost sama pusti zadržan ton čez v 27 % odločitev, ker si zaporedne odločitve delijo 97 % okna; N = 8 in dno 0,55 dasta **nič** lažnih prevzemov in glasbo v 2,75–4,5 s |
@@ -1255,6 +1256,57 @@ Posledica za besedilo, ki kroži: trditev **»brez klasifikatorja« velja za
 periodo**, ne za fazo. Faza uporabi eno skalarno lastnost dogodka — njegovo moč —
 in nič drugega; to ni razvrščanje v razrede, je pa uporaba moči, in če se to
 zamolči, bo pravilo prebrano napačno.
+
+#### 6.5-h Precision se teži z močjo — 3:2 gre sicer skozi
+
+Seja `59518c62` (build 55, `bex_tempo_src = 1`): zadržanje je delovalo —
+`src_bex` **0,992**, ena sama vrednost tempa čez petnajst minut, brez skokov.
+Držala pa je **187,2 BPM**, medtem ko je Dartov detektor govoril ~125.
+
+**187,2 / 125 = 1,498 — razmerje 3:2, ne oktava.** Vse štiri oktavne varovalke
+zlagajo samo za faktor 2, log-normalna prednost pri σ = 1,1 pa med 187 in 125
+skoraj ne razlikuje. Napaka za faktor 1,5 gre torej skozi mehanizem nedotaknjena,
+in zadržanje jo je nato držalo četrt ure: **jecanje je zamenjalo za samozavestno
+napako**, kar je huje.
+
+Mreža pri 1,5× živi od **šibkih** dogodkov — osmink, sinkop, prehodov — in zadene
+le vsako tretjo močno dobo. Če se dogodki štejejo enako, zmaga. Če se precision
+teži z močjo, ki jo dogodek nosi — isto načelo, kot ga §6.5-d že uporablja za
+**fazo** — ne zmaga več:
+
+| šibki dogodki pri | neuteženo | **uteženo** |
+|---|---|---|
+| 0,33 × kick | 187,5 | **125,0** |
+| 0,50 × kick | 187,5 | **125,0** |
+| 0,67 × kick | 187,5 | 187,5 |
+
+Zadnja vrstica ni odpoved, ampak **meja in je poštena**: ko protidobe nosijo dve
+tretjini energije kicka, hitrejša mreža res pojasni večino glasbe, in mera, ki bi
+še vedno rekla 125, bi trdila nekaj, česar signal ne podpira.
+
+Cena drugje, izmerjena na istih štirih gradivih: hi-hat postane **bolj**
+prepričljiv (score 0,640 → 0,741, precision 0,485 → 0,612, ker hi-hat nosi malo
+energije), čist klik nespremenjen, zadržan ton 0,469 → **0,490** — še vedno pod
+dnom 0,55, a rezerva se stisne z 0,081 na **0,060**. To je številka, ki jo je
+treba gledati.
+
+Privzetek: **vklopljeno** (`bex_weighted = 1`).
+
+#### 6.5-i Znana luknja: primerjamo se samo z OKTAVAMI
+
+Zapisano 15. 9. 2026, tudi če popravek pride pozneje.
+
+Kandidat se danes primerja samo s sorodniki **×2 in ÷2**. Razmerja **×1,5, ÷1,5,
+×3, ÷3, ×4, ÷4** niso nikjer — zato je 3:2 **slepa pega po konstrukciji**, in
+§6.5-h jo zapre samo toliko, kolikor so protidobe šibkejše od dob.
+
+Kar manjka: kandidat naj se primerja s celim **metričnim sorodstvom**, in kjer
+sorodnik pojasni **močne** dogodke bolje, zmaga sorodnik. To je ista misel kot
+uteževanje, le da se ne odloča med vsemi periodami, ampak znotraj družine, kjer
+so napake sistematične in redke.
+
+Dokler tega ni: vsaka trditev o pravilnem tempu velja **do faktorja 1,5**, in
+`bex_bpm`, ki se od `dbpm` razlikuje za 1,45–1,55, je sum, ne uspeh.
 
 #### 6.5-g Vir tempa se menja ob DOKAZU, nikoli ob njegovi odsotnosti
 

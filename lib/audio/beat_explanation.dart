@@ -113,11 +113,43 @@ class BeatExplanation {
   /// held tone 5.9/s       NEVER                0 %                    -
   /// applause 12/s         NEVER                0 %                    -
   /// ```
+  /// §6.5-h — precision weighted by attack strength. ON by default.
+  ///
+  /// Session 59518c62 held **187.2 BPM for fifteen minutes** while the Dart
+  /// detector said ~125. 187.2 / 125 = 1.498 — a 3:2 error, not an octave, so
+  /// none of the four octave guards could fold it and the log-normal prior
+  /// barely separates 187 from 125.
+  ///
+  /// A 1.5x grid lives on WEAK events: it explains eighths, syncopations and
+  /// transitions, and touches only every third strong beat. Counting events
+  /// equally, it wins. Weighting precision by the energy each event carries —
+  /// the same principle §6.5-d already applies to the PHASE — takes that away:
+  ///
+  /// ```
+  /// weak events at   unweighted   weighted
+  /// 0.33 x kick      187.5        125.0
+  /// 0.50 x kick      187.5        125.0
+  /// 0.67 x kick      187.5        187.5   <- the boundary, and it is honest
+  /// ```
+  ///
+  /// The last row is not a failure: when the off-beat events carry two thirds
+  /// of the kick's energy, the faster grid really does explain most of the
+  /// music, and a measure that still said 125 would be asserting something the
+  /// signal does not support.
+  ///
+  /// What it costs elsewhere, measured on the same four materials: the hi-hat
+  /// case gets MORE confident (score 0.640 -> 0.741, precision 0.485 -> 0.612,
+  /// because hats carry little energy), a clean click is unchanged, and a held
+  /// tone goes 0.469 -> 0.490 — still under the 0.55 floor, but the margin
+  /// narrows from 0.081 to 0.060 and that is the number to watch.
+  static const bool kDefaultWeighted = true;
+
   static const int kDefaultStableN = 8;
   static const double kDefaultStableTolFrac = 0.02;
   static const double kDefaultScoreFloor = 0.55;
 
   bool _enabled = false;
+  bool _weighted = kDefaultWeighted;
   int _stableN = kDefaultStableN;
   double _stableTol = kDefaultStableTolFrac;
   double _scoreFloor = kDefaultScoreFloor;
@@ -212,15 +244,30 @@ class BeatExplanation {
       // the beat away on exactly the material this exists for (§6.5-c). Counting
       // events within a tolerance of the phase has no such property.
       var hit = 0;
-      for (final t in _events) {
+      var hitW = 0.0;
+      var totalW = 0.0;
+      for (var i = 0; i < _events.length; i++) {
+        final t = _events[i];
+        final w = _strength[i];
+        totalW += w;
         var d = ((t - t0 - phase) % p).abs();
         if (d > p - d) d = p - d;
-        if (d <= tol) hit++;
+        if (d <= tol) {
+          hit++;
+          hitW += w;
+        }
       }
 
 
       final slots = (span / p).floor() + 1;
-      final precision = hit / _events.length;
+      // §6.5-h. Unweighted precision counts a weak eighth the same as a kick,
+      // and a 1.5x grid lives on exactly those: it explains many SMALL events
+      // and only every third strong one. Weighting precision by attack strength
+      // is the same principle §6.5-d already applies to the PHASE, applied to
+      // the period as well — a grid is judged by how much of the music's ENERGY
+      // it accounts for, not by how many timestamps it touches.
+      final precision =
+          _weighted && totalW > 0 ? hitW / totalW : hit / _events.length;
       final recall = min(1.0, hit / slots);
       final f = (precision + recall) == 0
           ? 0.0
@@ -337,6 +384,8 @@ class BeatExplanation {
     if (td != null) _tolDiv = td.clamp(6, 24);
     final me = (cfg['bex_min_events'] as num?)?.toInt();
     if (me != null) _minEvents = me.clamp(4, 32);
+    final wt = (cfg['bex_weighted'] as num?)?.toDouble();
+    if (wt != null) _weighted = wt >= 0.5;
     final sn = (cfg['bex_stable_n'] as num?)?.toInt();
     if (sn != null) _stableN = sn.clamp(2, 16);
     final st = (cfg['bex_stable_tol'] as num?)?.toDouble();
@@ -352,6 +401,7 @@ class BeatExplanation {
     'bex_sigma',
     'bex_tol_div',
     'bex_min_events',
+    'bex_weighted',
     'bex_stable_n',
     'bex_stable_tol',
     'bex_score_floor',
