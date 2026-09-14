@@ -1679,6 +1679,61 @@ void main() {
           reason: '${epochIds.length} epoch ids in $seconds s');
     });
 
+    test('ramp then HOLD: the residual is bounded by the tolerance band', () {
+      // +1.1 % at the end of a ramp is either LAG — the tracker trailing while
+      // the tempo moves, harmless — or BIAS, a standing error that a long mix
+      // keeps paying for. The two look identical until the music stops moving.
+      //
+      // Measured: 120 -> 124 over 60 s, then 124 HELD for 20 s. With the old
+      // 2 % tolerance the grid sat at 978 218 us against a true 967 742 for the
+      // whole hold and never converged: BIAS, and the phase corrector hid it by
+      // nudging every fourth interval. The band is the bias — a grid inside it
+      // is never asked to move — so the band is the number that has to be
+      // small, and the evidence rule (§3.1.0-b) is what makes a small one
+      // affordable. At 0.5 % the same hold measures +0.13 %.
+      final g = GridEngine();
+      var phase = 0.0;
+      var nextBeat = 1.0;
+      const dtS = 0.01;
+      const rampS = 60.0;
+      const holdS = 20.0;
+      for (var i = 0; i * dtS < rampS + holdS; i++) {
+        final tS = i * dtS;
+        final bpm = tS < rampS ? 120.0 + 4.0 * tS / rampS : 124.0;
+        phase += bpm / 60.0 * dtS;
+        var isBeat = false;
+        if (phase >= nextBeat) {
+          isBeat = true;
+          nextBeat += 1.0;
+        }
+        _feed(g, GridInput(
+          nowUs: (tS * 1000000).round(),
+          bpm: bpm,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+        ));
+      }
+
+      // The bound is written out, NOT read from `kIntervalToleranceFrac`: a
+      // test that takes its threshold from the constant it is checking asserts
+      // x <= x, and widening the band back to 2 % would widen the test with it
+      // and stay green. 0.5 % of a second is 5 ms, which is under one frame of
+      // the pipeline — small enough that a long mix cannot accumulate anything
+      // a listener could point at.
+      const requiredFrac = 0.005;
+      final trueUs = 2 * 60000000 / 124.0;
+      final err = (g.intervalUs! - trueUs).abs() / trueUs;
+      expect(err, lessThanOrEqualTo(requiredFrac),
+          reason: 'after 20 s of a HELD tempo the grid runs at '
+              '${g.intervalUs} us against ${trueUs.round()} — '
+              '${(100 * err).toStringAsFixed(2)} % off');
+      // And the band the engine ships with cannot exceed what this test
+      // requires, or the next run is inside the band and outside the claim.
+      expect(GridEngine.kIntervalToleranceFrac, lessThanOrEqualTo(requiredFrac));
+    });
+
     test('the start-up runs at the same rate as the grid that follows', () {
       // Criterion 2b. ATTACK swaps on events and the grid swaps on ticks, so
       // the two are never averaged together — but the viewer sees one show, and

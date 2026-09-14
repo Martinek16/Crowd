@@ -221,6 +221,21 @@ class GridEngine {
   /// A new epoch may not start sooner than this (§3.1).
   static const int kScheduleAheadUs = 150000;
 
+  /// How far the grid may sit from the tempo it hears before it re-mints.
+  ///
+  /// **This band is a standing BIAS, not a delay.** Measured: a 120 -> 124 ramp
+  /// followed by 20 s of held 124 left the grid at 978 218 us against a true
+  /// 967 742 — +1.08 % — and it stayed there for the whole hold, because 1.08 %
+  /// is inside a 2 % band and nothing then asks it to move. The phase corrector
+  /// hides the error by nudging every fourth interval, so nothing looks wrong
+  /// while the grid quietly runs at the wrong tempo.
+  ///
+  /// The band was 2 % because the only alternative was minting on every frame's
+  /// wobble. The evidence rule (§3.1.0-b) is what made it affordable to narrow:
+  /// two beats of the same answer gates a mint whatever the band. At 0.5 % the
+  /// same hold measures +0.13 %, and the ramp still mints only three epochs.
+  static const double kIntervalToleranceFrac = 0.005;
+
   /// Largest share of the interval one nudge may move the anchor (§6.2.0).
   ///
   /// Named rather than inlined because every assertion about interval evenness
@@ -482,7 +497,8 @@ class GridEngine {
 
     if (latest.id != 0 &&
         latestInterval != null &&
-        (wantIntervalUs - latestInterval).abs() <= latestInterval * 0.02) {
+        (wantIntervalUs - latestInterval).abs() <=
+            latestInterval * kIntervalToleranceFrac) {
       // A half/double-time reading is a STRIDE question, not a tempo question
       // (§6.1): 87 -> 174 BPM leaves the interval where it is and changes how
       // many beats it spans. The grid must not move, but it must stop claiming

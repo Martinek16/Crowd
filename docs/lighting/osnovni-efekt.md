@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.35** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.36** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.36 | **§6.1-a: pas tolerance JE stalna pristranskost, ne zaostanek** — rampa in 20 s držanega tempa: **+1,08 % ostane**, pas zožen 2 % → 0,5 %, izmerjeno **+0,13 %**; **§14.-1e: dve pravili merjenja** (kapica proti lokalnemu nominalu, bisecirane menjave) |
 | 3.35 | **§14.-1d: popolnoma periodičen vhod ne preizkusi korektorja** — `cv = 0,000` na kliku pomeni prosti tek, ne sledenje; trasa z rampo 120 → 124 BPM in njene štiri trditve. Generator dobi varianto `ramp` |
 | 3.34 | **§4.2-b: zagon teče v istem udobnem pasu kot mreža** — razmerje hitrosti menjav ATTACK : mreža **2,21x → 1,35x**, najkrajši interval v zagonu 0,334 → 0,490 s; **nikoli ne povpreči čez dva namerno različna režima** (lastnikovo pravilo). Zaklenjena mreža na kliku: cv **0,000** |
 | 3.33 | **§3.1.0-b: kovanje epohe je DOGODEK, ne kadenca** — dokaz v dobah, ne v milisekundah; epohe na kliku **17** (prej 41, pred tem 30), interval točno 1,000 s. Prehod se ne pripne ob rezu, dno ne stisne sidra z lastne mreže |
@@ -881,6 +882,37 @@ kršil varnostno mejo.
 
 Slew pomeni: `intervalUs` se spreminja postopoma, vsaka sprememba skozi `newEpoch()`
 na naslednji meji tika. Nikoli sredi intervala.
+
+### 6.1-a Pas tolerance JE stalna pristranskost, ne zaostanek
+
+»+1,1 % na koncu rampe« ima dve možni razlagi in **razločiti ju je poceni**:
+zaostanek (sledilnik zaostaja, dokler se tempo premika — neškodljiv) ali
+pristranskost (sistematična napaka, ki ostane). Test je rampa, **ki se ustavi**:
+120 → 124 BPM čez 60 s, nato **20 s držanih 124**.
+
+Izmerjeno s pasom 2 %: interval **978 218 µs** proti resničnim 967 742 — in
+tam je **ostal vseh 20 sekund**. Pristranskost, ne zaostanek.
+
+**Pas tolerance je pristranskost sama.** Mreža znotraj pasu ni nikoli pozvana,
+naj se premakne, torej je največja napaka natanko širina pasu. Fazni korektor jo
+skrije: pri 1,08 % je vsak interval 10,5 ms prekratek, kar korektor pobere s
+sunkom vsak četrti interval — nič ni videti narobe, medtem ko mreža teče na
+napačnem tempu in vsak sunek stane malo neenakomernosti.
+
+Pas je bil 2 %, ker je bila edina alternativa kovanje ob vsakem nihaju okvirja.
+**Dokazno pravilo (§3.1.0-b) je tisto, ki je ozek pas naredilo dostopen:** dve
+dobi istega odgovora vratarijo kovanje ne glede na širino pasu.
+
+| pas | pristranskost po 20 s držanega tempa | epohe na kliku (60 s) |
+|---|---|---|
+| 2 % | **+1,08 %** | 17 |
+| **0,5 %** | **+0,13 %** | **8** |
+
+Ožji pas je epoh **zmanjšal**, ne povečal: osamelci, ki so prej padli znotraj
+pasu in sprožili osvežitev metapodatkov, zdaj padejo ven in jih ustavi dokaz.
+
+Preostalih 0,13 % je pravi zaostanek: vrednost zadnjega kovanja, zamrznjena, ko
+se je glasba nehala premikati. 5 ms na sekundo je pod enim okvirjem cevovoda.
 
 ### 6.2 Faza
 
@@ -2116,6 +2148,26 @@ Ta test je sintetičen (vbrizgan `GridInput`, brez DSP) in zato **ni zlata
 trasa**: pove, kaj naredi motor, ne kaj vidi detektor. WAV z isto rampo je v
 generatorju, da se ista trditev izmeri tudi skozi pravi cevovod, ko bo naprava
 na voljo.
+
+### 14.-1e Dve pravili merjenja, obe kupljeni z rdečim testom
+
+Nista opombi. Vsaka je razred napake, ki naslednjo meritev **tiho** pokvari.
+
+**1. Kapica se meri proti LOKALNEMU nominalu, ne proti povprečju teka.**
+Na rampi se nominal sam skrči za 32 ms, zato povprečje čez cel tek razglasi
+zadnje intervale za popravke, čeprav so preprosto nov tempo. Tekoča mediana
+petih sosedov sledi rampi in ignorira posamezne popravke — natanko količina,
+proti kateri je kapica sploh definirana.
+
+**2. Trenutek menjave se BISECIRA, nikoli ne prebere iz okvirja, v katerem je
+opažen.** Okvir je 10 ms, kapica na sekundnem intervalu je 40 ms: branje po
+okvirjih nosi četrtino merjene količine kot šum. Trditev o 4 % kapici, izmerjena
+z 10 ms kvantizacijo, ni trditev o kapici.
+
+Dodatek k §14.-1: **prag testa se ne bere iz konstante, ki jo test preverja.**
+Test »pristranskost ≤ `kIntervalToleranceFrac`« je trdil `x ≤ x` — pas nazaj na
+2 % in test je ostal zelen s pristranskostjo 1,08 %. Prag je zdaj izpisan
+(0,5 %), poleg pa stoji trditev, da konstanta v kodi tega praga ne sme preseči.
 
 ### 14.0 Menjave se **snemajo sproti**, nikoli ne berejo za nazaj
 
