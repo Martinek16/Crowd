@@ -14,6 +14,8 @@ import 'clarity_estimator.dart';
 import 'degradation_index.dart';
 import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
+import 'attack_detector.dart';
+import 'beat_explanation.dart';
 import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
@@ -761,6 +763,33 @@ class AudioAnalyzer {
   /// Exposed for telemetry/diagnostics.
   final HalfTempoGuard halfTempoGuard = HalfTempoGuard();
 
+  // ── §6.5: the explanatory measure as a tempo source ──────────────────────
+  //
+  // The measure estimates the period FROM THE EVENTS. A pinned cell, a
+  // saturated 200 BPM and a stale native reading cannot win it by construction,
+  // because they have to explain the attacks that actually arrived.
+  //
+  // Its own attack detector, deliberately: `atk_enabled` gates what attacks do
+  // to the SWAPS, and this is measurement, not behaviour. The detector is pure
+  // and cheap (§4.3 on `nativeOsf`), and running it here costs one pass.
+  final AttackDetector _bexAttacks = AttackDetector()
+    ..applyRemoteConfig(<String, dynamic>{'atk_enabled': 1});
+  final BeatExplanation _bex = BeatExplanation();
+  BeatExplanationResult? _bexResult;
+  int _bexLastDecisionMs = -1 << 40;
+  bool _bexTempoSrc = false;
+
+  /// When the measure first produced a takeable answer, in session ms.
+  ///
+  /// Measured beside the clock's own lock time: the measure takes over in
+  /// 2.75-4.5 s on synthetic material while the clock locks in 20-90 s, and if
+  /// that holds on real audio it is the start-up answer as well as the tempo
+  /// answer (§2b).
+  int _bexFirstStableMs = -1;
+  int _bexSourceFrames = 0;
+  bool _bexWasSource = false;
+  int _bexFrames = 0;
+
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
   int get tempoDwellHoldFrames => _dwellHoldFrames;
 
@@ -773,6 +802,21 @@ class AudioAnalyzer {
   /// Hysteretic silence state: the SNR gate has been shut long enough that no
   /// audio is reaching the pipeline. Opens again at gatingMask >= 0.20.
   bool get isSilent => _silentState;
+
+  /// §6.5 telemetry: the measure's own answer, whatever the arbiter did with it.
+  double get bexBpm => _bexResult?.bpm ?? 0;
+  double get bexScore => _bexResult?.score ?? 0;
+  double get bexPrecision => _bexResult?.precision ?? 0;
+  bool get bexStable => _bexResult?.stable ?? false;
+
+  /// Session ms at which the measure first had a takeable answer, or -1.
+  int get bexFirstStableMs => _bexFirstStableMs;
+
+  /// Whether the measure was the tempo SOURCE on the last frame.
+  bool get bexIsTempoSource => _bexWasSource;
+
+  /// Share of frames in which the measure was the tempo SOURCE, 0..1.
+  double get bexSourceShare => _bexFrames == 0 ? 0 : _bexSourceFrames / _bexFrames;
 
   /// Telemetry: current BPM source per the hysteresis arbiter.
   bool get bpmSourceIsNative => _useNativeBpm;
@@ -889,6 +933,26 @@ class AudioAnalyzer {
     // 2. Beat detection — use native mel-weighted OSF when available (more accurate
     // than spectral flux: bass/kick weighted 4×, pink-noise treble decay, running-max
     // normalized). Fall back to sub-bass-boosted onset for older builds / simulator.
+    // §6.5: feed the measure. One detector pass on the raw native OSF — the
+    // same signal §4.3 is defined on, before the venue gate, because the rule
+    // has its own absolute floor and gating it twice would move it.
+    final bexNow = features.timestamp;
+    final bexOsf = features.nativeOsf;
+    if (bexOsf != null) {
+      final hit = _bexAttacks.ingest(tUs: bexNow * 1000, osf: bexOsf);
+      if (hit != null) {
+        _bex.addAttack(hit.tUs, strength: hit.strength);
+      }
+    }
+    if (bexNow - _bexLastDecisionMs >= 250) {
+      _bexLastDecisionMs = bexNow;
+      final r = _bex.best(bexNow * 1000);
+      if (r != null) _bexResult = r;
+      if (_bexFirstStableMs < 0 && (r?.stable ?? false)) {
+        _bexFirstStableMs = bexNow;
+      }
+    }
+
     final double onsetForDetector;
     if (features.nativeOsf != null) {
       // Native OSF is already mel-weighted and normalized; apply gating mask only.
@@ -984,7 +1048,9 @@ class AudioAnalyzer {
     _railedIoiNow = _railedIoiGuard && _beatDetector.isRailed;
 
     double effectiveBpm;
-    final double effectiveConf;
+    // Not final: §6.5's seam below may replace both after the arbiter has
+    // chosen, which is what "one seam" means.
+    double effectiveConf;
     if (_bpmSrcHystEnabled) {
       // Schmitt trigger on the SMOOTHED confidence: enter native above 0.12,
       // leave below 0.08. Inside the dead band the current source is kept,
@@ -1090,6 +1156,29 @@ class AudioAnalyzer {
       // Fallback: Dart IOI only.
       effectiveBpm = _beatDetector.bpm;
       effectiveConf = _beatDetector.bpmConfidence;
+    }
+
+    // ── §6.5: the measure decides the tempo, when it has a takeable answer ──
+    //
+    // ONE seam, under one flag. Everything downstream — swaps, grid, effects —
+    // reads the tempo from here, so this is the whole switch, and the revert is
+    // the flag. The octave guards below still fold what comes out: the measure
+    // PROPOSES a period, the guards may move it by whole octaves and nothing
+    // else (§6.5-b).
+    //
+    // Takeable means stable (§6.5-f): the same period for eight decisions with
+    // the score above its floor. A held tone and applause never reach it; music
+    // reaches it in 2.75-4.5 s.
+    _bexFrames++;
+    final bexTake = _bexResult;
+    if (_bexTempoSrc && bexTake != null && bexTake.stable && bexTake.bpm > 0) {
+      effectiveBpm = bexTake.bpm;
+      // Its own score is the honest confidence: it is what decided the answer.
+      effectiveConf = bexTake.score.clamp(0.0, 1.0);
+      _bexSourceFrames++;
+      _bexWasSource = true;
+    } else {
+      _bexWasSource = false;
     }
 
     // ── Half-tempo guard fold (2026-07-18) ───────────────────────────────────
@@ -1973,6 +2062,9 @@ class AudioAnalyzer {
 
     // Fan out to child DSP components.
     halfTempoGuard.applyRemoteConfig(cfg);
+    _bex.applyRemoteConfig(cfg);
+    final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
+    if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
     _nativeOctaveGuard.applyRemoteConfig(cfg);
     _tempoFloorGuard.applyRemoteConfig(cfg);
     _venueCalibrator.applyRemoteConfig(cfg);

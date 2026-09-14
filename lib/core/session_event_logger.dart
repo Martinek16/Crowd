@@ -29,6 +29,11 @@ import 'app_info.dart';
 /// ColorMetronome counts, and it can both double and drop when the grid
 /// re-phases, so its "exactly one swap per stride beats" holds only as far as
 /// that tick stream does.
+int _medianOf(List<int> xs) {
+  final ys = List<int>.from(xs)..sort();
+  return ys[ys.length ~/ 2];
+}
+
 /// The same gaps in ABSOLUTE MILLISECONDS: `[<250, 250-350, 350-500, 500-700,
 /// 700-1000, 1000-1500, >1500]`.
 ///
@@ -316,6 +321,19 @@ class SessionEventLogger {
   // suspension ('wkd' — beat-less passage, forcing paths paused).
   int    _srcFrames    = 0;
   int    _srcNativeN   = 0;
+  // §6.5 accumulators.
+  int    _srcBexN      = 0;
+  int    _bexStableN   = 0;
+  int    _bexN         = 0;
+  double _bexBpmSum    = 0;
+  double _bexScoreSum  = 0;
+  double _bexPrecSum   = 0;
+  int    _bexFirstStableMs = -1;
+  int    _firstLockedMs    = -1;
+  // Every swap gap of the whole session, for the one number the owner can read
+  // without tools: the median gap in MILLISECONDS, held against the real tempo
+  // of the record (§13-b).
+  final List<int> _sessionSwapGapsMs = <int>[];
   // Tempo dwell guard (2026-07-10): analyzer passes CUMULATIVE counters; the
   // window emits the delta since the previous flush ('dwl_hold' frames held,
   // 'dwl_commit' changes committed after the dwell, 'dwl_byp' confident
@@ -699,6 +717,13 @@ class SessionEventLogger {
     double gainMult    = 0.0,
     double onsetThresh = 0.0,
     bool   bpmSrcNative = false,
+    // §6.5: what the measure said, and whether it was the SOURCE this frame.
+    double bexBpm      = 0.0,
+    double bexScore    = 0.0,
+    double bexPrec     = 0.0,
+    bool   bexStable   = false,
+    bool   bexIsSource = false,
+    int    bexFirstStableMs = -1,
     double nativeConfEma = 0.0,
     double dartConf    = 0.0,
     double dartBpm     = 0.0,
@@ -742,6 +767,20 @@ class SessionEventLogger {
     if (bpm > 0)    { _bpmSum  += bpm;    _bpmCount++;  }
     _srcFrames++;
     if (bpmSrcNative) _srcNativeN++;
+    // The share by SOURCE is the first thing to read when the measure is
+    // switched on: if it takes over 20 % of the time, we have solved a fifth of
+    // the problem and have to know that on the first session, not in a week.
+    if (bexIsSource) _srcBexN++;
+    if (bexStable) _bexStableN++;
+    if (bexBpm > 0) {
+      _bexBpmSum += bexBpm;
+      _bexScoreSum += bexScore;
+      _bexPrecSum += bexPrec;
+      _bexN++;
+    }
+    if (bexFirstStableMs >= 0 && _bexFirstStableMs < 0) {
+      _bexFirstStableMs = bexFirstStableMs;
+    }
     if (clockConfirms != null) _bcConfirmCum = clockConfirms;
     if (clockMisses != null) _bcMissCum = clockMisses;
     if (clockConfirmsNative != null) _bcConfNatCum = clockConfirmsNative;
@@ -809,6 +848,14 @@ class SessionEventLogger {
       }
     }
 
+    // Two numbers, side by side, once per session (owner, 2026-09-14): how
+    // long until the CLOCK locked, and how long until the MEASURE first had a
+    // takeable answer. On synthetic material the measure is there in 2.75-4.5 s
+    // while the clock takes 20-90 s; if that survives real audio, the start-up
+    // complaint has an answer that costs nothing extra.
+    if (_firstLockedMs < 0 && clockState == 'locked' && _startMs != null) {
+      _firstLockedMs = nowMs - _startMs!;
+    }
     switch (clockState) {
       case 'locked':   _lockedN++;   break;
       case 'drifting': _driftingN++; break;
@@ -1078,6 +1125,16 @@ class SessionEventLogger {
       if (_srcFrames > 0)
         'src_nat':
             double.parse((_srcNativeN / _srcFrames).toStringAsFixed(2)),
+      if (_srcFrames > 0 && _srcBexN > 0)
+        'src_bex': double.parse((_srcBexN / _srcFrames).toStringAsFixed(2)),
+      if (_srcFrames > 0 && _bexStableN > 0)
+        'bex_take':
+            double.parse((_bexStableN / _srcFrames).toStringAsFixed(2)),
+      if (_bexN > 0) 'bex_bpm': double.parse((_bexBpmSum / _bexN).toStringAsFixed(1)),
+      if (_bexN > 0)
+        'bex_score': double.parse((_bexScoreSum / _bexN).toStringAsFixed(3)),
+      if (_bexN > 0)
+        'bex_prec': double.parse((_bexPrecSum / _bexN).toStringAsFixed(3)),
       if (_nConfEmaN > 0)
         'nconf': double.parse((_nConfEmaSum / _nConfEmaN).toStringAsFixed(3)),
       if (_dConfN > 0)
@@ -1170,6 +1227,11 @@ class SessionEventLogger {
         't': nowMs - _startMs!,
         'e': 'session_end',
         'duration_s': durationS,
+        // §13-b and §2b, in two fields that can be read next to each other.
+        if (_firstLockedMs >= 0) 'lock_ms': _firstLockedMs,
+        if (_bexFirstStableMs >= 0) 'bex_first_ms': _bexFirstStableMs,
+        if (_sessionSwapGapsMs.isNotEmpty)
+          'sgap_ms_p50': _medianOf(_sessionSwapGapsMs),
         if (_qualityProfile.isNotEmpty) 'quality_profile': _qualityProfile,
         if (_profileDowngrades > 0) 'profile_downgrades': _profileDowngrades,
       });
@@ -1258,7 +1320,12 @@ class SessionEventLogger {
       }
     }
 
-    if (_lastSwapMs > 0) _swapGapsMs.add(nowMs - _lastSwapMs);
+    if (_lastSwapMs > 0) {
+      _swapGapsMs.add(nowMs - _lastSwapMs);
+      // The session-wide list survives the window flush: the median at the end
+      // is the one number the owner reads by hand against the record's tempo.
+      _sessionSwapGapsMs.add(nowMs - _lastSwapMs);
+    }
     _lastSwapMs = nowMs;
     _noteVisualEvent(nowMs);
   }
@@ -1687,6 +1754,8 @@ class SessionEventLogger {
     _uGridOffSumMs = 0; _uGridOffN = 0;
     _uGridOffMin = 0; _uGridOffMax = 0; _uGridOffSumSq = 0;
     _srcFrames = 0; _srcNativeN = 0;
+    _srcBexN = 0; _bexStableN = 0; _bexN = 0;
+    _bexBpmSum = 0; _bexScoreSum = 0; _bexPrecSum = 0;
     _nConfEmaSum = 0; _nConfEmaN = 0;
     _dConfSum = 0; _dConfN = 0;
     _dBpmSum = 0; _dBpmN = 0;

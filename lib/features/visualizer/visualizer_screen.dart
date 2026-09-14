@@ -2309,6 +2309,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       gainMult:   analyzed.gainFactor,
       onsetThresh: analyzed.onsetThreshold,
       bpmSrcNative: analyzer.bpmSourceIsNative,
+      // §6.5: what the measure said, and whether it was the source.
+      bexBpm:      analyzer.bexBpm,
+      bexScore:    analyzer.bexScore,
+      bexPrec:     analyzer.bexPrecision,
+      bexStable:   analyzer.bexStable,
+      bexIsSource: analyzer.bexIsTempoSource,
+      bexFirstStableMs: analyzer.bexFirstStableMs,
       nativeConfEma: analyzer.nativeConfEma,
       clockConfirms: analyzer.clockConfirms,
       clockMisses: analyzer.clockMisses,

@@ -82,43 +82,32 @@ Popravek je isti kot tam: **mreža je iskalni pripomoček, ne odgovor** — po z
 celice se perioda določi znotraj koraka. To je nativna sprememba in čaka na
 odločitev lastnika.
 
-## 0c. Najkrajša pot: preklopi SAMO izbiro tempa
+## 0c. Preklop samo za izbiro tempa — ZGRAJEN, temen
 
-Šiv obstaja in je en sam. V `audio_analyzer.dart` (~1072) se `effectiveBpm` in
-`effectiveConf` postavita na eni sami točki — ali iz nativne banke ali iz
-Dartovega IOI detektorja. Tretji vir se vstavi tam, pod svojim stikalom
-(`bex_tempo_src`), in **ne vpliva na nič drugega**: ne na menjave, ne na mrežo,
-ne na efekte. Vse te berejo tempo od tod naprej.
+Šiv je en sam in je zaseden: `audio_analyzer.dart` postavi `effectiveBpm` in
+`effectiveConf`, mera pa ju prevzame **samo**, ko ima prevzemljiv odgovor
+(§6.5-f: stabilnost + dno). Stikalo je **`bex_tempo_src`**, privzetek 0.
 
-Kaj manjka do tega preklopa, po vrsti:
+Kaj je narejeno (koraki 1–7):
 
-1. **Dogodki na živi poti.** Mera potrebuje napade. `AttackDetector` je danes
-   temen (`atk_enabled = 0`) in stoji zunaj glavne poti. Rabi se pognati znotraj
-   analizatorja **samo kot vir za mero** — `atk_enabled` vratari vedenje menjav,
-   ne merjenja. Vhod (`nativeOsf`) analizator že dobiva.
-2. **Mera v analizatorju**, ne v `GridEngine` (ta je temen). Modul je čisti Dart
-   brez odvisnosti, zato je to premik ene vrstice konstrukcije.
-3. **Pravilo zaupanja** s histerezo: vzemi periodo mere, ko je `score` nad
-   pragom (vstop ~0,60, izstop ~0,50, vzdržano ~2 s), sicer obdrži današnjega
-   arbitra. Rezerva med mrežnim hi-hatom (0,64) in zadržanim tonom (0,49) je
-   **0,15**, zato je histereza pogoj, ne okras (§6.5-e).
-4. **Arbitraža z oktavnimi varovalkami** po §6.5-b: mera **predlaga**, štiri
-   varovalke smejo periodo **zložiti za cele oktave** in nič drugega; vsako
-   nestrinjanje v telemetrijo (`bex_dis_oct`, `bex_dis_other`, `bex_dis_bpm`).
-5. **Telemetrija:** `bex_bpm`, `bex_score`, `bex_prec`, `bex_src` na okno — da
-   prva seja pokaže, ali je pomagalo, ob `sgap_ms` (§13-b).
-6. **Konfiguracija:** `bex_tempo_src` (0/1) + obstoječi `bex_*`; stolpci v
-   `dsp_version_config`, migracija.
-7. **Test, ki najprej pade iz pravega razloga:** tok dogodkov pri 97,5 BPM,
-   nativna banka trdi 200,0 — z `bex_tempo_src = 1` mora `effectiveBpm` biti
-   97,5 ± 1 %. To je natanko nocojšnja seja `f7101a34`, kot test.
+1. **Dogodki na živi poti** — `AttackDetector` teče v analizatorju kot vir za
+   mero, neodvisno od `atk_enabled`, ki vratari vedenje menjav.
+2. **Mera v analizatorju**, odločitev vsakih 250 ms.
+3. **Pravilo prevzema:** stabilnost N = 8 pri toleranci 2 % in dno score 0,55.
+4. **Arbitraža:** mera postavi `effectiveBpm`, **oktavne varovalke tečejo za
+   njo** (half-tempo fold in tempo-floor guard sta v isti funkciji, nižje) —
+   torej mera predlaga, varovalke zložijo (§6.5-b).
+5. **Telemetrija:** `bex_bpm`, `bex_score`, `bex_prec`, `bex_take`, `src_bex` na
+   okno; `lock_ms`, `bex_first_ms` in `sgap_ms_p50` na sejo.
+6. **Konfiguracija:** `supabase/20260914_bex_tempo_source.sql`, devet stolpcev.
+7. **Test iz `f7101a34`:** dogodki pri 97,5 BPM, banka trdi 200,0 → z
+   `bex_tempo_src = 1` je fused **97,5 ± 1 %**; z 0 ni. Stikalo je edina
+   razlika, in to je tudi rdeča kontrola.
 
-**Zakaj je to najkrajša pot do vidne razlike:** pin, celica in nasičenje pri 200
-po konstrukciji ne morejo zmagati, če ne pojasnijo dogodkov — mera periode ne
-jemlje od nobenega estimatorja, ampak jo oceni iz tega, kar se je res zgodilo.
-In ker je šiv en sam, je revert eno stikalo.
-
-Cena: ~90–250 µs na odločitev, odločitev vsakih 250 ms (izmerjeno, AOT).
+**Kar ostane odprto:** ko mera NE prevzame, se vrnemo na današnjega arbitra —
+torej na tisto, kar je štiri odseke od štirih pokvarilo. Zato sta `src_bex` in
+`bex_take` v vsakem oknu: če mera prevzame 20 % časa, smo rešili petino in to
+mora biti vidno v prvi seji.
 
 ## 1. Detektor napadov služi dvema namenoma hkrati
 
