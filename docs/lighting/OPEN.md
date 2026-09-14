@@ -51,6 +51,16 @@ glasbi** — ista misel kot enote namesto trdih številk: »napad« je absoluten
 »najmočnejši napadi te glasbe« je relativen.
 
 **Praga 3,0/s se ne dotikam.** Čaka na zeleno točko 1.
+**Drugi podatek, 14. 9. 2026 (sintetični DJ odsek).** Isti efekt na gradivu z
+rezom, breakdownom in dropom: če hi-hat šteje kot napad, je motor v `hold`
+**celotno skladbo** in naredi **nič** menjav v ustaljenih delih. Edine menjave v
+vsem odlomku padejo **v breakdown**, kjer hi-hata ni — svetlobna predstava torej
+teče natanko takrat, ko glasbe ni, in ugasne, ko se vrne. Z napadi samo na kicku
+je ista trasa povsem zdrava (cv 0,017 / 0,013 / 0,009 po odsekih).
+
+To je najmočnejši argument doslej za lastnikovo hipotezo: mreža ne sme uživati
+vseh napadov, ampak kandidate za dobo.
+
 
 ## 2. S hi-hatom tempo bere 90 namesto 120
 
@@ -111,3 +121,22 @@ lastnik hoče predlog, ne spremembe. Znani kandidati: 560 ms, absolutno dno 0,25
 3 napadi/s, `kAbsMinIntervalUs` 334 ms, okno 8 dob, 2 s zaupanja, 10 s razmika
 med re-sidranji, 150 ms `kScheduleAheadUs`. Cilj ni prag, ki se uči — cilj je
 prag, izražen v dobah ali v razmerju do okolice.
+## 10. Breakdown: mreža nadaljuje (COAST), pravilo pa pravi HOLD
+
+**Izmerjeno** na sintetičnem DJ odseku, 25 s breakdowna brez bobnov (zadržan
+pad, soba ni tiha):
+
+| vrata `grid_hold_nobeat_ms` | menjave v breakdownu | prva menjava po dropu |
+|---|---|---|
+| **0** (kot se ladja) | **27** | 0,36 dobe, na **prvi dobi** |
+| 3500 | **2** | 1,96 dobe, na **tretji dobi** |
+
+§4.2-a (lastnikova odločitev): »menjava pomeni bit; ko bita ni, se ne premakne
+nič«. Po tem pravilu je pravilen **HOLD**, in motor danes **COAST** — vrata, ki
+bi to uredila, obstajajo in so zaprta, ker trčijo s tremi merili sprejemljivosti
+(zapisano v `grid_engine.dart`).
+
+Cena vrat je izmerjena in ni nič: drop se po njih oglasi **dve dobi pozneje in
+ne na prvi dobi**, ker mora mreža ob vrnitvi bobnov skovati novo epoho, namesto
+da bi tekla naprej. Odločitev je lastnikova; številki sta zdaj obe znani.
+

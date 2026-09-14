@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.38** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.39** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.39 | **§14.3: sintetični DJ odsek = merilo 3a, ne 3** — rez, breakdown in drop na motorju; sledi rezu v **6 dobah**, cv po odsekih 0,017 / 0,013 / 0,009, drop odgovorjen v **0,36 dobe na prvi dobi**; pas 0,5 % ostaja začasen |
 | 3.38 | **Merilo 1 preformulirano** (lastnik, 14. 9. 2026): »tempo 120,000« je zahtevalo pas 0 in je bilo v protislovju s §6.1-a; zdaj |napaka tempa| ≤ širina pasu. §14.-1e dobi vrstico o napaki, ki podre VSE trditve hkrati |
 | 3.37 | **Dokaz je MEDIANA okna, ne dvoje enakih zaporednih okvirjev** — pri šumu ocene 6 % je mreža po rezu obtičala 15,7 % mimo glasbe; z mediano 0,3 %. **§6.2-a: dve varovalki dna**, obe izmerjeni kot prelom invariante 2 |
 | 3.36 | **§6.1-a: pas tolerance JE stalna pristranskost, ne zaostanek** — rampa in 20 s držanega tempa: **+1,08 % ostane**, pas zožen 2 % → 0,5 %, izmerjeno **+0,13 %**; **§14.-1e: dve pravili merjenja** (kapica proti lokalnemu nominalu, bisecirane menjave) |
@@ -2486,6 +2487,37 @@ zamikom `lookaheadFrames`, kot na živi poti), nadomestek je na izrecno zahtevo
 Posebej zadnja: z resničnim pravilom je gostota **daleč pod pragom 3,0/s**, torej
 enakomeren osminski hi-hat res pade na členu »> 1,6× mediane«, kot bi moral.
 Sum na varovalko gostote je bil artefakt nadomestka.
+
+### 14.3 Sintetični DJ odsek — merilo 3a, in zakaj ni merilo 3
+
+Pravi posnetek se je zamikal, zato obstaja nadomestek: 45 s pri 124 BPM, **rez
+brez prehoda** na 140, 45 s, **25 s breakdowna** brez bobnov z zadržanim padom,
+**drop** na prvo dobo, 45 s. Vsak udarec je zamaknjen za nekaj ms in ocena tempa
+je izpeljana iz teh zamaknjenih razmikov — pas, preverjen samo na ničelnem šumu,
+ni preverjen.
+
+| meritev | izmerjeno |
+|---|---|
+| sledi rezu 124 → 140 | **6,0 dob** (§6.3 dovoljuje dva takta = 8) |
+| cv, ustaljeno 124 / 140 / po dropu | **0,017 / 0,013 / 0,009** |
+| epohe ob rezu / ob dropu | 2 in 2 v šestih sekundah — ne nič, ne mletje |
+| epohe v ustaljenem | 9 na 34 s, skoraj vse fazni sunki |
+| drop | prva menjava **0,36 dobe** za dropom, **na prvi dobi** |
+| breakdown | mreža **nadaljuje**; glej `OPEN.md` točko 10 |
+| končni tempo | 853 320 µs proti 857 143 = **−0,45 %**, znotraj pasu |
+| invarianta 2 | nikjer prekršena |
+
+> **Omejitev, ki gre zraven vsake od teh številk.** To je tok značilk, ne zvok:
+> preverja **motor**, ne verige. Nima harmonske vsebine, odmeva, vokala ne
+> mastering kompresije, torej o vedenju DSP na pravi glasbi **ne pove nič**.
+> Zato je to **merilo 3a**; merilo 3 ostane odprto, in pas 0,5 % ostane začasen,
+> dokler ga ne potrdi zajeta trasa s prave glasbe.
+
+Ena številka iz prvega teka je bila **napačna iz mojega merjenja, ne iz motorja**:
+poročal sem interval 320 ms ob rezu, kar bi bil prelom invariante 2. Menjave so
+bile brane po okvirju (21,3 ms) namesto bisecirane — natanko §14.-1e, pravilo 2,
+napisano tri ure prej. Bisecirano je isti interval **334 ms**.
+
 
 ### 14.2 Meje sintetičnega korpusa
 

@@ -7,6 +7,7 @@
 #   python tool/audio/make_click.py kick_hat8     -> click120_kick_hat8.wav 60 s
 #   python tool/audio/make_click.py phase         -> click120_ph0..7.wav   30 s each
 #   python tool/audio/make_click.py ramp          -> click120to124_ramp.wav 60 s
+#   python tool/audio/make_click.py dj            -> dj_synth_124_140.wav   ~3 min
 #
 #   adb push <wav> /sdcard/Android/data/com.crowd.lightshow/files/golden_in.wav
 #   (run the show as usual, then pull golden_out.jsonl)
@@ -107,6 +108,67 @@ def build(dur_s, hats, offset_s=0.0):
     return buf
 
 
+def pad(buf, t0, dur_s, f0=110.0):
+    # A held harmonic tone for the breakdown: three partials and a slow
+    # envelope, no transients. The point is material with ENERGY and no
+    # ATTACKS, which is the case §4.2 is about and the click cannot produce.
+    n = int(dur_s * SR)
+    for k in range(n):
+        i = t0 + k
+        if i >= len(buf):
+            break
+        env = min(1.0, k / (0.8 * SR)) * min(1.0, (n - k) / (1.2 * SR))
+        t = k / SR
+        buf[i] += 0.22 * env * (
+            math.sin(2 * math.pi * f0 * t)
+            + 0.5 * math.sin(2 * math.pi * f0 * 2 * t)
+            + 0.3 * math.sin(2 * math.pi * f0 * 3 * t))
+
+
+def build_dj(jitter_ms=4.0):
+    # The hardest shape a DJ set has, in one file and in one take:
+    #   45 s  steady 124, kick on beats, hat on eighths
+    #   cut   straight to 140, no transition
+    #   45 s  steady 140
+    #   25 s  breakdown: no drums, a held pad
+    #   drop  the kick re-enters ON the downbeat
+    #   45 s  steady 140
+    #
+    # Every hit is jittered by a few ms, so the tempo estimate is not
+    # artificially clean: a band checked only against zero noise is a band
+    # checked against nothing.
+    total = 45 + 45 + 25 + 45 + 1
+    n = int(SR * total)
+    buf = [0.0] * n
+    marks = []
+
+    def section(t_start, dur_s, bpm, hats):
+        beat = 60.0 / bpm
+        k = 0
+        while t_start + k * beat < t_start + dur_s:
+            t = t_start + k * beat + random.gauss(0.0, jitter_ms / 1000.0)
+            i = int(t * SR)
+            if 0 <= i < n:
+                kick(buf, i)
+                if hats:
+                    hat(buf, i + int(beat * SR / 2))
+            k += 1
+        return t_start + k * beat
+
+    t = 0.0
+    t = section(0.0, 45.0, 124.0, True)      # steady 124
+    cut_at = t
+    t = section(cut_at, 45.0, 140.0, True)   # the cut, straight to 140
+    break_at = t
+    pad(buf, int(break_at * SR), 25.0)       # breakdown, no drums
+    drop_at = break_at + 25.0
+    section(drop_at, 45.0, 140.0, True)      # the drop and what follows
+    marks = [('cut', cut_at), ('breakdown', break_at), ('drop', drop_at)]
+    for name, at in marks:
+        print('  %-10s %.3f s' % (name, at))
+    return buf
+
+
 def main():
     variant = sys.argv[1] if len(sys.argv) > 1 else 'hat_offbeat'
     random.seed(120)
@@ -116,6 +178,8 @@ def main():
         write('click120_kick.wav', build(60.0, None))
     elif variant == 'kick_hat8':
         write('click120_kick_hat8.wav', build(60.0, 'eighths'))
+    elif variant == 'dj':
+        write('dj_synth_124_140.wav', build_dj())
     elif variant == 'ramp':
         write('click120to124_ramp.wav', build_ramp(60.0, 120.0, 124.0))
     elif variant == 'phase':
