@@ -1679,6 +1679,92 @@ void main() {
           reason: '${epochIds.length} epoch ids in $seconds s');
     });
 
+    test('a NOISY tempo estimate still follows a cut', () {
+      // The evidence rule used to ask for two beats of the SAME answer, within
+      // 1 %. On a real estimate that never happens: on Paint It Black the
+      // standard deviation of the tempo estimate was 8.4 BPM, about 6 %, so two
+      // consecutive frames agreeing inside 1 % is a coin toss. A rule waiting
+      // for that collects nothing and mints nothing — the opposite failure to
+      // the bias it was protecting against, and invisible on a click.
+      //
+      // Measured with that rule, this input: the grid sat at 991 808 us — 121
+      // BPM — for the whole 30 s after a cut to 140, 15.7 % off the music. With
+      // the median of the window it ends at 854 168 us, 0.3 % off.
+      final rng = Random(11);
+      double gauss() {
+        final u1 = rng.nextDouble().clamp(1e-9, 1.0);
+        return sqrt(-2 * log(u1)) * cos(2 * pi * rng.nextDouble());
+      }
+
+      final g = GridEngine();
+      var phase = 0.0;
+      var nextBeat = 1.0;
+      const dtS = 0.01;
+      const sdBpm = 8.4;
+      for (var i = 0; i * dtS < 60.0; i++) {
+        final tS = i * dtS;
+        final trueBpm = tS < 30.0 ? 120.0 : 140.0;
+        phase += trueBpm / 60.0 * dtS;
+        var isBeat = false;
+        if (phase >= nextBeat) {
+          isBeat = true;
+          nextBeat += 1.0;
+        }
+        _feed(g, GridInput(
+          nowUs: (tS * 1000000).round(),
+          // The BEATS are true; the TEMPO ESTIMATE is noisy. That is what a
+          // detector does: it finds the beat and argues about the tempo.
+          bpm: (trueBpm + sdBpm * gauss()).clamp(60.0, 200.0),
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+        ));
+      }
+
+      final trueUs = 2 * 60000000 / 140.0;
+      expect(g.intervalUs! / trueUs, closeTo(1.0, 0.01),
+          reason: 'after a cut to 140 BPM under a 6 % noisy estimate the grid '
+              'runs at ${g.intervalUs} us against ${trueUs.round()}');
+      // And it did not pay for it with a storm of epochs.
+      expect(g.epoch.id, lessThan(80), reason: '${g.epoch.id} epochs in 60 s');
+    });
+
+    test('a forward phase correction never re-fires a tick that already fired',
+        () {
+      // Invariant 2, from the one direction nothing was watching. §6.2 blocks a
+      // correction that lands just BEFORE a tick; a forward shift bigger than
+      // the time since the LAST tick drags that tick back into the future, the
+      // colour un-swaps and swaps again. Measured on the golden click: two
+      // changes 693 us apart and a third 25 ms later, with `under 334 ms` at 2.
+      // The beats DRIFT against the grid — 125 BPM arriving while the estimate
+      // still says 120 — so the phase error grows to the cap and the
+      // corrections walk through every offset relative to a tick, including the
+      // one just after it. A constant lateness cannot do this: it ties the size
+      // of the correction to the distance from the tick, and the bad case is
+      // exactly where those two come apart.
+      final g = _runSteady(bpm: 120, seconds: 10);
+      const driftedBeatUs = 480000; // 125 BPM
+      var nextBeatUs = 10000000;
+      for (var t = 10000000; t < 60000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += driftedBeatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.9,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+        ));
+      }
+      final swaps = _swapTimes(g, 10000000, 60000000);
+      for (final i in _intervals(swaps)) {
+        expect(i, greaterThanOrEqualTo(_wcagFloorUs),
+            reason: '${i / 1000} ms between two swaps');
+      }
+    });
+
     test('ramp then HOLD: the residual is bounded by the tolerance band', () {
       // +1.1 % at the end of a ramp is either LAG — the tracker trailing while
       // the tempo moves, harmless — or BIAS, a standing error that a long mix

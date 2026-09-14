@@ -468,9 +468,25 @@ class GridEngine {
     if (input.bpm <= 0 || !input.bpm.isFinite) return;
     if (input.bpm < 40 || input.bpm > 220) return; // §5.3
 
-    final beatUs = (60000000 / input.bpm).round();
+    // What the last two beats of estimates agree on, not what this frame says.
+    //
+    // A real tempo estimate is noisy: on Paint It Black the standard deviation
+    // was 8.4 BPM, about 6 %. "Two beats of the SAME answer" then never
+    // happens — two consecutive frames agreeing inside 1 % is a coin toss — and
+    // a rule that waits for it collects nothing and mints nothing. Measured on
+    // a synthetic stream with that noise and a 120 -> 140 cut: the grid stayed
+    // at 121 BPM for the whole 30 s after the cut, 15.7 % off the music, with
+    // the narrow band and consecutive-agreement evidence.
+    //
+    // The median of the window is the same idea made robust: it is a statement
+    // about two beats of material rather than about two frames, it is immune to
+    // the outliers a click produces (60.7 where the music is 120), and it mints
+    // the interval the MUSIC has, not the one the last noisy frame claimed.
+    final beatUs = _medianBeatUs(input.nowUs, (60000000 / input.bpm).round());
     final stride = _strideFor(beatUs, input.meter);
     final wantIntervalUs = beatUs * stride;
+    // The tempo that goes into the epoch is the median's, for the same reason.
+    final medianBpm = 60000000 / beatUs;
 
     // The grid already runs at the wanted interval. The tolerance is what keeps
     // a 1 BPM wobble from minting an epoch per frame; the real slew rule (§6.1)
@@ -491,9 +507,9 @@ class GridEngine {
     // uneven interval.
     //
     // The evidence window is in BEATS, not milliseconds: what counts as "long
-    // enough to believe" is a musical quantity, and two beats of the same
-    // answer is the smallest amount of it that cannot be a single outlier.
-    final hasEvidence = _intervalEvidence(input.nowUs, wantIntervalUs, beatUs);
+    // enough to believe" is a musical quantity, and two beats of it is the
+    // smallest amount that cannot be a single outlier.
+    final hasEvidence = _beatsSpanUs >= kMintEvidenceBeats * beatUs;
 
     if (latest.id != 0 &&
         latestInterval != null &&
@@ -506,14 +522,14 @@ class GridEngine {
       // anchor AND the parity, which is what "the grid does not move" means.
       if (hasEvidence &&
           (stride != latest.strideBeats ||
-              (input.bpm - latest.bpm).abs() > 0.5)) {
+              (medianBpm - latest.bpm).abs() > 0.5)) {
         _epoch = GridEpoch(
           id: epoch.id + 1,
           anchorUs: _epoch.anchorUs,
           intervalUs: _epoch.intervalUs,
           parity: _epoch.parity,
           strideBeats: stride,
-          bpm: input.bpm,
+          bpm: medianBpm,
           mode: _epoch.mode,
           carriedLastSwapUs: _epoch.carriedLastSwapUs,
         );
@@ -558,13 +574,12 @@ class GridEngine {
       nowUs: input.nowUs,
       intervalUs: wantIntervalUs,
       strideBeats: stride,
-      bpm: input.bpm,
+      bpm: medianBpm,
       startUs: _beatAlignedStart(input.nowUs + kScheduleAheadUs, beatUs),
       movesPhase: isCut,
     );
     _gridBeatUs = beatUs;
     _phaseErrors.clear();
-    _wantSinceUs = -1 << 40;
   }
 
   /// The interval the grid would run at right now, for pacing the start-up.
@@ -606,22 +621,30 @@ class GridEngine {
   /// measured in BEATS of that same tempo (§3.1, owner decision 14. 9. 2026).
   static const int kMintEvidenceBeats = 2;
 
-  int _wantIntervalUs = 0;
-  int _wantSinceUs = -1 << 40;
-
-  /// True when [wantUs] has been the answer for [kMintEvidenceBeats] beats.
+  /// The median beat period over the evidence window, and the window's span.
   ///
-  /// "The same answer" is within 1 %: the estimate dithers in the last decimal
-  /// and a strict equality test would restart the clock on every frame, which
-  /// is the cadence this exists to stop.
-  bool _intervalEvidence(int nowUs, int wantUs, int beatUs) {
-    if (_wantIntervalUs == 0 ||
-        (wantUs - _wantIntervalUs).abs() > _wantIntervalUs * 0.01) {
-      _wantIntervalUs = wantUs;
-      _wantSinceUs = nowUs;
-      return false;
+  /// A ring of (time, beat period), pruned to `kMintEvidenceBeats` beats of
+  /// history. [_beatsSpanUs] says how much history is actually in it, so a
+  /// half-filled window cannot mint.
+  final List<(int, int)> _beats = <(int, int)>[];
+  int _beatsSpanUs = 0;
+
+  int _medianBeatUs(int nowUs, int beatUs) {
+    _beats.add((nowUs, beatUs));
+    // Two beats of the tempo just reported. The window is a musical length, so
+    // it is measured in the same units as the thing inside it.
+    final windowUs = kMintEvidenceBeats * beatUs;
+    // Keep exactly one sample OLDER than the window, the standard sliding-window
+    // idiom. Dropping every old sample leaves a span that is always just under
+    // the window, so `span >= window` is true only on an exact tie — which is
+    // to say never, and the grid then mints nothing at all. Measured: with that
+    // off-by-one every claim about following a tempo failed, the click included.
+    while (_beats.length > 1 && nowUs - _beats[1].$1 >= windowUs) {
+      _beats.removeAt(0);
     }
-    return nowUs - _wantSinceUs >= kMintEvidenceBeats * beatUs;
+    _beatsSpanUs = nowUs - _beats.first.$1;
+    final xs = <int>[for (final b in _beats) b.$2]..sort();
+    return xs[xs.length ~/ 2];
   }
 
   /// The beat period the current grid was built on — its own lattice, not the
@@ -747,6 +770,40 @@ class GridEngine {
     // interval is 27 ms — enough to breach 334 ms if the previous swap was
     // close. Clamp the shift rather than skip the correction.
     final lastSwapUs = _epoch.lastSwapUsAt(input.nowUs);
+
+    // A forward shift may not reach back over a tick that has ALREADY FIRED.
+    //
+    // §6.2's blackout protects the tick ahead; nothing protected the one just
+    // behind. Moving the anchor forward by more than the time since the last
+    // tick puts that tick back in the future, so the colour un-swaps and swaps
+    // again — measured on the golden click as two changes 693 us apart and a
+    // third 25 ms later, with the 334 ms invariant broken twice.
+    //
+    // The bound is the exact one, not a round number: the tick must stay in the
+    // past, so the shift must stay under the time since it.
+    // Strictly less: a shift that lands the tick exactly on `now` leaves it in
+    // the past by the arithmetic that reads it (the index increments AT the
+    // anchor), so it changes nothing. Measured in test 10, where the deciding
+    // beat sits 37 851 us after the tick and the correction is 37 851 us — the
+    // exact tie, and blocking it would forbid a correction the spec requires.
+    if (shiftUs > 0 && input.nowUs - lastSwapUs < shiftUs) return;
+
+    // The floor holds across a HANDOVER too. A pending epoch's anchor was
+    // placed a safe distance from the outgoing epoch's last tick — and then a
+    // nudge moves that tick. Measured on a drifting stream: a mint placed its
+    // anchor at 25.257 s with the last old tick at 24.923 (334 ms, exactly the
+    // floor), a +40 ms nudge four seconds later moved that tick to 24.963, and
+    // the viewer saw two colours 294 ms apart. The nudge is dropped rather than
+    // clamped: the window refills and corrects again in two beats, and a
+    // correction that has to be shaved to fit is not the correction that was
+    // measured.
+    final pending = _pending;
+    if (pending != null) {
+      final tickBeforeHandover =
+          _epoch.lastSwapUsAt(pending.anchorUs - 1) + shiftUs;
+      if (pending.anchorUs - tickBeforeHandover < kAbsMinIntervalUs) return;
+    }
+
     final tickAfterShift = nextTick + shiftUs;
     if (tickAfterShift - lastSwapUs < kAbsMinIntervalUs) {
       shiftUs = lastSwapUs + kAbsMinIntervalUs - nextTick;
@@ -1693,8 +1750,8 @@ class GridEngine {
     _misalignedSinceUs = -1 << 40;
     _lastAlignFixUs = -1 << 40;
     _gridBeatUs = 600000;
-    _wantIntervalUs = 0;
-    _wantSinceUs = -1 << 40;
+    _beats.clear();
+    _beatsSpanUs = 0;
     _captureLatencyUs = 0;
     _lastInputUs = -1 << 40;
     _minScheduleAheadUs = 0;
