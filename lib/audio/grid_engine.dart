@@ -405,7 +405,23 @@ class GridEngine {
     // room — not to any attack that happens while the density guard is holding
     // a noisy stream. See _isolatedAttack for why the window is two seconds.
     final isolatedAttack = _isolatedAttack(input.nowUs);
+    // The start-up runs at the SAME comfortable rate as the grid that follows.
+    //
+    // ATTACK swaps on events and the grid swaps on ticks — two deliberately
+    // different behaviours — but the viewer sees one show, and a handover from
+    // 2.2 swaps a second to 1.0 is a visible settling down at the exact moment
+    // nobody should notice anything. Measured on the golden click: attack
+    // 2.21/s against grid 1.00/s, 2.21x, on all nine traces between 1.98x and
+    // 2.21x.
+    //
+    // The band is not a new number. It is the interval the grid itself would
+    // choose for this tempo, and where no tempo is known yet, the configured
+    // target the stride chooser aims at (`grid_min_interval_ms`). One lever,
+    // already there, expressed in the music's own units.
+    final sinceSwapUs =
+        input.nowUs - _epochAt(input.nowUs).lastSwapUsAt(input.nowUs);
     final attackSwaps = input.attackDetected &&
+        sinceSwapUs >= _comfortIntervalUs(input) &&
         (_mode == GridMode.attack ||
             (_mode == GridMode.hold &&
                 isolatedAttack &&
@@ -533,6 +549,25 @@ class GridEngine {
     _gridBeatUs = beatUs;
     _phaseErrors.clear();
     _wantSinceUs = -1 << 40;
+  }
+
+  /// The interval the grid would run at right now, for pacing the start-up.
+  ///
+  /// **Zero when no tempo is known**, which means no pacing at all.
+  ///
+  /// The criterion is "the start-up must not run much faster than the grid that
+  /// follows", and where no tempo exists there is no grid rate to be faster
+  /// than — the band would be a number invented for material that has none.
+  /// Rubato is the case: test 12 plays attacks at 700, 1400, 500 and 2100 ms
+  /// apart, and pacing those against the configured 600 ms target dropped 7 of
+  /// 26 swaps, breaking §4.2's one swap per attack on exactly the material
+  /// ATTACK exists for. The density guard (3/s) is what caps the pathological
+  /// end of free time; this is not that guard.
+  int _comfortIntervalUs(GridInput input) {
+    final bpm = input.bpm;
+    if (bpm < 40 || bpm > 220 || !bpm.isFinite) return 0;
+    final beatUs = (60000000 / bpm).round();
+    return beatUs * _strideFor(beatUs, input.meter);
   }
 
   /// [beatUs] moved by whole octaves onto the one nearest [refUs].
@@ -954,10 +989,21 @@ class GridEngine {
     // Bounded loop, not `while`: pushing `start` forward can bring one further
     // old tick in front of it, but only one, because old ticks are at least one
     // floor apart to begin with.
+    // Out of a one-shot there is no tick to land on, so the handover has no
+    // protection except this gap — and the absolute floor is the wrong size for
+    // it. Measured on the golden click at eight sub-frame offsets: the first
+    // grid tick landed 334 ms after the last ATTACK swap, a visible stumble at
+    // exactly the moment the viewer must notice nothing. The new epoch's own
+    // interval is the right gap, because that is the rate the show is about to
+    // run at.
+    final minGapUs = (!_epoch.ticks && safeInterval != null)
+        ? safeInterval
+        : kAbsMinIntervalUs;
+
     if (_epoch.id != 0) {
       for (var guard = 0; guard < 4; guard++) {
         final prevTick = _epoch.lastSwapUsAt(start - 1);
-        if (start - prevTick >= kAbsMinIntervalUs) break;
+        if (start - prevTick >= minGapUs) break;
         // Forward by a whole interval of the epoch being minted, not to
         // `prevTick + floor`. The clamp clears the floor and puts the anchor
         // wherever the floor happens to land — OFF the lattice this epoch was

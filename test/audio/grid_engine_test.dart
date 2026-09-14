@@ -1570,6 +1570,47 @@ void main() {
       expect(e.lastSwapUsAt(10500000), 10000000);
     });
 
+    test('the start-up runs at the same rate as the grid that follows', () {
+      // Criterion 2b. ATTACK swaps on events and the grid swaps on ticks, so
+      // the two are never averaged together — but the viewer sees one show, and
+      // a handover from 2.2 swaps a second to 1.0 is a visible settling down at
+      // the moment nobody should notice anything. Measured on the golden click
+      // before this rule: attack 2.21/s against grid 1.00/s, and the first grid
+      // tick 334 ms after the last attack swap.
+      //
+      // 120 BPM with an attack on every beat: the grid will run at stride 2,
+      // one swap a second, so the start-up may not run faster than that either.
+      final g = GridEngine();
+      const beatUs = 500000;
+      var nextBeatUs = 0;
+      for (var t = 0; t < 12000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+          attackDetected: isBeat,
+        ));
+      }
+
+      final swaps = _swapTimes(g, 0, 12000000);
+      expect(swaps.length, greaterThan(4), reason: 'nothing happened at all');
+      // Every interval, start-up and grid alike, at the grid's own pace. The
+      // bound is the comfortable interval less one phase correction, not the
+      // 334 ms floor: the floor is what the law allows, not what the eye
+      // accepts.
+      final bound =
+          (1000000 * (1 - GridEngine.kPhaseCorrFrac)).round();
+      for (final i in _intervals(swaps)) {
+        expect(i, greaterThanOrEqualTo(bound),
+            reason: 'interval ${i / 1000} ms, comfortable band 1000 ms');
+      }
+    });
+
     test('an epoch that never ticks cannot hand out a tick, or an anchor, days '
         'away', () {
       // Measured on test/audio/goldens/click120_kick: after the engine entered

@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.33** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.34** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.34 | **§4.2-b: zagon teče v istem udobnem pasu kot mreža** — razmerje hitrosti menjav ATTACK : mreža **2,21x → 1,35x**, najkrajši interval v zagonu 0,334 → 0,490 s; **nikoli ne povpreči čez dva namerno različna režima** (lastnikovo pravilo). Zaklenjena mreža na kliku: cv **0,000** |
 | 3.33 | **§3.1.0-b: kovanje epohe je DOGODEK, ne kadenca** — dokaz v dobah, ne v milisekundah; epohe na kliku **17** (prej 41, pred tem 30), interval točno 1,000 s. Prehod se ne pripne ob rezu, dno ne stisne sidra z lastne mreže |
 | 3.32 | **§15.34: magična vrednost v polju navadnega tipa bo uporabljena kot navadna vrednost** — »ne tikne« postane `null`, ne `1 << 40`; prevajalnik je naštel **15 mest**, ki so oznako brala kot razmik. §15.33 (podokvirna faza) zapisan z meritvijo. Menjave na kliku **65 / 60 (110 %)** — prej 10 / 60 (17 %) |
 | 3.31 | **§14.-1c dopolnjen z meritvijo: številki 49 % in »`_pending` se zavrže« sta zastareli.** Napadi na kliku so **91 %** (peak-hold §15.33), mreža pa ne tikne iz drugega razloga — sidro pristane **12,7 dneva** v prihodnosti. Zlate trase v repozitoriju, `docs/lighting/OPEN.md` odprt |
@@ -606,6 +607,50 @@ brez udarcev« padeta).
    spodaj — prvi zaklep seje je skoval drugo epoho z drugim sidrom. Merilo 16
    je strošek preštelo: **en neenakomeren interval** po rezu 128 → 174. `_thaw`
    pripada samo holdu, ki je res zamrznil mrežo.
+
+### 4.2-b Zagon teče v istem udobnem pasu kot mreža
+
+Lastnikova zahteva: **predaja se ne sme videti.** Merilo zagona je zato svoje in
+se nikoli ne povpreči skupaj z zaklenjeno mrežo — ATTACK menja na **dogodek**,
+mreža na **tik**, in ena številka čez oba opisuje nobenega (isto pravilo kot
+ena ocena čez rock in DJ set, druga raven).
+
+Tri številke, vse na zlati trasi (klik 120 BPM in osem podokvirnih zamikov):
+
+| | prej | zdaj |
+|---|---|---|
+| **a** čas do mreže | 5,08–7,02 s = **10,2–14,0 dob** | nespremenjeno |
+| **b** hitrost ATTACK : mreža | 1,98–**2,21×** | 1,19–**1,38×** |
+| **c** najkrajši interval v zagonu | 0,334–0,436 s | **0,490 s** (dno 0,334 drži) |
+
+**a** je v dobah, ne v sekundah: »koliko časa je bila dvorana brez mreže« je
+glasbena količina, in pet sekund je deset dob housa ali tri dobe balade. Cilj se
+postavi po meritvi na pravi glasbi, ne zdaj.
+
+**b** je bilo dvakrat prehitro, in to je natanko tisto, kar naredi predajo
+vidno: nenadna umiritev na polovico ob trenutku, ko gledalec ne sme opaziti
+ničesar. Pravilo:
+
+> Napad zamenja barvo samo, če je od zadnje menjave minil **interval, ki bi ga
+> mreža izbrala za ta tempo** (doba × korak). Kjer tempa **ni**, pasu ni in
+> pravilo ne velja — hitrosti mreže, ki je ni, ni mogoče presegati.
+
+Zadnji stavek ni izjema, ampak meja pojma. Rubato (test 12: napadi 700, 1400,
+500 in 2100 ms narazen) je gradivo brez tempa, in pas iz konfiguriranih 600 ms
+mu je **pojedel 7 od 26 menjav** — porušil §4.2 (ena menjava na napad) na
+gradivu, zaradi katerega ATTACK sploh obstaja. Gostoto v prostem času lovi
+varovalka 3/s, ne ta pas.
+
+Ostanek 1,3× so okvirji na začetku, ko tempa še ni: tam pasu po tem pravilu ni.
+
+**c** ima drugi vzrok in drugo pravilo. Prvi tik mreže je pristal **334 ms** za
+zadnjo menjavo iz ATTACK — dno, ne pas. Ko odhajajoča epoha **ne tikne**, ni
+tika, na katerega bi se pripeli (§3.1), in dno je edina zaščita, ki ostane; je
+pa napačne velikosti. Zato je najmanjši razmik ob prevzemu iz enkratne epohe
+**interval nove epohe**, ne absolutno dno: to je hitrost, s katero bo predstava
+tekla naprej.
+
+Zaklenjena mreža po tem popravku: **cv 0,000**, mediana = min = max = 1,000 s.
 
 ### 4.3 `ATTACK` — rubato, redki dogodki, zadržani toni
 

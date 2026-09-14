@@ -89,15 +89,16 @@ lastnik hoče predlog, ne spremembe. Znani kandidati: 560 ms, absolutno dno 0,25
 med re-sidranji, 150 ms `kScheduleAheadUs`. Cilj ni prag, ki se uči — cilj je
 prag, izražen v dobah ali v razmerju do okolice.
 
-## 9. Zagon: 10 menjav v prvih 5 s, preden mreža prevzame
+## 9. Zagon: čas do mreže je 10–14 dob, in cilja še ni
 
-**Izmerjeno** na `click120_kick`: motor je v `ATTACK` od 1,088 do 5,098 s in v
-tem času naredi eno menjavo na napad — **10 menjav v 4,5 s**, torej približno
-dvakrat hitreje od mreže, ki sledi. Zato je čez celo traso `swaps 65 /
-pričakovano 60 (108 %)` in `cv 0,204`, medtem ko je zaklenjeni del
-`52 / 53 (99 %)` in `cv 0,011`.
+**Izmerjeno** (klik 120 BPM in osem podokvirnih zamikov): mreža prevzame po
+**5,08–7,02 s = 10,2–14,0 dob**. Hitrost menjav v zagonu proti mreži je po
+popravku **1,19–1,38×** (prej 1,98–2,21×), najkrajši interval v zagonu 0,490 s
+(prej 0,334).
 
-To je **namerno** vedenje (§4.2: prvi napad zamenja barvo takoj) in hkrati
-lastnikova zahteva za zagon (»na začetku efekt teče reaktivno«). Odprto je samo
-vprašanje merila: ali se točki 1 in 2 merita na celi trasi ali na zaklenjeni
-mreži. Dokler lastnik ne pove, orodje poroča **oboje** (`--from`).
+Kar ostaja odprto, je **a**: cilj za čas do mreže. Postavi se po meritvi na
+pravi glasbi, ne na kliku — §4.2-b. Znano je, da to ni počasen zaklep, ampak
+hitrost potrjevanja (`bpmConfidence`) na poti P0 — zapisano v projektnem
+spominu kot »cold-start dead window«, in `bc_*` se zato ne rahlja.
+
+Merilo se ne meša: številka čez celo traso je **podatek**, nikoli cilj.

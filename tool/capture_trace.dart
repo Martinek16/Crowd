@@ -272,9 +272,56 @@ void _report(GridTrace trace, {double? expectBpm, double? fromS}) {
       '${finalInterval == null ? "none (does not tick)" : _s(finalInterval)} s, '
       'stride ${r.finalEpoch.strideBeats}, '
       'bpm ${_f(r.finalEpoch.bpm)}$err');
+  _startup(trace, r, expectBpm);
   for (final (tUs, mode) in r.modeChanges) {
     stdout.writeln('  ${_s(tUs).padLeft(8)} s  ${mode.name}');
   }
+}
+
+/// Criterion 2b — the START-UP, measured on its own.
+///
+/// Never averaged together with the locked grid: ATTACK swaps on EVENTS and the
+/// grid swaps on TICKS, and one number across two deliberately different
+/// behaviours describes neither (owner's rule, 14. 9. 2026). The same reason
+/// the locked-grid window exists.
+///
+/// Time to the grid is in BEATS as well as seconds: "how long was the room
+/// without a grid" is a musical quantity, and five seconds is ten beats of
+/// house and three of a ballad.
+void _startup(GridTrace trace, GridTraceResult r, double? expectBpm) {
+  final lock = r.modeChanges
+      .where((m) => m.$2 == GridMode.gridLock)
+      .map((m) => m.$1)
+      .firstOrNull;
+  if (lock == null) {
+    stdout.writeln('startup         never reached the grid');
+    return;
+  }
+  final t0 = trace.frames.first.tUs;
+  final bpm = r.finalEpoch.bpm > 0 ? r.finalEpoch.bpm : (expectBpm ?? 0);
+  final beatUs = bpm > 0 ? 60000000 / bpm : 0;
+  final before = r.swapUs.where((t) => t < lock).toList();
+  final after = r.swapUs.where((t) => t >= lock).toList();
+  final afterS = (trace.frames.last.tUs - lock) / 1000000.0;
+  // The rate is measured from the FIRST swap, not from the first frame: the
+  // silence before anything happened is time to the grid, not a slow rate.
+  final beforeS =
+      before.isEmpty ? 0.0 : (lock - before.first) / 1000000.0;
+  final rateAttack = beforeS > 0 ? before.length / beforeS : 0.0;
+  final rateGrid = afterS > 0 ? after.length / afterS : 0.0;
+  final ivals = <int>[
+    for (var i = 1; i < before.length; i++) before[i] - before[i - 1],
+  ];
+  final minIval = ivals.isEmpty ? null : ivals.reduce((a, b) => a < b ? a : b);
+  stdout.writeln('startup   grid  ${_s(lock - t0)} s'
+      '${beatUs > 0 ? " = ${((lock - t0) / beatUs).toStringAsFixed(1)} beats" : ""}'
+      '  (${before.length} swaps before it)');
+  stdout.writeln('startup   rate  attack ${rateAttack.toStringAsFixed(2)}/s  '
+      'vs grid ${rateGrid.toStringAsFixed(2)}/s  '
+      '= ${rateGrid > 0 ? (rateAttack / rateGrid).toStringAsFixed(2) : "-"}x');
+  stdout.writeln('startup   floor '
+      '${minIval == null ? "-" : "${_s(minIval)} s min interval"}'
+      '${minIval != null && minIval < 334000 ? "   <-- INVARIANT 2 BROKEN" : ""}');
 }
 
 double _sqrt(double x) {
