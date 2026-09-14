@@ -18,6 +18,7 @@ import '../../common/color_safety.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../audio/beat_explanation.dart';
 import '../../audio/grid_shadow.dart';
 import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
@@ -1168,6 +1169,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       ...FlashLimiter.configKeys,
       ...GridShadowRunner.configKeys,
       ...BrightnessSteps.configKeys,
+      // §6.5 — the measure's own keys, plus the switch the analyser reads.
+      ...BeatExplanation.configKeys,
+      'bex_tempo_src',
     ]);
     if (missing.isNotEmpty) {
       AppLogger.w('Visualizer', 'remote config missing keys: ${missing.join(', ')}');
