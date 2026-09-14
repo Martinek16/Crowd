@@ -42,6 +42,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crowd/audio/attack_detector.dart';
+import 'package:crowd/audio/grid_engine.dart' show GridMode;
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/grid_trace.dart';
@@ -51,7 +52,7 @@ void main(List<String> args) {
 
   final replay = opts['replay'];
   if (replay != null) {
-    _replay(replay);
+    _replay(replay, expectBpm: double.tryParse(opts['expect-bpm'] ?? ''));
     return;
   }
 
@@ -111,6 +112,7 @@ void main(List<String> args) {
     return;
   }
 
+  final expectBpm = double.tryParse(opts['expect-bpm'] ?? '');
   final trace = GridTrace(
     name: opts['name'] ?? _baseName(inPath),
     capture: capture,
@@ -128,18 +130,30 @@ void main(List<String> args) {
       'capture=${capture.name}, latency=${captureLatencyUs ~/ 1000} ms'
       '${skipped > 0 ? ", $skipped other lines skipped" : ""}');
   stdout.writeln('-> $outPath');
-  _report(trace);
+  _report(trace, expectBpm: expectBpm);
 }
 
-void _replay(String path) {
+void _replay(String path, {double? expectBpm}) {
   final trace = GridTrace.fromJsonString(File(path).readAsStringSync());
   stdout.writeln('${trace.name}: ${trace.frames.length} frames, '
       'capture=${trace.capture.name}, device=${trace.device}, '
       'app=${trace.appVersion}, mic=${trace.micSource}');
-  _report(trace);
+  _report(trace, expectBpm: expectBpm);
 }
 
-void _report(GridTrace trace) {
+/// §14.-1c — a number without an EXPECTED VALUE is not a measurement.
+///
+/// "swaps 6" is a datum: it cannot be wrong, because nothing says what it
+/// should have been. "swaps 6 / expected ~120 (5 %)" is a measurement, and a
+/// 95 % shortfall cannot then survive a report unnoticed. One did, which is
+/// why this exists.
+String _vs(num actual, num? expected) {
+  if (expected == null || expected <= 0) return '$actual';
+  final pct = (100 * actual / expected).round();
+  return '$actual / expected ~${expected.toStringAsFixed(0)}  ($pct %)';
+}
+
+void _report(GridTrace trace, {double? expectBpm}) {
   final r = replayTrace(trace);
   final ivals = r.intervalsUs;
   // §14.1b: a replay that substitutes any clause of the rule says so FIRST,
@@ -179,10 +193,30 @@ void _report(GridTrace trace) {
     }
     gcv = m > 0 ? _sqrt(sq / gaps.length) / m : 0.0;
   }
-  stdout.writeln('attacks         ${atk.length}  '
-      '(${spanS > 0 ? (atk.length / spanS).toStringAsFixed(2) : "-"}/s, '
-      'gap cv ${_f(gcv)})');
-  stdout.writeln('swaps           ${r.swapUs.length}');
+  final beatsS = expectBpm != null ? expectBpm / 60.0 : null;
+  stdout.writeln('attacks         '
+      '${_vs(atk.length, beatsS != null ? beatsS * spanS : null)}  '
+      '${spanS > 0 ? (atk.length / spanS).toStringAsFixed(2) : "-"}/s, '
+      'gap cv ${_f(gcv)}');
+  // Mode residency — the first line of any "where did the swaps go" ledger.
+  if (r.modeChanges.isNotEmpty) {
+    final dwell = <GridMode, int>{};
+    var prevT = trace.frames.first.tUs;
+    var prevM = GridMode.hold;
+    for (final (t, m) in r.modeChanges) {
+      dwell[prevM] = (dwell[prevM] ?? 0) + (t - prevT);
+      prevT = t;
+      prevM = m;
+    }
+    dwell[prevM] = (dwell[prevM] ?? 0) + (trace.frames.last.tUs - prevT);
+    final total = dwell.values.fold(0, (a, b) => a + b);
+    stdout.writeln('mode            ${dwell.entries.map((e) =>
+        '${e.key.name} ${(100 * e.value / total).round()} %').join('  ')}');
+  }
+  stdout.writeln('swaps           ${_vs(r.swapUs.length,
+      r.finalEpoch.intervalUs > 0
+          ? spanS / (r.finalEpoch.intervalUs / 1000000.0)
+          : null)}');
   if (ivals.isNotEmpty) {
     final sorted = List<int>.from(ivals)..sort();
     final mean = ivals.reduce((a, b) => a + b) / ivals.length;
@@ -199,9 +233,12 @@ void _report(GridTrace trace) {
         '${under > 0 ? "   <-- INVARIANT 2 BROKEN" : ""}');
   }
   stdout.writeln('epochs          ${r.epochIds.length}');
+  final err = expectBpm != null && expectBpm > 0
+      ? '  (${(100 * (r.finalEpoch.bpm - expectBpm) / expectBpm).toStringAsFixed(1)} % vs $expectBpm)'
+      : '';
   stdout.writeln('final           interval ${_s(r.finalEpoch.intervalUs)} s, '
       'stride ${r.finalEpoch.strideBeats}, '
-      'bpm ${_f(r.finalEpoch.bpm)}');
+      'bpm ${_f(r.finalEpoch.bpm)}$err');
   for (final (tUs, mode) in r.modeChanges) {
     stdout.writeln('  ${_s(tUs).padLeft(8)} s  ${mode.name}');
   }

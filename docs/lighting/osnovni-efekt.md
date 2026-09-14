@@ -1863,6 +1863,72 @@ od njih ne pokrije, dobi **ločen** test v skupini `mechanism`, ki pove, katero
 mutacijo odgovarja. Mehanizem brez takega testa je ali pokrit zgoraj ali pa ne bi
 smel obstajati — tretje možnosti ni.
 
+### 14.-1c Številka brez PRIČAKOVANE VREDNOSTI ni meritev
+
+»swaps 6« je podatek: **ne more biti napačen**, ker nič ne pove, koliko bi jih
+moralo biti. »swaps 6 / pričakovano ~60 (10 %)« je meritev, in 90-odstotne
+vrzeli poročilo ne more več preživeti.
+
+Ena jo je. Klik 120 BPM pri koraku 2 da eno menjavo na sekundo; poročal sem
+»6 menjav« in čez njih izračunal `swap_interval_cv`, ne da bi kjerkoli zapisal,
+da jih manjka 95 %.
+
+> **Pravilo.** Vsako orodje, ki poroča številko o skladnosti, izpiše zraven
+> **KAJ BI MORALO BITI** in razmerje. Velja za menjave, epohe, gostoto napadov
+> in tempo.
+
+Izvedeno kot `--expect-bpm` v `tool/capture_trace.dart`:
+
+```
+attacks    59 / expected ~120  (49 %)   0.98/s, gap cv 0.338
+mode       hold 2 %  attack 7 %  gridLock 92 %
+swaps       6 / expected ~60   (10 %)
+final      interval 1.000 s, stride 2, bpm 120.000  (-0.0 % vs 120.0)
+```
+
+**Dve najdbi že v prvem teku s tem izpisom**, obe bi brez njega ostali neopaženi:
+
+#### 1. Motor je zaskočen 92 % časa in vseeno ne menja
+
+`gridLock 92 %`, perioda **1,000 s**, tempo **120,000** — vse pravilno. In
+vendar se barva po **4,07 s** ne spremeni več čez preostalih 56 sekund, medtem
+ko številke epoh rastejo do 21.
+
+Prvih šest menjav pade v čas, ko je motor v `ATTACK` (ena menjava na napad, po
+načrtu). Ob 5,08 s vstopi v `gridLock` in od tam **nobena epoha ne pride do
+svojega prvega tika**: `_newEpoch` ob vsakem klicu zavrže čakajočo epoho
+(`_pending = null`), in če je naslednja skovana prej, kot čakajoča doseže svoje
+sidro, prikazana ostane tista izpred vseh njih.
+
+§3.1 ta primer že opisuje kot znano past — »vsakič 150 ms dlje, zato nikoli ne
+prispe in mreža ne tikne sploh« — in varovalka, ki jo lovi, očitno ne pokriva
+te poti. **Odprto, ne popravljeno.**
+
+#### 2. Nativni OSF vidi le vsak drugi udarec
+
+`attacks 49 %` na kliku, kjer so vsi udarci **identični po konstrukciji**.
+
+To **ni** člen §4.3: detektor na sintetičnih enakih pulzih potrdi **100 %**
+(preverjeno ločeno, oblika impulza in oblika z zatonom). Vzrok je nad njim —
+**nativni OSF sam.** V 60 s je le **60 okvirjev** z `nativeOsf > 0,25`, mediana
+razmika med vrhovi je **1003 ms** namesto 500.
+
+Vzrok je zamik podokvirja: perioda 500 ms je **46,875 koraka** po 10,667 ms,
+torej vsak udarec pade drugam znotraj koraka in višina OSF se s to fazo
+spreminja za faktor dve:
+
+| faza udarca v koraku | povprečni vrh OSF | delež čez 0,25 |
+|---|---|---|
+| 0,000–0,125 | 0,282 | 43 % |
+| 0,500–0,625 | **0,517** | 60 % |
+| 0,875–1,000 | **0,242** | **20 %** |
+
+Absolutno dno 0,25 iz §4.3 leži **sredi** tega nihanja, zato pade polovica
+identičnih udarcev.
+
+Ista družina kot §15.32: **celoštevilska mreža, na kateri neceloštevilska
+perioda aliasira.** Tam je bila ura, tu je okvir.
+
 ### 14.0 Menjave se **snemajo sproti**, nikoli ne berejo za nazaj
 
 Motor nima zgodovine. Vprašanje »katera barva je gorela ob 25 s«, postavljeno po
