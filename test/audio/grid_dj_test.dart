@@ -244,6 +244,67 @@ void main() {
       expect(open.barOfSwap[firstOpen], 0);
     });
 
+    test('the measure reports the SAME tempo with and without hi-hats', () {
+      // §6.5-e, the parallel measurement. The measure moves nothing here; it
+      // runs beside the density guard so both verdicts can be read off the same
+      // material. This is the acceptance criterion's core in one line: hats do
+      // not change what the grid thinks the tempo is.
+      //
+      // Measured: 139.38 bpm both ways (the candidate grid is 1.34 % apart, so
+      // 140 reads as 139.38), precision 1.000 without hats and 0.500 with them
+      // — the hats are explained as sitting between the beats, which is exactly
+      // what they are.
+      double? bpmOf({required bool hats}) {
+        final g = GridEngine()
+          ..applyRemoteConfig(<String, dynamic>{'bex_enabled': 1});
+        final hits = _hits();
+        var hi = 0;
+        var lastBeatUs = -1;
+        for (var tUs = 0; tUs < _endUs; tUs += _frameUs) {
+          var isBeat = false;
+          var bar = 0;
+          while (hi < hits.length && hits[hi].tUs < tUs + _frameUs) {
+            isBeat = true;
+            bar = hits[hi].barPos;
+            hi++;
+          }
+          if (isBeat) lastBeatUs = tUs;
+          // A hat halfway between the beats, at the strength the real detector
+          // reported on the golden trace.
+          final beatUs = tUs < _cutUs ? 483871 : 428571;
+          final isHat = hats &&
+              !isBeat &&
+              lastBeatUs > 0 &&
+              (tUs - lastBeatUs - beatUs ~/ 2).abs() < _frameUs;
+          g.ingest(GridInput(
+            nowUs: tUs,
+            bpm: tUs < _cutUs ? 124 : 140,
+            bpmConfidence: 0.88,
+            snrNorm: 0.8,
+            energy: 0.65,
+            beatDetected: isBeat,
+            attackDetected: isBeat || isHat,
+            attackStrength: isBeat ? 0.833 : (isHat ? 0.498 : 0),
+            beatInBar: isBeat ? bar : null,
+            meter: Meter.fourFour,
+          ));
+        }
+        return g.explanation?.bpm;
+      }
+
+      final clean = bpmOf(hats: false);
+      final withHats = bpmOf(hats: true);
+      expect(clean, isNotNull);
+      expect(withHats, isNotNull);
+      // Within ONE candidate step. The grid is 128 log-spaced periods over
+      // 40-220 BPM, which is 1.34 % apart — 1.9 BPM at this tempo — and asking
+      // for closer than its own resolution would be asking the measure for a
+      // precision it does not claim.
+      expect(withHats, closeTo(clean!, 2.0),
+          reason: 'kick-only $clean, kick+hat $withHats');
+      expect(clean, closeTo(140, 2));
+    });
+
     test('epochs: the cut mints, and nothing grinds', () {
       final r = _play();
       int idsIn(int fromUs, int toUs) {

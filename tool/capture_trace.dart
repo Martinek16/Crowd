@@ -42,7 +42,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crowd/audio/attack_detector.dart';
-import 'package:crowd/audio/grid_engine.dart' show GridMode;
+import 'package:crowd/audio/grid_engine.dart' show GridEngine, GridMode;
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/grid_trace.dart';
@@ -51,10 +51,13 @@ void main(List<String> args) {
   final opts = _parse(args);
 
   final fromS = double.tryParse(opts['from'] ?? '');
+  final bex = opts['bex'] != null;
   final replay = opts['replay'];
   if (replay != null) {
     _replay(replay,
-        expectBpm: double.tryParse(opts['expect-bpm'] ?? ''), fromS: fromS);
+        expectBpm: double.tryParse(opts['expect-bpm'] ?? ''),
+        fromS: fromS,
+        bex: bex);
     return;
   }
 
@@ -132,7 +135,7 @@ void main(List<String> args) {
       'capture=${capture.name}, latency=${captureLatencyUs ~/ 1000} ms'
       '${skipped > 0 ? ", $skipped other lines skipped" : ""}');
   stdout.writeln('-> $outPath');
-  _report(trace, expectBpm: expectBpm, fromS: fromS);
+  _report(trace, expectBpm: expectBpm, fromS: fromS, bex: bex);
 }
 
 /// The stored form of a dump is gzipped: a raw JSONL runs to ~2 MB and
@@ -147,12 +150,13 @@ List<String> _readLines(String path) {
   return const LineSplitter().convert(text);
 }
 
-void _replay(String path, {double? expectBpm, double? fromS}) {
+void _replay(String path,
+    {double? expectBpm, double? fromS, bool bex = false}) {
   final trace = GridTrace.fromJsonString(File(path).readAsStringSync());
   stdout.writeln('${trace.name}: ${trace.frames.length} frames, '
       'capture=${trace.capture.name}, device=${trace.device}, '
       'app=${trace.appVersion}, mic=${trace.micSource}');
-  _report(trace, expectBpm: expectBpm, fromS: fromS);
+  _report(trace, expectBpm: expectBpm, fromS: fromS, bex: bex);
 }
 
 /// §14.-1c — a number without an EXPECTED VALUE is not a measurement.
@@ -167,8 +171,15 @@ String _vs(num actual, num? expected) {
   return '$actual / expected ~${expected.toStringAsFixed(0)}  ($pct %)';
 }
 
-void _report(GridTrace trace, {double? expectBpm, double? fromS}) {
-  final r = replayTrace(trace);
+void _report(GridTrace trace,
+    {double? expectBpm, double? fromS, bool bex = false}) {
+  // `--bex` switches the explanatory measure on for the PARALLEL numbers only;
+  // it changes nothing the engine does with the picture (§6.5-e).
+  final engine = GridEngine();
+  if (bex) {
+    engine.applyRemoteConfig(<String, dynamic>{'bex_enabled': 1});
+  }
+  final r = replayTrace(trace, into: engine);
   // `--from` reports on the part of the run after some instant. The start-up is
   // a different regime — ATTACK swaps on events, at about twice the grid rate —
   // and averaging it together with the locked grid gives a cv that describes
@@ -272,10 +283,48 @@ void _report(GridTrace trace, {double? expectBpm, double? fromS}) {
       '${finalInterval == null ? "none (does not tick)" : _s(finalInterval)} s, '
       'stride ${r.finalEpoch.strideBeats}, '
       'bpm ${_f(r.finalEpoch.bpm)}$err');
+  _parallel(r);
   _startup(trace, r, expectBpm);
   for (final (tUs, mode) in r.modeChanges) {
     stdout.writeln('  ${_s(tUs).padLeft(8)} s  ${mode.name}');
   }
+}
+
+/// §6.5-e — the two verdicts side by side, neither of them moving the picture.
+///
+/// The density guard answers "is this too dense to trust" with a RATE; the
+/// measure answers it with periodicity. They disagree on exactly the material
+/// that matters, and this prints how often, on the same frames.
+void _parallel(GridTraceResult r) {
+  final s = r.parallel.where((p) => p.bpm > 0).toList();
+  if (s.isEmpty) {
+    stdout.writeln('parallel        the measure never spoke '
+        '(bex_enabled = 0 is the default)');
+    return;
+  }
+  final held = s.where((p) => p.densityHolding).length;
+  final scores = <double>[for (final p in s) p.score]..sort();
+  final precs = <double>[for (final p in s) p.precision]..sort();
+  final bpms = <double>[for (final p in s) p.bpm]..sort();
+  stdout.writeln('parallel  n=${s.length} s   density holding $held s '
+      '(${(100 * held / s.length).round()} %)');
+  stdout.writeln('parallel  score     p10=${_f(scores[scores.length ~/ 10])} '
+      'p50=${_f(scores[scores.length ~/ 2])} '
+      'p90=${_f(scores[scores.length * 9 ~/ 10])}');
+  stdout.writeln('parallel  precision p10=${_f(precs[precs.length ~/ 10])} '
+      'p50=${_f(precs[precs.length ~/ 2])} '
+      'p90=${_f(precs[precs.length * 9 ~/ 10])}');
+  stdout.writeln('parallel  bpm       p10=${_f(bpms[bpms.length ~/ 10])} '
+      'p50=${_f(bpms[bpms.length ~/ 2])} '
+      'p90=${_f(bpms[bpms.length * 9 ~/ 10])}');
+  // Where they disagree: the guard holding while the measure sees a grid.
+  final guardHoldsGridded =
+      s.where((p) => p.densityHolding && p.score >= 0.55).length;
+  final guardFreeUngridded =
+      s.where((p) => !p.densityHolding && p.score < 0.55).length;
+  stdout.writeln('parallel  disagree  guard holds a GRIDDED second: '
+      '$guardHoldsGridded   guard free on an UNGRIDDED second: '
+      '$guardFreeUngridded   (threshold 0.55)');
 }
 
 /// Criterion 2b — the START-UP, measured on its own.
@@ -368,6 +417,8 @@ capture a golden feature trace (§14.1)
   --notes <text>       anything a reader of the golden needs to know
 
   --replay <trace.json>   run an existing trace through GridEngine and report
+  --bex                   switch the explanatory measure on for the parallel
+                          numbers (it still moves nothing)
   --from <seconds>        report only on swaps after this instant (the locked
                           grid, without the ATTACK start-up mixed in)
 ''';

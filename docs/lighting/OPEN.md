@@ -103,6 +103,30 @@ To je najmočnejši argument doslej za lastnikovo hipotezo: mreža ne sme uživa
 vseh napadov, ampak kandidate za dobo.
 
 
+## 1a. Vzporedna meritev teče (korak 2 od treh) — in kaj je že pokazala
+
+`BeatExplanation` (§6.5) teče v motorju **ob** varovalki gostote in **ne premakne
+ničesar**; `bex_enabled = 0` je privzetek, `--bex` v orodju ga prižge za meritev.
+
+| trasa | varovalka drži | score p50 | precision p50 | bpm p50 |
+|---|---|---|---|---|
+| klik, samo kick | **0 s (0 %)** | 0,937 | 1,000 | 120,25 |
+| klik + hi-hat | **33 s (57 %)** | 0,667 | 0,538 | 120,25 |
+| rampa 120→124 | ne drži | 1,000 | 1,000 | 123,52 (pravo 124) |
+| DJ, samo kick | ne drži | 0,991 | 1,000 | 139,38 (pravo 140) |
+| DJ, kick + hi-hat | ne drži | 0,661 | **0,500** | **139,38** |
+
+**Nestrinjanje, prešteto:** na trasi s hi-hatom varovalka **22-krat** drži
+sekundo, ki jo mera vidi kot mrežo (prag 0,55), in **enkrat** obratno. Na vseh
+drugih trasah nestrinjanj ni.
+
+Mera pove isti tempo z in brez hi-hata (139,38 obakrat, znotraj enega koraka
+kandidatne mreže), kar je jedro sprejemnega merila.
+
+**Korak 3 (odstranitev varovalke) čaka na pravo DJ traso** — §6.5-e: rezerva med
+hi-hatom (0,64) in zadržanim tonom (0,49) je 0,15, izmerjena na gradivu brez
+odmeva, vokala in kompresije.
+
 ## 2. S hi-hatom tempo bere 90 namesto 120
 
 **Izmerjeno** na `click120_kick_hat8`: končni tempo **89,99 (−25 % proti 120)**,

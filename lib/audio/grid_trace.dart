@@ -132,7 +132,8 @@ class GridTraceFrame {
   /// has judged this frame. One seam, in the one place the mapping lives — a
   /// caller building its own `GridInput` would be a second copy of every line
   /// here, and the first of them to drift would do it silently.
-  GridInput toGridInput({bool? attackDetected}) => GridInput(
+  GridInput toGridInput({bool? attackDetected, double? attackStrength}) =>
+      GridInput(
         nowUs: tUs,
         bpm: bpm,
         bpmConfidence: bpmConfidence,
@@ -154,6 +155,9 @@ class GridTraceFrame {
         // stand-in. It is NOT the rule; it is the part of the rule that exists.
         attackDetected:
             attackDetected ?? (osfTrigger > onsetThreshold && gatingMask > 0.0),
+        // The measure's phase needs it (§6.5-d); nothing else does. The
+        // detector's own value when there is one, the raw OSF otherwise.
+        attackStrength: attackStrength ?? nativeOsf,
         beatInBar: beatInBar >= 0 ? beatInBar : null,
         meter: _meterOf(beatsPerBar),
         section: section,
@@ -295,6 +299,25 @@ class GridTrace {
 
 /// What a trace produced when it was run through the grid — the thing tests 29
 /// and 30 compare.
+/// One second of the PARALLEL measurement (§6.5-e): what the density guard and
+/// the explanatory measure each said about the same material, with neither one
+/// moving the picture.
+class GridParallelSample {
+  const GridParallelSample({
+    required this.tUs,
+    required this.densityHolding,
+    required this.score,
+    required this.precision,
+    required this.bpm,
+  });
+
+  final int tUs;
+  final bool densityHolding;
+  final double score;
+  final double precision;
+  final double bpm;
+}
+
 class GridTraceResult {
   const GridTraceResult({
     required this.swapUs,
@@ -302,7 +325,12 @@ class GridTraceResult {
     required this.finalEpoch,
     required this.modeChanges,
     this.substitutes = const <String>[],
+    this.parallel = const <GridParallelSample>[],
   });
+
+  /// One sample a second of the two verdicts, for the comparison that has to
+  /// happen before either mechanism is removed.
+  final List<GridParallelSample> parallel;
 
   /// §14.1b. Every clause of the spec that this replay served with an
   /// APPROXIMATION rather than the real rule, named on the spot.
@@ -366,33 +394,41 @@ GridTraceResult replayTrace(
   // §4.3 confirms an attack three frames after it happened, so the engine is
   // fed three frames behind the detector — the same delay `GridShadowRunner`
   // uses on the live path, for the same reason.
-  final feed = <(GridTraceFrame, bool)>[];
+  final feed = <(GridTraceFrame, bool, double)>[];
   if (det != null) {
     final pending = <GridTraceFrame>[];
     final flags = <bool>[];
+    final strengths = <double>[];
     for (final f in trace.frames) {
       final hit = det.ingest(tUs: f.tUs, osf: f.nativeOsf);
       pending.add(f);
       flags.add(hit != null);
+      strengths.add(hit?.strength ?? 0.0);
       if (pending.length <= AttackDetector.lookaheadFrames) continue;
-      feed.add((pending.removeAt(0), flags.removeAt(0)));
+      feed.add((
+        pending.removeAt(0),
+        flags.removeAt(0),
+        strengths.removeAt(0),
+      ));
     }
   } else {
     for (final f in trace.frames) {
-      feed.add((f, false));
+      feed.add((f, false, 0.0));
     }
   }
 
   final swaps = <int>[];
   final ids = <int>[];
   final modes = <(int, GridMode)>[];
+  final parallel = <GridParallelSample>[];
+  var nextSampleUs = 0;
   int? prevFrameUs;
   bool? prevColorB;
   var prevMode = g.mode;
 
-  for (final (f, wasAttack) in feed) {
+  for (final (f, wasAttack, strength) in feed) {
     g.ingest(det != null
-        ? f.toGridInput(attackDetected: wasAttack)
+        ? f.toGridInput(attackDetected: wasAttack, attackStrength: strength)
         : f.toGridInput());
     final nowB = g.isColorBAt(f.tUs);
     if (prevFrameUs != null && prevColorB != null && nowB != prevColorB) {
@@ -417,6 +453,18 @@ GridTraceResult replayTrace(
     }
     prevColorB = nowB;
     prevFrameUs = f.tUs;
+
+    if (f.tUs >= nextSampleUs) {
+      nextSampleUs = f.tUs + 1000000;
+      final e = g.explanation;
+      parallel.add(GridParallelSample(
+        tUs: f.tUs,
+        densityHolding: g.densityHolding,
+        score: e?.score ?? 0,
+        precision: e?.precision ?? 0,
+        bpm: e?.bpm ?? 0,
+      ));
+    }
   }
 
   return GridTraceResult(
@@ -425,5 +473,6 @@ GridTraceResult replayTrace(
     finalEpoch: g.epoch,
     modeChanges: modes,
     substitutes: substitutes,
+    parallel: parallel,
   );
 }

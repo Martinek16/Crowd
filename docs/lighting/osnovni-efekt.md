@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.42** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.43** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.43 | **§6.5-d: perioda brez moči, faza z močjo** — uteževanje faze ni optimizacija, ampak pogoj; **§6.5-e: prag zaupanja je najožji del verige** (rezerva 0,06–0,08) in odstranitev varovalke gostote čaka na pravo DJ traso |
 | 3.41 | **§6.5-a: prednost je RAZSODNIK IZENAČENJA, ne varovalka oktave** — pas 40–220 BPM je nosilni del: 240 BPM ni kandidat, zato na hi-hat gradivu **vsaka σ od 0,55 do 2,0 izbere 120,25 BPM**. Izbrana σ = **1,10**, ker nagiba k polovičnemu tempu pri DnB najmanj; **arbitraža med mero in štirimi oktavnimi varovalkami** poimensko, nestrinjanja v telemetrijo; modul `beat_explanation.dart` temen (`bex_enabled = 0`) |
 | 3.40 | **§4.2-c: HOLD ne kvari in ne POZABI** — vrata `grid_hold_nobeat_ms` so odslej **3500 ms kodni privzetek**, ker s hranjeno fazo ne stanejo ničesar; **§15.35: količina, odrezana pri 1,0, ne more razvrščati**; **§6.5 potrjena z meritvijo** — položaj loči hi-hat od kicka brez novega klasifikatorja |
 | 3.39 | **§14.3: sintetični DJ odsek = merilo 3a, ne 3** — rez, breakdown in drop na motorju; sledi rezu v **6 dobah**, cv po odsekih 0,017 / 0,013 / 0,009, drop odgovorjen v **0,36 dobe na prvi dobi**; pas 0,5 % ostaja začasen |
@@ -1226,6 +1227,49 @@ Ali je tudi 1,4 % preveč, razsodi šele prava trasa pri 174 BPM (OPEN, točka 5
 doba: neuteženo krožno povprečje je pristalo **218 ms** od kicka, torej na
 hi-hatih. Uteži so izmerjene vrednosti istega detektorja (kick 0,833, hi-hat
 0,498) in so edino, kar izenačenje prelomi.
+
+#### 6.5-d Perioda brez moči, faza z močjo
+
+Dve ločeni trditvi, in kdor ju zlije v eno, bo mehanizem »poenostavil«:
+
+> **Perioda je čisto položajna.** Katera perioda pojasni dogodke, se odloči brez
+> vsakega merjenja glasnosti ali barve zvoka. Tu velja »brez klasifikatorja«.
+>
+> **Faza NI.** Pri enakem številu kickov in hi-hatov, pol periode narazen,
+> položaj sam ne more povedati, kateri so doba. Neuteženo krožno povprečje je
+> pristalo **218 ms od kicka — na hi-hatih**. Mera bi periodo zadela in fazo
+> zgrešila za pol dobe: menjava na **vsaki protidobi**.
+
+Uteževanje faze z močjo napada zato **ni optimizacija, ampak pogoj**. Uteži so
+izmerjene vrednosti istega detektorja (kick 0,833, hi-hat 0,498, §15.35), in
+edino, kar to izenačenje prelomi.
+
+Posledica za besedilo, ki kroži: trditev **»brez klasifikatorja« velja za
+periodo**, ne za fazo. Faza uporabi eno skalarno lastnost dogodka — njegovo moč —
+in nič drugega; to ni razvrščanje v razrede, je pa uporaba moči, in če se to
+zamolči, bo pravilo prebrano napačno.
+
+#### 6.5-e Prag zaupanja je najožji del verige — in zato varovalka gostote ostane
+
+Score loči gradivo:
+
+| gradivo | score |
+|---|---|
+| čist kick 120 | ~0,94 |
+| kick + hi-hat na osminkah | **0,640** |
+| zadržan ton, 5,9 napada/s | **~0,49** |
+| aplavzu podobno, 12/s | ~0,41 |
+
+Prag mora ležati med 0,49 in 0,64 — **rezerva 0,06–0,08 na vsako stran**. To je
+najožji del celotne verige, in izmerjen je na **sintetičnem** gradivu, ki nima
+odmeva, vokala ne mastering kompresije.
+
+> **Odločitev lastnika, 14. 9. 2026.** Vzporedna meritev (korak 2) gre naprej
+> takoj. **Odstranitev varovalke gostote (korak 3) ne sme temeljiti na
+> sintetičnem gradivu** — čaka na pravo DJ traso. Če se rezerva 0,06 na njej
+> zdrobi, to vidimo **preden** je varovalka vržena stran, ne potem.
+
+Do takrat mera in varovalka tečeta **vzporedno**, mera brez vpliva na sliko.
 
 #### 6.5-b Kdo odloča, ko se mera in oktavne varovalke NE strinjata
 

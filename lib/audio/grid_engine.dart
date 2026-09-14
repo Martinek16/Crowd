@@ -1,5 +1,6 @@
 import 'dart:math' show atan2, cos, sin;
 
+import 'beat_explanation.dart';
 import 'musical_section.dart' show MusicalSection;
 
 /// **PARTIAL IMPLEMENTATION — the epoch model only.**
@@ -57,6 +58,7 @@ class GridInput {
     this.beatDetected = false,
     this.beatStrength = 0,
     this.attackDetected = false,
+    this.attackStrength = 0,
     this.beatInBar,
     this.meter = Meter.unknown,
     this.section = MusicalSection.steady,
@@ -92,6 +94,15 @@ class GridInput {
   /// An attack per §4.3 — all four clauses already applied by the analyser,
   /// including the absolute floor. The grid does not re-derive this.
   final bool attackDetected;
+
+  /// How strong that attack was, 0..1, on the same scale the detector used.
+  ///
+  /// A new dependency on the analyser, so it is named rather than assumed
+  /// (§3.1.1). It exists for ONE reason: the phase of the explanatory measure
+  /// (§6.5-d). The period is purely positional and needs no strength; the phase
+  /// cannot be, because kicks and hi-hats are equally numerous and half a
+  /// period apart, and an unweighted phase lands on the hats.
+  final double attackStrength;
 
   /// Null when the bar position is unknown.
   final int? beatInBar;
@@ -402,6 +413,12 @@ class GridEngine {
     }
     _updateState(input);
     _handleClock(input);
+
+    if (input.nowUs - _lastExplainUs >= kExplainEveryUs) {
+      _lastExplainUs = input.nowUs;
+      final r = _explain.best(input.nowUs);
+      if (r != null) _lastExplanation = r;
+    }
 
     // ATTACK is the one state where the colour follows events rather than a
     // grid: each attack is its own one-shot epoch, anchored at the attack with
@@ -1156,6 +1173,7 @@ class GridEngine {
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _explain.applyRemoteConfig(cfg);
     final minMs = (cfg['grid_min_interval_ms'] as num?)?.toInt();
     if (minMs != null) _minIntervalUs = minMs.clamp(400, 1200) * 1000;
     final nbMs = (cfg['grid_hold_nobeat_ms'] as num?)?.toInt();
@@ -1166,9 +1184,27 @@ class GridEngine {
     if (hc != null) _holdClarityFloor = hc.clamp(0.0, 0.50);
   }
 
+  /// The explanatory measure (§6.5), running in parallel and affecting nothing.
+  final BeatExplanation _explain = BeatExplanation();
+
+  BeatExplanationResult? _lastExplanation;
+  int _lastExplainUs = -1 << 40;
+
+  /// How often the measure is asked, which is also the floor on how fast a cut
+  /// can be noticed by it (§6.5-c): 250 ms, 0.58 of a beat at 140 BPM.
+  static const int kExplainEveryUs = 250000;
+
+  /// The last answer the measure gave, or null while it has nothing to say.
+  BeatExplanationResult? get explanation => _lastExplanation;
+
+  /// What the density guard says right now, so the two can be compared on the
+  /// same material without either one moving the picture.
+  bool get densityHolding => _densityLatched;
+
   /// Every remote key this engine reads. `GridShadowRunner.configKeys` carries
   /// them to `remote_cfg.miss`.
   static const List<String> configKeys = <String>[
+    ...BeatExplanation.configKeys,
     'grid_min_interval_ms',
     'grid_hold_nobeat_ms',
     'grid_hold_clarity',
@@ -1440,6 +1476,14 @@ class GridEngine {
     _clarity = _computeClarity(input);
 
     if (input.attackDetected) {
+      // Parallel measurement (§6.5-e): the measure runs beside the density
+      // guard and changes nothing. Removing the guard waits for a captured DJ
+      // trace, because the margin between gridded hi-hats (0.64) and a held
+      // tone (0.49) was measured on synthetic material only.
+      _explain.addAttack(
+        input.nowUs,
+        strength: input.attackStrength > 0 ? input.attackStrength : 1.0,
+      );
       // The grid eats beat CANDIDATES, not every attack (owner, 14. 9. 2026).
       //
       // A hi-hat on eighths is a real transient and it does not move where the
@@ -1848,6 +1892,9 @@ class GridEngine {
     _silentSinceUs = -1 << 40;
     _firstAttackUs = -1 << 40;
     _attackTimes.clear();
+    _explain.reset();
+    _lastExplanation = null;
+    _lastExplainUs = -1 << 40;
     _lowClaritySinceUs = -1 << 40;
     _highClaritySinceUs = -1 << 40;
     _coastSinceUs = -1 << 40;
