@@ -1172,11 +1172,17 @@ Ista perioda in ista faza zmagata na obeh. Na trasi s hi-hatom je **precision
 **med** njimi. To je dobesedno »kandidati za dobo«, brez novega klasifikatorja,
 brez novega praga in brez merjenja barve zvoka.
 
-**Past, ki jo mora pas tempa ujeti.** Brez omejitve 40–220 BPM zmaga
-**240 BPM / 250 ms** s F = 0,928 (pojasni tudi hi-hate, precision 0,995). Mera
-sama po sebi torej **ne** rešuje oktave — reši jo skupaj z mejami tempa (§5.3)
-oziroma z log-normalno prednostjo iz tega razdelka. To je isti razred kot
-half-time/double-time in ga ne odpravlja.
+> **POGOJ UPORABE MERE — in ni ga mogoče »poenostaviti«.** Mera pojasnjevalne
+> moči **ne rešuje oktave in je nikoli ne bo**: to je njena lastnost, ne
+> pomanjkljivost. Na gradivu s hi-hatom brez omejitve zmaga **240 BPM / 250 ms**
+> s F = 0,928, ker hi-hate pojasni **tudi**. Zato sta **pas tempa 40–220 BPM
+> (§5.3) in log-normalna prednost iz tega razdelka obvezna dela mehanizma**, ne
+> dodatka. Kdor ju odstrani, ne dobi enostavnejše mere, ampak metronom na
+> osminkah.
+>
+> Izmerjeno s prednostjo (σ = 0,55 v log domeni, središče 120 BPM),
+> `tool/measure_explanatory_power.dart`: obe trasi izbereta **120,25 BPM**,
+> p10 = p50 = p90 — brez razpršenosti čez cel tek.
 
 **Meritev je offline** (globalni optimum čez celo traso). Kar manjka, je
 **okenska** izvedba v motorju — to je naslednja gradnja, ne ta.
