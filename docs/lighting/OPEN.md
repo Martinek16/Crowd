@@ -1,7 +1,12 @@
 # ODPRTO — najdeno, zapisano, ne lotevam se
 
-Pravilo proti spirali: dokler klik 120 BPM ne da **60 menjav od 60**, se ne
-preiskuje nič drugega. Vsaka najdba pride sem in počaka.
+Pravilo proti spirali: dokler zaklenjena mreža na kliku 120 BPM ne da **60
+menjav od 60, z napako tempa znotraj širine pasu** (§6.1-a), se ne preiskuje
+nič drugega. Vsaka najdba pride sem in počaka.
+
+**Merilo 1 je zeleno od 14. 9. 2026** (52 / 53 v oknu, tempo −0,3 %). Seznam
+spodaj s tem **ni** odprt za delo: vsaka točka čaka na svojo vrsto in na
+lastnikovo besedo.
 
 Vsaka vrstica ima: kaj je izmerjeno, zakaj čaka, in kaj bi jo razsodilo.
 Trditev brez številke tukaj ni najdba, ampak domneva — in tako je označena.

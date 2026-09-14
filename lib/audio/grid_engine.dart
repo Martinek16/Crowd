@@ -781,11 +781,18 @@ class GridEngine {
     //
     // The bound is the exact one, not a round number: the tick must stay in the
     // past, so the shift must stay under the time since it.
-    // Strictly less: a shift that lands the tick exactly on `now` leaves it in
-    // the past by the arithmetic that reads it (the index increments AT the
-    // anchor), so it changes nothing. Measured in test 10, where the deciding
-    // beat sits 37 851 us after the tick and the correction is 37 851 us — the
-    // exact tie, and blocking it would forbid a correction the spec requires.
+    // **Strictly less, and NOT `<=`.** The difference is not a rounding
+    // preference, and the next reader is asked not to tidy it away.
+    //
+    // A shift that lands the tick exactly on `now` leaves it in the PAST for
+    // the arithmetic that reads it: `swapIndexAt` uses floorDiv, so the index
+    // increments AT the anchor and a tick at `now` has already counted. Only a
+    // shift that puts it strictly after `now` un-fires it.
+    //
+    // `<=` forbids a correction the spec requires, and test 10 is exactly that
+    // case: the deciding beat sits 37 851 us after the tick and the correction
+    // is 37 851 us — the exact tie. With `<=` that test goes red with "the
+    // correction never happens at all".
     if (shiftUs > 0 && input.nowUs - lastSwapUs < shiftUs) return;
 
     // The floor holds across a HANDOVER too. A pending epoch's anchor was

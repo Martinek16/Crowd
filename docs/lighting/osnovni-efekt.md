@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.37** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.38** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.38 | **Merilo 1 preformulirano** (lastnik, 14. 9. 2026): »tempo 120,000« je zahtevalo pas 0 in je bilo v protislovju s §6.1-a; zdaj |napaka tempa| ≤ širina pasu. §14.-1e dobi vrstico o napaki, ki podre VSE trditve hkrati |
 | 3.37 | **Dokaz je MEDIANA okna, ne dvoje enakih zaporednih okvirjev** — pri šumu ocene 6 % je mreža po rezu obtičala 15,7 % mimo glasbe; z mediano 0,3 %. **§6.2-a: dve varovalki dna**, obe izmerjeni kot prelom invariante 2 |
 | 3.36 | **§6.1-a: pas tolerance JE stalna pristranskost, ne zaostanek** — rampa in 20 s držanega tempa: **+1,08 % ostane**, pas zožen 2 % → 0,5 %, izmerjeno **+0,13 %**; **§14.-1e: dve pravili merjenja** (kapica proti lokalnemu nominalu, bisecirane menjave) |
 | 3.35 | **§14.-1d: popolnoma periodičen vhod ne preizkusi korektorja** — `cv = 0,000` na kliku pomeni prosti tek, ne sledenje; trasa z rampo 120 → 124 BPM in njene štiri trditve. Generator dobi varianto `ramp` |
@@ -939,6 +940,20 @@ pasu in sprožili osvežitev metapodatkov, zdaj padejo ven in jih ustavi dokaz.
 
 Preostalih 0,13 % je pravi zaostanek: vrednost zadnjega kovanja, zamrznjena, ko
 se je glasba nehala premikati. 5 ms na sekundo je pod enim okvirjem cevovoda.
+
+#### Merilo sprejemljivosti, ki iz tega sledi
+
+Lastnikova preformulacija, 14. 9. 2026. Prvotno besedilo je zahtevalo »tempo
+**120,000**« — kar je zahteva po **pasu nič** in je v protislovju s pravilom tega
+razdelka. Mreža, ki je znotraj pasu, ni pozvana, naj se premakne; zahtevati od
+nje ničlo pomeni zahtevati, da pasu ni.
+
+> **Merilo 1.** Na zaklenjeni mreži: menjave **60 / 60**, **|napaka tempa| ≤
+> širina pasu** (danes 0,5 %), in **noben fazni popravek čez lastno kapico**.
+
+Izmerjeno na kliku: 52 / 53 v oknu, tempo **119,690 = −0,3 %**, kapica nikoli
+presežena. **Zeleno.**
+
 
 ### 6.2 Faza
 
@@ -2215,6 +2230,19 @@ proti kateri je kapica sploh definirana.
 opažen.** Okvir je 10 ms, kapica na sekundnem intervalu je 40 ms: branje po
 okvirjih nosi četrtino merjene količine kot šum. Trditev o 4 % kapici, izmerjena
 z 10 ms kvantizacijo, ni trditev o kapici.
+
+**3. Napaka, ki podre VSE trditve hkrati, je srečna.** Drsno okno je hranilo
+samo vzorce znotraj okna, zato je bil razpon vedno tik **pod** oknom in pogoj
+»razpon ≥ okno« resničen samo ob natančnem izenačenju. Učinek: mreža ni skovala
+ničesar, nikoli.
+
+Našel sem jo v eni minuti — **ker je padlo vseh pet testov sledenja naenkrat**,
+klik, rampa, rez in šumni rez skupaj. Nevarna različica iste napake je tista, ki
+podre **eno** trditev: takrat se popravlja test, ne koda.
+
+> **Pravilo branja.** Ko pade cela družina testov hkrati, je vzrok skoraj vedno
+> **en** in **pod** njimi — išči ga tam, ne v vsakem testu posebej. Ko pade en
+> sam, je vprašanje, ali je kriva koda ali trditev, resnično odprto.
 
 Dodatek k §14.-1: **prag testa se ne bere iz konstante, ki jo test preverja.**
 Test »pristranskost ≤ `kIntervalToleranceFrac`« je trdil `x ≤ x` — pas nazaj na
