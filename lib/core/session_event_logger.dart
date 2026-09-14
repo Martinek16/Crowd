@@ -29,6 +29,32 @@ import 'app_info.dart';
 /// ColorMetronome counts, and it can both double and drop when the grid
 /// re-phases, so its "exactly one swap per stride beats" holds only as far as
 /// that tick stream does.
+/// The same gaps in ABSOLUTE MILLISECONDS: `[<250, 250-350, 350-500, 500-700,
+/// 700-1000, 1000-1500, >1500]`.
+///
+/// **Every other cadence metric is expressed in the app's own beats, and if the
+/// tempo is wrong they are wrong with it — and they look HEALTHIEST exactly
+/// when the error is internally consistent** (§13-b). Measured on the owner's
+/// session of 2026-09-14: one segment had its `sgap` peak at two beats and
+/// looked like the well-behaved one. They were two WRONG beats — the app ran at
+/// 91 BPM on a 160 BPM song.
+///
+/// This histogram needs no tempo to be read. A 600 ms cadence is 600 ms whether
+/// the app believes it is running at 100 or at 200 BPM, and the owner can hold
+/// it against the real tempo of the record.
+List<int> swapGapMsHistogram(List<int> gapsMs) {
+  const edges = <int>[250, 350, 500, 700, 1000, 1500];
+  final h = List<int>.filled(edges.length + 1, 0);
+  for (final g in gapsMs) {
+    var i = 0;
+    while (i < edges.length && g >= edges[i]) {
+      i++;
+    }
+    h[i]++;
+  }
+  return h;
+}
+
 List<int> swapGapBeatHistogram(List<int> gapsMs, double beatMs) {
   final h = List<int>.filled(6, 0);
   if (!beatMs.isFinite || beatMs <= 0) return h;
@@ -914,6 +940,10 @@ class SessionEventLogger {
       if (gaps.isNotEmpty) 'gap_p05': gaps[(gaps.length * 0.05).floor()],
       if (_swapGapsMs.isNotEmpty && beatMs > 0)
         'sgap': swapGapBeatHistogram(_swapGapsMs, beatMs),
+      // In ABSOLUTE time, so one metric in the window survives a wrong tempo
+      // (§13-b). Emitted even when `beatMs` is 0, which is the case where the
+      // beat-based histogram cannot be built at all.
+      if (_swapGapsMs.isNotEmpty) 'sgap_ms': swapGapMsHistogram(_swapGapsMs),
       // Colour-cadence regularity on the CURRENT path — the A arm of the A/B.
       //
       // Named `cad_*`, not `grid_*`, since 2026-09-14. These are not the §13

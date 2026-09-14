@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.46** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.47** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.47 | **§13-b: ujemanje na oko ni dokaz** — pri 200 BPM na 97,5 BPM pesmi sta se dve napaki izničili v muzikalno pravilno kadenco 600 ms; **vsaj ena metrika mora biti v absolutnem času** in to je zdaj `sgap_ms` |
 | 3.46 | **§13-a: izhodišče se je z 1.6.2 premaknilo in še ni izmerjeno** — `frameMs` in peak-hold OSF spreminjata Živo pot, zato primerjave s 1.5.1 in 1.6.1 niso več konsistentne; **§15.36 velja tudi nativno**: banka ima celice **na 5 BPM** brez interpolacije |
 | 3.45 | **§11.3-a: Mono je spet črno-bela, z izrecno izjemo lastnika** (14. 9. 2026) — strop ΔL 0,45 je bil naša lastna rezerva nad WCAG 2.3.1, ne standard; ščiti invarianta 2 (334 ms) in §11.4 |
 | 3.44 | **§15.36: diskretna mreža kandidatov je sama po sebi stalna pristranskost** — 128 kandidatov = korak 1,35 % = do ±0,67 % stalne napake; perioda se po zmagi **prilagodi na pojasnjene dogodke** (najmanjši kvadrati). Klik 120,008 (prej 120,25), DJ 140,05 (prej 139,38) |
@@ -2136,6 +2137,43 @@ samo 200 ms odstopanje se vidi — p95 ga skrije. Poleg tega nearest-rank p95 **
 maksimum, dokler okno ne drži vsaj ~20 razmikov: ista številka torej pomeni dve različni
 statistiki, odvisno od tega, koliko menjav je okno slučajno vsebovalo. Pri današnjih ~7
 razmikih na 10 s okno ne kvalificira nobeno okno.
+
+### 13-b Ujemanje na oko ni dokaz — in zakaj tega ni videla nobena metrika
+
+**Kaj se je zgodilo.** Seja `f7101a34`, 14. 9. 2026, Hold the Line (**97,5 BPM**).
+Aplikacija je tekla pri **200 BPM**: doba 300 ms, dno pa je 334 ms, zato je bila
+vsaka druga menjava zavržena in preostale so padale vsakih **600 ms**. Prava doba
+pesmi je **615 ms**.
+
+Dve napaki — dvojni tempo in dno, ki reže — sta se **izničili** in dali
+muzikalno pravilno kadenco. Lastnik je to ocenil kot najboljše, kar je tisti
+večer videl.
+
+> **Pravilo.** **Ujemanje na oko ni dokaz.** Dve napaki se lahko pri enem tempu
+> izničita in pri drugem seštejeta. Sprejemno merilo mora biti vezano na
+> **izmerjen tempo gradiva**, ne na videz — in ne na tempo, ki ga aplikacija
+> misli, da igra.
+
+**Zakaj tega ni pokazala nobena metrika.** `sgap`, `swap_interval_cv`,
+`ev_beat` in »delež na glavni dobi« so izraženi v **dobah aplikacije**. Če je
+tempo napačen, so napačni z njim — in izgledajo **najbolj zdravo** natanko
+takrat, ko je napaka notranje dosledna. Odsek B iste seje ima vrh `sgap` pri
+**dveh dobah** in je zato izgledal kot dober; to sta bili **dve napačni dobi**
+(91 BPM na 160 BPM pesmi).
+
+> **Pravilo za §13.** Vsaj ena metrika v vsakem oknu mora biti v **absolutnem
+> času** ali merjena **proti znanemu tempu gradiva**. Brez nje je telemetrija
+> slepa natanko za tisto napako, ki jo imamo.
+
+**Izvedeno: `sgap_ms`** — isti razmiki med menjavami, v milisekundah, sedem
+košev `[<250, 250–350, 350–500, 500–700, 700–1000, 1000–1500, >1500]`. Ne rabi
+tempa, da se prebere: 600 ms je 600 ms, ne glede na to, ali aplikacija misli, da
+teče pri 100 ali pri 200, in lastnik ga lahko drži ob pravi tempo posnetka.
+
+Kandidata, ki bosta to dopolnila, ko bosta na voljo na živi poti: **`bex_bpm` in
+`bex_prec`** iz §6.5 — perioda, ocenjena **iz dogodkov**, torej neodvisna od
+katerega koli estimatorja. Danes ju ni v seji, ker sta mreža in detektor napadov
+temna.
 
 ### 13-a Izhodišče se je z 1.6.2 PREMAKNILO in še ni izmerjeno
 
