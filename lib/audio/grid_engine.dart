@@ -1292,7 +1292,15 @@ class GridEngine {
         // at 27.0 s and left again at 27.5 s, on the dwell, with no beat —
         // 53 times over one sung passage. A colour change means a beat, and
         // so does a return to the grid.
-        if (!input.isSilent &&
+        //
+        // The density door has to be honoured on the way OUT as well as on the
+        // way in. It was not, and the cost is measured: on the golden click the
+        // engine entered gridLock and the door threw it back to HOLD 21 ms
+        // later, 750 times in 120 s, for a total of ZERO colour swaps. An exit
+        // that ignores the gate that closed the door is not a state machine,
+        // it is an oscillator.
+        if (!_densityHolds(input.nowUs) &&
+            !input.isSilent &&
             input.bpmConfidence >= 0.55 &&
             _ioisCoherent() &&
             (_noBeatToHoldUs <= 0 ||
