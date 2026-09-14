@@ -23,8 +23,12 @@ class ColorPalettes {
   // onto the other.
   static const List<StyleColorPalette> all = [
     StyleColorPalette(name: 'Mono', colors: [
-      Color(0xFFF4F4F4), // cool white
-      Color(0xFFF2D7A8), // warm white — hue in step with paletteColors
+      // Black and white, in step with `paletteColors` (owner, 2026-09-14). The
+      // swatch's dark half is #111 rather than #000 for one reason: the tile
+      // needs an edge against the app's #F7F4EE surface. The SHOW draws true
+      // black.
+      Color(0xFF111111),
+      Color(0xFFFFFFFF),
     ]),
     StyleColorPalette(name: 'Barça', colors: [
       Color(0xFF3D86DA), // brighter blue

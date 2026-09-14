@@ -1084,12 +1084,37 @@ void main() {
       }
     });
 
+    test('27b. Mono is black and white, and nothing else is exempt', () {
+      final mono = paletteColors[ColorPalette.monochrome]!;
+      expect(mono[0], const Color(0xFF000000));
+      expect(mono[1], const Color(0xFFFFFFFF));
+      final exempt = <ColorPalette>[];
+      for (final e in paletteColors.entries) {
+        if (e.key == ColorPalette.custom) continue;
+        final dL = (FlashLimiter.relativeLuminance(e.value[0]) -
+                FlashLimiter.relativeLuminance(e.value[1]))
+            .abs();
+        if (dL > 0.45) exempt.add(e.key);
+      }
+      expect(exempt, <ColorPalette>[ColorPalette.monochrome],
+          reason: 'palettes over the ceiling: $exempt');
+    });
+
     test('27. every palette: dL <= 0.45, V >= 0.85, R/(R+G+B) < 0.8', () {
       // Not a GridEngine test — a product constraint from §11.3 that the grid
-      // cannot rescue. Expected to fail today: Mono is dL 1.000 and V 0.0 on
-      // one side, Volt is dL 0.630.
+      // cannot rescue.
+      //
+      // MONO IS EXEMPT, by the owner's decision of 2026-09-14, and the
+      // exemption is narrow: black and white is the point of that palette, and
+      // what protects the viewer is invariant 2 (swaps at least 334 ms apart,
+      // WCAG 2.3.1's three-per-second boundary) plus §11.4's reduced-flashing
+      // mode. The 0.45 ceiling is this project's own margin on top of the
+      // standard. Every OTHER palette still has to satisfy it — an exemption
+      // that spreads is not an exemption, it is a deleted rule, which is what
+      // test 27b is for.
       for (final entry in paletteColors.entries) {
         if (entry.key == ColorPalette.custom) continue;
+        if (entry.key == ColorPalette.monochrome) continue;
         final a = entry.value[0];
         final b = entry.value[1];
         final dL = (FlashLimiter.relativeLuminance(a) -

@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.44** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.45** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.45 | **§11.3-a: Mono je spet črno-bela, z izrecno izjemo lastnika** (14. 9. 2026) — strop ΔL 0,45 je bil naša lastna rezerva nad WCAG 2.3.1, ne standard; ščiti invarianta 2 (334 ms) in §11.4 |
 | 3.44 | **§15.36: diskretna mreža kandidatov je sama po sebi stalna pristranskost** — 128 kandidatov = korak 1,35 % = do ±0,67 % stalne napake; perioda se po zmagi **prilagodi na pojasnjene dogodke** (najmanjši kvadrati). Klik 120,008 (prej 120,25), DJ 140,05 (prej 139,38) |
 | 3.43 | **§6.5-d: perioda brez moči, faza z močjo** — uteževanje faze ni optimizacija, ampak pogoj; **§6.5-e: prag zaupanja je najožji del verige** (rezerva 0,06–0,08) in odstranitev varovalke gostote čaka na pravo DJ traso |
 | 3.41 | **§6.5-a: prednost je RAZSODNIK IZENAČENJA, ne varovalka oktave** — pas 40–220 BPM je nosilni del: 240 BPM ni kandidat, zato na hi-hat gradivu **vsaka σ od 0,55 do 2,0 izbere 120,25 BPM**. Izbrana σ = **1,10**, ker nagiba k polovičnemu tempu pri DnB najmanj; **arbitraža med mero in štirimi oktavnimi varovalkami** poimensko, nestrinjanja v telemetrijo; modul `beat_explanation.dart` temen (`bex_enabled = 0`) |
@@ -1804,7 +1805,32 @@ Presoja obstoječih palet:
 | Volt `#CCFF00`/`#9B59FF` | 0,630 | 1,0 / 1,0 | ❌ presega ΔL |
 | **Mono `#000000`/`#FFFFFF`** | 1,000 | 0,0 / 1,0 | ❌❌ **odstrani** — črna pomeni ugasnjen telefon, kar je v svetlobni predstavi nesmisel, in hkrati največji možni blisk |
 
-Priporočilo: Mono odstrani ali zamenjaj črno z globoko modro (`#101840`).
+#### 11.3-a Mono je izjema — odločitev lastnika, 14. 9. 2026
+
+Mono je **spet `#000000`/`#FFFFFF`**. Zamenjava iz 13. 9. (hladna bela proti topli
+beli) je bila po lastnikovi sodbi »grda in neprimerna«, in črno-bela je natanko
+tisto, čemur je ta paleta namenjena.
+
+| | vrednost | pravilo |
+|---|---|---|
+| ΔL | **1,000** | strop 0,45 — **izjema** |
+| V temne barve | **0,0** | dno 0,85 — **izjema** |
+
+**Kaj še vedno ščiti gledalca in se ne sme rahljati:** invarianta 2 drži menjave
+najmanj **334 ms** narazen, kar je meja treh bliskov na sekundo iz WCAG 2.3.1, in
+§11.4 (zmanjšano utripanje) jo za tistega, ki to potrebuje, še razpolovi. Strop
+0,45 je bila **naša lastna rezerva nad standardom**, ne standard.
+
+**Izjema je ena in ostane ena.** Test 27 izpusti Mono; test **27b** preveri, da je
+seznam izjem dolg natanko eno ime — izjema, ki se širi, ni izjema, ampak izbrisano
+pravilo.
+
+Črna je **čista `#000000`**: na OLED zaslonih so to ugasnjeni piksli, kar je
+najbolj črno, kar telefon zmore. `ColorSafety` spodnjega roba nikoli ne dviguje
+(obrezuje samo vrh, zato se bela izriše pri 245), §18.6-a pa ohrani izrisano
+barvo kot paletno, bit za bitom.
+
+Priporočilo (ostaja za ostale): Mono odstrani ali zamenjaj črno z globoko modro (`#101840`).
 Volt uravnotež — zamenjaj `#CCFF00` z nekaj temnejšim (`#9BC400`, ΔL pade pod 0,45).
 Barça je brand paleta; če ostane, zvišaj V obeh barv.
 

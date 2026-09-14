@@ -112,14 +112,26 @@ class VisualizerSettings {
 }
 
 final Map<ColorPalette, List<Color>> paletteColors = {
-  // Was #000000/#FFFFFF until 2026-09-13. Black means a phone that is not
-  // lit — a hole in the field during a light show — and the pair was also the
-  // largest possible flash (dL 1.000 against a 0.45 ceiling, spec v3.5 §11.3).
-  // No palette containing pure black can satisfy the rule: even deep navy
-  // #101840 against white is dL ~0.99. Replaced by cool white against warm
-  // white: both phones light up, the difference is colour temperature rather
-  // than brightness. Measured dL 0.266, V 1.00/1.00.
-  ColorPalette.monochrome: const [Color(0xFFFFFFFF), Color(0xFFFFD9A0)],
+  // BLACK AND WHITE, by the owner's decision of 2026-09-14, and it is the one
+  // palette exempt from §11.3's two limits.
+  //
+  // The history, because the exemption has to be read with it: this pair was
+  // #000000/#FFFFFF until 2026-09-13, when it became cool white against warm
+  // white — dL 1.000 against a 0.45 ceiling, V 0.0 against a 0.85 floor. The
+  // owner's verdict on the replacement, 2026-09-14: ugly and unsuitable. Black
+  // and white is what this palette is FOR.
+  //
+  // What still protects the viewer, and must not be weakened to make this
+  // prettier: invariant 2 keeps swaps at least 334 ms apart, which is WCAG
+  // 2.3.1's three-per-second boundary, and §11.4's reduced-flashing mode halves
+  // it again for anyone who asks. The 0.45 ceiling was this project's own extra
+  // margin on top of that standard, not the standard itself.
+  //
+  // The black is pure #000000 on purpose: on the OLED panels the show runs on
+  // that is pixels OFF, which is as black as a phone can be. `ColorSafety`
+  // never lifts the bottom end — it only trims the top, so the white renders at
+  // 245 — and §18.6-a keeps the drawn colour the palette colour bit for bit.
+  ColorPalette.monochrome: const [Color(0xFF000000), Color(0xFFFFFFFF)],
   // Barça. Hues kept, both lifted out of the dark: was #004D98/#A50044 at HSV
   // value 0.60/0.65 against the 0.85 floor in spec v3.6 §11.3. dL was already
   // the best of any palette (0.008) and stays there (0.027).
