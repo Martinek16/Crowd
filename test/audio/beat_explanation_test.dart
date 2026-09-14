@@ -139,6 +139,29 @@ void main() {
       }
     });
 
+    test('the period is REFINED inside the candidate step — the grid is not '
+        'the answer', () {
+      // 128 log-spaced candidates over 40-220 BPM are 1.35 % apart, so the
+      // nearest candidate is up to 0.67 % away from the truth and stays there:
+      // a standing bias, exactly the kind we just took OUT of the tolerance
+      // band. Measured before the fix: 120 read as 120.25 (+0.21 %), 140 as
+      // 139.38 (-0.44 %).
+      for (final bpm in <double>[120.0, 140.0, 137.0, 174.0]) {
+        final r = _run(_on(), _kick(bpm, 20))!;
+        final err = (r.bpm - bpm).abs() / bpm;
+        expect(err, lessThan(0.001),
+            reason: '$bpm read as ${r.bpm.toStringAsFixed(2)} '
+                '(${(100 * (r.bpm - bpm) / bpm).toStringAsFixed(2)} %)');
+      }
+    });
+
+    test('a refined period survives hi-hats: the offbeats do not drag it', () {
+      final r = _runW(_on(), _kickAndHat(140, 20))!;
+      expect((r.bpm - 140).abs() / 140, lessThan(0.001),
+          reason: '${r.bpm.toStringAsFixed(2)} bpm');
+      expect(r.precision, closeTo(0.5, 0.08));
+    });
+
     test('a tempo change inside the window: the newer material wins as it '
         'fills', () {
       final e = _on();

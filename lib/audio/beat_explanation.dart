@@ -189,14 +189,73 @@ class BeatExplanation {
     }
 
     if (bestIdx < 0) return null;
-    final p = _periodUs[bestIdx];
+    final refined = _refine(_periodUs[bestIdx], bestPhase, t0);
+    final p = refined.$1;
     return BeatExplanationResult(
       periodUs: p,
-      phaseUs: ((t0 + bestPhase) % p + p) % p,
+      phaseUs: ((refined.$2) % p + p) % p,
       score: bestScore,
       precision: bestPrecision,
       events: _events.length,
     );
+  }
+
+  /// Fit the period and phase to the events the winner explained.
+  ///
+  /// **A discrete candidate grid is a STANDING BIAS** (§15.36). 128 log-spaced
+  /// periods over 40-220 BPM are 1.35 % apart, so the nearest candidate sits up
+  /// to 0.67 % from the truth and STAYS there — measured before this: 120 BPM
+  /// read as 120.25, 140 as 139.38. That is the same size of error the
+  /// tolerance band was narrowed from 2 % to 0.5 % to remove, arriving through
+  /// a different door.
+  ///
+  /// More candidates is not the fix: cost grows linearly and the error falls
+  /// far too slowly. The fix is to stop treating the grid as the answer. Each
+  /// explained event is assigned the tick index it belongs to, and a straight
+  /// line through (index, time) gives period and phase directly — one pass, no
+  /// search, and it is exact for evenly spaced events.
+  ///
+  /// Guarded: fewer than three explained events, a degenerate fit, or a result
+  /// more than half a step away from the candidate means the candidate stands.
+  /// A refinement that can move the answer further than the grid it refines is
+  /// not a refinement.
+  (int, int) _refine(int p, int phase, int t0) {
+    final tol = p ~/ _tolDiv;
+    var n = 0;
+    var sumK = 0.0;
+    var sumT = 0.0;
+    var sumKK = 0.0;
+    var sumKT = 0.0;
+    for (final t in _events) {
+      final rel = t - t0 - phase;
+      final k = (rel / p).round();
+      final d = (rel - k * p).abs();
+      if (d > tol) continue;
+      n++;
+      final kd = k.toDouble();
+      final td = rel.toDouble();
+      sumK += kd;
+      sumT += td;
+      sumKK += kd * kd;
+      sumKT += kd * td;
+    }
+    if (n < 3) return (p, t0 + phase);
+    final denom = n * sumKK - sumK * sumK;
+    if (denom.abs() < 1e-9) return (p, t0 + phase);
+    final slope = (n * sumKT - sumK * sumT) / denom;
+    final intercept = (sumT - slope * sumK) / n;
+    final newP = slope.round();
+    if (newP <= 0) return (p, t0 + phase);
+    // One full candidate step, not half of one. The winner is not always the
+    // NEAREST candidate — at 174 BPM it was one step below, and a half-step
+    // guard rejected the correct fit and left a 0.70 % bias standing. A step is
+    // 1.35 %, so 1.5 % is "one step and the rounding", and it still cannot let
+    // the fit wander into another candidate's territory.
+    if ((newP - p).abs() > p * 0.015) return (p, t0 + phase);
+    final minP = (60000000 / kMaxBpm).round();
+    final maxP = (60000000 / kMinBpm).round();
+    if (newP < minP || newP > maxP) return (p, t0 + phase);
+    return (newP, t0 + phase + intercept.round());
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {

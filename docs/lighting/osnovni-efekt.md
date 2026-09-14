@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.43** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.44** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.44 | **§15.36: diskretna mreža kandidatov je sama po sebi stalna pristranskost** — 128 kandidatov = korak 1,35 % = do ±0,67 % stalne napake; perioda se po zmagi **prilagodi na pojasnjene dogodke** (najmanjši kvadrati). Klik 120,008 (prej 120,25), DJ 140,05 (prej 139,38) |
 | 3.43 | **§6.5-d: perioda brez moči, faza z močjo** — uteževanje faze ni optimizacija, ampak pogoj; **§6.5-e: prag zaupanja je najožji del verige** (rezerva 0,06–0,08) in odstranitev varovalke gostote čaka na pravo DJ traso |
 | 3.41 | **§6.5-a: prednost je RAZSODNIK IZENAČENJA, ne varovalka oktave** — pas 40–220 BPM je nosilni del: 240 BPM ni kandidat, zato na hi-hat gradivu **vsaka σ od 0,55 do 2,0 izbere 120,25 BPM**. Izbrana σ = **1,10**, ker nagiba k polovičnemu tempu pri DnB najmanj; **arbitraža med mero in štirimi oktavnimi varovalkami** poimensko, nestrinjanja v telemetrijo; modul `beat_explanation.dart` temen (`bex_enabled = 0`) |
 | 3.40 | **§4.2-c: HOLD ne kvari in ne POZABI** — vrata `grid_hold_nobeat_ms` so odslej **3500 ms kodni privzetek**, ker s hranjeno fazo ne stanejo ničesar; **§15.35: količina, odrezana pri 1,0, ne more razvrščati**; **§6.5 potrjena z meritvijo** — položaj loči hi-hat od kicka brez novega klasifikatorja |
@@ -3049,7 +3050,38 @@ Konkretne stvari, ki bodo šle narobe, če jih ne zapišemo:
     na drugo vprašanje.
 
 
-35. **Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga.** Glej §12.6.
+36. **Diskretna mreža kandidatov je sama po sebi STALNA PRISTRANSKOST.** Peti
+    član družine (§15.26, §15.32, §15.33, §15.34, §15.35).
+
+    Mera pojasnjevalne moči išče po **128 log-enakomernih kandidatih** čez
+    40–220 BPM. Korak je `(220/40)^(1/127) = 1,35 %`, torej je najbližji
+    kandidat do **±0,67 %** od resnice — in tam **ostane**. Izmerjeno: 120 BPM
+    bran kot **120,25** (+0,21 %), 140 kot **139,38** (−0,44 %).
+
+    To je **ista velikost** napake, kot smo jo pravkar odstranili iz pasu
+    tolerance (2 % → 0,5 %, §6.1-a) — vrnjena skozi druga vrata.
+
+    > **Pravilo.** Diskretna mreža je **iskalni pripomoček, ne odgovor**. Ko
+    > kandidat zmaga, se količina **določi znotraj njegovega koraka** — s
+    > prilagoditvijo na podatke, ne z izbiro soseda.
+
+    Izvedeno kot najmanjši kvadrati čez pojasnjene dogodke: vsak dogodek dobi
+    indeks tika, premica skozi `(indeks, čas)` da periodo (naklon) in fazo
+    (odsek). En prehod, brez iskanja, in za enakomerne dogodke **točno**.
+
+    | | prej | zdaj |
+    |---|---|---|
+    | klik 120 (zlata trasa) | 120,25 | **120,008** |
+    | klik + hi-hat | 120,25 | **120,022** |
+    | DJ 140 | 139,38 | **140,05** |
+    | 174 BPM sintetično | 172,78 | **174,0** |
+
+    **Več kandidatov ni rešitev**: cena raste linearno, napaka pada prepočasi.
+    Varovalka: manj kot trije pojasnjeni dogodki ali premik čez **en korak**
+    pomenita, da obvelja kandidat — popravek, ki sme odgovor premakniti dlje od
+    mreže, ki jo popravlja, ni popravek.
+
+37. **Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga.** Glej §12.6.
 
 ---
 

@@ -258,8 +258,16 @@ void main() {
         final g = GridEngine()
           ..applyRemoteConfig(<String, dynamic>{'bex_enabled': 1});
         final hits = _hits();
+        // Hats exactly between consecutive kicks, from the SAME list — the
+        // earlier version placed them from the frame the last beat was noticed
+        // in, which smeared them by up to a frame and dragged the fit 0.55 %.
+        final hatUs = <int>[
+          for (var i = 1; i < hits.length; i++)
+            if (hits[i].tUs - hits[i - 1].tUs < 700000)
+              (hits[i].tUs + hits[i - 1].tUs) ~/ 2,
+        ];
+        var hj = 0;
         var hi = 0;
-        var lastBeatUs = -1;
         for (var tUs = 0; tUs < _endUs; tUs += _frameUs) {
           var isBeat = false;
           var bar = 0;
@@ -268,14 +276,11 @@ void main() {
             bar = hits[hi].barPos;
             hi++;
           }
-          if (isBeat) lastBeatUs = tUs;
-          // A hat halfway between the beats, at the strength the real detector
-          // reported on the golden trace.
-          final beatUs = tUs < _cutUs ? 483871 : 428571;
-          final isHat = hats &&
-              !isBeat &&
-              lastBeatUs > 0 &&
-              (tUs - lastBeatUs - beatUs ~/ 2).abs() < _frameUs;
+          var isHat = false;
+          while (hj < hatUs.length && hatUs[hj] < tUs + _frameUs) {
+            if (hatUs[hj] >= tUs) isHat = hats;
+            hj++;
+          }
           g.ingest(GridInput(
             nowUs: tUs,
             bpm: tUs < _cutUs ? 124 : 140,
@@ -296,13 +301,12 @@ void main() {
       final withHats = bpmOf(hats: true);
       expect(clean, isNotNull);
       expect(withHats, isNotNull);
-      // Within ONE candidate step. The grid is 128 log-spaced periods over
-      // 40-220 BPM, which is 1.34 % apart — 1.9 BPM at this tempo — and asking
-      // for closer than its own resolution would be asking the measure for a
-      // precision it does not claim.
-      expect(withHats, closeTo(clean!, 2.0),
+      // Tight, because the candidate grid is no longer the answer: the winning
+      // period is fitted to the events it explains (§15.36), so the standing
+      // -0.44 % of the grid is gone and both readings land on the tempo itself.
+      expect(withHats, closeTo(clean!, 0.5),
           reason: 'kick-only $clean, kick+hat $withHats');
-      expect(clean, closeTo(140, 2));
+      expect(clean, closeTo(140, 0.2), reason: 'kick-only $clean');
     });
 
     test('epochs: the cut mints, and nothing grinds', () {
