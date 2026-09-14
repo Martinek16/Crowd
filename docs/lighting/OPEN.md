@@ -31,6 +31,57 @@ pravi glasbi.
 Merilo se ne meša: številka čez celo traso je **podatek**, nikoli cilj — ATTACK
 menja na dogodek, mreža na tik, in povprečje čez oba ne opisuje nobenega.
 
+## 0a. Lastnikova seja 14. 9. 2026 — parkiranje raste s tempom, in tempo je napačen
+
+Dve seji na 1.6.2: **2ceeaab8** (632 s, tri tempo-planote) in **f7101a34** (240 s).
+
+| odsek | fused BPM | dart BPM | native BPM | parkirano | sgap vrh |
+|---|---|---|---|---|---|
+| A 10–205 s | **157,9** | 128,8 | 163,2 | **39,5 %** | 3–4 dobe |
+| B 210–395 s | **91,1** | 89,0 | 86,1 | **21,6 %** | **2 dobe** |
+| C 400–632 s | **138,6** | 139,0 | 86,1 (obtičal) | **41,3 %** | 4–5 dob |
+| f7101a34 | **200,0** | **97,5** | 200,0 | **44,9 %** | vse ≥ 3 dobe |
+
+**Hipoteza potrjena v smeri:** delež parkiranih odločitev raste s fused tempom
+(21,6 % pri 91 → 39–45 % pri 139–200), in v hitrih odsekih se razmiki raztegnejo
+na 3, 4 ali 5 dob brez vzorca — natanko »niti ne na vsako drugo, ampak na vsako
+3, 4 ali kar nekaj«. Edini odsek z vrhom pri **2 dobah** je B, in to je edini,
+ki je bil videti dobro.
+
+**Ampak parkiranje je posledica, ne vzrok.** V treh od štirih primerov je fused
+tempo napačen, ker je arbiter vzel **nativno** vrednost:
+
+* `f7101a34`: dart je vse štiri minute govoril **97,5** (pravi tempo Hold the
+  Line), nativna banka **200,0**, in predstava je tekla na **200**.
+* odsek A: dart 128,8, nativno 163,2, predstava na **157,9**.
+
+Pri 200 BPM je doba 300 ms, kar je pod dnom 334 ms — zato se vsaka druga
+odločitev parkira **po konstrukciji**. Visok `blocks.pg` pri visokem tempu je
+torej **merilo napačnega tempa**, ne samostojna okvara.
+
+**Pripis pesmim: NE DA SE zanesljivo.** `f7101a34` je skoraj zagotovo Hold the
+Line (dart 97,5 = tempo pesmi, trajanje 4:00 = dolžina pesmi). Za tri planote v
+`2ceeaab8` pa se podatki in vrstni red ne ujemajo: dobra je **srednja**, lastnik
+pa pravi, da je bila dobra **tretja**. Dokler tega ne razreši lastnik, pripisa ne
+delam.
+
+## 0b. Nativna banka je kvantizirana na 5 BPM, brez interpolacije
+
+`tempoCandidates` v `AudioReactivePlugin.kt`: **60, 65, 70 … 200** — 29 celic,
+korak **5 BPM**, in `detectedBpm = tempoCandidates[bestIdx]`. Interpolacije ni.
+
+* **163,2 in 86,1 NISTA središči celic.** Sta fiksni točki glajenja
+  `0,92 × staro + 0,08 × novo` med dvema sosednjima celicama: 163,2 = 64 % 165 +
+  36 % 160, 86,1 = 22 % 90 + 78 % 85. Vrednost, ki se tri minute ne premakne za
+  decimalko, pomeni, da banka ves čas niha med istima dvema celicama.
+* **200,0 JE celica — zadnja.** Tja pristane vse, kar pobegne navzgor.
+* Pri 160 BPM je ena celica **3,1 %**, šestkrat več od pasu 0,5 %, ki smo ga na
+  Dart strani pravkar izborili. Isti razred kot §15.36, samo nativno.
+
+Popravek je isti kot tam: **mreža je iskalni pripomoček, ne odgovor** — po zmagi
+celice se perioda določi znotraj koraka. To je nativna sprememba in čaka na
+odločitev lastnika.
+
 ## 1. Detektor napadov služi dvema namenoma hkrati
 
 **Izmerjeno.** Peak-hold OSF (§15.33) je dvignil občutljivost:

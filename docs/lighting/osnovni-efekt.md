@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.45** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.46** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.46 | **§13-a: izhodišče se je z 1.6.2 premaknilo in še ni izmerjeno** — `frameMs` in peak-hold OSF spreminjata Živo pot, zato primerjave s 1.5.1 in 1.6.1 niso več konsistentne; **§15.36 velja tudi nativno**: banka ima celice **na 5 BPM** brez interpolacije |
 | 3.45 | **§11.3-a: Mono je spet črno-bela, z izrecno izjemo lastnika** (14. 9. 2026) — strop ΔL 0,45 je bil naša lastna rezerva nad WCAG 2.3.1, ne standard; ščiti invarianta 2 (334 ms) in §11.4 |
 | 3.44 | **§15.36: diskretna mreža kandidatov je sama po sebi stalna pristranskost** — 128 kandidatov = korak 1,35 % = do ±0,67 % stalne napake; perioda se po zmagi **prilagodi na pojasnjene dogodke** (najmanjši kvadrati). Klik 120,008 (prej 120,25), DJ 140,05 (prej 139,38) |
 | 3.43 | **§6.5-d: perioda brez moči, faza z močjo** — uteževanje faze ni optimizacija, ampak pogoj; **§6.5-e: prag zaupanja je najožji del verige** (rezerva 0,06–0,08) in odstranitev varovalke gostote čaka na pravo DJ traso |
@@ -2136,6 +2137,28 @@ maksimum, dokler okno ne drži vsaj ~20 razmikov: ista številka torej pomeni dv
 statistiki, odvisno od tega, koliko menjav je okno slučajno vsebovalo. Pri današnjih ~7
 razmikih na 10 s okno ne kvalificira nobeno okno.
 
+### 13-a Izhodišče se je z 1.6.2 PREMAKNILO in še ni izmerjeno
+
+1.6.2 nosi **dva nativna popravka, ki spreminjata živo pot**, ne le senčno:
+
+| popravek | kaj se je spremenilo |
+|---|---|
+| §15.32 `frameMs` | korak resonatorske banke je bil izpeljan iz razlike dveh odčitkov ure (11 ms v dveh klicih od treh), zdaj iz `fftSize / sampleRate` = 10,667 ms — **5,7 % napake tempa odpravljene** |
+| §15.33 peak-hold OSF | moč napada se ne točkovno vzorči več, ampak drži vrh čez okvir značilk — **napadi 49 % → 91 %** na kliku |
+
+Oba popravka vplivata na `nbpm`, `dbpm`, `avg_bpm`, gostoto napadov in vse, kar iz
+njih sledi.
+
+> **Posledica za vsako primerjavo.** Številke iz **1.5.1 in 1.6.1 niso več
+> primerljive** s številkami iz 1.6.2. Vsaka trditev oblike »prej je bilo X,
+> zdaj je Y« čez to mejo je **nekonsistentna**, dokler ni izmerjeno **novo
+> izhodišče na 1.6.2**, po vrstah gradiva.
+>
+> Tabela spodaj (1.5.1) ostane kot zgodovina in se **ne dopolnjuje** z vrsticami
+> iz 1.6.2 — novo izhodišče dobi svojo tabelo, ko bo zbrano (§15.28: popravek
+> pomena doda polje, ne popravi obstoječega).
+
+### Izhodišče, izmerjeno pred vklopom (1.5.1)
 ### Izhodišče, izmerjeno pred vklopom (1.5.1)
 
 | Metrika | Izhodišče | Cilj |
