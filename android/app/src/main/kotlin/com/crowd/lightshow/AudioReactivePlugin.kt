@@ -1456,12 +1456,25 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         osfRingHead = (osfRingHead + 1) % 180
         if (osfRingCount < 180) osfRingCount++
 
-        // Measure actual call interval so periodFrames is correct regardless of
-        // whether we're called at audio-buffer rate or feature rate.
-        val frameMs = if (lastTempoUpdateMs > 0L)
-            (nowMs - lastTempoUpdateMs).toFloat().coerceIn(1f, 100f)
-        else
-            1000f / featureHz.toFloat()
+        // TIME IN THE DSP IS A SAMPLE COUNT, NOT A CLOCK READING (spec §15.32).
+        //
+        // This used to measure the call interval — `nowMs - lastTempoUpdateMs`
+        // — to be safe against being called at feature rate instead of buffer
+        // rate. It is called unconditionally once per buffer, so the defence
+        // was never needed, and it cost 5.7 % of the reported tempo.
+        //
+        // The ring is indexed in REAL hops of `fftSize / sampleRate` = 10.667 ms
+        // at 48 kHz, while `nowMs` is whole milliseconds: the difference reads
+        // 11 in two calls out of three and 10 in the third. `periodFrames`
+        // divides by that, so with frameMs = 11 the candidate whose delay lands
+        // on a true 500 ms period is 115 BPM (47 hops = 501.3 ms), not 120
+        // (45 hops = 480 ms). Measured on the golden click: reported tempo
+        // 114.29 median, most common 115.0, at confidence 1.000 — while the
+        // PLL's own beats came out at a 491 ms median, i.e. correct.
+        //
+        // The bank never missed the period. It misnamed it, because it divided
+        // by a rounded clock difference instead of the hop it actually walks.
+        val frameMs = fftSize * 1000f / sampleRate.toFloat()
         lastTempoUpdateMs = nowMs
 
         // Update each resonator: correlate current OSF with OSF from 1 period ago
