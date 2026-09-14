@@ -172,6 +172,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // the correct value and the counter is reset only after the frame is sent.
     private var nativeIsBeat = false
     private var pendingBeatCount = 0
+
+    /// §15.33 — highest OSF / onset seen since the last feature frame was sent.
+    /// Point-sampling a per-buffer quantity at the feature rate drops whatever
+    /// fell in the buffers between.
+    private var featureOsfPeak = 0f
+    private var featureOnsetPeak = 0f
     private var nativeOsf = 0f
 
     // ── Tempo staleness (native_stale_*, dark-launched 2026-07-27) ───────────
@@ -798,6 +804,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         //    Beats latched for the next feature frame. Two of them used to leak
         //    into the first frame of the next session.
         pendingBeatCount = 0
+        featureOsfPeak = 0f
+        featureOnsetPeak = 0f
         //    Buffers. The scalars that INDEX them were reset and the arrays
         //    themselves were not, which is the same mistake one level down.
         //    Most are re-seeded before use by an `*Initialized` flag or a fill
@@ -985,6 +993,23 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // onsets and from collapsing osfRunningMax during breakdowns.
         val gatedOsf = if (isSilent) 0f else osf
         onsetValue = (envOnset * 0.4f + gatedOsf * 0.6f).coerceIn(0f, 1f)
+        // §15.33 — PEAK-HOLD across the feature interval, do not point-sample.
+        //
+        // OSF is computed once per DSP buffer (93.75 Hz at 48 kHz / 512) and
+        // reported once per FEATURE (46.9 Hz), i.e. every other buffer. A drum
+        // transient lives in exactly one buffer, so whether it is reported at
+        // all used to depend on which of the two it landed in.
+        //
+        // Measured on a click whose beat is exactly 47 hops — an ODD number, so
+        // kicks land alternately on reported and unreported buffers: OSF read
+        // 1.000, 0.000, 1.000, 0.000 on identical kicks, and the Dart detector
+        // duly confirmed 49 % of them.
+        //
+        // The beat is already latched across the interval for exactly this
+        // reason ("otherwise rapid beats would lose all but the last"). The
+        // strength that justifies the beat was not. That was the inconsistency.
+        if (gatedOsf > featureOsfPeak) featureOsfPeak = gatedOsf
+        if (onsetValue > featureOnsetPeak) featureOnsetPeak = onsetValue
 
         // Feed the adaptive-threshold distribution (music frames only) and
         // recompute every ~16 buffers (~0.17s) once ~1s of data exists.
@@ -1028,7 +1053,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             sendFeatureEvent(
                 tOut,
                 env.coerceIn(0f, 1f),
-                onsetValue,
+                featureOnsetPeak,
                 bands,
                 rms.coerceIn(0f, 1f),
                 peakVal.coerceIn(0f, 1f),
@@ -1038,13 +1063,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 nativeTempoConf,
                 nativeBeatPhase,
                 beatToSend,
-                nativeOsf,
+                featureOsfPeak,
                 lastBassRaw,
                 if (staleEnabled) nativeTempoStale else null,
             )
             lastFeatureTime = now
             nativeIsBeat = false
             pendingBeatCount = 0
+            featureOsfPeak = 0f
+            featureOnsetPeak = 0f
         }
 
         // Telemetry

@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.30** · 13. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.31** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.31 | **§14.-1c dopolnjen z meritvijo: številki 49 % in »`_pending` se zavrže« sta zastareli.** Napadi na kliku so **91 %** (peak-hold §15.33), mreža pa ne tikne iz drugega razloga — sidro pristane **12,7 dneva** v prihodnosti. Zlate trase v repozitoriju, `docs/lighting/OPEN.md` odprt |
 | 3.30 | **§15.32: čas v DSP je štetje vzorcev, ne branje ure** — 5,7 % napake tempa, izmerjeno in popravljeno; **§14.1b: replika z nadomestkom ni replika**; **§6.6: mreža ne preglasuje lastnega tika** (fazna varovalka vanjo ne gre); §6.2.2 faza na glavno dobo; §6.2.3 pas se meri po varovalkah; §11.6 `swap_bar`; §12.6 konfiguracija sme uglaševati, ne ugasniti |
 | 3.29 | **§14.1a: člen 1 zgrajen** — Kotlin bere WAV skozi isti DSP; štiri razlike proti mikrofonski poti naštete, nobena skrita |
 | 3.28 | **§6.5 popravljen: F-mera samo nad NAPADI, okno v DOGODKIH, log-normalna prednost z merilom umerjanja namesto številke**; vrata HOLD štejejo UDARCE (bit ali napad), prag `max(3,5 s, 4 dobe)`; test 11 razcepljen na 11a/11b, merilo COAST→STALE prepisano |
@@ -1928,6 +1929,57 @@ identičnih udarcev.
 
 Ista družina kot §15.32: **celoštevilska mreža, na kateri neceloštevilska
 perioda aliasira.** Tam je bila ura, tu je okvir.
+
+#### Popravek k obema najdbama, izmerjeno 14. 9. 2026
+
+Obe številki zgoraj sta bili pravilni **takrat** in sta danes zastareli. Zapisani
+ostajata, ker je smer meritve del najdbe.
+
+**K najdbi 2 — popravljeno v izvoru.** Peak-hold čez okvir značilk (§15.33) je
+odpravil podokvirni zamik: OSF se ne točkovno vzorči več, ampak drži vrh med
+dvema poročiloma.
+
+```
+attacks    109 / expected ~120  (91 %)   1.82/s, gap cv 0.290     — prej 59 (49 %)
+```
+
+Sprejemni test faznega pomika, osem podokvirnih zamikov istega klika
+(`test/audio/goldens/click120_ph0..7`), da **59, 59, 60, 59, 59, 59, 59, 59**
+napadov od 60 — 98–100 % in enako čez vseh osem. Prej je isti test nihal za
+faktor dve.
+
+**K najdbi 1 — vzrok je bil napačno pripisan.** »`_newEpoch` ob vsakem klicu
+zavrže čakajočo« je res in **ni zadostno**: tudi ena sama čakajoča epoha ne bi
+nikoli prispela. Izmerjeno z merilnikom kovanj na
+`test/audio/goldens/click120_kick`:
+
+```
+mesto kovanja (60 s)        skupaj   od tega ubije čakajočo
+  meta/gridLock                 636       636
+  periodic/gridLock              44        43
+  nudge/gridLock                  4         4
+  align/gridLock                  2         2
+  attack/*                       10         7
+menjave: vseh 10 je enkratnih epoh iz ATTACK (0,576 … 5,077 s).
+po vstopu v gridLock ob 5,098 s: 0 menjav / pričakovano ~55  (0 %)
+```
+
+Vsako periodično kovanje **zahteva zdravo sidro** (npr. 25,104 s) in ga
+pripenjanje iz §3.1 premakne na **1 099 511,6 s naprej — 12,7 dneva**:
+
+```
+start = _epoch.nextSwapUs(start - 1);     // §3.1, pripni na tik stare epohe
+```
+
+Odhajajoča epoha je enkratna epoha iz ATTACK, katere `intervalUs` je
+`_noTickIntervalUs = 1 << 40` — vrednost, ki pomeni »ta epoha nikoli več ne
+tikne«. `nextSwapUs` je ne prepozna kot oznako in pošteno vrne sidro + 2^40 µs.
+Isto družino §15.x že opisuje pri `_thaw` (»sidro 12 dni stran, izmerjeno
+1 099 538 127 776 us«); tam je bila pot popravljena, tu ne.
+
+Kovanje epoh kot kadenca (636 + 44 na minuto v ustaljenem `gridLock`) je torej
+**druga** napaka, ne ista. Popravek gre po vrsti: najprej sidro, ki ni v
+prihodnjem tisočletju, nato kovanje kot dogodek.
 
 ### 14.0 Menjave se **snemajo sproti**, nikoli ne berejo za nazaj
 
