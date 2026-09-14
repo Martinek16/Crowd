@@ -1433,7 +1433,27 @@ class GridEngine {
     _clarity = _computeClarity(input);
 
     if (input.attackDetected) {
-      _attackTimes.add(input.nowUs);
+      // The grid eats beat CANDIDATES, not every attack (owner, 14. 9. 2026).
+      //
+      // A hi-hat on eighths is a real transient and it does not move where the
+      // beat is. If the grid feels it, it is eating the wrong quantity: with
+      // hats counted, the density guard latched on the golden click and the
+      // engine sat in HOLD for the whole track — the show ran only during the
+      // breakdown, where the hats stop.
+      //
+      // A candidate is an attack that arrives WITH a reported beat. Where no
+      // beat stream exists — free time, which is what ATTACK is for — every
+      // attack counts, because there is no lattice to be a candidate for and
+      // density is then the only thing that can speak at all.
+      // Alive for two BEATS, not two seconds: how long a beat stream stays
+      // credible is a musical length. A held tone stops the beats, and the
+      // guard must see the noise that follows as dense within a beat or two,
+      // not sit blind for a fixed two seconds (test 13).
+      final aliveUs = 2 * _gridBeatUs;
+      final beatStreamAlive = input.nowUs - _lastBeatUs <= aliveUs;
+      if (!beatStreamAlive || input.beatDetected) {
+        _attackTimes.add(input.nowUs);
+      }
       _lastAttackUs = input.nowUs;
     }
 
@@ -1719,22 +1739,70 @@ class GridEngine {
     // 776 us), so the grid never ticked again. Here the exit condition is
     // `beatDetected`, so `nowUs` IS a beat and `nowUs + interval` is on the
     // lattice by construction — no projection needed, and nothing to be stale.
+    // The sleeping lattice, if the music came back at the tempo it left on.
+    // Carrying on costs nothing and keeps the phase the hold was holding; the
+    // first tick is simply the next one that lattice was always going to have.
+    // Measured on the synthetic drop: 1.96 beats and beat 3 of the bar becomes
+    // 0.34 beats and beat 1.
+    final sleepIv = _sleepIntervalUs;
+    final wantIv = beatUs * stride;
+    final resumable = sleepIv != null &&
+        (wantIv - sleepIv).abs() <= sleepIv * kIntervalToleranceFrac;
+
+    if (resumable) {
+      final floorUs = input.nowUs + kScheduleAheadUs;
+      final k = floorDiv(floorUs - _sleepAnchorUs + sleepIv - 1, sleepIv);
+      _newEpoch(
+        nowUs: input.nowUs,
+        intervalUs: sleepIv,
+        strideBeats: _sleepStride,
+        bpm: _sleepBpm > 0 ? _sleepBpm : input.bpm,
+        startUs: _sleepAnchorUs + k * sleepIv,
+        movesPhase: true,
+      );
+      _gridBeatUs = _sleepStride > 0 ? sleepIv ~/ _sleepStride : beatUs;
+      _phaseErrors.clear();
+      return;
+    }
+
     _newEpoch(
       nowUs: input.nowUs,
-      intervalUs: beatUs * stride,
+      intervalUs: wantIv,
       strideBeats: stride,
       bpm: input.bpm,
-      startUs: input.nowUs + beatUs * stride,
+      startUs: input.nowUs + wantIv,
       movesPhase: true,
     );
     _gridBeatUs = beatUs;
     _phaseErrors.clear();
   }
 
+  /// The lattice a hold went to sleep on: period, phase and stride, kept so the
+  /// grid can carry on where it left off (§4.2-b).
+  ///
+  /// **HOLD means DO NOT SPOIL, not FORGET.** Owner's decision, 14. 9. 2026.
+  /// Measured cost of forgetting: after a 25 s breakdown the drop was answered
+  /// 1.96 beats late and on beat 3 of the bar, because the grid had thrown its
+  /// phase away and had to earn it again from the first beat it heard. A drop
+  /// is the most important instant in a track and two beats late is worse than
+  /// anything the hold was protecting.
+  int? _sleepIntervalUs;
+  int _sleepAnchorUs = 0;
+  int _sleepStride = 1;
+  double _sleepBpm = 0;
+
   void _freezeGrid(int nowUs) {
     if (_epoch.id == 0 && _pending == null) return;
     final showingB = isColorBAt(nowUs);
     final lastSwap = _epochAt(nowUs).lastSwapUsAt(nowUs);
+    // Remember before replacing: this is the whole point of the change.
+    final sleeping = _epochAt(nowUs);
+    if (sleeping.ticks) {
+      _sleepIntervalUs = sleeping.intervalUs;
+      _sleepAnchorUs = sleeping.anchorUs;
+      _sleepStride = sleeping.strideBeats;
+      _sleepBpm = sleeping.bpm;
+    }
     _pending = null;
     _epoch = GridEpoch(
       id: _epoch.id + 1,
@@ -1757,6 +1825,10 @@ class GridEngine {
     _misalignedSinceUs = -1 << 40;
     _lastAlignFixUs = -1 << 40;
     _gridBeatUs = 600000;
+    _sleepIntervalUs = null;
+    _sleepAnchorUs = 0;
+    _sleepStride = 1;
+    _sleepBpm = 0;
     _beats.clear();
     _beatsSpanUs = 0;
     _captureLatencyUs = 0;

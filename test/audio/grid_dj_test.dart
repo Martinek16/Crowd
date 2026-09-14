@@ -201,6 +201,44 @@ void main() {
           reason: 'landed on beat ${r.barOfSwap[first]} of the bar');
     });
 
+    test('HOLD does not spoil and does not FORGET: the drop is on time with '
+        'the door open too', () {
+      // Owner's decision, 14. 9. 2026. The two numbers from the first run said
+      // the door was a choice between two wrongs: with it closed the grid swaps
+      // 27 times through a breakdown with no beats under it (§4.2-a says a swap
+      // MEANS a beat); with it open the drop was answered 1.96 beats late, on
+      // beat 3 of the bar, because HOLD had thrown its phase away and had to
+      // earn it back from the first beat it heard.
+      //
+      // That was the wrong meaning of HOLD. A hold keeps counting silently on
+      // the period and phase it had; it just stops moving colour. Coming back,
+      // it carries on at the next tick that lattice was always going to have.
+      //
+      // Measured after the change: 2 swaps in the breakdown AND the drop
+      // answered 0.33 beats later, on the downbeat. The door itself still
+      // ships CLOSED — this test states what opening it would now cost.
+      final held = _play(doorMs: 3500);
+      final inBreak =
+          held.swaps.where((s) => s >= 92000000 && s < _dropUs).length;
+      expect(inBreak, lessThanOrEqualTo(2),
+          reason: '$inBreak swaps with no beat under them');
+
+      final first = held.swaps.firstWhere((s) => s >= _dropUs, orElse: () => -1);
+      expect(first, greaterThan(0));
+      final beats = (first - _dropUs) / (60000000 / 140);
+      expect(beats, lessThan(0.5), reason: '${beats.toStringAsFixed(2)} beats');
+      expect(held.barOfSwap[first], 0,
+          reason: 'landed on beat ${held.barOfSwap[first]} of the bar');
+
+      // And the closed door, which is what ships, is not made worse by any of
+      // it: the same drop, the same beat.
+      final open = _play();
+      final firstOpen =
+          open.swaps.firstWhere((s) => s >= _dropUs, orElse: () => -1);
+      expect((firstOpen - _dropUs) / (60000000 / 140), lessThan(0.5));
+      expect(open.barOfSwap[firstOpen], 0);
+    });
+
     test('epochs: the cut mints, and nothing grinds', () {
       final r = _play();
       int idsIn(int fromUs, int toUs) {

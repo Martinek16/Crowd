@@ -1679,6 +1679,48 @@ void main() {
           reason: '${epochIds.length} epoch ids in $seconds s');
     });
 
+    test('a hi-hat on eighths does not put the grid into HOLD', () {
+      // The grid eats beat CANDIDATES, not every attack (owner, 14. 9. 2026).
+      //
+      // A hi-hat is a real transient and it does not move where the beat is.
+      // Counted as one, it doubles the attack rate straight through the 3/s
+      // density guard: measured on the golden click with hats, the engine sat
+      // in HOLD for 98 % of the track and the only swaps in the whole piece
+      // fell inside the breakdown, where the hats stop. The show ran exactly
+      // when the music was absent.
+      //
+      // 120 BPM, kick on every beat, hat on every eighth: 4 attacks a second
+      // against a guard that trips at 3.
+      final g = GridEngine();
+      const beatUs = 500000;
+      var nextBeatUs = 0;
+      var nextHatUs = 250000;
+      for (var t = 0; t < 30000000; t += 10 * _us) {
+        final isBeat = t >= nextBeatUs;
+        if (isBeat) nextBeatUs += beatUs;
+        final isHat = t >= nextHatUs;
+        if (isHat) nextHatUs += beatUs;
+        _feed(g, GridInput(
+          nowUs: t,
+          bpm: 120,
+          bpmConfidence: 0.85,
+          snrNorm: 0.8,
+          energy: 0.6,
+          beatDetected: isBeat,
+          attackDetected: isBeat || isHat,
+        ));
+      }
+
+      expect(g.mode, GridMode.gridLock,
+          reason: 'the hats held the grid in ${g.mode.name}');
+      // And it runs at the tempo, not at the hat rate.
+      expect(g.intervalUs, isNotNull);
+      expect(g.intervalUs! / 1000000, closeTo(1.0, 0.02));
+      final swaps = _swapTimes(g, 10000000, 30000000);
+      expect(swaps.length, greaterThan(15),
+          reason: '${swaps.length} swaps in 20 s, expected ~20');
+    });
+
     test('a NOISY tempo estimate still follows a cut', () {
       // The evidence rule used to ask for two beats of the SAME answer, within
       // 1 %. On a real estimate that never happens: on Paint It Black the

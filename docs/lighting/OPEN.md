@@ -51,6 +51,37 @@ glasbi** — ista misel kot enote namesto trdih številk: »napad« je absoluten
 »najmočnejši napadi te glasbe« je relativen.
 
 **Praga 3,0/s se ne dotikam.** Čaka na zeleno točko 1.
+**Ukrepano 14. 9. 2026, delno.** Mreža zdaj šteje v gostoto **kandidate za
+dobo** — napade, ki pridejo skupaj s poročano dobo; kjer doba ne obstaja (prosti
+čas), šteje vse, ker takrat ni rešetke, za katero bi bil kdo kandidat. Okno
+živosti dobe je **dve dobi**, ne dve sekundi (glasbena enota; test 13 to zahteva).
+
+| trasa | prej | zdaj |
+|---|---|---|
+| klik + hi-hat, čas v `gridLock` | **0 %** (hold 98 %) | **36 %** |
+| klik + hi-hat, menjave | 4 | 29 |
+| klik, samo kick | 60 / 60, cv 0,007 | **nespremenjeno** |
+
+**Merilo »obe trasi enako« še ni doseženo, in vzrok ni več v mreži.** Hi-hat ne
+doda samo napadov — pokvari **sledilnik dobe**:
+
+| | klik, samo kick | klik + hi-hat |
+|---|---|---|
+| poročane dobe | **1,80/s** | **0,70/s** |
+| ocena tempa p50 | **120,000** | **111,6** (vrhovi pri 120, 115, 90, 110) |
+
+Mreža ne more izenačiti dveh tras, na katerih ji cevovod poda dvakrat manj dob
+in razpršen tempo. Nadaljevanje je **gorvodno** (točka 2), ne v motorju.
+
+Dve smeri, ki sta bili izmerjeni in **zavrženi**, da ju kdo ne poskusi znova:
+
+* **Sub-bas ne loči kicka od hi-hata.** `subBassTrigger` ob napadu: kick p50
+  **0,828**, hi-hat p50 **0,837**. Ista številka.
+* **Uvrstitev po moči je šibka**, ker OSF nasiči: hi-hat ima p90 = **1,000**,
+  enako kot kick. Prag pri 0,4 × najmočnejši v dveh sekundah spusti gostoto s
+  3,47 na **2,82/s** in obdrži 106 od 107 kickov — pod 3,0, a z majhno rezervo in
+  odvisno od gradiva.
+
 **Drugi podatek, 14. 9. 2026 (sintetični DJ odsek).** Isti efekt na gradivu z
 rezom, breakdownom in dropom: če hi-hat šteje kot napad, je motor v `hold`
 **celotno skladbo** in naredi **nič** menjav v ustaljenih delih. Edine menjave v
@@ -121,22 +152,22 @@ lastnik hoče predlog, ne spremembe. Znani kandidati: 560 ms, absolutno dno 0,25
 3 napadi/s, `kAbsMinIntervalUs` 334 ms, okno 8 dob, 2 s zaupanja, 10 s razmika
 med re-sidranji, 150 ms `kScheduleAheadUs`. Cilj ni prag, ki se uči — cilj je
 prag, izražen v dobah ali v razmerju do okolice.
-## 10. Breakdown: mreža nadaljuje (COAST), pravilo pa pravi HOLD
+## 10. Breakdown: REŠENO — HOLD ne kvari in ne pozabi
 
-**Izmerjeno** na sintetičnem DJ odseku, 25 s breakdowna brez bobnov (zadržan
-pad, soba ni tiha):
+Prvotni meritvi sta kažali izbiro med dvema napakama: vrata zaprta → 27 menjav
+brez dobe pod njimi; vrata odprta → drop odgovorjen 1,96 dobe prepozno, na tretji
+dobi.
 
-| vrata `grid_hold_nobeat_ms` | menjave v breakdownu | prva menjava po dropu |
+Vzrok druge številke je bil napačen pomen HOLD: mreža je fazo **vrgla stran** in
+jo je morala po dropu znova pridobiti. Popravljeno (lastnikova formulacija):
+**HOLD pomeni NE KVARI, ne POZABI** — mreža tiho šteje naprej po zadnji znani
+periodi in fazi in ob vrnitvi udarcev nadaljuje na prvem naslednjem tiku.
+
+| vrata | menjave v breakdownu | prva menjava po dropu |
 |---|---|---|
-| **0** (kot se ladja) | **27** | 0,36 dobe, na **prvi dobi** |
-| 3500 | **2** | 1,96 dobe, na **tretji dobi** |
+| 0 (kot se ladja) | 27 | 0,33 dobe, **na prvi dobi** |
+| 3500 | **2** | **0,33 dobe, na prvi dobi** |
 
-§4.2-a (lastnikova odločitev): »menjava pomeni bit; ko bita ni, se ne premakne
-nič«. Po tem pravilu je pravilen **HOLD**, in motor danes **COAST** — vrata, ki
-bi to uredila, obstajajo in so zaprta, ker trčijo s tremi merili sprejemljivosti
-(zapisano v `grid_engine.dart`).
-
-Cena vrat je izmerjena in ni nič: drop se po njih oglasi **dve dobi pozneje in
-ne na prvi dobi**, ker mora mreža ob vrnitvi bobnov skovati novo epoho, namesto
-da bi tekla naprej. Odločitev je lastnikova; številki sta zdaj obe znani.
+Oba lastnikova pogoja sta izpolnjena. **Vrata ostajajo 0, dokler jih lastnik ne
+odpre** — odločitev je njegova, številki sta zdaj obe znani.
 
