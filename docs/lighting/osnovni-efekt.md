@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.32** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.33** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.33 | **§3.1.0-b: kovanje epohe je DOGODEK, ne kadenca** — dokaz v dobah, ne v milisekundah; epohe na kliku **17** (prej 41, pred tem 30), interval točno 1,000 s. Prehod se ne pripne ob rezu, dno ne stisne sidra z lastne mreže |
 | 3.32 | **§15.34: magična vrednost v polju navadnega tipa bo uporabljena kot navadna vrednost** — »ne tikne« postane `null`, ne `1 << 40`; prevajalnik je naštel **15 mest**, ki so oznako brala kot razmik. §15.33 (podokvirna faza) zapisan z meritvijo. Menjave na kliku **65 / 60 (110 %)** — prej 10 / 60 (17 %) |
 | 3.31 | **§14.-1c dopolnjen z meritvijo: številki 49 % in »`_pending` se zavrže« sta zastareli.** Napadi na kliku so **91 %** (peak-hold §15.33), mreža pa ne tikne iz drugega razloga — sidro pristane **12,7 dneva** v prihodnosti. Zlate trase v repozitoriju, `docs/lighting/OPEN.md` odprt |
 | 3.30 | **§15.32: čas v DSP je štetje vzorcev, ne branje ure** — 5,7 % napake tempa, izmerjeno in popravljeno; **§14.1b: replika z nadomestkom ni replika**; **§6.6: mreža ne preglasuje lastnega tika** (fazna varovalka vanjo ne gre); §6.2.2 faza na glavno dobo; §6.2.3 pas se meri po varovalkah; §11.6 `swap_bar`; §12.6 konfiguracija sme uglaševati, ne ugasniti |
@@ -209,6 +210,60 @@ resnici pa je bila epoha, ki se je ves čas prestavljala.
 To zagotavlja tri stvari hkrati: trenutna barva se ne spremeni pred časom, naslednja
 menjava pade tja, kamor mora, in med njima je varen razmik. **Vsaka sprememba mreže gre
 skozi to funkcijo. Nikjer drugje se `anchorUs` ali `intervalUs` ne spreminjata.**
+
+### 3.1.0-b Kovanje epohe je DOGODEK, ne kadenca
+
+Lastnikova odločitev, 14. 9. 2026. Nova epoha nastane **samo** ob spremembi
+periode, faze čez toleranco, koraka ali načina. V ustaljenem `gridLock` se ne
+skuje nobena.
+
+**Zakaj je bilo to sploh vprašanje.** Ocena tempa na popolnoma enakomernem kliku
+bere 120,000 v **93 % okvirjev** in nekaj drugega v ostalih: 67 okvirjev pri
+60,7 (zdrs oktave), peščica pri 103, 110,8 in 117,3. Kdor kuje na okvir, ki to
+reče, skuje **42 periodičnih epoh in 164 osvežitev metapodatkov na minuto** na
+gradivu, ki tempa ni spremenilo — in vsaka od njih je priložnost za neenakomeren
+interval.
+
+**Dokaz se meri v DOBAH, ne v milisekundah.** »Dovolj dolgo, da verjamem« je
+glasbena količina; dve dobi istega odgovora sta najmanj, kar ne more biti en sam
+osamelec. Enota je dana s tempom, ki ga ta odgovor sam trdi.
+
+```
+  kovanja epoh na kliku (60 s):   30  ->  41  ->  17
+  (pred §15.34 / po njem / z dokazom v dobah)
+```
+
+Tri robne razmere, vse izmerjene, nobena ni domneva:
+
+1. **Rez ni nihanje.** 128 → 174 ni decimalka, ki plava, ampak drug komad, in
+   §6.3 zahteva ponoven zaklep v dveh taktih. Dve dobi pri 174 sta 0,69 s, torej
+   dokaz reza ne zadržuje — zato je pravilo eno samo in izjeme ni.
+2. **Rez se ne PRIPNE.** Pripenjanje na tik odhajajoče epohe ohrani njeno fazo
+   — natanko to naredi 3 % spremembo tempa nevidno in natanko to postavi rez
+   pol dobe mimo nove glasbe. Izmerjeno: kovanje je zahtevalo 21,435 s,
+   pripenjanje ga je premaknilo na 21,569 (tik stare mreže 937,5 ms), fazna
+   napaka proti novi dobi **−0,362**, in 2,4 s pozneje je trdo re-sidranje to
+   plačalo s **334 ms intervalom na zaslonu**.
+   Merilo je **doba, ne interval**, in najprej zloženo v oktavo: sprememba
+   koraka podvoji interval pri istem tempu (mora se pripeti), branje 60,7 pri
+   glasbi 120 pa je zdrsnjena oktava, ne drug komad.
+3. **Dno ne stisne sidra z lastne mreže.** Ko 334 ms veže, se `start` premakne
+   za **cel interval nove epohe**, ne na `prejšnjiTik + 334`. Stisk počisti dno
+   in postavi sidro tja, kamor dno pade — **mimo mreže, na kateri je epoha
+   zgrajena**. Izmerjeno (test 3, 90 → 130): stisk je sidro premaknil 292 ms s
+   svoje dobe, fazna napaka 0,37, trdo re-sidranje 3 s pozneje in **drugi**
+   kratek interval. S korakom po celem intervalu prehod stane **daljši**
+   interval namesto kratkega in korektorju faze ne ostane nič.
+
+**Izmerjeno na zlati trasi po vsem tem** (`click120_kick`, 120 BPM, korak 2):
+
+```
+window  from 7,200 s          (zaklenjena mreža, brez zagona)
+swaps   52 / expected ~53     (99 %)
+interval median 1,000 s   min 0,960 s   max 1,000 s
+cv      0,011                 cilj <= 0,03
+final   1,000 s, korak 2, 120,000 BPM   (0,0 % proti 120,0)
+```
 
 ### 3.1.1 `GridInput` — kaj sme čez mejo
 

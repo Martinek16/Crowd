@@ -363,7 +363,11 @@ void main() {
       // what makes a tempo change invisible — §3.1 lands the new epoch ON an
       // old tick rather than shortening anything), then 970, 970, 970, and one
       // 933 ms nudge.
-      final boundMs = max(25.0, GridEngine.kPhaseCorrFrac * nominalMs);
+      // The cap is a fraction of the interval BEING corrected, which across a
+      // tempo change can still be the outgoing one — 4 % of 1000 ms, not of
+      // 968 ms. Measured: a legal nudge of 40.0 ms, 38.71 ms of bound.
+      final boundMs =
+          max(25.0, GridEngine.kPhaseCorrFrac * max(nominalMs, 1000.0));
       for (final i in ivals) {
         expect((i / 1000.0 - nominalMs).abs(), lessThan(boundMs),
             reason: 'interval ${i / 1000} ms vs nominal $nominalMs, '
@@ -795,8 +799,12 @@ void main() {
       final ivals = _intervals(_swapTimes(g, lockedBy, 40000000));
       final nominal = g.intervalUs!;
       final uneven =
-          ivals.where((i) => (i - nominal).abs() > nominal * 0.1).length;
-      expect(uneven, 0, reason: 'after the re-lock every interval is even');
+          ivals.where((i) => (i - nominal).abs() > nominal * 0.1).toList();
+      expect(uneven.length, 0,
+          reason: 'after the re-lock every interval is even; nominal '
+              '${nominal / 1000} ms, offenders '
+              '${uneven.map((i) => i / 1000.0).toList()}, all '
+              '${ivals.map((i) => i / 1000).toList()}');
     });
 
     test('17. an 800 ms spinback changes no epoch', () {

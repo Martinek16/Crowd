@@ -50,9 +50,11 @@ import 'package:crowd/audio/grid_trace.dart';
 void main(List<String> args) {
   final opts = _parse(args);
 
+  final fromS = double.tryParse(opts['from'] ?? '');
   final replay = opts['replay'];
   if (replay != null) {
-    _replay(replay, expectBpm: double.tryParse(opts['expect-bpm'] ?? ''));
+    _replay(replay,
+        expectBpm: double.tryParse(opts['expect-bpm'] ?? ''), fromS: fromS);
     return;
   }
 
@@ -130,7 +132,7 @@ void main(List<String> args) {
       'capture=${capture.name}, latency=${captureLatencyUs ~/ 1000} ms'
       '${skipped > 0 ? ", $skipped other lines skipped" : ""}');
   stdout.writeln('-> $outPath');
-  _report(trace, expectBpm: expectBpm);
+  _report(trace, expectBpm: expectBpm, fromS: fromS);
 }
 
 /// The stored form of a dump is gzipped: a raw JSONL runs to ~2 MB and
@@ -145,12 +147,12 @@ List<String> _readLines(String path) {
   return const LineSplitter().convert(text);
 }
 
-void _replay(String path, {double? expectBpm}) {
+void _replay(String path, {double? expectBpm, double? fromS}) {
   final trace = GridTrace.fromJsonString(File(path).readAsStringSync());
   stdout.writeln('${trace.name}: ${trace.frames.length} frames, '
       'capture=${trace.capture.name}, device=${trace.device}, '
       'app=${trace.appVersion}, mic=${trace.micSource}');
-  _report(trace, expectBpm: expectBpm);
+  _report(trace, expectBpm: expectBpm, fromS: fromS);
 }
 
 /// §14.-1c — a number without an EXPECTED VALUE is not a measurement.
@@ -165,9 +167,19 @@ String _vs(num actual, num? expected) {
   return '$actual / expected ~${expected.toStringAsFixed(0)}  ($pct %)';
 }
 
-void _report(GridTrace trace, {double? expectBpm}) {
+void _report(GridTrace trace, {double? expectBpm, double? fromS}) {
   final r = replayTrace(trace);
-  final ivals = r.intervalsUs;
+  // `--from` reports on the part of the run after some instant. The start-up is
+  // a different regime — ATTACK swaps on events, at about twice the grid rate —
+  // and averaging it together with the locked grid gives a cv that describes
+  // neither. Both numbers matter; they are not the same number.
+  final cutUs = fromS == null ? null : (fromS * 1000000).round();
+  final swapUs = cutUs == null
+      ? r.swapUs
+      : r.swapUs.where((t) => t >= cutUs).toList();
+  final ivals = <int>[
+    for (var i = 1; i < swapUs.length; i++) swapUs[i] - swapUs[i - 1],
+  ];
   // §14.1b: a replay that substitutes any clause of the rule says so FIRST,
   // before any number it produces, because every number below is then about
   // the substitute rather than about the rule.
@@ -228,9 +240,14 @@ void _report(GridTrace trace, {double? expectBpm}) {
   // Null when the run ended on an epoch that does not tick, and then there is
   // no expected swap count to compare against (§15.34).
   final finalInterval = r.finalEpoch.intervalUs;
-  stdout.writeln('swaps           ${_vs(r.swapUs.length,
+  if (cutUs != null) {
+    stdout.writeln('window          from ${_s(cutUs)} s, '
+        '${r.swapUs.length - swapUs.length} earlier swaps not counted');
+  }
+  stdout.writeln('swaps           ${_vs(swapUs.length,
       finalInterval != null && finalInterval > 0
-          ? spanS / (finalInterval / 1000000.0)
+          ? (cutUs == null ? spanS : (trace.frames.last.tUs - cutUs) / 1000000.0) /
+              (finalInterval / 1000000.0)
           : null)}');
   if (ivals.isNotEmpty) {
     final sorted = List<int>.from(ivals)..sort();
@@ -304,4 +321,6 @@ capture a golden feature trace (§14.1)
   --notes <text>       anything a reader of the golden needs to know
 
   --replay <trace.json>   run an existing trace through GridEngine and report
+  --from <seconds>        report only on swaps after this instant (the locked
+                          grid, without the ATTACK start-up mixed in)
 ''';

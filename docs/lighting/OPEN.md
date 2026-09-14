@@ -88,3 +88,16 @@ lastnik hoče predlog, ne spremembe. Znani kandidati: 560 ms, absolutno dno 0,25
 3 napadi/s, `kAbsMinIntervalUs` 334 ms, okno 8 dob, 2 s zaupanja, 10 s razmika
 med re-sidranji, 150 ms `kScheduleAheadUs`. Cilj ni prag, ki se uči — cilj je
 prag, izražen v dobah ali v razmerju do okolice.
+
+## 9. Zagon: 10 menjav v prvih 5 s, preden mreža prevzame
+
+**Izmerjeno** na `click120_kick`: motor je v `ATTACK` od 1,088 do 5,098 s in v
+tem času naredi eno menjavo na napad — **10 menjav v 4,5 s**, torej približno
+dvakrat hitreje od mreže, ki sledi. Zato je čez celo traso `swaps 65 /
+pričakovano 60 (108 %)` in `cv 0,204`, medtem ko je zaklenjeni del
+`52 / 53 (99 %)` in `cv 0,011`.
+
+To je **namerno** vedenje (§4.2: prvi napad zamenja barvo takoj) in hkrati
+lastnikova zahteva za zagon (»na začetku efekt teče reaktivno«). Odprto je samo
+vprašanje merila: ali se točki 1 in 2 merita na celi trasi ali na zaklenjeni
+mreži. Dokler lastnik ne pove, orodje poroča **oboje** (`--from`).

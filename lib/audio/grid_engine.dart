@@ -450,6 +450,20 @@ class GridEngine {
     // so it never arrives and the grid never ticks at all.
     final latest = epoch;
     final latestInterval = latest.intervalUs;
+
+    // Minting an epoch is an EVENT, not a cadence (owner decision, 14. 9. 2026).
+    // The tempo estimate on a perfectly steady click reads 120.000 in 93 % of
+    // frames and something else in the rest — 67 frames at 60.7 (an octave
+    // slip), a handful at 103, 110.8, 117.3. Acting on the frame that says so
+    // minted 42 periodic epochs and 164 metadata bumps a minute on material
+    // whose tempo never changed, and every one of them is a chance for an
+    // uneven interval.
+    //
+    // The evidence window is in BEATS, not milliseconds: what counts as "long
+    // enough to believe" is a musical quantity, and two beats of the same
+    // answer is the smallest amount of it that cannot be a single outlier.
+    final hasEvidence = _intervalEvidence(input.nowUs, wantIntervalUs, beatUs);
+
     if (latest.id != 0 &&
         latestInterval != null &&
         (wantIntervalUs - latestInterval).abs() <= latestInterval * 0.02) {
@@ -458,8 +472,9 @@ class GridEngine {
       // many beats it spans. The grid must not move, but it must stop claiming
       // the old tempo — so the metadata is refreshed in place, keeping the
       // anchor AND the parity, which is what "the grid does not move" means.
-      if (stride != latest.strideBeats ||
-          (input.bpm - latest.bpm).abs() > 0.5) {
+      if (hasEvidence &&
+          (stride != latest.strideBeats ||
+              (input.bpm - latest.bpm).abs() > 0.5)) {
         _epoch = GridEpoch(
           id: epoch.id + 1,
           anchorUs: _epoch.anchorUs,
@@ -482,15 +497,80 @@ class GridEngine {
       return;
     }
 
+    // The first grid does not wait for evidence: there is nothing on screen to
+    // protect, and two beats of black at the start of a song is the cold-start
+    // complaint, not the cure for it.
+    if (latest.id != 0 && !hasEvidence) {
+      _trackPhase(input, _gridBeatUs);
+      _trackAlignment(input, _gridBeatUs);
+      return;
+    }
+
+    // A CUT does not snap. Landing the new epoch on a tick of the outgoing one
+    // preserves the outgoing PHASE, which is what makes a 3 % slew invisible —
+    // and what puts a 128 -> 174 cut half a beat out of the new song. Measured
+    // on test 16: the mint asked for 21.435 s, the snap moved it to 21.569 (a
+    // tick of the old 937.5 ms grid), the phase error against the new beat was
+    // -0.362, and a hard re-anchor paid for it 2.4 s later with a 334 ms
+    // interval on screen.
+    //
+    // Measured on the BEAT and folded to the octave first (§6.1): a stride
+    // change doubles the interval at the same tempo and must snap, and a
+    // reading of 60.7 where the music is 120 is a slipped octave, not a
+    // different song.
+    final isCut = !_epoch.ticks ||
+        (_foldToOctave(beatUs, _gridBeatUs) - _gridBeatUs).abs() >
+            _gridBeatUs * 0.10;
+
     _newEpoch(
       nowUs: input.nowUs,
       intervalUs: wantIntervalUs,
       strideBeats: stride,
       bpm: input.bpm,
       startUs: _beatAlignedStart(input.nowUs + kScheduleAheadUs, beatUs),
+      movesPhase: isCut,
     );
     _gridBeatUs = beatUs;
     _phaseErrors.clear();
+    _wantSinceUs = -1 << 40;
+  }
+
+  /// [beatUs] moved by whole octaves onto the one nearest [refUs].
+  ///
+  /// Bounded at two steps each way: that covers every octave error the detector
+  /// produces, and an unbounded loop on a pathological value is a hang.
+  static int _foldToOctave(int beatUs, int refUs) {
+    if (beatUs <= 0 || refUs <= 0) return beatUs;
+    var b = beatUs;
+    for (var i = 0; i < 2 && b < refUs * 0.75; i++) {
+      b *= 2;
+    }
+    for (var i = 0; i < 2 && b > refUs * 1.5; i++) {
+      b ~/= 2;
+    }
+    return b;
+  }
+
+  /// How long the same wanted interval has to hold before it may mint an epoch,
+  /// measured in BEATS of that same tempo (§3.1, owner decision 14. 9. 2026).
+  static const int kMintEvidenceBeats = 2;
+
+  int _wantIntervalUs = 0;
+  int _wantSinceUs = -1 << 40;
+
+  /// True when [wantUs] has been the answer for [kMintEvidenceBeats] beats.
+  ///
+  /// "The same answer" is within 1 %: the estimate dithers in the last decimal
+  /// and a strict equality test would restart the clock on every frame, which
+  /// is the cadence this exists to stop.
+  bool _intervalEvidence(int nowUs, int wantUs, int beatUs) {
+    if (_wantIntervalUs == 0 ||
+        (wantUs - _wantIntervalUs).abs() > _wantIntervalUs * 0.01) {
+      _wantIntervalUs = wantUs;
+      _wantSinceUs = nowUs;
+      return false;
+    }
+    return nowUs - _wantSinceUs >= kMintEvidenceBeats * beatUs;
   }
 
   /// The beat period the current grid was built on — its own lattice, not the
@@ -878,6 +958,32 @@ class GridEngine {
       for (var guard = 0; guard < 4; guard++) {
         final prevTick = _epoch.lastSwapUsAt(start - 1);
         if (start - prevTick >= kAbsMinIntervalUs) break;
+        // Forward by a whole interval of the epoch being minted, not to
+        // `prevTick + floor`. The clamp clears the floor and puts the anchor
+        // wherever the floor happens to land — OFF the lattice this epoch was
+        // built on. Measured on test 3 (90 -> 130): the clamp moved the anchor
+        // 292 ms off its own beat, the phase error against the new beat read
+        // 0.37, and a hard re-anchor fired 3 s later and paid a second short
+        // interval. Stepping keeps the anchor on the lattice, so the handover
+        // costs a LONGER interval instead of a short one and nothing is left
+        // for the phase corrector to undo.
+        //
+        // A one-shot has no lattice to stay on, and an attack that waits a
+        // whole beat is not an attack: it takes the floor.
+        if (safeInterval == null) {
+          start = prevTick + kAbsMinIntervalUs;
+          break;
+        }
+        start += safeInterval;
+      }
+
+      // Whatever the steps did, invariant 2 is the law (§2): two swaps closer
+      // than 334 ms are forbidden, so the last word is a clamp. This binds when
+      // the outgoing epoch has the same interval as the new one — a pure
+      // re-anchor — where stepping cannot change the gap at all, and §6.2
+      // already says a hard re-anchor costs one uneven interval.
+      final prevTick = _epoch.lastSwapUsAt(start - 1);
+      if (start - prevTick < kAbsMinIntervalUs) {
         start = prevTick + kAbsMinIntervalUs;
       }
     }
@@ -1525,6 +1631,8 @@ class GridEngine {
     _misalignedSinceUs = -1 << 40;
     _lastAlignFixUs = -1 << 40;
     _gridBeatUs = 600000;
+    _wantIntervalUs = 0;
+    _wantSinceUs = -1 << 40;
     _captureLatencyUs = 0;
     _lastInputUs = -1 << 40;
     _minScheduleAheadUs = 0;
