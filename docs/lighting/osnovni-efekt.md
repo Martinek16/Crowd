@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.36** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.37** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.37 | **Dokaz je MEDIANA okna, ne dvoje enakih zaporednih okvirjev** — pri šumu ocene 6 % je mreža po rezu obtičala 15,7 % mimo glasbe; z mediano 0,3 %. **§6.2-a: dve varovalki dna**, obe izmerjeni kot prelom invariante 2 |
 | 3.36 | **§6.1-a: pas tolerance JE stalna pristranskost, ne zaostanek** — rampa in 20 s držanega tempa: **+1,08 % ostane**, pas zožen 2 % → 0,5 %, izmerjeno **+0,13 %**; **§14.-1e: dve pravili merjenja** (kapica proti lokalnemu nominalu, bisecirane menjave) |
 | 3.35 | **§14.-1d: popolnoma periodičen vhod ne preizkusi korektorja** — `cv = 0,000` na kliku pomeni prosti tek, ne sledenje; trasa z rampo 120 → 124 BPM in njene štiri trditve. Generator dobi varianto `ramp` |
 | 3.34 | **§4.2-b: zagon teče v istem udobnem pasu kot mreža** — razmerje hitrosti menjav ATTACK : mreža **2,21x → 1,35x**, najkrajši interval v zagonu 0,334 → 0,490 s; **nikoli ne povpreči čez dva namerno različna režima** (lastnikovo pravilo). Zaklenjena mreža na kliku: cv **0,000** |
@@ -228,8 +229,33 @@ gradivu, ki tempa ni spremenilo — in vsaka od njih je priložnost za neenakome
 interval.
 
 **Dokaz se meri v DOBAH, ne v milisekundah.** »Dovolj dolgo, da verjamem« je
-glasbena količina; dve dobi istega odgovora sta najmanj, kar ne more biti en sam
-osamelec. Enota je dana s tempom, ki ga ta odgovor sam trdi.
+glasbena količina; dve dobi sta najmanj, kar ne more biti en sam osamelec.
+Enota je dana s tempom, ki ga ta odgovor sam trdi.
+
+**In dokaz je MEDIANA okna, ne dvoje enakih zaporednih okvirjev.** Prva izvedba
+je zahtevala »dve dobi **istega** odgovora« s toleranco 1 %. Na kliku to dela,
+ker 93 % okvirjev bere isto številko. Na pravi glasbi ne: standardni odklon
+ocene tempa je bil na Paint It Black **8,4 BPM = ~6 %**, in dva zaporedna
+okvirja, ki se ujemata znotraj 1 %, sta takrat met kovanca. Pravilo, ki na to
+čaka, **ne zbere nič in ne skuje nič** — nasprotna okvara od pristranskosti iz
+§6.1-a, in na kliku popolnoma nevidna.
+
+Izmerjeno na sintetičnem toku s tem šumom in rezom 120 → 140 BPM:
+
+| pravilo dokaza | kje mreža konča po rezu |
+|---|---|
+| dve dobi **istega** odgovora (1 %) | **991 808 µs = 121 BPM**, 15,7 % mimo glasbe |
+| **mediana** okna dveh dob | **854 168 µs**, 0,3 % mimo |
+
+Mediana je ista misel, narejena odporna: je trditev o **dveh dobah gradiva**
+namesto o dveh okvirjih, prenese osamelce (60,7 tam, kjer je glasba 120), in
+skuje interval, ki ga ima **glasba**, ne tistega, ki ga je trdil zadnji šumni
+okvir. Tudi `bpm` v epohi je medianin, ne zadnjega okvirja.
+
+Okno je natanko `kMintEvidenceBeats` dob in drži **en vzorec starejši od okna**
+(običajen drsni idiom): brez tega je razpon vedno tik pod oknom, pogoj
+»razpon ≥ okno« drži samo ob natančnem izenačenju, in mreža ne skuje ničesar.
+Ta napaka za ena je padla na vseh trditvah o sledenju hkrati.
 
 ```
   kovanja epoh na kliku (60 s):   30  ->  41  ->  17
@@ -992,6 +1018,32 @@ ne `60 / bpm` iz zadnjega vhoda. Razlika se pokaže natanko pri oktavni napaki, 
 Mreža dob se spremeni **samo tam, kjer se ustvari nova epoha**, in ob prevzemu od
 gosta (`applyEpoch`) pride skupaj z epoho. Osvežitev metapodatkov na mestu (§6.1,
 pol/dvojni tempo) je ne spremeni — to je bistvo.
+
+### 6.2-a Dve varovalki dna, obe izmerjeni kot prelom invariante 2
+
+Obe sta iz iste družine: **dno se preverja proti eni epohi, medtem ko barvo
+premika druga.** Obe sta bili najdeni šele na dovolj živem gradivu.
+
+**1. Popravek naprej ne sme seči nazaj čez tik, ki je ŽE PADEL.** §6.2 varuje
+tik, ki prihaja (100 ms pred njim se ne popravlja); tistega za hrbtom ni varoval
+nihče. Premik sidra naprej za več, kot je minilo od zadnjega tika, ta tik
+**vrne v prihodnost**: barva se od-zamenja in zamenja znova.
+
+Izmerjeno na zlati trasi: menjavi **693 µs narazen**, tretja 25 ms zatem, in
+`under 334 ms` = 2. Meja je natančna, ne okrogla — premik mora ostati **strogo
+pod** časom od zadnjega tika. Izenačenje je dovoljeno: tik, ki pristane natanko
+na »zdaj«, je po aritmetiki, ki ga bere, še vedno v preteklosti (indeks se
+poveča **ob** sidru), in test 10 je natanko ta primer — doba 37 851 µs za tikom,
+popravek 37 851 µs.
+
+**2. Dno velja tudi čez PREDAJO.** Čakajoča epoha dobi sidro na varni razdalji
+od zadnjega tika odhajajoče — nato pa sunek premakne **ta tik**. Izmerjeno na
+zanašajočem toku: kovanje je sidro postavilo na 25,257 s, zadnji stari tik je bil
+24,923 (334 ms, natanko dno), sunek +40 ms štiri sekunde pozneje je tik premaknil
+na 24,963, in gledalec je videl dve barvi **294 ms narazen**.
+
+Sunek se v tem primeru **opusti, ne obreže**: okno se v dveh dobah napolni in
+popravi znova, obrezan popravek pa ni več popravek, ki je bil izmerjen.
 
 ### 6.2.1 Poravnava pri stride ≥ 2
 
