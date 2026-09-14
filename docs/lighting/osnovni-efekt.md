@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.51** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.52** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.52 | **§12.7: trditev o konfiguraciji mora priti iz VRSTICE, nikoli iz privzetka** — trdil sem »`bex_tempo_src` je še vedno 0«, ker sem prebral kodni privzetek; vrstica je bila 1, in `src_bex = 0,992` v isti seji je to že dokazoval |
 | 3.51 | **§6.5-h: precision se teži z močjo** — napaka 3:2 (187,2 proti 125) gre skozi oktavne varovalke nedotaknjena; utežena mera jo zavrne (187,5 → 125,0). **§6.5-i: metrični sorodniki so znana luknja** — primerja se samo z oktavami |
 | 3.50 | **§13-c: POVPREČJE DVEH ODGOVOROV NI ODGOVOR** — zaključek, ne opomba: predstava je tekla pri 149,3, medtem ko so viri govorili 128,4 / 127,8 / 134,5; **telemetrijsko polje se izpiše tudi ob ničli** (§13-d), in `bex_hold_max_s` meri najdaljše neprekinjeno zadržanje |
 | 3.49 | **§6.5-g: vir tempa se menja ob DOKAZU, nikoli ob odsotnosti dokaza** — mera ob nestabilnem odgovoru **zadrži** zadnjo sprejeto vrednost; skoki tempa čez 10 % **25 → 1**; polja `src_bex`, `bex_take`, `bex_hold` se izpišejo tudi pri 0 |
@@ -2182,6 +2183,29 @@ spremenilo nič** — odpadel je samo primer, ko varovalke sploh ni.
 
 Oba popravka imata test, ki se je **enkrat pokazal rdeč iz pravega razloga**
 (§14.-1): `test/features/visualizer/default_safety_test.dart`.
+
+#### 12.7 Trditev o konfiguraciji mora priti iz VRSTICE, nikoli iz privzetka
+
+Obrnjena smer §12.6. Tam je pravilo: **privzetek v kodi je edina zagotovljena
+vrednost** — zato mora biti pravilen. Tu je pravilo o **govorjenju**: kaj v
+resnici teče na flotni napravi, pove **samo vrstica v `dsp_version_config`**.
+
+Zgodilo se je 15. 9. 2026: zapisal sem »`bex_tempo_src` je v bazi še vedno 0« in
+lastniku predlagal, naj ga prižge. Vrstica za 1.6.2 je bila **1** — že pred sejo
+`59518c62`. Nisem prebral vrstice; prebral sem **kodni privzetek** in migracijo,
+ki sem jo sam napisal, in ju izgovoril kot stanje flote.
+
+**Dokaz je bil v istem sporočilu.** `src_bex = 0,992` pomeni, da je mera bila vir
+v 99 % okvirjev — kar je mogoče **samo**, če je `bex_tempo_src = 1`. Meritev je
+mojo trditev ovrgla, preden sem jo izrekel, in tega nisem opazil.
+
+> **Pravilo.** Vsaka trditev o tem, kaj je vklopljeno, se opre na **poizvedbo v
+> vrstico**, ne na privzetek, ne na migracijo, ne na spomin. Če poizvedbe ni, se
+> reče »nisem preveril«, ne številke.
+
+Sorodno v projektnem spominu: »Config notes lie — read the column value« in
+»napačna vrstica: verzija iz APK-ja izbere vrstico, ne pubspec«. Ista družina,
+tretjič.
 
 #### Konfiguracija sme UGLAŠEVATI pravilo, ne UGASNITI ga
 
