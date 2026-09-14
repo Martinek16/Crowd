@@ -167,7 +167,7 @@ void main() {
           'ev_beat': evS / 2.0,
           'gap_p50': (1000 / evS).round(),
           'gap_p05': 200,
-          'grid_frac': 0.9,
+          'cad_frac': 0.9,
           'off_p50': 55.0,
           'pulses': 10,
         };
@@ -193,7 +193,7 @@ void main() {
           .data['visual'] as Map<String, dynamic>;
       expect(v['ev_s'], 1.0);
       expect(v['gap_p50'], 1000);
-      expect(v['grid_frac'], 0.9);
+      expect(v['cad_frac'], 0.9);
       expect(v['off_p50'], 55.0);
       expect(v['pulses'], 60);
       expect(v['windows'], 6);

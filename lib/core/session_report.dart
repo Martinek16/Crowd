@@ -597,7 +597,11 @@ class SessionReport {
       'gap_p50':   _p50(rows, 'gap_p50').round(),
       'gap_p05':   _p50(rows, 'gap_p05').round(),
       'off_p50':   _r1(_p50(rows, 'off_p50')),
-      'grid_frac': _r2(_avgOf(rows, 'grid_frac')),
+      // Renamed from `grid_frac` on 2026-09-14 — see session_event_logger.
+      // Reads the new key only: the rows this averages were produced by the
+      // same build, in this same session. Sessions already in the database keep
+      // their old key and are not rewritten.
+      'cad_frac':  _r2(_avgOf(rows, 'cad_frac')),
       'pulses':    pulses,
       'windows':   rows.length,
     };

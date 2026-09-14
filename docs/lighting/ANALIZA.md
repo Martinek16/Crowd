@@ -713,14 +713,26 @@ Samostojen efekt, ne osnovni. Velja mu samo varnostni del specifikacije (v3 §11
 
 Izhodiščne vrednosti so iz [QUERIES.md](QUERIES.md), zajem 2026-09-13, `app_version like '1.5%'`.
 
+> **Posodobljeno 2026-09-14.** Kadenčne metrike so od 1.6.1 v podatkih — trditev
+> „ni merljivo" spodaj je veljala za zajem 13. 9. Takrat so bile tudi prekrščene
+> iz `grid_*` v `cad_*`: merijo odstopanje od **mediane okna** na obstoječi poti,
+> §13 pa odstopanje od **epohe**, ki jo skuje `GridEngine`. To sta dve različni
+> količini in cilj 25 ms velja za drugo. `grid_*` je odslej rezerviran za motor,
+> `shadow_*` za senčno primerjavo. Devet sej na 1.6.1 nosi še stara imena in ni
+> bilo prepisanih.
+
 | Metrika | Izhodišče 1.5.1 | Cilj (v3 §13) | Obstaja danes? |
 |---|---|---|---|
-| `swap_interval_cv` | **ni merljivo** | < 3 % | **NE** — dodati pred vklopom |
-| `grid_jitter_p95` | ni merljivo | < 25 ms | NE |
+| `swap_interval_cv` | ni merljivo | < 3 % | **DA, od 1.6.1** — 595 oken / 7 sej, mediana 0,161, p90 0,350 |
+| `cad_jitter_p95` (prej `grid_jitter_p95`) | ni merljivo | cilj §13 pripada motorju, ne tej | **DA, od 1.6.1** |
+| `cad_jitter_max` (prej `grid_jitter_max`) | ni merljivo | isto | **DA, od 1.6.1** |
+| `cad_drought` (prej `grid_drought`) | ni merljivo (stari `swap_drought` = 0, druga definicija) | isto | **DA, od 1.6.1** |
+| `cad_frac` (prej `grid_frac`) | — | — | **DA, od 1.4.9** |
+| `grid_jitter_p95` (motor) | ni merljivo | < 25 ms | NE — čaka `grid_shadow = 1` |
 | `grid_mode_ratio` | ni merljivo | — | NE |
 | `grid_epoch_rate` | ni merljivo | < 6 / min | NE |
 | `grid_reanchor_count` | ni merljivo | < 10 / sejo | NE |
-| `grid_drought` | ni merljivo (stari `swap_drought` = 0, druga definicija) | 0 | NE |
+| `grid_drought` (motor) | ni merljivo | 0 | NE |
 | `swap_burst` z n ≥ 4 | **0** (max n = 3, najkrajše okno 659 ms) | 0 | DA |
 | `fl_blocked` | — | 0 v `GRID` | NE (pride s `FlashLimiter`, faza 2) |
 | `swap_path` = `grid` | **0 %** (`uc` 71,3 · `cm` 24,6 · `ucm` 2,7 · `wd` 1,4 · `tx` 0,1) | 100 % | DA |

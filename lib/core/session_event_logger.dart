@@ -914,23 +914,32 @@ class SessionEventLogger {
       if (gaps.isNotEmpty) 'gap_p05': gaps[(gaps.length * 0.05).floor()],
       if (_swapGapsMs.isNotEmpty && beatMs > 0)
         'sgap': swapGapBeatHistogram(_swapGapsMs, beatMs),
-      // Colour-cadence regularity — the GridEngine baseline (v3 §13). Measured
-      // on the current code so the A/B has an A arm; targets after the rework
-      // are cv < 0.03, jitter p95 < 25 ms, drought 0. Absent when the window
-      // holds fewer than 5 gaps.
+      // Colour-cadence regularity on the CURRENT path — the A arm of the A/B.
+      //
+      // Named `cad_*`, not `grid_*`, since 2026-09-14. These are not the §13
+      // quantities and never were: §13's `grid_jitter_max` is the deviation from
+      // the epoch `GridEngine` minted, and this is the deviation from the
+      // window's own median, because before the engine there is no epoch to
+      // measure against (see `swapRegularity`). Two different measurements under
+      // one name would have put the 25 ms target against the wrong column.
+      // `grid_*` now belongs to the engine, `shadow_*` to its shadow run.
+      //
+      // The targets after the rework (cv < 0.03, jitter p95 < 25 ms, drought 0)
+      // apply to the engine's numbers, not to these.
+      // Absent when the window holds fewer than 5 gaps.
       if (swapReg != null)
         'swap_interval_cv':
             double.parse(swapReg.cv.toStringAsFixed(3)),
       if (swapReg != null)
-        'grid_jitter_p95':
+        'cad_jitter_p95':
             double.parse(swapReg.jitterP95.toStringAsFixed(1)),
       // p95 == max below n ~20; reported so the reader can tell which they are
       // looking at instead of comparing two different statistics.
       if (swapReg != null)
-        'grid_jitter_max':
+        'cad_jitter_max':
             double.parse(swapReg.jitterMax.toStringAsFixed(1)),
       if (swapReg != null && swapReg.drought > 0)
-        'grid_drought': swapReg.drought,
+        'cad_drought': swapReg.drought,
       if (swapReg != null) 'swap_gap_n': swapReg.n,
       // Windows that contain a cadence/stride change are bimodal by
       // construction and will show a large cv for a CORRECT reason. Marked,
@@ -1006,8 +1015,11 @@ class SessionEventLogger {
       // no fresh host packet. Watching for the 30 s coast expiry (Q-4).
       if (_followerStaleMaxS > 0)
         'fol_stale': double.parse(_followerStaleMaxS.toStringAsFixed(1)),
+      // Share of gaps that sit on a whole number of beats. Renamed from
+      // `grid_frac` on 2026-09-14 for the same reason as `cad_jitter_*`: it is
+      // measured on the current path against the beat, not against a grid epoch.
       if (gaps.isNotEmpty && beatMs > 0)
-        'grid_frac':
+        'cad_frac':
             double.parse(gridGapFrac(gaps, beatMs).toStringAsFixed(2)),
       if (phaseErr.isNotEmpty && beatMs > 0)
         'off_p50': double.parse(
