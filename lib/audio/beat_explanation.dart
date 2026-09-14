@@ -75,7 +75,53 @@ class BeatExplanation {
   /// Log-spaced, because a fixed BPM step is coarse at 40 and absurd at 220.
   static const int kCandidates = 128;
 
+  /// §6.5-f. The takeover rule is STABILITY, not a threshold.
+  ///
+  /// The score separates material — 0.94 a clean kick, 0.64 hi-hats, 0.49 a
+  /// held tone, 0.41 applause — but 0.15 between the two that matter is too
+  /// narrow a gap to hang a decision on, and tuning inside it is tuning to
+  /// synthetic material. Stability is dimensionless: a held tone and applause
+  /// cannot produce the SAME period four decisions running, because their
+  /// winners thrash; dance music produces it immediately. Same idea as the
+  /// evidence rule for minting epochs, which has already earned its keep.
+  ///
+  /// The score stays as a FLOOR, not as the arbiter — and the floor has to be
+  /// 0.55 rather than 0.45, because stability ALONE does not do the job:
+  ///
+  /// ```
+  /// N=4  floor 0.45   held tone takes over on 27 % of decisions   <- fails
+  /// N=8  floor 0.45   held tone 14 %, applause 0 %                <- fails
+  /// N=4  floor 0.55   held tone 1 % (one stretch at 209 BPM)      <- fails
+  /// N=8  floor 0.55   held tone 0 %, applause 0 %                 <- shipped
+  /// ```
+  ///
+  /// Why stability alone is not enough, measured rather than assumed:
+  /// consecutive decisions are 250 ms apart inside an 8 s window, so they share
+  /// 97 % of their events and are NOT independent. "The same answer four times"
+  /// is nearly free, and a Poisson stream at 5.9 attacks/s produces it by
+  /// chance. Eight decisions (2 s) plus a floor the noise cannot reach is what
+  /// separates them.
+  ///
+  /// With N=8 and floor 0.55, on 30 s of each material:
+  ///
+  /// ```
+  /// material              first takeover      share of decisions   bpm
+  /// click 120 kick        14th (3.5 s)        89 %                 120.0
+  /// click 120 kick+hat    11th (2.75 s)       92 %                 120.0
+  /// song 97.5 kick        18th (4.5 s)        80 %                  97.5
+  /// song 160 kick+hat     14th (3.5 s)        88 %                 160.0
+  /// held tone 5.9/s       NEVER                0 %                    -
+  /// applause 12/s         NEVER                0 %                    -
+  /// ```
+  static const int kDefaultStableN = 8;
+  static const double kDefaultStableTolFrac = 0.02;
+  static const double kDefaultScoreFloor = 0.55;
+
   bool _enabled = false;
+  int _stableN = kDefaultStableN;
+  double _stableTol = kDefaultStableTolFrac;
+  double _scoreFloor = kDefaultScoreFloor;
+  final List<int> _recent = <int>[];
   double _sigma = kDefaultSigma;
   int _windowUs = 8000000;
   int _tolDiv = 12;
@@ -191,12 +237,28 @@ class BeatExplanation {
     if (bestIdx < 0) return null;
     final refined = _refine(_periodUs[bestIdx], bestPhase, t0);
     final p = refined.$1;
+    // Stability over the last decisions, which IS the takeover rule.
+    _recent.add(p);
+    while (_recent.length > _stableN) {
+      _recent.removeAt(0);
+    }
+    var stable = _recent.length >= _stableN && bestScore >= _scoreFloor;
+    if (stable) {
+      for (final q in _recent) {
+        if ((q - p).abs() > p * _stableTol) {
+          stable = false;
+          break;
+        }
+      }
+    }
+
     return BeatExplanationResult(
       periodUs: p,
       phaseUs: ((refined.$2) % p + p) % p,
       score: bestScore,
       precision: bestPrecision,
       events: _events.length,
+      stable: stable,
     );
   }
 
@@ -275,6 +337,12 @@ class BeatExplanation {
     if (td != null) _tolDiv = td.clamp(6, 24);
     final me = (cfg['bex_min_events'] as num?)?.toInt();
     if (me != null) _minEvents = me.clamp(4, 32);
+    final sn = (cfg['bex_stable_n'] as num?)?.toInt();
+    if (sn != null) _stableN = sn.clamp(2, 16);
+    final st = (cfg['bex_stable_tol'] as num?)?.toDouble();
+    if (st != null) _stableTol = st.clamp(0.005, 0.10);
+    final sf = (cfg['bex_score_floor'] as num?)?.toDouble();
+    if (sf != null) _scoreFloor = sf.clamp(0.0, 0.90);
   }
 
   /// Every remote key this module reads.
@@ -284,11 +352,15 @@ class BeatExplanation {
     'bex_sigma',
     'bex_tol_div',
     'bex_min_events',
+    'bex_stable_n',
+    'bex_stable_tol',
+    'bex_score_floor',
   ];
 
   void reset() {
     _events.clear();
     _strength.clear();
+    _recent.clear();
   }
 }
 
@@ -299,7 +371,15 @@ class BeatExplanationResult {
     required this.score,
     required this.precision,
     required this.events,
+    this.stable = false,
   });
+
+  /// Whether this answer may be TAKEN — the same period for `bex_stable_n`
+  /// decisions running, with the score above its floor.
+  ///
+  /// The rule the caller reads, instead of comparing [score] against a
+  /// threshold of its own (§6.5-f).
+  final bool stable;
 
   /// The beat period, not the swap interval: stride is a separate decision.
   final int periodUs;

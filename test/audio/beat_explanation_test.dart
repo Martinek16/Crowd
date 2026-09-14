@@ -162,6 +162,86 @@ void main() {
       expect(r.precision, closeTo(0.5, 0.08));
     });
 
+    test('takeover: music takes it, a held tone and applause never do', () {
+      // §6.5-f. The numbers in this test are the ones that chose the rule, and
+      // the rule is stability PLUS a floor — stability alone lets a held tone
+      // take over on 27 % of decisions, because decisions 250 ms apart inside
+      // an 8 s window share 97 % of their events and are not independent.
+      const decideUs = 250000;
+      const spanUs = 30000000;
+
+      ({int first, int share, double bpm}) run(List<(int, double)> ev) {
+        final e = _on();
+        var i = 0;
+        var decisions = 0;
+        var taken = 0;
+        var first = -1;
+        var bpm = 0.0;
+        for (var t = 0; t < spanUs; t += decideUs) {
+          while (i < ev.length && ev[i].$1 <= t) {
+            e.addAttack(ev[i].$1, strength: ev[i].$2);
+            i++;
+          }
+          final r = e.best(t);
+          decisions++;
+          if (r == null || !r.stable) continue;
+          taken++;
+          if (first < 0) first = decisions;
+          bpm = r.bpm;
+        }
+        return (
+          first: first,
+          share: (100 * taken / decisions).round(),
+          bpm: bpm
+        );
+      }
+
+      List<(int, double)> kick(double bpm, {bool hats = false}) {
+        final beat = (60000000 / bpm).round();
+        return <(int, double)>[
+          for (var k = 0; k * beat < spanUs; k++) ...<(int, double)>[
+            (k * beat, 0.833),
+            if (hats) (k * beat + beat ~/ 2, 0.498),
+          ],
+        ];
+      }
+
+      List<(int, double)> poisson(double perSec, int seed) {
+        final rng = Random(seed);
+        final out = <(int, double)>[];
+        for (var t = 0; t < spanUs; t += 10000) {
+          if (rng.nextDouble() < perSec / 100.0) {
+            out.add((t, 0.3 + rng.nextDouble() * 0.5));
+          }
+        }
+        return out;
+      }
+
+      final music = <String, ({int first, int share, double bpm})>{
+        'click 120': run(kick(120)),
+        'click 120 + hat': run(kick(120, hats: true)),
+        'song 97.5': run(kick(97.5)),
+        'song 160 + hat': run(kick(160, hats: true)),
+      };
+      music.forEach((name, r) {
+        expect(r.first, greaterThan(0), reason: '$name never took over');
+        // Within 5 s of decisions, and holding for most of the run.
+        expect(r.first, lessThanOrEqualTo(20), reason: '$name took $r.first');
+        expect(r.share, greaterThanOrEqualTo(75), reason: '$name share');
+      });
+      expect(music['song 97.5']!.bpm, closeTo(97.5, 1));
+      expect(music['song 160 + hat']!.bpm, closeTo(160, 2));
+
+      for (final seed in <int>[3, 9]) {
+        final held = run(poisson(5.9, seed));
+        expect(held.first, -1,
+            reason: 'a held tone took over at decision ${held.first} '
+                '(${held.bpm.toStringAsFixed(1)} bpm)');
+      }
+      final applause = run(poisson(12, 4));
+      expect(applause.first, -1, reason: 'applause took over');
+    });
+
     test('a tempo change inside the window: the newer material wins as it '
         'fills', () {
       final e = _on();

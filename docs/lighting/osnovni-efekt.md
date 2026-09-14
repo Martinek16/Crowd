@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.47** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.48** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.48 | **§6.5-f: prevzem je STABILNOST + dno, ne prag** — stabilnost sama pusti zadržan ton čez v 27 % odločitev, ker si zaporedne odločitve delijo 97 % okna; N = 8 in dno 0,55 dasta **nič** lažnih prevzemov in glasbo v 2,75–4,5 s |
 | 3.47 | **§13-b: ujemanje na oko ni dokaz** — pri 200 BPM na 97,5 BPM pesmi sta se dve napaki izničili v muzikalno pravilno kadenco 600 ms; **vsaj ena metrika mora biti v absolutnem času** in to je zdaj `sgap_ms` |
 | 3.46 | **§13-a: izhodišče se je z 1.6.2 premaknilo in še ni izmerjeno** — `frameMs` in peak-hold OSF spreminjata Živo pot, zato primerjave s 1.5.1 in 1.6.1 niso več konsistentne; **§15.36 velja tudi nativno**: banka ima celice **na 5 BPM** brez interpolacije |
 | 3.45 | **§11.3-a: Mono je spet črno-bela, z izrecno izjemo lastnika** (14. 9. 2026) — strop ΔL 0,45 je bil naša lastna rezerva nad WCAG 2.3.1, ne standard; ščiti invarianta 2 (334 ms) in §11.4 |
@@ -1252,6 +1253,47 @@ Posledica za besedilo, ki kroži: trditev **»brez klasifikatorja« velja za
 periodo**, ne za fazo. Faza uporabi eno skalarno lastnost dogodka — njegovo moč —
 in nič drugega; to ni razvrščanje v razrede, je pa uporaba moči, in če se to
 zamolči, bo pravilo prebrano napačno.
+
+#### 6.5-f Prevzem: stabilnost odgovora, z dnom pod njo
+
+Lastnikov predlog, 14. 9. 2026: prag naj **ne** bo glavno merilo zaupanja, ker je
+0,15 razmika med hi-hatom (0,64) in zadržanim tonom (0,49) pretesno in je
+uglaševanje znotraj tega uglaševanje na sintetiko. Glavno merilo naj bo
+**stabilnost odgovora**: mera prevzame šele, ko vrne isto periodo N zaporednih
+odločitev.
+
+**Izmerjeno, in stabilnost sama ne zadošča.** 30 s vsakega gradiva, odločitev
+vsakih 250 ms:
+
+| pravilo | zadržan ton (5,9/s) | aplavz (12/s) |
+|---|---|---|
+| N = 4, dno 0,45 | **prevzame v 27 % odločitev** | 1 % |
+| N = 8, dno 0,45 | 14 % | 0 % |
+| N = 4, dno 0,55 | 1 % (en niz pri 209 BPM) | 0 % |
+| **N = 8, dno 0,55** | **0 %** | **0 %** |
+
+**Zakaj stabilnost sama pade:** zaporedni odločitvi sta 250 ms narazen v **8 s
+oknu**, torej si delita **97 % dogodkov** — nista neodvisni. »Isti odgovor
+štirikrat« je skoraj zastonj, in Poissonov tok pri 5,9 napada/s ga da po
+naključju. Osem odločitev (2 s) **in** dno, ki ga šum ne doseže, ju ločita.
+
+Izbrano: **N = 8, toleranca 2 %, dno 0,55.**
+
+| gradivo | prvi prevzem | delež odločitev | bpm |
+|---|---|---|---|
+| klik 120, kick | 14. (3,5 s) | 89 % | 120,0 |
+| klik 120, kick + hi-hat | 11. (2,75 s) | 92 % | 120,0 |
+| pesem 97,5 | 18. (4,5 s) | 80 % | 97,5 |
+| pesem 160 + hi-hat | 14. (3,5 s) | 88 % | 160,0 |
+| **zadržan ton 5,9/s** | **nikoli** | 0 % | — |
+| **aplavz 12/s** | **nikoli** | 0 % | — |
+
+Dno 0,55 je **višje** od lastnikovega predloga 0,45 in nadomesti predlagani vstop
+0,58: ni razsodnik, je **zapora proti šumu**, in razsodi stabilnost.
+
+Vse to je merjeno na **sintetičnih dogodkovnih tokovih**, ne na posneti glasbi.
+Trasa z zadržanim tonom z naprave je še vedno na seznamu (OPEN, točka 5) in je
+edina, ki lahko te številke potrdi na pravem gradivu.
 
 #### 6.5-e Prag zaupanja je najožji del verige — in zato varovalka gostote ostane
 
