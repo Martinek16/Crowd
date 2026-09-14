@@ -1,0 +1,267 @@
+/// Which period and phase best EXPLAIN the attacks we heard (§6.5).
+///
+/// The question the tempo estimate never asks. A resonator bank answers "how
+/// strongly does the signal repeat at this rate"; this asks "if the beat were
+/// here, how much of what we heard would it account for, and how much of the
+/// grid would be filled". The difference matters because of one measured case:
+///
+/// > A hi-hat on eighths is a real transient, and it does not move where the
+/// > beat is. Counted as a beat it doubles the attack rate straight through the
+/// > 3/s density guard — measured on the golden click with hats, the engine sat
+/// > in HOLD for 98 % of the track and every swap in the piece fell inside the
+/// > breakdown, where the hats stop. The show ran exactly when the music was
+/// > absent.
+///
+/// This module does not classify the hi-hat. It does not measure timbre at all.
+/// It finds the period and phase that explain the stream best, and the hats are
+/// simply **between** the beats it picks. Measured on both golden traces:
+///
+/// ```
+/// trace            picks          precision   per decision (AOT)
+/// click kick       120.25 bpm     1.000       75-92 us
+/// click kick+hat   120.25 bpm     0.548       137-152 us
+/// worst case (64 events in an 8 s window)     251 us
+/// ```
+///
+/// [precision] is the diagnostic: on kick-only material the winning grid
+/// explains every attack, on hi-hat material exactly half of them.
+///
+/// **Condition of use (§6.5-a), and it cannot be simplified away.** The measure
+/// does not solve the octave and never will: on hi-hat material 240 BPM scores
+/// F = 0.969 against 120 BPM's 0.708, because it explains the hats too. The
+/// legal tempo range and the log-normal prior are PARTS of the mechanism. Take
+/// them out and you do not get a simpler measure, you get a metronome on
+/// eighths.
+///
+/// Dark: `bex_enabled = 0`. Nothing reads this yet — the first build wires it
+/// ALONGSIDE the density guard so both numbers can be measured on the same
+/// material before either is removed.
+library;
+
+import 'dart:math';
+
+/// What the window says, when it says anything.
+class BeatExplanation {
+  /// §6.5-a. The prior may break a tie; it may not beat the evidence.
+  ///
+  /// **And on the hi-hat case it does neither, because the RANGE gets there
+  /// first.** 240 BPM is outside 40-220, so it is not a candidate at all:
+  /// measured on this module, every sigma from 0.55 to 2.0 picks 120.25 BPM on
+  /// kick-and-hi-hat material, with the same score to three decimals. An
+  /// earlier analysis said 0.80 was the weakest that worked — it had evaluated
+  /// 240 BPM explicitly, outside the candidate grid the mechanism actually
+  /// searches. A number measured against something the mechanism cannot do.
+  ///
+  /// What the prior IS for: octave pairs where both halves are legal — 87/174,
+  /// 100/200, 60/120. There it tilts, and a strong prior tilts the wrong way:
+  ///
+  /// ```
+  /// sigma   174 BPM   87 BPM   tilt toward the WRONG half
+  /// 0.55    0.796     0.843    5.9 %
+  /// 0.80    0.898     0.922    2.7 %
+  /// 1.10    0.945     0.958    1.4 %   <-- chosen
+  /// ```
+  ///
+  /// So the weakest useful value, not the most comfortable: nothing measured
+  /// needs a stronger one, and a stronger one would read drum'n'bass at half
+  /// tempo systematically. A real 174 BPM trace settles whether even 1.4 % is
+  /// too much (OPEN, item 5).
+  static const double kDefaultSigma = 1.10;
+
+  /// §5.3's tempo range. Part of the mechanism, not a convenience.
+  static const double kMinBpm = 40;
+  static const double kMaxBpm = 220;
+
+  /// Log-spaced, because a fixed BPM step is coarse at 40 and absurd at 220.
+  static const int kCandidates = 128;
+
+  bool _enabled = false;
+  double _sigma = kDefaultSigma;
+  int _windowUs = 8000000;
+  int _tolDiv = 12;
+  int _minEvents = 4;
+
+  final List<int> _events = <int>[];
+  final List<double> _strength = <double>[];
+  final List<int> _periodUs = <int>[];
+  final List<double> _prior = <double>[];
+
+  BeatExplanation() {
+    _buildCandidates();
+  }
+
+  bool get enabled => _enabled;
+
+  void _buildCandidates() {
+    _periodUs.clear();
+    _prior.clear();
+    for (var i = 0; i < kCandidates; i++) {
+      final f = i / (kCandidates - 1);
+      final bpm = kMinBpm * pow(kMaxBpm / kMinBpm, f);
+      _periodUs.add((60000000 / bpm).round());
+      final z = log(bpm / 120.0) / _sigma;
+      _prior.add(exp(-0.5 * z * z));
+    }
+  }
+
+  /// One attack, at the time it HAPPENED (§4.3 confirms three frames late; the
+  /// event carries its original timestamp).
+  ///
+  /// [strength] is what decides between the two phases of a period when the
+  /// event counts tie. On kick-and-hi-hat material the kicks and the hats are
+  /// exactly half a period apart and equally numerous, so POSITION alone cannot
+  /// say which of them is the beat — measured: the unweighted phase landed
+  /// 218 ms off the kick, on the hats. The kicks are louder (OSF 0.833 against
+  /// 0.498 at the same detector), and that is the only thing left to break the
+  /// tie with. Default 1.0 makes every attack equal, which is the old
+  /// behaviour.
+  void addAttack(int tUs, {double strength = 1.0}) {
+    _events.add(tUs);
+    _strength.add(strength <= 0 ? 0.001 : strength);
+    while (_events.isNotEmpty && tUs - _events.first > _windowUs) {
+      _events.removeAt(0);
+      _strength.removeAt(0);
+    }
+  }
+
+  /// The best explanation of the window, or null when there is not enough of
+  /// one to speak about.
+  ///
+  /// Costs about 90-250 us depending on how full the window is, so the caller
+  /// decides when to ask — every 250 ms in the planned wiring, which makes
+  /// 250 ms the floor on how fast a cut can be noticed (0.58 of a beat at
+  /// 140 BPM, well inside §6.3's two bars).
+  BeatExplanationResult? best(int nowUs) {
+    if (!_enabled) return null;
+    if (_events.length < _minEvents) return null;
+    final span = _events.last - _events.first;
+    if (span <= 0) return null;
+
+    final t0 = _events.first;
+    var bestScore = 0.0;
+    var bestIdx = -1;
+    var bestPhase = 0;
+    var bestPrecision = 0.0;
+
+    for (var c = 0; c < _periodUs.length; c++) {
+      final p = _periodUs[c];
+      final tol = p ~/ _tolDiv;
+
+      // Phase by STRENGTH-WEIGHTED circular mean, not by sweeping: one pass,
+      // no search. The weights are what point it at the kicks rather than at
+      // the hi-hats — unweighted, the two cancel and the resultant lands
+      // anywhere (measured: 218 ms off, i.e. on the hats).
+      var sx = 0.0;
+      var sy = 0.0;
+      for (var i = 0; i < _events.length; i++) {
+        final a = 2 * pi * ((_events[i] - t0) % p) / p;
+        final w = _strength[i];
+        sx += w * cos(a);
+        sy += w * sin(a);
+      }
+      final phase = ((atan2(sy, sx) / (2 * pi)) * p).round();
+
+      // NOT the magnitude of that phasor sum. With as many hi-hats as kicks the
+      // two sets sit half a period apart and cancel, so a phasor measure throws
+      // the beat away on exactly the material this exists for (§6.5-c). Counting
+      // events within a tolerance of the phase has no such property.
+      var hit = 0;
+      for (final t in _events) {
+        var d = ((t - t0 - phase) % p).abs();
+        if (d > p - d) d = p - d;
+        if (d <= tol) hit++;
+      }
+
+
+      final slots = (span / p).floor() + 1;
+      final precision = hit / _events.length;
+      final recall = min(1.0, hit / slots);
+      final f = (precision + recall) == 0
+          ? 0.0
+          : 2 * precision * recall / (precision + recall);
+      final score = f * _prior[c];
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = c;
+        bestPhase = phase;
+        bestPrecision = precision;
+      }
+    }
+
+    if (bestIdx < 0) return null;
+    final p = _periodUs[bestIdx];
+    return BeatExplanationResult(
+      periodUs: p,
+      phaseUs: ((t0 + bestPhase) % p + p) % p,
+      score: bestScore,
+      precision: bestPrecision,
+      events: _events.length,
+    );
+  }
+
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final en = (cfg['bex_enabled'] as num?)?.toDouble();
+    if (en != null) _enabled = en >= 0.5;
+    final w = (cfg['bex_window_ms'] as num?)?.toInt();
+    if (w != null) _windowUs = w.clamp(4000, 16000) * 1000;
+    final sg = (cfg['bex_sigma'] as num?)?.toDouble();
+    if (sg != null) {
+      final next = sg.clamp(0.40, 2.0);
+      if (next != _sigma) {
+        _sigma = next;
+        _buildCandidates();
+      }
+    }
+    final td = (cfg['bex_tol_div'] as num?)?.toInt();
+    if (td != null) _tolDiv = td.clamp(6, 24);
+    final me = (cfg['bex_min_events'] as num?)?.toInt();
+    if (me != null) _minEvents = me.clamp(4, 32);
+  }
+
+  /// Every remote key this module reads.
+  static const List<String> configKeys = <String>[
+    'bex_enabled',
+    'bex_window_ms',
+    'bex_sigma',
+    'bex_tol_div',
+    'bex_min_events',
+  ];
+
+  void reset() {
+    _events.clear();
+    _strength.clear();
+  }
+}
+
+class BeatExplanationResult {
+  const BeatExplanationResult({
+    required this.periodUs,
+    required this.phaseUs,
+    required this.score,
+    required this.precision,
+    required this.events,
+  });
+
+  /// The beat period, not the swap interval: stride is a separate decision.
+  final int periodUs;
+
+  /// Phase of the explained grid, modulo [periodUs].
+  final int phaseUs;
+
+  /// F-measure times the prior, 0..1. Measured on synthetic material:
+  /// clean kick 1.000, kick + hat on eighths 0.680, a held tone with 5.9
+  /// attacks/s 0.457, applause-like 12/s 0.414. One number that separates
+  /// music from noise where a RATE cannot: a hi-hat is 4/s and gridded,
+  /// applause is 12/s and is not.
+  final double score;
+
+  /// Share of the attacks the winning grid accounts for. 1.000 on kick-only
+  /// material, 0.548 with hats on eighths — the other half sit between the
+  /// beats, which is what "beat candidates" means in practice.
+  final double precision;
+
+  /// How many attacks were in the window.
+  final int events;
+
+  double get bpm => periodUs > 0 ? 60000000 / periodUs : 0;
+}

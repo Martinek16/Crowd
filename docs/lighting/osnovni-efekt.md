@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.40** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.42** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.41 | **§6.5-a: prednost je RAZSODNIK IZENAČENJA, ne varovalka oktave** — pas 40–220 BPM je nosilni del: 240 BPM ni kandidat, zato na hi-hat gradivu **vsaka σ od 0,55 do 2,0 izbere 120,25 BPM**. Izbrana σ = **1,10**, ker nagiba k polovičnemu tempu pri DnB najmanj; **arbitraža med mero in štirimi oktavnimi varovalkami** poimensko, nestrinjanja v telemetrijo; modul `beat_explanation.dart` temen (`bex_enabled = 0`) |
 | 3.40 | **§4.2-c: HOLD ne kvari in ne POZABI** — vrata `grid_hold_nobeat_ms` so odslej **3500 ms kodni privzetek**, ker s hranjeno fazo ne stanejo ničesar; **§15.35: količina, odrezana pri 1,0, ne more razvrščati**; **§6.5 potrjena z meritvijo** — položaj loči hi-hat od kicka brez novega klasifikatorja |
 | 3.39 | **§14.3: sintetični DJ odsek = merilo 3a, ne 3** — rez, breakdown in drop na motorju; sledi rezu v **6 dobah**, cv po odsekih 0,017 / 0,013 / 0,009, drop odgovorjen v **0,36 dobe na prvi dobi**; pas 0,5 % ostaja začasen |
 | 3.38 | **Merilo 1 preformulirano** (lastnik, 14. 9. 2026): »tempo 120,000« je zahtevalo pas 0 in je bilo v protislovju s §6.1-a; zdaj |napaka tempa| ≤ širina pasu. §14.-1e dobi vrstico o napaki, ki podre VSE trditve hkrati |
@@ -1183,6 +1184,90 @@ brez novega praga in brez merjenja barve zvoka.
 > Izmerjeno s prednostjo (σ = 0,55 v log domeni, središče 120 BPM),
 > `tool/measure_explanatory_power.dart`: obe trasi izbereta **120,25 BPM**,
 > p10 = p50 = p90 — brez razpršenosti čez cel tek.
+
+#### 6.5-a Prednost je RAZSODNIK IZENAČENJA, ne varovalka oktave
+
+Merilo (lastnik): prednost **sme prelomiti izenačenje, ne sme premagati dokaza.**
+
+Prvi račun je rekel, da je najšibkejša delujoča σ = 0,80, in **ta račun je bil
+napačen na poučen način**: ocenjeval je 240 BPM, ki je **zunaj pasu 40–220** in
+zato sploh ni kandidat, ki bi ga mehanizem lahko izbral. Številka, izmerjena
+proti nečemu, česar mehanizem ne počne — ista družina kot §15.35.
+
+Izmerjeno na modulu, kick + hi-hat na osminkah, 20 s:
+
+| σ | izbrano | score |
+|---|---|---|
+| 0,55 | 120,25 BPM | 0,640 |
+| 0,80 | 120,25 BPM | 0,640 |
+| **1,10** | **120,25 BPM** | 0,640 |
+| 1,50 | 120,25 BPM | 0,640 |
+| 2,00 | 120,25 BPM | 0,640 |
+
+**Oktavni pobeg na tem gradivu ustavi PAS, ne prednost.** Pas je nosilni del
+mehanizma; brez njega mera izbere 240 BPM, ker hi-hate pojasni tudi (F = 0,969
+proti 0,708) — to ostane zapisano kot pogoj uporabe.
+
+Za kaj je torej prednost: za oktavne pare, kjer sta **obe polovici v pasu** —
+87/174, 100/200, 60/120. Tam nagiba, in močna prednost nagiba v napačno smer:
+
+| σ | 174 BPM | 87 BPM | nagib k napačni polovici |
+|---|---|---|---|
+| 0,55 | 0,796 | 0,843 | **5,9 %** |
+| 0,80 | 0,898 | 0,922 | 2,7 % |
+| **1,10** | 0,945 | 0,958 | **1,4 %** |
+
+**Izbrano: σ = 1,10** — najšibkejša smiselna. Nič izmerjenega ne potrebuje
+močnejše, močnejša pa bi hitro glasbo sistematično brala na polovičnem tempu.
+Ali je tudi 1,4 % preveč, razsodi šele prava trasa pri 174 BPM (OPEN, točka 5).
+
+**Faza se tehta z močjo, sicer pristane na hi-hatih.** Kicki in hi-hati so enako
+številni in pol periode narazen, zato **položaj sam** ne more povedati, kateri so
+doba: neuteženo krožno povprečje je pristalo **218 ms** od kicka, torej na
+hi-hatih. Uteži so izmerjene vrednosti istega detektorja (kick 0,833, hi-hat
+0,498) in so edino, kar izenačenje prelomi.
+
+#### 6.5-b Kdo odloča, ko se mera in oktavne varovalke NE strinjata
+
+Dva mehanizma na isti količini sta natanko pogoj, iz katerega je nastal problem
+sedmih poti. Razmerje mora biti **zapisano**, ne emergentno.
+
+| nestrinjanje | zmaga | zakaj |
+|---|---|---|
+| mera 120, varovalka 60/240 (**oktavno sorodno**) | **varovalka** | mera ima na oktavi dokazano slepo pego (240 BPM, F = 0,969 na hi-hatu). Varovalke so nastale iz terenskih odpovedi, ne iz sintetike |
+| mera 120, veriga 103 (**ni oktavno sorodno**) | **mera**, če je njen score nad pragom zaupanja; sicer veriga | tu mera meri natanko to, kar je vprašanje: katera perioda pojasni dogodke |
+| veriga pade na dno tempa (`tempo_floor_guard`) med breakdownom, mera drži prejšnjo periodo | **mera**, dokler je score nad pragom | če dogodkov ni, score pade sam in mera neha trditi — varovalka takrat ni preglasovana, ampak se strinjata |
+
+> **Pravilo.** Mera **predlaga** periodo; oktavne varovalke jo smejo **zložiti za
+> cele oktave** in nič drugega. Nobena od njiju ne sme periode premakniti mimo
+> druge po drugi poti.
+
+**Vsako nestrinjanje se zabeleži**, sicer čez pol leta spet ugibamo:
+
+```
+bex_dis_oct    nestrinjanja oktavne družine (mera proti varovalki)
+bex_dis_other  nestrinjanja, ki niso oktavna
+bex_dis_bpm    [mera_bpm, veriga_bpm] ob zadnjem nestrinjanju
+bex_score_p50  mediana score v seji
+```
+
+Po mesecu se iz tega vidi, kako pogosto se to sploh zgodi in **kdo je imel prav**
+(sodnik je mreža, ki je nato dejansko zaskočila).
+
+#### 6.5-c Dve lastnosti izvedbe, ki sodita v spec
+
+**Odločanje na 250 ms, ne na okvir.** Mera se ne računa vsak okvir, ampak ob
+dogodkih in ob odločitvah. S tem je **250 ms spodnja meja odzivnosti na rez** —
+pri 140 BPM je to 0,58 dobe, torej znotraj dveh taktov, ki jih §6.3 dovoli. Ni
+posledica, ki bi jo kdo odkril pozneje: zapisana je vnaprej.
+
+**Fazorska (inkrementalna) izvedba se NE uporabi, in razlog ni cena.** Vsota
+fazorjev `Σ exp(2πi·t/p)` je pri enakem številu kickov in hi-hatov pri periodi
+dobe **skoraj nič** — nasprotni fazi se izničita — zato bi fazorska mera dobo
+zavrgla natanko na gradivu, zaradi katerega vse to gradimo. Tolerančno štetje
+(dogodki znotraj ±p/12 od faze) te lastnosti nima. Če bo cena kdaj problem, je
+pravilna pot **histogram faz**, ne fazorji.
+
 
 **Meritev je offline** (globalni optimum čez celo traso). Kar manjka, je
 **okenska** izvedba v motorju — to je naslednja gradnja, ne ta.
