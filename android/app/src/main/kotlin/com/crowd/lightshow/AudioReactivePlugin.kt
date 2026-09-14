@@ -267,6 +267,27 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var fileSource: WavFileSource? = null
     private var fileSink: java.io.BufferedWriter? = null
 
+    /**
+     * A file run happens ONCE per process.
+     *
+     * At end of file the loop stops the capture, and the Dart side's
+     * native-stall recovery starts it again within seconds. Without this the
+     * second start re-opens the same WAV and truncates the trace that the
+     * first one just finished writing.
+     */
+    private var fileRunConsumed = false
+
+    /**
+     * How many file runs this process has completed. A second run happens only
+     * when a `golden_twice` marker sits beside the WAV, and it writes
+     * `golden_out2.jsonl`.
+     *
+     * This is the state-reset test the microphone could never be: same input,
+     * same process, twice. Anything that survives `resetDspState` shows up as
+     * a byte difference between the two traces.
+     */
+    private var fileRunCount = 0
+
     /** True while the samples come from a file rather than AudioRecord. */
     private val fileMode: Boolean get() = fileSource != null
     private var captureLatencyMs = 0f
@@ -560,6 +581,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      */
     private fun startFileCapture(): Boolean {
         val dir = context.getExternalFilesDir(null) ?: return false
+        val twice = java.io.File(dir, "golden_twice").isFile
+        val allowed = if (twice) 2 else 1
+        if (fileRunCount >= allowed) return false
+        if (fileRunConsumed && !twice) return false
         val wav = java.io.File(dir, "golden_in.wav")
         if (!wav.isFile) return false
 
@@ -578,9 +603,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         sampleRate = src.sampleRate
         captureIsFloat = false
         fileSource = src
+        val outName = if (fileRunCount == 0) "golden_out.jsonl" else "golden_out2.jsonl"
         fileSink = try {
             java.io.BufferedWriter(
-                java.io.FileWriter(java.io.File(dir, "golden_out.jsonl"), false)
+                java.io.FileWriter(java.io.File(dir, outName), false)
             )
         } catch (e: Exception) {
             android.util.Log.w("Crowd/Audio", "golden_out.jsonl: ${e.message}")
@@ -588,10 +614,13 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         }
         android.util.Log.w(
             "Crowd/Audio",
-            "GOLDEN FILE CAPTURE: ${wav.name} ${src.sampleRate} Hz " +
-                "${src.totalFrames} frames — the microphone is NOT in use"
+            "GOLDEN FILE CAPTURE run ${fileRunCount + 1}/$allowed -> $outName: " +
+                "${wav.name} ${src.sampleRate} Hz ${src.totalFrames} frames " +
+                "— the microphone is NOT in use"
         )
 
+        fileRunCount++
+        fileRunConsumed = true
         isRunning.set(true)
         recordingThread = Thread { processAudioLoop() }
         recordingThread?.priority = Thread.MAX_PRIORITY
@@ -737,6 +766,59 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      * not the other is exactly the bug this split is meant to prevent.
      */
     private fun resetDspState(nowMs: Long) {
+        // The feature-rate gate is `now - lastFeatureTime >= 1000 / featureHz`,
+        // and it was the one piece of session state this function did not
+        // clear. On the microphone path `now` is a monotonic wall clock so it
+        // never showed; on a file run `now` restarts at 0, so a second run in
+        // the same process compared 0 against the previous run's 120 000 and
+        // emitted NOTHING. Measured: the first golden capture wrote a full
+        // trace, the two restarts after it truncated the file to zero bytes.
+        lastFeatureTime = nowMs
+        // ── The rest of this block was audited on 2026-09-14, after the file
+        //    path turned up `lastFeatureTime` above. The audit compared every
+        //    `private var` in the plugin against what this function clears; the
+        //    five below were session state that survived a reset.
+        //
+        //    The one that matters is `lastOctaveFixMs`: it is compared as
+        //    `nowMs - lastOctaveFixMs > octaveFixRefractoryMs`, so on a second
+        //    file run — where nowMs restarts at 0 — the difference goes
+        //    NEGATIVE and the octave demotion is refractory for the entire run.
+        //    Exactly the shape of the lastFeatureTime bug, found the same way.
+        //    On the microphone it can never appear, because the wall clock only
+        //    goes forward.
+        lastOctaveFixMs = 0L
+        //    Evidence counters for the octave/alternation machinery. Carrying
+        //    them means a new session starts with the previous one's argument
+        //    half-made.
+        octaveChallengeFrames = 0
+        lastAltBpm = 0f
+        //    "Demotions since start" — and the Dart side reads it per session,
+        //    so "start" has to mean this session.
+        octaveHalvesCount = 0
+        //    Beats latched for the next feature frame. Two of them used to leak
+        //    into the first frame of the next session.
+        pendingBeatCount = 0
+        //    Buffers. The scalars that INDEX them were reset and the arrays
+        //    themselves were not, which is the same mistake one level down.
+        //    Most are re-seeded before use by an `*Initialized` flag or a fill
+        //    gate, so clearing them changes nothing on the microphone — but
+        //    "changes nothing as far as I can see" is not the standard the
+        //    two-run test holds this to.
+        subBassRingBuf.fill(0f)
+        fluxMagBuf0.fill(0f)
+        fluxMagBuf1.fill(0f)
+        osfMagBuf0.fill(0f)
+        osfMagBuf1.fill(0f)
+        lastBands.fill(0f)
+        magnitudes.fill(0f)
+        //    And the POINTERS into the double buffers. After an odd number of
+        //    swaps they are crossed over; the arithmetic is symmetric so it does
+        //    not change a result, but a golden that depends on which array is
+        //    which is a golden nobody can reason about.
+        fluxMagCurrent = fluxMagBuf0
+        fluxMagPrev = fluxMagBuf1
+        osfMagCurrent = osfMagBuf0
+        osfMagPrev = osfMagBuf1
         env = 0f
         prevEnv = 0f
         dspCount = 0
