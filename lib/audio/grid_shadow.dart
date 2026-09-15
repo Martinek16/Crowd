@@ -31,7 +31,17 @@ class GridShadowRunner {
   final bool isAndroid;
 
   final GridEngine engine = GridEngine();
-  final AttackDetector _attacks = AttackDetector();
+
+  /// Forced on, and NOT gated by `atk_enabled` (§6.5-e).
+  ///
+  /// `atk_enabled` decides what an attack is allowed to do to the SWAPS the
+  /// viewer sees. The shadow draws nothing, so there is nothing there for the
+  /// flag to protect — while a shadow run with the detector off would measure a
+  /// grid that cannot enter ATTACK and whose density guard never latches, and
+  /// report that as the grid's answer. The same reasoning, and the same line,
+  /// as the measure's own detector in `AudioAnalyzer`.
+  final AttackDetector _attacks = AttackDetector()
+    ..applyRemoteConfig(<String, dynamic>{'atk_enabled': 1});
 
   bool _flag = false;
 
@@ -47,7 +57,13 @@ class GridShadowRunner {
   /// 32 ms late; delaying the whole input stream by the same three frames puts
   /// it back where the sound was. Nothing is drawn from this, and once it is
   /// drawn from, §3.1 schedules 150 ms ahead anyway.
-  final List<GridTraceFrame> _pending = <GridTraceFrame>[];
+  ///
+  /// The live bar position travels with the frame rather than being read at the
+  /// far end: the shadow frame leaving the queue is three frames older than the
+  /// one arriving, and taking the newest bar counter would file every shadow
+  /// swap ~64 ms away from where it happened.
+  final List<({GridTraceFrame frame, int beatInBar})> _pending =
+      <({GridTraceFrame frame, int beatInBar})>[];
 
   /// Measured capture latency (§10.1). 0 = never measured, which is also the
   /// value every iOS build reports — one more reason this runner is gated.
@@ -73,7 +89,7 @@ class GridShadowRunner {
   static const List<String> configKeys = <String>[
     'grid_shadow',
     'grid_min_interval_ms',
-    'atk_enabled',
+    // `atk_enabled` is deliberately absent: the shadow detector ignores it.
     'atk_floor',
     'atk_median_mult',
     'atk_decay_frac',
@@ -82,7 +98,9 @@ class GridShadowRunner {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final v = (cfg['grid_shadow'] as num?)?.toDouble();
     if (v != null) _flag = v >= 0.5;
-    _attacks.applyRemoteConfig(cfg);
+    // Everything the detector can be tuned with, except the one key that would
+    // switch it off.
+    _attacks.applyRemoteConfig(<String, dynamic>{...cfg, 'atk_enabled': 1});
     // The engine too. Its `applyRemoteConfig` existed and `grid_min_interval_ms`
     // was in the database, and nothing joined them — the value was delivered
     // every session and read by nobody. `remote_cfg.miss` cannot catch that: it
@@ -108,9 +126,10 @@ class GridShadowRunner {
     // here would put every attack on the wrong frame, silently.
     final attack = _attacks.ingest(tUs: frame.tUs, osf: a.raw.nativeOsf ?? 0);
 
-    _pending.add(frame);
+    _pending.add((frame: frame, beatInBar: a.beatInBar));
     if (_pending.length <= AttackDetector.lookaheadFrames) return null;
-    final due = _pending.removeAt(0);
+    final dueRec = _pending.removeAt(0);
+    final due = dueRec.frame;
 
     engine.ingest(due.toGridInput(attackDetected: attack != null));
     _lastFrameUs = due.tUs;
@@ -145,7 +164,60 @@ class GridShadowRunner {
       swapped: swapped,
       swapGapMs: swapGapMs,
       lockAfterS: _lockAfterS,
+      beatInBar: dueRec.beatInBar,
     );
+  }
+
+  /// The newest audio instant the runner knows about.
+  ///
+  /// NOT `_lastFrameUs`: that one is `lookaheadFrames` behind by construction,
+  /// and a distance measured from it carries a fixed ~64 ms bias into every
+  /// comparison with the live path — 13 % of a beat at 120 BPM, which would
+  /// read as the grid being late. The epoch lattice is defined at every time,
+  /// so asking it about the newest frame costs nothing.
+  int get _nowUs => _pending.isNotEmpty ? _pending.last.frame.tUs : _lastFrameUs;
+
+  /// Distance in ms from [_nowUs] to the nearest tick of the shadow epoch, or
+  /// null when there is no ticking grid to measure against.
+  int? _nearestTickMs() {
+    if (!enabled || _lastFrameUs < 0 || engine.epoch.id == 0) return null;
+    final e = engine.epoch;
+    final now = _nowUs;
+    // No grid to measure against when the shadow epoch does not tick — a
+    // one-shot from ATTACK, or a frozen grid (§15.34).
+    final iv = e.intervalUs;
+    final next = e.nextSwapUs(now);
+    if (iv == null || iv <= 0 || next == null) return null;
+    final prev = e.lastSwapUsAt(now);
+    final toPrev = (now - prev).abs();
+    final toNext = (next - now).abs();
+    return ((toPrev < toNext ? toPrev : toNext) / 1000).round();
+  }
+
+  /// What the shadow grid would be doing at this instant, and how far its
+  /// nearest tick is in ms. Null when the shadow is not running at all.
+  ///
+  /// Asked at every `pg` block: the phase guard parks 40 % of the live path's
+  /// decisions (measured, 2026-09-15), and the point of the shadow run is to
+  /// see what the grid does in exactly those instants. Three outcomes, and they
+  /// are NOT the same answer:
+  ///   * `tick`   — the lattice runs and a tick falls near here, so the grid
+  ///                would simply swap where the live path parks;
+  ///   * `quiet`  — the lattice runs and this instant is not one of its ticks,
+  ///                so the grid holds for a reason of its own;
+  ///   * `nogrid` — the shadow epoch does not tick at all (HOLD, one-shot), so
+  ///                the grid has nothing to say here and must NOT be counted as
+  ///                agreeing with the park.
+  ///
+  /// "Near" is an eighth of the shadow interval on either side — a quarter of
+  /// the lattice. The tolerance-free number is the distance itself, reported
+  /// beside the three counts precisely so the split can be re-derived.
+  (ShadowVerdict, int)? blockVerdict() {
+    if (!enabled) return null;
+    final d = _nearestTickMs();
+    if (d == null) return (ShadowVerdict.nogrid, -1);
+    final iv = engine.epoch.intervalUs!;
+    return (d * 1000 <= iv ~/ 8 ? ShadowVerdict.tick : ShadowVerdict.quiet, d);
   }
 
   /// How far the REAL path's swap fell from the nearest tick the shadow grid
@@ -156,19 +228,7 @@ class GridShadowRunner {
   /// or somewhere else entirely — and the only one that needs both paths alive
   /// at once, which is why the shadow run has to happen before the switch and
   /// not after it.
-  int? onActualSwap() {
-    if (!enabled || _lastFrameUs < 0 || engine.epoch.id == 0) return null;
-    final e = engine.epoch;
-    // No grid to measure against when the shadow epoch does not tick — a
-    // one-shot from ATTACK, or a frozen grid (§15.34).
-    final iv = e.intervalUs;
-    final next = e.nextSwapUs(_lastFrameUs);
-    if (iv == null || iv <= 0 || next == null) return null;
-    final prev = e.lastSwapUsAt(_lastFrameUs);
-    final toPrev = (_lastFrameUs - prev).abs();
-    final toNext = (next - _lastFrameUs).abs();
-    return ((toPrev < toNext ? toPrev : toNext) / 1000).round();
-  }
+  int? onActualSwap() => _nearestTickMs();
 
   void reset() {
     engine.reset();
@@ -192,6 +252,7 @@ class GridShadowFrame {
     required this.swapped,
     required this.swapGapMs,
     required this.lockAfterS,
+    required this.beatInBar,
   });
 
   final int tUs;
@@ -207,4 +268,17 @@ class GridShadowFrame {
 
   /// Seconds from the first frame to the first GRID_LOCK, once it has happened.
   final double? lockAfterS;
+
+  /// The LIVE bar counter's position for this frame, 0-based, negative when
+  /// there is no bar information.
+  ///
+  /// The shadow grid has no bar counter of its own and must not invent one. The
+  /// same counter that files the live path's swaps files the shadow's, which is
+  /// the only thing that makes the two downbeat shares a comparison rather than
+  /// two numbers.
+  final int beatInBar;
 }
+
+/// What the shadow grid would do at one instant.
+/// See [GridShadowRunner.blockVerdict].
+enum ShadowVerdict { tick, quiet, nogrid }

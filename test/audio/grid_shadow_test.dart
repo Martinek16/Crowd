@@ -17,6 +17,7 @@ AnalyzedAudio _frame({
   bool isBeat = false,
   double osf = 0.05,
   double energy = 0.6,
+  int beatInBar = 0,
 }) =>
     AnalyzedAudio.zero().copyWith(
       raw: AudioFeatures(
@@ -36,6 +37,7 @@ AnalyzedAudio _frame({
       gateSnr: 24.0,
       gatingMask: 1.0,
       onsetThreshold: 0.5,
+      beatInBar: beatInBar,
       beatsPerBar: 4,
     );
 
@@ -179,5 +181,103 @@ void main() {
     expect(r.onActualSwap(), isNull);
     // And the queue: the first frames after a reset must not come straight out.
     expect(r.onAnalyzed(_frame(tMs: 0)), isNull);
+  });
+
+  group('the shadow measures itself, not the flag that gates the live path', () {
+    test("atk_enabled = 0 does NOT silence the shadow's own detector", () {
+      // §6.5-e: `atk_enabled` gates what attacks do to the SWAPS. The shadow
+      // draws nothing, so the flag has nothing to gate here — and with the
+      // detector off the ATTACK path and the density guard would both be inert
+      // and the whole shadow run would measure a grid that cannot react.
+      //
+      // Observable: the engine's parallel measure only ever sees an attack, so
+      // an answer from it is proof the detector ran.
+      final r = GridShadowRunner(isAndroid: true)
+        ..applyRemoteConfig(<String, dynamic>{
+          'grid_shadow': 1.0,
+          'bex_enabled': 1.0,
+          'atk_enabled': 0.0,
+        });
+      // Its own feed: the detector needs an OSF that actually steps at the
+      // beat, which the shared helper deliberately does not have.
+      for (var t = 0; t < 30000; t += _hopUs ~/ 1000) {
+        final isBeat = t % 500 == 0;
+        r.onAnalyzed(_frame(
+            tMs: t, isBeat: isBeat, osf: isBeat ? 0.95 : 0.05));
+      }
+      expect(r.engine.explanation, isNotNull,
+          reason: 'the database flag switched off a measurement');
+    });
+  });
+
+  group('the numbers the shadow run has to answer with', () {
+    test('a shadow frame carries the bar position of ITS OWN frame', () {
+      // The swap histogram is read against the live bar counter, and the
+      // shadow frame is three frames behind the newest one. Taking the bar
+      // from the newest frame would put every swap of a 120 BPM track three
+      // frames' worth into the wrong slot — invisibly, because the number
+      // would still look like a distribution.
+      //
+      // Each frame gets a DIFFERENT bar position, so an off-by-lookahead
+      // cannot pass by accident.
+      final r = _on();
+      final out = <GridShadowFrame>[];
+      for (var i = 0; i < 12; i++) {
+        final f = r.onAnalyzed(_frame(tMs: i * 10, beatInBar: i % 4));
+        if (f != null) out.add(f);
+      }
+      expect(out, isNotEmpty);
+      for (var k = 0; k < out.length; k++) {
+        expect(out[k].tUs, k * 10 * 1000, reason: 'the frame itself moved');
+        expect(out[k].beatInBar, k % 4,
+            reason: 'the bar came from a different frame than the grid did');
+      }
+    });
+
+    test('with no epoch the verdict is nogrid, never a zero distance', () {
+      final r = _on();
+      final v = r.blockVerdict();
+      expect(v, isNotNull);
+      expect(v!.$1, ShadowVerdict.nogrid);
+      expect(v.$2, -1, reason: 'a distance to a grid that does not exist');
+    });
+
+    test('a locked grid answers both tick and quiet, and the split is the '
+        'tolerance', () {
+      final r = _on();
+      _runSteady(r, seconds: 20);
+      final iv = r.engine.intervalUs!;
+      var tick = 0;
+      var quiet = 0;
+      var nogrid = 0;
+      for (var t = 20000; t < 40000; t += _hopUs ~/ 1000) {
+        r.onAnalyzed(_frame(tMs: t, isBeat: t % (iv ~/ 1000) < 10));
+        final v = r.blockVerdict()!;
+        switch (v.$1) {
+          case ShadowVerdict.tick:
+            tick++;
+            expect(v.$2 * 1000, lessThanOrEqualTo(iv ~/ 8));
+          case ShadowVerdict.quiet:
+            quiet++;
+            expect(v.$2 * 1000, greaterThan(iv ~/ 8));
+          case ShadowVerdict.nogrid:
+            nogrid++;
+        }
+      }
+      expect(nogrid, 0, reason: 'a locked grid reported no grid');
+      expect(tick, greaterThan(0));
+      expect(quiet, greaterThan(0));
+      // The tolerance is +/- an eighth of the interval, so a quarter of the
+      // lattice. Anything far from that means the distance is measured
+      // against the wrong instant.
+      expect(tick / (tick + quiet), closeTo(0.25, 0.08),
+          reason: 'tick $tick quiet $quiet');
+    });
+
+    test('iOS has no verdict at all', () {
+      final r = _on(android: false);
+      _runSteady(r);
+      expect(r.blockVerdict(), isNull);
+    });
   });
 }

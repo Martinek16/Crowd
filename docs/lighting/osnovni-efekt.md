@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.53** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.54** · 15. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.54 | **§13-e: senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti** — `shadow_sgap` deli z **istim** `beatMs` kot `sgap`; `shadow_bar` polni **isti** taktomer kot `swap_bar`; `shadow_pg` pove, kaj bi mreža naredila v 40 % odločitev, ki jih `pg` parkira, in loči **tikne / je tiho / mreže sploh ni**; senčni `AttackDetector` ni več vezan na `atk_enabled` |
 | 3.53 | **§6.2.3 potrjen čez vse gradivo (15. 9. 2026)** — pas 560 ms da nominalno 648–1037 ms, vidno pa je **1282–2083 ms**: **`pg` parkira 40 % odločitev v vseh štirih razredih tempa**, vse druge varovalke skupaj 2,7 % |
 | 3.52 | **§12.7: trditev o konfiguraciji mora priti iz VRSTICE, nikoli iz privzetka** — trdil sem »`bex_tempo_src` je še vedno 0«, ker sem prebral kodni privzetek; vrstica je bila 1, in `src_bex = 0,992` v isti seji je to že dokazoval |
 | 3.51 | **§6.5-h: precision se teži z močjo** — napaka 3:2 (187,2 proti 125) gre skozi oktavne varovalke nedotaknjena; utežena mera jo zavrne (187,5 → 125,0). **§6.5-i: metrični sorodniki so znana luknja** — primerja se samo z oktavami |
@@ -2390,6 +2391,56 @@ zadržanje eno dolgo ali sto kratkih, in samo prvo je okvara. Zato se meri tudi
 **`bex_hold_max_s`** — najdaljše neprekinjeno zadržanje v seji. Zadržanje, daljše
 od ~20 s med glasbo, ki jasno igra, je nova okvara; meri se, da jo vidimo prej,
 kot jo sliši lastnik. Na tem se **ne gradi ničesar**, dokler se ne pokaže.
+
+### 13-e Senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti
+
+Senčna mreža (`grid_shadow`) teče ob Živi poti, ne riše ničesar in je edini
+način, da ena terenska seja da **oba** odgovora na istem zvoku in iz iste
+gradnje. Da je primerjava neposredna in ne zgolj vzporedna, mora biti vsaka
+senčna številka **zgrajena iz istega imenovalca** kot njena živa dvojnica.
+
+| Številka | Senca | Živa pot | Zakaj je primerljiva |
+|---|---|---|---|
+| Razmik med menjavama **v dobah** | `shadow_sgap` | `sgap` (danes **3,0–4,0**) | obe delita z istim `beatMs` okna (zliti tempo), ne vsaka s svojim |
+| Enakomernost | `shadow_cv` | `swap_interval_cv` | isti izračun, isto okno |
+| Delež menjav **na glavni dobi** | `shadow_bar` | `swap_bar` | oba polni **isti** taktomer BeatClock; senca svojega nima in si ga ne sme izmisliti |
+| Kaj se zgodi tam, kjer `pg` parkira | `shadow_pg` | `blocks.pg` (**40 %** odločitev) | isti trenutek, dve odločitvi |
+
+**Zadnja vrstica je razlog za celo sejo.** `shadow_pg` ni ena številka, ampak
+tri, in razlika med njimi je vsa vsebina:
+
+* **`tick`** — mreža v tistem trenutku teče in njen tik pade blizu: mreža bi
+  tam preprosto **zamenjala**, kjer Živa pot parkira.
+* **`quiet`** — mreža teče, a ta trenutek ni njen tik: mreža **drži iz svojega
+  razloga**, ne zato, ker ji je nekdo to preprečil.
+* **`nogrid`** — senčna epoha sploh ne tikne (HOLD, enkratni ATTACK): mreža
+  tam **nima kaj povedati** in se je ne sme šteti kot da se s parkiranjem
+  strinja.
+
+»Blizu« je osmina senčnega intervala na vsako stran, torej četrtina mreže. Ker
+je vsak prag dogovor, se poleg treh števcev izpiše **`shadow_pg_ms`** —
+mediana dejanske razdalje do najbližjega tika — tako da se delitev lahko
+ponovno izpelje brez zaupanja tisti osmini. Razdalja **−1** (`nogrid`) v to
+mediano ne gre; to je natanko §15.32.
+
+**Dve stvari, ki bi meritev pokvarili tiho:**
+
+1. **Senčni `AttackDetector` ne sme biti vezan na `atk_enabled`.** Ta zastavica
+   odloča, kaj napad sme narediti **menjavam**, ki jih gledalec vidi. Senca ne
+   riše, zato tam nima česa varovati — z ugasnjenim detektorjem pa bi senčna
+   mreža ostala brez poti ATTACK in brez varovalke gostote, in tak tek bi se
+   poročal kot »odgovor mreže«. Isti razlog in ista vrstica kot pri detektorju
+   same mere (§6.5-e).
+2. **Razdalja se meri od najnovejšega okvirja, ne od tistega, ki je pravkar
+   zapustil čakalno vrsto.** Senčna vrsta zaostaja za `lookaheadFrames` (§4.3),
+   kar je ~64 ms — pri 120 BPM **13 % dobe**. Merjeno od zaostalega okvirja bi
+   vsaka primerjava nosila stalno pristranskost in se brala kot »mreža zamuja«.
+   Rešetka epohe je definirana ob vsakem času, zato vprašanje o najnovejšem
+   okvirju ne stane nič.
+
+Izhodišče, proti kateremu se to bere, je §6.2.3 (15. 9. 2026): vidna kadenca je
+**1282–2083 ms** oziroma **3,0–4,0 dobe** v vseh štirih razredih tempa, in
+`pg` nosi **98,8 %** zavrženih odločitev.
 
 ### 13-b Ujemanje na oko ni dokaz — in zakaj tega ni videla nobena metrika
 

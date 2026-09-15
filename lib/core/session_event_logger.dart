@@ -1100,6 +1100,37 @@ class SessionEventLogger {
       if (_shadowEpochs > 0 && winS >= 1.0)
         'shadow_epoch_rate':
             double.parse((_shadowEpochs * 60.0 / winS).toStringAsFixed(2)),
+      // The four numbers the shadow run exists to answer, each one built so it
+      // sits beside the live path's own number rather than next to it.
+      //
+      // `shadow_sgap` uses the SAME `beatMs` as `sgap` — the window's fused
+      // tempo — on purpose. A shadow gap divided by the shadow's own beat and a
+      // live gap divided by the live beat are two ratios with different
+      // denominators, and the comparison "3.3 beats against 2.0 beats" would
+      // then mean nothing. One denominator, two numerators (§13-b).
+      if (_shadowSwaps > 0) 'shadow_swaps': _shadowSwaps,
+      if (_shadowGapsMs.isNotEmpty && beatMs > 0)
+        'shadow_sgap': swapGapBeatHistogram(_shadowGapsMs, beatMs),
+      if (_shadowGapsMs.isNotEmpty)
+        'shadow_sgap_ms': swapGapMsHistogram(_shadowGapsMs),
+      // Where in the bar the shadow swap landed, filed by the LIVE bar counter,
+      // so it reads directly against `swap_bar`.
+      if (_shadowBar.any((n) => n > 0)) 'shadow_bar': List<int>.from(_shadowBar),
+      // What the grid would have done where the live path parks (`pg`).
+      //
+      // All three counts emitted together and zeros included, the whole window
+      // through: a field that disappears at zero turns "the grid never ticked
+      // there" into "the measurement is missing", and the next reader infers
+      // the takeover from an absence (§13-d).
+      if (_shadowModeFrames.isNotEmpty) 'shadow_pg': <String, int>{
+        'tick': _shadowPg['tick'] ?? 0,
+        'quiet': _shadowPg['quiet'] ?? 0,
+        'nogrid': _shadowPg['nogrid'] ?? 0,
+      },
+      // The tolerance-free version of the same thing: how far the nearest
+      // shadow tick actually was, so the tick/quiet split can be re-derived
+      // without trusting the eighth-of-an-interval line.
+      if (_shadowPgMs.isNotEmpty) 'shadow_pg_ms': _medianOf(_shadowPgMs),
       'shadow_vs_actual': ?shadowVsActual,
       if (_shadowLockS >= 0)
         'shadow_lock_time': double.parse(_shadowLockS.toStringAsFixed(1)),
@@ -1460,6 +1491,10 @@ class SessionEventLogger {
   // build, without a single changed pixel.
 
   final List<int> _shadowGapsMs = <int>[];
+  int _shadowSwaps = 0;
+  final List<int> _shadowBar = <int>[0, 0, 0, 0];
+  final Map<String, int> _shadowPg = <String, int>{};
+  final List<int> _shadowPgMs = <int>[];
   final Map<String, int> _shadowModeFrames = <String, int>{};
   int _shadowEpochs = 0;
 
@@ -1489,10 +1524,29 @@ class SessionEventLogger {
 
   int _lastShadowEpochId = -1;
 
-  /// One swap the shadow grid would have made.
-  void logShadowSwap(int gapMs) {
+  /// One swap the shadow grid would have made, with the LIVE bar counter's
+  /// position for the frame it fell on. A negative [beatInBar], or one outside
+  /// 0..3, is dropped rather than folded — a fold would invent a position.
+  ///
+  /// Called for EVERY shadow swap, including the first of the session, which
+  /// has no gap to report and is still a swap.
+  void logShadowSwap(int gapMs, {int beatInBar = -1}) {
     if (!isStarted) return;
+    _shadowSwaps++;
     if (gapMs > 0) _shadowGapsMs.add(gapMs);
+    if (beatInBar >= 0 && beatInBar <= 3) _shadowBar[beatInBar]++;
+  }
+
+  /// What the shadow grid would have done at an instant the live path blocked.
+  ///
+  /// [verdict] is `tick`, `quiet` or `nogrid`; [distMs] is the distance to the
+  /// nearest shadow tick, or negative when there is no ticking grid. The
+  /// distance is kept only where there IS one — a -1 averaged into a median is
+  /// the sentinel-as-a-number error (§15.32).
+  void logShadowBlock(String verdict, int distMs) {
+    if (!isStarted) return;
+    _shadowPg[verdict] = (_shadowPg[verdict] ?? 0) + 1;
+    if (distMs >= 0) _shadowPgMs.add(distMs);
   }
 
   /// How far an ACTUAL swap fell from the shadow grid's nearest tick.
@@ -1772,6 +1826,12 @@ class SessionEventLogger {
     _shadowEpochs = 0;
     _shadowGapsMs.clear();
     _shadowVsActualMs.clear();
+    _shadowSwaps = 0;
+    for (var i = 0; i < 4; i++) {
+      _shadowBar[i] = 0;
+    }
+    _shadowPg.clear();
+    _shadowPgMs.clear();
     _brightnessFrames = 0; _brightnessCappedFrames = 0;
     _bcConfirmPrev = _bcConfirmCum; _bcMissPrev = _bcMissCum;
     _bcConfNatPrev = _bcConfNatCum; _bcConfOsfPrev = _bcConfOsfCum;

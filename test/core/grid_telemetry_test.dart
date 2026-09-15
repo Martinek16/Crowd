@@ -44,6 +44,12 @@ void main() {
         'grid_epoch_n',
         'shadow_vs_actual',
         'shadow_lock_time',
+        'shadow_swaps',
+        'shadow_sgap',
+        'shadow_sgap_ms',
+        'shadow_bar',
+        'shadow_pg',
+        'shadow_pg_ms',
       ]) {
         expect(s.containsKey(k), isFalse,
             reason: '$k present with nothing to report — a zero would read as '
@@ -207,6 +213,93 @@ void main() {
       final end = l.finish().firstWhere((e) => e['e'] == 'session_end');
       expect(end['quality_profile'], 'high');
       expect(end.containsKey('profile_downgrades'), isFalse);
+    });
+  });
+
+  group('the four numbers the shadow run is for', () {
+    test('shadow_sgap is divided by the LIVE beat, the same one as sgap', () {
+      // 120 BPM in the window, shadow gaps of 1000 ms. Two beats. If the
+      // shadow's own tempo were the denominator the number would be a ratio
+      // against a different unit and the comparison with `sgap` would be a
+      // category error (§13-b).
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      for (var i = 0; i < 6; i++) {
+        l.logShadowSwap(1000, beatInBar: 0);
+      }
+      final s = _sample(l.finish());
+      expect(s['shadow_sgap'], <int>[0, 0, 6, 0, 0, 0]);
+      expect(s['shadow_sgap_ms'], <int>[0, 0, 0, 0, 0, 6, 0]);
+      expect(s['shadow_swaps'], 6);
+    });
+
+    test('a shadow swap with no gap still counts as a swap and a bar slot', () {
+      // The first swap of a session has nothing to measure a gap from, and a
+      // downbeat share that silently drops it is a share of the wrong total.
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowSwap(-1, beatInBar: 0);
+      l.logShadowSwap(1000, beatInBar: 2);
+      final s = _sample(l.finish());
+      expect(s['shadow_swaps'], 2);
+      expect(s['shadow_bar'], <int>[1, 0, 1, 0]);
+      expect(s['shadow_sgap_ms'], <int>[0, 0, 0, 0, 0, 1, 0],
+          reason: 'the -1 was counted as a gap');
+    });
+
+    test('a bar position outside the bar is dropped, never folded', () {
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowSwap(500, beatInBar: -1);
+      l.logShadowSwap(500, beatInBar: 9);
+      l.logShadowSwap(500, beatInBar: 1);
+      final s = _sample(l.finish());
+      expect(s['shadow_bar'], <int>[0, 1, 0, 0],
+          reason: 'a missing bar counter invented a position');
+      expect(s['shadow_swaps'], 3, reason: 'the swap itself was dropped too');
+    });
+
+    test('shadow_pg carries all three counts, zeros included', () {
+      // The §13-d lesson: a field that vanishes at zero makes the next reader
+      // infer the answer from an absence.
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowBlock('tick', 40);
+      l.logShadowBlock('tick', 60);
+      final s = _sample(l.finish());
+      expect(s['shadow_pg'], <String, int>{'tick': 2, 'quiet': 0, 'nogrid': 0});
+    });
+
+    test('shadow_pg is emitted for a window where the grid never ticked', () {
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'hold', epochId: 0);
+      final s = _sample(l.finish());
+      expect(s['shadow_pg'],
+          <String, int>{'tick': 0, 'quiet': 0, 'nogrid': 0},
+          reason: 'a shadow that ran and parked nothing reads as no shadow');
+      expect(s.containsKey('shadow_pg_ms'), isFalse,
+          reason: 'a median of no distances is not a distance');
+    });
+
+    test('a nogrid verdict contributes no distance to the median', () {
+      // -1 means "there is no tick to be far from". Averaged in, it would pull
+      // the median toward zero and read as the grid ticking right on the park
+      // (§15.32).
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowBlock('nogrid', -1);
+      l.logShadowBlock('nogrid', -1);
+      l.logShadowBlock('quiet', 200);
+      final s = _sample(l.finish());
+      expect(s['shadow_pg'],
+          <String, int>{'tick': 0, 'quiet': 1, 'nogrid': 2});
+      expect(s['shadow_pg_ms'], 200);
     });
   });
 }

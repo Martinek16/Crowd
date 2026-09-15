@@ -2272,8 +2272,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         epochId: shadow.epochId,
         lockAfterS: shadow.lockAfterS,
       );
-      if (shadow.swapped && shadow.swapGapMs >= 0) {
-        _sessionEventLogger.logShadowSwap(shadow.swapGapMs);
+      if (shadow.swapped) {
+        _sessionEventLogger.logShadowSwap(shadow.swapGapMs,
+            beatInBar: shadow.beatInBar);
       }
     }
     _signalRmsEma += (analyzed.raw.rms - _signalRmsEma) * 0.03;
@@ -3453,7 +3454,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onSwapPath    = _sessionEventLogger.logSwap;
           swap.onSwapBar     = (beatInBar, parked) =>
               _sessionEventLogger.logSwapBar(beatInBar, parked: parked);
-          swap.onSwapBlocked = _sessionEventLogger.logSwapBlocked;
+                // A blocked swap, and — for the phase guard only — what the shadow
+          // grid would have done at the same instant. `pg` parks 40 % of the
+          // live path's decisions, so this is the one comparison that says
+          // whether the grid ticks there or does something else entirely.
+          swap.onSwapBlocked = (reason) {
+            _sessionEventLogger.logSwapBlocked(reason);
+            if (reason != 'pg') return;
+            final v = _gridShadow.blockVerdict();
+            if (v != null) {
+              _sessionEventLogger.logShadowBlock(v.$1.name, v.$2);
+            }
+          };
           swap.onSwapPhase   = (phase, isDownbeat, snrBucket) =>
               _sessionEventLogger.logSwapPhase(
                   phase, isDownbeat: isDownbeat, snrBucket: snrBucket);
