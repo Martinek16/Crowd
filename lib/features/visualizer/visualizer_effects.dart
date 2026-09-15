@@ -385,6 +385,20 @@ class SwapEffect extends VisualizerEffect {
   void Function(int beatInBar, bool parked)? onSwapBar;
   void Function(String reason)? onSwapBlocked;
 
+  /// Every committed colour swap, on the AUDIO clock, with the lead that was
+  /// actually applied to produce it.
+  ///
+  /// `audioTsMs` is `a.raw.timestamp` — the native stamp of the frame that
+  /// caused the swap — NOT a wall-clock reading taken in the paint loop. The
+  /// shadow grid's ticks live on that same clock, so this is the only pair of
+  /// instants in the app that can be subtracted from each other at all.
+  /// `appliedLeadMs` is what went into the chain this frame, so the musical
+  /// instant the swap was aiming at is `audioTsMs - appliedLeadMs`.
+  void Function(int audioTsMs, double appliedLeadMs)? onSwapAudioInstant;
+
+  /// The lead handed to the chain on the most recent step (ms).
+  double _appliedFireLeadMs = 0;
+
   /// Optional hook fired at the exact moment a swap commits, carrying the
   /// beat-grid phase and downbeat flag so the consistency histogram can be
   /// built (SessionEventLogger.logSwapPhase). No effect when null.
@@ -1624,6 +1638,7 @@ class SwapEffect extends VisualizerEffect {
     // the live default swap authority, so without this the a2v telemetry stays
     // empty (every swap returns here before the P0/legacy latency sites).
     BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
+    onSwapAudioInstant?.call(a.raw.timestamp, _appliedFireLeadMs);
     _recordSpacing(nowMs);
     _logPath(path ?? (forced ? 'ucm' : 'uc'));
     // §11.6: the bar position of what actually landed, split by whether the
@@ -2055,7 +2070,7 @@ class SwapEffect extends VisualizerEffect {
       // (no-op returning the local lead whenever no host lead is installed).
       // The guard sees the SHARED term only; this device's own offset is added
       // after it, where nothing can reject it.
-      fireLeadMs: _sharedLeadEnabled
+      fireLeadMs: _appliedFireLeadMs = _sharedLeadEnabled
           ? sharedFireLead(
                 localLeadMs: sharedFireLeadMs,
                 hostLeadMs: _hostFireLeadMs,

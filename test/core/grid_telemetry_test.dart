@@ -42,7 +42,10 @@ void main() {
         'shadow_epoch_rate',
         'shadow_epoch_n',
         'grid_epoch_n',
-        'shadow_vs_actual',
+        'shadow_phase',
+        'shadow_phase_p05',
+        'shadow_phase_p95',
+        'shadow_phase_n',
         'shadow_lock_time',
         'shadow_swaps',
         'shadow_sgap',
@@ -102,16 +105,46 @@ void main() {
           reason: 'arriving at the first epoch counted as minting one');
     });
 
-    test('shadow_vs_actual is the median distance, and it is unsigned', () {
-      // Sign would average to zero on a grid that is symmetrically early and
-      // late, which is exactly the grid that is working.
+    test('shadow_phase keeps its SIGN — that is the whole measurement', () {
+      // The field this replaced took abs() twice, and its test asserted that
+      // as a feature: "sign would average to zero on a grid that is
+      // symmetrically early and late, which is exactly the grid that is
+      // working". That is backwards. Symmetric about zero is the READING that
+      // says the two paths are unrelated; a tight non-zero median is the
+      // reading that says they are offset. Folding them together made both
+      // report the same number, which pure geometry also reports (§14.-1a).
       final l = _started();
       _beats(l);
       for (final d in <int>[-40, 10, -10, 40, 20]) {
-        l.logShadowVsActual(d);
+        l.logShadowPhase(d);
       }
       final s = _sample(l.finish());
-      expect(s['shadow_vs_actual'], 20);
+      expect(s['shadow_phase'], 10, reason: 'the median was taken of |d|');
+      expect(s['shadow_phase_p05'], -40);
+      expect(s['shadow_phase_p95'], 40);
+      expect(s['shadow_phase_n'], 5);
+    });
+
+    test('a symmetric spread and a constant offset do NOT read alike', () {
+      // The pair the old field could not tell apart, and the reason it was
+      // replaced rather than extended.
+      final sym = _started();
+      _beats(sym);
+      for (final d in <int>[-200, -100, 0, 100, 200]) {
+        sym.logShadowPhase(d);
+      }
+      final off = _started();
+      _beats(off);
+      for (final d in <int>[195, 198, 200, 202, 205]) {
+        off.logShadowPhase(d);
+      }
+      final a = _sample(sym.finish());
+      final b = _sample(off.finish());
+      expect(a['shadow_phase'], 0);
+      expect(b['shadow_phase'], 200);
+      // And the tails are what separate them, not the median alone.
+      expect(a['shadow_phase_p95']! - a['shadow_phase_p05']!, 400);
+      expect(b['shadow_phase_p95']! - b['shadow_phase_p05']!, 10);
     });
 
     test('the lock time is a session fact and survives the window', () {

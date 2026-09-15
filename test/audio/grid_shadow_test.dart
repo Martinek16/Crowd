@@ -149,26 +149,68 @@ void main() {
     });
   });
 
-  group('shadow versus actual', () {
-    test('it is the distance to the NEARER tick, not to the next one', () {
+  group('the phase relation between the two paths', () {
+    /// A swap aimed exactly at a shadow tick, offset by [offsetMs].
+    int? at(GridShadowRunner r, int offsetMs, {double lead = 0}) {
+      final e = r.engine.epoch;
+      final tick = e.nextSwapUs(r.engine.epoch.anchorUs)!;
+      return r.onActualSwap(
+          swapAtUs: tick + offsetMs * 1000 + (lead * 1000).round(),
+          appliedLeadMs: lead);
+    }
+
+    test('a swap on the tick reads zero', () {
       final r = _on();
       _runSteady(r);
-      final d = r.onActualSwap();
-      expect(d, isNotNull);
-      // Half the interval is the worst case; anything beyond means the "next
-      // tick" was measured instead of the nearest.
-      expect(d!, lessThanOrEqualTo(r.engine.intervalUs! ~/ 2000 + 1));
+      expect(at(r, 0), 0);
+    });
+
+    test('early and late are OPPOSITE signs, not the same number', () {
+      // The single property the field exists for, and the one the absolute
+      // version destroyed: 60 ms early and 60 ms late were both 60.
+      final r = _on();
+      _runSteady(r);
+      expect(at(r, 60), 60);
+      expect(at(r, -60), -60);
+    });
+
+    test('the applied lead is subtracted — the aim, not the act', () {
+      // The live path fires EARLY on purpose. Measuring the firing instant
+      // against the grid would read that deliberate anticipation as an error,
+      // every time, at every tempo.
+      final r = _on();
+      _runSteady(r);
+      expect(at(r, 0, lead: 80), 0,
+          reason: 'the lead was counted as a phase error');
+    });
+
+    test('the reference is the NEARER tick, on both sides', () {
+      // Asserted as properties, not as an arithmetic result tuned until it
+      // matched: past the midpoint the NEXT tick is nearer, so the sign must
+      // flip and the magnitude must stay inside half an interval. A value near
+      // the whole interval would mean the previous tick was still the
+      // reference.
+      final r = _on();
+      _runSteady(r);
+      final iv = r.engine.intervalUs! ~/ 1000;
+      final justPast = at(r, iv ~/ 2 + 20)!;
+      expect(justPast, lessThan(0), reason: 'the sign did not flip: $justPast');
+      expect(justPast.abs(), lessThanOrEqualTo(iv ~/ 2 + 1),
+          reason: 'measured against the far tick: $justPast of $iv');
+      final justBefore = at(r, iv ~/ 2 - 20)!;
+      expect(justBefore, greaterThan(0));
+      expect(justBefore.abs(), lessThanOrEqualTo(iv ~/ 2 + 1));
     });
 
     test('no grid means no comparison, not a zero', () {
       final r = _on();
-      expect(r.onActualSwap(), isNull);
+      expect(r.onActualSwap(swapAtUs: 0, appliedLeadMs: 0), isNull);
     });
 
     test('iOS reports nothing to compare', () {
       final r = _on(android: false);
       _runSteady(r);
-      expect(r.onActualSwap(), isNull);
+      expect(r.onActualSwap(swapAtUs: 1000000, appliedLeadMs: 0), isNull);
     });
   });
 
@@ -178,7 +220,7 @@ void main() {
     expect(r.engine.epoch.id, greaterThan(0));
     r.reset();
     expect(r.engine.epoch.id, 0);
-    expect(r.onActualSwap(), isNull);
+    expect(r.onActualSwap(swapAtUs: 0, appliedLeadMs: 0), isNull);
     // And the queue: the first frames after a reset must not come straight out.
     expect(r.onAnalyzed(_frame(tMs: 0)), isNull);
   });

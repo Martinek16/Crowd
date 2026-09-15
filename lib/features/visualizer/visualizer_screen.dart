@@ -831,13 +831,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // A throttled (idle) frame would paint +A twice and flash visibly.
       if (_brandActive) idle = false;
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
-      // A swap the viewer actually saw, measured against the shadow grid's
-      // nearest tick. The only number that needs both paths alive at once,
-      // which is why it has to be collected before the switch, not after.
-      if (swapChanged && _sessionEventLogger.isStarted) {
-        final delta = _gridShadow.onActualSwap();
-        if (delta != null) _sessionEventLogger.logShadowVsActual(delta);
-      }
       if (eff is SwapEffect) _lastPaintedShowingA = eff.isShowingA;
       _paintDeltaMs = _lastRepaintUs > 0
           ? ((nowUs - _lastRepaintUs) / 1000.0).clamp(0.0, _maxPaintDeltaMs)
@@ -3471,6 +3464,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // grid would have done at the same instant. `pg` parks 40 % of the
           // live path's decisions, so this is the one comparison that says
           // whether the grid ticks there or does something else entirely.
+          // The phase relation between the two paths, taken at the COMMIT and
+          // on the audio clock — not in the paint loop against whatever frame
+          // had arrived by then. The old site could only ever produce a
+          // distance whose median is a quarter of the shadow interval by
+          // geometry (§14.-1a).
+          swap.onSwapAudioInstant = (audioTsMs, appliedLeadMs) {
+            if (!_sessionEventLogger.isStarted) return;
+            final d = _gridShadow.onActualSwap(
+                swapAtUs: audioTsMs * 1000, appliedLeadMs: appliedLeadMs);
+            if (d != null) _sessionEventLogger.logShadowPhase(d);
+          };
           swap.onSwapBlocked = (reason) {
             _sessionEventLogger.logSwapBlocked(reason);
             if (reason != 'pg') return;

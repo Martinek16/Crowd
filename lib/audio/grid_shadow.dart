@@ -220,15 +220,46 @@ class GridShadowRunner {
     return (d * 1000 <= iv ~/ 8 ? ShadowVerdict.tick : ShadowVerdict.quiet, d);
   }
 
-  /// How far the REAL path's swap fell from the nearest tick the shadow grid
-  /// would have produced, in ms. Null when there is no shadow grid to compare
-  /// against.
+  /// SIGNED ms from the nearest shadow tick to the musical instant the live
+  /// swap was aiming at. Null when there is no ticking shadow grid.
   ///
-  /// The one number that says whether the old path was already close to a grid
-  /// or somewhere else entirely — and the only one that needs both paths alive
-  /// at once, which is why the shadow run has to happen before the switch and
-  /// not after it.
-  int? onActualSwap() => _nearestTickMs();
+  /// Positive = the live swap was LATE against the shadow tick, negative =
+  /// early. Both instants are on the AUDIO clock: [swapAtUs] is the stamp of
+  /// the frame that caused the swap, and [appliedLeadMs] is the anticipation
+  /// that went into producing it, so `swapAtUs - appliedLeadMs` is the instant
+  /// the live path was actually pointing at.
+  ///
+  /// **This replaced an absolute, folded version, which was not a measurement
+  /// (§14.-1a).** That one returned `min(|now - prev|, |next - now|)` against
+  /// the newest frame at PAINT time. Three faults in one number:
+  ///
+  ///   * it had no sign, so "the live path is 250 ms early" and "250 ms late"
+  ///     were the same reading;
+  ///   * folded to the nearest tick, its range is `[0, interval/2]`, so when
+  ///     the two grids run at different strides their relative phase drifts and
+  ///     the field reports a distribution whose median is `interval/4` BY
+  ///     GEOMETRY. Session ecdfe899 measured a mean ratio of 0.246 against the
+  ///     0.250 that pure geometry predicts: the whole field was its own
+  ///     denominator;
+  ///   * and it compared an event in the PAINT loop against an audio-clock
+  ///     instant, which are two different clocks.
+  ///
+  /// A number that a coin flip reproduces cannot answer the question it was
+  /// built for, and explaining such a number is worse than not having it.
+  int? onActualSwap({required int swapAtUs, required double appliedLeadMs}) {
+    if (!enabled || _lastFrameUs < 0 || engine.epoch.id == 0) return null;
+    final e = engine.epoch;
+    final iv = e.intervalUs;
+    if (iv == null || iv <= 0) return null;
+    final aimedUs = swapAtUs - (appliedLeadMs * 1000).round();
+    final next = e.nextSwapUs(aimedUs);
+    if (next == null) return null;
+    final prev = e.lastSwapUsAt(aimedUs);
+    // The NEARER tick is the reference, but the difference keeps its sign. No
+    // `abs()` on any step, here or at the far end.
+    final nearest = (aimedUs - prev) <= (next - aimedUs) ? prev : next;
+    return ((aimedUs - nearest) / 1000).round();
+  }
 
   void reset() {
     engine.reset();

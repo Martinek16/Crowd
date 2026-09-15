@@ -944,10 +944,7 @@ class SessionEventLogger {
         : null;
     final swapReg = swapRegularity(_swapGapsMs);
     final shadowReg = swapRegularity(_shadowGapsMs);
-    final shadowVsActual = _shadowVsActualMs.isEmpty
-        ? null
-        : (List<int>.from(_shadowVsActualMs)..sort())[
-            _shadowVsActualMs.length ~/ 2];
+    final shadowPhase = List<int>.from(_shadowPhaseMs)..sort();
 
     _log({
       'e':         'beat_sample',
@@ -1143,7 +1140,18 @@ class SessionEventLogger {
       // shadow tick actually was, so the tick/quiet split can be re-derived
       // without trusting the eighth-of-an-interval line.
       if (_shadowPgMs.isNotEmpty) 'shadow_pg_ms': _medianOf(_shadowPgMs),
-      'shadow_vs_actual': ?shadowVsActual,
+      // SIGNED, and never folded at either end (§14.-1a). The median alone
+      // cannot show a two-sided spread, so the tails ship with it: a field that
+      // is symmetric about zero says the two paths are unrelated, and one that
+      // is tight around a non-zero value says they are offset by it. The old
+      // absolute field could not tell those apart.
+      if (shadowPhase.isNotEmpty) 'shadow_phase': shadowPhase[shadowPhase.length ~/ 2],
+      if (shadowPhase.isNotEmpty)
+        'shadow_phase_p05': shadowPhase[(shadowPhase.length * 0.05).floor()],
+      if (shadowPhase.isNotEmpty)
+        'shadow_phase_p95': shadowPhase[
+            ((shadowPhase.length * 0.95).ceil() - 1).clamp(0, shadowPhase.length - 1)],
+      if (shadowPhase.isNotEmpty) 'shadow_phase_n': shadowPhase.length,
       if (_shadowLockS >= 0)
         'shadow_lock_time': double.parse(_shadowLockS.toStringAsFixed(1)),
       // Group client only: longest stretch this window in follower mode with
@@ -1510,10 +1518,10 @@ class SessionEventLogger {
   final Map<String, int> _shadowModeFrames = <String, int>{};
   int _shadowEpochs = 0;
 
-  /// Distance from each ACTUAL swap to the nearest tick the shadow grid would
+  /// SIGNED ms from the nearest shadow tick to the instant each ACTUAL swap was
   /// have produced, ms. The one number that says whether the old path was
   /// already near the grid or somewhere else entirely.
-  final List<int> _shadowVsActualMs = <int>[];
+  final List<int> _shadowPhaseMs = <int>[];
 
   /// Seconds from the first audio frame to the shadow grid's first GRID_LOCK.
   /// -1 until it happens; it may never happen, and that is a result.
@@ -1561,10 +1569,15 @@ class SessionEventLogger {
     if (distMs >= 0) _shadowPgMs.add(distMs);
   }
 
-  /// How far an ACTUAL swap fell from the shadow grid's nearest tick.
-  void logShadowVsActual(int deltaMs) {
+  /// Signed ms from the shadow grid's nearest tick to an ACTUAL swap.
+  ///
+  /// No `abs()`. The previous version took one here and another in the shadow
+  /// runner, and between them they turned the one question the shadow run
+  /// exists to answer — do the two paths agree on phase — into a number that
+  /// pure geometry reproduces.
+  void logShadowPhase(int deltaMs) {
     if (!isStarted) return;
-    _shadowVsActualMs.add(deltaMs.abs());
+    _shadowPhaseMs.add(deltaMs);
   }
 
   /// Close the 10 s window now.
@@ -1845,7 +1858,7 @@ class SessionEventLogger {
     _gridEpochs = 0; _gridReanchors = 0; _gridRuptures = 0;
     _shadowEpochs = 0;
     _shadowGapsMs.clear();
-    _shadowVsActualMs.clear();
+    _shadowPhaseMs.clear();
     _shadowSwaps = 0;
     for (var i = 0; i < 4; i++) {
       _shadowBar[i] = 0;
