@@ -801,6 +801,9 @@ class AudioAnalyzer {
   /// Telemetry: cumulative large changes passed on sustained high confidence.
   int get tempoDwellBypasses => _dwell.bypasses;
 
+  /// §15.40 — how many times the guard let go of a tempo nothing backed.
+  int get tempoDwellReleases => _dwell.releases;
+
   /// Hysteretic silence state: the SNR gate has been shut long enough that no
   /// audio is reaching the pipeline. Opens again at gatingMask >= 0.20.
   bool get isSilent => _silentState;

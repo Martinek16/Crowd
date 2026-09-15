@@ -2336,6 +2336,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dwellHoldFrames: analyzer.tempoDwellHoldFrames,
       dwellCommits:    analyzer.tempoDwellCommits,
       dwellBypasses:   analyzer.tempoDwellBypasses,
+      dwellReleases:   analyzer.tempoDwellReleases,
       osfGateEff: _audioController.lastAdaptiveOsfThresh,
       octaveHalves: _audioController.lastOctaveHalves,
       htgActive:      analyzer.halfTempoGuard.active,

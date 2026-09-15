@@ -345,6 +345,8 @@ class SessionEventLogger {
   // 'dwl_commit' changes committed after the dwell, 'dwl_byp' confident
   // bypasses). Prev values live outside _resetAccumulators on purpose.
   int    _dwlHoldCum   = 0;
+  int    _dwlRelCum    = 0;
+  int    _dwlRelPrev   = 0;
   int    _dwlCommitCum = 0;
   int    _dwlBypCum    = 0;
   int    _dwlHoldPrev   = 0;
@@ -744,6 +746,7 @@ class SessionEventLogger {
     int    dwellHoldFrames = 0,
     int    dwellCommits    = 0,
     int    dwellBypasses   = 0,
+    int    dwellReleases   = 0,
     double osfGateEff  = 0.0,
     int    octaveHalves = 0,
     bool   htgActive      = false,
@@ -796,6 +799,7 @@ class SessionEventLogger {
     _dwlHoldCum   = dwellHoldFrames;
     _dwlCommitCum = dwellCommits;
     _dwlBypCum    = dwellBypasses;
+    _dwlRelCum    = dwellReleases;
     if (nativeConfEma > 0) { _nConfEmaSum += nativeConfEma; _nConfEmaN++; }
     if (dartConf > 0)      { _dConfSum    += dartConf;      _dConfN++;    }
     if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
@@ -1233,6 +1237,11 @@ class SessionEventLogger {
       if (_dwlCommitCum - _dwlCommitPrev > 0)
         'dwl_commit': _dwlCommitCum - _dwlCommitPrev,
       if (_dwlBypCum - _dwlBypPrev > 0) 'dwl_byp': _dwlBypCum - _dwlBypPrev,
+      // §15.40, and §13-d: emitted whenever the guard HELD at all this
+      // window, zeros included. "it never let go" and "the mechanism was
+      // not there" are different facts, and only the first is a reading.
+      if (_dwlHoldCum - _dwlHoldPrev > 0 || _dwlRelCum > 0)
+        'dwl_rel': _dwlRelCum - _dwlRelPrev,
       // Screen brightness telemetry (2026-07-07): mean applied fraction.
       if (_brtN > 0)
         'brt': double.parse((_brtSum / _brtN).toStringAsFixed(2)),
@@ -1276,6 +1285,7 @@ class SessionEventLogger {
     _octHalvesPrev = _octHalvesCum;
     _htgActPrev = _htgActCum;
     _dwlHoldPrev   = _dwlHoldCum;
+    _dwlRelPrev    = _dwlRelCum;
     _dwlCommitPrev = _dwlCommitCum;
     _dwlBypPrev    = _dwlBypCum;
     _resetAccumulators();

@@ -370,4 +370,45 @@ void main() {
       expect(s.containsKey('lead_clip'), isFalse);
     });
   });
+
+  group('dwl_rel — the release is visible, or the leg is invisible (§15.40)', () {
+    test('a window where the guard HELD reports the release count, zero '
+        'included', () {
+      final l = _started();
+      for (var i = 0; i < 5; i++) {
+        l.sampleBeat(
+            bpm: 120,
+            isBeat: true,
+            bpmConf: 0.8,
+            clockState: 'locked',
+            rms: 0.4,
+            dwellHoldFrames: 400,
+            dwellReleases: 0);
+      }
+      final s = _sample(l.finish());
+      expect(s['dwl_rel'], 0,
+          reason: '"it never let go" read as "the mechanism is not there"');
+    });
+
+    test('a release is counted', () {
+      final l = _started();
+      for (var i = 0; i < 5; i++) {
+        l.sampleBeat(
+            bpm: 120,
+            isBeat: true,
+            bpmConf: 0.8,
+            clockState: 'locked',
+            rms: 0.4,
+            dwellHoldFrames: 400,
+            dwellReleases: 3);
+      }
+      expect(_sample(l.finish())['dwl_rel'], 3);
+    });
+
+    test('a window where the guard never held reports nothing', () {
+      final l = _started();
+      _beats(l);
+      expect(_sample(l.finish()).containsKey('dwl_rel'), isFalse);
+    });
+  });
 }
