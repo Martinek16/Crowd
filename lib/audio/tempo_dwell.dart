@@ -41,6 +41,39 @@ import 'dart:math';
 /// protection. The guard judges the candidate against its OWN OUTPUT rather
 /// than against the material — §15.38.
 ///
+/// **D — nothing ever re-checked the committed value (`tdw_release_ms`).** A, B
+/// and C are all about how a CHALLENGER wins. None of them asks the question
+/// that matters more: does the value being defended still have anybody behind
+/// it? Measured over nine sessions (1.6.1 and 1.6.2, 2026-09-14/15), counting a
+/// window as HELD when `dwl_hold >= 400` of ~500 frames and as SUPPORTED when
+/// any of the measure, the Dart IOI detector or the native bank sits within
+/// 8 % of the output:
+///
+///     session    held  supported   longest unsupported run
+///     c00fd771    132          5                   1000 s
+///     b1bb3680    109         15                    500 s
+///     f7101a34     68         28                    290 s
+///     016c5088     31          0                    210 s
+///     59518c62     89         21                    140 s
+///     ecdfe899     55         23                     50 s
+///     274d1f9e     30         30                      0 s
+///
+/// `c00fd771` ran at **208.1 BPM, frozen to the decimal, for 991 seconds**,
+/// while the Dart detector said 106-133, the native bank 156.5 and the measure
+/// 72-164. At 208 BPM a beat is 288 ms, under the 334 ms floor, so every second
+/// swap was discarded as well. Nothing in the app said 208.1 — for sixteen
+/// minutes.
+///
+/// `274d1f9e` is why this is a test and not a hunch: 30 held windows, all 30
+/// supported. The guard doing its job looks completely different.
+///
+/// So the committed value has to KEEP earning its place, and the support has to
+/// be judged against the independent sources rather than against the fused
+/// candidate alone — otherwise the rule cannot tell `c00fd771` (nobody agrees)
+/// from session 56e1b34a (one source aliases while the others still hold the
+/// true tempo), and releasing in the second case is the regression the whole
+/// guard exists to prevent.
+///
 /// **C — the evidence reset instead of accumulating (`tdw_accumulate`).** The
 /// old rule needed the candidate to stay within 8 % of one pending value for an
 /// unbroken 6 s. The measure's answer wobbled — 130.0, 110.6, 126.1, 130.0,
@@ -77,6 +110,11 @@ class TempoDwell {
   /// A change smaller than this tracks freely, so DJ pitch-bends stay live.
   static const double kFreeTrackRel = 0.25;
 
+  /// Leg D: how close an observation must be to count as backing the committed
+  /// value. The same 8 % the pending rule uses, deliberately: two tolerances
+  /// for "is this the same tempo" is two answers to one question.
+  static const double kSupportTol = 0.08;
+
   bool enabled = true;
   double bypassConf = 0.45;
 
@@ -92,6 +130,10 @@ class TempoDwell {
   /// collected over the window instead of an unbroken run of agreeing frames.
   bool accumulate = false;
 
+  /// Leg D. Milliseconds the committed value may go with NO source behind it
+  /// before the guard stops defending it. 0 = off, which is today.
+  int releaseMs = 0;
+
   double _committedBpm = 0.0;
   bool _committedEarned = false;
   double _pendingBpm = 0.0;
@@ -104,12 +146,17 @@ class TempoDwell {
   int _holdFrames = 0;
   int _commits = 0;
   int _bypasses = 0;
+  int _releases = 0;
+  int _lastSupportMs = -1;
 
   double get committedBpm => _committedBpm;
   double get confEma => _confEma;
   int get holdFrames => _holdFrames;
   int get commits => _commits;
   int get bypasses => _bypasses;
+
+  /// How many times the guard let go of a value nothing was backing.
+  int get releases => _releases;
 
   /// Which alias target [ratio] belongs to, or null.
   ///
@@ -131,11 +178,17 @@ class TempoDwell {
 
   /// The tempo to use this frame: the candidate, or the committed value when
   /// the guard is holding.
+  /// [support] is what the INDEPENDENT sources say this frame — the measure,
+  /// the Dart IOI detector, the native bank. Only leg D reads it, and only to
+  /// ask whether anyone is still behind the committed value. Zeros and
+  /// negatives are ignored, so a source that has not spoken yet abstains rather
+  /// than voting against.
   double decide({
     required double candidateBpm,
     required double conf,
     required int nowMs,
     required bool floorGuardHolds,
+    List<double> support = const <double>[],
   }) {
     if (!enabled || candidateBpm <= 0) return candidateBpm;
     _confEma += (conf - _confEma) * 0.05;
@@ -145,6 +198,26 @@ class TempoDwell {
       // Leg B: written in because there was nothing there, not because it was
       // shown to be right. It does not get the alias protection.
       _committedEarned = false;
+      _lastSupportMs = nowMs;
+      return candidateBpm;
+    }
+
+    // Leg D. The candidate counts as backing too: a value the fused output
+    // agrees with is not abandoned for lack of a second opinion.
+    final backed = [candidateBpm, ...support].any((v) =>
+        v > 0 && (v - _committedBpm).abs() / _committedBpm < kSupportTol);
+    if (backed) _lastSupportMs = nowMs;
+    if (_lastSupportMs < 0) _lastSupportMs = nowMs;
+    if (releaseMs > 0 && !backed && nowMs - _lastSupportMs >= releaseMs) {
+      // Nobody has said this tempo for `releaseMs`. Stop defending it: clear
+      // the commitment so the next frame bootstraps, exactly as at the start of
+      // a session. NOT "commit the candidate" — that would hand the show to
+      // whatever happened to be on screen at the instant the timer expired.
+      _releases++;
+      _committedBpm = 0.0;
+      _committedEarned = false;
+      _lastSupportMs = nowMs;
+      _resetPending();
       return candidateBpm;
     }
 
@@ -260,6 +333,8 @@ class TempoDwell {
     _committedBpm = 0.0;
     _committedEarned = false;
     _confEma = 0.0;
+    _lastSupportMs = -1;
+    _releases = 0;
     _holdFrames = 0;
     _commits = 0;
     _bypasses = 0;
@@ -272,6 +347,7 @@ class TempoDwell {
     'tdw_alias_tol',
     'tdw_earned_only',
     'tdw_accumulate',
+    'tdw_release_ms',
   ];
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -279,6 +355,10 @@ class TempoDwell {
     if (en != null) enabled = en >= 0.5;
     final bp = (cfg['aa_dwell_bypass_conf'] as num?)?.toDouble();
     if (bp != null) bypassConf = bp.clamp(0.0, 1.0);
+    final rel = (cfg['tdw_release_ms'] as num?)?.toDouble();
+    // Floor at 5 s when on: anything shorter is inside the dwell windows
+    // themselves and would fight them rather than backstop them.
+    if (rel != null) releaseMs = rel <= 0 ? 0 : rel.clamp(5000, 120000).round();
     final tol = (cfg['tdw_alias_tol'] as num?)?.toDouble();
     // Clamped to the SHIPPED value at the top, so the revert is reachable from
     // the database (§12.6). The clamp is not where the fix lives: the fix is the

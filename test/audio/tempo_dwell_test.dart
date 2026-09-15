@@ -286,4 +286,177 @@ void main() {
       expect(d.commits, 0);
     });
   });
+
+  group('leg D — the committed value must keep its support', () {
+    // Leg D only matters where the CHALLENGER cannot win: a steady challenger
+    // commits after the ordinary dwell and there is nothing to back-stop. The
+    // sessions that hold for minutes are exactly the ones where the candidate
+    // wobbles, so every case here wobbles — 72..164, which is the range the
+    // measure actually produced in c00fd771.
+    /// A challenger that can never win: every value is more than 25 % from
+    /// [committed] (so the free-track branch cannot take it) and consecutive
+    /// values are more than 8 % apart (so the pending run cannot chain). That
+    /// is the condition of every session that held for minutes — a steady
+    /// challenger commits after the ordinary dwell and needs no back-stop.
+    double wobble(int tMs, double committed, {bool above = false}) {
+      const below = <double>[0.45, 0.70, 0.50, 0.65];
+      const over = <double>[1.35, 1.62, 1.40, 1.55];
+      final f = above ? over : below;
+      return committed * f[(tMs ~/ 500) % f.length];
+    }
+
+    /// Runs with [committed] already in place and returns the ms of the first
+    /// release, or null.
+    int? release(
+      TempoDwell d, {
+      required double committed,
+      required List<double> Function(int tMs) sources,
+      int seconds = 60,
+      bool above = false,
+    }) {
+      d.decide(
+          candidateBpm: committed,
+          conf: 0.2,
+          nowMs: 0,
+          floorGuardHolds: false,
+          support: <double>[committed]);
+      for (var t = _frameMs; t < seconds * 1000; t += _frameMs) {
+        final before = d.releases;
+        d.decide(
+            candidateBpm: wobble(t, committed, above: above),
+            conf: 0.2,
+            nowMs: t,
+            floorGuardHolds: false,
+            support: sources(t));
+        if (d.releases > before) return t;
+      }
+      return null;
+    }
+
+    test('off by default — today holds forever and says nothing', () {
+      final d = TempoDwell();
+      expect(d.releaseMs, 0);
+      expect(
+          release(d,
+              committed: 208.1, sources: (_) => <double>[110, 107, 156.5]),
+          isNull);
+      expect(d.committedBpm, 208.1, reason: 'it let go with the flag off');
+      expect(d.commits, 0, reason: 'the wobble was supposed to be unwinnable');
+    });
+
+    test('c00fd771 shape: nothing says 208, so 208 is let go', () {
+      // 991 seconds of 208.1 BPM while the Dart detector said 106-133, the
+      // native bank 156.5 and the measure 72-164. At 208 a beat is 288 ms,
+      // under the 334 ms floor, so half the swaps were discarded as well.
+      final d = TempoDwell()..releaseMs = 20000;
+      final at = release(d,
+          committed: 208.1, sources: (_) => <double>[72, 133, 156.5]);
+      expect(at, isNotNull, reason: 'held a tempo nobody named');
+      expect(at!, closeTo(20000, 100));
+      expect(d.committedBpm, isNot(208.1));
+    });
+
+    test('56e1b34a shape: one source aliases, the others hold — NO release',
+        () {
+      // The regression the guard exists to prevent. The native bank sits on a
+      // 1.46x alias while the measure and the Dart detector still say 128, so
+      // the committed 128 keeps its backing. This is the case that forced the
+      // support test to read the SOURCES: on the fused candidate alone these
+      // two shapes are the same reading.
+      final d = TempoDwell()..releaseMs = 20000;
+      final at = release(d,
+          committed: 128,
+          sources: (_) => <double>[128, 127.5, 187],
+          seconds: 120,
+          above: true);
+      expect(at, isNull, reason: 'released a value two sources still backed');
+      expect(d.releases, 0);
+    });
+
+    test('274d1f9e shape: every held window supported — nothing happens', () {
+      // 30 held windows, all 30 supported. The guard doing its job has to look
+      // like a no-op, or the rule does not discriminate.
+      final d = TempoDwell()..releaseMs = 20000;
+      expect(
+          release(d,
+              committed: 128,
+              sources: (_) => <double>[129, 127, 128.5],
+              seconds: 120,
+              above: true),
+          isNull);
+      expect(d.releases, 0);
+    });
+
+    test('a release clears the commitment, it does not crown the candidate',
+        () {
+      // Committing whatever was on screen when the timer expired would hand the
+      // show to an accident of timing. After a release the next frame
+      // BOOTSTRAPS — it is taken immediately, however far away it is — and the
+      // first version of this test could not see the difference because the
+      // value it fed was close enough to the crowned candidate to free-track
+      // in anyway.
+      final d = TempoDwell()..releaseMs = 20000;
+      release(d, committed: 208.1, sources: (_) => <double>[95, 99, 101]);
+      expect(d.releases, 1);
+      expect(d.committedBpm, 0.0, reason: 'something was crowned on the way out');
+      d.decide(
+          candidateBpm: 60,
+          conf: 0.2,
+          nowMs: 60000,
+          floorGuardHolds: false,
+          support: <double>[60]);
+      expect(d.committedBpm, 60,
+          reason: 'a bootstrap had to dwell — then the commitment was not '
+              'cleared, only replaced');
+    });
+
+    test('support that comes back resets the clock', () {
+      // One agreeing frame means the value is not dead.
+      final d = TempoDwell()..releaseMs = 20000;
+      expect(
+          release(d,
+              committed: 128,
+              sources: (t) =>
+                  t % 15000 < _frameMs ? <double>[128] : <double>[187, 190],
+              seconds: 60,
+              above: true),
+          isNull,
+          reason: 'a living value was declared dead');
+    });
+
+    test('the fused candidate alone keeps a value alive while the sources are '
+        'still silent', () {
+      // The measure answers nothing for the first seconds of every session, and
+      // the sources arrive as zeros. If backing were read from the sources
+      // ONLY, every session would release at start-up. The candidate counts as
+      // backing for exactly that reason.
+      //
+      // (The `v > 0` filter on the sources is NOT what saves this, and the
+      // first version of this test claimed it was: a 0 is never within 8 % of a
+      // positive committed value, so it cannot vote either way. The filter
+      // stays as a guard against a negative sentinel, not as a mechanism.)
+      final d = TempoDwell()..releaseMs = 20000;
+      for (var t = 0; t < 60000; t += _frameMs) {
+        d.decide(
+            candidateBpm: 128,
+            conf: 0.2,
+            nowMs: t,
+            floorGuardHolds: false,
+            support: <double>[0, 0, 0]);
+      }
+      expect(d.releases, 0);
+      expect(d.committedBpm, 128);
+    });
+
+    test('the window is clamped away from the dwell windows it backstops', () {
+      final d = TempoDwell()
+        ..applyRemoteConfig(<String, dynamic>{'tdw_release_ms': 100});
+      expect(d.releaseMs, 5000,
+          reason: 'a release shorter than a dwell would fight the dwell '
+              'instead of backstopping it');
+      final off = TempoDwell()
+        ..applyRemoteConfig(<String, dynamic>{'tdw_release_ms': 0});
+      expect(off.releaseMs, 0);
+    });
+  });
 }

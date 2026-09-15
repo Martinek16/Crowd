@@ -1268,6 +1268,14 @@ class AudioAnalyzer {
         candidateBpm: effectiveBpm,
         conf: effectiveConf,
         nowMs: features.timestamp,
+        // Leg D needs the INDEPENDENT sources, not the fused number it is
+        // already being handed: the question is whether anyone still stands
+        // behind the committed tempo, and the fused candidate is one voice.
+        support: <double>[
+          _bexResult?.bpm ?? 0.0,
+          _beatDetector.bpm,
+          features.nativeTempoBpm ?? 0.0,
+        ],
         floorGuardHolds: _tempoFloorGuard.shouldHold(
           candidateBpm: effectiveBpm,
           committedBpm: _dwell.committedBpm,

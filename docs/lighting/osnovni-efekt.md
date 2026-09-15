@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.57** · 15. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.58** · 15. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.58 | **§15.40: vrednost, ki je nihče ne preverja več, ni več dokaz** — devet sej, `c00fd771` je tekla **208,1 BPM zmrznjeno 991 sekund**, ko je Dart detektor govoril 106–133, nativna banka 156,5 in mera 72–164; **132 zadržanih oken, 5 podprtih**. `274d1f9e` je kontrola: 30 zadržanih, vseh 30 podprtih. Četrta noga `tdw_release_ms` bere **neodvisne vire**, ne zlitega kandidata, sicer ne loči tega od seje 56e1b34a |
 | 3.57 | **§15.38: varovalka, ki varuje svojo lastno prejšnjo napako** in **§15.39: toleranca, širša od polovice razmika med tarčami, ne razlikuje** — seja `ecdfe899`: predstava je tekla **180,8 BPM 200 sekund**, medtem ko je mera govorila **130,0** s svojimi najboljšimi ocenami seje in `dbpm` 129,7; `dwl_hold` 500/501 okvirjev na okno. Tri neodvisne noge, vsaka s svojo zastavico, in ablacija čez neznano (`tdw_alias_tol`, `tdw_earned_only`, `tdw_accumulate`) |
 | 3.56 | **§13-e: vrstni red poročanja sence** — najprej `shadow_pg_ms` (in če je mediana tik ob osmini intervala, se odvisnost od dogovora pove PREJ), potem delež `tick`/`quiet`/`nogrid`, nazadnje `shadow_sgap` proti 3,0–4,0. Zapisano tudi, da popravek prednjačenja na SM-G780G **ni preverjen na terenu**, ker kalibracijski ostanek tam ni bil nikoli izmerjen |
 | 3.55 | **§13-e dopolnjen s tretjo tiho okvaro: senca mora nositi isto prednjačenje kot Živa pot.** V tej gradnji latence zajema ne dostavlja nihče, zato je edini vir kalibracijski ostanek zanke; brez vezi bi senca tekla s privzetih 60 ms in `shadow_bar` / `shadow_pg` bi primerjala dve različno fazirani mreži |
@@ -2441,6 +2442,46 @@ Pri toleranci 4 % odpade za **0,24 odstotne točke**. Tako tanka rezerva ni
 zdravilo in §15.39 ni utemeljen s to sejo — utemeljen je z geometrijo seznama
 tarč, ki velja brez vsake seje. Če bi ga utemeljevali s tem, da »na `ecdfe899`
 zdaj deluje«, bi popravili številko namesto mehanizma (§14.-1c).
+
+### 15.40 Vrednost, ki je nihče ne preverja več, ni več dokaz
+
+§15.38 in §15.39 govorita o tem, kako **izzivalec** zmaga. Nobeno od njiju ne
+postavi vprašanja, ki je večje: ali ima vrednost, ki jo varovalka brani, **še
+koga za sabo**?
+
+Izmerjeno čez devet sej (1.6.1 in 1.6.2, 14.–15. 9. 2026). Okno šteje kot
+**zadržano**, ko je `dwl_hold ≥ 400` od ~500 okvirjev, in kot **podprto**, ko je
+kateri koli od treh neodvisnih virov — mera, Dart IOI detektor, nativna banka —
+znotraj 8 % izhoda:
+
+| seja | zadržana okna | podprta | najdaljši nepodprt tek |
+|---|---|---|---|
+| `c00fd771` | 132 | **5** | **1000 s** |
+| `b1bb3680` | 109 | 15 | 500 s |
+| `f7101a34` | 68 | 28 | 290 s |
+| `016c5088` | 31 | **0** | 210 s |
+| `59518c62` | 89 | 21 | 140 s |
+| `ecdfe899` | 55 | 23 | 50 s |
+| `274d1f9e` | 30 | **30** | **0 s** |
+
+`c00fd771` je tekla pri **208,1 BPM, zmrznjeno na decimalko, 991 sekund**. Pri
+208 BPM je doba 288 ms, dno pa 334 ms, zato je bila povrhu vsaka druga menjava
+zavržena. Nič v aplikaciji ni govorilo 208,1 — šestnajst minut.
+
+`274d1f9e` je razlog, da je to merilo in ne slutnja: 30 zadržanih oken, vseh 30
+podprtih. Varovalka, ki dela svoje delo, izgleda popolnoma drugače.
+
+> **Pravilo (§15.40).** Vrednost, ki jo varovalka brani, mora svoje mesto
+> **ohranjati**, ne le enkrat prislužiti. Ko je nihče ne podpira dlje od
+> `tdw_release_ms`, se varovalka **umakne** — obveza se izbriše in naslednji
+> okvir zažene znova, kot na začetku seje. Ne »commitaj kandidata«: to bi
+> predstavo izročilo tistemu, kar je bilo slučajno na zaslonu ob izteku ure.
+
+**In zakaj mora brati VIRE, ne zlitega kandidata.** Na zlitem številu sta seja
+`c00fd771` (nihče se ne strinja) in seja `56e1b34a` (en vir aliasira, druga dva
+še vedno držita pravi tempo) **isti odčitek**. Umik v drugem primeru je natanko
+regresija, ki jo varovalka obstaja preprečevat. Šele trije neodvisni viri ju
+ločijo — in test, ki to drži, pade, če se podpora bere iz enega samega števila.
 
 ### 13-e Senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti
 
