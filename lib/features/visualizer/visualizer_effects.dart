@@ -793,12 +793,36 @@ class SwapEffect extends VisualizerEffect {
   /// ceiling — both look identical in swap_quality.
   double get commitLagMs => _adaptiveLead.emaLagMs ?? 0.0;
 
-  /// The lead this effect feeds the chain right now (ms). The host publishes
-  /// this value to the group; it always reports the LOCAL loop's lead so a
-  /// host can never echo a client's adopted value back into the group.
-  double get effectiveFireLeadMs =>
-      (_leadAutoEnabled ? _adaptiveLead.effectiveLead(_fireLeadMs) : _fireLeadMs) +
-      (_latCalEnabled ? _calLatencyLeadMs : 0.0);
+  /// The part of the lead that belongs to the GROUP (ms).
+  ///
+  /// Anticipation of the beat: the same physical quantity on every phone in the
+  /// room, and therefore the only part that may be compared across phones. This
+  /// is what the host publishes and what the +/-[_sharedLeadMaxDevMs] guard
+  /// judges. It always reports the LOCAL loop's lead, so a host can never echo
+  /// a client's adopted value back into the group.
+  double get sharedFireLeadMs =>
+      _leadAutoEnabled ? _adaptiveLead.effectiveLead(_fireLeadMs) : _fireLeadMs;
+
+  /// The part of the lead that belongs to THIS DEVICE (ms).
+  ///
+  /// The unreported input latency this phone measured for itself (§10.1). It is
+  /// not a property of the music or of the group, and two phones are EXPECTED
+  /// to differ here — that is the whole reason the measurement exists. It is
+  /// never published and never judged; it is added locally, after the guard.
+  double get deviceLeadOffsetMs => _latCalEnabled ? _calLatencyLeadMs : 0.0;
+
+  /// The lead this effect feeds the chain right now (ms) — the two parts
+  /// together.
+  ///
+  /// **The two were one number until 15. 9. 2026, and the guard judged the
+  /// sum.** A phone with a 50 ms calibration offset and a phone with none have
+  /// sums 50 ms apart even when their adaptive leads agree exactly, so the
+  /// +/-30 ms guard rejected the host's lead and the shared-lead mechanism
+  /// silently fell back to local adaptation — the failure it exists to prevent.
+  /// The reverse is worse: two calibration offsets that happen to cancel let
+  /// the guard ACCEPT a host lead that is genuinely far from this phone's own.
+  /// A guard that judges a sum of two unrelated quantities judges neither.
+  double get effectiveFireLeadMs => sharedFireLeadMs + deviceLeadOffsetMs;
   // Beats of continuous weak evidence (tier below FIRE) after which the chain
   // stops forcing on-grid fires — a beat-less solo keeps the flywheel locked,
   // and without this the visual strobed through it. se_weak_grace_beats.
@@ -2029,12 +2053,15 @@ class SwapEffect extends VisualizerEffect {
       absoluteMinGapMs: _absoluteMinSwapGapMs.toDouble(),
       // Group coherence: adopt the host's lead within ±maxDev of our own
       // (no-op returning the local lead whenever no host lead is installed).
+      // The guard sees the SHARED term only; this device's own offset is added
+      // after it, where nothing can reject it.
       fireLeadMs: _sharedLeadEnabled
           ? sharedFireLead(
-              localLeadMs: effectiveFireLeadMs,
-              hostLeadMs: _hostFireLeadMs,
-              maxDeviationMs: _sharedLeadMaxDevMs,
-            )
+                localLeadMs: sharedFireLeadMs,
+                hostLeadMs: _hostFireLeadMs,
+                maxDeviationMs: _sharedLeadMaxDevMs,
+              ) +
+              deviceLeadOffsetMs
           : effectiveFireLeadMs,
       weakGraceBeats: _weakGraceBeats,
       sustainedGraceBeats: _sustainedGraceBeats,

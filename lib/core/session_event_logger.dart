@@ -937,6 +937,7 @@ class SessionEventLogger {
     final gaps   = List<int>.from(_visualGapsMs)..sort();
     final phaseErr = List<double>.from(_swapPhaseErr)..sort();
     final brtDrained = brightnessDrain?.call();
+    final leadClip = leadClampDrain?.call();
     final brtWrites = brtDrained?.$1;
     final brtHist = (brtDrained != null && brtDrained.$2.any((n) => n > 0))
         ? brtDrained.$2
@@ -1122,6 +1123,17 @@ class SessionEventLogger {
       // through: a field that disappears at zero turns "the grid never ticked
       // there" into "the measurement is missing", and the next reader infers
       // the takeover from an absence (§13-d).
+      // §13-d: the +/-300 ms cut on the shared fire lead, with its denominator.
+      // Emitted whenever a lead crossed the wire at all this window, zeros
+      // included — a counter that only appears when it fires cannot tell "never
+      // cut" from "never ran", and that is the whole reason it exists.
+      if (leadClip != null && (leadClip.$1 > 0 || leadClip.$3 > 0))
+        'lead_clip': <String, int>{
+          'out': leadClip.$2,
+          'out_n': leadClip.$1,
+          'in': leadClip.$4,
+          'in_n': leadClip.$3,
+        },
       if (_shadowModeFrames.isNotEmpty) 'shadow_pg': <String, int>{
         'tick': _shadowPg['tick'] ?? 0,
         'quiet': _shadowPg['quiet'] ?? 0,
@@ -1626,6 +1638,14 @@ class SessionEventLogger {
   /// a push so the counters reset on the same boundary as every other window
   /// metric; a push would drift by one window whenever a flush is truncated.
   (int, List<int>) Function()? brightnessDrain;
+
+  /// §13-d — pulled once per window, from the grid-descriptor codec.
+  ///
+  /// Returns `(leadsWritten, clampedOut, leadsRead, clampedIn)` and clears
+  /// them. The codec is a pure wire format with no instance to hang a callback
+  /// on, so the counters live on it as statics and this is the seam that keeps
+  /// the logger free of an `lib/audio` import.
+  (int, int, int, int) Function()? leadClampDrain;
 
   // ── §13.4 Every drawn event carries its own size ─────────────────────────
   //

@@ -30,6 +30,39 @@ class GridDescriptor {
   /// Sentinel i16 for "host has no lead to share" (non-Swap effect active).
   static const int kLeadUnavailable = 0x7FFF;
 
+  /// The wire range of the lead tail. A cut here is silent by construction: the
+  /// receiver gets a number that looks exactly like a measured one.
+  static const int kLeadWireLimitMs = 300;
+
+  // ── §13-d: a silent cut without a counter is an invisible fault ───────────
+  //
+  // The +/-300 ms clamp has been in this codec since the tail was added and
+  // nothing has ever said whether it bit. A lead beyond 300 ms is either a real
+  // device (and the group is then wrong by however much was cut) or a runaway
+  // loop (and the cut is hiding the runaway) — and the two are indistinguishable
+  // from the outside as long as the number arrives looking measured.
+  //
+  // Four counters, not two: a count of cuts without a count of leads carried is
+  // a numerator without a denominator, and one window with no group traffic
+  // then reads the same as one where nothing was cut.
+  static int leadsWritten = 0;
+  static int leadsClampedOut = 0;
+  static int leadsRead = 0;
+  static int leadsClampedIn = 0;
+
+  /// `(written, clampedOut, read, clampedIn)`, and clears them.
+  ///
+  /// A pull, like every other window metric, so the counters reset on the same
+  /// boundary as the window they belong to.
+  static (int, int, int, int) drainLeadClamps() {
+    final r = (leadsWritten, leadsClampedOut, leadsRead, leadsClampedIn);
+    leadsWritten = 0;
+    leadsClampedOut = 0;
+    leadsRead = 0;
+    leadsClampedIn = 0;
+    return r;
+  }
+
   final int hostTimeMs;
   final int anchorHostMs;
   final int swapStride;
@@ -69,7 +102,14 @@ class GridDescriptor {
     if (lead != null && buffer.length >= offset + byteLengthV2) {
       // The sentinel must survive the range clamp — clamping it would turn
       // "no lead" into a real 300 ms lead on every receiver.
-      final wire = lead == kLeadUnavailable ? lead : lead.clamp(-300, 300);
+      final int wire;
+      if (lead == kLeadUnavailable) {
+        wire = lead;
+      } else {
+        wire = lead.clamp(-kLeadWireLimitMs, kLeadWireLimitMs);
+        leadsWritten++;
+        if (wire != lead) leadsClampedOut++;
+      }
       ByteData.sublistView(buffer, offset + byteLength, offset + byteLengthV2)
           .setInt16(0, wire, Endian.little);
     }
@@ -88,7 +128,11 @@ class GridDescriptor {
     if (bytes.length >= byteLengthV2) {
       final raw = ByteData.sublistView(bytes, byteLength, byteLengthV2)
           .getInt16(0, Endian.little);
-      if (raw != kLeadUnavailable) lead = raw.clamp(-300, 300);
+      if (raw != kLeadUnavailable) {
+        lead = raw.clamp(-kLeadWireLimitMs, kLeadWireLimitMs);
+        leadsRead++;
+        if (lead != raw) leadsClampedIn++;
+      }
     }
     return GridDescriptor(
       hostTimeMs: v.getUint64(0, Endian.little),

@@ -727,6 +727,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // §18.1-a: the logger pulls the panel-write counters on its own window
     // boundary, so they reset with every other window metric.
     _sessionEventLogger.brightnessDrain = _brightnessSteps.drain;
+    _sessionEventLogger.leadClampDrain = GridDescriptor.drainLeadClamps;
 
     // Ticker drives rendering at screen refresh rate (60fps+).
     // Audio data updates effect state; ticker ensures smooth animation.
@@ -3130,8 +3131,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       swapStride: _hostGridSwapStride,
       paletteSeed: 0,
       epoch: _hostGridEpoch,
+      // The SHARED half only. The other half is this host's own device offset,
+      // which is not a property of the group and must never be published as if
+      // it were — a client comparing its own offset against the host's would
+      // reject a perfectly good lead (or accept a bad one) for a reason that
+      // has nothing to do with the music.
       hostLeadMs: eff is SwapEffect
-          ? eff.effectiveFireLeadMs.round()
+          ? eff.sharedFireLeadMs.round()
           : GridDescriptor.kLeadUnavailable,
     ).writeInto(_syncPayloadBuf, 77);
 

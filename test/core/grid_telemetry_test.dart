@@ -50,6 +50,7 @@ void main() {
         'shadow_bar',
         'shadow_pg',
         'shadow_pg_ms',
+        'lead_clip',
       ]) {
         expect(s.containsKey(k), isFalse,
             reason: '$k present with nothing to report — a zero would read as '
@@ -300,6 +301,40 @@ void main() {
       expect(s['shadow_pg'],
           <String, int>{'tick': 0, 'quiet': 1, 'nogrid': 2});
       expect(s['shadow_pg_ms'], 200);
+    });
+  });
+
+  group('lead_clip — the silent cut has a counter (§13-d)', () {
+    test('a window where a lead crossed the wire reports, cut or not', () {
+      final l = _started();
+      _beats(l);
+      l.leadClampDrain = () => (4, 0, 3, 0);
+      final s = _sample(l.finish());
+      expect(s['lead_clip'],
+          <String, int>{'out': 0, 'out_n': 4, 'in': 0, 'in_n': 3},
+          reason: 'zero cuts read as no measurement');
+    });
+
+    test('a cut is reported with the number of leads it was cut out of', () {
+      // A numerator with no denominator: two cuts out of three packets and two
+      // out of two thousand are the same number and not the same fault.
+      final l = _started();
+      _beats(l);
+      l.leadClampDrain = () => (12, 2, 0, 0);
+      final s = _sample(l.finish());
+      expect(s['lead_clip'],
+          <String, int>{'out': 2, 'out_n': 12, 'in': 0, 'in_n': 0});
+    });
+
+    test('a window with no group traffic reports nothing at all', () {
+      // The other half of §13-d: "the mechanism ran and cut nothing" and "the
+      // mechanism never ran" are different facts, and only the first one is a
+      // measurement.
+      final l = _started();
+      _beats(l);
+      l.leadClampDrain = () => (0, 0, 0, 0);
+      final s = _sample(l.finish());
+      expect(s.containsKey('lead_clip'), isFalse);
     });
   });
 }
