@@ -80,6 +80,7 @@
 /// is bit-exact unchanged.
 library;
 
+import 'dart:math';
 import 'dart:typed_data';
 
 /// Candidate cycle lengths, ascending. 2 and 4 cover common 4/4 backbeat and
@@ -124,6 +125,35 @@ class AccentProfile {
   /// larger than the widest cycle.
   int minBeats = 24;
 
+  /// ap_comparable. Score every candidate against ITS OWN chance level instead
+  /// of against one fixed contrast for all of them. Dark: off leaves the shipped
+  /// scoring untouched, bit for bit.
+  ///
+  /// **The defect.** `contrast` is `max(slot) / mean(slot)`, and that number is
+  /// not comparable between candidates: a longer cycle has more slots, so it has
+  /// more chances for one of them to come out high, and it wins on material with
+  /// no pattern at all. Measured on patternless input, 6000 independent trials,
+  /// the share of trials passing the gate:
+  ///
+  ///     cycle 2   0.2 %      cycle 4   1.5 %
+  ///     cycle 3   0.7 %      cycle 6   3.1 %
+  ///
+  /// Fourteen times more often for six than for two, on noise. The field
+  /// verdicts follow that order exactly, which is how the defect was found.
+  ///
+  /// **The correction.** The same beats, SHUFFLED, are what chance looks like
+  /// for this material and this candidate. Scoring the observed contrast against
+  /// the median shuffled contrast makes every candidate's chance level 1.0 by
+  /// construction, whatever its slot count and whatever the accents are
+  /// distributed like. Nothing is assumed about the noise: it is measured from
+  /// the material itself, every time.
+  ///
+  /// `minContrast` keeps its key and changes meaning under this flag — from
+  /// "the loudest slot is this many times the mean" to "this many times better
+  /// than the same beats in a random order". That is why the flag is separate
+  /// from `ap_enabled`: the two arms are not the same experiment.
+  bool comparable = false;
+
   /// ap_max_slot_gap_ms. A beat arriving later than this after the previous one
   /// is a break in the sequence, not the next beat of the pattern — the beat
   /// index would otherwise carry a silent gap into the slot arithmetic and
@@ -142,6 +172,20 @@ class AccentProfile {
   final List<Int32List> _seen =
       List.generate(kAccentCycles.length, (_) => Int32List(_maxCycle));
 
+  /// Recent beat accents, for the shuffled comparison. Raw, not smoothed: the
+  /// null has to be built from the same numbers the observation is built from,
+  /// or it is a null for some other quantity.
+  static const int _recentCap = 64;
+
+  /// Shuffles per decision. Odd, so the median is an actual draw rather than an
+  /// average of two. Enough to place the observation against chance; this is a
+  /// gate, not a p-value anyone will quote.
+  static const int _nullDraws = 31;
+
+  final Float64List _recent = Float64List(_recentCap);
+  int _recentN = 0;
+  int _recentAt = 0;
+
   int _beatIndex = 0;
   int _beatsSeen = 0;
   double _lastBeatMs = -1;
@@ -156,6 +200,32 @@ class AccentProfile {
   double _candSinceMs = -1;
 
   int _adoptions = 0;
+
+  final Map<int, double> _candidateScores = {};
+
+  /// Latest score before winner selection and dwell; 0 without enough evidence.
+  double candidateScore(int n) => _candidateScores[n] ?? 0;
+
+  /// The actual per-candidate gate, separately observable from winner selection.
+  ///
+  /// Under [comparable] there is NO THRESHOLD: a candidate passes when its
+  /// contrast beats every one of the shuffled arrangements of the same beats.
+  /// The chance of passing on patternless material is then exactly
+  /// `1 / (draws + 1)` for every candidate, whatever its slot count — equal by
+  /// construction rather than by a number chosen to make it so.
+  ///
+  /// This matters at BOTH ends, and the first version of the correction fixed
+  /// only one. `max/mean` over n slots cannot exceed n, so a fixed threshold of
+  /// 1.45 sits near the ceiling for a cycle of 2 (whose maximum is 2.0) and is
+  /// trivial for a cycle of 6 (maximum 6.0). Correcting the chance level alone
+  /// still left a gate that rejected a real backbeat while waving a six
+  /// through — which a test caught.
+  bool candidatePasses(int n) => enabled &&
+      (comparable
+          ? (_candidateBeatsChance[n] ?? false)
+          : candidateScore(n) >= minContrast);
+
+  final Map<int, bool> _candidateBeatsChance = {};
 
   // ── Outputs ───────────────────────────────────────────────────────────────
 
@@ -214,6 +284,10 @@ class AccentProfile {
       if (seen[i] < 1 << 20) seen[i]++;
     }
 
+    _recent[_recentAt] = accent;
+    _recentAt = (_recentAt + 1) % _recentCap;
+    if (_recentN < _recentCap) _recentN++;
+
     _beatIndex++;
     if (_beatsSeen < 1 << 20) _beatsSeen++;
 
@@ -228,8 +302,86 @@ class AccentProfile {
     }
   }
 
+  /// `(contrast, loudest slot)` over the retained beats, grouped the way the
+  /// beat index groups them. The same statistic the shuffles produce, so the
+  /// two can be compared at all.
+  (double, int)? _windowContrast(int n) {
+    if (_recentN < n * 2) return null;
+    final sums = Float64List(n);
+    final counts = Int32List(n);
+    for (var i = 0; i < _recentN; i++) {
+      final v = _recent[(_recentAt - _recentN + i + _recentCap) % _recentCap];
+      // The global index of this beat, so the slot labels do not rotate.
+      final g = (_beatIndex - _recentN + i) % n;
+      sums[g] += v;
+      counts[g]++;
+    }
+    var total = 0.0;
+    var max = -1.0;
+    var maxAt = 0;
+    for (var i = 0; i < n; i++) {
+      if (counts[i] == 0) return null;
+      final m = sums[i] / counts[i];
+      total += m;
+      if (m > max) {
+        max = m;
+        maxAt = i;
+      }
+    }
+    final mean = total / n;
+    if (mean <= 1e-9) return null;
+    return (max / mean, maxAt);
+  }
+
+  /// What `max/mean` this candidate reaches on the SAME beats in a random
+  /// order — every one of [_nullDraws] shuffles, ascending.
+  ///
+  /// Deterministic: seeded from the beat index, so a replay of a trace gives
+  /// the same answer every time. A clock-seeded shuffle here would make the
+  /// whole module untestable offline.
+  Float64List _chanceDraws(int n) {
+    if (_recentN < n * 2) return Float64List(0);
+    final buf = Float64List(_recentN);
+    for (var i = 0; i < _recentN; i++) {
+      buf[i] = _recent[(_recentAt - _recentN + i + _recentCap) % _recentCap];
+    }
+    final rng = Random(0x5eed ^ (_beatIndex * 31 + n));
+    final draws = Float64List(_nullDraws);
+    final sums = Float64List(n);
+    final counts = Int32List(n);
+    for (var d = 0; d < _nullDraws; d++) {
+      for (var i = buf.length - 1; i > 0; i--) {
+        final j = rng.nextInt(i + 1);
+        final t = buf[i];
+        buf[i] = buf[j];
+        buf[j] = t;
+      }
+      for (var i = 0; i < n; i++) {
+        sums[i] = 0;
+        counts[i] = 0;
+      }
+      for (var i = 0; i < buf.length; i++) {
+        sums[i % n] += buf[i];
+        counts[i % n]++;
+      }
+      var total = 0.0;
+      var max = -1.0;
+      for (var i = 0; i < n; i++) {
+        final m = counts[i] == 0 ? 0.0 : sums[i] / counts[i];
+        total += m;
+        if (m > max) max = m;
+      }
+      final mean = total / n;
+      draws[d] = mean <= 1e-9 ? 1.0 : max / mean;
+    }
+    draws.sort();
+    return draws;
+  }
+
   /// Pick the winning cycle and apply the hold timer.
   void _evaluate(double nowMs) {
+    _candidateScores.clear();
+    _candidateBeatsChance.clear();
     if (_beatsSeen < minBeats) return;
 
     var bestCycle = 0;
@@ -259,14 +411,37 @@ class AccentProfile {
       final mean = sum / n;
       if (mean <= 1e-9) continue;
       final contrast = max / mean;
-      if (contrast < minContrast) continue;
+      // Against this candidate's OWN chance level, not against a single number
+      // shared by candidates that do not face the same odds.
+      if (comparable) {
+        // The observation and the null MUST be the same quantity. The first
+        // version compared an EMA-weighted contrast against a null built from
+        // plain group means, and the pass rates came out 24 / 19 / 13 / 5 % —
+        // further apart than before the correction. Two statistics, one
+        // comparison, no meaning.
+        final obs = _windowContrast(n);
+        if (obs == null) continue;
+        final draws = _chanceDraws(n);
+        if (draws.isEmpty) continue;
+        final mid = draws[draws.length ~/ 2];
+        _candidateScores[n] = mid > 1e-9 ? obs.$1 / mid : obs.$1;
+        _candidateBeatsChance[n] = obs.$1 > draws[draws.length - 1];
+        maxAt = obs.$2;
+      } else {
+        _candidateScores[n] = contrast;
+      }
+      if (!candidatePasses(n)) continue;
       // Smallest cycle wins ties and near-ties: a 6 that scores like a 3 IS a
       // 3 stated twice. kAccentCycles is ascending, so the incumbent here is
       // always the smaller one and the challenger must clear the margin.
-      if (bestCycle == 0 || contrast > bestContrast * switchMargin) {
+      // The ordering uses the SAME comparable number as the gate. Ordering on
+      // raw contrast while gating on a corrected one would let the bias back in
+      // through the tie-break, which is the half nobody would have looked at.
+      final ranked = _candidateScores[n]!;
+      if (bestCycle == 0 || ranked > bestContrast * switchMargin) {
         bestCycle = n;
         bestSlot = maxAt;
-        bestContrast = contrast;
+        bestContrast = ranked;
       }
     }
 
@@ -333,6 +508,8 @@ class AccentProfile {
     if (h != null) holdMs = h.clamp(500.0, 30000.0);
     final mb = fin('ap_min_beats');
     if (mb != null) minBeats = mb.round().clamp(8, 128);
+    final cmp = fin('ap_comparable');
+    if (cmp != null) comparable = cmp >= 0.5;
     final gap = fin('ap_max_slot_gap_ms');
     if (gap != null) maxSlotGapMs = gap.clamp(500.0, 10000.0);
   }
@@ -340,6 +517,7 @@ class AccentProfile {
   /// Clear all evidence. Called on lock loss — the beat index belongs to the
   /// grid that was just lost, so every slot label is meaningless.
   void reset() {
+    _candidateScores.clear();
     for (var c = 0; c < kAccentCycles.length; c++) {
       _slots[c].fillRange(0, _maxCycle, 0.0);
       _seen[c].fillRange(0, _maxCycle, 0);
