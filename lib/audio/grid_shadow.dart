@@ -62,8 +62,8 @@ class GridShadowRunner {
   /// far end: the shadow frame leaving the queue is three frames older than the
   /// one arriving, and taking the newest bar counter would file every shadow
   /// swap ~64 ms away from where it happened.
-  final List<({GridTraceFrame frame, int beatInBar})> _pending =
-      <({GridTraceFrame frame, int beatInBar})>[];
+  final List<({GridTraceFrame frame, int beatInBar, double beatPhase})>
+      _pending = <({GridTraceFrame frame, int beatInBar, double beatPhase})>[];
 
   /// Measured capture latency (§10.1). 0 = never measured, which is also the
   /// value every iOS build reports — one more reason this runner is gated.
@@ -126,7 +126,11 @@ class GridShadowRunner {
     // here would put every attack on the wrong frame, silently.
     final attack = _attacks.ingest(tUs: frame.tUs, osf: a.raw.nativeOsf ?? 0);
 
-    _pending.add((frame: frame, beatInBar: a.beatInBar));
+    _pending.add((
+      frame: frame,
+      beatInBar: a.beatInBar,
+      beatPhase: a.beatPhase,
+    ));
     if (_pending.length <= AttackDetector.lookaheadFrames) return null;
     final dueRec = _pending.removeAt(0);
     final due = dueRec.frame;
@@ -165,6 +169,7 @@ class GridShadowRunner {
       swapGapMs: swapGapMs,
       lockAfterS: _lockAfterS,
       beatInBar: dueRec.beatInBar,
+      beatPhase: dueRec.beatPhase,
     );
   }
 
@@ -284,6 +289,7 @@ class GridShadowFrame {
     required this.swapGapMs,
     required this.lockAfterS,
     required this.beatInBar,
+    required this.beatPhase,
   });
 
   final int tUs;
@@ -299,6 +305,20 @@ class GridShadowFrame {
 
   /// Seconds from the first frame to the first GRID_LOCK, once it has happened.
   final double? lockAfterS;
+
+  /// The LIVE beat phase at this frame, 0..1, where 0 is the beat.
+  ///
+  /// **The one number the shadow run was missing.** Everything else it reports
+  /// says how EVEN the grid is — `shadow_cv`, `shadow_sgap` — and nothing said
+  /// how close to the beat it lands. Those are different questions, and the
+  /// second is the one a viewer is complaining about when they say it is not
+  /// exact. A grid can be perfectly even and evenly wrong, and that reads worse
+  /// than jitter because it looks deliberate.
+  ///
+  /// Bucketed by the logger with the SAME rule as the live path's `sphase`, so
+  /// the two histograms can be laid side by side. A different bucketing would
+  /// make the comparison a category error (§13-e).
+  final double beatPhase;
 
   /// The LIVE bar counter's position for this frame, 0-based, negative when
   /// there is no bar information.

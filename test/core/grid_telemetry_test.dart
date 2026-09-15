@@ -411,4 +411,98 @@ void main() {
       expect(_sample(l.finish()).containsKey('dwl_rel'), isFalse);
     });
   });
+
+  group('the three numbers that were missing', () {
+    test('shadow_sphase buckets the SAME way as the live sphase', () {
+      // Two histograms of "where in the beat" built on two rules are not a
+      // comparison, and comparing them would be the category error the whole
+      // shadow design exists to avoid (§13-e).
+      final a = _started();
+      _beats(a);
+      a.logShadowFrame(mode: 'gridLock', epochId: 1);
+      final b = _started();
+      _beats(b);
+      for (final p in <double>[0.0, 0.13, 0.49, 0.51, 0.87, 0.99]) {
+        a.logShadowSwap(500, beatPhase: p);
+        b.logSwapPhase(p);
+      }
+      expect(_sample(a.finish())['shadow_sphase'],
+          _sample(b.finish())['sphase']);
+    });
+
+    test('a phase outside 0..1 is folded, not dropped or clamped', () {
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowSwap(500, beatPhase: 1.25); // = 0.25
+      l.logShadowSwap(500, beatPhase: -0.125); // = 0.875
+      final s = _sample(l.finish());
+      expect(s['shadow_sphase'], <int>[0, 0, 1, 0, 0, 0, 0, 1]);
+    });
+
+    test('no phase means no bucket — a missing beat is not bucket 0', () {
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowSwap(500);
+      final s = _sample(l.finish());
+      expect(s.containsKey('shadow_sphase'), isFalse);
+      expect(s['shadow_swaps'], 1, reason: 'the swap itself was dropped');
+    });
+
+    test('cap_lat is absent when the device never reported one', () {
+      // Absence IS the reading: nothing upstream is latency-compensated, so
+      // the fire lead is the only correction there is.
+      final l = _started();
+      _beats(l);
+      expect(_sample(l.finish()).containsKey('cap_lat'), isFalse);
+    });
+
+    test('cap_lat carries the device value once it arrives', () {
+      final l = _started();
+      for (var i = 0; i < 5; i++) {
+        l.sampleBeat(
+            bpm: 120,
+            isBeat: true,
+            bpmConf: 0.8,
+            clockState: 'locked',
+            rms: 0.4,
+            // The device reports a value, then stops reporting. The LAST
+            // sample is the zero on purpose: the first version of this test
+            // ended on 94.6, so dropping the guard changed nothing and the
+            // test fell from nothing (§14.-1).
+            captureLatencyMs: i == 2 ? 94.6 : 0.0);
+      }
+      expect(_sample(l.finish())['cap_lat'], 94.6,
+          reason: 'a later zero erased a measured value');
+    });
+
+    test('shadow_mint separates a phase jump from an interval refinement', () {
+      // Counted together, a harmless correction and a visible step are the same
+      // number (§13.4 — an event without its own size).
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowMints(9, 2);
+      expect(_sample(l.finish())['shadow_mint'],
+          <String, int>{'n': 9, 'phase': 2});
+    });
+
+    test('shadow_mint reports zeros while the grid runs', () {
+      final l = _started();
+      _beats(l);
+      l.logShadowFrame(mode: 'gridLock', epochId: 1);
+      l.logShadowMints(0, 0);
+      expect(_sample(l.finish())['shadow_mint'],
+          <String, int>{'n': 0, 'phase': 0},
+          reason: '"it never re-anchored" read as "the counter is missing"');
+    });
+
+    test('shadow_mint is absent when the grid never ran', () {
+      final l = _started();
+      _beats(l);
+      l.logShadowMints(5, 1);
+      expect(_sample(l.finish()).containsKey('shadow_mint'), isFalse);
+    });
+  });
 }

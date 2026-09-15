@@ -346,6 +346,7 @@ class SessionEventLogger {
   // bypasses). Prev values live outside _resetAccumulators on purpose.
   int    _dwlHoldCum   = 0;
   int    _dwlRelCum    = 0;
+  double _captureLatencyMs = 0.0;
   int    _dwlRelPrev   = 0;
   int    _dwlCommitCum = 0;
   int    _dwlBypCum    = 0;
@@ -747,6 +748,7 @@ class SessionEventLogger {
     int    dwellCommits    = 0,
     int    dwellBypasses   = 0,
     int    dwellReleases   = 0,
+    double captureLatencyMs = 0.0,
     double osfGateEff  = 0.0,
     int    octaveHalves = 0,
     bool   htgActive      = false,
@@ -800,6 +802,7 @@ class SessionEventLogger {
     _dwlCommitCum = dwellCommits;
     _dwlBypCum    = dwellBypasses;
     _dwlRelCum    = dwellReleases;
+    if (captureLatencyMs > 0) _captureLatencyMs = captureLatencyMs;
     if (nativeConfEma > 0) { _nConfEmaSum += nativeConfEma; _nConfEmaN++; }
     if (dartConf > 0)      { _dConfSum    += dartConf;      _dConfN++;    }
     if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
@@ -1118,6 +1121,21 @@ class SessionEventLogger {
       // Where in the bar the shadow swap landed, filed by the LIVE bar counter,
       // so it reads directly against `swap_bar`.
       if (_shadowBar.any((n) => n > 0)) 'shadow_bar': List<int>.from(_shadowBar),
+      // The grid's own distance from the beat, against `sphase` for the live
+      // path. Until this existed the shadow could say the grid was STEADIER and
+      // nothing at all about whether it was CLOSER — and steady-but-wrong reads
+      // worse than jittery, because it looks deliberate.
+      if (_shadowPhaseBuckets.any((n) => n > 0))
+        'shadow_sphase': List<int>.from(_shadowPhaseBuckets),
+      // Minting split by whether it MOVED the phase. Together they are an event
+      // count without its own size: an interval refinement and a visible jump
+      // look the same (§13.4). Emitted whenever the grid ran at all this
+      // window, zeros included — "it never jumped" is a reading, "the counter
+      // is missing" is not (§13-d).
+      if (_shadowModeFrames.isNotEmpty) 'shadow_mint': <String, int>{
+        'n': _shadowMintCum - _shadowMintPrev,
+        'phase': _shadowPhaseMintCum - _shadowPhaseMintPrev,
+      },
       // What the grid would have done where the live path parks (`pg`).
       //
       // All three counts emitted together and zeros included, the whole window
@@ -1242,6 +1260,13 @@ class SessionEventLogger {
       // not there" are different facts, and only the first is a reading.
       if (_dwlHoldCum - _dwlHoldPrev > 0 || _dwlRelCum > 0)
         'dwl_rel': _dwlRelCum - _dwlRelPrev,
+      // The device's OWN measured mic->emit latency. Absent means the device
+      // never reported a usable AudioTimestamp, and that absence is the answer:
+      // nothing upstream is being latency-compensated, so the fire lead is the
+      // only correction there is. Present means it IS compensated, and a fire
+      // lead of the same size is correcting the same error twice.
+      if (_captureLatencyMs > 0)
+        'cap_lat': double.parse(_captureLatencyMs.toStringAsFixed(1)),
       // Screen brightness telemetry (2026-07-07): mean applied fraction.
       if (_brtN > 0)
         'brt': double.parse((_brtSum / _brtN).toStringAsFixed(2)),
@@ -1523,6 +1548,10 @@ class SessionEventLogger {
   final List<int> _shadowGapsMs = <int>[];
   int _shadowSwaps = 0;
   final List<int> _shadowBar = <int>[0, 0, 0, 0];
+
+  /// Where in the BEAT the shadow grid's own swaps landed — the question
+  /// `shadow_cv` cannot answer. Same eight bins as `sphase`.
+  final List<int> _shadowPhaseBuckets = <int>[0, 0, 0, 0, 0, 0, 0, 0];
   final Map<String, int> _shadowPg = <String, int>{};
   final List<int> _shadowPgMs = <int>[];
   final Map<String, int> _shadowModeFrames = <String, int>{};
@@ -1538,6 +1567,14 @@ class SessionEventLogger {
   double _shadowLockS = -1;
 
   /// One frame of shadow state. Cheap on purpose — called at the analysis rate.
+  /// Epochs the shadow grid minted, and how many of those MOVED the phase.
+  /// Cumulative from the engine; the window emits the delta.
+  void logShadowMints(int mints, int phaseMints) {
+    if (!isStarted) return;
+    _shadowMintCum = mints;
+    _shadowPhaseMintCum = phaseMints;
+  }
+
   void logShadowFrame({
     required String mode,
     required int epochId,
@@ -1553,6 +1590,10 @@ class SessionEventLogger {
   }
 
   int _lastShadowEpochId = -1;
+  int _shadowMintCum = 0;
+  int _shadowMintPrev = 0;
+  int _shadowPhaseMintCum = 0;
+  int _shadowPhaseMintPrev = 0;
 
   /// One swap the shadow grid would have made, with the LIVE bar counter's
   /// position for the frame it fell on. A negative [beatInBar], or one outside
@@ -1560,11 +1601,19 @@ class SessionEventLogger {
   ///
   /// Called for EVERY shadow swap, including the first of the session, which
   /// has no gap to report and is still a swap.
-  void logShadowSwap(int gapMs, {int beatInBar = -1}) {
+  void logShadowSwap(int gapMs, {int beatInBar = -1, double? beatPhase}) {
     if (!isStarted) return;
     _shadowSwaps++;
     if (gapMs > 0) _shadowGapsMs.add(gapMs);
     if (beatInBar >= 0 && beatInBar <= 3) _shadowBar[beatInBar]++;
+    // Bucketed with the SAME rule as the live path's `sphase`, deliberately:
+    // two histograms of "where in the beat" built on two rules are not a
+    // comparison. See [logSwapPhase] — this is that code, on purpose.
+    if (beatPhase != null && beatPhase.isFinite) {
+      var p = beatPhase % 1.0;
+      if (p < 0) p += 1.0;
+      _shadowPhaseBuckets[(p * 8).floor().clamp(0, 7)]++;
+    }
   }
 
   /// What the shadow grid would have done at an instant the live path blocked.
@@ -1873,7 +1922,12 @@ class SessionEventLogger {
     for (var i = 0; i < 4; i++) {
       _shadowBar[i] = 0;
     }
+    for (var i = 0; i < 8; i++) {
+      _shadowPhaseBuckets[i] = 0;
+    }
     _shadowPg.clear();
+    _shadowMintPrev = _shadowMintCum;
+    _shadowPhaseMintPrev = _shadowPhaseMintCum;
     _shadowPgMs.clear();
     _brightnessFrames = 0; _brightnessCappedFrames = 0;
     _bcConfirmPrev = _bcConfirmCum; _bcMissPrev = _bcMissCum;

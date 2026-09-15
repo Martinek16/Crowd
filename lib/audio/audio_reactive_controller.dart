@@ -61,6 +61,10 @@ class AudioReactiveController {
   /// 0.0 until the first telemetry event arrives (or on builds that don't
   /// report it). Equals native_osf_beat_thresh unless the adaptive path
   /// lowered it — logged per beat_sample window as `osf_gate`.
+  /// The device's own measured mic->emit latency (ms), 0 until it reports one.
+  double get lastCaptureLatencyMs => _lastCaptureLatencyMs;
+  double _lastCaptureLatencyMs = 0.0;
+
   double get lastAdaptiveOsfThresh => _lastAdaptiveOsfThresh;
   double _lastAdaptiveOsfThresh = 0.0;
 
@@ -210,6 +214,7 @@ class AudioReactiveController {
       // noise floor and sensitivity from the previous venue.
       _analyzer.reset();
       _lastAdaptiveOsfThresh = 0.0;
+      _lastCaptureLatencyMs = 0.0;
       _lastOctaveHalves = 0;
     } catch (e) {
       _state = AudioReadinessState.error;
@@ -232,6 +237,9 @@ class AudioReactiveController {
           _lastAdaptiveOsfThresh = telemetry.dspAdaptiveOsfThresh;
         }
         _lastOctaveHalves = telemetry.dspOctaveHalves;
+        if (telemetry.dspCaptureLatencyMs > 0) {
+          _lastCaptureLatencyMs = telemetry.dspCaptureLatencyMs;
+        }
         _performanceManager.onTelemetry(telemetry);
         break;
     }

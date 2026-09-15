@@ -1011,6 +1011,15 @@ class GridEngine {
     bool movesPhase = false,
     bool immediate = false,
   }) {
+    // §3.1.0-b says minting is an EVENT, and the field says it happens 18 times
+    // a minute (p50 over the 1.6.2 sessions, max 72). That number alone cannot
+    // say whether the grid is DISTURBED by it: a mint that only refines the
+    // interval leaves the phase where it was, and a mint that moves the phase
+    // is a visible step. Counting them together makes a harmless correction and
+    // a jump look identical — which is the §13.4 family, an event without its
+    // own size.
+    _mints++;
+    if (movesPhase) _phaseMints++;
     // A pending epoch has never displayed, so replacing it costs nothing and
     // keeps every constraint below measured against what is actually on screen.
     _pending = null;
@@ -1359,6 +1368,15 @@ class GridEngine {
   int _beatsInHold = 0;
 
   /// Times HOLD was entered this session.
+  /// Epochs minted, and how many of them MOVED THE PHASE.
+  ///
+  /// The second number is the one that shows on screen: a mint that only
+  /// adjusts the interval keeps every tick where it was.
+  int get mints => _mints;
+  int get phaseMints => _phaseMints;
+  int _mints = 0;
+  int _phaseMints = 0;
+
   int get holdEnters => _holdEnters;
 
   /// Microseconds spent in HOLD, completed spells only.
@@ -1869,6 +1887,8 @@ class GridEngine {
 
   void reset() {
     _epoch = _noGrid;
+    _mints = 0;
+    _phaseMints = 0;
     _pending = null;
     _phaseErrors.clear();
     _lastReanchorUs = -1 << 40;

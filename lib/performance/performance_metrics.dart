@@ -64,6 +64,20 @@ class TelemetryData {
   /// (floor 0.35). 0.0 = not reported by this native build.
   final double dspAdaptiveOsfThresh;
 
+  /// The mic->emit latency the native side MEASURED for this device, in ms.
+  ///
+  /// It has been computed since the capture path was written and dropped on the
+  /// floor here: Kotlin puts `dspCaptureLatencyMs` in every telemetry event and
+  /// `fromMap` never read it. That is the one number that says whether the
+  /// timestamps reaching Dart are already latency-compensated — and therefore
+  /// whether the fire lead is correcting an error or creating one. Two rounds
+  /// of tuning `se_lead_target_early_ms` by eye (65 -> 90 -> 65 -> 90) were
+  /// spent on a question this field answers.
+  ///
+  /// 0 means the device never reported a usable AudioTimestamp, which is itself
+  /// the answer: nothing is being compensated.
+  final double dspCaptureLatencyMs;
+
   /// Cumulative count of native octave DEMOTIONS (2×-lock halvings) since
   /// capture started — `octaveHalvesCount` in AudioReactivePlugin.kt.
   ///
@@ -93,6 +107,7 @@ class TelemetryData {
     this.dspIsSilent = false,
     this.dspBpm = 0.0,
     this.dspAdaptiveOsfThresh = 0.0,
+    this.dspCaptureLatencyMs = 0.0,
     this.dspOctaveHalves = 0,
   });
 
@@ -117,6 +132,8 @@ class TelemetryData {
       dspBpm: (map['dspBpm'] as num?)?.toDouble() ?? 0.0,
       dspAdaptiveOsfThresh:
           (map['dspAdaptiveOsfThresh'] as num?)?.toDouble() ?? 0.0,
+      dspCaptureLatencyMs:
+          (map['dspCaptureLatencyMs'] as num?)?.toDouble() ?? 0.0,
       dspOctaveHalves: (map['dspOctaveHalves'] as num?)?.toInt() ?? 0,
     );
   }

@@ -2268,6 +2268,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // on AND the platform is Android — both, decided in the runner.
     final shadow = _gridShadow.onAnalyzed(analyzed);
     if (shadow != null && _sessionEventLogger.isStarted) {
+      _sessionEventLogger.logShadowMints(
+          _gridShadow.engine.mints, _gridShadow.engine.phaseMints);
       _sessionEventLogger.logShadowFrame(
         mode: shadow.mode.name,
         epochId: shadow.epochId,
@@ -2275,7 +2277,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       );
       if (shadow.swapped) {
         _sessionEventLogger.logShadowSwap(shadow.swapGapMs,
-            beatInBar: shadow.beatInBar);
+            beatInBar: shadow.beatInBar, beatPhase: shadow.beatPhase);
       }
     }
     _signalRmsEma += (analyzed.raw.rms - _signalRmsEma) * 0.03;
@@ -2337,6 +2339,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dwellCommits:    analyzer.tempoDwellCommits,
       dwellBypasses:   analyzer.tempoDwellBypasses,
       dwellReleases:   analyzer.tempoDwellReleases,
+      captureLatencyMs: _audioController.lastCaptureLatencyMs,
       osfGateEff: _audioController.lastAdaptiveOsfThresh,
       octaveHalves: _audioController.lastOctaveHalves,
       htgActive:      analyzer.halfTempoGuard.active,
