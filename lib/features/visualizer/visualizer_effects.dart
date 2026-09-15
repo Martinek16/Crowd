@@ -472,6 +472,36 @@ class SwapEffect extends VisualizerEffect {
     return n;
   }
 
+  /// §4.2-b on the live path: the start-up runs in the SAME band as the
+  /// settled cadence (dark launch `se_startup_band`).
+  ///
+  /// Every damper on this path requires a LOCKED clock — the phase guard, the
+  /// colour fold and the downbeat anchor all test `beatClockState == locked`.
+  /// Before the lock there is therefore nothing at all between a FIRE and a
+  /// colour swap, and the cadence runs at one swap per fired beat; at the
+  /// instant of the lock three dampers engage at once and the cadence STEPS
+  /// down. That step is the visible thing: fast at the start, then it shifts.
+  ///
+  /// The floor removes the near half of it by putting the start-up inside the
+  /// same 560 ms band the settled state uses, from the first swap that has a
+  /// tempo to stand on. It only ever RAISES the stride, so it cannot speed
+  /// anything up, and with no tempo (`bpm <= 0`) it does nothing at all — the
+  /// first seconds of a session are unchanged by construction.
+  ///
+  /// It does NOT claim to remove the whole step: the settled cadence is 3.0-4.0
+  /// beats because `pg` parks 40 % of the decisions (§6.2.3), and a start-up
+  /// that imitated that would be imitating the defect the grid is there to
+  /// remove.
+  int startupStrideFloor({
+    required double bpm,
+    required bool locked,
+    required int current,
+  }) {
+    if (!_startupBandEnabled || locked) return current;
+    final n = strideForBpm(bpm, current);
+    return n > current ? n : current;
+  }
+
   /// Phase used for **subdivision / pulse alignment** in SwapEffect.
   ///
   /// [AnalyzedAudio.beatPhase] tracks the native / Dart PLL oscillator that
@@ -514,6 +544,8 @@ class SwapEffect extends VisualizerEffect {
   // stride up (skip to every 2nd/4th beat).  560 ms ⇒ the N=1→N=2 boundary
   // sits near 120 BPM.
   double _strideBandMinMs = 560.0;
+  /// §4.2-b on the live path. Dark: 0 = the start-up is unchanged.
+  bool _startupBandEnabled = false;
   // Hysteresis half-width around the boundary so a BPM hovering near 120 does
   // not flip-flop between every-beat and every-2-beats.  ±40 ms ⇒ dead-band
   // roughly 100–120 BPM.
@@ -1220,6 +1252,8 @@ class SwapEffect extends VisualizerEffect {
     _clarQuietSnr    = (cfg['clar_quiet_snr']      as num?)?.toDouble() ?? _clarQuietSnr;
     _clarLoudSnr     = (cfg['clar_loud_snr']       as num?)?.toDouble() ?? _clarLoudSnr;
     _strideBandMinMs       = (cfg['se_stride_band_min_ms']    as num?)?.toDouble() ?? _strideBandMinMs;
+    final startupBand = (cfg['se_startup_band'] as num?)?.toDouble();
+    if (startupBand != null) _startupBandEnabled = startupBand >= 0.5;
     _strideHystMs          = (cfg['se_stride_hyst_ms']        as num?)?.toDouble() ?? _strideHystMs;
     _presenceDampThresh  = (cfg['se_presence_damp_thresh']  as num?)?.toDouble() ?? _presenceDampThresh;
     _presenceDampScale   = (cfg['se_presence_damp_scale']   as num?)?.toDouble() ?? _presenceDampScale;
@@ -2102,6 +2136,13 @@ class SwapEffect extends VisualizerEffect {
       if (_weakStrideEnabled && _metronome.weakEvidence && effStride < 2) {
         effStride = 2;
       }
+      // Last, so it floors whatever the other rules produced rather than
+      // being overwritten by them.
+      effStride = startupStrideFloor(
+        bpm: a.bpm,
+        locked: a.beatClockState == BeatConfidence.locked,
+        current: effStride,
+      );
       _noteCadence(effStride);
       // Bar-anchored cadence (dark launch): when locked, swap on a downbeat-
       // anchored grid (min every-other-beat) so the colour rides a regular
