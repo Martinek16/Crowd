@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.55** · 15. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.56** · 15. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.56 | **§13-e: vrstni red poročanja sence** — najprej `shadow_pg_ms` (in če je mediana tik ob osmini intervala, se odvisnost od dogovora pove PREJ), potem delež `tick`/`quiet`/`nogrid`, nazadnje `shadow_sgap` proti 3,0–4,0. Zapisano tudi, da popravek prednjačenja na SM-G780G **ni preverjen na terenu**, ker kalibracijski ostanek tam ni bil nikoli izmerjen |
 | 3.55 | **§13-e dopolnjen s tretjo tiho okvaro: senca mora nositi isto prednjačenje kot Živa pot.** V tej gradnji latence zajema ne dostavlja nihče, zato je edini vir kalibracijski ostanek zanke; brez vezi bi senca tekla s privzetih 60 ms in `shadow_bar` / `shadow_pg` bi primerjala dve različno fazirani mreži |
 | 3.54 | **§13-e: senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti** — `shadow_sgap` deli z **istim** `beatMs` kot `sgap`; `shadow_bar` polni **isti** taktomer kot `swap_bar`; `shadow_pg` pove, kaj bi mreža naredila v 40 % odločitev, ki jih `pg` parkira, in loči **tikne / je tiho / mreže sploh ni**; senčni `AttackDetector` ni več vezan na `atk_enabled` |
 | 3.53 | **§6.2.3 potrjen čez vse gradivo (15. 9. 2026)** — pas 560 ms da nominalno 648–1037 ms, vidno pa je **1282–2083 ms**: **`pg` parkira 40 % odločitev v vseh štirih razredih tempa**, vse druge varovalke skupaj 2,7 % |
@@ -2445,6 +2446,24 @@ mediano ne gre; to je natanko §15.32.
    privzetih 60 ms, Živa pot pa bi sprožala prej — in `shadow_bar` ter
    `shadow_pg` bi primerjala **dve različno fazirani mreži**. Isto pravilo kot
    imenovalec `shadow_sgap`: primerjava rabi eno prednjačenje, ne dveh.
+
+   > **Zapisano, da se čez mesec ne bere kot terenski dokaz.** Na napravi
+   > SM-G780G kalibracijski ostanek zanke najverjetneje **ni bil nikoli
+   > izmerjen**, torej je 0, in popravek tam danes ne spremeni nobene številke.
+   > Popravek je pravilen in nujen; **preverjen na terenu ni**.
+
+**Vrstni red poročanja sence (lastnik, 15. 9. 2026).** Številke se ne poročajo v
+vrstnem redu, v katerem nastanejo, ampak tako, da bralec ve, koliko jim sme
+verjeti, preden jih prebere:
+
+1. **`shadow_pg_ms`** — mediana razdalje do najbližjega tika. Če je **tik ob
+   osmini intervala**, je delitev `tick`/`quiet` odvisna od dogovora in to se
+   pove **PREJ**, ne za številkami. Če je globoko pod njo, je `tick` trden.
+2. **`shadow_pg`** — delež `tick` / `quiet` / `nogrid`.
+3. **`shadow_sgap`** — razmik v dobah proti današnjim **3,0–4,0**.
+
+Prvi dve povesta **zakaj**, tretja pove, ali je **bolje** — in tretjo lastnik
+sliši. Nobena od njih ne stoji sama.
 
 Izhodišče, proti kateremu se to bere, je §6.2.3 (15. 9. 2026): vidna kadenca je
 **1282–2083 ms** oziroma **3,0–4,0 dobe** v vseh štirih razredih tempa, in
