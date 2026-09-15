@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.52** · 14. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.53** · 14. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.53 | **§6.2.3 potrjen čez vse gradivo (15. 9. 2026)** — pas 560 ms da nominalno 648–1037 ms, vidno pa je **1282–2083 ms**: **`pg` parkira 40 % odločitev v vseh štirih razredih tempa**, vse druge varovalke skupaj 2,7 % |
 | 3.52 | **§12.7: trditev o konfiguraciji mora priti iz VRSTICE, nikoli iz privzetka** — trdil sem »`bex_tempo_src` je še vedno 0«, ker sem prebral kodni privzetek; vrstica je bila 1, in `src_bex = 0,992` v isti seji je to že dokazoval |
 | 3.51 | **§6.5-h: precision se teži z močjo** — napaka 3:2 (187,2 proti 125) gre skozi oktavne varovalke nedotaknjena; utežena mera jo zavrne (187,5 → 125,0). **§6.5-i: metrični sorodniki so znana luknja** — primerja se samo z oktavami |
 | 3.50 | **§13-c: POVPREČJE DVEH ODGOVOROV NI ODGOVOR** — zaključek, ne opomba: predstava je tekla pri 149,3, medtem ko so viri govorili 128,4 / 127,8 / 134,5; **telemetrijsko polje se izpiše tudi ob ničli** (§13-d), in `bex_hold_max_s` meri najdaljše neprekinjeno zadržanje |
@@ -1702,6 +1703,57 @@ In kar pride na zaslon, ni to:
 
 Posledica za §6.6: ko fazne varovalke v mreži ni, nominalna in dejanska hitrost
 sovpadeta — in šele takrat je pas mogoče uglasiti.
+
+#### 6.2.3-a Izmerjeno čez vse gradivo, 15. 9. 2026
+
+Prvič izmerjeno na petih sejah z mero, 973 oken, razrezano po `dbpm`:
+
+| razred | doba | korak | nominalno | **vidno** | vidno/nominalno | **dob na menjavo** | parkirano |
+|---|---|---|---|---|---|---|---|
+| < 100 | 654 ms | 1 | 654 ms | **2083 ms** | 3,19× | **3,19** | 37,4 % |
+| 100–130 | 519 ms | 2 | 1037 ms | **1562 ms** | 1,51× | **3,01** | 40,1 % |
+| 130–160 | 423 ms | 2 | 846 ms | **1351 ms** | 1,60× | **3,19** | 40,3 % |
+| > 160 | 324 ms | 2 | 648 ms | **1282 ms** | 1,98× | **3,96** | 40,1 % |
+
+**Pravilo §6.2.3 je s tem potrjeno na terenu:** pas se ne meri pred varovalkami.
+Nominalni razmik iz `strideForBpm` (pas 560 ms, histereza 40) je 648–1037 ms;
+kar gledalec vidi, je 1282–2083 ms.
+
+**Ena sama varovalka nosi skoraj vse.** Po razlogih, 973 oken:
+
+| razlog | kaj je | zavrženih |
+|---|---|---|
+| **`pg`** | fazna varovalka sredi dobe — menjavo parkira na naslednji rob mreže | **3856 (98,8 %)** |
+| `abs` | absolutno dno 334 ms | 105 (2,7 %) |
+| `up` | `ucm` degradira v pulz | 41 |
+| `rf`, `rfp`, `gc` | refraktorni pas, pulzna različica, coast | **0** |
+
+Delež parkiranega je **40 % v vseh štirih razredih** — ne raste s tempom, kot je
+prej kazalo: prej izmerjenih 20 % pri 86 BPM in 72–77 % pri 132–146 je bilo na
+drugem gradivu in drugi verziji, in po §13-a s temi številkami ni primerljivo.
+
+**Popravek moje prejšnje trditve.** Rekel sem, da je kadenca »skoraj neodvisna od
+tempa, ~1,2 s«. Natančneje: v milisekundah se giblje 1282–2083 (razpon 1,6×), v
+**dobah** pa 3,0–4,0 (razpon 1,3×) — torej je bližje konstanti v **dobah** kot v
+milisekundah. Oblika napake je: **korak 2 z 40 % parkiranja da ~3,3 dobe**, in
+razred < 100 dobi korak 1, a vseeno 3,19 dobe, kar pomeni, da tam parkiranje
+poje več, kot ga `blocks` pove.
+
+**Scenarij B — korak po TAKTU** (≤ 130 BPM dve dobi, nad tem štiri), z istim 40 %
+parkiranjem:
+
+| razred | nominalno | po varovalkah | menjav/s (danes → B) |
+|---|---|---|---|
+| < 100 | 2 dobi | **3,2 dobe** (2090 ms) | 0,48 → 0,48 |
+| 100–130 | 2 dobi | **3,3 dobe** (1731 ms) | 0,64 → 0,58 |
+| 130–160 | 4 dobe | **6,7 dobe** (2835 ms) | 0,74 → 0,35 |
+| > 160 | 4 dobe | **6,7 dobe** (2162 ms) | 0,78 → 0,46 |
+
+Torej: korak po taktu naredi kadenco **muzikalno poravnano, a počasnejšo** — pri
+130+ za polovico. Sam po sebi ne odpravi občutka izpuščanja; odpravi ga šele
+skupaj z zmanjšanjem parkiranja, ker je 40 % tisto, kar iz dveh dob naredi 3,3.
+
+Brez izvedbe. Odločitev je lastnikova.
 
 ### 6.4 Tabela situacij v DJ setu
 

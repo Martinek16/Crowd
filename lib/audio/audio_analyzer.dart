@@ -786,6 +786,7 @@ class AudioAnalyzer {
   /// that holds on real audio it is the start-up answer as well as the tempo
   /// answer (§2b).
   int _bexFirstStableMs = -1;
+  int _bexSessionStartMs = -1;
   int _bexSourceFrames = 0;
   bool _bexWasSource = false;
   double _bexHeldBpm = 0;
@@ -951,6 +952,10 @@ class AudioAnalyzer {
     // same signal §4.3 is defined on, before the venue gate, because the rule
     // has its own absolute floor and gating it twice would move it.
     final bexNow = features.timestamp;
+    // Session offset, not the epoch. The first run reported 1 789 425 796 187
+    // as "time to first takeover", which is a wall clock reading and not a
+    // measurement of anything (§14.-1c).
+    if (_bexSessionStartMs < 0) _bexSessionStartMs = bexNow;
     final bexOsf = features.nativeOsf;
     if (bexOsf != null) {
       final hit = _bexAttacks.ingest(tUs: bexNow * 1000, osf: bexOsf);
@@ -963,7 +968,7 @@ class AudioAnalyzer {
       final r = _bex.best(bexNow * 1000);
       if (r != null) _bexResult = r;
       if (_bexFirstStableMs < 0 && (r?.stable ?? false)) {
-        _bexFirstStableMs = bexNow;
+        _bexFirstStableMs = _bexSessionStartMs < 0 ? 0 : bexNow - _bexSessionStartMs;
       }
     }
 
