@@ -16,6 +16,7 @@ import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
+import 'tempo_dwell.dart';
 import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
@@ -745,13 +746,9 @@ class AudioAnalyzer {
   // behaviour bit-exact; see [dwellBypassesDwell] for why it needs raising once
   // the Dart detector, not the native PLL, is the tempo source.
   double _dwellBypassConf = 0.45;
-  double _committedBpm = 0.0;
-  double _pendingBpm = 0.0;
-  int _pendingSinceMs = -1;
-  double _effConfEma = 0.0;
-  int _dwellHoldFrames = 0;
-  int _dwellCommits = 0;
-  int _dwellBypasses = 0;
+  /// The dwell guard itself. Its state used to be five fields here.
+  final TempoDwell _dwell = TempoDwell();
+
 
   // Floor-collapse guard (dark-launched, tfg_enabled). Suppresses breakdown-
   // driven drops toward the BPM floor by holding the committed tempo until
@@ -796,13 +793,13 @@ class AudioAnalyzer {
   int _bexFrames = 0;
 
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
-  int get tempoDwellHoldFrames => _dwellHoldFrames;
+  int get tempoDwellHoldFrames => _dwell.holdFrames;
 
   /// Telemetry: cumulative large tempo changes committed after the dwell.
-  int get tempoDwellCommits => _dwellCommits;
+  int get tempoDwellCommits => _dwell.commits;
 
   /// Telemetry: cumulative large changes passed on sustained high confidence.
-  int get tempoDwellBypasses => _dwellBypasses;
+  int get tempoDwellBypasses => _dwell.bypasses;
 
   /// Hysteretic silence state: the SNR gate has been shut long enough that no
   /// audio is reaching the pipeline. Opens again at gatingMask >= 0.20.
@@ -1262,73 +1259,24 @@ class AudioAnalyzer {
     // Small changes (<25%) track freely so DJ pitch-bends stay live, and an
     // A→B→A flap resolves back to A without ever emitting B.
     if (_tempoDwellEnabled && effectiveBpm > 0) {
-      final nowMs = features.timestamp;
-      // Bypass compares the SMOOTHED confidence, not the instant value.
-      // First v1.2.5 field session (56e1b34a): the native PLL's instant conf
-      // spikes to 0.47-0.61 exactly when its resonator bank hops bins (the
-      // windowed conf EMA never left 0.14-0.29 all session), so an instant
-      // conf ≥ 0.45 bypass waved 6/16 alias jumps straight through. A
-      // one-frame "confident" hop cannot lift this EMA; a genuinely
-      // confident grid holds it above the bar for seconds and passes.
-      _effConfEma += (effectiveConf - _effConfEma) * 0.05;
-      if (_committedBpm <= 0) {
-        _committedBpm = effectiveBpm;
-      } else {
-        final rel = (effectiveBpm - _committedBpm).abs() / _committedBpm;
-        if (rel < 0.25) {
-          _committedBpm = effectiveBpm;
-          _pendingSinceMs = -1;
-        } else if (dwellBypassesDwell(
-            confEma: _effConfEma, bypassConf: _dwellBypassConf)) {
-          _dwellBypasses++;
-          _committedBpm = effectiveBpm;
-          _pendingSinceMs = -1;
-        } else if (_tempoFloorGuard.shouldHold(
-            candidateBpm: effectiveBpm,
-            committedBpm: _committedBpm,
-            softPassage: softPassage,
-            nowMs: nowMs.toDouble())) {
-          // Floor-collapse guard (dark-launched): a big DROP toward the BPM
-          // floor during a breakdown / falling energy is histogram
-          // degeneration, not a real tempo. Hold committed until energy
-          // returns; the guard then releases and the branches above validate
-          // any genuine change. No-op when tfg_enabled is off.
-          _dwellHoldFrames++;
-          effectiveBpm = _committedBpm;
-          _pendingSinceMs = -1;
-          _pendingBpm = 0.0;
-        } else {
-          // Metrical-alias ratios (3:2, 4:3, 2:1 and inverses — 68% of fleet
-          // jumps, 16/16 in session 56e1b34a) get a longer dwell: that
-          // session showed a wrong 1.46× tempo persisting >10 s before
-          // flapping back, so 2.5 s of persistence is not evidence of
-          // correctness for these specific ratios. Non-alias changes (real
-          // track/tempo switches) keep the short dwell.
-          final ratio = effectiveBpm / _committedBpm;
-          const aliasTargets = [2.0, 0.5, 1.5, 2 / 3, 4 / 3, 0.75];
-          final isAlias =
-              aliasTargets.any((g) => (ratio - g).abs() / g < 0.08);
-          final dwellMs = isAlias ? 6000 : 2500;
-          final matchesPending = _pendingSinceMs >= 0 &&
-              (effectiveBpm - _pendingBpm).abs() / _pendingBpm < 0.08;
-          if (!matchesPending) {
-            _pendingBpm = effectiveBpm;
-            _pendingSinceMs = nowMs;
-            _dwellHoldFrames++;
-            effectiveBpm = _committedBpm;
-          } else if (nowMs - _pendingSinceMs >= dwellMs) {
-            _dwellCommits++;
-            _committedBpm = effectiveBpm;
-            _pendingSinceMs = -1;
-          } else {
-            _dwellHoldFrames++;
-            effectiveBpm = _committedBpm;
-          }
-        }
-      }
+      // The guard itself lives in `TempoDwell` (pure, offline-testable). The
+      // three legs of the ecdfe899 fault — overlapping alias bands, a committed
+      // value protected without ever having earned it, and evidence that reset
+      // instead of accumulating — are each behind their own flag there, all off
+      // by default, so an ablation can say which one moved what.
+      effectiveBpm = _dwell.decide(
+        candidateBpm: effectiveBpm,
+        conf: effectiveConf,
+        nowMs: features.timestamp,
+        floorGuardHolds: _tempoFloorGuard.shouldHold(
+          candidateBpm: effectiveBpm,
+          committedBpm: _dwell.committedBpm,
+          softPassage: softPassage,
+          nowMs: features.timestamp.toDouble(),
+        ),
+      );
     } else {
-      _committedBpm = 0.0;
-      _pendingSinceMs = -1;
+      _dwell.reset();
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
@@ -2058,9 +2006,11 @@ class AudioAnalyzer {
     final dwellBypassConf = (cfg['aa_dwell_bypass_conf'] as num?)?.toDouble();
     if (dwellBypassConf != null) {
       _dwellBypassConf = dwellBypassConf.clamp(0.30, 1.0);
+      _dwell.bypassConf = _dwellBypassConf;
     }
     final tempoDwell = (cfg['aa_tempo_dwell_enabled'] as num?)?.toDouble();
     if (tempoDwell != null) _tempoDwellEnabled = tempoDwell >= 0.5;
+    _dwell.applyRemoteConfig(cfg);
     _nativeGateConf    = (cfg['aa_native_gate_conf']    as num?)?.toDouble() ?? _nativeGateConf;
     _nativeGateClarity = (cfg['aa_native_gate_clarity'] as num?)?.toDouble() ?? _nativeGateClarity;
     _beatIntensityFloor         = (cfg['aa_beat_intensity_floor']          as num?)?.toDouble() ?? _beatIntensityFloor;

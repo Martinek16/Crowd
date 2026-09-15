@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.56** · 15. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.57** · 15. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.57 | **§15.38: varovalka, ki varuje svojo lastno prejšnjo napako** in **§15.39: toleranca, širša od polovice razmika med tarčami, ne razlikuje** — seja `ecdfe899`: predstava je tekla **180,8 BPM 200 sekund**, medtem ko je mera govorila **130,0** s svojimi najboljšimi ocenami seje in `dbpm` 129,7; `dwl_hold` 500/501 okvirjev na okno. Tri neodvisne noge, vsaka s svojo zastavico, in ablacija čez neznano (`tdw_alias_tol`, `tdw_earned_only`, `tdw_accumulate`) |
 | 3.56 | **§13-e: vrstni red poročanja sence** — najprej `shadow_pg_ms` (in če je mediana tik ob osmini intervala, se odvisnost od dogovora pove PREJ), potem delež `tick`/`quiet`/`nogrid`, nazadnje `shadow_sgap` proti 3,0–4,0. Zapisano tudi, da popravek prednjačenja na SM-G780G **ni preverjen na terenu**, ker kalibracijski ostanek tam ni bil nikoli izmerjen |
 | 3.55 | **§13-e dopolnjen s tretjo tiho okvaro: senca mora nositi isto prednjačenje kot Živa pot.** V tej gradnji latence zajema ne dostavlja nihče, zato je edini vir kalibracijski ostanek zanke; brez vezi bi senca tekla s privzetih 60 ms in `shadow_bar` / `shadow_pg` bi primerjala dve različno fazirani mreži |
 | 3.54 | **§13-e: senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti** — `shadow_sgap` deli z **istim** `beatMs` kot `sgap`; `shadow_bar` polni **isti** taktomer kot `swap_bar`; `shadow_pg` pove, kaj bi mreža naredila v 40 % odločitev, ki jih `pg` parkira, in loči **tikne / je tiho / mreže sploh ni**; senčni `AttackDetector` ni več vezan na `atk_enabled` |
@@ -2393,6 +2394,53 @@ zadržanje eno dolgo ali sto kratkih, in samo prvo je okvara. Zato se meri tudi
 **`bex_hold_max_s`** — najdaljše neprekinjeno zadržanje v seji. Zadržanje, daljše
 od ~20 s med glasbo, ki jasno igra, je nova okvara; meri se, da jo vidimo prej,
 kot jo sliši lastnik. Na tem se **ne gradi ničesar**, dokler se ne pokaže.
+
+### 15.38 Varovalka, ki varuje svojo lastno prejšnjo napako
+
+**Kaj se je zgodilo.** Seja `ecdfe899`, 15. 9. 2026. Predstava je tekla pri
+**180,8 BPM** dvesto sekund. V istem času je mera (§6.5) govorila **130,0** z
+ocenami 0,79–0,87 — najboljšimi cele seje — bila je vir tempa **100 % časa**, in
+zliti kandidat `dbpm` je bil **129,7**. Mediana `avg_bpm` cele seje je 128,0,
+torej je bilo 130 pravilno od desete sekunde. `dwl_hold` je bil **500–501
+okvirjev na okno**, kar je stoodstotno zadrževanje, in `dwl_commit` ni padel do
+130. sekunde.
+
+Mehanizem: ob prvem okvirju je `_committedBpm` prazen, zato se **prvi kandidat
+vpiše brez vsakega dokaza** — tu je bilo to 181,0 iz nativnega sledilnika. Od
+naslednjega okvirja naprej je **pravi tempo izzivalec** in mora premagati
+varovalko, ki ščiti vrednost, ki ni dokazala ničesar.
+
+> **Pravilo (§15.38).** Varovalka sme ščititi samo vrednost, ki si je svoje
+> mesto **prislužila**. Vrednost, vpisana zato, ker je bilo mesto prazno, ne
+> dobi zaščite. Kdor vpiše prvi, sicer dobi varovalko — in varovalka takrat
+> sodi kandidata proti **svojemu lastnemu izhodu**, ne proti gradivu.
+
+To je družina »merilo, ki meri samo sebe«, v obliki, ki jo je najtežje opaziti:
+varovalka deluje točno tako, kot je napisana, in prav zato drži napako.
+
+### 15.39 Toleranca, širša od polovice razmika med tarčami, ne razlikuje
+
+Metrične tarče razvrščene: 0,5 · 2/3 · 0,75 · 4/3 · 1,5 · 2,0. Dve sosednji
+tarči `a < b` imata **nepokrivajoča se relativna pasova** samo, dokler velja
+
+    tol < (b − a) / (b + a)
+
+Za 2/3 in 0,75 je ta meja **5,88 %**. Poslana toleranca je bila **8 %**, zato
+sta se pasova prekrivala na [0,690 … 0,720] in je razmerje v tem območju bilo
+**hkrati dva aliasa**. Kateri od njiju je dobilo, je odločal vrstni red seznama.
+
+> **Pravilo (§15.39).** Toleranca, širša od polovice razmika med tem, kar naj
+> bi razlikovala, ne razlikuje. Meja se **izpelje iz seznama tarč** in se
+> preveri s testom, ne vpiše kot številka. Razvrstitev gre na **najbližjo**
+> tarčo, nikoli na prvo, ki se ujame.
+
+Ista družina kot zožitev tolerančnega pasu 2 % → 0,5 % (§6.1-a).
+
+**Kar to NE dokaže.** Razmerje te seje, 130/181 = 0,7182, je 4,24 % od 0,75.
+Pri toleranci 4 % odpade za **0,24 odstotne točke**. Tako tanka rezerva ni
+zdravilo in §15.39 ni utemeljen s to sejo — utemeljen je z geometrijo seznama
+tarč, ki velja brez vsake seje. Če bi ga utemeljevali s tem, da »na `ecdfe899`
+zdaj deluje«, bi popravili številko namesto mehanizma (§14.-1c).
 
 ### 13-e Senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti
 
