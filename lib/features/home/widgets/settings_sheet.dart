@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,7 @@ import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
+import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import '../../../core/supabase_service.dart';
 import 'feedback_sheet.dart';
@@ -68,6 +70,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   LatencyCalibrationStats? _calStats;
   bool _calRunning = false;
   String? _calError;
+  /// Progress line of the §17.1 sweep (debug builds only), null when idle.
+  String? _sweepStatus;
 
   @override
   void initState() {
@@ -158,8 +162,55 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     } on PlatformException catch (e) {
       if (!mounted) return;
       setState(() => _calError = e.message ?? e.code);
+    } catch (e) {
+      // `calibrateLatency` exists only in the Android plugin, so on iOS the
+      // channel answers FlutterMethodNotImplemented and Dart throws
+      // MissingPluginException — which is NOT a PlatformException. The typed
+      // catch above let it escape: the spinner stopped, both error branches
+      // stayed null, and the button showed nothing at all. A silent failure in
+      // shipped UI costs one clause; leaving it typed-only costs the report.
+      if (!mounted) return;
+      setState(() => _calError = e.toString());
     } finally {
       if (mounted) setState(() => _calRunning = false);
+    }
+  }
+
+  /// The §17.1 sweep: A0 -> delta choice -> gate -> buffer/format sweep, run by
+  /// the phone on itself. Debug builds only — it takes minutes, it is not a
+  /// user feature, and gating it on [kDebugMode] is also why it needs no ARB
+  /// string. The report goes to the log, which is where the owner can copy it
+  /// from; nothing about it is persisted and it never writes the store.
+  Future<void> _runLatencySweep() async {
+    final micOk = await PermissionsService.ensureMic(
+      context: mounted ? context : null,
+    );
+    if (!micOk || !mounted) return;
+    setState(() {
+      _calRunning = true;
+      _calStats = null;
+      _calError = null;
+      _sweepStatus = 'starting';
+    });
+    try {
+      final report = await LatencySweep.run(
+        onProgress: (s) {
+          if (mounted) setState(() => _sweepStatus = s);
+        },
+      );
+      AppLogger.i('LatencySweep', '\n$report');
+      if (!mounted) return;
+      setState(() => _calError = report);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _calError = 'sweep failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _calRunning = false;
+          _sweepStatus = null;
+        });
+      }
     }
   }
 
@@ -214,7 +265,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 SizedBox(width: context.dp(12)),
                 Expanded(
                   child: Text(
-                    l10n.latencyCalRunning,
+                    _sweepStatus ?? l10n.latencyCalRunning,
                     style: TextStyle(
                       fontSize: context.sp(12.5),
                       color: _subtitleColor,
@@ -292,6 +343,15 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               ),
             ),
           ),
+          // §17.1 sweep — debug builds only, hence the unlocalised label.
+          if (kDebugMode)
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: _calRunning ? null : _runLatencySweep,
+                child: const Text('Run §17.1 sweep (dev, ~6 min)'),
+              ),
+            ),
           if (_calOffsetMs != 0 && !_calRunning)
             TextButton(
               onPressed: () async {

@@ -286,9 +286,36 @@ class LatencyCalibrator {
 
   /// Returns the stats of the run, or throws [PlatformException] when the
   /// native side is busy (live capture running) or fails to open the mic.
-  static Future<LatencyCalibrationStats> run() async {
+  ///
+  /// The three optional arguments exist for the §17.1 sweep and default to the
+  /// shipped behaviour exactly:
+  ///
+  /// * [injectMs] shifts the click AUDIO by a known amount while the
+  ///   bookkeeping the measurement is computed from stays put. The measured
+  ///   median must move by exactly this much — slope 1.0 — which is the
+  ///   instrument's only available self-check. It tests scale and linearity,
+  ///   NOT absolute bias: a constant error in the output anchor sits in the
+  ///   intercept and moves with the measured value, so no injection separates
+  ///   it. Choose the SIGN after an un-injected run: the pairing window is
+  ///   3..370 ms, so every injected median must stay inside roughly [20, 340]
+  ///   or it aliases instead of failing.
+  /// * [bufferBytes] / [pcmFloat] sweep the two ways this measurement's path
+  ///   differed from the show's: >= 16 kB against the live
+  ///   `max(minBuff, fftSize * 2)`, and pcm16 against the live preferred f32.
+  ///   Expect a STEP where the HAL leaves its fast capture path, never a
+  ///   proportional drift — buffer capacity adds room, not latency.
+  static Future<LatencyCalibrationStats> run({
+    int injectMs = 0,
+    int bufferBytes = 8192 * 2,
+    bool pcmFloat = false,
+  }) async {
     final res = await _channel.invokeMethod<Map<Object?, Object?>>(
       'calibrateLatency',
+      <String, Object?>{
+        'injectMs': injectMs,
+        'bufferBytes': bufferBytes,
+        'pcmFloat': pcmFloat ? 1.0 : 0.0,
+      },
     );
     if (res == null || res['ok'] != true) {
       throw PlatformException(
@@ -303,11 +330,196 @@ class LatencyCalibrator {
       played: (res['played'] as num?)?.toInt() ?? 0,
       detected: (res['detected'] as num?)?.toInt() ?? 0,
       halLatencyMs: (res['halLatencyMs'] as num?)?.toDouble() ?? -1.0,
-      debug: LatencyCalibrationStats.rawDeltas(clicks, onsets),
+      // The path parameters ride in `debug`, which already exists to be read
+      // by eye, rather than in four new fields on the stats class. `granted`
+      // differing from `req` is the one check that says whether the HAL
+      // honoured the request — without it a sweep is four runs of the same
+      // path under four names.
+      debug: '${LatencyCalibrationStats.rawDeltas(clicks, onsets)}'
+          ' | inj=${(res['injectMs'] as num?)?.toInt() ?? 0}'
+          ' req=${(res['reqBytes'] as num?)?.toInt() ?? -1}B'
+          ' min=${(res['minBuffBytes'] as num?)?.toInt() ?? -1}B'
+          ' granted=${(res['grantedFrames'] as num?)?.toInt() ?? -1}f'
+          ' fmt=${res['format'] ?? '?'}',
     );
   }
 
   static List<double> _msList(Object? raw) => raw is List
       ? raw.whereType<num>().map((n) => n.toDouble()).toList()
       : const <double>[];
+}
+
+/// The §17.1 experiment, run by the phone on itself.
+///
+/// Step 0 checks the INSTRUMENT before step 1 checks a hypothesis: the click
+/// audio is shifted by a known amount while the bookkeeping stays put, so the
+/// measured median must move with slope 1.0 and an intercept equal to the
+/// un-injected run. It tests scale and linearity, never absolute bias — a
+/// constant error in the output anchor sits in the intercept and moves with the
+/// measured value, and on one phone with no camera nothing separates it.
+///
+/// Step 1 then sweeps the two ways this measurement's path differed from the
+/// show's: the capture buffer and the sample format. The prediction is a STEP
+/// at the fast-capture-path boundary, never a drift proportional to the buffer
+/// — capacity adds room, not latency. **If B, C and D come out proportional to
+/// the buffer, the model is wrong and that is what gets reported**, not a
+/// fitted explanation.
+///
+/// Gate: step 1 does not run if step 0 fails. An instrument that cannot measure
+/// the delay it inserted itself is not measuring anything.
+abstract final class LatencySweep {
+  /// One pass of the whole protocol. Returns a plain-text report.
+  ///
+  /// [onProgress] is called with a one-line status before each run; the whole
+  /// thing takes roughly `(3 + 9 + 15) x 13 s` and must not look hung.
+  static Future<String> run({void Function(String)? onProgress}) async {
+    final out = StringBuffer('§17.1 latency sweep\n');
+
+    Future<LatencyCalibrationStats?> once(
+      String label, {
+      int injectMs = 0,
+      int bufferBytes = 8192 * 2,
+      bool pcmFloat = false,
+    }) async {
+      onProgress?.call(label);
+      try {
+        final s = await LatencyCalibrator.run(
+          injectMs: injectMs,
+          bufferBytes: bufferBytes,
+          pcmFloat: pcmFloat,
+        );
+        out.writeln('$label  med=${s.medianMs.toStringAsFixed(1)}'
+            ' spread=${s.spreadMs.toStringAsFixed(1)}'
+            ' kept=${s.kept}/${s.played} det=${s.detected}'
+            ' hal=${s.halLatencyMs < 0 ? 'n/a' : s.halLatencyMs.toStringAsFixed(1)}'
+            '\n      ${s.debug}');
+        return s.kept >= 6 ? s : null;
+      } catch (e) {
+        out.writeln('$label  FAILED: $e');
+        return null;
+      }
+    }
+
+    // ── A0: the baseline, today's path, no injection ────────────────────────
+    final a0 = <double>[];
+    for (var i = 0; i < 3; i++) {
+      final s = await once('A0.$i inj=0 buf=16384 pcm16');
+      if (s != null) a0.add(s.medianMs);
+    }
+    if (a0.length < 2) {
+      out.writeln('\nSTOP: A0 did not produce two usable runs.');
+      return out.toString();
+    }
+    final m0 = _median(a0);
+    final a0Mad = _median(a0.map((v) => (v - m0).abs()).toList());
+    out.writeln('\nM0 = ${m0.toStringAsFixed(1)} ms  '
+        '(MAD ${a0Mad.toStringAsFixed(1)}, n=${a0.length})');
+
+    // The sign of the injection is chosen AFTER M0 is known: the pairing
+    // window is 3..370 ms, so an injected median outside roughly [20, 340]
+    // aliases instead of failing, and the run would look like a small number
+    // rather than a broken one.
+    final deltas = m0 >= 180 ? <int>[-100, -50, 0] : <int>[0, 50, 100];
+    out.writeln('deltas chosen for M0: $deltas'
+        '  (M0+d must stay inside [20, 340])');
+
+    // ── Step 0: slope and intercept ─────────────────────────────────────────
+    final xs = <double>[];
+    final ys = <double>[];
+    for (final d in deltas) {
+      for (var i = 0; i < 3; i++) {
+        final s = await once('S0 inj=$d rep=$i');
+        if (s != null) {
+          xs.add(d.toDouble());
+          ys.add(s.medianMs);
+        }
+      }
+    }
+    if (xs.length < 4) {
+      out.writeln('\nSTOP: step 0 has too few usable runs to fit.');
+      return out.toString();
+    }
+    final n = xs.length;
+    final mx = xs.reduce((a, b) => a + b) / n;
+    final my = ys.reduce((a, b) => a + b) / n;
+    var sxy = 0.0;
+    var sxx = 0.0;
+    for (var i = 0; i < n; i++) {
+      sxy += (xs[i] - mx) * (ys[i] - my);
+      sxx += (xs[i] - mx) * (xs[i] - mx);
+    }
+    if (sxx <= 0) {
+      out.writeln('\nSTOP: every injection collapsed to one value.');
+      return out.toString();
+    }
+    final slope = sxy / sxx;
+    final intercept = my - slope * mx;
+    // The intercept must agree with the un-injected baseline, not with zero:
+    // at delta = 0 the measured median IS the device's latency, whatever it is.
+    final tol = (a0Mad * 3).clamp(10.0, 60.0);
+    final slopeOk = slope >= 0.9 && slope <= 1.1;
+    final interceptOk = (intercept - m0).abs() <= tol;
+    out.writeln('\nslope     ${slope.toStringAsFixed(3)}   expected 0.900-1.100'
+        '  ${slopeOk ? 'PASS' : 'FAIL'}');
+    out.writeln('intercept ${intercept.toStringAsFixed(1)} ms  expected '
+        '${m0.toStringAsFixed(1)} +/- ${tol.toStringAsFixed(0)}'
+        '  ${interceptOk ? 'PASS' : 'FAIL'}');
+
+    if (!(slopeOk && interceptOk)) {
+      out.writeln('\nGATE FAILED — step 1 not run. The instrument cannot '
+          'measure a delay it inserted itself, so no reading from it means '
+          'anything.');
+      return out.toString();
+    }
+
+    // ── Step 1: the buffer and format sweep ─────────────────────────────────
+    out.writeln('\nstep 1 — predicted: A-D differ by a STEP at the '
+        'fast-path boundary, or not at all. Proportional to buffer = model '
+        'wrong.');
+    const arms = <(String, int, bool)>[
+      ('A buf=16384 pcm16', 16384, false),
+      ('D buf=1024  pcm16', 1024, false),
+      ('B buf=8192  pcm16', 8192, false),
+      ('E buf=1024  f32  ', 1024, true),
+      ('C buf=4096  pcm16', 4096, false),
+    ];
+    final byArm = <String, List<double>>{};
+    for (var pass = 0; pass < 3; pass++) {
+      for (final (label, bytes, isFloat) in arms) {
+        final s = await once('S1.$pass $label',
+            bufferBytes: bytes, pcmFloat: isFloat);
+        if (s != null) {
+          (byArm[label] ??= <double>[]).add(s.medianMs);
+        }
+      }
+    }
+    out.writeln('\narm                 median   spread of repeats   n');
+    for (final (label, _, _) in arms) {
+      final v = byArm[label];
+      if (v == null || v.isEmpty) {
+        out.writeln('$label   —  (no usable run)');
+        continue;
+      }
+      final med = _median(v);
+      final mad = _median(v.map((x) => (x - med).abs()).toList());
+      out.writeln('$label   ${med.toStringAsFixed(1)}'
+          '        ${mad.toStringAsFixed(1)}           ${v.length}');
+    }
+    final a = byArm['A buf=16384 pcm16'];
+    final d = byArm['D buf=1024  pcm16'];
+    if (a != null && a.isNotEmpty && d != null && d.isNotEmpty) {
+      out.writeln('\nA - D = ${(_median(a) - _median(d)).toStringAsFixed(1)} ms'
+          '   (a common-mode anchor bias cancels here; an absolute value does '
+          'NOT follow from it)');
+    }
+    return out.toString();
+  }
+
+  static double _median(List<double> v) {
+    final s = List<double>.from(v)..sort();
+    if (s.isEmpty) return 0;
+    return s.length.isOdd
+        ? s[s.length ~/ 2]
+        : (s[s.length ~/ 2 - 1] + s[s.length ~/ 2]) / 2;
+  }
 }

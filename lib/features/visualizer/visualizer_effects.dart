@@ -836,7 +836,28 @@ class SwapEffect extends VisualizerEffect {
   /// The reverse is worse: two calibration offsets that happen to cancel let
   /// the guard ACCEPT a host lead that is genuinely far from this phone's own.
   /// A guard that judges a sum of two unrelated quantities judges neither.
-  double get effectiveFireLeadMs => sharedFireLeadMs + deviceLeadOffsetMs;
+  double get effectiveFireLeadMs => boundedLead(sharedFireLeadMs);
+
+  /// The two parts summed and bounded — the ONE place the ceiling is applied,
+  /// because both the solo getter above and the group branch in [beatTrigger]
+  /// route through it (§17.1).
+  ///
+  /// **Each term was clamped and the SUM was not.** `maxLeadMs` (120) governed
+  /// only the closed-loop leg and `se_lat_cal_max_ms` (up to 400) only the
+  /// calibration leg, so a stored 252 ms offset fired 292 ms early — straight
+  /// through the gap between the two ceilings.
+  ///
+  /// The calibration is OPEN-LOOP with an offset that cannot be verified on one
+  /// device without a camera, and the closed loop is structurally blind to the
+  /// quantity it corrects: goff = (onset + L) − (grid + L), so a constant
+  /// capture latency L is absent from the loop's error signal and no later
+  /// stage corrects a wrong L. Unbounded-unverifiable and bounded-unverifiable
+  /// are not the same risk. The bound is the loop's own — deliberately NOT a
+  /// new lever, because a ceiling that needs its own tuning is the problem
+  /// again one level up.
+  @visibleForTesting
+  double boundedLead(double sharedMs) => (sharedMs + deviceLeadOffsetMs)
+      .clamp(_adaptiveLead.minLeadMs, _adaptiveLead.maxLeadMs);
   // Beats of continuous weak evidence (tier below FIRE) after which the chain
   // stops forcing on-grid fires — a beat-less solo keeps the flywheel locked,
   // and without this the visual strobed through it. se_weak_grace_beats.
@@ -2069,14 +2090,16 @@ class SwapEffect extends VisualizerEffect {
       // Group coherence: adopt the host's lead within ±maxDev of our own
       // (no-op returning the local lead whenever no host lead is installed).
       // The guard sees the SHARED term only; this device's own offset is added
-      // after it, where nothing can reject it.
+      // after it, where nothing can reject it — then the SUM is bounded, the
+      // same ceiling the solo path gets. Adding the offset here without
+      // [boundedLead] would leave this sibling caller unbounded, which is the
+      // original defect one level down.
       fireLeadMs: _appliedFireLeadMs = _sharedLeadEnabled
-          ? sharedFireLead(
-                localLeadMs: sharedFireLeadMs,
-                hostLeadMs: _hostFireLeadMs,
-                maxDeviationMs: _sharedLeadMaxDevMs,
-              ) +
-              deviceLeadOffsetMs
+          ? boundedLead(sharedFireLead(
+              localLeadMs: sharedFireLeadMs,
+              hostLeadMs: _hostFireLeadMs,
+              maxDeviationMs: _sharedLeadMaxDevMs,
+            ))
           : effectiveFireLeadMs,
       weakGraceBeats: _weakGraceBeats,
       sustainedGraceBeats: _sustainedGraceBeats,

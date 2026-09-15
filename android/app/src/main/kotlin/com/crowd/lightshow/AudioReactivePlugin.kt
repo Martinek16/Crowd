@@ -408,9 +408,22 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     result.error("BUSY", "Calibration already running", null)
                     return
                 }
+                // Sweep parameters (§17.1 experiment). Absent = shipped
+                // behaviour, bit for bit: the normal calibration passes no
+                // arguments at all and lands on the same defaults as before.
+                val calArgs = call.arguments as? Map<*, *>
+                val calInject = (calArgs?.get("injectMs") as? Number)?.toInt() ?: 0
+                val calBufBytes =
+                    (calArgs?.get("bufferBytes") as? Number)?.toInt() ?: (8192 * 2)
+                val calFloat = (calArgs?.get("pcmFloat") as? Number)?.toFloat()
+                    ?.let { it >= 0.5f } ?: false
                 Thread {
                     val res = try {
-                        runLoopbackCalibration()
+                        runLoopbackCalibration(
+                            injectMs = calInject,
+                            reqBufferBytes = calBufBytes,
+                            pcmFloat = calFloat
+                        )
                     } catch (e: Exception) {
                         mapOf<String, Any>("ok" to false, "error" to (e.message ?: "exception"))
                     } finally {
@@ -1884,11 +1897,41 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // difference is the UNREPORTED input latency this device hides from us.
     // Raw per-click samples are returned; all statistics live in Dart where
     // they are unit-testable.
-    private fun runLoopbackCalibration(): Map<String, Any> {
+    /**
+     * [injectMs] shifts the AUDIO of every click by a known amount while
+     * leaving `clickFrames` — the bookkeeping the measurement is computed
+     * from — untouched. The measured median must then move by exactly
+     * [injectMs], slope 1.0. This is the instrument's only self-check: it is
+     * ground truth in software, and §10.1's camera clause is retired because
+     * one phone with no camera cannot produce any other kind.
+     *
+     * It tests SCALE and LINEARITY, not absolute bias: a constant error in the
+     * `AudioTrack.getTimestamp` anchor sits in the INTERCEPT and moves together
+     * with the measured value, so no injection can separate it (§17.1).
+     *
+     * [reqBufferBytes] and [pcmFloat] exist because the calibration measured a
+     * different path from the show: PCM_16BIT against the live path's preferred
+     * PCM_FLOAT, and a >= 16 kB capture buffer against the live
+     * `max(minBuff, fftSize * 2)`. Only the mic SOURCE ever matched. A request
+     * large enough to leave the fast capture path changes the HAL's own period,
+     * so the reading is expected to move in a STEP at that boundary, never in
+     * proportion to the buffer — capacity adds room, not latency.
+     *
+     * Defaults reproduce the shipped behaviour exactly.
+     */
+    private fun runLoopbackCalibration(
+        injectMs: Int = 0,
+        reqBufferBytes: Int = 8192 * 2,
+        pcmFloat: Boolean = false
+    ): Map<String, Any> {
         val rate = 48000
         val clickCount = 12
         val clickLen = rate * 5 / 1000          // 5 ms burst
         val preRollFrames = rate / 2            // 500 ms lead-in silence
+        // Clamped so a typo cannot push a click out of the buffer: the pre-roll
+        // is the whole budget for a negative shift.
+        val injectFrames = (rate * injectMs / 1000)
+            .coerceIn(-(preRollFrames - clickLen), rate)
 
         // Jittered spacing 380–528 ms so periodic room noise cannot land on
         // every expected window. The step must be coprime with the modulus or
@@ -1901,13 +1944,16 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             clickFrames[i] = pos
             pos += rate * (380 + (i * 37) % 149) / 1000
         }
-        val totalPlayFrames = pos + rate / 2    // 500 ms tail
+        // 500 ms tail, plus room for a positive injection shift.
+        val totalPlayFrames = pos + rate / 2 + max(0, injectFrames)
 
         // 3 kHz Hann-windowed burst: sharp enough for first-difference onset
         // detection, high enough to survive the phone speaker's HPF.
         val playBuf = ShortArray(totalPlayFrames)
         for (i in 0 until clickCount) {
-            val f0 = clickFrames[i]
+            // The ONLY place the injection applies: the audio moves, the
+            // clickFrames the measurement is computed from do not.
+            val f0 = clickFrames[i] + injectFrames
             for (j in 0 until clickLen) {
                 val env = 0.5 * (1.0 - cos(2.0 * PI * j / (clickLen - 1)))
                 playBuf[f0 + j] =
@@ -1943,21 +1989,34 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         }
         track.setVolume(1.0f)
 
-        // Same source priority as the live pipeline (micSourceOrder honours
-        // native_mic_src) so the measured path matches what the show uses.
+        // The mic SOURCE has always matched the live pipeline (micSourceOrder
+        // honours native_mic_src). The FORMAT and the BUFFER never did, which
+        // is what [reqBufferBytes] and [pcmFloat] exist to sweep.
+        // Guarded exactly like the live path's float arm (SDK_INT >= M): a
+        // device that cannot do float capture measures the 16-bit path and SAYS
+        // SO in the result, rather than failing a sweep run for a reason the
+        // numbers would not show.
+        val useFloat =
+            pcmFloat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+        val encoding = if (useFloat) {
+            AudioFormat.ENCODING_PCM_FLOAT
+        } else {
+            AudioFormat.ENCODING_PCM_16BIT
+        }
         val minBuff = AudioRecord.getMinBufferSize(
-            rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            rate, AudioFormat.CHANNEL_IN_MONO, encoding
         )
         if (minBuff <= 0) {
             track.release()
             return mapOf("ok" to false, "error" to "mic_rate")
         }
+        val wantBytes = max(minBuff, reqBufferBytes)
         var rec: AudioRecord? = null
         for (source in micSourceOrder()) {
             try {
                 rec = AudioRecord(
                     source, rate, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, max(minBuff, 8192 * 2)
+                    encoding, wantBytes
                 )
                 if (rec.state == AudioRecord.STATE_INITIALIZED) break
                 rec.release()
@@ -1971,9 +2030,38 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             return mapOf("ok" to false, "error" to "mic_init")
         }
 
+        // What the HAL actually GRANTED, not what was asked for. Without this
+        // the sweep cannot tell four different requests from four runs of the
+        // same path under four names, and the whole experiment would be
+        // measuring against an unknown baseline.
+        val grantedFrames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            rec.bufferSizeInFrames
+        } else {
+            -1
+        }
+
         val captureFrames = totalPlayFrames + rate            // +1 s margin
         val captureBuf = ShortArray(captureFrames)
         val chunkLen = rate / 50                              // 20 ms reads
+        // Float capture converts into the SAME ShortArray the detector already
+        // reads (§14.1: one envelope detector, not two). Scratch only, and only
+        // allocated on the float arm.
+        val floatScratch = if (useFloat) FloatArray(chunkLen) else null
+        val recRef = rec
+
+        /** One read, in whichever format this run asked for. Frames returned. */
+        fun readChunk(offset: Int, len: Int): Int {
+            val scratch = floatScratch ?: return recRef.read(captureBuf, offset, len)
+            // The FloatArray overload is API 23+, which [useFloat] already
+            // guarantees — floatScratch is null below M.
+            val n = recRef.read(scratch, 0, len, AudioRecord.READ_BLOCKING)
+            for (i in 0 until max(0, n)) {
+                captureBuf[offset + i] =
+                    (scratch[i] * 32767.0f).coerceIn(-32768.0f, 32767.0f)
+                        .toInt().toShort()
+            }
+            return n
+        }
         // Per-chunk (endFrame, nanoAtReadReturn) so any sample index can be
         // interpolated to the moment the app actually HELD that audio.
         // Growable — read() may return partial chunks, so the count is not
@@ -2008,8 +2096,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             // 500 ms into the track, so every click lands in a settled mic).
             var warm = 0
             while (warm < rate / 5 && framesCaptured < captureFrames) {
-                val n = rec.read(
-                    captureBuf, framesCaptured,
+                val n = readChunk(
+                    framesCaptured,
                     min(chunkLen, captureFrames - framesCaptured)
                 )
                 if (n <= 0) break
@@ -2024,8 +2112,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             val deadline = System.nanoTime() +
                 ((totalPlayFrames.toLong() * 1_000_000_000L / rate) + 1_500_000_000L)
             while (framesCaptured < captureFrames && System.nanoTime() < deadline) {
-                val n = rec.read(
-                    captureBuf, framesCaptured,
+                val n = readChunk(
+                    framesCaptured,
                     min(chunkLen, captureFrames - framesCaptured)
                 )
                 if (n <= 0) break
@@ -2148,7 +2236,17 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "played" to clickCount,
             "detected" to detectedFrames.size,
             "halLatencyMs" to halLatencyMs,
-            "rate" to rate
+            "rate" to rate,
+            // Sweep bookkeeping. Every one of these is needed beside the
+            // number: §14.-1a, a figure with no expected value beside it is
+            // not a measurement. `grantedFrames` differing from `reqBytes` is
+            // the one check that says whether the HAL honoured the request at
+            // all, and `format` says whether the float arm really ran.
+            "injectMs" to injectMs,
+            "reqBytes" to wantBytes,
+            "minBuffBytes" to minBuff,
+            "grantedFrames" to grantedFrames,
+            "format" to if (useFloat) "f32" else "pcm16"
         )
     }
 }
