@@ -274,6 +274,22 @@ void main() {
           reason: 'tick $tick quiet $quiet');
     });
 
+    test('the capture latency reaches the shadow engine, not just the field',
+        () {
+      // Nothing else in the build supplies a capture latency, so this field is
+      // the shadow's only lead. Held in a field and never forwarded, it would
+      // leave the shadow scheduling at the default 60 ms while the live path
+      // fires `captureLatencyUs + 20 ms` earlier — and the bar histogram and
+      // the pg verdict would compare two differently phased grids.
+      final r = _on()..captureLatencyUs = 90000;
+      _runSteady(r, seconds: 5);
+      expect(r.engine.leadUs, 90000 + 20000,
+          reason: 'the latency stopped at the runner');
+      final zero = _on();
+      _runSteady(zero, seconds: 5);
+      expect(zero.engine.leadUs, GridEngine.kDefaultLeadUs);
+    });
+
     test('iOS has no verdict at all', () {
       final r = _on(android: false);
       _runSteady(r);

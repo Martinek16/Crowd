@@ -1,6 +1,6 @@
 # CROWD — Osnovni efekt (Swap), specifikacija v3 — implementacijska
 
-**Verzija 3.54** · 15. 9. 2026 · **nadomešča v2 v celoti**
+**Verzija 3.55** · 15. 9. 2026 · **nadomešča v2 v celoti**
 Pot: `docs/lighting/osnovni-efekt.md`
 
 ### Dnevnik sprememb
@@ -13,6 +13,7 @@ Pot: `docs/lighting/osnovni-efekt.md`
 | 3.3 | faza 2: pravilo o vzponu odpravljeno (§4.3), `grid_jitter_max` primaren (§13), golden = trase (§14.1) |
 | 3.4 | faza 3: absolutno dno 0,25 (§4.3), SuperFlux NE, varovalka gostote 3/s (§4.3), test 13 o menjavah (§14), dedup 70 ms potrjen (§9.1), COAST pri T/N 24 dB (§16.2) |
 | 3.5 | vmesnik pred implementacijo: `GridInput` namesto `AnalyzedAudio` (§3.1.1), načelo meje "odločitve o signalu noter, odločitve o času ven", clarity je izhod mreže, ne vhod (§3.1.2) |
+| 3.55 | **§13-e dopolnjen s tretjo tiho okvaro: senca mora nositi isto prednjačenje kot Živa pot.** V tej gradnji latence zajema ne dostavlja nihče, zato je edini vir kalibracijski ostanek zanke; brez vezi bi senca tekla s privzetih 60 ms in `shadow_bar` / `shadow_pg` bi primerjala dve različno fazirani mreži |
 | 3.54 | **§13-e: senca odgovarja s štirimi številkami, vsaka ob svoji na Živi poti** — `shadow_sgap` deli z **istim** `beatMs` kot `sgap`; `shadow_bar` polni **isti** taktomer kot `swap_bar`; `shadow_pg` pove, kaj bi mreža naredila v 40 % odločitev, ki jih `pg` parkira, in loči **tikne / je tiho / mreže sploh ni**; senčni `AttackDetector` ni več vezan na `atk_enabled` |
 | 3.53 | **§6.2.3 potrjen čez vse gradivo (15. 9. 2026)** — pas 560 ms da nominalno 648–1037 ms, vidno pa je **1282–2083 ms**: **`pg` parkira 40 % odločitev v vseh štirih razredih tempa**, vse druge varovalke skupaj 2,7 % |
 | 3.52 | **§12.7: trditev o konfiguraciji mora priti iz VRSTICE, nikoli iz privzetka** — trdil sem »`bex_tempo_src` je še vedno 0«, ker sem prebral kodni privzetek; vrstica je bila 1, in `src_bex = 0,992` v isti seji je to že dokazoval |
@@ -2423,7 +2424,7 @@ mediana dejanske razdalje do najbližjega tika — tako da se delitev lahko
 ponovno izpelje brez zaupanja tisti osmini. Razdalja **−1** (`nogrid`) v to
 mediano ne gre; to je natanko §15.32.
 
-**Dve stvari, ki bi meritev pokvarili tiho:**
+**Tri stvari, ki bi meritev pokvarile tiho:**
 
 1. **Senčni `AttackDetector` ne sme biti vezan na `atk_enabled`.** Ta zastavica
    odloča, kaj napad sme narediti **menjavam**, ki jih gledalec vidi. Senca ne
@@ -2437,6 +2438,13 @@ mediano ne gre; to je natanko §15.32.
    vsaka primerjava nosila stalno pristranskost in se brala kot »mreža zamuja«.
    Rešetka epohe je definirana ob vsakem času, zato vprašanje o najnovejšem
    okvirju ne stane nič.
+3. **Senca mora nositi isto prednjačenje (`leadUs`) kot Živa pot.** V tej
+   gradnji latence zajema ne dostavlja nihče — edina izmerjena vrednost je
+   kalibracijski ostanek zanke (`LatencyCalibrationStore`), ki ga Živa pot
+   uporabi kot `calibrationLatencyLeadMs`. Brez te vezi bi senca razporejala s
+   privzetih 60 ms, Živa pot pa bi sprožala prej — in `shadow_bar` ter
+   `shadow_pg` bi primerjala **dve različno fazirani mreži**. Isto pravilo kot
+   imenovalec `shadow_sgap`: primerjava rabi eno prednjačenje, ne dveh.
 
 Izhodišče, proti kateremu se to bere, je §6.2.3 (15. 9. 2026): vidna kadenca je
 **1282–2083 ms** oziroma **3,0–4,0 dobe** v vseh štirih razredih tempa, in

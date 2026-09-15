@@ -712,6 +712,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       for (final effect in _effectCache.values) {
         if (effect is SwapEffect) effect.calibrationLatencyLeadMs = v;
       }
+      // The shadow grid gets the SAME lead the live path applies. Nothing else
+      // in this build supplies a capture latency, so without this line the
+      // shadow would schedule its ticks with leadUs = 0 while the live path
+      // fires `v` ms earlier — and `shadow_bar` and `shadow_pg` would then be
+      // comparing two differently phased grids. Same rule as the denominator
+      // of `shadow_sgap` (§13-e): a comparison needs one lead, not two.
+      _gridShadow.captureLatencyUs = (v * 1000).round();
     }));
 
     // Photosensitivity rejections go into the same per-10s `blocks` map as the
