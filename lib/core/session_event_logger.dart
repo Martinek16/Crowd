@@ -674,12 +674,31 @@ class SessionEventLogger {
       'h': _configFingerprint(cfg),
       if (missing.isNotEmpty) 'miss': List<String>.from(missing),
     };
+    // A flag whose name collides with a field above does not add anything — it
+    // RENAMES that field, silently and only in the builds that carry the flag.
+    // Shipped once, 2026-09-18: a block counter called `n` replaced the applied-
+    // key count, so 1.6.2 logged `n: 22` (keys applied) and 1.6.3 logged
+    // `n: 1` (block index) under the same name, with nothing to say the meaning
+    // had changed. The names are three characters long and the map is written
+    // in a different file from the one that reads it; the next collision is a
+    // matter of time, so it is an assertion rather than a convention.
+    assert(
+      !flags.keys.any(reservedEventKeys.contains),
+      'remote_cfg flag name collides with a reserved field: '
+      '${flags.keys.where(reservedEventKeys.contains).join(', ')}',
+    );
     for (final entry in flags.entries) {
       final v = entry.value;
       if (v != null) m[entry.key] = v;
     }
     _log(m);
   }
+
+  /// Field names [logRemoteConfig] writes before merging the flags map. A flag
+  /// may not use any of them — see the assertion there.
+  static const Set<String> reservedEventKeys = <String>{
+    'e', 'n', 'k', 'h', 'miss',
+  };
 
   /// FNV-1a over the sorted `key=value` pairs. Deliberately not `hashCode`:
   /// this number is compared across app runs and builds, so it must depend on

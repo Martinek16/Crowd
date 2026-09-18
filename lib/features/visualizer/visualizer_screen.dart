@@ -1219,7 +1219,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // Pattern index of this block, from AbSplit. Advances once per
         // visualizer entry, unconditionally, so a discarded block leaves a
         // VISIBLE hole in the sequence instead of a silent rebalance.
-        'n': AbSplit.n.toDouble(),
+        //
+        // `abn`, NOT `n`: the flags map is merged into the event map on top of
+        // the fields [logRemoteConfig] already set, and `n` there is the count
+        // of keys `DspParams.applyMap` accepted. Shipped as `n`, this silently
+        // destroyed that count — 1.6.2 logged `n: 22` (keys applied), 1.6.3
+        // logged `n: 1` (block index), and nothing said the meaning had
+        // changed. A flag name that collides with a field name is a rename of
+        // that field, not an addition.
+        'abn': AbSplit.n.toDouble(),
+        // Named in the 1.6.3 verification (V5) and not otherwise loggable:
+        // neither is in this map, so a claim about either had to come from the
+        // row rather than from what the app received.
+        'cme': cfgNum('cm_enabled'),
+        'mgp': cfgNum('se_min_gap_ms'),
         'pgl': cfgNum('se_phase_guard_prox_late'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),

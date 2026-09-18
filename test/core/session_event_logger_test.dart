@@ -15,6 +15,42 @@ void main() {
     expect(snap['mid']![0], 0);
   });
 
+  group('remote_cfg flags may not rename a field', () {
+    // Shipped once: a block counter called `n` replaced the applied-key count,
+    // so two builds logged different quantities under the same name with
+    // nothing to say the meaning had changed.
+    test('a flag named after a reserved field is rejected', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+      for (final reserved in SessionEventLogger.reservedEventKeys) {
+        expect(
+          () => logger.logRemoteConfig(
+            applied: 22,
+            cfg: const <String, dynamic>{'cm_target_ms': 1100},
+            flags: <String, double?>{reserved: 1.0},
+          ),
+          throwsA(isA<AssertionError>()),
+          reason: '"$reserved" is a field logRemoteConfig already writes',
+        );
+      }
+    });
+
+    test('the applied count survives a flags map that does not collide', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+      logger.logRemoteConfig(
+        applied: 22,
+        cfg: const <String, dynamic>{'cm_target_ms': 1100},
+        flags: const <String, double?>{'abn': 3.0, 'pg': 1.0},
+      );
+      final ev = logger.currentEvents
+          .lastWhere((e) => e['e'] == 'remote_cfg');
+      expect(ev['n'], 22, reason: 'the applied-key count, not the block index');
+      expect(ev['abn'], 3.0);
+      expect(ev['pg'], 1.0);
+    });
+  });
+
   group('gridGapFrac — does the cadence follow the tempo', () {
     // 120 BPM = 500 ms per beat.
     test('whole beat multiples count, fractions do not', () {
