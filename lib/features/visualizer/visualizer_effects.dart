@@ -980,7 +980,15 @@ class SwapEffect extends VisualizerEffect {
   // (never-freeze). Deferrals are counted in the blocks map as 'pg'.
   // A/B TEST 2026-07-18: ON for on-device testing. BEFORE STORE SHIP either
   // revert to false OR set se_phase_guard_enabled=0.0 in the remote config.
-  bool _phaseGuardEnabled = true;
+  /// Compile-time default of [_phaseGuardEnabled], as a numeric flag.
+  ///
+  /// Exposed so the session log can report the arm the app ACTUALLY ran, not
+  /// only the value the server sent. When `se_phase_guard_enabled` is absent
+  /// from the row the `pg` field is absent too, while the app still runs this
+  /// default — §12.6: the code default is the only guaranteed value.
+  static const double kPhaseGuardDefaultFlag = 1.0;
+
+  bool _phaseGuardEnabled = kPhaseGuardDefaultFlag >= 0.5;
   double _phaseGuardProx = 0.25;
   double _phaseGuardExpiryBeats = 1.5;
 

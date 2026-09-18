@@ -59,6 +59,7 @@ import 'camera_visible_brand_painter.dart';
 import 'camera_brand_gate.dart';
 import '../../core/analytics.dart';
 import '../../core/app_info.dart';
+import '../../core/ab_split.dart';
 import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/device_param_store.dart';
@@ -924,6 +925,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Two sources, merged: legacy per-version columns (dsp_version_config) and
     // v2 JSONB overrides (dsp_config — no migration per key, LKG-cached,
     // staged rollout). v2 wins on key conflicts.
+    // A/B block counter. Advances once per visualizer ENTRY — which is this
+    // method, and is also where the config above is fetched — so a block that
+    // the owner starts by re-entering without restarting the app still gets its
+    // own index. Unconditional: never gated on how the session ends.
+    unawaited(AbSplit.beginSession());
     unawaited(_fetchAndApplyRemoteConfig());
 
     // Analytics + Supabase session init
@@ -1181,6 +1187,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // carries the key count and fingerprint, so a flag missing from this list
     // no longer makes its delivery unprovable.
     double? cfgNum(String key) => (cfg[key] as num?)?.toDouble();
+    // `n` must never be written one session behind, so wait for the counter
+    // this entry started. It is a prefs read that has already had the whole
+    // network fetch above to finish in.
+    await AbSplit.ready;
     _sessionEventLogger.logRemoteConfig(
       applied: applied,
       cfg: cfg,
@@ -1190,6 +1200,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'dwell': cfgNum('aa_tempo_dwell_enabled'),
         'opg': cfgNum('opg_enabled'),
         'pg': cfgNum('se_phase_guard_enabled'),
+        // The arm this session ACTUALLY ran, beside the value the server sent.
+        // Identical today by construction — except where the row carries no
+        // `se_phase_guard_enabled` at all, and then `pg` is absent while `arm`
+        // still reports the Dart default the app ran on. They diverge for real
+        // once `ab_split` chooses the arm locally, and this field exists now so
+        // that divergence is auditable from its first session rather than
+        // reconstructed afterwards.
+        'arm': cfgNum('se_phase_guard_enabled') ??
+            SwapEffect.kPhaseGuardDefaultFlag,
+        // Pattern index of this block, from AbSplit. Advances once per
+        // visualizer entry, unconditionally, so a discarded block leaves a
+        // VISIBLE hole in the sequence instead of a silent rebalance.
+        'n': AbSplit.n.toDouble(),
         'pgl': cfgNum('se_phase_guard_prox_late'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
