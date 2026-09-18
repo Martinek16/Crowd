@@ -35,6 +35,34 @@ void main() {
       }
     });
 
+    // The test above only knows the names that exist today, and the collision
+    // it guards is "not if but when". This one derives the reserved set from
+    // what logRemoteConfig ACTUALLY writes, so adding a field without
+    // registering it fails here rather than in a session six weeks later.
+    test('every field logRemoteConfig writes is a registered reserved name',
+        () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+      logger.logRemoteConfig(
+        applied: 22,
+        cfg: const <String, dynamic>{'cm_target_ms': 1100},
+        // A non-empty list so the conditional `miss` field is written too.
+        missing: const <String>['some_missing_key'],
+      );
+      final ev = logger
+          .currentEvents
+          .lastWhere((e) => e['e'] == 'remote_cfg');
+      // `t` is stamped by _log for every event, not by logRemoteConfig.
+      final written = ev.keys.toSet()..remove('t');
+      expect(
+        written,
+        SessionEventLogger.reservedEventKeys,
+        reason: 'a field written here must also be in reservedEventKeys, or a '
+            'flag using that name will silently rename it — and a name dropped '
+            'from the set must be dropped from the map too',
+      );
+    });
+
     test('the applied count survives a flags map that does not collide', () {
       final logger = SessionEventLogger();
       logger.start(effect: 'basic', palette: 'neon', role: 'solo');
