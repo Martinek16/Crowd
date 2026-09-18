@@ -516,6 +516,15 @@ class SwapEffect extends VisualizerEffect {
     return n > current ? n : current;
   }
 
+  /// `se_uc_locked_only` on the live path — may the chain commit a COLOUR in
+  /// this clock state? See [_ucLockedOnly] for why the flag exists.
+  ///
+  /// `!_ucLockedOnly` is tested first so a null column is a short circuit and
+  /// the locked path is byte-identical to today either way (the second term is
+  /// true whenever the state is locked).
+  bool ucColourAllowed(BeatConfidence state) =>
+      !_ucLockedOnly || state == BeatConfidence.locked;
+
   /// Phase used for **subdivision / pulse alignment** in SwapEffect.
   ///
   /// [AnalyzedAudio.beatPhase] tracks the native / Dart PLL oscillator that
@@ -1135,6 +1144,40 @@ class SwapEffect extends VisualizerEffect {
   /// behaviour, 0 = a withheld colour is simply held.
   bool _holdPulse = true;
 
+  /// se_uc_locked_only. Whether the chain's colour commit requires a LOCKED
+  /// clock, exactly as [ColorMetronome.onTick] already does.
+  ///
+  /// The two gates in this file answer different questions with one variable
+  /// name. The chain is handed `locked: state != searching` (the `step` call
+  /// below), which inside the chain means "this frame is not the textural
+  /// path's" — a ROUTING boundary, and the same `!= searching` the beatless
+  /// test above uses. The metronome is handed `state == locked`, a question
+  /// about TRUST. Between them sits drifting: the chain fires on every due beat
+  /// there (`fireEveryBeatWhenLocked && locked`) while the metronome, the phase
+  /// guard, the colour fold and the downbeat anchor are all off.
+  ///
+  /// Measured on 1.6.2+61, four sessions of 2026-09-18 (03f2af9a / 1b81af0b /
+  /// 2a06c6ef / b88ff1eb, 204 min locked). Most of the pre-lock window is
+  /// drifting, not searching — median 3.9 s against 1.3 s — and there `uc` is
+  /// 79.3 % of commits at 51.6 commits/min, ABOVE the locked 44.2, with
+  /// inter-swap cv 0.618 against 0.210 and 24.9 % of swaps in the middle half
+  /// of the beat against 2.0 %. Searching is flat: its sphase is
+  /// indistinguishable from uniform. So the start-up is not faster than the
+  /// settled show, it is the same rate at a random phase.
+  ///
+  /// 1 = a FIRE that is not locked falls into the existing withheld-colour
+  /// branch, i.e. it pulses the brightness and holds the palette. It adds no
+  /// path: `strideOk && gapOk` already routes there. `se_weak_stride` (2026-09-06)
+  /// tried to reach the same regime by RAISING the stride and drifting did not
+  /// move (1.39 → 1.43 swaps/beat) — this takes the authority instead.
+  ///
+  /// Expect `swaps.uc` per minute in `clock != locked` windows to fall ~51.6 →
+  /// under 10, `swaps.wd` to rise toward the 4500 ms ceiling of 13.3/min, and
+  /// `ev_s` to stay near 1.44 because the withheld fires become pulses (the
+  /// same transfer se_weak_stride measured: pulses/s 0.98 → 1.14). Locked
+  /// windows must not move at all. Dark launch OFF.
+  bool _ucLockedOnly = false;
+
   /// Threshold-free `goff` sampling (opg_enabled, dark launch OFF ⇒ the legacy
   /// rising edge still feeds the lead loop).
   final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
@@ -1459,6 +1502,8 @@ class SwapEffect extends VisualizerEffect {
     if (onsetDomain != null) _onsetDomainFix = onsetDomain >= 0.5;
     final holdPulse = (cfg['se_hold_pulse'] as num?)?.toDouble();
     if (holdPulse != null) _holdPulse = holdPulse >= 0.5;
+    final ucLockedOnly = (cfg['se_uc_locked_only'] as num?)?.toDouble();
+    if (ucLockedOnly != null) _ucLockedOnly = ucLockedOnly >= 0.5;
     // se_pulse_gain=0 disables the per-beat brightness flash entirely.
     final pulseGain = (cfg['se_pulse_gain'] as num?)?.toDouble();
     // Ceiling lowered 0.6 -> 0.3 on 2026-09-13 (§11.5).
@@ -2260,7 +2305,11 @@ class SwapEffect extends VisualizerEffect {
             bpm: a.bpm,
             minGapFrac: _colorMinGapFrac,
           );
-      if (strideOk && gapOk) {
+      // se_uc_locked_only: the same lock test the metronome already applies,
+      // on the colour only. False routes this FIRE into the `else` below —
+      // the withheld-colour branch that already exists — so the brightness
+      // still pulses on every beat and nothing new is added to the gauntlet.
+      if (strideOk && gapOk && ucColourAllowed(a.beatClockState)) {
         // ucm→pulse demotion (se_ucm_pulse_only, dark launch OFF): a FIRE
         // that is only grid-forced (weak live evidence, would log 'ucm')
         // pulses the brightness but holds the colour — "raje nič kot

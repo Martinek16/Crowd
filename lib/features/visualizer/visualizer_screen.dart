@@ -1294,6 +1294,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // feeds it. Both parse their own prefix, so neither moves `applied`.
         'gsh': cfgNum('grid_shadow'),
         'atk': cfgNum('atk_enabled'),
+        // se_* parses its own prefix, so `applied` cannot show whether this
+        // arrived. Without the tag, "the flag was on" would be a claim about
+        // the row rather than about what the app received.
+        'ucl': cfgNum('se_uc_locked_only'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
