@@ -127,7 +127,26 @@ The most common source of misreading the table. All of the below are `null` on 1
 
 Build-61 baseline, `uc`+`ucm` per session — **median 55, range 14–107** (03f2af9a 56 / 67.7 min / lock 13.5 s; 1b81af0b 55 / 63.4 / 11.3; 2a06c6ef 14 / 38.7 / 3.2; 93eb49f7 22 / 11.0 / 6.0; b88ff1eb 107 / 34.1 / 10.1). Sessions with 0 locked windows excluded. Target on the arm: **0**. Verification session `1f19b6d4` (build 66, 1.7 min, lock 5.3 s) read **0**.
 
-Report `lock_ms` AND session duration beside every session — a 3 s lock is not the same trial as a 13 s one, and the metric also scales with how long the session ran and how many lock regressions it hit.
+Report `lock_ms`, session duration AND lock regressions beside every session — a 3 s lock is not the same trial as a 13 s one, and the exposure is driven by those two covariates rather than by duration (2a06c6ef ran 38.7 min and read 14, because it locked in 3.2 s).
+
+***The falsifier, fixed before the data.*** `uc`+`ucm` has a floor at 0 and the arm's target is 0, so a floor cannot be read as a win by its own value — a fast-locking session with no regressions would read near 0 unarmed too. Each armed session is therefore judged against what the build-61 baseline predicts **for its own lock time and regression count**:
+
+| baseline session | lock | regressions | `uc`+`ucm` | of which in unlocked windows |
+|---|---|---|---|---|
+| 2a06c6ef | 3.2 s | 4 | 14 | 6 |
+| 93eb49f7 | 6.0 s | 1 | 22 | 19 |
+| b88ff1eb | 10.1 s | 4 | 107 | 94 |
+| 1b81af0b | 11.3 s | 7 | 55 | 39 |
+| 03f2af9a | 13.5 s | 4 | 56 | 47 |
+
+| an armed session with | baseline predicts | a 0 therefore means |
+|---|---|---|
+| lock ≥ 10 s | ≥ 55 | **decisive** — the flag is doing the work |
+| lock 6–10 s | ≥ 22 | informative |
+| lock 3–6 s **and** ≥ 4 regressions | ≥ 14 | informative |
+| lock < 6 s **and** ≤ 1 regression | **nothing — outside the baseline's support** | **uninformative; report as such, do not call it a win. The answer is more sessions, not a conclusion** |
+
+Two limits of that table, stated now rather than discovered later. **No baseline session had 0 regressions**, so a 0-regression armed session has no comparator at all. And regressions run at ≈1 per 10.7 min on 1.6.2+61, so **a session under ~10 min will usually have none and will usually land in the bottom row** — if ordinary use produces only short sessions, ~8 starts yield ~8 uninformative zeros and the experiment has not run. The verification session `1f19b6d4` (lock 5.3 s, 0 regressions, read 0) is itself in the bottom row and is reported as uninformative, which is why it does not count.
 
 *Descriptive only, decides nothing:* `wk`, `wd`, `tx` counts in the pre-lock period (`t <= lock_ms`), with the mixed-window caveat stated — at a 5 s lock that period is half of window 1.
 
