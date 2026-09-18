@@ -535,6 +535,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   // Debug overlay state (toggle via long press)
   bool _debugOverlayVisible = false;
+
+  /// What the debug overlay prints for the A/B block, read before each block.
+  ///
+  /// One place, so the arm letter can join the index here when `ab_split`
+  /// lands and the overlay does not have to learn about arms.
+  String get _abBlockLabel => 'AB block n=${AbSplit.n}';
+
   AnalyzedAudio? _lastAnalyzed;
   int _lastTickerTimestampUs = 0;
   double _frameTimeMs = 0.0;
@@ -4193,6 +4200,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                             ? 'client'
                             : 'off';
                     return DebugOverlay(
+                      blockLabel: _abBlockLabel,
                       analyzed: _lastAnalyzed,
                       frameTimeMs: _frameTimeMs,
                       isSimulated: audioController.isUsingFallback,

@@ -17,6 +17,21 @@ class DebugOverlay extends StatelessWidget {
   /// Cumulative packet loss count (gaps in sync sequence numbers, client mode).
   final int packetLoss;
 
+  /// A/B block index (and, once an arm is selected locally, its letter).
+  ///
+  /// Rendered FIRST and rendered even before the first analyzed frame, because
+  /// the moment it has to be readable is before the block starts, not during
+  /// it. The index advances on every visualizer entry, so an accidental exit
+  /// and re-entry silently moves the pattern: the owner would then play what he
+  /// believes is block 4 while the app is on index 5, and A,B,B,A would become
+  /// A,B,B,A,A. The data stays attributable, but the evening's BALANCE breaks
+  /// and nothing would say so until the analysis.
+  ///
+  /// That is the same class of failure that cost the 2026-09-18 evening: a
+  /// protocol step nobody could verify while it was happening. The owner reads
+  /// this before each block; if it says 5, he plays one more.
+  final String? blockLabel;
+
   const DebugOverlay({
     super.key,
     required this.analyzed,
@@ -25,12 +40,13 @@ class DebugOverlay extends StatelessWidget {
     required this.groupMode,
     this.beatPhaseOverride,
     this.packetLoss = 0,
+    this.blockLabel,
   });
 
   @override
   Widget build(BuildContext context) {
     final a = analyzed;
-    if (a == null) {
+    if (a == null && blockLabel == null) {
       return const SizedBox.shrink();
     }
 
@@ -55,15 +71,29 @@ class DebugOverlay extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildAudioSection(a),
-                const SizedBox(height: 3),
-                _buildBandsSection(a),
-                const SizedBox(height: 3),
-                _buildBeatSection(a),
-                const SizedBox(height: 3),
-                _buildAnalysisSection(a),
-                const SizedBox(height: 3),
-                _buildPerformanceSection(a),
+                if (blockLabel != null)
+                  Text(
+                    blockLabel!,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      height: 1.35,
+                    ),
+                  ),
+                if (a != null) ...[
+                  if (blockLabel != null) const SizedBox(height: 3),
+                  _buildAudioSection(a),
+                  const SizedBox(height: 3),
+                  _buildBandsSection(a),
+                  const SizedBox(height: 3),
+                  _buildBeatSection(a),
+                  const SizedBox(height: 3),
+                  _buildAnalysisSection(a),
+                  const SizedBox(height: 3),
+                  _buildPerformanceSection(a),
+                ],
               ],
             ),
           ),
