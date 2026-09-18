@@ -1093,6 +1093,20 @@ class SwapEffect extends VisualizerEffect {
   bool _gridCommit = false;
   bool _pgPendingGrid = false;
 
+  /// True when the parked swap came from [ColorMetronome], so the commit that
+  /// releases it can say so.
+  ///
+  /// Measured on 1.6.2 (20 sessions, 968 min locked, 2026-09-18): 28 775 of
+  /// 42 566 commits — 67.6 % — were released parks, and every one of them
+  /// logged as `uc`/`ucm` because the release site passes `path: null` and the
+  /// fallback is the chain's own tag. `swaps.cm` counted 13 459, i.e. only the
+  /// swaps the guard did NOT park, which reads as "the metronome owns a third
+  /// of the colour" when it in fact originates ~99 % of it.
+  ///
+  /// A commit that loses its origin makes a cadence A/B unreadable — the same
+  /// defect as the silence-wake swap, which also arrived here untagged.
+  bool _pgFromMetronome = false;
+
   /// se_onset_domain_fix. Which signal is compared against
   /// [AnalyzedAudio.onsetThreshold] when telling the ColorMetronome whether
   /// this grid tick carried a real onset.
@@ -1953,11 +1967,15 @@ class SwapEffect extends VisualizerEffect {
     // ran with the chain on; it is what removes the "dead first seconds" at
     // startup. The anti-strobe floor still applies, and we seed the chain's
     // fire clock + reset textural so neither double-fires right after.
+    //
+    // Path `wk`, not the chain's `uc`: this swap is not a beat decision and it
+    // is the one that opens every session, so leaving it under the chain's tag
+    // puts a startup artefact inside the cadence count it is measured against.
     if ((_wasSilent || _lastColorSwapMs <= 0) && !_evidence.isSilent) {
       final gapOk = _lastColorSwapMs <= 0 ||
           (nowMs - _lastColorSwapMs) >= _absoluteMinSwapGapMs;
       if (gapOk) {
-        _commitUnifiedSwap(nowMs, a);
+        _commitUnifiedSwap(nowMs, a, path: 'wk');
         _unifiedChain.notePriorFire(nowMs.toDouble());
         // The colour just moved outside the cadence — restart the bar phase
         // here so the metronome continues from this swap instead of firing
@@ -2069,7 +2087,9 @@ class SwapEffect extends VisualizerEffect {
           _pgPending = false;
           _commitUnifiedSwap(nowMs, a,
               forced: _pgPendingForced,
-              path: _pgPendingGrid ? 'cg' : null,
+              path: _pgPendingGrid
+                  ? 'cg'
+                  : (_pgFromMetronome ? 'cmp' : null),
               parked: true);
           _unifiedChain.notePriorFire(nowMs.toDouble());
           _wasSilent = _evidence.isSilent;
@@ -2164,6 +2184,7 @@ class SwapEffect extends VisualizerEffect {
           _pgPendingSinceMs = nowMs;
           _pgPendingForced = r.forced;
           _pgPendingGrid = toGrid;
+          _pgFromMetronome = true;
           _logBlock(toGrid ? 'gc' : 'pg');
           if (_holdPulse) _commitUnifiedPulse(nowMs, a);
         } else {
@@ -2261,6 +2282,7 @@ class SwapEffect extends VisualizerEffect {
           _pgPendingSinceMs = nowMs;
           _pgPendingForced = r.forced;
           _pgPendingGrid = false;
+          _pgFromMetronome = false;
           _logBlock('pg');
           if (_holdPulse) _commitUnifiedPulse(nowMs, a);
         } else {
@@ -2359,6 +2381,7 @@ class SwapEffect extends VisualizerEffect {
     _pgPendingSinceMs = 0;
     _pgPendingForced = false;
     _pgPendingGrid = false;
+    _pgFromMetronome = false;
     // Seed EMA at a neutral baseline so the relative-spike gate does not fire
     // on every early transient while the 2-second τ EMA settles from zero.
     // At 0.0, osfIsRelativeSpike fires when osf > 0.02 * 1.6 = 0.032 —
