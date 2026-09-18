@@ -536,11 +536,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Debug overlay state (toggle via long press)
   bool _debugOverlayVisible = false;
 
+  /// What [AbSplit.resolve] did to this session. Telemetry (`abx`).
+  int _abSplitState = AbSplit.stateOff;
+
+  /// `se_phase_guard_enabled` as the SERVER sent it, captured before the split
+  /// may overwrite it. Telemetry (`pg`), against the effective value (`arm`).
+  double? _pgFromServer;
+
   /// What the debug overlay prints for the A/B block, read before each block.
   ///
-  /// One place, so the arm letter can join the index here when `ab_split`
-  /// lands and the overlay does not have to learn about arms.
-  String get _abBlockLabel => 'AB block n=${AbSplit.n}';
+  /// Index and arm letter together, for THIS session only. Showing the next
+  /// block's arm would invite starting a block to get a particular one.
+  String get _abBlockLabel => _abSplitState == AbSplit.stateActive
+      ? 'AB block n=${AbSplit.n} ${AbSplit.letterFor(AbSplit.n)}'
+      : 'AB block n=${AbSplit.n}';
 
   AnalyzedAudio? _lastAnalyzed;
   int _lastTickerTimestampUs = 0;
@@ -1127,6 +1136,36 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     ]);
     final cfg = <String, dynamic>{...?results[0], ...?results[1]};
     if (cfg.isEmpty || !mounted || _isDisposed) return;
+
+    // ── A/B split ───────────────────────────────────────────────────────────
+    // The arm is chosen HERE, before anything reads `cfg`, so every consumer
+    // below sees one value and the session cannot run half an arm. The counter
+    // this entry started has to have landed first.
+    //
+    // This is also the point where the row stops being the truth about what
+    // ran, which is why `arm` and `abx` are logged further down: with the split
+    // active, `pg` says what the server sent and `arm` says what happened.
+    await AbSplit.ready;
+    // Captured BEFORE the override, because `pg` must keep meaning "what the
+    // server sent". Reading it out of `cfg` after the split has written to the
+    // same key would make `pg` and `arm` the same number by construction, and
+    // the pair exists precisely so a divergence is visible.
+    _pgFromServer = (cfg['se_phase_guard_enabled'] as num?)?.toDouble();
+    final split = AbSplit.resolve(
+      splitFlag: (cfg['ab_split'] as num?)?.toDouble(),
+      rowValue: _pgFromServer,
+      index: AbSplit.n,
+    );
+    _abSplitState = split.$2;
+    if (split.$2 == AbSplit.stateActive) {
+      cfg['se_phase_guard_enabled'] = split.$1;
+    } else if (split.$2 == AbSplit.stateRefusedRowMoved) {
+      AppLogger.w(
+          'Visualizer',
+          'ab_split refused: se_phase_guard_enabled is '
+              '${cfg['se_phase_guard_enabled']}, not the A value — running the '
+              'row, not the pattern');
+    }
     _remoteConfig = cfg;
     // SP2 — group shared-grid kill switch. Default ON in Dart; field config
     // ships 0.0 (dark launch) so the grid stays measured-only until cross-
@@ -1186,6 +1225,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // §6.5 — the measure's own keys, plus the switch the analyser reads.
       ...BeatExplanation.configKeys,
       'bex_tempo_src',
+      // Parsed above, under its own key, so it never moves `applied`. A column
+      // that was never created is exactly how a flag sits inert for months with
+      // nothing in the telemetry to say so.
+      'ab_split',
     ]);
     if (missing.isNotEmpty) {
       AppLogger.w('Visualizer', 'remote config missing keys: ${missing.join(', ')}');
@@ -1206,14 +1249,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'band_norm': cfgNum('native_band_norm_enabled'),
         'dwell': cfgNum('aa_tempo_dwell_enabled'),
         'opg': cfgNum('opg_enabled'),
-        'pg': cfgNum('se_phase_guard_enabled'),
-        // The arm this session ACTUALLY ran, beside the value the server sent.
-        // Identical today by construction — except where the row carries no
-        // `se_phase_guard_enabled` at all, and then `pg` is absent while `arm`
-        // still reports the Dart default the app ran on. They diverge for real
-        // once `ab_split` chooses the arm locally, and this field exists now so
-        // that divergence is auditable from its first session rather than
-        // reconstructed afterwards.
+        // What the SERVER sent, captured before the split could overwrite it.
+        // Reading it out of `cfg` here would make `pg` and `arm` the same
+        // number by construction, and the pair exists so a divergence shows.
+        'pg': _pgFromServer,
+        // What this session ACTUALLY ran. Reads `cfg` AFTER the split, so on a
+        // B block with `ab_split` active this is 0 while `pg` is 1. With the
+        // split off the two agree, except where the row carries no value at
+        // all — then `pg` is absent and `arm` reports the Dart default.
         'arm': cfgNum('se_phase_guard_enabled') ??
             SwapEffect.kPhaseGuardDefaultFlag,
         // Pattern index of this block, from AbSplit. Advances once per
@@ -1228,6 +1271,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // changed. A flag name that collides with a field name is a rename of
         // that field, not an addition.
         'abn': AbSplit.n.toDouble(),
+        // What the split did: 0 off, 1 active (arm from the pattern), 2 refused
+        // because the row's guard value is no longer the A value. Refusal is
+        // logged rather than inferred from `arm == pg`, which cannot tell a
+        // refusal from an A block.
+        'abx': _abSplitState.toDouble(),
         // Named in the 1.6.3 verification (V5) and not otherwise loggable:
         // neither is in this map, so a claim about either had to come from the
         // row rather than from what the app received.

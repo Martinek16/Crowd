@@ -59,6 +59,59 @@ abstract final class AbSplit {
     }();
   }
 
+  /// The block pattern, as the value `se_phase_guard_enabled` takes.
+  ///
+  /// A,B,B,A — balanced, and interleaved so a drift across the evening falls on
+  /// both arms rather than on the second half. The validity check compares the
+  /// two A blocks against each other before any A-vs-B statement is made, which
+  /// is only possible because the sequence opens and closes on A.
+  ///
+  /// **The arms are ABSOLUTE: A is the guard on, B is the guard off.** Defining
+  /// B as "the inverse of whatever the row says" would make B mean different
+  /// things in different weeks and the data would stop pooling across evenings
+  /// — the same defect as a field name that carries two quantities, only slower
+  /// to surface.
+  static const List<double> pattern = <double>[1.0, 0.0, 0.0, 1.0];
+
+  /// Letter for [n], for the overlay. The CURRENT block only: printing the next
+  /// one would invite starting a block to get a particular arm.
+  static String letterFor(int index) =>
+      index <= 0 ? '?' : (pattern[(index - 1) % pattern.length] >= 0.5 ? 'A' : 'B');
+
+  /// What the split does to this session. Telemetry (`abx`).
+  static const int stateOff = 0;
+
+  /// `ab_split` is on and this session's arm came from [pattern].
+  static const int stateActive = 1;
+
+  /// `ab_split` is on but the row's `se_phase_guard_enabled` is no longer the
+  /// A value, so the split did NOT run and the row's value was used.
+  ///
+  /// The pattern assumes A is the current production default. Once production
+  /// has moved, an evening run against this pattern is measuring something
+  /// other than what it claims, and proceeding silently is how an experiment
+  /// ends up with an arm nobody can name afterwards.
+  static const int stateRefusedRowMoved = 2;
+
+  /// Resolve this session's arm.
+  ///
+  /// Returns the value `se_phase_guard_enabled` should take, and the state to
+  /// log. Pure — [rowValue] is what the server sent (null when the row carries
+  /// no value), [splitFlag] is `ab_split`.
+  static (double? value, int state) resolve({
+    required double? splitFlag,
+    required double? rowValue,
+    required int index,
+  }) {
+    if (splitFlag == null || splitFlag < 0.5) return (rowValue, stateOff);
+    // A is "guard on". If the row no longer says that, production has moved.
+    if (rowValue == null || rowValue < 0.5) {
+      return (rowValue, stateRefusedRowMoved);
+    }
+    if (index <= 0) return (rowValue, stateRefusedRowMoved);
+    return (pattern[(index - 1) % pattern.length], stateActive);
+  }
+
   /// Reset the counter. Test seam only — nothing in the app calls this, because
   /// a counter the app can reset is a counter that can silently rebalance an
   /// evening.
