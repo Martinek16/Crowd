@@ -170,6 +170,67 @@ Kill it if any `freeze` finding appears during music, if `swaps.wd` in unlocked 
 |---|---|---|
 | `cm_accent` | **AccentProfile has to produce a cycle verdict.** With `cm_accent` = 1 the colour RATE is handed to AccentProfile — stride becomes the measured accent group and the swap fires on the accented beat (`color_metronome.dart`, the `useAccent` block, which returns before the target and before the drop/downbeat rules). That is the only lever in the system that ties cadence to the MUSIC rather than to the tempo | **AccentProfile answered in 1 window of 59** in session `ea389196` (1.6.3+67, 2026-09-19, ~144 BPM): `acon` present in 15 windows, `acyc` in **one**, nothing in 43. `ap_enabled` = 1 on the live row, so it is running and not producing. **This is a DEPENDENCY, not a disabled feature** — any future design that wants the cadence tied to musical accent has a prerequisite that does not currently work, and turning `cm_accent` on would be inert 98 % of the time rather than wrong. Fix AccentProfile's answer rate first; the flag is downstream of it |
 
+## Open prediction — se_pg_drifting, set 2026-09-19 when the flag was turned off
+
+`se_pg_drifting` was set to 0 on the owner's report that the colour landed late. The flag is
+**exonerated three ways** and turned off anyway, because the arm is not worth the argument: the only
+path by which it can reach a locked frame is a park placed while drifting and released while locked,
+which commits with the chain's tag — build 67 locked `uc`+`ucm` was **13 of 1432 commits (0.91 %)**
+against build 61's 0.54 %, so even if all 13 landed in b0 that is **+0.9 pp against an observed
++7.0 pp**; the parked share of locked commits was **75.3 % on both builds, identical**; and matched
+by tempo band the build-67 value sits inside the pre-flag fleet range (build 60 fast 50.7 % before
+the beat, build 67 fast 49.9 %, while build 61 fast 61.9 % is the *top* of the observed range, and
+build 65 — which predates both flags — read 25.7 %).
+
+**Prediction, to be judged on the next locked session at similar tempo.** Turning the flag off will
+**not** restore build-61 phase. If the next session still reads ≈50 % before-beat, the flag was
+innocent and the cause is material and tempo. If it jumps back to 62–68 %, the prediction is wrong
+and the flag did something not visible in the code. Either outcome is informative; record which.
+
+## Spread around the lead — the headline finding, 2026-09-19
+
+**Locked swap phase is BIMODAL and always has been.** Build 67 locked (n = 1432): **34.5 % at b6**
+(52–104 ms *early* at 144 BPM) and **32.2 % at b0+b1** (0–104 ms *late*). Build 61 (n = 9081):
+38.3 % / 20.6 %. A third lands on target, a third early, a third late — which is why the report is
+"sometimes late, sometimes early": both are true at once. Every change made so far — the `uc` gate,
+the drifting phase guard, the cadence scope — is about WHEN a swap happens. None is about how
+tightly it lands.
+
+**Contributors, with magnitude at 144 BPM (beat 416.7 ms, one `sphase` bucket = 52.1 ms):**
+
+| # | contributor | source | magnitude |
+|---|---|---|---|
+| 1 | native DSP hop | 512 pt @ 48 kHz = 10.7 ms | ±5.3 ms |
+| 2 | feature frame to Dart | `QualityProfile.featureHz` = 60 (high/balanced), 30 (safe) | ±8.3 ms (±16.7 on `safe`) |
+| 3 | capture latency | measured `cap_lat` 19–20 ms; `se_lat_cal_enabled` = **0**, so the unreported part is never compensated | ~20 ms **constant bias**, not spread |
+| 4 | adaptive fire lead | `lead` 77.7–90.7 ms across sessions, target `se_lead_target_early_ms` = 90, `afl_slow_alpha` = 0.005 | ±7 ms within the converged set; one session read 40.0 (loop not converged) = a 50 ms outlier |
+| 5 | **commit lag** | measured `lag` **43.4–49.5 ms** — scheduled instant vs actual commit (`_sampleCommitLag`) | **~48 ms, the largest measured term** |
+| 6 | **phase-guard commit window** | `se_phase_guard_prox` 0.15, `prox_late` NULL ⇒ symmetric | **±62.5 ms**, spans exactly mid-b6 → mid-b1 |
+| 7 | park expiry | `se_phase_guard_expiry` NULL ⇒ 1.5 beats = 625 ms, releases at an arbitrary phase | the only term that can put mass in b2–b5 (observed 13.7 %) |
+| 8 | render ticker | 120 Hz device, `frame_p95_ms` 8.4, `frame_drop_pct` 0 | ±4.2 ms |
+| 9 | commit → photons | **not measured** | unknown, 1–2 frames typical |
+
+**Which one accounts for the b0+b1 mass: prox, but only in collision with the lead.** The guard
+parks any FIRE whose phase is in (0.15, 0.85) and releases it at the first frame that satisfies
+`isBeat || commitWindowHit`. The adaptive lead aims **90 ms early = phase 0.784**. The commit window
+opens at **phase 0.85 = 62.5 ms early**. *The lead aims 27.5 ms earlier than the window will
+accept*, so a lead-shifted fire is parked by construction — 75.3 % of locked commits are parked —
+and then released by whichever arrives first: phase crossing 0.85 (lands in **b6**) or the `isBeat`
+edge at phase ≈ 0 (lands in **b0**). Two release triggers, two lobes, 52–104 ms apart. Neither the
+lead nor the window is wrong alone; they are aimed at different places.
+
+**Crossover tempo:** the lead target is inside the window when `0.15 × beatMs ≥ 90`, i.e.
+`beatMs ≥ 600 ms` ⇒ **BPM ≤ 100**. Locked median is **132.6 BPM** and p10 is 100.9, so **≈90 % of
+locked time runs with the lead aimed outside the window it must pass through.**
+
+**Measurement gap — it decides where the fix belongs.** `sphase` logs `a.beatPhase` at the commit
+instant (`_logPhase`), so it is the DECISION phase. `cap_lat` covers audio-in, `lag` covers
+schedule→commit. **Nothing measures commit→pixel** — `dl_*` is delta-L luminance for the
+photosensitivity guard, not draw latency. On this device the render term is small (120 Hz, 0 %
+drops, p95 8.4 ms), and the two lobes are 52–104 ms apart, which **no 8 ms render term can
+produce**. Both lobes are visible in telemetry measured before any rendering, so **the spread is in
+the decision, not the render**. The gap still matters on 60 Hz devices and is unmeasured there.
+
 ## Scoped, not built — waiting on a running arm
 
 **Option D — let a musical event break the metronomic interval.** Scoped 2026-09-19, **not written**; `se_pg_drifting` reports first, because a second lever now makes both unreadable.
@@ -180,7 +241,21 @@ Kill it if any `freeze` finding appears during music, if `swaps.wd` in unlocked 
 
 *Pre-registered before it is built.* Primary: **drop edges with a colour response**, baseline **0 of 336**. Secondary: **downbeat share**, baseline **25.11 % = chance**. Guard: inter-swap **cv must not rise materially** — evenness is what the target bought and D may bend it, not lose it (build-61 locked baseline 0.178–0.237). Guard: **`blocks.abs` must NOT rise**, baseline recorded 2026-09-19 **before D exists** — build 61 locked **0.014 per window** (17 events over 1233 windows, 1.1 % of windows carry any, max 2), drifting 0.036/window, searching 0.000. A rise means musical events were converted into discarded ones.
 
-*Rejected, with the reason.* `cm_target_ms = 900` — more even and more deaf, the wrong direction. `cm_target_ms = 0` — returns to the coin-flip regime (44.5 % one beat / 41.5 % two). `cm_accent = 1` — inert, see the dependency table above.
+*Rejected, with the reason.* `cm_target_ms = 900` — more even and more deaf, the wrong direction. `cm_accent = 1` — inert, see the dependency table above.
+
+**Option E — the owner's cadence rule as a number.** Scoped 2026-09-19, **not built, and now behind the spread question**: if a third of swaps land 100 ms late, the stride they land on is the smaller problem.
+
+*The rule, in his words:* "first beat, no waiting; if too fast, every second; never third or fourth." *What it does today:* on session `ea389196`, 428 gaps at 144.3 BPM — 1 beat 8.4 %, 2 beats 19.4 %, **3 beats 29.9 %, 4 beats 33.6 %**, 5+ 8.6 %. **72 % of gaps are three beats or longer.** The configuration systematically does the thing he says is wrong.
+
+*Clamping to {1,2} is not enough — the target has to go.* With `cm_target_ms` = 1100, `round(1100 / beatMs) = 1` needs `beatMs > 733 ms` ⇒ **below 82 BPM**. Clamped to {1,2} the result would be stride 2 for everything above 82 BPM, i.e. *always* every second beat — the other thing he does not want. So `cm_target_ms = 0`, `cm_slow_ms` set to the 1↔2 threshold, plus **both hysteresis levers that already exist and are off**: the `slowMs × 1.08 / 0.92` dead band and `cm_stride_hold_ms` (Dart default 5000, live NULL).
+
+*The two designs are not the same failure.* 2026-09-12 flapped because a **rounding boundary** sat inside the material under a drifting anchor (950 put it at 94.8 BPM). A **threshold with a dead band and a commitment timer** is a different mechanism; it is not a repeat of that test.
+
+*Threshold: 130 BPM.* Locked-window BPM over builds 61+67 (n = 1439): p10 100.9, p25 116.5, **p50 132.6**, p75 155.5, p90 193.2 (the top decile is railed against `bpm_range_max` = 192 — do not build on p90). Share of locked time below the candidate boundary: **120 BPM → 34.0 %**, **130 BPM → 49.0 %**, **140 BPM → 57.0 %**. 130 splits it near 50/50.
+
+*Hard ceiling on any future threshold: **180 BPM**.* At stride 1, `beatMs < 334 ms` ⇒ **BPM > 180** collides with the absolute floor, and **14.9 % of locked windows run at ≥ 180 BPM**. Above that point stride 1 produces `blocks.abs` — discarded events, the exact failure the D guard forbids. At stride 2 the floor is never reached: 192 BPM (the live max) gives 2 × 312.5 = **625 ms**, well clear of 334. All three candidate thresholds clear this with room.
+
+*Guards:* the `blocks.abs` baseline and the inter-swap cv band recorded for D apply here unchanged.
 
 ## Retired (tested, failed, we do not repeat it)
 
