@@ -68,7 +68,19 @@ class AdaptiveFireLead {
   /// soft-attack music where the grid anchors well before the perceived beat
   /// (session ce25d0f3: goff pinned at −160 ms; a [0..] clamp saturated and
   /// left every fire ~160 ms early no matter what the loop measured).
-  final double minLeadMs;
+  ///
+  /// **The other end of that trade, measured 2026-09-19.** With no positive
+  /// floor the loop may cancel the whole mic-to-photon compensation and keep
+  /// going: session b9cb988c ran a lead of 6.3–41.5 ms for its entire length
+  /// (mean 38.1, all 18 locked windows under 45 ms) and produced the worst
+  /// phase in the dataset — 23.4 % before the beat against 67.7 % after, where
+  /// the fleet median is ≈60/25. One session in fifteen, and it is the owner's
+  /// complaint in its purest form. `cap_lat` is 19–20 ms and is compensated
+  /// nowhere (`se_lat_cal_enabled` = 0), so a floor at ~20 ms is the lowest
+  /// defensible value — but it is a genuine trade against ce25d0f3 above, not
+  /// a free guard, and the two sessions want opposite signs. Mutable so the
+  /// row decides; `afl_min_lead_ms`, default unchanged at −80.
+  double minLeadMs;
 
   /// Until this many samples have arrived the base lead is returned
   /// unchanged (a couple of early outliers must not steer the visual).

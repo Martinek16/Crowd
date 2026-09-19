@@ -1299,6 +1299,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // the row rather than about what the app received.
         'ucl': cfgNum('se_uc_locked_only'),
         'pgd': cfgNum('se_pg_drifting'),
+        // G1 and the two parts that must ship with it. se_* / afl_* both parse
+        // their own prefix, so `n` cannot show any of them arrived.
+        'pgw': cfgNum('se_pg_window_lead'),
+        'pgm': cfgNum('se_pg_window_margin_ms'),
+        'pgl2': cfgNum('se_pg_lag_skip_parked'),
+        'aml': cfgNum('afl_min_lead_ms'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);

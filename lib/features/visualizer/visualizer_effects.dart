@@ -198,6 +198,59 @@ bool pgGuardScope({
     state == BeatConfidence.locked ||
     (driftingEnabled && state == BeatConfidence.drifting);
 
+/// The early half-width of the commit window, as a fraction of the beat
+/// (`se_pg_window_lead`). Pure.
+///
+/// **The window is a FRACTION of the beat and the lead is MILLISECONDS, so they
+/// coincide at exactly one tempo and diverge everywhere else.** Measured
+/// 2026-09-19: the adaptive lead runs 77.7–90.7 ms (target
+/// `se_lead_target_early_ms` = 90) and the window opens at `prox` = 0.15 of a
+/// beat, so at 144 BPM the lead aims at phase 0.784 while the window does not
+/// open until 0.850 — **27.5 ms outside the window it must pass through**. The
+/// crossover sits at `60000 × prox / lead` ≈ **106 BPM**, and the locked median
+/// is 132.6, so ≈90 % of locked time runs with the lead aimed where it will not
+/// be accepted. Every such FIRE is parked by construction (75.3 % of locked
+/// commits are parked) and then released by whichever comes first — the phase
+/// crossing 0.85, landing early in b6, or the `isBeat` edge at phase ≈ 0,
+/// landing late in b0. Two release triggers, two peaks, 52–104 ms apart. That
+/// is the owner's "sometimes late, sometimes early": not instability, two
+/// mechanisms disagreeing.
+///
+/// Enabled, the window is derived from the **effective lead**, not from the
+/// target: the lead is adaptive, so a window pinned to the target would drift
+/// out of contact with it the moment the loop moved. [marginMs] is the stated
+/// distance by which the window must exceed the lead; it is named and
+/// configurable rather than baked in, because it is the only thing keeping the
+/// lead inside the window once both move.
+///
+/// The fractional clamp stays as the safety net. Over the live 80–192 BPM range
+/// a 90 ms lead plus a 10 ms margin yields 0.133–0.320, so the clamp never
+/// binds; it would first bind at a 211 ms beat, i.e. 284 BPM, far outside
+/// `bpm_range_max` = 192.
+///
+/// Known dependency (recorded, not solved): the window now follows the lead,
+/// and the lead follows `emaGoff`, which tracks `avg_thresh` at r = −0.707 —
+/// partly a detector artefact rather than a physical offset. Lead and window
+/// now move TOGETHER under a threshold excursion instead of apart, which is
+/// better than the divergence it replaces but is not an independent control.
+/// The positive lead floor (`afl_min_lead_ms`) is the protection.
+double pgWindowProx({
+  required bool enabled,
+  required double leadMs,
+  required double marginMs,
+  required double beatMs,
+  required double fallbackProx,
+  double minProx = 0.05,
+  double maxProx = 0.45,
+}) {
+  if (!enabled || !beatMs.isFinite || beatMs <= 0 || !leadMs.isFinite) {
+    return fallbackProx;
+  }
+  final wanted = leadMs + marginMs;
+  if (wanted <= 0) return fallbackProx;
+  return (wanted / beatMs).clamp(minProx, maxProx);
+}
+
 bool phaseGuardDefers({
   required bool enabled,
   required bool locked,
@@ -1023,6 +1076,39 @@ class SwapEffect extends VisualizerEffect {
 
   bool _phaseGuardEnabled = kPhaseGuardDefaultFlag >= 0.5;
   double _phaseGuardProx = 0.25;
+
+  /// `se_pg_window_lead` — derive the commit window from the effective lead in
+  /// milliseconds instead of from a fixed fraction of the beat. See
+  /// [pgWindowProx] for why the two units cannot both be right at more than one
+  /// tempo. Dark launch OFF: off returns [_phaseGuardProx] unchanged.
+  bool _pgWindowFollowsLead = false;
+
+  /// `se_pg_lag_skip_parked` — exclude a parked commit from the lag sample.
+  /// Dark launch OFF; see [_sampleCommitLag] for why it must not ship alone.
+  bool _pgLagSkipParked = false;
+
+  /// `se_pg_window_margin_ms` — how far the window must exceed the effective
+  /// lead. Named rather than folded into a constant because it is the only
+  /// thing that keeps an adaptive lead inside a window that follows it.
+  double _pgWindowMarginMs = 10.0;
+
+  /// Test seams for the G1 package — the flags are private because nothing in
+  /// the app reads them, but a test that cannot see them cannot prove the dark
+  /// launch is inert.
+  @visibleForTesting
+  bool get debugLagSkipParked => _pgLagSkipParked;
+
+  @visibleForTesting
+  double get debugMinLeadMs => _adaptiveLead.minLeadMs;
+
+  /// The early half-width to use this frame, in beat fractions.
+  double _effPhaseGuardProx(AnalyzedAudio a) => pgWindowProx(
+        enabled: _pgWindowFollowsLead,
+        leadMs: effectiveFireLeadMs,
+        marginMs: _pgWindowMarginMs,
+        beatMs: a.bpm > 0 ? 60000.0 / a.bpm : 0.0,
+        fallbackProx: _phaseGuardProx,
+      );
   double _phaseGuardExpiryBeats = 1.5;
 
   // Trailing half of the commit window (se_phase_guard_prox_late). Null keeps
@@ -1451,6 +1537,15 @@ class SwapEffect extends VisualizerEffect {
     // Mid-beat guard in drifting 2026-09-19. Dark: 0 = locked-only, as today.
     final pgDrifting = (cfg['se_pg_drifting'] as num?)?.toDouble();
     if (pgDrifting != null) _pgDriftingEnabled = pgDrifting >= 0.5;
+    // Commit window follows the lead, 2026-09-19. Dark: 0 = fixed fraction.
+    final pgWinLead = (cfg['se_pg_window_lead'] as num?)?.toDouble();
+    if (pgWinLead != null) _pgWindowFollowsLead = pgWinLead >= 0.5;
+    final pgWinMargin = (cfg['se_pg_window_margin_ms'] as num?)?.toDouble();
+    if (pgWinMargin != null) {
+      _pgWindowMarginMs = pgWinMargin.clamp(0.0, 60.0);
+    }
+    final pgLagSkip = (cfg['se_pg_lag_skip_parked'] as num?)?.toDouble();
+    if (pgLagSkip != null) _pgLagSkipParked = pgLagSkip >= 0.5;
     // ucm grid re-anchor 2026-07-18. Kill: se_ucm_grid_anchor=0.0.
     final ucmAnchor = (cfg['se_ucm_grid_anchor'] as num?)?.toDouble();
     if (ucmAnchor != null) _ucmGridAnchor = ucmAnchor >= 0.5;
@@ -1628,6 +1723,12 @@ class SwapEffect extends VisualizerEffect {
     final aflWin = (cfg['afl_window_frac'] as num?)?.toDouble();
     if (aflWin != null) _adaptiveLead.sampleWindowFrac = aflWin.clamp(0.0, 0.5);
     // Long-run lead smoothing 2026-08-14 (dark launch, 0 = inert).
+    // Positive floor under the adaptive lead, 2026-09-19. Default unchanged at
+    // -80 so the build is inert; see AdaptiveFireLead.minLeadMs for the trade.
+    final aflMinLead = (cfg['afl_min_lead_ms'] as num?)?.toDouble();
+    if (aflMinLead != null) {
+      _adaptiveLead.minLeadMs = aflMinLead.clamp(-80.0, 60.0);
+    }
     final aflSlow = (cfg['afl_slow_alpha'] as num?)?.toDouble();
     if (aflSlow != null) _adaptiveLead.slowAlpha = aflSlow.clamp(0.0, 0.04);
     final colorFold = (cfg['se_color_fold_min_ms'] as num?)?.toDouble();
@@ -1778,15 +1879,29 @@ class SwapEffect extends VisualizerEffect {
     // to the distribution.
     onSwapBar?.call(a.beatInBar, parked);
     _logPhase(a);
-    _sampleCommitLag(a);
+    _sampleCommitLag(a, parked: parked);
   }
 
   /// Feed the closed loop the distance between where this swap was SCHEDULED
   /// to land (one fire lead before the grid beat) and where it actually
   /// committed. Only the unified chain is sampled — watchdog / textural /
   /// silence-wake commits are not lead-scheduled, so their offset is not lag.
-  void _sampleCommitLag(AnalyzedAudio a) {
+  ///
+  /// A PARKED commit is excluded (`se_pg_lag_skip_parked`). The park is a
+  /// deliberate deferral by the phase guard, not pipeline delay, and feeding it
+  /// back is circular: the park raises the lag, the lag raises the lead, the
+  /// higher lead aims further outside the commit window, and that produces more
+  /// parks. Measured 2026-09-19: lag 43–49 ms against `afl_lag_max_ms` = 25, so
+  /// half of a term that is mostly the guard's own deferral was already being
+  /// returned to the lead. With the window following the lead ([pgWindowProx])
+  /// the parks largely stop, and what remains is what the loop was always meant
+  /// to measure — frame quantisation plus the work between decision and commit.
+  ///
+  /// **Do not enable this without `se_pg_window_lead`.** Alone it removes ~25 ms
+  /// of lead that is crudely offsetting a real delay, and the show lands later.
+  void _sampleCommitLag(AnalyzedAudio a, {bool parked = false}) {
     if (!_leadAutoEnabled ||
+        (parked && _pgLagSkipParked) ||
         a.beatClockState != BeatConfidence.locked ||
         a.bpm <= 0) {
       return;
@@ -2171,7 +2286,7 @@ class SwapEffect extends VisualizerEffect {
         final due = phaseGuardCommitDue(
           isBeat: a.isBeat,
           phase: _beatAlignmentPhase(a),
-          prox: _phaseGuardProx,
+          prox: _effPhaseGuardProx(a),
           nowMs: nowMs.toDouble(),
           pendingSinceMs: _pgPendingSinceMs.toDouble(),
           beatMs: beatMs,
@@ -2273,7 +2388,7 @@ class SwapEffect extends VisualizerEffect {
               locked: a.beatClockState == BeatConfidence.locked,
               isBeat: a.isBeat,
               phase: _beatAlignmentPhase(a),
-              prox: _phaseGuardProx,
+              prox: _effPhaseGuardProx(a),
               proxLate: _phaseGuardProxLate,
             )) {
           _pgPending = true;
@@ -2378,7 +2493,7 @@ class SwapEffect extends VisualizerEffect {
           ),
           isBeat: a.isBeat,
           phase: _beatAlignmentPhase(a),
-          prox: _phaseGuardProx,
+          prox: _effPhaseGuardProx(a),
           proxLate: _phaseGuardProxLate,
         )) {
           // se_pg_drifting: the expiry runs from the FIRST park, not the last.
