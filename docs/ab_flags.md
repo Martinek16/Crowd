@@ -214,6 +214,26 @@ chain spends real time in the wide window — and ±0.18 around an aim point of 
 1.0 into b0. **Hypothesis, not a conclusion: this is the late peak.** A lead shifts the centre of a
 distribution; it cannot narrow its width, so no lead change addresses it.
 
+**It would also place a complaint that was never placed:** the owner has said the show is
+*occasionally odd mid-music*, which has always read as random. Under this hypothesis it is not
+random — **it is every re-lock**, and a re-lock happens ~19 times per 3.4 h plus once per track
+change. That prediction is the cheapest test of the hypothesis and costs no new field time.
+
+**Queued against the stored sessions, ordered by what would change the picture most** (the connector
+is down; this is the order when it returns):
+1. **regressions per session vs b0+b1 per session** — the coarse correlation.
+2. **b0+b1 in the FIRST window after each lock / re-lock against all later windows of the same
+   session** — same session, so material and room are controlled. If the settle window is the cause,
+   the first-window share should be markedly higher. **This may not be answerable:** the effect is
+   4 s and the windows are 10 s, and `bpm_state_change` is debounced to 2 s and demonstrably lossy
+   (session `2a06c6ef` has no logged first lock). If windows cannot be aligned to lock events that
+   closely, that is the answer and it gets stated rather than attempted.
+3. then the producer-tag, tempo-split and correlation parts of the late-peak investigation,
+4. then the three loud-room questions, which read from the same sessions.
+
+Promote to memory only if the data supports it. An unconfirmed hypothesis in the index is a claim
+the next session will read as fact.
+
 **Gap 1 — where `isBeat` falls relative to `beatPhase` after BeatClock's correction.** `sphase`
 records the COMMIT phase, not the `isBeat` phase, and `phaseGuardDefers` has `!isBeat`, so every
 `isBeat` frame commits immediately at whatever phase it carries. Without this, the `isBeat` route
@@ -223,6 +243,21 @@ false, and then releases at phase 0.85 (352 ms later, into b6) because that beat
 at 422 ms and the 703 ms expiry. On `isBeat` frames the narrowing does nothing at all. **Closing
 field: the grid phase at the instant `isBeat` is true, logged per window as a histogram alongside
 `sphase`.**
+
+**The narrowing is NOT neutral — do not try it from the histogram alone.** Traced above: with
+`se_phase_guard_prox_late` = 0.05, a FIRE at phase 0.10 parks (only when `isBeat` is false) and then
+releases at phase **0.85, 352 ms later**, because 352 ms beats the next `isBeat` at 422 ms and the
+703 ms expiry. **The `sphase` histogram improves — b0 becomes b6 — while the colour lands a full
+beat away from where it was decided.** A histogram that looks better and a show that is a beat late
+are the same change. Anyone reading only the buckets will propose this; the 352 ms is why they
+should not.
+
+**Open question, not a proposed flag: `settleMs` 4000 / `wideFrac` 0.18 / `narrowFrac` 0.06 are hard
+constants.** If the settle-window hypothesis survives the data, the first question will be whether
+they should be remotely reachable — and the answer is not automatically yes. **A constant that has
+never been varied has also never been wrong in production.** Making it tunable adds a lever and a
+way to be wrong; leaving it fixed keeps a known quantity. Decide that after the measurement, not
+before, and not as part of whatever fixes the late peak.
 
 **Gap 2 — `sphase` is a window aggregate and cannot be split by producer tag.** A late peak made of
 `wd` commits is a completely different problem from one made of `cmp` commits, and the data cannot
