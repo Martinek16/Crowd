@@ -172,6 +172,28 @@ Kill it if any `freeze` finding appears during music, if `swaps.wd` in unlocked 
 |---|---|---|
 | `cm_accent` | **AccentProfile has to produce a cycle verdict.** With `cm_accent` = 1 the colour RATE is handed to AccentProfile — stride becomes the measured accent group and the swap fires on the accented beat (`color_metronome.dart`, the `useAccent` block, which returns before the target and before the drop/downbeat rules). That is the only lever in the system that ties cadence to the MUSIC rather than to the tempo | **AccentProfile answered in 1 window of 59** in session `ea389196` (1.6.3+67, 2026-09-19, ~144 BPM): `acon` present in 15 windows, `acyc` in **one**, nothing in 43. `ap_enabled` = 1 on the live row, so it is running and not producing. **This is a DEPENDENCY, not a disabled feature** — any future design that wants the cadence tied to musical accent has a prerequisite that does not currently work, and turning `cm_accent` on would be inert 98 % of the time rather than wrong. Fix AccentProfile's answer rate first; the flag is downstream of it |
 
+## G1 first field result — the early side worked, the late side was my bug
+
+**Four build-68 sessions, 2026-09-19, 606 locked windows, `se_pg_window_lead` = 1.** All four verified: `sha` 1929ddb, `pgw` 1 / `pgm` 10 / `pgl2` 1, `pgd` 0, `ucl` 0.
+
+**The early side did its job in every band.** `sphase` b7 collapsed 26.0 → **5.6 %** in the main band and 25.9 → **4.3 %** in the fast one, and the early cluster consolidated into a single peak. The bucket it consolidates *into* differs by band — b6 at 106–140, b7 below 106, b5 above 140 — because the same ~82 ms lead is a different beat fraction at each tempo. That is [[project_sphase_not_cross_tempo]] and not a contradiction.
+
+**The late peak rose instead of falling, and the cause is an implementation defect, not the design.** `commitWindowHit(phase, prox, proxLate)` falls back to `proxLate ?? prox`, and `se_phase_guard_prox_late` is NULL — so deriving `prox` from the lead widened **both** sides symmetrically. The rise is monotonic in how much the derived width grew, which is mechanism rather than correlation:
+
+| band | `prox` today → derived | b0+b1 |
+|---|---|---|
+| < 106 BPM (80.7) | 0.150 → **0.124** (narrower) | 36.1 → 37.4 — flat |
+| 106–140 (127.9) | 0.150 → **0.196** | 18.3 → **24.8** (+6.5) |
+| > 140 (174.0) | 0.150 → **0.267** | 19.4 → **36.5** (+17.1) |
+
+The same widening explains `b5` in the fast band jumping 6.9 → 25.8 %: at 174 BPM the window now opens at phase 0.733, inside b5, so it **admits fires that are further off-schedule** — which is what the window existed to reject.
+
+**Fixed in code, not in the row** (`_effPhaseGuardProxLate`): when the window follows the lead, the late half-width pins to the fixed fraction (`se_phase_guard_prox`, or an explicit `se_phase_guard_prox_late`) and never inherits the derived value. A config-only stopgap (`se_phase_guard_prox_late` = 0.15) would have worked identically but leaves a NULL column able to silently reintroduce it. With G1 off the behaviour is unchanged either way.
+
+**The pre-registered arm restarts at 0 of ~8** — the window changed, so the four collected sessions measure the symmetric widening rather than the design. They are kept as the evidence that pinned it.
+
+**Still open, and not explained by the symmetric defect:** the slow band (<106 BPM) got worse on both axes — parks per commit 0.329 → **0.524**, `swap_interval_cv` 0.192 → **0.237** — while its derived `prox` *shrank* (0.150 → 0.124). That is the predicted narrow-window regression at long beats, larger than estimated. Re-measure after the late-side fix; if it persists, `se_pg_window_margin_ms` is too small at long beats and needs its own treatment. Guards held: `blocks.abs` 0.0084 → 0.0115 (main) and 0.0207 → 0.0233 (fast), within noise at these n; `cv` improved in both faster bands (0.224 → 0.172, 0.197 → 0.184).
+
 ## Open prediction — se_pg_drifting, set 2026-09-19 when the flag was turned off
 
 `se_pg_drifting` was set to 0 on the owner's report that the colour landed late. The flag is

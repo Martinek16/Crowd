@@ -140,6 +140,46 @@ void main() {
     });
   });
 
+  group('the late side never inherits the derived early width', () {
+    // The defect, measured on four build-68 sessions (2026-09-19, 606 locked
+    // windows): commitWindowHit falls back to `proxLate ?? prox`, so deriving
+    // prox from the lead while the late side was null widened BOTH sides. The
+    // late peak rose monotonically with how much prox grew — flat where it
+    // shrank (<106 BPM), +6.5 pp at 106-140, +17.1 pp at >140. The early side
+    // worked in every band; only the inheritance was wrong.
+    test('symmetric fallback is what broke it — the premise', () {
+      expect(commitWindowHit(0.20, 0.267, null), isTrue,
+          reason: 'a null late side no longer inherits prox');
+      expect(commitWindowHit(0.20, 0.267, 0.15), isFalse,
+          reason: 'an explicit narrow late side must reject phase 0.20');
+    });
+
+    test('off: the late side is whatever the row says, including null', () {
+      expect(SwapEffect().debugProxLate, isNull);
+    });
+
+    test('on: it pins to the FIXED fraction, never the derived one', () {
+      final eff = SwapEffect()
+        ..applyRemoteConfig(<String, dynamic>{
+          'se_pg_window_lead': 1.0,
+          'se_phase_guard_prox': 0.15,
+        });
+      // At 174 BPM the derived early width is ~0.27; inheriting it is what
+      // added +17.1 pp to the late peak. The late side must stay at 0.15.
+      expect(eff.debugProxLate, 0.15);
+    });
+
+    test('on: an explicit late value still wins', () {
+      final eff = SwapEffect()
+        ..applyRemoteConfig(<String, dynamic>{
+          'se_pg_window_lead': 1.0,
+          'se_phase_guard_prox': 0.15,
+          'se_phase_guard_prox_late': 0.05,
+        });
+      expect(eff.debugProxLate, 0.05);
+    });
+  });
+
   group('the fractional clamp is a net, not the operating point', () {
     test('it never binds across the live 80-192 BPM range', () {
       // If the clamp bound inside the live range it would silently restore the

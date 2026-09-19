@@ -1101,6 +1101,37 @@ class SwapEffect extends VisualizerEffect {
   @visibleForTesting
   double get debugMinLeadMs => _adaptiveLead.minLeadMs;
 
+  /// The late half-width this frame would use — the seam for the
+  /// symmetric-widening defect, which is invisible from outside otherwise.
+  @visibleForTesting
+  double? get debugProxLate => _pgWindowFollowsLead
+      ? (_phaseGuardProxLate ?? _phaseGuardProx)
+      : _phaseGuardProxLate;
+
+  /// The LATE half-width to use this frame, in beat fractions.
+  ///
+  /// **It must never inherit the lead-derived early width.** [pgWindowProx]
+  /// widens the EARLY side so the lead fits inside it, and `commitWindowHit`
+  /// falls back to `proxLate ?? prox` — so passing the derived value while the
+  /// late side is null widened BOTH sides symmetrically. That is not what G1
+  /// was for, and it is measurably worse.
+  ///
+  /// Measured on four build-68 sessions, 2026-09-19, 606 locked windows. The
+  /// late peak (`sphase` b0+b1) rose **monotonically with how much the derived
+  /// prox grew**, which is the mechanism rather than a correlation:
+  ///
+  ///     band        prox today -> derived    b0+b1
+  ///     < 106 BPM       0.150 -> 0.124       36.1 -> 37.4   (flat; narrower)
+  ///     106-140         0.150 -> 0.196       18.3 -> 24.8   (+6.5)
+  ///     > 140           0.150 -> 0.267       19.4 -> 36.5   (+17.1)
+  ///
+  /// The early side did its job in every band — b7 collapsed 26.0 -> 5.6 in the
+  /// main band and 25.9 -> 4.3 in the fast one — so the fix is to stop the late
+  /// side following it, not to undo the derivation.
+  double? _effPhaseGuardProxLate(AnalyzedAudio a) => _pgWindowFollowsLead
+      ? (_phaseGuardProxLate ?? _phaseGuardProx)
+      : _phaseGuardProxLate;
+
   /// The early half-width to use this frame, in beat fractions.
   double _effPhaseGuardProx(AnalyzedAudio a) => pgWindowProx(
         enabled: _pgWindowFollowsLead,
@@ -2291,7 +2322,7 @@ class SwapEffect extends VisualizerEffect {
           pendingSinceMs: _pgPendingSinceMs.toDouble(),
           beatMs: beatMs,
           expiryBeats: _phaseGuardExpiryBeats,
-          proxLate: _phaseGuardProxLate,
+          proxLate: _effPhaseGuardProxLate(a),
         );
         final absOk = nowMs - _lastColorSwapMs >= _absoluteMinSwapGapMs;
         if (due && absOk) {
@@ -2389,7 +2420,7 @@ class SwapEffect extends VisualizerEffect {
               isBeat: a.isBeat,
               phase: _beatAlignmentPhase(a),
               prox: _effPhaseGuardProx(a),
-              proxLate: _phaseGuardProxLate,
+              proxLate: _effPhaseGuardProxLate(a),
             )) {
           _pgPending = true;
           _pgPendingSinceMs = nowMs;
@@ -2494,7 +2525,7 @@ class SwapEffect extends VisualizerEffect {
           isBeat: a.isBeat,
           phase: _beatAlignmentPhase(a),
           prox: _effPhaseGuardProx(a),
-          proxLate: _phaseGuardProxLate,
+          proxLate: _effPhaseGuardProxLate(a),
         )) {
           // se_pg_drifting: the expiry runs from the FIRST park, not the last.
           // A mid-beat run re-arms this branch on every FIRE, and refreshing
