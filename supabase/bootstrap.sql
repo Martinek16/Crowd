@@ -611,6 +611,7 @@ create table if not exists public.dsp_version_config (
   se_phase_guard_enabled double precision,
   ab_split double precision,
   se_uc_locked_only double precision,
+  se_pg_drifting double precision,
   se_phase_guard_prox double precision,
   se_phase_guard_expiry double precision,
   se_ucm_grid_anchor double precision,

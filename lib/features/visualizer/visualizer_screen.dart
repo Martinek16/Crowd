@@ -1298,6 +1298,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // arrived. Without the tag, "the flag was on" would be a claim about
         // the row rather than about what the app received.
         'ucl': cfgNum('se_uc_locked_only'),
+        'pgd': cfgNum('se_pg_drifting'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);

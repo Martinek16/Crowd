@@ -174,6 +174,30 @@ bool commitWindowHit(double phase, double prox, double? proxLate) =>
 /// because the authoritative grid phase sits mid-beat. Only a LOCKED clock is
 /// judged — searching/drifting phase is not trustworthy enough to withhold
 /// colour on. An explicit PLL beat edge ([isBeat]) always passes.
+/// Which clock states the mid-beat phase guard is allowed to judge
+/// (`se_pg_drifting`). Feeds [phaseGuardDefers]'s `locked` argument, which is a
+/// scope switch and nothing else — the arithmetic below it, [commitWindowHit],
+/// is pure phase and assumes no lock at all.
+///
+/// **Never searching, at any setting.** Measured on 1.6.2+61 (four sessions,
+/// 2026-09-18), the swap-phase histogram by state — share landing in the two
+/// on-grid buckets b6+b7, where chance is 25 %:
+///
+///     locked     65.5 %
+///     drifting   49.4 %   clearly above chance
+///     searching  29.3 %   indistinguishable from uniform (n = 75)
+///
+/// So a drifting grid carries real phase information and a searching one
+/// carries none. Withholding colour on a searching phase would be withholding
+/// on noise, which is how `se_uc_locked_only` produced a dead screen
+/// (session d09df513: the watchdog was the only colour producer for 29 s).
+bool pgGuardScope({
+  required BeatConfidence state,
+  required bool driftingEnabled,
+}) =>
+    state == BeatConfidence.locked ||
+    (driftingEnabled && state == BeatConfidence.drifting);
+
 bool phaseGuardDefers({
   required bool enabled,
   required bool locked,
@@ -1004,6 +1028,22 @@ class SwapEffect extends VisualizerEffect {
   // Trailing half of the commit window (se_phase_guard_prox_late). Null keeps
   // the window symmetric, i.e. exactly the 1.4.9 behaviour.
   double? _phaseGuardProxLate;
+  /// `se_pg_drifting`. Lets the mid-beat guard judge a DRIFTING grid too — see
+  /// [pgGuardScope] for why never a searching one.
+  ///
+  /// The pre-lock defect is the phase, not the rate: measured on 1.6.2+61, the
+  /// unlocked cadence runs at 51.6 commits/min against the locked 44.2, so it
+  /// is not fast — but 24.9 % of drifting swaps land in the middle half of the
+  /// beat against 2.0 % locked. Every damper that would fix that is locked-only
+  /// (this guard, the colour fold, the downbeat anchor), so before the lock
+  /// there is nothing at all between a FIRE and a colour swap.
+  ///
+  /// This moves a mid-beat colour to the next grid edge rather than removing
+  /// it: the park always commits, at the edge or at the bounded expiry, and the
+  /// brightness still pulses where it was parked. That is the structural
+  /// difference from [_ucLockedOnly], which took the colour away and left the
+  /// screen standing still. Dark launch OFF.
+  bool _pgDriftingEnabled = false;
   bool _pgPending = false;
   int _pgPendingSinceMs = 0;
   bool _pgPendingForced = false;
@@ -1408,6 +1448,9 @@ class SwapEffect extends VisualizerEffect {
     // = se_phase_guard_prox (0.25), which restores the symmetric window.
     final proxLate = (cfg['se_phase_guard_prox_late'] as num?)?.toDouble();
     if (proxLate != null) _phaseGuardProxLate = proxLate.clamp(0.0, 0.45);
+    // Mid-beat guard in drifting 2026-09-19. Dark: 0 = locked-only, as today.
+    final pgDrifting = (cfg['se_pg_drifting'] as num?)?.toDouble();
+    if (pgDrifting != null) _pgDriftingEnabled = pgDrifting >= 0.5;
     // ucm grid re-anchor 2026-07-18. Kill: se_ucm_grid_anchor=0.0.
     final ucmAnchor = (cfg['se_ucm_grid_anchor'] as num?)?.toDouble();
     if (ucmAnchor != null) _ucmGridAnchor = ucmAnchor >= 0.5;
@@ -2329,14 +2372,25 @@ class SwapEffect extends VisualizerEffect {
         // the brightness pulse but parks the colour swap for the next edge.
         if (phaseGuardDefers(
           enabled: _phaseGuardEnabled,
-          locked: a.beatClockState == BeatConfidence.locked,
+          locked: pgGuardScope(
+            state: a.beatClockState,
+            driftingEnabled: _pgDriftingEnabled,
+          ),
           isBeat: a.isBeat,
           phase: _beatAlignmentPhase(a),
           prox: _phaseGuardProx,
           proxLate: _phaseGuardProxLate,
         )) {
+          // se_pg_drifting: the expiry runs from the FIRST park, not the last.
+          // A mid-beat run re-arms this branch on every FIRE, and refreshing
+          // the clock each time pushes the never-freeze expiry out for as long
+          // as the run lasts. Locked keeps the legacy refresh so the flag
+          // cannot move it — and with the flag off this site is unreachable
+          // while unlocked, so the two are the same thing there.
+          final rearm = _pgPending &&
+              a.beatClockState != BeatConfidence.locked;
           _pgPending = true;
-          _pgPendingSinceMs = nowMs;
+          if (!rearm) _pgPendingSinceMs = nowMs;
           _pgPendingForced = r.forced;
           _pgPendingGrid = false;
           _pgFromMetronome = false;
