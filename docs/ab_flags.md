@@ -194,6 +194,42 @@ The same widening explains `b5` in the fast band jumping 6.9 → 25.8 %: at 174 
 
 **Still open, and not explained by the symmetric defect:** the slow band (<106 BPM) got worse on both axes — parks per commit 0.329 → **0.524**, `swap_interval_cv` 0.192 → **0.237** — while its derived `prox` *shrank* (0.150 → 0.124). That is the predicted narrow-window regression at long beats, larger than estimated. Re-measure after the late-side fix; if it persists, `se_pg_window_margin_ms` is too small at long beats and needs its own treatment. Guards held: `blocks.abs` 0.0084 → 0.0115 (main) and 0.0207 → 0.0233 (fast), within noise at these n; `cv` improved in both faster bands (0.224 → 0.172, 0.197 → 0.184).
 
+## Traps and measurement gaps — read before designing around the phase guard
+
+**`proxLate` NULL does not mean "no late window". It means "late window equals early window".**
+`commitWindowHit(phase, prox, proxLate) => phase >= 1.0 - prox || phase <= (proxLate ?? prox)`.
+With `se_phase_guard_prox_late` NULL the guard **accepts up to `prox` AFTER the beat** — 0.15 of a
+beat = **70 ms late at 128 BPM**, covering all of `sphase` b0 and ~20 % of b1. This has now produced
+the defect of the day **twice**: it symmetrically widened G1's window (fixed in `8ebe55a`), and it
+is the reason the late peak did not move when G1 cut parks by 25 % — **G1 changed which commits
+park, not where the late edge sits, and a boundary that did not move cannot move.** It is written
+nowhere else.
+
+**The chain's due window is the largest arrival-spread term, and it is not remotely tunable.**
+`beatWindowMs` is called with no overrides, so `wideFrac` 0.18 / `narrowFrac` 0.06 / `settleMs` 4000
+are hard constants and appear nowhere else in `lib/`. At 128 BPM that is **±84 ms for 4 s after
+every lock acquisition**, narrowing to **±28 ms** settled. `_lockSinceMs` resets on every
+`locked && !_wasLocked` transition, so with ~19 lock regressions per 3.4 h plus track changes the
+chain spends real time in the wide window — and ±0.18 around an aim point of phase 0.82 reaches past
+1.0 into b0. **Hypothesis, not a conclusion: this is the late peak.** A lead shifts the centre of a
+distribution; it cannot narrow its width, so no lead change addresses it.
+
+**Gap 1 — where `isBeat` falls relative to `beatPhase` after BeatClock's correction.** `sphase`
+records the COMMIT phase, not the `isBeat` phase, and `phaseGuardDefers` has `!isBeat`, so every
+`isBeat` frame commits immediately at whatever phase it carries. Without this, the `isBeat` route
+into b0 cannot be sized — and it is what decides whether narrowing `se_phase_guard_prox_late` would
+achieve anything. Traced: a FIRE at phase 0.10 with `proxLate` = 0.05 parks only if `isBeat` is
+false, and then releases at phase 0.85 (352 ms later, into b6) because that beats the next `isBeat`
+at 422 ms and the 703 ms expiry. On `isBeat` frames the narrowing does nothing at all. **Closing
+field: the grid phase at the instant `isBeat` is true, logged per window as a histogram alongside
+`sphase`.**
+
+**Gap 2 — `sphase` is a window aggregate and cannot be split by producer tag.** A late peak made of
+`wd` commits is a completely different problem from one made of `cmp` commits, and the data cannot
+tell them apart. The only available proxy is correlating a window's `wd` share against its b0+b1
+share, which is weak and is stated as weak **before** running it. **Closing field: per-tag phase
+buckets, or a phase histogram keyed by path.**
+
 ## Audio at the extremes — two source findings, neither observed in the field
 
 Found 2026-09-19 from source only; the Supabase connector was down, so **no telemetry supports either**, and every stored session is from a quiet room. **Do not act on these from a quiet-room dataset.** What settles them is whether any stored session shows `raw_rms` troughs above 0.05 or an `_rmsGate` closure while music was playing. If the answer is no across every session, both are real in source and absent in practice, and they wait for a loud room.
