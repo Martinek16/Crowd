@@ -1,0 +1,81 @@
+-- 2026-09-19 — Option E: `cm_stride_two`. The cadence becomes a tempo
+-- THRESHOLD with hysteresis instead of a division of a fixed ms target, and the
+-- stride is {1, 2} — never 3, never 4.
+--
+-- BUILT, NOT ENABLED. se_pg_window_lead (G1) is collecting its pooled report
+-- and one lever at a time goes on the device. Two in the repo is fine.
+--
+-- THE RULE, in the owner's words: "first beat, no waiting; if too fast, every
+-- second; never third or fourth."
+--
+-- WHAT IT DOES TODAY. cm_target_ms = 1100 gives round(1100 / beatMs) clamped
+-- 1-4, with nothing from the music in it. Session ea389196 (428 gaps,
+-- 144.3 BPM): 1 beat 8.4 %, 2 beats 19.4 %, 3 beats 29.9 %, 4 beats 33.6 % —
+-- 72 % of gaps are three beats or longer. And the same setting silences the two
+-- rules that DID listen: dropBreak and the downbeat realign are both gated on
+-- `target <= 0`, so removing the target brings option D along for free.
+--
+-- CLAMPING ALONE IS NOT ENOUGH, which is why the target is removed rather than
+-- bounded: round(1100 / beatMs) = 1 needs a beat longer than 733 ms, i.e. below
+-- 82 BPM, so a clamped target would be stride 2 for everything above 82 BPM —
+-- the other thing the owner does not want.
+--
+-- NOT A REPEAT OF 2026-09-12. That failure was a ROUNDING BOUNDARY landing
+-- inside the material under a drifting anchor (950 put it at 94.8 BPM, and the
+-- stride flipped 2 to 1 beat by beat). This is a threshold with a dead band
+-- (slowMs * 1.08 / 0.92) and a commitment timer (cm_stride_hold_ms, Dart
+-- default 5000). Different mechanism, and both levers already exist — the
+-- target was bypassing them.
+--
+-- THRESHOLD: 130 BPM  =>  cm_slow_ms = 461.5
+--   engage stride 2 at beatMs <= 461.5 * 0.92 = 424.6 ms  (BPM >= 141.2)
+--   release to stride 1 at beatMs >= 461.5 * 1.08 = 498.4 ms (BPM <= 120.3)
+--
+-- HARD CEILING, carried forward: any threshold must sit at or below 180 BPM.
+-- Above 180 a stride of 1 gives a beat under the 334 ms absolute floor, and the
+-- second event is DISCARDED as blocks.abs rather than delayed. At 130 the fast
+-- side is stride 2 there anyway (2 x 312.5 = 625 ms at bpm_range_max 192).
+--
+-- WHAT TO EXPECT, stated before it runs (locked-window BPM, 1643 windows across
+-- builds 61/67/68; median 129.1):
+--    90 BPM  -> stride 1, every beat, 667 ms between colours
+--   128 BPM  -> INSIDE THE DEAD BAND, path dependent. _stride initialises to 1
+--               and reset() returns it to 1, so a session that STARTS here runs
+--               every beat at 469 ms — roughly half today's 938 ms. A session
+--               that arrives from a fast section holds stride 2.
+--   160 BPM  -> stride 2, 750 ms between colours
+--
+--   32.1 % of locked windows are forced to stride 1 (< 120.3 BPM)
+--   30.7 % fall in the DEAD BAND (120.3-141.2) and are path dependent
+--   37.2 % are forced to stride 2 (> 141.2 BPM)
+--
+-- The median tempo of the fleet sits inside the dead band. That is a design
+-- consequence, not a corner case: for nearly a third of locked time the stride
+-- depends on how the track was entered, and a fresh session starts at 1.
+--
+-- PRE-REGISTERED against the measured build-68 main band (106-140 BPM,
+-- se_pg_window_lead on): 1 beat 2.1 %, 2 beats 57.3 %, 3+ beats 40.6 %.
+--   primary    3+ beats must collapse toward ~0 — only the breakdown and
+--              watchdog paths can still produce it.
+--   guard      the 1-beat share must NOT become dominant in the 106-140 band.
+--              That is the failure mode: "first beat, no waiting" was about the
+--              START, not a licence to swap on every beat at 128 BPM.
+--   guard      blocks.abs must not rise (build-61 locked baseline 0.014 per
+--              window) — option D's requirement applies here, because removing
+--              the target revives dropBreak and the downbeat realign, and those
+--              two must share one clock with the drop winning inside the floor
+--              width.
+--   secondary  swap_interval_cv must not rise materially (0.178-0.237). The
+--              target bought evenness; this is allowed to bend it, not lose it.
+--   tempo-split three ways as always (<106 / 106-140 / >140).
+--
+-- Dark launch: NULL / 0 = the target owns the stride, byte-identical to today.
+-- Revert: cm_stride_two = 0 (cm_slow_ms is inert while the target is set).
+alter table dsp_version_config
+  add column if not exists cm_stride_two double precision;
+
+comment on column dsp_version_config.cm_stride_two is
+  'Cadence from a tempo threshold with hysteresis instead of round(cm_target_ms / '
+  'beatMs); stride clamped to {1,2}. 0/NULL = target owns the stride. Set '
+  'cm_slow_ms = 461.5 for a 130 BPM threshold. Removing the target also revives '
+  'dropBreak and the downbeat realign. Logged as remote_cfg.cs2.';

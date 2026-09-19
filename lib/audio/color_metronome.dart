@@ -244,6 +244,31 @@ class ColorMetronome {
     _tickCount = 0;
   }
 
+  /// `cm_stride_two`. The cadence becomes a tempo THRESHOLD with hysteresis
+  /// instead of a division of a fixed millisecond target, and the stride is
+  /// clamped to {1, 2} — never 3, never 4.
+  ///
+  /// The owner's rule, in his words: *"first beat, no waiting; if too fast,
+  /// every second; never third or fourth."* What `cm_target_ms` = 1100 does
+  /// instead is `round(1100 / beatMs)` clamped 1–4, with nothing from the music
+  /// in it — measured on session ea389196 (428 gaps, 144.3 BPM): 1 beat 8.4 %,
+  /// 2 beats 19.4 %, **3 beats 29.9 %, 4 beats 33.6 %**. 72 % of gaps are three
+  /// beats or longer, i.e. the configuration systematically does the thing he
+  /// says is wrong.
+  ///
+  /// Clamping alone does not fix it: `round(1100 / beatMs) = 1` needs a beat
+  /// longer than 733 ms, i.e. below 82 BPM, so a clamped target would be stride
+  /// 2 for everything above 82 BPM — the *other* thing he does not want. The
+  /// target has to go, and with it gone the two rules it silences come back:
+  /// `dropBreak` and the downbeat realign are both gated on `target <= 0`.
+  ///
+  /// Both existing hysteresis levers then do the work the target was bypassing
+  /// — the `slowMs * 1.08 / 0.92` dead band and [strideHoldMs]. That is a
+  /// different mechanism from the 2026-09-12 failure, which was a **rounding
+  /// boundary** landing inside the material under a drifting anchor; a
+  /// threshold with a dead band and a commitment timer is not a repeat of it.
+  bool strideTwoOnly = false;
+
   /// Feed exactly one grid beat. Returns true when THIS beat is a colour-swap
   /// beat.
   ///
@@ -299,10 +324,16 @@ class ColorMetronome {
     final quiet = quietGainKnee > 0 &&
         gainFactor.isFinite &&
         gainFactor >= quietGainKnee;
-    final target = targetStride(targetMs: targetMs, beatMs: anchorBeatMs);
+    // cm_stride_two removes the target entirely rather than clamping its
+    // result: the target's boundary is a rounding edge in milliseconds, and
+    // clamping it would pin the stride at 2 for every tempo above 82 BPM.
+    final target = strideTwoOnly
+        ? 0
+        : targetStride(targetMs: targetMs, beatMs: anchorBeatMs);
     var desired = breakdown
         ? breakStride
         : (target > 0 ? target : (bursting ? 1 : tempoStride));
+    if (strideTwoOnly && desired > 2) desired = 2;
     if (target <= 0 &&
         (quiet || weakEvidence) &&
         !breakdown &&
@@ -364,7 +395,7 @@ class ColorMetronome {
         accentCycle > 0 &&
         accentPhase >= 0 &&
         accentCycle * anchorBeatMs <= maxHoldMs) {
-      _stride = accentCycle;
+      _stride = strideTwoOnly && accentCycle > 2 ? 2 : accentCycle;
       _tickCount = 0;
       return accentPhase == 0;
     }
@@ -453,6 +484,9 @@ class ColorMetronome {
     if (osf != null) weakOsfKnee = osf <= 0 ? 0.0 : osf.clamp(0.10, 0.90);
     final acc = (cfg['cm_accent'] as num?)?.toDouble();
     if (acc != null) useAccent = acc >= 0.5;
+    // Tempo-threshold cadence, {1,2} only. Dark launch OFF.
+    final s2 = (cfg['cm_stride_two'] as num?)?.toDouble();
+    if (s2 != null) strideTwoOnly = s2 >= 0.5;
     final tgt = (cfg['cm_target_ms'] as num?)?.toDouble();
     if (tgt != null) targetMs = tgt <= 0 ? 0.0 : tgt.clamp(400.0, 3000.0);
   }

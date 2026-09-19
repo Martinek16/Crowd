@@ -1305,6 +1305,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'pgm': cfgNum('se_pg_window_margin_ms'),
         'pgl2': cfgNum('se_pg_lag_skip_parked'),
         'aml': cfgNum('afl_min_lead_ms'),
+        // Option E. cm_* parses its own prefix too.
+        'cs2': cfgNum('cm_stride_two'),
+        'cms': cfgNum('cm_slow_ms'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
