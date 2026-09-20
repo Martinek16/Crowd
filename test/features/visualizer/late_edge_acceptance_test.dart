@@ -12,6 +12,21 @@
 //
 // It fails on 107b6b2 and passes on 8ebe55a, and it runs in milliseconds.
 //
+// MEASURED on 107b6b2, 2026-09-20. The file as a whole does NOT compile there —
+// the "effect wires the fixed late side through" group uses `debugProxLate`,
+// which 8ebe55a introduced — so the end-to-end group was extracted and run on
+// its own. It is red, and with the right content:
+//
+//   committed at {0.156, 0.157, 0.158, 0.162, 0.163, 0.167, 0.168, 0.187,
+//                 0.192, 0.197, 0.201, 0.202, 0.203, 0.206, 0.207, 0.208,
+//                 0.212, 0.213, 0.217, 0.218}
+//   — the late side followed the lead
+//
+// Commits run out to 0.218, i.e. to the DERIVED prox of ~0.213, instead of
+// stopping at the configured 0.15. That is the defect, measured, not argued.
+// The end-to-end group is the red-to-green part; the other three groups
+// document the shape and only compile on 8ebe55a and later.
+//
 // Phases are the ones asked for: 0.05 / 0.12 / 0.15 / 0.18 / 0.23 / 0.30.
 // At 128 BPM (469 ms) they are 23 / 56 / 70 / 84 / 108 / 141 ms AFTER the beat.
 import 'package:flutter_test/flutter_test.dart';
