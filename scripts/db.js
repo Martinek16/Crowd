@@ -3,13 +3,22 @@
 //   node scripts/db.js verify        the three FlashLimiter checks
 //   node scripts/db.js baseline      every query from docs/lighting/QUERIES.md
 //   node scripts/db.js sql "select ..."   one ad-hoc statement
+//   node scripts/db.js migrate supabase/x.sql   apply one migration file
 //
 // The connection string comes from SUPABASE_DB_URL and is never printed,
 // logged or written to a file. Only the host and the role name are echoed, so a
 // failure can be diagnosed without the secret leaving the environment.
 //
+// `migrate` is the exception: SUPABASE_DB_URL is the read-only `crowd_agent`
+// role, which cannot ALTER a table it does not own or create a function in
+// `public`, so migrations need SUPABASE_DB_URL_ADMIN (the project's `postgres`
+// role) instead. It is read from the environment under the same rules — never
+// printed, never written anywhere. The whole file runs in ONE transaction, so a
+// migration that fails halfway leaves the schema untouched.
+//
 // Requires the `pg` package: npm install pg
 const { Client } = require('pg');
+const fs = require('fs');
 
 const CONN = process.env.SUPABASE_DB_URL;
 
@@ -71,10 +80,25 @@ async function run(client, label, sql) {
 
 (async () => {
   const mode = process.argv[2] || 'verify';
-  console.log(`connecting as ${describe(CONN)}`);
+
+  let conn = CONN;
+  if (mode === 'migrate') {
+    conn = process.env.SUPABASE_DB_URL_ADMIN;
+    if (!conn) {
+      console.error('migrate needs SUPABASE_DB_URL_ADMIN (the `postgres` role).');
+      console.error('SUPABASE_DB_URL is crowd_agent and cannot run DDL:');
+      console.error('  ALTER: must be owner of table ...');
+      console.error('');
+      console.error('Set it once, then restart the shell so the value is picked up:');
+      console.error('  setx SUPABASE_DB_URL_ADMIN "postgresql://postgres:...@...:5432/postgres"');
+      process.exit(2);
+    }
+  }
+
+  console.log(`connecting as ${describe(conn)}`);
 
   const client = new Client({
-    connectionString: CONN,
+    connectionString: conn,
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();
@@ -91,6 +115,24 @@ async function run(client, label, sql) {
       process.exit(2);
     }
     await run(client, 'ad hoc', sql);
+  } else if (mode === 'migrate') {
+    const file = process.argv[3];
+    if (!file) {
+      console.error('usage: node scripts/db.js migrate supabase/<file>.sql');
+      process.exit(2);
+    }
+    const sql = fs.readFileSync(file, 'utf8');
+    console.log(`applying ${file} (${sql.split('\n').length} lines) in one transaction`);
+    try {
+      await client.query('begin');
+      await client.query(sql);
+      await client.query('commit');
+      console.log('committed');
+    } catch (e) {
+      await client.query('rollback').catch(() => {});
+      console.error(`FAILED, rolled back: ${e.message}`);
+      process.exitCode = 1;
+    }
   } else {
     console.error(`unknown mode: ${mode}`);
     process.exit(2);
