@@ -70,6 +70,104 @@ flutter {
     source = "../.."
 }
 
+// §15.31-b — GIT_SHA injection, DEBUG ONLY.
+//
+// A debug build has no --dart-define, so AppInfo.gitSha is 'nosha' and
+// SessionEventLogger.start() refuses the session outright. That is correct for
+// a binary that reaches the field and wrong for `flutter run`, which is how the
+// app is started most of the time. Gradle already runs for debug, and it reads
+// `dart-defines` late enough that a define added here still reaches the Dart
+// compiler: FlutterPlugin.kt reads the property at :597, inside the
+// `appProject.afterEvaluate` opened at :470, and hands it to the task at :695,
+// which becomes `--DartDefines=` on the `flutter assemble` invocation
+// (BaseFlutterTaskHelper.kt:128). This block runs during EVALUATION, before any
+// afterEvaluate, so it is in time.
+//
+// Deliberately narrow:
+//   * if GIT_SHA is already present, it is left alone — a value passed on the
+//     command line always wins over one gradle derived;
+//   * RELEASE is untouched. The guard below still crashes a release build that
+//     lacks it, because the point of that guard is to refuse a hand-typed
+//     build, and a gradle that silently filled it in would make the guard
+//     decorative.
+//
+// No .git (source archive) writes 'nogit' rather than failing the build: a
+// debug build must not become impossible because the tree was exported.
+run {
+    val requested: String = gradle.startParameter.taskNames.joinToString(" ")
+    val isDebugOnly: Boolean =
+        requested.contains("Debug", ignoreCase = true) &&
+            !requested.contains("Release", ignoreCase = true)
+
+    val rawDefines: String = (project.findProperty("dart-defines") as String?) ?: ""
+    val alreadyHasGitSha: Boolean = rawDefines.split(",")
+        .filter { it.isNotBlank() }
+        .mapNotNull { entry: String ->
+            try {
+                String(Base64.getDecoder().decode(entry), Charsets.UTF_8)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        .any { decoded: String -> decoded.substringBefore('=') == "GIT_SHA" }
+
+    if (isDebugOnly && !alreadyHasGitSha) {
+        // The gradle root project is android/, so its parent is the repo root.
+        val repoRoot = rootProject.projectDir.parentFile
+        val hasGit = File(repoRoot, ".git").exists()
+
+        // providers.exec, never ProcessBuilder: a process launched directly at
+        // configuration time is exactly what the configuration cache forbids.
+        val shortSha: String? =
+            if (!hasGit) {
+                null
+            } else {
+                val r = providers.exec {
+                    workingDir = repoRoot
+                    commandLine("git", "rev-parse", "--short", "HEAD")
+                    isIgnoreExitValue = true
+                }
+                if (r.result.get().exitValue == 0) {
+                    r.standardOutput.asText.get().trim().ifEmpty { null }
+                } else {
+                    null
+                }
+            }
+
+        // The dirty marker is not optional: a bare SHA taken from a tree with
+        // uncommitted changes names something that is not in the binary.
+        val dirty: Boolean =
+            if (!hasGit || shortSha == null) {
+                false
+            } else {
+                providers.exec {
+                    workingDir = repoRoot
+                    commandLine("git", "diff", "--quiet")
+                    isIgnoreExitValue = true
+                }.result.get().exitValue != 0
+            }
+
+        val value: String =
+            if (shortSha == null) "nogit" else shortSha + if (dirty) "-dirty" else ""
+        val entry: String = Base64.getEncoder()
+            .encodeToString("GIT_SHA=$value".toByteArray(Charsets.UTF_8))
+        val merged: String = if (rawDefines.isBlank()) entry else "$rawDefines,$entry"
+
+        // Which of the two applies is not a guess: a property Flutter passed
+        // with -P is a real project property and must be set with setProperty;
+        // if it was never passed, the property does not exist and setProperty
+        // throws, so it goes in extraProperties — which findProperty also
+        // consults, and which the real property would shadow if it existed.
+        if (project.hasProperty("dart-defines")) {
+            project.setProperty("dart-defines", merged)
+            println("[git-sha] debug build: injected GIT_SHA=$value via setProperty")
+        } else {
+            project.extensions.extraProperties["dart-defines"] = merged
+            println("[git-sha] debug build: injected GIT_SHA=$value via extraProperties")
+        }
+    }
+}
+
 // §15.31 — an empty credential is silence, not an error.
 //
 // `String.fromEnvironment('SUPABASE_URL')` returns "" when the build was run
