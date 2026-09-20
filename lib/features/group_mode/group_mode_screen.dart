@@ -581,7 +581,7 @@ class _DiscoveredRoomsListState extends ConsumerState<_DiscoveredRoomsList> {
                 return _AnimatedRoomCard(
                   key: ValueKey(room.roomId),
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: GroupCard(
                       group: Group(
                         id: room.roomId,
