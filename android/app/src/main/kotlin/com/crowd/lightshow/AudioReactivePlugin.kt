@@ -52,6 +52,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private val subBassReal = FloatArray(subBassSize)
     private val subBassImag = FloatArray(subBassSize)
 
+    // Band output, reused by computeBands (pre-allocated, see there).
+    private val bandsScratch = FloatArray(6)
+
     // State
     private var isRunning = AtomicBoolean(false)
     private val isCalibrating = AtomicBoolean(false)
@@ -338,6 +341,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // Telemetry
     private var totalDspTime = 0.0
     private var dspCount = 0
+    // Same window, but timed from INSIDE processFrame, so the blocking
+    // AudioRecord.read is not in the figure. avgDspMs keeps its old meaning
+    // (and its history); this is the one that can be held against the
+    // 10.667 ms hop budget.
+    private var totalDspOnlyTime = 0.0
+    private var dspOnlyCount = 0
     private var audioDrops = 0
     private var lastTelemetryTime = 0L
     private var lastFeatureTime = 0L
@@ -844,6 +853,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         prevEnv = 0f
         dspCount = 0
         totalDspTime = 0.0
+        dspOnlyCount = 0
+        totalDspOnlyTime = 0.0
         audioDrops = 0
         lastTelemetryTime = nowMs
         fluxMagInitialized = false
@@ -906,6 +917,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      * Left alone on purpose: this commit changes no behaviour.
      */
     private fun processFrame(samples: FloatArray, readSize: Int, nowMs: Long, startDspNs: Long) {
+        val startFrameNs = System.nanoTime()
         // --- Fill sub-bass ring buffer ---
         for (i in 0 until readSize) {
             subBassRingBuf[subBassRingPos] = samples[i]
@@ -1093,7 +1105,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             lastTelemetryTime = now
             dspCount = 0
             totalDspTime = 0.0
+            dspOnlyCount = 0
+            totalDspOnlyTime = 0.0
         }
+
+        // Last statement of the method on purpose: this must cover the whole
+        // frame, tempo tracking and the feature emit included.
+        totalDspOnlyTime += (System.nanoTime() - startFrameNs) / 1_000_000.0
+        dspOnlyCount++
     }
 
     private fun processAudioLoop() {
@@ -1174,10 +1193,17 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private fun computeSubBassFromRingBuffer(): Float {
         // Unroll circular buffer into working arrays with Hann window applied
         val startIdx = subBassRingPos  // oldest sample starts here
-        for (i in 0 until subBassSize) {
-            val sample = subBassRingBuf[(startIdx + i) % subBassSize]
-            subBassReal[i] = sample * subBassHannWindow[i]
+        // Two contiguous runs — [startIdx, end) then [0, startIdx) — instead of
+        // one modulo per sample. Same order, same values, no integer division.
+        val firstLen = subBassSize - startIdx
+        for (i in 0 until firstLen) {
+            subBassReal[i] = subBassRingBuf[startIdx + i] * subBassHannWindow[i]
             subBassImag[i] = 0f
+        }
+        for (i in 0 until startIdx) {
+            val d = firstLen + i
+            subBassReal[d] = subBassRingBuf[i] * subBassHannWindow[d]
+            subBassImag[d] = 0f
         }
 
         fft(subBassReal, subBassImag, subBassSize)
@@ -1209,7 +1235,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      */
     private fun computeBands(magnitudes: FloatArray, binHz: Float, halfN: Int): FloatArray {
         val numBands = 6
-        val bands = FloatArray(numBands)
+        // Reused across frames — no allocation on the audio thread. Zeroed here
+        // because a band whose bin range is empty `continue`s and must stay 0,
+        // which a fresh FloatArray used to give for free.
+        val bands = bandsScratch
+        bands.fill(0f)
 
         for (band in 0 until numBands) {
             val loFreq = bandEdges[band]
@@ -1382,6 +1412,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     private fun sendTelemetryEvent(t: Long) {
         val avgDsp = if (dspCount > 0) totalDspTime / dspCount else 0.0
+        val avgDspOnly = if (dspOnlyCount > 0) totalDspOnlyTime / dspOnlyCount else 0.0
 
         val event = mapOf(
             "type" to "telemetry",
@@ -1390,6 +1421,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "bufferSize" to fftSize,
             "audioDrops" to audioDrops,
             "avgDspMs" to avgDsp,
+            "dspOnlyMs" to avgDspOnly,       // processFrame only — no blocking read
             "route" to getAudioRoute(),
             "powerSaver" to isPowerSaveMode(),
             "thermal" to getThermalState(),

@@ -3918,19 +3918,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               ),
               // Beat flash overlay — radial white burst on every confirmed beat.
               // Driven by the render ticker so it decays smoothly between frames.
-              ValueListenableBuilder<bool>(
-                valueListenable: _repaintNotifier,
-                builder: (context, _, child) {
-                  if (_beatFlashIntensity <= 0.001 || _currentStyle == EffectStyle.flash) {
-                    return const SizedBox.shrink();
-                  }
-                  return IgnorePointer(
-                    child: CustomPaint(
-                      size: Size.infinite,
-                      painter: _BeatFlashPainter(_beatFlashIntensity),
-                    ),
-                  );
-                },
+              // Own RepaintBoundary: the flash repaints every frame while it
+              // decays, and without a layer of its own that re-records the
+              // display list of everything below it in this Stack (badges, tap
+              // dots, overlays). The boundary changes no compositing order, so
+              // it still draws on top of the visualizer exactly as before.
+              RepaintBoundary(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _repaintNotifier,
+                  builder: (context, _, child) {
+                    if (_beatFlashIntensity <= 0.001 || _currentStyle == EffectStyle.flash) {
+                      return const SizedBox.shrink();
+                    }
+                    return IgnorePointer(
+                      child: CustomPaint(
+                        size: Size.infinite,
+                        painter: _BeatFlashPainter(_beatFlashIntensity),
+                      ),
+                    );
+                  },
+                ),
               ),
               // Camera-visible hidden brand (chroma flicker-fusion). Eye-invisible
               // "CROWD" that cameras can capture on photo/video. In its own
@@ -4343,7 +4350,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Beat Flash — radial white gradient that fades out after each beat impact.
-// Lives outside the RepaintBoundary so it composites on top of everything.
+// Sits above the visualizer's RepaintBoundary in the Stack, in one of its own,
+// so it composites on top of everything without invalidating any other layer.
 // ─────────────────────────────────────────────────────────────────────────────
 class _BeatFlashPainter extends CustomPainter {
   final double intensity;

@@ -91,7 +91,6 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   int         _startMode       = 0;    // 0=Manual, 1=Scheduled
   TimeOfDay?  _scheduledTime;
   bool        _autoStartArmed  = false;
-  Timer?      _countdownTimer;
   final int   _holdingEffect   = 1;    // always branded
   String?     _holdScreenImage;         // path; null = not yet chosen
   String?     _startScreenImage;
@@ -221,27 +220,43 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     return target.difference(now);
   }
 
-  void _startCountdownTimer() {
-    _countdownTimer?.cancel();
-    _autoStartArmed = true;
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+  /// The screen's single 1 Hz tick: refreshes the clock-driven chrome
+  /// (countdown, duration) and fires the scheduled auto-start.
+  ///
+  /// One timer, not two. The countdown and the hosting clock both wanted a
+  /// 1 Hz `setState(() {})` of the same tree and used to run their own timers,
+  /// which rebuilt it twice a second for one second's worth of change. Starting
+  /// is idempotent, so both callers may ask for it.
+  void _startUiTimer() {
+    if (_uiTimer != null) return;
+    _uiTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       final cd = _scheduledCountdown;
       if (cd != null && cd.inSeconds <= 0 && _autoStartArmed &&
           _phase == EventPhase.idle) {
         _autoStartArmed = false;
-        _countdownTimer?.cancel();
-        _startEvent();
-      } else {
-        setState(() {});
+        _startEvent(); // keeps ticking for the hosting clock; it setStates itself
+        return;
       }
+      setState(() {});
     });
   }
 
+  void _stopUiTimer() {
+    _uiTimer?.cancel();
+    _uiTimer = null;
+  }
+
+  void _startCountdownTimer() {
+    _autoStartArmed = true;
+    _startUiTimer();
+  }
+
   void _cancelCountdownTimer() {
-    _countdownTimer?.cancel();
-    _countdownTimer = null;
-    _autoStartArmed  = false;
+    _autoStartArmed = false;
+    // Hosting owns the same timer for its duration readout — only the idle
+    // countdown's own tick goes away here.
+    if (!_isHosting) _stopUiTimer();
   }
 
   @override
@@ -249,7 +264,6 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     _approvalSubscription?.cancel();
     _interactionSub?.cancel();
     _uiTimer?.cancel();
-    _countdownTimer?.cancel();
     _strobeTimer?.cancel();
     _audioSub?.cancel();
     _eventNameController.dispose();
@@ -353,9 +367,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     });
     _orgSessionId = await OrgEventRepository.startSession(widget.orgEvent.id);
 
-    _uiTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _startUiTimer();
     setState(() {
       _isHosting = true;
       _phase     = EventPhase.warmup;
@@ -421,8 +433,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       _audioController.stop();
     }
     _stopStrobeTimer();
-    _uiTimer?.cancel();
-    _uiTimer = null;
+    _stopUiTimer();
 
     final guests = (ref.read(groupControllerProvider).memberCount - 1)
         .clamp(0, 9999);

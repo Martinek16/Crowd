@@ -89,15 +89,25 @@ class BrandPainter extends CustomPainter {
 /// so we never re-run TextPainter.layout on the per-frame hot path. Keyed by
 /// text + rounded size; holds a single entry (the visualizer is full-screen).
 class _BrandMaskCache {
-  static String? _key;
+  static String? _text;
+  static int _width = -1;
+  static int _height = -1;
   static ui.Picture? _picture;
 
   static ui.Picture get(String text, Size size) {
-    final key = '$text|${size.width.round()}x${size.height.round()}';
+    // Fields, not a composed string key: this runs on every rendered frame and
+    // a string key means an allocation per frame to answer "did anything
+    // change?". Same rounding as before, so the same sizes hit the same entry.
+    final w = size.width.round();
+    final h = size.height.round();
     final cached = _picture;
-    if (cached != null && _key == key) return cached;
+    if (cached != null && _width == w && _height == h && _text == text) {
+      return cached;
+    }
     final built = _build(text, size);
-    _key = key;
+    _text = text;
+    _width = w;
+    _height = h;
     _picture = built;
     return built;
   }
