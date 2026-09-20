@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'app_info.dart';
+import 'logger.dart';
 
 /// Share of [gapsMs] that sit within ±15 % of a whole number of beats — the
 /// objective form of "does the colour follow the tempo". 0 when there is no
@@ -464,11 +465,42 @@ class SessionEventLogger {
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   /// Begin a session.  Call once when the visualizer opens.
+  /// True when this binary carries no usable `GIT_SHA`.
+  ///
+  /// `app_version` + `app_build` identify a RELEASE, not a BINARY. On
+  /// 2026-09-20 an 81-minute field session logged `sha: nosha`, and nothing in
+  /// it could say which code had produced the numbers — the arm was lost, and
+  /// the session was only discovered to be unusable after it had been analysed.
+  /// A silent fallback to `'nosha'` is worse than a refusal: it looks like data.
+  static bool get buildUnidentified {
+    final sha = AppInfo.gitSha;
+    return sha.isEmpty || sha == 'nosha';
+  }
+
+  /// Unit tests build without `--dart-define`, so every test binary is
+  /// legitimately unidentified. Set once in `test/flutter_test_config.dart`
+  /// rather than per file, so a NEW test that uses the logger is covered
+  /// without knowing this exists.
+  @visibleForTesting
+  static bool debugAllowUnidentifiedBuild = false;
+
   void start({
     required String effect,
     required String palette,
     required String role,
   }) {
+    // Refuse rather than record something that cannot be attributed. Every
+    // other method guards on `isStarted`, so leaving `_startMs` null makes the
+    // whole logger inert for this session instead of producing an orphan one.
+    if (buildUnidentified && !debugAllowUnidentifiedBuild) {
+      _startMs = null;
+      AppLogger.e(
+        'Telemetry',
+        'session REFUSED: GIT_SHA absent, this binary cannot be identified. '
+        'Build with scripts/build_apk.sh.',
+      );
+      return;
+    }
     _startMs         = DateTime.now().millisecondsSinceEpoch;
     _lastBeatSampleMs = _startMs!;
     _events.clear();

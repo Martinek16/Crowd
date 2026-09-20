@@ -101,13 +101,31 @@ gradle.taskGraph.whenReady {
         }
         .map { decoded: String -> decoded.substringBefore('=') }
 
+    // A DECLARED-BUT-EMPTY define passes a name check and reaches Dart as "",
+    // which is a different silence from the one the name check catches. Only
+    // key names are printed, never values — so this tests emptiness without
+    // ever holding a value in a variable that could be logged.
+    val empty: List<String> = raw.split(",")
+        .filter { it.isNotBlank() }
+        .mapNotNull { entry: String ->
+            try {
+                String(Base64.getDecoder().decode(entry), Charsets.UTF_8)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        .filter { decoded: String -> decoded.substringAfter('=', "").isBlank() }
+        .map { decoded: String -> decoded.substringBefore('=') }
+
     // GIT_SHA joined the list on 2026-09-13: app_version + app_build identify a
     // RELEASE, not a BINARY, and two different binaries shipped as 1.6.1+43.
-    val missing = listOf("SUPABASE_URL", "SUPABASE_KEY", "GIT_SHA")
-        .filter { it !in declared }
+    val required = listOf("SUPABASE_URL", "SUPABASE_KEY", "GIT_SHA")
+    val missing = required.filter { it !in declared } + required.filter { it in empty }
     if (missing.isNotEmpty()) {
         throw GradleException(
             "Release build is missing dart-defines: $missing\n" +
+                "  (a name present with an empty value counts as missing)\n" +
+                "  use scripts/build_apk.sh — it cannot omit GIT_SHA\n" +
                 "  flutter build apk --release \\\n" +
                 "    --dart-define-from-file=dart_defines/prod.json \\\n" +
                 "    --dart-define=GIT_SHA=$(git rev-parse --short HEAD)\n" +

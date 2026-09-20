@@ -549,5 +549,6 @@
   "introGuestTitle": "Notri si",
   "introSwipeEffect": "Podrsni levo ali desno za menjavo efekta",
   "introTapExit": "3-krat pritisni na zaslon za izhod",
-  "introTapToStart": "Pritisni kamorkoli za začetek"
+  "introTapToStart": "Pritisni kamorkoli za začetek",
+  "buildUnidentifiedBanner": "Paket ni prepoznan — telemetrija je IZKLOPLJENA"
 }

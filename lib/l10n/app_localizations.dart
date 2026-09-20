@@ -3207,6 +3207,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.'**
   String get homeMisbuildNoBackend;
+
+  /// Shown when GIT_SHA is absent so no session is recorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Build not identified — telemetry is OFF'**
+  String get buildUnidentifiedBanner;
 }
 
 class _AppLocalizationsDelegate

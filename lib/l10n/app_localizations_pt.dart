@@ -1710,4 +1710,8 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get homeMisbuildNoBackend =>
       'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
+
+  @override
+  String get buildUnidentifiedBanner =>
+      'Build not identified — telemetry is OFF';
 }

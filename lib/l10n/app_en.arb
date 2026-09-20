@@ -734,5 +734,9 @@
   "homeMisbuildNoBackend": "MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.",
   "@homeMisbuildNoBackend": {
     "description": "Shown only when the APK was compiled without SUPABASE_URL/SUPABASE_KEY. Unreachable in a correctly built app; see spec osnovni-efekt.md §15.31."
+  },
+  "buildUnidentifiedBanner": "Build not identified — telemetry is OFF",
+  "@buildUnidentifiedBanner": {
+    "description": "Shown when GIT_SHA is absent so no session is recorded."
   }
 }

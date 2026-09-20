@@ -4161,6 +4161,40 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               // "No audio detected" and a diagnosed reason underneath.
               // Tapping dismisses (or opens Settings / re-requests permission
               // depending on the root cause).
+              // A binary with no GIT_SHA records nothing (SessionEventLogger
+              // refuses to start), so the tester has to be able to SEE that
+              // before playing 81 minutes into a session that will not exist.
+              // Deliberately a thin strip, not the full-screen banner: the
+              // light show itself is fine, only its telemetry is void.
+              if (SessionEventLogger.buildUnidentified)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: double.infinity,
+                        color: const Color(0xCCB00020),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 4,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          AppLocalizations.of(context)
+                              .buildUnidentifiedBanner,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Positioned.fill(
                 child: AudioStatusBanner(
                   status: _diagnoseAudioStatus(audioController.isUsingFallback),
