@@ -468,7 +468,11 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(context.dp(14)),
-              border: Border.all(color: const Color(0xFFE5E0D8)),
+              border: Border.all(color: AppColors.border),
+              boxShadow: const [
+                BoxShadow(color: AppColors.shadowAmbient, blurRadius: 2,  offset: Offset(0, 1)),
+                BoxShadow(color: AppColors.shadowKey,     blurRadius: 12, offset: Offset(0, 4)),
+              ],
             ),
             padding: EdgeInsets.symmetric(
               horizontal: context.dp(16),
@@ -719,7 +723,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           ),
 
           SizedBox(height: context.dp(20)),
-          const Divider(height: 1, color: Color(0xFFE5E0D8)),
+          const Divider(height: 1, color: AppColors.border),
           SizedBox(height: context.dp(16)),
 
           // --- Reset section ---
@@ -843,7 +847,11 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(context.dp(14)),
-        border: Border.all(color: const Color(0xFFE5E0D8)),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(color: AppColors.shadowAmbient, blurRadius: 2,  offset: Offset(0, 1)),
+          BoxShadow(color: AppColors.shadowKey,     blurRadius: 12, offset: Offset(0, 4)),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1011,7 +1019,11 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(context.dp(14)),
-            border: Border.all(color: const Color(0xFFE5E0D8)),
+            border: Border.all(color: AppColors.border),
+            boxShadow: const [
+              BoxShadow(color: AppColors.shadowAmbient, blurRadius: 2,  offset: Offset(0, 1)),
+              BoxShadow(color: AppColors.shadowKey,     blurRadius: 12, offset: Offset(0, 4)),
+            ],
           ),
           child: Row(
             children: [

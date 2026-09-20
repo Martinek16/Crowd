@@ -41,15 +41,16 @@ class GroupCard extends StatelessWidget {
                 : AppColors.border,
             width: (isOrganized || isPrivate) ? 1.5 : 1.0,
           ),
-          boxShadow: isLive
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
+          boxShadow: [
+            const BoxShadow(
+                color: AppColors.shadowAmbient, blurRadius: 2, offset: Offset(0, 1)),
+            // A live room lifts higher than a dormant one — same ink, more travel.
+            isLive
+                ? const BoxShadow(
+                    color: AppColors.shadowKey, blurRadius: 18, offset: Offset(0, 6))
+                : const BoxShadow(
+                    color: AppColors.shadowKey, blurRadius: 12, offset: Offset(0, 4)),
+          ],
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(
@@ -107,7 +108,7 @@ class GroupCard extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: accent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -141,7 +142,7 @@ class GroupCard extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.success.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,

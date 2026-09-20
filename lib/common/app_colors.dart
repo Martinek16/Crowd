@@ -33,11 +33,23 @@ class AppColors {
   static const Color textPrimary   = Color(0xFF0A2A2E); // Ink — headings, titles
   static const Color textBody      = Color(0xFF25282E); // body + section labels
   static const Color textSecondary = Color(0xFF5E6B73); // supporting text
-  static const Color textHint      = Color(0xFF9CA3AF); // placeholder, disabled
+  static const Color textHint      = Color(0xFF5F6B70); // placeholder, meta, chevrons
+
+  /// Disabled controls only — never for meta text (fails WCAG AA by design,
+  /// a disabled control is not meant to read as active content).
+  static const Color textDisabled  = Color(0xFFA8ADAF);
 
   // ── Borders ───────────────────────────────────────────────────────────────
-  static const Color border      = Color(0xFFE8E8E8);
-  static const Color borderLight = Color(0xFFF0F0F0);
+  /// Warm hairline — matches the cream surface. A neutral grey reads dirty on it.
+  static const Color border       = Color(0xFFE4DED4);
+  /// Stronger warm hairline for selected / focused states.
+  static const Color borderStrong = Color(0xFFD5CCBE);
+  static const Color borderLight  = Color(0xFFF0F0F0);
+
+  // ── Elevation ─────────────────────────────────────────────────────────────
+  /// Ink-tinted shadows. Pure black on the warm surface turns into grey haze.
+  static const Color shadowKey     = Color(0x0F0A2A2E); // 6 % ink
+  static const Color shadowAmbient = Color(0x0A0A2A2E); // 4 % ink
 
   // ── Semantic ──────────────────────────────────────────────────────────────
   static const Color warning = Color(0xFFF59E0B);
