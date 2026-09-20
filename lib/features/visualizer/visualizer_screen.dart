@@ -2395,6 +2395,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         : soundQuality(analyzed.clarity, _signalRmsEma);
     if (!_hasNativeDsp && analyzed.raw.nativeOsf != null) _hasNativeDsp = true;
     BetaTelemetryService.osfGateEff = _audioController.lastAdaptiveOsfThresh;
+    BetaTelemetryService.dspOnlyMs = _audioController.lastDspOnlyMs;
     BetaTelemetryService.onAudioFrame(analyzed);
     if (widget.role == VisualizerRole.client && _lastGroupLatencyMs > 0) {
       BetaTelemetryService.onNetworkLatency(_lastGroupLatencyMs);

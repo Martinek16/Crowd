@@ -78,6 +78,15 @@ abstract final class BetaTelemetryService {
   static double _winOsfGateSum = 0;
   static int _winOsfGateN = 0;
 
+  // Native processFrame cost (ms/buffer), WITHOUT the blocking capture read.
+  // Set by the visualizer from AudioReactiveController.lastDspOnlyMs (~1 Hz
+  // native telemetry). 0.0 = not reported (iOS / simulated / older build).
+  // The hop is 10.667 ms at 48 kHz / 512, so this window average is the audio
+  // thread's headroom stated as a number — avg_dsp_ms never was.
+  static double dspOnlyMs = 0.0;
+  static double _winDspOnlySum = 0;
+  static int _winDspOnlyN = 0;
+
   // ── SNR-gate observability (Phase 0 instrumentation) ──────────────────────
   // Per-window sums of the gate internals so the webapp can plot gate health
   // against loudness (rms_db already emitted). WHY: quiet-music "doesn't move"
@@ -408,6 +417,7 @@ abstract final class BetaTelemetryService {
     _lastSnapshotMs = DateTime.now().millisecondsSinceEpoch;
     _lastBoredomUrgency = RotateUrgency.none;
     osfGateEff = 0.0;
+    dspOnlyMs = 0.0;
     _resetWindow();
 
     // Reset the per-session tier decision and load remote_config knobs.
@@ -514,6 +524,7 @@ abstract final class BetaTelemetryService {
     _winSrcNativeN = 0; _winDartBpmSum = 0; _winDartBpmN = 0;
     _winOsfSum = 0; _winOsfMax = 0; _winSilentFrames = 0;
     _winOsfGateSum = 0; _winOsfGateN = 0;
+    _winDspOnlySum = 0; _winDspOnlyN = 0;
     _winGateSnrSum = 0; _winGateMaskSum = 0; _winGateNfSum = 0;
     _winGateKneeMarginSum = 0; _winGatePassFrames = 0;
     _winBpmVelSum = 0; _winBpmVelAbsMax = 0;
@@ -572,6 +583,7 @@ abstract final class BetaTelemetryService {
     if (osf > _winOsfMax) _winOsfMax = osf;
     if (audio.raw.rms < 0.006) _winSilentFrames++;
     if (osfGateEff > 0) { _winOsfGateSum += osfGateEff; _winOsfGateN++; }
+    if (dspOnlyMs > 0) { _winDspOnlySum += dspOnlyMs; _winDspOnlyN++; }
 
     // Phase 0: SNR-gate observability. Pure accumulation of the gate internals
     // snapshotted on AnalyzedAudio; no effect on DSP.
@@ -718,6 +730,9 @@ abstract final class BetaTelemetryService {
       // Effective native beat gate (adaptive on Android; fixed 0.70 elsewhere).
       // null until the first native telemetry event reports it.
       'osf_gate_eff': _winOsfGateN > 0 ? _r3(_winOsfGateSum / _winOsfGateN) : null,
+      // Native processFrame ms/buffer against a 10.667 ms hop.
+      // null until the first native telemetry event reports it.
+      'dsp_only_ms': _winDspOnlyN > 0 ? _r3(_winDspOnlySum / _winDspOnlyN) : null,
       'silent_pct':   _r3(_winSilentFrames / n),
       // Phase 0: SNR-gate observability (bucket against rms_db in the webapp).
       'gate_snr_avg':          _r3(_winGateSnrSum / n),

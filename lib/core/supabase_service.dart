@@ -994,6 +994,10 @@ abstract final class SupabaseService {
       'gate_nf_avg':          [for (final s in snapshots) (s['gate_nf_avg'] as num?)?.toDouble() ?? 0.0],
       'gate_knee_margin_avg': [for (final s in snapshots) (s['gate_knee_margin_avg'] as num?)?.toDouble() ?? 0.0],
       'gate_pass_pct':        [for (final s in snapshots) (s['gate_pass_pct'] as num?)?.toDouble() ?? 0.0],
+      // Native processFrame cost per window (real[], ms/buffer against a
+      // 10.667 ms hop). Kept out of the fallback levels so older schemas
+      // without the column still upsert.
+      'dsp_only_ms':          [for (final s in snapshots) (s['dsp_only_ms'] as num?)?.toDouble() ?? 0.0],
       'role': ?role,
       if (totalPackets > 0) 'packet_loss': packetLossCount,
       if (totalPackets > 0) 'total_packets': totalPackets,

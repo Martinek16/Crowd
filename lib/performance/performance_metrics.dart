@@ -26,6 +26,17 @@ class TelemetryData {
   /// exist yet (§15.27).
   final double avgDspMs;
 
+  /// Android only: mean `processFrame` time per DSP buffer, in ms, timed from
+  /// INSIDE the frame so the blocking `AudioRecord.read` is not in the figure.
+  ///
+  /// This is the quantity [avgDspMs] was always read as and never was. It is
+  /// the one that can be held against the hop budget: 512 samples at 48 kHz is
+  /// 10.667 ms, so a mean approaching that means the audio thread is out of
+  /// headroom. 0.0 on iOS and on builds that predate the field — on iOS
+  /// [avgDspMs] already measures processing time, there being no blocking read
+  /// inside an `installTap` callback.
+  final double dspOnlyMs;
+
   /// Audio route (e.g., "built-in", "headphones", "bluetooth").
   final String route;
 
@@ -96,6 +107,7 @@ class TelemetryData {
     required this.bufferSize,
     required this.audioDrops,
     required this.avgDspMs,
+    this.dspOnlyMs = 0.0,
     required this.route,
     required this.powerSaver,
     required this.thermal,
@@ -117,6 +129,7 @@ class TelemetryData {
       bufferSize: (map['bufferSize'] as num?)?.toInt() ?? 512,
       audioDrops: (map['audioDrops'] as num?)?.toInt() ?? 0,
       avgDspMs: (map['avgDspMs'] as num?)?.toDouble() ?? 0.0,
+      dspOnlyMs: (map['dspOnlyMs'] as num?)?.toDouble() ?? 0.0,
       route: (map['route'] as String?) ?? 'unknown',
       powerSaver: (map['powerSaver'] as bool?) ?? false,
       thermal: (map['thermal'] as String?) ?? 'nominal',

@@ -187,6 +187,7 @@ begin
   new.gate_mask_avg        := float_arr_take(old.gate_mask_avg,        n) || coalesce(new.gate_mask_avg,        '{}'::float[]);
   new.gate_nf_avg          := float_arr_take(old.gate_nf_avg,          n) || coalesce(new.gate_nf_avg,          '{}'::float[]);
   new.gate_pass_pct        := float_arr_take(old.gate_pass_pct,        n) || coalesce(new.gate_pass_pct,        '{}'::float[]);
+  new.dsp_only_ms          := float_arr_take(old.dsp_only_ms,          n) || coalesce(new.dsp_only_ms,          '{}'::float[]);
   new.gate_snr_avg         := float_arr_take(old.gate_snr_avg,         n) || coalesce(new.gate_snr_avg,         '{}'::float[]);
   new.bass_ratio_avg       := float_arr_take(old.bass_ratio_avg,       n) || coalesce(new.bass_ratio_avg,       '{}'::float[]);
   new.clarity              := float_arr_take(old.clarity,              n) || coalesce(new.clarity,              '{}'::float[]);
@@ -348,7 +349,8 @@ create table if not exists public.beta_dsp_log (
   gate_mask_avg real[] default '{}'::real[],
   gate_nf_avg real[] default '{}'::real[],
   gate_knee_margin_avg real[] default '{}'::real[],
-  gate_pass_pct real[] default '{}'::real[]
+  gate_pass_pct real[] default '{}'::real[],
+  dsp_only_ms double precision[]
 );
 
 create table if not exists public.beta_beat_events (

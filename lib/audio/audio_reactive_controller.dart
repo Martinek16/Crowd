@@ -68,6 +68,12 @@ class AudioReactiveController {
   double get lastAdaptiveOsfThresh => _lastAdaptiveOsfThresh;
   double _lastAdaptiveOsfThresh = 0.0;
 
+  /// Mean native `processFrame` time (ms) over the last ~1 s telemetry window,
+  /// measured WITHOUT the blocking capture read. 0 until the first event, and
+  /// on builds/platforms that don't report it — see [TelemetryData.dspOnlyMs].
+  double get lastDspOnlyMs => _lastDspOnlyMs;
+  double _lastDspOnlyMs = 0.0;
+
   /// Cumulative native octave demotions (2×-lock halvings) this capture, logged
   /// per beat_sample window as `oct`. Tells a deliberate demotion apart from a
   /// resonator locking onto the sub-harmonic — see [TelemetryData.dspOctaveHalves].
@@ -215,6 +221,7 @@ class AudioReactiveController {
       _analyzer.reset();
       _lastAdaptiveOsfThresh = 0.0;
       _lastCaptureLatencyMs = 0.0;
+      _lastDspOnlyMs = 0.0;
       _lastOctaveHalves = 0;
     } catch (e) {
       _state = AudioReadinessState.error;
@@ -240,6 +247,7 @@ class AudioReactiveController {
         if (telemetry.dspCaptureLatencyMs > 0) {
           _lastCaptureLatencyMs = telemetry.dspCaptureLatencyMs;
         }
+        if (telemetry.dspOnlyMs > 0) _lastDspOnlyMs = telemetry.dspOnlyMs;
         _performanceManager.onTelemetry(telemetry);
         break;
     }
