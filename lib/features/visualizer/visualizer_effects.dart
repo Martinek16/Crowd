@@ -6,9 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
-import '../../common/constants.dart';
 import '../../common/color_safety.dart';
-import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/adaptive_fire_lead.dart';
 import '../../audio/signal_memory.dart';
@@ -116,14 +114,16 @@ bool beatTrigger(AnalyzedAudio a, {bool beatEdge = false, bool isKick = false}) 
 }
 
 abstract class VisualizerEffect {
-  /// Legacy: called with raw audio features.
-  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings);
-
-  /// New: called with enriched analyzed audio (BPM, beat phase, auto-gain).
-  /// Default implementation delegates to onAudio for backwards compatibility.
-  void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
-    onAudio(a.raw, nowMs, settings);
-  }
+  /// Called with enriched analyzed audio (BPM, beat phase, auto-gain) at the
+  /// feature rate.
+  ///
+  /// There used to be a second entry point here, `onAudio(AudioFeatures ...)`,
+  /// with this method defaulting to it "for backwards compatibility". Nothing
+  /// ever called it: every effect overrides this method, so the default body
+  /// was unreachable and the four `onAudio` implementations behind it were
+  /// dead — including a complete second swap gauntlet in SwapEffect that had
+  /// silently stopped matching the live one.
+  void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings);
 
   /// [deltaTimeMs] is the elapsed time since the previous paint call in
   /// milliseconds, as measured by the render ticker. Effects must use this
@@ -421,7 +421,7 @@ class SwapEffect extends VisualizerEffect {
   /// used to report. A swap_count stuck at 0 made the report's swap_drought
   /// scanner fire 2830 s of "no visual swap while music playing" against a
   /// perfectly working show, and left group mode with no drought monitor at all.
-  /// Same blind spot for the legacy [onAudio] path and the basic show.
+  /// Same blind spot for the basic show.
   set _showing(bool v) {
     if (_showingA == v) return;
     _showingA = v;
@@ -455,7 +455,6 @@ class SwapEffect extends VisualizerEffect {
   /// Set in onAnalyzedAudio to 78% of the beat interval so only one swap
   /// per beat is physically possible (replaces the old static 220ms floor).
   /// Floor is 350ms (≈ 2.86 Hz) to stay below the WCAG 2.3.1 3 Hz limit.
-  int _dynamicMinGap = 350;
 
   /// Last color swap timestamp for gap enforcement.
   int _lastColorSwapMs = 0;
@@ -646,7 +645,7 @@ class SwapEffect extends VisualizerEffect {
   // ── Equal-spacing smoother (Item B) ──────────────────────────────────────
   // Tracks last 3 inter-swap gaps. When the ratio max/min is high (clusters
   // followed by long droughts) we apply a small, bounded multiplier on
-  // [_dynamicMinGap] — at most 1.15× — so the next swap is delayed slightly,
+  // the swap min gap — at most 1.15× — so the next swap is delayed slightly,
   // smoothing the visual rhythm. Capped low so we can NEVER block a real
   // beat for more than ~50 ms past its natural fire time, preserving the
   // "no zatikanje" guarantee.
@@ -1410,7 +1409,7 @@ class SwapEffect extends VisualizerEffect {
   // When acoustic presence drops below [_presenceDampThresh], the minimum gap
   // between swaps grows proportionally. This makes the visual calm down as the
   // music fades: "music gets quiet → lights get quiet." Applied multiplicatively
-  // to _dynamicMinGap so the BPM-aware gap is still the baseline.
+  // to the swap min gap so the BPM-aware gap is still the baseline.
   // At presence=0.0 the multiplier reaches (1 + thresh * scale) ≈ 2.8×.
   double _presenceDampThresh = 0.60;
   double _presenceDampScale  = 3.0;
@@ -1423,7 +1422,7 @@ class SwapEffect extends VisualizerEffect {
 
   // ── P0 force-swap bypass thresholds ───────────────────────────────────────
   // When the beat is unambiguously loud (native OSF + bpm confidence +
-  // sub-bass all high), SwapEffect bypasses `_dynamicMinGap` and the VSM
+  // sub-bass all high), SwapEffect bypasses the swap min gap and the VSM
   // hold so the user always sees a swap on every strong kick.
   // Floor is 334 ms (= 3 Hz) — the WCAG 2.3.1 limit. Colour changes ARE
   // covered by the flash rule on this product: four of six shipping palettes
@@ -1862,22 +1861,6 @@ class SwapEffect extends VisualizerEffect {
   /// triggers color swaps — heuristic pulses are suppressed so that stable
   /// music produces consistent, beat-locked color alternation.
   final SignalMemory _signalMemory = SignalMemory();
-
-  @override
-  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
-    final onsetT = AppConstants.onsetForSensitivity(0.5);
-    final envT = AppConstants.envForSensitivity(0.5);
-    final trigger = f.onset >= onsetT || f.env >= envT;
-    final peakIntensity = f.env.clamp(0.2, 1.0) * 0.55;
-    final gapOk = nowMs - _lastColorSwapMs >= _dynamicMinGap;
-    // v1.1.0 absolute floor (see [_absoluteMinSwapGapMs]).
-    final floorOk = nowMs - _lastColorSwapMs >= _absoluteMinSwapGapMs;
-    if (trigger && gapOk && floorOk && _vsm.trigger(peakIntensity)) {
-      _lastColorSwapMs = nowMs;
-      _showing = !_showingA;
-      onRotation?.call(nowMs);
-    }
-  }
 
   /// Commit a colour swap from the unified beat chain. Mirrors the canonical
   /// commit block used by the legacy paths so telemetry, cadence, the main-beat
@@ -2643,7 +2626,6 @@ class SwapEffect extends VisualizerEffect {
     _lastEnergyPulseMs = 0;
     _prevBeatlessOnset = 0.0;
     _cadenceStride = 0;
-    _dynamicMinGap = 350;
     _bpm = 0.0;
     _bpmConfidence = 0.0;
     _pgPending = false;
@@ -2719,7 +2701,10 @@ class PulseEffectV2 extends VisualizerEffect {
   double _centroid = 0.5;    // smoothed spectral centroid (bass=thick, treble=thin)
   double _subBass  = 0.0;    // smoothed sub-bass energy — kick weight fattens rings
   final _bgPaint = Paint();
-  final _ringPaint = Paint()..style = PaintingStyle.stroke;
+  // Fill, not stroke: the ring is a three-stop radial gradient painted as a
+  // disc, and paint() has always overwritten this to fill. The stroke here was
+  // left over from an outlined ring and read as if the band were an outline.
+  final _ringPaint = Paint()..style = PaintingStyle.fill;
   final _flashPaint = Paint();
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─
@@ -2801,15 +2786,6 @@ class PulseEffectV2 extends VisualizerEffect {
       _impactFlash = (intensity * 1.25).clamp(0.0, 1.0);
     } else if (strength >= 0.55) {
       _impactFlash = strength;
-    }
-  }
-
-  @override
-  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
-    final hasTrigger = f.onset >= AppConstants.onsetForSensitivity(0.5) ||
-        f.env >= AppConstants.envForSensitivity(0.5);
-    if (hasTrigger && _vsm.trigger(f.env.clamp(0.3, 1.0))) {
-      _spawnWave(nowMs, _vsm.intensity);
     }
   }
 
@@ -3129,9 +3105,6 @@ class BarsEffect extends VisualizerEffect {
   }
 
   @override
-  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {}
-
-  @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) {
       _energy += (0.0 - _energy) * 0.02; // fade to dim in silence
@@ -3353,11 +3326,6 @@ class FlashEffect extends VisualizerEffect {
     _lastToggleMs = nowMs;
     _togglePending = false;
     BetaTelemetryService.onColorSwap();
-  }
-
-  @override
-  void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
-    // Legacy path unused — toggling is driven by onAnalyzedAudio's beat grid.
   }
 
   @override
