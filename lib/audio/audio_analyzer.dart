@@ -531,6 +531,7 @@ class AudioAnalyzer {
   final PulseDetector _pulseDetector = PulseDetector();
   final VenueCalibrator _venueCalibrator = VenueCalibrator();
   final BeatClock _beatClock = BeatClock();
+  double _prevKickBandE = 0.0;
 
   /// §13.4 — cumulative confirmation evidence from the clock, for telemetry.
   /// "The clock will not lock" has two causes (no native beat, or onset
@@ -1360,6 +1361,17 @@ class AudioAnalyzer {
             )
         : 0.0;
 
+    // Half-wave rectified rise of the kick band (bands 0+1). The half-phase
+    // guard cannot use a level here: the kick's sub-bass tail rings across the
+    // whole beat, which is exactly why every frame reads bass-dominant and
+    // spectralKickWeight below stops discriminating on hi-hat-heavy material.
+    // The edge does not smear.
+    final kickBandE = features.bands.length >= 2
+        ? features.bands[0] + features.bands[1]
+        : 0.0;
+    final kickBandOnset = (kickBandE - _prevKickBandE).clamp(0.0, 1.0);
+    _prevKickBandE = kickBandE;
+
     double spectralKickWeight = 1.0;
     final kickBands = features.bands;
     if (kickBands.length >= 6) {
@@ -1413,6 +1425,7 @@ class AudioAnalyzer {
       nowMs: features.timestamp,
       softPassage: softPassage,
       spectralKickWeight: spectralKickWeight,
+      kickBandOnset: kickBandOnset,
       sectionThreshBoost: sectionThreshBoost,
       // Native resonant-filter tempo hints — used inside BeatClock to do
       // consensus voting against the IOI histogram (agree → boost blend,

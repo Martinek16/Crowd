@@ -234,6 +234,117 @@ void main() {
     });
   });
 
+  // ── bc_downbeat_anchor is a remote flag, not a Dart constant ─────────────
+  //
+  // The key used to be read with `as bool?`. Supabase stores it as
+  // `double precision`, so every remote value cast to null and the anchor
+  // could be neither turned off nor turned on from config. These two tests
+  // drive the same accented click track twice and only differ in the flag.
+  group('bc_downbeat_anchor', () {
+    // 120 BPM click, accent on every 4th beat starting one beat late, so the
+    // anchor has to rotate the bar label to line beat 0 up with the accent.
+    List<int> runAccented(Map<String, dynamic> cfg) {
+      final clock = BeatClock()..applyRemoteConfig(cfg);
+      const dt = 33.0;
+      const beatMs = 500.0;
+      var now = 0.0;
+      var nextBeatAt = 0.0;
+      var accentBeat = 1; // pattern offset → rotation required
+      final labelsAtAccent = <int>[];
+
+      for (var i = 0; i < 700; i++) {
+        final isBeatFrame = now >= nextBeatAt;
+        var accent = 0.0;
+        if (isBeatFrame) {
+          nextBeatAt += beatMs;
+          accent = accentBeat % 4 == 0 ? 1.0 : 0.3;
+          accentBeat++;
+        }
+        clock.update(
+          dtMs: dt,
+          onsetStrength: isBeatFrame ? 0.95 : 0.05,
+          nativePhaseHint: isBeatFrame ? 0.0 : null,
+          nativeIsBeat: isBeatFrame,
+          ioiBpm: 120,
+          ioisConf: 0.85,
+          nowMs: now.round(),
+          downbeatAccent: accent,
+        );
+        if (clock.didBeatFire && accent >= 1.0) {
+          labelsAtAccent.add(clock.beatInBar);
+        }
+        now += dt;
+      }
+      return labelsAtAccent;
+    }
+
+    test('flag absent: the anchor runs (Dart default stays true)', () {
+      final labels = runAccented(const {});
+      expect(labels.last, 0,
+          reason: 'the loudest slot must end up labelled as beat 0');
+    });
+
+    test('bc_downbeat_anchor = 0 switches the rotation off', () {
+      final labels = runAccented(const {'bc_downbeat_anchor': 0.0});
+      expect(labels.toSet().length, 1,
+          reason: 'without the anchor the label may not move at all');
+      expect(labels.last, isNot(0),
+          reason: 'the unrotated label keeps the arbitrary lock offset');
+    });
+
+    test('bc_downbeat_anchor = 1 switches it back on', () {
+      final labels = runAccented(const {'bc_downbeat_anchor': 1.0});
+      expect(labels.last, 0);
+    });
+  });
+
+  // ── Pre-lock spectral kick weighting ────────────────────────────────────
+  //
+  // `spectralKickWeight` only ever applied in `locked`, which is after the
+  // grid phase has already been decided. A hi-hat louder than the kick
+  // therefore owns the phase for the whole lock-forming window.
+  group('bc_kick_weight_prelock', () {
+    // Free-running clock, no tempo hint and no native PLL, so the only thing
+    // that can move the phase away from the pure dt advance is the onset pull.
+    double phaseAfterNonKickOnsets(Map<String, dynamic> cfg) {
+      final clock = BeatClock()..applyRemoteConfig(cfg);
+      var now = 0;
+      for (var i = 0; i < 60; i++) {
+        clock.update(
+          dtMs: 33,
+          onsetStrength: 0.5, // above the 0.35 searching threshold
+          nativePhaseHint: null,
+          nativeIsBeat: false,
+          ioiBpm: 0,
+          ioisConf: 0.0,
+          nowMs: now,
+          spectralKickWeight: 0.45, // analyzer's floor: nothing in the bass
+        );
+        now += 33;
+      }
+      return clock.phase;
+    }
+
+    test('off by default: a non-bass onset still pulls the phase', () {
+      final free = phaseAfterNonKickOnsets(const {});
+      final pulled = phaseAfterNonKickOnsets(const {'bc_kick_weight_prelock': 0.0});
+      expect(pulled, free, reason: '0 must be byte-identical to omitting it');
+    });
+
+    test('on: the same onset is weighted below the searching threshold', () {
+      final off = phaseAfterNonKickOnsets(const {});
+      final on = phaseAfterNonKickOnsets(const {'bc_kick_weight_prelock': 0.2});
+      expect(on, isNot(off),
+          reason: 'the pre-lock pull must be suppressed for non-bass onsets');
+    });
+
+    test('floor 1.0 restores full weight — no suppression at all', () {
+      final off = phaseAfterNonKickOnsets(const {});
+      final full = phaseAfterNonKickOnsets(const {'bc_kick_weight_prelock': 1.0});
+      expect(full, off);
+    });
+  });
+
   // ── Saturation countermeasure (phaseCorrGainMult) ────────────────────────
   group('phaseCorrGainMult', () {
     test('mult 1.0 is bit-identical to omitting the parameter', () {

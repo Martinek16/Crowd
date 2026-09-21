@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'accent_profile.dart';
 import 'grid_phase_bias.dart';
+import 'half_phase_guard.dart';
 import 'transient_guard.dart';
 
 // Continuous flywheel BPM clock with hysteresis-based confidence states.
@@ -49,6 +50,10 @@ class BeatClock {
   /// Fed goff samples by AudioAnalyzer.addGridOffsetSample; applied each
   /// frame after the proportional corrections below.
   final GridPhaseBias gridPhaseBias = GridPhaseBias();
+
+  /// Half-beat phase correction (dark-launched, bc_half_phase_guard). The only
+  /// defence that asks whether the PHASE — not the period — is half a beat out.
+  final HalfPhaseGuard halfPhaseGuard = HalfPhaseGuard();
 
   /// Optional callback fired each time TransientGuard rejects an off-beat
   /// native PLL event. Wired by AudioAnalyzer to BetaTelemetryService so that
@@ -167,6 +172,12 @@ class BeatClock {
   int _softPassageMissBonus = 3;
   // Locked onset correction scale when native PLL does not agree (snare vs kick grid).
   double _lockedCorrDisagreeScale = 0.38;
+  // Pre-lock spectral kick weighting. 0 = off (the weight applies in `locked`
+  // only, as it always has). Any positive value is the pre-lock floor the
+  // analyzer's 0.45-clamped weight is remapped onto, so a hi-hat louder than
+  // the kick can no longer own the grid phase while the clock is still
+  // deciding where the beat is.
+  double _kickWeightPreLock = 0.0;
   // Velocity smoothing alpha
   double _velocityAlpha = 0.08;
 
@@ -245,6 +256,8 @@ class BeatClock {
     _softPassageConfirmDelta = (cfg['bc_soft_confirm_delta'] as num?)?.toDouble() ?? _softPassageConfirmDelta;
     _softPassageMissBonus = (cfg['bc_soft_miss_bonus'] as num?)?.toInt() ?? _softPassageMissBonus;
     _lockedCorrDisagreeScale = (cfg['bc_locked_corr_disagree'] as num?)?.toDouble() ?? _lockedCorrDisagreeScale;
+    final kwpl = (cfg['bc_kick_weight_prelock'] as num?)?.toDouble();
+    if (kwpl != null) _kickWeightPreLock = kwpl <= 0 ? 0.0 : kwpl.clamp(0.05, 1.0);
     _velocityAlpha      = (cfg['bc_velocity_alpha'] as num?)?.toDouble() ?? _velocityAlpha;
     _consensusAgreeBpm    = (cfg['bc_consensus_agree_bpm']    as num?)?.toDouble() ?? _consensusAgreeBpm;
     _consensusDisagreeBpm = (cfg['bc_consensus_disagree_bpm'] as num?)?.toDouble() ?? _consensusDisagreeBpm;
@@ -258,12 +271,16 @@ class BeatClock {
     if (warmupAnchored != null) _warmupMusicAnchored = warmupAnchored >= 0.5;
     final bpb = (cfg['ms_beats_per_bar'] as num?)?.toInt();
     if (bpb != null && bpb >= 3 && bpb <= 8) _beatsPerBar = bpb;
-    _downbeatAnchorEnabled = (cfg['bc_downbeat_anchor'] as bool?) ?? _downbeatAnchorEnabled;
+    // Numeric, like every other enable flag: Supabase sends double precision,
+    // and an `as bool?` cast silently yielded null for every remote value.
+    final anchorFlag = (cfg['bc_downbeat_anchor'] as num?)?.toDouble();
+    if (anchorFlag != null) _downbeatAnchorEnabled = anchorFlag >= 0.5;
     _accentAlpha = (cfg['bc_accent_alpha'] as num?)?.toDouble() ?? _accentAlpha;
     _accentMargin = (cfg['bc_accent_margin'] as num?)?.toDouble() ?? _accentMargin;
     _accentStableBarsNeeded = (cfg['bc_accent_stable_bars'] as num?)?.toInt() ?? _accentStableBarsNeeded;
     _transientGuard.applyRemoteConfig(cfg);
     gridPhaseBias.applyRemoteConfig(cfg);
+    halfPhaseGuard.applyRemoteConfig(cfg);
     accentProfile.applyRemoteConfig(cfg);
   }
 
@@ -416,6 +433,9 @@ class BeatClock {
     // without reducing sensitivity in searching/drifting states where we need
     // to detect any rhythmic source to find the tempo.
     double spectralKickWeight = 1.0,
+    /// Half-wave rectified rise of bands 0+1. Evidence for [halfPhaseGuard]
+    /// only — it never touches the phase corrector.
+    double kickBandOnset = 0.0,
     // Per-frame onset-threshold modifier from MusicalSection context.
     // Positive = raise threshold (break: protect established grid from
     // sporadic transients).  Negative = lower threshold (drop: more responsive).
@@ -549,7 +569,14 @@ class BeatClock {
         : _onsetThreshSearching;
     final effectiveOnset = _confidence == BeatConfidence.locked
         ? onsetStrength * spectralKickWeight
-        : onsetStrength;
+        : _kickWeightPreLock > 0
+            // Remap the analyzer's [0.45, 1.0] weight onto [floor, 1.0].
+            ? onsetStrength *
+                (_kickWeightPreLock +
+                        (spectralKickWeight - 0.45) / 0.55 *
+                            (1.0 - _kickWeightPreLock))
+                    .clamp(0.0, 1.0)
+            : onsetStrength;
     if (effectiveOnset > onsetThreshBase) {
       final distToCurrent = _phase;          // distance to 0.0 (current beat)
       final distToNext = 1.0 - _phase;       // distance to 1.0→0.0 (next beat)
@@ -605,6 +632,20 @@ class BeatClock {
     // ── Phase wrap ────────────────────────────────────────────────────────────
     if (_phase >= 1.0) _phase -= 1.0;
     if (_phase < 0.0) _phase += 1.0;
+
+    // ── Half-beat phase guard ─────────────────────────────────────────────────
+    // Returns true only after two consecutive 4-bar windows in which the
+    // off-grid bucket beat the on-grid one.
+    if (halfPhaseGuard.update(
+      locked: _confidence == BeatConfidence.locked,
+      phase: _phase,
+      kickOnset: kickBandOnset,
+      periodMs: periodMs,
+      nowMs: nowMs.toDouble(),
+    )) {
+      _phase += 0.5;
+      if (_phase >= 1.0) _phase -= 1.0;
+    }
 
     // ── Beat detection ────────────────────────────────────────────────────────
     // A beat fires when phase wraps (0.9 → <0.15) or the native PLL fires.
@@ -841,6 +882,7 @@ class BeatClock {
     _accentWinnerStableBars = 0;
     _transientGuard.reset();
     gridPhaseBias.reset();
+    halfPhaseGuard.reset();
     accentProfile.reset();
   }
 

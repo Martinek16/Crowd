@@ -753,6 +753,8 @@ create table if not exists public.dsp_version_config (
   bc_consensus_suppress double precision,
   bc_downbeat_anchor double precision,
   bc_fast_relock_conf double precision,
+  bc_half_phase_guard double precision,
+  bc_kick_weight_prelock double precision,
   bc_locked_corr_disagree double precision,
   bc_octave_min_conf double precision,
   bc_soft_confirm_delta double precision,
