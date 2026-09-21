@@ -2686,8 +2686,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final preBeat = gated.bpmConfidence > 0.3 && gated.beatPhase >= 0.82
         ? ((gated.beatPhase - 0.82) / 0.08).clamp(0.0, 1.0)
         : 0.0;
+    // Flow is excluded along with flash and basic: its whole design is a tide
+    // with no beat-rate brightness change ("they read as annoying flicker"),
+    // and this overlay was putting one on top of it anyway.
     if (preBeat > 0 && _currentStyle != EffectStyle.flash &&
         _currentStyle != EffectStyle.basic &&
+        _currentStyle != EffectStyle.flow &&
         _beatFlashIntensity < preBeat * 0.10) {
       _beatFlashIntensity = preBeat * 0.10;
     }
@@ -2707,7 +2711,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         );
       }
       // OSF gate + visual flash: skip for SwapEffect (pure color swap, no overlay).
-      if (_currentStyle != EffectStyle.basic && osf >= _adaptiveThresh.current) {
+      if (_currentStyle != EffectStyle.basic &&
+          _currentStyle != EffectStyle.flow &&
+          osf >= _adaptiveThresh.current) {
         final confMult = gated.bpmConfidence < 0.3 ? 0.50
             : gated.bpmConfidence < 0.6 ? 0.75 : 1.00;
         final clockScale = switch (gated.beatClockState) {
@@ -3954,7 +3960,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                 child: ValueListenableBuilder<bool>(
                   valueListenable: _repaintNotifier,
                   builder: (context, _, child) {
-                    if (_beatFlashIntensity <= 0.001 || _currentStyle == EffectStyle.flash) {
+                    if (_beatFlashIntensity <= 0.001 ||
+                        _currentStyle == EffectStyle.flash ||
+                        _currentStyle == EffectStyle.flow) {
                       return const SizedBox.shrink();
                     }
                     return IgnorePointer(

@@ -3008,12 +3008,22 @@ class PulseEffectV2 extends VisualizerEffect {
 }
 
 // ──────────────────────────────────────────────────────────────
-// FLOW ("tide") — Crowd-synchronised colour tide. The whole screen
-//        is ONE solid colour that flows A → B → A over a two-bar
-//        cycle, phase-locked to the analyzer's bar grid (barIndex /
-//        beatInBar / beatPhase). Every phone hears the same music,
-//        so every phone computes the same colour at the same musical
-//        moment — the crowd sweeps in sync with NO networking.
+// FLOW ("tide") — slow colour tide for slow music. The whole screen
+//        is ONE solid colour that flows A → B → A over ONE bar,
+//        phase-locked to the analyzer's bar grid (beatInBar +
+//        beatPhase). `barIndex` is deliberately NOT part of the
+//        phase: it counts from the first beat after lock, so it is
+//        a different number on every phone and a two-bar cycle
+//        built on it put two phones hearing the same music in
+//        opposite halves of the tide.
+//        How well two phones agree therefore comes down to how well
+//        their bar grids agree. `beatInBar` starts arbitrary too —
+//        beat 0 is simply the first confirmed beat — and is only
+//        relabelled onto the musical downbeat later, when
+//        BeatClock's bass-accent anchor finds a stable winner
+//        (_maybeAnchorDownbeat). Until both phones anchor, they are
+//        within a bar of each other rather than exactly together;
+//        one bar is the closest this can get without networking.
 //        Brightness flows as slowly as the colours do — a gentle
 //        wave tied to the same cycle plus a very slow loudness
 //        follow, with NO beat-rate changes (they read as annoying
@@ -3031,7 +3041,13 @@ class BarsEffect extends VisualizerEffect {
   // Latest bar-grid target for _cyclePhase (valid when _gridLocked).
   double _targetPhase = 0.0;
   bool _gridLocked = false;
-  double _cycleBeats = 8.0; // 2 bars × beatsPerBar, updated from the grid
+  double _cycleBeats = 4.0; // one bar, updated from the grid
+  /// Previous [_cyclePhase], for the one-visual-event-per-cycle latch below.
+  double _prevCyclePhase = 0.0;
+  /// True once the phase has fallen back under 0.4, arming the next 0.5
+  /// crossing. Hysteresis, so the grid pull nudging the phase back and forth
+  /// across 0.5 cannot report the same arrival at colour B several times.
+  bool _swapArmed = true;
   // ── Music dynamics ────────────────────────────────────────────
   double _energy = 0.0;      // slow-smoothed music level → base brightness
   double _bpm = 0.0;         // free-run tide rate when grid is available
@@ -3045,6 +3061,20 @@ class BarsEffect extends VisualizerEffect {
   double _yBaseline = 0.0;
 
   StreamSubscription<AccelerometerEvent>? _accelSub;
+
+  /// Position in the A→B→A cycle, 0..1 over one bar. Exposed so a test can
+  /// compare two instances fed the same music — the crowd-sync claim is a
+  /// statement about exactly this number.
+  @visibleForTesting
+  double get debugCyclePhase => _cyclePhase;
+
+  /// Latest bar-grid target for [debugCyclePhase].
+  @visibleForTesting
+  double get debugTargetPhase => _targetPhase;
+
+  /// Tempo the tide free-runs at; 0 means "no tempo", the 12 s fallback.
+  @visibleForTesting
+  double get debugBpm => _bpm;
 
   final _bgPaint   = Paint()..color = const Color(0xFF000000);
   final _fillPaint = Paint();
@@ -3106,6 +3136,11 @@ class BarsEffect extends VisualizerEffect {
     if (a.raw.rms < 0.005) {
       _energy += (0.0 - _energy) * 0.02; // fade to dim in silence
       _gridLocked = false;
+      // Drop the tempo too. Keeping it meant the tide went on sweeping at the
+      // BPM of whatever stopped playing, for as long as the room stayed quiet
+      // — a confident-looking rate with nothing behind it. 0 falls back to the
+      // 12 s free-run, which is what "no tempo" should look like.
+      _bpm = 0.0;
       return;
     }
     // Base brightness tracks the music level VERY slowly (τ ≈ 2.5 s at
@@ -3114,25 +3149,24 @@ class BarsEffect extends VisualizerEffect {
     _energy += (level - _energy) * 0.02;
     _bpm = a.bpmConfidence > 0.25 ? a.bpm : 0.0;
 
-    // Bar-grid anchor: (barIndex % 2) picks which half of the two-bar cycle
-    // we are in, beatInBar + beatPhase the position inside the bar. Every
-    // phone hearing the same music computes the same target → crowd sync.
+    // Bar-grid anchor: position inside the current bar.
     if (a.bpmConfidence >= 0.25 &&
         a.beatClockState != BeatConfidence.searching &&
         a.beatsPerBar > 0) {
-      _cycleBeats = 2.0 * a.beatsPerBar;
-      final beats =
-          (a.barIndex % 2) * a.beatsPerBar + a.beatInBar + a.beatPhase;
-      _targetPhase = (beats / _cycleBeats) % 1.0;
+      // ONE bar. The old two-bar cycle multiplied in `barIndex % 2`, and
+      // barIndex counts from the first beat after this phone locked — an
+      // arbitrary origin that differs per device, so the parity bit it
+      // contributed was a coin flip that put two phones in opposite halves of
+      // the tide. Position inside the bar is the only part of the grid two
+      // phones can agree on.
+      _cycleBeats = a.beatsPerBar.toDouble();
+      _targetPhase = ((a.beatInBar + a.beatPhase) / _cycleBeats) % 1.0;
       _gridLocked = true;
     } else {
       _gridLocked = false;
     }
 
     if (a.isDropEdge) _dropPunch = 1.0;
-    // Flow's visual-delivery event (per-beat breathing peak) — feeds the
-    // same swap_count telemetry Basic uses so scoring sees the activity.
-    if (beatTrigger(a)) BetaTelemetryService.onColorSwap();
   }
 
   @override
@@ -3153,6 +3187,20 @@ class BarsEffect extends VisualizerEffect {
       diff -= diff.roundToDouble(); // wrap to -0.5..0.5
       _cyclePhase = (_cyclePhase + diff * (1.0 - _expDecay(3.0, dt))) % 1.0;
     }
+
+    // Flow's visual-delivery event: the moment the screen arrives at colour B,
+    // once per bar. It used to fire on every `beatTrigger`, which counted
+    // beats — Flow shows nothing discrete on a beat, so `swap_count` was
+    // reporting activity the screen never delivered and the webapp scored the
+    // effect on it. Phase 0.5 is where the cosine blend reaches pure B, i.e.
+    // the one instant per cycle a viewer could point at.
+    if (_swapArmed && _prevCyclePhase < 0.5 && _cyclePhase >= 0.5) {
+      _swapArmed = false;
+      BetaTelemetryService.onColorSwap();
+    } else if (_cyclePhase < 0.4) {
+      _swapArmed = true;
+    }
+    _prevCyclePhase = _cyclePhase;
 
     // Smoothed envelopes.
     _swingSmooth += (_swing - _swingSmooth) * (1.0 - _expDecay(8.0, dt));
@@ -3197,7 +3245,9 @@ class BarsEffect extends VisualizerEffect {
     _cyclePhase  = 0.0;
     _targetPhase = 0.0;
     _gridLocked  = false;
-    _cycleBeats  = 8.0;
+    _cycleBeats  = 4.0;
+    _prevCyclePhase = 0.0;
+    _swapArmed   = true;
     _energy      = 0.0;
     _bpm         = 0.0;
     _dropPunch   = 0.0;
