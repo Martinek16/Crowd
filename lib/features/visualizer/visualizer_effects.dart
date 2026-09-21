@@ -3292,6 +3292,18 @@ class FlashEffect extends VisualizerEffect {
     if (untrustedGap != null) _untrustedGapMs = untrustedGap.clamp(700, 10000);
   }
 
+  /// Slow never-freeze toggle for passages the beat grid cannot be trusted on.
+  /// [_untrustedGapMs] apart, independent of any beat edge, so an unclear or
+  /// searching passage still breathes instead of holding one state forever.
+  void _keepAliveToggle(int nowMs) {
+    if (nowMs - _lastToggleMs < _untrustedGapMs) return;
+    _screenOn = !_screenOn;
+    _dropFlash = false;
+    _lastToggleMs = nowMs;
+    _togglePending = false;
+    BetaTelemetryService.onColorSwap();
+  }
+
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
     // Legacy path unused — toggling is driven by onAnalyzedAudio's beat grid.
@@ -3318,27 +3330,36 @@ class FlashEffect extends VisualizerEffect {
 
     _energy += (a.normalizedEnv * 0.6 + a.normalizedRms * 0.4 - _energy) * 0.15;
 
+    // Trusted-beat gate: only grid-trusted beats drive the concert cadence.
+    // Trust is a property of the GRID, so it is judged every frame — not only
+    // on frames that produced an edge. That distinction is the whole fix
+    // below: the keep-alive used to live inside the anticipator block, so it
+    // could only run when `beatTrigger` returned an edge. But `beatTrigger`
+    // returns false outright in its low tier (clarity < clar_high_clarity AND
+    // gridTrust < clar_grid_trust_min AND bpmConfidence < 0.28) — which is
+    // exactly the passage the keep-alive exists for. Flash therefore froze in
+    // the one situation it was written to survive. It now runs on its own
+    // timer, and only the silence branch above outranks it.
+    final gridTrusted = !_trustGateEnabled ||
+        (a.beatClockState != BeatConfidence.searching &&
+            a.bpmConfidence >= _trustConfMin);
+    if (!gridTrusted) {
+      _keepAliveToggle(nowMs);
+      active = _screenOn;
+      return;
+    }
+
     if (_anticipator.step(
       msToNextBeat: a.msToNextBeat,
       nowMs: nowMs.toDouble(),
       locked: a.beatClockState != BeatConfidence.searching,
       reactiveEdge: beatTrigger(a),
     )) {
-      // Trusted-beat gate: only grid-trusted beats drive the concert cadence.
-      // Untrusted triggers (heuristic pulses, fallback pulses, searching
-      // clock) take the slow keep-alive path instead of pumping the stride.
-      final trusted = !_trustGateEnabled ||
-          (!a.isFallbackPulse &&
-              a.beatClockState != BeatConfidence.searching &&
-              a.bpmConfidence >= _trustConfMin);
-      if (!trusted) {
-        if (nowMs - _lastToggleMs >= _untrustedGapMs) {
-          _screenOn = !_screenOn;
-          _dropFlash = false;
-          _lastToggleMs = nowMs;
-          _togglePending = false;
-          BetaTelemetryService.onColorSwap();
-        }
+      // A fallback pulse is synthetic — the analyzer inventing an edge to keep
+      // something moving — so it must not pump the stride even when the grid
+      // around it is trusted. Same slow keep-alive as an untrusted grid.
+      if (_trustGateEnabled && a.isFallbackPulse) {
+        _keepAliveToggle(nowMs);
         active = _screenOn;
         return;
       }

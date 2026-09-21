@@ -45,6 +45,30 @@ AnalyzedAudio frame({
   );
 }
 
+/// Below the 0.005 gated-RMS floor every effect treats as silence.
+AnalyzedAudio silentFrame(int timestampMs) => AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.0,
+        onset: 0.0,
+        bands: const [0.0, 0.0, 0.0, 0.0],
+        rms: 0.001,
+        peak: 0.0,
+        timestamp: timestampMs,
+      ),
+      normalizedEnv: 0.0,
+      normalizedOnset: 0.0,
+      normalizedRms: 0.0,
+      bpm: 0.0,
+      bpmConfidence: 0.0,
+      beatPhase: 0.0,
+      isBeat: false,
+      spectralCentroid: 0.5,
+      energyLevel: 0.0,
+      energyProfile: EnergyProfile.calm,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.searching,
+    );
+
 void main() {
   setUp(() => clarEnabled = true);
   tearDownAll(() => clarEnabled = true);
@@ -304,6 +328,68 @@ void main() {
     test('drifting is trusted too, so a drifting host keeps the guest in step',
         () {
       expect(run(BeatConfidence.drifting), run(BeatConfidence.locked));
+    });
+  });
+
+  // ── Never-freeze keep-alive (2026-09-21) ────────────────────────────────
+  // The untrusted keep-alive used to sit INSIDE `if (_anticipator.step(...))`,
+  // so it only ran on frames where `beatTrigger` produced an edge. In its low
+  // tier beatTrigger returns false outright (clarity and gridTrust both under
+  // their floors, bpmConfidence < 0.28) — the exact passage the keep-alive is
+  // for. Flash held one state forever there.
+  group('FlashEffect keep-alive survives a beatTrigger HOLD', () {
+    final settings = VisualizerSettings(
+        palette: ColorPalette.monochrome, style: EffectStyle.flash);
+
+    /// A frame in beatTrigger's HOLD tier: no clarity, no grid trust, no
+    /// confidence, no edge of any kind — but audible.
+    AnalyzedAudio holdFrame(int t) => frame(
+          timestampMs: t,
+          bpmConf: 0.1,
+          state: BeatConfidence.searching,
+          clarity: 0.0,
+          isPulse: false,
+        );
+
+    test('beatTrigger really does HOLD on these frames', () {
+      // Guards the premise: if this ever starts returning true the test below
+      // stops proving anything.
+      expect(beatTrigger(holdFrame(1000)), isFalse);
+    });
+
+    test('10 s of unclear audio still toggles at the keep-alive cadence', () {
+      final flash = FlashEffect();
+      var toggles = 0;
+      var prev = flash.active;
+      for (var t = 100; t <= 10000; t += 100) {
+        flash.onAnalyzedAudio(holdFrame(t), t, settings);
+        if (flash.active != prev) {
+          toggles++;
+          prev = flash.active;
+        }
+      }
+      // 1500 ms floor over 10 s → 6. Before the fix this was 0.
+      expect(toggles, greaterThanOrEqualTo(6));
+    });
+
+    test('silence still outranks the keep-alive: no toggles, torch off', () {
+      final flash = FlashEffect();
+      // Start lit so a failure to switch off would be visible.
+      flash.onAnalyzedAudio(
+          frame(timestampMs: 100, isBeat: true, bpmConf: 0.6), 100, settings);
+      var toggles = 0;
+      var prev = flash.active;
+      for (var t = 1000; t <= 11000; t += 100) {
+        flash.onAnalyzedAudio(silentFrame(t), t, settings);
+        if (flash.active != prev) {
+          toggles++;
+          prev = flash.active;
+        }
+      }
+      // The 1.5 s silence watchdog may switch it OFF once; it must never
+      // toggle back on, and it must end dark.
+      expect(toggles, lessThanOrEqualTo(1));
+      expect(flash.active, isFalse);
     });
   });
 }
