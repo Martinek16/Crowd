@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'beat_clock.dart';
+
 /// Host-authoritative shared beat-grid descriptor.
 ///
 /// Broadcast by the host inside the sync payload so every client can schedule
@@ -144,3 +146,53 @@ class GridDescriptor {
     );
   }
 }
+
+// ── syncTick flags byte: beat-clock state (2026-09-21) ──────────────────────
+//
+// Byte 74 of the sync payload carried only two booleans (isDownbeat bit 0,
+// isDropEdge bit 1). Bits 2..3 were free, and their absence was silently
+// breaking every non-Basic effect on a client: `_parseSyncPayload` never set
+// `beatClockState`, so the client's AnalyzedAudio fell back to the constructor
+// default `searching`. FlashEffect's trust gate, BarsEffect's grid anchor and
+// PulseEffectV2's downbeat accent all test `!= searching`, so a guest ran a
+// permanently untrusted show while the host ran a locked one.
+//
+// Encoding is offset by one ON PURPOSE. BeatConfidence.locked is index 0, so
+// writing the raw index would make an OLD host (which leaves these bits at 0)
+// decode as `locked` on a NEW client — trusting a state that was never sent.
+// Wire 0 therefore means "not carried", which decodes to `searching`: exactly
+// the behaviour of every build before this one.
+//
+//   wire 0 → not sent      → searching (legacy default)
+//   wire 1 → locked
+//   wire 2 → drifting
+//   wire 3 → searching
+//
+// Old clients mask `& 0x01` / `& 0x02` and ignore bits 2..3, so a new host is
+// wire-compatible with them.
+
+/// Bit offset of the beat-clock state inside the sync-payload flags byte.
+const int kClockStateFlagShift = 2;
+
+/// Mask of the beat-clock state bits once shifted into place.
+const int kClockStateFlagMask = 0x03 << kClockStateFlagShift;
+
+/// Encode [state] into the flags-byte bits. Returns the bits already shifted,
+/// ready to be OR-ed into the flags byte.
+int encodeClockStateBits(BeatConfidence state) =>
+    switch (state) {
+      BeatConfidence.locked => 1,
+      BeatConfidence.drifting => 2,
+      BeatConfidence.searching => 3,
+    } <<
+    kClockStateFlagShift;
+
+/// Decode the beat-clock state from a whole [flags] byte. A host that does not
+/// carry the field (wire 0) yields [BeatConfidence.searching], which is what
+/// the client defaulted to before the field existed.
+BeatConfidence decodeClockStateBits(int flags) =>
+    switch ((flags & kClockStateFlagMask) >> kClockStateFlagShift) {
+      1 => BeatConfidence.locked,
+      2 => BeatConfidence.drifting,
+      _ => BeatConfidence.searching,
+    };

@@ -481,6 +481,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   //   [75]     swapState (u8 — bit0 host SwapEffect.isShowingA) — v0x03+
   //   [76]     brightness (u8 — host _smoothBrightness × 255) — v0x04+
   static const _syncVersion = 0x04;
+  /// Carry `beatClockState` in the flags byte (`gs_state_sync`). Default ON:
+  /// shipping it OFF would keep the bug it fixes. Setting the column to 0
+  /// makes the host write wire 0, which every client decodes as `searching` —
+  /// the exact pre-2026-09-21 behaviour, with no APK needed.
+  bool _gsStateSync = true;
   // 77 bytes through v0x04 + 20-byte grid descriptor tail (v0x05). The version
   // byte stays 0x04: the grid is a length-guarded tail, so pre-grid clients
   // read 77 and ignore it (same compatibility trick as v0x03/v0x04).
@@ -1186,6 +1191,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // globals every effect reads, so Pulse/Flash-only sessions used to run
     // them on Dart defaults.
     applyBeatTriggerRemoteConfig(cfg);
+    // Group clock-state propagation kill switch. Host-side only — the client
+    // decoder is unconditional because wire 0 already means "not carried".
+    final stateSync = (cfg['gs_state_sync'] as num?)?.toDouble();
+    if (stateSync != null) _gsStateSync = stateSync >= 0.5;
     // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
     _swapQuality.applyRemoteConfig(cfg);
     // Photosensitivity limiter (dark launch `fl_enabled`). Parses its own
@@ -3189,6 +3198,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     var flags = 0;
     if (analyzed.isDownbeat) flags |= 0x01;
     if (analyzed.isDropEdge) flags |= 0x02;
+    // Bits 2..3: beat-clock state. Without it a client's AnalyzedAudio fell
+    // back to `searching` and every non-Basic effect ran its untrusted path
+    // while the host ran the trusted one. Kill switch writes wire 0, which
+    // decodes to `searching` — bit-exact with every build before this one.
+    if (_gsStateSync) flags |= encodeClockStateBits(analyzed.beatClockState);
     _syncPayloadBuf[74] = flags;
 
     // One host-time sample for BOTH the swap byte and the grid descriptor so
@@ -3283,6 +3297,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       var musicalSection = 0;
       var isDownbeat = false;
       var isDropEdge = false;
+      var beatClockState = BeatConfidence.searching;
       if (payload.length >= audioSize + 17 + 14 &&
           payload[audioSize + 17] >= 2 && payload[audioSize + 17] <= 4) {
         final extBase = audioSize + 17 + 1;
@@ -3301,6 +3316,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         final flags = extView.getUint8(12);
         isDownbeat = (flags & 0x01) != 0;
         isDropEdge = (flags & 0x02) != 0;
+        beatClockState = decodeClockStateBits(flags);
 
         // v0x03: host's authoritative SwapEffect colour follows the ext block.
         final swapIdx = extBase + 13;
@@ -3423,6 +3439,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         isDownbeat: isDownbeat,
         musicalSection: safeSection,
         isDropEdge: isDropEdge,
+        beatClockState: beatClockState,
       );
     } else {
       // Legacy format: run full local analysis (backward compat)

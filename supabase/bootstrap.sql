@@ -777,6 +777,7 @@ create table if not exists public.dsp_version_config (
   se_color_stride_enabled double precision,
   se_energy_pulse_enabled double precision,
   se_energy_pulse_min_gap_ms double precision,
+  gs_state_sync double precision,
   se_fire_lead_ms double precision,
   se_freeze_hard_force double precision,
   se_freeze_hard_mult double precision,

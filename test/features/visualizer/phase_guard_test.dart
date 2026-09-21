@@ -257,4 +257,53 @@ void main() {
       expect(toggles, inInclusiveRange(3, 4));
     });
   });
+
+  // ── Group parity: host vs guest on the same music (2026-09-21) ───────────
+  // Before beatClockState rode in the sync payload, a guest's AnalyzedAudio
+  // defaulted to `searching`, so the trust gate sent it down the 1500 ms
+  // keep-alive path while the host ran the every-2-beats concert cadence.
+  // [guestState] models what the guest decodes: searching = the old bug,
+  // the host's real state = the fix.
+  group('FlashEffect host/guest parity', () {
+    final settings = VisualizerSettings(
+        palette: ColorPalette.monochrome, style: EffectStyle.flash);
+
+    /// 12 locked beats at 120 BPM, reported with [state]. Returns toggles.
+    int run(BeatConfidence state) {
+      final flash = FlashEffect();
+      var toggles = 0;
+      var prev = flash.active;
+      for (var beat = 1; beat <= 12; beat++) {
+        final t = beat * 500;
+        flash.onAnalyzedAudio(
+          frame(timestampMs: t, isBeat: true, bpmConf: 0.6, state: state),
+          t,
+          settings,
+        );
+        if (flash.active != prev) {
+          toggles++;
+          prev = flash.active;
+        }
+      }
+      return toggles;
+    }
+
+    test('a guest that decodes the host state toggles like the host', () {
+      expect(run(BeatConfidence.locked), run(BeatConfidence.locked));
+      // 12 beats, stride 2, 700 ms floor at 500 ms/beat → one toggle per
+      // 2 beats: 6. The number matters less than host == guest.
+      expect(run(BeatConfidence.locked), 6);
+    });
+
+    test('the old default (searching) desyncs the guest from the host', () {
+      // Regression witness: this is what shipped before the flags-byte fix.
+      expect(run(BeatConfidence.searching),
+          isNot(equals(run(BeatConfidence.locked))));
+    });
+
+    test('drifting is trusted too, so a drifting host keeps the guest in step',
+        () {
+      expect(run(BeatConfidence.drifting), run(BeatConfidence.locked));
+    });
+  });
 }

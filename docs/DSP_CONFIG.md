@@ -175,6 +175,12 @@ Low SNR, device normalization, learning:
 Group mode:
 
 - `gs_shared_lead_enabled=1`, `gs_shared_lead_max_dev_ms=30`
+- `gs_state_sync` — **Dart default ON** (bug fix, 2026-09-21). Host writes `beatClockState`
+  into bits 2..3 of the sync-payload flags byte (74). Without it a client's `AnalyzedAudio`
+  fell back to `searching`, so Flash ran its 1500 ms keep-alive, Flow never locked its bar
+  grid and Pulse never accented a downbeat — on every guest, whatever the host was doing.
+  Wire 0 = "not carried" = `searching`, so an old host and `gs_state_sync=0` are bit-exact
+  with the pre-1.6.4 behaviour. Set `0` to revert without an APK; NULL leaves it ON.
 
 ### Report metrics (2026-09-13)
 
