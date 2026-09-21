@@ -14,6 +14,59 @@
 /// a magic number in DSP code — look it up here first.
 library;
 
+// ── Reading a remote config value ───────────────────────────────────────────
+//
+// `dsp_version_config` is 448 numeric columns (426 double precision, 12
+// numeric, 10 integer) and exactly two genuine booleans. Supabase therefore
+// hands almost every key to Dart as a `num`, and a cast to any other type
+// silently yields null:
+//
+//     (cfg['bc_downbeat_anchor'] as bool?) ?? _enabled   // ALWAYS _enabled
+//
+// That is not a compile error and not a runtime error. The key simply stops
+// existing, the Dart default wins forever, and the flag reads as "set" in the
+// database while doing nothing on the device. `bc_downbeat_anchor` shipped
+// that way (fixed 2026-09-21); it is the second time this class of bug has
+// cost an investigation, after the `remote_cfg n` count that cannot see
+// prefix-parsed keys.
+//
+// Use these three helpers for anything new. They accept whatever JSON type
+// the column produces — num, bool or the string form Postgres sometimes
+// returns for `numeric` — so the Dart side stops depending on a column type
+// it cannot see. A guard test (test/core/config_cast_test.dart) fails the
+// build if a `cfg[...] as bool?/int?/String?` reappears.
+
+/// Numeric remote value, or null when the key is absent or unparseable.
+double? cfgDouble(Map<String, dynamic> cfg, String key) {
+  final v = cfg[key];
+  if (v == null) return null;
+  if (v is num) return v.toDouble();
+  if (v is bool) return v ? 1.0 : 0.0;
+  if (v is String) return double.tryParse(v);
+  return null;
+}
+
+/// Remote flag. The project's wire convention for a numeric column is
+/// `>= 0.5` ⇒ on; a real boolean column and the strings "true"/"false" are
+/// accepted too, so a key can change column type without changing meaning.
+bool? cfgBool(Map<String, dynamic> cfg, String key) {
+  final v = cfg[key];
+  if (v == null) return null;
+  if (v is bool) return v;
+  if (v is num) return v >= 0.5;
+  if (v is String) {
+    final l = v.toLowerCase();
+    if (l == 'true') return true;
+    if (l == 'false') return false;
+    final d = double.tryParse(v);
+    return d == null ? null : d >= 0.5;
+  }
+  return null;
+}
+
+/// Remote integer, rounded from whatever numeric form arrives.
+int? cfgInt(Map<String, dynamic> cfg, String key) => cfgDouble(cfg, key)?.round();
+
 /// A single tunable DSP parameter with hard bounds.
 ///
 /// `value` is the resolved current value after overrides.

@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import '../core/dsp_params.dart';
 
 import 'accent_profile.dart';
 import 'grid_phase_bias.dart';
@@ -258,7 +259,10 @@ class BeatClock {
     if (warmupAnchored != null) _warmupMusicAnchored = warmupAnchored >= 0.5;
     final bpb = (cfg['ms_beats_per_bar'] as num?)?.toInt();
     if (bpb != null && bpb >= 3 && bpb <= 8) _beatsPerBar = bpb;
-    _downbeatAnchorEnabled = (cfg['bc_downbeat_anchor'] as bool?) ?? _downbeatAnchorEnabled;
+    // `as bool?` on a double precision column is always null, so this flag
+    // could never be switched off from the fleet (fixed 2026-09-21).
+    _downbeatAnchorEnabled =
+        cfgBool(cfg, 'bc_downbeat_anchor') ?? _downbeatAnchorEnabled;
     _accentAlpha = (cfg['bc_accent_alpha'] as num?)?.toDouble() ?? _accentAlpha;
     _accentMargin = (cfg['bc_accent_margin'] as num?)?.toDouble() ?? _accentMargin;
     _accentStableBarsNeeded = (cfg['bc_accent_stable_bars'] as num?)?.toInt() ?? _accentStableBarsNeeded;
