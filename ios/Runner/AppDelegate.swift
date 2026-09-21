@@ -35,8 +35,7 @@ import AVFoundation
             case "setTorch":
                 let args = call.arguments as? [String: Any]
                 let enabled = args?["enabled"] as? Bool ?? false
-                let success = self.setTorch(enabled: enabled)
-                result(success)
+                result(self.setTorch(enabled: enabled))
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -46,18 +45,21 @@ import AVFoundation
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
-    private func setTorch(enabled: Bool) -> Bool {
+    /// Returns a status string, matching Android. A bare `false` hid a device
+    /// whose torch never worked behind one where it simply was not asked to
+    /// light: "ok" | "no_flash_camera" | "error:<description>".
+    private func setTorch(enabled: Bool) -> String {
         guard let device = AVCaptureDevice.default(for: .video),
               device.hasTorch else {
-            return false
+            return "no_flash_camera"
         }
         do {
             try device.lockForConfiguration()
             device.torchMode = enabled ? .on : .off
             device.unlockForConfiguration()
-            return true
+            return "ok"
         } catch {
-            return false
+            return "error:\(error.localizedDescription)"
         }
     }
 }

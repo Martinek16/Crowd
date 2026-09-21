@@ -282,3 +282,11 @@ afterEvaluate {
         }
     }
 }
+
+// Plain JVM unit tests for the platform-layer logic that does not need a device
+// (src/test/kotlin). The torch camera picker is the first: a silent wrong-camera
+// choice is exactly the class of bug that never shows up in a Dart test.
+// Run: ./gradlew :app:testDebugUnitTest
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}

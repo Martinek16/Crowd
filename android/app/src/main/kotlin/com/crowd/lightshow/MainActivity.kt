@@ -2,6 +2,7 @@ package com.crowd.lightshow
 
 import android.content.Context
 import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -45,8 +46,7 @@ class MainActivity: FlutterActivity() {
                 }
                 "setTorch" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
-                    val success = setTorch(enabled)
-                    result.success(success)
+                    result.success(setTorch(enabled))
                 }
                 "openWifiSettings" -> {
                     startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -77,18 +77,44 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun setTorch(enabled: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+    /// Cached torch camera. Cleared on any failure so a camera that was taken
+    /// by another app (or by our own capture) is re-picked next time.
+    private var torchCameraId: String? = null
+
+    /**
+     * Drive the torch. Returns a status string, never a bare boolean: a silent
+     * `false` is how this bug survived (see [pickTorchCameraId]).
+     *
+     * "ok" | "unsupported_sdk" | "no_flash_camera" | "error:<ExceptionName>"
+     */
+    private fun setTorch(enabled: Boolean): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return "unsupported_sdk"
         return try {
             val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val cameraId = cameraManager.cameraIdList.firstOrNull() ?: return false
+            val cameraId = torchCameraId
+                ?: pickTorchCameraId(cameraManager.torchCameras())
+                    ?.also { torchCameraId = it }
+                ?: return "no_flash_camera"
             cameraManager.setTorchMode(cameraId, enabled)
-            true
+            "ok"
         } catch (e: Exception) {
+            torchCameraId = null
             Log.w("Crowd", "Torch control failed: ${e.message}")
-            false
+            "error:${e.javaClass.simpleName}"
         }
     }
+
+    /** Describe every camera on this device for [pickTorchCameraId]. */
+    private fun CameraManager.torchCameras(): List<TorchCamera> =
+        cameraIdList.map { id ->
+            val chars = getCameraCharacteristics(id)
+            TorchCamera(
+                id = id,
+                hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
+                isBack = chars.get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_BACK,
+            )
+        }
 
     private fun acquireMulticastLock() {
         val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
