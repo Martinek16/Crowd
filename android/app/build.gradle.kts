@@ -253,7 +253,27 @@ afterEvaluate {
             val apkFile = file("build/outputs/apk/release/app-release.apk")
             val flutterApkDir = file("../../build/app/outputs/flutter-apk")
             val flutterApkFile = file("$flutterApkDir/app-release.apk")
-            
+
+            if (apkFile.exists()) {
+                flutterApkDir.mkdirs()
+                apkFile.copyTo(flutterApkFile, overwrite = true)
+                println("Copied APK to Flutter location: ${flutterApkFile.absolutePath}")
+            }
+        }
+    }
+
+    // Profile was missing, and the failure reads as a build failure when it is
+    // not one: gradle assembles app-profile.apk perfectly, nothing copies it to
+    // the path the flutter tool looks in, and the tool reports "Gradle build
+    // failed to produce an .apk file". `flutter run --profile` — the only way
+    // to get DevTools timeline and gfxinfo numbers off a real device — could
+    // therefore never start.
+    tasks.named("assembleProfile").configure {
+        doLast {
+            val apkFile = file("build/outputs/apk/profile/app-profile.apk")
+            val flutterApkDir = file("../../build/app/outputs/flutter-apk")
+            val flutterApkFile = file("$flutterApkDir/app-profile.apk")
+
             if (apkFile.exists()) {
                 flutterApkDir.mkdirs()
                 apkFile.copyTo(flutterApkFile, overwrite = true)
