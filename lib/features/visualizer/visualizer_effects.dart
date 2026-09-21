@@ -3241,16 +3241,14 @@ class FlashEffect extends VisualizerEffect {
   int _lastFrameMs = 0;
   int _silentMs = 0;
 
+  // Entering Flash pins the OS screen brightness to 0 (see
+  // _updateActiveEffect): the phone is meant to look switched off and the
+  // torch is the light. Everything that used to be painted for the eye here —
+  // a 0.15-alpha CROWD wordmark and a 12 % tint of colour A in the white — was
+  // therefore invisible by construction, so it is gone. The white rect stays:
+  // it is what the front-facing camera and any photo of the crowd picks up.
   static final _blackPaint = Paint()..color = const Color(0xFF000000);
   final _flashPaint = Paint();
-
-  // Faint CROWD wordmark across the dark screen between flashes — the
-  // audience-facing phone reads as the brand while it "looks off".
-  static const _brandText = 'CROWD';
-  TextPainter? _brand;
-  double _brandForWidth = 0;
-  double _brandScale = 0;
-  int _brandAlphaQ = -1;
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─
   // Toggle the flash state every N qualifying beats. 2 = on for one beat,
@@ -3268,9 +3266,12 @@ class FlashEffect extends VisualizerEffect {
   // beats (clock past searching AND bpm confidence >= _trustConfMin) drive
   // the on/off cadence; untrusted triggers fall back to a slow keep-alive
   // toggle (>= _untrustedGapMs apart) so the effect still breathes through
-  // beat-less passages (never-freeze). A/B TEST 2026-07-18: ON for on-device
-  // testing. BEFORE STORE SHIP either revert to false OR set
-  // fe_trust_gate=0.0 in the remote dsp config.
+  // beat-less passages (never-freeze).
+  //
+  // Default ON deliberately (settled 2026-09-21, replacing the original
+  // "BEFORE STORE SHIP revert to false" note): a concert light that toggles on
+  // room noise is the bug, not the arm, so the gate is the shipped behaviour.
+  // fe_trust_gate = 0 restores the legacy stride pumping if it is ever needed.
   bool _trustGateEnabled = true;
   double _trustConfMin = 0.28;
   int _untrustedGapMs = 1500;
@@ -3414,11 +3415,6 @@ class FlashEffect extends VisualizerEffect {
       if (_lum < 0.01) _lum = 0.0;
     }
 
-    // Wordmark between flashes: barely-there white text spanning the width,
-    // fading out as the flash comes on so the flash itself stays pure.
-    final brandAlpha = 0.15 * (1.0 - _lum);
-    if (brandAlpha > 0.01) _paintBrand(c, s, brandAlpha);
-
     if (_lum > 0.0) {
       // Peak brightness scales with section energy; a drop-edge flash gets a
       // clearly brighter burst so the climax stands out from the pattern. The
@@ -3427,56 +3423,10 @@ class FlashEffect extends VisualizerEffect {
         _peakHold =
             _dropFlash ? 0.85 : (0.50 + _energy * 0.15).clamp(0.40, 0.65);
       }
-      // Subtle palette tint (~12% of colour A in the white) ties the strobe
-      // to the show's colour identity without losing the white-flash feel.
-      final tinted = Color.lerp(Colors.white, a, 0.12)!;
-      _flashPaint.color = tinted.withValues(alpha: _peakHold * _lum);
+      _flashPaint.color =
+          const Color(0xFFFFFFFF).withValues(alpha: _peakHold * _lum);
       c.drawRect(Offset.zero & s, _flashPaint);
     }
-  }
-
-  /// Draws the CROWD wordmark centered on the screen, spanning ~86% of the
-  /// width. Layout scale is cached per width; the TextPainter is rebuilt only
-  /// when the quantized alpha changes (constant while the screen sits dark, a
-  /// handful of cheap rebuilds during the ~250 ms afterglow fade).
-  void _paintBrand(Canvas c, Size s, double alpha) {
-    final q = (alpha * 50).round();
-    if (_brandForWidth != s.width) {
-      const probeSize = 10.0;
-      final probe = TextPainter(
-        text: const TextSpan(
-          text: _brandText,
-          style: TextStyle(
-            fontSize: probeSize,
-            fontWeight: FontWeight.w700,
-            letterSpacing: probeSize * 0.35,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      _brandScale = probe.width > 0 ? (s.width * 0.86) / probe.width : 1.0;
-      _brandForWidth = s.width;
-      _brandAlphaQ = -1; // force rebuild at the new size
-    }
-    if (_brand == null || _brandAlphaQ != q) {
-      final fontSize = 10.0 * _brandScale;
-      _brand = TextPainter(
-        text: TextSpan(
-          text: _brandText,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: q / 50.0),
-            fontSize: fontSize,
-            fontWeight: FontWeight.w700,
-            letterSpacing: fontSize * 0.35,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      _brandAlphaQ = q;
-    }
-    final tp = _brand!;
-    tp.paint(
-        c, Offset((s.width - tp.width) / 2, (s.height - tp.height) / 2));
   }
 
   @override
