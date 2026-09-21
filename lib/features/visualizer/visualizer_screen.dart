@@ -259,8 +259,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // Runtime quality multiplier for SwapEffect gap floors. Computed from
   // RuntimeState (battery + thermal) at brightness setup; re-applied to any
   // SwapEffect created later in the session. 1.0 = normal, 1.5 = stressed,
-  // 2.5 = critical. See SwapEffect.setRuntimeQualityMultiplier.
-  double _runtimeQualityMult = 1.0;
 
   // Heartbeat state (group mode)
   Timer? _heartbeatSendTimer;
@@ -1140,6 +1138,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       SupabaseService.fetchDspConfigV2(AppInfo.version),
     ]);
     final cfg = <String, dynamic>{...?results[0], ...?results[1]};
+    // Debug-only, adb-only: the beat probe's marker file may carry `k=v` lines
+    // that win over the row, so a probe sweep can move one flag across arms
+    // without touching live config. No marker on a user device ⇒ no keys.
     if (cfg.isEmpty || !mounted || _isDisposed) return;
 
     // ── A/B split ───────────────────────────────────────────────────────────
@@ -1317,6 +1318,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // Option E. cm_* parses its own prefix too.
         'cs2': cfgNum('cm_stride_two'),
         'cms': cfgNum('cm_slow_ms'),
+        // P2 — the BeatClock confirmation window. bc_* is parsed inside
+        // BeatClock, so `n` cannot show it arrived.
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
@@ -1459,13 +1462,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // First read of the session: apply immediately (no fade-in from 1.0).
       _maxBrightness = _maxBrightnessTarget;
       _maxBrightnessSeeded = true;
-    }
-    _runtimeQualityMult = runtime.shouldForceMinimal
-        ? 2.5
-        : (runtime.shouldReduceQuality ? 1.5 : 1.0);
-    final active = _currentEffect;
-    if (active is SwapEffect) {
-      active.setRuntimeQualityMultiplier(_runtimeQualityMult);
     }
     _recomputeBrandActive(); // runtime just changed — re-gate the hidden brand
   }
@@ -2422,6 +2418,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // locked and hid two rounds of source-flap analysis — log the raw inputs.
     final analyzer = _audioController.analyzer;
     final effect = _currentEffect;
+        analyzer.clockConfirmsOnset, analyzer.clockConfirms,
+        analyzer.clockMisses);
     _sessionEventLogger.sampleBeat(
       bpm:        analyzed.bpm,
       isBeat:     analyzed.isBeat,
@@ -3650,13 +3648,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           };
           swap.calibrationLatencyLeadMs = _latCalLeadMs;
           if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);
-          // Remote config applies first so its se_strong_min_gap / gap_floor values
-          // become the baseline; runtime multiplier then scales those values for
-          // low-battery / thermal conditions. Order matters — runtime is the
-          // outermost layer (device safety > server tuning > code defaults).
-          if (_runtimeQualityMult > 1.0) {
-            swap.setRuntimeQualityMultiplier(_runtimeQualityMult);
-          }
           return swap;
         case EffectStyle.pulse:
           final pulse = PulseEffectV2();

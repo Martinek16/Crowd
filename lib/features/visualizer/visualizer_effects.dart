@@ -661,15 +661,11 @@ class SwapEffect extends VisualizerEffect {
   // not flip-flop between every-beat and every-2-beats.  ±40 ms ⇒ dead-band
   // roughly 100–120 BPM.
   double _strideHystMs = 40.0;
-  double _grooveIntensityScale = 0.55;
-  double _grooveMinStability = 0.45;
-  double _relOsfMult = 1.6;
   // ── Beat-phase proximity gate ────────────────────────────────────────────
   // "Is this candidate close enough to the actual beat to be musical?"  Any
   // non-PLL-edge trigger (strong bypass, pulse heuristics, flywheel groove)
   // must land within [±_phaseProximity] of phase 0 / 1 or it is rejected.
   // This is the single biggest defence against snare / hi-hat over-firing.
-  double _phaseProximity = 0.18;
   // ── Cadence regulator ────────────────────────────────────────────────────
   // Tracks recent swap rate and drops the cadence to half-time or bar-only
   // when the music is busy enough that per-beat swaps feel like flicker.
@@ -720,7 +716,6 @@ class SwapEffect extends VisualizerEffect {
 
   final _fillPaint = Paint();
 
-  void _logBlock(String r)  { final cb = onSwapBlocked; if (cb != null) cb(r); }
   void _logPhase(AnalyzedAudio a) {
     final cb = onSwapPhase;
     if (cb != null) {
@@ -1370,22 +1365,18 @@ class SwapEffect extends VisualizerEffect {
   // Lowered 3000 → 1500 → 1200 ms after telemetry showed persistent freeze events.
   // 1200 ms balances: fast enough escape on dropout, slow enough to avoid false
   // pulse triggers on short transients.
-  int _freezeEscapeMs = 1200; // ms before escape activates
   double _freezeEscapeClarityMin = 0.20;
   // Hard-freeze multiplier: a normal freeze-escape (>= _freezeEscapeMs) still
   // honors Step D off-beat discipline so the rescue swap lands on the flywheel
   // grid; only a *persistent* freeze (>= _freezeEscapeMs * _freezeHardMult)
   // breaks the phase gate unconditionally. Stops the "freeze then jump off-grid"
   // regression where a single PLL-miss gap forced an off-phase isBeat swap.
-  double _freezeHardMult = 2.0;
 
-  int _kickRefractoryMs = 200;
 
   // ── FPS tracking ─────────────────────────────────────────────────────────
   // EMA of render frame time (ms), updated in paint(), read in onAnalyzedAudio()
   // to damp visual swap rate when the device struggles to render at full speed.
   // Initialised to 16ms (≈60 Hz) so the system starts in the non-degraded state.
-  double _avgFrameMs = 16.0;
 
   // ── Silence transition tracking ──────────────────────────────────────────
   // Detects the frame when silence ends (pre-drop tension → drop hit). On that
@@ -1396,14 +1387,7 @@ class SwapEffect extends VisualizerEffect {
 
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─────
-  double _gapFloorSearchingMs = 600.0;
-  double _gapFloorLockedMs    = 350.0;
-  double _beatGapMultiplier   = 0.78;
-  double _kickBoostMax        = 0.20;
   double _warmupConfThresh    = 0.28;
-  double _pulseConfThresh     = 0.60;
-  double _flywheelHigh        = 0.85;
-  double _flywheelLow         = 0.15;
 
   // ── Presence damping ─────────────────────────────────────────────────────
   // When acoustic presence drops below [_presenceDampThresh], the minimum gap
@@ -1411,14 +1395,11 @@ class SwapEffect extends VisualizerEffect {
   // music fades: "music gets quiet → lights get quiet." Applied multiplicatively
   // to the swap min gap so the BPM-aware gap is still the baseline.
   // At presence=0.0 the multiplier reaches (1 + thresh * scale) ≈ 2.8×.
-  double _presenceDampThresh = 0.60;
-  double _presenceDampScale  = 3.0;
 
   // ── Freeze escape energy threshold ───────────────────────────────────────
   // Raised 0.12 → 0.25 so low-level venue noise (crowd hum, stage rumble)
   // during a pre-drop silence no longer accumulates the freeze counter and
   // triggers spurious swaps during a tension build.
-  double _freezeEscapeEnergyThresh = 0.25;
 
   // ── P0 force-swap bypass thresholds ───────────────────────────────────────
   // When the beat is unambiguously loud (native OSF + bpm confidence +
@@ -1429,16 +1410,12 @@ class SwapEffect extends VisualizerEffect {
   // swap across ΔL 0.395–1.000, well past the 0.10 general-flash threshold
   // (table in `_absoluteMinSwapGapMs` below). 3 Hz is therefore the safety
   // ceiling, not just the perceptual sweet spot.
-  double _strongOsfThresh = 0.78;
   // Lowered 0.55 → 0.40 after real-device telemetry (TC53E, 2026-05) showed
   // avg_conf in the 0.25–0.32 band for the entire session — the force-swap
   // bypass with conf>0.55 effectively never fired. OSF (0.78) and sub-bass
   // (0.30) remain strict so we still gate on acoustic evidence, not just BPM.
-  double _strongConfThresh = 0.40;
-  double _strongSubBassThresh = 0.30;
   // Raised 250 → 334 ms (4 Hz → 3 Hz). Real-device feedback showed P0 firing
   // at 4 Hz on dense drum'n'bass / DJ pitch-up read as "changes too much".
-  double _strongMinGapMs = 334.0;
 
   // ── Absolute swap-rate floor (WCAG 2.3.1) ─────────────────────────────────
   // Hard floor on every swap path. Enforced at the three _commit* sites, so a
@@ -1473,9 +1450,7 @@ class SwapEffect extends VisualizerEffect {
   // the swap `systemLatencyMs` before the beat, the user perceives the
   // colour change exactly on the downbeat. Guarded by `_scheduledForBeat`
   // so we never double-fire for the same upcoming beat.
-  double _preScheduleMaxMs = 120.0;
   /// Target A2V delay — learned from `ps_system_latency_ms` / DspLearner; see [_psFireWindowWidthMs].
-  double _systemLatencyMs = 40.0;
   /// Width of the "fire now" band (ms).  Wider = fewer 30Hz frames that skip
   /// the window entirely (avoids one-beat-late feel).  Remote: `ps_fire_window_ms`.
   /// 38 ms > 30 Hz frame period (33 ms) so no beat can slip through the gap.
@@ -1498,7 +1473,6 @@ class SwapEffect extends VisualizerEffect {
   }
 
 
-  double _minGapMs      = 330.0; // ~fastest comfortable colour-change rate
 
   double _gridQuantMinMs   = 380.0; // comfortable min swap interval before folding to half-time
   double _gridQuantMargin  = 0.40;  // beats of early-jitter headroom (0 = exact beat, 1 = full beat)
@@ -1507,24 +1481,8 @@ class SwapEffect extends VisualizerEffect {
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     basicShow.applyRemoteConfig(cfg);
-    _freezeEscapeMs    = (cfg['se_freeze_escape_ms']    as num?)?.toInt()    ?? _freezeEscapeMs;
-    _freezeHardMult    = (cfg['se_freeze_hard_mult']    as num?)?.toDouble() ?? _freezeHardMult;
-    _kickRefractoryMs  = (cfg['se_kick_refractory_ms']  as num?)?.toInt()    ?? _kickRefractoryMs;
-    _gapFloorSearchingMs = (cfg['se_gap_floor_searching'] as num?)?.toDouble() ?? _gapFloorSearchingMs;
-    _gapFloorLockedMs  = (cfg['se_gap_floor_locked']    as num?)?.toDouble() ?? _gapFloorLockedMs;
-    _beatGapMultiplier = (cfg['se_beat_gap_mult']       as num?)?.toDouble() ?? _beatGapMultiplier;
-    _kickBoostMax      = (cfg['se_kick_boost_max']      as num?)?.toDouble() ?? _kickBoostMax;
     _warmupConfThresh  = (cfg['se_warmup_conf_thresh']  as num?)?.toDouble() ?? _warmupConfThresh;
-    _pulseConfThresh   = (cfg['se_pulse_conf_thresh']   as num?)?.toDouble() ?? _pulseConfThresh;
-    _flywheelHigh      = (cfg['se_flywheel_high']       as num?)?.toDouble() ?? _flywheelHigh;
-    _flywheelLow       = (cfg['se_flywheel_low']        as num?)?.toDouble() ?? _flywheelLow;
-    _strongOsfThresh     = (cfg['se_strong_osf']        as num?)?.toDouble() ?? _strongOsfThresh;
-    _strongConfThresh    = (cfg['se_strong_conf']       as num?)?.toDouble() ?? _strongConfThresh;
-    _strongSubBassThresh = (cfg['se_strong_sub_bass']   as num?)?.toDouble() ?? _strongSubBassThresh;
     // Hard floor: post-swap blanking must never drop below 100ms regardless of remote config.
-    _strongMinGapMs      = ((cfg['se_strong_min_gap']    as num?)?.toDouble() ?? _strongMinGapMs).clamp(100.0, 800.0);
-    _preScheduleMaxMs    = (cfg['ps_max_ms']            as num?)?.toDouble() ?? _preScheduleMaxMs;
-    _systemLatencyMs     = (cfg['ps_system_latency_ms'] as num?)?.toDouble() ?? _systemLatencyMs;
     _psFireWindowWidthMs = (cfg['ps_fire_window_ms']     as num?)?.toDouble() ?? _psFireWindowWidthMs;
     _psScheduleBiasMs   = (cfg['ps_schedule_bias_ms']  as num?)?.toDouble() ?? _psScheduleBiasMs;
     if (_psFireWindowWidthMs < 10) _psFireWindowWidthMs = 10;
@@ -1532,10 +1490,6 @@ class SwapEffect extends VisualizerEffect {
     if (_psScheduleBiasMs < -20) _psScheduleBiasMs = -20;
     if (_psScheduleBiasMs > 30)  _psScheduleBiasMs = 30;
     // Groove follower — zero extra DSP cost, so defaults are "enabled".
-    _grooveIntensityScale = (cfg['se_groove_intensity_scale'] as num?)?.toDouble() ?? _grooveIntensityScale;
-    _grooveMinStability   = (cfg['se_groove_min_stability']   as num?)?.toDouble() ?? _grooveMinStability;
-    _relOsfMult           = (cfg['se_rel_osf_mult']           as num?)?.toDouble() ?? _relOsfMult;
-    _phaseProximity       = (cfg['se_phase_proximity']        as num?)?.toDouble() ?? _phaseProximity;
     // SP1 — clarity-gated low beat tier (module-level globals shared by
     // beatTrigger). Kept here so Basic is unchanged when it is the built effect;
     // visualizer_screen also calls it style-independently, and re-applying the
@@ -1547,11 +1501,7 @@ class SwapEffect extends VisualizerEffect {
     final startupBand = (cfg['se_startup_band'] as num?)?.toDouble();
     if (startupBand != null) _startupBandEnabled = startupBand >= 0.5;
     _strideHystMs          = (cfg['se_stride_hyst_ms']        as num?)?.toDouble() ?? _strideHystMs;
-    _presenceDampThresh  = (cfg['se_presence_damp_thresh']  as num?)?.toDouble() ?? _presenceDampThresh;
-    _presenceDampScale   = (cfg['se_presence_damp_scale']   as num?)?.toDouble() ?? _presenceDampScale;
-    _freezeEscapeEnergyThresh = (cfg['se_freeze_escape_energy'] as num?)?.toDouble() ?? _freezeEscapeEnergyThresh;
     // Quick-wins 2026-06-22 — perceptual min-gap + freeze-escape clarity gate.
-    _minGapMs = (cfg['se_min_gap_ms'] as num?)?.toDouble() ?? _minGapMs;
     // Cadence fix 2026-06-22 — grid-quantised (beat-relative) min-gap.
     _gridQuantMinMs =
         ((cfg['se_grid_quant_min_ms'] as num?)?.toDouble() ?? _gridQuantMinMs)
@@ -1824,23 +1774,6 @@ class SwapEffect extends VisualizerEffect {
     _driftMonitor.applyRemoteConfig(cfg);
   }
 
-  /// Runtime quality multiplier applied to all gap floors. Driven by
-  /// [DeviceChecker.quickCheck] battery + thermal state at session start.
-  ///
-  /// * 1.0 (default) — normal device, normal battery
-  /// * 1.5         — battery < 15% or low-power mode or thermal serious
-  /// * 2.5         — thermal critical or battery < 5%
-  ///
-  /// Higher multiplier = longer cooldown between swaps = fewer paint
-  /// triggers per second = lower CPU + GPU + battery use. Visual still
-  /// reacts to beats, just at a calmer cadence — better than throttling
-  /// frame rate or dimming brightness, both of which are more noticeable.
-  void setRuntimeQualityMultiplier(double mult) {
-    final m = mult.clamp(1.0, 3.0);
-    _gapFloorLockedMs    = (350.0 * m).clamp(350.0, 1200.0);
-    _gapFloorSearchingMs = (600.0 * m).clamp(600.0, 2000.0);
-    _strongMinGapMs      = (334.0 * m).clamp(334.0, 1000.0);
-  }
 
 
 
@@ -1899,6 +1832,7 @@ class SwapEffect extends VisualizerEffect {
     onSwapAudioInstant?.call(a.raw.timestamp, _appliedFireLeadMs);
     _recordSpacing(nowMs);
     _logPath(path ?? (forced ? 'ucm' : 'uc'));
+        _metronome.active ? _metronome.stride : 0);
     // §11.6: the bar position of what actually landed, split by whether the
     // phase guard had parked it. Reported from the ONE place a colour is
     // committed, so no path can contribute to the count without contributing
@@ -2587,7 +2521,6 @@ class SwapEffect extends VisualizerEffect {
     // Track render frame time for FPS-aware gap damping in onAnalyzedAudio.
     // Clamp: ignore app-backgrounded stalls (>200ms) and first-frame zero.
     if (deltaTimeMs > 0 && deltaTimeMs < 200) {
-      _avgFrameMs = _avgFrameMs * 0.9 + deltaTimeMs * 0.1;
     }
     // Per-beat brightness pulse: every chain FIRE triggers the VSM; rendering
     // its intensity here is what makes pulse-without-colour-swap visible at
@@ -2638,7 +2571,6 @@ class SwapEffect extends VisualizerEffect {
     // At 0.0, osfIsRelativeSpike fires when osf > 0.02 * 1.6 = 0.032 —
     // essentially any sound. At 0.25 it requires osf > 0.40, which matches
     // what the absolute strongOsfThresh (0.78) is designed to guard against.
-    _avgFrameMs = 16.0;
     _wasSilent = false;
     _prevBeatClockState = BeatConfidence.searching;
     _vsm.reset();
