@@ -1350,7 +1350,7 @@ class GroupRepository {
         _wifiAware.sendNanMessageNoWait(_hostNanPeerId!, bytes);
       } else {
         // No NAN — broadcast (requires shared WiFi / LAN).
-        _transport.send(packet, InternetAddress('255.255.255.255'), 4444);
+        _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
       }
       return;
     }
@@ -1380,18 +1380,18 @@ class GroupRepository {
       // gets a direct copy at >= 1/4 of the send rate (>= ~7 Hz at 30 Hz).
       final quarter = (udpClients.length + 3) >> 2;
       for (var i = 0; i < quarter; i++) {
-        _transport.send(
-            packet, udpClients[(_unicastRotation + i) % udpClients.length], 4444);
+        _transport.sendBytes(
+            bytes, udpClients[(_unicastRotation + i) % udpClients.length], 4444);
       }
       _unicastRotation = (_unicastRotation + quarter) % udpClients.length;
     } else {
       for (final addr in udpClients) {
-        _transport.send(packet, addr, 4444);
+        _transport.sendBytes(bytes, addr, 4444);
       }
     }
     if (udpClients.isNotEmpty ||
         (nanClients.isEmpty && _nanJoinedPeerIds.isEmpty)) {
-      _transport.send(packet, InternetAddress('255.255.255.255'), 4444);
+      _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
     }
 
     // 3. Sprint 1: NAN message fallback for clients beyond the hardware data-path limit.

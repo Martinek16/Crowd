@@ -133,6 +133,18 @@ abstract class VisualizerEffect {
 
   /// Release resources (e.g. sensor subscriptions). No-op by default.
   void dispose() {}
+
+  /// This effect just became the one on screen.
+  ///
+  /// Effects are CACHED for the whole session, so a constructor is the wrong
+  /// place to open anything that costs something while idle — it keeps running
+  /// behind every other effect the user switches to. Pair with
+  /// [onDeactivated]. No-op by default.
+  void onActivated() {}
+
+  /// This effect is no longer on screen. Release anything [onActivated] took;
+  /// the object itself stays cached and must remain reusable.
+  void onDeactivated() {}
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -3037,11 +3049,24 @@ class BarsEffect extends VisualizerEffect {
   final _bgPaint   = Paint()..color = const Color(0xFF000000);
   final _fillPaint = Paint();
 
-  BarsEffect() {
-    _initSensor();
+  BarsEffect();
+
+  @override
+  void onActivated() => _initSensor();
+
+  @override
+  void onDeactivated() {
+    // The stream costs ~15 platform events a second and keeps the accelerometer
+    // powered. The constructor used to start it and only dispose() stopped it,
+    // so visiting Bars once left it running behind every other effect for the
+    // rest of the session. Baselines re-converge in ~3 s on the next
+    // activation, exactly as they do on the first one.
+    _accelSub?.cancel();
+    _accelSub = null;
   }
 
   void _initSensor() {
+    if (_accelSub != null) return;
     // UI-rate sampling (~15 Hz): plenty to track a 1–3 Hz hand wave while
     // costing far less battery than a game-rate (50 Hz) stream.
     try {

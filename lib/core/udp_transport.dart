@@ -59,9 +59,24 @@ class UdpTransport {
       AppLogger.w('UDP', 'send() called but transport not running — packet dropped (${packet.type})');
       return;
     }
+    sendBytes(packet.toBytes(), address, port);
+  }
+
+  /// Same as [send] for a packet that is already serialized.
+  ///
+  /// A host tick goes to every client plus a broadcast, and [send] re-ran
+  /// `toBytes()` for each one: at 30 Hz with 8 clients that is ~270 identical
+  /// serializations a second, of a packet the caller had already built once for
+  /// the NAN path. The bytes are immutable once written, so one buffer serves
+  /// every recipient.
+  void sendBytes(Uint8List bytes, InternetAddress address, int port) {
+    if (_sendPort == null) {
+      AppLogger.w('UDP', 'sendBytes() called but transport not running — packet dropped');
+      return;
+    }
     _sendPort!.send({
       'cmd': TransportCommand.send,
-      'bytes': packet.toBytes(),
+      'bytes': bytes,
       'address': address.address,
       'port': port,
     });
@@ -178,6 +193,7 @@ class UdpTransport {
     mainSendPort.send(isolateReceivePort.sendPort);
 
     RawDatagramSocket? socket;
+    final addrCache = <String, InternetAddress>{};
 
     await for (final message in isolateReceivePort) {
       if (message is Map) {
@@ -246,7 +262,11 @@ class UdpTransport {
             case TransportCommand.send:
               if (socket != null) {
                 final bytes = message['bytes'] as List<int>;
-                final address = InternetAddress(message['address'] as String);
+                final addrStr = message['address'] as String;
+                // Parsed once per peer, not once per packet. The set of
+                // recipients is a handful of addresses repeated at 30 Hz.
+                final address = addrCache.putIfAbsent(
+                    addrStr, () => InternetAddress(addrStr));
                 final port = message['port'] as int;
                 socket.send(bytes, address, port);
               }

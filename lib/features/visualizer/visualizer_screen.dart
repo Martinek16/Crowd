@@ -3535,6 +3535,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Force the next ticker frame to repaint immediately — don't let the idle
     // throttle delay showing a freshly selected effect by up to 250ms.
     _lastRepaintUs = 0;
+    final outgoing = _currentEffect;
     _currentEffect = _effectCache.putIfAbsent(style, () {
       switch (style) {
         case EffectStyle.basic:
@@ -3646,6 +3647,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           return flash;
       }
     });
+    // Effects are cached for the session, so anything an effect holds while
+    // off screen (BarsEffect's accelerometer stream) keeps costing. Order
+    // matters only in that the outgoing one is released before the incoming
+    // one takes over; when they are the same object neither call runs.
+    if (!identical(outgoing, _currentEffect)) {
+      outgoing?.onDeactivated();
+      _currentEffect?.onActivated();
+    }
   }
 
 

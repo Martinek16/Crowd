@@ -16,6 +16,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.aware.*
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -78,6 +79,12 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     // NAN data path (UDP over NAN interface, API 29+)
     private var nanSocket: DatagramSocket? = null
+
+    // Sender thread + resolved-peer cache for sendNanUdp — see there for why
+    // neither the syscall nor the address parse belongs on the platform thread.
+    private var nanSendThread: HandlerThread? = null
+    private var nanSendHandler: Handler? = null
+    private val nanAddrCache = ConcurrentHashMap<String, InetAddress>()
     private var nanLocalIpv6: String? = null
     private var nanPeerIpv6: String? = null
     private val nanClientIpv6Map = ConcurrentHashMap<String, String>()
@@ -571,6 +578,11 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             network.bindSocket(socket)
             nanSocket = socket
 
+            nanSendThread = HandlerThread("crowd-nan-send").apply {
+                start()
+                nanSendHandler = Handler(looper)
+            }
+
             Thread {
                 val buf = ByteArray(4096)
                 while (nanSocket != null && !socket.isClosed) {
@@ -605,6 +617,11 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     }
 
     private fun stopNanSocket() {
+        // Handler first: a queued send must not reach a closed socket.
+        nanSendHandler = null
+        nanSendThread?.quitSafely()
+        nanSendThread = null
+        nanAddrCache.clear()
         nanSocket?.close()
         nanSocket = null
         nanLocalIpv6 = null
@@ -620,8 +637,34 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             Log.w("WifiAware", "sendNanUdp: rejected non-IPv6 target '$targetIp'")
             return
         }
+        // Resolve once per peer, not once per packet. The string is a literal
+        // address (checked above), so this never touches DNS, but it still
+        // parses and allocates an Inet6Address on every call — and at 30 Hz to
+        // 8 clients that is 240 of them a second.
+        val addr = nanAddrCache.getOrPut(targetIp) {
+            try {
+                InetAddress.getByName(targetIp)
+            } catch (e: Exception) {
+                Log.w("WifiAware", "sendNanUdp: unparseable target '$targetIp'")
+                return
+            }
+        }
+        // OFF the platform thread. A MethodChannel handler runs on the Android
+        // main thread, which is also where Flutter's Choreographer callback
+        // sits, so every blocking sendto() here delays vsync delivery to the
+        // Flutter UI thread. The Dart side is already fire-and-forget
+        // (sendNanDataNoWait does not await), so nothing observes the return.
+        val h = nanSendHandler ?: run {
+            // No sender thread (socket came up before this code, or is closing):
+            // send inline rather than drop the packet.
+            trySend(socket, bytes, addr, port); return
+        }
+        h.post { trySend(socket, bytes, addr, port) }
+    }
+
+    private fun trySend(socket: DatagramSocket, bytes: ByteArray, addr: InetAddress, port: Int) {
         try {
-            socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(targetIp), port))
+            socket.send(DatagramPacket(bytes, bytes.size, addr, port))
         } catch (e: Exception) {
             Log.w("WifiAware", "NAN UDP send failed: ${e.message}")
         }
