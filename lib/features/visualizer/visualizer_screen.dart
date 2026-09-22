@@ -18,6 +18,7 @@ import '../../common/color_safety.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../core/beat_probe.dart';
 import '../../audio/beat_explanation.dart';
 import '../../audio/grid_shadow.dart';
 import '../../audio/beat_detector.dart';
@@ -1141,6 +1142,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Debug-only, adb-only: the beat probe's marker file may carry `k=v` lines
     // that win over the row, so a probe sweep can move one flag across arms
     // without touching live config. No marker on a user device ⇒ no keys.
+    cfg.addAll(await BeatProbe.readOverrides());
     if (cfg.isEmpty || !mounted || _isDisposed) return;
 
     // ── A/B split ───────────────────────────────────────────────────────────
@@ -1320,6 +1322,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'cms': cfgNum('cm_slow_ms'),
         // P2 — the BeatClock confirmation window. bc_* is parsed inside
         // BeatClock, so `n` cannot show it arrived.
+        'cwf': cfgNum('bc_confirm_window_frac'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
@@ -2418,6 +2421,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // locked and hid two rounds of source-flap analysis — log the raw inputs.
     final analyzer = _audioController.analyzer;
     final effect = _currentEffect;
+    BeatProbe.instance.noteClock(analyzer.clockConfirmsNative,
         analyzer.clockConfirmsOnset, analyzer.clockConfirms,
         analyzer.clockMisses);
     _sessionEventLogger.sampleBeat(

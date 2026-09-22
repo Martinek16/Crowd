@@ -1,0 +1,117 @@
+// Replays a native golden trace through the real AudioAnalyzer AND the real
+// SwapEffect, and writes a probe log that analyze_probe.dart cannot tell apart
+// from a device one.
+//
+//   flutter test tools/replay_show.dart
+//   ARMS=0,0.12,0.25 SIGNALS=b1,b3 flutter test tools/replay_show.dart
+//
+// WHY IT EXISTS. replay_clock.dart answers "did the clock lock", which is the
+// cause. This answers the effect: how many colour swaps happened, why each
+// withheld one was withheld, how long the longest hole was, and where the swap
+// landed against the audio. An on-device golden run cannot answer any of that —
+// a file run never posts features to Dart (AudioReactivePlugin.kt:1368-1374),
+// so it produces no swaps at all — and a microphone run cannot isolate the arm
+// from the room.
+//
+// It is a `flutter test` file rather than a `dart run` one only because
+// visualizer_effects.dart imports package:flutter/material.dart. Nothing here
+// asserts; the assertions live in analyze_probe.dart.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/core/beat_probe.dart';
+import 'package:crowd/features/visualizer/visualizer_effects.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _results = 'tools/results';
+
+void main() {
+  test('replay golden traces through analyzer + SwapEffect', () {
+    final arms = (Platform.environment['ARMS'] ?? '0,0.12,0.25').split(',');
+    final filters = (Platform.environment['SIGNALS'] ?? '').split(',')
+      ..removeWhere((s) => s.isEmpty);
+
+    final traces = Directory(_results)
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.golden.jsonl'))
+        .where((f) =>
+            filters.isEmpty || filters.any((s) => f.path.contains(s)))
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+
+    for (final trace in traces) {
+      final name = trace.uri.pathSegments.last.replaceAll('.golden.jsonl', '');
+      for (final arm in arms) {
+        final tag = Platform.environment['TAG'] ?? '';
+        final out = File('$_results/$name.show.w$arm$tag.jsonl');
+        out.writeAsStringSync(_replay(trace, double.parse(arm)));
+        stdout.writeln('${out.path}  ${out.lengthSync()} bytes');
+      }
+    }
+  }, timeout: const Timeout(Duration(minutes: 10)));
+}
+
+/// The live per-version row, dumped as numeric `k=v` lines. Without it the
+/// replay runs on Dart defaults — ColorMetronome off, every grid tick a swap —
+/// which is NOT what the fleet runs and makes the cadence numbers unreadable
+/// against a microphone sweep. Same file the probe marker is built from, so
+/// both paths see one config.
+Map<String, dynamic> _liveCfg() {
+  final f = File(Platform.environment['CFG'] ?? '$_results/live_cfg.txt');
+  if (!f.existsSync()) return {};
+  final out = <String, dynamic>{};
+  for (final line in f.readAsLinesSync()) {
+    final i = line.indexOf('=');
+    if (i <= 0) continue;
+    final v = double.tryParse(line.substring(i + 1).trim());
+    if (v != null) out[line.substring(0, i).trim()] = v;
+  }
+  return out;
+}
+
+String _replay(File trace, double window) {
+  final analyzer = AudioAnalyzer();
+  final effect = SwapEffect();
+  final cfg = <String, dynamic>{
+    ..._liveCfg(),
+    'bc_confirm_window_frac': window,
+    // EXTRA=k=v,k=v — one more arm on top of the window, so a matrix cell is a
+    // single run rather than a second harness.
+    for (final kv in (Platform.environment['EXTRA'] ?? '').split(','))
+      if (kv.contains('=')) ...{
+        kv.split('=')[0].trim(): double.parse(kv.split('=')[1].trim()),
+      },
+  };
+  analyzer.applyRemoteConfig(cfg);
+  effect.applyRemoteConfig(cfg);
+
+  final settings = VisualizerSettings(
+    palette: ColorPalette.values.first,
+    style: EffectStyle.basic,
+  );
+
+  final lines = <String>[];
+  // The probe is normally armed by a marker file on the device; offline it
+  // writes into this buffer instead, line for line.
+  BeatProbe.instance.armToSink(lines.add);
+
+  for (final line in trace.readAsLinesSync()) {
+    final text = line.trim();
+    if (text.isEmpty) continue;
+    final map = jsonDecode(text) as Map<String, dynamic>;
+    if (map['type'] != 'features') continue;
+    final t = (map['t'] as num).toInt();
+    final a = analyzer.analyze(AudioFeatures.fromMap(map));
+    BeatProbe.instance.onFrame(a, t);
+    BeatProbe.instance.noteClock(analyzer.clockConfirmsNative,
+        analyzer.clockConfirmsOnset, analyzer.clockConfirms,
+        analyzer.clockMisses);
+    effect.onAnalyzedAudio(a, t, settings);
+  }
+  return '${lines.join('\n')}\n';
+}

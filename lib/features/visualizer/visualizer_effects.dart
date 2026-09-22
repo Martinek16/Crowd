@@ -8,6 +8,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
 import '../../common/color_safety.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../core/beat_probe.dart';
 import '../../audio/adaptive_fire_lead.dart';
 import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
@@ -716,6 +717,7 @@ class SwapEffect extends VisualizerEffect {
 
   final _fillPaint = Paint();
 
+  void _logBlock(String r)  { BeatProbe.instance.onBlock(r); final cb = onSwapBlocked; if (cb != null) cb(r); }
   void _logPhase(AnalyzedAudio a) {
     final cb = onSwapPhase;
     if (cb != null) {
@@ -1832,6 +1834,7 @@ class SwapEffect extends VisualizerEffect {
     onSwapAudioInstant?.call(a.raw.timestamp, _appliedFireLeadMs);
     _recordSpacing(nowMs);
     _logPath(path ?? (forced ? 'ucm' : 'uc'));
+    BeatProbe.instance.onSwap(nowMs, path ?? (forced ? 'ucm' : 'uc'),
         _metronome.active ? _metronome.stride : 0);
     // §11.6: the bar position of what actually landed, split by whether the
     // phase guard had parked it. Reported from the ONE place a colour is
@@ -1930,6 +1933,7 @@ class SwapEffect extends VisualizerEffect {
     BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
     _recordSpacing(nowMs);
     _logPath(maxHoldForced ? 'txm' : 'tx');
+    BeatProbe.instance.onSwap(nowMs, maxHoldForced ? 'txm' : 'tx', 0);
     _logPhase(a);
   }
 
@@ -1955,11 +1959,13 @@ class SwapEffect extends VisualizerEffect {
     BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
     _recordSpacing(nowMs);
     _logPath('wd');
+    BeatProbe.instance.onSwap(nowMs, 'wd', 0);
     _logPhase(a);
   }
 
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
+    BeatProbe.instance.onFrame(a, nowMs);
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
       basicShow.observe(a, SessionClock.nowMs,

@@ -1,0 +1,501 @@
+// Offline replica of the Android native front end, fed from the golden WAVs.
+//
+// WHY IT EXISTS. Every other harness here replays a trace in which the native
+// outputs (`nativeTempoBpm`, `nativeIsBeat`, `nativeBeatPhase`) are already
+// baked. A question about the Kotlin — does the resonator bank pick a peak that
+// is not there, would a kick-band phase input beat the full-band one — cannot be
+// asked of a baked trace at all. This runs the same arithmetic on the same audio
+// and emits a patched trace that `replay_show.dart` cannot tell from a device
+// one, so a native-side change can be measured end to end without a build.
+//
+//   flutter test tools/native_sim.dart                       # report only
+//   SAL=1.8 flutter test tools/native_sim.dart               # salience arm
+//   EMIT=1 SAL=1.8 TAG=.sal flutter test tools/native_sim.dart  # patched traces
+//
+// FIDELITY. Ported line for line from AudioReactivePlugin.kt: 512-point Hann
+// FFT at a 512-sample hop (10.667 ms), whitening on (`native_whitening_enabled`
+// = 1 in the live row), superflux off, the same mel weights, the same 0.998
+// running-max normalisation, the same 29 resonators with the 80-155 BPM prior,
+// the same PLL. It is NOT bit-exact — Kotlin runs float32 — and the feature
+// emit is resampled to the trace's own timestamps rather than re-derived.
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+const _sampleRate = 48000;
+const _fftSize = 512;
+const _halfN = _fftSize ~/ 2;
+const _hopMs = _fftSize * 1000.0 / _sampleRate;
+
+const _signals = <String, double>{
+  'a3_128_plain': 128,
+  'b1_128_openhat': 128,
+  'b3_124_house': 124,
+  'c1_140_plain': 140,
+  'c2_174_plain': 174,
+  'n2_pink': 0,
+  'n3_speech': 0,
+};
+
+const _tempoCandidates = <double>[
+  60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110,
+  115, 120, 125, 130, 135, 140, 145, 150, 155, 160,
+  165, 170, 175, 180, 185, 190, 195, 200,
+];
+
+/// One hop's worth of the native state, at the resolution the plugin runs at.
+class Hop {
+  Hop(this.tMs, this.osf, this.bpm, this.conf, this.isBeat, this.phase,
+      this.kickRise, this.salience);
+  final double tMs;
+  final double osf;
+  final double bpm;
+  final double conf;
+  final bool isBeat;
+  final double phase;
+  final double kickRise;
+  final double salience;
+}
+
+class NativeSim {
+  NativeSim({this.salienceMin = 0.0, this.phaseFromKick = false, this.centre = false});
+
+  /// Reject the resonator winner unless its score beats the MEAN resonator
+  /// score by this factor. 0 = off, which is the shipped behaviour.
+  final double salienceMin;
+
+  /// Feed the PLL phase corrector the half-wave rectified rise of the kick band
+  /// instead of the full-band OSF. Diagnosis only — not a flag.
+  final bool phaseFromKick;
+
+  /// Subtract the running osf mean before the product.
+  final bool centre;
+
+  final _hann = Float64List(_fftSize);
+  final _whitePeak = Float64List(_halfN);
+  final _magPrev = Float64List(_halfN);
+  var _magInit = false;
+  var _osfRunningMax = 0.01;
+  var _isSilent = false;
+
+  final _osfRing = Float64List(180);
+  var _osfRingHead = 0;
+  var _osfRingCount = 0;
+  final _resonators = Float64List(_tempoCandidates.length);
+  var _nativeTempoBpm = 0.0;
+  var _nativeTempoConf = 0.0;
+  var _memorizedBpm = 0.0;
+  var _memorizedOnsetCount = 0;
+  var _octaveChallengeFrames = 0;
+
+  var _pllPhase = 0.0;
+  var _pllPeriodMs = 500.0;
+  var _lastPllTimeMs = 0.0;
+  var _lastBeatMs = -1e9;
+  var _wasInBreakdown = false;
+  var _silentFrames = 0;
+
+  var _prevKickE = 0.0;
+  var _lastSalience = 0.0;
+  var _osfMean = 0.0;
+
+  void _buildHann() {
+    for (var i = 0; i < _fftSize; i++) {
+      _hann[i] = 0.5 * (1 - math.cos(2 * math.pi * i / (_fftSize - 1)));
+    }
+  }
+
+  List<Hop> run(Float64List pcm) {
+    _buildHann();
+    final re = Float64List(_fftSize);
+    final im = Float64List(_fftSize);
+    final mag = Float64List(_halfN);
+    final out = <Hop>[];
+
+    for (var start = 0; start + _fftSize <= pcm.length; start += _fftSize) {
+      var rmsSum = 0.0;
+      for (var i = 0; i < _fftSize; i++) {
+        final s = pcm[start + i];
+        rmsSum += s * s;
+        re[i] = s * _hann[i];
+        im[i] = 0.0;
+      }
+      final rms = math.sqrt(rmsSum / _fftSize);
+      _isSilent = rms < 0.002; // native_silence_rms in the live row
+      _silentFrames = _isSilent ? _silentFrames + 1 : 0;
+      if (_silentFrames > 30) _wasInBreakdown = true;
+
+      _fft(re, im);
+      for (var i = 0; i < _halfN; i++) {
+        mag[i] = math.sqrt(re[i] * re[i] + im[i] * im[i]);
+      }
+
+      final tMs = start / _sampleRate * 1000.0;
+      // Band 1 of computeBands is the kick band; approximated here by the
+      // 40-250 Hz bins, which is what the sub-bass + bass pair covers.
+      final binHz = _sampleRate / _fftSize;
+      var kickE = 0.0;
+      for (var i = 1; i < _halfN; i++) {
+        final f = i * binHz;
+        if (f >= 40 && f <= 250) kickE += mag[i];
+      }
+      final kickRise = math.max(0.0, kickE - _prevKickE);
+      _prevKickE = kickE;
+
+      final osf = _melOsf(mag);
+      _updateTempo(osf, tMs);
+      _updatePll(phaseFromKick ? _normKick(kickRise) : osf, tMs);
+
+      out.add(Hop(tMs, osf, _nativeTempoBpm, _nativeTempoConf, _beatThisHop,
+          _pllPhase, kickRise, _lastSalience));
+      _beatThisHop = false;
+    }
+    return out;
+  }
+
+  var _kickMax = 1e-6;
+  double _normKick(double rise) {
+    if (!_isSilent) _kickMax = math.max(_kickMax * 0.998, math.max(rise, 1e-6));
+    return (rise / _kickMax).clamp(0.0, 1.0);
+  }
+
+  double _melOsf(Float64List mag) {
+    final cur = Float64List(_halfN);
+    for (var i = 0; i < _halfN; i++) {
+      final peak = math.max(mag[i], _whitePeak[i] * 0.997).clamp(1e-4, 1e9);
+      _whitePeak[i] = peak;
+      cur[i] = mag[i] / peak;
+    }
+    if (!_magInit) {
+      _magInit = true;
+      _magPrev.setAll(0, cur);
+      return 0.0;
+    }
+    final binHz = _sampleRate / _fftSize;
+    var osf = 0.0;
+    for (var i = 1; i < _halfN; i++) {
+      final f = i * binHz;
+      final w = f < 200
+          ? 4.0
+          : f < 1000
+              ? 2.0
+              : f < 4000
+                  ? 1.0
+                  : 1.0 / math.sqrt(f / 4000);
+      final d = cur[i] - _magPrev[i];
+      if (d > 0) osf += d * w;
+    }
+    osf /= _halfN;
+    _magPrev.setAll(0, cur);
+    if (!_isSilent) {
+      _osfRunningMax = math.max(_osfRunningMax * 0.998, math.max(osf, 0.001));
+    }
+    return (osf / _osfRunningMax).clamp(0.0, 1.0);
+  }
+
+  void _updateTempo(double osf, double nowMs) {
+    _osfRing[_osfRingHead] = osf;
+    _osfRingHead = (_osfRingHead + 1) % 180;
+    if (_osfRingCount < 180) _osfRingCount++;
+    _osfMean = _osfMean * 0.99 + osf * 0.01;
+
+    var bestScore = 0.0;
+    var bestIdx = -1;
+    var sum = 0.0;
+    for (var i = 0; i < _tempoCandidates.length; i++) {
+      final periodFrames = (60000 / _tempoCandidates[i] / _hopMs)
+          .round()
+          .clamp(1, math.max(_osfRingCount - 1, 1)).toInt();
+      final delayedIdx = (_osfRingHead - periodFrames - 1 + 540) % 180;
+      final delayed = _osfRingCount > periodFrames ? _osfRing[delayedIdx] : 0.0;
+      // Uncentred, every lag collects the same positive DC (E[osf]^2), so noise
+      // scores as well as music. Centring leaves only the covariance.
+      final product = centre
+          ? (osf - _osfMean) * (delayed - _osfMean)
+          : osf * delayed;
+      _resonators[i] = math.max(0.0, _resonators[i] * 0.94 + product);
+      final prior = (_tempoCandidates[i] >= 80 && _tempoCandidates[i] <= 155)
+          ? 0.20
+          : 0.0;
+      final score = _resonators[i] * (1 + prior);
+      sum += score;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    // Peak against the MEAN of the bank. On a periodic signal one resonator
+    // runs away from the rest; on noise every resonator holds the same
+    // uncentred DC, so the ratio sits just above 1 whatever the level is.
+    final mean = sum / _tempoCandidates.length;
+    _lastSalience = mean > 0 ? bestScore / mean : 0.0;
+    if (salienceMin > 0 && _lastSalience < salienceMin) {
+      _nativeTempoConf = _nativeTempoConf * 0.9;
+      return;
+    }
+
+    final noiseFloor = bestScore * 0.15;
+    var activeScore = 0.0;
+    for (var i = 0; i < _tempoCandidates.length; i++) {
+      final prior = (_tempoCandidates[i] >= 80 && _tempoCandidates[i] <= 155)
+          ? 0.20
+          : 0.0;
+      final score = _resonators[i] * (1 + prior);
+      if (score >= noiseFloor) activeScore += score;
+    }
+    final confRaw =
+        (activeScore > 0 && bestIdx >= 0) ? bestScore / activeScore * 2.5 : 0.0;
+    final conf = confRaw.clamp(0.0, 1.0);
+    if (bestIdx >= 0 && confRaw > 1.5) {
+      for (var i = 0; i < _resonators.length; i++) {
+        if (i != bestIdx) _resonators[i] *= 0.75;
+      }
+    }
+    final detectedBpm = bestIdx >= 0 ? _tempoCandidates[bestIdx] : 0.0;
+
+    _nativeTempoConf = _nativeTempoConf * 0.9 + conf * 0.1;
+    if (conf > 0.30 && detectedBpm > 0) {
+      final ratio = _nativeTempoBpm > 0 ? detectedBpm / _nativeTempoBpm : 0.0;
+      final octaveChallenge = _nativeTempoConf > 0.55 &&
+          ((ratio >= 1.7 && ratio <= 2.3) || (ratio >= 0.43 && ratio <= 0.58));
+      _octaveChallengeFrames = octaveChallenge ? _octaveChallengeFrames + 1 : 0;
+      if (!octaveChallenge || _octaveChallengeFrames >= 135) {
+        _nativeTempoBpm = _nativeTempoBpm == 0
+            ? detectedBpm
+            : _nativeTempoBpm * 0.92 + detectedBpm * 0.08;
+        if (_nativeTempoConf > 0.6) _memorizedBpm = _nativeTempoBpm;
+      }
+    } else if (_nativeTempoConf < 0.45 && _memorizedBpm > 0) {
+      if (osf > 0.35 && _osfRingCount > 5) {
+        final expected = (60000 / _memorizedBpm / _hopMs)
+            .round()
+            .clamp(1, _osfRingCount - 1);
+        final checkIdx = (_osfRingHead - expected - 1 + 540) % 180;
+        if (_osfRing[checkIdx] > 0.3) {
+          _memorizedOnsetCount++;
+          if (_memorizedOnsetCount >= 2) {
+            _nativeTempoBpm = _memorizedBpm;
+            _nativeTempoConf = 0.55;
+            _memorizedOnsetCount = 0;
+          }
+        } else {
+          _memorizedOnsetCount = 0;
+        }
+      }
+    }
+  }
+
+  var _beatThisHop = false;
+
+  void _updatePll(double osf, double nowMs) {
+    if (_lastPllTimeMs == 0) {
+      _lastPllTimeMs = nowMs;
+      return;
+    }
+    final dt = nowMs - _lastPllTimeMs;
+    _lastPllTimeMs = nowMs;
+
+    final targetBpm = (_nativeTempoConf > 0.3 && _nativeTempoBpm > 0)
+        ? _nativeTempoBpm
+        : (_memorizedBpm > 0 ? _memorizedBpm : 0.0);
+    if (targetBpm > 0) {
+      final targetPeriod = 60000 / targetBpm;
+      final blend = _nativeTempoConf > 0.3 ? 0.04 * _nativeTempoConf : 0.002;
+      _pllPeriodMs = _pllPeriodMs * (1 - blend) + targetPeriod * blend;
+    }
+    if (_pllPeriodMs > 0) _pllPhase = (_pllPhase + dt / _pllPeriodMs) % 1.0;
+
+    if (osf > 0.35) {
+      if (_wasInBreakdown && osf > 0.55 && _nativeTempoConf > 0.4) {
+        _pllPhase = 0;
+        _wasInBreakdown = false;
+        _beatThisHop = true;
+        _lastBeatMs = nowMs;
+      } else {
+        final phaseError = _pllPhase < 0.5 ? -_pllPhase : 1.0 - _pllPhase;
+        _pllPhase = (_pllPhase + phaseError * osf * 0.30).clamp(0.0, 1.0);
+      }
+    }
+
+    final refractory = math.max(_pllPeriodMs * 0.60, 280.0);
+    if (osf > 0.55 && nowMs - _lastBeatMs > refractory) {
+      _beatThisHop = true;
+      _lastBeatMs = nowMs;
+    }
+    if (_pllPhase < 0.10 &&
+        _nativeTempoConf > 0.45 &&
+        nowMs - _lastBeatMs > refractory) {
+      _beatThisHop = true;
+      _lastBeatMs = nowMs;
+    }
+  }
+
+  static void _fft(Float64List re, Float64List im) {
+    final n = re.length;
+    for (var i = 1, j = 0; i < n; i++) {
+      var bit = n >> 1;
+      for (; j & bit != 0; bit >>= 1) {
+        j ^= bit;
+      }
+      j ^= bit;
+      if (i < j) {
+        var t = re[i];
+        re[i] = re[j];
+        re[j] = t;
+        t = im[i];
+        im[i] = im[j];
+        im[j] = t;
+      }
+    }
+    for (var len = 2; len <= n; len <<= 1) {
+      final ang = -2 * math.pi / len;
+      final wr = math.cos(ang), wi = math.sin(ang);
+      for (var i = 0; i < n; i += len) {
+        var cr = 1.0, ci = 0.0;
+        for (var k = 0; k < len ~/ 2; k++) {
+          final ur = re[i + k], ui = im[i + k];
+          final vr = re[i + k + len ~/ 2] * cr - im[i + k + len ~/ 2] * ci;
+          final vi = re[i + k + len ~/ 2] * ci + im[i + k + len ~/ 2] * cr;
+          re[i + k] = ur + vr;
+          im[i + k] = ui + vi;
+          re[i + k + len ~/ 2] = ur - vr;
+          im[i + k + len ~/ 2] = ui - vi;
+          final ncr = cr * wr - ci * wi;
+          ci = cr * wi + ci * wr;
+          cr = ncr;
+        }
+      }
+    }
+  }
+}
+
+Float64List _readWav(File f) {
+  final b = f.readAsBytesSync();
+  final d = ByteData.sublistView(b);
+  var pos = 12;
+  var dataOff = -1, dataLen = 0, bits = 16, channels = 1;
+  while (pos + 8 <= b.length) {
+    final id = String.fromCharCodes(b.sublist(pos, pos + 4));
+    final size = d.getUint32(pos + 4, Endian.little);
+    if (id == 'fmt ') {
+      channels = d.getUint16(pos + 10, Endian.little);
+      bits = d.getUint16(pos + 22, Endian.little);
+    } else if (id == 'data') {
+      dataOff = pos + 8;
+      dataLen = size;
+      break;
+    }
+    pos += 8 + size + (size.isOdd ? 1 : 0);
+  }
+  if (dataOff < 0 || bits != 16) throw StateError('unsupported wav ${f.path}');
+  final n = dataLen ~/ 2 ~/ channels;
+  final out = Float64List(n);
+  for (var i = 0; i < n; i++) {
+    out[i] = d.getInt16(dataOff + i * 2 * channels, Endian.little) / 32768.0;
+  }
+  return out;
+}
+
+/// Median absolute phase error against the known true beat, and the circular
+/// concentration of that error.
+(double, double) _phaseStats(List<Hop> hops, double bpm) {
+  final beatMs = 60000.0 / bpm;
+  final errs = <double>[];
+  for (final h in hops) {
+    if (h.conf < 0.45) continue;
+    var e = (h.phase - (h.tMs % beatMs) / beatMs) % 1.0;
+    if (e >= 0.5) e -= 1.0;
+    errs.add(e);
+  }
+  if (errs.isEmpty) return (double.nan, 0);
+  var c = 0.0, s = 0.0;
+  for (final e in errs) {
+    c += math.cos(2 * math.pi * e);
+    s += math.sin(2 * math.pi * e);
+  }
+  errs.sort();
+  return (errs[errs.length ~/ 2], math.sqrt(c * c + s * s) / errs.length);
+}
+
+void main() {
+  test('native front end, offline', () {
+    final sal = double.parse(Platform.environment['SAL'] ?? '0');
+    final centre = Platform.environment['CENTRE'] == '1';
+    final emit = Platform.environment['EMIT'] == '1';
+    final emitKick = Platform.environment['KICK'] == '1';
+    final tag = Platform.environment['TAG'] ?? '.sim';
+
+    for (final e in _signals.entries) {
+      final wav = File('tools/signals/${e.key}.wav');
+      if (!wav.existsSync()) continue;
+      final pcm = _readWav(wav);
+
+      final base = NativeSim(salienceMin: sal, centre: centre).run(pcm);
+      final kick = NativeSim(salienceMin: sal, centre: centre, phaseFromKick: true).run(pcm);
+
+      final salVals = base.map((h) => h.salience).where((v) => v > 0).toList()
+        ..sort();
+      final salMed = salVals.isEmpty ? 0.0 : salVals[salVals.length ~/ 2];
+      final conf = base.where((h) => h.conf > 0.45).length / base.length;
+      final bpm = base.isEmpty ? 0.0 : base.last.bpm;
+
+      String pass(double x) =>
+          '${(100 * salVals.where((v) => v >= x).length / math.max(1, salVals.length)).round()}';
+      var line = '${e.key.padRight(16)} bpm=${bpm.toStringAsFixed(1)}'
+          ' conf>0.45=${(100 * conf).toStringAsFixed(0)}%'
+          ' salience_med=${salMed.toStringAsFixed(2)}'
+          ' pass@2/2.5/3/3.5=${pass(2)}/${pass(2.5)}/${pass(3)}/${pass(3.5)}%';
+      if (e.value > 0) {
+        final (bm, br) = _phaseStats(base, e.value);
+        final (km, kr) = _phaseStats(kick, e.value);
+        line += '  osfPhase=${bm.toStringAsFixed(3)}b R=${br.toStringAsFixed(2)}'
+            '  kickPhase=${km.toStringAsFixed(3)}b R=${kr.toStringAsFixed(2)}';
+      }
+      stdout.writeln(line);
+
+      if (emit) _emit(e.key, emitKick ? kick : base, tag);
+    }
+  }, timeout: const Timeout(Duration(minutes: 20)));
+}
+
+/// Rewrites the golden trace with the simulated native fields, leaving every
+/// other feature untouched, so replay_show sees one changed variable.
+void _emit(String name, List<Hop> hops, String tag) {
+  final src = File('tools/results/$name.golden.jsonl');
+  if (!src.existsSync()) return;
+  final out = StringBuffer();
+  var hi = 0;
+  for (final line in src.readAsLinesSync()) {
+    final text = line.trim();
+    if (text.isEmpty) continue;
+    final map = jsonDecode(text) as Map<String, dynamic>;
+    if (map['type'] != 'features') {
+      out.writeln(text);
+      continue;
+    }
+    final t = (map['t'] as num).toDouble();
+    // Latch across the feature interval exactly as the plugin does: a beat in
+    // either hop of the pair is reported, and the strength is the peak.
+    var beat = false;
+    var osf = 0.0;
+    while (hi < hops.length && hops[hi].tMs <= t) {
+      beat = beat || hops[hi].isBeat;
+      osf = math.max(osf, hops[hi].osf);
+      hi++;
+    }
+    final h = hops[math.min(hi, hops.length - 1)];
+    map['nativeTempoBpm'] = h.bpm;
+    map['nativeTempoConf'] = h.conf;
+    map['nativeBeatPhase'] = h.phase;
+    map['nativeIsBeat'] = beat;
+    map['nativeOsf'] = osf;
+    map['nativeSalience'] = h.salience;
+    out.writeln(jsonEncode(map));
+  }
+  File('tools/results/$name$tag.golden.jsonl').writeAsStringSync(out.toString());
+}

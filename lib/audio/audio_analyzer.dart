@@ -540,6 +540,11 @@ class AudioAnalyzer {
   int get clockMisses => _beatClock.missesTotal;
   int get clockConfirmsNative => _beatClock.confirmsByNative;
   int get clockConfirmsOnset => _beatClock.confirmsByOnset;
+
+  /// The flywheel's own phase, NOT the one that times a colour swap (that is
+  /// `AnalyzedAudio.beatPhase`). Exposed so the offline harness can measure the
+  /// two against each other — they are not the same grid.
+  double get clockPhase => _beatClock.phase;
   final MusicalSectionDetector _sectionDetector = MusicalSectionDetector();
   final PipelineWatchdog _watchdog = PipelineWatchdog();
   final VisualBoredomDetector _boredom = VisualBoredomDetector();
