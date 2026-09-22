@@ -375,4 +375,52 @@ void main() {
           reason: 'reduced gain must track the flywheel, not the limiter');
     });
   });
+
+  group('nat_salience_lock', () {
+    /// Drives a clean 500 ms grid — the clock locks on it without help — while
+    /// feeding a fixed salience. Returns the share of frames spent locked.
+    double lockedShare({required double flag, required double salience}) {
+      final clock = BeatClock()..applyRemoteConfig({
+          'nat_salience_lock': flag,
+          'nat_salience_min': 2.3,
+        });
+      const dt = 20.0;
+      var locked = 0;
+      for (var i = 0; i < 600; i++) {
+        final onGrid = i % 25 == 0;
+        clock.update(
+          dtMs: dt,
+          onsetStrength: onGrid ? 1.0 : 0.02,
+          nativePhaseHint: (i % 25) / 25.0,
+          nativeIsBeat: onGrid,
+          ioiBpm: 120,
+          ioisConf: 0.9,
+          nowMs: (i * dt).round(),
+          nativeSalience: salience,
+        );
+        if (clock.confidence == BeatConfidence.locked) locked++;
+      }
+      return locked / 600;
+    }
+
+    test('off — a beat with no salience behind it still locks', () {
+      expect(lockedShare(flag: 0, salience: 1.1), greaterThan(0.3));
+    });
+
+    test('on — pink-noise salience never reaches locked', () {
+      expect(lockedShare(flag: 1, salience: 1.1), 0.0);
+    });
+
+    test('on — music salience locks exactly as before', () {
+      expect(lockedShare(flag: 1, salience: 4.1),
+          closeTo(lockedShare(flag: 0, salience: 4.1), 1e-9));
+    });
+
+    test('hysteresis — inside the band a held lock survives', () {
+      // 2.0 is below the 2.3 entry but above the 1.9 exit: cannot promote,
+      // and would not demote a lock that was already there.
+      expect(lockedShare(flag: 1, salience: 2.0), 0.0);
+      expect(lockedShare(flag: 1, salience: 2.4), greaterThan(0.3));
+    });
+  });
 }

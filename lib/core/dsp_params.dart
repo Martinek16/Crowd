@@ -807,6 +807,16 @@ abstract final class DspParams {
           'weak-parity bass < ratio x strong-parity bass. 1.0 = guard off '
           '(default since 2026-07-06: sustained basslines defeat the level-'
           'based guard and pin the grid at 2x tempo).');
+  static final natSalienceLock = DspParam('nat_salience_lock',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Require tempo-bank salience >= nat_salience_min before '
+          'BeatClock may enter locked. Without it 90 s of pink noise replays '
+          'as 97.8 % locked with 146 colour swaps. 0 = off.');
+  static final natSalienceMin = DspParam('nat_salience_min',
+      defaultValue: 2.3, min: 1.0, max: 6.0,
+      description: 'Salience needed to lock (leaves 0.4 lower — hysteresis). '
+          'Measured medians: pink 1.11, speech 1.84, open-hat 2.69, house 4.13, '
+          'plain kick 10-21.');
   static final learnScoreV2 = DspParam('learn_score_v2',
       defaultValue: 0, min: 0, max: 1,
       description: 'Score the DspLearner optimises. 0 = legacy '
@@ -918,6 +928,7 @@ abstract final class DspParams {
     nativeAltBassRatio, nativeBandNormEnabled,
     nativeStaleEnabled, nativeReblendConf,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
+    natSalienceLock, natSalienceMin,
     // Learner
     learnScoreV2, learnScoreV3,
   ];

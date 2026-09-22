@@ -183,6 +183,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var featureOnsetPeak = 0f
     private var nativeOsf = 0f
 
+    // Winner-vs-bank-mean of the tempo resonators, published every feature frame.
+    private var nativeSalience = 0f
+
+
     // ── Tempo staleness (native_stale_*, dark-launched 2026-07-27) ───────────
     // Limbo class (sessions 0c7c3266 / 11f52ea2 / 2b2e5d2f): raw conf hovers
     // ~0.13 — below the re-blend gate — so a wrong nativeTempoBpm is NEVER
@@ -1089,6 +1093,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 nativeBeatPhase,
                 beatToSend,
                 featureOsfPeak,
+                nativeSalience,
                 lastBassRaw,
                 if (staleEnabled) nativeTempoStale else null,
             )
@@ -1331,6 +1336,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         beatPhase: Float = 0f,
         isBeatNative: Boolean = false,
         osfValue: Float = 0f,
+        salience: Float = 0f,
         bassRaw: Float = 0f,
         // Null while native_stale_enabled is off → key absent semantics on the
         // Dart side (arbiter falls back to its local freshness heuristic).
@@ -1351,6 +1357,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "nativeBeatPhase" to beatPhase,
             "nativeIsBeat" to isBeatNative,
             "nativeOsf" to osfValue,
+            "nativeSalience" to salience,
             "bassRaw" to bassRaw,
             "nativeTempoStale" to tempoStale,
         )
@@ -1552,6 +1559,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Update each resonator: correlate current OSF with OSF from 1 period ago
         var bestScore = 0f
         var bestIdx = -1
+        var scoreSum = 0f
 
         for (i in tempoCandidates.indices) {
             val bpm = tempoCandidates[i]
@@ -1565,11 +1573,22 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             // Groove prior: +20% for 80–155 BPM (dance music range); discourages 2× harmonic lock
             val prior = if (tempoCandidates[i] in 80f..155f) 0.20f else 0f
             val score = resonators[i] * (1f + prior)
+            scoreSum += score
             if (score > bestScore) {
                 bestScore = score
                 bestIdx = i
             }
         }
+
+        // Salience: the winner against the MEAN of the whole bank. `conf` above
+        // cannot say this — it normalises against the ACTIVE resonators only, so
+        // a bank in which every lag scores the same (pink noise: each one holds
+        // the same uncentred E[osf]^2 DC) still reports a confident winner.
+        // Measured offline on the golden WAVs (tools/native_sim.dart): pink
+        // noise 1.11, speech 1.84, open-hat loop 2.69, house 4.13, plain kick
+        // 10-21. Published only; the Dart side decides what to do with it.
+        val meanScore = scoreSum / tempoCandidates.size
+        nativeSalience = if (meanScore > 0f) bestScore / meanScore else 0f
 
         // Confidence: peak vs active resonators only.
         // With 29 candidates, harmonics (½×, 3/2×) and noise activate ~20 of them, so

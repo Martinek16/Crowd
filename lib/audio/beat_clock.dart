@@ -168,6 +168,37 @@ class BeatClock {
   int _softPassageMissBonus = 3;
   // Locked onset correction scale when native PLL does not agree (snare vs kick grid).
   double _lockedCorrDisagreeScale = 0.38;
+  // Confirmation window, as a fraction of the beat period. 0 = off: the onset
+  // branch at :683 is evaluated on the single ~21 ms frame the phase crossing
+  // lands in, while `onsetStrength` (gatedOsf) is a one-frame impulse that is
+  // above 0.28 on only 3.5–7.3 % of frames. The two have to coincide exactly or
+  // the branch cannot fire at all — golden trace b3_124_house replays with
+  // confirmsByOnset == 0 against confirmsByNative == 162. A window admits the
+  // impulse on either side of the crossing instead.
+  double _confirmWindowFrac = 0.0;
+  double _lastStrongOnsetMs = -1e9;
+  // Time of the miss that a late onset is still allowed to convert, or < 0 when
+  // there is none pending.
+  double _pendingMissMs = -1.0;
+
+  // ── nat_salience_lock (dark, default off) ───────────────────────────────
+  // Lock is currently reachable on material that has no beat in it: replayed
+  // offline, 90 s of pink noise reaches `locked` 97.8 % of the time and fires
+  // 146 colour swaps. Neither native confidence nor onset confirmation stops
+  // it — pink noise produces onsets at every lag, so a grid of ANY tempo gets
+  // confirmed. The tempo bank does know the difference, but only in a quantity
+  // it never published: the winner against the MEAN of the bank.
+  // Measured (tools/native_sim.dart, golden WAVs): pink 1.11, speech 1.84,
+  // open-hat 2.69, house 4.13, plain kick 10.2-21.2. The default sits between
+  // speech and the weakest music, with a 0.4 hysteresis band so a passage that
+  // dips does not flap the state.
+  bool _salienceLock = false;
+  double _salienceMin = 2.30;
+  // Smoothed, because the per-frame ratio is noisy. ~1 s at the 21 ms feature
+  // rate. 0 = nothing seen yet, which never gates.
+  double _salienceEma = 0.0;
+  bool _salienceSeen = false;
+
   // Velocity smoothing alpha
   double _velocityAlpha = 0.08;
 
@@ -246,6 +277,12 @@ class BeatClock {
     _softPassageConfirmDelta = (cfg['bc_soft_confirm_delta'] as num?)?.toDouble() ?? _softPassageConfirmDelta;
     _softPassageMissBonus = (cfg['bc_soft_miss_bonus'] as num?)?.toInt() ?? _softPassageMissBonus;
     _lockedCorrDisagreeScale = (cfg['bc_locked_corr_disagree'] as num?)?.toDouble() ?? _lockedCorrDisagreeScale;
+    final cwf = (cfg['bc_confirm_window_frac'] as num?)?.toDouble();
+    if (cwf != null) _confirmWindowFrac = cwf <= 0 ? 0.0 : cwf.clamp(0.02, 0.35);
+    final nsl = (cfg['nat_salience_lock'] as num?)?.toDouble();
+    if (nsl != null) _salienceLock = nsl >= 0.5;
+    final nsm = (cfg['nat_salience_min'] as num?)?.toDouble();
+    if (nsm != null) _salienceMin = nsm.clamp(1.0, 6.0);
     _velocityAlpha      = (cfg['bc_velocity_alpha'] as num?)?.toDouble() ?? _velocityAlpha;
     _consensusAgreeBpm    = (cfg['bc_consensus_agree_bpm']    as num?)?.toDouble() ?? _consensusAgreeBpm;
     _consensusDisagreeBpm = (cfg['bc_consensus_disagree_bpm'] as num?)?.toDouble() ?? _consensusDisagreeBpm;
@@ -426,6 +463,9 @@ class BeatClock {
     double sectionThreshBoost = 0.0,
     double? nativeBpm,
     double? nativeBpmConf,
+    // Tempo-bank salience from the native side (`nat_salience_lock`). Null on
+    // builds that do not publish it — the gate then never fires.
+    double? nativeSalience,
     // Bass/kick accent for this frame (e.g. sub-bass band energy, 0–1+).
     // Sampled at each beat to learn which beat of the bar carries the loudest
     // kick → the musical downbeat. 0 = no signal (legacy behaviour preserved).
@@ -453,6 +493,11 @@ class BeatClock {
     final warmupClockRunning = !_warmupMusicAnchored || _warmupMusicSeen;
     if (_warmupMs > 0 && _msSinceReset < _warmupMs * 2 && warmupClockRunning) {
       _msSinceReset += dt.round();
+    }
+
+    if (nativeSalience != null) {
+      _salienceSeen = true;
+      _salienceEma = _salienceEma * 0.95 + nativeSalience * 0.05;
     }
 
     // ── Consensus voting between IOI and native BPM ──────────────────────────
@@ -668,8 +713,27 @@ class BeatClock {
     final missLocked = _missLockedToDrifting + missBonus;
     final missSearching = _missDriftingToSearching + missBonus;
 
+    final strongOnset = onsetStrength > confirmThresh;
+    if (strongOnset) _lastStrongOnsetMs = nowMs.toDouble();
+    final windowMs = _confirmWindowFrac > 0 ? periodMs * _confirmWindowFrac : 0.0;
+    // Late half of the window: a strong onset arriving after the crossing turns
+    // the miss that crossing recorded back into a confirmation.
+    if (windowMs > 0 &&
+        strongOnset &&
+        _pendingMissMs >= 0 &&
+        nowMs - _pendingMissMs <= windowMs) {
+      _pendingMissMs = -1.0;
+      _missesTotal--;
+      if (_missedBeats > 0) _missedBeats--;
+      _confirmsTotal++;
+      _confirmsByOnset++;
+      _confirmedBeats++;
+    }
+
     if (phaseCrossed) {
-      final confirmed = nativeIsBeat || onsetStrength > confirmThresh;
+      final confirmed = nativeIsBeat ||
+          strongOnset ||
+          (windowMs > 0 && nowMs - _lastStrongOnsetMs <= windowMs);
       if (confirmed) {
         _confirmsTotal++;
         if (nativeIsBeat) {
@@ -679,9 +743,11 @@ class BeatClock {
         }
         _confirmedBeats++;
         _missedBeats = 0;
+        _pendingMissMs = -1.0;
       } else {
         _missesTotal++;
         _missedBeats++;
+        _pendingMissMs = nowMs.toDouble();
         // Leaky counter: one miss subtracts 1 instead of resetting to 0.
         // At 64% confirm rate, the old full-reset required ~39 beats for 6
         // consecutive (≈17 s at 135 BPM); this brings it to ~21 beats (≈9 s).
@@ -706,16 +772,23 @@ class BeatClock {
             : _confirmDriftingToLocked)
         : _confirmDriftingToLocked;
 
+    // Salience gate. Enters at [_salienceMin], leaves 0.4 below it, so a
+    // passage that dips cannot flap the state back and forth.
+    final salienceGated = _salienceLock && _salienceSeen;
+    final salienceCanLock = !salienceGated || _salienceEma >= _salienceMin;
+    final salienceHoldsLock =
+        !salienceGated || _salienceEma >= _salienceMin - 0.4;
+
     switch (_confidence) {
       case BeatConfidence.locked:
-        if (_missedBeats >= missLocked) {
+        if (_missedBeats >= missLocked || !salienceHoldsLock) {
           _confidence = BeatConfidence.drifting;
           _missedBeats = 0;
           _confirmedBeats = 0;
         }
         break;
       case BeatConfidence.drifting:
-        if (_confirmedBeats >= confirmDriftingToLocked) {
+        if (salienceCanLock && _confirmedBeats >= confirmDriftingToLocked) {
           _confidence = BeatConfidence.locked;
           _missedBeats = 0;
           _confirmedBeats = 0;
@@ -825,6 +898,8 @@ class BeatClock {
   void reset() {
     _confidence = BeatConfidence.searching;
     _phase = 0.0;
+    _salienceEma = 0.0;
+    _salienceSeen = false;
     _bpm = 120.0;
     _prevBpm = 0.0;
     _bpmVelocity = 0.0;
@@ -832,6 +907,8 @@ class BeatClock {
     _confirmedBeats = 0;
     _lastBeatMs = 0;
     _prevPhase = 0.0;
+    _lastStrongOnsetMs = -1e9;
+    _pendingMissMs = -1.0;
     _beatInBar = 0;
     _barIndex = 0;
     _lastBeatFired = false;

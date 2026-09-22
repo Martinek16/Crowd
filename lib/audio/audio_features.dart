@@ -60,6 +60,12 @@ class AudioFeatures {
   /// flux for onset detection: bass/kick weighted 4× higher than hi-hat.
   final double? nativeOsf;
 
+  /// Tempo-bank salience: winner score over the MEAN of all 29 resonators.
+  /// Null on builds before 1.6.3. Pink noise ~1.1, speech ~1.8, an open-hat
+  /// loop ~2.7, house ~4.1, a plain kick 10–21 — `nativeTempoConf` cannot make
+  /// that split because it normalises against the active resonators only.
+  final double? nativeSalience;
+
   /// Unclamped bass band (60–250 Hz) — telemetry only. bands[1] clamps to 1.0
   /// and saturates at loud venues; this keeps the true dynamic range.
   final double? nativeBassRaw;
@@ -85,6 +91,7 @@ class AudioFeatures {
     this.nativeBeatPhase,
     this.nativeIsBeat,
     this.nativeOsf,
+    this.nativeSalience,
     this.nativeBassRaw,
     this.nativeTempoStale,
   });
@@ -104,6 +111,7 @@ class AudioFeatures {
       nativeBeatPhase: (map['nativeBeatPhase'] as num?)?.toDouble(),
       nativeIsBeat: map['nativeIsBeat'] as bool?,
       nativeOsf: (map['nativeOsf'] as num?)?.toDouble(),
+      nativeSalience: (map['nativeSalience'] as num?)?.toDouble(),
       nativeBassRaw: (map['bassRaw'] as num?)?.toDouble(),
       nativeTempoStale: map['nativeTempoStale'] as bool?,
     );

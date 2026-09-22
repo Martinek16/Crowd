@@ -1429,6 +1429,7 @@ class AudioAnalyzer {
           ? null
           : features.nativeTempoBpm! * htgFold,
       nativeBpmConf: features.nativeTempoConf,
+      nativeSalience: features.nativeSalience,
       // Sub-bass (20-60Hz) kick energy — used to learn which beat of the bar is
       // the musical downbeat so the bar counter anchors beat 0 to it. At weak
       // sub-bass (nsb_*) the accent source blends toward bands[1] (60-250 Hz).
