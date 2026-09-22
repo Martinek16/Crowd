@@ -16,6 +16,14 @@ switch, not an experiment.
 2026-08-14 snapshot kept as history — **read the column, not this file**, and run the query at
 the bottom for the current state.
 
+**Live v2 row, 2026-09-22.** `dsp_config` id **2**, `min_app_version` 1.6.3, schema 1, rollout 100 %,
+active — `{"nat_salience_lock": 1, "nat_salience_min": 2.3, "cm_stride_two": 1}`. It wins over row 1
+(min 1.4.7, `bpm_range_min` 80) for every 1.6.3+ device; `bpm_range_min` is unaffected because the
+1.6.3 column row already carries 80. **Revert, one statement:**
+`update dsp_config set active = false where id = 2;` — that restores row 1 for these devices and
+puts all three keys back on their Dart defaults (0 / 2.3 / 0). To revert only one key, edit
+`params` instead of deactivating the row.
+
 ---
 
 ## Explicitly set on 1.4.7
