@@ -70,6 +70,17 @@ its confidence ≥ `bank_veto_min_conf` (0 until the field says otherwise) and p
 bank is 2, ½, 3:2, 2:3, 4:3 or 3:4, the published tempo takes the bank's. Stability is the
 gate because the confidence did not separate the right bank (0.10–0.16) from the wandering
 one (0.10–0.16). Event `bank_veto`, `remote_cfg.bkv`.
+**`nb_v2` on field audio (63f72239 microphone recording, `native_sim WAV=`):** the sim on
+the recording matches the phone — v2 winner on the audio-derived tempo 43 % (phone 43 %),
+confidence median 0.10 (phone 0.10), so it is not 16 kHz, AutoGain or the device. The output
+sat on 128.0 for 25 min: its confidence passes the 0.30 re-blend gate only in a
+four-on-the-floor stretch, and the memory re-lock snapped it back to the first memorised
+tempo on every matching onset (v1 the same: output on tempo 10 %). **Change (v2 only):**
+memory 0.98 → 0.99; the output also follows a winner stable ±2 BPM for 2 s; memory re-lock
+only after a real break. Field output 46 % (frozen) → 48 % and following; goldens 100 %,
+noise/speech 0 % confident. `nb_v2_kick_mix` 0.4 gives 63 % on the field recording but
+breaks x3_96_rolls (4:3) — left at 0.7, tunable remotely. The `bank_veto` gate reads the
+raw winner, which wanders on the field, so it will rarely fire until the bank is better.
 
 ### 2026-09-26 — (next build): no start-up swap before the config; nb_v2 + pll_kick_phase on
 

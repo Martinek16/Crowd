@@ -112,7 +112,11 @@ class NativeSim {
   static final double _v2Hyst =
       double.parse(Platform.environment['HYST'] ?? '1.25');
   var _v2Winner = -1;
-  static final bool _v2MemBreakOnly = Platform.environment['MEMBRK'] == '1';
+  static final int _v2StableHops =
+      int.parse(Platform.environment['STABLE'] ?? '188');
+  var _v2StableBpm = 0.0;
+  var _v2StableCount = 0;
+  static final bool _v2MemBreakOnly = Platform.environment['MEMBRK'] != '0';
   static final bool _v2NoInhib = Platform.environment['INHIB'] == '0';
   var _lastWinner = 0.0;
   var _lastConfNow = 0.0;
@@ -133,7 +137,7 @@ class NativeSim {
   static final double dbgTo =
       double.parse(Platform.environment['DBG_TO'] ?? '-1');
   static final double _v2Decay =
-      double.parse(Platform.environment['DECAY'] ?? '0.98');
+      double.parse(Platform.environment['DECAY'] ?? '0.99');
 
   /// v2 with 1-BPM candidates (else the shipped 5-BPM grid).
   final bool dense;
@@ -401,7 +405,19 @@ class NativeSim {
     _lastConfNow = conf;
 
     _nativeTempoConf = _nativeTempoConf * 0.9 + conf * 0.1;
-    if (conf > 0.30 && detectedBpm > 0) {
+    // v2 STABLE=<hops>: follow a winner that has held (±2 BPM) this long,
+    // whatever the confidence (field: conf > 0.3 only ever on 128).
+    var stableOk = false;
+    if (bankV2 && _v2StableHops > 0 && detectedBpm > 0) {
+      if ((detectedBpm - _v2StableBpm).abs() <= 2) {
+        _v2StableCount++;
+      } else {
+        _v2StableBpm = detectedBpm;
+        _v2StableCount = 0;
+      }
+      stableOk = _v2StableCount >= _v2StableHops;
+    }
+    if ((conf > 0.30 || stableOk) && detectedBpm > 0) {
       final ratio = _nativeTempoBpm > 0 ? detectedBpm / _nativeTempoBpm : 0.0;
       final octaveChallenge = _nativeTempoConf > 0.55 &&
           ((ratio >= 1.7 && ratio <= 2.3) || (ratio >= 0.43 && ratio <= 0.58));

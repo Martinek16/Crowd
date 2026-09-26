@@ -118,6 +118,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var nbRingHead = 0
     private var nbRingCount = 0
     private var nbWinner = -1
+    // Field 63f72239 (+85): the v2 output sat on 128.0 for 25 min. Its
+    // confidence passes the 0.30 re-blend gate only in a four-on-the-floor
+    // stretch (field median 0.10), and the memory re-lock snapped it back to
+    // the first memorised tempo on every matching onset. v2 therefore also
+    // follows a winner that has held (±2 BPM) for 2 s, and re-locks from
+    // memory only after a real break. native_sim on the field audio: output
+    // on tempo 46 % (frozen) -> 48 % and following; goldens unchanged 100 %.
+    private var nbStableBpm = 0f
+    private var nbStableHops = 0
     private var nbPrevKickE = 0f
     private var nbKickMax = 1e-6f
     // The bank's own winner this hop and its confidence (bankBpm / bankConf).
@@ -936,6 +945,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         nbRingHead = 0
         nbRingCount = 0
         nbWinner = -1
+        nbStableBpm = 0f
+        nbStableHops = 0
         nbPrevKickE = 0f
         nbKickMax = 1e-6f
         bankBpm = 0f
@@ -1681,7 +1692,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 val lag = 60000f / nbCands[i] / frameMs
                 val comb = nbDelayed(lag) + 0.7f * nbDelayed(2f * lag) +
                     0.5f * nbDelayed(3f * lag)
-                nbRes[i] = nbRes[i] * 0.98f + bankIn * comb / 2.2f
+                nbRes[i] = nbRes[i] * 0.99f + bankIn * comb / 2.2f
                 val prior = if (nbCands[i] in 80f..155f) 0.20f else 0f
                 val score = nbRes[i] * (1f + prior)
                 scoreSum += score
@@ -1773,7 +1784,17 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
         // Smooth tempo output
         nativeTempoConf = nativeTempoConf * 0.9f + conf * 0.1f
-        if (conf > reblendConfThresh && detectedBpm > 0f) {
+        var nbStable = false
+        if (v2 && detectedBpm > 0f) {
+            if (abs(detectedBpm - nbStableBpm) <= 2f) {
+                nbStableHops++
+            } else {
+                nbStableBpm = detectedBpm
+                nbStableHops = 0
+            }
+            nbStable = nbStableHops >= 188 // 2 s of hops
+        }
+        if ((conf > reblendConfThresh || nbStable) && detectedBpm > 0f) {
             // Octave stickiness: when confidently locked, a challenger at a clean
             // 2× or ½× ratio must persist octaveStickyFrames (~3s @45Hz) before the
             // blend accepts it — transient octave flaps otherwise drag the output
@@ -1790,7 +1811,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 // Save to memory when confidence is reliable
                 if (nativeTempoConf > 0.6f) memorizedBpm = nativeTempoBpm
             }
-        } else if (nativeTempoConf < 0.45f && memorizedBpm > 0f) {
+        } else if (nativeTempoConf < 0.45f && memorizedBpm > 0f &&
+            (!v2 || wasInBreakdown)) {
             // Memory re-lock: check if current onset matches memorized BPM
             // Threshold raised 0.25→0.45: with accurate conf formula, nativeTempoConf
             // drops below 0.45 after ~5s of breakdown (was ~15s with old 0.25 gate).
