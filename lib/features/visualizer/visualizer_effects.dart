@@ -1394,10 +1394,13 @@ class SwapEffect extends VisualizerEffect {
       return false;
     }
     final state = a.beatClockState;
+    // No `_evidence.isSilent` here: the evidence is updated further down
+    // the frame, which a fast-start frame never reaches — a silent start
+    // would freeze it "silent" and the hand-over could never happen. Silent
+    // frames are already gone at the rms gate.
     final inScope = state != BeatConfidence.searching &&
         pgGuardScope(state: state, driftingEnabled: _cmDrifting) &&
-        a.bpmConfidence >= _metronome.minConf &&
-        !_evidence.isSilent;
+        a.bpmConfidence >= _metronome.minConf;
     if (inScope) {
       // The clock is ready: let the frame through to the BarCadence block,
       // which marks the hand-over and carries the SAME flywheel on under the
@@ -1427,7 +1430,18 @@ class SwapEffect extends VisualizerEffect {
   }
 
   bool get _fsActive => _fastStart && !_fsHanded;
-  bool _chainCouldFire = false;
+  /// Owner rule (2026-09-26, after +82 db56b7f2): while BarCadence leads —
+  /// in scope, coasting, or the fast start running — the colour changes ONLY
+  /// on its tick. The wake swap and the beat-less (textural) path stand
+  /// aside; the watchdog stays as the never-freeze net only (it fires only
+  /// after a 4.5 s hold, which a running BarCadence never leaves).
+  bool barCadenceLeads(int nowMs) {
+    if (!(_barLock && _metronome.enabled)) return false;
+    if (_fsActive && _fsStarted) return true;
+    if (!_barCadence.running || _barActiveMs < 0) return false;
+    final window = _barCadence.coastMs > 1000 ? _barCadence.coastMs : 1000;
+    return nowMs - _barActiveMs <= window;
+  }
 
   /// fast_start is still holding colour A: no Dart tempo yet, deadline open.
   bool _fsHolding(int nowMs) {
@@ -2548,7 +2562,8 @@ class SwapEffect extends VisualizerEffect {
     // puts a startup artefact inside the cadence count it is measured against.
     if ((_wasSilent || _lastColorSwapMs <= 0) &&
         !_evidence.isSilent &&
-        !_fsActive) {
+        !_fsActive &&
+        !barCadenceLeads(nowMs)) {
       final gapOk = _lastColorSwapMs <= 0 ||
           (nowMs - _lastColorSwapMs) >= _absoluteMinSwapGapMs;
       if (gapOk) {
@@ -2587,9 +2602,11 @@ class SwapEffect extends VisualizerEffect {
           );
       final chainCanFire =
           a.beatClockState != BeatConfidence.searching && confSideChain;
-      _chainCouldFire = chainCanFire;
       // fast_start: the beat-less path stands aside while the start runs.
-      final beatless = !chainCanFire && !_evidence.isSilent && !_fsActive;
+      final beatless = !chainCanFire &&
+          !_evidence.isSilent &&
+          !_fsActive &&
+          !barCadenceLeads(nowMs);
       if (beatless) {
         // Fresh takeover (or re-entry after flapping): measure the hold
         // windows from the LAST ACTUAL swap, not from regime entry — the
@@ -2646,6 +2663,9 @@ class SwapEffect extends VisualizerEffect {
     // never-freeze). Lock loss drops the stale intent: the textural regime
     // owns searching and a parked mid-song colour flip from the old grid
     // would land at a meaningless time.
+    // A swap parked by the old path is not a BarCadence tick: drop it while
+    // BarCadence leads (owner rule, 2026-09-26).
+    if (_pgPending && barCadenceLeads(nowMs)) _pgPending = false;
     if (_pgPending) {
       if (a.beatClockState == BeatConfidence.searching) {
         _pgPending = false;
@@ -2757,10 +2777,12 @@ class SwapEffect extends VisualizerEffect {
       _barSeeds = _barCadence.seeds;
       _barWasInScope = inScope;
       if (inScope) {
-        // fast_start: the grid has the flywheel now — for good once the
-        // chain is out of its beat-less debounce, or the old path would
-        // take the colour back for a moment.
-        if (!_texturalNoveltyEnabled || _chainCouldFire) _fsHanded = true;
+        // fast_start: the grid has the flywheel now. No wait for the chain's
+        // beat-less debounce any more — while BarCadence leads, the beat-less
+        // path may not swap at all ([barCadenceLeads]). Waiting for it held
+        // +82 (db56b7f2) in the fast start for a whole 22-min session, on a
+        // Dart IOI tempo 20 % off the published one.
+        _fsHanded = true;
         _barActiveMs = nowMs;
         _pgPending = false;
         if (_kickEdge.onFrame(a.raw.bands, nowMs.toDouble())) {
@@ -3148,7 +3170,6 @@ class SwapEffect extends VisualizerEffect {
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;
-    _chainCouldFire = false;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;

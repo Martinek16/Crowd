@@ -30,6 +30,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _results = 'tools/results';
 
+/// CHECK_SRC=1: swaps that broke the "only the BarCadence tick" rule.
+final srcViolations = <String>[];
+
 void main() {
   test('replay golden traces through analyzer + SwapEffect', () {
     final arms = (Platform.environment['ARMS'] ?? '0,0.12,0.25').split(',');
@@ -53,6 +56,12 @@ void main() {
         out.writeAsStringSync(_replay(trace, double.parse(arm)));
         stdout.writeln('${out.path}  ${out.lengthSync()} bytes');
       }
+    }
+    if (Platform.environment['CHECK_SRC'] == '1') {
+      for (final v in srcViolations.take(20)) {
+        stdout.writeln('VIOLATION $v');
+      }
+      expect(srcViolations, isEmpty);
     }
   }, timeout: const Timeout(Duration(minutes: 10)));
 }
@@ -98,7 +107,11 @@ String _replay(File trace, double window) {
     DspParams.applyMap(cfg);
   }
   analyzer.applyRemoteConfig(cfg);
-  effect.applyRemoteConfig(cfg);
+  // LATECFG=<ms>: the effect gets the config only after this much trace
+  // time, as on the phone (the row is fetched after capture starts).
+  final lateCfgMs = int.tryParse(Platform.environment['LATECFG'] ?? '');
+  var effectCfgApplied = lateCfgMs == null;
+  if (effectCfgApplied) effect.applyRemoteConfig(cfg);
 
   final settings = VisualizerSettings(
     palette: ColorPalette.values.first,
@@ -113,6 +126,19 @@ String _replay(File trace, double window) {
   // (pulse_cap) can be read offline: {"t":…,"e":"pulse"}.
   var curT = 0;
   effect.onBeatPulse = () => lines.add('{"t":$curT,"e":"pulse"}');
+  // Owner rule (2026-09-26): while BarCadence leads, only its tick (bl, fs)
+  // changes the colour; the watchdog only after a 4.5 s hold. CHECK_SRC=1
+  // fails the run on any other swap.
+  var lastSwapT = -1;
+  var leadBefore = false;
+  effect.onSwapPath = (p) {
+    final gap = lastSwapT < 0 ? 1 << 30 : curT - lastSwapT;
+    final ok = p == 'bl' || p == 'fs' || !leadBefore ||
+        (p == 'wd' && gap >= 4500);
+    lines.add('{"t":$curT,"e":"src","p":"$p","lead":$leadBefore,"ok":$ok}');
+    if (!ok) srcViolations.add('${trace.path} t=$curT path=$p gap=$gap');
+    lastSwapT = curT;
+  };
   // SectionLevel, one line per closed bar: intensity, trend, jump size.
   effect.onSectionBar = (i, tr, sz) => lines.add('{"t":$curT,"e":"sl",'
       '"i":${i.toStringAsFixed(3)},"tr":${tr.toStringAsFixed(3)},'
@@ -126,6 +152,7 @@ String _replay(File trace, double window) {
   effect.onJumpSwap = (_, hard) =>
       lines.add('{"t":$curT,"e":"jump","hard":$hard}');
 
+  int? firstT;
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();
     if (text.isEmpty) continue;
@@ -133,11 +160,17 @@ String _replay(File trace, double window) {
     if (map['type'] != 'features') continue;
     final t = (map['t'] as num).toInt();
     curT = t;
+    firstT ??= t;
+    if (!effectCfgApplied && t - firstT >= lateCfgMs!) {
+      effect.applyRemoteConfig(cfg);
+      effectCfgApplied = true;
+    }
     final a = analyzer.analyze(AudioFeatures.fromMap(map));
     BeatProbe.instance.onFrame(a, t);
     BeatProbe.instance.noteClock(analyzer.clockConfirmsNative,
         analyzer.clockConfirmsOnset, analyzer.clockConfirms,
         analyzer.clockMisses);
+    leadBefore = effect.barCadenceLeads(t);
     effect.onAnalyzedAudio(a, t, settings);
   }
   return '${lines.join('\n')}\n';
