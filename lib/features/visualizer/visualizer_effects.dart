@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
 import '../../common/color_safety.dart';
+import '../../common/oklab.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
 import '../../audio/adaptive_fire_lead.dart';
@@ -473,13 +474,12 @@ class SwapEffect extends VisualizerEffect {
   }
 
   // ── Section intensity → colour jump (sl_jump, 2026-09-26) ─────────────────
-  // Only HOW a swap looks, never WHEN. Off ⇒ the classic full A↔B cut.
+  // Only HOW a swap looks, never WHEN: large ⇒ hard cut, small/medium ⇒ an
+  // OKLab blend A→B. Never a colour off the A–B line. Off ⇒ the classic cut.
   final SectionLevel _sectionLevel = SectionLevel();
   ({JumpSize size, bool hard, bool enabled})? _hostJump;
-  Color? _jumpTarget;
-  Color? _jumpShown;
-  Color? _fadeFrom;
-  double _fadeElapsedMs = 0;
+  double _mix = 0;
+  bool _mixSeeded = false;
 
   bool get _jumpFromHost => followerMode && _hostJump != null;
   bool get jumpEnabled =>
@@ -499,61 +499,27 @@ class SwapEffect extends VisualizerEffect {
   /// Every shown swap, with the jump it would render (logged even when off).
   void Function(JumpSize size, bool hard)? onJumpSwap;
 
-  /// B side of the pair moved toward A by the jump size: small keeps both
-  /// colours close, large is the full palette pair. Hue takes the short way
-  /// round, so pink→teal never passes through a muddy RGB grey.
-  static Color jumpColour(Color a, Color b, bool showingA, JumpSize size) {
-    if (showingA) return a;
-    final depth = switch (size) {
-      JumpSize.small => 0.4,
-      JumpSize.medium => 0.7,
-      JumpSize.large => 1.0,
-    };
-    return hsvLerp(a, b, depth);
-  }
-
-  static Color hsvLerp(Color a, Color b, double t) {
-    if (t >= 1) return b;
-    if (t <= 0) return a;
-    final ha = HSVColor.fromColor(a), hb = HSVColor.fromColor(b);
-    var dh = hb.hue - ha.hue;
-    if (dh > 180) dh -= 360;
-    if (dh < -180) dh += 360;
-    return HSVColor.fromAHSV(
-      ui.lerpDouble(ha.alpha, hb.alpha, t)!,
-      (ha.hue + dh * t) % 360,
-      ui.lerpDouble(ha.saturation, hb.saturation, t)!,
-      ui.lerpDouble(ha.value, hb.value, t)!,
-    ).toColor();
-  }
+  /// Blend duration for a soft jump: ~0.3 beat, 80–200 ms.
+  static double fadeMsFor(double bpm) =>
+      bpm > 0 ? (18000 / bpm).clamp(80.0, 200.0) : 150.0;
 
   /// The colour to fill this frame. Identical to `_showingA ? a : b` while
-  /// sl_jump is off; on, a soft jump crossfades over ~0.3 beat (80–200 ms).
+  /// sl_jump is off. On, the screen only ever shows A, B, or a point on the
+  /// straight OKLab line between them: a large jump (hard) cuts, a small or
+  /// medium one blends over [fadeMsFor]. [_mix] is the position on that line
+  /// (0 = A, 1 = B), so a swap that reverses mid-blend turns back along the
+  /// same line instead of starting a new one. Owner rule after 2def916a: two
+  /// colours only — the HSV blend showed yellow/green between orange and blue.
   Color _jumpBase(Color a, Color b, double deltaTimeMs) {
-    if (!jumpEnabled) {
-      _jumpTarget = _jumpShown = _fadeFrom = null;
+    final target = _showingA ? 0.0 : 1.0;
+    if (!jumpEnabled || jumpHard || !_mixSeeded) {
+      _mix = target;
+      _mixSeeded = true;
       return _showingA ? a : b;
     }
-    final target = jumpColour(a, b, _showingA, jumpSize);
-    if (target != _jumpTarget) {
-      _fadeFrom = (_jumpShown != null && !jumpHard) ? _jumpShown : null;
-      _fadeElapsedMs = 0;
-      _jumpTarget = target;
-    }
-    var shown = target;
-    final from = _fadeFrom;
-    if (from != null) {
-      final fadeMs = _bpm > 0 ? (18000 / _bpm).clamp(80.0, 200.0) : 150.0;
-      _fadeElapsedMs += deltaTimeMs.clamp(0.0, 200.0);
-      final t = _fadeElapsedMs / fadeMs;
-      if (t >= 1) {
-        _fadeFrom = null;
-      } else {
-        shown = hsvLerp(from, target, t);
-      }
-    }
-    _jumpShown = shown;
-    return shown;
+    final step = deltaTimeMs.clamp(0.0, 200.0) / fadeMsFor(_bpm);
+    _mix = target > _mix ? min(target, _mix + step) : max(target, _mix - step);
+    return Oklab.lerp(a, b, _mix);
   }
 
   /// Which solid colour is currently shown (A or B). Exposed so the render
@@ -3048,7 +3014,8 @@ class SwapEffect extends VisualizerEffect {
     _showingA = true;
     _sectionLevel.reset();
     _hostJump = null;
-    _jumpTarget = _jumpShown = _fadeFrom = null;
+    _mix = 0;
+    _mixSeeded = false;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;
