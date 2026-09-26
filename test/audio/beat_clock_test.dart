@@ -160,6 +160,80 @@ void main() {
         reason: 'a perfectly confirmed click track must reach the locked state');
   });
 
+  group('bc_same_tempo_prior', () {
+    // Lock at 120, lose the beat in silence, then the music returns at
+    // [returnBpm]. Returns ms from the return until `locked` (-1 = never).
+    int relockMs(BeatClock clock, double returnBpm) {
+      const dt = 33.0;
+      var now = 0.0;
+      void run(double bpm, double ms, {required bool music}) {
+        final beat = 60000 / bpm;
+        var next = now;
+        final end = now + ms;
+        while (now < end) {
+          final hit = music && now >= next;
+          if (hit) next += beat;
+          clock.update(
+            dtMs: dt,
+            onsetStrength: hit ? 0.95 : 0.05,
+            nativePhaseHint: hit ? 0.0 : null,
+            nativeIsBeat: hit,
+            ioiBpm: music ? bpm : 0,
+            ioisConf: music ? 0.85 : 0.0,
+            nowMs: now.round(),
+          );
+          now += dt;
+        }
+      }
+
+      run(120, 12000, music: true);
+      expect(clock.confidence, BeatConfidence.locked);
+      // Silence until the clock has really given up (bounded).
+      for (var i = 0; i < 60 && clock.confidence != BeatConfidence.searching;
+          i++) {
+        run(120, 1000, music: false);
+      }
+      expect(clock.confidence, BeatConfidence.searching);
+      final back = now;
+      final beat = 60000 / returnBpm;
+      var next = now;
+      while (now < back + 15000) {
+        final hit = now >= next;
+        if (hit) next += beat;
+        clock.update(
+          dtMs: dt,
+          onsetStrength: hit ? 0.95 : 0.05,
+          nativePhaseHint: hit ? 0.0 : null,
+          nativeIsBeat: hit,
+          ioiBpm: returnBpm,
+          ioisConf: 0.85,
+          nowMs: now.round(),
+        );
+        now += dt;
+        if (clock.confidence == BeatConfidence.locked) {
+          return (now - back).round();
+        }
+      }
+      return -1;
+    }
+
+    test('same tempo after a break: locks after ~3 beats, faster than off', () {
+      final off = relockMs(BeatClock(), 120);
+      final on = relockMs(
+          BeatClock()..applyRemoteConfig({'bc_same_tempo_prior': 1}), 120);
+      expect(on, greaterThan(0));
+      expect(on, lessThanOrEqualTo(2000)); // ~3 beats at 120 + margin
+      expect(off < 0 || on < off, isTrue, reason: 'on $on ms vs off $off ms');
+    });
+
+    test('a new tempo takes the normal path, not the shortcut', () {
+      final on = relockMs(
+          BeatClock()..applyRemoteConfig({'bc_same_tempo_prior': 1}), 150);
+      final off = relockMs(BeatClock(), 150);
+      expect(on, off);
+    });
+  });
+
   // ── Music-anchored warm-up (silent lead-in) ──────────────────────────────
   //
   // A pre-show silent lead-in must not burn the fast-lock warm-up window. With

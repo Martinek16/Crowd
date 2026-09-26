@@ -329,6 +329,17 @@ class TempoDwell {
     _window.clear();
   }
 
+  /// Take [bpm] as the committed value now, as if it had earned it — the
+  /// owner has independent evidence (`bex_oct_release`: BEX and IOI agree on
+  /// an octave of what is held). Pending state is dropped.
+  void adopt(double bpm) {
+    if (bpm <= 0) return;
+    _committedBpm = bpm;
+    _committedEarned = true;
+    _commits++;
+    _resetPending();
+  }
+
   void reset() {
     _committedBpm = 0.0;
     _committedEarned = false;

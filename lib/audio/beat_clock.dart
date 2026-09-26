@@ -251,6 +251,22 @@ class BeatClock {
   bool _warmupMusicAnchored = false;
   bool _warmupMusicSeen = false;
 
+  /// `bc_same_tempo_prior` (2026-09-26, dark). After the clock falls to
+  /// searching, the first hypothesis is "the same tempo as before" (±3 %): if
+  /// it holds, 3 confirmed beats lock straight away instead of walking
+  /// searching → drifting → locked. A new tempo takes the existing path.
+  /// Golden t4 (8 s break, same grid): the clock needed ~3 s in drifting
+  /// after the beat returned although the tempo never changed.
+  bool _sameTempoPrior = false;
+  double _priorBpm = 0;
+  int _priorHits = 0; // confirmations since the return, searching or drifting
+
+  /// Locks taken through the same-tempo prior — `prior_lock` telemetry.
+  int get priorLocks => _priorLocks;
+  int _priorLocks = 0;
+  static const double _priorTol = 0.03;
+  static const int _priorConfirms = 3;
+
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _bpmClampMin   = (cfg['bc_bpm_min']    as num?)?.toDouble() ?? _bpmClampMin;
@@ -294,6 +310,8 @@ class BeatClock {
     _warmupConfirmDriftingToLocked  = (cfg['bc_warmup_confirm_drifting']    as num?)?.toInt() ?? _warmupConfirmDriftingToLocked;
     final warmupAnchored = (cfg['bc_warmup_music_anchored'] as num?)?.toDouble();
     if (warmupAnchored != null) _warmupMusicAnchored = warmupAnchored >= 0.5;
+    final stp = (cfg['bc_same_tempo_prior'] as num?)?.toDouble();
+    if (stp != null) _sameTempoPrior = stp >= 0.5;
     final bpb = (cfg['ms_beats_per_bar'] as num?)?.toInt();
     if (bpb != null && bpb >= 3 && bpb <= 8) _beatsPerBar = bpb;
     // `as bool?` on a double precision column is always null, so this flag
@@ -735,6 +753,7 @@ class BeatClock {
           strongOnset ||
           (windowMs > 0 && nowMs - _lastStrongOnsetMs <= windowMs);
       if (confirmed) {
+        if (_priorBpm > 0) _priorHits++;
         _confirmsTotal++;
         if (nativeIsBeat) {
           _confirmsByNative++;
@@ -745,6 +764,7 @@ class BeatClock {
         _missedBeats = 0;
         _pendingMissMs = -1.0;
       } else {
+        _priorHits = 0;
         _missesTotal++;
         _missedBeats++;
         _pendingMissMs = nowMs.toDouble();
@@ -757,6 +777,7 @@ class BeatClock {
       }
     } else if (nativeIsBeat) {
       // Native fired between crossings (phase slightly off) — still a confirmation.
+      if (_priorBpm > 0) _priorHits++;
       _confirmsTotal++;
       _confirmsByNative++;
       _confirmedBeats++;
@@ -788,11 +809,18 @@ class BeatClock {
         }
         break;
       case BeatConfidence.drifting:
+        // The normal searching -> drifting step usually fires after 2
+        // confirmations, before the prior's 3 — so the prior is checked here
+        // too, on the confirmations counted since the return.
+        if (_priorShortcut()) break;
         if (salienceCanLock && _confirmedBeats >= confirmDriftingToLocked) {
+          _priorBpm = 0;
           _confidence = BeatConfidence.locked;
           _missedBeats = 0;
           _confirmedBeats = 0;
         } else if (_missedBeats >= missSearching) {
+          _priorBpm = _bpm;
+          _priorHits = 0;
           _confidence = BeatConfidence.searching;
           _missedBeats = 0;
           _confirmedBeats = 0;
@@ -814,6 +842,7 @@ class BeatClock {
         }
         break;
       case BeatConfidence.searching:
+        if (_priorShortcut()) break;
         // Fast re-lock path (2 confirmations) requires usable IOI confidence
         // so a pair of random transients cannot falsely promote the state.
         // Otherwise fall back to a conservative 4-beat gate.
@@ -832,6 +861,25 @@ class BeatClock {
 
     _lastBeatFired = beatFired;
     return beatFired;
+  }
+
+  /// `bc_same_tempo_prior`: lock at once when the returning music is the
+  /// tempo the clock lost (±3 %) and has been confirmed [_priorConfirms]
+  /// times. Once the clock locks by any path the prior is spent.
+  bool _priorShortcut() {
+    if (!_sameTempoPrior || _priorBpm <= 0) return false;
+    if ((_bpm / _priorBpm - 1).abs() > _priorTol ||
+        _priorHits < _priorConfirms) {
+      return false;
+    }
+    _confidence = BeatConfidence.locked;
+    _missedBeats = 0;
+    _confirmedBeats = 0;
+    _syntheticBeatsInSearching = 0;
+    _priorBpm = 0;
+    _priorHits = 0;
+    _priorLocks++;
+    return true;
   }
 
   /// Re-anchor `beat 0` to the bar slot carrying the loudest kick accent.
@@ -897,6 +945,8 @@ class BeatClock {
   /// Reset all state (call when audio restarts).
   void reset() {
     _confidence = BeatConfidence.searching;
+    _priorBpm = 0;
+    _priorHits = 0;
     _phase = 0.0;
     _salienceEma = 0.0;
     _salienceSeen = false;

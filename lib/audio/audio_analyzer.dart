@@ -17,6 +17,7 @@ import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
 import 'tempo_dwell.dart';
+import 'octave_release.dart';
 import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
@@ -267,6 +268,21 @@ class AnalyzedAudio {
   /// carries an octave error.
   final double dartBpm;
 
+  /// NativeOctaveGuard's latch this frame. It is the one arbiter exit that
+  /// ignores confidence entirely, so a session can refuse the native source
+  /// while its confidence is the best of the evening — which is exactly what
+  /// session bdc246db (2026-09-22) did, at conf_raw 0.249 and src_nat 0.025.
+  /// Without this bit the refusal is invisible in telemetry.
+  final bool nativeOctaveSuspect;
+
+  /// Which test latched the guard: `jit`, `x2`, `x15`, `any` or `high`.
+  /// Empty while it has never latched.
+  final String nativeOctaveReason;
+
+  /// The native filter bank's tempo this frame whether or not the arbiter is
+  /// using it. 0 when native reports nothing.
+  final double nativeBpmRaw;
+
   /// RAW tempo-estimator confidence for this frame — the arbiter's winning
   /// source (native PLL or Dart IOI), before the flywheel state is fused in.
   ///
@@ -350,6 +366,9 @@ class AnalyzedAudio {
     this.degradationIndex = 0.0,
     this.bpmSourceIsNative = false,
     this.dartBpm = 0.0,
+    this.nativeOctaveSuspect = false,
+    this.nativeOctaveReason = '',
+    this.nativeBpmRaw = 0.0,
     this.beatSerial = 0,
     this.liveConf = 0.0,
     this.gatedOsf = 0.0,
@@ -406,6 +425,9 @@ class AnalyzedAudio {
     double? degradationIndex,
     bool? bpmSourceIsNative,
     double? dartBpm,
+    bool? nativeOctaveSuspect,
+    String? nativeOctaveReason,
+    double? nativeBpmRaw,
     int? beatSerial,
     double? liveConf,
     int? accentCycle,
@@ -460,6 +482,9 @@ class AnalyzedAudio {
     degradationIndex: degradationIndex ?? this.degradationIndex,
     bpmSourceIsNative: bpmSourceIsNative ?? this.bpmSourceIsNative,
     dartBpm: dartBpm ?? this.dartBpm,
+    nativeOctaveSuspect: nativeOctaveSuspect ?? this.nativeOctaveSuspect,
+    nativeOctaveReason: nativeOctaveReason ?? this.nativeOctaveReason,
+    nativeBpmRaw: nativeBpmRaw ?? this.nativeBpmRaw,
     beatSerial: beatSerial ?? this.beatSerial,
     liveConf: liveConf ?? this.liveConf,
     accentCycle: accentCycle ?? this.accentCycle,
@@ -522,6 +547,9 @@ bool dwellBypassesDwell({
 /// [AudioFeatures].
 class AudioAnalyzer {
   bool _unifiedClock = false;
+
+  /// BeatClock locks taken through `bc_same_tempo_prior` (telemetry).
+  int get priorLocks => _beatClock.priorLocks;
   bool _timeBased = false;
   int _beatSerial = 0, _canonicalLastBeatMs = -10000;
   int _timeFrameMs = -1;
@@ -753,6 +781,12 @@ class AudioAnalyzer {
   double _dwellBypassConf = 0.45;
   /// The dwell guard itself. Its state used to be five fields here.
   final TempoDwell _dwell = TempoDwell();
+
+  /// `bex_oct_release` — see octave_release.dart.
+  final OctaveRelease _octRelease = OctaveRelease();
+
+  /// Held tempi released by `bex_oct_release` (telemetry).
+  int get octReleases => _octRelease.releases;
 
 
   // Floor-collapse guard (dark-launched, tfg_enabled). Suppresses breakdown-
@@ -1293,6 +1327,19 @@ class AudioAnalyzer {
       );
     } else {
       _dwell.reset();
+    }
+
+    // bex_oct_release: BEX live + IOI agree on an octave of what is held.
+    final octRel = _octRelease.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      heldBpm: effectiveBpm,
+      bexLiveBpm: _bexResult?.bpm ?? 0.0,
+      ioiBpm: _beatDetector.bpm,
+    );
+    if (octRel != null) {
+      effectiveBpm = octRel;
+      if (_bexHeldBpm > 0) _bexHeldBpm = octRel;
+      _dwell.adopt(octRel);
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
@@ -1868,6 +1915,9 @@ class AudioAnalyzer {
       degradationIndex: _degradation.index,
       bpmSourceIsNative: _useNativeBpm,
       dartBpm: _beatDetector.bpm,
+      nativeOctaveSuspect: _nativeOctaveGuard.suspect,
+      nativeOctaveReason: _nativeOctaveGuard.suspectReason,
+      nativeBpmRaw: _nativeBpmSeen,
       beatSerial: _beatSerial,
       musicalSection: _sectionDetector.state,
       isDropEdge: isDrop,
@@ -2076,6 +2126,7 @@ class AudioAnalyzer {
     // Fan out to child DSP components.
     halfTempoGuard.applyRemoteConfig(cfg);
     _bex.applyRemoteConfig(cfg);
+    _octRelease.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
     _nativeOctaveGuard.applyRemoteConfig(cfg);
