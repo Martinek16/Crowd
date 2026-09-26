@@ -71,6 +71,30 @@ void main() {
         reason: 'once BarCadence leads, nothing else may swap: $swaps');
   });
 
+  test('clock in scope from the start: the first swap is a BarCadence tick',
+      () {
+    // cfbc0eb9 (+85): the clock was ready at 0.65 s, the fast start handed
+    // over at once, and the watchdog's start-up swap still came first.
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_enabled': 1,
+        'cm_bar_lock': 1,
+        'cm_drifting': 1,
+        'pulse_cap': 1,
+        'fast_start': 1,
+        'se_watchdog_max_hold_ms': 4500,
+      });
+    final swaps = <(int, String)>[];
+    var now = 0;
+    eff.onSwapPath = (p) => swaps.add((now, p));
+    for (now = 0; now < 6000; now += 20) {
+      eff.onAnalyzedAudio(_frame(now, music: true), now, _settings);
+    }
+    expect(swaps, isNotEmpty);
+    expect(swaps.first.$2, 'bl', reason: '$swaps');
+    expect(swaps.where((s) => s.$2 == 'wd'), isEmpty);
+  });
+
   test('barCadenceLeads is false before BarCadence ever ran', () {
     final eff = SwapEffect()..applyRemoteConfig({'cm_bar_lock': 1});
     expect(eff.barCadenceLeads(1000), isFalse);

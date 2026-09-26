@@ -65,7 +65,10 @@ AnalyzedAudio frame(int t,
 /// Every millisecond at which the shown colour flipped, over 24 beats.
 List<int> swapTimeline({Map<String, dynamic>? cfg}) {
   final e = SwapEffect();
-  if (cfg != null) e.applyRemoteConfig(cfg);
+  // Always a config — an empty one for the baseline: since 2026-09-26 an
+  // effect makes no colour change until its remote config is in (2 s
+  // fallback), so a baseline with none would start 2 s later.
+  e.applyRemoteConfig(cfg ?? const <String, dynamic>{});
   final settings = VisualizerSettings(
       palette: ColorPalette.monochrome, style: EffectStyle.basic);
   final flips = <int>[];

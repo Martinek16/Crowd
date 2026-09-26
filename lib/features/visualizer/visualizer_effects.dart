@@ -1430,6 +1430,8 @@ class SwapEffect extends VisualizerEffect {
   }
 
   bool get _fsActive => _fastStart && !_fsHanded;
+  int _firstFrameMs = -1;
+  bool _cfgApplied = false;
   /// Owner rule (2026-09-26, after +82 db56b7f2): while BarCadence leads —
   /// in scope, coasting, or the fast start running — the colour changes ONLY
   /// on its tick. The wake swap and the beat-less (textural) path stand
@@ -1438,9 +1440,13 @@ class SwapEffect extends VisualizerEffect {
   bool barCadenceLeads(int nowMs) {
     if (!(_barLock && _metronome.enabled)) return false;
     if (_fsActive && _fsStarted) return true;
-    if (!_barCadence.running || _barActiveMs < 0) return false;
+    if (_barActiveMs < 0) return false;
+    // In scope now (this or the previous frame) — even before the flywheel
+    // has seen its first beat and counts as running.
+    if (nowMs - _barActiveMs <= 100) return true;
+    // Coasting on the last tempo.
     final window = _barCadence.coastMs > 1000 ? _barCadence.coastMs : 1000;
-    return nowMs - _barActiveMs <= window;
+    return _barCadence.running && nowMs - _barActiveMs <= window;
   }
 
   /// fast_start is still holding colour A: no Dart tempo yet, deadline open.
@@ -1777,6 +1783,7 @@ class SwapEffect extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     basicShow.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
+    _cfgApplied = true;
     _warmupConfThresh  = (cfg['se_warmup_conf_thresh']  as num?)?.toDouble() ?? _warmupConfThresh;
     // Hard floor: post-swap blanking must never drop below 100ms regardless of remote config.
     _psFireWindowWidthMs = (cfg['ps_fire_window_ms']     as num?)?.toDouble() ?? _psFireWindowWidthMs;
@@ -2402,10 +2409,23 @@ class SwapEffect extends VisualizerEffect {
     // while the chain is deliberately holding, let it hold. The moment real
     // beats return the drought clears and normal firing resumes, and the
     // startup case (_lastColorSwapMs <= 0) is never exempt.
+    // No colour change at all before the remote config is in (≈0.7 s after
+    // capture starts; 2 s fallback offline): on the defaults the old paths
+    // swapped at t = 0 before fast_start / cm_bar_lock could decide.
+    if (_firstFrameMs < 0) _firstFrameMs = nowMs;
+    if (!_cfgApplied && nowMs - _firstFrameMs < 2000) return;
     final deliberateHold = _wdRespectHold && _unifiedChain.weakDrought;
     final fsHold = _fsHolding(nowMs);
+    // No start-up swap while BarCadence already leads: its first tick is the
+    // first colour change (cfbc0eb9, +85: the clock was in scope at 0.65 s
+    // and a watchdog swap still came first). Never-freeze stays: once 4.5 s
+    // have passed with no swap at all, the watchdog fires as before.
+    final startHold = _lastColorSwapMs <= 0 &&
+        barCadenceLeads(nowMs) &&
+        nowMs - _firstFrameMs < _watchdogMaxHoldMs;
     if (_watchdogEnabled &&
         !fsHold &&
+        !startHold &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -3170,6 +3190,7 @@ class SwapEffect extends VisualizerEffect {
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;
+    _firstFrameMs = -1;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;
