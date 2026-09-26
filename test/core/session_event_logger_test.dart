@@ -15,6 +15,77 @@ void main() {
     expect(snap['mid']![0], 0);
   });
 
+  test('BarCadence events: logged on their own and counted per window', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+    logger.logBarEvent('coast_start', {'bpm': 128.0});
+    logger.logBarEvent('coast_end', {'ms': 1200, 'how': 'same'});
+    logger.logBarEvent('antiphase_flip', {'r': 2.1, 'v': 7, 'why': 'gap'});
+    final events = logger.finish();
+    final end = events.firstWhere((e) => e['e'] == 'coast_end');
+    expect(end['how'], 'same');
+    expect(end['ms'], 1200);
+    expect(events.any((e) => e['e'] == 'antiphase_flip' && e['v'] == 7),
+        isTrue);
+    final sample = events.lastWhere((e) => e['e'] == 'beat_sample');
+    expect(sample['bl_ev'], {'coast_start': 1, 'coast_end': 1,
+        'antiphase_flip': 1});
+  });
+
+  test('onset-phase shadow stats per window', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+    for (var i = 0; i < 10; i++) {
+      logger.logOnsetPhase(i.isEven ? 0.1 : -0.1, i < 5 ? 2.0 : 6.0, i >= 5);
+    }
+    final sample = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+    expect(sample['op_hi'], 0.5);
+    expect(sample['op_t'], 0.5);
+    expect(sample['op_c10'], 2.0);
+    expect(sample['op_c90'], 6.0);
+    expect(sample['op_dsd'], closeTo(0.1, 1e-3));
+  });
+
+  test('shadow onset candidates: per-name median and share >= 4', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+    for (var i = 0; i < 4; i++) {
+      logger.logOnsetCandidates({'osf': i < 2 ? 2.0 : 6.0, 'nb': 1.0});
+    }
+    final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+    expect(s['opx_hi_osf'], 0.5);
+    expect(s['opx_c50_nb'], 1.0);
+    expect(s['opx_hi_nb'], 0.0);
+  });
+
+  test('PLL tempo and PLL phase sd per window', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked',
+        nativeBpm: 85, pllBpm: 128);
+    for (var i = 0; i < 8; i++) {
+      logger.logPllPhase(0.02);
+    }
+    final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+    expect(s['pbpm'], 128.0);
+    expect(s['nbpm'], 85.0);
+    expect(s['pll_sd'], closeTo(0, 1e-3));
+  });
+
+  test('pll_sd of a rotating phase is large', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+    for (var i = 0; i < 16; i++) {
+      logger.logPllPhase(i / 16);
+    }
+    final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+    expect(s['pll_sd'] as double, greaterThan(0.3));
+  });
+
   group('remote_cfg flags may not rename a field', () {
     // Shipped once: a block counter called `n` replaced the applied-key count,
     // so two builds logged different quantities under the same name with

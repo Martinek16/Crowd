@@ -288,6 +288,16 @@ class SessionEventLogger {
   /// bimodal on purpose — see `cad_chg` in [sampleBeat].
   int _cadenceChanges = 0;
 
+  /// BarCadence transition events this window, by name (`bl_ev`).
+  final Map<String, int> _barEvents = <String, int>{};
+
+  /// `bl_onset_phase` samples this window: |onset − PLL phase| in beats and
+  /// the onset confidence, one per BarCadence swap.
+  final List<double> _opDiff = <double>[];
+  final Map<String, List<double>> _opCand = <String, List<double>>{};
+  final List<double> _opConf = <double>[];
+  int _opTrusted = 0;
+
   /// Longest stretch this window, in seconds, that a group client sat in
   /// follower mode with no fresh host packet. Measurement only — see
   /// [logFollowerStale].
@@ -369,6 +379,12 @@ class SessionEventLogger {
   // Raw native filter-bank tempo, logged whether or not the arbiter is on it.
   double _nBpmSum      = 0;
   int    _nBpmN        = 0;
+  // The native PLL's own tempo (pllBpm, 2026-09-26) — `nbpm` is the bank.
+  double _pBpmSum      = 0;
+  int    _pBpmN        = 0;
+  // PLL phase at each BarCadence swap: circular sd per window (`pll_sd`).
+  double _pllCos = 0, _pllSin = 0;
+  int    _pllN = 0;
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
@@ -789,6 +805,7 @@ class SessionEventLogger {
     double dartConf    = 0.0,
     double dartBpm     = 0.0,
     double nativeBpm   = 0.0,
+    double pllBpm      = 0.0,
     bool   weakDrought = false,
     double brightness  = -1,
     int? clockConfirms,
@@ -858,6 +875,7 @@ class SessionEventLogger {
     if (dartConf > 0)      { _dConfSum    += dartConf;      _dConfN++;    }
     if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
     if (nativeBpm > 0)     { _nBpmSum     += nativeBpm;     _nBpmN++;     }
+    if (pllBpm > 0)        { _pBpmSum     += pllBpm;        _pBpmN++;     }
     if (weakDrought) _weakDroughtN++;
     if (brightness >= 0) { _brtSum += brightness; _brtN++; }
     if (bpmConf > 0){
@@ -1093,6 +1111,22 @@ class SessionEventLogger {
       // construction and will show a large cv for a CORRECT reason. Marked,
       // never dropped — filtering is the reader's call.
       if (_cadenceChanges > 0) 'cad_chg': _cadenceChanges,
+      if (_barEvents.isNotEmpty) 'bl_ev': Map<String, int>.of(_barEvents),
+      // Onset-phase shadow (2026-09-26), one sample per BarCadence swap:
+      // op_c10/50/90 = confidence (peak/mean), op_hi = share >= 3,
+      // op_d / op_dsd = median and sd of the signed onset - PLL phase
+      // (beats), op_t = share the onset phase actually steered.
+      if (_opDiff.isNotEmpty) ..._opStats(),
+      // Shadow onset candidates: opx_c50_<name>, opx_hi_<name> (share >= 4).
+      for (final e in _opCand.entries)
+        if (e.value.isNotEmpty) ...{
+          'opx_c50_${e.key}': double.parse(
+              ((List<double>.of(e.value)..sort())[e.value.length ~/ 2])
+                  .toStringAsFixed(2)),
+          'opx_hi_${e.key}': double.parse(
+              (e.value.where((c) => c >= 4).length / e.value.length)
+                  .toStringAsFixed(2)),
+        },
       // ── GridEngine (§13). Absent until the engine runs, and absent is the
       //    honest reading: "not delivered", never a zero.
       if (_modeRatio(_gridModeFrames) != null)
@@ -1300,6 +1334,11 @@ class SessionEventLogger {
       // evaluated from telemetry at all.
       if (_nBpmN > 0)
         'nbpm': double.parse((_nBpmSum / _nBpmN).toStringAsFixed(1)),
+      if (_pBpmN > 0)
+        'pbpm': double.parse((_pBpmSum / _pBpmN).toStringAsFixed(1)),
+      if (_pllN >= 4)
+        'pll_sd': double.parse(_circSd(_pllCos / _pllN, _pllSin / _pllN)
+            .toStringAsFixed(3)),
       if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
       // Tempo dwell guard activity in this window (2026-07-10).
       if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
@@ -1851,6 +1890,58 @@ class SessionEventLogger {
   /// The effective colour stride changed. Marks the current window so
   /// `swap_interval_cv` can be read without mistaking a deliberate cadence
   /// change for jitter. After GridEngine this is an epoch change.
+  /// A BarCadence transition event (2026-09-26): `coast_start`, `coast_end`
+  /// {ms, how: same|new|expired}, `antiphase_flip` {r, v, why}, `prior_lock`
+  /// {bpm}, `bl_regular` {ms: loss of the grid → four regular swaps again}.
+  /// Logged as its own event and counted into the window's `bl_ev`.
+  void logBarEvent(String event, Map<String, Object> fields) {
+    _barEvents[event] = (_barEvents[event] ?? 0) + 1;
+    _log({'e': event, ...fields});
+  }
+
+  void logOnsetPhase(double diff, double conf, bool trusted) {
+    _opDiff.add(diff);
+    _opConf.add(conf);
+    if (trusted) _opTrusted++;
+  }
+
+  /// PLL phase (0 = its beat) at a BarCadence swap. The swaps follow a smooth
+  /// flywheel, so the spread of the PLL phase there is the PLL's own wobble.
+  void logPllPhase(double phase) {
+    _pllCos += cos(2 * pi * phase);
+    _pllSin += sin(2 * pi * phase);
+    _pllN++;
+  }
+
+  static double _circSd(double c, double s) {
+    final r = sqrt(c * c + s * s).clamp(1e-9, 1.0);
+    return sqrt(-2 * log(r)) / (2 * pi);
+  }
+
+  void logOnsetCandidates(Map<String, double> conf) {
+    conf.forEach((k, v) => (_opCand[k] ??= <double>[]).add(v));
+  }
+
+  Map<String, double> _opStats() {
+    double r(double v, int d) => double.parse(v.toStringAsFixed(d));
+    final c = List<double>.of(_opConf)..sort();
+    final d = List<double>.of(_opDiff)..sort();
+    double q(List<double> v, double f) => v[((v.length - 1) * f).round()];
+    final n = d.length;
+    final mean = d.reduce((a, b) => a + b) / n;
+    final variance =
+        d.map((x) => (x - mean) * (x - mean)).reduce((a, b) => a + b) / n;
+    return {
+      'op_c10': r(q(c, 0.1), 2),
+      'op_c50': r(q(c, 0.5), 2),
+      'op_c90': r(q(c, 0.9), 2),
+      'op_hi': r(c.where((x) => x >= 3).length / c.length, 2),
+      'op_d': r(q(d, 0.5), 3),
+      'op_dsd': r(sqrt(variance), 3),
+      'op_t': r(_opTrusted / n, 2),
+    };
+  }
+
   void logCadenceChange() {
     if (!isStarted) return;
     _cadenceChanges++;
@@ -1959,6 +2050,11 @@ class SessionEventLogger {
     // _lastVisualMs is NOT cleared: the gap across a window boundary is real.
     _visualEvents = 0; _visualGapsMs.clear(); _swapGapsMs.clear();
     _cadenceChanges = 0;
+    _barEvents.clear();
+    _opDiff.clear();
+    _opCand.clear();
+    _opConf.clear();
+    _opTrusted = 0;
     _followerStaleMaxS = 0.0;
     // Per-window GridEngine counters. `_shadowLockS` and `_latencyCalMs` are
     // NOT cleared: both are session facts, not window facts, and a lock that
@@ -1999,6 +2095,8 @@ class SessionEventLogger {
     _dConfSum = 0; _dConfN = 0;
     _dBpmSum = 0; _dBpmN = 0;
     _nBpmSum = 0; _nBpmN = 0;
+    _pBpmSum = 0; _pBpmN = 0;
+    _pllCos = 0; _pllSin = 0; _pllN = 0;
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0;
     _osfGateSum = 0; _osfGateN = 0;
