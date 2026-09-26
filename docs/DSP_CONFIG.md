@@ -120,6 +120,34 @@ The last three are under measurement. Details, expectations and revert lines are
 |---|---|---|---|---|
 | 1 | 1.4.7 | 100 | `{"bpm_range_min": 80}` | the column was overridden by 1.4.7+36 on session start; v2 is merged after the columns and the upsert does not reach it |
 
+Armed but `active = false`: id **3** `{"cm_stride_two": 1}` (1.6.4), id **4**
+`{"cm_stride_two": 1, "cm_evidence_gate": 1}` (1.6.4), id **7**
+`{"cm_stride_two": 1, "cm_park_keep_parity": 1}` (1.6.7). `selectParams` is
+winner-takes-all, so each row repeats every key it wants to keep. Expectations and
+revert lines in [ab_flags.md](ab_flags.md).
+
+**`cm_park_keep_parity`** (0/1, Dart default 0, `visualizer_effects.dart`) — a metronome
+swap may commit only a whole number of strides from the previous committed swap. Not in
+the `DspParams` registry: it is parsed by the effect, so it does not move `remote_cfg n`
+and arrival has to be read from the `blk` tags `pp` / `ph`.
+
+**`cm_drifting`** (0/1, column, Dart default 0, `visualizer_effects.dart`) — the colour
+metronome also runs while the clock is DRIFTING (never searching), so start-up shows one
+cadence instead of `uc` bursts followed by the metronome. 1 on the 1.6.7 row since
+2026-09-24. Parsed by the effect, not `DspParams`; arrival = `remote_cfg.cmd`.
+Row 3 (`cm_stride_two`) was deactivated 2026-09-24 — see CHANGELOG.
+
+**`cm_bar_lock`** (0/1, column, Dart default 0) + `bl_slow_bpm` (120, 60–200),
+`bl_fast_bpm` (140, 60–220), `bl_hold_ms` (8000, 0–60000), `bl_phase_gain` (0.15, 0–1),
+`bl_freq_gain` (0.006, 0–0.05), `bl_kick_gain` (0 = off; 0.15 on 1.6.7), `bl_grid_gain_kick` (0),
+`bl_kick_window` (0.1, 0.05–0.25), `bl_kick_thresh` (0.10, 0.02–1), and the dark transition keys
+`bl_coast_ms` (0, 0–30000), `bl_acq_beats` (0, 0–16), `bl_acq_phase_gain` (0.5), `bl_acq_tempo_alpha` (0.25),
+`bl_jump_pct` (0, 0–20), `bl_jump_beats` (3, 1–8), `bl_stride_per_song` (0/1), `bl_stride_split` (128, 60–220),
+`bl_jump_min_conf` (0.8, 0–1), `bc_antiphase` (0/1, `antiphase_guard.dart`), `bc_antiphase_ratio` (1.3, 1.05–3), `bc_antiphase_rolling` (0/1), `bl_src_consistency` (0/1), `bl_src_tol` (0.03, 0.01–0.2), `bl_onset_phase` (0/1), `bl_onset_conf_min` (4, 1.2–10), `bl_onset_mem_beats` (10, 4–16), `bl_onset_band` (0, 0–3), `bex_oct_release` (0/1), `bex_oct_beats` (8, 4–32), `pulse_cap` (0/1), `pll_tempo_inject` (0/1, native),
+`bc_same_tempo_prior` (0/1, BeatClock) —
+[`bar_cadence.dart`](../lib/audio/bar_cadence.dart) owns the colour instant. 1 on the 1.6.7
+row since 2026-09-24. Parsed by the effect, not `DspParams`; arrival = `remote_cfg.bll`.
+
 ### All 94 keys of 1.4.7
 
 The base, inherited from 1.3.x and unchanged since:
@@ -191,6 +219,11 @@ Group mode:
   and dropped `good_ratio` 0.40 → 0.25 while the detector's onset contrast improved. The relative gate
   reads 0.594 / 0.598 / 0.573 / 0.607 across 09-06/07/08/12. `report.beat.good_gate` records which gate
   was used. Fallback to absolute when the build reports no adaptive threshold (iOS).
+
+- `blk` (1.6.7+74) — withheld colour swaps per 2 s window inside `beta_dsp_log.summary`, as
+  `t_s|tag:n;tag:n` with the tags sorted and windows that withheld nothing omitted. Tags are
+  `_logBlock`'s: `pg`, `gc`, `up`, `rf`, `rfp`, `abs`, `pp`, `ph`. The `gap1…gap5p` histogram
+  shows the hole; this says which gate dug it. Unconditional, no flag.
 
 Not config, same window: `app_sessions.app_build` (the pubspec build number — six 09-12 sessions
 reported `app_version` 1.4.9 while running the 1.5.x pipeline) and `remote_cfg` `k` / `h` (key count

@@ -66,6 +66,10 @@ This is the layer that actually delivers "the app adapts to any sound and device
 | module | prefix | default | what it does |
 |---|---|---|---|
 | `swap_color_gate.dart` | — | always | Pure logic: absolute minimum spacing of 250 ms plus beat-relative spacing. Prevents strobing. |
+| `octave_release.dart` | `bex_oct_*` | dark | Releases a held tempo (BEX hold + dwell) when BEX live and IOI agree for 8 beats on its octave; one value, never an average. |
+| `onset_phase_tracker.dart` | `bl_onset_*` | dark | Beat phase from the onsets: bands 0+1 rise folded into 16 bins at the arbiter tempo, 10-beat memory, parabolic peak, peak/mean confidence. Replaces the native PLL phase for BarCadence when on. |
+| `antiphase_guard.dart` | `bc_antiphase*` | dark | Tests which half of the beat the grid is on (onset of bands 0+1 at beat vs "and", 8 beats) after a (re)lock, a break or a re-seed, and adds 0 / 0.5 to the phase BarCadence follows. |
+| `bar_cadence.dart` | `bl_` (+ `cm_bar_lock`) | dark (ON on 1.6.7) | One rule for WHEN the colour changes: a flywheel on the grid phase (period from smoothed tempo, 15 % pull per observed crossing) fires once per beat; every 1st beat below 120 BPM, every 2nd above 140, dead band keeps; bar-aligned at (re)start only. Bypasses metronome tick, chain colour and phase-guard park. |
 | `beat_drift_monitor.dart` | `bdm_` | always | O(1) signed per-beat deviation (actual vs. predicted) via a 4-sample ring. |
 | `beat_twin_detector.dart` | `btd_` | always | Separates the main beat profile from off-beat hits (snare, clapping). Allows a double swap only if the secondary one is strong enough. |
 | `latency_calibration.dart` | `se_lat_cal_` | kill switch (ON) | Self-calibration via loopback: 12 tone bursts → HAL latency. Feeds `SwapEffect.calibrationLatencyLeadMs`. |
