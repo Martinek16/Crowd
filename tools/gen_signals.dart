@@ -130,6 +130,67 @@ void main() {
           ]),
       Seg(45, 90, 96, 0, house),
     ], transitionS: 45, bpmAfter: 96, beat0After: 0),
+    // Dynamics signals (2026-09-26, SectionLevel): the tempo never changes,
+    // only the level / density / low end. `sections` in the truth file is
+    // what a listener would call the parts; the colour-jump size should
+    // follow them and hold still inside each one.
+    //
+    // Groove → 8-bar build-up (clap roll doubling every 2 bars, the whole
+    // mix high-passed 20 → 900 Hz so the kick drains away) → drop with bass.
+    'd1_128_builddrop': Mix([
+      Seg(0, 30, 128, 0, (b) => [
+            Hit.kick(b.beat, gain: 0.6),
+            Hit.openHat(b.beat + 0.5, gain: 0.3),
+          ]),
+      Seg(30, 45, 128, 0, (b) {
+        final bar = (b.beat - 64) ~/ 4; // 0..7
+        final per = 1 << (bar ~/ 2); // 1, 2, 4, 8 claps per beat
+        final g = 0.25 + 0.06 * bar;
+        return [
+          Hit.kick(b.beat, gain: 0.6),
+          for (var i = 0; i < per; i++) Hit.clap(b.beat + i / per, gain: g),
+        ];
+      }, highPassHz: (t) => 20 * pow(45, (t - 30) / 15).toDouble()),
+      Seg(45, 90, 128, 0, (b) => [
+            ...house(b),
+            Hit.bass(b.beat, gain: 0.6),
+            Hit.bass(b.beat + 0.5, gain: 0.6),
+          ]),
+    ], transitionS: 45, bpmAfter: 128, beat0After: 0, sections: const [
+      [0, 30, 'groove'], [30, 45, 'buildup'], [45, 90, 'drop'],
+    ]),
+    // Full groove → a calm stretch (soft kick, hats) → full groove again.
+    'd2_120_calm': Mix([
+      Seg(0, 30, 120, 0, house),
+      Seg(30, 60, 120, 0, (b) => [
+            Hit.kick(b.beat, gain: 0.2),
+            Hit.hat(b.beat + 0.5, gain: 0.15),
+          ]),
+      Seg(60, 90, 120, 0, house),
+    ], transitionS: 60, bpmAfter: 120, beat0After: 0, sections: const [
+      [0, 30, 'loud'], [30, 60, 'calm'], [60, 90, 'loud'],
+    ]),
+    // Verse / chorus contrast: quiet and loud alternate on the same grid.
+    'd3_124_contrast': Mix([
+      Seg(0, 30, 124, 0, (b) => [
+            Hit.kick(b.beat, gain: 0.35),
+            Hit.hat(b.beat + 0.5, gain: 0.12),
+          ]),
+      Seg(30, 60, 124, 0, (b) => [
+            ...house(b),
+            Hit.bass(b.beat, gain: 0.5),
+          ]),
+      Seg(60, 75, 124, 0, (b) => [
+            Hit.kick(b.beat, gain: 0.35),
+            Hit.hat(b.beat + 0.5, gain: 0.12),
+          ]),
+      Seg(75, 90, 124, 0, (b) => [
+            ...house(b),
+            Hit.bass(b.beat, gain: 0.5),
+          ]),
+    ], transitionS: 30, bpmAfter: 124, beat0After: 0, sections: const [
+      [0, 30, 'quiet'], [30, 60, 'loud'], [60, 75, 'quiet'], [75, 90, 'loud'],
+    ]),
   };
   transitions.forEach((name, mix) {
     final path = '${dir.path}/$name.wav';
@@ -140,6 +201,7 @@ void main() {
       'beat0_after_ms': mix.beat0After * 1000,
       'bpm_before': mix.segs.first.bpm,
       'beat0_before_ms': mix.segs.first.beat0S * 1000,
+      if (mix.sections != null) 'sections': mix.sections,
     }));
     stdout.writeln('$path  transition at ${mix.transitionS}s -> ${mix.bpmAfter} BPM');
   });
@@ -342,7 +404,11 @@ class Track {
 /// from [startS] to [endS] with an optional time-varying [gain] (crossfades).
 class Seg {
   Seg(this.startS, this.endS, this.bpm, this.beat0S, this.hitsForBeat,
-      {this.gain});
+      {this.gain, this.highPassHz});
+
+  /// Time-varying one-pole high-pass over this segment only (a filter
+  /// sweep); null = unfiltered.
+  final double Function(double tS)? highPassHz;
 
   final double startS;
   final double endS;
@@ -356,7 +422,11 @@ class Mix {
   Mix(this.segs,
       {required this.transitionS,
       required this.bpmAfter,
-      required this.beat0After});
+      required this.beat0After,
+      this.sections});
+
+  /// `[startS, endS, label]` per part, for the dynamics signals.
+  final List<List<Object>>? sections;
 
   final List<Seg> segs;
   final double transitionS;
@@ -367,6 +437,9 @@ class Mix {
     final total = _sampleRate * _seconds;
     final out = Float64List(total);
     for (final seg in segs) {
+      final hp = seg.highPassHz;
+      // A filtered segment renders into its own buffer first.
+      final dst = hp == null ? out : Float64List(total);
       final beatS = 60.0 / seg.bpm;
       final first = ((seg.startS - seg.beat0S) / beatS).ceil() - 1;
       for (var b = first;; b++) {
@@ -382,8 +455,18 @@ class Mix {
           for (var i = 0; i < voice.length; i++) {
             final at = start + i;
             if (at >= total) break;
-            out[at] += voice[i] * g;
+            dst[at] += voice[i] * g;
           }
+        }
+      }
+      if (hp != null) {
+        var prevIn = 0.0, prevOut = 0.0;
+        for (var i = (seg.startS * _sampleRate).floor(); i < total; i++) {
+          final rc = 1 / (2 * pi * hp(i / _sampleRate));
+          final a = rc / (rc + 1 / _sampleRate);
+          prevOut = a * (prevOut + dst[i] - prevIn);
+          prevIn = dst[i];
+          out[i] += prevOut;
         }
       }
     }

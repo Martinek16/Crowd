@@ -16,6 +16,7 @@ import '../../audio/color_metronome.dart';
 import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
+import '../../audio/section_level.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
@@ -468,6 +469,91 @@ class SwapEffect extends VisualizerEffect {
     if (_showingA == v) return;
     _showingA = v;
     BetaTelemetryService.onColorSwap();
+    onJumpSwap?.call(jumpSize, jumpHard);
+  }
+
+  // ── Section intensity → colour jump (sl_jump, 2026-09-26) ─────────────────
+  // Only HOW a swap looks, never WHEN. Off ⇒ the classic full A↔B cut.
+  final SectionLevel _sectionLevel = SectionLevel();
+  ({JumpSize size, bool hard, bool enabled})? _hostJump;
+  Color? _jumpTarget;
+  Color? _jumpShown;
+  Color? _fadeFrom;
+  double _fadeElapsedMs = 0;
+
+  bool get _jumpFromHost => followerMode && _hostJump != null;
+  bool get jumpEnabled =>
+      _jumpFromHost ? _hostJump!.enabled : _sectionLevel.enabled;
+  JumpSize get jumpSize => _jumpFromHost ? _hostJump!.size : _sectionLevel.size;
+  bool get jumpHard => _jumpFromHost ? _hostJump!.hard : _sectionLevel.hardCut;
+
+  /// Sync byte 99 for group clients (host side).
+  int get sectionLevelWire => _sectionLevel.toWire();
+
+  /// Host's sync byte 99 (client side). 0 / absent ⇒ local decision.
+  void applyHostJump(int wire) => _hostJump = SectionLevel.fromWire(wire);
+
+  /// Once per closed bar: intensity, trend, the size in force.
+  void Function(double intensity, double trend, JumpSize size)? onSectionBar;
+
+  /// Every shown swap, with the jump it would render (logged even when off).
+  void Function(JumpSize size, bool hard)? onJumpSwap;
+
+  /// B side of the pair moved toward A by the jump size: small keeps both
+  /// colours close, large is the full palette pair. Hue takes the short way
+  /// round, so pink→teal never passes through a muddy RGB grey.
+  static Color jumpColour(Color a, Color b, bool showingA, JumpSize size) {
+    if (showingA) return a;
+    final depth = switch (size) {
+      JumpSize.small => 0.4,
+      JumpSize.medium => 0.7,
+      JumpSize.large => 1.0,
+    };
+    return hsvLerp(a, b, depth);
+  }
+
+  static Color hsvLerp(Color a, Color b, double t) {
+    if (t >= 1) return b;
+    if (t <= 0) return a;
+    final ha = HSVColor.fromColor(a), hb = HSVColor.fromColor(b);
+    var dh = hb.hue - ha.hue;
+    if (dh > 180) dh -= 360;
+    if (dh < -180) dh += 360;
+    return HSVColor.fromAHSV(
+      ui.lerpDouble(ha.alpha, hb.alpha, t)!,
+      (ha.hue + dh * t) % 360,
+      ui.lerpDouble(ha.saturation, hb.saturation, t)!,
+      ui.lerpDouble(ha.value, hb.value, t)!,
+    ).toColor();
+  }
+
+  /// The colour to fill this frame. Identical to `_showingA ? a : b` while
+  /// sl_jump is off; on, a soft jump crossfades over ~0.3 beat (80–200 ms).
+  Color _jumpBase(Color a, Color b, double deltaTimeMs) {
+    if (!jumpEnabled) {
+      _jumpTarget = _jumpShown = _fadeFrom = null;
+      return _showingA ? a : b;
+    }
+    final target = jumpColour(a, b, _showingA, jumpSize);
+    if (target != _jumpTarget) {
+      _fadeFrom = (_jumpShown != null && !jumpHard) ? _jumpShown : null;
+      _fadeElapsedMs = 0;
+      _jumpTarget = target;
+    }
+    var shown = target;
+    final from = _fadeFrom;
+    if (from != null) {
+      final fadeMs = _bpm > 0 ? (18000 / _bpm).clamp(80.0, 200.0) : 150.0;
+      _fadeElapsedMs += deltaTimeMs.clamp(0.0, 200.0);
+      final t = _fadeElapsedMs / fadeMs;
+      if (t >= 1) {
+        _fadeFrom = null;
+      } else {
+        shown = hsvLerp(from, target, t);
+      }
+    }
+    _jumpShown = shown;
+    return shown;
   }
 
   /// Which solid colour is currently shown (A or B). Exposed so the render
@@ -1602,6 +1688,7 @@ class SwapEffect extends VisualizerEffect {
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     basicShow.applyRemoteConfig(cfg);
+    _sectionLevel.applyRemoteConfig(cfg);
     _warmupConfThresh  = (cfg['se_warmup_conf_thresh']  as num?)?.toDouble() ?? _warmupConfThresh;
     // Hard floor: post-swap blanking must never drop below 100ms regardless of remote config.
     _psFireWindowWidthMs = (cfg['ps_fire_window_ms']     as num?)?.toDouble() ?? _psFireWindowWidthMs;
@@ -2180,6 +2267,19 @@ class SwapEffect extends VisualizerEffect {
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     BeatProbe.instance.onFrame(a, nowMs);
+    final bands = a.raw.bands;
+    if (_sectionLevel.onFrame(
+      nowMs: nowMs.toDouble(),
+      rawRms: a.raw.rms,
+      bassEnergy: bands.length > 1 ? bands[0] + bands[1] : 0.0,
+      onset: a.gatedOnset,
+      beatInBar: a.beatInBar,
+      beatsPerBar: a.beatsPerBar,
+      bpm: a.bpm,
+    )) {
+      onSectionBar?.call(
+          _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
+    }
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
       basicShow.observe(a, SessionClock.nowMs,
@@ -2926,7 +3026,7 @@ class SwapEffect extends VisualizerEffect {
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
-    final base = _showingA ? a : b;
+    final base = _jumpBase(a, b, deltaTimeMs);
     final gain = pulseGainAt(_bpmConfidence);
     if (pulse > 0.01 && gain > 0) {
       final boost = pulse * gain;
@@ -2946,6 +3046,9 @@ class SwapEffect extends VisualizerEffect {
   void reset() {
     basicShow.reset(); groupBasicShow = null; groupBasicTime = null;
     _showingA = true;
+    _sectionLevel.reset();
+    _hostJump = null;
+    _jumpTarget = _jumpShown = _fadeFrom = null;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;

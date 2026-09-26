@@ -1,0 +1,288 @@
+import 'dart:math';
+
+/// Colour-change contrast chosen by [SectionLevel].
+enum JumpSize { small, medium, large }
+
+/// Section intensity → how big a colour change should look (`sl_jump`,
+/// 2026-09-26). Step 1 of the dynamics work: INTENSITY ONLY — it never
+/// changes WHEN the colour changes, only how the change looks (contrast and
+/// hard cut vs crossfade).
+///
+/// Why these inputs. `energyLevel` is post-AutoGain and flat (0.42–0.55 on
+/// every golden trace and on field_0926), and MusicalSectionDetector built on
+/// it has never reported a buildup and reports "drops" only when sound returns
+/// after silence. The level the room actually hears is the raw RMS, before
+/// Dart's AutoGain (the brief said "raw_rms × gain"; `a.raw.rms` is already
+/// the pre-gain value, multiplying by the gain would re-flatten it).
+///
+/// Per bar: L = mean raw RMS, B = mean bands[0]+bands[1], D = onset rising
+/// edges per beat. Each is compared with a ~30 s baseline (EMA per bar); the
+/// log-ratios are weighted into a score, squashed to `intensity` in 0..1
+/// (0.5 = as usual). `trend` is the least-squares slope of intensity over the
+/// last 6 bars. Everything is decided on a bar boundary only.
+///
+/// Hysteresis, so steady music does not flap (target ≤ 1 size change/min):
+/// the size follows a SLOW intensity (EMA 0.3/bar over the fast one), any
+/// change needs 2 bars over the threshold, and a DOWN move also needs the
+/// size to have held [minHoldBars] bars (16 ≈ 30 s at 128). field_0926 with
+/// the fast intensity, 1-bar up and an 8-bar hold flapped M↔L 3.2×/min on a
+/// steady set. Only down waits for the hold: on the golden dynamics signals
+/// (d2 calm→loud, d3 quiet→loud) a hold on UP kept the size at medium for 8
+/// bars after the loud part had begun; a flap needs a down move, so the down
+/// hold alone caps it. A drop (level ×1.5 or bass ×2 against the last 4
+/// bars, on a loud bar) goes large on its first bar, bypassing both. The fast intensity rises
+/// quicker (0.8/bar) than it falls (0.5/bar): at a symmetric 0.6 the drop
+/// after a filtered build-up (d1) was one bar late. Silent bars are skipped.
+///
+/// Pure Dart, injected time.
+class SectionLevel {
+  /// `sl_jump`: the effect renders [size] / [hardCut]. Off = the classic A/B
+  /// swap; the module still runs for telemetry.
+  bool enabled = false;
+
+  /// Bars a size holds before it may change again (`sl_hold_bars`).
+  int minHoldBars = 16;
+
+  static const double _baselineMs = 30000;
+  static const double _largeIn = 0.68, _largeOut = 0.60;
+  static const double _smallIn = 0.32, _smallOut = 0.40;
+  static const double _silentRms = 0.004;
+
+  // Current bar accumulators.
+  double _sumL = 0, _sumB = 0;
+  int _n = 0;
+  int _onsets = 0;
+  bool _prevOnsetHigh = false;
+  int _prevBeatInBar = -1;
+  double _barStartMs = -1;
+
+  // Baselines and state.
+  double _baseL = 0, _baseB = 0, _baseD = 0;
+  double _shortI = 0.5;
+  double _slowI = 0.5;
+  bool _seeded = false;
+  final List<double> _hist = <double>[];
+  final List<double> _recentL = <double>[];
+  final List<double> _recentB = <double>[];
+  bool _drop = false;
+  double _intensity = 0.5;
+  double _trend = 0;
+  JumpSize _size = JumpSize.medium;
+  JumpSize? _candidate;
+  int _candidateBars = 0;
+  int _heldBars = 0;
+  bool _hardCut = false;
+  int _bars = 0;
+
+  double get intensity => _intensity;
+  double get trend => _trend;
+  JumpSize get size => _size;
+  bool get hardCut => _hardCut;
+
+  /// Bars completed so far (the owner logs one sample per bar).
+  int get bars => _bars;
+
+  void reset() {
+    _sumL = _sumB = 0;
+    _n = _onsets = 0;
+    _prevOnsetHigh = false;
+    _prevBeatInBar = -1;
+    _barStartMs = -1;
+    _baseL = _baseB = _baseD = 0;
+    _shortI = 0.5;
+    _slowI = 0.5;
+    _seeded = false;
+    _hist.clear();
+    _recentL.clear();
+    _recentB.clear();
+    _drop = false;
+    _intensity = 0.5;
+    _trend = 0;
+    _size = JumpSize.medium;
+    _candidate = null;
+    _candidateBars = 0;
+    _heldBars = 0;
+    _hardCut = false;
+    _bars = 0;
+  }
+
+  /// Feed one frame. Returns true when a bar just closed (outputs updated).
+  bool onFrame({
+    required double nowMs,
+    required double rawRms,
+    required double bassEnergy,
+    required double onset,
+    required int beatInBar,
+    required int beatsPerBar,
+    required double bpm,
+  }) {
+    if (!rawRms.isFinite || !bassEnergy.isFinite) return false;
+    _sumL += rawRms;
+    _sumB += bassEnergy;
+    _n++;
+    final high = onset >= 0.5;
+    if (high && !_prevOnsetHigh) _onsets++;
+    _prevOnsetHigh = high;
+    if (_barStartMs < 0) _barStartMs = nowMs;
+
+    // A bar closes on the grid's beat 1, or — when the grid has no bar
+    // labels — every beatsPerBar beats of the tempo.
+    final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+    final barMs = bpm > 0 ? bpb * 60000.0 / bpm : 2000.0;
+    final gridBar = beatInBar == 0 && _prevBeatInBar > 0;
+    _prevBeatInBar = beatInBar;
+    final timeBar = nowMs - _barStartMs >= barMs * 1.5;
+    if (!gridBar && !timeBar) return false;
+    _closeBar(nowMs, barMs, bpb);
+    return true;
+  }
+
+  void _closeBar(double nowMs, double barMs, int bpb) {
+    final l = _n > 0 ? _sumL / _n : 0.0;
+    final b = _n > 0 ? _sumB / _n : 0.0;
+    final d = _onsets / bpb;
+    _sumL = _sumB = 0;
+    _n = _onsets = 0;
+    _barStartMs = nowMs;
+    if (l < _silentRms) return; // silence: keep everything as it is
+    _bars++;
+
+    if (!_seeded) {
+      _baseL = l;
+      _baseB = b;
+      _baseD = d;
+      _seeded = true;
+    }
+    double lr(double x, double base) =>
+        log(max(x, 1e-6) / max(base, 1e-6)) / ln2;
+    final score =
+        0.45 * lr(l, _baseL) +
+        0.35 * lr(b, _baseB) +
+        0.20 * ((d - _baseD) / max(_baseD, 0.25)).clamp(-1.0, 1.0);
+    final raw = 0.5 + 0.5 * _tanh(score / 0.5);
+    _shortI = _shortI + (raw > _shortI ? 0.8 : 0.5) * (raw - _shortI);
+    _intensity = _shortI;
+    _slowI += 0.3 * (_shortI - _slowI);
+
+    // Baselines move slowly (~30 s) and after the comparison, so a change
+    // is measured against what came before it.
+    final a = (barMs / _baselineMs).clamp(0.01, 0.5);
+    _baseL += a * (l - _baseL);
+    _baseB += a * (b - _baseB);
+    _baseD += a * (d - _baseD);
+
+    // A drop is a STEP against the last 4 bars, on a loud bar: the level
+    // ×1.5, or the bass ×2 and back at the song's usual low end. d1 (roll +
+    // high-pass build-up): the claps make the build-up as loud as the drop,
+    // so level alone saw it 2.5 bars late; the bass returns ×3.6 in one bar.
+    // A step in the fast intensity instead (rise ≥ 0.25) fired on single
+    // bars of steady field music (field_0926 at 414/455/765/973 s, raw rms
+    // flat) and turned them into M→L→M flaps.
+    double mean(List<double> v) => v.reduce((x, y) => x + y) / v.length;
+    _drop =
+        _recentL.length == 4 &&
+        _shortI >= 0.6 &&
+        (l >= 1.5 * mean(_recentL) ||
+            (b >= 2 * mean(_recentB) && b >= 0.8 * _baseB));
+    _recentL.add(l);
+    _recentB.add(b);
+    if (_recentL.length > 4) {
+      _recentL.removeAt(0);
+      _recentB.removeAt(0);
+    }
+
+    _hist.add(_intensity);
+    if (_hist.length > 6) _hist.removeAt(0);
+    _trend = _slope(_hist);
+
+    _decide();
+  }
+
+  void _decide() {
+    _heldBars++;
+    final i = _slowI;
+    final drop = _drop;
+    final JumpSize want;
+    if (drop) {
+      want = JumpSize.large;
+    } else {
+      switch (_size) {
+        case JumpSize.large:
+          want = i < _largeOut
+              ? (i <= _smallIn ? JumpSize.small : JumpSize.medium)
+              : JumpSize.large;
+        case JumpSize.small:
+          want = i > _smallOut
+              ? (i >= _largeIn ? JumpSize.large : JumpSize.medium)
+              : JumpSize.small;
+        case JumpSize.medium:
+          want = i >= _largeIn
+              ? JumpSize.large
+              : (i <= _smallIn ? JumpSize.small : JumpSize.medium);
+      }
+    }
+    // Hard cut on a drop and while large; every other change crossfades.
+    _hardCut = drop || _size == JumpSize.large;
+    if (want == _size) {
+      _candidate = null;
+      _candidateBars = 0;
+      return;
+    }
+    if (want != _candidate) {
+      _candidate = want;
+      _candidateBars = 0;
+    }
+    _candidateBars++;
+    final up = want.index > _size.index;
+    final needed = drop ? 1 : 2;
+    final holdOk = up || _heldBars >= minHoldBars;
+    if (_candidateBars >= needed && holdOk) {
+      _size = want;
+      _heldBars = 0;
+      _candidate = null;
+      _candidateBars = 0;
+      _hardCut = drop || _size == JumpSize.large;
+    }
+  }
+
+  static double _tanh(double x) {
+    final e = exp(2 * x.clamp(-10.0, 10.0));
+    return (e - 1) / (e + 1);
+  }
+
+  static double _slope(List<double> y) {
+    final n = y.length;
+    if (n < 2) return 0;
+    final mx = (n - 1) / 2;
+    final my = y.reduce((a, b) => a + b) / n;
+    var num = 0.0, den = 0.0;
+    for (var i = 0; i < n; i++) {
+      num += (i - mx) * (y[i] - my);
+      den += (i - mx) * (i - mx);
+    }
+    return num / den;
+  }
+
+  /// One wire byte for group clients: bits 0–1 size (0 = not carried,
+  /// 1 small, 2 medium, 3 large), bit 2 hard cut, bit 3 enabled on the host.
+  int toWire() =>
+      (_size.index + 1) | (_hardCut ? 0x04 : 0) | (enabled ? 0x08 : 0);
+
+  /// Decode a host byte; null when the host did not carry one.
+  static ({JumpSize size, bool hard, bool enabled})? fromWire(int b) {
+    final s = b & 0x03;
+    if (s == 0) return null;
+    return (
+      size: JumpSize.values[s - 1],
+      hard: (b & 0x04) != 0,
+      enabled: (b & 0x08) != 0,
+    );
+  }
+
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final on = (cfg['sl_jump'] as num?)?.toDouble();
+    if (on != null) enabled = on >= 0.5;
+    final h = (cfg['sl_hold_bars'] as num?)?.toDouble();
+    if (h != null) minHoldBars = h.clamp(2.0, 32.0).round();
+  }
+}

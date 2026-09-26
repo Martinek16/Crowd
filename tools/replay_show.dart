@@ -113,6 +113,12 @@ String _replay(File trace, double window) {
   // (pulse_cap) can be read offline: {"t":…,"e":"pulse"}.
   var curT = 0;
   effect.onBeatPulse = () => lines.add('{"t":$curT,"e":"pulse"}');
+  // SectionLevel, one line per closed bar: intensity, trend, jump size.
+  effect.onSectionBar = (i, tr, sz) => lines.add('{"t":$curT,"e":"sl",'
+      '"i":${i.toStringAsFixed(3)},"tr":${tr.toStringAsFixed(3)},'
+      '"sz":${sz.index}}');
+  effect.onJumpSwap = (_, hard) =>
+      lines.add('{"t":$curT,"e":"jump","hard":$hard}');
 
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();

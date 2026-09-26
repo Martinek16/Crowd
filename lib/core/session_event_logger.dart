@@ -385,6 +385,14 @@ class SessionEventLogger {
   // PLL phase at each BarCadence swap: circular sd per window (`pll_sd`).
   double _pllCos = 0, _pllSin = 0;
   int    _pllN = 0;
+  // SectionLevel (sl_jump, 2026-09-26): intensity per closed bar, the jump
+  // size in force per bar (small/medium/large), size changes, and per shown
+  // swap whether it was a hard cut or a crossfade. Logged with the flag off.
+  final List<double> _slI = <double>[];
+  final List<int> _slSize = [0, 0, 0];
+  int _slLastSize = -1;
+  int _slChanges = 0;
+  int _slHard = 0, _slSoft = 0;
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
@@ -1339,6 +1347,10 @@ class SessionEventLogger {
       if (_pllN >= 4)
         'pll_sd': double.parse(_circSd(_pllCos / _pllN, _pllSin / _pllN)
             .toStringAsFixed(3)),
+      // sl_i10/50/90 intensity; sl_s/m/l share of bars per jump size;
+      // sl_chg size changes; sl_hard / sl_soft shown swaps by transition.
+      if (_slI.isNotEmpty) ..._slStats(),
+      if (_slHard + _slSoft > 0) ...{'sl_hard': _slHard, 'sl_soft': _slSoft},
       if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
       // Tempo dwell guard activity in this window (2026-07-10).
       if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
@@ -1918,6 +1930,34 @@ class SessionEventLogger {
     return sqrt(-2 * log(r)) / (2 * pi);
   }
 
+  /// One closed bar from SectionLevel. [sizeIndex] 0 small, 1 medium, 2 large.
+  void logSectionBar(double intensity, int sizeIndex) {
+    if (!intensity.isFinite || sizeIndex < 0 || sizeIndex > 2) return;
+    _slI.add(intensity);
+    _slSize[sizeIndex]++;
+    if (_slLastSize >= 0 && sizeIndex != _slLastSize) _slChanges++;
+    _slLastSize = sizeIndex;
+  }
+
+  /// Every shown swap: hard cut or crossfade (what sl_jump renders / would).
+  void logJumpSwap(bool hard) => hard ? _slHard++ : _slSoft++;
+
+  Map<String, num> _slStats() {
+    double r(double v) => double.parse(v.toStringAsFixed(2));
+    final v = List<double>.of(_slI)..sort();
+    double q(double f) => v[((v.length - 1) * f).round()];
+    final n = v.length;
+    return {
+      'sl_i10': r(q(0.1)),
+      'sl_i50': r(q(0.5)),
+      'sl_i90': r(q(0.9)),
+      'sl_s': r(_slSize[0] / n),
+      'sl_m': r(_slSize[1] / n),
+      'sl_l': r(_slSize[2] / n),
+      'sl_chg': _slChanges,
+    };
+  }
+
   void logOnsetCandidates(Map<String, double> conf) {
     conf.forEach((k, v) => (_opCand[k] ??= <double>[]).add(v));
   }
@@ -2097,6 +2137,8 @@ class SessionEventLogger {
     _nBpmSum = 0; _nBpmN = 0;
     _pBpmSum = 0; _pBpmN = 0;
     _pllCos = 0; _pllSin = 0; _pllN = 0;
+    _slI.clear(); _slSize.fillRange(0, 3, 0); _slChanges = 0;
+    _slHard = 0; _slSoft = 0;
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0;
     _osfGateSum = 0; _osfGateN = 0;

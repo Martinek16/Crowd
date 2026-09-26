@@ -479,6 +479,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   //   [74]     flags (u8 — bit0 isDownbeat, bit1 isDropEdge)
   //   [75]     swapState (u8 — bit0 host SwapEffect.isShowingA) — v0x03+
   //   [76]     brightness (u8 — host _smoothBrightness × 255) — v0x04+
+  //   [77..99) grid descriptor + fire lead (see below)
+  //   [99]     colour jump (u8 — SectionLevel.toWire, sl_jump; 0 = none)
   static const _syncVersion = 0x04;
   /// Carry `beatClockState` in the flags byte (`gs_state_sync`). Default ON:
   /// shipping it OFF would keep the bug it fixes. Setting the column to 0
@@ -491,7 +493,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // v0x06 (2026-07-27) extends the grid tail by 2 bytes with the host's
   // effective fire lead (gs_shared_lead). Same length-guarded trick again:
   // pre-v0x06 clients read the 20-byte descriptor and ignore the extra pair.
-  static const _syncPayloadSize = 99;
+  // [99] (2026-09-26): SectionLevel jump byte, same length-guarded trick.
+  static const _syncPayloadSize = 100;
   final _syncPayloadBuf = Uint8List(_syncPayloadSize);
   final _syncPayloadFloat = Float32List(4); // [BPM, BeatPhase, Conf, Energy]
   final _syncPayloadExtFloat = Float32List(2); // [msToNextBeat, flywheelPhase]
@@ -1331,6 +1334,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bxor': cfgNum('bex_oct_release'),
         'plc': cfgNum('pulse_cap'),
         'pti': cfgNum('pll_tempo_inject'),
+        'slj': cfgNum('sl_jump'),
         // G1 and the two parts that must ship with it. se_* / afl_* both parse
         // their own prefix, so `n` cannot show any of them arrived.
         'pgw': cfgNum('se_pg_window_lead'),
@@ -3315,6 +3319,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           ? eff.sharedFireLeadMs.round()
           : GridDescriptor.kLeadUnavailable,
     ).writeInto(_syncPayloadBuf, 77);
+    _syncPayloadBuf[77 + GridDescriptor.byteLengthV2] =
+        eff is SwapEffect ? eff.sectionLevelWire : 0;
 
     return _syncPayloadBuf;
   }
@@ -3420,6 +3426,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
             final eff = _currentEffect;
             if (eff is SwapEffect) {
               eff.hostFireLeadMs = grid.hostLeadMs?.toDouble();
+              // [99] host colour jump; a shorter (older) host payload ⇒ 0 ⇒
+              // the client decides locally.
+              final jumpIdx = gridIdx + GridDescriptor.byteLengthV2;
+              eff.applyHostJump(
+                  payload.length > jumpIdx ? payload[jumpIdx] : 0);
             }
             // Recover the ABSOLUTE A/B phase bit every packet. byte-75 is the
             // host's colour at its SEND instant (grid.hostTimeMs, host time), so
@@ -3697,6 +3708,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onOnsetPhase = _sessionEventLogger.logOnsetPhase;
           swap.onOnsetCandidates = _sessionEventLogger.logOnsetCandidates;
           swap.onPllPhase = _sessionEventLogger.logPllPhase;
+          swap.onSectionBar = (i, _, size) =>
+              _sessionEventLogger.logSectionBar(i, size.index);
+          swap.onJumpSwap = (_, hard) => _sessionEventLogger.logJumpSwap(hard);
           swap.onGridOffset  = (offsetMs) {
             _sessionEventLogger.logGridOffset(offsetMs);
             // Same samples close the grid-phase loop (bc_bias_enabled) and
