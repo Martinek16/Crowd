@@ -99,6 +99,10 @@ String _replay(File trace, double window) {
   // The probe is normally armed by a marker file on the device; offline it
   // writes into this buffer instead, line for line.
   BeatProbe.instance.armToSink(lines.add);
+  // Brightness pulses are not probe events; log them here so pulse counts
+  // (pulse_cap) can be read offline: {"t":…,"e":"pulse"}.
+  var curT = 0;
+  effect.onBeatPulse = () => lines.add('{"t":$curT,"e":"pulse"}');
 
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();
@@ -106,6 +110,7 @@ String _replay(File trace, double window) {
     final map = jsonDecode(text) as Map<String, dynamic>;
     if (map['type'] != 'features') continue;
     final t = (map['t'] as num).toInt();
+    curT = t;
     final a = analyzer.analyze(AudioFeatures.fromMap(map));
     BeatProbe.instance.onFrame(a, t);
     BeatProbe.instance.noteClock(analyzer.clockConfirmsNative,

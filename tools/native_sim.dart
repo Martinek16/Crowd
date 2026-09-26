@@ -32,13 +32,26 @@ const _halfN = _fftSize ~/ 2;
 const _hopMs = _fftSize * 1000.0 / _sampleRate;
 
 const _signals = <String, double>{
+  'a1_128_accent': 128,
   'a3_128_plain': 128,
   'b1_128_openhat': 128,
+  'b2_128_hats16': 128,
   'b3_124_house': 124,
   'c1_140_plain': 140,
   'c2_174_plain': 174,
+  'n1_silence': 0,
   'n2_pink': 0,
   'n3_speech': 0,
+  // Transition / octave-hold signals: tempo changes inside the file, so the
+  // one-number phase stats are skipped (0); scored from *.truth.json instead.
+  't1_128_xfade': 0,
+  't2_124_jump128': 0,
+  't3_128_jump148': 0,
+  't4_128_break': 0,
+  't5_128_break100': 0,
+  'x1_100_busy8': 0,
+  'x2_104_eighths': 0,
+  'x3_96_rolls': 0,
 };
 
 const _tempoCandidates = <double>[
@@ -62,7 +75,17 @@ class Hop {
 }
 
 class NativeSim {
-  NativeSim({this.salienceMin = 0.0, this.phaseFromKick = false, this.centre = false});
+  NativeSim({
+    this.salienceMin = 0.0,
+    this.phaseFromKick = false,
+    this.centre = false,
+    this.injectBpm,
+  });
+
+  /// `pll_tempo_inject` arm: the Dart-published tempo at time t (ms), or null
+  /// / <= 0 when none. When given, the PLL period is pulled toward it at the
+  /// full blend speed instead of toward the bank / memorised tempo.
+  final double Function(double tMs)? injectBpm;
 
   /// Reject the resonator winner unless its score beats the MEAN resonator
   /// score by this factor. 0 = off, which is the shipped behaviour.
@@ -300,12 +323,17 @@ class NativeSim {
     final dt = nowMs - _lastPllTimeMs;
     _lastPllTimeMs = nowMs;
 
-    final targetBpm = (_nativeTempoConf > 0.3 && _nativeTempoBpm > 0)
-        ? _nativeTempoBpm
-        : (_memorizedBpm > 0 ? _memorizedBpm : 0.0);
+    final inj = injectBpm?.call(nowMs) ?? 0.0;
+    final targetBpm = inj > 0
+        ? inj
+        : (_nativeTempoConf > 0.3 && _nativeTempoBpm > 0)
+            ? _nativeTempoBpm
+            : (_memorizedBpm > 0 ? _memorizedBpm : 0.0);
     if (targetBpm > 0) {
       final targetPeriod = 60000 / targetBpm;
-      final blend = _nativeTempoConf > 0.3 ? 0.04 * _nativeTempoConf : 0.002;
+      final blend = inj > 0
+          ? 0.04
+          : (_nativeTempoConf > 0.3 ? 0.04 * _nativeTempoConf : 0.002);
       _pllPeriodMs = _pllPeriodMs * (1 - blend) + targetPeriod * blend;
     }
     if (_pllPeriodMs > 0) _pllPhase = (_pllPhase + dt / _pllPeriodMs) % 1.0;
@@ -429,13 +457,42 @@ void main() {
     final emit = Platform.environment['EMIT'] == '1';
     final emitKick = Platform.environment['KICK'] == '1';
     final tag = Platform.environment['TAG'] ?? '.sim';
+    // INJ=<show tag>: read the published tempo per second from
+    // tools/results/<name>.show.w0.25.<INJ>.jsonl and inject it into the PLL
+    // (pll_tempo_inject, open-loop: the published tempo does not depend on
+    // the PLL phase, only on the bank / IOI / BEX).
+    final injTag = Platform.environment['INJ'];
+    final only = (Platform.environment['SIGNALS'] ?? '').split(',')
+      ..removeWhere((x) => x.isEmpty);
 
     for (final e in _signals.entries) {
+      if (only.isNotEmpty && !only.any((o) => e.key.startsWith(o))) continue;
       final wav = File('tools/signals/${e.key}.wav');
       if (!wav.existsSync()) continue;
       final pcm = _readWav(wav);
 
-      final base = NativeSim(salienceMin: sal, centre: centre).run(pcm);
+      double Function(double)? inject;
+      if (injTag != null) {
+        final f = File('tools/results/${e.key}.show.w0.25.$injTag.jsonl');
+        if (f.existsSync()) {
+          final pts = <(double, double)>[];
+          for (final l in f.readAsLinesSync()) {
+            if (!l.contains('"e":"st"')) continue;
+            final m = jsonDecode(l) as Map<String, dynamic>;
+            pts.add(((m['t'] as num).toDouble(), (m['bpm'] as num).toDouble()));
+          }
+          inject = (t) {
+            var v = 0.0;
+            for (final p in pts) {
+              if (p.$1 > t) break;
+              v = p.$2;
+            }
+            return v;
+          };
+        }
+      }
+      final base =
+          NativeSim(salienceMin: sal, centre: centre, injectBpm: inject).run(pcm);
       final kick = NativeSim(salienceMin: sal, centre: centre, phaseFromKick: true).run(pcm);
 
       final salVals = base.map((h) => h.salience).where((v) => v > 0).toList()

@@ -95,6 +95,39 @@ void main(List<String> args) {
       '${(swaps.length / span * 60 / bpm).toStringAsFixed(2)} swaps/beat');
   _say('');
 
+  // --truth <name>.truth.json (tools/gen_signals.dart transition signals):
+  // time from the transition to the 4th of four consecutive swaps that are
+  // each on the NEW grid (±60 ms after removing the steady-state lead) with
+  // gaps of stride × beat ±10 %.
+  final truthArg = args.indexOf('--truth');
+  if (truthArg >= 0 && truthArg + 1 < args.length) {
+    final truth = jsonDecode(File(args[truthArg + 1]).readAsStringSync())
+        as Map<String, dynamic>;
+    final r = readaptMs(
+      swaps.map((s) => (s.t, s.stride)).toList(),
+      transitionMs: (truth['transition_ms'] as num).toDouble(),
+      bpmAfter: (truth['bpm_after'] as num).toDouble(),
+      beat0AfterMs: (truth['beat0_after_ms'] as num).toDouble(),
+      bpmBefore: (truth['bpm_before'] as num?)?.toDouble(),
+      beat0BeforeMs: (truth['beat0_before_ms'] as num?)?.toDouble(),
+    );
+    // The same, judged against where the swaps SETTLED after the transition
+    // instead of the true beat: separates "BarCadence is slow" from "the grid
+    // re-locked somewhere else" (golden t1/t4/t5 settle ~0.5 beat off).
+    final rs = readaptMs(
+      swaps.map((s) => (s.t, s.stride)).toList(),
+      transitionMs: (truth['transition_ms'] as num).toDouble(),
+      bpmAfter: (truth['bpm_after'] as num).toDouble(),
+      beat0AfterMs: (truth['beat0_after_ms'] as num).toDouble(),
+    );
+    _say('READAPT');
+    _say('  readapt_ms         ${r == null ? 'never' : r.toStringAsFixed(0)}'
+        '   (vs the true beat)');
+    _say('  readapt_settled_ms ${rs == null ? 'never' : rs.toStringAsFixed(0)}'
+        '   (vs where the swaps settled)');
+    _say('');
+  }
+
   // ── Where do the swaps land? ───────────────────────────────────────────────
   String clkAt(double t) {
     String? best;
@@ -328,12 +361,85 @@ void _selfTest() {
     if (!ok) exit(1);
     f.deleteSync();
   }
+
+  // readapt_ms: a clean train on the new grid from 2 s after the transition
+  // (stride 1, lead 80 ms) must read ~2 s + 3 beats; an off-grid train never.
+  const bMs = 500.0;
+  final good = <(double, int)>[
+    for (var k = 0; k < 60; k++) (10000 + k * bMs - 80, 1),
+    for (var k = 0; k < 60; k++) (40000 + 2000 + k * bMs - 80, 1),
+  ];
+  final r = readaptMs(good,
+      transitionMs: 40000, bpmAfter: 120, beat0AfterMs: 40000);
+  final bad = <(double, int)>[
+    for (var k = 0; k < 60; k++) (40000 + k * 1.37 * bMs, 1),
+  ];
+  final rb = readaptMs(bad,
+      transitionMs: 40000, bpmAfter: 120, beat0AfterMs: 40000);
+  final ok = r != null && (r - 3420).abs() < 30 && rb == null;
+  _say('${ok ? "ok  " : "FAIL"} readapt_ms           $r / $rb');
+  if (!ok) exit(1);
 }
 
 class _Kick {
   _Kick(this.t, this.rise);
   final double t;
   final double rise;
+}
+
+/// `readapt_ms`: from [transitionMs] to the 4th of four consecutive swaps on
+/// the new grid. Each swap's offset to the TRUE new grid, minus the fire lead,
+/// must be within ±60 ms. The lead is the median offset of the 20 s BEFORE the
+/// transition against the true old grid ([bpmBefore]/[beat0BeforeMs]) — not
+/// the settled offset after it, which would score a grid that re-locks on the
+/// "and" after a break as correct (golden t4: both arms ~0.5 beat off after
+/// the break). Without the before-grid, the last 20 s are used. each gap must be `stride × beat` ±10 % using the
+/// stride the swap reports (0 = not a cadence swap = fails). Null = never.
+double? readaptMs(
+  List<(double, int)> swaps, {
+  required double transitionMs,
+  required double bpmAfter,
+  required double beat0AfterMs,
+  double? bpmBefore,
+  double? beat0BeforeMs,
+}) {
+  final beatMs = 60000.0 / bpmAfter;
+  final after = swaps.where((s) => s.$1 >= transitionMs).toList();
+  if (after.length < 4) return null;
+  final List<double> ref;
+  if (bpmBefore != null && beat0BeforeMs != null) {
+    final beforeMs = 60000.0 / bpmBefore;
+    ref = swaps
+        .where((s) =>
+            s.$1 < transitionMs - 8000 && s.$1 >= transitionMs - 28000)
+        .map((s) => _signedOffset(s.$1 - beat0BeforeMs, beforeMs))
+        .toList();
+  } else {
+    final endMs = after.last.$1;
+    ref = after
+        .where((s) => s.$1 >= endMs - 20000)
+        .map((s) => _signedOffset(s.$1 - beat0AfterMs, beatMs))
+        .toList();
+  }
+  if (ref.isEmpty) return null;
+  ref.sort();
+  final comp = ref[ref.length ~/ 2];
+  bool onGrid((double, int) s) =>
+      _signedOffset(s.$1 - beat0AfterMs - comp, beatMs).abs() <= 60;
+  bool gapOk((double, int) a, (double, int) b) {
+    if (b.$2 <= 0) return false;
+    final want = b.$2 * beatMs;
+    return ((b.$1 - a.$1) - want).abs() <= 0.1 * want;
+  }
+
+  for (var i = 0; i + 3 < after.length; i++) {
+    var ok = onGrid(after[i]);
+    for (var k = 1; ok && k <= 3; k++) {
+      ok = onGrid(after[i + k]) && gapOk(after[i + k - 1], after[i + k]);
+    }
+    if (ok) return after[i + 3].$1 - transitionMs;
+  }
+  return null;
 }
 
 class _Swap {

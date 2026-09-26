@@ -11,6 +11,7 @@
 // off-beat content (open hat, bass) is what has historically pulled the grid
 // half a beat out, which is why B1/B3 exist.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -54,6 +55,93 @@ void main() {
     _assertKickBandIsOnTheBeat(name, track.bpm, pcm);
     File(path).writeAsBytesSync(_wav(pcm));
     stdout.writeln('$path  ${track.bpm} BPM  ${_seconds}s');
+  });
+
+  // Transition signals (2026-09-26): how fast does the colour re-adapt when
+  // the music changes under it? Each writes a `<name>.truth.json` sidecar with
+  // the true grid AFTER the transition, which `analyze_probe.dart --truth`
+  // turns into `readapt_ms`. Transition at 45 s; breaks are 8 s of silence.
+  List<Hit> plain(Bar b) => [Hit.kick(b.beat)];
+  List<Hit> openhat(Bar b) => [Hit.kick(b.beat), Hit.openHat(b.beat + 0.5)];
+  List<Hit> hats16(Bar b) => [
+        Hit.kick(b.beat),
+        for (var i = 1; i < 4; i++) Hit.hat(b.beat + i * 0.25),
+      ];
+  List<Hit> house(Bar b) => [
+        Hit.kick(b.beat),
+        Hit.openHat(b.beat + 0.5),
+        Hit.bass(b.beat + 0.5),
+        if (b.beatInBar == 1 || b.beatInBar == 3) Hit.clap(b.beat),
+      ];
+  double fadeOut(double t) => t < 45 ? 1 : (t >= 53 ? 0 : (53 - t) / 8);
+  double fadeIn(double t) => t < 45 ? 0 : (t >= 53 ? 1 : (t - 45) / 8);
+  final transitions = <String, Mix>{
+    // Beatmatched crossfade: same grid, the pattern changes under it.
+    't1_128_xfade': Mix([
+      Seg(0, 53, 128, 0, openhat, gain: fadeOut),
+      Seg(45, 90, 128, 0, house, gain: fadeIn),
+    ], transitionS: 45, bpmAfter: 128, beat0After: 0),
+    // Hard cut, small tempo step, new phase.
+    't2_124_jump128': Mix([
+      Seg(0, 45, 124, 0, openhat),
+      Seg(45, 90, 128, 45 + 0.37 * 60 / 128, hats16),
+    ], transitionS: 45, bpmAfter: 128, beat0After: 45 + 0.37 * 60 / 128),
+    // Hard cut across the stride threshold, new phase.
+    't3_128_jump148': Mix([
+      Seg(0, 45, 128, 0, plain),
+      Seg(45, 90, 148, 45.2, plain),
+    ], transitionS: 45, bpmAfter: 148, beat0After: 45.2),
+    // 8 s break, the beat returns on the SAME grid.
+    't4_128_break': Mix([
+      Seg(0, 45, 128, 0, house),
+      Seg(53, 90, 128, 0, house),
+    ], transitionS: 53, bpmAfter: 128, beat0After: 0),
+    // 8 s break, a different track at 100 BPM.
+    't5_128_break100': Mix([
+      Seg(0, 45, 128, 0, house),
+      Seg(53, 90, 100, 53.3, openhat),
+    ], transitionS: 53, bpmAfter: 100, beat0After: 53.3),
+    // Octave-hold signals (2026-09-26, session d5b04e8a): a busy first half
+    // that may pull the tempo measure onto the 8th-note rate (2x), then plain
+    // quarter-note music at the same tempo. The truth is the quarter grid.
+    'x1_100_busy8': Mix([
+      Seg(0, 45, 100, 0, (b) => [
+            Hit.kick(b.beat),
+            Hit.kick(b.beat + 0.5, gain: 0.85),
+            Hit.hat(b.beat + 0.25),
+            Hit.hat(b.beat + 0.75),
+            if (b.beatInBar == 1 || b.beatInBar == 3) Hit.clap(b.beat),
+          ]),
+      Seg(45, 90, 100, 0, plain),
+    ], transitionS: 45, bpmAfter: 100, beat0After: 0),
+    'x2_104_eighths': Mix([
+      Seg(0, 45, 104, 0, (b) => [
+            Hit.kick(b.beat),
+            Hit.kick(b.beat + 0.5, gain: 0.95),
+            Hit.bass(b.beat + 0.5),
+          ]),
+      Seg(45, 90, 104, 0, openhat),
+    ], transitionS: 45, bpmAfter: 104, beat0After: 0),
+    'x3_96_rolls': Mix([
+      Seg(0, 45, 96, 0, (b) => [
+            Hit.kick(b.beat),
+            Hit.kick(b.beat + 0.5),
+            for (var i = 0; i < 4; i++) Hit.hat(b.beat + i * 0.25),
+          ]),
+      Seg(45, 90, 96, 0, house),
+    ], transitionS: 45, bpmAfter: 96, beat0After: 0),
+  };
+  transitions.forEach((name, mix) {
+    final path = '${dir.path}/$name.wav';
+    File(path).writeAsBytesSync(_wav(mix.render()));
+    File('${dir.path}/$name.truth.json').writeAsStringSync(jsonEncode({
+      'transition_ms': mix.transitionS * 1000,
+      'bpm_after': mix.bpmAfter,
+      'beat0_after_ms': mix.beat0After * 1000,
+      'bpm_before': mix.segs.first.bpm,
+      'beat0_before_ms': mix.segs.first.beat0S * 1000,
+    }));
+    stdout.writeln('$path  transition at ${mix.transitionS}s -> ${mix.bpmAfter} BPM');
   });
 
   // Negative controls. A confirmation window widens what counts as evidence,
@@ -236,6 +324,69 @@ class Track {
 
     // Leave headroom rather than clipping: a clipped kick has a flat top and
     // the band-energy rise the probe measures would be understated.
+    var peak = 0.0;
+    for (final s in out) {
+      peak = max(peak, s.abs());
+    }
+    if (peak > 0) {
+      final k = 0.89 / peak;
+      for (var i = 0; i < out.length; i++) {
+        out[i] *= k;
+      }
+    }
+    return out;
+  }
+}
+
+/// One stretch of a transition signal: [bpm] with a beat at [beat0S], played
+/// from [startS] to [endS] with an optional time-varying [gain] (crossfades).
+class Seg {
+  Seg(this.startS, this.endS, this.bpm, this.beat0S, this.hitsForBeat,
+      {this.gain});
+
+  final double startS;
+  final double endS;
+  final double bpm;
+  final double beat0S;
+  final List<Hit> Function(Bar) hitsForBeat;
+  final double Function(double tS)? gain;
+}
+
+class Mix {
+  Mix(this.segs,
+      {required this.transitionS,
+      required this.bpmAfter,
+      required this.beat0After});
+
+  final List<Seg> segs;
+  final double transitionS;
+  final double bpmAfter;
+  final double beat0After;
+
+  Float64List render() {
+    final total = _sampleRate * _seconds;
+    final out = Float64List(total);
+    for (final seg in segs) {
+      final beatS = 60.0 / seg.bpm;
+      final first = ((seg.startS - seg.beat0S) / beatS).ceil() - 1;
+      for (var b = first;; b++) {
+        final beatT = seg.beat0S + b * beatS;
+        if (beatT >= seg.endS) break;
+        for (final hit in seg.hitsForBeat(Bar(b, b % 4))) {
+          final t = seg.beat0S + hit.atBeats * beatS;
+          if (t < seg.startS || t >= seg.endS) continue;
+          final g = hit.gain * (seg.gain?.call(t) ?? 1.0);
+          if (g <= 0) continue;
+          final start = (t * _sampleRate).round();
+          final voice = hit.render();
+          for (var i = 0; i < voice.length; i++) {
+            final at = start + i;
+            if (at >= total) break;
+            out[at] += voice[i] * g;
+          }
+        }
+      }
+    }
     var peak = 0.0;
     for (final s in out) {
       peak = max(peak, s.abs());
