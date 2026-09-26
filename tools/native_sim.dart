@@ -52,6 +52,9 @@ const _signals = <String, double>{
   'x1_100_busy8': 0,
   'x2_104_eighths': 0,
   'x3_96_rolls': 0,
+  'd1_128_builddrop': 0,
+  'd2_120_calm': 0,
+  'd3_124_contrast': 0,
 };
 
 const _tempoCandidates = <double>[
@@ -80,7 +83,32 @@ class NativeSim {
     this.phaseFromKick = false,
     this.centre = false,
     this.injectBpm,
-  });
+    this.bankV2 = false,
+    this.dense = false,
+  }) : _cands = bankV2 && dense
+            ? [for (var b = 60.0; b <= 200.0; b += _v2Step) b]
+            : _tempoCandidates {
+    _resonators = Float64List(_cands.length);
+  }
+
+  /// BANK=v2 (diagnosis 2026-09-26, 2def916a 3:2): 1-BPM candidates, the lag
+  /// read between ring slots (linear interpolation), and a comb over 1, 2 and
+  /// 3 periods instead of one. The shipped bank's 85 resonator lags 66 hops
+  /// = 704 ms = 1.5 beats of 128 BPM almost exactly, while 125 / 130 lag
+  /// 45 / 43 hops, each a hop off 128's 43.9 — the grid itself favours 3:2.
+  final bool bankV2;
+  static final double _v2Step =
+      double.parse(Platform.environment['STEP'] ?? '1');
+  static final int _v2Lags = int.parse(Platform.environment['LAGS'] ?? '3');
+  static final double _v2Hyst =
+      double.parse(Platform.environment['HYST'] ?? '1.0');
+  var _v2Winner = -1;
+  static final double _v2Decay =
+      double.parse(Platform.environment['DECAY'] ?? '0.94');
+
+  /// v2 with 1-BPM candidates (else the shipped 5-BPM grid).
+  final bool dense;
+  final List<double> _cands;
 
   /// `pll_tempo_inject` arm: the Dart-published tempo at time t (ms), or null
   /// / <= 0 when none. When given, the PLL period is pulled toward it at the
@@ -105,10 +133,11 @@ class NativeSim {
   var _osfRunningMax = 0.01;
   var _isSilent = false;
 
-  final _osfRing = Float64List(180);
+  static const _ringV2 = 400; // 4.27 s: three periods at 60 BPM + margin
+  late final _osfRing = Float64List(bankV2 ? _ringV2 : 180);
   var _osfRingHead = 0;
   var _osfRingCount = 0;
-  final _resonators = Float64List(_tempoCandidates.length);
+  late Float64List _resonators;
   var _nativeTempoBpm = 0.0;
   var _nativeTempoConf = 0.0;
   var _memorizedBpm = 0.0;
@@ -220,30 +249,53 @@ class NativeSim {
     return (osf / _osfRunningMax).clamp(0.0, 1.0);
   }
 
+  double _delayed(double lagHops) {
+    final n = _osfRing.length;
+    if (_osfRingCount <= lagHops + 1) return 0.0;
+    final lo = lagHops.floor();
+    final f = lagHops - lo;
+    double at(int k) => _osfRing[(_osfRingHead - k - 1 + 3 * n) % n];
+    return at(lo) * (1 - f) + at(lo + 1) * f;
+  }
+
   void _updateTempo(double osf, double nowMs) {
+    final ringN = _osfRing.length;
     _osfRing[_osfRingHead] = osf;
-    _osfRingHead = (_osfRingHead + 1) % 180;
-    if (_osfRingCount < 180) _osfRingCount++;
+    _osfRingHead = (_osfRingHead + 1) % ringN;
+    if (_osfRingCount < ringN) _osfRingCount++;
     _osfMean = _osfMean * 0.99 + osf * 0.01;
 
     var bestScore = 0.0;
     var bestIdx = -1;
     var sum = 0.0;
-    for (var i = 0; i < _tempoCandidates.length; i++) {
-      final periodFrames = (60000 / _tempoCandidates[i] / _hopMs)
-          .round()
-          .clamp(1, math.max(_osfRingCount - 1, 1)).toInt();
-      final delayedIdx = (_osfRingHead - periodFrames - 1 + 540) % 180;
-      final delayed = _osfRingCount > periodFrames ? _osfRing[delayedIdx] : 0.0;
-      // Uncentred, every lag collects the same positive DC (E[osf]^2), so noise
-      // scores as well as music. Centring leaves only the covariance.
-      final product = centre
-          ? (osf - _osfMean) * (delayed - _osfMean)
-          : osf * delayed;
-      _resonators[i] = math.max(0.0, _resonators[i] * 0.94 + product);
-      final prior = (_tempoCandidates[i] >= 80 && _tempoCandidates[i] <= 155)
-          ? 0.20
-          : 0.0;
+    for (var i = 0; i < _cands.length; i++) {
+      final double product;
+      if (bankV2) {
+        final lag = 60000 / _cands[i] / _hopMs;
+        double d(double k) {
+          final v = _delayed(lag * k);
+          return centre ? v - _osfMean : v;
+        }
+        final x = centre ? osf - _osfMean : osf;
+        product = _v2Lags == 1
+            ? x * d(1)
+            : x * (d(1) + 0.7 * d(2) + 0.5 * d(3)) / 2.2;
+      } else {
+        final periodFrames = (60000 / _cands[i] / _hopMs)
+            .round()
+            .clamp(1, math.max(_osfRingCount - 1, 1)).toInt();
+        final delayedIdx = (_osfRingHead - periodFrames - 1 + 540) % 180;
+        final delayed =
+            _osfRingCount > periodFrames ? _osfRing[delayedIdx] : 0.0;
+        // Uncentred, every lag collects the same positive DC (E[osf]^2), so
+        // noise scores as well as music. Centring leaves only the covariance.
+        product = centre
+            ? (osf - _osfMean) * (delayed - _osfMean)
+            : osf * delayed;
+      }
+      _resonators[i] = math.max(
+          0.0, _resonators[i] * (bankV2 ? _v2Decay : 0.94) + product);
+      final prior = (_cands[i] >= 80 && _cands[i] <= 155) ? 0.20 : 0.0;
       final score = _resonators[i] * (1 + prior);
       sum += score;
       if (score > bestScore) {
@@ -252,10 +304,24 @@ class NativeSim {
       }
     }
 
+    // v2: the previous winner keeps the crown unless beaten by [_v2Hyst].
+    if (bankV2 && _v2Hyst > 1.0 && _v2Winner >= 0 && bestIdx >= 0 &&
+        bestIdx != _v2Winner) {
+      final prior = (_cands[_v2Winner] >= 80 && _cands[_v2Winner] <= 155)
+          ? 0.20
+          : 0.0;
+      final keep = _resonators[_v2Winner] * (1 + prior);
+      if (bestScore < keep * _v2Hyst) {
+        bestIdx = _v2Winner;
+        bestScore = keep;
+      }
+    }
+    if (bankV2) _v2Winner = bestIdx;
+
     // Peak against the MEAN of the bank. On a periodic signal one resonator
     // runs away from the rest; on noise every resonator holds the same
     // uncentred DC, so the ratio sits just above 1 whatever the level is.
-    final mean = sum / _tempoCandidates.length;
+    final mean = sum / _cands.length;
     _lastSalience = mean > 0 ? bestScore / mean : 0.0;
     if (salienceMin > 0 && _lastSalience < salienceMin) {
       _nativeTempoConf = _nativeTempoConf * 0.9;
@@ -264,22 +330,24 @@ class NativeSim {
 
     final noiseFloor = bestScore * 0.15;
     var activeScore = 0.0;
-    for (var i = 0; i < _tempoCandidates.length; i++) {
-      final prior = (_tempoCandidates[i] >= 80 && _tempoCandidates[i] <= 155)
-          ? 0.20
-          : 0.0;
+    for (var i = 0; i < _cands.length; i++) {
+      final prior = (_cands[i] >= 80 && _cands[i] <= 155) ? 0.20 : 0.0;
       final score = _resonators[i] * (1 + prior);
       if (score >= noiseFloor) activeScore += score;
     }
-    final confRaw =
-        (activeScore > 0 && bestIdx >= 0) ? bestScore / activeScore * 2.5 : 0.0;
+    // v2 has ~5x the candidates, so the active share of the winner is ~5x
+    // smaller for the same peak; scale it back to the shipped range.
+    final confScale = 2.5 * _cands.length / _tempoCandidates.length;
+    final confRaw = (activeScore > 0 && bestIdx >= 0)
+        ? bestScore / activeScore * confScale
+        : 0.0;
     final conf = confRaw.clamp(0.0, 1.0);
     if (bestIdx >= 0 && confRaw > 1.5) {
       for (var i = 0; i < _resonators.length; i++) {
         if (i != bestIdx) _resonators[i] *= 0.75;
       }
     }
-    final detectedBpm = bestIdx >= 0 ? _tempoCandidates[bestIdx] : 0.0;
+    final detectedBpm = bestIdx >= 0 ? _cands[bestIdx] : 0.0;
 
     _nativeTempoConf = _nativeTempoConf * 0.9 + conf * 0.1;
     if (conf > 0.30 && detectedBpm > 0) {
@@ -298,7 +366,7 @@ class NativeSim {
         final expected = (60000 / _memorizedBpm / _hopMs)
             .round()
             .clamp(1, _osfRingCount - 1);
-        final checkIdx = (_osfRingHead - expected - 1 + 540) % 180;
+        final checkIdx = (_osfRingHead - expected - 1 + 3 * ringN) % ringN;
         if (_osfRing[checkIdx] > 0.3) {
           _memorizedOnsetCount++;
           if (_memorizedOnsetCount >= 2) {
@@ -450,8 +518,88 @@ Float64List _readWav(File f) {
   return (errs[errs.length ~/ 2], math.sqrt(c * c + s * s) / errs.length);
 }
 
+/// True tempo at [tMs] from the truth sidecar (before / after the
+/// transition), or the constant tempo of a plain signal.
+double Function(double) _truth(String name, double plain) {
+  final f = File('tools/signals/$name.truth.json');
+  if (!f.existsSync()) return (_) => plain;
+  final j = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+  final tr = (j['transition_ms'] as num).toDouble();
+  final before = (j['bpm_before'] as num?)?.toDouble() ??
+      (j['bpm_after'] as num).toDouble();
+  final after = (j['bpm_after'] as num).toDouble();
+  return (t) => t < tr ? before : after;
+}
+
+/// Share of hops (after 5 s, conf > 0.3) whose bank tempo is right (±3 %,
+/// octaves allowed) and whose tempo is a 3:2 / 2:3 of the truth.
+(double, double, int) _bankScore(List<Hop> hops, double Function(double) truth) {
+  var n = 0, ok = 0, three = 0;
+  for (final h in hops) {
+    if (h.tMs < 5000 || h.bpm <= 0) continue;
+    final tb = truth(h.tMs);
+    if (tb <= 0) continue;
+    n++;
+    final r = h.bpm / tb;
+    bool near(double m) => (r / m - 1).abs() <= 0.03;
+    if (near(1) || near(2) || near(0.5)) ok++;
+    if (near(1.5) || near(2 / 3) || near(0.75) || near(4 / 3)) three++;
+  }
+  return n == 0 ? (0, 0, 0) : (ok / n, three / n, n);
+}
+
 void main() {
+  test('bank v1 vs v2 (BANKCMP=1)', () {
+    if (Platform.environment['BANKCMP'] != '1') return;
+    final only = (Platform.environment['SIGNALS'] ?? '').split(',')
+      ..removeWhere((x) => x.isEmpty);
+    var s1 = 0.0, s2 = 0.0, t1 = 0.0, t2 = 0.0, k = 0;
+    for (final e in _signals.entries) {
+      if (only.isNotEmpty && !only.any((o) => e.key.startsWith(o))) continue;
+      final wav = File('tools/signals/${e.key}.wav');
+      if (!wav.existsSync()) continue;
+      final pcm = _readWav(wav);
+      final truth = _truth(e.key, e.value);
+      final hv1 = NativeSim().run(pcm);
+      final hv2 = NativeSim(
+              bankV2: true, dense: Platform.environment['DENSE'] == '1')
+          .run(pcm);
+      final a = _bankScore(hv1, truth);
+      final b = _bankScore(hv2, truth);
+      if (Platform.environment['HIST'] == '1') {
+        String hist(List<Hop> hs) {
+          final c = <int, int>{};
+          for (final h in hs.where((h) => h.tMs > 5000)) {
+            final k = (h.bpm / 5).round() * 5;
+            c[k] = (c[k] ?? 0) + 1;
+          }
+          final top = c.entries.toList()..sort((x, y) => y.value - x.value);
+          return top.take(4).map((x) => '${x.key}:${x.value}').join(' ');
+        }
+        stdout.writeln('  v1 ${hist(hv1)} | v2 ${hist(hv2)}');
+      }
+      if (a.$3 == 0) {
+        double c(List<Hop> hs) =>
+            hs.where((h) => h.tMs > 5000 && h.conf > 0.45).length /
+            math.max(1, hs.where((h) => h.tMs > 5000).length);
+        stdout.writeln('${e.key.padRight(18)} (control) native conf>0.45 '
+            '${(100 * c(hv1)).round()}% -> ${(100 * c(hv2)).round()}%');
+        continue;
+      }
+      stdout.writeln('${e.key.padRight(18)} right ${(100 * a.$1).round()}% -> '
+          '${(100 * b.$1).round()}%   3:2 ${(100 * a.$2).round()}% -> '
+          '${(100 * b.$2).round()}%');
+      s1 += a.$1; s2 += b.$1; t1 += a.$2; t2 += b.$2; k++;
+    }
+    if (k > 0) {
+      stdout.writeln('MEAN right ${(100 * s1 / k).round()}% -> '
+          '${(100 * s2 / k).round()}%   3:2 ${(100 * t1 / k).round()}% -> '
+          '${(100 * t2 / k).round()}%');
+    }
+  }, timeout: const Timeout(Duration(minutes: 30)));
+
   test('native front end, offline', () {
+    if (Platform.environment['BANKCMP'] == '1') return;
     final sal = double.parse(Platform.environment['SAL'] ?? '0');
     final centre = Platform.environment['CENTRE'] == '1';
     final emit = Platform.environment['EMIT'] == '1';
