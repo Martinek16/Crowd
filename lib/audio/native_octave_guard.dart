@@ -139,11 +139,16 @@ class NativeOctaveGuard {
   int _halvedFrames = 0;
   int _agreeFrames = 0;
   bool _suspect = false;
+  String _reason = '';
 
   bool get enabled => _enabled;
 
   /// True while the native tempo is believed to be an octave below the music.
   bool get suspect => _suspect;
+
+  /// Which test latched the current suspect state: `jit`, `x2`, `x15`, `any`
+  /// or `high`. Empty while it has never latched.
+  String get suspectReason => _reason;
 
   /// Consecutive frames of ~2x disagreement (diagnostics).
   int get halvedFrames => _halvedFrames;
@@ -173,21 +178,37 @@ class NativeOctaveGuard {
     }
     _updateJitter(nativeBpm, nowMs);
     final ratio = dartBpm / nativeBpm;
-    final low = (_jitter > 0 && _jitterSpread >= _jitter) ||
-        (ratio - 2.0).abs() <= _ratioTol ||
-        (_ratio15 && (ratio - 1.5).abs() <= _ratioTol) ||
-        (_ratioAny > 0 && ratio >= 1.0 + _ratioAny) ||
-        // Native persistently FASTER than the Dart reference. Expressed on the
-        // inverted ratio so the knob reads the same way round as the others,
-        // and bounded BELOW the octave: see [_highRatio].
-        (_highRatio > 0 &&
-            ratio > 0 &&
-            1.0 / ratio >= 1.0 + _highRatio &&
-            1.0 / ratio < 2.0 - _ratioTol);
+    final jit = _jitter > 0 && _jitterSpread >= _jitter;
+    final x2 = (ratio - 2.0).abs() <= _ratioTol;
+    final x15 = _ratio15 && (ratio - 1.5).abs() <= _ratioTol;
+    final any = _ratioAny > 0 && ratio >= 1.0 + _ratioAny;
+    // Native persistently FASTER than the Dart reference. Expressed on the
+    // inverted ratio so the knob reads the same way round as the others,
+    // and bounded BELOW the octave: see [_highRatio].
+    final high = _highRatio > 0 &&
+        ratio > 0 &&
+        1.0 / ratio >= 1.0 + _highRatio &&
+        1.0 / ratio < 2.0 - _ratioTol;
+    final low = jit || x2 || x15 || any || high;
     if (low) {
       _agreeFrames = 0;
       _halvedFrames++;
-      if (_halvedFrames >= _minFrames) _suspect = true;
+      if (_halvedFrames >= _minFrames) {
+        // Record the test only on the rising edge: the reason that LATCHED is
+        // the diagnostic, not whichever tests keep firing afterwards.
+        if (!_suspect) {
+          _reason = jit
+              ? 'jit'
+              : x2
+                  ? 'x2'
+                  : x15
+                      ? 'x15'
+                      : any
+                          ? 'any'
+                          : 'high';
+        }
+        _suspect = true;
+      }
     } else {
       _halvedFrames = 0;
       _agreeFrames++;
@@ -231,6 +252,7 @@ class NativeOctaveGuard {
     _halvedFrames = 0;
     _agreeFrames = 0;
     _suspect = false;
+    _reason = '';
     _jitterBpm.clear();
     _jitterAtMs.clear();
     _lastJitterSampleMs = -1;

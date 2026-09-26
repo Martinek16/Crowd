@@ -71,6 +71,38 @@ abstract final class BetaTelemetryService {
   static double _winOsfMax = 0;    // peak OSF value in this window
   static int _winSilentFrames = 0; // frames where rms < 0.006 (silence gate)
 
+  // Tempo-bank salience (nativeSalience, builds >= 1.6.4; absent before).
+  // Logged as a distribution rather than a mean because the mean is dragged by
+  // the peaks — offline the same signal reads 1.1 on pink noise and 10–21 on a
+  // plain kick — while any gate placed on it lives on the low end. p10 is the
+  // number that decides whether a threshold would have held.
+  static double _winSalSum = 0;
+  static final Float64List _winSal = Float64List(256);
+  static int _winSalN = 0;
+
+  // Swap-gap histogram, bins 1/2/3/4/5+ beats. The gap a listener actually
+  // perceives is musical, not wall-clock, so it is measured against the grid
+  // that was live at the swap. swap_count alone cannot show this: an average of
+  // 2 beats is equally consistent with every gap being 2 and with alternating
+  // 1 and 3, and only the second is the cadence the owner rejects.
+  static final Int32List _winGapHist = Int32List(5);
+
+  /// Withheld-swap counts per window, keyed by the `_logBlock` tag. A map
+  /// rather than a fixed list so a new tag needs no schema thought; it is
+  /// serialised to one short `tag:n;tag:n` string per window.
+  static final Map<String, int> _winBlocks = <String, int>{};
+
+  // NativeOctaveGuard observability (1.6.6, logging only). Session bdc246db
+  // held the highest native confidence of the evening (conf_raw 0.249) and the
+  // lowest native usage (src_nat 0.025). The guard's latch is the one arbiter
+  // exit that ignores confidence, so it is the only candidate — and it was not
+  // logged at all. Three things are needed to settle it: how much of the
+  // session the latch was held, what latched it, and whether it is implicated
+  // in the Dart tempo jumps.
+  static int _winNoctSusN = 0;
+  static final List<String> _winNoctEv = <String>[];
+  static final List<String> _winJumpEv = <String>[];
+
   // Effective native direct-onset gate (2026-07-12). Set by the visualizer
   // from AudioReactiveController.lastAdaptiveOsfThresh (~1 Hz native
   // telemetry). 0.0 = not yet reported (old native build / simulated audio).
@@ -242,6 +274,12 @@ abstract final class BetaTelemetryService {
   static int _winBoredomSoftEvents = 0;
   // Cross-window edge state — NOT cleared by _resetWindow().
   static RotateUrgency _lastBoredomUrgency = RotateUrgency.none;
+  // A swap gap straddles flushes, so its two endpoints must survive one.
+  static int _lastSwapMs = 0;
+  static double _gapBpm = 0;
+  // Rising edges of the guard latch and of the Dart tempo, same reasoning.
+  static bool _lastNoctSuspect = false;
+  static double _lastJumpBpm = 0;
 
   // Snapshot buffer — flushed to Supabase at session end
   static final List<Map<String, dynamic>> _snapshots = [];
@@ -274,6 +312,22 @@ abstract final class BetaTelemetryService {
   static void onColorSwap() {
     if (_sessionId.isEmpty) return;
     _winSwapCount++;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_lastSwapMs > 0 && _gapBpm > 0) {
+      _winGapHist[swapGapBin(now - _lastSwapMs, _gapBpm)]++;
+    }
+    _lastSwapMs = now;
+  }
+
+  /// Call every time a colour swap was withheld, with the `_logBlock` tag
+  /// (`pg`, `gc`, `up`, `rf`, `abs`, `rfp`, `pp`, `ph`). The gap histogram shows the
+  /// hole; only this shows which gate dug it — and the same counts inside
+  /// `SessionEventLogger` never leave the device (they live in the local-only
+  /// `beat_sample` timeline event), so a field session cannot be attributed
+  /// without them here.
+  static void onSwapBlocked(String reason) {
+    if (_sessionId.isEmpty) return;
+    _winBlocks[reason] = (_winBlocks[reason] ?? 0) + 1;
   }
 
   /// Swaps counted in the window that has not been flushed yet.
@@ -523,6 +577,10 @@ abstract final class BetaTelemetryService {
     _winCentroidSum = 0; _winAgcSum = 0; _winBeatCount = 0;
     _winSrcNativeN = 0; _winDartBpmSum = 0; _winDartBpmN = 0;
     _winOsfSum = 0; _winOsfMax = 0; _winSilentFrames = 0;
+    _winSalSum = 0; _winSalN = 0;
+    _winGapHist.fillRange(0, 5, 0);
+    _winBlocks.clear();
+    _winNoctSusN = 0; _winNoctEv.clear(); _winJumpEv.clear();
     _winOsfGateSum = 0; _winOsfGateN = 0;
     _winDspOnlySum = 0; _winDspOnlyN = 0;
     _winGateSnrSum = 0; _winGateMaskSum = 0; _winGateNfSum = 0;
@@ -561,7 +619,7 @@ abstract final class BetaTelemetryService {
 
     // Window accumulators (no allocations)
     _winFrames++;
-    if (audio.bpm > 0) { _winBpmSum += audio.bpm; _winBpmFrames++; }
+    if (audio.bpm > 0) { _winBpmSum += audio.bpm; _winBpmFrames++; _gapBpm = audio.bpm; }
     _winConfSum += audio.bpmConfidence;
     _winEnergySum += audio.energyLevel;
     _winRmsSum += audio.raw.rms;
@@ -577,10 +635,35 @@ abstract final class BetaTelemetryService {
     if (audio.bpmSourceIsNative) _winSrcNativeN++;
     if (audio.dartBpm > 0) { _winDartBpmSum += audio.dartBpm; _winDartBpmN++; }
 
+    // NativeOctaveGuard, logging only — see the accumulators. Both event lists
+    // are capped: a window that produces more than a handful of edges is a
+    // pathology the count alone already tells us about.
+    final sus = audio.nativeOctaveSuspect;
+    if (sus) _winNoctSusN++;
+    if (sus && !_lastNoctSuspect && _winNoctEv.length < 8) {
+      _winNoctEv.add('${audio.nativeOctaveReason}:'
+          '${_r1(audio.nativeBpmRaw)}:${_r1(audio.dartBpm)}');
+    }
+    _lastNoctSuspect = sus;
+    if (audio.dartBpm > 0) {
+      if (_lastJumpBpm > 0 &&
+          (audio.dartBpm - _lastJumpBpm).abs() / _lastJumpBpm > 0.15 &&
+          _winJumpEv.length < 8) {
+        _winJumpEv.add('${_r1(_lastJumpBpm)}>${_r1(audio.dartBpm)}:'
+            '${sus ? 1 : 0}:${_r1(audio.nativeBpmRaw)}');
+      }
+      _lastJumpBpm = audio.dartBpm;
+    }
+
     // OSF accumulators
     final osf = audio.raw.nativeOsf ?? 0.0;
     _winOsfSum += osf;
     if (osf > _winOsfMax) _winOsfMax = osf;
+    final sal = audio.raw.nativeSalience;
+    if (sal != null && _winSalN < _winSal.length) {
+      _winSalSum += sal;
+      _winSal[_winSalN++] = sal;
+    }
     if (audio.raw.rms < 0.006) _winSilentFrames++;
     if (osfGateEff > 0) { _winOsfGateSum += osfGateEff; _winOsfGateN++; }
     if (dspOnlyMs > 0) { _winDspOnlySum += dspOnlyMs; _winDspOnlyN++; }
@@ -707,6 +790,8 @@ abstract final class BetaTelemetryService {
         ? (20.0 * _log10(avgRms)).clamp(-60.0, 0.0)
         : -60.0;
 
+    final salSorted = _winSal.sublist(0, _winSalN)..sort();
+
     _snapshots.add({
       't_s':          tS,
       'bpm':          _r1(_winBpmFrames > 0 ? _winBpmSum / _winBpmFrames : 0.0),
@@ -727,6 +812,19 @@ abstract final class BetaTelemetryService {
       'agc_gain':     _r3(_winAgcSum / n),
       'osf_avg':      _r3(_winOsfSum / n),
       'osf_max':      _r3(_winOsfMax),
+      // Zero on any build whose native side does not publish salience.
+      'sal_avg':      _r3(_winSalN > 0 ? _winSalSum / _winSalN : 0.0),
+      'sal_p10':      _r3(quantile(salSorted, 0.10)),
+      'sal_p50':      _r3(quantile(salSorted, 0.50)),
+      'gap1':         _winGapHist[0],
+      'gap2':         _winGapHist[1],
+      'gap3':         _winGapHist[2],
+      'gap4':         _winGapHist[3],
+      'gap5p':        _winGapHist[4],
+      'blk':          formatBlockCounts(_winBlocks),
+      'noct_sus':     _r3(_winNoctSusN / n),
+      'noct_ev':      _winNoctEv.join(';'),
+      'jump_ev':      _winJumpEv.join(';'),
       // Effective native beat gate (adaptive on Android; fixed 0.70 elsewhere).
       // null until the first native telemetry event reports it.
       'osf_gate_eff': _winOsfGateN > 0 ? _r3(_winOsfGateSum / _winOsfGateN) : null,
@@ -1117,3 +1215,22 @@ abstract final class BetaTelemetryService {
   /// log₁₀ via natural log identity: log10(x) = ln(x) / ln(10).
   static double _log10(double x) => log(x) / ln10;
 }
+
+/// Nearest-rank quantile over an already-sorted list. Empty ⇒ 0.0.
+double quantile(List<double> sorted, double q) => sorted.isEmpty
+    ? 0.0
+    : sorted[((sorted.length - 1) * q).round()];
+
+/// One window's withheld-swap counts as `tag:n;tag:n`, tags sorted so two
+/// windows with the same content produce the same string. Empty map ⇒ ''.
+String formatBlockCounts(Map<String, int> counts) {
+  if (counts.isEmpty) return '';
+  final keys = counts.keys.toList()..sort();
+  return [for (final k in keys) '$k:${counts[k]}'].join(';');
+}
+
+/// Histogram bin for one swap gap: index 0..4 for 1/2/3/4/5+ beats. A gap
+/// shorter than a beat folds into bin 1 — the ear hears it as "immediately
+/// again", not as its own category.
+int swapGapBin(int gapMs, double bpm) =>
+    (gapMs * bpm / 60000.0).round().clamp(1, 5) - 1;

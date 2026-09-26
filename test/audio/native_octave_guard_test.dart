@@ -114,6 +114,36 @@ void main() {
       expect(g.suspect, isFalse);
     });
 
+    test('the reason names the test that latched, and survives the hold', () {
+      final g = _on();
+      expect(g.suspectReason, isEmpty);
+      _feed(g, nativeBpm: 60.5, dartBpm: 121.0, frames: 30);
+      expect(g.suspect, isTrue);
+      expect(g.suspectReason, 'x2');
+      // Another test starts firing while latched — the reason must not follow
+      // it, the rising edge is the diagnostic.
+      _feed(g, nativeBpm: 100.0, dartBpm: 150.0, frames: 50);
+      expect(g.suspectReason, 'x2');
+      g.reset();
+      expect(g.suspectReason, isEmpty);
+    });
+
+    test('jitter and the 3:2 level report themselves', () {
+      final g15 = _on(extra: {'noct_ratio_15': 1});
+      _feed(g15, nativeBpm: 92.6, dartBpm: 145.7, frames: 30);
+      expect(g15.suspect, isTrue);
+      expect(g15.suspectReason, 'x15');
+
+      // Jitter wins over the ratio tests: it means native is not a tempo at
+      // all, which is the more useful thing to read in telemetry.
+      final gj = _on(extra: {'noct_jitter': 0.25});
+      _feedWandering(gj,
+          lowBpm: 86.0, highBpm: 130.0, dartBpm: 100.0,
+          holdMs: 200, totalMs: 30000);
+      expect(gj.suspect, isTrue);
+      expect(gj.suspectReason, 'jit');
+    });
+
     test('a railed Dart histogram is not a reference', () {
       final g = _on();
       _feed(g, nativeBpm: 96.0, dartBpm: 192.0, frames: 500, dartRailed: true);

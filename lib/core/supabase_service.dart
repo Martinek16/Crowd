@@ -998,6 +998,43 @@ abstract final class SupabaseService {
       // 10.667 ms hop). Kept out of the fallback levels so older schemas
       // without the column still upsert.
       'dsp_only_ms':          [for (final s in snapshots) (s['dsp_only_ms'] as num?)?.toDouble() ?? 0.0],
+      // Tempo-bank salience per window, aligned to t_s. It goes in the existing
+      // (until now unused) `summary` jsonb rather than three new real[] columns
+      // so observing it costs no schema change — and a metric nobody has read
+      // yet does not deserve one. Move it to columns if it earns a dashboard.
+      'summary': {
+        'sal_avg': [for (final s in snapshots) (s['sal_avg'] as num?)?.toDouble() ?? 0.0],
+        'sal_p10': [for (final s in snapshots) (s['sal_p10'] as num?)?.toDouble() ?? 0.0],
+        'sal_p50': [for (final s in snapshots) (s['sal_p50'] as num?)?.toDouble() ?? 0.0],
+        // Swap gaps in beats, same 2-s alignment; sum any five for a 10-s view.
+        'gap1': [for (final s in snapshots) (s['gap1'] as num?)?.toInt() ?? 0],
+        'gap2': [for (final s in snapshots) (s['gap2'] as num?)?.toInt() ?? 0],
+        'gap3': [for (final s in snapshots) (s['gap3'] as num?)?.toInt() ?? 0],
+        'gap4': [for (final s in snapshots) (s['gap4'] as num?)?.toInt() ?? 0],
+        'gap5p': [for (final s in snapshots) (s['gap5p'] as num?)?.toInt() ?? 0],
+        // Withheld swaps per window as `tag:n;tag:n`, same alignment: the gap
+        // bins show the hole, this says which gate dug it. Sparse — a window
+        // that withheld nothing contributes nothing.
+        'blk': [
+          for (final s in snapshots)
+            if ((s['blk'] as String? ?? '').isNotEmpty) '${s['t_s']}|${s['blk']}',
+        ],
+        // NativeOctaveGuard latch share per window, aligned to t_s.
+        'noct_sus': [for (final s in snapshots) (s['noct_sus'] as num?)?.toDouble() ?? 0.0],
+        // Edge events, sparse: only windows that produced one appear, each
+        // prefixed with its t_s. A full-length array of mostly-empty strings
+        // would be the larger part of the payload.
+        //   noct_ev: "<t_s>|<reason>:<nativeBpm>:<dartBpm>"
+        //   jump_ev: "<t_s>|<fromBpm>><toBpm>:<suspect 0|1>:<nativeBpm>"
+        'noct_ev': [
+          for (final s in snapshots)
+            if ((s['noct_ev'] as String? ?? '').isNotEmpty) '${s['t_s']}|${s['noct_ev']}',
+        ],
+        'jump_ev': [
+          for (final s in snapshots)
+            if ((s['jump_ev'] as String? ?? '').isNotEmpty) '${s['t_s']}|${s['jump_ev']}',
+        ],
+      },
       'role': ?role,
       if (totalPackets > 0) 'packet_loss': packetLossCount,
       if (totalPackets > 0) 'total_packets': totalPackets,

@@ -733,5 +733,66 @@ void main() {
         expect(tail[i] - tail[i - 1], lessThan(1.5 * (60000.0 / 160.0)));
       }
     });
+
+    group('cm_evidence_gate', () {
+      test('is off by default — an empty beat still swaps', () {
+        final m = _on();
+        final r = _run(m, bpm: 128, beats: 24, onsetAt: (_) => false);
+        expect(r.swaps.length, 24);
+      });
+
+      test('waits for the beat that carries an onset', () {
+        final m = _on()..applyRemoteConfig({'cm_evidence_gate': 1});
+        // Onset on every third beat only.
+        final r = _run(m, bpm: 128, beats: 30, onsetAt: (i) => i % 3 == 0);
+        final beatMs = 60000.0 / 128;
+        expect(r.swaps, isNotEmpty);
+        for (final t in r.swaps) {
+          expect((t / beatMs).round() % 3, 0,
+              reason: 'swap at $t landed on a beat with no onset');
+        }
+      });
+
+      test('holds indefinitely while nothing is on tempo', () {
+        final m = _on()..applyRemoteConfig({'cm_evidence_gate': 1});
+        // The owner's rule: the colour may stand still until a real beat
+        // arrives. The floor is the colour watchdog, which lives outside this
+        // module, so the metronome itself must never give in on its own.
+        final r = _run(m, bpm: 128, beats: 200, onsetAt: (_) => false);
+        expect(r.swaps, isEmpty);
+      });
+
+      test('resumes the moment the music comes back', () {
+        final m = _on()..applyRemoteConfig({'cm_evidence_gate': 1});
+        final r = _run(m, bpm: 128, beats: 60, onsetAt: (i) => i >= 40);
+        final beatMs = 60000.0 / 128;
+        final idx = r.swaps.map((t) => (t / beatMs).round()).toList();
+        expect(idx.first, 40);
+        expect(idx.length, greaterThan(15));
+      });
+
+      test('the retry re-anchors the pattern onto the evidence', () {
+        final m = _on()
+          ..applyRemoteConfig({'cm_evidence_gate': 1, 'cm_stride_two': 1});
+        // 170 BPM reaches stride 2, but only after strideHoldMs (~14 beats).
+        // Blank one pattern beat well inside that region.
+        final r = _run(m, bpm: 170, beats: 44, onsetAt: (i) => i != 27);
+        final beatMs = 60000.0 / 170;
+        final idx = r.swaps
+            .map((t) => (t / beatMs).round())
+            .where((i) => i >= 15)
+            .toList();
+        // The empty beat is skipped and the swap lands on the very next beat
+        // that carries one — the pattern re-phases onto the evidence rather
+        // than waiting out a whole cycle of silence.
+        expect(idx, isNot(contains(27)));
+        expect(idx, contains(28));
+        // From there the stride is intact: every later gap is 2 beats again.
+        final after = idx.where((i) => i >= 28).toList();
+        for (var i = 1; i < after.length; i++) {
+          expect(after[i] - after[i - 1], 2, reason: '$idx');
+        }
+      });
+    });
   });
 }

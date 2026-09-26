@@ -74,6 +74,28 @@ class ColorMetronome {
   /// cm_drop_break. Allows one out-of-pattern swap on a drop / section change.
   bool dropBreak = true;
 
+  /// cm_evidence_gate. A pattern beat only swaps the colour if it carries a
+  /// real onset; otherwise the colour HOLDS and the pattern re-phases onto the
+  /// first beat that does. false = off, fire on the pattern alone — the
+  /// behaviour through 1.6.4.
+  ///
+  /// [weakOsfKnee] already reads the same evidence but only as a rolling share,
+  /// so it answers "is this passage weak" and never "is THIS beat empty".
+  /// Session cece6014 (2026-09-22, 524 windows) shows why that is not enough:
+  /// the clarity EMA sat at 0.85 for the whole session — never near the 0.5 knee
+  /// — while ~15 % of individual ticks carried no onset, and the swap rate was
+  /// flat at 1.73–1.85 per window across every quartile of `bass_ratio`. The
+  /// cadence was equally busy over a bass-led chorus and a vocal-led one.
+  ///
+  /// **Deliberately unbounded** (owner decision 2026-09-22): no beat count and
+  /// no [maxHoldMs] yield. A bounded version was built first and measured on
+  /// three traces — even a one-beat bound produced 3-beat gaps, which is the
+  /// cadence he had just rejected. The rule is the one already in the project
+  /// doc: no evidence ⇒ hold, a colour that stands still beats one that moves
+  /// at the wrong moment. The colour watchdog outside this module remains the
+  /// only floor, so the screen still cannot freeze.
+  bool evidenceGate = false;
+
   /// cm_accent. Hand the RATE to [AccentProfile] whenever it has a verdict: the
   /// colour then changes on the beat that carries the main drum, every
   /// `accentCycle` beats, instead of on `round(targetMs / beatMs)`.
@@ -410,7 +432,16 @@ class ColorMetronome {
     }
 
     _tickCount++;
-    if (_tickCount % _stride == 0) return true;
+    if (_tickCount % _stride == 0) {
+      // Undoing the count re-phases the pattern onto the first beat that does
+      // carry evidence, instead of waiting out a whole silent cycle for the
+      // sake of a grid the music has stopped agreeing with.
+      if (evidenceGate && !onsetConfirmed) {
+        _tickCount--;
+        return false;
+      }
+      return true;
+    }
 
     // Soft correction only: re-anchor the pattern onto a downbeat when the two
     // have drifted apart, at most once per [realignMs].
@@ -476,6 +507,8 @@ class ColorMetronome {
     if (conf != null) minConf = conf.clamp(0.0, 1.0);
     final drop = (cfg['cm_drop_break'] as num?)?.toDouble();
     if (drop != null) dropBreak = drop >= 0.5;
+    final ev = (cfg['cm_evidence_gate'] as num?)?.toDouble();
+    if (ev != null) evidenceGate = ev >= 0.5;
     final gap = (cfg['cm_min_gap_frac'] as num?)?.toDouble();
     if (gap != null) minGapFrac = gap <= 0 ? 0.0 : gap.clamp(0.50, 0.95);
     final knee = (cfg['cm_quiet_gain_knee'] as num?)?.toDouble();
