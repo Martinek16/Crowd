@@ -624,6 +624,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   String _lastLoggedPalette = '';
   /// Previous BeatClock state — used to detect transitions for event logging.
   BeatConfidence? _lastBeatClockState;
+  // BeatClock same-tempo-prior locks seen so far (-1 = not yet read).
+  int _lastPriorLocks = -1;
+  int _lastOctReleases = -1;
+  double _lastPushedBpm = 1;
+  int _lastPushedBpmMs = 0;
   /// Previous BPM — used to detect significant jumps (>15%) for event logging.
   double _lastLoggedBpm = 0;
   /// True once we've logged the initial venue calibration event.
@@ -1311,6 +1316,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // the row rather than about what the app received.
         'ucl': cfgNum('se_uc_locked_only'),
         'pgd': cfgNum('se_pg_drifting'),
+        'cmd': cfgNum('cm_drifting'),
+        'bll': cfgNum('cm_bar_lock'),
+        'blkg': cfgNum('bl_kick_gain'),
+        'blc': cfgNum('bl_coast_ms'),
+        'bla': cfgNum('bl_acq_beats'),
+        'blj': cfgNum('bl_jump_pct'),
+        'blsp': cfgNum('bl_stride_per_song'),
+        'bcap': cfgNum('bc_antiphase'),
+        'bcsp': cfgNum('bc_same_tempo_prior'),
+        'bcar': cfgNum('bc_antiphase_rolling'),
+        'blsc': cfgNum('bl_src_consistency'),
+        'blop': cfgNum('bl_onset_phase'),
+        'bxor': cfgNum('bex_oct_release'),
+        'plc': cfgNum('pulse_cap'),
+        'pti': cfgNum('pll_tempo_inject'),
         // G1 and the two parts that must ship with it. se_* / afl_* both parse
         // their own prefix, so `n` cannot show any of them arrived.
         'pgw': cfgNum('se_pg_window_lead'),
@@ -2450,6 +2470,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dartConf:   analyzer.dartBpmConfidence,
       dartBpm:    analyzer.dartBpm,
       nativeBpm:  analyzer.nativeBpmRaw,
+      pllBpm:     analyzed.raw.nativePllBpm ?? 0.0,
       weakDrought: effect is SwapEffect && effect.weakDrought,
       brightness: _smoothBrightness,
       dwellHoldFrames: analyzer.tempoDwellHoldFrames,
@@ -2506,6 +2527,35 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       );
     }
     _lastBeatClockState = currentClockState;
+    // pll_tempo_inject: the published tempo to the native PLL — on a >0.5 %
+    // change, and at least every second so the native 3 s freshness holds.
+    if (DspParams.pllTempoInject.value >= 0.5 && analyzed.bpm > 0) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if ((analyzed.bpm / _lastPushedBpm - 1).abs() > 0.005 ||
+          now - _lastPushedBpmMs > 1000) {
+        _lastPushedBpm = analyzed.bpm;
+        _lastPushedBpmMs = now;
+        unawaited(_audioController.pushPublishedTempo(analyzed.bpm));
+      }
+    }
+    final octRel = _audioController.analyzer.octReleases;
+    if (octRel != _lastOctReleases) {
+      if (_lastOctReleases >= 0) {
+        _sessionEventLogger.logBarEvent('bex_oct_release', {
+          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+        });
+      }
+      _lastOctReleases = octRel;
+    }
+    final priorLocks = _audioController.analyzer.priorLocks;
+    if (priorLocks != _lastPriorLocks) {
+      if (_lastPriorLocks >= 0) {
+        _sessionEventLogger.logBarEvent('prior_lock', {
+          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+        });
+      }
+      _lastPriorLocks = priorLocks;
+    }
 
     // BPM jump detection — log when BPM changes >15% in one frame (harmonic snap).
     if (_lastLoggedBpm > 0 && analyzed.bpm > 0) {
@@ -3643,6 +3693,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // swap_interval_cv can be read without mistaking a deliberate
           // cadence change for jitter.
           swap.onCadenceChange = _sessionEventLogger.logCadenceChange;
+          swap.onBarEvent = _sessionEventLogger.logBarEvent;
+          swap.onOnsetPhase = _sessionEventLogger.logOnsetPhase;
+          swap.onOnsetCandidates = _sessionEventLogger.logOnsetCandidates;
+          swap.onPllPhase = _sessionEventLogger.logPllPhase;
           swap.onGridOffset  = (offsetMs) {
             _sessionEventLogger.logGridOffset(offsetMs);
             // Same samples close the grid-phase loop (bc_bias_enabled) and

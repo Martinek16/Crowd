@@ -215,6 +215,55 @@ void main() {
     });
   });
 
+  group('parkParityAllows (cm_park_keep_parity)', () {
+    bool allows(double sinceLastSwapMs, {int stride = 2, bool enabled = true}) =>
+        parkParityAllows(
+            enabled: enabled,
+            stride: stride,
+            sinceLastSwapMs: sinceLastSwapMs,
+            beatMs: 500);
+
+    test('disabled is inert — every edge commits', () {
+      for (final e in [0.0, 500.0, 750.0, 1000.0]) {
+        expect(allows(e, enabled: false), isTrue, reason: 'elapsed $e');
+      }
+    });
+
+    test('stride 1 has no parity to keep', () {
+      expect(allows(500, stride: 1), isTrue);
+      expect(allows(750, stride: 1), isTrue);
+    });
+
+    test('stride 2 admits only even gaps — a 3-beat gap cannot occur', () {
+      expect(allows(0), isTrue);        // sub-beat, folds to 0
+      expect(allows(500), isFalse);     // 1 beat
+      expect(allows(1000), isTrue);     // 2 beats
+      expect(allows(1500), isFalse);    // 3 beats — the gap being removed
+      expect(allows(2000), isTrue);     // 4 beats
+    });
+
+    test('jitter inside a beat does not change the verdict', () {
+      expect(allows(900), isTrue);
+      expect(allows(1100), isTrue);
+      expect(allows(1400), isFalse);
+      expect(allows(1600), isFalse);
+    });
+
+    test('stride 3 keeps multiples of 3', () {
+      expect(allows(500, stride: 3), isFalse);
+      expect(allows(1000, stride: 3), isFalse);
+      expect(allows(1500, stride: 3), isTrue);
+    });
+
+    test('a degenerate beat length cannot block the commit', () {
+      expect(
+        parkParityAllows(
+            enabled: true, stride: 2, sinceLastSwapMs: 500, beatMs: 0),
+        isTrue,
+      );
+    });
+  });
+
   group('FlashEffect trusted-beat gate', () {
     final settings = VisualizerSettings(
         palette: ColorPalette.monochrome, style: EffectStyle.flash);
@@ -391,5 +440,10 @@ void main() {
       expect(toggles, lessThanOrEqualTo(1));
       expect(flash.active, isFalse);
     });
+  });
+
+  test('pulse_cap: no BarCadence pulses when on, untouched when off', () {
+    expect(pulseCapAllows(enabled: false), isTrue);
+    expect(pulseCapAllows(enabled: true), isFalse);
   });
 }

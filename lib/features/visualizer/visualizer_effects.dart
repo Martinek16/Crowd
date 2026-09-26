@@ -13,6 +13,9 @@ import '../../audio/adaptive_fire_lead.dart';
 import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
 import '../../audio/color_metronome.dart';
+import '../../audio/bar_cadence.dart';
+import '../../audio/antiphase_guard.dart';
+import '../../audio/onset_phase_tracker.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
@@ -204,6 +207,16 @@ bool commitWindowHit(double phase, double prox, double? proxLate) =>
 /// carries none. Withholding colour on a searching phase would be withholding
 /// on noise, which is how `se_uc_locked_only` produced a dead screen
 /// (session d09df513: the watchdog was the only colour producer for 29 s).
+/// `pulse_cap` (2026-09-26): may a brightness pulse fire while BarCadence
+/// owns the colour? Session d5b04e8a: 3.22 visual events/s, 2 594 of them
+/// pulses. The owner's rule: no more flashes than beats. At stride 1 every
+/// beat already carries a colour change; at stride 2 or above 180 BPM the
+/// brief asks for no pulses between the changes. So with the cap on: none.
+/// A first version still allowed one per beat at stride 1 and left golden
+/// house at 1.7 events/beat — the pulse lands a few ms before the swap of the
+/// same beat. Pure; kept as a function so the rule has one home.
+bool pulseCapAllows({required bool enabled}) => !enabled;
+
 bool pgGuardScope({
   required BeatConfidence state,
   required bool driftingEnabled,
@@ -371,6 +384,34 @@ bool phaseGuardCommitDue({
   return beatMs > 0 && (nowMs - pendingSinceMs) >= beatMs * expiryBeats;
 }
 
+/// True when a parked colour swap may commit now without moving the
+/// metronome's cadence off its stride grid.
+///
+/// The park is released on the first grid edge after it, which is often ONE
+/// beat after the tick that parked it. The metronome keeps ticking on its own
+/// schedule, so that one beat turns a 2,2,2 cadence into 3,1 — measured on the
+/// golden replay of a3_128 (2026-09-23): stride never left {1,2} with
+/// `cm_stride_two`, yet 6.3 % of the swap gaps were 3 beats, and 5 of the 7
+/// sat between two consecutive parked commits at stride 2.
+///
+/// [sinceLastSwapMs] is the distance to the LAST COMMITTED SWAP, not to the
+/// park. Measuring from the park was tried first and did not hold the cadence:
+/// it keeps each release a whole number of strides from its own tick, which
+/// says nothing once a previous release has already moved the pattern. The gap
+/// the listener hears is between commits, so that is what the rule constrains
+/// — at stride 2 the gap is then always even and a 3 cannot occur. Rounded to
+/// whole beats because the commit window is a fraction of a beat wide on
+/// either side of the edge.
+bool parkParityAllows({
+  required bool enabled,
+  required int stride,
+  required double sinceLastSwapMs,
+  required double beatMs,
+}) {
+  if (!enabled || stride <= 1 || beatMs <= 0) return true;
+  return (sinceLastSwapMs / beatMs).round() % stride == 0;
+}
+
 /// True when the free-run coast schedule [nextMs] is due as of [nowMs],
 /// allowing an emit up to [toleranceMs] early so a 30 Hz frame boundary
 /// cannot skip the predicted-beat window. Pure — the never-freeze scheduler.
@@ -519,6 +560,22 @@ class SwapEffect extends VisualizerEffect {
   /// behaviour was correct. The windows are marked, never dropped — filtering is
   /// the reader's decision. After GridEngine this becomes an `epoch_id` change.
   void Function()? onCadenceChange;
+
+  /// BarCadence transition telemetry (2026-09-26): `coast_start`,
+  /// `coast_end`, `antiphase_flip`, `bl_regular`. See
+  /// SessionEventLogger.logBarEvent.
+  void Function(String event, Map<String, Object> fields)? onBarEvent;
+
+  /// Onset-phase telemetry, once per BarCadence swap and whether or not
+  /// `bl_onset_phase` is on (shadow): onset phase minus PLL phase (beats,
+  /// −0.5…0.5), onset confidence, and whether it steered.
+  void Function(double diff, double conf, bool trusted)? onOnsetPhase;
+
+  /// Shadow onset candidates, once per BarCadence swap: name → confidence.
+  void Function(Map<String, double> conf)? onOnsetCandidates;
+
+  /// Raw grid (native PLL) phase at each BarCadence swap → `pll_sd`.
+  void Function(double phase)? onPllPhase;
 
   void _noteCadence(int stride) {
     if (stride == _cadenceStride) return;
@@ -717,7 +774,7 @@ class SwapEffect extends VisualizerEffect {
 
   final _fillPaint = Paint();
 
-  void _logBlock(String r)  { BeatProbe.instance.onBlock(r); final cb = onSwapBlocked; if (cb != null) cb(r); }
+  void _logBlock(String r)  { BeatProbe.instance.onBlock(r); BetaTelemetryService.onSwapBlocked(r); final cb = onSwapBlocked; if (cb != null) cb(r); }
   void _logPhase(AnalyzedAudio a) {
     final cb = onSwapPhase;
     if (cb != null) {
@@ -1169,6 +1226,19 @@ class SwapEffect extends VisualizerEffect {
   /// difference from [_ucLockedOnly], which took the colour away and left the
   /// screen standing still. Dark launch OFF.
   bool _pgDriftingEnabled = false;
+
+  /// `cm_drifting`. Let the colour metronome own the cadence while DRIFTING,
+  /// not only while locked. Today the start-up shows two different phases
+  /// before the settled one: watchdog while searching, then the raw chain
+  /// (`uc`) at every due beat while drifting — session e580b5e4 (1.6.6+73)
+  /// drifted 5.8 → 14.9 s with `uc` bursts of 3 swaps/s at 187 BPM — and only
+  /// then the metronome. With this on, drifting already runs the locked
+  /// cadence, so the lock changes nothing visible. Scope via [pgGuardScope]:
+  /// never searching, for the same reason the phase guard never judges it.
+  /// The metronome keeps its own `minConf` floor, so a session that never
+  /// locks (d09df513, conf 0.56–0.78) is served by it instead of going dark
+  /// the way `se_uc_locked_only` did. Dark launch OFF.
+  bool _cmDrifting = false;
   bool _pgPending = false;
   int _pgPendingSinceMs = 0;
   bool _pgPendingForced = false;
@@ -1203,6 +1273,42 @@ class SwapEffect extends VisualizerEffect {
   // stride/gap/demotion gauntlet below is bypassed wholesale — leaving any of
   // it in place would reintroduce the bursts and the holes it exists to fix.
   final ColorMetronome _metronome = ColorMetronome();
+
+  /// `cm_bar_lock`: one rule for when the colour changes — see [BarCadence].
+  /// While it is in charge, the metronome tick, the chain's colour and the
+  /// phase-guard park are all bypassed; the chain still pulses the brightness.
+  /// Dark launch OFF.
+  final BarCadence _barCadence = BarCadence();
+  // Last frame BarCadence was in charge — the start of a `bl_coast_ms` window.
+  int _barActiveMs = -1;
+  bool _barWasInScope = false;
+  bool _pulseCap = false; // pulse_cap
+  int _barSeeds = 0;
+  // The current anti-phase test was armed at the end of a coast, so the
+  // flywheel phase is a real memory of the old grid and may break a tie.
+  bool _apFromCoast = false;
+  String _apWhy = 'enter';
+  int _apFlips = 0;
+  // Coast / re-adaptation telemetry.
+  bool _barCoasting = false;
+  int _barCoastStartMs = -1;
+  int _barResumes = 0;
+  int _barLossMs = -1; // grid lost (left scope or a gap); -1 = not pending
+  // src_mismatch episode (native PLL tempo vs arbiter tempo), counted even
+  // with bl_src_consistency off so the field shows how often it happens.
+  int _srcMismatchSinceMs = -1;
+  double _srcMismatchRatio = 0;
+  final List<int> _barRecentSwaps = <int>[];
+  final AntiphaseGuard _antiphase = AntiphaseGuard();
+  final OnsetPhaseTracker _onsetPhase = OnsetPhaseTracker();
+  // Shadow candidates for the onset signal (2026-09-26), never steer:
+  // gated OSF, native isBeat impulses, native raw bass magnitude.
+  final OnsetPhaseTracker _opOsf = OnsetPhaseTracker()..useRise = false;
+  final OnsetPhaseTracker _opNatBeat = OnsetPhaseTracker()..useRise = false;
+  final OnsetPhaseTracker _opBass = OnsetPhaseTracker();
+  bool _onsetWasTrusted = false;
+  final KickEdge _kickEdge = KickEdge();
+  bool _barLock = false;
   // A drop rarely lands on the tick frame, so it is latched until the next one
   // and spent there — an out-of-pattern swap still on the grid.
   bool _cmDropPending = false;
@@ -1288,6 +1394,19 @@ class SwapEffect extends VisualizerEffect {
   /// A commit that loses its origin makes a cadence A/B unreadable — the same
   /// defect as the silence-wake swap, which also arrived here untagged.
   bool _pgFromMetronome = false;
+
+  /// `cm_park_keep_parity` — hold a metronome park for an edge that keeps the
+  /// stride grid instead of committing one beat off it. See [parkParityAllows].
+  /// Dark launch OFF. Revert: cm_park_keep_parity = 0.
+  bool _parkKeepParity = false;
+
+  /// The metronome stride in force when the current park was taken. The stride
+  /// can move while the park waits, and the parity that matters is the one the
+  /// parked tick belonged to.
+  int _pgPendingStride = 1;
+
+  /// One `pp` tag per park rather than one per audio frame it is held.
+  bool _pgParityLogged = false;
 
   /// se_onset_domain_fix. Which signal is compared against
   /// [AnalyzedAudio.onsetThreshold] when telling the ColorMetronome whether
@@ -1531,6 +1650,9 @@ class SwapEffect extends VisualizerEffect {
     // Mid-beat guard in drifting 2026-09-19. Dark: 0 = locked-only, as today.
     final pgDrifting = (cfg['se_pg_drifting'] as num?)?.toDouble();
     if (pgDrifting != null) _pgDriftingEnabled = pgDrifting >= 0.5;
+    // Metronome in drifting 2026-09-24. Dark: 0 = locked-only, as today.
+    final cmDrifting = (cfg['cm_drifting'] as num?)?.toDouble();
+    if (cmDrifting != null) _cmDrifting = cmDrifting >= 0.5;
     // Commit window follows the lead, 2026-09-19. Dark: 0 = fixed fraction.
     final pgWinLead = (cfg['se_pg_window_lead'] as num?)?.toDouble();
     if (pgWinLead != null) _pgWindowFollowsLead = pgWinLead >= 0.5;
@@ -1555,8 +1677,20 @@ class SwapEffect extends VisualizerEffect {
     // Live-evidence basis for the forced tag 2026-08-15 (dark launch, 0 = inert).
     final forcedGrace = (cfg['se_forced_grace_beats'] as num?)?.toDouble();
     if (forcedGrace != null) _forcedGraceBeats = forcedGrace.clamp(0.0, 4.0);
+    // Park parity 2026-09-23. Enable: cm_park_keep_parity=1.0 (Dart default
+    // OFF). Revert: cm_park_keep_parity=0.
+    final parkParity = (cfg['cm_park_keep_parity'] as num?)?.toDouble();
+    if (parkParity != null) _parkKeepParity = parkParity >= 0.5;
     // Metronomic colour cadence 2026-08-16. Enable: cm_enabled=1.0.
     _metronome.applyRemoteConfig(cfg);
+    _barCadence.applyRemoteConfig(cfg);
+    _antiphase.applyRemoteConfig(cfg);
+    _onsetPhase.applyRemoteConfig(cfg);
+    final pc = (cfg['pulse_cap'] as num?)?.toDouble();
+    if (pc != null) _pulseCap = pc >= 0.5;
+    _kickEdge.applyRemoteConfig(cfg);
+    final barLock = (cfg['cm_bar_lock'] as num?)?.toDouble();
+    if (barLock != null) _barLock = barLock >= 0.5;
     // Textural novelty 2026-06-29 — beat-less segment-length swap path. Default
     // OFF; remote flag (or A/B build) turns it on. tx_* tune the detector and
     // rebuild it so a remote config change takes effect without a restart.
@@ -1808,6 +1942,84 @@ class SwapEffect extends VisualizerEffect {
   /// colour for the refractory a second time deletes it. Session da0dee20
   /// (1.4.9, se_beat_refractory 0.9): 889 parked swaps, 862 killed on `rf`
   /// against only 82 `rfp` — 97 % of the colour the guard parked never landed.
+  /// Native PLL tempo vs the published (arbiter) tempo. Tracks the episode for
+  /// `src_mismatch` {r, ms} — only episodes of at least a second are logged.
+  bool _srcAgree(AnalyzedAudio a, int nowMs) {
+    // The PLL's own tempo when the build publishes it; the bank otherwise.
+    final pll = a.raw.nativePllBpm ?? a.nativeBpmRaw;
+    final ok = BarCadence.tempiAgree(pll, a.bpm, _barCadence.srcTol);
+    if (!ok) {
+      if (_srcMismatchSinceMs < 0) {
+        _srcMismatchSinceMs = nowMs;
+        _srcMismatchRatio = pll / a.bpm;
+      }
+    } else if (_srcMismatchSinceMs >= 0) {
+      final ms = nowMs - _srcMismatchSinceMs;
+      if (ms >= 1000) {
+        onBarEvent?.call('src_mismatch', {
+          'r': double.parse(_srcMismatchRatio.toStringAsFixed(3)),
+          'ms': ms,
+        });
+      }
+      _srcMismatchSinceMs = -1;
+    }
+    return ok;
+  }
+
+  bool _barPulseOk() {
+    final ok = pulseCapAllows(enabled: _pulseCap);
+    if (!ok) _logBlock('pc');
+    return ok;
+  }
+
+  /// Per-frame BarCadence telemetry while it is in charge: the end of a coast
+  /// (or of a frame gap) and a fresh anti-phase flip.
+  void _barTelemetry(int nowMs) {
+    final cb = onBarEvent;
+    if (_barCadence.resumes != _barResumes) {
+      _barResumes = _barCadence.resumes;
+      if (cb != null) {
+        cb('coast_end', {
+          'ms': _barCoasting ? nowMs - _barCoastStartMs : 0,
+          'how': _barCadence.lastResumeNewSong ? 'new' : 'same',
+        });
+      }
+    }
+    _barCoasting = false;
+    if (_antiphase.flips != _apFlips) {
+      _apFlips = _antiphase.flips;
+      if (cb != null) {
+        cb('antiphase_flip', {
+          'r': double.parse(_antiphase.lastRatio.toStringAsFixed(2)),
+          'v': _antiphase.lastVotes,
+          'why': _antiphase.lastWasRolling ? 'rolling' : _apWhy,
+        });
+      }
+    }
+  }
+
+  /// `bl_regular`: after a loss of the grid, the time until four consecutive
+  /// BarCadence swaps sit a whole stride apart (±10 %) again.
+  void _barNoteSwap(int nowMs) {
+    if (_barLossMs < 0) {
+      _barRecentSwaps.clear();
+      return;
+    }
+    _barRecentSwaps.add(nowMs);
+    if (_barRecentSwaps.length > 4) _barRecentSwaps.removeAt(0);
+    final bpm = _barCadence.anchorBpm;
+    final stride = _barCadence.stride;
+    if (_barRecentSwaps.length < 4 || bpm <= 0 || stride <= 0) return;
+    final want = stride * 60000.0 / bpm;
+    for (var i = 1; i < 4; i++) {
+      final g = _barRecentSwaps[i] - _barRecentSwaps[i - 1];
+      if ((g - want).abs() > 0.1 * want) return;
+    }
+    onBarEvent?.call('bl_regular', {'ms': nowMs - _barLossMs});
+    _barLossMs = -1;
+    _barRecentSwaps.clear();
+  }
+
   void _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
     if (!forced && !parked && _visualRefractoryBlocks(nowMs, a)) {
@@ -1835,7 +2047,9 @@ class SwapEffect extends VisualizerEffect {
     _recordSpacing(nowMs);
     _logPath(path ?? (forced ? 'ucm' : 'uc'));
     BeatProbe.instance.onSwap(nowMs, path ?? (forced ? 'ucm' : 'uc'),
-        _metronome.active ? _metronome.stride : 0);
+        path == 'bl'
+            ? _barCadence.stride
+            : (_metronome.active ? _metronome.stride : 0));
     // §11.6: the bar position of what actually landed, split by whether the
     // phase guard had parked it. Reported from the ONE place a colour is
     // committed, so no path can contribute to the count without contributing
@@ -2260,7 +2474,23 @@ class SwapEffect extends VisualizerEffect {
           proxLate: _effPhaseGuardProxLate(a),
         );
         final absOk = nowMs - _lastColorSwapMs >= _absoluteMinSwapGapMs;
-        if (due && absOk) {
+        // cm_park_keep_parity: an edge that would put this commit an odd
+        // number of beats from the previous one is not a commit point — wait
+        // for the next one that is. The next stride tick is one stride away,
+        // so the wait is bounded and the watchdog stays the liveness floor.
+        final parityOk = parkParityAllows(
+          enabled: _parkKeepParity && _pgFromMetronome,
+          stride: _pgPendingStride,
+          sinceLastSwapMs: (nowMs - _lastColorSwapMs).toDouble(),
+          beatMs: beatMs,
+        );
+        // Once per park, not once per frame: the park is re-evaluated on every
+        // audio frame and a per-frame tag would count ~20 per held beat.
+        if (due && !parityOk && !_pgParityLogged) {
+          _pgParityLogged = true;
+          _logBlock('ph');
+        }
+        if (due && absOk && parityOk) {
           _pgPending = false;
           _commitUnifiedSwap(nowMs, a,
               forced: _pgPendingForced,
@@ -2310,6 +2540,152 @@ class SwapEffect extends VisualizerEffect {
     );
     _wasSilent = _evidence.isSilent;
 
+    // cm_bar_lock: the grid phase itself says when, BarCadence says which beat.
+    // Nothing is parked, so nothing can be released a beat late.
+    if (_barLock && _metronome.enabled) {
+      final state = a.beatClockState;
+      final inScope = state != BeatConfidence.searching &&
+          pgGuardScope(state: state, driftingEnabled: _cmDrifting) &&
+          a.bpmConfidence >= _metronome.minConf &&
+          !_evidence.isSilent;
+      // A (re)lock or the end of a coast: test which half of the beat the
+      // grid is on before trusting it (bc_antiphase).
+      // Also after a frame gap (the rms gate skips silent frames, so a break
+      // never shows up as a state change here) and after BarCadence re-seeds
+      // on a new tempo — a hard cut keeps the clock locked throughout.
+      if (inScope) {
+        final gap = _barActiveMs >= 0 && nowMs - _barActiveMs > 1000;
+        final back = !_barWasInScope || gap;
+        if (gap && _barLossMs < 0) _barLossMs = _barActiveMs;
+        if (back || _barCadence.seeds != _barSeeds) {
+          _apWhy = back ? (gap ? 'gap' : 'enter') : 'seed';
+          _antiphase.arm();
+          // Only a real coast carries a memory worth siding with: on speech
+          // the flywheel merely lags a wandering grid, and siding with it
+          // flipped golden n3_speech.dev0 (cadence 1.00 -> 0.86).
+          _apFromCoast = back && _barCadence.running;
+        }
+      }
+      _barSeeds = _barCadence.seeds;
+      _barWasInScope = inScope;
+      if (inScope) {
+        _barActiveMs = nowMs;
+        _pgPending = false;
+        if (_kickEdge.onFrame(a.raw.bands, nowMs.toDouble())) {
+          _barCadence.onKick(
+              nowMs: nowMs.toDouble(), leadMs: _appliedFireLeadMs);
+        }
+        final bands = a.raw.bands;
+        // Always runs: shadow telemetry (op_*) even with bl_onset_phase off.
+        _onsetPhase.onBands(
+            nowMs: nowMs.toDouble(), bpm: a.bpm, bands: bands);
+        final tNow = nowMs.toDouble();
+        _opOsf.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.gatedOsf);
+        _opNatBeat.onFrame(
+            nowMs: tNow,
+            bpm: a.bpm,
+            energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
+        _opBass.onFrame(
+            nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
+        final onsetSteer = _onsetPhase.enabled && _onsetPhase.steering;
+        if (onsetSteer && !_onsetWasTrusted) {
+          _barCadence.snapNextObservation();
+        }
+        _onsetWasTrusted = onsetSteer;
+        final pllPhase = _antiphase.onFrame(
+          phase: _beatAlignmentPhase(a),
+          bpm: a.bpm,
+          energy: bands.length >= 2 ? bands[0] + bands[1] : 0.0,
+          flywheelPhase: _apFromCoast
+              ? _barCadence.flywheelPhase(
+                  nowMs.toDouble(), _appliedFireLeadMs)
+              : null,
+        );
+        // Onset phase while it is confident; otherwise the +77 path (PLL
+        // phase through the anti-phase test), never a free run.
+        final gridPhase = onsetSteer ? _onsetPhase.phase : pllPhase;
+        final pllOk = _srcAgree(a, nowMs);
+        final edge = _barCadence.onFrame(
+          pllTrusted: onsetSteer || !_barCadence.srcConsistency || pllOk,
+          nowMs: nowMs.toDouble(),
+          phase: gridPhase,
+          bpm: a.bpm,
+          leadMs: _appliedFireLeadMs,
+          beatInBar: a.beatInBar,
+          beatsPerBar: a.beatsPerBar,
+          jumpAllowed: a.bpmConfidence >= _barCadence.jumpMinConf,
+        );
+        _noteCadence(_barCadence.stride);
+        _barTelemetry(nowMs);
+        if (edge) {
+          _barNoteSwap(nowMs);
+          var d = _onsetPhase.phase - _beatAlignmentPhase(a);
+          d -= d.roundToDouble();
+          onOnsetPhase?.call(d, _onsetPhase.confidence, onsetSteer);
+          onPllPhase?.call(_beatAlignmentPhase(a));
+          onOnsetCandidates?.call({
+            'b01': _onsetPhase.confidence,
+            'osf': _opOsf.confidence,
+            'nb': _opNatBeat.confidence,
+            'bass': _opBass.confidence,
+          });
+          // forced: skips the pulse refractory — the swap IS the beat, and a
+          // chain pulse a few ms earlier must not cancel it. The absolute
+          // colour floor still applies.
+          _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl');
+        } else if (r.decision == BeatChainDecision.fire &&
+            _holdPulse &&
+            _barPulseOk()) {
+          _commitUnifiedPulse(nowMs, a);
+        }
+        return;
+      }
+      // bl_coast_ms: no grid for a moment (searching, low confidence) — the
+      // flywheel keeps the last tempo instead of handing the colour back to
+      // the old path. Only after the window runs out does it reset.
+      if (_barCadence.coastMs > 0 &&
+          _barCadence.running &&
+          _barActiveMs >= 0 &&
+          nowMs - _barActiveMs < _barCadence.coastMs) {
+        _pgPending = false;
+        if (!_barCoasting) {
+          _barCoasting = true;
+          _barCoastStartMs = nowMs;
+          if (_barLossMs < 0) _barLossMs = nowMs;
+          onBarEvent?.call('coast_start', {
+            'bpm': double.parse(_barCadence.anchorBpm.toStringAsFixed(1)),
+          });
+        }
+        if (_barCadence.coast(nowMs.toDouble())) {
+          _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl');
+        } else if (r.decision == BeatChainDecision.fire &&
+            _holdPulse &&
+            _barPulseOk()) {
+          _commitUnifiedPulse(nowMs, a);
+        }
+        return;
+      }
+      if (_barCoasting) {
+        _barCoasting = false;
+        onBarEvent?.call('coast_end', {
+          'ms': nowMs - _barCoastStartMs,
+          'how': 'expired',
+        });
+      }
+      if (_barWasInScope && _barLossMs < 0) _barLossMs = nowMs;
+      if (state == BeatConfidence.searching) {
+        _barCadence.reset();
+        _antiphase.reset();
+        _onsetPhase.reset();
+        _opOsf.reset();
+        _opNatBeat.reset();
+        _opBass.reset();
+        _onsetWasTrusted = false;
+      } else {
+        _barCadence.pause();
+      }
+    }
+
     // Metronomic cadence: count the grid tick whether or not the chain shows
     // it, then let the metronome — not the evidence — decide the colour.
     _cmDropPending = _cmDropPending || a.isDropEdge;
@@ -2318,7 +2694,10 @@ class SwapEffect extends VisualizerEffect {
       cmSwap = _metronome.onTick(
         nowMs: nowMs.toDouble(),
         bpm: a.bpm,
-        locked: a.beatClockState == BeatConfidence.locked,
+        locked: pgGuardScope(
+          state: a.beatClockState,
+          driftingEnabled: _cmDrifting,
+        ),
         bpmConf: a.bpmConfidence,
         isDownbeat: a.isDownbeat,
         breakdown: a.musicalSection == MusicalSection.breakSection,
@@ -2348,7 +2727,19 @@ class SwapEffect extends VisualizerEffect {
         // only the ones the mid-beat guard catches.
         final toGrid =
             _gridCommit && a.beatClockState == BeatConfidence.locked;
-        if (toGrid ||
+        // cm_park_keep_parity: the direct commit is the sibling of the park
+        // release below, and guarding only one of them leaves the other free
+        // to put the cadence back off the stride grid. Off-parity here means
+        // park, not drop — the release site then waits for an edge that is on
+        // it, under the same bounded expiry.
+        final cmParityOk = parkParityAllows(
+          enabled: _parkKeepParity,
+          stride: _metronome.stride,
+          sinceLastSwapMs: (nowMs - _lastColorSwapMs).toDouble(),
+          beatMs: a.bpm > 0 ? 60000.0 / a.bpm : 500.0,
+        );
+        if (!cmParityOk ||
+            toGrid ||
             phaseGuardDefers(
               enabled: _phaseGuardEnabled,
               locked: a.beatClockState == BeatConfidence.locked,
@@ -2362,7 +2753,9 @@ class SwapEffect extends VisualizerEffect {
           _pgPendingForced = r.forced;
           _pgPendingGrid = toGrid;
           _pgFromMetronome = true;
-          _logBlock(toGrid ? 'gc' : 'pg');
+          _pgPendingStride = _metronome.stride;
+          _pgParityLogged = false;
+          _logBlock(!cmParityOk ? 'pp' : (toGrid ? 'gc' : 'pg'));
           if (_holdPulse) _commitUnifiedPulse(nowMs, a);
         } else {
           _commitUnifiedSwap(nowMs, a, path: 'cm');
@@ -2572,6 +2965,8 @@ class SwapEffect extends VisualizerEffect {
     _pgPendingForced = false;
     _pgPendingGrid = false;
     _pgFromMetronome = false;
+    _pgPendingStride = 1;
+    _pgParityLogged = false;
     // Seed EMA at a neutral baseline so the relative-spike gate does not fire
     // on every early transient while the 2-second τ EMA settles from zero.
     // At 0.0, osfIsRelativeSpike fires when osf > 0.02 * 1.6 = 0.032 —
