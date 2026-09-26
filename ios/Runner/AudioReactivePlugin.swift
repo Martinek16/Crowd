@@ -74,7 +74,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     // One resonator per BPM candidate — accumulates OSF autocorrelation
     private var resonators = [Float](repeating: 0, count: 29)
 
-    // OSF ring buffer: 4 seconds at 45 Hz = 180 slots
+    // OSF ring buffer: 180 slots, one per tempo update (the buffer callback).
+    // At 48 kHz / 512 that is ~1.9 s of history; the old "4 seconds at 45 Hz"
+    // only holds if updates arrive at the feature rate.
     private var osfRing = [Float](repeating: 0, count: 180)
     private var osfRingHead = 0
     private var osfRingCount = 0
@@ -88,6 +90,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
     // BPM memory: last confident tempo, for fast re-lock after breakdown
     private var memorizedBpm: Float = 0
+
+    // pll_tempo_inject (2026-09-26, dark) — see the Kotlin plugin.
+    private var pllTempoInject = false
+    private var publishedBpm: Float = 0
+    private var publishedAt: TimeInterval = 0
     private var memorizedOnsetCount = 0
 
     // Mel-weighted OSF state (replaces spectral flux)
@@ -253,6 +260,14 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                 }
             }
             result(nil)
+        case "setPublishedTempo":
+            // No restart (unlike setConfig): just the latest published tempo.
+            if let args = call.arguments as? [String: Any],
+               let bpm = (args["bpm"] as? NSNumber)?.floatValue {
+                publishedBpm = (40...260).contains(bpm) ? bpm : 0
+                publishedAt = CFAbsoluteTimeGetCurrent()
+            }
+            result(nil)
         case "getPlatformInfo":
             result(getPlatformInfo())
         case "getMicSource":
@@ -292,6 +307,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = args["native_adaptive_osf_k"]       as? Double { adaptiveOsfK = Float(v) }
         if let v = args["native_adaptive_osf_floor"]   as? Double { adaptiveOsfFloor = Float(v) }
         if let v = args["native_stale_enabled"]        as? Double { staleEnabled = v >= 0.5 }
+        if let v = args["pll_tempo_inject"]            as? Double { pllTempoInject = v >= 0.5 }
         if let v = args["native_reblend_conf"]         as? Double { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
         if let v = args["native_input_gain"]           as? Double { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
         // Remaining Android keys (native_octave_fix_enabled, native_alt_*,
@@ -949,8 +965,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let dt = Float((nowMs - lastPllTimeMs) * 1000)  // convert to ms
         lastPllTimeMs = nowMs
 
+        let injected = pllTempoInject && publishedBpm > 0 &&
+            (CFAbsoluteTimeGetCurrent() - publishedAt) < 3.0
         let targetBpm: Float
-        if nativeTempoConf > 0.3 && nativeTempoBpm > 0 {
+        if injected {
+            targetBpm = publishedBpm
+        } else if nativeTempoConf > 0.3 && nativeTempoBpm > 0 {
             targetBpm = nativeTempoBpm
         } else if memorizedBpm > 0 {
             targetBpm = memorizedBpm
@@ -959,7 +979,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         }
         if targetBpm > 0 {
             let targetPeriod = 60000 / targetBpm
-            let blendSpeed: Float = nativeTempoConf > 0.3 ? 0.04 * nativeTempoConf : 0.002
+            let blendSpeed: Float = injected ? 0.04
+                : (nativeTempoConf > 0.3 ? 0.04 * nativeTempoConf : 0.002)
             pllPeriodMs = pllPeriodMs * (1 - blendSpeed) + targetPeriod * blendSpeed
         }
 
@@ -1035,6 +1056,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             "nativeIsBeat": isBeatNative,
             "nativeOsf": Double(osfValue),
             "bassRaw": Double(lastBassRaw),
+            "pllBpm": pllPeriodMs > 0 ? Double(60000 / pllPeriodMs) : 0,
         ]
         // Absent while native_stale_enabled is off → Dart arbiter keeps its
         // local freshness heuristic (dark-launch identical behaviour).

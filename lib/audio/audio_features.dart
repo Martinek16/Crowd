@@ -70,6 +70,10 @@ class AudioFeatures {
   /// and saturates at loud venues; this keeps the true dynamic range.
   final double? nativeBassRaw;
 
+  /// The native PLL's own tempo (60000 / period), 2026-09-26. Null on builds
+  /// that do not publish it.
+  final double? nativePllBpm;
+
   /// Native tempo staleness bit (native_stale_enabled builds, 2026-07-27):
   /// true when the resonator winner has not been re-blended (revalidated
   /// against live OSF) for > 8 s. Null on older builds or while the flag is
@@ -93,6 +97,7 @@ class AudioFeatures {
     this.nativeOsf,
     this.nativeSalience,
     this.nativeBassRaw,
+    this.nativePllBpm,
     this.nativeTempoStale,
   });
 
@@ -113,6 +118,7 @@ class AudioFeatures {
       nativeOsf: (map['nativeOsf'] as num?)?.toDouble(),
       nativeSalience: (map['nativeSalience'] as num?)?.toDouble(),
       nativeBassRaw: (map['bassRaw'] as num?)?.toDouble(),
+      nativePllBpm: (map['pllBpm'] as num?)?.toDouble(),
       nativeTempoStale: map['nativeTempoStale'] as bool?,
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'audio_features.dart';
+import '../core/field_trace.dart';
 import '../performance/performance_metrics.dart';
 
 /// Bridge to native audio processing via MethodChannel and EventChannel.
@@ -49,6 +50,16 @@ class AudioReactiveBridge {
   }
 
   /// Update configuration while running.
+  /// `pll_tempo_inject`: hand the native PLL the tempo Dart publishes. Not
+  /// `setConfig` — on iOS that restarts capture.
+  Future<void> setPublishedTempo(double bpm) async {
+    try {
+      await _methodChannel.invokeMethod('setPublishedTempo', {'bpm': bpm});
+    } catch (_) {
+      // Older native builds do not know the method; nothing to do.
+    }
+  }
+
   Future<void> setConfig(Map<String, dynamic> config) async {
     try {
       await _methodChannel.invokeMethod('setConfig', config);
@@ -98,6 +109,7 @@ class AudioReactiveBridge {
       final type = data['type'] as String?;
       switch (type) {
         case 'features':
+          FieldTrace.instance.onFeatures(data);
           return FeatureEvent(AudioFeatures.fromMap(data));
         case 'telemetry':
           return TelemetryEvent(TelemetryData.fromMap(data));

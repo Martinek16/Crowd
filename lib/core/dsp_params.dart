@@ -839,6 +839,12 @@ abstract final class DspParams {
           'the SPREAD rather than the mean because the mean goff is a known '
           'threshold artifact. Scores are on different scales; the regret '
           'brake ignores history from another scorer.');
+  static final pllTempoInject = DspParam('pll_tempo_inject',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Native PLL period follows the tempo Dart publishes '
+          '(setPublishedTempo) instead of the bank winner / memorisedBpm '
+          '(2026-09-26, dark). The phase still comes from the onsets.');
+
   static final nativeStaleEnabled = DspParam('native_stale_enabled',
       defaultValue: 0, min: 0, max: 1,
       description: 'Dark-launch gate for native tempo staleness (2026-07-27). '
@@ -926,7 +932,7 @@ abstract final class DspParams {
     nativeAdaptiveOsfEnabled, nativeAdaptiveOsfK, nativeAdaptiveOsfIos,
     nativeAdaptiveOsfFloor,
     nativeAltBassRatio, nativeBandNormEnabled,
-    nativeStaleEnabled, nativeReblendConf,
+    nativeStaleEnabled, nativeReblendConf, pllTempoInject,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
     natSalienceLock, natSalienceMin,
     // Learner
@@ -1003,6 +1009,7 @@ abstract final class DspParams {
     'native_band_norm_enabled',
     'native_stale_enabled',
     'native_reblend_conf',
+    'pll_tempo_inject',
     'native_mic_src',
     'native_mic_field_dim',
     'native_input_gain',

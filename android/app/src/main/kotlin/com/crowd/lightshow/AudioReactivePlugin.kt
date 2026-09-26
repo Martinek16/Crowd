@@ -84,7 +84,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // One resonator per BPM candidate — accumulates OSF autocorrelation
     private val resonators = FloatArray(29) { 0f }
 
-    // OSF ring buffer: 4 seconds at 45 Hz = 180 slots
+    // OSF ring buffer: 180 slots, one per 10.667 ms hop = 1.92 s of history
+    // (the old "4 seconds at 45 Hz" assumed the feature rate, not the hop).
     private val osfRing = FloatArray(180) { 0f }
     private var osfRingHead = 0
     private var osfRingCount = 0
@@ -196,6 +197,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // (no re-blend/re-anchor for > staleAfterMs), (b) the staleness bit is
     // emitted in the feature map so the Dart arbiter can use ground truth.
     private var staleEnabled = false          // native_stale_enabled
+
+    // pll_tempo_inject (2026-09-26, dark): pull the PLL period toward the tempo
+    // Dart publishes (setPublishedTempo) instead of the bank winner /
+    // memorisedBpm. Field nbpm/avg_bpm ≈ 1 in only 4–16 % of windows; offline
+    // (native_sim) the PLL phase sd at true beats falls from 0.17–0.34 to
+    // ≤ 0.045 beat. The phase itself still comes from the onsets.
+    @Volatile private var pllTempoInject = false
+    @Volatile private var publishedBpm = 0f
+    @Volatile private var publishedAtNs = 0L
     private var reblendConfThresh = 0.30f     // native_reblend_conf
     private var lastReblendMs = 0L
     private var nativeTempoStale = false
@@ -404,6 +414,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 applyConfig(args)
                 result.success(null)
             }
+            "setPublishedTempo" -> {
+                // Dart's published tempo for pll_tempo_inject. Cheap: two
+                // volatile writes, no restart, safe while capture runs.
+                val bpm = (call.argument<Number>("bpm"))?.toFloat() ?: 0f
+                publishedBpm = if (bpm in 40f..260f) bpm else 0f
+                publishedAtNs = System.nanoTime()
+                result.success(null)
+            }
             "getMicSource" -> {
                 // Which source actually initialized — logged to the session's
                 // audio_config event so the far-field A/B is attributable.
@@ -461,6 +479,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_refractory_pct"]  as? Number)?.let { refractoryPct  = it.toFloat() }
         (args["native_refractory_min_ms"] as? Number)?.let { refractoryMinMs = it.toLong() }
         (args["native_octave_fix_enabled"]   as? Number)?.let { octaveFixEnabled = it.toFloat() >= 0.5f }
+        (args["pll_tempo_inject"]            as? Number)?.let { pllTempoInject = it.toFloat() >= 0.5f }
         (args["native_alt_ratio"]            as? Number)?.let { altRatioThresh   = it.toFloat() }
         (args["native_alt_min_bpm"]          as? Number)?.let { altMinBpm        = it.toFloat() }
         (args["native_alt_beats"]            as? Number)?.let { altBeatsNeeded   = it.toInt() }
@@ -1360,6 +1379,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "nativeSalience" to salience,
             "bassRaw" to bassRaw,
             "nativeTempoStale" to tempoStale,
+            // The PLL's own tempo — never published before 2026-09-26; nbpm is
+            // the bank winner, which the PLL follows only at conf > 0.3.
+            "pllBpm" to (if (pllPeriodMs > 0f) 60000f / pllPeriodMs else 0f),
         )
         val sink = fileSink
         if (sink != null) {
@@ -1527,7 +1549,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     /**
      * Update resonant filter bank and PLL with the new OSF value.
      * Each resonator accumulates the autocorrelation of OSF at its BPM period.
-     * Works during breakdowns: even weak periodic signals accumulate over 4 seconds.
+     * Works during breakdowns: even weak periodic signals accumulate over the
+     * 1.92 s OSF ring (180 hops × 10.667 ms).
      */
     private fun updateTempoTracking(osf: Float, nowMs: Long) {
         // Store OSF in ring buffer
@@ -1802,13 +1825,19 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val dt = (nowMs - lastPllTimeMs).toFloat()
         lastPllTimeMs = nowMs
 
-        // Blend PLL period toward detected tempo
-        val targetBpm = if (nativeTempoConf > 0.3f && nativeTempoBpm > 0f) nativeTempoBpm
+        // Blend PLL period toward detected tempo — or, with pll_tempo_inject,
+        // toward Dart's published tempo while it is fresh (< 3 s old). Octaves
+        // need no special case: the published value is taken as it is.
+        val injected = pllTempoInject && publishedBpm > 0f &&
+            (System.nanoTime() - publishedAtNs) < 3_000_000_000L
+        val targetBpm = if (injected) publishedBpm
+                        else if (nativeTempoConf > 0.3f && nativeTempoBpm > 0f) nativeTempoBpm
                         else if (memorizedBpm > 0f) memorizedBpm
                         else 0f
         if (targetBpm > 0f) {
             val targetPeriod = 60000f / targetBpm
-            val blendSpeed = if (nativeTempoConf > 0.3f) 0.04f * nativeTempoConf else 0.002f
+            val blendSpeed = if (injected) 0.04f
+                             else if (nativeTempoConf > 0.3f) 0.04f * nativeTempoConf else 0.002f
             pllPeriodMs = pllPeriodMs * (1f - blendSpeed) + targetPeriod * blendSpeed
         }
 

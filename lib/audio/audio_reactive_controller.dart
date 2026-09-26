@@ -84,6 +84,9 @@ class AudioReactiveController {
   /// Called by [VisualizerScreen] after the `dsp_version_config` fetch
   /// completes, so values learned by the fleet reach the plugin immediately.
   /// Errors are swallowed — a failed push must never kill the audio pipeline.
+  /// Latest published tempo → native PLL (`pll_tempo_inject`).
+  Future<void> pushPublishedTempo(double bpm) => _bridge.setPublishedTempo(bpm);
+
   Future<void> pushNativeConfig(Map<String, dynamic> config) async {
     try {
       await _bridge.setConfig(config);
