@@ -58,6 +58,14 @@ the bank winner is at 1, 2×, ½, 3:2, 4:3 or other of the published tempo.
 `WAV=… flutter test tools/native_sim.dart` compares the banks on it. Note: v1 on the
 band-limited audio is not v1 on the phone (a3 test: v1 151–184, v2 128).
 **Revert:** `nb_v2 = NULL`.
+**`sl_stride` retune (still NULL):** the quiet level now needs 8 bars down (was 4). Field
+2def916a (trace pulled 2026-09-26) with the flag on: 4 bars gave 1.15 stride changes/min,
+0.71 visible rate changes/min — Animals' 10–30 s breakdowns went to once-a-bar and back;
+8 bars: 0.61 / **0.34**, field_0926 0.59 / **0.32**; d2's 30 s calm part still reaches
+once-a-bar (12 bars lost it). Per part of the set: Levels / Animals / One More Time every
+beat 95–100 %, DYWC 92 %, D.R.E. 76 % (octave flips 93↔187 = same rate), Watercolour 37 %
+every beat / 55 % every 2nd / 8 % once a bar (its breakdown 24.2–24.6 min), Bohemian 75 %.
+The stride counter stays above 0.5/min because it counts octave compensations.
 
 ### 2026-09-26 — 1.6.7+82: `sl_jump` two colours only; `bc_same_tempo_prior` off
 

@@ -68,7 +68,7 @@ class SectionLevel {
   double _intensity = 0.5;
   double _trend = 0;
   final _LevelTrack _jump = _LevelTrack(upBars: 2, downBars: 2, holdBars: 16);
-  final _LevelTrack _stride = _LevelTrack(upBars: 4, downBars: 4, holdBars: 16);
+  final _LevelTrack _stride = _LevelTrack(upBars: 4, downBars: 8, holdBars: 16);
   bool _hardCut = false;
   int _bars = 0;
 
@@ -77,8 +77,9 @@ class SectionLevel {
   JumpSize get size => _jump.size;
 
   /// `sl_stride`: the level the colour RATE follows. Stricter than [size]
-  /// (owner, 2026-09-26): up needs 4 bars (a drop: 1), down 4 bars and 16
-  /// bars after the last step up — a rate change is far more visible than a
+  /// (owner, 2026-09-26): up needs 4 bars (a drop: 1), down 8 bars and 16
+  /// bars after the last step up (down 4: 2def916a flipped to once-a-bar and
+  /// back for 10–30 s breakdowns, 0.71 visible rate changes/min; 8: 0.34) — a rate change is far more visible than a
   /// change of transition style.
   JumpSize get strideLevel => _stride.size;
 
