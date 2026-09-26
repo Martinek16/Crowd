@@ -65,7 +65,8 @@ bool? cfgBool(Map<String, dynamic> cfg, String key) {
 }
 
 /// Remote integer, rounded from whatever numeric form arrives.
-int? cfgInt(Map<String, dynamic> cfg, String key) => cfgDouble(cfg, key)?.round();
+int? cfgInt(Map<String, dynamic> cfg, String key) =>
+    cfgDouble(cfg, key)?.round();
 
 /// A single tunable DSP parameter with hard bounds.
 ///
@@ -95,13 +96,14 @@ class DspParam {
     required this.min,
     required this.max,
     required this.description,
-  })  : assert(min <= defaultValue && defaultValue <= max,
-            'defaultValue must lie in [min, max] for $key'),
-        _override = defaultValue;
+  }) : assert(
+         min <= defaultValue && defaultValue <= max,
+         'defaultValue must lie in [min, max] for $key',
+       ),
+       _override = defaultValue;
 
   /// Current resolved value (clamped).
-  double get value =>
-      (_hasOverride ? _override : defaultValue).clamp(min, max);
+  double get value => (_hasOverride ? _override : defaultValue).clamp(min, max);
 
   /// Integer convenience accessor (rounded).
   int get intValue => value.round();
@@ -184,291 +186,588 @@ abstract final class DspParams {
   // bd_* keys are consumed by BeatDetector.applyRemoteConfig (module-owned
   // clamps identical to the ranges below); registered here for webapp /
   // telemetry visibility and range documentation.
-  static final bdSnapConfFloor = DspParam('bd_snap_conf_floor',
-      defaultValue: 0.62, min: 0.50, max: 0.80,
-      description: 'Min histogram confidence to consider a big tempo snap.');
-  static final bdSnapConfirmWindows = DspParam('bd_snap_confirm_windows',
-      defaultValue: 3, min: 2, max: 6,
-      description: 'Consecutive agreeing windows before a tempo snap commits.');
-  static final bdEmitArmConf = DspParam('bd_emit_arm_conf',
-      defaultValue: 0.42, min: 0.30, max: 0.60,
-      description: 'BPM confidence above which beat emission arms.');
-  static final bdEmitDisarmConf = DspParam('bd_emit_disarm_conf',
-      defaultValue: 0.25, min: 0.10, max: 0.40,
-      description: 'BPM confidence below which beat emission disarms.');
-  static final bdEnvGate = DspParam('bd_env_gate',
-      defaultValue: 0.30, min: 0.15, max: 0.60,
-      description: 'Onset must exceed envelope × this fraction to count.');
-  static final bdAdaptiveCeiling = DspParam('bd_adaptive_ceiling',
-      defaultValue: 0.55, min: 0.40, max: 0.80,
-      description: 'Upper clamp of the adaptive onset threshold.');
-  static final bdOnsetGapFrac = DspParam('bd_onset_gap_frac',
-      defaultValue: 0.45, min: 0.30, max: 0.60,
-      description: 'Min onset gap as fraction of beat interval.');
-  static final bdMemMatchTol = DspParam('bd_mem_match_tol',
-      defaultValue: 0.12, min: 0.06, max: 0.20,
-      description: 'Interval-ratio tolerance for BPM-memory fast re-lock.');
+  static final bdSnapConfFloor = DspParam(
+    'bd_snap_conf_floor',
+    defaultValue: 0.62,
+    min: 0.50,
+    max: 0.80,
+    description: 'Min histogram confidence to consider a big tempo snap.',
+  );
+  static final bdSnapConfirmWindows = DspParam(
+    'bd_snap_confirm_windows',
+    defaultValue: 3,
+    min: 2,
+    max: 6,
+    description: 'Consecutive agreeing windows before a tempo snap commits.',
+  );
+  static final bdEmitArmConf = DspParam(
+    'bd_emit_arm_conf',
+    defaultValue: 0.42,
+    min: 0.30,
+    max: 0.60,
+    description: 'BPM confidence above which beat emission arms.',
+  );
+  static final bdEmitDisarmConf = DspParam(
+    'bd_emit_disarm_conf',
+    defaultValue: 0.25,
+    min: 0.10,
+    max: 0.40,
+    description: 'BPM confidence below which beat emission disarms.',
+  );
+  static final bdEnvGate = DspParam(
+    'bd_env_gate',
+    defaultValue: 0.30,
+    min: 0.15,
+    max: 0.60,
+    description: 'Onset must exceed envelope × this fraction to count.',
+  );
+  static final bdAdaptiveCeiling = DspParam(
+    'bd_adaptive_ceiling',
+    defaultValue: 0.55,
+    min: 0.40,
+    max: 0.80,
+    description: 'Upper clamp of the adaptive onset threshold.',
+  );
+  static final bdOnsetGapFrac = DspParam(
+    'bd_onset_gap_frac',
+    defaultValue: 0.45,
+    min: 0.30,
+    max: 0.60,
+    description: 'Min onset gap as fraction of beat interval.',
+  );
+  static final bdMemMatchTol = DspParam(
+    'bd_mem_match_tol',
+    defaultValue: 0.12,
+    min: 0.06,
+    max: 0.20,
+    description: 'Interval-ratio tolerance for BPM-memory fast re-lock.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // BeatClock (flywheel)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final bcBpmMin = DspParam('bc_bpm_min',
-      defaultValue: 60, min: 40, max: 90,
-      description: 'BeatClock BPM clamp minimum.');
-  static final bcBpmMax = DspParam('bc_bpm_max',
-      defaultValue: 200, min: 140, max: 240,
-      description: 'BeatClock BPM clamp maximum.');
+  static final bcBpmMin = DspParam(
+    'bc_bpm_min',
+    defaultValue: 60,
+    min: 40,
+    max: 90,
+    description: 'BeatClock BPM clamp minimum.',
+  );
+  static final bcBpmMax = DspParam(
+    'bc_bpm_max',
+    defaultValue: 200,
+    min: 140,
+    max: 240,
+    description: 'BeatClock BPM clamp maximum.',
+  );
 
-  static final bcBlendLocked = DspParam('bc_blend_locked',
-      defaultValue: 0.02, min: 0.005, max: 0.10,
-      description: 'How much IOI BPM blends in when locked.');
-  static final bcBlendDrifting = DspParam('bc_blend_drifting',
-      defaultValue: 0.05, min: 0.02, max: 0.20,
-      description: 'IOI BPM blend weight when drifting.');
-  static final bcBlendSearching = DspParam('bc_blend_searching',
-      defaultValue: 0.20, min: 0.05, max: 0.50,
-      description: 'IOI BPM blend weight when searching.');
+  static final bcBlendLocked = DspParam(
+    'bc_blend_locked',
+    defaultValue: 0.02,
+    min: 0.005,
+    max: 0.10,
+    description: 'How much IOI BPM blends in when locked.',
+  );
+  static final bcBlendDrifting = DspParam(
+    'bc_blend_drifting',
+    defaultValue: 0.05,
+    min: 0.02,
+    max: 0.20,
+    description: 'IOI BPM blend weight when drifting.',
+  );
+  static final bcBlendSearching = DspParam(
+    'bc_blend_searching',
+    defaultValue: 0.20,
+    min: 0.05,
+    max: 0.50,
+    description: 'IOI BPM blend weight when searching.',
+  );
 
-  static final bcSteerLocked = DspParam('bc_steer_locked',
-      defaultValue: 0.05, min: 0.01, max: 0.20,
-      description: 'Native PLL phase steer when locked.');
-  static final bcSteerDrifting = DspParam('bc_steer_drifting',
-      defaultValue: 0.15, min: 0.05, max: 0.40,
-      description: 'Native PLL phase steer when drifting.');
-  static final bcSteerSearching = DspParam('bc_steer_searching',
-      defaultValue: 0.30, min: 0.10, max: 0.80,
-      description: 'Native PLL phase steer when searching.');
+  static final bcSteerLocked = DspParam(
+    'bc_steer_locked',
+    defaultValue: 0.05,
+    min: 0.01,
+    max: 0.20,
+    description: 'Native PLL phase steer when locked.',
+  );
+  static final bcSteerDrifting = DspParam(
+    'bc_steer_drifting',
+    defaultValue: 0.15,
+    min: 0.05,
+    max: 0.40,
+    description: 'Native PLL phase steer when drifting.',
+  );
+  static final bcSteerSearching = DspParam(
+    'bc_steer_searching',
+    defaultValue: 0.30,
+    min: 0.10,
+    max: 0.80,
+    description: 'Native PLL phase steer when searching.',
+  );
 
-  static final bcCorrLocked = DspParam('bc_corr_locked',
-      defaultValue: 0.08, min: 0.02, max: 0.25,
-      description: 'Onset phase correction when locked.');
-  static final bcCorrDrifting = DspParam('bc_corr_drifting',
-      defaultValue: 0.25, min: 0.05, max: 0.60,
-      description: 'Onset phase correction when drifting.');
-  static final bcCorrSearching = DspParam('bc_corr_searching',
-      defaultValue: 0.50, min: 0.10, max: 0.90,
-      description: 'Onset phase correction when searching.');
+  static final bcCorrLocked = DspParam(
+    'bc_corr_locked',
+    defaultValue: 0.08,
+    min: 0.02,
+    max: 0.25,
+    description: 'Onset phase correction when locked.',
+  );
+  static final bcCorrDrifting = DspParam(
+    'bc_corr_drifting',
+    defaultValue: 0.25,
+    min: 0.05,
+    max: 0.60,
+    description: 'Onset phase correction when drifting.',
+  );
+  static final bcCorrSearching = DspParam(
+    'bc_corr_searching',
+    defaultValue: 0.50,
+    min: 0.10,
+    max: 0.90,
+    description: 'Onset phase correction when searching.',
+  );
 
-  static final bcOnsetThreshLocked = DspParam('bc_onset_thresh_locked',
-      defaultValue: 0.50, min: 0.30, max: 0.85,
-      description: 'Onset magnitude needed for phase correction when locked.');
-  static final bcOnsetThreshDrifting = DspParam('bc_onset_thresh_drifting',
-      defaultValue: 0.40, min: 0.20, max: 0.70,
-      description: 'Onset magnitude needed when drifting.');
-  static final bcOnsetThreshSearching = DspParam('bc_onset_thresh_searching',
-      defaultValue: 0.25, min: 0.10, max: 0.55,
-      description: 'Onset magnitude needed when searching.');
+  static final bcOnsetThreshLocked = DspParam(
+    'bc_onset_thresh_locked',
+    defaultValue: 0.50,
+    min: 0.30,
+    max: 0.85,
+    description: 'Onset magnitude needed for phase correction when locked.',
+  );
+  static final bcOnsetThreshDrifting = DspParam(
+    'bc_onset_thresh_drifting',
+    defaultValue: 0.40,
+    min: 0.20,
+    max: 0.70,
+    description: 'Onset magnitude needed when drifting.',
+  );
+  static final bcOnsetThreshSearching = DspParam(
+    'bc_onset_thresh_searching',
+    defaultValue: 0.25,
+    min: 0.10,
+    max: 0.55,
+    description: 'Onset magnitude needed when searching.',
+  );
 
-  static final bcRefractoryPct = DspParam('bc_refractory_pct',
-      defaultValue: 0.55, min: 0.30, max: 0.80,
-      description: 'Fraction of beat period that must pass between beats.');
-  static final bcMissLocked = DspParam('bc_miss_locked',
-      defaultValue: 8, min: 3, max: 16,
-      description: 'Missed predictions to demote locked → drifting.');
-  static final bcMissDrifting = DspParam('bc_miss_drifting',
-      defaultValue: 8, min: 3, max: 16,
-      description: 'Missed predictions to demote drifting → searching.');
-  static final bcConfirmDrifting = DspParam('bc_confirm_drifting',
-      defaultValue: 4, min: 2, max: 10,
-      description: 'Confirmed beats to promote drifting → locked.');
-  static final bcConfirmSearching = DspParam('bc_confirm_searching',
-      defaultValue: 4, min: 2, max: 10,
-      description: 'Confirmed beats to promote searching → drifting.');
-  static final bcConfirmOnset = DspParam('bc_confirm_onset',
-      defaultValue: 0.45, min: 0.20, max: 0.75,
-      description: 'Onset magnitude that counts as a confirmed beat.');
+  static final bcRefractoryPct = DspParam(
+    'bc_refractory_pct',
+    defaultValue: 0.55,
+    min: 0.30,
+    max: 0.80,
+    description: 'Fraction of beat period that must pass between beats.',
+  );
+  static final bcMissLocked = DspParam(
+    'bc_miss_locked',
+    defaultValue: 8,
+    min: 3,
+    max: 16,
+    description: 'Missed predictions to demote locked → drifting.',
+  );
+  static final bcMissDrifting = DspParam(
+    'bc_miss_drifting',
+    defaultValue: 8,
+    min: 3,
+    max: 16,
+    description: 'Missed predictions to demote drifting → searching.',
+  );
+  static final bcConfirmDrifting = DspParam(
+    'bc_confirm_drifting',
+    defaultValue: 4,
+    min: 2,
+    max: 10,
+    description: 'Confirmed beats to promote drifting → locked.',
+  );
+  static final bcConfirmSearching = DspParam(
+    'bc_confirm_searching',
+    defaultValue: 4,
+    min: 2,
+    max: 10,
+    description: 'Confirmed beats to promote searching → drifting.',
+  );
+  static final bcConfirmOnset = DspParam(
+    'bc_confirm_onset',
+    defaultValue: 0.45,
+    min: 0.20,
+    max: 0.75,
+    description: 'Onset magnitude that counts as a confirmed beat.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // SignalMemory (BPM stability window)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final smMaxVariance = DspParam('sm_max_variance',
-      defaultValue: 9.0, min: 2.0, max: 36.0,
-      description: 'Max BPM variance to be considered steady state.');
-  static final smMinConfMean = DspParam('sm_min_conf_mean',
-      defaultValue: 0.30, min: 0.10, max: 0.70,
-      description: 'Min mean confidence for steady state.');
+  static final smMaxVariance = DspParam(
+    'sm_max_variance',
+    defaultValue: 9.0,
+    min: 2.0,
+    max: 36.0,
+    description: 'Max BPM variance to be considered steady state.',
+  );
+  static final smMinConfMean = DspParam(
+    'sm_min_conf_mean',
+    defaultValue: 0.30,
+    min: 0.10,
+    max: 0.70,
+    description: 'Min mean confidence for steady state.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // PulseDetector
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final pdFactorMin = DspParam('pd_factor_min',
-      defaultValue: 1.3, min: 1.0, max: 1.6,
-      description: 'Pulse adaptive factor lower bound (steady audio).');
-  static final pdFactorMax = DspParam('pd_factor_max',
-      defaultValue: 2.0, min: 1.6, max: 3.0,
-      description: 'Pulse adaptive factor upper bound (chaotic audio).');
-  static final pdFluxThreshMult = DspParam('pd_flux_thresh_mult',
-      defaultValue: 1.25, min: 1.05, max: 1.80,
-      description: 'Multiplier on flux mean for flux gate.');
-  static final pdStrongBypassMult = DspParam('pd_strong_bypass_mult',
-      defaultValue: 2.0, min: 1.5, max: 3.0,
-      description: 'Energy delta ratio that bypasses anti-spam.');
-  static final pdConfDeltaWeight = DspParam('pd_conf_delta_w',
-      defaultValue: 0.35, min: 0.10, max: 0.60,
-      description: 'Confidence weight for energy delta term.');
-  static final pdConfFluxWeight = DspParam('pd_conf_flux_w',
-      defaultValue: 0.25, min: 0.10, max: 0.60,
-      description: 'Confidence weight for flux term.');
-  static final pdConfRhythmWeight = DspParam('pd_conf_rhythm_w',
-      defaultValue: 0.40, min: 0.10, max: 0.80,
-      description: 'Confidence weight for rhythm score.');
+  static final pdFactorMin = DspParam(
+    'pd_factor_min',
+    defaultValue: 1.3,
+    min: 1.0,
+    max: 1.6,
+    description: 'Pulse adaptive factor lower bound (steady audio).',
+  );
+  static final pdFactorMax = DspParam(
+    'pd_factor_max',
+    defaultValue: 2.0,
+    min: 1.6,
+    max: 3.0,
+    description: 'Pulse adaptive factor upper bound (chaotic audio).',
+  );
+  static final pdFluxThreshMult = DspParam(
+    'pd_flux_thresh_mult',
+    defaultValue: 1.25,
+    min: 1.05,
+    max: 1.80,
+    description: 'Multiplier on flux mean for flux gate.',
+  );
+  static final pdStrongBypassMult = DspParam(
+    'pd_strong_bypass_mult',
+    defaultValue: 2.0,
+    min: 1.5,
+    max: 3.0,
+    description: 'Energy delta ratio that bypasses anti-spam.',
+  );
+  static final pdConfDeltaWeight = DspParam(
+    'pd_conf_delta_w',
+    defaultValue: 0.35,
+    min: 0.10,
+    max: 0.60,
+    description: 'Confidence weight for energy delta term.',
+  );
+  static final pdConfFluxWeight = DspParam(
+    'pd_conf_flux_w',
+    defaultValue: 0.25,
+    min: 0.10,
+    max: 0.60,
+    description: 'Confidence weight for flux term.',
+  );
+  static final pdConfRhythmWeight = DspParam(
+    'pd_conf_rhythm_w',
+    defaultValue: 0.40,
+    min: 0.10,
+    max: 0.80,
+    description: 'Confidence weight for rhythm score.',
+  );
   // Phase 2 additions
-  static final pdPreferSlowRatio = DspParam('pd_prefer_slow_ratio',
-      defaultValue: 0.40, min: 0.20, max: 0.70,
-      description:
-          'Score ratio (secondary/primary) at which dominant interval switches to the slower 2× bin. Lower = more aggressive slower-beat preference.');
-  static final pdSubBassGate = DspParam('pd_sub_bass_gate',
-      defaultValue: 0.80, min: 0.0, max: 1.50,
-      description:
-          'Sub-bass/upper-band ratio floor below which non-strong pulses are rejected. 0 disables the gate (e.g. for saturating mics).');
-  static final pdRefractoryLockMult = DspParam('pd_refractory_lock_mult',
-      defaultValue: 0.55, min: 0.35, max: 0.80,
-      description:
-          'Multiplier of the dominant interval used as refractory when the beat flywheel is locked. Tighter when higher.');
+  static final pdPreferSlowRatio = DspParam(
+    'pd_prefer_slow_ratio',
+    defaultValue: 0.40,
+    min: 0.20,
+    max: 0.70,
+    description:
+        'Score ratio (secondary/primary) at which dominant interval switches to the slower 2× bin. Lower = more aggressive slower-beat preference.',
+  );
+  static final pdSubBassGate = DspParam(
+    'pd_sub_bass_gate',
+    defaultValue: 0.80,
+    min: 0.0,
+    max: 1.50,
+    description:
+        'Sub-bass/upper-band ratio floor below which non-strong pulses are rejected. 0 disables the gate (e.g. for saturating mics).',
+  );
+  static final pdRefractoryLockMult = DspParam(
+    'pd_refractory_lock_mult',
+    defaultValue: 0.55,
+    min: 0.35,
+    max: 0.80,
+    description:
+        'Multiplier of the dominant interval used as refractory when the beat flywheel is locked. Tighter when higher.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // AutoGain
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final agAttack = DspParam('ag_attack',
-      defaultValue: 0.65, min: 0.40, max: 0.90,
-      description: 'AutoGain attack smoothing (volume up).');
-  static final agRelease = DspParam('ag_release',
-      defaultValue: 0.94, min: 0.80, max: 0.995,
-      description: 'AutoGain release smoothing (volume down).');
-  static final agMaxChangePerFrame = DspParam('ag_max_change',
-      defaultValue: 0.04, min: 0.01, max: 0.15,
-      description: 'Max gain change per frame (pump rate limit).');
-  static final agPeakClipThresh = DspParam('ag_peak_clip',
-      defaultValue: 1.2, min: 1.0, max: 1.8,
-      description: 'Normalized peak above which gain is forced down.');
+  static final agAttack = DspParam(
+    'ag_attack',
+    defaultValue: 0.65,
+    min: 0.40,
+    max: 0.90,
+    description: 'AutoGain attack smoothing (volume up).',
+  );
+  static final agRelease = DspParam(
+    'ag_release',
+    defaultValue: 0.94,
+    min: 0.80,
+    max: 0.995,
+    description: 'AutoGain release smoothing (volume down).',
+  );
+  static final agMaxChangePerFrame = DspParam(
+    'ag_max_change',
+    defaultValue: 0.04,
+    min: 0.01,
+    max: 0.15,
+    description: 'Max gain change per frame (pump rate limit).',
+  );
+  static final agPeakClipThresh = DspParam(
+    'ag_peak_clip',
+    defaultValue: 1.2,
+    min: 1.0,
+    max: 1.8,
+    description: 'Normalized peak above which gain is forced down.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // AudioAnalyzer (derived signals)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final aaNoiseGateKnee = DspParam('aa_ng_knee',
-      defaultValue: 0.8, min: 0.3, max: 1.5,
-      description: 'SNR ratio where noise gate starts opening.');
-  static final aaNoiseGateSlope = DspParam('aa_ng_slope',
-      defaultValue: 0.5, min: 0.2, max: 1.5,
-      description: 'SNR range over which gate ramps to 1.0.');
-  static final aaSubBassBoost = DspParam('aa_sub_bass_boost',
-      defaultValue: 0.45, min: 0.0, max: 1.0,
-      description: 'Sub-bass multiplier added to fallback onset.');
-  static final aaEnergyAttack = DspParam('aa_energy_attack',
-      defaultValue: 0.25, min: 0.10, max: 0.60,
-      description: 'Energy smoothing alpha when rising.');
-  static final aaEnergyRelease = DspParam('aa_energy_release',
-      defaultValue: 0.08, min: 0.02, max: 0.30,
-      description: 'Energy smoothing alpha when falling.');
-  static final aaBeatConfMin = DspParam('aa_beat_conf_min',
-      defaultValue: 0.30, min: 0.15, max: 0.55,
-      description: 'Min confidence for phase-crossing beat detection.');
-  static final aaPhaseIntConfMin = DspParam('aa_phase_int_conf',
-      defaultValue: 0.15, min: 0.05, max: 0.40,
-      description: 'Min confidence to emit phaseIntensity.');
-  static final aaBpmSrcHystEnabled = DspParam('aa_bpm_src_hyst_enabled',
-      defaultValue: 1.0, min: 0.0, max: 1.0,
-      description: 'BPM source arbiter hysteresis (2026-07-06): enter native '
-          'tempo above conf 0.18, leave below 0.08, max one switch per 3s. '
-          'Fixes the two-value BPM ping-pong (native vs Dart IOI alias) when '
-          'nativeConf hovers at the old single 0.12 threshold. 0 = legacy '
-          'selector.');
-  static final aaTempoDwellEnabled = DspParam('aa_tempo_dwell_enabled',
-      defaultValue: 1.0, min: 0.0, max: 1.0,
-      description: 'Fused-output tempo dwell guard (2026-07-10): a >=25% BPM '
-          'change must persist (within 8% of the pending value) before it '
-          'propagates — 6 s for metrical-alias ratios (3:2/4:3/2:1), 2.5 s '
-          'otherwise; bypass only on SMOOTHED conf >= 0.45 (instant native '
-          'conf spikes to 0.47-0.61 exactly at alias bin-hops, session '
-          '56e1b34a). Targets 68% of fleet bpm_jumps, 77-87% native-sourced. '
-          '0 = pass-through.');
+  static final aaNoiseGateKnee = DspParam(
+    'aa_ng_knee',
+    defaultValue: 0.8,
+    min: 0.3,
+    max: 1.5,
+    description: 'SNR ratio where noise gate starts opening.',
+  );
+  static final aaNoiseGateSlope = DspParam(
+    'aa_ng_slope',
+    defaultValue: 0.5,
+    min: 0.2,
+    max: 1.5,
+    description: 'SNR range over which gate ramps to 1.0.',
+  );
+  static final aaSubBassBoost = DspParam(
+    'aa_sub_bass_boost',
+    defaultValue: 0.45,
+    min: 0.0,
+    max: 1.0,
+    description: 'Sub-bass multiplier added to fallback onset.',
+  );
+  static final aaEnergyAttack = DspParam(
+    'aa_energy_attack',
+    defaultValue: 0.25,
+    min: 0.10,
+    max: 0.60,
+    description: 'Energy smoothing alpha when rising.',
+  );
+  static final aaEnergyRelease = DspParam(
+    'aa_energy_release',
+    defaultValue: 0.08,
+    min: 0.02,
+    max: 0.30,
+    description: 'Energy smoothing alpha when falling.',
+  );
+  static final aaBeatConfMin = DspParam(
+    'aa_beat_conf_min',
+    defaultValue: 0.30,
+    min: 0.15,
+    max: 0.55,
+    description: 'Min confidence for phase-crossing beat detection.',
+  );
+  static final aaPhaseIntConfMin = DspParam(
+    'aa_phase_int_conf',
+    defaultValue: 0.15,
+    min: 0.05,
+    max: 0.40,
+    description: 'Min confidence to emit phaseIntensity.',
+  );
+  static final aaBpmSrcHystEnabled = DspParam(
+    'aa_bpm_src_hyst_enabled',
+    defaultValue: 1.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'BPM source arbiter hysteresis (2026-07-06): enter native '
+        'tempo above conf 0.18, leave below 0.08, max one switch per 3s. '
+        'Fixes the two-value BPM ping-pong (native vs Dart IOI alias) when '
+        'nativeConf hovers at the old single 0.12 threshold. 0 = legacy '
+        'selector.',
+  );
+  static final aaTempoDwellEnabled = DspParam(
+    'aa_tempo_dwell_enabled',
+    defaultValue: 1.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Fused-output tempo dwell guard (2026-07-10): a >=25% BPM '
+        'change must persist (within 8% of the pending value) before it '
+        'propagates — 6 s for metrical-alias ratios (3:2/4:3/2:1), 2.5 s '
+        'otherwise; bypass only on SMOOTHED conf >= 0.45 (instant native '
+        'conf spikes to 0.47-0.61 exactly at alias bin-hops, session '
+        '56e1b34a). Targets 68% of fleet bpm_jumps, 77-87% native-sourced. '
+        '0 = pass-through.',
+  );
 
   // Beat-alignment windows (±ms) for isOnBeatPulse
-  static final aaPulseWinHi = DspParam('aa_pulse_win_hi',
-      defaultValue: 85.0, min: 40.0, max: 150.0,
-      description: 'Beat-alignment window at high confidence (ms).');
-  static final aaPulseWinMid = DspParam('aa_pulse_win_mid',
-      defaultValue: 130.0, min: 60.0, max: 220.0,
-      description: 'Beat-alignment window at mid confidence (ms).');
-  static final aaPulseWinLo = DspParam('aa_pulse_win_lo',
-      defaultValue: 130.0, min: 100.0, max: 400.0,
-      description: 'Beat-alignment window at low confidence (ms). Tightened 220->130 on 2026-06-22.');
+  static final aaPulseWinHi = DspParam(
+    'aa_pulse_win_hi',
+    defaultValue: 85.0,
+    min: 40.0,
+    max: 150.0,
+    description: 'Beat-alignment window at high confidence (ms).',
+  );
+  static final aaPulseWinMid = DspParam(
+    'aa_pulse_win_mid',
+    defaultValue: 130.0,
+    min: 60.0,
+    max: 220.0,
+    description: 'Beat-alignment window at mid confidence (ms).',
+  );
+  static final aaPulseWinLo = DspParam(
+    'aa_pulse_win_lo',
+    defaultValue: 130.0,
+    min: 100.0,
+    max: 400.0,
+    description:
+        'Beat-alignment window at low confidence (ms). Tightened 220->130 on 2026-06-22.',
+  );
   // Phase 3 additions — perceptual beat intensity
-  static final aaBeatIntensityFloor = DspParam('aa_beat_intensity_floor',
-      defaultValue: 0.55, min: 0.30, max: 0.80,
-      description:
-          'Minimum beatIntensity emitted on a confirmed real beat. Higher keeps weak beats visually lively; too high compresses dynamics.');
-  static final aaBeatIntensityFallbackFloor =
-      DspParam('aa_beat_intensity_fallback_floor',
-          defaultValue: 0.35, min: 0.15, max: 0.60,
-          description:
-              'Minimum beatIntensity emitted on a fallback-only pulse (no real beat).');
-  static final aaBeatIntensityHalflifeMs =
-      DspParam('aa_beat_intensity_halflife_ms',
-          defaultValue: 220.0, min: 80.0, max: 600.0,
-          description:
-              'Half-life (ms) of beatIntensity decay between beat events.');
-  static final aaPeakReleasePerSec = DspParam('aa_peak_release_per_sec',
-      defaultValue: 0.173, min: 0.05, max: 0.70,
-      description:
-          'Release rate (per second) of the running peak composite used to normalise beat intensity. Higher = faster decay.');
+  static final aaBeatIntensityFloor = DspParam(
+    'aa_beat_intensity_floor',
+    defaultValue: 0.55,
+    min: 0.30,
+    max: 0.80,
+    description:
+        'Minimum beatIntensity emitted on a confirmed real beat. Higher keeps weak beats visually lively; too high compresses dynamics.',
+  );
+  static final aaBeatIntensityFallbackFloor = DspParam(
+    'aa_beat_intensity_fallback_floor',
+    defaultValue: 0.35,
+    min: 0.15,
+    max: 0.60,
+    description:
+        'Minimum beatIntensity emitted on a fallback-only pulse (no real beat).',
+  );
+  static final aaBeatIntensityHalflifeMs = DspParam(
+    'aa_beat_intensity_halflife_ms',
+    defaultValue: 220.0,
+    min: 80.0,
+    max: 600.0,
+    description: 'Half-life (ms) of beatIntensity decay between beat events.',
+  );
+  static final aaPeakReleasePerSec = DspParam(
+    'aa_peak_release_per_sec',
+    defaultValue: 0.173,
+    min: 0.05,
+    max: 0.70,
+    description:
+        'Release rate (per second) of the running peak composite used to normalise beat intensity. Higher = faster decay.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // SwapEffect (visualizer)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final seFreezeEscapeMs = DspParam('se_freeze_escape_ms',
-      defaultValue: 1200, min: 600, max: 4000,
-      description: 'Ms of frozen screen + audio before pulse can break it.');
-  static final seKickRefractoryMs = DspParam('se_kick_refractory_ms',
-      defaultValue: 200, min: 80, max: 400,
-      description: 'Min ms between kick-triggered swaps (reverb guard).');
-  static final seGapFloorSearching = DspParam('se_gap_floor_searching',
-      defaultValue: 600.0, min: 334.0, max: 900.0,
-      description: 'Min swap gap when BeatClock is searching (ms).');
-  static final seGapFloorLocked = DspParam('se_gap_floor_locked',
-      defaultValue: 350.0, min: 250.0, max: 600.0,
-      description: 'Min swap gap when BeatClock is locked (ms).');
-  static final seBeatGapMult = DspParam('se_beat_gap_mult',
-      defaultValue: 0.78, min: 0.50, max: 0.95,
-      description: 'Fraction of beat period used as dynamic swap gap.');
-  static final seKickBoostMax = DspParam('se_kick_boost_max',
-      defaultValue: 0.20, min: 0.0, max: 0.50,
-      description: 'Max shortening of gap on strong kick.');
-  static final seWarmupConfThresh = DspParam('se_warmup_conf_thresh',
-      defaultValue: 0.28, min: 0.15, max: 0.50,
-      description: 'BPM confidence below which heuristic pulses are blocked.');
-  static final sePulseConfThresh = DspParam('se_pulse_conf_thresh',
-      defaultValue: 0.60, min: 0.30, max: 0.90,
-      description: 'Min pulseConfidence for low-conf swap trigger.');
-  static final seFlywheelHigh = DspParam('se_flywheel_high',
-      defaultValue: 0.85, min: 0.65, max: 0.95,
-      description: 'Flywheel phase crossing threshold (high).');
-  static final seFlywheelLow = DspParam('se_flywheel_low',
-      defaultValue: 0.15, min: 0.05, max: 0.35,
-      description: 'Flywheel phase crossing threshold (low).');
+  static final seFreezeEscapeMs = DspParam(
+    'se_freeze_escape_ms',
+    defaultValue: 1200,
+    min: 600,
+    max: 4000,
+    description: 'Ms of frozen screen + audio before pulse can break it.',
+  );
+  static final seKickRefractoryMs = DspParam(
+    'se_kick_refractory_ms',
+    defaultValue: 200,
+    min: 80,
+    max: 400,
+    description: 'Min ms between kick-triggered swaps (reverb guard).',
+  );
+  static final seGapFloorSearching = DspParam(
+    'se_gap_floor_searching',
+    defaultValue: 600.0,
+    min: 334.0,
+    max: 900.0,
+    description: 'Min swap gap when BeatClock is searching (ms).',
+  );
+  static final seGapFloorLocked = DspParam(
+    'se_gap_floor_locked',
+    defaultValue: 350.0,
+    min: 250.0,
+    max: 600.0,
+    description: 'Min swap gap when BeatClock is locked (ms).',
+  );
+  static final seBeatGapMult = DspParam(
+    'se_beat_gap_mult',
+    defaultValue: 0.78,
+    min: 0.50,
+    max: 0.95,
+    description: 'Fraction of beat period used as dynamic swap gap.',
+  );
+  static final seKickBoostMax = DspParam(
+    'se_kick_boost_max',
+    defaultValue: 0.20,
+    min: 0.0,
+    max: 0.50,
+    description: 'Max shortening of gap on strong kick.',
+  );
+  static final seWarmupConfThresh = DspParam(
+    'se_warmup_conf_thresh',
+    defaultValue: 0.28,
+    min: 0.15,
+    max: 0.50,
+    description: 'BPM confidence below which heuristic pulses are blocked.',
+  );
+  static final sePulseConfThresh = DspParam(
+    'se_pulse_conf_thresh',
+    defaultValue: 0.60,
+    min: 0.30,
+    max: 0.90,
+    description: 'Min pulseConfidence for low-conf swap trigger.',
+  );
+  static final seFlywheelHigh = DspParam(
+    'se_flywheel_high',
+    defaultValue: 0.85,
+    min: 0.65,
+    max: 0.95,
+    description: 'Flywheel phase crossing threshold (high).',
+  );
+  static final seFlywheelLow = DspParam(
+    'se_flywheel_low',
+    defaultValue: 0.15,
+    min: 0.05,
+    max: 0.35,
+    description: 'Flywheel phase crossing threshold (low).',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // SwapEffect — P0 force-swap bypass (strong beat override)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final seStrongOsf = DspParam('se_strong_osf',
-      defaultValue: 0.78, min: 0.55, max: 0.95,
-      description: 'Native OSF above which a beat is "strong" (bypass hold).');
-  static final seStrongConf = DspParam('se_strong_conf',
-      defaultValue: 0.55, min: 0.30, max: 0.90,
-      description: 'BPM confidence required for strong-beat bypass.');
-  static final seStrongSubBass = DspParam('se_strong_sub_bass',
-      defaultValue: 0.30, min: 0.10, max: 0.80,
-      description: 'Sub-bass energy required for strong-beat bypass.');
-  static final seStrongMinGap = DspParam('se_strong_min_gap',
-      defaultValue: 180.0, min: 120.0, max: 334.0,
-      description: 'Absolute floor between strong-beat swaps (ms, WCAG ≥334 safe).');
+  static final seStrongOsf = DspParam(
+    'se_strong_osf',
+    defaultValue: 0.78,
+    min: 0.55,
+    max: 0.95,
+    description: 'Native OSF above which a beat is "strong" (bypass hold).',
+  );
+  static final seStrongConf = DspParam(
+    'se_strong_conf',
+    defaultValue: 0.55,
+    min: 0.30,
+    max: 0.90,
+    description: 'BPM confidence required for strong-beat bypass.',
+  );
+  static final seStrongSubBass = DspParam(
+    'se_strong_sub_bass',
+    defaultValue: 0.30,
+    min: 0.10,
+    max: 0.80,
+    description: 'Sub-bass energy required for strong-beat bypass.',
+  );
+  static final seStrongMinGap = DspParam(
+    'se_strong_min_gap',
+    defaultValue: 180.0,
+    min: 120.0,
+    max: 334.0,
+    description:
+        'Absolute floor between strong-beat swaps (ms, WCAG ≥334 safe).',
+  );
 
   // ── Groove follower ───────────────────────────────────────────────────────
   // These shape the "quiet rhythmic" path — music that has a groove but no
@@ -479,169 +778,322 @@ abstract final class DspParams {
 
   /// Master enable for the groove-follower path. Stored as a float (0.0 / 1.0)
   /// so it rides the same remote-config / learner pipeline as the others.
-  static final seGrooveEnabled = DspParam('se_groove_enabled',
-      defaultValue: 1.0, min: 0.0, max: 1.0,
-      description: 'Enable flywheel-only "groove" swaps when OSF is quiet.');
+  static final seGrooveEnabled = DspParam(
+    'se_groove_enabled',
+    defaultValue: 1.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Enable flywheel-only "groove" swaps when OSF is quiet.',
+  );
 
   /// Scale applied to peakIntensity when a swap is driven purely by the
   /// flywheel (no OSF evidence). Lower = subtler flip suitable for quiet
   /// music; 1.0 = same intensity as a PLL-driven swap.
-  static final seGrooveIntensityScale = DspParam('se_groove_intensity_scale',
-      defaultValue: 0.55, min: 0.25, max: 1.0,
-      description: 'Intensity scale for flywheel-only "groove" swaps.');
+  static final seGrooveIntensityScale = DspParam(
+    'se_groove_intensity_scale',
+    defaultValue: 0.55,
+    min: 0.25,
+    max: 1.0,
+    description: 'Intensity scale for flywheel-only "groove" swaps.',
+  );
 
   /// Minimum stability score (SignalMemory.stabilityScore) required to allow
   /// flywheel swaps while BeatClock is searching. Below this, we refuse to
   /// fabricate swaps from an uncertain flywheel.
-  static final seGrooveMinStability = DspParam('se_groove_min_stability',
-      defaultValue: 0.45, min: 0.20, max: 0.85,
-      description: 'Min stability for flywheel swaps in searching state.');
+  static final seGrooveMinStability = DspParam(
+    'se_groove_min_stability',
+    defaultValue: 0.45,
+    min: 0.20,
+    max: 0.85,
+    description: 'Min stability for flywheel swaps in searching state.',
+  );
 
   /// Relative-OSF multiplier: the strong-beat path also fires when OSF
   /// exceeds (local OSF EMA × this factor). Gives a per-song adaptive
   /// threshold without any ring buffer or sort.
-  static final seRelOsfMult = DspParam('se_rel_osf_mult',
-      defaultValue: 1.6, min: 1.15, max: 3.0,
-      description: 'OSF / local-EMA multiplier for adaptive strong beat.');
+  static final seRelOsfMult = DspParam(
+    'se_rel_osf_mult',
+    defaultValue: 1.6,
+    min: 1.15,
+    max: 3.0,
+    description: 'OSF / local-EMA multiplier for adaptive strong beat.',
+  );
 
   // ── Beat-phase proximity gate ─────────────────────────────────────────────
   // Every swap candidate that is not the PLL beat edge must land close to
   // the flywheel beat position (phase ~0 or ~1).  Triggers in the middle
   // of the beat interval are almost always subdivisions (snare, hi-hat)
   // and produce visual flicker without adding musicality.
-  static final sePhaseProximity = DspParam('se_phase_proximity',
-      defaultValue: 0.18, min: 0.08, max: 0.35,
-      description: 'Max |phase-0| or |phase-1| allowed for non-edge swaps.');
+  static final sePhaseProximity = DspParam(
+    'se_phase_proximity',
+    defaultValue: 0.18,
+    min: 0.08,
+    max: 0.35,
+    description: 'Max |phase-0| or |phase-1| allowed for non-edge swaps.',
+  );
 
   // ── SwapCadenceRegulator ──────────────────────────────────────────────────
   // Hysteresis ladders (swaps / sec) for automatic half-time / bar-only
   // downshifts in busy music.  See SwapCadenceRegulator for the full rules.
-  static final scRaiseHalf = DspParam('sc_raise_half',
-      defaultValue: 1.8, min: 1.0, max: 4.0,
-      description: 'Density above which cadence shifts to half-time.');
-  static final scRaiseBar = DspParam('sc_raise_bar',
-      defaultValue: 3.0, min: 1.5, max: 6.0,
-      description: 'Density above which cadence shifts to bar-only.');
-  static final scLowerHalf = DspParam('sc_lower_half',
-      defaultValue: 2.2, min: 1.0, max: 5.0,
-      description: 'Density below which bar-only relaxes to half-time.');
-  static final scLowerFull = DspParam('sc_lower_full',
-      defaultValue: 1.2, min: 0.5, max: 3.0,
-      description: 'Density below which half-time relaxes to full.');
+  static final scRaiseHalf = DspParam(
+    'sc_raise_half',
+    defaultValue: 1.8,
+    min: 1.0,
+    max: 4.0,
+    description: 'Density above which cadence shifts to half-time.',
+  );
+  static final scRaiseBar = DspParam(
+    'sc_raise_bar',
+    defaultValue: 3.0,
+    min: 1.5,
+    max: 6.0,
+    description: 'Density above which cadence shifts to bar-only.',
+  );
+  static final scLowerHalf = DspParam(
+    'sc_lower_half',
+    defaultValue: 2.2,
+    min: 1.0,
+    max: 5.0,
+    description: 'Density below which bar-only relaxes to half-time.',
+  );
+  static final scLowerFull = DspParam(
+    'sc_lower_full',
+    defaultValue: 1.2,
+    min: 0.5,
+    max: 3.0,
+    description: 'Density below which half-time relaxes to full.',
+  );
 
   // ── AcousticEvidence ──────────────────────────────────────────────────────
   // Short/long-window RMS + last-PLL-beat tracker. Gates all predictive
   // paths so we never fabricate beats during silence and always predict
   // during masked (audio-present-but-beatless) passages.
-  static final aePresenceThresh = DspParam('ae_presence_thresh',
-      defaultValue: 0.08, min: 0.03, max: 0.20,
-      description: 'Short-EMA energy level above which music is present.');
-  static final aeSilenceThresh = DspParam('ae_silence_thresh',
-      defaultValue: 0.03, min: 0.005, max: 0.08,
-      description: 'Short-EMA energy below which we call silence.');
-  static final aeMaskedMultiplier = DspParam('ae_masked_multiplier',
-      defaultValue: 1.5, min: 1.0, max: 3.0,
-      description: 'Beat periods since last PLL beat before we call it masked.');
+  static final aePresenceThresh = DspParam(
+    'ae_presence_thresh',
+    defaultValue: 0.08,
+    min: 0.03,
+    max: 0.20,
+    description: 'Short-EMA energy level above which music is present.',
+  );
+  static final aeSilenceThresh = DspParam(
+    'ae_silence_thresh',
+    defaultValue: 0.03,
+    min: 0.005,
+    max: 0.08,
+    description: 'Short-EMA energy below which we call silence.',
+  );
+  static final aeMaskedMultiplier = DspParam(
+    'ae_masked_multiplier',
+    defaultValue: 1.5,
+    min: 1.0,
+    max: 3.0,
+    description: 'Beat periods since last PLL beat before we call it masked.',
+  );
 
   // ── MainBeatGate ──────────────────────────────────────────────────────────
   // Proactive "main + half-time side" swap gate.  Every swap that is not a
   // downbeat / drop / force-swap / freeze-escape must wait at least
   // [mbgSideGapBeats] × beat interval since the last swap — so beats 2/4
   // are rejected and beat 3 is accepted, producing half-time by default.
-  static final mbgSideGapBeats = DspParam('mbg_side_gap_beats',
-      defaultValue: 1.0, min: 0.5, max: 4.0,
-      description: 'Beat intervals between last swap and a side-beat swap '
-          '(1.0 = rate floor only, 1.5 = strict half-time).');
-  static final mbgMainMinGapMs = DspParam('mbg_main_min_gap_ms',
-      defaultValue: 200, min: 80, max: 500,
-      description: 'Absolute min gap (ms) between main-beat swaps.');
-  static final mbgUnknownFallback = DspParam('mbg_unknown_fallback',
-      defaultValue: 400, min: 150, max: 900,
-      description: 'Fallback gap (ms) for side swaps when BPM is unknown.');
+  static final mbgSideGapBeats = DspParam(
+    'mbg_side_gap_beats',
+    defaultValue: 1.0,
+    min: 0.5,
+    max: 4.0,
+    description:
+        'Beat intervals between last swap and a side-beat swap '
+        '(1.0 = rate floor only, 1.5 = strict half-time).',
+  );
+  static final mbgMainMinGapMs = DspParam(
+    'mbg_main_min_gap_ms',
+    defaultValue: 200,
+    min: 80,
+    max: 500,
+    description: 'Absolute min gap (ms) between main-beat swaps.',
+  );
+  static final mbgUnknownFallback = DspParam(
+    'mbg_unknown_fallback',
+    defaultValue: 400,
+    min: 150,
+    max: 900,
+    description: 'Fallback gap (ms) for side swaps when BPM is unknown.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // PulseEffectV2 / FlashEffect
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final peMinHoldMs = DspParam('pe_min_hold_ms',
-      defaultValue: 220, min: 120, max: 400,
-      description: 'PulseEffect VSM min hold.');
-  static final peCentroidLerp = DspParam('pe_centroid_lerp',
-      defaultValue: 0.12, min: 0.04, max: 0.40,
-      description: 'PulseEffect centroid smoothing alpha.');
-  static final peImpactDecayK = DspParam('pe_impact_decay_k',
-      defaultValue: 14.0, min: 6.0, max: 30.0,
-      description: 'Impact flash decay (exp -k·dt).');
-  static final peSpeed = DspParam('pe_speed',
-      defaultValue: 1.0, min: 0.5, max: 2.0,
-      description: 'PulseEffect ring expansion speed; higher = faster, fewer overlapping rings.');
-  static final peThickness = DspParam('pe_thickness',
-      defaultValue: 1.0, min: 0.4, max: 2.5,
-      description: 'PulseEffect ring band width multiplier (soft, borderless band).');
-  static final feFlashEveryNBeats = DspParam('fe_flash_every_n',
-      defaultValue: 2.0, min: 1.0, max: 8.0,
-      description: 'FlashEffect cadence: toggle flash state every N qualifying beats.');
-  static final feMinToggleGapMs = DspParam('fe_min_toggle_gap_ms',
-      defaultValue: 700.0, min: 334.0, max: 5000.0,
-      description: 'FlashEffect hard floor between state changes (ms); photosensitivity guard.');
+  static final peMinHoldMs = DspParam(
+    'pe_min_hold_ms',
+    defaultValue: 220,
+    min: 120,
+    max: 400,
+    description: 'PulseEffect VSM min hold.',
+  );
+  static final peCentroidLerp = DspParam(
+    'pe_centroid_lerp',
+    defaultValue: 0.12,
+    min: 0.04,
+    max: 0.40,
+    description: 'PulseEffect centroid smoothing alpha.',
+  );
+  static final peImpactDecayK = DspParam(
+    'pe_impact_decay_k',
+    defaultValue: 14.0,
+    min: 6.0,
+    max: 30.0,
+    description: 'Impact flash decay (exp -k·dt).',
+  );
+  static final peSpeed = DspParam(
+    'pe_speed',
+    defaultValue: 1.0,
+    min: 0.5,
+    max: 2.0,
+    description:
+        'PulseEffect ring expansion speed; higher = faster, fewer overlapping rings.',
+  );
+  static final peThickness = DspParam(
+    'pe_thickness',
+    defaultValue: 1.0,
+    min: 0.4,
+    max: 2.5,
+    description:
+        'PulseEffect ring band width multiplier (soft, borderless band).',
+  );
+  static final feFlashEveryNBeats = DspParam(
+    'fe_flash_every_n',
+    defaultValue: 2.0,
+    min: 1.0,
+    max: 8.0,
+    description:
+        'FlashEffect cadence: toggle flash state every N qualifying beats.',
+  );
+  static final feMinToggleGapMs = DspParam(
+    'fe_min_toggle_gap_ms',
+    defaultValue: 700.0,
+    min: 334.0,
+    max: 5000.0,
+    description:
+        'FlashEffect hard floor between state changes (ms); photosensitivity guard.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // VisualizerScreen
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final vsNoiseGateCutoff = DspParam('vs_noise_gate_cutoff',
-      defaultValue: 0.6, min: 0.3, max: 0.9,
-      description: 'Noise-gate mask above which isBeat is accepted.');
-  static final vsPreBeatPhase = DspParam('vs_pre_beat_phase',
-      defaultValue: 0.82, min: 0.70, max: 0.95,
-      description: 'Beat phase at which pre-beat flash starts ramping.');
-  static final vsBeatFlashDecayK = DspParam('vs_beat_flash_decay_k',
-      defaultValue: 7.0, min: 3.0, max: 15.0,
-      description: 'Beat-flash overlay decay (exp -k·dt).');
-  static final vsAdaptiveBeatBase = DspParam('vs_adaptive_beat_base',
-      defaultValue: 0.45, min: 0.30, max: 0.75,
-      description: 'AdaptiveBeatThreshold base value.');
+  static final vsNoiseGateCutoff = DspParam(
+    'vs_noise_gate_cutoff',
+    defaultValue: 0.6,
+    min: 0.3,
+    max: 0.9,
+    description: 'Noise-gate mask above which isBeat is accepted.',
+  );
+  static final vsPreBeatPhase = DspParam(
+    'vs_pre_beat_phase',
+    defaultValue: 0.82,
+    min: 0.70,
+    max: 0.95,
+    description: 'Beat phase at which pre-beat flash starts ramping.',
+  );
+  static final vsBeatFlashDecayK = DspParam(
+    'vs_beat_flash_decay_k',
+    defaultValue: 7.0,
+    min: 3.0,
+    max: 15.0,
+    description: 'Beat-flash overlay decay (exp -k·dt).',
+  );
+  static final vsAdaptiveBeatBase = DspParam(
+    'vs_adaptive_beat_base',
+    defaultValue: 0.45,
+    min: 0.30,
+    max: 0.75,
+    description: 'AdaptiveBeatThreshold base value.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // P1 — Pre-scheduling (latency compensation)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final preScheduleMaxMs = DspParam('ps_max_ms',
-      defaultValue: 120.0, min: 40.0, max: 250.0,
-      description: 'Max lookahead window for pre-scheduled swap.');
-  static final systemLatencyMs = DspParam('ps_system_latency_ms',
-      defaultValue: 40.0, min: 0.0, max: 120.0,
-      description: 'Target audio→screen delay for pre-fire (ms). Learned from telemetry a2v samples.');
-  static final psFireWindowMs = DspParam('ps_fire_window_ms',
-      defaultValue: 28.0, min: 10.0, max: 55.0,
-      description: 'Pre-schedule band width in ms. Wider = fewer 30Hz misses, slightly looser lock.');
-  static final psScheduleBiasMs = DspParam('ps_schedule_bias_ms',
-      defaultValue: 0.0, min: -12.0, max: 24.0,
-      description: 'Added to system latency. Positive nudges pre-fire earlier (less perceived lag).');
+  static final preScheduleMaxMs = DspParam(
+    'ps_max_ms',
+    defaultValue: 120.0,
+    min: 40.0,
+    max: 250.0,
+    description: 'Max lookahead window for pre-scheduled swap.',
+  );
+  static final systemLatencyMs = DspParam(
+    'ps_system_latency_ms',
+    defaultValue: 40.0,
+    min: 0.0,
+    max: 120.0,
+    description:
+        'Target audio→screen delay for pre-fire (ms). Learned from telemetry a2v samples.',
+  );
+  static final psFireWindowMs = DspParam(
+    'ps_fire_window_ms',
+    defaultValue: 28.0,
+    min: 10.0,
+    max: 55.0,
+    description:
+        'Pre-schedule band width in ms. Wider = fewer 30Hz misses, slightly looser lock.',
+  );
+  static final psScheduleBiasMs = DspParam(
+    'ps_schedule_bias_ms',
+    defaultValue: 0.0,
+    min: -12.0,
+    max: 24.0,
+    description:
+        'Added to system latency. Positive nudges pre-fire earlier (less perceived lag).',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // P2 — Musical structure (bar / downbeat / drop)
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final beatsPerBar = DspParam('ms_beats_per_bar',
-      defaultValue: 4, min: 3, max: 8,
-      description: 'Beats per bar (4/4 default).');
-  static final msDropEnergyDelta = DspParam('ms_drop_energy_delta',
-      defaultValue: 0.35, min: 0.15, max: 0.80,
-      description: 'Energy rise vs buildup avg that counts as a drop.');
-  static final msDropSubBassDelta = DspParam('ms_drop_sub_bass_delta',
-      defaultValue: 0.25, min: 0.10, max: 0.70,
-      description: 'Sub-bass rise that counts as a drop.');
-  static final msBreakRmsMult = DspParam('ms_break_rms_mult',
-      defaultValue: 1.5, min: 1.0, max: 3.0,
-      description: 'RMS multiplier of noise floor that ends a break.');
-  static final msBreakMinBars = DspParam('ms_break_min_bars',
-      defaultValue: 2, min: 1, max: 8,
-      description: 'Bars of low energy to classify as break.');
-  static final msBreakStrict = DspParam('ms_break_strict',
-      defaultValue: 0, min: 0, max: 1,
-      description: '1 = a break needs RMS *below* the running average by '
-          'ms_break_rms_mult; 0 = legacy test that is true almost always.');
+  static final beatsPerBar = DspParam(
+    'ms_beats_per_bar',
+    defaultValue: 4,
+    min: 3,
+    max: 8,
+    description: 'Beats per bar (4/4 default).',
+  );
+  static final msDropEnergyDelta = DspParam(
+    'ms_drop_energy_delta',
+    defaultValue: 0.35,
+    min: 0.15,
+    max: 0.80,
+    description: 'Energy rise vs buildup avg that counts as a drop.',
+  );
+  static final msDropSubBassDelta = DspParam(
+    'ms_drop_sub_bass_delta',
+    defaultValue: 0.25,
+    min: 0.10,
+    max: 0.70,
+    description: 'Sub-bass rise that counts as a drop.',
+  );
+  static final msBreakRmsMult = DspParam(
+    'ms_break_rms_mult',
+    defaultValue: 1.5,
+    min: 1.0,
+    max: 3.0,
+    description: 'RMS multiplier of noise floor that ends a break.',
+  );
+  static final msBreakMinBars = DspParam(
+    'ms_break_min_bars',
+    defaultValue: 2,
+    min: 1,
+    max: 8,
+    description: 'Bars of low energy to classify as break.',
+  );
+  static final msBreakStrict = DspParam(
+    'ms_break_strict',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        '1 = a break needs RMS *below* the running average by '
+        'ms_break_rms_mult; 0 = legacy test that is true almost always.',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // SessionReport — quality-score OSF gate (NOT live DSP)
@@ -652,16 +1104,29 @@ abstract final class DspParams {
   // without an app release.
   // ═══════════════════════════════════════════════════════════════════════
 
-  static final srOsfGateLo = DspParam('sr_osf_gate_lo',
-      defaultValue: 0.62, min: 0.40, max: 0.90,
-      description: 'Good-beat OSF gate when bass_ratio < 0.35 (score only).');
-  static final srOsfGateMid = DspParam('sr_osf_gate_mid',
-      defaultValue: 0.72, min: 0.40, max: 0.90,
-      description: 'Good-beat OSF gate when 0.35 ≤ bass_ratio < 0.50 '
-          '(score only).');
-  static final srOsfGateHi = DspParam('sr_osf_gate_hi',
-      defaultValue: 0.79, min: 0.40, max: 0.95,
-      description: 'Good-beat OSF gate when bass_ratio ≥ 0.50 (score only).');
+  static final srOsfGateLo = DspParam(
+    'sr_osf_gate_lo',
+    defaultValue: 0.62,
+    min: 0.40,
+    max: 0.90,
+    description: 'Good-beat OSF gate when bass_ratio < 0.35 (score only).',
+  );
+  static final srOsfGateMid = DspParam(
+    'sr_osf_gate_mid',
+    defaultValue: 0.72,
+    min: 0.40,
+    max: 0.90,
+    description:
+        'Good-beat OSF gate when 0.35 ≤ bass_ratio < 0.50 '
+        '(score only).',
+  );
+  static final srOsfGateHi = DspParam(
+    'sr_osf_gate_hi',
+    defaultValue: 0.79,
+    min: 0.40,
+    max: 0.95,
+    description: 'Good-beat OSF gate when bass_ratio ≥ 0.50 (score only).',
+  );
   // Dark launch 2026-09-13. The three gates above are absolute, but the native
   // OSF is normalised by a running max, so any change to the onset function
   // rescales it (native_superflux_enabled on 2026-09-12: osf_avg halved,
@@ -669,10 +1134,15 @@ abstract final class DspParams {
   // the gate to the session's own median adaptive threshold removes the scale:
   // k = 1.0 reads 0.594/0.598/0.573/0.607 across the four field days that span
   // the step. 0 = off (absolute gates).
-  static final srOsfGateRelK = DspParam('sr_osf_gate_rel_k',
-      defaultValue: 0.0, min: 0.0, max: 3.0,
-      description: 'Good-beat gate as k × osf_gate_eff_p50; 0 = use the '
-          'absolute sr_osf_gate_lo/mid/hi (score only).');
+  static final srOsfGateRelK = DspParam(
+    'sr_osf_gate_rel_k',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 3.0,
+    description:
+        'Good-beat gate as k × osf_gate_eff_p50; 0 = use the '
+        'absolute sr_osf_gate_lo/mid/hi (score only).',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // Native DSP (Android + iOS) — mirrored parameters
@@ -689,73 +1159,135 @@ abstract final class DspParams {
   // cache cannot cover — runs a materially worse detector than every other
   // session, which is exactly the kind of hidden divergence that made
   // half-tempo faults so hard to find. The remote key still overrides this.
-  static final nativeOsfBeatThresh = DspParam('native_osf_beat_thresh',
-      defaultValue: 0.55, min: 0.45, max: 0.90,
-      description: 'OSF above which native PLL fires a beat.');
-  static final nativeBassVetoMin = DspParam('native_bass_veto_min',
-      defaultValue: 0.13, min: 0.0, max: 0.40,
-      description: 'bands[1] floor; below vetoes nativeIsBeat. 0 disables.');
-  static final nativeSilenceRms = DspParam('native_silence_rms',
-      defaultValue: 0.003, min: 0.001, max: 0.030,
-      description: 'RMS below which audio is "silent" (gates OSF). 0.003 '
-          'keeps the native OSF alive at ~1m listening distance '
-          '(rms 0.003–0.008); raise remotely to 0.006 for the old gate. '
-          'Floor 0.001 (was 0.002): session c76ec969 played at rms ~0.0018 '
-          '(−55 dBFS) and the old floor gated the music out entirely.');
-  static final nativeRefractoryPct = DspParam('native_refractory_pct',
-      defaultValue: 0.60, min: 0.30, max: 0.85,
-      description: 'Fraction of beat period as native PLL refractory.');
-  static final nativeRefractoryMinMs = DspParam('native_refractory_min_ms',
-      defaultValue: 280, min: 150, max: 450,
-      description: 'Absolute floor on native PLL refractory (ms).');
+  static final nativeOsfBeatThresh = DspParam(
+    'native_osf_beat_thresh',
+    defaultValue: 0.55,
+    min: 0.45,
+    max: 0.90,
+    description: 'OSF above which native PLL fires a beat.',
+  );
+  static final nativeBassVetoMin = DspParam(
+    'native_bass_veto_min',
+    defaultValue: 0.13,
+    min: 0.0,
+    max: 0.40,
+    description: 'bands[1] floor; below vetoes nativeIsBeat. 0 disables.',
+  );
+  static final nativeSilenceRms = DspParam(
+    'native_silence_rms',
+    defaultValue: 0.003,
+    min: 0.001,
+    max: 0.030,
+    description:
+        'RMS below which audio is "silent" (gates OSF). 0.003 '
+        'keeps the native OSF alive at ~1m listening distance '
+        '(rms 0.003–0.008); raise remotely to 0.006 for the old gate. '
+        'Floor 0.001 (was 0.002): session c76ec969 played at rms ~0.0018 '
+        '(−55 dBFS) and the old floor gated the music out entirely.',
+  );
+  static final nativeRefractoryPct = DspParam(
+    'native_refractory_pct',
+    defaultValue: 0.60,
+    min: 0.30,
+    max: 0.85,
+    description: 'Fraction of beat period as native PLL refractory.',
+  );
+  static final nativeRefractoryMinMs = DspParam(
+    'native_refractory_min_ms',
+    defaultValue: 280,
+    min: 150,
+    max: 450,
+    description: 'Absolute floor on native PLL refractory (ms).',
+  );
   // ── Native capture (mic path) — 2026-08-05 far-field A/B ─────────────────
   // Telemetry (1.4.4, 16 sessions / ~17 h): avg RMS −21..−35.5 dBFS, SNR
   // 3–16 dB. The UNPROCESSED-first source order is deliberately raw but has
   // documented-low gain — the main reason capture dies past ~1 m. These keys
   // let the fleet trade rawness for sensitivity without an app release.
-  static final nativeMicSrc = DspParam('native_mic_src',
-      defaultValue: 0, min: 0, max: 3,
-      description: 'Android capture source order: 0 = UNPROCESSED→CAMCORDER→'
-          'MIC (status quo), 1 = VOICE_RECOGNITION first, 2 = CAMCORDER '
-          'first, 3 = MIC first. Applied at the next capture start.');
-  static final nativeMicFieldDim = DspParam('native_mic_field_dim',
-      defaultValue: 0, min: -1, max: 1,
-      description: 'Android mic field dimension (API 29+): −1 wide … 1 zoom. '
-          '0 = leave the OS default (no call). Applied live.');
-  static final nativeInputGain = DspParam('native_input_gain',
-      defaultValue: -1, min: -1, max: 1,
-      description: 'iOS analog input gain 0..1 where settable; '
-          '−1 = do not touch (status quo).');
-  static final nativePcmFloat = DspParam('native_pcm_float',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Android f32 capture (ENCODING_PCM_FLOAT) instead of '
-          'pcm16 — resolution headroom at distance on devices with a 24-bit '
-          'HAL path. Falls back to pcm16 if float refuses to init; active '
-          'sessions carry a "_f32" source suffix. Next capture start.');
+  static final nativeMicSrc = DspParam(
+    'native_mic_src',
+    defaultValue: 0,
+    min: 0,
+    max: 3,
+    description:
+        'Android capture source order: 0 = UNPROCESSED→CAMCORDER→'
+        'MIC (status quo), 1 = VOICE_RECOGNITION first, 2 = CAMCORDER '
+        'first, 3 = MIC first. Applied at the next capture start.',
+  );
+  static final nativeMicFieldDim = DspParam(
+    'native_mic_field_dim',
+    defaultValue: 0,
+    min: -1,
+    max: 1,
+    description:
+        'Android mic field dimension (API 29+): −1 wide … 1 zoom. '
+        '0 = leave the OS default (no call). Applied live.',
+  );
+  static final nativeInputGain = DspParam(
+    'native_input_gain',
+    defaultValue: -1,
+    min: -1,
+    max: 1,
+    description:
+        'iOS analog input gain 0..1 where settable; '
+        '−1 = do not touch (status quo).',
+  );
+  static final nativePcmFloat = DspParam(
+    'native_pcm_float',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Android f32 capture (ENCODING_PCM_FLOAT) instead of '
+        'pcm16 — resolution headroom at distance on devices with a 24-bit '
+        'HAL path. Falls back to pcm16 if float refuses to init; active '
+        'sessions carry a "_f32" source suffix. Next capture start.',
+  );
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
   // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
   // parity flips). Demotion keys off beat-strength ALTERNATION (weak hi-hat
   // every 2nd "beat"), never resonator score — autocorrelation at 2x lag is
   // full strength for any periodic signal, so a score test would also halve
   // correct 170–190 BPM locks.
-  static final nativeOctaveFixEnabled = DspParam('native_octave_fix_enabled',
-      defaultValue: 1, min: 0, max: 1,
-      description: 'Enables alternation-based octave demotion (0 disables).');
-  static final nativeAltRatio = DspParam('native_alt_ratio',
-      defaultValue: 0.55, min: 0.30, max: 0.80,
-      description: 'weak/strong beat-OSF EMA ratio below which the lock is '
-          'judged a 2x octave error.');
-  static final nativeAltMinBpm = DspParam('native_alt_min_bpm',
-      defaultValue: 130, min: 110, max: 160,
-      description: 'Demotion only considered at/above this BPM.');
-  static final nativeAltBeats = DspParam('native_alt_beats',
-      defaultValue: 8, min: 4, max: 32,
-      description: 'Beats of alternation evidence required before demoting.');
+  static final nativeOctaveFixEnabled = DspParam(
+    'native_octave_fix_enabled',
+    defaultValue: 1,
+    min: 0,
+    max: 1,
+    description: 'Enables alternation-based octave demotion (0 disables).',
+  );
+  static final nativeAltRatio = DspParam(
+    'native_alt_ratio',
+    defaultValue: 0.55,
+    min: 0.30,
+    max: 0.80,
+    description:
+        'weak/strong beat-OSF EMA ratio below which the lock is '
+        'judged a 2x octave error.',
+  );
+  static final nativeAltMinBpm = DspParam(
+    'native_alt_min_bpm',
+    defaultValue: 130,
+    min: 110,
+    max: 160,
+    description: 'Demotion only considered at/above this BPM.',
+  );
+  static final nativeAltBeats = DspParam(
+    'native_alt_beats',
+    defaultValue: 8,
+    min: 4,
+    max: 32,
+    description: 'Beats of alternation evidence required before demoting.',
+  );
   static final nativeOctaveStickyFrames = DspParam(
-      'native_octave_sticky_frames',
-      defaultValue: 135, min: 45, max: 450,
-      description: 'Consecutive frames a clean 2x/0.5x challenger must '
-          'persist before the output blend accepts it (~3 s at 45 Hz).');
+    'native_octave_sticky_frames',
+    defaultValue: 135,
+    min: 45,
+    max: 450,
+    description:
+        'Consecutive frames a clean 2x/0.5x challenger must '
+        'persist before the output blend accepts it (~3 s at 45 Hz).',
+  );
   // Android pipeline pass 2026-07-06: capture-latency compensation, adaptive
   // whitening + SuperFlux onset diff, AGC-proof adaptive OSF threshold, and
   // the bass-alternation octave guard (every-beat mandate).
@@ -763,127 +1295,226 @@ abstract final class DspParams {
   // OFF — live v1.2.3 telemetry showed BPM-estimator thrash (60-80 jumps/min,
   // 88-195 BPM wander) and swap-phase smear vs v1.2.2; suspected cause is the
   // extra offbeat onsets these feed the estimator. Remote keys can re-enable.
-  static final nativeTsCompEnabled = DspParam('native_ts_comp_enabled',
-      defaultValue: 1, min: 0, max: 1,
-      description: 'AudioTimestamp capture-latency compensation of emitted '
-          'feature timestamps (0 disables).');
-  static final nativeWhiteningEnabled = DspParam('native_whitening_enabled',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Per-bin adaptive whitening before the OSF diff '
-          '(0 disables).');
-  static final nativeSuperfluxEnabled = DspParam('native_superflux_enabled',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'SuperFlux max-filter (radius 2) on the previous frame in '
-          'the OSF diff (0 disables).');
+  static final nativeTsCompEnabled = DspParam(
+    'native_ts_comp_enabled',
+    defaultValue: 1,
+    min: 0,
+    max: 1,
+    description:
+        'AudioTimestamp capture-latency compensation of emitted '
+        'feature timestamps (0 disables).',
+  );
+  static final nativeWhiteningEnabled = DspParam(
+    'native_whitening_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Per-bin adaptive whitening before the OSF diff '
+        '(0 disables).',
+  );
+  static final nativeSuperfluxEnabled = DspParam(
+    'native_superflux_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'SuperFlux max-filter (radius 2) on the previous frame in '
+        'the OSF diff (0 disables).',
+  );
   static final nativeAdaptiveOsfEnabled = DspParam(
-      'native_adaptive_osf_enabled',
-      defaultValue: 1, min: 0, max: 1,
-      description: 'Adaptive direct-onset threshold p50+k*(p90-p50); only '
-          'lowers the fixed threshold (0 disables). Re-enabled 2026-07-07 in '
-          'isolation (whitening/superflux stay off) — the v1.2.3 smear was the '
-          'Dart BPM source flap, not this.');
-  static final nativeAdaptiveOsfK = DspParam('native_adaptive_osf_k',
-      defaultValue: 1.5, min: 0.5, max: 3.0,
-      description: 'k in the adaptive OSF threshold formula.');
-  static final nativeAdaptiveOsfIos = DspParam('native_adaptive_osf_ios',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Dark-launch gate for the iOS port of the adaptive OSF '
-          'threshold (2026-07-12). iOS activates the adaptive path only when '
-          'BOTH native_adaptive_osf_enabled and this are >= 0.5; Android '
-          'ignores this key. 0 = iOS keeps the fixed osfBeatThresh.');
-  static final nativeAdaptiveOsfFloor = DspParam('native_adaptive_osf_floor',
-      defaultValue: 0.35, min: 0.20, max: 0.50,
-      description: 'Lower clamp of the adaptive OSF threshold '
-          '(p50+k*(p90-p50), clamped to [floor, osfBeatThresh]). The floor only '
-          'binds when the OSF distribution is compressed and low — i.e. at '
-          'distance/low SNR — so lowering it lets weak distant kicks fire and '
-          'produces more effect swaps far from the source. Close-mic is '
-          'unaffected: there the threshold is p90-driven and never reaches the '
-          'floor. False beats in true silence stay bounded by the silence gate '
-          '(adaptive ring only fills on non-silent frames). Default 0.35.');
-  static final nativeAltBassRatio = DspParam('native_alt_bass_ratio',
-      defaultValue: 1.0, min: 0.2, max: 1.0,
-      description: 'Octave demotion additionally requires bass alternation: '
-          'weak-parity bass < ratio x strong-parity bass. 1.0 = guard off '
-          '(default since 2026-07-06: sustained basslines defeat the level-'
-          'based guard and pin the grid at 2x tempo).');
-  static final natSalienceLock = DspParam('nat_salience_lock',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Require tempo-bank salience >= nat_salience_min before '
-          'BeatClock may enter locked. Without it 90 s of pink noise replays '
-          'as 97.8 % locked with 146 colour swaps. 0 = off.');
-  static final natSalienceMin = DspParam('nat_salience_min',
-      defaultValue: 2.3, min: 1.0, max: 6.0,
-      description: 'Salience needed to lock (leaves 0.4 lower — hysteresis). '
-          'Measured medians: pink 1.11, speech 1.84, open-hat 2.69, house 4.13, '
-          'plain kick 10-21.');
-  static final learnScoreV2 = DspParam('learn_score_v2',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Score the DspLearner optimises. 0 = legacy '
-          '(searching+freeze only, which sits at 97-100 in every field '
-          'session and cannot tell a doubled 190 BPM grid from a correct '
-          'one — the learner adapts blind). 1 = consistency score: adds '
-          'tempo stability between windows and beat events per real beat, '
-          'the two signals that actually discriminate. Scores are on '
-          'different scales; the regret brake ignores history from the '
-          'other scorer instead of reading the switch as a regression.');
-  static final learnScoreV3 = DspParam('learn_score_v3',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Adds a swap-phase consistency term to the learner score '
-          '(requires learn_score_v2). v2 measures WHETHER the tempo holds and '
-          'whether one beat event lands per beat, but never WHERE inside the '
-          'beat the colour commits — a session whose swap phase wandered from '
-          'before the beat to mid-beat and back scores the same as one that '
-          'held it. The term is the per-window goff spread normalised to the '
-          'beat length, so it is octave- and tempo-independent, and it uses '
-          'the SPREAD rather than the mean because the mean goff is a known '
-          'threshold artifact. Scores are on different scales; the regret '
-          'brake ignores history from another scorer.');
-  static final pllTempoInject = DspParam('pll_tempo_inject',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Native PLL period follows the tempo Dart publishes '
-          '(setPublishedTempo) instead of the bank winner / memorisedBpm '
-          '(2026-09-26, dark). The phase still comes from the onsets.');
+    'native_adaptive_osf_enabled',
+    defaultValue: 1,
+    min: 0,
+    max: 1,
+    description:
+        'Adaptive direct-onset threshold p50+k*(p90-p50); only '
+        'lowers the fixed threshold (0 disables). Re-enabled 2026-07-07 in '
+        'isolation (whitening/superflux stay off) — the v1.2.3 smear was the '
+        'Dart BPM source flap, not this.',
+  );
+  static final nativeAdaptiveOsfK = DspParam(
+    'native_adaptive_osf_k',
+    defaultValue: 1.5,
+    min: 0.5,
+    max: 3.0,
+    description: 'k in the adaptive OSF threshold formula.',
+  );
+  static final nativeAdaptiveOsfIos = DspParam(
+    'native_adaptive_osf_ios',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark-launch gate for the iOS port of the adaptive OSF '
+        'threshold (2026-07-12). iOS activates the adaptive path only when '
+        'BOTH native_adaptive_osf_enabled and this are >= 0.5; Android '
+        'ignores this key. 0 = iOS keeps the fixed osfBeatThresh.',
+  );
+  static final nativeAdaptiveOsfFloor = DspParam(
+    'native_adaptive_osf_floor',
+    defaultValue: 0.35,
+    min: 0.20,
+    max: 0.50,
+    description:
+        'Lower clamp of the adaptive OSF threshold '
+        '(p50+k*(p90-p50), clamped to [floor, osfBeatThresh]). The floor only '
+        'binds when the OSF distribution is compressed and low — i.e. at '
+        'distance/low SNR — so lowering it lets weak distant kicks fire and '
+        'produces more effect swaps far from the source. Close-mic is '
+        'unaffected: there the threshold is p90-driven and never reaches the '
+        'floor. False beats in true silence stay bounded by the silence gate '
+        '(adaptive ring only fills on non-silent frames). Default 0.35.',
+  );
+  static final nativeAltBassRatio = DspParam(
+    'native_alt_bass_ratio',
+    defaultValue: 1.0,
+    min: 0.2,
+    max: 1.0,
+    description:
+        'Octave demotion additionally requires bass alternation: '
+        'weak-parity bass < ratio x strong-parity bass. 1.0 = guard off '
+        '(default since 2026-07-06: sustained basslines defeat the level-'
+        'based guard and pin the grid at 2x tempo).',
+  );
+  static final natSalienceLock = DspParam(
+    'nat_salience_lock',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Require tempo-bank salience >= nat_salience_min before '
+        'BeatClock may enter locked. Without it 90 s of pink noise replays '
+        'as 97.8 % locked with 146 colour swaps. 0 = off.',
+  );
+  static final natSalienceMin = DspParam(
+    'nat_salience_min',
+    defaultValue: 2.3,
+    min: 1.0,
+    max: 6.0,
+    description:
+        'Salience needed to lock (leaves 0.4 lower — hysteresis). '
+        'Measured medians: pink 1.11, speech 1.84, open-hat 2.69, house 4.13, '
+        'plain kick 10-21.',
+  );
+  static final learnScoreV2 = DspParam(
+    'learn_score_v2',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Score the DspLearner optimises. 0 = legacy '
+        '(searching+freeze only, which sits at 97-100 in every field '
+        'session and cannot tell a doubled 190 BPM grid from a correct '
+        'one — the learner adapts blind). 1 = consistency score: adds '
+        'tempo stability between windows and beat events per real beat, '
+        'the two signals that actually discriminate. Scores are on '
+        'different scales; the regret brake ignores history from the '
+        'other scorer instead of reading the switch as a regression.',
+  );
+  static final learnScoreV3 = DspParam(
+    'learn_score_v3',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Adds a swap-phase consistency term to the learner score '
+        '(requires learn_score_v2). v2 measures WHETHER the tempo holds and '
+        'whether one beat event lands per beat, but never WHERE inside the '
+        'beat the colour commits — a session whose swap phase wandered from '
+        'before the beat to mid-beat and back scores the same as one that '
+        'held it. The term is the per-window goff spread normalised to the '
+        'beat length, so it is octave- and tempo-independent, and it uses '
+        'the SPREAD rather than the mean because the mean goff is a known '
+        'threshold artifact. Scores are on different scales; the regret '
+        'brake ignores history from another scorer.',
+  );
+  static final pllTempoInject = DspParam(
+    'pll_tempo_inject',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Native PLL period follows the tempo Dart publishes '
+        '(setPublishedTempo) instead of the bank winner / memorisedBpm '
+        '(2026-09-26, dark). The phase still comes from the onsets.',
+  );
 
-  static final nbV2 = DspParam('nb_v2',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Native resonator bank v2 (Android): 2-BPM candidates, '
-          'fractional 1/2/3-period comb, 0.98 memory, winner hysteresis, '
-          'kick band in the input (2026-09-26, dark). Fixes the 5-BPM '
-          'grid 3:2 lock (85 for 128) of session 2def916a.');
+  static final nbV2 = DspParam(
+    'nb_v2',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Native resonator bank v2 (Android): 2-BPM candidates, '
+        'fractional 1/2/3-period comb, 0.98 memory, winner hysteresis, '
+        'kick band in the input (2026-09-26, dark). Fixes the 5-BPM '
+        'grid 3:2 lock (85 for 128) of session 2def916a.',
+  );
 
-  static final nbV2KickMix = DspParam('nb_v2_kick_mix',
-      defaultValue: 0.7, min: 0, max: 1,
-      description: 'nb_v2: share of the 40-250 Hz kick rise in the bank '
-          'input (rest = full-band OSF). 0.7: 16th hi-hats otherwise make '
-          '4:3 the strongest periodicity (golden x3_96_rolls).');
+  static final nbV2KickMix = DspParam(
+    'nb_v2_kick_mix',
+    defaultValue: 0.7,
+    min: 0,
+    max: 1,
+    description:
+        'nb_v2: share of the 40-250 Hz kick rise in the bank '
+        'input (rest = full-band OSF). 0.7: 16th hi-hats otherwise make '
+        '4:3 the strongest periodicity (golden x3_96_rolls).',
+  );
 
-  static final nativeStaleEnabled = DspParam('native_stale_enabled',
-      defaultValue: 0, min: 0, max: 1,
-      description: 'Dark-launch gate for native tempo staleness (2026-07-27). '
-          'When on: nativeTempoConf decays ~0.98/s while the resonator winner '
-          'has not been re-blended for > 8 s, and a nativeTempoStale bit is '
-          'emitted in the feature map (Dart arbiter uses it instead of its '
-          'local freshness heuristic). Fixes the limbo class — sessions '
-          '0c7c3266/11f52ea2/2b2e5d2f: raw conf ~0.13 below the re-blend '
-          'gate, wrong tempo never revalidated. 0 = legacy behaviour.');
-  static final nativeReblendConf = DspParam('native_reblend_conf',
-      defaultValue: 0.30, min: 0.05, max: 0.60,
-      description: 'Resonator confidence gate above which the winner is '
-          're-blended into nativeTempoBpm (revalidation). Default stays at '
-          'the historical 0.3; lower via remote config to let low-conf '
-          'sources revalidate (68% of bpm jumps are 3:2/4:3 aliases at raw '
-          'conf ~0.13, permanently below the 0.3 gate).');
-  static final nativeBandNormEnabled = DspParam('native_band_norm_enabled',
-      defaultValue: 1, min: 0, max: 1,
-      description: 'Per-band running-max normalization in computeBands + ring-'
-          'buffer sub-bass (2026-07-10): bass_raw telemetry shows p50~50/'
-          'max~108 vs the 1.0 clamp, so every band pins at 1.0 whenever music '
-          'plays (binary channel, no dynamics for effects). Running max '
-          'decays 0.2%/frame, frozen during silence. Default ON since '
-          '2026-07-10 (A/B verified in sessions f3354f12 + 9a13dff2: full '
-          '0.1-1.0 dynamics, no lock/score regression). 0 = legacy clamp '
-          '(kill switch).');
+  static final pllKickPhase = DspParam(
+    'pll_kick_phase',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'With nb_v2: the native PLL (phase correction and onset '
+        'beat) and its adaptive threshold hear the kick-mixed bank input '
+        'instead of the full-band OSF (2026-09-26, dark).',
+  );
+
+  static final nativeStaleEnabled = DspParam(
+    'native_stale_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark-launch gate for native tempo staleness (2026-07-27). '
+        'When on: nativeTempoConf decays ~0.98/s while the resonator winner '
+        'has not been re-blended for > 8 s, and a nativeTempoStale bit is '
+        'emitted in the feature map (Dart arbiter uses it instead of its '
+        'local freshness heuristic). Fixes the limbo class — sessions '
+        '0c7c3266/11f52ea2/2b2e5d2f: raw conf ~0.13 below the re-blend '
+        'gate, wrong tempo never revalidated. 0 = legacy behaviour.',
+  );
+  static final nativeReblendConf = DspParam(
+    'native_reblend_conf',
+    defaultValue: 0.30,
+    min: 0.05,
+    max: 0.60,
+    description:
+        'Resonator confidence gate above which the winner is '
+        're-blended into nativeTempoBpm (revalidation). Default stays at '
+        'the historical 0.3; lower via remote config to let low-conf '
+        'sources revalidate (68% of bpm jumps are 3:2/4:3 aliases at raw '
+        'conf ~0.13, permanently below the 0.3 gate).',
+  );
+  static final nativeBandNormEnabled = DspParam(
+    'native_band_norm_enabled',
+    defaultValue: 1,
+    min: 0,
+    max: 1,
+    description:
+        'Per-band running-max normalization in computeBands + ring-'
+        'buffer sub-bass (2026-07-10): bass_raw telemetry shows p50~50/'
+        'max~108 vs the 1.0 clamp, so every band pins at 1.0 whenever music '
+        'plays (binary channel, no dynamics for effects). Running max '
+        'decays 0.2%/frame, frozen during silence. Default ON since '
+        '2026-07-10 (A/B verified in sessions f3354f12 + 9a13dff2: full '
+        '0.1-1.0 dynamics, no lock/score regression). 0 = legacy clamp '
+        '(kill switch).',
+  );
 
   // ═══════════════════════════════════════════════════════════════════════
   // Registry (iterated by DspLearner, webapp, telemetry)
@@ -946,6 +1577,7 @@ abstract final class DspParams {
     nativeAdaptiveOsfFloor,
     nativeAltBassRatio, nativeBandNormEnabled,
     nativeStaleEnabled, nativeReblendConf, pllTempoInject, nbV2, nbV2KickMix,
+    pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
     natSalienceLock, natSalienceMin,
     // Learner
@@ -1025,6 +1657,7 @@ abstract final class DspParams {
     'pll_tempo_inject',
     'nb_v2',
     'nb_v2_kick_mix',
+    'pll_kick_phase',
     'native_mic_src',
     'native_mic_field_dim',
     'native_input_gain',

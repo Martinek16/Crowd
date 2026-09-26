@@ -104,6 +104,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // speech stay at 0 % confident.
     @Volatile private var nbV2 = false
     @Volatile private var nbV2KickMix = 0.7f
+    // pll_kick_phase (2026-09-26, dark, needs nb_v2): the PLL — phase
+    // correction, post-break snap and the onset beat trigger — hears the same
+    // kick-mixed signal as the bank, and the adaptive beat threshold learns on
+    // it. With the full-band OSF the PLL settled on the open hat / the "and"
+    // (golden b1, b2, t2, x2: mean phase +0.41…+0.49 beat). native_sim, all
+    // golden WAVs, full chain with fast_start: swaps on target (−145…−25 ms)
+    // 40 % -> 68 %; phase-only (beats still on OSF) stayed at 44 %.
+    @Volatile private var pllKickPhase = false
     private val nbCands = FloatArray(71) { 60f + 2f * it } // 60..200
     private val nbRes = FloatArray(71) { 0f }
     private val nbRing = FloatArray(400) { 0f } // 4.27 s: 3 periods at 60 BPM
@@ -508,6 +516,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["pll_tempo_inject"]            as? Number)?.let { pllTempoInject = it.toFloat() >= 0.5f }
         (args["nb_v2"]                       as? Number)?.let { nbV2 = it.toFloat() >= 0.5f }
         (args["nb_v2_kick_mix"]              as? Number)?.let { nbV2KickMix = it.toFloat().coerceIn(0f, 1f) }
+        (args["pll_kick_phase"]              as? Number)?.let { pllKickPhase = it.toFloat() >= 0.5f }
         (args["native_alt_ratio"]            as? Number)?.let { altRatioThresh   = it.toFloat() }
         (args["native_alt_min_bpm"]          as? Number)?.let { altMinBpm        = it.toFloat() }
         (args["native_alt_beats"]            as? Number)?.let { altBeatsNeeded   = it.toInt() }
@@ -1096,10 +1105,28 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         if (gatedOsf > featureOsfPeak) featureOsfPeak = gatedOsf
         if (onsetValue > featureOnsetPeak) featureOnsetPeak = onsetValue
 
+        // nb_v2: the bank also hears the kick band (40–250 Hz rise, running-max
+        // normalised, frozen in silence like the OSF max).
+        var bankIn = gatedOsf
+        if (nbV2) {
+            var kickE = 0f
+            val loK = max(1, (40f / binHz).toInt())
+            val hiK = min(halfN - 1, (250f / binHz).toInt())
+            for (bin in loK..hiK) kickE += magnitudes[bin]
+            val rise = max(0f, kickE - nbPrevKickE)
+            nbPrevKickE = kickE
+            if (!isSilent) nbKickMax = max(nbKickMax * 0.998f, max(rise, 1e-6f))
+            val kick = if (isSilent) 0f else (rise / nbKickMax).coerceIn(0f, 1f)
+            bankIn = (1f - nbV2KickMix) * gatedOsf + nbV2KickMix * kick
+        }
+
         // Feed the adaptive-threshold distribution (music frames only) and
         // recompute every ~16 buffers (~0.17s) once ~1s of data exists.
+        // pll_kick_phase: the threshold judges the kick-mixed signal the PLL
+        // then hears, so it must learn on that signal's distribution.
         if (adaptiveOsfEnabled && !isSilent) {
-            adaptiveOsfRing[adaptiveOsfHead] = gatedOsf
+            adaptiveOsfRing[adaptiveOsfHead] =
+                if (nbV2 && pllKickPhase) bankIn else gatedOsf
             adaptiveOsfHead = (adaptiveOsfHead + 1) % adaptiveOsfRing.size
             if (adaptiveOsfCount < adaptiveOsfRing.size) adaptiveOsfCount++
             adaptiveOsfFrame++
@@ -1115,21 +1142,6 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
         // Feature throttle
         val now = nowMs
-
-        // nb_v2: the bank also hears the kick band (40–250 Hz rise, running-max
-        // normalised, frozen in silence like the OSF max).
-        var bankIn = gatedOsf
-        if (nbV2) {
-            var kickE = 0f
-            val loK = max(1, (40f / binHz).toInt())
-            val hiK = min(halfN - 1, (250f / binHz).toInt())
-            for (bin in loK..hiK) kickE += magnitudes[bin]
-            val rise = max(0f, kickE - nbPrevKickE)
-            nbPrevKickE = kickE
-            if (!isSilent) nbKickMax = max(nbKickMax * 0.998f, max(rise, 1e-6f))
-            val kick = if (isSilent) 0f else (rise / nbKickMax).coerceIn(0f, 1f)
-            bankIn = (1f - nbV2KickMix) * gatedOsf + nbV2KickMix * kick
-        }
 
         // Update tempo tracking every buffer for fast BPM convergence.
         updateTempoTracking(gatedOsf, now, bankIn)
@@ -1868,7 +1880,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             lastReblendMs > 0L && (nowMs - lastReblendMs) > staleAfterMs
 
         // Update PLL oscillator
-        updatePLL(osf, nowMs)
+        updatePLL(if (nbV2 && pllKickPhase) bankIn else osf, nowMs)
         nativeBeatPhase = pllPhase
     }
 

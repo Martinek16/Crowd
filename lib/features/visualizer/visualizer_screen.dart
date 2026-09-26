@@ -1339,6 +1339,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
+        'pkp': cfgNum('pll_kick_phase'),
         // G1 and the two parts that must ship with it. se_* / afl_* both parse
         // their own prefix, so `n` cannot show any of them arrived.
         'pgw': cfgNum('se_pg_window_lead'),

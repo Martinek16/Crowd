@@ -84,6 +84,7 @@ class NativeSim {
     this.centre = false,
     this.injectBpm,
     this.bankV2 = false,
+    this.pllKick = false,
     this.dense = false,
   }) : _cands = bankV2 && dense
             ? [for (var b = 60.0; b <= 200.0; b += _v2Step) b]
@@ -97,6 +98,10 @@ class NativeSim {
   /// = 704 ms = 1.5 beats of 128 BPM almost exactly, while 125 / 130 lag
   /// 45 / 43 hops, each a hop off 128's 43.9 — the grid itself favours 3:2.
   final bool bankV2;
+
+  /// pll_kick_phase: the PLL corrects its phase toward the kick-mixed bank
+  /// input (needs [bankV2]) instead of the full-band OSF.
+  final bool pllKick;
   static final double _v2Step =
       double.parse(Platform.environment['STEP'] ?? '2');
   static final int _v2Lags = int.parse(Platform.environment['LAGS'] ?? '3');
@@ -222,7 +227,15 @@ class NativeSim {
           ? (1 - _v2Kmix) * osf + _v2Kmix * _normKickBank(kickRise)
           : osf;
       _updateTempo(bankIn, tMs);
-      _updatePll(phaseFromKick ? _normKick(kickRise) : osf, tMs);
+      // pll_kick_phase: the whole PLL (phase correction AND beat triggers)
+      // hears the kick-mixed bank input. Phase-only was tried: identical PLL
+      // phase, but the Dart side reads nativeIsBeat — golden on-target 44 %
+      // vs 68 % with both.
+      _updatePll(
+          phaseFromKick
+              ? _normKick(kickRise)
+              : (bankV2 && pllKick ? bankIn : osf),
+          tMs);
 
       out.add(Hop(tMs, osf, _nativeTempoBpm, _nativeTempoConf, _beatThisHop,
           _pllPhase, kickRise, _lastSalience));
@@ -410,7 +423,10 @@ class NativeSim {
 
   var _beatThisHop = false;
 
-  void _updatePll(double osf, double nowMs) {
+  void _updatePll(double osf, double nowMs, {double? phaseIn}) {
+    // pll_kick_phase: the phase correction (and the post-break snap) listen
+    // to [phaseIn]; the beat triggers stay on the OSF, as on the phone.
+    final ph = phaseIn ?? osf;
     if (_lastPllTimeMs == 0) {
       _lastPllTimeMs = nowMs;
       return;
@@ -433,15 +449,15 @@ class NativeSim {
     }
     if (_pllPeriodMs > 0) _pllPhase = (_pllPhase + dt / _pllPeriodMs) % 1.0;
 
-    if (osf > 0.35) {
-      if (_wasInBreakdown && osf > 0.55 && _nativeTempoConf > 0.4) {
+    if (ph > 0.35) {
+      if (_wasInBreakdown && ph > 0.55 && _nativeTempoConf > 0.4) {
         _pllPhase = 0;
         _wasInBreakdown = false;
         _beatThisHop = true;
         _lastBeatMs = nowMs;
       } else {
         final phaseError = _pllPhase < 0.5 ? -_pllPhase : 1.0 - _pllPhase;
-        _pllPhase = (_pllPhase + phaseError * osf * 0.30).clamp(0.0, 1.0);
+        _pllPhase = (_pllPhase + phaseError * ph * 0.30).clamp(0.0, 1.0);
       }
     }
 
@@ -708,7 +724,8 @@ void main() {
               centre: centre,
               injectBpm: inject,
               bankV2: v2,
-              dense: v2)
+              dense: v2,
+              pllKick: v2 && Platform.environment['PLLKICK'] == '1')
           .run(pcm);
       final kick = NativeSim(salienceMin: sal, centre: centre, phaseFromKick: true).run(pcm);
 
