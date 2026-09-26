@@ -34,7 +34,8 @@ Never committed, by choice: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal), 
 mean bands 0+1, onset edges per beat, each against a ~30 s baseline → `intensity` 0..1
 (0.5 = as usual) and `trend` (slope over 6 bars). Output: colour-jump size small / medium /
 large and hard cut vs crossfade, changed only on a bar boundary. Size follows a slow
-intensity (EMA 0.3/bar), any change needs 2 bars, a step down also needs 16 bars of hold. A
+intensity (EMA 0.3/bar), any change needs 2 bars, a step down also needs the last step up
+to be 16 bars old. A
 drop (level ×1.5 or bass ×2 against the last 4 bars, on a loud bar) goes large on its first
 bar. SwapEffect with `sl_jump` = 1: B side is 40 / 70 / 100 % of the way from A (HSV, hue the
 short way), hard cut on a drop or while large, crossfade 80–200 ms otherwise. **Never changes
@@ -49,8 +50,8 @@ to be derived from the pair.
 bass, d2 loud/calm/loud, d3 quiet/loud contrast; native file captures on SM-G780G):
 d1 groove M → build-up S (low end filtered away) → L 1.5 bars before the drop (claps as loud
 as the drop) — first cut used level only and was 2.5 bars late, bass-return cue added;
-d2 calm S within 5 s, loud L within 2 s; d3 loud L 2 s after, quiet S 5 s after, loud L 2 s
-after. field_0926 (22 min): 22 size changes = 1.0/min, all at breakdowns / drops / the
+d2 calm S within 5 s, loud L within 2 s; d3 loud L 2 s after, quiet M 5 s / S 9 s after,
+loud L 2 s after. field_0926 (22 min): 24 size changes = 1.1/min, all at breakdowns / drops / the
 L→M settle 30–45 s after a drop; stable stretches 246–606 s and 663–872 s: 0 changes. A
 step detector on the fast intensity (first version) flapped M↔L 3.2/min on the same trace.
 **Also:** `replay_show` now applies `DspParams.applyMap` with the live 1.6.7 config

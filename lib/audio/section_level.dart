@@ -24,9 +24,9 @@ enum JumpSize { small, medium, large }
 /// Hysteresis, so steady music does not flap (target ≤ 1 size change/min):
 /// the size follows a SLOW intensity (EMA 0.3/bar over the fast one), any
 /// change needs 2 bars over the threshold, and a DOWN move also needs the
-/// size to have held [minHoldBars] bars (16 ≈ 30 s at 128). field_0926 with
-/// the fast intensity, 1-bar up and an 8-bar hold flapped M↔L 3.2×/min on a
-/// steady set. Only down waits for the hold: on the golden dynamics signals
+/// last step UP to be [minHoldBars] bars old (16 ≈ 30 s at 128).
+/// field_0926 with the fast intensity, 1-bar up and an 8-bar hold flapped
+/// M↔L 3.2×/min on a steady set. Only down waits for the hold: on the golden dynamics signals
 /// (d2 calm→loud, d3 quiet→loud) a hold on UP kept the size at medium for 8
 /// bars after the loud part had begun; a flap needs a down move, so the down
 /// hold alone caps it. A drop (level ×1.5 or bass ×2 against the last 4
@@ -238,7 +238,10 @@ class SectionLevel {
     final holdOk = up || _heldBars >= minHoldBars;
     if (_candidateBars >= needed && holdOk) {
       _size = want;
-      _heldBars = 0;
+      // The hold counts from the last step UP only: L→M→S into a quiet part
+      // continues after 2 bars (d3 stayed medium for its whole 15 s quiet
+      // part otherwise). A flap needs an up step, which restarts the hold.
+      if (up) _heldBars = 0;
       _candidate = null;
       _candidateBars = 0;
       _hardCut = drop || _size == JumpSize.large;
