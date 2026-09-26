@@ -130,12 +130,14 @@ String _replay(File trace, double window) {
   // changes the colour; the watchdog only after a 4.5 s hold. CHECK_SRC=1
   // fails the run on any other swap.
   var lastSwapT = -1;
+  var curPh = 0.0; // published grid phase of the frame being processed
   var leadBefore = false;
   effect.onSwapPath = (p) {
     final gap = lastSwapT < 0 ? 1 << 30 : curT - lastSwapT;
     final ok = p == 'bl' || p == 'fs' || !leadBefore ||
         (p == 'wd' && gap >= 4500);
-    lines.add('{"t":$curT,"e":"src","p":"$p","lead":$leadBefore,"ok":$ok}');
+    lines.add('{"t":$curT,"e":"src","p":"$p","lead":$leadBefore,"ok":$ok,'
+        '"ph":${curPh.toStringAsFixed(3)}}');
     if (!ok) srcViolations.add('${trace.path} t=$curT path=$p gap=$gap');
     lastSwapT = curT;
   };
@@ -171,6 +173,7 @@ String _replay(File trace, double window) {
         analyzer.clockConfirmsOnset, analyzer.clockConfirms,
         analyzer.clockMisses);
     leadBefore = effect.barCadenceLeads(t);
+    curPh = a.beatPhase;
     effect.onAnalyzedAudio(a, t, settings);
   }
   return '${lines.join('\n')}\n';

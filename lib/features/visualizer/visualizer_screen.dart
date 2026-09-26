@@ -1337,6 +1337,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'slj': cfgNum('sl_jump'),
         'sls': cfgNum('sl_stride'),
         'ssl': cfgNum('sl_stride_l'),
+        'bsg': cfgNum('bl_steady_gain'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),

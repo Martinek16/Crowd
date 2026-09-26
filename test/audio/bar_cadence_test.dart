@@ -772,4 +772,65 @@ void main() {
       expect(c.stride, isNot(4));
     });
   });
+
+  group('bl_steady_gain (heavier flywheel in a steady song)', () {
+    test('random grid wobble ±0.12 beat: steady swaps jitter less', () {
+      final rng = Random(9);
+      final w = List.generate(400, (_) => (rng.nextDouble() - 0.5) * 0.24);
+      final off = BarCadence();
+      final on = BarCadence()..steadyGain = true;
+      final a = _run(off, bpm: 110, seconds: 60, wobble: (b) => w[b % 400]);
+      final b = _run(on, bpm: 110, seconds: 60, wobble: (b) => w[b % 400]);
+      expect(on.steadyWeight, 1.0);
+      // Where the swaps land against the TRUE beat (the grid wobbles around
+      // it): the spread is what the owner sees as early / late.
+      double phaseSd(List<double> sw) {
+        const beat = 60000 / 110;
+        final e = [
+          for (final t in sw)
+            if (t > 30000) (t / beat - (t / beat).roundToDouble()) * beat,
+        ];
+        final m = e.reduce((x, y) => x + y) / e.length;
+        return sqrt(
+          e.map((x) => (x - m) * (x - m)).reduce((x, y) => x + y) / e.length,
+        );
+      }
+
+      expect(
+        phaseSd(b),
+        lessThan(phaseSd(a) * 0.7),
+        reason: 'off ${phaseSd(a)} ms, on ${phaseSd(b)} ms',
+      );
+    });
+
+    test('a tempo change drops back to the normal gain at once', () {
+      final c = BarCadence()..steadyGain = true;
+      _run(c, bpm: 120, seconds: 40);
+      expect(c.steadyWeight, 1.0);
+      _run(c, bpm: 124, seconds: 2, startMs: 40000);
+      expect(c.steadyWeight, 0.0);
+    });
+
+    test('three big phase errors in a row drop back too', () {
+      final c = BarCadence()..steadyGain = true;
+      _run(c, bpm: 120, seconds: 40);
+      expect(c.steadyWeight, 1.0);
+      // The grid jumps 0.4 beat and stays there.
+      _run(c, bpm: 120, seconds: 3, startMs: 40000, wobble: (_) => 0.4);
+      expect(c.steadyWeight, 0.0);
+    });
+
+    test('flag off: identical to before (no steady weight ever)', () {
+      final c = BarCadence();
+      _run(c, bpm: 120, seconds: 60);
+      expect(c.steadyWeight, 0.0);
+    });
+
+    test('remote config: numeric flag, clamped gain', () {
+      final c = BarCadence()
+        ..applyRemoteConfig({'bl_steady_gain': 1, 'bl_steady_phase_gain': 0.5});
+      expect(c.steadyGain, isTrue);
+      expect(c.steadyPhaseGain, 0.15);
+    });
+  });
 }

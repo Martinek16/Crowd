@@ -136,6 +136,42 @@ class BarCadence {
   bool srcConsistency = false;
   double srcTol = 0.03;
 
+  /// `bl_steady_gain` (2026-09-27, dark): a heavier flywheel inside a steady
+  /// song. Owner on 63f72239: "the rhythm is even, but swaps are sometimes
+  /// early / late" — at 0.15 the flywheel takes 15 % of every grid wobble
+  /// (pll_sd 0.19–0.22 beat in the field). Once the published tempo has
+  /// held within ±1 % for 8 bars, the phase gain glides over 4 bars from
+  /// [phaseGain] to [steadyPhaseGain] (the frequency gain with it, ∝ gain²,
+  /// so the loop stays critically damped). A tempo change or a > 0.25-beat
+  /// error three times in a row puts it straight back.
+  bool steadyGain = false;
+  double steadyPhaseGain = 0.04;
+  double _steadyRef = 0;
+  int _steadyBeats = 0;
+  int _steadyBigErr = 0;
+
+  /// 0 = normal gains, 1 = fully steady.
+  double get steadyWeight {
+    if (!steadyGain || _steadyBeats < 32) return 0;
+    return ((_steadyBeats - 32) / 16).clamp(0.0, 1.0);
+  }
+
+  void _steadyObserve(double bpm, double e, double period) {
+    if (!steadyGain) return;
+    if (_steadyRef > 0 && (bpm / _steadyRef - 1).abs() <= 0.01) {
+      _steadyBeats++;
+    } else {
+      _steadyRef = bpm;
+      _steadyBeats = 0;
+    }
+    _steadyBigErr = e.abs() > 0.25 * period ? _steadyBigErr + 1 : 0;
+    if (_steadyBigErr >= 3) {
+      _steadyBeats = 0;
+      _steadyRef = bpm;
+      _steadyBigErr = 0;
+    }
+  }
+
   /// `sl_stride` (2026-09-26): the stride follows [strideOverride] (the
   /// section level: 1 loud, 4 quiet, null = the tempo rule) and changes only
   /// where a bar opens. Off = the tempo rule restarts the pattern as before.
@@ -252,6 +288,9 @@ class BarCadence {
     _periodAdjMs = 0;
     _stride = 0;
     _tempoStride = 0;
+    _steadyBeats = 0;
+    _steadyRef = 0;
+    _steadyBigErr = 0;
     _candidate = 0;
     _candidateSinceMs = -1;
     _offBeats = 0;
@@ -270,6 +309,9 @@ class BarCadence {
     _anchorBpm = 0;
     _stride = 0;
     _tempoStride = 0;
+    _steadyBeats = 0;
+    _steadyRef = 0;
+    _steadyBigErr = 0;
     _candidate = 0;
     _candidateSinceMs = -1;
     _prevQ = -1;
@@ -449,13 +491,19 @@ class BarCadence {
       } else {
         _bigErr = 0;
       }
+      _steadyObserve(bpm, e, period);
+      final sw = _acqW > 0 ? 0.0 : steadyWeight;
       final g = _snapNext
           ? 1.0
-          : (kicksSteer ? gridGainWithKicks : _phaseGainNow);
+          : (kicksSteer
+                ? gridGainWithKicks
+                : _phaseGainNow + (steadyPhaseGain - _phaseGainNow) * sw);
       _snapNext = false;
       _move(g * e, period);
       if (!kicksSteer) {
-        _periodAdjMs = (_periodAdjMs + freqGain * e).clamp(
+        // ∝ gain²: the same damping at the heavier phase gain.
+        final r = phaseGain > 0 && sw > 0 ? g / phaseGain : 1.0;
+        _periodAdjMs = (_periodAdjMs + freqGain * r * r * e).clamp(
           -0.05 * period,
           0.05 * period,
         );
@@ -582,6 +630,8 @@ class BarCadence {
       _periodAdjMs = 0;
       _stride = 0;
       _tempoStride = 0;
+      _steadyBeats = 0;
+      _steadyRef = 0;
       _candidate = 0;
       _candidateSinceMs = -1;
     }
@@ -667,6 +717,10 @@ class BarCadence {
 
   /// Remote keys `bl_*`, each clamped.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final sg = (cfg['bl_steady_gain'] as num?)?.toDouble();
+    if (sg != null) steadyGain = sg >= 0.5;
+    final spg = (cfg['bl_steady_phase_gain'] as num?)?.toDouble();
+    if (spg != null) steadyPhaseGain = spg.clamp(0.01, 0.15);
     final slow = (cfg['bl_slow_bpm'] as num?)?.toDouble();
     if (slow != null) slowBpm = slow.clamp(60.0, 200.0);
     final fast = (cfg['bl_fast_bpm'] as num?)?.toDouble();

@@ -38,6 +38,13 @@ while the Dart IOI read ~96; field bank_conf 0.10–0.16, bank_bpm wandering 108
 **Colours:** every swap is a clean cut on every path — the OKLab blend of `sl_jump` and the
 group BasicShow `Color.lerp` are gone (`lib/common/oklab.dart` deleted). `sl_jump` keeps
 its telemetry only. Other styles (flow's colour wave) are not swaps and are unchanged.
+**`bl_steady_gain` (NULL):** once the published tempo held ±1 % for 8 bars, the BarCadence
+phase gain glides over 4 bars from 0.15 to `bl_steady_phase_gain` (0.04), frequency gain
+∝ gain²; a tempo change or a > 0.25-beat error 3× in a row → back at once. Offline golden:
+swap sd vs the true beat 48 → 45 ms, on target 69 → 74 % (b1 18 → 8 ms and 71 → 100 %,
+b3.sal3/sim0 18 → 86 %); worse: x3 on target 81 → 65 % (readapt 2.4 → 5.5 s), c1/c2 sd
++4–6 ms; t1–t5 readapt otherwise identical, noise/speech unchanged. Swap phase vs the grid
+barely moves (0.159 → 0.162 beat: the heavier wheel follows the grid's wobble less).
 
 ### 2026-09-26 — (next build): no start-up swap before the config; nb_v2 + pll_kick_phase on
 
