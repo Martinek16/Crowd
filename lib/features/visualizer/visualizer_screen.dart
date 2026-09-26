@@ -1335,6 +1335,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'plc': cfgNum('pulse_cap'),
         'pti': cfgNum('pll_tempo_inject'),
         'slj': cfgNum('sl_jump'),
+        'sls': cfgNum('sl_stride'),
         // G1 and the two parts that must ship with it. se_* / afl_* both parse
         // their own prefix, so `n` cannot show any of them arrived.
         'pgw': cfgNum('se_pg_window_lead'),
@@ -3172,9 +3173,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final bpm = analyzed.bpm;
     if (bpm <= 0) return;
     final eff = _currentEffect;
-    final stride = eff is SwapEffect
-        ? eff.strideForBpm(bpm, _hostGridSwapStride)
-        : _hostGridSwapStride;
+    // sl_stride: the section level's stride (1/2/4) overrides the tempo band.
+    final slStride = eff is SwapEffect ? eff.sectionStrideOverride : null;
+    final stride = slStride ??
+        (eff is SwapEffect
+            ? eff.strideForBpm(bpm, _hostGridSwapStride)
+            : _hostGridSwapStride);
     // Anchor on the next PREDICTED beat, not the arbitrary current instant, so
     // every grid boundary (anchor + k·swapMs) lands ON a beat. msToNextBeat is
     // the host's own detection lead, so the anchor is a real musical downbeat a
@@ -3193,6 +3197,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // forward (anchor + k·swapMs) from a known on-beat phase; the epoch bump
       // tells followers to re-seed their swap index off the new anchor together.
       _hostGridAnchorMs = beatAnchor;
+      // sl_stride: a stride change starts on the next downbeat, so the
+      // group's gaps stay 1/2/4 beats and stride 4 lands on beat 1.
+      if (eff is SwapEffect && eff.sectionStrideEnabled) {
+        final bpb = analyzed.beatsPerBar > 0 ? analyzed.beatsPerBar : 4;
+        final bib = analyzed.beatInBar;
+        if (bib >= 0) {
+          final k = (bpb - (bib + 1) % bpb) % bpb;
+          _hostGridAnchorMs = beatAnchor + (k * 60000 / bpm).round();
+        }
+      }
       reseed = true;
     }
     _hostSwapScheduler.updateGrid(
@@ -3711,6 +3725,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onSectionBar = (i, _, size) =>
               _sessionEventLogger.logSectionBar(i, size.index);
           swap.onJumpSwap = (_, hard) => _sessionEventLogger.logJumpSwap(hard);
+          swap.onStrideBar = (st, _) => _sessionEventLogger.logStrideBar(st);
+          swap.onStrideChange = (from, to, lvl) => _sessionEventLogger
+              .logStrideChange(from, to, lvl.name.substring(0, 1));
           swap.onGridOffset  = (offsetMs) {
             _sessionEventLogger.logGridOffset(offsetMs);
             // Same samples close the grid-phase loop (bc_bias_enabled) and

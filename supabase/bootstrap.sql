@@ -650,6 +650,7 @@ create table if not exists public.dsp_version_config (
   pll_tempo_inject double precision,
   sl_jump double precision,
   sl_hold_bars double precision,
+  sl_stride double precision,
   cm_stride_two double precision,
   se_pg_window_lead double precision,
   se_pg_window_margin_ms double precision,

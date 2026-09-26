@@ -40,12 +40,12 @@ class SectionLevel {
   /// swap; the module still runs for telemetry.
   bool enabled = false;
 
-  /// Bars a size holds before it may change again (`sl_hold_bars`).
-  int minHoldBars = 16;
+  /// Bars after the last step up before the jump size may step down
+  /// (`sl_hold_bars`).
+  int get minHoldBars => _jump.holdBars;
+  set minHoldBars(int v) => _jump.holdBars = v;
 
   static const double _baselineMs = 30000;
-  static const double _largeIn = 0.68, _largeOut = 0.60;
-  static const double _smallIn = 0.32, _smallOut = 0.40;
   static const double _silentRms = 0.004;
 
   // Current bar accumulators.
@@ -67,16 +67,41 @@ class SectionLevel {
   bool _drop = false;
   double _intensity = 0.5;
   double _trend = 0;
-  JumpSize _size = JumpSize.medium;
-  JumpSize? _candidate;
-  int _candidateBars = 0;
-  int _heldBars = 0;
+  final _LevelTrack _jump = _LevelTrack(upBars: 2, downBars: 2, holdBars: 16);
+  final _LevelTrack _stride = _LevelTrack(upBars: 4, downBars: 4, holdBars: 16);
   bool _hardCut = false;
   int _bars = 0;
 
   double get intensity => _intensity;
   double get trend => _trend;
-  JumpSize get size => _size;
+  JumpSize get size => _jump.size;
+
+  /// `sl_stride`: the level the colour RATE follows. Stricter than [size]
+  /// (owner, 2026-09-26): up needs 4 bars (a drop: 1), down 4 bars and 16
+  /// bars after the last step up — a rate change is far more visible than a
+  /// change of transition style.
+  JumpSize get strideLevel => _stride.size;
+
+  /// `sl_stride` on: the effect's BarCadence follows [strideFor].
+  bool strideEnabled = false;
+
+  /// Beats per swap the level asks for, or null = the tempo rule (medium).
+  /// Large → every beat, but never faster than ~2.8 swaps/s (> 170 BPM →
+  /// every 2nd: the photosensitivity floor is 3 Hz). Small → once a bar
+  /// (4/4 only), unless a bar is longer than 4.5 s (never-freeze).
+  static int? strideFor(JumpSize level, double bpm, int beatsPerBar) {
+    if (!(bpm > 0)) return null;
+    switch (level) {
+      case JumpSize.large:
+        return bpm <= 170 ? 1 : 2;
+      case JumpSize.medium:
+        return null;
+      case JumpSize.small:
+        final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+        return bpb == 4 && 4 * 60000 / bpm <= 4500 ? 4 : 2;
+    }
+  }
+
   bool get hardCut => _hardCut;
 
   /// Bars completed so far (the owner logs one sample per bar).
@@ -98,10 +123,8 @@ class SectionLevel {
     _drop = false;
     _intensity = 0.5;
     _trend = 0;
-    _size = JumpSize.medium;
-    _candidate = null;
-    _candidateBars = 0;
-    _heldBars = 0;
+    _jump.reset();
+    _stride.reset();
     _hardCut = false;
     _bars = 0;
   }
@@ -199,53 +222,11 @@ class SectionLevel {
   }
 
   void _decide() {
-    _heldBars++;
-    final i = _slowI;
     final drop = _drop;
-    final JumpSize want;
-    if (drop) {
-      want = JumpSize.large;
-    } else {
-      switch (_size) {
-        case JumpSize.large:
-          want = i < _largeOut
-              ? (i <= _smallIn ? JumpSize.small : JumpSize.medium)
-              : JumpSize.large;
-        case JumpSize.small:
-          want = i > _smallOut
-              ? (i >= _largeIn ? JumpSize.large : JumpSize.medium)
-              : JumpSize.small;
-        case JumpSize.medium:
-          want = i >= _largeIn
-              ? JumpSize.large
-              : (i <= _smallIn ? JumpSize.small : JumpSize.medium);
-      }
-    }
+    _jump.step(_slowI, drop);
+    _stride.step(_slowI, drop);
     // Hard cut on a drop and while large; every other change crossfades.
-    _hardCut = drop || _size == JumpSize.large;
-    if (want == _size) {
-      _candidate = null;
-      _candidateBars = 0;
-      return;
-    }
-    if (want != _candidate) {
-      _candidate = want;
-      _candidateBars = 0;
-    }
-    _candidateBars++;
-    final up = want.index > _size.index;
-    final needed = drop ? 1 : 2;
-    final holdOk = up || _heldBars >= minHoldBars;
-    if (_candidateBars >= needed && holdOk) {
-      _size = want;
-      // The hold counts from the last step UP only: L→M→S into a quiet part
-      // continues after 2 bars (d3 stayed medium for its whole 15 s quiet
-      // part otherwise). A flap needs an up step, which restarts the hold.
-      if (up) _heldBars = 0;
-      _candidate = null;
-      _candidateBars = 0;
-      _hardCut = drop || _size == JumpSize.large;
-    }
+    _hardCut = drop || _jump.size == JumpSize.large;
   }
 
   static double _tanh(double x) {
@@ -269,7 +250,7 @@ class SectionLevel {
   /// One wire byte for group clients: bits 0–1 size (0 = not carried,
   /// 1 small, 2 medium, 3 large), bit 2 hard cut, bit 3 enabled on the host.
   int toWire() =>
-      (_size.index + 1) | (_hardCut ? 0x04 : 0) | (enabled ? 0x08 : 0);
+      (_jump.size.index + 1) | (_hardCut ? 0x04 : 0) | (enabled ? 0x08 : 0);
 
   /// Decode a host byte; null when the host did not carry one.
   static ({JumpSize size, bool hard, bool enabled})? fromWire(int b) {
@@ -286,6 +267,80 @@ class SectionLevel {
     final on = (cfg['sl_jump'] as num?)?.toDouble();
     if (on != null) enabled = on >= 0.5;
     final h = (cfg['sl_hold_bars'] as num?)?.toDouble();
-    if (h != null) minHoldBars = h.clamp(2.0, 32.0).round();
+    if (h != null) _jump.holdBars = h.clamp(2.0, 32.0).round();
+    final st = (cfg['sl_stride'] as num?)?.toDouble();
+    if (st != null) strideEnabled = st >= 0.5;
+  }
+}
+
+/// One S/M/L level with hysteresis, decided once per bar on the slow
+/// intensity. Up needs [upBars] bars over the threshold (a drop: 1), down
+/// [downBars] bars under it AND the last step UP [holdBars] bars old. Only
+/// down waits for the hold: a flap needs an up step, which restarts it.
+class _LevelTrack {
+  _LevelTrack({
+    required this.upBars,
+    required this.downBars,
+    required this.holdBars,
+  });
+
+  int upBars, downBars, holdBars;
+  static const double _largeIn = 0.68, _largeOut = 0.60;
+  static const double _smallIn = 0.32, _smallOut = 0.40;
+
+  JumpSize size = JumpSize.medium;
+  JumpSize? _candidate;
+  int _candidateBars = 0;
+  int _heldBars = 0;
+
+  void reset() {
+    size = JumpSize.medium;
+    _candidate = null;
+    _candidateBars = 0;
+    _heldBars = 0;
+  }
+
+  void step(double i, bool drop) {
+    _heldBars++;
+    final JumpSize want;
+    if (drop) {
+      want = JumpSize.large;
+    } else {
+      switch (size) {
+        case JumpSize.large:
+          want = i < _largeOut
+              ? (i <= _smallIn ? JumpSize.small : JumpSize.medium)
+              : JumpSize.large;
+        case JumpSize.small:
+          want = i > _smallOut
+              ? (i >= _largeIn ? JumpSize.large : JumpSize.medium)
+              : JumpSize.small;
+        case JumpSize.medium:
+          want = i >= _largeIn
+              ? JumpSize.large
+              : (i <= _smallIn ? JumpSize.small : JumpSize.medium);
+      }
+    }
+    if (want == size) {
+      _candidate = null;
+      _candidateBars = 0;
+      return;
+    }
+    if (want != _candidate) {
+      _candidate = want;
+      _candidateBars = 0;
+    }
+    _candidateBars++;
+    final up = want.index > size.index;
+    final needed = drop ? 1 : (up ? upBars : downBars);
+    final holdOk = up || _heldBars >= holdBars;
+    if (_candidateBars >= needed && holdOk) {
+      size = want;
+      // The hold counts from the last step UP only: L→M→S into a quiet part
+      // continues (d3 stayed medium for its whole 15 s quiet part otherwise).
+      if (up) _heldBars = 0;
+      _candidate = null;
+      _candidateBars = 0;
+    }
   }
 }

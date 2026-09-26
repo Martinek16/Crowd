@@ -39,9 +39,9 @@ List<double> _run(
 }
 
 List<double> _gapsInBeats(List<double> swaps, double bpm) => [
-      for (var i = 1; i < swaps.length; i++)
-        (swaps[i] - swaps[i - 1]) / (60000.0 / bpm),
-    ];
+  for (var i = 1; i < swaps.length; i++)
+    (swaps[i] - swaps[i - 1]) / (60000.0 / bpm),
+];
 
 void main() {
   test('steady 100 BPM: every beat, evenly', () {
@@ -66,44 +66,61 @@ void main() {
   test('a grid re-phasing ±0.15 beat every beat does not reach the swaps', () {
     // Golden b1_128 before the flywheel: gaps alternating 1.32 / 1.68.
     final c = BarCadence();
-    final swaps = _run(c,
-        bpm: 110, seconds: 60, wobble: (b) => b.isEven ? 0.15 : -0.15);
+    final swaps = _run(
+      c,
+      bpm: 110,
+      seconds: 60,
+      wobble: (b) => b.isEven ? 0.15 : -0.15,
+    );
     final gaps = _gapsInBeats(swaps, 110).skip(10); // let the flywheel settle
     for (final g in gaps) {
       expect(g, closeTo(1.0, 0.12));
     }
   });
 
-  test('the flywheel follows a constant grid offset instead of ignoring it', () {
-    final c = BarCadence();
-    // Grid phase shifted by a quarter beat for the whole run: after settling,
-    // swaps must sit at the shifted fire point, not the unshifted one.
-    const bpm = 100.0;
-    const beatMs = 600.0;
-    final swaps = _run(c, bpm: bpm, seconds: 40, wobble: (_) => 0.25);
-    for (final t in swaps.skip(40)) {
-      var ph = (t / beatMs + 0.25) % 1.0; // published phase at the swap
-      if (ph > 0.5) ph -= 1.0;
-      expect(ph.abs(), lessThan(0.06));
-    }
-  });
+  test(
+    'the flywheel follows a constant grid offset instead of ignoring it',
+    () {
+      final c = BarCadence();
+      // Grid phase shifted by a quarter beat for the whole run: after settling,
+      // swaps must sit at the shifted fire point, not the unshifted one.
+      const bpm = 100.0;
+      const beatMs = 600.0;
+      final swaps = _run(c, bpm: bpm, seconds: 40, wobble: (_) => 0.25);
+      for (final t in swaps.skip(40)) {
+        var ph = (t / beatMs + 0.25) % 1.0; // published phase at the swap
+        if (ph > 0.5) ph -= 1.0;
+        expect(ph.abs(), lessThan(0.06));
+      }
+    },
+  );
 
-  test('dead band keeps the stride it has; drifting 128 -> 136 never flips',
-      () {
-    final c = BarCadence();
-    // 128 is below the 130 midpoint, so the first choice is every beat, and
-    // a drift that stays inside 120-140 must never move it.
-    final swaps = _run(c,
-        bpm: 128, seconds: 60, bpmAt: (t) => 128 + 8 * (t / 60000.0));
-    expect(c.stride, 1);
-    // ~132 beats in 60 s at stride 1; any stride-2 stretch would cut it.
-    expect(swaps.length, greaterThan(125));
-  });
+  test(
+    'dead band keeps the stride it has; drifting 128 -> 136 never flips',
+    () {
+      final c = BarCadence();
+      // 128 is below the 130 midpoint, so the first choice is every beat, and
+      // a drift that stays inside 120-140 must never move it.
+      final swaps = _run(
+        c,
+        bpm: 128,
+        seconds: 60,
+        bpmAt: (t) => 128 + 8 * (t / 60000.0),
+      );
+      expect(c.stride, 1);
+      // ~132 beats in 60 s at stride 1; any stride-2 stretch would cut it.
+      expect(swaps.length, greaterThan(125));
+    },
+  );
 
   test('octave jump 87 -> 174 re-chooses the stride within a few beats', () {
     final c = BarCadence();
-    final swaps = _run(c,
-        bpm: 87, seconds: 30, bpmAt: (t) => t < 10000 ? 87 : 174);
+    final swaps = _run(
+      c,
+      bpm: 87,
+      seconds: 30,
+      bpmAt: (t) => t < 10000 ? 87 : 174,
+    );
     expect(c.stride, 2);
     final after = swaps.where((t) => t > 13000).toList();
     for (final g in _gapsInBeats(after, 174)) {
@@ -164,20 +181,23 @@ void main() {
 
   test('no frame-quantisation lag: 43 ms frames land on the fire point', () {
     // Before: the flywheel settled one whole frame late (+39 ms).
-    expect(timingErrMs(bpm: 128, gridBpm: 128, dtMs: 43).abs(),
-        lessThan(10));
+    expect(timingErrMs(bpm: 128, gridBpm: 128, dtMs: 43).abs(), lessThan(10));
   });
 
-  test('grid faster or slower than the reported BPM is tracked, not lagged',
-      () {
-    // Field cdcd0f32 (1.6.7+74): swaps at grid phase 0.0-0.37 instead of
-    // ~0.83. Before the frequency term: +41 ms at 1.5 %, +80 ms at 3 %.
-    for (final g in [125.0, 130.0, 132.0]) {
-      expect(timingErrMs(bpm: 128, gridBpm: g, jit: 0.1).abs(),
+  test(
+    'grid faster or slower than the reported BPM is tracked, not lagged',
+    () {
+      // Field cdcd0f32 (1.6.7+74): swaps at grid phase 0.0-0.37 instead of
+      // ~0.83. Before the frequency term: +41 ms at 1.5 %, +80 ms at 3 %.
+      for (final g in [125.0, 130.0, 132.0]) {
+        expect(
+          timingErrMs(bpm: 128, gridBpm: g, jit: 0.1).abs(),
           lessThan(15),
-          reason: 'grid $g BPM reported as 128');
-    }
-  });
+          reason: 'grid $g BPM reported as 128',
+        );
+      }
+    },
+  );
 
   /// Swaps vs the TRUE fire point (true beat − lead), with the grid published
   /// [gridOffset] beats away from the truth and heard kicks on the true beat
@@ -216,15 +236,19 @@ void main() {
 
   test('heard kicks pull the swaps off a grid that runs 117 ms early', () {
     // 40c5a600 at 114 BPM: +117 ms from the heard kick.
-    expect(median(kickRun(gridOffset: 0.234, kickGain: 0)).abs(),
-        greaterThan(90)); // grid only: follows the grid
+    expect(
+      median(kickRun(gridOffset: 0.234, kickGain: 0)).abs(),
+      greaterThan(90),
+    ); // grid only: follows the grid
     expect(median(kickRun(gridOffset: 0.234)).abs(), lessThan(20));
   });
 
   test('a grid on the "and" is moved onto a lone kick train', () {
     // 40c5a600 at 151 BPM: 43 % of swaps on the "and".
-    expect(median(kickRun(gridOffset: 0.5, kickGain: 0)).abs(),
-        greaterThan(200));
+    expect(
+      median(kickRun(gridOffset: 0.5, kickGain: 0)).abs(),
+      greaterThan(200),
+    );
     expect(median(kickRun(gridOffset: 0.5)).abs(), lessThan(20));
   });
 
@@ -238,29 +262,35 @@ void main() {
   test('kick + off-beat bass: kicks abstain, the grid decides', () {
     // b3_124_house.dev0: equal trains on the beat and on the "and". The swaps
     // follow the grid either way — never the midpoint between the trains.
-    expect(median(kickRun(gridOffset: 0.05, offBeatBass: true)).abs(),
-        lessThan(30));
+    expect(
+      median(kickRun(gridOffset: 0.05, offBeatBass: true)).abs(),
+      lessThan(30),
+    );
     final and = median(kickRun(gridOffset: 0.45, offBeatBass: true)).abs();
     expect(and, greaterThan(220)); // on the "and", as the grid says
   });
 
   test('no kicks: the grid alone steers, as before', () {
-    expect(median(kickRun(gridOffset: 0.1, kicks: false)).abs(),
-        greaterThan(40));
+    expect(
+      median(kickRun(gridOffset: 0.1, kicks: false)).abs(),
+      greaterThan(40),
+    );
     expect(median(kickRun(gridOffset: 0, kicks: false)).abs(), lessThan(15));
   });
 
-  test('KickEdge: a bass rise is a kick, a held bass is not, refractory holds',
-      () {
-    final k = KickEdge();
-    expect(k.onFrame([0.0, 0.0], 0), isFalse);
-    expect(k.onFrame([0.3, 0.2], 17), isTrue);
-    expect(k.onFrame([0.3, 0.2], 34), isFalse); // held
-    expect(k.onFrame([0.0, 0.0], 51), isFalse);
-    expect(k.onFrame([0.3, 0.2], 68), isFalse); // inside 120 ms
-    expect(k.onFrame([0.0, 0.0], 200), isFalse);
-    expect(k.onFrame([0.3, 0.2], 217), isTrue);
-  });
+  test(
+    'KickEdge: a bass rise is a kick, a held bass is not, refractory holds',
+    () {
+      final k = KickEdge();
+      expect(k.onFrame([0.0, 0.0], 0), isFalse);
+      expect(k.onFrame([0.3, 0.2], 17), isTrue);
+      expect(k.onFrame([0.3, 0.2], 34), isFalse); // held
+      expect(k.onFrame([0.0, 0.0], 51), isFalse);
+      expect(k.onFrame([0.3, 0.2], 68), isFalse); // inside 120 ms
+      expect(k.onFrame([0.0, 0.0], 200), isFalse);
+      expect(k.onFrame([0.3, 0.2], 217), isTrue);
+    },
+  );
 
   test('a backward phase jump is not a beat', () {
     final c = BarCadence();
@@ -270,8 +300,7 @@ void main() {
     for (var t = 0.0; t < 20000; t += 10) {
       phase += 10 / 600.0;
       if (t == 10010) phase -= 0.3;
-      if (c.onFrame(
-          nowMs: t, phase: phase % 1.0, bpm: 100, leadMs: 0)) {
+      if (c.onFrame(nowMs: t, phase: phase % 1.0, bpm: 100, leadMs: 0)) {
         swaps.add(t);
       }
     }
@@ -317,8 +346,13 @@ void main() {
   // ── Transitions (bl_coast_ms, bl_acq_*, bl_jump_*, bl_stride_per_song) ──
 
   /// Feeds a clean grid at [bpm] from [fromMs] for [ms]; returns swap times.
-  List<double> feed(BarCadence c, double bpm, double fromMs, double ms,
-      {double phase0 = 0}) {
+  List<double> feed(
+    BarCadence c,
+    double bpm,
+    double fromMs,
+    double ms, {
+    double phase0 = 0,
+  }) {
     final out = <double>[];
     final beatMs = 60000 / bpm;
     for (var t = fromMs; t < fromMs + ms; t += 17) {
@@ -352,8 +386,7 @@ void main() {
     }
   });
 
-  test('grid back at the same tempo after a coast: no re-seed, same phase',
-      () {
+  test('grid back at the same tempo after a coast: no re-seed, same phase', () {
     final c = BarCadence()..coastMs = 8000;
     feed(c, 110, 0, 10000);
     for (var t = 10000.0; t < 13000; t += 17) {
@@ -386,18 +419,20 @@ void main() {
     }
   });
 
-  test('a silent frame gap (rms gate) keeps the phase instead of restarting',
-      () {
-    final c = BarCadence()..coastMs = 8000;
-    feed(c, 110, 0, 10000);
-    // 3.3 s with no frames at all, then the same grid.
-    final back = feed(c, 110, 13300, 4000);
-    const beatMs = 60000 / 110;
-    for (final t in back) {
-      final k = t / beatMs;
-      expect((k - k.round()).abs(), lessThan(0.06));
-    }
-  });
+  test(
+    'a silent frame gap (rms gate) keeps the phase instead of restarting',
+    () {
+      final c = BarCadence()..coastMs = 8000;
+      feed(c, 110, 0, 10000);
+      // 3.3 s with no frames at all, then the same grid.
+      final back = feed(c, 110, 13300, 4000);
+      const beatMs = 60000 / 110;
+      for (final t in back) {
+        final k = t / beatMs;
+        expect((k - k.round()).abs(), lessThan(0.06));
+      }
+    },
+  );
 
   /// Median |phase error| (beats) of swaps 4–8 beats after the grid jumps by
   /// [jump] beats at 10 s.
@@ -431,26 +466,34 @@ void main() {
     final a = BarCadence();
     final b = BarCadence()..acqBeats = 4;
     final ga = _gapsInBeats(
-        _run(a, bpm: 110, seconds: 60, wobble: (k) => k.isEven ? 0.3 : -0.3)
-            .skip(10)
-            .toList(),
-        110);
+      _run(
+        a,
+        bpm: 110,
+        seconds: 60,
+        wobble: (k) => k.isEven ? 0.3 : -0.3,
+      ).skip(10).toList(),
+      110,
+    );
     final gb = _gapsInBeats(
-        _run(b, bpm: 110, seconds: 60, wobble: (k) => k.isEven ? 0.3 : -0.3)
-            .skip(10)
-            .toList(),
-        110);
+      _run(
+        b,
+        bpm: 110,
+        seconds: 60,
+        wobble: (k) => k.isEven ? 0.3 : -0.3,
+      ).skip(10).toList(),
+      110,
+    );
     double sd(List<double> v) {
       final m = v.reduce((x, y) => x + y) / v.length;
-      return sqrt(v.map((x) => (x - m) * (x - m)).reduce((x, y) => x + y) /
-          v.length);
+      return sqrt(
+        v.map((x) => (x - m) * (x - m)).reduce((x, y) => x + y) / v.length,
+      );
     }
 
     expect(sd(gb), lessThanOrEqualTo(sd(ga) * 1.05));
   });
 
-  test('tempo jump > 3 % for 3 beats re-seeds; below it the anchor glides',
-      () {
+  test('tempo jump > 3 % for 3 beats re-seeds; below it the anchor glides', () {
     double anchorAfter(BarCadence c) {
       _run(c, bpm: 124, seconds: 20, bpmAt: (t) => t < 10000 ? 124 : 128);
       return c.anchorBpm;
@@ -499,7 +542,12 @@ void main() {
       final bpm = t < 10000 ? bpm1 : 128.0;
       var p = (t * bpm / 60000) % 1.0;
       c.onFrame(
-          nowMs: t, phase: p, bpm: bpm, leadMs: 0, jumpAllowed: t < 10000);
+        nowMs: t,
+        phase: p,
+        bpm: bpm,
+        leadMs: 0,
+        jumpAllowed: t < 10000,
+      );
     }
     // Only the slow glide moved the anchor: no re-seed happened.
     expect(c.seeds, 0);
@@ -510,12 +558,13 @@ void main() {
     final c = BarCadence()..jumpPct = 3;
     // 120 steady, then alternating 124.5 / 128.5 — every beat > 3 % off, but
     // never two beats within 1 % of each other.
-    _run(c,
-        bpm: 120,
-        seconds: 30,
-        bpmAt: (t) => t < 10000
-            ? 120
-            : (((t / 500).floor()).isEven ? 124.5 : 128.5));
+    _run(
+      c,
+      bpm: 120,
+      seconds: 30,
+      bpmAt: (t) =>
+          t < 10000 ? 120 : (((t / 500).floor()).isEven ? 124.5 : 128.5),
+    );
     expect(c.seeds, 0);
   });
 
@@ -542,11 +591,12 @@ void main() {
               ? (t / beatMs) % 1.0
               : (t * 85 / 60000) % 1.0; // the wrong-tempo PLL
           if (c.onFrame(
-                  nowMs: t,
-                  phase: phase,
-                  bpm: 128,
-                  leadMs: 0,
-                  pllTrusted: t < 10000 || trusted) &&
+                nowMs: t,
+                phase: phase,
+                bpm: 128,
+                leadMs: 0,
+                pllTrusted: t < 10000 || trusted,
+              ) &&
               t > 12000) {
             var e = (t / beatMs) % 1.0;
             if (e > 0.5) e -= 1;
@@ -598,8 +648,10 @@ void main() {
   test('invalid input never swaps', () {
     final c = BarCadence();
     expect(c.onFrame(nowMs: 0, phase: 0.99, bpm: 0, leadMs: 0), isFalse);
-    expect(c.onFrame(nowMs: 10, phase: double.nan, bpm: 120, leadMs: 0),
-        isFalse);
+    expect(
+      c.onFrame(nowMs: 10, phase: double.nan, bpm: 120, leadMs: 0),
+      isFalse,
+    );
   });
 
   test('remote config is clamped', () {
@@ -622,5 +674,102 @@ void main() {
     expect(c.kickGain, 0.5);
     expect(c.gridGainWithKicks, 0);
     expect(c.kickWindow, 0.25);
+  });
+
+  group('sl_stride (section level → stride, bar-aligned)', () {
+    /// 10 ms frames of a steady grid; [override] gives the section stride at
+    /// time t. Returns (swap time, beat index) pairs.
+    List<(double, int)> runSection(
+      BarCadence c, {
+      required double bpm,
+      required double seconds,
+      required int? Function(double t) override,
+    }) {
+      c.sectionStride = true;
+      final out = <(double, int)>[];
+      final beatMs = 60000.0 / bpm;
+      for (var t = 0.0; t < seconds * 1000; t += 10) {
+        final beatPos = t / beatMs;
+        c.strideOverride = override(t);
+        if (c.onFrame(
+          nowMs: t,
+          phase: beatPos % 1.0,
+          bpm: bpm,
+          leadMs: 0,
+          beatInBar: beatPos.floor() % 4,
+        )) {
+          out.add((t, (t / beatMs).round()));
+        }
+      }
+      return out;
+    }
+
+    test('random level changes: every gap is 1, 2 or 4 beats', () {
+      final rng = Random(5);
+      // A new wish every 0.5–6 s, anywhere in the bar.
+      final wishes = <(double, int?)>[];
+      for (var t = 0.0; t < 300000; t += 500 + rng.nextInt(5500)) {
+        wishes.add((t, [1, 4, null][rng.nextInt(3)]));
+      }
+      int? wish(double t) {
+        int? w;
+        for (final (at, v) in wishes) {
+          if (at <= t) w = v;
+        }
+        return w;
+      }
+
+      for (final bpm in [96.0, 128.0, 150.0]) {
+        final c = BarCadence();
+        final swaps = runSection(c, bpm: bpm, seconds: 300, override: wish);
+        final beats = [for (final s in swaps) s.$2];
+        for (var i = 1; i < beats.length; i++) {
+          expect(
+            [1, 2, 4],
+            contains(beats[i] - beats[i - 1]),
+            reason: 'gap ${beats[i] - beats[i - 1]} beats at $bpm BPM',
+          );
+        }
+      }
+    });
+
+    test('stride 4 swaps on beat 1 of the bar only', () {
+      final c = BarCadence();
+      final swaps = runSection(c, bpm: 120, seconds: 60, override: (_) => 4);
+      expect(swaps.length, greaterThan(20));
+      for (final (_, beat) in swaps.skip(1)) {
+        expect(beat % 4, 0);
+      }
+    });
+
+    test('a change mid-bar waits for the next bar', () {
+      final c = BarCadence();
+      // 1 until 10.3 s (mid-bar at 120 BPM: bar = 2 s), then 4.
+      final swaps = runSection(
+        c,
+        bpm: 120,
+        seconds: 20,
+        override: (t) => t < 10300 ? 1 : 4,
+      );
+      final after = swaps.where((s) => s.$1 > 10300).toList();
+      // Beats 21, 22, 23 still every beat, then bar starts at 24.
+      expect(after.first.$2, 21);
+      expect(
+        after.map((s) => s.$2).where((b) => b >= 24).every((b) => b % 4 == 0),
+        isTrue,
+      );
+    });
+
+    test('flag off: the override is ignored (tempo rule, as before)', () {
+      final c = BarCadence();
+      final swaps = <double>[];
+      for (var t = 0.0; t < 20000; t += 10) {
+        c.strideOverride = 4;
+        if (c.onFrame(nowMs: t, phase: (t / 500) % 1.0, bpm: 120, leadMs: 0)) {
+          swaps.add(t);
+        }
+      }
+      expect(c.stride, isNot(4));
+    });
   });
 }

@@ -30,6 +30,22 @@ Never committed, by choice: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal), 
 
 ### 2026-09-26 — 1.6.7+82: `sl_jump` two colours only; `bc_same_tempo_prior` off
 
+**`sl_stride` (dark, NULL):** the colour RATE follows the section level — loud part / drop →
+every beat (every 2nd above 170 BPM: 3 Hz photosensitivity floor), normal → the tempo rule,
+quiet part → once a bar (4/4, and only while a bar is ≤ 4.5 s). Its own level track in
+`SectionLevel`, stricter than the jump size: up 4 bars (drop 1), down 4 bars and 16 bars
+after the last step up. `BarCadence.sectionStride`: the stride in force only changes where
+the next beat opens a bar, so every gap is 1, 2 or 4 beats and stride 4 lands on beat 1;
+the tempo rule's hold becomes 16 bars and the limits use the smoothed tempo. Group host:
+the shared grid's `swapStride` follows it, re-anchored on the next downbeat. Telemetry
+(shadow while off): `sls1/sls2/sls4`, `sls_chg`, event `sl_stride_chg`, `remote_cfg.sls`.
+Offline field_0926 (flag on): 16 stride changes = 0.73/min, of which 6 are octave
+compensations at an unchanged swap rate (tempo ×2 → stride ×2); **visible rate changes
+0.45/min**, all at breakdowns and drops. d2 calm → once a bar; d1/d3 unchanged. Gaps on
+the flag-on arm: 1/2/4 beats, plus the same ~20 odd gaps the flag-off arm has (tempo
+flips, watchdog after silence); max gap 8.9 s in both arms = a real 8 s silence.
+**Revert:** `sl_stride = NULL`.
+
 **Field 2def916a (+81, `sl_jump` = 1, test set Levels / Animals / One More Time / DYWC /
 Still D.R.E. / pause / Watercolour / Bohemian Rhapsody):** the owner saw a third colour
 between the two. Cause: the jump drew B moved 40/70 % toward A along the HSV hue circle and

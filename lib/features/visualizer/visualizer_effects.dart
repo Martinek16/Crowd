@@ -496,6 +496,40 @@ class SwapEffect extends VisualizerEffect {
   /// Once per closed bar: intensity, trend, the size in force.
   void Function(double intensity, double trend, JumpSize size)? onSectionBar;
 
+  // ── Section level → colour rate (sl_stride, 2026-09-26) ─────────────────
+  double _slBpm = 0;
+  int _slBpb = 4;
+  int _lastShadowStride = 0;
+
+  /// The stride the section level asks for (1 / 2 / 4), null = the tempo
+  /// rule. Null while `sl_stride` is off. Group host: the shared grid's
+  /// stride follows it too.
+  bool get sectionStrideEnabled => _sectionLevel.strideEnabled;
+  int? get sectionStrideOverride => _sectionLevel.strideEnabled
+      ? SectionLevel.strideFor(_sectionLevel.strideLevel, _slBpm, _slBpb)
+      : null;
+
+  /// Once per closed bar: the stride in force — or, with `sl_stride` off,
+  /// the one it WOULD be (shadow) — and the level behind it.
+  void Function(int stride, JumpSize level)? onStrideBar;
+
+  /// The (shadow) stride changed: `sl_stride_chg`.
+  void Function(int from, int to, JumpSize level)? onStrideChange;
+
+  void _strideShadowBar() {
+    final level = _sectionLevel.strideLevel;
+    final tempo = _barCadence.stride;
+    final st = _sectionLevel.strideEnabled
+        ? tempo
+        : (SectionLevel.strideFor(level, _slBpm, _slBpb) ?? tempo);
+    if (st <= 0) return;
+    onStrideBar?.call(st, level);
+    if (_lastShadowStride > 0 && st != _lastShadowStride) {
+      onStrideChange?.call(_lastShadowStride, st, level);
+    }
+    _lastShadowStride = st;
+  }
+
   /// Every shown swap, with the jump it would render (logged even when off).
   void Function(JumpSize size, bool hard)? onJumpSwap;
 
@@ -2245,7 +2279,12 @@ class SwapEffect extends VisualizerEffect {
     )) {
       onSectionBar?.call(
           _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
+      _strideShadowBar();
     }
+    // The smoothed tempo: the 170-BPM and 4.5-s limits in strideFor must
+    // not flip on one window's octave blip.
+    _slBpm = _barCadence.anchorBpm > 0 ? _barCadence.anchorBpm : a.bpm;
+    _slBpb = a.beatsPerBar;
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
       basicShow.observe(a, SessionClock.nowMs,
@@ -2671,6 +2710,8 @@ class SwapEffect extends VisualizerEffect {
         // phase through the anti-phase test), never a free run.
         final gridPhase = onsetSteer ? _onsetPhase.phase : pllPhase;
         final pllOk = _srcAgree(a, nowMs);
+        _barCadence.sectionStride = _sectionLevel.strideEnabled;
+        _barCadence.strideOverride = sectionStrideOverride;
         final edge = _barCadence.onFrame(
           pllTrusted: onsetSteer || !_barCadence.srcConsistency || pllOk,
           nowMs: nowMs.toDouble(),
@@ -3016,6 +3057,7 @@ class SwapEffect extends VisualizerEffect {
     _hostJump = null;
     _mix = 0;
     _mixSeeded = false;
+    _lastShadowStride = 0;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;

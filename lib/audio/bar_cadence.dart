@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Bar-locked colour cadence (`cm_bar_lock`, 2026-09-24).
 ///
 /// **One rule for WHEN the colour changes**, replacing the stack that decided
@@ -134,6 +136,12 @@ class BarCadence {
   bool srcConsistency = false;
   double srcTol = 0.03;
 
+  /// `sl_stride` (2026-09-26): the stride follows [strideOverride] (the
+  /// section level: 1 loud, 4 quiet, null = the tempo rule) and changes only
+  /// where a bar opens. Off = the tempo rule restarts the pattern as before.
+  bool sectionStride = false;
+  int? strideOverride;
+
   /// The next observed grid crossing is taken whole (gain 1): the phase
   /// source just became trustworthy after a stretch of coasting on a guess.
   void snapNextObservation() => _snapNext = true;
@@ -165,6 +173,7 @@ class BarCadence {
 
   double _anchorBpm = 0;
   int _stride = 0;
+  int _tempoStride = 0;
   int _candidate = 0;
   double _candidateSinceMs = -1;
   double _prevQ = -1;
@@ -172,6 +181,7 @@ class BarCadence {
   double _nextMs = -1;
   double _periodAdjMs = 0;
   double _lastKickUsedMs = -1;
+
   /// Where the recent kicks landed relative to the flywheel beat (beats,
   /// −0.5 … 0.5), newest last — the "where is the beat HEARD" memory. Kept as
   /// positions, not a fixed histogram, so that when the flywheel moves every
@@ -241,6 +251,7 @@ class BarCadence {
     _anchorBpm = bpm;
     _periodAdjMs = 0;
     _stride = 0;
+    _tempoStride = 0;
     _candidate = 0;
     _candidateSinceMs = -1;
     _offBeats = 0;
@@ -258,6 +269,7 @@ class BarCadence {
   void reset() {
     _anchorBpm = 0;
     _stride = 0;
+    _tempoStride = 0;
     _candidate = 0;
     _candidateSinceMs = -1;
     _prevQ = -1;
@@ -346,8 +358,10 @@ class BarCadence {
       _frameMs = _frameMs <= 0 ? d : _frameMs + 0.1 * (d - _frameMs);
     }
     _prevFrameMs = nowMs;
-    final fire = (1.0 - (leadMs.isFinite ? leadMs : 0.0) / beatMs)
-        .clamp(0.5, 1.0);
+    final fire = (1.0 - (leadMs.isFinite ? leadMs : 0.0) / beatMs).clamp(
+      0.5,
+      1.0,
+    );
     var q = (phase - fire) % 1.0;
     if (q < 0) q += 1.0;
     final prev = _prevQ;
@@ -366,16 +380,15 @@ class BarCadence {
     if (_coasting) {
       _coasting = false;
       _resumes++;
-      _lastResumeNew = _anchorBpm <= 0 ||
-          (bpm / _anchorBpm - 1).abs() > _coastTempoTol;
+      _lastResumeNew =
+          _anchorBpm <= 0 || (bpm / _anchorBpm - 1).abs() > _coastTempoTol;
       if (_nextMs >= 0 && _anchorBpm > 0) {
         final p = _period(_anchorBpm);
         if (_nextMs < nowMs && p > 0) {
           _nextMs += p * ((nowMs - _nextMs) / p).ceil();
         }
       }
-      if (_anchorBpm <= 0 ||
-          (bpm / _anchorBpm - 1).abs() > _coastTempoTol) {
+      if (_anchorBpm <= 0 || (bpm / _anchorBpm - 1).abs() > _coastTempoTol) {
         // A different song: re-seed from the grid's first estimate, now.
         _reseed(bpm);
         _nextMs = nowMs + (1.0 - q) * beatMs;
@@ -413,7 +426,8 @@ class BarCadence {
       // not to the frame that noticed it.
       var e = (nowMs - q * beatMs) - _nextMs;
       if (e < -period / 2) e += period;
-      final kicksSteer = kickGain > 0 &&
+      final kicksSteer =
+          kickGain > 0 &&
           _lastKickUsedMs >= 0 &&
           nowMs - _lastKickUsedMs < _kickHoldMs;
       // A real phase move persists; the wobble of a house grid alternates
@@ -441,8 +455,10 @@ class BarCadence {
       _snapNext = false;
       _move(g * e, period);
       if (!kicksSteer) {
-        _periodAdjMs = (_periodAdjMs + freqGain * e)
-            .clamp(-0.05 * period, 0.05 * period);
+        _periodAdjMs = (_periodAdjMs + freqGain * e).clamp(
+          -0.05 * period,
+          0.05 * period,
+        );
       }
     }
     // Fire on the frame nearest the target, not the first one after it.
@@ -507,8 +523,10 @@ class BarCadence {
     if (target == null || _circ(frac - target).abs() > kickWindow) return;
 
     _move(kickGain * e, period);
-    _periodAdjMs = (_periodAdjMs + freqGain * e)
-        .clamp(-0.05 * period, 0.05 * period);
+    _periodAdjMs = (_periodAdjMs + freqGain * e).clamp(
+      -0.05 * period,
+      0.05 * period,
+    );
     _lastKickUsedMs = nowMs;
   }
 
@@ -563,6 +581,7 @@ class BarCadence {
       _anchorBpm = bpm;
       _periodAdjMs = 0;
       _stride = 0;
+      _tempoStride = 0;
       _candidate = 0;
       _candidateSinceMs = -1;
     }
@@ -574,31 +593,52 @@ class BarCadence {
           ? bpm
           : _anchorBpm + _tempoAlphaNow * (bpm - _anchorBpm);
     }
-    final want = stridePerSong
-        ? (_stride > 0 ? _stride : (_anchorBpm < strideSplit ? 1 : 2))
-        : _anchorBpm < slowBpm
-        ? 1
-        : _anchorBpm > fastBpm
-            ? 2
-            : (_stride > 0
-                ? _stride
-                : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
-
     var restart = false;
-    if (_stride == 0) {
-      _stride = want;
-      restart = true;
-    } else if (want == _stride) {
-      _candidate = 0;
-      _candidateSinceMs = -1;
-    } else if (want != _candidate) {
-      _candidate = want;
-      _candidateSinceMs = nowMs;
-    } else if (nowMs - _candidateSinceMs >= holdMs) {
-      _stride = want;
-      _candidate = 0;
-      _candidateSinceMs = -1;
-      restart = true;
+    if (sectionStride) {
+      // sl_stride: the tempo rule keeps its own stride (with its hold); the
+      // section level may override it; either way the stride in force only
+      // changes where the next beat opens a bar, so every gap is 1, 2 or 4.
+      final want = _tempoWant(_tempoStride);
+      if (_tempoStride == 0 || want == _tempoStride) {
+        _tempoStride = want;
+        _candidate = 0;
+        _candidateSinceMs = -1;
+      } else if (want != _candidate) {
+        _candidate = want;
+        _candidateSinceMs = nowMs;
+      } else if (nowMs - _candidateSinceMs >=
+          max(holdMs, 16 * 4 * 60000 / _anchorBpm)) {
+        // 16 bars, not 8 s: a tempo blip (field_0926 789 s, 65 BPM for one
+        // window) must not move the rate the section level holds steady.
+        _tempoStride = want;
+        _candidate = 0;
+        _candidateSinceMs = -1;
+      }
+      final target = strideOverride ?? _tempoStride;
+      final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+      if (_stride == 0) {
+        _stride = target;
+        restart = true;
+      } else if (target != _stride && (_count + 1) % bpb == 0) {
+        _stride = target;
+      }
+    } else {
+      final want = _tempoWant(_stride);
+      if (_stride == 0) {
+        _stride = want;
+        restart = true;
+      } else if (want == _stride) {
+        _candidate = 0;
+        _candidateSinceMs = -1;
+      } else if (want != _candidate) {
+        _candidate = want;
+        _candidateSinceMs = nowMs;
+      } else if (nowMs - _candidateSinceMs >= holdMs) {
+        _stride = want;
+        _candidate = 0;
+        _candidateSinceMs = -1;
+        restart = true;
+      }
     }
 
     if (restart) {
@@ -614,6 +654,16 @@ class BarCadence {
     }
     return _count % _stride == 0;
   }
+
+  /// The tempo rule: every beat below [slowBpm], every 2nd above [fastBpm],
+  /// [cur] kept in the dead band (or per song with [stridePerSong]).
+  int _tempoWant(int cur) => stridePerSong
+      ? (cur > 0 ? cur : (_anchorBpm < strideSplit ? 1 : 2))
+      : _anchorBpm < slowBpm
+      ? 1
+      : _anchorBpm > fastBpm
+      ? 2
+      : (cur > 0 ? cur : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
 
   /// Remote keys `bl_*`, each clamped.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
