@@ -116,7 +116,9 @@ String _replay(File trace, double window) {
   // SectionLevel, one line per closed bar: intensity, trend, jump size.
   effect.onSectionBar = (i, tr, sz) => lines.add('{"t":$curT,"e":"sl",'
       '"i":${i.toStringAsFixed(3)},"tr":${tr.toStringAsFixed(3)},'
-      '"sz":${sz.index}}');
+      '"sz":${sz.index},'
+      '"si":${effect.sectionLevel.slowIntensity.toStringAsFixed(3)},'
+      '"dr":${effect.sectionLevel.drop}}');
   effect.onStrideBar = (st, lvl) =>
       lines.add('{"t":$curT,"e":"sst","st":$st,"lvl":${lvl.index}}');
   effect.onStrideChange = (f, to, lvl) =>

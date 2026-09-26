@@ -81,7 +81,34 @@ class SectionLevel {
   /// bars after the last step up (down 4: 2def916a flipped to once-a-bar and
   /// back for 10–30 s breakdowns, 0.71 visible rate changes/min; 8: 0.34) — a rate change is far more visible than a
   /// change of transition style.
-  JumpSize get strideLevel => _stride.size;
+  JumpSize get strideLevel {
+    if (strideLMode != 1) return _stride.size;
+    if (_stride.size == JumpSize.small) return JumpSize.small;
+    return _peakL ? JumpSize.large : JumpSize.medium;
+  }
+
+  /// `sl_stride_l` (2026-09-26, variant, dark): 0 = the level track above;
+  /// 1 = LOUD only for a drop and the 12 bars after it, or a peak — the fast
+  /// intensity above the p90 of the last ~60 s (and ≥ 0.55) for 4 bars in a
+  /// row — otherwise MEDIUM (the tempo rule); QUIET still from the track.
+  /// Why: on 2def916a the track said L for 66–74 % of Levels / Animals /
+  /// Bohemian — the fast intensity rises at 0.8/bar and falls at 0.5, so it
+  /// sits ~0.6 in any steady loud song, and L is only left below 0.60 for
+  /// 8 bars.
+  int strideLMode = 0;
+  bool _peakL = false;
+  int _peakBars = 0;
+  int _coolBars = 0;
+  int _lBars = 0;
+  int _barsSinceDrop = 1 << 30;
+  double _lastBarMs = 2000;
+  final List<double> _recentI = <double>[];
+
+  /// This bar was a drop (telemetry / diagnosis).
+  bool get drop => _drop;
+
+  /// The slow intensity the level tracks decide on.
+  double get slowIntensity => _slowI;
 
   /// `sl_stride` on: the effect's BarCadence follows [strideFor].
   bool strideEnabled = false;
@@ -117,6 +144,12 @@ class SectionLevel {
     _baseL = _baseB = _baseD = 0;
     _shortI = 0.5;
     _slowI = 0.5;
+    _peakL = false;
+    _peakBars = 0;
+    _coolBars = 0;
+    _lBars = 0;
+    _barsSinceDrop = 1 << 30;
+    _recentI.clear();
     _seeded = false;
     _hist.clear();
     _recentL.clear();
@@ -187,6 +220,7 @@ class SectionLevel {
     _shortI = _shortI + (raw > _shortI ? 0.8 : 0.5) * (raw - _shortI);
     _intensity = _shortI;
     _slowI += 0.3 * (_shortI - _slowI);
+    _lastBarMs = barMs;
 
     // Baselines move slowly (~30 s) and after the comparison, so a change
     // is measured against what came before it.
@@ -226,8 +260,37 @@ class SectionLevel {
     final drop = _drop;
     _jump.step(_slowI, drop);
     _stride.step(_slowI, drop);
+    _stepPeakL(drop);
     // Hard cut on a drop and while large; every other change crossfades.
     _hardCut = drop || _jump.size == JumpSize.large;
+  }
+
+  void _stepPeakL(bool drop) {
+    _barsSinceDrop = drop ? 0 : _barsSinceDrop + 1;
+    final window = (60000 / _lastBarMs).round().clamp(8, 64);
+    var peak = false;
+    if (_recentI.length >= 8) {
+      final v = List<double>.of(_recentI)..sort();
+      final p90 = v[((v.length - 1) * 0.9).round()];
+      peak = _shortI >= p90 && _shortI >= 0.55;
+    }
+    _recentI.add(_shortI);
+    while (_recentI.length > window) {
+      _recentI.removeAt(0);
+    }
+    _peakBars = peak ? _peakBars + 1 : 0;
+    final hot = _barsSinceDrop < 12 || peak;
+    if (!_peakL) {
+      if (drop || _peakBars >= 4) {
+        _peakL = true;
+        _lBars = 0;
+        _coolBars = 0;
+      }
+    } else {
+      _lBars++;
+      _coolBars = hot ? 0 : _coolBars + 1;
+      if (_lBars >= 12 && _coolBars >= 4) _peakL = false;
+    }
   }
 
   static double _tanh(double x) {
@@ -271,6 +334,8 @@ class SectionLevel {
     if (h != null) _jump.holdBars = h.clamp(2.0, 32.0).round();
     final st = (cfg['sl_stride'] as num?)?.toDouble();
     if (st != null) strideEnabled = st >= 0.5;
+    final stl = (cfg['sl_stride_l'] as num?)?.toDouble();
+    if (stl != null) strideLMode = stl >= 0.5 ? 1 : 0;
   }
 }
 

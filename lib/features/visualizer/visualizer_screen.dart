@@ -1336,6 +1336,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'pti': cfgNum('pll_tempo_inject'),
         'slj': cfgNum('sl_jump'),
         'sls': cfgNum('sl_stride'),
+        'ssl': cfgNum('sl_stride_l'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),

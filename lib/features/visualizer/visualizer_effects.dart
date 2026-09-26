@@ -493,6 +493,9 @@ class SwapEffect extends VisualizerEffect {
   /// Host's sync byte 99 (client side). 0 / absent ⇒ local decision.
   void applyHostJump(int wire) => _hostJump = SectionLevel.fromWire(wire);
 
+  /// Diagnosis: the section level itself (slow intensity, drop flag).
+  SectionLevel get sectionLevel => _sectionLevel;
+
   /// Once per closed bar: intensity, trend, the size in force.
   void Function(double intensity, double trend, JumpSize size)? onSectionBar;
 

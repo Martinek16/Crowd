@@ -371,6 +371,48 @@ void main() {
       expect(changes / 10, lessThanOrEqualTo(0.5));
     });
 
+    test('sl_stride_l=1: a steady loud song is mostly MEDIUM, not LOUD', () {
+      double loudShare(int mode) {
+        final rng = Random(21);
+        final perBar =
+            List.generate(200, (_) => 1 + (rng.nextDouble() - 0.5) * 0.5);
+        final sl = SectionLevel()..strideLMode = mode;
+        var loud = 0, n = 0;
+        _run(sl, fromMs: 0, toMs: 300000, level: (t) {
+          final j = perBar[(t ~/ 2000) % perBar.length];
+          return (0.06 * j, 0.4 * j);
+        }, onEach: (t, closed) {
+          if (closed && t > 60000) {
+            n++;
+            if (sl.strideLevel == JumpSize.large) loud++;
+          }
+        });
+        return loud / n;
+      }
+
+      expect(loudShare(1), lessThan(0.25));
+      expect(loudShare(1), lessThanOrEqualTo(loudShare(0)));
+    });
+
+    test('sl_stride_l=1: a drop is LOUD for 12+ bars, then MEDIUM', () {
+      final sl = SectionLevel()..strideLMode = 1;
+      _run(sl, fromMs: 0, toMs: 60000, level: (_) => (0.03, 0.15));
+      final seen = <JumpSize>[];
+      _run(sl,
+          fromMs: 60000,
+          toMs: 150000,
+          level: (_) => (0.09, 0.6),
+          onEach: (t, closed) {
+            if (closed) seen.add(sl.strideLevel);
+          });
+      final firstL = seen.indexOf(JumpSize.large);
+      expect(firstL, lessThanOrEqualTo(1), reason: 'the drop bar itself');
+      final lastL = seen.lastIndexOf(JumpSize.large);
+      expect(lastL - firstL, greaterThanOrEqualTo(11));
+      expect(seen.last, JumpSize.medium,
+          reason: 'a new level is the new normal once the drop is over');
+    });
+
     test('strideFor: 1 / tempo rule / 4 with the safety limits', () {
       expect(SectionLevel.strideFor(JumpSize.large, 128, 4), 1);
       expect(

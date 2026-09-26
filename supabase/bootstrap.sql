@@ -651,6 +651,7 @@ create table if not exists public.dsp_version_config (
   sl_jump double precision,
   sl_hold_bars double precision,
   sl_stride double precision,
+  sl_stride_l double precision,
   fast_start double precision,
   nb_v2 double precision,
   nb_v2_kick_mix double precision,

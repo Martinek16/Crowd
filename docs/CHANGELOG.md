@@ -43,6 +43,17 @@ but only 44 % on target — the Dart side reads `nativeIsBeat`. No field audio y
 (+83/+84 record it).
 **Revert:** `pll_kick_phase = NULL`.
 
+**`sl_stride_l` (variant, NULL):** why is LOUD nearly the whole song? The fast intensity
+rises 0.8/bar and falls 0.5/bar, so it sits ~0.6 in any steady loud song (slow intensity
+median 0.54–0.61 per part of 2def916a), LOUD is only left below 0.60 for 8 bars, and the
+drop detector fires often in real music (2def916a 33 in 30 min, Animals 9, Watercolour 10).
+Level track on 2def916a: LOUD 89 % Levels, 100 % Animals, 75 % Bohemian. Variant 1: LOUD
+only for a drop + 12 bars or a peak (above the p90 of the last ~60 s and ≥ 0.55, 4 bars),
+else MEDIUM: LOUD 55 / 54 / 40 %. **The stride barely moves:** at 120–140 BPM MEDIUM (the
+tempo rule, dead band) already gives every beat, so Levels / Animals / One More Time stay
+95–100 % every beat in both; the variant changes DYWC (every 2nd 8 → 18 %) and Bohemian
+(25 → 48 %). Visible rate changes/min: 2def916a 0.34 → 0.37, field_0926 0.32 → 0.27.
+
 ### 2026-09-26 — 1.6.7+83: `nb_v2` native bank v2 (dark), field-trace audio
 
 **Why:** 2def916a, Animals → One More Time: the 5-BPM resonator bank sat on 85 for 8 min.
