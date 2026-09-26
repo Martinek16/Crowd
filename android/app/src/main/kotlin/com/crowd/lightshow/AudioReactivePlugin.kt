@@ -90,6 +90,32 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var osfRingHead = 0
     private var osfRingCount = 0
 
+    // ─── nb_v2: resonator bank v2 (2026-09-26, dark) ──────────────────────────
+    // Field 2def916a: the 5-BPM bank sat on 85 = 2/3 of 128 (Animals) and 123
+    // (One More Time) for 8 min, and pulled the Dart IOI there with it. 128 is
+    // not a candidate (between 125 and 130), 85 is, and 85's single lag of 66
+    // hops = 704 ms is 1.5 beats of 128 almost exactly. v2: candidates every
+    // 2 BPM, the lag read between ring slots, a comb over 1, 2 and 3 periods,
+    // 0.98 memory, the winner kept unless beaten by 25 %, and the kick band
+    // mixed into the bank input (nb_v2_kick_mix, 0.7): the full-band OSF is
+    // hi-hat dominated, and 16th hats make 3 sixteenths (4:3) the strongest
+    // periodicity (x3_96_rolls). tools/native_sim.dart BANKCMP=1 on all golden
+    // WAVs: on the true tempo 48 % -> 100 %, on 3:2 / 4:3 23 % -> 0 %; noise and
+    // speech stay at 0 % confident.
+    @Volatile private var nbV2 = false
+    @Volatile private var nbV2KickMix = 0.7f
+    private val nbCands = FloatArray(71) { 60f + 2f * it } // 60..200
+    private val nbRes = FloatArray(71) { 0f }
+    private val nbRing = FloatArray(400) { 0f } // 4.27 s: 3 periods at 60 BPM
+    private var nbRingHead = 0
+    private var nbRingCount = 0
+    private var nbWinner = -1
+    private var nbPrevKickE = 0f
+    private var nbKickMax = 1e-6f
+    // The bank's own winner this hop and its confidence (bankBpm / bankConf).
+    private var bankBpm = 0f
+    private var bankConf = 0f
+
     // PLL oscillator state
     private var pllPhase = 0f       // 0.0–1.0, 0 = on beat
     private var pllPeriodMs = 500f  // Initial: 120 BPM
@@ -480,6 +506,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_refractory_min_ms"] as? Number)?.let { refractoryMinMs = it.toLong() }
         (args["native_octave_fix_enabled"]   as? Number)?.let { octaveFixEnabled = it.toFloat() >= 0.5f }
         (args["pll_tempo_inject"]            as? Number)?.let { pllTempoInject = it.toFloat() >= 0.5f }
+        (args["nb_v2"]                       as? Number)?.let { nbV2 = it.toFloat() >= 0.5f }
+        (args["nb_v2_kick_mix"]              as? Number)?.let { nbV2KickMix = it.toFloat().coerceIn(0f, 1f) }
         (args["native_alt_ratio"]            as? Number)?.let { altRatioThresh   = it.toFloat() }
         (args["native_alt_min_bpm"]          as? Number)?.let { altMinBpm        = it.toFloat() }
         (args["native_alt_beats"]            as? Number)?.let { altBeatsNeeded   = it.toInt() }
@@ -894,6 +922,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         osfRing.fill(0f)
         osfRingHead = 0
         osfRingCount = 0
+        nbRes.fill(0f)
+        nbRing.fill(0f)
+        nbRingHead = 0
+        nbRingCount = 0
+        nbWinner = -1
+        nbPrevKickE = 0f
+        nbKickMax = 1e-6f
+        bankBpm = 0f
+        bankConf = 0f
         pllPhase = 0f
         pllPeriodMs = 500f
         lastPllTimeMs = 0L
@@ -1079,8 +1116,23 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Feature throttle
         val now = nowMs
 
+        // nb_v2: the bank also hears the kick band (40–250 Hz rise, running-max
+        // normalised, frozen in silence like the OSF max).
+        var bankIn = gatedOsf
+        if (nbV2) {
+            var kickE = 0f
+            val loK = max(1, (40f / binHz).toInt())
+            val hiK = min(halfN - 1, (250f / binHz).toInt())
+            for (bin in loK..hiK) kickE += magnitudes[bin]
+            val rise = max(0f, kickE - nbPrevKickE)
+            nbPrevKickE = kickE
+            if (!isSilent) nbKickMax = max(nbKickMax * 0.998f, max(rise, 1e-6f))
+            val kick = if (isSilent) 0f else (rise / nbKickMax).coerceIn(0f, 1f)
+            bankIn = (1f - nbV2KickMix) * gatedOsf + nbV2KickMix * kick
+        }
+
         // Update tempo tracking every buffer for fast BPM convergence.
-        updateTempoTracking(gatedOsf, now)
+        updateTempoTracking(gatedOsf, now, bankIn)
 
         // Bass dominance gate: a real beat (kick drum) must have meaningful bass
         // energy in 60–250 Hz. Hi-hats, cymbals, and ghost notes have near-zero
@@ -1147,6 +1199,11 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // timestamp on every replay of the same audio, which is the one thing
         // a golden may not have.
         resetDspState(if (file != null) 0L else System.currentTimeMillis())
+        // Field-trace audio: microphone runs only, armed by the same
+        // trace_on marker as the Dart feature trace.
+        val audioTrace = if (file == null) {
+            AudioTrace.open(context.getExternalFilesDir(null), sampleRate)
+        } else null
 
         while (isRunning.get()) {
             val startDsp = System.nanoTime()
@@ -1195,8 +1252,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 updateCaptureLatency()
             }
 
+            audioTrace?.write(dspSamples, readSize, nowMs, captureLatencyMs)
             processFrame(dspSamples, readSize, nowMs, startDsp)
         }
+        audioTrace?.close()
         if (file != null) {
             try {
                 fileSink?.flush()
@@ -1382,6 +1441,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             // The PLL's own tempo — never published before 2026-09-26; nbpm is
             // the bank winner, which the PLL follows only at conf > 0.3.
             "pllBpm" to (if (pllPeriodMs > 0f) 60000f / pllPeriodMs else 0f),
+            // The bank's raw winner and confidence this hop (nb_v2 telemetry,
+            // v1 or v2 whichever runs); nativeTempoBpm is the smoothed output.
+            "bankBpm" to bankBpm,
+            "bankConf" to bankConf,
         )
         val sink = fileSink
         if (sink != null) {
@@ -1552,7 +1615,18 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      * Works during breakdowns: even weak periodic signals accumulate over the
      * 1.92 s OSF ring (180 hops × 10.667 ms).
      */
-    private fun updateTempoTracking(osf: Float, nowMs: Long) {
+    /** Ring read [lag] hops back (fractional: linear between slots). */
+    private fun nbDelayed(lag: Float): Float {
+        if (nbRingCount <= lag + 1f) return 0f
+        val n = nbRing.size
+        val lo = lag.toInt()
+        val f = lag - lo
+        val a = nbRing[(nbRingHead - lo - 1 + 3 * n) % n]
+        val b = nbRing[(nbRingHead - lo - 2 + 3 * n) % n]
+        return a * (1f - f) + b * f
+    }
+
+    private fun updateTempoTracking(osf: Float, nowMs: Long, bankIn: Float = osf) {
         // Store OSF in ring buffer
         osfRing[osfRingHead] = osf
         osfRingHead = (osfRingHead + 1) % 180
@@ -1584,7 +1658,40 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         var bestIdx = -1
         var scoreSum = 0f
 
-        for (i in tempoCandidates.indices) {
+        val v2 = nbV2
+        val cands = if (v2) nbCands else tempoCandidates
+        val res = if (v2) nbRes else resonators
+        if (v2) {
+            nbRing[nbRingHead] = bankIn
+            nbRingHead = (nbRingHead + 1) % nbRing.size
+            if (nbRingCount < nbRing.size) nbRingCount++
+            for (i in nbCands.indices) {
+                val lag = 60000f / nbCands[i] / frameMs
+                val comb = nbDelayed(lag) + 0.7f * nbDelayed(2f * lag) +
+                    0.5f * nbDelayed(3f * lag)
+                nbRes[i] = nbRes[i] * 0.98f + bankIn * comb / 2.2f
+                val prior = if (nbCands[i] in 80f..155f) 0.20f else 0f
+                val score = nbRes[i] * (1f + prior)
+                scoreSum += score
+                if (score > bestScore) {
+                    bestScore = score
+                    bestIdx = i
+                }
+            }
+            // The previous winner keeps the crown unless beaten by 25 %: with
+            // 71 close candidates the raw argmax wanders (b3_124_house 115–125).
+            if (nbWinner >= 0 && bestIdx >= 0 && bestIdx != nbWinner) {
+                val prior = if (nbCands[nbWinner] in 80f..155f) 0.20f else 0f
+                val keep = nbRes[nbWinner] * (1f + prior)
+                if (bestScore < keep * 1.25f) {
+                    bestIdx = nbWinner
+                    bestScore = keep
+                }
+            }
+            nbWinner = bestIdx
+        }
+
+        if (!v2) for (i in tempoCandidates.indices) {
             val bpm = tempoCandidates[i]
             val periodFrames = (60000f / bpm / frameMs).roundToInt().coerceIn(1, maxOf(osfRingCount - 1, 1))
             val delayedIdx = ((osfRingHead - periodFrames - 1 + 540) % 180)
@@ -1610,7 +1717,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Measured offline on the golden WAVs (tools/native_sim.dart): pink
         // noise 1.11, speech 1.84, open-hat loop 2.69, house 4.13, plain kick
         // 10-21. Published only; the Dart side decides what to do with it.
-        val meanScore = scoreSum / tempoCandidates.size
+        val meanScore = scoreSum / cands.size
         nativeSalience = if (meanScore > 0f) bestScore / meanScore else 0f
 
         // Confidence: peak vs active resonators only.
@@ -1620,9 +1727,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // making conf ≈ 0.7–1.0 when truly locked and ≈ 0.3–0.5 during searching.
         val noiseFloor = bestScore * 0.15f
         var activeScore = 0f
-        for (i in tempoCandidates.indices) {
-            val prior = if (tempoCandidates[i] in 80f..155f) 0.20f else 0f
-            val score = resonators[i] * (1f + prior)
+        for (i in cands.indices) {
+            val prior = if (cands[i] in 80f..155f) 0.20f else 0f
+            val score = res[i] * (1f + prior)
             if (score >= noiseFloor) activeScore += score
         }
         // confRaw is unclamped so the inhibition gate can distinguish "truly dominant"
@@ -1630,7 +1737,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // (confRaw ≈ 1.25 → would clamp to 1.0 but winner is NOT dominant).
         // Without this split, inhibition fires even during BPM transitions and suppresses
         // the rising challenger, causing the old BPM to "stick" longer than it should.
-        val confRaw = if (activeScore > 0f && bestIdx >= 0) bestScore / activeScore * 2.5f else 0f
+        // v2 has 71 candidates, so the winner's share of the active score is
+        // ~2.4x smaller for the same peak; scale back to the shipped range.
+        val confScale = 2.5f * cands.size / tempoCandidates.size
+        val confRaw = if (activeScore > 0f && bestIdx >= 0) bestScore / activeScore * confScale else 0f
         val conf = confRaw.coerceIn(0f, 1f)
 
         // Competitive inhibition: when one BPM is truly dominant, drain all rivals
@@ -1640,12 +1750,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Gate: confRaw > 1.5 (winner > 60% of active) — not just conf > 0.55, because
         // with two equal competitors conf clamps to 1.0 despite neither being dominant.
         if (bestIdx >= 0 && confRaw > 1.5f) {
-            for (i in resonators.indices) {
-                if (i != bestIdx) resonators[i] *= 0.75f
+            for (i in res.indices) {
+                if (i != bestIdx) res[i] *= 0.75f
             }
         }
 
-        val detectedBpm = if (bestIdx >= 0) tempoCandidates[bestIdx] else 0f
+        val detectedBpm = if (bestIdx >= 0) cands[bestIdx] else 0f
+        bankBpm = detectedBpm
+        bankConf = conf
 
         // Smooth tempo output
         nativeTempoConf = nativeTempoConf * 0.9f + conf * 0.1f
@@ -2328,5 +2440,139 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "grantedFrames" to grantedFrames,
             "format" to if (useFloat) "f32" else "pcm16"
         )
+    }
+}
+
+/**
+ * Field-trace audio (2026-09-26): the microphone signal of a live session,
+ * so a field session can be replayed through the NATIVE stage too
+ * (tools/native_sim.dart), not only through Dart. The Dart feature trace
+ * (lib/core/field_trace.dart) carries the native OUTPUTS; a native change
+ * (nb_v2) cannot be measured on those.
+ *
+ * Armed by the same marker file `trace_on`. Mono, low-passed (21-tap
+ * windowed sinc, 7 kHz) and decimated by 3 → 16 kHz at a 48 kHz capture,
+ * signed 16-bit little-endian in `audio_<n>.pcm`; `audio_<n>.json` holds the
+ * wall-clock time of the file's first sample (the same clock as the feature
+ * `t` before capture-latency compensation), the rates and the latency then.
+ * Rotated at [MAX_BYTES] (≈ 6.5 min), the newest [KEEP] kept (≈ 65 min, the
+ * same span as the feature trace). Written on its own thread: the audio
+ * thread only filters and hands over a byte array.
+ */
+private class AudioTrace private constructor(
+    private val dir: java.io.File,
+    private val srcRate: Int,
+    private var index: Int,
+) {
+    companion object {
+        const val MAX_BYTES = 12L * 1024 * 1024
+        const val KEEP = 10
+        private const val DECIM = 3
+        private const val TAPS = 21
+
+        fun open(dir: java.io.File?, srcRate: Int): AudioTrace? {
+            if (dir == null || !java.io.File(dir, "trace_on").isFile) return null
+            var next = 0
+            val re = Regex("^audio_(\\d+)\\.pcm$")
+            dir.listFiles()?.forEach { f ->
+                re.find(f.name)?.let { m ->
+                    val i = m.groupValues[1].toInt()
+                    if (i >= next) next = i + 1
+                }
+            }
+            android.util.Log.w("Crowd/Audio", "AudioTrace ARMED — audio_$next.pcm")
+            return AudioTrace(dir, srcRate, next)
+        }
+    }
+
+    private val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var out: java.io.BufferedOutputStream? = null
+    private var bytes = 0L
+    private val taps = FloatArray(TAPS).also { h ->
+        val fc = 7000f / srcRate
+        val m = (TAPS - 1) / 2
+        var sum = 0f
+        for (k in 0 until TAPS) {
+            val x = (k - m).toFloat()
+            val sinc = if (x == 0f) 2f * fc
+                else (kotlin.math.sin(2.0 * Math.PI * fc * x) / (Math.PI * x)).toFloat()
+            val w = (0.54 - 0.46 * kotlin.math.cos(2.0 * Math.PI * k / (TAPS - 1))).toFloat()
+            h[k] = sinc * w
+            sum += h[k]
+        }
+        for (k in 0 until TAPS) h[k] /= sum
+    }
+    private val line = FloatArray(TAPS)
+    private var linePos = 0
+    private var phase = 0
+
+    fun write(x: FloatArray, n: Int, nowMs: Long, latencyMs: Float) {
+        val outBuf = ByteArray((n / DECIM + 1) * 2)
+        var o = 0
+        for (i in 0 until n) {
+            line[linePos] = x[i]
+            linePos = (linePos + 1) % TAPS
+            if (++phase < DECIM) continue
+            phase = 0
+            var acc = 0f
+            var j = linePos
+            for (k in 0 until TAPS) {
+                acc += taps[k] * line[j]
+                j = (j + 1) % TAPS
+            }
+            val v = (acc.coerceIn(-1f, 1f) * 32767f).toInt()
+            outBuf[o++] = (v and 0xFF).toByte()
+            outBuf[o++] = ((v shr 8) and 0xFF).toByte()
+        }
+        if (o == 0) return
+        val chunk = outBuf.copyOf(o)
+        val startMs = nowMs - n * 1000L / srcRate
+        try {
+            executor.execute { append(chunk, startMs, latencyMs) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
+    private fun append(chunk: ByteArray, startMs: Long, latencyMs: Float) {
+        try {
+            if (out == null || bytes >= MAX_BYTES) rotate(startMs, latencyMs)
+            out?.write(chunk)
+            bytes += chunk.size
+        } catch (e: Exception) {
+            android.util.Log.w("Crowd/Audio", "AudioTrace write failed: ${e.message}")
+            out = null
+        }
+    }
+
+    private fun rotate(startMs: Long, latencyMs: Float) {
+        out?.flush()
+        out?.close()
+        java.io.File(dir, "audio_$index.json").writeText(
+            "{\"t0_ms\":$startMs,\"rate\":${srcRate / DECIM}," +
+                "\"src_rate\":$srcRate,\"latency_ms\":$latencyMs," +
+                "\"format\":\"s16le mono\"}"
+        )
+        out = java.io.BufferedOutputStream(
+            java.io.FileOutputStream(java.io.File(dir, "audio_$index.pcm")), 1 shl 16
+        )
+        bytes = 0
+        java.io.File(dir, "audio_${index - KEEP}.pcm").delete()
+        java.io.File(dir, "audio_${index - KEEP}.json").delete()
+        index++
+    }
+
+    fun close() {
+        try {
+            executor.execute {
+                try {
+                    out?.flush()
+                    out?.close()
+                } catch (_: Exception) {
+                }
+                out = null
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+        executor.shutdown()
     }
 }

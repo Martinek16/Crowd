@@ -98,13 +98,29 @@ class NativeSim {
   /// 45 / 43 hops, each a hop off 128's 43.9 — the grid itself favours 3:2.
   final bool bankV2;
   static final double _v2Step =
-      double.parse(Platform.environment['STEP'] ?? '1');
+      double.parse(Platform.environment['STEP'] ?? '2');
   static final int _v2Lags = int.parse(Platform.environment['LAGS'] ?? '3');
   static final double _v2Hyst =
-      double.parse(Platform.environment['HYST'] ?? '1.0');
+      double.parse(Platform.environment['HYST'] ?? '1.25');
   var _v2Winner = -1;
+  static final double _v2Kmix =
+      double.parse(Platform.environment['KMIX'] ?? '0.7');
+  var _kickMaxBank = 1e-6;
+  double _normKickBank(double rise) {
+    if (!_isSilent) {
+      _kickMaxBank = math.max(_kickMaxBank * 0.998, math.max(rise, 1e-6));
+    }
+    return (rise / _kickMaxBank).clamp(0.0, 1.0);
+  }
+
+  /// Debug: summed resonator score per candidate between [dbgFrom, dbgTo].
+  final Map<double, double> dbgScore = {};
+  static final double dbgFrom =
+      double.parse(Platform.environment['DBG_FROM'] ?? '-1');
+  static final double dbgTo =
+      double.parse(Platform.environment['DBG_TO'] ?? '-1');
   static final double _v2Decay =
-      double.parse(Platform.environment['DECAY'] ?? '0.94');
+      double.parse(Platform.environment['DECAY'] ?? '0.98');
 
   /// v2 with 1-BPM candidates (else the shipped 5-BPM grid).
   final bool dense;
@@ -199,7 +215,13 @@ class NativeSim {
       _prevKickE = kickE;
 
       final osf = _melOsf(mag);
-      _updateTempo(osf, tMs);
+      // v2 KMIX: the bank hears the kick band too — the full-band OSF is
+      // hi-hat dominated (x3_96_rolls: 16ths make 128 = 3 sixteenths the
+      // strongest periodicity, 1.00 vs 96 0.75).
+      final bankIn = bankV2 && _v2Kmix > 0
+          ? (1 - _v2Kmix) * osf + _v2Kmix * _normKickBank(kickRise)
+          : osf;
+      _updateTempo(bankIn, tMs);
       _updatePll(phaseFromKick ? _normKick(kickRise) : osf, tMs);
 
       out.add(Hop(tMs, osf, _nativeTempoBpm, _nativeTempoConf, _beatThisHop,
@@ -304,6 +326,11 @@ class NativeSim {
       }
     }
 
+    if (nowMs >= dbgFrom && nowMs < dbgTo) {
+      for (var i = 0; i < _cands.length; i++) {
+        dbgScore[_cands[i]] = (dbgScore[_cands[i]] ?? 0) + _resonators[i];
+      }
+    }
     // v2: the previous winner keeps the crown unless beaten by [_v2Hyst].
     if (bankV2 && _v2Hyst > 1.0 && _v2Winner >= 0 && bestIdx >= 0 &&
         bestIdx != _v2Winner) {
@@ -549,6 +576,28 @@ double Function(double) _truth(String name, double plain) {
 }
 
 void main() {
+  test('field audio: bank v1 vs v2 per 10 s (WAV=<file>)', () {
+    final path = Platform.environment['WAV'];
+    if (path == null) return;
+    final pcm = _readWav(File(path));
+    final hv1 = NativeSim().run(pcm);
+    final hv2 = NativeSim(bankV2: true, dense: true).run(pcm);
+    String med(List<Hop> hs, double a, double b) {
+      final v = hs
+          .where((h) => h.tMs >= a && h.tMs < b && h.bpm > 0)
+          .map((h) => h.bpm)
+          .toList()
+        ..sort();
+      return v.isEmpty ? '  -  ' : v[v.length ~/ 2].toStringAsFixed(0).padLeft(5);
+    }
+
+    stdout.writeln('   t      v1    v2   (bank tempo median per 10 s)');
+    for (var t = 0.0; t < pcm.length / _sampleRate * 1000; t += 10000) {
+      stdout.writeln('${(t / 1000).toStringAsFixed(0).padLeft(5)}s '
+          '${med(hv1, t, t + 10000)} ${med(hv2, t, t + 10000)}');
+    }
+  }, timeout: const Timeout(Duration(minutes: 60)));
+
   test('bank v1 vs v2 (BANKCMP=1)', () {
     if (Platform.environment['BANKCMP'] != '1') return;
     final only = (Platform.environment['SIGNALS'] ?? '').split(',')
@@ -561,15 +610,25 @@ void main() {
       final pcm = _readWav(wav);
       final truth = _truth(e.key, e.value);
       final hv1 = NativeSim().run(pcm);
-      final hv2 = NativeSim(
-              bankV2: true, dense: Platform.environment['DENSE'] == '1')
-          .run(pcm);
+      final sim2 = NativeSim(
+          bankV2: true, dense: Platform.environment['DENSE'] != '0');
+      final hv2 = sim2.run(pcm);
+      if (sim2.dbgScore.isNotEmpty) {
+        final top = sim2.dbgScore.entries.toList()
+          ..sort((x, y) => y.value.compareTo(x.value));
+        final mx = top.first.value;
+        stdout.writeln('  v2 scores: ${top.take(10).map((x) => '${x.key.round()}:${(x.value / mx).toStringAsFixed(2)}').join(' ')}');
+        final want = [64.0, 96.0, 128.0, 130.0, 192.0];
+        stdout.writeln('  v2 at: ${want.map((w) => '${w.round()}:${((sim2.dbgScore[w] ?? 0) / mx).toStringAsFixed(2)}').join(' ')}');
+      }
       final a = _bankScore(hv1, truth);
       final b = _bankScore(hv2, truth);
       if (Platform.environment['HIST'] == '1') {
         String hist(List<Hop> hs) {
           final c = <int, int>{};
-          for (final h in hs.where((h) => h.tMs > 5000)) {
+          final lo = double.parse(Platform.environment['FROM'] ?? '5000');
+          final hi = double.parse(Platform.environment['TO'] ?? '1e9');
+          for (final h in hs.where((h) => h.tMs > lo && h.tMs < hi)) {
             final k = (h.bpm / 5).round() * 5;
             c[k] = (c[k] ?? 0) + 1;
           }
@@ -599,7 +658,10 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 30)));
 
   test('native front end, offline', () {
-    if (Platform.environment['BANKCMP'] == '1') return;
+    if (Platform.environment['BANKCMP'] == '1' ||
+        Platform.environment['WAV'] != null) {
+      return;
+    }
     final sal = double.parse(Platform.environment['SAL'] ?? '0');
     final centre = Platform.environment['CENTRE'] == '1';
     final emit = Platform.environment['EMIT'] == '1';
@@ -639,8 +701,15 @@ void main() {
           };
         }
       }
-      final base =
-          NativeSim(salienceMin: sal, centre: centre, injectBpm: inject).run(pcm);
+      // BANK=v2: the Kotlin nb_v2 (defaults above = the shipped constants).
+      final v2 = Platform.environment['BANK'] == 'v2';
+      final base = NativeSim(
+              salienceMin: sal,
+              centre: centre,
+              injectBpm: inject,
+              bankV2: v2,
+              dense: v2)
+          .run(pcm);
       final kick = NativeSim(salienceMin: sal, centre: centre, phaseFromKick: true).run(pcm);
 
       final salVals = base.map((h) => h.salience).where((v) => v > 0).toList()

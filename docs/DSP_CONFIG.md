@@ -143,7 +143,7 @@ Row 3 (`cm_stride_two`) was deactivated 2026-09-24 — see CHANGELOG.
 `bl_kick_window` (0.1, 0.05–0.25), `bl_kick_thresh` (0.10, 0.02–1), and the dark transition keys
 `bl_coast_ms` (0, 0–30000), `bl_acq_beats` (0, 0–16), `bl_acq_phase_gain` (0.5), `bl_acq_tempo_alpha` (0.25),
 `bl_jump_pct` (0, 0–20), `bl_jump_beats` (3, 1–8), `bl_stride_per_song` (0/1), `bl_stride_split` (128, 60–220),
-`bl_jump_min_conf` (0.8, 0–1), `bc_antiphase` (0/1, `antiphase_guard.dart`), `bc_antiphase_ratio` (1.3, 1.05–3), `bc_antiphase_rolling` (0/1), `bl_src_consistency` (0/1), `bl_src_tol` (0.03, 0.01–0.2), `bl_onset_phase` (0/1), `bl_onset_conf_min` (4, 1.2–10), `bl_onset_mem_beats` (10, 4–16), `bl_onset_band` (0, 0–3), `bex_oct_release` (0/1), `bex_oct_beats` (8, 4–32), `pulse_cap` (0/1), `pll_tempo_inject` (0/1, native), `sl_jump` (0/1, `section_level.dart`), `sl_hold_bars` (16, 2–32), `sl_stride` (0/1), `fast_start` (0/1),
+`bl_jump_min_conf` (0.8, 0–1), `bc_antiphase` (0/1, `antiphase_guard.dart`), `bc_antiphase_ratio` (1.3, 1.05–3), `bc_antiphase_rolling` (0/1), `bl_src_consistency` (0/1), `bl_src_tol` (0.03, 0.01–0.2), `bl_onset_phase` (0/1), `bl_onset_conf_min` (4, 1.2–10), `bl_onset_mem_beats` (10, 4–16), `bl_onset_band` (0, 0–3), `bex_oct_release` (0/1), `bex_oct_beats` (8, 4–32), `pulse_cap` (0/1), `pll_tempo_inject` (0/1, native), `sl_jump` (0/1, `section_level.dart`), `sl_hold_bars` (16, 2–32), `sl_stride` (0/1), `fast_start` (0/1), `nb_v2` (0/1, native Android), `nb_v2_kick_mix` (0.7, 0–1),
 `bc_same_tempo_prior` (0/1, BeatClock) —
 [`bar_cadence.dart`](../lib/audio/bar_cadence.dart) owns the colour instant. 1 on the 1.6.7
 row since 2026-09-24. Parsed by the effect, not `DspParams`; arrival = `remote_cfg.bll`.

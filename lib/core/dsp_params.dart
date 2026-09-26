@@ -845,6 +845,19 @@ abstract final class DspParams {
           '(setPublishedTempo) instead of the bank winner / memorisedBpm '
           '(2026-09-26, dark). The phase still comes from the onsets.');
 
+  static final nbV2 = DspParam('nb_v2',
+      defaultValue: 0, min: 0, max: 1,
+      description: 'Native resonator bank v2 (Android): 2-BPM candidates, '
+          'fractional 1/2/3-period comb, 0.98 memory, winner hysteresis, '
+          'kick band in the input (2026-09-26, dark). Fixes the 5-BPM '
+          'grid 3:2 lock (85 for 128) of session 2def916a.');
+
+  static final nbV2KickMix = DspParam('nb_v2_kick_mix',
+      defaultValue: 0.7, min: 0, max: 1,
+      description: 'nb_v2: share of the 40-250 Hz kick rise in the bank '
+          'input (rest = full-band OSF). 0.7: 16th hi-hats otherwise make '
+          '4:3 the strongest periodicity (golden x3_96_rolls).');
+
   static final nativeStaleEnabled = DspParam('native_stale_enabled',
       defaultValue: 0, min: 0, max: 1,
       description: 'Dark-launch gate for native tempo staleness (2026-07-27). '
@@ -932,7 +945,7 @@ abstract final class DspParams {
     nativeAdaptiveOsfEnabled, nativeAdaptiveOsfK, nativeAdaptiveOsfIos,
     nativeAdaptiveOsfFloor,
     nativeAltBassRatio, nativeBandNormEnabled,
-    nativeStaleEnabled, nativeReblendConf, pllTempoInject,
+    nativeStaleEnabled, nativeReblendConf, pllTempoInject, nbV2, nbV2KickMix,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
     natSalienceLock, natSalienceMin,
     // Learner
@@ -1010,6 +1023,8 @@ abstract final class DspParams {
     'native_stale_enabled',
     'native_reblend_conf',
     'pll_tempo_inject',
+    'nb_v2',
+    'nb_v2_kick_mix',
     'native_mic_src',
     'native_mic_field_dim',
     'native_input_gain',

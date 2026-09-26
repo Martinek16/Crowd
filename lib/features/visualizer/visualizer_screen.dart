@@ -1337,6 +1337,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'slj': cfgNum('sl_jump'),
         'sls': cfgNum('sl_stride'),
         'fst': cfgNum('fast_start'),
+        'nb2': cfgNum('nb_v2'),
+        'nbk': cfgNum('nb_v2_kick_mix'),
         // G1 and the two parts that must ship with it. se_* / afl_* both parse
         // their own prefix, so `n` cannot show any of them arrived.
         'pgw': cfgNum('se_pg_window_lead'),
@@ -2477,6 +2479,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dartBpm:    analyzer.dartBpm,
       nativeBpm:  analyzer.nativeBpmRaw,
       pllBpm:     analyzed.raw.nativePllBpm ?? 0.0,
+      bankBpm:    analyzed.raw.nativeBankBpm ?? 0.0,
+      bankConf:   analyzed.raw.nativeBankConf ?? 0.0,
       weakDrought: effect is SwapEffect && effect.weakDrought,
       brightness: _smoothBrightness,
       dwellHoldFrames: analyzer.tempoDwellHoldFrames,

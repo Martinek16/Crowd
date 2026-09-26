@@ -74,6 +74,11 @@ class AudioFeatures {
   /// that do not publish it.
   final double? nativePllBpm;
 
+  /// The native bank's raw winner and its confidence this hop (nb_v2
+  /// telemetry, 2026-09-26). `nativeTempoBpm` is the smoothed output.
+  final double? nativeBankBpm;
+  final double? nativeBankConf;
+
   /// Native tempo staleness bit (native_stale_enabled builds, 2026-07-27):
   /// true when the resonator winner has not been re-blended (revalidated
   /// against live OSF) for > 8 s. Null on older builds or while the flag is
@@ -98,6 +103,8 @@ class AudioFeatures {
     this.nativeSalience,
     this.nativeBassRaw,
     this.nativePllBpm,
+    this.nativeBankBpm,
+    this.nativeBankConf,
     this.nativeTempoStale,
   });
 
@@ -119,6 +126,8 @@ class AudioFeatures {
       nativeSalience: (map['nativeSalience'] as num?)?.toDouble(),
       nativeBassRaw: (map['bassRaw'] as num?)?.toDouble(),
       nativePllBpm: (map['pllBpm'] as num?)?.toDouble(),
+      nativeBankBpm: (map['bankBpm'] as num?)?.toDouble(),
+      nativeBankConf: (map['bankConf'] as num?)?.toDouble(),
       nativeTempoStale: map['nativeTempoStale'] as bool?,
     );
   }

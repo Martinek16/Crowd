@@ -32,6 +32,7 @@ Legend for the **default** column:
 | module | prefix | default | what it does |
 |---|---|---|---|
 | `beat_detector.dart` | `bd_`, `hb_fold_` | always | IOI tempo histogram (250–2000 ms, 5 ms resolution). Holds the TempoOctaveArbiter and blends with the native PLL. |
+| `AudioReactivePlugin.kt` resonator bank | `nb_v2*` | always (v2 dark) | Native tempo: shipped bank = 29 candidates in 5-BPM steps, one lag each; `nb_v2` = 71 candidates in 2-BPM steps, fractional 1/2/3-period comb, kick band mixed in, winner hysteresis. Feeds the PLL, the arbiter, and (as a hint) the Dart IOI peak choice. With `trace_on` the plugin also records the microphone (`audio_<n>.pcm`, 16 kHz) for `native_sim`. |
 | `beat_clock.dart` | `bc_` | always | Phase flywheel 0–1 with three states (locked / drifting / searching). P-correction, TransientGuard, GridPhaseBias. |
 | `transient_guard.dart` | `tg_` | always | Requires 2 prior events with matching phase before accepting an off-beat event from the native PLL. Blocks clapping. |
 | `pulse_detector.dart` | `pd_` | always | Three-stage detection: per-band energy difference, histogram of the dominant interval, tempo-phase gate. |

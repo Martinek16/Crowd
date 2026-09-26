@@ -75,6 +75,43 @@ void main() {
     expect(s['pll_sd'], closeTo(0, 1e-3));
   });
 
+  test('nb_v2 telemetry: bank tempo, confidence and ratio classes', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    // 2def916a: published 128, bank on 85 (3:2) half the window, then 128.
+    for (var i = 0; i < 4; i++) {
+      logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked',
+          bankBpm: i < 2 ? 85.3 : 128, bankConf: 0.5);
+    }
+    final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+    expect(s['bank_bpm'], closeTo(106.7, 0.1));
+    expect(s['bank_conf'], 0.5);
+    expect(s['bk_r32'], 0.5);
+    expect(s['bk_r1'], 0.5);
+    expect(s['bk_ro'], 0.0);
+  });
+
+  test('bank ratio classes: octaves, 3:2, 4:3 both ways, other', () {
+    int c(double bank, double pub) =>
+        SessionEventLogger.bankRatioClass(bank / pub);
+    expect(c(128, 128), 0);
+    expect(c(256, 128), 1);
+    expect(c(64, 128), 2);
+    expect(c(85, 128), 3);
+    expect(c(192, 128), 3);
+    expect(c(96, 128), 4);
+    expect(c(170, 128), 4);
+    expect(c(110, 128), 5);
+  });
+
+  test('no bank tempo, no bank keys (older native builds)', () {
+    final logger = SessionEventLogger();
+    logger.start(effect: 'basic', palette: 'neon', role: 'solo');
+    logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+    final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+    expect(s.containsKey('bank_bpm'), isFalse);
+  });
+
   test('pll_sd of a rotating phase is large', () {
     final logger = SessionEventLogger();
     logger.start(effect: 'basic', palette: 'neon', role: 'solo');

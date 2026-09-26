@@ -8,6 +8,8 @@
 #   tools/run_field_trace.sh <name> [EXTRA k=v,k=v]
 #
 # The trace files (trace_<n>.jsonl, rotated) are concatenated in index order
+# (and, since 2026-09-26, the native audio audio_<n>.pcm is pulled and turned
+# into tools/results/<name>.wav for tools/native_sim.dart WAV=…)
 # into tools/results/<name>.golden.jsonl, then replayed with the live config
 # plus EXTRA; the probe-format result lands in
 # tools/results/<name>.show.w0.25.<tag>.jsonl (tag = f + a hash of EXTRA).
@@ -29,7 +31,16 @@ ls "$tmp"/trace_*.jsonl >/dev/null 2>&1 || { echo "no trace files on the device"
 mkdir -p tools/results
 ls "$tmp"/trace_*.jsonl | sort -t_ -k2 -n | xargs cat > "tools/results/$name.golden.jsonl"
 echo "tools/results/$name.golden.jsonl: $(grep -c '"type":"features"' "tools/results/$name.golden.jsonl") frames"
-adb shell "rm -f $DEVDIR/trace_*.jsonl"
+# Native audio (AudioTrace, 2026-09-26): audio_<n>.pcm + .json, when armed.
+mkdir -p "tools/results/$name.audio"
+for f in $(adb shell ls "$DEVDIR" | tr -d '\r' | grep -E '^audio_[0-9]+\.(pcm|json)$'); do
+  adb pull "$DEVDIR/$f" "tools/results/$name.audio/$f" >/dev/null
+done
+if ls "tools/results/$name.audio"/audio_*.pcm >/dev/null 2>&1; then
+  dart run tools/field_audio_to_wav.dart "tools/results/$name.audio" "tools/results/$name.wav"
+  echo "native replay: WAV=tools/results/$name.wav flutter test tools/native_sim.dart"
+fi
+adb shell "rm -f $DEVDIR/trace_*.jsonl $DEVDIR/audio_*.pcm $DEVDIR/audio_*.json"
 tag=".f$(printf '%s' "$extra" | cksum | cut -c1-6)"
 ARMS=0.25 SIGNALS="$name" TAG="$tag" EXTRA="$extra" flutter test tools/replay_show.dart
 echo "replay: tools/results/$name.show.w0.25$tag.jsonl"

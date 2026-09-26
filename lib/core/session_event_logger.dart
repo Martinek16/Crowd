@@ -382,6 +382,12 @@ class SessionEventLogger {
   // The native PLL's own tempo (pllBpm, 2026-09-26) — `nbpm` is the bank.
   double _pBpmSum      = 0;
   int    _pBpmN        = 0;
+  // nb_v2 (2026-09-26): the bank's raw winner vs the published tempo, per
+  // frame — bk_r1 / r2 / rh / r32 / r43 / ro (1, 2x, 1/2, 3:2 or 2:3, 4:3 or
+  // 3:4, other), shares of the window.
+  double _bkBpmSum = 0, _bkConfSum = 0;
+  int    _bkN = 0;
+  final List<int> _bkRatio = List<int>.filled(6, 0);
   // PLL phase at each BarCadence swap: circular sd per window (`pll_sd`).
   double _pllCos = 0, _pllSin = 0;
   int    _pllN = 0;
@@ -818,6 +824,8 @@ class SessionEventLogger {
     double dartBpm     = 0.0,
     double nativeBpm   = 0.0,
     double pllBpm      = 0.0,
+    double bankBpm     = 0.0,
+    double bankConf    = 0.0,
     bool   weakDrought = false,
     double brightness  = -1,
     int? clockConfirms,
@@ -888,6 +896,12 @@ class SessionEventLogger {
     if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
     if (nativeBpm > 0)     { _nBpmSum     += nativeBpm;     _nBpmN++;     }
     if (pllBpm > 0)        { _pBpmSum     += pllBpm;        _pBpmN++;     }
+    if (bankBpm > 0) {
+      _bkBpmSum += bankBpm;
+      _bkConfSum += bankConf;
+      _bkN++;
+      if (bpm > 0) _bkRatio[bankRatioClass(bankBpm / bpm)]++;
+    }
     if (weakDrought) _weakDroughtN++;
     if (brightness >= 0) { _brtSum += brightness; _brtN++; }
     if (bpmConf > 0){
@@ -1348,6 +1362,7 @@ class SessionEventLogger {
         'nbpm': double.parse((_nBpmSum / _nBpmN).toStringAsFixed(1)),
       if (_pBpmN > 0)
         'pbpm': double.parse((_pBpmSum / _pBpmN).toStringAsFixed(1)),
+      if (_bkN > 0) ..._bankStats(),
       if (_pllN >= 4)
         'pll_sd': double.parse(_circSd(_pllCos / _pllN, _pllSin / _pllN)
             .toStringAsFixed(3)),
@@ -1931,6 +1946,29 @@ class SessionEventLogger {
     _pllN++;
   }
 
+  /// 0 = 1, 1 = 2x, 2 = 1/2, 3 = 3:2 or 2:3, 4 = 4:3 or 3:4, 5 = other
+  /// (each ±4 %). Bank tempo over published tempo.
+  static int bankRatioClass(double r) {
+    bool near(double m) => (r / m - 1).abs() <= 0.04;
+    if (near(1)) return 0;
+    if (near(2)) return 1;
+    if (near(0.5)) return 2;
+    if (near(1.5) || near(2 / 3)) return 3;
+    if (near(4 / 3) || near(0.75)) return 4;
+    return 5;
+  }
+
+  Map<String, num> _bankStats() {
+    double r(num v, int d) => double.parse(v.toStringAsFixed(d));
+    return {
+      'bank_bpm': r(_bkBpmSum / _bkN, 1),
+      'bank_conf': r(_bkConfSum / _bkN, 2),
+      for (var i = 0; i < 6; i++)
+        ['bk_r1', 'bk_r2', 'bk_rh', 'bk_r32', 'bk_r43', 'bk_ro'][i]:
+            r(_bkRatio[i] / _bkN, 2),
+    };
+  }
+
   static double _circSd(double c, double s) {
     final r = sqrt(c * c + s * s).clamp(1e-9, 1.0);
     return sqrt(-2 * log(r)) / (2 * pi);
@@ -2165,6 +2203,7 @@ class SessionEventLogger {
     _dBpmSum = 0; _dBpmN = 0;
     _nBpmSum = 0; _nBpmN = 0;
     _pBpmSum = 0; _pBpmN = 0;
+    _bkBpmSum = 0; _bkConfSum = 0; _bkN = 0; _bkRatio.fillRange(0, 6, 0);
     _pllCos = 0; _pllSin = 0; _pllN = 0;
     _slI.clear(); _slSize.fillRange(0, 3, 0); _slChanges = 0;
     _slHard = 0; _slSoft = 0;
