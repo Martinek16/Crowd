@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
 import '../../common/color_safety.dart';
-import '../../common/oklab.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
 import '../../audio/adaptive_fire_lead.dart';
@@ -474,12 +473,9 @@ class SwapEffect extends VisualizerEffect {
   }
 
   // ── Section intensity → colour jump (sl_jump, 2026-09-26) ─────────────────
-  // Only HOW a swap looks, never WHEN: large ⇒ hard cut, small/medium ⇒ an
-  // OKLab blend A→B. Never a colour off the A–B line. Off ⇒ the classic cut.
+  // Only telemetry since 63f72239: every swap is a clean cut (no blend).
   final SectionLevel _sectionLevel = SectionLevel();
   ({JumpSize size, bool hard, bool enabled})? _hostJump;
-  double _mix = 0;
-  bool _mixSeeded = false;
 
   bool get _jumpFromHost => followerMode && _hostJump != null;
   bool get jumpEnabled =>
@@ -536,28 +532,11 @@ class SwapEffect extends VisualizerEffect {
   /// Every shown swap, with the jump it would render (logged even when off).
   void Function(JumpSize size, bool hard)? onJumpSwap;
 
-  /// Blend duration for a soft jump: ~0.3 beat, 80–200 ms.
-  static double fadeMsFor(double bpm) =>
-      bpm > 0 ? (18000 / bpm).clamp(80.0, 200.0) : 150.0;
-
-  /// The colour to fill this frame. Identical to `_showingA ? a : b` while
-  /// sl_jump is off. On, the screen only ever shows A, B, or a point on the
-  /// straight OKLab line between them: a large jump (hard) cuts, a small or
-  /// medium one blends over [fadeMsFor]. [_mix] is the position on that line
-  /// (0 = A, 1 = B), so a swap that reverses mid-blend turns back along the
-  /// same line instead of starting a new one. Owner rule after 2def916a: two
-  /// colours only — the HSV blend showed yellow/green between orange and blue.
-  Color _jumpBase(Color a, Color b, double deltaTimeMs) {
-    final target = _showingA ? 0.0 : 1.0;
-    if (!jumpEnabled || jumpHard || !_mixSeeded) {
-      _mix = target;
-      _mixSeeded = true;
-      return _showingA ? a : b;
-    }
-    final step = deltaTimeMs.clamp(0.0, 200.0) / fadeMsFor(_bpm);
-    _mix = target > _mix ? min(target, _mix + step) : max(target, _mix - step);
-    return Oklab.lerp(a, b, _mix);
-  }
+  /// The colour to fill this frame: always exactly A or B, a clean cut.
+  /// Owner, after 63f72239 (+85): the soft blend (OKLab, 80–200 ms) read as
+  /// "blocky" on the phone — removed from every path. `sl_jump` keeps its
+  /// telemetry (sl_hard / sl_soft = what it WOULD have drawn) only.
+  Color _jumpBase(Color a, Color b, double deltaTimeMs) => _showingA ? a : b;
 
   /// Which solid colour is currently shown (A or B). Exposed so the render
   /// loop can detect a swap and wake from its idle repaint rate — between
@@ -3148,8 +3127,9 @@ class SwapEffect extends VisualizerEffect {
       _fill(
           c,
           s,
+          // A clean cut at the half-way point, no A→B blend (owner rule).
           ColorSafety.brightenPreservingSaturation(
-              Color.lerp(a, b, frame.mix)!, frame.pulse),
+              frame.mix < 0.5 ? a : b, frame.pulse),
           'grp');
       return;
     }
@@ -3184,8 +3164,6 @@ class SwapEffect extends VisualizerEffect {
     _showingA = true;
     _sectionLevel.reset();
     _hostJump = null;
-    _mix = 0;
-    _mixSeeded = false;
     _lastShadowStride = 0;
     _fsFirstMs = -1;
     _fsStarted = false;

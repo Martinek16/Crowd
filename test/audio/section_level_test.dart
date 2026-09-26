@@ -9,7 +9,6 @@ import 'dart:ui' as ui;
 
 import 'package:crowd/audio/section_level.dart';
 import 'package:crowd/common/models.dart';
-import 'package:crowd/common/oklab.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -440,145 +439,48 @@ void main() {
     });
   });
 
-  group('SwapEffect rendering (sl_jump: two colours only)', () {
-    final settings = VisualizerSettings(
-      palette: ColorPalette.energy,
-      style: EffectStyle.basic,
-    );
+  group('SwapEffect rendering: always a clean cut', () {
+    final settings =
+        VisualizerSettings(palette: ColorPalette.energy, style: EffectStyle.basic);
     Canvas canvas() => Canvas(ui.PictureRecorder());
     const size = Size(10, 10);
 
-    // Every shipping palette, the 2def916a custom pair (orange/blue, the
-    // pair that showed yellow/green under the HSV blend) and random pairs.
-    final rng = Random(3);
+    // Owner rule after 63f72239: no blend on any path. Every palette, the
+    // 2def916a pair, soft and hard host bytes, swaps faster than any blend.
     final pairs = <(Color, Color)>[
       for (final c in paletteColors.values) (c[0], c[1]),
       (const Color(0xFFFF7A00), const Color(0xFF00BFFF)),
-      (const Color(0xFFFF0000), const Color(0xFF0000FF)),
-      (const Color(0xFF000000), const Color(0xFFFFFFFF)),
-      for (var i = 0; i < 40; i++)
-        (
-          Color(0xFF000000 | rng.nextInt(0xFFFFFF)),
-          Color(0xFF000000 | rng.nextInt(0xFFFFFF)),
-        ),
     ];
 
-    /// OKLab distance of [c] from the segment A–B.
-    double offLine(Oklab p, Oklab a, Oklab b) {
-      final d = [b.l - a.l, b.a - a.a, b.b - a.b];
-      final v = [p.l - a.l, p.a - a.a, p.b - a.b];
-      final dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-      final t = dd == 0
-          ? 0.0
-          : ((v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd).clamp(0.0, 1.0);
-      final e = [v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2]];
-      return sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+    for (final wire in [0, 0x02 | 0x08, 0x01 | 0x08, 0x03 | 0x04 | 0x08]) {
+      test('every frame is exactly A or B (host byte $wire)', () {
+        for (final (a, b) in pairs) {
+          final eff = SwapEffect()..followerMode = true;
+          eff.applyHostJump(wire);
+          final seen = <Color>[];
+          eff.drawGate = (c, _) {
+            seen.add(c);
+            return c;
+          };
+          var showA = true;
+          for (var f = 0; f < 40; f++) {
+            if (f % 3 == 0) {
+              showA = !showA;
+              eff.applyHostSwap(showA);
+            }
+            eff.paint(canvas(), size, a, b, settings, 16.7);
+          }
+          for (final c in seen) {
+            expect(c == a || c == b, isTrue, reason: '$c is neither $a nor $b');
+          }
+        }
+      });
     }
 
-    test('soft blends: every frame on the OKLab line A–B, never darker', () {
-      for (final (a, b) in pairs) {
-        final eff = SwapEffect()..followerMode = true;
-        eff.applyHostJump(0x02 | 0x08); // medium, soft, enabled
-        final seen = <Color>[];
-        eff.drawGate = (c, _) {
-          seen.add(c);
-          return c;
-        };
-        var showA = true;
-        // Swaps every 5 frames at 16.7 ms: 83 ms < the 150 ms blend, so
-        // half the swaps reverse mid-blend.
-        for (var f = 0; f < 60; f++) {
-          if (f % 5 == 0) {
-            showA = !showA;
-            eff.applyHostSwap(showA);
-          }
-          eff.paint(canvas(), size, a, b, settings, 16.7);
-        }
-        final la = Oklab.fromColor(a), lb = Oklab.fromColor(b);
-        final minL = min(la.l, lb.l);
-        var blended = 0;
-        for (final c in seen) {
-          final p = Oklab.fromColor(c);
-          expect(
-            offLine(p, la, lb),
-            lessThan(0.02),
-            reason: '$c is off the line $a–$b',
-          );
-          expect(
-            p.l,
-            greaterThanOrEqualTo(minL - 0.05),
-            reason: '$c is darker than the darker end of $a–$b',
-          );
-          if (c != a && c != b) blended++;
-        }
-        if (a != b) expect(blended, greaterThan(0), reason: 'no blend seen');
-      }
-    });
-
-    test('the old HSV path would have failed: orange→blue midpoint', () {
-      // Guard on the test itself: the 2def916a colours through the hue circle
-      // at 0.5 are far off the OKLab line.
-      const a = Color(0xFFFF7A00), b = Color(0xFF00BFFF);
-      final ha = HSVColor.fromColor(a), hb = HSVColor.fromColor(b);
-      final hsvMid = HSVColor.fromAHSV(
-        1,
-        (ha.hue + hb.hue) / 2,
-        (ha.saturation + hb.saturation) / 2,
-        (ha.value + hb.value) / 2,
-      ).toColor();
-      expect(
-        offLine(
-          Oklab.fromColor(hsvMid),
-          Oklab.fromColor(a),
-          Oklab.fromColor(b),
-        ),
-        greaterThan(0.05),
-      );
-      expect(
-        offLine(
-          Oklab.fromColor(Oklab.lerp(a, b, 0.5)),
-          Oklab.fromColor(a),
-          Oklab.fromColor(b),
-        ),
-        lessThan(0.02),
-      );
-    });
-
-    test('blend ends exactly on the palette colour, within 80–200 ms', () {
+    test('a swap shows the new colour on its first frame', () {
       const a = Color(0xFFFF7A00), b = Color(0xFF00BFFF);
       final eff = SwapEffect()..followerMode = true;
-      eff.applyHostJump(0x01 | 0x08); // small, soft
-      final seen = <Color>[];
-      eff.drawGate = (c, _) {
-        seen.add(c);
-        return c;
-      };
-      eff.paint(canvas(), size, a, b, settings, 16.7);
-      eff.applyHostSwap(false);
-      for (var i = 0; i < 15; i++) {
-        eff.paint(canvas(), size, a, b, settings, 16.7);
-      }
-      final firstB = seen.indexOf(b);
-      expect(firstB, greaterThan(1), reason: 'blended, not cut');
-      expect((firstB - 1) * 16.7, inInclusiveRange(80.0, 200.0 + 16.7));
-      expect(seen.last, b);
-    });
-
-    test('large jump: hard cut on the first frame', () {
-      const a = Color(0xFFFF7A00), b = Color(0xFF00BFFF);
-      final eff = SwapEffect()..followerMode = true;
-      eff.applyHostJump(0x03 | 0x04 | 0x08);
-      Color? got;
-      eff.drawGate = (c, _) => got = c;
-      eff.paint(canvas(), size, a, b, settings, 16.7);
-      eff.applyHostSwap(false);
-      eff.paint(canvas(), size, a, b, settings, 16.7);
-      expect(got, b);
-    });
-
-    test('flag off: exactly the classic A/B fill', () {
-      const a = Color(0xFFFF1060), b = Color(0xFF00EAB0);
-      final eff = SwapEffect();
+      eff.applyHostJump(0x02 | 0x08); // was a soft blend before
       Color? got;
       eff.drawGate = (c, _) => got = c;
       eff.paint(canvas(), size, a, b, settings, 16.7);
@@ -592,15 +494,6 @@ void main() {
       final eff = SwapEffect()..followerMode = true;
       eff.applyHostJump(0);
       expect(eff.jumpEnabled, isFalse);
-    });
-
-    test('Oklab round-trips sRGB within one 8-bit step', () {
-      for (final (a, _) in pairs) {
-        final back = Oklab.fromColor(a).toColor();
-        expect((back.r - a.r).abs(), lessThan(1.5 / 255));
-        expect((back.g - a.g).abs(), lessThan(1.5 / 255));
-        expect((back.b - a.b).abs(), lessThan(1.5 / 255));
-      }
     });
   });
 }
