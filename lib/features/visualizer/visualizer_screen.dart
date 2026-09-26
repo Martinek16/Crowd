@@ -638,6 +638,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _lastPriorLocks = -1;
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
+  int _lastBpHolds = -1;
   double _lastPushedBpm = 1;
   int _lastPushedBpmMs = 0;
   /// Previous BPM — used to detect significant jumps (>15%) for event logging.
@@ -1350,6 +1351,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bsg': cfgNum('bl_steady_gain'),
         'bre': cfgNum('brt_env'),
         'bkv': cfgNum('bank_veto'),
+        'bph': cfgNum('bp_tempo_hold'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
@@ -2589,6 +2591,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         });
       }
       _lastOctReleases = octRel;
+    }
+    final bpHolds = _audioController.analyzer.bpHolds;
+    if (bpHolds != _lastBpHolds) {
+      if (_lastBpHolds >= 0) {
+        _sessionEventLogger.logBarEvent('bp_hold', {
+          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+        });
+      }
+      _lastBpHolds = bpHolds;
     }
     final vetoes = _audioController.analyzer.bankVetoes;
     if (vetoes != _lastBankVetoes) {

@@ -19,6 +19,8 @@ import 'beat_explanation.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
 import 'bank_veto.dart';
+import 'beat_presence.dart';
+import 'bp_tempo_hold.dart';
 import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
@@ -797,6 +799,14 @@ class AudioAnalyzer {
   final BankVeto _bankVeto = BankVeto();
   int get bankVetoes => _bankVeto.vetoes;
 
+  /// `bp_tempo_hold`: no new tempo while the drums are out. Its own beat
+  /// presence, fed from the same native OSF as the effect's.
+  final BeatPresence _bpPresence = BeatPresence();
+  final BpTempoHold _bpHold = BpTempoHold();
+  int get bpHolds => _bpHold.holds;
+  bool get bpHolding => _bpHold.holding;
+  bool _bpWasHolding = false;
+
   /// Held tempi released by `bex_oct_release` (telemetry).
   int get octReleases => _octRelease.releases;
 
@@ -1367,6 +1377,39 @@ class AudioAnalyzer {
       if (_bexHeldBpm > 0) _bexHeldBpm = veto;
       _dwell.adopt(veto);
     }
+
+    // bp_tempo_hold: a bar of beat presence closes → remember / hold.
+    if (_bpPresence.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      osf: features.nativeOsf ?? 0.0,
+      silent: features.rms < 0.004,
+    )) {
+      _bpHold.onBar(_bpPresence.presence, effectiveBpm);
+    }
+    // While held, only the OUTPUT is the held tempo — dwell / BEX / IOI keep
+    // measuring underneath. At the release: a harmonic of the held tempo
+    // (1, 2, ½, 3:2, 4:3 …) is the same song mis-measured on the breakdown →
+    // keep the held one and seed the dwell with it; anything else is a new
+    // song → the measured value stands at once. (Seeding the dwell during
+    // the hold made a new song after a drum-less intro adapt slowly:
+    // 2def916a D.R.E. 95 → 81 %, 63f72239 71 → 65 %.)
+    final holding = _bpHold.holding;
+    if (holding) {
+      effectiveBpm = _bpHold.heldBpm;
+    } else if (_bpWasHolding && effectiveBpm > 0) {
+      final held = _bpHold.heldBpm;
+      final r = effectiveBpm / held;
+      // No 4:3 / 3:4: D.R.E. (93) after DYWC (129) is 0.72 — a new song
+      // read as "3:4" kept 129 into it (95 → 81 %). The field errors seen
+      // are 2x and 3:2.
+      const harmonics = [1.0, 2.0, 0.5, 1.5, 2 / 3];
+      if (held > 0 && harmonics.any((m) => (r / m - 1).abs() <= 0.04)) {
+        effectiveBpm = held;
+        if (_bexHeldBpm > 0) _bexHeldBpm = held;
+        _dwell.adopt(held);
+      }
+    }
+    _bpWasHolding = holding;
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase =
@@ -2155,6 +2198,7 @@ class AudioAnalyzer {
     _bex.applyRemoteConfig(cfg);
     _octRelease.applyRemoteConfig(cfg);
     _bankVeto.applyRemoteConfig(cfg);
+    _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
     _nativeOctaveGuard.applyRemoteConfig(cfg);
@@ -2181,6 +2225,8 @@ class AudioAnalyzer {
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();
+    _bpPresence.reset();
+    _bpHold.reset();
     _beatClock.reset();
     _degradation.reset();
     _sectionDetector.reset();
