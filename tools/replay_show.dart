@@ -24,6 +24,7 @@ import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/beat_probe.dart';
+import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -56,7 +57,8 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 10)));
 }
 
-/// The live per-version row, dumped as numeric `k=v` lines. Without it the
+/// The live per-version row, dumped as numeric `k=v` lines
+/// (`tools/pull_live_cfg.sh`). Without it the
 /// replay runs on Dart defaults — ColorMetronome off, every grid tick a swap —
 /// which is NOT what the fleet runs and makes the cadence numbers unreadable
 /// against a microphone sweep. Same file the probe marker is built from, so
@@ -87,6 +89,14 @@ String _replay(File trace, double window) {
         kv.split('=')[0].trim(): double.parse(kv.split('=')[1].trim()),
       },
   };
+  // The app applies the central registry first (visualizer_screen), then the
+  // module fan-out. Without it every DspParams-read key (ms_break_strict,
+  // bpm_range_*, …) ran on its Dart default offline while the phone ran the
+  // row — found 2026-09-26. NO_REGISTRY=1 reproduces the old behaviour.
+  if (Platform.environment['NO_REGISTRY'] != '1') {
+    DspParams.resetAll();
+    DspParams.applyMap(cfg);
+  }
   analyzer.applyRemoteConfig(cfg);
   effect.applyRemoteConfig(cfg);
 
