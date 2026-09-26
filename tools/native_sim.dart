@@ -66,7 +66,11 @@ const _tempoCandidates = <double>[
 /// One hop's worth of the native state, at the resolution the plugin runs at.
 class Hop {
   Hop(this.tMs, this.osf, this.bpm, this.conf, this.isBeat, this.phase,
-      this.kickRise, this.salience);
+      this.kickRise, this.salience, {this.winner = 0, this.confNow = 0});
+
+  /// The bank's raw winner and the confidence of THIS hop (not the EMA).
+  final double winner;
+  final double confNow;
   final double tMs;
   final double osf;
   final double bpm;
@@ -108,6 +112,10 @@ class NativeSim {
   static final double _v2Hyst =
       double.parse(Platform.environment['HYST'] ?? '1.25');
   var _v2Winner = -1;
+  static final bool _v2MemBreakOnly = Platform.environment['MEMBRK'] == '1';
+  static final bool _v2NoInhib = Platform.environment['INHIB'] == '0';
+  var _lastWinner = 0.0;
+  var _lastConfNow = 0.0;
   static final double _v2Kmix =
       double.parse(Platform.environment['KMIX'] ?? '0.7');
   var _kickMaxBank = 1e-6;
@@ -238,7 +246,8 @@ class NativeSim {
           tMs);
 
       out.add(Hop(tMs, osf, _nativeTempoBpm, _nativeTempoConf, _beatThisHop,
-          _pllPhase, kickRise, _lastSalience));
+          _pllPhase, kickRise, _lastSalience,
+          winner: _lastWinner, confNow: _lastConfNow));
       _beatThisHop = false;
     }
     return out;
@@ -382,12 +391,14 @@ class NativeSim {
         ? bestScore / activeScore * confScale
         : 0.0;
     final conf = confRaw.clamp(0.0, 1.0);
-    if (bestIdx >= 0 && confRaw > 1.5) {
+    if (bestIdx >= 0 && confRaw > 1.5 && !(bankV2 && _v2NoInhib)) {
       for (var i = 0; i < _resonators.length; i++) {
         if (i != bestIdx) _resonators[i] *= 0.75;
       }
     }
     final detectedBpm = bestIdx >= 0 ? _cands[bestIdx] : 0.0;
+    _lastWinner = detectedBpm;
+    _lastConfNow = conf;
 
     _nativeTempoConf = _nativeTempoConf * 0.9 + conf * 0.1;
     if (conf > 0.30 && detectedBpm > 0) {
@@ -401,7 +412,11 @@ class NativeSim {
             : _nativeTempoBpm * 0.92 + detectedBpm * 0.08;
         if (_nativeTempoConf > 0.6) _memorizedBpm = _nativeTempoBpm;
       }
-    } else if (_nativeTempoConf < 0.45 && _memorizedBpm > 0) {
+    } else if (_nativeTempoConf < 0.45 &&
+        _memorizedBpm > 0 &&
+        // v2 MEMBRK=1: memory re-lock only right after a real break, not
+        // whenever the confidence is low (on field audio: always).
+        !(bankV2 && _v2MemBreakOnly && !_wasInBreakdown)) {
       if (osf > 0.35 && _osfRingCount > 5) {
         final expected = (60000 / _memorizedBpm / _hopMs)
             .round()
@@ -597,7 +612,24 @@ void main() {
     if (path == null) return;
     final pcm = _readWav(File(path));
     final hv1 = NativeSim().run(pcm);
-    final hv2 = NativeSim(bankV2: true, dense: true).run(pcm);
+    final hv2 = NativeSim(
+            bankV2: true,
+            dense: true,
+            centre: Platform.environment['CENTRE'] == '1')
+        .run(pcm);
+    final dump = Platform.environment['DUMP'];
+    if (dump != null) {
+      final sb = StringBuffer();
+      for (var i = 0; i < hv1.length && i < hv2.length; i += 47) {
+        final a = hv1[i], b = hv2[i];
+        sb.writeln(jsonEncode({
+          't': a.tMs.round(),
+          'b1': a.bpm, 'c1': a.conf, 'w1': a.winner, 'k1': a.confNow,
+          'b2': b.bpm, 'c2': b.conf, 'w2': b.winner, 'k2': b.confNow,
+        }));
+      }
+      File(dump).writeAsStringSync(sb.toString());
+    }
     String med(List<Hop> hs, double a, double b) {
       final v = hs
           .where((h) => h.tMs >= a && h.tMs < b && h.bpm > 0)
@@ -627,7 +659,9 @@ void main() {
       final truth = _truth(e.key, e.value);
       final hv1 = NativeSim().run(pcm);
       final sim2 = NativeSim(
-          bankV2: true, dense: Platform.environment['DENSE'] != '0');
+          bankV2: true,
+          dense: Platform.environment['DENSE'] != '0',
+          centre: Platform.environment['CENTRE'] == '1');
       final hv2 = sim2.run(pcm);
       if (sim2.dbgScore.isNotEmpty) {
         final top = sim2.dbgScore.entries.toList()
