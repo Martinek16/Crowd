@@ -637,6 +637,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // BeatClock same-tempo-prior locks seen so far (-1 = not yet read).
   int _lastPriorLocks = -1;
   int _lastOctReleases = -1;
+  int _lastBankVetoes = -1;
   double _lastPushedBpm = 1;
   int _lastPushedBpmMs = 0;
   /// Previous BPM — used to detect significant jumps (>15%) for event logging.
@@ -1348,6 +1349,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'ssl': cfgNum('sl_stride_l'),
         'bsg': cfgNum('bl_steady_gain'),
         'bre': cfgNum('brt_env'),
+        'bkv': cfgNum('bank_veto'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
@@ -2587,6 +2589,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         });
       }
       _lastOctReleases = octRel;
+    }
+    final vetoes = _audioController.analyzer.bankVetoes;
+    if (vetoes != _lastBankVetoes) {
+      if (_lastBankVetoes >= 0) {
+        _sessionEventLogger.logBarEvent('bank_veto', {
+          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+        });
+      }
+      _lastBankVetoes = vetoes;
     }
     final priorLocks = _audioController.analyzer.priorLocks;
     if (priorLocks != _lastPriorLocks) {

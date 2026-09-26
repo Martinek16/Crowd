@@ -18,6 +18,7 @@ import 'attack_detector.dart';
 import 'beat_explanation.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
+import 'bank_veto.dart';
 import 'native_octave_guard.dart';
 import 'no_sub_bass.dart';
 import 'noise_floor_gate.dart';
@@ -792,6 +793,10 @@ class AudioAnalyzer {
   /// `bex_oct_release` — see octave_release.dart.
   final OctaveRelease _octRelease = OctaveRelease();
 
+  /// `bank_veto`: the v2 bank overrules a harmonic-wrong published tempo.
+  final BankVeto _bankVeto = BankVeto();
+  int get bankVetoes => _bankVeto.vetoes;
+
   /// Held tempi released by `bex_oct_release` (telemetry).
   int get octReleases => _octRelease.releases;
 
@@ -1347,6 +1352,20 @@ class AudioAnalyzer {
       effectiveBpm = octRel;
       if (_bexHeldBpm > 0) _bexHeldBpm = octRel;
       _dwell.adopt(octRel);
+    }
+
+    // bank_veto: only the v2 bank is trusted this far (the 5-BPM bank sat on
+    // 85 for 128 in 2def916a).
+    final veto = _bankVeto.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      publishedBpm: effectiveBpm,
+      bankBpm: features.nativeBankBpm ?? 0.0,
+      bankConf: features.nativeBankConf ?? 0.0,
+    );
+    if (veto != null) {
+      effectiveBpm = veto;
+      if (_bexHeldBpm > 0) _bexHeldBpm = veto;
+      _dwell.adopt(veto);
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
@@ -2135,6 +2154,7 @@ class AudioAnalyzer {
     halfTempoGuard.applyRemoteConfig(cfg);
     _bex.applyRemoteConfig(cfg);
     _octRelease.applyRemoteConfig(cfg);
+    _bankVeto.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
     _nativeOctaveGuard.applyRemoteConfig(cfg);

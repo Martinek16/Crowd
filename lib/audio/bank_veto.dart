@@ -1,0 +1,79 @@
+/// Hands the published tempo to the native bank when the two sit on a
+/// harmonic ratio (`bank_veto`, 2026-09-27). Dark: off by default.
+///
+/// Field 63f72239 (+85, nb_v2 on), 80–160 s of Levels (128): the v2 bank and
+/// the PLL said 128.0 steadily, the published tempo said 191.8 — BEX held 2×
+/// the Dart IOI's 96 (= 3/4 of 128), `bk_r32` = 1.0 for 8 windows. Neither
+/// the dwell guard nor `bex_oct_release` (octaves only) could let go.
+///
+/// Rule: when the bank has held one tempo (±1.5 %) for [stableMs], its
+/// confidence is at least [minConf], and published / bank is 2, ½, 3:2, 2:3,
+/// 4:3 or 3:4 (±4 %) — the published value takes the bank's. Stability, not
+/// confidence, is the main gate: on 63f72239 the bank was right at a
+/// bank_conf of 0.10–0.16, the same range it shows when wandering, so a
+/// confidence threshold alone could not tell the two apart. [minConf] stays
+/// configurable until field data says which value is reliable.
+///
+/// Pure Dart, injected time.
+class BankVeto {
+  bool enabled = false;
+
+  /// `nb_v2` is on: only the v2 bank is trusted (the 5-BPM bank sat on 85
+  /// for 128 in 2def916a). Read from the same config row.
+  bool bankV2 = false;
+  double minConf = 0.0;
+  double stableMs = 8000;
+
+  static const double _stableTol = 0.015;
+  static const double _ratioTol = 0.04;
+  static const List<double> _ratios = [2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75];
+
+  double _ref = 0;
+  double _sinceMs = -1;
+  int _vetoes = 0;
+
+  /// How many times the published tempo was handed to the bank.
+  int get vetoes => _vetoes;
+
+  void reset() {
+    _ref = 0;
+    _sinceMs = -1;
+  }
+
+  /// Feed one frame. Returns the bank tempo to publish, or null.
+  double? onFrame({
+    required double nowMs,
+    required double publishedBpm,
+    required double bankBpm,
+    required double bankConf,
+  }) {
+    if (!(bankBpm > 0)) {
+      reset();
+      return null;
+    }
+    if (_ref > 0 && (bankBpm / _ref - 1).abs() <= _stableTol) {
+      // still the same tempo
+    } else {
+      _ref = bankBpm;
+      _sinceMs = nowMs;
+    }
+    if (!enabled || !bankV2 || !(publishedBpm > 0)) return null;
+    if (nowMs - _sinceMs < stableMs || bankConf < minConf) return null;
+    final r = publishedBpm / bankBpm;
+    final harmonic = _ratios.any((m) => (r / m - 1).abs() <= _ratioTol);
+    if (!harmonic) return null;
+    _vetoes++;
+    return _ref;
+  }
+
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final on = (cfg['bank_veto'] as num?)?.toDouble();
+    if (on != null) enabled = on >= 0.5;
+    final v2 = (cfg['nb_v2'] as num?)?.toDouble();
+    if (v2 != null) bankV2 = v2 >= 0.5;
+    final c = (cfg['bank_veto_min_conf'] as num?)?.toDouble();
+    if (c != null) minConf = c.clamp(0.0, 1.0);
+    final s = (cfg['bank_veto_stable_ms'] as num?)?.toDouble();
+    if (s != null) stableMs = s.clamp(2000.0, 30000.0);
+  }
+}

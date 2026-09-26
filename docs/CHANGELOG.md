@@ -57,6 +57,19 @@ Goldens 0.86–0.93, speech 0.03, pink noise 0.20. `bp_10/50/90` per window.
 presence (40 %), 0.65–1.0 of the ceiling, never below the floor; up τ 0.4 s, down τ 4 s, no
 beat modulation (`brightness_env.dart`). Replaces the 4 s LPF of `energyLevel`, which is
 post-AutoGain and flat. Telemetry `brt_10/50/90` always.
+**3:2 diagnosis (63f72239, telemetry only — the trace is still on the phone):** 0:03–2:43
+published 191.8 while the v2 bank and the PLL held 128.0 from ~60 s (`bk_r32` = 1.0 in every
+window 80–160 s): the native side was RIGHT. 191.8 is BEX's held answer (`bex_hold` 1.0,
+`src_bex` 1) = 2 × the Dart IOI's ~96, and 96 = 3/4 of 128. The Dart IOI takes the native
+tempo as a hint only among histogram candidates above 42 % of its top peak and only at
+native confidence > 0.12 — the v2 bank's field confidence is 0.10–0.16 even when it is right,
+so the hint mostly does not apply and nothing pulls the IOI off 96. Which onsets make the
+625 ms (4/3-beat) IOI peak needs the trace.
+**`bank_veto` (NULL, needs `nb_v2`):** when the bank has held one tempo (±1.5 %) for 8 s,
+its confidence ≥ `bank_veto_min_conf` (0 until the field says otherwise) and published /
+bank is 2, ½, 3:2, 2:3, 4:3 or 3:4, the published tempo takes the bank's. Stability is the
+gate because the confidence did not separate the right bank (0.10–0.16) from the wandering
+one (0.10–0.16). Event `bank_veto`, `remote_cfg.bkv`.
 
 ### 2026-09-26 — (next build): no start-up swap before the config; nb_v2 + pll_kick_phase on
 
