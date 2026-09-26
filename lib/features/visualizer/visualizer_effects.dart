@@ -17,6 +17,7 @@ import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
 import '../../audio/section_level.dart';
+import '../../audio/beat_presence.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
@@ -491,6 +492,14 @@ class SwapEffect extends VisualizerEffect {
 
   /// Diagnosis: the section level itself (slow intensity, drop flag).
   SectionLevel get sectionLevel => _sectionLevel;
+
+  // Beat presence (2026-09-27, telemetry + brt_env input): how strongly a
+  // regular kick is there, per bar, grid-free.
+  final BeatPresence _beatPresence = BeatPresence();
+  double get beatPresence => _beatPresence.presence;
+
+  /// Once per bar of [BeatPresence].
+  void Function(double presence)? onBeatPresence;
 
   /// Once per closed bar: intensity, trend, the size in force.
   void Function(double intensity, double trend, JumpSize size)? onSectionBar;
@@ -2360,6 +2369,13 @@ class SwapEffect extends VisualizerEffect {
     // The smoothed tempo: the 170-BPM and 4.5-s limits in strideFor must
     // not flip on one window's octave blip.
     _slBpm = _barCadence.anchorBpm > 0 ? _barCadence.anchorBpm : a.bpm;
+    if (_beatPresence.onFrame(
+      nowMs: nowMs.toDouble(),
+      osf: a.raw.nativeOsf ?? a.gatedOsf,
+      silent: a.raw.rms < 0.004,
+    )) {
+      onBeatPresence?.call(_beatPresence.presence);
+    }
     _slBpb = a.beatsPerBar;
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
@@ -3165,6 +3181,7 @@ class SwapEffect extends VisualizerEffect {
     _sectionLevel.reset();
     _hostJump = null;
     _lastShadowStride = 0;
+    _beatPresence.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

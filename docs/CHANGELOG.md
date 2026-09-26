@@ -45,6 +45,18 @@ swap sd vs the true beat 48 → 45 ms, on target 69 → 74 % (b1 18 → 8 ms and
 b3.sal3/sim0 18 → 86 %); worse: x3 on target 81 → 65 % (readapt 2.4 → 5.5 s), c1/c2 sd
 +4–6 ms; t1–t5 readapt otherwise identical, noise/speech unchanged. Swap phase vs the grid
 barely moves (0.159 → 0.162 beat: the heavier wheel follows the grid's wobble less).
+**Beat presence (telemetry, always):** `lib/audio/beat_presence.dart` — per bar, how much
+of a REGULAR beat is there, tempo- and grid-free (native OSF edges, period = most common
+gap, an onset counts when it is 1–2 periods after the last regular one and the one before
+was regular too). The bands 0+1 kick does not survive a phone microphone (2def916a Levels
+0.14 with it). 2def916a: Levels 0.78 (breakdown at 2.0 min → 0.11), Animals 0.53, One More
+Time from 8.5 min ~0 (the stretch the tempo sat on 79.9), DYWC 0.06 (reads low), D.R.E.
+0.86, pause 0.04, Watercolour 0.56 (breakdowns 20.5 / 22.5–24.5 min), Bohemian 0.04.
+Goldens 0.86–0.93, speech 0.03, pink noise 0.20. `bp_10/50/90` per window.
+**`brt_env` (NULL):** screen brightness from the section intensity (60 %) and the beat
+presence (40 %), 0.65–1.0 of the ceiling, never below the floor; up τ 0.4 s, down τ 4 s, no
+beat modulation (`brightness_env.dart`). Replaces the 4 s LPF of `energyLevel`, which is
+post-AutoGain and flat. Telemetry `brt_10/50/90` always.
 
 ### 2026-09-26 — (next build): no start-up swap before the config; nb_v2 + pll_kick_phase on
 

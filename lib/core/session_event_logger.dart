@@ -406,6 +406,10 @@ class SessionEventLogger {
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
+  // brt_env (2026-09-27): the brightness distribution, not only its mean.
+  final List<double> _brtVals = <double>[];
+  // Beat presence per bar (0 = no regular kick, 1 = every beat).
+  final List<double> _bpVals = <double>[];
   // Effective native direct-onset gate (2026-07-12): avg of the ~1 Hz
   // dspAdaptiveOsfThresh telemetry over the window. Makes the adaptive OSF
   // threshold visible fleet-side — the score gate shown in the webapp is a
@@ -903,7 +907,11 @@ class SessionEventLogger {
       if (bpm > 0) _bkRatio[bankRatioClass(bankBpm / bpm)]++;
     }
     if (weakDrought) _weakDroughtN++;
-    if (brightness >= 0) { _brtSum += brightness; _brtN++; }
+    if (brightness >= 0) {
+      _brtSum += brightness;
+      _brtN++;
+      _brtVals.add(brightness);
+    }
     if (bpmConf > 0){
       _confSum += bpmConf;
       _confCount++;
@@ -1393,6 +1401,8 @@ class SessionEventLogger {
       // Screen brightness telemetry (2026-07-07): mean applied fraction.
       if (_brtN > 0)
         'brt': double.parse((_brtSum / _brtN).toStringAsFixed(2)),
+      if (_brtVals.isNotEmpty) ..._pcts('brt', _brtVals),
+      if (_bpVals.isNotEmpty) ..._pcts('bp', _bpVals),
       // Effective native direct-onset gate (2026-07-12).
       if (_osfGateN > 0)
         'osf_gate': double.parse((_osfGateSum / _osfGateN).toStringAsFixed(3)),
@@ -1946,6 +1956,19 @@ class SessionEventLogger {
     _pllN++;
   }
 
+  /// Beat presence of one closed bar (BeatPresence).
+  void logBeatPresence(double v) {
+    if (v.isFinite) _bpVals.add(v);
+  }
+
+  /// `<key>_10`, `<key>_50`, `<key>_90` of [v].
+  static Map<String, double> _pcts(String key, List<double> v) {
+    final s = List<double>.of(v)..sort();
+    double q(double f) =>
+        double.parse(s[((s.length - 1) * f).round()].toStringAsFixed(2));
+    return {'${key}_10': q(0.1), '${key}_50': q(0.5), '${key}_90': q(0.9)};
+  }
+
   /// 0 = 1, 1 = 2x, 2 = 1/2, 3 = 3:2 or 2:3, 4 = 4:3 or 3:4, 5 = other
   /// (each ±4 %). Bank tempo over published tempo.
   static int bankRatioClass(double r) {
@@ -2209,7 +2232,7 @@ class SessionEventLogger {
     _slHard = 0; _slSoft = 0;
     _sls.fillRange(0, 3, 0); _slsChg = 0;
     _weakDroughtN = 0;
-    _brtSum = 0; _brtN = 0;
+    _brtSum = 0; _brtN = 0; _brtVals.clear(); _bpVals.clear();
     _osfGateSum = 0; _osfGateN = 0;
     _htgFrames = 0; _htgActiveN = 0;
     _htgHiSum = 0; _htgLoSum = 0; _htgParityN = 0;

@@ -126,6 +126,8 @@ String _replay(File trace, double window) {
   // (pulse_cap) can be read offline: {"t":…,"e":"pulse"}.
   var curT = 0;
   effect.onBeatPulse = () => lines.add('{"t":$curT,"e":"pulse"}');
+  effect.onBeatPresence =
+      (v) => lines.add('{"t":$curT,"e":"bp","v":${v.toStringAsFixed(2)}}');
   // Owner rule (2026-09-26): while BarCadence leads, only its tick (bl, fs)
   // changes the colour; the watchdog only after a 4.5 s hold. CHECK_SRC=1
   // fails the run on any other swap.

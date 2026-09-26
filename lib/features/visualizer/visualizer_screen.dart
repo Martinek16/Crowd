@@ -41,6 +41,7 @@ import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'visualizer_effects.dart';
+import 'brightness_env.dart';
 import '../../core/logger.dart';
 import 'brightness_steps.dart';
 import 'flash_limiter.dart';
@@ -247,6 +248,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   double _maxBrightnessTarget = 1.0;
   bool _maxBrightnessSeeded = false;
   double _smoothBrightness = 0.3; // smoothed audio-driven brightness
+  // brt_env (2026-09-27, dark): brightness from the section intensity and the
+  // beat presence instead of the post-AutoGain energyLevel (flat all
+  // session), 0.65–1.0 of the ceiling, up fast (τ 0.4 s) down slow (τ 4 s),
+  // no beat modulation at all.
+  bool _brtEnv = false;
+  int _brtEnvLastMs = 0;
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
   // Drop headroom: a short (+12 % cap, 4 s linear fade) ceiling boost armed on
@@ -1213,6 +1220,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // explicitly or `remote_cfg n` will look like it never arrived.
     _flashLimiter.applyRemoteConfig(cfg);
     _brightnessSteps.applyRemoteConfig(cfg);
+    final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
+    if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
     _sessionEventLogger.drawFlashThreshold = _flashLimiter.deltaLThreshold;
@@ -1338,6 +1347,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'sls': cfgNum('sl_stride'),
         'ssl': cfgNum('sl_stride_l'),
         'bsg': cfgNum('bl_steady_gain'),
+        'bre': cfgNum('brt_env'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
@@ -1659,6 +1669,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       // playing at all a dimmer screen reads as intentional rest, not a bug.
       final silentTarget = 0.08 * _maxBrightness;
       _smoothBrightness += (silentTarget - _smoothBrightness) * 0.05;
+      _writeBrightness(_smoothBrightness);
+      return;
+    }
+
+    final eff = _currentEffect;
+    if (_brtEnv && eff is SwapEffect) {
+      final dt = _brtEnvLastMs > 0
+          ? (nowMs - _brtEnvLastMs).clamp(10, 1000).toDouble()
+          : 100.0;
+      _brtEnvLastMs = nowMs;
+      final target = brtEnvTarget(
+        intensity: eff.sectionLevel.intensity,
+        presence: eff.beatPresence,
+        floor: floor,
+        ceiling: ceiling,
+      );
+      _smoothBrightness = brtEnvStep(_smoothBrightness, target, dt)
+          .clamp(floor, ceiling);
       _writeBrightness(_smoothBrightness);
       return;
     }
@@ -3734,6 +3762,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               _sessionEventLogger.logSectionBar(i, size.index);
           swap.onJumpSwap = (_, hard) => _sessionEventLogger.logJumpSwap(hard);
           swap.onStrideBar = (st, _) => _sessionEventLogger.logStrideBar(st);
+          swap.onBeatPresence = _sessionEventLogger.logBeatPresence;
           swap.onStrideChange = (from, to, lvl) => _sessionEventLogger
               .logStrideChange(from, to, lvl.name.substring(0, 1));
           swap.onGridOffset  = (offsetMs) {
