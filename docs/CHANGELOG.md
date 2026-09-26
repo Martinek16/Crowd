@@ -46,6 +46,22 @@ the flag-on arm: 1/2/4 beats, plus the same ~20 odd gaps the flag-off arm has (t
 flips, watchdog after silence); max gap 8.9 s in both arms = a real 8 s silence.
 **Revert:** `sl_stride = NULL`.
 
+**`fast_start` (dark, NULL):** one start instead of two. Measured on 1.6.7 (offline, live
+config): the Dart IOI tempo exists after 0.3–1.9 s, the clock reaches scope after 1.4–13 s
+(or not within 15 s), and the chain's regime debounce keeps it "beat-less" ~1.5 s longer —
+meanwhile the old path shows a watchdog swap, a wake swap and 3–13 pulses, then BarCadence
+starts over. With the flag: colour A holds (watchdog and wake swap held, max 5 s) until the
+first Dart tempo; BarCadence then runs on the Dart tempo and phase (`AnalyzedAudio.
+dartBeatPhase`, path `fs`); when the clock is in scope the same flywheel continues under the
+grid, with no reset. The beat-less path stands aside until the chain leaves its debounce. No Dart
+tempo within 5 s → the old start (never-freeze). **Offline, all music golden traces:** time
+to first regular swap median 2.7 → 1.1 s, max 7.2 → 4.1 s; swaps/pulses before it 1–4 /
+3–13 → 0 / 0 wherever the Dart tempo was right; field_0926 start 3.1 → 1.5 s. Isolated odd
+gaps (20 s after the first regular swap) 14 → 14 across 93 traces: with the flag they sit
+where the grid corrects a wrong Dart tempo (b1: Dart 85 = 3:2 of 128; x1/x2 busy
+eighths), one rate change each — not a restart. Silence: first swap at 5.0 s (was 0).
+**Revert:** `fast_start = NULL`.
+
 **Field 2def916a (+81, `sl_jump` = 1, test set Levels / Animals / One More Time / DYWC /
 Still D.R.E. / pause / Watercolour / Bohemian Rhapsody):** the owner saw a third colour
 between the two. Cause: the jump drew B moved 40/70 % toward A along the HSV hue circle and

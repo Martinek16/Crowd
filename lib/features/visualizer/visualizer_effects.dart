@@ -1365,6 +1365,77 @@ class SwapEffect extends VisualizerEffect {
   /// phase-guard park are all bypassed; the chain still pulses the brightness.
   /// Dark launch OFF.
   final BarCadence _barCadence = BarCadence();
+
+  // ── fast_start (2026-09-26, dark) ────────────────────────────────────────
+  // Offline start-up (live 1.6.7 config): the Dart IOI tempo is there after
+  // 0.3–1.9 s, the clock reaches drifting/locked after 1.4–13 s or not at
+  // all in 15 s (b3_124_house, d2_120_calm, t2, x1, x2). Until then the old
+  // path shows a watchdog swap, a chain swap and pulses, then BarCadence
+  // starts over — the visible "two phases" at the start. With the flag:
+  // colour A holds until the first Dart tempo, then BarCadence runs on the
+  // Dart IOI tempo and phase; when the clock comes into scope the SAME
+  // flywheel continues on the grid (no reset, the grid pulls it at its
+  // normal gain). Watchdog and old path stay the never-freeze net: if no
+  // Dart tempo arrives within [_fsDeadlineMs] the old start runs as before.
+  bool _fastStart = false;
+  static const int _fsDeadlineMs = 5000;
+  int _fsFirstMs = -1;
+  bool _fsStarted = false; // BarCadence has fired on the Dart tempo
+  bool _fsHanded = false; // done: in scope once, or the deadline passed
+
+  /// One frame of the fast start. True = handled (the rest of the frame is
+  /// skipped: no old-path swaps, no pulses). False = hand over for good.
+  bool _fastStartFrame(AnalyzedAudio a, int nowMs) {
+    if (!(_barLock && _metronome.enabled)) {
+      _fsHanded = true;
+      return false;
+    }
+    final state = a.beatClockState;
+    final inScope = state != BeatConfidence.searching &&
+        pgGuardScope(state: state, driftingEnabled: _cmDrifting) &&
+        a.bpmConfidence >= _metronome.minConf &&
+        !_evidence.isSilent;
+    if (inScope) {
+      // The clock is ready: let the frame through to the BarCadence block,
+      // which marks the hand-over and carries the SAME flywheel on under the
+      // grid. The wake swap and the beat-less path stand aside until then —
+      // the regime debounce holds the chain "beat-less" for ~1.5 s after the
+      // clock is ready (b3_124_house: textural pulses 1.2–2.5 s).
+      return false;
+    }
+    if (a.dartBpm > 0) {
+      _barCadence.sectionStride = _sectionLevel.strideEnabled;
+      _barCadence.strideOverride = sectionStrideOverride;
+      if (_barCadence.onFrame(
+        nowMs: nowMs.toDouble(),
+        phase: a.dartBeatPhase,
+        bpm: a.dartBpm,
+        leadMs: _appliedFireLeadMs,
+        jumpAllowed: false,
+      )) {
+        _fsStarted = true;
+        _barNoteSwap(nowMs);
+        _commitUnifiedSwap(nowMs, a, forced: true, path: 'fs');
+      }
+      return true;
+    }
+    // No Dart tempo yet: hold A until the deadline, then the old start.
+    return _fsHolding(nowMs) || _fsStarted;
+  }
+
+  bool get _fsActive => _fastStart && !_fsHanded;
+  bool _chainCouldFire = false;
+
+  /// fast_start is still holding colour A: no Dart tempo yet, deadline open.
+  bool _fsHolding(int nowMs) {
+    if (!_fastStart || _fsHanded || _fsStarted) return false;
+    if (_fsFirstMs < 0) _fsFirstMs = nowMs;
+    if (nowMs - _fsFirstMs >= _fsDeadlineMs) {
+      _fsHanded = true;
+      return false;
+    }
+    return true;
+  }
   // Last frame BarCadence was in charge — the start of a `bl_coast_ms` window.
   int _barActiveMs = -1;
   bool _barWasInScope = false;
@@ -1771,6 +1842,8 @@ class SwapEffect extends VisualizerEffect {
     // Metronomic colour cadence 2026-08-16. Enable: cm_enabled=1.0.
     _metronome.applyRemoteConfig(cfg);
     _barCadence.applyRemoteConfig(cfg);
+    final fs = (cfg['fast_start'] as num?)?.toDouble();
+    if (fs != null) _fastStart = fs >= 0.5;
     _antiphase.applyRemoteConfig(cfg);
     _onsetPhase.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
@@ -2313,7 +2386,9 @@ class SwapEffect extends VisualizerEffect {
     // beats return the drought clears and normal firing resumes, and the
     // startup case (_lastColorSwapMs <= 0) is never exempt.
     final deliberateHold = _wdRespectHold && _unifiedChain.weakDrought;
+    final fsHold = _fsHolding(nowMs);
     if (_watchdogEnabled &&
+        !fsHold &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -2347,6 +2422,7 @@ class SwapEffect extends VisualizerEffect {
       _pgPending = false;
     }
     _prevBeatClockState = a.beatClockState;
+    if (_fsActive && _fastStartFrame(a, nowMs)) return;
 
     // ── Grid-vs-music offset telemetry (anticipation phase 1) ────────────────
     // On each gated-onset rising edge while locked, measure where the REAL
@@ -2467,7 +2543,9 @@ class SwapEffect extends VisualizerEffect {
     // Path `wk`, not the chain's `uc`: this swap is not a beat decision and it
     // is the one that opens every session, so leaving it under the chain's tag
     // puts a startup artefact inside the cadence count it is measured against.
-    if ((_wasSilent || _lastColorSwapMs <= 0) && !_evidence.isSilent) {
+    if ((_wasSilent || _lastColorSwapMs <= 0) &&
+        !_evidence.isSilent &&
+        !_fsActive) {
       final gapOk = _lastColorSwapMs <= 0 ||
           (nowMs - _lastColorSwapMs) >= _absoluteMinSwapGapMs;
       if (gapOk) {
@@ -2506,7 +2584,9 @@ class SwapEffect extends VisualizerEffect {
           );
       final chainCanFire =
           a.beatClockState != BeatConfidence.searching && confSideChain;
-      final beatless = !chainCanFire && !_evidence.isSilent;
+      _chainCouldFire = chainCanFire;
+      // fast_start: the beat-less path stands aside while the start runs.
+      final beatless = !chainCanFire && !_evidence.isSilent && !_fsActive;
       if (beatless) {
         // Fresh takeover (or re-entry after flapping): measure the hold
         // windows from the LAST ACTUAL swap, not from regime entry — the
@@ -2674,6 +2754,10 @@ class SwapEffect extends VisualizerEffect {
       _barSeeds = _barCadence.seeds;
       _barWasInScope = inScope;
       if (inScope) {
+        // fast_start: the grid has the flywheel now — for good once the
+        // chain is out of its beat-less debounce, or the old path would
+        // take the colour back for a moment.
+        if (!_texturalNoveltyEnabled || _chainCouldFire) _fsHanded = true;
         _barActiveMs = nowMs;
         _pgPending = false;
         if (_kickEdge.onFrame(a.raw.bands, nowMs.toDouble())) {
@@ -3058,6 +3142,10 @@ class SwapEffect extends VisualizerEffect {
     _mix = 0;
     _mixSeeded = false;
     _lastShadowStride = 0;
+    _fsFirstMs = -1;
+    _fsStarted = false;
+    _fsHanded = false;
+    _chainCouldFire = false;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;

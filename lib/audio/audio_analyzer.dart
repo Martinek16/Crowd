@@ -268,6 +268,10 @@ class AnalyzedAudio {
   /// carries an octave error.
   final double dartBpm;
 
+  /// The Dart IOI detector's own beat phase (0 = its beat) — the onset-led
+  /// phase that exists before any clock locks (`fast_start`, 2026-09-26).
+  final double dartBeatPhase;
+
   /// NativeOctaveGuard's latch this frame. It is the one arbiter exit that
   /// ignores confidence entirely, so a session can refuse the native source
   /// while its confidence is the best of the evening — which is exactly what
@@ -366,6 +370,7 @@ class AnalyzedAudio {
     this.degradationIndex = 0.0,
     this.bpmSourceIsNative = false,
     this.dartBpm = 0.0,
+    this.dartBeatPhase = 0.0,
     this.nativeOctaveSuspect = false,
     this.nativeOctaveReason = '',
     this.nativeBpmRaw = 0.0,
@@ -425,6 +430,7 @@ class AnalyzedAudio {
     double? degradationIndex,
     bool? bpmSourceIsNative,
     double? dartBpm,
+    double? dartBeatPhase,
     bool? nativeOctaveSuspect,
     String? nativeOctaveReason,
     double? nativeBpmRaw,
@@ -482,6 +488,7 @@ class AnalyzedAudio {
     degradationIndex: degradationIndex ?? this.degradationIndex,
     bpmSourceIsNative: bpmSourceIsNative ?? this.bpmSourceIsNative,
     dartBpm: dartBpm ?? this.dartBpm,
+    dartBeatPhase: dartBeatPhase ?? this.dartBeatPhase,
     nativeOctaveSuspect: nativeOctaveSuspect ?? this.nativeOctaveSuspect,
     nativeOctaveReason: nativeOctaveReason ?? this.nativeOctaveReason,
     nativeBpmRaw: nativeBpmRaw ?? this.nativeBpmRaw,
@@ -1915,6 +1922,7 @@ class AudioAnalyzer {
       degradationIndex: _degradation.index,
       bpmSourceIsNative: _useNativeBpm,
       dartBpm: _beatDetector.bpm,
+      dartBeatPhase: _beatDetector.beatPhase,
       nativeOctaveSuspect: _nativeOctaveGuard.suspect,
       nativeOctaveReason: _nativeOctaveGuard.suspectReason,
       nativeBpmRaw: _nativeBpmSeen,

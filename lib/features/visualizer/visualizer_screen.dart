@@ -1336,6 +1336,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'pti': cfgNum('pll_tempo_inject'),
         'slj': cfgNum('sl_jump'),
         'sls': cfgNum('sl_stride'),
+        'fst': cfgNum('fast_start'),
         // G1 and the two parts that must ship with it. se_* / afl_* both parse
         // their own prefix, so `n` cannot show any of them arrived.
         'pgw': cfgNum('se_pg_window_lead'),
