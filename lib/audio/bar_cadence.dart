@@ -1,0 +1,692 @@
+/// Bar-locked colour cadence (`cm_bar_lock`, 2026-09-24).
+///
+/// **One rule for WHEN the colour changes**, replacing the stack that decided
+/// it before: the chain's lead-shifted `due`, ColorMetronome's stride, the
+/// phase-guard park and its two release triggers, the parity patch. The owner's
+/// complaint — "it loses the rhythm of the swaps while the tempo stands still"
+/// — is that stack disagreeing with itself:
+///
+/// * Fleet, 1.6.2–1.6.3 (30+ sessions, cs2 off): locked swap gaps were 2 beats
+///   ~30 %, 3 beats ~33 %, 4+ beats ~30 % — no pattern at all, because
+///   `cm_target_ms` = 1100 is 2.35 beats at 128 BPM.
+/// * Fleet, 1.6.4–1.6.6 (cs2 on): windows mixing 1- and 2-beat gaps at steady
+///   tempo went from 1–5 % to 14–79 %.
+/// * Offline golden a3_128 (cs2 off): gaps 1 beat 43 %, 2 beats 47 %. 75 % of
+///   commits were parks; the metronome tick lands at grid phase ~0.6–0.77, so
+///   almost every swap is parked, and a park is released either at the window
+///   opening or at the next `isBeat` edge — sometimes the same beat, sometimes
+///   the next one. A 2,2,2 cadence becomes 1,3 / 3,1.
+///
+/// This module reads the grid PHASE directly: the fire point one lead before
+/// the edge (`1 − lead/beatMs`) is observed once per beat, so there is nothing
+/// to park. It does not fire ON the observation, though — the published grid
+/// re-phases by up to ±0.3 beat per beat (golden b1_128: swap gaps alternating
+/// 1.32 / 1.68 beats at a steady 128 BPM), and a colour that follows that
+/// wobble is the uneven rhythm itself. A flywheel owns the instant instead:
+/// period from the smoothed tempo, phase pulled toward each observed crossing
+/// by [phaseGain], so the grid steers it without shaking it.
+///
+/// Every Nth beat is a colour swap; N ∈ {1, 2} is chosen from a smoothed tempo with a dead band and a commitment timer, and the
+/// pattern is aligned to the bar only when it (re)starts — never realigned
+/// mid-pattern, because a realign IS an uneven gap.
+///
+/// Pure Dart, injected time. Sign convention: `phase` is the grid phase in
+/// [0, 1), 0 = on the beat; `leadMs` > 0 fires before the edge.
+class BarCadence {
+  /// Below this smoothed tempo: every beat. Owner: "first beat, no waiting".
+  double slowBpm = 120;
+
+  /// Above this: every second beat. "If too fast, every second; never third."
+  double fastBpm = 140;
+
+  /// How long a different stride must be wanted before it is adopted.
+  double holdMs = 8000;
+
+  /// Anchor tempo smoothing per beat. 0.06 ≈ 16 beats.
+  double anchorAlpha = 0.06;
+
+  /// Share of each observed phase error the flywheel takes. 0.15 ≈ a
+  /// 6-beat time constant: ±0.3-beat grid wobble leaves ~±0.05.
+  double phaseGain = 0.15;
+
+  /// Share of each observed phase error folded into the PERIOD. Without it a
+  /// grid running 1.5 % faster than the reported BPM leaves the flywheel a
+  /// steady 41 ms late (3 %: 80 ms) — slip per beat divided by [phaseGain].
+  /// ≈ phaseGain² / 4, critically damped.
+  double freqGain = 0.006;
+
+  /// `bl_kick_gain`: share of each HEARD kick's error the flywheel takes.
+  /// 0 = off — the grid alone steers, as on 1.6.7+75. The grid follows the
+  /// PLL, not the ear: beat probe on 40c5a600 (+75) put the swaps +6 ms from
+  /// the heard kick at 126 BPM, but −56 ms at 124, +117 ms at 114 and 43 % on
+  /// the "and" at 151. Kicks steer the phase; the grid keeps tempo and start.
+  double kickGain = 0;
+
+  /// Grid phase gain while kicks are steering (a kick was accepted within
+  /// [_kickHoldMs]). Default 0: two references with an integral term settle
+  /// halfway between them (a grid 117 ms off left the swaps 59 ms off), so
+  /// while the ear has evidence the grid only supplies the tempo.
+  double gridGainWithKicks = 0;
+
+  /// Half-width (beats) of the kick peak a kick must belong to before it
+  /// may steer. The peak — not the flywheel — decides what counts: a fixed
+  /// window around the flywheel either cannot reach a grid 0.23 beat off
+  /// (+117 ms at 114 BPM, 40c5a600) or, wide enough to, has a second
+  /// equilibrium between a kick and an off-beat bass (golden
+  /// b3_124_house.dev0: 186 kicks on the beat, 185 on the "and", swaps
+  /// trapped at +0.25 beat = +123 ms).
+  double kickWindow = 0.1;
+
+  // ── Transitions (2026-09-26), all dark: 0 / false = the +76 behaviour ──
+  //
+  // Golden transition traces (tools/gen_signals.dart t1–t5, readapt_ms on
+  // 1.6.7): crossfade 5.9 s, 124→128 8.8 s, 128→148 10.7 s, break same
+  // tempo 1.6 s, break → 100 BPM 15.5 s. Part of it is the grid itself; the
+  // rest is this module resetting on `searching` and gliding at 16-beat
+  // tempo / 6-beat phase time constants that are right INSIDE a song.
+
+  /// `bl_coast_ms`: on `searching` (or a frame gap) keep the flywheel running
+  /// on the last tempo for this long instead of resetting. 0 = off.
+  double coastMs = 0;
+
+  /// Tempo agreement on the grid's return that continues the coasted
+  /// flywheel; outside it the flywheel re-seeds from the grid at once.
+  static const double _coastTempoTol = 0.06;
+
+  /// `bl_acq_beats`: after a re-seed or a phase error > 0.25 beat, use the
+  /// acquisition gains for this many beats, then ramp linearly back over as
+  /// many again. 0 = off.
+  int acqBeats = 0;
+
+  /// `bl_acq_phase_gain` / `bl_acq_tempo_alpha`: the acquisition gains.
+  double acqPhaseGain = 0.5;
+  double acqTempoAlpha = 0.25;
+
+  /// `bl_jump_pct` / `bl_jump_beats`: a tempo more than this % off the anchor
+  /// for this many beats in a row re-seeds at once (replaces the 8 % / 4-beat
+  /// snap). 0 = off.
+  double jumpPct = 0;
+  int jumpBeats = 3;
+
+  /// `bl_jump_min_conf`: the jump rule only counts while the owner reports a
+  /// locked/drifting clock at or above this confidence (onFrame `jumpAllowed`).
+  /// And the counted beats must agree with each other within 1 %: a real cut
+  /// steps to a steady new tempo, a fake lock on speech wanders (golden
+  /// n3_speech is "locked" at confidence 0.85 — the same as music — so the
+  /// confidence gate alone cannot keep the jump rule off it).
+  double jumpMinConf = 0.8;
+
+  /// `bl_stride_per_song` / `bl_stride_split`: choose the stride only at a
+  /// (re)seed — below the split every beat, at or above every second — and
+  /// never change it inside a song. No dead band. Off = tempo thresholds with
+  /// dead band and hold, as before.
+  bool stridePerSong = false;
+  double strideSplit = 128;
+
+  /// `bl_src_consistency` / `bl_src_tol`: the phase BarCadence follows is the
+  /// native PLL's, the tempo is the arbiter's. When the two disagree by more
+  /// than [srcTol] and not by an octave (2:1 / 1:2 ±3 %), the PLL is running
+  /// at a different tempo and its phase rotates against the cadence — golden
+  /// t1/t2: the native bank locks 85 BPM (= 128 × 2/3) after the cut while the
+  /// arbiter holds ~128. The owner then passes `pllTrusted: false` and the
+  /// flywheel ignores the grid's phase (it runs on the arbiter tempo, like a
+  /// coast). Off = trust the grid always, as before.
+  bool srcConsistency = false;
+  double srcTol = 0.03;
+
+  /// The next observed grid crossing is taken whole (gain 1): the phase
+  /// source just became trustworthy after a stretch of coasting on a guess.
+  void snapNextObservation() => _snapNext = true;
+
+  /// Pure test for the gate above. [pllBpm] native, [arbiterBpm] published.
+  /// False = the two tempi disagree and the ratio is not an octave.
+  static bool tempiAgree(double pllBpm, double arbiterBpm, double tol) {
+    if (!(pllBpm > 0) || !(arbiterBpm > 0)) return true;
+    final r = pllBpm / arbiterBpm;
+    if ((r - 1).abs() <= tol) return true;
+    if ((r / 2 - 1).abs() <= 0.03 || (r * 2 - 1).abs() <= 0.03) return true;
+    return false;
+  }
+
+  static const double _kickHoldMs = 2000;
+  static const int _bins = 20;
+  static const double _histDecay = 0.93; // per kick, ≈ 14-kick memory
+  static const int _histKicks = 24;
+  static const double _minPeak = 3.0;
+
+  /// Beats in a row the tempo must sit > [_snapFrac] off the anchor before the
+  /// anchor snaps to it (octave flip, new track) instead of gliding.
+  static const int _snapBeats = 4;
+  static const double _snapFrac = 0.08;
+
+  /// A crossing closer than this to the previous one (in beats) is the grid
+  /// re-phasing under us, not a new beat.
+  static const double _minEdgeBeats = 0.6;
+
+  double _anchorBpm = 0;
+  int _stride = 0;
+  int _candidate = 0;
+  double _candidateSinceMs = -1;
+  double _prevQ = -1;
+  double _lastEdgeMs = -1;
+  double _nextMs = -1;
+  double _periodAdjMs = 0;
+  double _lastKickUsedMs = -1;
+  /// Where the recent kicks landed relative to the flywheel beat (beats,
+  /// −0.5 … 0.5), newest last — the "where is the beat HEARD" memory. Kept as
+  /// positions, not a fixed histogram, so that when the flywheel moves every
+  /// remembered kick moves with it; a histogram left in the old frame keeps
+  /// pointing at where the peak WAS and stops the correction short (41 ms).
+  final List<double> _kickFracs = <double>[];
+
+  double _prevFrameMs = -1;
+  double _frameMs = 0;
+  int _offBeats = 0;
+  int _count = 0;
+  bool _coasting = false;
+  bool _snapNext = false;
+  int _acqLeft = 0;
+  int _jumpCount = 0;
+  double _jumpFirstBpm = 0;
+  bool _jumpOk = true;
+  int _bigErr = 0; // consecutive CONSISTENT grid errors > 0.25 beat
+  double _lastBigErrMs = 0;
+
+  /// Increments on every (re)seed — a new song as far as the cadence is
+  /// concerned. The owner re-arms the anti-phase test on a change.
+  int get seeds => _seeds;
+  int _seeds = 0;
+
+  /// Every end of a coast (grid back, or a frame gap), and whether the grid
+  /// came back on a different tempo (re-seeded) — for `coast_end`.
+  int get resumes => _resumes;
+  int _resumes = 0;
+  bool get lastResumeNewSong => _lastResumeNew;
+  bool _lastResumeNew = false;
+
+  /// True while the flywheel has a tempo and a next beat — i.e. can coast.
+  bool get running => _nextMs >= 0 && _anchorBpm > 0;
+
+  /// Where the flywheel says the grid phase is now (0 = the beat), given the
+  /// same [leadMs] it fires with; null when not running. The coasted phase
+  /// the anti-phase test breaks a tie with.
+  double? flywheelPhase(double nowMs, double leadMs) {
+    if (!running) return null;
+    final period = _period(_anchorBpm);
+    if (period <= 0) return null;
+    final fire = 1.0 - leadMs / period;
+    var ph = (fire - (_nextMs - nowMs) / period) % 1.0;
+    if (ph < 0) ph += 1.0;
+    return ph;
+  }
+
+  /// Acquisition weight: 1 for [acqBeats] beats, then linear back to 0.
+  double get _acqW {
+    if (acqBeats <= 0 || _acqLeft <= 0) return 0;
+    return _acqLeft >= acqBeats ? 1.0 : _acqLeft / acqBeats;
+  }
+
+  double get _phaseGainNow => phaseGain + (acqPhaseGain - phaseGain) * _acqW;
+  double get _tempoAlphaNow =>
+      anchorAlpha + (acqTempoAlpha - anchorAlpha) * _acqW;
+
+  void _startAcquisition() {
+    if (acqBeats > 0) _acqLeft = 2 * acqBeats;
+  }
+
+  /// New song: tempo from the grid now, stride re-chosen and re-aligned on
+  /// the next beat, fast gains.
+  void _reseed(double bpm) {
+    _seeds++;
+    _anchorBpm = bpm;
+    _periodAdjMs = 0;
+    _stride = 0;
+    _candidate = 0;
+    _candidateSinceMs = -1;
+    _offBeats = 0;
+    _jumpCount = 0;
+    _startAcquisition();
+  }
+
+  /// Beats between colour swaps; 0 until the first beat was seen.
+  int get stride => _stride;
+
+  /// Smoothed tempo the stride is chosen from.
+  double get anchorBpm => _anchorBpm;
+
+  /// Clear all evidence. Called by the owner on a state regression.
+  void reset() {
+    _anchorBpm = 0;
+    _stride = 0;
+    _candidate = 0;
+    _candidateSinceMs = -1;
+    _prevQ = -1;
+    _lastEdgeMs = -1;
+    _nextMs = -1;
+    _periodAdjMs = 0;
+    _lastKickUsedMs = -1;
+    _kickFracs.clear();
+    _prevFrameMs = -1;
+    _frameMs = 0;
+    _offBeats = 0;
+    _count = 0;
+    _coasting = false;
+    _snapNext = false;
+    _acqLeft = 0;
+    _jumpCount = 0;
+    _bigErr = 0;
+  }
+
+  /// Run on the last tempo with no grid (`bl_coast_ms`). Returns true when
+  /// this frame is a colour-swap instant. The stride pattern keeps counting,
+  /// so a break that returns on the same grid resumes the same cadence.
+  bool coast(double nowMs) {
+    if (coastMs <= 0 || !running || _stride <= 0) return false;
+    _coasting = true;
+    _prevQ = -1;
+    if (_prevFrameMs >= 0) {
+      final d = (nowMs - _prevFrameMs).clamp(0.0, 100.0);
+      _frameMs = _frameMs <= 0 ? d : _frameMs + 0.1 * (d - _frameMs);
+    }
+    _prevFrameMs = nowMs;
+    if (nowMs + _frameMs / 2 < _nextMs) return false;
+    _count++;
+    _advancePast(nowMs, _period(_anchorBpm));
+    return _count % _stride == 0;
+  }
+
+  /// Next beat strictly after [nowMs], in whole periods — the phase survives
+  /// a stall or a silent gap instead of restarting at "now".
+  void _advancePast(double nowMs, double period) {
+    _nextMs += period;
+    if (_nextMs <= nowMs && period > 0) {
+      _nextMs += period * ((nowMs - _nextMs) / period).floor() + period;
+    }
+  }
+
+  /// Forget the phase track only (lock paused) — the pattern and the tempo
+  /// survive, so a short dropout resumes the same cadence.
+  void pause() {
+    _prevQ = -1;
+    _nextMs = -1;
+  }
+
+  /// Feed one frame. Returns true when THIS frame is a colour-swap instant.
+  ///
+  /// [beatInBar] is the bar position of the CURRENT beat (0-based, −1 unknown);
+  /// the swap fires just before the NEXT one, so that is the one aligned.
+  bool onFrame({
+    required double nowMs,
+    required double phase,
+    required double bpm,
+    required double leadMs,
+    int beatInBar = -1,
+    int beatsPerBar = 4,
+    bool jumpAllowed = true,
+    bool pllTrusted = true,
+  }) {
+    _jumpOk = jumpAllowed;
+    if (!bpm.isFinite || bpm <= 0 || !phase.isFinite) {
+      _prevQ = -1;
+      return false;
+    }
+    final beatMs = 60000.0 / bpm;
+    // A frame gap (the rms gate returns early on silent frames) is a coast
+    // too: the grid comes back from a break and must be checked.
+    if (coastMs > 0 && _prevFrameMs >= 0 && nowMs - _prevFrameMs > 1000) {
+      _coasting = true;
+    }
+    // Frame interval, smoothed. Both the observation and the fire happen on a
+    // frame, so without it the flywheel settles one whole frame LATE: field
+    // session cdcd0f32 (1.6.7+74) landed its swaps at grid phase 0.0–0.37
+    // where the lead aims at ~0.83, and a 43 ms-frame simulation reproduces
+    // +39 ms of pure quantisation bias.
+    if (_prevFrameMs >= 0) {
+      final d = (nowMs - _prevFrameMs).clamp(0.0, 100.0);
+      _frameMs = _frameMs <= 0 ? d : _frameMs + 0.1 * (d - _frameMs);
+    }
+    _prevFrameMs = nowMs;
+    final fire = (1.0 - (leadMs.isFinite ? leadMs : 0.0) / beatMs)
+        .clamp(0.5, 1.0);
+    var q = (phase - fire) % 1.0;
+    if (q < 0) q += 1.0;
+    final prev = _prevQ;
+    _prevQ = q;
+    // The fire point is where q wraps from the top of the beat to the bottom.
+    // Both sides are required well away from the middle, so a backward phase
+    // jump (grid re-phase) cannot read as a crossing.
+    var observed = prev >= 0 && prev > 0.75 && q < 0.25;
+    if (observed &&
+        _lastEdgeMs >= 0 &&
+        nowMs - _lastEdgeMs < _minEdgeBeats * beatMs) {
+      observed = false;
+    }
+    if (observed) _lastEdgeMs = nowMs;
+
+    if (_coasting) {
+      _coasting = false;
+      _resumes++;
+      _lastResumeNew = _anchorBpm <= 0 ||
+          (bpm / _anchorBpm - 1).abs() > _coastTempoTol;
+      if (_nextMs >= 0 && _anchorBpm > 0) {
+        final p = _period(_anchorBpm);
+        if (_nextMs < nowMs && p > 0) {
+          _nextMs += p * ((nowMs - _nextMs) / p).ceil();
+        }
+      }
+      if (_anchorBpm <= 0 ||
+          (bpm / _anchorBpm - 1).abs() > _coastTempoTol) {
+        // A different song: re-seed from the grid's first estimate, now.
+        _reseed(bpm);
+        _nextMs = nowMs + (1.0 - q) * beatMs;
+        _snapNext = false;
+        return false;
+      }
+      // Same tempo: keep the flywheel; the phase error below decides whether
+      // it needs the fast gear.
+    }
+
+    if (_nextMs < 0) {
+      if (observed) {
+        final swap = _onBeat(nowMs, bpm, phase, beatInBar, beatsPerBar);
+        _nextMs = nowMs + 60000.0 / _anchorBpm;
+        return swap;
+      }
+      // Schedule the first fire point from the phase itself rather than
+      // waiting to SEE a crossing: a grid that stalls right after the lock
+      // (golden n2_pink.sal3 — locked at 140 BPM, published phase frozen at
+      // ~0.07 for 80 s) would otherwise never start the flywheel, and with
+      // the chain in a weak drought the watchdog defers too: a dead screen.
+      _nextMs = nowMs + (1.0 - q) * beatMs;
+      return false;
+    }
+
+    final period = _period(bpm);
+    if (observed && !pllTrusted) {
+      // The grid is a PLL at another tempo: its crossings are not beats of
+      // this song. Keep the flywheel's own phase (bl_src_consistency).
+      _bigErr = 0;
+    } else if (observed) {
+      // Error against the nearest flywheel edge: the upcoming one, or the one
+      // that already fired if the grid arrived late. The crossing is dated
+      // back to where the phase actually passed the fire point (q beats ago),
+      // not to the frame that noticed it.
+      var e = (nowMs - q * beatMs) - _nextMs;
+      if (e < -period / 2) e += period;
+      final kicksSteer = kickGain > 0 &&
+          _lastKickUsedMs >= 0 &&
+          nowMs - _lastKickUsedMs < _kickHoldMs;
+      // A real phase move persists; the wobble of a house grid alternates
+      // (golden t4: firing the fast gear on every single > 0.25-beat error
+      // made the flywheel follow the wobble, gaps 832–1024 ms at stride 2).
+      // Two in a row, within 0.1 beat of each other: a jump to a new phase
+      // repeats itself, an alternating wobble does not. A sign-only test cost
+      // 10–17 points of cadence on golden a3.sal3 / n3_speech; three in a row
+      // missed a 0.35-beat jump entirely (the glide got under 0.25 first).
+      if (e.abs() > 0.25 * period) {
+        final consistent =
+            _bigErr > 0 && (e - _lastBigErrMs).abs() < 0.1 * period;
+        _bigErr = consistent ? _bigErr + 1 : 1;
+        _lastBigErrMs = e;
+        if (acqBeats > 0 && _bigErr >= 2) {
+          _startAcquisition();
+          _bigErr = 0;
+        }
+      } else {
+        _bigErr = 0;
+      }
+      final g = _snapNext
+          ? 1.0
+          : (kicksSteer ? gridGainWithKicks : _phaseGainNow);
+      _snapNext = false;
+      _move(g * e, period);
+      if (!kicksSteer) {
+        _periodAdjMs = (_periodAdjMs + freqGain * e)
+            .clamp(-0.05 * period, 0.05 * period);
+      }
+    }
+    // Fire on the frame nearest the target, not the first one after it.
+    if (nowMs + _frameMs / 2 < _nextMs) return false;
+    final swap = _onBeat(nowMs, bpm, phase, beatInBar, beatsPerBar);
+    // A stall longer than a beat (frame gap) must not fire a catch-up burst.
+    // With coasting on, whole periods keep the phase through the gap; off, the
+    // +76 behaviour (restart one period from now) is kept bit for bit.
+    if (coastMs > 0) {
+      _advancePast(nowMs, _period(bpm));
+    } else {
+      _nextMs += _period(bpm);
+      if (_nextMs <= nowMs) _nextMs = nowMs + _period(bpm);
+    }
+    return swap;
+  }
+
+  /// Feed one heard kick (a bass onset at [nowMs]). The kick is where the BEAT
+  /// is heard; the flywheel fires [leadMs] before it.
+  ///
+  /// Every kick lands in a phase memory. A kick steers only if it belongs to
+  /// the one clear peak (within [kickWindow]). So a lone kick train is
+  /// followed wherever it is — also half a beat away — while a kick plus an
+  /// off-beat bass (two peaks) leaves the phase to the grid.
+  void onKick({required double nowMs, required double leadMs}) {
+    if (kickGain <= 0 || _nextMs < 0 || _anchorBpm <= 0) return;
+    final period = _period(_anchorBpm);
+    var e = nowMs - (_nextMs + leadMs);
+    e = e - period * (e / period).roundToDouble();
+    final frac = e / period; // −0.5 … 0.5
+
+    _kickFracs.add(frac);
+    if (_kickFracs.length > _histKicks) _kickFracs.removeAt(0);
+    final hist = List<double>.filled(_bins, 0);
+    var w = 1.0;
+    for (var k = _kickFracs.length - 1; k >= 0; k--) {
+      hist[((_kickFracs[k] + 0.5) * _bins).floor().clamp(0, _bins - 1)] += w;
+      w *= _histDecay;
+    }
+
+    var top = 0.0;
+    for (final h in hist) {
+      if (h > top) top = h;
+    }
+    if (top < _minPeak) return;
+    // Circular local maxima close to the top. Two of them more than 0.2 beat
+    // apart = the kicks do not say where the beat is (a kick plus an off-beat
+    // bass, golden b3_124_house: choosing between them — by the grid, or by
+    // holding the first — swung or trapped the swaps, on-beat 99 → 27-61 %).
+    // Then the kicks abstain and the grid steers alone.
+    double? target;
+    for (var i = 0; i < _bins; i++) {
+      final h = hist[i];
+      if (h < 0.7 * top) continue;
+      if (h < hist[(i + _bins - 1) % _bins] || h < hist[(i + 1) % _bins]) {
+        continue;
+      }
+      final c = (i + 0.5) / _bins - 0.5;
+      if (target != null && _circ(c - target).abs() > 0.2) return;
+      if (target == null || h == top) target = c;
+    }
+    if (target == null || _circ(frac - target).abs() > kickWindow) return;
+
+    _move(kickGain * e, period);
+    _periodAdjMs = (_periodAdjMs + freqGain * e)
+        .clamp(-0.05 * period, 0.05 * period);
+    _lastKickUsedMs = nowMs;
+  }
+
+  static double _circ(double x) => x - x.roundToDouble();
+
+  /// Shift the flywheel by [deltaMs] and every remembered kick with it.
+  void _move(double deltaMs, double period) {
+    _nextMs += deltaMs;
+    final d = deltaMs / period;
+    for (var k = 0; k < _kickFracs.length; k++) {
+      _kickFracs[k] = _circ(_kickFracs[k] - d);
+    }
+  }
+
+  double _period(double bpm) =>
+      60000.0 / (_anchorBpm > 0 ? _anchorBpm : bpm) + _periodAdjMs;
+
+  bool _onBeat(
+    double nowMs,
+    double bpm,
+    double phase,
+    int beatInBar,
+    int beatsPerBar,
+  ) {
+    if (_acqLeft > 0) _acqLeft--;
+    if (jumpPct > 0) {
+      if (_jumpOk &&
+          _anchorBpm > 0 &&
+          (bpm / _anchorBpm - 1).abs() > jumpPct / 100) {
+        final steady =
+            _jumpCount > 0 && (bpm / _jumpFirstBpm - 1).abs() <= 0.01;
+        if (!steady) _jumpFirstBpm = bpm;
+        _jumpCount = steady ? _jumpCount + 1 : 1;
+      } else {
+        _jumpCount = 0;
+      }
+      if (_jumpCount >= jumpBeats) {
+        _reseed(bpm);
+        _snapNext = true;
+      }
+    } else if (_anchorBpm > 0 && (bpm / _anchorBpm - 1).abs() > _snapFrac) {
+      _offBeats++;
+    } else {
+      _offBeats = 0;
+    }
+    if (_offBeats >= _snapBeats) {
+      // A new tempo, not a drift: re-choose the stride at once instead of
+      // running the old one for [holdMs] (golden c2_174: 8 s of every-beat
+      // at 174 BPM after an early 118 lock).
+      _offBeats = 0;
+      _seeds++;
+      _anchorBpm = bpm;
+      _periodAdjMs = 0;
+      _stride = 0;
+      _candidate = 0;
+      _candidateSinceMs = -1;
+    }
+    // While a jump is being counted the anchor holds still: gliding toward
+    // the new tempo shrinks the very deviation being counted (124 -> 128 fell
+    // under 3 % after two beats and never re-seeded).
+    if (!(jumpPct > 0 && _jumpCount > 0)) {
+      _anchorBpm = _anchorBpm <= 0
+          ? bpm
+          : _anchorBpm + _tempoAlphaNow * (bpm - _anchorBpm);
+    }
+    final want = stridePerSong
+        ? (_stride > 0 ? _stride : (_anchorBpm < strideSplit ? 1 : 2))
+        : _anchorBpm < slowBpm
+        ? 1
+        : _anchorBpm > fastBpm
+            ? 2
+            : (_stride > 0
+                ? _stride
+                : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
+
+    var restart = false;
+    if (_stride == 0) {
+      _stride = want;
+      restart = true;
+    } else if (want == _stride) {
+      _candidate = 0;
+      _candidateSinceMs = -1;
+    } else if (want != _candidate) {
+      _candidate = want;
+      _candidateSinceMs = nowMs;
+    } else if (nowMs - _candidateSinceMs >= holdMs) {
+      _stride = want;
+      _candidate = 0;
+      _candidateSinceMs = -1;
+      restart = true;
+    }
+
+    if (restart) {
+      // Align to the bar once: the beat this swap belongs to takes its bar
+      // index, so stride 2 swaps on beats 1 and 3 of a 4/4 bar. Before the
+      // edge (phase > 0.5, the usual lead case) that is the NEXT beat; with
+      // no lead the edge has already passed and it is the current one.
+      final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+      final upcoming = phase > 0.5 ? beatInBar + 1 : beatInBar;
+      _count = beatInBar >= 0 ? upcoming % bpb : 0;
+    } else {
+      _count++;
+    }
+    return _count % _stride == 0;
+  }
+
+  /// Remote keys `bl_*`, each clamped.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final slow = (cfg['bl_slow_bpm'] as num?)?.toDouble();
+    if (slow != null) slowBpm = slow.clamp(60.0, 200.0);
+    final fast = (cfg['bl_fast_bpm'] as num?)?.toDouble();
+    if (fast != null) fastBpm = fast.clamp(60.0, 220.0);
+    if (fastBpm < slowBpm) fastBpm = slowBpm;
+    final hold = (cfg['bl_hold_ms'] as num?)?.toDouble();
+    if (hold != null) holdMs = hold.clamp(0.0, 60000.0);
+    final gain = (cfg['bl_phase_gain'] as num?)?.toDouble();
+    if (gain != null) phaseGain = gain.clamp(0.0, 1.0);
+    final fGain = (cfg['bl_freq_gain'] as num?)?.toDouble();
+    if (fGain != null) freqGain = fGain.clamp(0.0, 0.05);
+    final kGain = (cfg['bl_kick_gain'] as num?)?.toDouble();
+    if (kGain != null) kickGain = kGain.clamp(0.0, 0.5);
+    final gk = (cfg['bl_grid_gain_kick'] as num?)?.toDouble();
+    if (gk != null) gridGainWithKicks = gk.clamp(0.0, 1.0);
+    final coast = (cfg['bl_coast_ms'] as num?)?.toDouble();
+    if (coast != null) coastMs = coast.clamp(0.0, 30000.0);
+    final acq = (cfg['bl_acq_beats'] as num?)?.toDouble();
+    if (acq != null) acqBeats = acq.clamp(0.0, 16.0).round();
+    final apg = (cfg['bl_acq_phase_gain'] as num?)?.toDouble();
+    if (apg != null) acqPhaseGain = apg.clamp(0.0, 1.0);
+    final ata = (cfg['bl_acq_tempo_alpha'] as num?)?.toDouble();
+    if (ata != null) acqTempoAlpha = ata.clamp(0.0, 1.0);
+    final jp = (cfg['bl_jump_pct'] as num?)?.toDouble();
+    if (jp != null) jumpPct = jp.clamp(0.0, 20.0);
+    final jb = (cfg['bl_jump_beats'] as num?)?.toDouble();
+    if (jb != null) jumpBeats = jb.clamp(1.0, 8.0).round();
+    final jc = (cfg['bl_jump_min_conf'] as num?)?.toDouble();
+    if (jc != null) jumpMinConf = jc.clamp(0.0, 1.0);
+    final sps = (cfg['bl_stride_per_song'] as num?)?.toDouble();
+    if (sps != null) stridePerSong = sps >= 0.5;
+    final split = (cfg['bl_stride_split'] as num?)?.toDouble();
+    if (split != null) strideSplit = split.clamp(60.0, 220.0);
+    final sc = (cfg['bl_src_consistency'] as num?)?.toDouble();
+    if (sc != null) srcConsistency = sc >= 0.5;
+    final stol = (cfg['bl_src_tol'] as num?)?.toDouble();
+    if (stol != null) srcTol = stol.clamp(0.01, 0.2);
+    final kw = (cfg['bl_kick_window'] as num?)?.toDouble();
+    if (kw != null) kickWindow = kw.clamp(0.05, 0.25);
+  }
+}
+
+/// Heard-kick detector: a rise of the two lowest bands (≈ 20–250 Hz) above
+/// [threshold], with a refractory gap. Same rule as the beat probe's, so the
+/// thing that steers the colour is the thing the probe scores it against.
+class KickEdge {
+  double threshold = 0.10;
+  double refractoryMs = 120;
+  double _prevE = 0;
+  double _lastMs = -1;
+
+  void reset() {
+    _prevE = 0;
+    _lastMs = -1;
+  }
+
+  /// True when this frame carries a kick onset.
+  bool onFrame(List<double> bands, double nowMs) {
+    final e = bands.length >= 2 ? bands[0] + bands[1] : 0.0;
+    final rise = e - _prevE;
+    _prevE = e;
+    if (rise >= threshold && (_lastMs < 0 || nowMs - _lastMs >= refractoryMs)) {
+      _lastMs = nowMs;
+      return true;
+    }
+    return false;
+  }
+
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final t = (cfg['bl_kick_thresh'] as num?)?.toDouble();
+    if (t != null) threshold = t.clamp(0.02, 1.0);
+  }
+}
