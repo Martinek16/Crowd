@@ -18,7 +18,7 @@ import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
-import '../../audio/target_gap.dart';
+import '../../audio/evidence_gate.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
@@ -505,36 +505,45 @@ class SwapEffect extends VisualizerEffect {
   /// Once per closed bar: intensity, trend, the size in force.
   void Function(double intensity, double trend, JumpSize size)? onSectionBar;
 
-  // ── Section level → colour rate (sl_stride, 2026-09-26) ─────────────────
-  double _slBpm = 0;
+  // ── Evidence gate → colour rate (evidence_gate, 2026-09-27) ─────────────
   int _lastShadowStride = 0;
 
-  /// The stride the section level asks for (1 / 2 / 4), null = the tempo
-  /// rule. Null while `sl_stride` is off. Group host: the shared grid's
-  /// stride follows it too.
-  bool get sectionStrideEnabled => _sectionLevel.strideEnabled;
-  int? get sectionStrideOverride => _sectionLevel.strideEnabled && _slBpm > 0
-      ? _targetGap.strideFor(60000 / _slBpm)
-      : null;
+  /// The stride the evidence gate asks for (state C: two bars), null =
+  /// BarCadence's tempo rule. Always null while `evidence_gate` is off. Group
+  /// host: the shared grid's stride follows it too.
+  bool get sectionStrideEnabled => _evidenceGate.enabled;
+  int? get sectionStrideOverride => _evidenceGate.strideOverride;
 
-  /// `sl_stride` (2026-09-27): the gap between changes the music asks for.
-  final TargetGap _targetGap = TargetGap();
-  GapClass get gapClass => _targetGap.gapClass;
+  /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
+  /// beats decides the cadence, not the flywheel.
+  final EvidenceGate _evidenceGate = EvidenceGate();
+  EgState get egState => _evidenceGate.state;
 
-  /// Once per closed bar: the stride in force — or, with `sl_stride` off,
+  /// Brightness multiplier the gate asks for (1.0 = normal).
+  double get calmBrightnessScale => _evidenceGate.brightnessScale;
+
+  /// Every resolved beat: the state it left the gate in (window shares
+  /// `eg_a`…`eg_d`) and whether that beat was confirmed by a heard onset.
+  void Function(EgState state, bool confirmed)? onEgBeat;
+
+  /// The gate changed state (`eg_state`).
+  void Function(EgState from, EgState to)? onEgState;
+
+  /// Once per closed bar: the stride in force — or, with `evidence_gate` off,
   /// the one it WOULD be (shadow) — and the level behind it.
   void Function(int stride, JumpSize level)? onStrideBar;
 
-  /// The (shadow) stride changed: `sl_stride_chg`.
+  /// The (shadow) stride changed: `sl_stride_chg` (the event name is kept so
+  /// the webapp's history stays comparable).
   void Function(int from, int to, JumpSize level)? onStrideChange;
 
   void _strideShadowBar() {
     final level = _sectionLevel.strideLevel;
     final tempo = _barCadence.stride;
-    final st = _sectionLevel.strideEnabled
-        ? tempo
-        : ((_slBpm > 0 ? _targetGap.strideFor(60000 / _slBpm) : null) ??
-            tempo);
+    // The stride in force, or — with the flag off — the one the calm mode
+    // WOULD ask for. The override is null while the flag is off, so with the
+    // flag off the shadow is the tempo rule.
+    final st = sectionStrideOverride ?? tempo;
     if (st <= 0) return;
     onStrideBar?.call(st, level);
     if (_lastShadowStride > 0 && st != _lastShadowStride) {
@@ -1403,7 +1412,7 @@ class SwapEffect extends VisualizerEffect {
       return false;
     }
     if (a.dartBpm > 0) {
-      _barCadence.sectionStride = _sectionLevel.strideEnabled;
+      _barCadence.sectionStride = _evidenceGate.enabled;
       _barCadence.strideOverride = sectionStrideOverride;
       if (_barCadence.onFrame(
         nowMs: nowMs.toDouble(),
@@ -1776,6 +1785,7 @@ class SwapEffect extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     basicShow.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
+    _evidenceGate.applyRemoteConfig(cfg);
     _cfgApplied = true;
     _warmupConfThresh  = (cfg['se_warmup_conf_thresh']  as num?)?.toDouble() ?? _warmupConfThresh;
     // Hard floor: post-swap blanking must never drop below 100ms regardless of remote config.
@@ -2199,6 +2209,13 @@ class SwapEffect extends VisualizerEffect {
 
   void _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
+    // evidence_gate D: nothing has been heard for ~8 bars. The colour stands
+    // still and only the brightness moves — see the module header on why this
+    // is an exception to never-freeze and not a hole in it.
+    if (_evidenceGate.colourFrozen) {
+      _logBlock('egd');
+      return;
+    }
     if (!forced && !parked && _visualRefractoryBlocks(nowMs, a)) {
       _logBlock('rf');
       return;
@@ -2309,6 +2326,10 @@ class SwapEffect extends VisualizerEffect {
   /// whether textural is finding segment edges or just timing out.
   void _commitTexturalSwap(int nowMs, AnalyzedAudio a,
       {bool maxHoldForced = false}) {
+    if (_evidenceGate.colourFrozen) {
+      _logBlock('egd');
+      return;
+    }
     if (_absoluteFloorBlocks(nowMs)) {
       _logBlock('abs');
       return;
@@ -2369,23 +2390,36 @@ class SwapEffect extends VisualizerEffect {
     )) {
       onSectionBar?.call(
           _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
-      _targetGap.onBar(
-        intensity: _sectionLevel.intensity,
-        presence: _beatPresence.presence,
-        barsPerMinute: _slBpm > 0 ? (_slBpm / 4).round() : 32,
-      );
       _strideShadowBar();
     }
-    // The smoothed tempo: the 170-BPM and 4.5-s limits in strideFor must
-    // not flip on one window's octave blip.
-    _slBpm = _barCadence.anchorBpm > 0 ? _barCadence.anchorBpm : a.bpm;
+    final silentFrame = a.raw.rms < 0.004;
     if (_beatPresence.onFrame(
       nowMs: nowMs.toDouble(),
       osf: a.raw.nativeOsf ?? a.gatedOsf,
-      silent: a.raw.rms < 0.004,
+      silent: silentFrame,
     )) {
       onBeatPresence?.call(_beatPresence.presence);
     }
+    // evidence_gate: was the predicted beat actually heard? Fed BeatPresence's
+    // REGULAR onset (see its header for why a raw OSF edge is chance level).
+    // Runs before every early return below (group, follower, rms gate) so the
+    // state is never stale, and BEFORE the swap gauntlet so this frame's
+    // decision already sees it.
+    final egBefore = _evidenceGate.state;
+    if (_evidenceGate.onFrame(
+      nowMs: nowMs.toDouble(),
+      regularOnset: _beatPresence.regularEdge,
+      silent: silentFrame,
+      isBeat: a.isBeat,
+    )) {
+      onEgBeat?.call(_evidenceGate.state, _evidenceGate.beatsSinceConfirm == 0);
+    }
+    if (_evidenceGate.state != egBefore) {
+      onEgState?.call(egBefore, _evidenceGate.state);
+    }
+    // Back in A out of C/D: the phase came from a flywheel guess across the
+    // hole — take the next observed crossing whole instead of gliding to it.
+    if (_evidenceGate.takeSnap()) _barCadence.snapNextObservation();
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
       basicShow.observe(a, SessionClock.nowMs,
@@ -2430,6 +2464,8 @@ class SwapEffect extends VisualizerEffect {
     if (_watchdogEnabled &&
         !fsHold &&
         !startHold &&
+        // evidence_gate D: a rescue swap in a silent room IS the artefact.
+        !_evidenceGate.colourFrozen &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -2843,7 +2879,7 @@ class SwapEffect extends VisualizerEffect {
         // phase through the anti-phase test), never a free run.
         final gridPhase = onsetSteer ? _onsetPhase.phase : pllPhase;
         final pllOk = _srcAgree(a, nowMs);
-        _barCadence.sectionStride = _sectionLevel.strideEnabled;
+        _barCadence.sectionStride = _evidenceGate.enabled;
         _barCadence.strideOverride = sectionStrideOverride;
         final edge = _barCadence.onFrame(
           pllTrusted: onsetSteer || !_barCadence.srcConsistency || pllOk,
@@ -3191,7 +3227,7 @@ class SwapEffect extends VisualizerEffect {
     _hostJump = null;
     _lastShadowStride = 0;
     _beatPresence.reset();
-    _targetGap.reset();
+    _evidenceGate.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

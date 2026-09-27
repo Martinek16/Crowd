@@ -403,6 +403,11 @@ class SessionEventLogger {
   // per closed bar — 1 / 2 / 4 beats — and its changes.
   final List<int> _sls = [0, 0, 0, 0];
   int _slsChg = 0;
+  // evidence_gate (2026-09-27): resolved beats per state (A hears, B filling,
+  // C no beat, D quiet) and the share of beats an onset confirmed. `eg_state`
+  // carries every transition.
+  final List<int> _egState = [0, 0, 0, 0];
+  int _egBeats = 0, _egConfirmed = 0;
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
@@ -1380,6 +1385,8 @@ class SessionEventLogger {
       if (_slHard + _slSoft > 0) ...{'sl_hard': _slHard, 'sl_soft': _slSoft},
       // sls1/2/4 share of bars at stride 1/2/4; sls_chg stride changes.
       if (_sls.any((v) => v > 0)) ..._slsStats(),
+      // evidence_gate: share of resolved beats per state + confirmation rate.
+      if (_egBeats > 0) ..._egStats(),
       if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
       // Tempo dwell guard activity in this window (2026-07-10).
       if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
@@ -2012,6 +2019,31 @@ class SessionEventLogger {
     if (k >= 0) _sls[k]++;
   }
 
+  /// One resolved beat of the evidence gate. [stateIndex] 0 A, 1 B, 2 C, 3 D;
+  /// [confirmed] = an onset was heard in the window around the predicted beat.
+  void logEgBeat(int stateIndex, bool confirmed) {
+    if (stateIndex < 0 || stateIndex > 3) return;
+    _egState[stateIndex]++;
+    _egBeats++;
+    if (confirmed) _egConfirmed++;
+  }
+
+  /// `eg_state` {from, to} — A/B/C/D as single letters.
+  void logEgState(String from, String to) =>
+      logBarEvent('eg_state', {'from': from, 'to': to});
+
+  Map<String, num> _egStats() {
+    double r(int v) => double.parse((v / _egBeats).toStringAsFixed(2));
+    return {
+      'eg_a': r(_egState[0]),
+      'eg_b': r(_egState[1]),
+      'eg_c': r(_egState[2]),
+      'eg_d': r(_egState[3]),
+      'eg_cf': r(_egConfirmed),
+      'eg_n': _egBeats,
+    };
+  }
+
   /// `sl_stride_chg` {from, to, lvl: s|m|l}.
   void logStrideChange(int from, int to, String level) {
     _slsChg++;
@@ -2232,6 +2264,7 @@ class SessionEventLogger {
     _slI.clear(); _slSize.fillRange(0, 3, 0); _slChanges = 0;
     _slHard = 0; _slSoft = 0;
     _sls.fillRange(0, 4, 0); _slsChg = 0;
+    _egState.fillRange(0, 4, 0); _egBeats = 0; _egConfirmed = 0;
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0; _brtVals.clear(); _bpVals.clear();
     _osfGateSum = 0; _osfGateN = 0;

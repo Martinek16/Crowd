@@ -151,9 +151,15 @@ String _replay(File trace, double window) {
       '"dr":${effect.sectionLevel.drop}}');
   effect.onStrideBar = (st, lvl) =>
       lines.add('{"t":$curT,"e":"sst","st":$st,"lvl":${lvl.index},'
-          '"gc":${effect.gapClass.index}}');
+          '"gc":${effect.egState.index}}');
   effect.onStrideChange = (f, to, lvl) =>
       lines.add('{"t":$curT,"e":"sstc","from":$f,"to":$to}');
+  // evidence_gate: one line per resolved beat (state + confirmation) plus the
+  // state transitions.
+  effect.onEgBeat = (st, confirmed) => lines.add(
+      '{"t":$curT,"e":"eg","s":${st.index},"c":${confirmed ? 1 : 0}}');
+  effect.onEgState = (from, to) => lines.add(
+      '{"t":$curT,"e":"eg_state","from":${from.index},"to":${to.index}}');
   effect.onJumpSwap = (_, hard) =>
       lines.add('{"t":$curT,"e":"jump","hard":$hard}');
 

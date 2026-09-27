@@ -20,6 +20,7 @@ import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
 import '../../audio/beat_explanation.dart';
+import '../../audio/evidence_gate.dart';
 import '../../audio/grid_shadow.dart';
 import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
@@ -1150,6 +1151,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// a lever can be moved while the music plays instead of costing an APK and
   /// an evening. The interval comes from the config itself, so the refresh can
   /// also be switched off remotely.
+  /// The owner's letter for an [EgState] — `eg_state` reads A/B/C/D, not the
+  /// Dart enum names.
+  static String _egLetter(EgState s) => const ['A', 'B', 'C', 'D'][s.index];
+
   Future<void> _fetchAndApplyRemoteConfig() async {
     final results = await Future.wait([
       SupabaseService.fetchDspVersionConfig(AppInfo.version),
@@ -1347,6 +1352,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'pti': cfgNum('pll_tempo_inject'),
         'slj': cfgNum('sl_jump'),
         'sls': cfgNum('sl_stride'),
+        'eg': cfgNum('evidence_gate'),
         'ssl': cfgNum('sl_stride_l'),
         'bsg': cfgNum('bl_steady_gain'),
         'bre': cfgNum('brt_env'),
@@ -1689,7 +1695,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         floor: floor,
         ceiling: ceiling,
       );
-      _smoothBrightness = brtEnvStep(_smoothBrightness, target, dt)
+      // evidence_gate C/D: no beat heard ⇒ a dimmer target, never under the
+      // floor. In D this is the ONLY thing still moving.
+      final calmed = max(floor, target * eff.calmBrightnessScale);
+      _smoothBrightness = brtEnvStep(_smoothBrightness, calmed, dt)
           .clamp(floor, ceiling);
       _writeBrightness(_smoothBrightness);
       return;
@@ -3787,6 +3796,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onBeatPresence = _sessionEventLogger.logBeatPresence;
           swap.onStrideChange = (from, to, lvl) => _sessionEventLogger
               .logStrideChange(from, to, lvl.name.substring(0, 1));
+          swap.onEgBeat = (st, confirmed) =>
+              _sessionEventLogger.logEgBeat(st.index, confirmed);
+          swap.onEgState = (from, to) => _sessionEventLogger
+              .logEgState(_egLetter(from), _egLetter(to));
           swap.onGridOffset  = (offsetMs) {
             _sessionEventLogger.logGridOffset(offsetMs);
             // Same samples close the grid-phase loop (bc_bias_enabled) and
