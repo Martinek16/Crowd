@@ -43,6 +43,17 @@ spread over the whole beat (28 % within ±40 ms of the 129 grid, chance 17 %; 4.
 from vocal and synth), so the kick is not separable in the OSF. An adaptive threshold, a
 harmonic period estimate and a sub-bass phase fold were tried: none moved DYWC without
 raising speech (fold: speech 0.78) or noise.
+**`sl_stride` redefined — by TARGET GAP (still NULL, does not meet its criteria yet):**
+`lib/audio/target_gap.dart`. No regular beat (smoothed presence < 0.25) → ~2 s, normal → ~0.9 s,
+loud with drums (intensity ≥ 0.68, presence ≥ 0.5) → ~0.45 s; stride ∈ {1, 2, 4, 8} closest to
+the gap at the current tempo (an octave flip keeps the gap), ≤ 3 changes/s; BarCadence
+switches only where both patterns fire (stride 8 on two-bar boundaries — every gap stays
+1/2/4/8, mutation-tested). Replay 2def916a with the flag on: Levels 99 changes/min (0.48 s),
+Animals 87 (0.47 s), D.R.E. 81 (0.64 s), Watercolour 75 (0.67 s), Bohemian 43 (1.67 s),
+One More Time 64 (0.78 s), DYWC 41 (0.96 s). **Misses:** visible rate changes 1.3 / 1.3 /
+1.6 per min on 2def916a / field_0926 / 63f72239 (target ≤ 0.5) — the per-bar beat presence
+flaps even smoothed — and the drum-less parts of One More Time / DYWC stay near 0.8–1 s.
+`sl_stride_l` and the old level→stride mapping are no longer used by the effect.
 
 ### 2026-09-27 — 1.6.7+86: clean cut only; `bl_steady_gain`, `brt_env`, beat presence
 

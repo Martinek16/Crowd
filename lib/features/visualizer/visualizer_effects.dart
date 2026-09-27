@@ -18,6 +18,7 @@ import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
+import '../../audio/target_gap.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
@@ -506,16 +507,19 @@ class SwapEffect extends VisualizerEffect {
 
   // ── Section level → colour rate (sl_stride, 2026-09-26) ─────────────────
   double _slBpm = 0;
-  int _slBpb = 4;
   int _lastShadowStride = 0;
 
   /// The stride the section level asks for (1 / 2 / 4), null = the tempo
   /// rule. Null while `sl_stride` is off. Group host: the shared grid's
   /// stride follows it too.
   bool get sectionStrideEnabled => _sectionLevel.strideEnabled;
-  int? get sectionStrideOverride => _sectionLevel.strideEnabled
-      ? SectionLevel.strideFor(_sectionLevel.strideLevel, _slBpm, _slBpb)
+  int? get sectionStrideOverride => _sectionLevel.strideEnabled && _slBpm > 0
+      ? _targetGap.strideFor(60000 / _slBpm)
       : null;
+
+  /// `sl_stride` (2026-09-27): the gap between changes the music asks for.
+  final TargetGap _targetGap = TargetGap();
+  GapClass get gapClass => _targetGap.gapClass;
 
   /// Once per closed bar: the stride in force — or, with `sl_stride` off,
   /// the one it WOULD be (shadow) — and the level behind it.
@@ -529,7 +533,7 @@ class SwapEffect extends VisualizerEffect {
     final tempo = _barCadence.stride;
     final st = _sectionLevel.strideEnabled
         ? tempo
-        : (SectionLevel.strideFor(level, _slBpm, _slBpb) ?? tempo);
+        : (_slBpm > 0 ? _targetGap.strideFor(60000 / _slBpm) : tempo);
     if (st <= 0) return;
     onStrideBar?.call(st, level);
     if (_lastShadowStride > 0 && st != _lastShadowStride) {
@@ -2364,6 +2368,10 @@ class SwapEffect extends VisualizerEffect {
     )) {
       onSectionBar?.call(
           _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
+      _targetGap.onBar(
+        intensity: _sectionLevel.slowIntensity,
+        presence: _beatPresence.presence,
+      );
       _strideShadowBar();
     }
     // The smoothed tempo: the 170-BPM and 4.5-s limits in strideFor must
@@ -2376,7 +2384,6 @@ class SwapEffect extends VisualizerEffect {
     )) {
       onBeatPresence?.call(_beatPresence.presence);
     }
-    _slBpb = a.beatsPerBar;
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
       basicShow.observe(a, SessionClock.nowMs,
@@ -3182,6 +3189,7 @@ class SwapEffect extends VisualizerEffect {
     _hostJump = null;
     _lastShadowStride = 0;
     _beatPresence.reset();
+    _targetGap.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

@@ -401,7 +401,7 @@ class SessionEventLogger {
   int _slHard = 0, _slSoft = 0;
   // sl_stride (2026-09-26): the stride in force (or, flag off, the shadow)
   // per closed bar — 1 / 2 / 4 beats — and its changes.
-  final List<int> _sls = [0, 0, 0];
+  final List<int> _sls = [0, 0, 0, 0];
   int _slsChg = 0;
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
@@ -1379,7 +1379,7 @@ class SessionEventLogger {
       if (_slI.isNotEmpty) ..._slStats(),
       if (_slHard + _slSoft > 0) ...{'sl_hard': _slHard, 'sl_soft': _slSoft},
       // sls1/2/4 share of bars at stride 1/2/4; sls_chg stride changes.
-      if (_sls[0] + _sls[1] + _sls[2] > 0) ..._slsStats(),
+      if (_sls.any((v) => v > 0)) ..._slsStats(),
       if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
       // Tempo dwell guard activity in this window (2026-07-10).
       if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
@@ -2008,7 +2008,7 @@ class SessionEventLogger {
 
   /// One closed bar's stride (1, 2 or 4 beats; shadow while sl_stride off).
   void logStrideBar(int stride) {
-    final k = switch (stride) { 1 => 0, 2 => 1, 4 => 2, _ => -1 };
+    final k = switch (stride) { 1 => 0, 2 => 1, 4 => 2, 8 => 3, _ => -1 };
     if (k >= 0) _sls[k]++;
   }
 
@@ -2019,12 +2019,13 @@ class SessionEventLogger {
   }
 
   Map<String, num> _slsStats() {
-    final n = _sls[0] + _sls[1] + _sls[2];
+    final n = _sls[0] + _sls[1] + _sls[2] + _sls[3];
     double r(int v) => double.parse((v / n).toStringAsFixed(2));
     return {
       'sls1': r(_sls[0]),
       'sls2': r(_sls[1]),
       'sls4': r(_sls[2]),
+      'sls8': r(_sls[3]),
       'sls_chg': _slsChg,
     };
   }
@@ -2230,7 +2231,7 @@ class SessionEventLogger {
     _pllCos = 0; _pllSin = 0; _pllN = 0;
     _slI.clear(); _slSize.fillRange(0, 3, 0); _slChanges = 0;
     _slHard = 0; _slSoft = 0;
-    _sls.fillRange(0, 3, 0); _slsChg = 0;
+    _sls.fillRange(0, 4, 0); _slsChg = 0;
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0; _brtVals.clear(); _bpVals.clear();
     _osfGateSum = 0; _osfGateN = 0;

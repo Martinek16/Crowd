@@ -669,7 +669,9 @@ class BarCadence {
       if (_stride == 0) {
         _stride = target;
         restart = true;
-      } else if (target != _stride && (_count + 1) % bpb == 0) {
+      } else if (target != _stride &&
+          (_count + 1) % max(bpb, max(target, _stride)) == 0) {
+        // Stride 8 (two bars) switches only where both patterns fire.
         _stride = target;
       }
     } else {

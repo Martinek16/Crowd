@@ -704,12 +704,12 @@ void main() {
       return out;
     }
 
-    test('random level changes: every gap is 1, 2 or 4 beats', () {
+    test('random level changes: every gap is 1, 2, 4 or 8 beats', () {
       final rng = Random(5);
       // A new wish every 0.5–6 s, anywhere in the bar.
       final wishes = <(double, int?)>[];
       for (var t = 0.0; t < 300000; t += 500 + rng.nextInt(5500)) {
-        wishes.add((t, [1, 4, null][rng.nextInt(3)]));
+        wishes.add((t, [1, 4, 8, null][rng.nextInt(4)]));
       }
       int? wish(double t) {
         int? w;
@@ -725,7 +725,7 @@ void main() {
         final beats = [for (final s in swaps) s.$2];
         for (var i = 1; i < beats.length; i++) {
           expect(
-            [1, 2, 4],
+            [1, 2, 4, 8],
             contains(beats[i] - beats[i - 1]),
             reason: 'gap ${beats[i] - beats[i - 1]} beats at $bpm BPM',
           );
