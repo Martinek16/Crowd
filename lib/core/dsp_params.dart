@@ -1520,6 +1520,22 @@ abstract final class DspParams {
   // Registry (iterated by DspLearner, webapp, telemetry)
   // ═══════════════════════════════════════════════════════════════════════
 
+  // ── EvidenceGate (evidence_gate) ──────────────────────────────────────────
+  //
+  // Only the entry threshold lives here, on the owner's request after the
+  // +89/+90 field test: it is the one knob he wants to shorten between two
+  // sets without a build, and a module that parses its own prefix never moves
+  // the `remote_cfg n` count. Everything else `eg_*` is parsed by the module.
+  static final egFillBeats = DspParam(
+    'eg_fill_beats',
+    defaultValue: 8.0,
+    min: 2.0,
+    max: 32.0,
+    description:
+        'Beats without a confirmed onset still treated as a fill (state B) '
+        'before the evidence gate calls it "no beat" (state C).',
+  );
+
   static final List<DspParam> registry = [
     // BeatDetector
     threshBase, bpmDecayDefault, phaseSnapWin, phaseCorrection, bpmMaxMissed,
@@ -1558,6 +1574,8 @@ abstract final class DspParams {
     // PulseEffect / FlashEffect
     peMinHoldMs, peCentroidLerp, peImpactDecayK, peSpeed, peThickness,
     feFlashEveryNBeats, feMinToggleGapMs,
+    // EvidenceGate
+    egFillBeats,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

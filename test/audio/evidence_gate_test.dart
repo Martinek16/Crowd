@@ -23,13 +23,17 @@ void _run(
   bool Function(double t)? onsetAt,
   bool Function(double t)? beatAt,
   bool silent = false,
+  double intensity = 0.5,
 }) {
   for (var t = fromMs; t < fromMs + ms; t += _frame) {
+    final on = onsetAt?.call(t) ?? false;
     g.onFrame(
       nowMs: t,
-      regularOnset: onsetAt?.call(t) ?? false,
+      regularOnset: on,
+      onsetEdge: on,
       silent: silent,
       isBeat: beatAt?.call(t) ?? false,
+      intensity: intensity,
     );
   }
 }
@@ -61,15 +65,20 @@ void main() {
     expect(g.confirmedBeats, g.beats);
   });
 
-  test('an onset half a beat off the grid confirms nothing', () {
+  test('an onset half a beat off the grid confirms nothing — and re-phases', () {
     final g = _on();
     _run(g,
         fromMs: 0,
         ms: 20000,
         beatAt: _beatGrid,
         onsetAt: (t) => _beatGrid(t - _beat / 2));
+    // No PREDICTION was ever confirmed: the grid is half a beat out.
     expect(g.confirmedBeats, 0);
-    expect(g.state, EgState.quiet);
+    // But the music is regular, so the heard chain brings it back to A and
+    // asks the caller to snap the phase — the grid was wrong, not the music.
+    expect(g.state, EgState.hears);
+    expect(g.takeSnap(), isTrue);
+    expect(g.heardPeriodMs, closeTo(_beat, _frame));
   });
 
   test('a beat is not resolved before its window closes', () {
@@ -97,14 +106,16 @@ void main() {
     expect(g.state, EgState.noBeat);
     expect(g.strideOverride, 8);
     expect(g.holdTempo, isTrue);
-    expect(g.brightnessScale, lessThan(1.0));
+    expect(g.brightnessScale, 1.0,
+        reason: 'C at ordinary loudness must not dim — see quietIntensity');
     expect(g.colourFrozen, isFalse, reason: 'C still changes colour');
   });
 
-  test('C becomes D after ~8 bars, and D freezes the colour', () {
+  test('C becomes D after ~8 bars in a QUIET room', () {
     final g = _on();
-    _run(g, fromMs: 0, ms: 8000, beatAt: _beatGrid, onsetAt: _beatGrid);
-    _run(g, fromMs: 8000, ms: 40 * _beat, beatAt: _beatGrid);
+    _run(g, fromMs: 0, ms: 8000, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.6);
+    _run(g, fromMs: 8000, ms: 40 * _beat, beatAt: _beatGrid, intensity: 0.2);
     expect(g.state, EgState.quiet);
     expect(g.colourFrozen, isTrue);
     expect(g.strideOverride, isNull, reason: 'nothing to stride in D');
@@ -127,8 +138,9 @@ void main() {
 
   test('two confirmations in a row come back to A and arm the snap', () {
     final g = _on();
-    _run(g, fromMs: 0, ms: 8000, beatAt: _beatGrid, onsetAt: _beatGrid);
-    _run(g, fromMs: 8000, ms: 40 * _beat, beatAt: _beatGrid);
+    _run(g, fromMs: 0, ms: 8000, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.6);
+    _run(g, fromMs: 8000, ms: 40 * _beat, beatAt: _beatGrid, intensity: 0.2);
     expect(g.state, EgState.quiet);
     expect(g.takeSnap(), isFalse, reason: 'no snap on the way down');
     final back = 8000 + 40 * _beat;
@@ -169,20 +181,25 @@ void main() {
       'evidence_gate': 1,
       'eg_window_ms': 9999,
       'eg_confirm_min': 99,
-      'eg_fill_beats': 32,
       'eg_quiet_beats': 8,
       'eg_stride': 0,
       'eg_dim': 0.0,
       'eg_silence_ms': 10,
+      'eg_return_onsets': 99,
+      'eg_quiet_i': 9.0,
+      'eg_chain_tol': 9.0,
     });
     expect(g.enabled, isTrue);
     expect(g.windowMs, 150.0);
     expect(g.confirmsPerBar, 4);
-    expect(g.fillBeats, 32);
     expect(g.quietBeats, greaterThan(g.fillBeats));
     expect(g.calmStride, 2);
     expect(g.dim, 0.3);
     expect(g.silenceMs, 200.0);
+    expect(g.returnOnsets, 6);
+    expect(g.quietIntensity, 0.9);
+    expect(g.chainTol, 0.3);
+    expect(g.fillBeats, 8, reason: 'eg_fill_beats comes from DspParams now');
   });
 
   test('one onset confirms only the beat inside its window', () {
@@ -201,5 +218,150 @@ void main() {
     g.onFrame(nowMs: 1000, regularOnset: true, silent: true, isBeat: true);
     g.onFrame(nowMs: 1100, regularOnset: false, silent: false, isBeat: false);
     expect(g.confirmedBeats, 0);
+  });
+
+  // ── after the +89/+90 field test ───────────────────────────────────────────
+
+  test('loud and beat-less stays C, never D, and does not dim', () {
+    final g = _on();
+    // Build a median: 32 beats of ordinary music at intensity 0.5.
+    _run(g, fromMs: 0, ms: 32 * _beat, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.5);
+    expect(g.state, EgState.hears);
+    // Now a riser: no kick to confirm, but LOUDER than the median.
+    _run(g, fromMs: 32 * _beat, ms: 40 * _beat, beatAt: _beatGrid,
+        intensity: 0.9);
+    expect(g.state, EgState.noBeat, reason: 'a riser is not a rest');
+    expect(g.colourFrozen, isFalse);
+    expect(g.strideOverride, 8);
+    expect(g.roomQuiet, isFalse);
+    expect(g.brightnessScale, 1.0, reason: 'brightness must follow it up');
+  });
+
+  test('the same stretch, quiet, does reach D and dims', () {
+    final g = _on();
+    _run(g, fromMs: 0, ms: 32 * _beat, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.5);
+    _run(g, fromMs: 32 * _beat, ms: 40 * _beat, beatAt: _beatGrid,
+        intensity: 0.15);
+    expect(g.state, EgState.quiet);
+    expect(g.colourFrozen, isTrue);
+    expect(g.brightnessScale, lessThan(1.0));
+  });
+
+  test('two regular onsets at a NEW tempo return to A without the old grid',
+      () {
+    final g = _on();
+    _run(g, fromMs: 0, ms: 32 * _beat, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.5);
+    _run(g, fromMs: 32 * _beat, ms: 40 * _beat, beatAt: _beatGrid,
+        intensity: 0.2);
+    expect(g.state, EgState.quiet);
+    // A new song at 100 BPM. The old grid keeps predicting 128, so NO
+    // prediction can be confirmed — only the heard chain can carry it back.
+    const newBeat = 600.0;
+    final t0 = 32 * _beat + 40 * _beat;
+    var back = -1.0;
+    for (var k = 0; k < 6 && back < 0; k++) {
+      final t = t0 + k * newBeat;
+      g.onFrame(
+        nowMs: t,
+        regularOnset: false,
+        onsetEdge: true,
+        silent: false,
+        isBeat: false,
+        intensity: 0.5,
+      );
+      if (g.state == EgState.hears) back = t - t0;
+    }
+    expect(back, greaterThanOrEqualTo(0.0), reason: 'never came back');
+    expect(back, lessThanOrEqualTo(3000.0), reason: 'took ${back}ms');
+    expect(g.takeSnap(), isTrue);
+    expect(g.heardPeriodMs, closeTo(newBeat, 1.0));
+    // And it must STAY in A: the old accounting is void, so the next frames
+    // must not fall straight back through the C test (that flapped at ~20 Hz).
+    var flips = 0;
+    var prev = g.state;
+    for (var k = 0; k < 40; k++) {
+      g.onFrame(
+        nowMs: t0 + back + 20.0 * k,
+        regularOnset: false,
+        silent: false,
+        isBeat: false,
+        intensity: 0.5,
+      );
+      if (g.state != prev) flips++;
+      prev = g.state;
+    }
+    expect(flips, 0, reason: 'state flapped $flips times after the return');
+    expect(g.state, EgState.hears);
+  });
+
+  test('a single regular onset, or two far apart, do not return', () {
+    final g = _on();
+    _run(g, fromMs: 0, ms: 32 * _beat, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.5);
+    _run(g, fromMs: 32 * _beat, ms: 40 * _beat, beatAt: _beatGrid,
+        intensity: 0.2);
+    final t0 = 32 * _beat + 40 * _beat;
+    g.onFrame(
+        nowMs: t0, regularOnset: false, onsetEdge: true, silent: false,
+        isBeat: false);
+    expect(g.state, isNot(EgState.hears), reason: 'one onset is not a chain');
+    // 1.4 s apart — over chainMaxGapMs, so the run restarts instead of ending
+    // the stretch.
+    g.onFrame(
+        nowMs: t0 + 1400, regularOnset: false, onsetEdge: true, silent: false,
+        isBeat: false);
+    expect(g.state, isNot(EgState.hears));
+    expect(g.heardPeriodMs, 0.0);
+  });
+
+  test('a chain needs FOUR onsets a consistent period apart', () {
+    final g = _on();
+    _run(g, fromMs: 0, ms: 32 * _beat, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.5);
+    _run(g, fromMs: 32 * _beat, ms: 40 * _beat, beatAt: _beatGrid,
+        intensity: 0.2);
+    expect(g.state, EgState.quiet);
+    final t0 = 32 * _beat + 40 * _beat;
+    void edge(double t) => g.onFrame(
+          nowMs: t,
+          regularOnset: false,
+          onsetEdge: true,
+          silent: false,
+          isBeat: false,
+          intensity: 0.5,
+        );
+    edge(t0);            // 1st — no gap yet
+    edge(t0 + 600);      // 2nd — one gap, run = 1
+    expect(g.state, isNot(EgState.hears));
+    edge(t0 + 1200);     // 3rd — two gaps agree, run = 2, still one short
+    expect(g.state, isNot(EgState.hears));
+    edge(t0 + 1800);     // 4th — three gaps agree, run = 3
+    expect(g.state, EgState.hears);
+    expect(g.heardPeriodMs, closeTo(600, 1));
+  });
+
+  test('onsets at an inconsistent period never return', () {
+    final g = _on();
+    _run(g, fromMs: 0, ms: 32 * _beat, beatAt: _beatGrid, onsetAt: _beatGrid,
+        intensity: 0.5);
+    _run(g, fromMs: 32 * _beat, ms: 40 * _beat, beatAt: _beatGrid,
+        intensity: 0.2);
+    var t = 32 * _beat + 40 * _beat;
+    // 330, 700, 350, 800, … every gap plausible, none agreeing with the last.
+    for (final gap in [330.0, 700.0, 350.0, 800.0, 380.0, 900.0, 320.0]) {
+      t += gap;
+      g.onFrame(
+        nowMs: t,
+        regularOnset: false,
+        onsetEdge: true,
+        silent: false,
+        isBeat: false,
+        intensity: 0.2,
+      );
+      expect(g.state, isNot(EgState.hears), reason: 'returned on gap $gap');
+    }
   });
 }

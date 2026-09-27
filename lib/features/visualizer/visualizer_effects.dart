@@ -9,6 +9,7 @@ import '../../common/models.dart';
 import '../../common/color_safety.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
+import '../../core/dsp_params.dart';
 import '../../audio/adaptive_fire_lead.dart';
 import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
@@ -1786,6 +1787,9 @@ class SwapEffect extends VisualizerEffect {
     basicShow.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _evidenceGate.applyRemoteConfig(cfg);
+    // eg_fill_beats comes from the central registry, not the module's own
+    // prefix parse, so `remote_cfg n` counts it (see DspParams.egFillBeats).
+    _evidenceGate.fillBeats = DspParams.egFillBeats.value.round();
     _cfgApplied = true;
     _warmupConfThresh  = (cfg['se_warmup_conf_thresh']  as num?)?.toDouble() ?? _warmupConfThresh;
     // Hard floor: post-swap blanking must never drop below 100ms regardless of remote config.
@@ -2409,12 +2413,19 @@ class SwapEffect extends VisualizerEffect {
     if (_evidenceGate.onFrame(
       nowMs: nowMs.toDouble(),
       regularOnset: _beatPresence.regularEdge,
+      onsetEdge: _beatPresence.onsetEdge,
       silent: silentFrame,
       isBeat: a.isBeat,
+      intensity: _sectionLevel.intensity,
     )) {
       onEgBeat?.call(_evidenceGate.state, _evidenceGate.beatsSinceConfirm == 0);
     }
-    if (_evidenceGate.state != egBefore) {
+    // A and B behave identically (both "carry on"), so an A<->B flip is not an
+    // event worth a row: t4_128_break alone produced 40 of them in 90 s. Only
+    // transitions that change what the show DOES are logged; the window shares
+    // still count all four states.
+    if (_evidenceGate.state != egBefore &&
+        !(egBefore.index <= 1 && _evidenceGate.state.index <= 1)) {
       onEgState?.call(egBefore, _evidenceGate.state);
     }
     // Back in A out of C/D: the phase came from a flywheel guess across the

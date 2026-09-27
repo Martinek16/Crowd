@@ -49,6 +49,13 @@ class BeatPresence {
   bool get regularEdge => _regularEdge;
   bool _regularEdge = false;
 
+  /// True on the frame ANY onset was counted (the raw gated edge, before the
+  /// regularity chain). The evidence gate needs it for the way out of a break:
+  /// [regularEdge] cannot appear until this module has six onsets and a period
+  /// again, which after a silence is ~8 s — longer than the owner will wait.
+  bool get onsetEdge => _onsetEdge;
+  bool _onsetEdge = false;
+
   /// The beat period it found (ms), 0 before it has one.
   double get periodMs => _period;
 
@@ -64,6 +71,7 @@ class BeatPresence {
     _presence = 0;
     _bars = 0;
     _regularEdge = false;
+    _onsetEdge = false;
   }
 
   /// One frame of the native OSF. Returns true when a bar closed.
@@ -73,6 +81,7 @@ class BeatPresence {
     required bool silent,
   }) {
     _regularEdge = false;
+    _onsetEdge = false;
     if (!osf.isFinite) return false;
     final edge = !silent && osf >= _thr && _prevOsf < _thr;
     _prevOsf = osf;
@@ -84,6 +93,7 @@ class BeatPresence {
         if (_onsets.length > 24) _onsets.removeAt(0);
       }
       _lastOnsetMs = nowMs;
+      _onsetEdge = true;
       if (_onsets.length >= 6) _period = _modePeriod();
       if (_period > 0) {
         if (_anchorMs < 0) {

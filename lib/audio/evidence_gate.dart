@@ -76,6 +76,37 @@ class EvidenceGate {
   /// treated as A rather than as a breakdown.
   int coldStartBeats = 12;
 
+  /// Gaps that must agree before a C/D stretch ends — 3 means four onsets,
+  /// about three beats. Measured on the field replays: 2 was fast (t5 +2.2 s)
+  /// but churned, because an a cappella has quasi-regular onsets too
+  /// (c32d49a6: 80 C/D entries, swaps only −21 %). At 3 the return is still
+  /// inside the owner's 3 s budget (t5 +2.8 s) and the churn halves
+  /// (59 entries, −30 %).
+  int returnOnsets = 3;
+
+  /// How much two successive onset gaps may differ and still be one chain.
+  double chainTol = 0.12;
+
+  /// Shortest gap that can be a beat (ms) — [BeatPresence]'s own floor.
+  double chainMinGapMs = 300;
+
+  /// Longest gap between two regular onsets that still counts as a chain (ms)
+  /// — [BeatPresence]'s own period ceiling.
+  double chainMaxGapMs = 1000;
+
+  /// Section intensity under which the room counts as QUIET, so D is allowed.
+  /// [SectionLevel.intensity] is normalised with 0.5 = "as usual".
+  ///
+  /// The brief asked for "under the median of the last ~60 s". Measured: that
+  /// cannot work, and it is the same trap that killed `sl_stride` — a rolling
+  /// median follows whatever is happening, so a long quiet stretch lifts its
+  /// own reference and stops being quiet (in the unit sim the median moved from
+  /// 0.5 to 0.15 within 40 beats of a 0.15 breakdown and D became unreachable),
+  /// and "below the median" is true half the time by construction. An absolute
+  /// bar on a signal that is ALREADY normalised against a 30 s baseline is the
+  /// comparison the median was reaching for.
+  double quietIntensity = 0.4;
+
   /// Brightness multiplier in C and D.
   double dim = 0.7;
 
@@ -97,6 +128,11 @@ class EvidenceGate {
   bool _snap = false;
   bool _silent = false;
   double _lastLoudMs = -1;
+  double _intensity = 0.5;
+  int _regularRun = 0;
+  double _lastOnsetMs = -1;
+  double _prevGapMs = 0;
+  double _heardPeriodMs = 0;
   // True from the moment C or D is entered until A is reached again. The way
   // back out of D runs through B (one confirmation is not two), so keying the
   // snap on the PREVIOUS state alone never armed it.
@@ -120,10 +156,24 @@ class EvidenceGate {
   int? get strideOverride =>
       enabled && _state == EgState.noBeat ? calmStride : null;
 
-  double get brightnessScale =>
-      enabled && (_state == EgState.noBeat || _state == EgState.quiet)
-          ? dim
-          : 1.0;
+  /// Brightness multiplier. Dim in D and in a QUIET C; 1.0 in a loud C, so a
+  /// build-up or riser brightens with the music instead of being held down.
+  double get brightnessScale {
+    if (!enabled) return 1.0;
+    if (_state == EgState.quiet) return dim;
+    if (_state == EgState.noBeat) return roomQuiet ? dim : 1.0;
+    return 1.0;
+  }
+
+  /// Is the room quiet enough for D? See [quietIntensity].
+  bool get roomQuiet => _intensity < quietIntensity;
+
+  /// The section intensity the gate last saw (telemetry).
+  double get intensity => _intensity;
+
+  /// The beat period the last two regular onsets implied (ms), 0 when there is
+  /// no chain. What the caller re-seeds the grid from on the way back to A.
+  double get heardPeriodMs => _heardPeriodMs;
 
   /// One-shot: the gate has just come back to A out of C or D, so the caller
   /// should snap the grid phase onto what it heard rather than carry the
@@ -145,6 +195,11 @@ class EvidenceGate {
     _silent = false;
     _lastLoudMs = -1;
     _deaf = false;
+    _regularRun = 0;
+    _lastOnsetMs = -1;
+    _prevGapMs = 0;
+    _heardPeriodMs = 0;
+    _intensity = 0.5;
   }
 
   /// One frame. [isBeat] marks a PREDICTED beat at [nowMs];
@@ -156,10 +211,37 @@ class EvidenceGate {
     required bool regularOnset,
     required bool silent,
     required bool isBeat,
+    double intensity = 0.5,
+    bool onsetEdge = false,
   }) {
     if (!silent) _lastLoudMs = nowMs;
     _silent = _lastLoudMs >= 0 && nowMs - _lastLoudMs >= silenceMs;
+    if (intensity.isFinite) _intensity = intensity;
     if (regularOnset && !silent) _onsets.add(nowMs);
+    // The chain that carries the way back to A, measured here so it does not
+    // wait for BeatPresence to rebuild a period after a break.
+    if (onsetEdge && !silent) {
+      final gap = _lastOnsetMs < 0 ? -1.0 : nowMs - _lastOnsetMs;
+      if (gap >= chainMinGapMs && gap <= chainMaxGapMs) {
+        if (_prevGapMs > 0 && (gap / _prevGapMs - 1).abs() <= chainTol) {
+          _regularRun++;
+          _heardPeriodMs = gap;
+        } else {
+          _regularRun = 1;
+        }
+        _prevGapMs = gap;
+      } else {
+        // Too fast to be a beat, or a hole: neither continues a chain.
+        _regularRun = 0;
+        _prevGapMs = 0;
+        _heardPeriodMs = 0;
+      }
+      _lastOnsetMs = nowMs;
+    } else if (_lastOnsetMs >= 0 && nowMs - _lastOnsetMs > chainMaxGapMs) {
+      _regularRun = 0;
+      _prevGapMs = 0;
+      _heardPeriodMs = 0;
+    }
     while (_onsets.isNotEmpty && nowMs - _onsets.first > 2000) {
       _onsets.removeAt(0);
     }
@@ -202,6 +284,21 @@ class EvidenceGate {
     final EgState next;
     if (_silent) {
       next = EgState.quiet;
+    } else if (_deaf && _regularRun >= returnOnsets) {
+      // The grid-free way home: the prediction belongs to the previous song,
+      // the heard onsets do not. Checked BEFORE the confirmation rules so a
+      // new tempo never has to wait for the old grid to line up with it.
+      next = EgState.hears;
+      // The old accounting belonged to the previous song. Without voiding it
+      // the very next frame fell straight back through the C test and the
+      // state flapped C→A→C at ~20 Hz (t5_128_break100 at 28.6 s). The heard
+      // chain IS this bar's evidence, so it is written in as such — one bar of
+      // grace, after which the normal rules decide on the new grid.
+      _sinceConfirm = 0;
+      _streak = confirmsPerBar;
+      _bar
+        ..clear()
+        ..addAll(List<bool>.filled(confirmsPerBar, true));
     } else if (_confirmed == 0 && _beats < coldStartBeats) {
       // Cold start: nothing has been confirmed YET, which is not the same as
       // "the drums stopped". BeatPresence needs ~6 onsets before it has a
@@ -210,7 +307,10 @@ class EvidenceGate {
       // at 2.8 s and lost 80 % of its swaps to it. Bounded, so a session that
       // never confirms anything (speech) still leaves A.
       next = EgState.hears;
-    } else if (_sinceConfirm > quietBeats) {
+    } else if (_sinceConfirm > quietBeats && roomQuiet) {
+      // D needs the room to be quiet as well. Loud and beat-less is a build-up
+      // or a riser: that stays in C, where the colour still moves every two
+      // bars and the brightness is free to follow the intensity up.
       next = EgState.quiet;
     } else if (inBar >= confirmsPerBar || _streak >= 2) {
       next = EgState.hears;
@@ -242,8 +342,6 @@ class EvidenceGate {
     if (w != null) windowMs = w.clamp(30.0, 150.0);
     final c = (cfg['eg_confirm_min'] as num?)?.toDouble();
     if (c != null) confirmsPerBar = c.clamp(1.0, 4.0).round();
-    final f = (cfg['eg_fill_beats'] as num?)?.toDouble();
-    if (f != null) fillBeats = f.clamp(2.0, 32.0).round();
     final q = (cfg['eg_quiet_beats'] as num?)?.toDouble();
     if (q != null) quietBeats = q.clamp(8.0, 128.0).round();
     final s = (cfg['eg_stride'] as num?)?.toDouble();
@@ -254,6 +352,15 @@ class EvidenceGate {
     if (d != null) dim = d.clamp(0.3, 1.0);
     final sm = (cfg['eg_silence_ms'] as num?)?.toDouble();
     if (sm != null) silenceMs = sm.clamp(200.0, 10000.0);
+    final ro = (cfg['eg_return_onsets'] as num?)?.toDouble();
+    if (ro != null) returnOnsets = ro.clamp(1.0, 6.0).round();
+    final ct = (cfg['eg_chain_tol'] as num?)?.toDouble();
+    if (ct != null) chainTol = ct.clamp(0.02, 0.3);
+    final qi = (cfg['eg_quiet_i'] as num?)?.toDouble();
+    if (qi != null) quietIntensity = qi.clamp(0.0, 0.9);
+    // `eg_fill_beats` is NOT parsed here: it lives in the central registry
+    // (DspParams.egFillBeats) so `remote_cfg n` counts it and the owner can
+    // shorten the entry into C without a build. The caller assigns it.
     // D must stay reachable only after C.
     if (quietBeats <= fillBeats) quietBeats = fillBeats + 1;
   }
