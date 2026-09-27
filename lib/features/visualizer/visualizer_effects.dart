@@ -533,7 +533,8 @@ class SwapEffect extends VisualizerEffect {
     final tempo = _barCadence.stride;
     final st = _sectionLevel.strideEnabled
         ? tempo
-        : (_slBpm > 0 ? _targetGap.strideFor(60000 / _slBpm) : tempo);
+        : ((_slBpm > 0 ? _targetGap.strideFor(60000 / _slBpm) : null) ??
+            tempo);
     if (st <= 0) return;
     onStrideBar?.call(st, level);
     if (_lastShadowStride > 0 && st != _lastShadowStride) {
@@ -2369,8 +2370,9 @@ class SwapEffect extends VisualizerEffect {
       onSectionBar?.call(
           _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
       _targetGap.onBar(
-        intensity: _sectionLevel.slowIntensity,
+        intensity: _sectionLevel.intensity,
         presence: _beatPresence.presence,
+        barsPerMinute: _slBpm > 0 ? (_slBpm / 4).round() : 32,
       );
       _strideShadowBar();
     }

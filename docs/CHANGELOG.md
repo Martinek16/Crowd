@@ -42,6 +42,16 @@ One More Time ≥ 90 % and DYWC ≥ 90 % together: One More Time's drums come ba
 at 9.8 min and BEX measures 79.9 on them, and DYWC's presence is unreliable (see +87). The
 +87 rule stays; the flag stays NULL.
 
+**`sl_stride` — two states (still NULL, not ready):** WITH BEAT = BarCadence's tempo rule;
+NO BEAT = smoothed beat presence < 0.25 AND intensity 0.05 under its 60-s median for 4
+bars → the stride nearest a ~2 s gap (2/4/8 beats); out at once on presence ≥ 0.35 or an
+intensity 0.2 over the median. Replay 2def916a: Levels / breakdown / Animals / One More Time
+0–4 % NO BEAT, One More Time's breakdown 28 %, DYWC 42 %, D.R.E. 17 %, Watercolour 9 %,
+Bohemian 60 %; visible rate changes 0.64 / 0.86 / 1.08 per min on 2def916a / field_0926 /
+63f72239 (three classes: 1.3–1.6). **Misses:** the beat presence is inverted exactly where
+it matters — Levels' breakdown reads 0.37, DYWC 0.06 — so no rule on it can put the Levels
+and One More Time breakdowns in NO BEAT and keep DYWC out.
+
 ### 2026-09-27 — 1.6.7+87: `bp_tempo_hold`, `sl_stride` by target gap
 
 **`bp_tempo_hold` (NULL):** while the beat presence is below 0.25 for 2 bars, the published

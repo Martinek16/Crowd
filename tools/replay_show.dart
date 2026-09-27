@@ -150,7 +150,8 @@ String _replay(File trace, double window) {
       '"si":${effect.sectionLevel.slowIntensity.toStringAsFixed(3)},'
       '"dr":${effect.sectionLevel.drop}}');
   effect.onStrideBar = (st, lvl) =>
-      lines.add('{"t":$curT,"e":"sst","st":$st,"lvl":${lvl.index}}');
+      lines.add('{"t":$curT,"e":"sst","st":$st,"lvl":${lvl.index},'
+          '"gc":${effect.gapClass.index}}');
   effect.onStrideChange = (f, to, lvl) =>
       lines.add('{"t":$curT,"e":"sstc","from":$f,"to":$to}');
   effect.onJumpSwap = (_, hard) =>
