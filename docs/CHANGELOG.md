@@ -64,6 +64,29 @@ at 2.8 s and lost 80 % of its swaps; bounded so speech still leaves A; (3) once 
 hearing, ONE confirmation does not undo it — the One More Time vocal (confirmation rate 0.05)
 spent half its beats back in B, each lucky hit handing out another two bars of "carry on".
 
+**Replay c32d49a6 — the owner's own +87 session, 31.7 min (trace pulled 2026-09-27, split out
+of `trace_34…43` by session window; also archived: 245093c0, c480f155 and the session WAV):**
+
+| song | min | A | B | C | D | ch/min in A+B | in C+D | baseline | C/D in | out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Levels | 3.0 | 0.61 | 0.20 | 0.19 | 0.00 | 117.4 | 41.7 | 111.6 | 4 | 4 |
+| Animals | 3.4 | 0.45 | 0.37 | 0.17 | 0.00 | 114.1 | 63.4 | 120.2 | 8 | 8 |
+| One More Time | 5.3 | 0.27 | 0.20 | 0.38 | 0.16 | 126.1 | 24.5 | 102.6 | 7 | 7 |
+| DYWC | 5.4 | 0.12 | 0.13 | 0.71 | 0.03 | 105.2 | 23.6 | 128.3 | 9 | 10 |
+| Still D.R.E. | 4.0 | **0.82** | 0.12 | 0.06 | 0.00 | 92.4 | 26.8 | 94.0 | **1** | 2 |
+| pause (5 s) | 0.1 | — | — | — | — | 2 changes | — | 2 | — | — |
+| Watercolour | 3.4 | 0.63 | 0.18 | 0.19 | 0.00 | 80.9 | 41.3 | 88.0 | 4 | 4 |
+| Bohemian | 5.3 | 0.10 | 0.24 | 0.55 | 0.11 | 68.4 | 25.0 | 80.9 | 11 | 11 |
+
+Whole session A 0.38 / B 0.20 / C 0.36 / D 0.07; swaps 3197 → 2149 (−33 %). The Watercolour
+DROP minute reads A 0.88 with 88 changes. **Latency into C**, against the bar where `bp` first
+stays under 0.2 for two bars: Levels breakdown **+5.1 s**, One More Time vocal **+5.4 s**,
+Bohemian start **+1.7 s**. Song boundaries agree with the owner's own timestamps (breakdown
+~1:20, vocal 9:00–11:00, Bohemian 26:00–31:00). **245093c0** (21.9 min): A 0.26 / B 0.22 /
+C 0.49 / D 0.04, swaps 2527 → 1429 (−43 %), 41 C/D entries, 109.9 changes/min in A+B against
+24.1 in C+D (baseline 115.2 flat) — **the flatness the owner measured is gone: the two regimes
+now differ by 4.6×.**
+
 **Replay 2def916a (per song, share of resolved beats / colour changes per minute):**
 
 | song | min | A | B | C | D | ch/min in A+B | in C+D | baseline | C/D entries |
