@@ -42,8 +42,14 @@ splits on silences ≥ 8 s). Keep the same file / same order for every run.
 | 9 | `speech` | spoken word / podcast | `none` |
 | 10 | `silence` | 30 s of nothing | `none` |
 
-Write the labels file once (copy `tools/test_day_labels.example.json`), with `title` and,
-where the drums enter mid-track, `drums_at_s`.
+The labels for the first test day are in `tools/test_day_labels.json` (Modjo, Believer,
+Highway to Hell, Thunder, Losing It, Still D.R.E., Wake Me Up, Someone Like You, speech,
+silence). A two-part track (Highway to Hell intro, Wake Me Up verse) has `drums_at_s` +
+`expect_before` and is scored as two parts; the `drums_at_s` values there are estimates —
+check them against the files. The trailing silence track merges with the gap before it and
+is scored as that gap. `bpm_hint` is printed next to the published tempo, not scored.
+Expectations: `every_beat`, `every_2nd`, `beat_or_2nd`, `calm`, `none`, `on_hits`,
+`report`.
 
 ## Runs (same playlist, one flag set each)
 
@@ -83,7 +89,8 @@ node scripts/test_day.js replay $N --tags .off,.a,.ah --labels tools/test_day_la
 Per track the report gives: swaps per tempo beat, share of 10 s windows at every beat /
 every 2nd / calm, swaps without a heard onset, swaps in the silence gap after the track,
 time to the first swap after `drums_at_s`, the flags, and PASS/FAIL against `expect`.
-Session scores are per 10 s window; replay scores are per swap.
+Session scores use 10 s windows (a part shorter than 10 s has none); replay scores use 2 s
+windows and exact swap times.
 
 ## Pass criteria (step 2)
 
