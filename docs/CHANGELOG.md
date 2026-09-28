@@ -607,9 +607,16 @@ New telemetry: `bph_release` bar event with `{cap, miss}`.
 
 **Revert:** `bph_v2` = 0 (or NULL) in `dsp_version_config` for 1.6.7.
 
-**Outcome:** **not yet measured, and not yet run at all.** The code is written and reviewed by
-hand; the unit tests in `test/audio/bp_tempo_hold_test.dart` have NOT been executed, the replay
-comparison on c0136f4a / a9d89c8a has not been run, and `bph_v2` is not set in the database.
+**Outcome (updated 2026-09-28): replayed, and NOT switched on.** The unit tests now run
+(`flutter test test/audio`, 1027 green) and the two arms were replayed offline. Synthetic
+traces show no regression; two field traces get clearly worse — `field_63f` 10 → 36 wrong
+windows with the longest wrong run 20 → 80 s, `field_2def` 9 → 17 and 20 → 70 s — while
+`field_0926` and `field_c32` improve. The owner's bar is no regression, so `bph_v2` stays out
+of `dsp_config` row 8, which remains `{"bpm_range_min": 80, "evidence_gate": 1}`. The replay
+cannot see `bph_release` (the event is written by `visualizer_screen`, which the harness does
+not run), so the difference is the entry corroboration alone, and c0136f4a / a9d89c8a have no
+local trace to replay at all. Full table and what to fix first: `ab_flags.md` → "Open —
+`bph_v2` is written, replayed, and NOT switched on".
 The shell was unavailable for the whole of this session, so `flutter test`, `flutter analyze`,
 `tools/replay_show.dart`, `git commit` and the APK install could none of them be run.
 

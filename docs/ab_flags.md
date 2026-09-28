@@ -266,6 +266,51 @@ Kill it if any `freeze` finding appears during music, if `swaps.wd` in unlocked 
 | **G1 package** — `se_pg_window_lead`, `se_pg_window_margin_ms`, `se_pg_lag_skip_parked`, `afl_min_lead_ms` | `visualizer_effects.dart` (pure `pgWindowProx`), `adaptive_fire_lead.dart` | **The commit window follows the LEAD instead of a fixed fraction of the beat — the root-cause fix for the bimodal phase.** The window is a *fraction*, the lead is *milliseconds*, so `window_ms = prox × 60000 / BPM` shrinks with tempo while the lead stays flat at 77.7–90.7 ms: **they coincide at exactly one tempo, `60000 × prox / lead` ≈ 106 BPM, and diverge everywhere else.** Locked median is 132.6, so **≈90 % of locked time runs with the lead aimed where the window will not accept it** — at 144 BPM the lead aims at phase 0.784 and the window opens at 0.850, **27.5 ms outside**. Every such FIRE is parked by construction (**75.3 % of locked commits are parked**) and released by whichever comes first: phase crossing 0.85 → **early, b6**, or the `isBeat` edge at phase ≈ 0 → **late, b0**. Two release triggers, two peaks 52–104 ms apart (build 67 locked: 34.5 % b6, 32.2 % b0+b1). That is "sometimes late, sometimes early" — two mechanisms disagreeing, not instability. **The other direction was costed and rejected:** a fractional lead gives 62.5 ms at 192 BPM while mic-to-photon is ~70–100 ms and does not scale, putting the show genuinely late — and late is detected ~3× sooner than early (BT.1359 ~45 ms vs ~125 ms). The quantity that must stay constant is physical and in ms; the quantity that must adapt is the tolerance. **The window tracks the EFFECTIVE lead, not the target** — the lead is adaptive, and a window pinned to the target loses contact the moment the loop moves; `se_pg_window_margin_ms` (default 10, clamp 0–60) is the named, configurable distance by which the window must exceed it. The 0.05–0.45 fractional clamp stays as a net and **never binds in the live range** (90+10 ms gives 0.133–0.320 over 80–192 BPM; it would first bind at 284 BPM). `se_pg_lag_skip_parked` excludes a parked commit from the lag sample, because the park is the guard's own deferral and feeding it back is circular — park raises lag, lag raises lead, higher lead aims further outside, which makes more parks (measured lag 43–49 ms against `afl_lag_max_ms` = 25, so half was already being returned); **it must never be set without `se_pg_window_lead`**, alone it removes ~25 ms of lead that is crudely offsetting a real delay. `afl_min_lead_ms` is a positive floor under the adaptive lead, **default unchanged at −80 so the build is inert**, and it is a **trade, not a free guard**: b9cb988c ran a lead of 6.3–41.5 ms for its whole length and gave the worst phase in the dataset (23.4 % before / 67.7 % after, fleet ≈60/25 — 1 session in 15, the complaint in its purest form) which argues for ~20 ms = the measured `cap_lat` compensated nowhere (`se_lat_cal_enabled` = 0); but ce25d0f3 is *why* the floor is negative — goff pinned at −160 ms and a `[0..]` clamp left every fire ~160 ms early. **Known dependency:** the window now follows the lead, and the lead follows `emaGoff`, which tracks `avg_thresh` at **r = −0.707** — partly a detector artefact. Lead and window now move *together* under a threshold excursion instead of apart: better than the divergence it replaces, but no longer an independent control; `afl_min_lead_ms` is the protection. **Known regression, stated before rather than after:** at 80 BPM a 100 ms window is *narrower* than today's 112.5 ms, so slow material gets slightly more parking — that population is **11.7 % of locked windows** (mean 88.1 BPM). **Pre-registered, split by tempo** — bands **<106 BPM (11.7 %)**, **106–140 (45.7 %)**, **>140 (42.6 %)**, because a pooled result would hide exactly the failure mode being fixed: *primary* `sphase` b0+b1 must fall (67: 32.2 %, 61: 20.6 %), b6+b7 must rise toward 65.5 %, and **all eight buckets reported** since the claim is that two peaks become one; *secondary* parked share must fall materially from 75.3 % — if it does not, G1 did not reach the mechanism; *secondary* lag must fall from 43–49 ms toward ~10 ms with the lead not falling further than the floor allows; *guard* unlocked behaviour must not move (both other flags at 0, assert anyway); *guard* `blocks.abs` must not rise (baseline locked 0.014/window). Logged as `pgw` / `pgm` / `pgl2` / `aml`. Needs the next APK. Revert: `se_pg_window_lead = 0` — the others are inert without it |
 | `basic_show_enabled` / `basic_group_enabled` | `basic_show.dart:35`, `basic_show_link.dart:27` | **Neither column exists** — verified 2026-09-13, no `basic%` column in `dsp_version_config`, so BasicShow has never run in production. Turning either on brings back a **known §18.6-a violation**: `visualizer_effects.dart:2141` paints `Color.lerp(a, b, frame.mix)`, a continuous crossfade between the two palette colours, where the rule is a binary alternation. The path is structurally exclusive with the grid (`_gridActive` requires `!basicLink.active`), so the branch is expected to be deleted when the grid takes over the group path in stage D-13 rather than patched now |
 
+## Open — `bph_v2` is written, replayed, and NOT switched on (2026-09-28)
+
+`bph_v2` stays out of `dsp_config` row 8 until the replay regression below is fixed. The row is
+`{"bpm_range_min": 80, "evidence_gate": 1}` and nothing else; `evidence_gate` is live at 100 %
+rollout, `bph_v2` has never been on in the field.
+
+**How it was measured.** `tools/replay_show.dart` on 1.6.7+92 (`70e4c8f`), two arms via
+`EXTRA=bph_v2=0` / `EXTRA=bph_v2=1`, `live_cfg` pulled from prod (183 keys, so `bp_tempo_hold`
+is 1 and `evidence_gate` is 1 in both arms). A window is 10 s; its tempo is the median of the
+window's `st` events, searching excluded. A window is WRONG when the published tempo is not a
+1 / 2 / ½ harmonic (3 % tolerance) of the local mode — the median over ±60 s. That is the shape
+of the c0136f4a failure: 188 held against music at ~125, which is 3:2.
+
+**Synthetic: no regression.** Every golden identical between the arms, except `a1_128_accent`
+variants, which improve 2/9 → 1/9. `t5_128_break100` 1/9 → 1/9, `d1_128_builddrop` 0/9 → 0/9,
+`t4_128_break`, `b3_124_house`, `c1_140_plain`, `c2_174_plain`, `x2_104_eighths` unchanged.
+
+**Field: mixed, and two clear regressions.**
+
+| trace | v1 wrong | v1 longest run | v2 wrong | v2 longest run |
+|---|---|---|---|---|
+| field_0926 | 21/133 | 90 s | **18/133** | **30 s** |
+| field_2450 | 5/131 | 40 s | 5/131 | **20 s** |
+| field_2def | 9/178 | 20 s | **17/178** | **70 s** |
+| field_2defsil | 9/178 | 20 s | **17/178** | **70 s** |
+| field_63f | 10/263 | 20 s | **36/263** | **80 s** |
+| field_c32 | 17/190 | 40 s | **12/190** | 50 s |
+| field_c480 | 10/23 | 80 s | **13/23** | 80 s |
+| field_db56 | 19/165 | 100 s | 19/165 | **80 s** |
+
+**What the numbers do NOT say.** `bph_release` is 0 in every replay, and that is an artefact:
+the event is written by `visualizer_screen` through `SessionEventLogger`, which the replay
+harness does not run. So the ceiling and the miss release were never observed here at all — the
+difference between the arms comes from the **entry corroboration** alone, which refuses holds v1
+takes. Whoever picks this up should log the release reasons inside the module before drawing a
+conclusion about which of the three rules earns its place.
+
+**Also unverified:** `c0136f4a` and `a9d89c8a`, the two sessions the whole design is aimed at,
+have no trace in `tools/results` — the field traces there are `field_0926`, `field_2450`,
+`field_2def`, `field_2defsil`, `field_63f`, `field_c32`, `field_c480`, `field_db56`. The
+strongest claim in this row is therefore still untested against its own evidence.
+
+**Before turning it on:** `field_63f` and `field_2def` must stop getting worse. Improving
+`field_0926` and `field_c32` is not enough — the owner's bar is no regression.
+
 ## Dependencies — the flag exists, the thing it reads does not answer
 
 | Flag | What it needs | Measured |
