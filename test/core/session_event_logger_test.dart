@@ -384,4 +384,71 @@ void main() {
       expect(sample['sob'], 3); // three off-downbeat
     });
   });
+
+  group('heard-onset telemetry (Phase 1, logging only)', () {
+    test('hear per path, swaps without a heard onset, offset quantiles', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+      logger.logSwapHearing('in', true, true, 10);
+      logger.logSwapHearing('in', true, false, -30);
+      logger.logSwapHearing('in', false, false, 150);
+      logger.logSwapHearing('co', false, false, double.nan);
+      logger.logSwapHearing('co', false, false, double.nan);
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s['hear'], {
+        'in': [3, 2, 1],
+        'co': [2, 0, 0],
+      });
+      expect(s['hear_miss'], 3);
+      expect(s['hoff_n'], 3, reason: 'a swap with no onset has no offset');
+      expect(s['hoff10'], -30);
+      expect(s['hoff50'], 10);
+      expect(s['hoff90'], 150);
+    });
+
+    test('bl phase source, stride reason, PLL frozen and ratio', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      // 2b6e9cd5: PLL stuck at 158.9 while the song runs at 107.
+      for (var i = 0; i < 4; i++) {
+        logger.sampleBeat(bpm: 107, isBeat: true, clockState: 'locked',
+            pllBpm: 158.9, nativeTempoConf: i == 0 ? 0.5 : 0.1);
+      }
+      logger.logBlSwap('pll', 'band');
+      logger.logBlSwap('pll', 'band');
+      logger.logBlSwap('fly', '');
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s['bl_ps'], {'pll': 2, 'fly': 1});
+      expect(s['bl_sw'], {'band': 2});
+      expect(s['pll_frz'], 0.75);
+      expect(s['pll_r50'], closeTo(158.9 / 107, 1e-3));
+    });
+
+    test('no native conf reported: no pll_frz (older builds)', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.sampleBeat(bpm: 107, isBeat: true, clockState: 'locked',
+          pllBpm: 158.9);
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s.containsKey('pll_frz'), isFalse);
+      expect(s.containsKey('pll_r50'), isFalse);
+    });
+
+    test('evidence gate near misses and reasons; init is not a reason', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+      logger.logEgBeat(0, true, reason: 'a_bar');
+      logger.logEgBeat(2, false, missOffsetMs: 120, reason: 'c_miss');
+      logger.logEgBeat(2, false, missOffsetMs: -100, reason: 'c_miss');
+      logger.logEgBeat(2, false, reason: 'c_deaf');
+      logger.logEgBeat(0, true);
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s['eg_nm'], 2);
+      expect(s['eg_nm_off'], 10.0);
+      expect(s['eg_nm_abs'], 110.0);
+      expect(s['eg_why'], {'a_bar': 1, 'c_miss': 2, 'c_deaf': 1});
+    });
+  });
 }

@@ -156,8 +156,18 @@ String _replay(File trace, double window) {
       lines.add('{"t":$curT,"e":"sstc","from":$f,"to":$to}');
   // evidence_gate: one line per resolved beat (state + confirmation) plus the
   // state transitions.
-  effect.onEgBeat = (st, confirmed) => lines.add(
-      '{"t":$curT,"e":"eg","s":${st.index},"c":${confirmed ? 1 : 0}}');
+  effect.onEgBeat = (st, confirmed, missOff, reason) => lines.add(
+      '{"t":$curT,"e":"eg","s":${st.index},"c":${confirmed ? 1 : 0},'
+      '"moff":${missOff.isFinite ? missOff.toStringAsFixed(1) : 'null'},'
+      '"why":"$reason"}');
+  // Heard-onset telemetry: every BarCadence swap resolved against the onsets
+  // around its beat, and what drove it.
+  effect.onSwapHeard = (h) => lines.add(
+      '{"t":$curT,"e":"hear","p":"${h.path}","o":${h.onset ? 1 : 0},'
+      '"r":${h.regular ? 1 : 0},'
+      '"off":${h.offsetMs.isFinite ? h.offsetMs.toStringAsFixed(1) : 'null'}}');
+  effect.onBlSwap = (ps, why) =>
+      lines.add('{"t":$curT,"e":"blsw","ps":"$ps","why":"$why"}');
   effect.onEgState = (from, to) => lines.add(
       '{"t":$curT,"e":"eg_state","from":${from.index},"to":${to.index}}');
   effect.onJumpSwap = (_, hard) =>

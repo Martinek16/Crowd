@@ -245,3 +245,20 @@ class BpTempoHold {
     if (sb != null) stableBars = sb.clamp(1.0, 16.0).round();
   }
 }
+
+/// Telemetry (`bp_hold.oct`, 2026-09-28): is a held tempo an OCTAVE away from
+/// what the native bank and the Dart IOI detector both hear right now?
+/// 2b6e9cd5 held 208.3 BPM in 48 of 136 holds — a bex double of ~104 — and
+/// the fleet cannot tell that from a correct hold without the two references
+/// side by side. True only when the two agree within 6 % with each other and
+/// the held tempo is 2× or ½× their mean, within 6 %.
+bool bpHoldIsOctave({
+  required double held,
+  required double bank,
+  required double ioi,
+}) {
+  if (!(held > 0) || !(bank > 0) || !(ioi > 0)) return false;
+  if ((bank / ioi - 1).abs() > 0.06) return false;
+  final r = held / ((bank + ioi) / 2);
+  return (r / 2 - 1).abs() <= 0.06 || (r * 2 - 1).abs() <= 0.06;
+}

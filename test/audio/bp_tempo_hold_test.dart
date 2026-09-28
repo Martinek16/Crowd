@@ -308,4 +308,24 @@ void main() {
       expect(h.stableBars, 16);
     });
   });
+
+  group('bpHoldIsOctave (bp_hold.oct telemetry)', () {
+    test('2b6e9cd5: 208.3 held while bank and IOI hear ~104', () {
+      expect(bpHoldIsOctave(held: 208.3, bank: 104, ioi: 103), isTrue);
+      expect(bpHoldIsOctave(held: 64, bank: 128, ioi: 127), isTrue);
+    });
+
+    test('a correct hold, a 3:2 alias and disagreeing references are not', () {
+      expect(bpHoldIsOctave(held: 128, bank: 128, ioi: 127), isFalse);
+      expect(bpHoldIsOctave(held: 158.9, bank: 107, ioi: 106), isFalse);
+      expect(bpHoldIsOctave(held: 208, bank: 104, ioi: 93), isFalse,
+          reason: 'the references must agree before either can accuse');
+    });
+
+    test('a missing reference never flags', () {
+      expect(bpHoldIsOctave(held: 208, bank: 0, ioi: 104), isFalse);
+      expect(bpHoldIsOctave(held: 208, bank: 104, ioi: double.nan), isFalse);
+      expect(bpHoldIsOctave(held: 0, bank: 104, ioi: 104), isFalse);
+    });
+  });
 }

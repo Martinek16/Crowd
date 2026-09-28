@@ -21,6 +21,7 @@ import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
 import '../../audio/beat_explanation.dart';
 import '../../audio/evidence_gate.dart';
+import '../../audio/bp_tempo_hold.dart' show bpHoldIsOctave;
 import '../../audio/grid_shadow.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
@@ -2512,6 +2513,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       dartBpm:    analyzer.dartBpm,
       nativeBpm:  analyzer.nativeBpmRaw,
       pllBpm:     analyzed.raw.nativePllBpm ?? 0.0,
+      nativeTempoConf: analyzed.raw.nativeTempoConf ?? -1,
       bankBpm:    analyzed.raw.nativeBankBpm ?? 0.0,
       bankConf:   analyzed.raw.nativeBankConf ?? 0.0,
       weakDrought: effect is SwapEffect && effect.weakDrought,
@@ -2593,8 +2595,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final bpHolds = _audioController.analyzer.bpHolds;
     if (bpHolds != _lastBpHolds) {
       if (_lastBpHolds >= 0) {
+        // What the hold froze against what the detectors hear right now:
+        // `oct` = the held tempo is an octave off both, and they agree.
+        final held = analyzed.bpm;
+        final bank = analyzed.raw.nativeBankBpm ?? 0.0;
+        final ioi = _audioController.analyzer.dartBpm;
         _sessionEventLogger.logBarEvent('bp_hold', {
-          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+          'bpm': double.parse(held.toStringAsFixed(1)),
+          if (bank > 0) 'bank': double.parse(bank.toStringAsFixed(1)),
+          if (ioi > 0) 'ioi': double.parse(ioi.toStringAsFixed(1)),
+          if (bpHoldIsOctave(held: held, bank: bank, ioi: ioi)) 'oct': 1,
         });
       }
       _lastBpHolds = bpHolds;
@@ -3801,8 +3811,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onBeatPresence = _sessionEventLogger.logBeatPresence;
           swap.onStrideChange = (from, to, lvl) => _sessionEventLogger
               .logStrideChange(from, to, lvl.name.substring(0, 1));
-          swap.onEgBeat = (st, confirmed) =>
-              _sessionEventLogger.logEgBeat(st.index, confirmed);
+          swap.onEgBeat = (st, confirmed, missOff, reason) =>
+              _sessionEventLogger.logEgBeat(st.index, confirmed,
+                  missOffsetMs: missOff, reason: reason);
+          swap.onSwapHeard = (h) => _sessionEventLogger.logSwapHearing(
+              h.path, h.onset, h.regular, h.offsetMs);
+          swap.onBlSwap = _sessionEventLogger.logBlSwap;
           swap.onEgState = (from, to) => _sessionEventLogger
               .logEgState(_egLetter(from), _egLetter(to));
           swap.onGridOffset  = (offsetMs) {

@@ -118,7 +118,8 @@ void main() {
       '_commitWatchdogSwap',
     ]) {
       test(fn, () {
-        final start = source.indexOf('void $fn(');
+        final start =
+            RegExp('(void|bool) $fn\\(').firstMatch(source)?.start ?? -1;
         expect(start, greaterThan(0), reason: '$fn not found');
         // The guard must sit before the body mutates _lastColorSwapMs.
         final mutate = source.indexOf('_lastColorSwapMs = nowMs;', start);

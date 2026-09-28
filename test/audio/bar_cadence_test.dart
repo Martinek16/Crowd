@@ -833,4 +833,56 @@ void main() {
       expect(c.steadyPhaseGain, 0.15);
     });
   });
+
+  group('strideWhy (telemetry: which rule chose the stride)', () {
+    test('133 BPM steady: every second beat, picked inside the dead band', () {
+      // 2b6e9cd5: native bank and bex both at 133-134, stride 2 in 95 % of
+      // windows. The tempo was right; the dead band's first pick was the rule.
+      final c = BarCadence();
+      _run(c, bpm: 133, seconds: 20);
+      expect(c.stride, 2);
+      expect(c.strideWhy, 'band');
+      final fresh = BarCadence();
+      var first = '';
+      var t = 0.0;
+      while (fresh.stride == 0 && t < 5000) {
+        fresh.onFrame(nowMs: t, phase: (t / (60000 / 133)) % 1.0, bpm: 133,
+            leadMs: 0, beatInBar: 0);
+        first = fresh.strideWhy;
+        t += 10;
+      }
+      expect(first, 'band0', reason: 'the stride-2 choice at 133 is the pick');
+    });
+
+    test('slow and fast name their thresholds', () {
+      final slow = BarCadence();
+      _run(slow, bpm: 100, seconds: 10);
+      expect(slow.strideWhy, 'slow');
+      final fast = BarCadence();
+      _run(fast, bpm: 150, seconds: 10);
+      expect(fast.strideWhy, 'fast');
+    });
+
+    test('an override names itself; per-song names itself', () {
+      final c = BarCadence()
+        ..sectionStride = true
+        ..strideOverride = 8;
+      _run(c, bpm: 120, seconds: 10);
+      expect(c.strideWhy, 'ovr');
+      final s = BarCadence()..stridePerSong = true;
+      _run(s, bpm: 120, seconds: 10);
+      expect(s.strideWhy, 'song');
+    });
+
+    test('reporting the reason changes no swap', () {
+      final a = _run(BarCadence(), bpm: 133, seconds: 30);
+      final b = BarCadence();
+      final swaps = _run(b, bpm: 133, seconds: 30);
+      expect(swaps, a);
+      expect(b.lastObservedMs, greaterThan(0));
+      b.reset();
+      expect(b.strideWhy, '');
+      expect(b.lastObservedMs, -1);
+    });
+  });
 }

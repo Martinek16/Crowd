@@ -301,6 +301,18 @@ class BarCadence {
   /// Beats between colour swaps; 0 until the first beat was seen.
   int get stride => _stride;
 
+  /// Why [stride] is what it is, as of the last beat (telemetry only):
+  /// `ovr` [strideOverride] (evidence gate / section level), `song` chosen per
+  /// song, `slow` under [slowBpm], `fast` over [fastBpm], `band` kept inside
+  /// the dead band, `band0` picked inside it at a (re)start — the case that
+  /// puts 130–140 BPM on every second beat.
+  String get strideWhy => _strideWhy;
+  String _strideWhy = '';
+
+  /// When the grid phase last crossed the fire point (ms), −1 before the
+  /// first. The flywheel fires on its own between crossings.
+  double get lastObservedMs => _lastEdgeMs;
+
   /// Smoothed tempo the stride is chosen from.
   double get anchorBpm => _anchorBpm;
 
@@ -329,6 +341,7 @@ class BarCadence {
     _acqLeft = 0;
     _jumpCount = 0;
     _bigErr = 0;
+    _strideWhy = '';
   }
 
   /// Run on the last tempo with no grid (`bl_coast_ms`). Returns true when
@@ -649,6 +662,7 @@ class BarCadence {
       // section level may override it; either way the stride in force only
       // changes where the next beat opens a bar, so every gap is 1, 2 or 4.
       final want = _tempoWant(_tempoStride);
+      _strideWhy = strideOverride != null ? 'ovr' : _tempoWhy(_tempoStride);
       if (_tempoStride == 0 || want == _tempoStride) {
         _tempoStride = want;
         _candidate = 0;
@@ -676,6 +690,7 @@ class BarCadence {
       }
     } else {
       final want = _tempoWant(_stride);
+      _strideWhy = _tempoWhy(_stride);
       if (_stride == 0) {
         _stride = want;
         restart = true;
@@ -716,6 +731,15 @@ class BarCadence {
       : _anchorBpm > fastBpm
       ? 2
       : (cur > 0 ? cur : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
+
+  /// Which branch of [_tempoWant] answered, for [strideWhy].
+  String _tempoWhy(int cur) => stridePerSong
+      ? 'song'
+      : _anchorBpm < slowBpm
+      ? 'slow'
+      : _anchorBpm > fastBpm
+      ? 'fast'
+      : (cur > 0 ? 'band' : 'band0');
 
   /// Remote keys `bl_*`, each clamped.
   void applyRemoteConfig(Map<String, dynamic> cfg) {

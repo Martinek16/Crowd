@@ -20,6 +20,7 @@ import '../../audio/onset_phase_tracker.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
 import '../../audio/evidence_gate.dart';
+import '../../audio/swap_hearing_probe.dart';
 import '../../audio/textural_novelty.dart';
 import '../../audio/regime_hysteresis.dart';
 import '../../audio/beat_anticipator.dart';
@@ -524,8 +525,25 @@ class SwapEffect extends VisualizerEffect {
   double get calmBrightnessScale => _evidenceGate.brightnessScale;
 
   /// Every resolved beat: the state it left the gate in (window shares
-  /// `eg_a`…`eg_d`) and whether that beat was confirmed by a heard onset.
-  void Function(EgState state, bool confirmed)? onEgBeat;
+  /// `eg_a`…`eg_d`), whether that beat was confirmed by a heard onset, the
+  /// offset of the nearest regular onset when it was NOT (NaN = none within
+  /// 4× the window) and the reason code behind the state (`init` while off).
+  void Function(
+    EgState state,
+    bool confirmed,
+    double missOffsetMs,
+    String reason,
+  )? onEgBeat;
+
+  /// Telemetry only (2026-09-28): was each BarCadence swap heard? Resolved
+  /// one search window after its beat — see [SwapHearingProbe].
+  final SwapHearingProbe _hearing = SwapHearingProbe();
+  void Function(SwapHearing h)? onSwapHeard;
+
+  /// Every committed BarCadence swap: the phase source that steered it
+  /// (`op` onset tracker, `pll` native PLL, `clk` Dart BeatClock, `fly` the
+  /// analyzer's flywheel) and [BarCadence.strideWhy].
+  void Function(String phaseSrc, String strideWhy)? onBlSwap;
 
   /// The gate changed state (`eg_state`).
   void Function(EgState from, EgState to)? onEgState;
@@ -777,18 +795,35 @@ class SwapEffect extends VisualizerEffect {
   /// to [beatPhase].  When [searching], trust [flywheelPhase] (PLL phase is
   /// often garbage).  In [drifting], prefer [beatPhase] once confidence is
   /// warm enough, else fall back to the flywheel.
-  double _beatAlignmentPhase(AnalyzedAudio a) {
-    if (a.beatClockState == BeatConfidence.searching) {
-      return a.flywheelPhase;
-    }
+  double _beatAlignmentPhase(AnalyzedAudio a) =>
+      _usesBeatPhase(a) ? a.beatPhase : a.flywheelPhase;
+
+  bool _usesBeatPhase(AnalyzedAudio a) {
+    if (a.beatClockState == BeatConfidence.searching) return false;
     // When locked, always use beatPhase — the PLL grid is authoritative.
     // The old 0.42 bar caused flywheelPhase to be used at avg_conf 0.25–0.32,
     // which lets the flywheel drift onto backbeats and produce off-beat swaps
     // (the exact symptom the comment above warns about).
-    if (a.beatClockState == BeatConfidence.locked) {
-      return a.beatPhase;
-    }
-    return a.bpmConfidence >= 0.34 ? a.beatPhase : a.flywheelPhase;
+    if (a.beatClockState == BeatConfidence.locked) return true;
+    return a.bpmConfidence >= 0.34;
+  }
+
+  /// Which phase BarCadence was fed ([onBlSwap]). `beatPhase` IS the native
+  /// PLL phase unless `aa_unified_clock` hands it to the Dart BeatClock; the
+  /// analyzer assigns it unchanged, so equality tells the two apart.
+  String _phaseSource(AnalyzedAudio a, bool onsetSteer) {
+    if (onsetSteer) return 'op';
+    if (!_usesBeatPhase(a)) return 'fly';
+    final n = a.raw.nativeBeatPhase;
+    return n != null && n == a.beatPhase ? 'pll' : 'clk';
+  }
+
+  /// A committed BarCadence swap: register its beat for [_hearing] and report
+  /// what drove it. [path]: `in` the grid is steering, `fw` the flywheel runs
+  /// on its own (grid distrusted, or no crossing for 1.5 beats), `co` coast.
+  void _noteBlSwap(int nowMs, String path, String phaseSrc) {
+    _hearing.noteSwap(beatMs: nowMs + _appliedFireLeadMs, path: path);
+    onBlSwap?.call(phaseSrc, _barCadence.strideWhy);
   }
 
   int _prevSwapMsForSpacing = 0;
@@ -2211,22 +2246,23 @@ class SwapEffect extends VisualizerEffect {
     _barRecentSwaps.clear();
   }
 
-  void _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
+  /// True when the colour actually changed.
+  bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
     // evidence_gate D: nothing has been heard for ~8 bars. The colour stands
     // still and only the brightness moves — see the module header on why this
     // is an exception to never-freeze and not a hole in it.
     if (_evidenceGate.colourFrozen) {
       _logBlock('egd');
-      return;
+      return false;
     }
     if (!forced && !parked && _visualRefractoryBlocks(nowMs, a)) {
       _logBlock('rf');
-      return;
+      return false;
     }
     if (_absoluteFloorBlocks(nowMs)) {
       _logBlock('abs');
-      return;
+      return false;
     }
     _lastVisualEventMs = nowMs;
     _lastColorSwapMs = nowMs;
@@ -2255,6 +2291,7 @@ class SwapEffect extends VisualizerEffect {
     onSwapBar?.call(a.beatInBar, parked);
     _logPhase(a);
     _sampleCommitLag(a, parked: parked);
+    return true;
   }
 
   /// Feed the closed loop the distance between where this swap was SCHEDULED
@@ -2418,7 +2455,19 @@ class SwapEffect extends VisualizerEffect {
       isBeat: a.isBeat,
       intensity: _sectionLevel.intensity,
     )) {
-      onEgBeat?.call(_evidenceGate.state, _evidenceGate.beatsSinceConfirm == 0);
+      onEgBeat?.call(
+        _evidenceGate.state,
+        _evidenceGate.beatsSinceConfirm == 0,
+        _evidenceGate.lastMissOffsetMs,
+        _evidenceGate.lastReason,
+      );
+    }
+    for (final h in _hearing.onFrame(
+      nowMs: nowMs.toDouble(),
+      onset: _beatPresence.onsetEdge,
+      regular: _beatPresence.regularEdge,
+    )) {
+      onSwapHeard?.call(h);
     }
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
     // event worth a row: t4_128_break alone produced 40 of them in 90 s. Only
@@ -2892,8 +2941,9 @@ class SwapEffect extends VisualizerEffect {
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride = _evidenceGate.enabled;
         _barCadence.strideOverride = sectionStrideOverride;
+        final pllTrusted = onsetSteer || !_barCadence.srcConsistency || pllOk;
         final edge = _barCadence.onFrame(
-          pllTrusted: onsetSteer || !_barCadence.srcConsistency || pllOk,
+          pllTrusted: pllTrusted,
           nowMs: nowMs.toDouble(),
           phase: gridPhase,
           bpm: a.bpm,
@@ -2919,7 +2969,14 @@ class SwapEffect extends VisualizerEffect {
           // forced: skips the pulse refractory — the swap IS the beat, and a
           // chain pulse a few ms earlier must not cancel it. The absolute
           // colour floor still applies.
-          _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl');
+          if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
+            final seen = _barCadence.lastObservedMs;
+            final free = !pllTrusted ||
+                seen < 0 ||
+                a.bpm <= 0 ||
+                nowMs - seen > 1.5 * 60000.0 / a.bpm;
+            _noteBlSwap(nowMs, free ? 'fw' : 'in', _phaseSource(a, onsetSteer));
+          }
         } else if (r.decision == BeatChainDecision.fire &&
             _holdPulse &&
             _barPulseOk()) {
@@ -2943,8 +3000,9 @@ class SwapEffect extends VisualizerEffect {
             'bpm': double.parse(_barCadence.anchorBpm.toStringAsFixed(1)),
           });
         }
-        if (_barCadence.coast(nowMs.toDouble())) {
-          _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl');
+        if (_barCadence.coast(nowMs.toDouble()) &&
+            _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
+          _noteBlSwap(nowMs, 'co', 'fly');
         } else if (r.decision == BeatChainDecision.fire &&
             _holdPulse &&
             _barPulseOk()) {
@@ -3239,6 +3297,7 @@ class SwapEffect extends VisualizerEffect {
     _lastShadowStride = 0;
     _beatPresence.reset();
     _evidenceGate.reset();
+    _hearing.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

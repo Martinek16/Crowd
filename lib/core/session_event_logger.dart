@@ -408,6 +408,23 @@ class SessionEventLogger {
   // carries every transition.
   final List<int> _egState = [0, 0, 0, 0];
   int _egBeats = 0, _egConfirmed = 0;
+  // evidence_gate attribution (2026-09-28): unconfirmed beats that HAD a
+  // regular onset within 4x the window (a miss by placement, not silence),
+  // their offsets, and the reason code behind each resolved beat.
+  int _egNear = 0;
+  double _egNearSum = 0, _egNearAbsSum = 0;
+  final Map<String, int> _egWhy = <String, int>{};
+  // Heard-onset telemetry (2026-09-28, logging only): every BarCadence swap
+  // by path — [n, heard onset, heard regular onset] — and the signed offset
+  // of the nearest onset to its beat.
+  final Map<String, List<int>> _hear = <String, List<int>>{};
+  final List<double> _hearOff = <double>[];
+  final Map<String, int> _blPs = <String, int>{};
+  final Map<String, int> _blSw = <String, int>{};
+  // Native PLL frozen (native tempo conf < 0.3: the PLL blends at 0.002 toward
+  // a stale memorised tempo) and its tempo against the published one.
+  int _pllFrozenN = 0, _pllConfN = 0;
+  final List<double> _pllRatio = <double>[];
   int    _weakDroughtN = 0;
   double _brtSum       = 0;
   int    _brtN         = 0;
@@ -833,6 +850,7 @@ class SessionEventLogger {
     double dartBpm     = 0.0,
     double nativeBpm   = 0.0,
     double pllBpm      = 0.0,
+    double nativeTempoConf = -1,
     double bankBpm     = 0.0,
     double bankConf    = 0.0,
     bool   weakDrought = false,
@@ -905,6 +923,11 @@ class SessionEventLogger {
     if (dartBpm > 0)       { _dBpmSum     += dartBpm;       _dBpmN++;     }
     if (nativeBpm > 0)     { _nBpmSum     += nativeBpm;     _nBpmN++;     }
     if (pllBpm > 0)        { _pBpmSum     += pllBpm;        _pBpmN++;     }
+    if (pllBpm > 0 && nativeTempoConf >= 0) {
+      _pllConfN++;
+      if (nativeTempoConf < 0.3) _pllFrozenN++;
+      if (bpm > 0) _pllRatio.add(pllBpm / bpm);
+    }
     if (bankBpm > 0) {
       _bkBpmSum += bankBpm;
       _bkConfSum += bankConf;
@@ -1387,6 +1410,22 @@ class SessionEventLogger {
       if (_sls.any((v) => v > 0)) ..._slsStats(),
       // evidence_gate: share of resolved beats per state + confirmation rate.
       if (_egBeats > 0) ..._egStats(),
+      // eg_nm near misses; eg_nm_off / eg_nm_abs their mean offsets (ms).
+      if (_egNear > 0) ...{
+        'eg_nm': _egNear,
+        'eg_nm_off': double.parse((_egNearSum / _egNear).toStringAsFixed(1)),
+        'eg_nm_abs': double.parse((_egNearAbsSum / _egNear).toStringAsFixed(1)),
+      },
+      if (_egWhy.isNotEmpty) 'eg_why': Map<String, int>.from(_egWhy),
+      // hear {path: [n, onset, regular]}; hear_miss = swaps with no onset in
+      // the heard window; hoff10/50/90 signed onset-to-beat offsets (ms).
+      if (_hear.isNotEmpty) ..._hearStats(),
+      if (_blPs.isNotEmpty) 'bl_ps': Map<String, int>.from(_blPs),
+      if (_blSw.isNotEmpty) 'bl_sw': Map<String, int>.from(_blSw),
+      // pll_frz share of frames with native conf < 0.3; pll_r50 PLL / published.
+      if (_pllConfN > 0)
+        'pll_frz': double.parse((_pllFrozenN / _pllConfN).toStringAsFixed(2)),
+      if (_pllRatio.isNotEmpty) 'pll_r50': _median3(_pllRatio),
       if (_weakDroughtN > 0) 'wkd': _weakDroughtN,
       // Tempo dwell guard activity in this window (2026-07-10).
       if (_dwlHoldCum - _dwlHoldPrev > 0) 'dwl_hold': _dwlHoldCum - _dwlHoldPrev,
@@ -2021,11 +2060,63 @@ class SessionEventLogger {
 
   /// One resolved beat of the evidence gate. [stateIndex] 0 A, 1 B, 2 C, 3 D;
   /// [confirmed] = an onset was heard in the window around the predicted beat.
-  void logEgBeat(int stateIndex, bool confirmed) {
+  ///
+  /// [missOffsetMs]: for an unconfirmed beat, the nearest regular onset (NaN
+  /// when none within 4x the window). [reason]: the gate's reason code;
+  /// `init` (gate off) is not counted.
+  void logEgBeat(int stateIndex, bool confirmed,
+      {double missOffsetMs = double.nan, String reason = 'init'}) {
     if (stateIndex < 0 || stateIndex > 3) return;
     _egState[stateIndex]++;
     _egBeats++;
     if (confirmed) _egConfirmed++;
+    if (!confirmed && missOffsetMs.isFinite) {
+      _egNear++;
+      _egNearSum += missOffsetMs;
+      _egNearAbsSum += missOffsetMs.abs();
+    }
+    if (reason != 'init') _egWhy[reason] = (_egWhy[reason] ?? 0) + 1;
+  }
+
+  /// One BarCadence swap resolved against what was heard. [path] `in` / `fw`
+  /// / `co`; [offsetMs] NaN when no onset was within the search window.
+  void logSwapHearing(String path, bool onset, bool regular, double offsetMs) {
+    final c = _hear.putIfAbsent(path, () => [0, 0, 0]);
+    c[0]++;
+    if (onset) c[1]++;
+    if (regular) c[2]++;
+    if (offsetMs.isFinite) _hearOff.add(offsetMs);
+  }
+
+  /// One committed BarCadence swap: its phase source and stride reason.
+  void logBlSwap(String phaseSrc, String strideWhy) {
+    _blPs[phaseSrc] = (_blPs[phaseSrc] ?? 0) + 1;
+    if (strideWhy.isNotEmpty) _blSw[strideWhy] = (_blSw[strideWhy] ?? 0) + 1;
+  }
+
+  Map<String, Object> _hearStats() {
+    var miss = 0;
+    for (final c in _hear.values) {
+      miss += c[0] - c[1];
+    }
+    final v = List<double>.of(_hearOff)..sort();
+    double q(double f) =>
+        double.parse(v[((v.length - 1) * f).round()].toStringAsFixed(0));
+    return {
+      'hear': {for (final e in _hear.entries) e.key: List<int>.of(e.value)},
+      'hear_miss': miss,
+      if (v.isNotEmpty) ...{
+        'hoff10': q(0.1),
+        'hoff50': q(0.5),
+        'hoff90': q(0.9),
+        'hoff_n': v.length,
+      },
+    };
+  }
+
+  static double _median3(List<double> xs) {
+    final v = List<double>.of(xs)..sort();
+    return double.parse(v[v.length ~/ 2].toStringAsFixed(3));
   }
 
   /// `eg_state` {from, to} — A/B/C/D as single letters.
@@ -2265,6 +2356,9 @@ class SessionEventLogger {
     _slHard = 0; _slSoft = 0;
     _sls.fillRange(0, 4, 0); _slsChg = 0;
     _egState.fillRange(0, 4, 0); _egBeats = 0; _egConfirmed = 0;
+    _egNear = 0; _egNearSum = 0; _egNearAbsSum = 0; _egWhy.clear();
+    _hear.clear(); _hearOff.clear(); _blPs.clear(); _blSw.clear();
+    _pllFrozenN = 0; _pllConfN = 0; _pllRatio.clear();
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0; _brtVals.clear(); _bpVals.clear();
     _osfGateSum = 0; _osfGateN = 0;
