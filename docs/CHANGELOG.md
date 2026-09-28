@@ -562,6 +562,274 @@ spent. Owner request.
 `privacyFeedbackButton`.
 **Revert:** `git checkout <this commit>^ -- lib/features/home lib/l10n`
 **Outcome:** still measuring (visual check on device).
+### 2026-09-28 (night) — 1.6.7+92: `bph_v2` — the hold must earn the tempo, and cannot keep it forever
+
+**What:** `bp_tempo_hold` gets three conditions behind `bph_v2` (dark, 0). Nothing changes with
+the flag off — v1 stays byte-identical on the same bars.
+
+1. **Entry needs corroboration.** v1 remembers the published tempo off the first bar whose beat
+   presence clears 0.5, with no opinion about whether that tempo is right. v2 requires the
+   published value to have stood still (±2 %) for `bph_stable_bars` 4 closed bars AND at least
+   two of the three independent sources — native bank, Dart IOI, BEX — to sit on a ratio of
+   **1, 2 or ½**. 3:2 and 2:3 are deliberately excluded: those are the errors being caught, not
+   evidence for the tempo.
+2. **A hold has a ceiling.** `bph_max_bars` 32 closed bars (~1 min at 128 BPM) and it releases,
+   whatever the presence says.
+3. **Disagreement releases it.** `BeatPresence` measures an onset period with no grid and no
+   tempo — the one witness that cannot be talked into the held value. If for `bph_miss_bars` 4
+   bars in a row that period is not a 1 / 2 / ½ harmonic of the held tempo, the hold goes. Only
+   bars with ≥2 regular onsets count as evidence; a bar with nothing to measure is a hold, not
+   a miss (CLAUDE.md rule 6, and it is what keeps the 2def916a vocal breakdown working).
+
+A v2 release also **forgets** the value, so the analyzer's post-hold harmonic keeper
+(`held > 0`) falls through and the measured tempo stands at once. The ordinary
+presence-returns release keeps it, so the goldens' breakdown behaviour is untouched.
+
+`bankConf` is a condition nowhere in v2: it runs 0.10–0.15 in the field, so a gate on it would
+never open.
+
+**Why:** a9d89c8a and c0136f4a (both 1.6.7+87) held **160, 174, 103, 171 and 188 BPM** for
+~15 % of the session. c0136f4a holds 188 from t=1767 s to the end against music at ~125 — 3:2,
+remembered on one bar and then protected by a rule with no way out but the presence returning.
+The presence does not return through material with strong but irregular onsets, so the hold
+outlived the breakdown it was written for.
+
+**Flag / key:** `bph_v2` (0/1, dark, parsed in the module — arrival is `remote_cfg.bph2`, not
+`n`), `bph_max_bars` 32 (4–128) and `bph_miss_bars` 4 (1–16) in the **central registry**
+(`DspParams.bphMaxBars` / `bphMissBars`, so they do move `n`), `bph_stable_bars` 4 (1–16).
+New telemetry: `bph_release` bar event with `{cap, miss}`.
+
+**A/B expectation:** the held-wrong-tempo windows above disappear; `bph_release` events carry
+`miss` > 0 in exactly those sessions, `cap` > 0 wherever a breakdown runs past a minute.
+`bpm_jump` in breakdowns must not rise.
+**Guard:** 2def916a One More Time must still hold 123 through the vocal break; the
+`t5_128_break100` and `d1_128_builddrop` return times must not grow.
+
+**Revert:** `bph_v2` = 0 (or NULL) in `dsp_version_config` for 1.6.7.
+
+**Outcome:** **not yet measured, and not yet run at all.** The code is written and reviewed by
+hand; the unit tests in `test/audio/bp_tempo_hold_test.dart` have NOT been executed, the replay
+comparison on c0136f4a / a9d89c8a has not been run, and `bph_v2` is not set in the database.
+The shell was unavailable for the whole of this session, so `flutter test`, `flutter analyze`,
+`tools/replay_show.dart`, `git commit` and the APK install could none of them be run.
+
+### 2026-09-27 (night) — 1.6.7+91: `evidence_gate` after the field test — D needs quiet, the way home is grid-free
+
+**What:** three changes to `evidence_gate`, all from the owner's +89/+90 field test.
+
+1. **D is only for a rest, never for a loud passage.** D used to need nothing but
+   "[quietBeats] beats unconfirmed"; it now also needs the room QUIET — the section intensity
+   under `eg_quiet_i` (0.4; `SectionLevel.intensity` is normalised with 0.5 = as usual). A
+   build-up or a riser has no kick to confirm but is the opposite of a rest, so it stays in C,
+   where the colour still moves every two bars **and the brightness is free to follow the
+   intensity up** (`brightnessScale` dims in D and in a quiet C only).
+   `d1_128_builddrop`: longest hole **18.5 → 3.8 s**, D share 0.09 → 0.00.
+2. **The way out of C/D no longer goes through the old grid.** A confirmation needs a predicted
+   beat, and after a break the prediction belongs to the previous song. The gate now measures
+   its own chain: `eg_return_onsets` (3) successive onset gaps agreeing to `eg_chain_tol`
+   (12 %), read off `BeatPresence.onsetEdge` — four onsets, about three beats, at ANY tempo.
+   On the return the old accounting is voided and one bar of grace is written in, then phase is
+   snapped (`takeSnap`) and the heard period is exposed (`heardPeriodMs`).
+   `t5_128_break100`: return after the break **17 → 2.8 s** (measured from where the trace's
+   100-BPM section actually resumes at 52.0 s).
+3. **`eg_fill_beats` moved into the central registry** (`DspParams.egFillBeats`, 8, clamp 2–32)
+   so `remote_cfg n` counts it and the entry into C can be shortened between two sets without a
+   build. The module no longer parses that key; the effect assigns it.
+
+**Why `eg_quiet_i` is an absolute bar and not "under the median of the last ~60 s" as the brief
+asked:** a rolling median follows whatever is happening. In the unit sim it moved from 0.5 to
+0.15 within 40 beats of a 0.15 breakdown and D became unreachable, and "below the median" is
+true half the time by construction — the same trap that killed `sl_stride`. The intensity is
+already normalised against a 30 s baseline, so an absolute bar on it IS the comparison the
+median was reaching for.
+
+**Two guards the first cut needed.** `returnOnsets` = 2 hit the 3 s budget (t5 +2.2 s) but
+churned, because an a cappella has quasi-regular onsets too — c32d49a6 went to **80** C/D
+entries and only −21 % swaps. At 3 the return is still inside budget (+2.8 s) and the churn
+halves (59 entries, −30 %). And the return had to void the previous song's accounting: without
+that the very next frame fell straight back through the C test and the state flapped C→A→C at
+~20 Hz (t5 at 28.6 s). `eg_state` now logs only transitions that change behaviour — A↔B is
+invisible to the show and `t4_128_break` alone produced 40 of them in 90 s.
+
+**Replay c32d49a6 (the +87 set, 31.7 min):**
+
+| song | min | A | B | C | D | ch/min A+B | in C+D | baseline | C/D in |
+|---|---|---|---|---|---|---|---|---|---|
+| Levels | 3.0 | 0.61 | 0.20 | 0.19 | 0.00 | 117.4 | 41.7 | 111.6 | 4 |
+| Animals | 3.4 | 0.47 | 0.39 | 0.14 | 0.00 | 117.2 | 64.9 | 120.2 | 10 |
+| One More Time | 5.3 | 0.27 | 0.20 | 0.52 | 0.01 | 120.0 | 22.8 | 102.6 | 7 |
+| DYWC | 5.4 | 0.14 | 0.20 | 0.66 | 0.00 | 105.4 | 26.5 | 128.3 | 13 |
+| Still D.R.E. | 4.0 | **0.82** | 0.12 | 0.06 | 0.00 | 94.3 | 35.7 | 94.0 | **1** |
+| premor (5 s) | 0.1 | — | — | — | — | 2 changes | — | 2 | — |
+| Watercolour | 3.4 | 0.63 | 0.18 | 0.19 | 0.00 | 80.7 | 40.3 | 88.0 | 4 |
+| Bohemian | 5.3 | 0.12 | 0.28 | 0.59 | 0.02 | 71.2 | 29.8 | 80.9 | 14 |
+
+Whole session A 0.39 / B 0.22 / C 0.38 / D 0.02; swaps 3197 → 2242 (−30 %); 59 C/D entries.
+Into C: Levels breakdown **+5.1 s**, One More Time vocal **+5.4 s**, Bohemian start **+1.7 s**.
+
+**Replay 2def916a (29.6 min):** A 0.44 / B 0.20 / C 0.34 / D 0.02; swaps 2896 → 2096 (−28 %);
+39 C/D entries; Still D.R.E. A 0.79 with **0** entries; Bohemian C 0.68 at 18.6 changes/min
+against 65.3 in the baseline; into C +7.7 / +5.6 / +3.4 s. **245093c0 (21.9 min):** swaps
+2527 → 1510 (−40 %), C 0.48, D 0.01.
+
+**Goldens (both arms, 0.25 window):** every steady-beat trace unchanged — a1, a3, b1, b2, b3,
+c1, c2, d2, d3, t1, t2, t3 all **0 %** swaps and the same longest hole. Calmed as intended:
+n3_speech C 0.90, −67 %, hole 2.9 s; n2_pink C 0.76, −58 %; d1_128_builddrop −26 % with a
+3.8 s hole; t5_128_break100 −24 %; t4_128_break −21 %; x2 −14 %; x3 −10 %.
+field_0926 −37 %, field_63f −41 %, field_db56 −43 %.
+
+**The two longest holes are both real silence, not a freeze in music.** field_c32 29.0 s at
+31:06 is Bohemian's fade-out (rms 0.0034 → 0.0001, no OSF at all) and the gate leaves 3.2 s
+after the sound returns; field_2450 28.8 s at 4:43 is a 28 s gap at rms 0.0001–0.0009 where the
+baseline fired `wd`/`tx`/`wk` into a silent room. `n1_silence` is still untouched (19 swaps,
+first at 5.0 s): D on silence needs sound first, so a cold start is never frozen.
+
+**Flag / key:** `evidence_gate` (unchanged) + new `eg_quiet_i` (0.4, 0–0.9),
+`eg_return_onsets` (3, 1–6), `eg_chain_tol` (0.12, 0.02–0.3); `eg_fill_beats` now
+`DspParams.egFillBeats`. All through `dsp_config.params` (v2 JSONB) — no migration.
+
+**A/B expectation:** against the +89/+90 arm, `eg_d` should fall to ≈0.02 and `eg_c` rise; the
+`eg_state` event count per session should roughly halve; `brt_90` should stop falling in loud
+beat-less passages while `brt_10` still falls in quiet ones. **Guard:** `eg_a` must not fall —
+if it does, the chain is returning too rarely and `eg_return_onsets` = 2 is the lever.
+
+**Revert:** `evidence_gate` = NULL. To keep the gate but undo only this round:
+`eg_quiet_i` = 0.9 (D as before), `eg_return_onsets` = 6 (chain effectively off). Code:
+`git revert` the +91 commit.
+
+**Outcome:** still measuring — needs the +91 APK in the field.
+
+### 2026-09-27 (night) — 1.6.7+89: `evidence_gate`, listening decides
+
+**What:** `lib/audio/evidence_gate.dart` — on every PREDICTED beat, was a beat actually heard
+within ±70 ms? Four states, decided per beat with no smoothing: **A hears** (2 confirmations in
+the last bar, or two in a row), **B filling** (up to 8 beats unconfirmed — carry on, it is a fill),
+**C no beat** (more than that: stride 8 beats / two bars, bar-aligned, brightness ×0.7, tempo
+frozen by `bp_tempo_hold`), **D quiet** (more than 32 beats, or 1.5 s under the silence floor
+after sound: the colour STANDS STILL, watchdog included). Back to A on two confirmations in a
+row, and the grid phase is then snapped to the heard beats (`BarCadence.snapNextObservation`)
+instead of carrying the flywheel's guess across the hole. Replaces the two-state `sl_stride`
+(`target_gap.dart`, deleted) — that entered on 8 smoothed bars and took ~30 s.
+
+**Why:** owner on +87 (c32d49a6, 245093c0, c480f155): the app "does not tell the difference".
+~48 % of the session had `bp_50` < 0.2 while the clock read `locked` and the colour changed
+15.9–18.2 per 10 s with no beat against 17.5–19.5 with one. Flywheel, coast, `bl_steady_gain`
+and the tempo holds had given prediction all the authority.
+
+**The brief's evidence test does not work, and this is the measurement:** a raw OSF rising edge
+in the window is at CHANCE level. On the 2def916a replay the OSF edge rate is 81–224 per minute
+whether the drums are there or not (Levels minutes 0–3: 105–196; the One More Time vocal,
+minutes 9–15: 96–179), so with a 140 ms window on a ~470 ms beat **0.62–0.91 of every minute's
+beats count as "confirmed", including every minute the owner complained about.** What separates,
+on the same trace, is REGULARITY: `BeatPresence.regularEdge` (an onset 1–2 of its own periods
+after the last regular one, the one before regular too) runs 0.58–0.66 per bar with drums and
+0.06–0.16 without. The gate is therefore fed the REGULAR onset, and `beat_presence.dart` now
+exposes it per frame.
+
+**Three guards the first build needed, each from a golden that broke:** (1) `silent` is
+SUSTAINED, not per frame — `c1_140_plain` is a bare kick with nothing between the hits, and a
+single quiet frame flickered A→D→A on every beat and cost the trace all 103 of its BarCadence
+swaps; (2) a bounded cold start (`eg_cold_beats` = 12) — BeatPresence needs ~6 onsets for a
+period and two regular in a row before it calls anything regular, so `a1_128_accent` went to C
+at 2.8 s and lost 80 % of its swaps; bounded so speech still leaves A; (3) once it has stopped
+hearing, ONE confirmation does not undo it — the One More Time vocal (confirmation rate 0.05)
+spent half its beats back in B, each lucky hit handing out another two bars of "carry on".
+
+**Replay c32d49a6 — the owner's own +87 session, 31.7 min (trace pulled 2026-09-27, split out
+of `trace_34…43` by session window; also archived: 245093c0, c480f155 and the session WAV):**
+
+| song | min | A | B | C | D | ch/min in A+B | in C+D | baseline | C/D in | out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Levels | 3.0 | 0.61 | 0.20 | 0.19 | 0.00 | 117.4 | 41.7 | 111.6 | 4 | 4 |
+| Animals | 3.4 | 0.45 | 0.37 | 0.17 | 0.00 | 114.1 | 63.4 | 120.2 | 8 | 8 |
+| One More Time | 5.3 | 0.27 | 0.20 | 0.38 | 0.16 | 126.1 | 24.5 | 102.6 | 7 | 7 |
+| DYWC | 5.4 | 0.12 | 0.13 | 0.71 | 0.03 | 105.2 | 23.6 | 128.3 | 9 | 10 |
+| Still D.R.E. | 4.0 | **0.82** | 0.12 | 0.06 | 0.00 | 92.4 | 26.8 | 94.0 | **1** | 2 |
+| pause (5 s) | 0.1 | — | — | — | — | 2 changes | — | 2 | — | — |
+| Watercolour | 3.4 | 0.63 | 0.18 | 0.19 | 0.00 | 80.9 | 41.3 | 88.0 | 4 | 4 |
+| Bohemian | 5.3 | 0.10 | 0.24 | 0.55 | 0.11 | 68.4 | 25.0 | 80.9 | 11 | 11 |
+
+Whole session A 0.38 / B 0.20 / C 0.36 / D 0.07; swaps 3197 → 2149 (−33 %). The Watercolour
+DROP minute reads A 0.88 with 88 changes. **Latency into C**, against the bar where `bp` first
+stays under 0.2 for two bars: Levels breakdown **+5.1 s**, One More Time vocal **+5.4 s**,
+Bohemian start **+1.7 s**. Song boundaries agree with the owner's own timestamps (breakdown
+~1:20, vocal 9:00–11:00, Bohemian 26:00–31:00). **245093c0** (21.9 min): A 0.26 / B 0.22 /
+C 0.49 / D 0.04, swaps 2527 → 1429 (−43 %), 41 C/D entries, 109.9 changes/min in A+B against
+24.1 in C+D (baseline 115.2 flat) — **the flatness the owner measured is gone: the two regimes
+now differ by 4.6×.**
+
+**Replay 2def916a (per song, share of resolved beats / colour changes per minute):**
+
+| song | min | A | B | C | D | ch/min in A+B | in C+D | baseline | C/D entries |
+|---|---|---|---|---|---|---|---|---|---|
+| Levels | 4.3 | 0.69 | 0.23 | 0.08 | 0.00 | 118.1 | 56.1 | 121.6 | 5 |
+| Animals | 2.1 | 0.74 | 0.18 | 0.08 | 0.00 | 125.1 | 66.0 | 132.2 | 3 |
+| One More Time | 5.3 | 0.22 | 0.19 | 0.51 | 0.08 | 89.9 | 25.5 | 100.6 | 7 |
+| DYWC | 3.7 | 0.05 | 0.16 | 0.67 | 0.11 | 112.1 | 20.3 | 110.9 | 4 |
+| Still D.R.E. | 2.2 | **0.79** | 0.13 | 0.08 | 0.00 | 94.1 | 28.0 | 93.2 | **0** |
+| pause | 0.3 | — | — | — | — | 7.4 | 0.0 | 55.6 | 1 |
+| Watercolour | 6.3 | 0.58 | 0.16 | 0.17 | 0.09 | 88.9 | 24.1 | 89.4 | 5 |
+| Bohemian | 5.2 | 0.04 | 0.08 | 0.66 | 0.22 | 66.5 | 14.3 | 65.3 | 2 |
+
+Whole session A 0.43 / B 0.17 / C 0.33 / D 0.08; 30 C/D entries, 29 exits; swaps 2896 → 1941
+(−33 %). The Watercolour drop minute is A 0.94. **Latency into C** measured against the bar
+where `bp` first stays under 0.2 for two bars: Levels breakdown **+7.7 s**, One More Time vocal
+**+5.6 s**, Bohemian start **+3.4 s**.
+
+**Goldens, both arms, 0.25 window:** every steady-beat trace unchanged — a1, a3, b1, b2, b3,
+c1, c2, d2, t1, t2, t3 all 0 % swaps and the same longest hole. Calmed, as intended: n3_speech
+C 0.83 + D 0.07, swaps −67 %; n2_pink C 0.76, −58 %; t5_128_break100 −65 % (hole 4.5 → 17.0 s);
+d1_128_builddrop −39 % (hole 1.4 → **18.5 s** — the filtered build-up has no kick, so the gate
+sits in C/D through it); t4_128_break −21 %; x2_104_eighths −49 %; x3_96_rolls −10 %.
+field_0926 −43 %, field_63f −48 %, field_db56 −47 %.
+
+**One deliberate deviation from the brief:** D on silence needs sound FIRST. `n1_silence` is
+therefore unchanged (19 swaps, first at 5.0 s) — a phone that has never heard anything is at a
+cold start, not in a break, and never-freeze still owns that case. Silence that ARRIVES (the
+18 s pause in the set) does reach D: 0 colour changes against 55.6 per minute in the baseline.
+
+**Flag / key:** `evidence_gate` (0/1, dark) + `eg_window_ms` 70 (30–150), `eg_confirm_min` 2
+(1–4), `eg_fill_beats` 8 (2–32), `eg_quiet_beats` 32 (8–128), `eg_stride` 8 (2–16), `eg_dim`
+0.7 (0.3–1), `eg_silence_ms` 1500 (200–10000), `eg_cold_beats` 12 (0–32). Delivered through
+`dsp_config.params` (v2 JSONB) — no migration. Enable together with `bp_tempo_hold` = 1.
+`sl_stride` / `sl_stride_l` are now inert and should read NULL.
+
+**A/B expectation:** `eg_c` + `eg_d` ≈ 0.4 of a set's beats and `eg_a` ≈ 0.45; `swaps` per
+window clearly BIMODAL by state where the baseline was flat (15.9–18.2 vs 17.5–19.5 per 10 s);
+`brt_10` down without `brt_90` moving; fewer `bpm_jump` in breakdowns (that is `bp_tempo_hold`).
+**Guard:** `bl_regular` must not grow — the snap on the way back is new; the longest swap hole
+per window will rise by design, so `swap_drought` is not a failure here unless it lands in a
+song WITH a beat (`eg_a` high).
+
+**Revert:** `evidence_gate` = NULL (or the whole v2 row `active = false`) — the module is inert
+with the flag off, including the shadow telemetry, which keeps logging. Code: `git revert` the
++89 commit.
+
+**Outcome:** still measuring — needs the +89 APK in the field.
+
+### 2026-09-27 (night) — 1.6.7+88: `sl_stride` two states; `bp_tempo_hold` rule study
+
+**`bp_tempo_hold` release rules — tried, not shipped.** The D.R.E. loss (95 → 81 %) is not
+the 3:2 rule alone: at the release the measured tempo is still DYWC's 130 (the dwell had not
+moved), and the ≈1 branch seeded it back. Variants on the 2def916a replay (per song: Levels /
+Animals / One More Time / DYWC / D.R.E. / Watercolour, total; 63f72239):
++87 rule 90/97/91/98/81/55 = 83 %, 68 %; owner's rule (2×/½ only, short hold, break ⇒ new song)
+90/97/43/94/81/55 = 72 %, 67 %; + release only at presence ≥ 0.5 90/97/44/99/89/55 = 74 %, 66 %;
++ release after 3 drum bars 90/100/87/0/85/55 = 68 %, 61 % (DYWC's presence never reaches 0.5,
+so the hold kept One More Time's tempo through all of DYWC). No variant reaches D.R.E. ≥ 95 %,
+One More Time ≥ 90 % and DYWC ≥ 90 % together: One More Time's drums come back for 3 bars
+at 9.8 min and BEX measures 79.9 on them, and DYWC's presence is unreliable (see +87). The
++87 rule stays; the flag stays NULL.
+
+**`sl_stride` — two states (still NULL, not ready):** WITH BEAT = BarCadence's tempo rule;
+NO BEAT = smoothed beat presence < 0.25 AND intensity 0.05 under its 60-s median for 4
+bars → the stride nearest a ~2 s gap (2/4/8 beats); out at once on presence ≥ 0.35 or an
+intensity 0.2 over the median. Replay 2def916a: Levels / breakdown / Animals / One More Time
+0–4 % NO BEAT, One More Time's breakdown 28 %, DYWC 42 %, D.R.E. 17 %, Watercolour 9 %,
+Bohemian 60 %; visible rate changes 0.64 / 0.86 / 1.08 per min on 2def916a / field_0926 /
+63f72239 (three classes: 1.3–1.6). **Misses:** the beat presence is inverted exactly where
+it matters — Levels' breakdown reads 0.37, DYWC 0.06 — so no rule on it can put the Levels
+and One More Time breakdowns in NO BEAT and keep DYWC out.
 
 ### 2026-09-27 — 1.6.7+87: `bp_tempo_hold`, `sl_stride` by target gap
 

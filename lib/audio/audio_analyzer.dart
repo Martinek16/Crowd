@@ -805,6 +805,12 @@ class AudioAnalyzer {
   final BpTempoHold _bpHold = BpTempoHold();
   int get bpHolds => _bpHold.holds;
   bool get bpHolding => _bpHold.holding;
+
+  /// `bph_v2` releases: the hold hit its bar ceiling, or the measured onset
+  /// period said the held tempo was wrong. Both 0 while the flag is off, which
+  /// is what makes them the A/B read.
+  int get bpCapReleases => _bpHold.capReleases;
+  int get bpMissReleases => _bpHold.missReleases;
   bool _bpWasHolding = false;
 
   /// Held tempi released by `bex_oct_release` (telemetry).
@@ -1384,7 +1390,19 @@ class AudioAnalyzer {
       osf: features.nativeOsf ?? 0.0,
       silent: features.rms < 0.004,
     )) {
-      _bpHold.onBar(_bpPresence.presence, effectiveBpm);
+      // bph_v2 needs the three INDEPENDENT sources (the same three TempoDwell
+      // leg D consults) plus what BeatPresence actually heard over the bar —
+      // its period is grid-free and tempo-free, so it is the one witness that
+      // cannot be talked into the held tempo. Ignored while bph_v2 is off.
+      _bpHold.onBar(
+        _bpPresence.presence,
+        effectiveBpm,
+        bankBpm: features.nativeBankBpm ?? 0.0,
+        ioiBpm: _beatDetector.bpm,
+        bexBpm: _bexResult?.bpm ?? 0.0,
+        measuredPeriodMs: _bpPresence.periodMs,
+        regularInBar: _bpPresence.regularInBar,
+      );
     }
     // While held, only the OUTPUT is the held tempo — dwell / BEX / IOI keep
     // measuring underneath. At the release: a harmonic of the held tempo
