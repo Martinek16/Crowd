@@ -28,6 +28,10 @@
 //   A `silence` track merges with the gap before it, so it is scored as that
 //   gap: swaps from 1.5 s after the previous track ends.
 //   bpm_hint is a hint, not ground truth: printed next to the published tempo.
+//   start_s (optional, on EVERY track incl. the silence one): where each track
+//           starts in the run, in seconds. When given, the tracks are cut
+//           there instead of at detected silences — for a playlist that did
+//           not leave clean gaps. A track ends where the next one starts.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -230,10 +234,26 @@ function verdict(expect, m, gapCheck) {
   }
 }
 
+// Manual cut points (labels start_s): track k runs to the next start; a
+// silence track is the gap of the track before it.
+function manualTracks(labels, t1) {
+  const all = labels.tracks;
+  const out = [];
+  all.forEach((t, k) => {
+    if (t.type === 'silence') return;
+    const next = k + 1 < all.length ? all[k + 1].start_s * 1000 : t1;
+    const nextIsSilence = k + 1 < all.length && all[k + 1].type === 'silence';
+    const after = k + 2 < all.length ? all[k + 2].start_s * 1000 : t1;
+    out.push({ start: t.start_s * 1000, end: next, gapEnd: nextIsSilence ? after : next });
+  });
+  return out;
+}
+
 // Segments per run: each played track, split at drums_at_s when it has two
 // parts; the gap after it belongs to its last segment.
 function segments(src, labels) {
-  const tracks = tracksFrom(src.gaps, 0, src.t1);
+  const manual = labels && labels.tracks.every((t) => typeof t.start_s === 'number');
+  const tracks = manual ? manualTracks(labels, src.t1) : tracksFrom(src.gaps, 0, src.t1);
   const played = playedLabels(labels) || tracks.map((_, i) => ({ i: i + 1 }));
   const out = [];
   tracks.forEach((tr, k) => {
@@ -252,7 +272,10 @@ function segments(src, labels) {
 }
 
 function report(runs, labels) {
-  for (const r of runs) console.log(`run ${r.name}: flags ${r.flags || '-'}${r.gapNote}`);
+  const manual = labels && labels.tracks.every((t) => typeof t.start_s === 'number');
+  for (const r of runs) {
+    console.log(`run ${r.name}: flags ${r.flags || '-'}${manual ? ' (tracks cut at start_s)' : r.gapNote}`);
+  }
   const segs = runs.map((r) => segments(r, labels));
   const n = Math.max(...segs.map((s) => s.length));
   for (let i = 0; i < n; i++) {

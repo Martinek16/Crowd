@@ -24,8 +24,11 @@ if ! command -v adb >/dev/null; then
   PATH="$PATH:$HOME/AppData/Local/Android/Sdk/platform-tools"
 fi
 tmp=$(mktemp -d)
+# adb.exe on Windows cannot resolve an MSYS path like /tmp/..., and path
+# conversion is off above (it would mangle the device paths).
+host_tmp=$(cygpath -m "$tmp" 2>/dev/null || echo "$tmp")
 for f in $(adb shell ls "$DEVDIR" | tr -d '\r' | grep -E '^trace_[0-9]+\.jsonl$' | sort -t_ -k2 -n); do
-  adb pull "$DEVDIR/$f" "$tmp/$f" >/dev/null
+  adb pull "$DEVDIR/$f" "$host_tmp/$f" >/dev/null
 done
 ls "$tmp"/trace_*.jsonl >/dev/null 2>&1 || { echo "no trace files on the device"; exit 1; }
 mkdir -p tools/results
