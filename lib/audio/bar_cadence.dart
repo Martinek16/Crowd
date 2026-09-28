@@ -125,17 +125,20 @@ class BarCadence {
   bool stridePerSong = false;
   double strideSplit = 128;
 
-  /// `bl_stride_cap` (2026-09-28, dark; 0 = off): every beat up to this
-  /// tempo, every second beat above it. Replaces the 120/140 thresholds and
+  /// `bl_stride_cap` (0/1, 2026-09-28, dark) + `bl_stride_cap_bpm` (170):
+  /// every beat up to [capBpm], every second beat above it. Replaces the 120/140 thresholds and
   /// their dead-band first pick (`band0`), which put 130–140 BPM on every
   /// second beat although the tempo was right (2b6e9cd5: native bank and bex
-  /// both 133–134, stride 2 in 95 % of windows). The owner's cap is 180 BPM
-  /// (≈ 3 swaps/s); 178 is shipped because 180 BPM is a 333.3 ms beat, under
-  /// the 334 ms safety floor, which would then drop swaps unevenly. Back to
+  /// both 133–134, stride 2 in 95 % of windows). The owner asked for 180 BPM
+  /// (≈ 3 swaps/s); 170 is the default because the flywheel fires on the
+  /// nearest frame, and at 178 BPM 15–35 % of gaps fall under the 334 ms
+  /// safety floor (10–23 ms frames), which then drops those swaps; up to
+  /// 172 BPM none do. Back to
   /// every beat only below `cap − [capBand]`, so a tempo sitting on the cap
   /// cannot flap. Takes precedence over [stridePerSong]; an override
   /// ([strideOverride]) still wins.
-  double strideCapBpm = 0;
+  bool strideCap = false;
+  double capBpm = 170;
   static const double capBand = 8;
 
   /// `bl_src_consistency` / `bl_src_tol`: the phase BarCadence follows is the
@@ -318,7 +321,7 @@ class BarCadence {
   /// `ovr` [strideOverride] (evidence gate / section level), `song` chosen per
   /// song, `slow` under [slowBpm], `fast` over [fastBpm], `band` kept inside
   /// the dead band, `band0` picked inside it at a (re)start — the case that
-  /// puts 130–140 BPM on every second beat; with [strideCapBpm] on: `cap1`
+  /// puts 130–140 BPM on every second beat; with [strideCap] on: `cap1`
   /// under the cap, `cap2` over it, `capband` kept at 2 just under it.
   String get strideWhy => _strideWhy;
   String _strideWhy = '';
@@ -738,10 +741,10 @@ class BarCadence {
 
   /// The tempo rule: every beat below [slowBpm], every 2nd above [fastBpm],
   /// [cur] kept in the dead band (or per song with [stridePerSong]).
-  int _tempoWant(int cur) => strideCapBpm > 0
-      ? (_anchorBpm > strideCapBpm
+  int _tempoWant(int cur) => strideCap
+      ? (_anchorBpm > capBpm
             ? 2
-            : (cur == 2 && _anchorBpm >= strideCapBpm - capBand ? 2 : 1))
+            : (cur == 2 && _anchorBpm >= capBpm - capBand ? 2 : 1))
       : stridePerSong
       ? (cur > 0 ? cur : (_anchorBpm < strideSplit ? 1 : 2))
       : _anchorBpm < slowBpm
@@ -751,10 +754,10 @@ class BarCadence {
       : (cur > 0 ? cur : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
 
   /// Which branch of [_tempoWant] answered, for [strideWhy].
-  String _tempoWhy(int cur) => strideCapBpm > 0
-      ? (_anchorBpm > strideCapBpm
+  String _tempoWhy(int cur) => strideCap
+      ? (_anchorBpm > capBpm
             ? 'cap2'
-            : (cur == 2 && _anchorBpm >= strideCapBpm - capBand
+            : (cur == 2 && _anchorBpm >= capBpm - capBand
                   ? 'capband'
                   : 'cap1'))
       : stridePerSong
@@ -809,7 +812,9 @@ class BarCadence {
     final stol = (cfg['bl_src_tol'] as num?)?.toDouble();
     if (stol != null) srcTol = stol.clamp(0.01, 0.2);
     final cap = (cfg['bl_stride_cap'] as num?)?.toDouble();
-    if (cap != null) strideCapBpm = cap <= 0 ? 0 : cap.clamp(100.0, 220.0);
+    if (cap != null) strideCap = cap >= 0.5;
+    final capB = (cfg['bl_stride_cap_bpm'] as num?)?.toDouble();
+    if (capB != null) capBpm = capB.clamp(100.0, 220.0);
     final kw = (cfg['bl_kick_window'] as num?)?.toDouble();
     if (kw != null) kickWindow = kw.clamp(0.05, 0.25);
   }

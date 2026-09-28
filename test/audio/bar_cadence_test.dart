@@ -887,7 +887,8 @@ void main() {
   });
 
   group('bl_stride_cap (every beat up to the cap)', () {
-    BarCadence capped() => BarCadence()..applyRemoteConfig({'bl_stride_cap': 178});
+    BarCadence capped() => BarCadence()
+      ..applyRemoteConfig({'bl_stride_cap': 1, 'bl_stride_cap_bpm': 178});
 
     test('133 BPM: every beat, no band0 — the 2b6e9cd5 case', () {
       final c = capped();
@@ -958,14 +959,19 @@ void main() {
       expect(c.strideWhy, 'ovr');
     });
 
-    test('0 is off and the clamp holds', () {
-      final off = BarCadence()..applyRemoteConfig({'bl_stride_cap': 0});
+    test('off by default, default cap 170, and the clamp holds', () {
+      final off = BarCadence();
+      expect(off.strideCap, isFalse);
+      expect(off.capBpm, 170);
       _run(off, bpm: 133, seconds: 20);
       expect(off.stride, 2, reason: 'off = the old band0 behaviour');
-      expect((BarCadence()..applyRemoteConfig({'bl_stride_cap': 999}))
-          .strideCapBpm, 220);
-      expect((BarCadence()..applyRemoteConfig({'bl_stride_cap': 50}))
-          .strideCapBpm, 100);
+      final on = BarCadence()..applyRemoteConfig({'bl_stride_cap': 1});
+      _run(on, bpm: 172, seconds: 20);
+      expect(on.stride, 2, reason: 'default cap 170: 172 is over it');
+      expect((BarCadence()..applyRemoteConfig({'bl_stride_cap_bpm': 999}))
+          .capBpm, 220);
+      expect((BarCadence()..applyRemoteConfig({'bl_stride_cap_bpm': 50}))
+          .capBpm, 100);
     });
   });
 }
