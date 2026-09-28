@@ -42,14 +42,15 @@ splits on silences ≥ 8 s). Keep the same file / same order for every run.
 | 9 | `speech` | spoken word / podcast | `none` |
 | 10 | `silence` | 30 s of nothing | `none` |
 
-The labels for the first test day are in `tools/test_day_labels.json` (Modjo, Believer,
-Highway to Hell, Thunder, Losing It, Still D.R.E., Wake Me Up, Someone Like You, speech,
-silence). A two-part track (Highway to Hell intro, Wake Me Up verse) has `drums_at_s` +
-`expect_before` and is scored as two parts; the `drums_at_s` values there are estimates —
-check them against the files. The trailing silence track merges with the gap before it and
-is scored as that gap. `bpm_hint` is printed next to the published tempo, not scored.
-Expectations: `every_beat`, `every_2nd`, `beat_or_2nd`, `calm`, `none`, `on_hits`,
-`report`.
+The labels are in `tools/test_day_labels.json`: the actual playlist with its durations
+(`dur_s`) — Lady, Believer, Highway to Hell, Losing It, Still D.R.E., Wake Me Up, Someone
+Like You, a TEDx speech, a minute of silence — played back to back with 2–3 s gaps. The
+report FITS the cuts to each run's feature trace (gaps of digital silence, the final
+silence and the speech before it as anchors, dynamic programming over the durations),
+detects the drum entries itself (`drums`: `first` / `largest`), scores the middle of each
+track (10 s trimmed at both ends) and marks a track UNCERTAIN when a boundary had no gap,
+it played > 8 % shorter than listed, or its drum entry is weak. `node scripts/test_day.js
+fit <trace>` prints the cuts only.
 
 ## Runs (same playlist, one flag set each)
 
@@ -72,7 +73,7 @@ event shows the flags (`bpl`, `bhd`, `bplap`) → play the whole playlist → st
 Live runs, side by side (session ids from the webapp):
 
 ```bash
-node scripts/test_day.js sessions <R0>,<R1>,<R2> --labels tools/test_day_labels.json
+node scripts/test_day.js sessions <R0>,<R1>,<R2> --traces <T0>,<T1>,<T2>
 ```
 
 Offline, on ONE recording, every flag arm — later changes are tested on the same material
@@ -83,7 +84,7 @@ N=<date>_R0
 for arm in "off:x=0" "a:bl_phase_live=1" "ah:bl_phase_live=1,bl_heard=1"; do
   TAG=.${arm%%:*} EXTRA=${arm#*:} SIGNALS=$N ARMS=0.25 flutter test tools/replay_show.dart
 done
-node scripts/test_day.js replay $N --tags .off,.a,.ah --labels tools/test_day_labels.json
+node scripts/test_day.js replay $N --tags .off,.a,.ah
 ```
 
 Per track the report gives: swaps per tempo beat, share of 10 s windows at every beat /

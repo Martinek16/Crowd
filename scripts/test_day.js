@@ -1,50 +1,58 @@
-// Test-day report: one fixed playlist, tracks separated by >= 8 s of silence,
-// scored per track against a labels file, several runs side by side.
+// Test-day report: one fixed playlist, several runs, scored per track.
 //
-//   node scripts/test_day.js sessions <id>[,<id>...] --labels <labels.json>
 //   node scripts/test_day.js replay <trace> --tags .off,.a,.ah --labels <labels.json>
+//   node scripts/test_day.js sessions <id>[,<id>...] --traces <trace>[,<trace>...] --labels <labels.json>
+//   node scripts/test_day.js fit <trace> --labels <labels.json>        # the cuts only
 //
-// `sessions`: live runs, read from app_sessions (SUPABASE_DB_URL, read-only
-//   crowd_agent role — never printed). A session id may be a prefix.
-// `replay`:   the SAME recording replayed offline with different flags —
-//   tools/results/<trace>.show.w0.25<tag>.jsonl, produced by
-//   `TAG=<tag> EXTRA=<flags> SIGNALS=<trace> flutter test tools/replay_show.dart`.
-//   The feature trace is pulled with tools/run_field_trace.sh <trace>.
-//   Resolution: 2 s windows and exact swap times (replay) vs 10 s windows
-//   (sessions — a part shorter than 10 s has no session score).
+// `replay`:   one recording replayed offline with different flags —
+//   tools/results/<trace>.show.w0.25<tag>.jsonl from
+//   `TAG=<tag> EXTRA=<flags> SIGNALS=<trace> flutter test tools/replay_show.dart`
+//   (the trace itself: tools/run_field_trace.sh <trace>).
+// `sessions`: live runs from app_sessions (SUPABASE_DB_URL, read-only role,
+//   never printed); each session is cut with the feature trace recorded in
+//   the same run (--traces, same order). Trace time = session time: both are
+//   wall-clock ms, and the session's t = 0 is its started_at.
 //
-// Labels (JSON), see tools/test_day_labels.json:
-//   {"tracks": [{"i": 1, "title": "...", "type": "pop_rock", "bpm_hint": 125,
-//                "expect": "every_beat",
-//                "drums_at_s": 12, "expect_before": "on_hits"}, ...]}
-//   type:   four_on_floor | pop_rock | intro_sparse | fast | builddrop |
-//           halftime | breakdown | ballad | speech | silence
+// WHERE THE TRACKS ARE (fit). The playlist is played back to back with gaps
+// of a few seconds, so the cuts are fitted, not detected:
+//   * dips: >= 0.5 s where the 0.3 s mean rms is under 0.005 (a gap between
+//     tracks is digital silence, sometimes under a second after a fade);
+//   * the final silence track = the last quiet stretch >= 20 s; the track
+//     before it (speech) ends where it starts;
+//   * the music tracks between are aligned to the dips by dynamic
+//     programming over the playlist durations (`dur_s`): a track may be
+//     shorter than listed (skipped / cut) at a cost, never longer by more
+//     than 10 s; a boundary with no dip is allowed at a higher cost.
+//   A track is flagged UNCERTAIN when a boundary had no dip or it came out
+//   more than 8 % shorter than listed. Each track is scored on its middle
+//   only: 10 s trimmed at both ends.
+//
+// DRUMS (drums: "first" | "largest"): the biggest step among the raw bass
+// band, the sub band and the level of the trace, 1 s medians, 8 s after vs
+// before. "first": the biggest step in the first 90 s (an intro, then the
+// band). "largest": the biggest step after the first 20 s (a drop after a
+// build-up). Flagged uncertain under a 2x step. The part before is scored
+// with `expect_before`, trimmed 3 s at the track start instead of 10 when
+// that start sat on a real gap, so a short intro still has a score.
+//
+// Labels (tools/test_day_labels.json): {"tracks": [{"i", "title", "type",
+//   "dur_s", "bpm_hint", "expect", "drums", "expect_before"}, ...]}
 //   expect: every_beat (>= 0.85 swaps / tempo beat) | every_2nd (0.35-0.8) |
 //           beat_or_2nd (>= 0.35) | calm (< 0.35) | none (< 0.1) |
-//           on_hits (<= 10 % swaps without an onset, no swap in the gap) |
-//           report (no verdict)
-//   drums_at_s + expect_before: a two-part track, split at drums_at_s (seconds
-//           into the track); without drums_at_s the track is scored whole.
-//   A `silence` track merges with the gap before it, so it is scored as that
-//   gap: swaps from 1.5 s after the previous track ends.
-//   bpm_hint is a hint, not ground truth: printed next to the published tempo.
-//   start_s (optional, on EVERY track incl. the silence one): where each track
-//           starts in the run, in seconds. When given, the tracks are cut
-//           there instead of at detected silences — for a playlist that did
-//           not leave clean gaps. A track ends where the next one starts.
+//           on_hits (<= 10 % swaps without an onset) | report (no verdict)
+//   A `silence` track is scored as swaps from 1.5 s into it.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
-const GAP_MS = 8000;
-const GAP_GRACE_MS = 1500;
+const GAP_S = 2.5;
+const TRIM_S = 10;
 const FLAG_KEYS = ['eg', 'bpl', 'bhd', 'bplap', 'bpha', 'bscap', 'bph', 'bll', 'bsg'];
 
 function arg(name) {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : null;
 }
-
 const median = (a) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
@@ -52,174 +60,257 @@ const median = (a) => {
 };
 const f = (v, d = 2) => (v == null || !isFinite(v) ? '-' : v.toFixed(d));
 const pct = (v) => (v == null || !isFinite(v) ? '-' : `${Math.round(v * 100)}%`);
+const classify = (spb) => (spb >= 0.8 ? 'beat' : spb >= 0.35 ? 'second' : 'calm');
 
-function classify(spb) {
-  if (spb >= 0.8) return 'beat';
-  if (spb >= 0.35) return 'second';
-  return 'calm';
+function readJsonl(p) {
+  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 
-// Played tracks = intervals between gaps (a gap still open at the end of the
-// session is closed there, so a trailing silence track is a gap too).
-function tracksFrom(gaps, t0, t1) {
-  const out = [];
-  let s = t0;
-  for (const [a, b] of gaps) {
-    if (a > s) out.push({ start: s, end: a, gapEnd: b });
-    s = b;
+// ── fit ────────────────────────────────────────────────────────────────────
+function loadTrace(trace) {
+  const fr = readJsonl(path.join('tools/results', `${trace}.golden.jsonl`)).filter((r) => r.type === 'features');
+  const t0 = fr[0].t;
+  // 100 ms bins: rms and bass.
+  const n = Math.ceil((fr[fr.length - 1].t - t0) / 100) + 1;
+  const rms = new Float64Array(n), bass = new Float64Array(n), sub = new Float64Array(n);
+  const cnt = new Float64Array(n);
+  for (const x of fr) {
+    const i = Math.floor((x.t - t0) / 100);
+    rms[i] += x.rms || 0;
+    bass[i] += x.bassRaw != null ? x.bassRaw : ((x.bands || [])[1] || 0);
+    sub[i] += (x.bands || [])[0] || 0;
+    cnt[i]++;
   }
-  if (t1 - s > GAP_MS) out.push({ start: s, end: t1, gapEnd: t1 });
+  for (let i = 0; i < n; i++) if (cnt[i]) { rms[i] /= cnt[i]; bass[i] /= cnt[i]; sub[i] /= cnt[i]; }
+  return { t0, n, rms, bass, sub, durS: (n - 1) / 10 };
+}
+
+// Stretches where the rms, averaged over `win` 100 ms bins, stays under
+// thr for at least minS: [startS, endS].
+function quietRuns(tr, thr, minS, win = 10) {
+  const out = [];
+  let acc = 0, s = null;
+  for (let i = 0; i < tr.n; i++) {
+    acc += tr.rms[i];
+    if (i >= win) acc -= tr.rms[i - win];
+    const m = acc / Math.min(i + 1, win);
+    const t = (i - win / 2) / 10;
+    if (m < thr) { if (s == null) s = t; } else if (s != null) {
+      if (t - s >= minS) out.push([s, t]);
+      s = null;
+    }
+  }
+  if (s != null && tr.durS - s >= minS) out.push([s, tr.durS]);
   return out;
 }
 
-function playedLabels(labels) {
-  return labels ? labels.tracks.filter((t) => t.type !== 'silence') : null;
+function fit(tr, labels) {
+  const tracks = labels.tracks;
+  const silIdx = tracks.findIndex((t) => t.type === 'silence');
+  const played = silIdx >= 0 ? tracks.slice(0, silIdx) : tracks;
+  // A gap between tracks can be as short as 0.8 s of digital silence after a
+  // fade (run 1, Lady -> Believer at 220.2 s), so gaps are read at 0.3 s.
+  const dips = quietRuns(tr, 0.005, 0.5, 3);
+  const flags = [];
+  // End anchor: the final quiet stretch >= 20 s is the silence track.
+  const tail = quietRuns(tr, 0.01, 20).filter((r) => r[1] >= tr.durS - 1).pop();
+  const endS = silIdx >= 0 && tail ? tail[0] : tr.durS;
+  if (silIdx >= 0 && !tail) flags.push('no final silence found — the last track runs to the end');
+  // The track before the silence (speech) is anchored to its end.
+  let lastStart = null;
+  const nMusic = played.length - (silIdx >= 0 && tail ? 1 : 0);
+  if (nMusic < played.length) {
+    const want = endS - played[played.length - 1].dur_s - GAP_S;
+    const near = dips.map((d) => d[1]).filter((e) => Math.abs(e - want) <= 8)
+      .sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0];
+    lastStart = near != null ? near : want;
+  }
+  const musicEnd = lastStart != null ? lastStart : endS;
+  // DP over the music tracks: states = possible start times of track k.
+  let states = new Map([[0, { t: 0, cost: 0, prev: null, real: true }]]);
+  const hist = [states];
+  for (let k = 0; k < nMusic; k++) {
+    const d = played[k].dur_s;
+    const next = new Map();
+    const put = (t, cost, prev, real) => {
+      const key = Math.round(t);
+      const cur = next.get(key);
+      if (!cur || cost < cur.cost) next.set(key, { t, cost, prev, real });
+    };
+    const lenCost = (L) => (L > d + 10 ? Infinity : Math.max(0, d - L) / d);
+    for (const [key, st] of states) {
+      const s = st.t;
+      if (k === nMusic - 1) {
+        // The last music track ends where the anchored part starts.
+        const L = musicEnd - GAP_S - s;
+        if (L >= 0.3 * d && L <= d + 10) put(musicEnd, st.cost + lenCost(L), key, lastStart == null || dips.some((x) => Math.abs(x[1] - musicEnd) < 0.2));
+        continue;
+      }
+      for (const [g0, g1] of dips) {
+        const L = g0 - s;
+        if (L < 0.3 * d || L > d + 10) continue;
+        put(g1, st.cost + lenCost(L) + (Math.abs(L - d) <= 8 ? 0 : 0.05), key, true);
+      }
+      put(s + d + GAP_S, st.cost + 0.3, key, false);
+    }
+    states = next;
+    hist.push(states);
+  }
+  // Walk back: starts[k] = start of music track k, starts[nMusic] = musicEnd.
+  const starts = new Array(nMusic + 1);
+  const real = new Array(nMusic + 1);
+  let bestKey = null, best = Infinity;
+  for (const [key, st] of states) if (st.cost < best) { best = st.cost; bestKey = key; }
+  if (bestKey == null) {
+    flags.push('no consistent fit — durations do not fit this run; cut at the listed durations');
+    let s = 0;
+    for (let k = 0; k <= nMusic; k++) { starts[k] = s; real[k] = false; if (k < nMusic) s += played[k].dur_s + GAP_S; }
+  } else {
+    let key = bestKey;
+    for (let k = nMusic; k >= 0; k--) {
+      const st = hist[k].get(key);
+      starts[k] = st.t;
+      real[k] = st.real;
+      key = st.prev;
+    }
+  }
+  const out = [];
+  for (let k = 0; k < played.length; k++) {
+    const s = k < nMusic ? starts[k] : lastStart;
+    const e = k < nMusic ? gapBefore(dips, starts[k + 1]) : endS;
+    const len = e - s;
+    const why = [];
+    if (k > 0 && k < nMusic && !real[k]) why.push('start not on a gap');
+    if (k < nMusic && k + 1 < nMusic && !real[k + 1]) why.push('end not on a gap');
+    if (len < 0.92 * played[k].dur_s) why.push(`${Math.round(len)} s of ${played[k].dur_s} s played`);
+    out.push({ lab: played[k], start: s, end: e, startReal: k === 0 || k >= nMusic || real[k], why });
+  }
+  if (silIdx >= 0) out.push({ lab: tracks[silIdx], start: endS, end: tr.durS, silence: true, why: tail ? [] : ['not found'] });
+  for (const t of out) {
+    if (!t.lab.drums) continue;
+    const r = drumsIn(tr, t.start, t.end, t.lab.drums);
+    t.drumsS = r.at;
+    t.drumsRatio = r.ratio;
+    if (r.at == null || r.ratio < 2) t.why.push(`drum entry weak (x${f(r.ratio, 1)})`);
+  }
+  return { tracks: out, flags };
 }
 
-// ── metrics over [from, to) — the one definition both modes share ─────────
-//   windows: [{t0, t1, swaps, bpm, hear: [n, heard]}]  (10 s, published tempo)
-//   swapTimes (replay only): exact swap instants
-function metrics(src, from, to, gapFrom, gapTo) {
-  const inW = src.windows.filter((w) => w.t0 >= from && w.t1 <= to && w.bpm > 0);
-  const beatsIn = (w) => (w.bpm * (w.t1 - w.t0)) / 60000;
-  const spbW = inW.map((w) => w.swaps / beatsIn(w));
-  const beats = inW.reduce((a, w) => a + beatsIn(w), 0);
-  let n = 0, heard = 0;
-  for (const w of inW) { n += w.hear[0]; heard += w.hear[1]; }
-  const share = (c) => (spbW.length ? spbW.filter((x) => classify(x) === c).length / spbW.length : null);
-  const gapSwaps = gapFrom == null ? null : src.swapsIn(gapFrom + GAP_GRACE_MS, gapTo);
-  return {
-    spb: beats ? inW.reduce((a, w) => a + w.swaps, 0) / beats : null,
-    beat: share('beat'), second: share('second'), calm: share('calm'),
-    noOnset: n ? (n - heard) / n : null,
-    tempo: median(inW.map((w) => w.bpm)),
-    gapSwaps,
-    firstAfter: (atMs) => src.firstSwapAfter(atMs, to),
-  };
+// Where the gap before a track that starts at startS begins.
+function gapBefore(dips, startS) {
+  const d = dips.find((x) => Math.abs(x[1] - startS) < 0.2);
+  return d ? d[0] : startS - GAP_S;
 }
 
-// ── sessions (telemetry) ───────────────────────────────────────────────────
+// The drums as the step of whichever low-end measure steps the most: the raw
+// bass band (60-250 Hz), the sub band, or the level. Guitar already fills the
+// bass band in a rock intro (run 1, Highway to Hell: bass x1.8, sub x2.3 at
+// the same second), so no single one is reliable.
+function drumsIn(tr, s, e, mode) {
+  let best = { at: null, ratio: 0 };
+  for (const series of [tr.bass, tr.sub, tr.rms]) {
+    const r = stepIn(series, tr.n, s, e, mode);
+    if (r.at != null && (best.at == null || r.ratio > best.ratio)) best = r;
+  }
+  return best;
+}
+
+function stepIn(series, n, s, e, mode) {
+  const sec = [];
+  for (let t = Math.ceil(s); t < e; t++) {
+    const v = [];
+    for (let i = t * 10; i < (t + 1) * 10 && i < n; i++) v.push(series[i]);
+    sec.push(median(v) || 0);
+  }
+  let best = { at: null, ratio: 0 };
+  // The band has entered only when the level after the step is a real part
+  // of the track's range, not a small rise off a near-zero intro (run 1, Wake
+  // Me Up: the sub band doubled from 0.10 at +24 s, the band came in at +39).
+  const p90 = [...sec].sort((x, y) => x - y)[Math.floor(sec.length * 0.9)] || 0;
+  // "first": the biggest step in the first 90 s (an intro, then the band) —
+  // not the first crossing of a threshold, which a verse swell reaches too.
+  // "largest": the biggest step after the first 20 s (a drop).
+  const from = mode === 'largest' ? 20 : 3;
+  const to = mode === 'largest' ? sec.length : Math.min(sec.length, 90);
+  for (let i = from; i + 8 <= to; i++) {
+    const before = sec.slice(Math.max(1, i - 8), i);
+    const after = sec.slice(i, i + 8);
+    const b = median(before), a = median(after);
+    if (b == null || a == null) continue;
+    const ratio = a / Math.max(b, 1e-4);
+    if (a < 0.5 * p90) continue;
+    if (ratio > best.ratio) best = { at: Math.ceil(s) + i, ratio };
+  }
+  return best;
+}
+
+// ── sources ────────────────────────────────────────────────────────────────
+// windows: [{t0, t1, swaps, bpm, hear: [n, heard]}] in seconds on the TRACE clock.
+function replaySource(trace, tag, tr) {
+  const rows = readJsonl(path.join('tools/results', `${trace}.show.w0.25${tag}.jsonl`));
+  const T = (t) => (t - tr.t0) / 1000;
+  const swaps = rows.filter((r) => r.e === 'swap').map((r) => T(r.t));
+  const st = rows.filter((r) => r.e === 'st').map((r) => ({ t: T(r.t), bpm: r.bpm, clk: r.clk }));
+  const hear = rows.filter((r) => r.e === 'hear').map((r) => ({ t: T(r.t), o: r.o }));
+  const W = 2;
+  const windows = [];
+  for (let w = 0; w + W <= tr.durS; w += W) {
+    const bs = st.filter((x) => x.t >= w && x.t < w + W && x.bpm > 0 && x.clk !== 'searching').map((x) => x.bpm);
+    const h = hear.filter((x) => x.t >= w && x.t < w + W);
+    windows.push({ t0: w, t1: w + W, swaps: swaps.filter((x) => x >= w && x < w + W).length,
+      bpm: bs.length ? median(bs) : 0, hear: [h.length, h.filter((x) => x.o).length] });
+  }
+  return { name: `${trace}${tag}`, flags: tag, windows,
+    swapsIn: (a, b) => swaps.filter((x) => x >= a && x < b).length,
+    firstSwapAfter: (at, to) => { const s = swaps.find((x) => x >= at && x < to); return s == null ? 'never' : (s - at).toFixed(2); } };
+}
+
 async function fetchSession(id) {
   const { Client } = require('pg');
   const c = new Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
   await c.connect();
   const r = await c.query(
-    'select session_id, app_build, events from app_sessions where session_id::text like $1 order by started_at desc limit 1',
+    'select session_id, app_build, extract(epoch from started_at) * 1000 as st_ms, events from app_sessions where session_id::text like $1 order by started_at desc limit 1',
     [id + '%']);
   await c.end();
   if (!r.rows.length) throw new Error(`session ${id} not found`);
   return r.rows[0];
 }
 
-function sessionSource(row, labels) {
+function sessionSource(row, tr) {
   const ev = row.events || [];
   const cfg = ev.find((e) => e.e === 'remote_cfg') || {};
   const flags = FLAG_KEYS.filter((k) => cfg[k] != null).map((k) => `${k}=${cfg[k]}`).join(' ');
-  const bs = ev.filter((e) => e.e === 'beat_sample');
-  const t1 = Math.max(...ev.map((e) => e.t || 0));
+  const off = (Number(row.st_ms) - tr.t0) / 1000; // session t = 0 on the trace clock
   const sw = (w) => Object.values(w.swaps || {}).reduce((a, b) => a + b, 0);
-  const windows = bs.map((w) => {
+  const windows = ev.filter((e) => e.e === 'beat_sample').map((w) => {
     let n = 0, h = 0;
     for (const v of Object.values(w.hear || {})) { n += v[0]; h += v[1]; }
-    return { t0: w.t - 10000, t1: w.t, swaps: sw(w), bpm: w.avg_bpm || 0, hear: [n, h] };
+    return { t0: off + (w.t - 10000) / 1000, t1: off + w.t / 1000, swaps: sw(w), bpm: w.avg_bpm || 0, hear: [n, h] };
   });
-  const gaps = [];
-  let open = null;
-  for (const e of ev) {
-    if (e.e === 'silence_start') open = e.t;
-    if (e.e === 'silence_end' && open != null) {
-      if (e.t - open >= GAP_MS) gaps.push([open, e.t]);
-      open = null;
-    }
-  }
-  if (open != null && t1 - open >= GAP_MS) gaps.push([open, t1]);
-  const played = playedLabels(labels);
-  let gapNote = '';
-  if (played && tracksFrom(gaps, 0, t1).length !== played.length) {
-    gapNote = ` (silence events gave ${tracksFrom(gaps, 0, t1).length} tracks, labels have ${played.length} — splitting at the quietest windows)`;
-    const want = played.length - 1;
-    const q = bs.map((w) => ({ t: w.t, r: w.raw_rms ?? 1 })).sort((a, b) => a.r - b.r);
-    const picked = [];
-    for (const w of q) {
-      if (picked.length >= want) break;
-      if (picked.every((p) => Math.abs(p - w.t) > 30000)) picked.push(w.t);
-    }
-    gaps.length = 0;
-    for (const t of picked.sort((a, b) => a - b)) gaps.push([t - 10000, t]);
-  }
-  return {
-    name: `${row.session_id.slice(0, 8)} +${row.app_build}`,
-    flags, gapNote, windows, t1, gaps,
-    // Window resolution: swaps in windows fully inside the range.
+  return { name: `${row.session_id.slice(0, 8)} +${row.app_build}`, flags, windows,
     swapsIn: (a, b) => windows.filter((w) => w.t0 >= a && w.t1 <= b).reduce((s, w) => s + w.swaps, 0),
     firstSwapAfter: (at, to) => {
       const w = windows.find((x) => x.t0 >= at && x.t1 <= to && x.bpm > 0 && x.swaps / (x.bpm / 6) >= 0.8);
-      return w ? `<=${((w.t1 - at) / 1000).toFixed(0)}` : 'never';
-    },
-  };
+      return w ? `<=${(w.t1 - at).toFixed(0)}` : 'never';
+    } };
 }
 
-// ── replay ─────────────────────────────────────────────────────────────────
-function readJsonl(p) {
-  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+// ── scoring ────────────────────────────────────────────────────────────────
+function metrics(src, from, to) {
+  const inW = src.windows.filter((w) => w.t0 >= from && w.t1 <= to && w.bpm > 0);
+  const beatsIn = (w) => (w.bpm * (w.t1 - w.t0)) / 60;
+  const spbW = inW.map((w) => w.swaps / beatsIn(w));
+  const beats = inW.reduce((a, w) => a + beatsIn(w), 0);
+  let n = 0, heard = 0;
+  for (const w of inW) { n += w.hear[0]; heard += w.hear[1]; }
+  const share = (c) => (spbW.length ? spbW.filter((x) => classify(x) === c).length / spbW.length : null);
+  return { spb: beats ? inW.reduce((a, w) => a + w.swaps, 0) / beats : null,
+    beat: share('beat'), second: share('second'), calm: share('calm'),
+    noOnset: n ? (n - heard) / n : null, tempo: median(inW.map((w) => w.bpm)) };
 }
 
-function replayGaps(trace, wantTracks) {
-  const frames = readJsonl(path.join('tools/results', `${trace}.golden.jsonl`))
-    .filter((r) => r.type === 'features');
-  const t0 = frames[0].t;
-  const t1 = frames[frames.length - 1].t - t0;
-  // The rms threshold that splits the recording into the labelled number of
-  // tracks, starting from the native silence floor.
-  for (const thr of [0.002, 0.004, 0.008, 0.015, 0.03]) {
-    const gaps = [];
-    let s = null;
-    for (const fr of frames) {
-      const quiet = (fr.rms || 0) < thr;
-      if (quiet && s == null) s = fr.t;
-      if (!quiet && s != null) {
-        if (fr.t - s >= GAP_MS) gaps.push([s - t0, fr.t - t0]);
-        s = null;
-      }
-    }
-    if (s != null && frames[frames.length - 1].t - s >= GAP_MS) gaps.push([s - t0, t1]);
-    if (wantTracks == null || tracksFrom(gaps, 0, t1).length === wantTracks) return { gaps, t0, t1, thr };
-  }
-  return { gaps: [], t0, t1, thr: null };
-}
-
-function replaySource(trace, tag, g) {
-  const rows = readJsonl(path.join('tools/results', `${trace}.show.w0.25${tag}.jsonl`));
-  const swaps = rows.filter((r) => r.e === 'swap').map((r) => r.t - g.t0);
-  const st = rows.filter((r) => r.e === 'st').map((r) => ({ t: r.t - g.t0, bpm: r.bpm, clk: r.clk }));
-  const hear = rows.filter((r) => r.e === 'hear').map((r) => ({ t: r.t - g.t0, o: r.o }));
-  // 2 s windows: a two-part track's intro may be shorter than 10 s.
-  const W = 2000;
-  const windows = [];
-  for (let w = 0; w + W <= g.t1; w += W) {
-    const bs = st.filter((s) => s.t >= w && s.t < w + W && s.bpm > 0 && s.clk !== 'searching').map((s) => s.bpm);
-    const h = hear.filter((x) => x.t >= w && x.t < w + W);
-    windows.push({
-      t0: w, t1: w + W,
-      swaps: swaps.filter((s) => s >= w && s < w + W).length,
-      bpm: bs.length ? median(bs) : 0,
-      hear: [h.length, h.filter((x) => x.o).length],
-    });
-  }
-  return {
-    name: `${trace}${tag}`, flags: tag,
-    gapNote: g.thr == null ? ' (could not split into the labelled number of tracks)' : '',
-    windows, t1: g.t1, gaps: g.gaps,
-    swapsIn: (a, b) => swaps.filter((s) => s >= a && s < b).length,
-    firstSwapAfter: (at, to) => {
-      const s = swaps.find((x) => x >= at && x < to);
-      return s == null ? 'never' : ((s - at) / 1000).toFixed(2);
-    },
-  };
-}
-
-// ── report ─────────────────────────────────────────────────────────────────
-function verdict(expect, m, gapCheck) {
+function verdict(expect, m) {
   if (!expect || expect === 'report' || !m) return '';
   if (m.spb == null && expect !== 'on_hits') return 'n/a';
   const spb = m.spb ?? 0;
@@ -229,102 +320,88 @@ function verdict(expect, m, gapCheck) {
     case 'beat_or_2nd': return spb >= 0.35 ? 'PASS' : 'FAIL';
     case 'calm': return spb < 0.35 ? 'PASS' : 'FAIL';
     case 'none': return spb < 0.1 ? 'PASS' : 'FAIL';
-    case 'on_hits': return (m.noOnset ?? 1) <= 0.1 && (!gapCheck || m.gapSwaps === 0) ? 'PASS' : 'FAIL';
+    case 'on_hits': return m.noOnset == null ? 'n/a' : m.noOnset <= 0.1 ? 'PASS' : 'FAIL';
     default: return '?';
   }
 }
 
-// Manual cut points (labels start_s): track k runs to the next start; a
-// silence track is the gap of the track before it.
-function manualTracks(labels, t1) {
-  const all = labels.tracks;
-  const out = [];
-  all.forEach((t, k) => {
-    if (t.type === 'silence') return;
-    const next = k + 1 < all.length ? all[k + 1].start_s * 1000 : t1;
-    const nextIsSilence = k + 1 < all.length && all[k + 1].type === 'silence';
-    const after = k + 2 < all.length ? all[k + 2].start_s * 1000 : t1;
-    out.push({ start: t.start_s * 1000, end: next, gapEnd: nextIsSilence ? after : next });
-  });
-  return out;
+// [label, from, to, expect, drumsAt]
+function parts(t) {
+  if (t.silence) return [['', t.start + 1.5, t.end, t.lab.expect, null]];
+  const b = t.end - TRIM_S;
+  if (t.drumsS != null && t.lab.expect_before) {
+    const introFrom = t.start + (t.startReal ? 3 : TRIM_S);
+    return [['before', introFrom, Math.max(introFrom, t.drumsS - 1), t.lab.expect_before, null],
+      ['after', t.drumsS + 1, b, t.lab.expect, t.drumsS]];
+  }
+  return [['', t.start + TRIM_S, b, t.lab.expect, t.drumsS ?? null]];
 }
 
-// Segments per run: each played track, split at drums_at_s when it has two
-// parts; the gap after it belongs to its last segment.
-function segments(src, labels) {
-  const manual = labels && labels.tracks.every((t) => typeof t.start_s === 'number');
-  const tracks = manual ? manualTracks(labels, src.t1) : tracksFrom(src.gaps, 0, src.t1);
-  const played = playedLabels(labels) || tracks.map((_, i) => ({ i: i + 1 }));
-  const out = [];
-  tracks.forEach((tr, k) => {
-    const lab = played[k] || { i: k + 1 };
-    const split = lab.drums_at_s != null && lab.expect_before
-      ? Math.min(tr.end, tr.start + lab.drums_at_s * 1000) : null;
-    if (split != null) {
-      out.push({ lab, part: 'before', expect: lab.expect_before, m: metrics(src, tr.start, split, null, null) });
-      out.push({ lab, part: 'after', expect: lab.expect, drumsAt: split, m: metrics(src, split, tr.end, tr.end, tr.gapEnd) });
-    } else {
-      out.push({ lab, part: '', expect: lab.expect, drumsAt: lab.drums_at_s != null ? tr.start + lab.drums_at_s * 1000 : null,
-        m: metrics(src, tr.start, tr.end, tr.end, tr.gapEnd) });
+function printFit(fitted, name) {
+  console.log(`\ncuts (${name}):`);
+  for (const t of fitted.tracks) {
+    const d = t.drumsS != null
+      ? `  drums at ${t.drumsS.toFixed(0)} s (+${(t.drumsS - t.start).toFixed(0)} s, x${f(t.drumsRatio, 1)})` : '';
+    console.log(`  #${t.lab.i} ${(t.lab.title || t.lab.type).padEnd(34)} ${t.start.toFixed(1).padStart(7)} - ${t.end.toFixed(1).padStart(7)} s${d}` +
+      (t.why.length ? `  UNCERTAIN: ${t.why.join('; ')}` : ''));
+  }
+  for (const x of fitted.flags) console.log(`  NOTE: ${x}`);
+}
+
+function report(srcs, fitted) {
+  for (const s of srcs) console.log(`run ${s.name}: flags ${s.flags || '-'}`);
+  for (const t of fitted.tracks) {
+    const hint = t.lab.bpm_hint ? `  ~${t.lab.bpm_hint} BPM (hint)` : '';
+    for (const [part, a, b, expect, drumsAt] of parts(t)) {
+      console.log(`\n#${t.lab.i}${part ? ` (${part} drums)` : ''} ${t.lab.type}  "${t.lab.title || ''}"${hint}  expect ${expect}` +
+        `  [${a.toFixed(0)}-${b.toFixed(0)} s]${t.why.length ? '  UNCERTAIN' : ''}`);
+      if (b - a < 2) { console.log('  (too short to score)'); continue; }
+      if (t.silence) {
+        for (const s of srcs) {
+          const n = s.swapsIn(a, b);
+          console.log(`  ${s.name.padEnd(27)} swaps in the silence from 1.5 s: ${n}  ${n === 0 ? 'PASS' : 'FAIL'}`);
+        }
+        continue;
+      }
+      console.log('  run                         swaps/beat  beat/2nd/calm     tempo  no-onset  first after drums  verdict');
+      for (const s of srcs) {
+        const m = metrics(s, a, b);
+        const fa = drumsAt != null ? s.firstSwapAfter(drumsAt, b) : '-';
+        console.log(`  ${s.name.padEnd(27)} ${f(m.spb).padStart(10)}  ${`${pct(m.beat)}/${pct(m.second)}/${pct(m.calm)}`.padEnd(16)}  ` +
+          `${f(m.tempo, 0).padStart(5)}  ${pct(m.noOnset).padStart(8)}  ${String(fa).padStart(17)}  ${verdict(expect, m)}`);
+      }
     }
-  });
-  return out;
-}
-
-function report(runs, labels) {
-  const manual = labels && labels.tracks.every((t) => typeof t.start_s === 'number');
-  for (const r of runs) {
-    console.log(`run ${r.name}: flags ${r.flags || '-'}${manual ? ' (tracks cut at start_s)' : r.gapNote}`);
-  }
-  const segs = runs.map((r) => segments(r, labels));
-  const n = Math.max(...segs.map((s) => s.length));
-  for (let i = 0; i < n; i++) {
-    const s0 = segs.find((s) => s[i])[i];
-    const lab = s0.lab;
-    const hint = lab.bpm_hint ? `  ~${lab.bpm_hint} BPM (hint)` : '';
-    console.log(`\n#${lab.i}${s0.part ? ` (${s0.part} ${lab.drums_at_s} s)` : ''} ${lab.type || ''}  "${lab.title || ''}"${hint}  expect ${s0.expect || '-'}`);
-    console.log('  run                         swaps/beat  beat/2nd/calm     tempo  no-onset  gap swaps  first after drums  verdict');
-    segs.forEach((ss, k) => {
-      const s = ss[i];
-      if (!s) { console.log(`  ${runs[k].name.padEnd(27)} -`); return; }
-      const m = s.m;
-      const fa = s.drumsAt != null ? m.firstAfter(s.drumsAt) : '-';
-      console.log(`  ${runs[k].name.padEnd(27)} ${f(m.spb).padStart(10)}  ${`${pct(m.beat)}/${pct(m.second)}/${pct(m.calm)}`.padEnd(16)}  ` +
-        `${f(m.tempo, 0).padStart(5)}  ${pct(m.noOnset).padStart(8)}  ${String(m.gapSwaps ?? '-').padStart(9)}  ` +
-        `${String(fa).padStart(17)}  ${verdict(s.expect, m, s.part !== 'before')}`);
-    });
-  }
-  // Labelled silence tracks: the gap they merged into.
-  const sil = labels ? labels.tracks.filter((t) => t.type === 'silence') : [];
-  for (const lab of sil) {
-    console.log(`\n#${lab.i} silence  "${lab.title || ''}"  expect ${lab.expect} — scored as the gap after the previous track`);
-    segs.forEach((ss, k) => {
-      const last = ss[ss.length - 1];
-      const g = last ? last.m.gapSwaps : null;
-      console.log(`  ${runs[k].name.padEnd(27)} swaps in the gap from 1.5 s: ${g ?? '-'}  ${g === 0 ? 'PASS' : g == null ? '' : 'FAIL'}`);
-    });
   }
 }
 
 async function main() {
   const mode = process.argv[2];
-  const labelsPath = arg('--labels');
-  const labels = labelsPath ? JSON.parse(fs.readFileSync(labelsPath, 'utf8')) : null;
-  if (mode === 'sessions') {
-    const ids = (process.argv[3] || '').split(',').filter(Boolean);
-    if (!ids.length) throw new Error('usage: test_day.js sessions <id>[,<id>...] --labels <file>');
-    if (!process.env.SUPABASE_DB_URL) throw new Error('SUPABASE_DB_URL is not set');
-    const runs = [];
-    for (const id of ids) runs.push(sessionSource(await fetchSession(id), labels));
-    report(runs, labels);
-  } else if (mode === 'replay') {
+  const labels = JSON.parse(fs.readFileSync(arg('--labels') || 'tools/test_day_labels.json', 'utf8'));
+  if (mode === 'fit' || mode === 'replay') {
     const trace = process.argv[3];
-    const tags = (arg('--tags') || '.off').split(',');
-    const played = playedLabels(labels);
-    const g = replayGaps(trace, played ? played.length : null);
-    report(tags.map((t) => replaySource(trace, t, g)), labels);
+    const tr = loadTrace(trace);
+    const fitted = fit(tr, labels);
+    printFit(fitted, trace);
+    if (mode === 'replay') {
+      const tags = (arg('--tags') || '.off').split(',');
+      report(tags.map((t) => replaySource(trace, t, tr)), fitted);
+    }
+  } else if (mode === 'sessions') {
+    const ids = (process.argv[3] || '').split(',').filter(Boolean);
+    const traces = (arg('--traces') || '').split(',').filter(Boolean);
+    if (!ids.length || ids.length !== traces.length) {
+      throw new Error('usage: test_day.js sessions <id>[,<id>...] --traces <trace>[,...] (one trace per session)');
+    }
+    if (!process.env.SUPABASE_DB_URL) throw new Error('SUPABASE_DB_URL is not set');
+    // Each run has its own cuts (a track may be cut short in one run only).
+    for (let k = 0; k < ids.length; k++) {
+      const tr = loadTrace(traces[k]);
+      const fitted = fit(tr, labels);
+      printFit(fitted, traces[k]);
+      report([sessionSource(await fetchSession(ids[k]), tr)], fitted);
+    }
   } else {
-    console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 30).join('\n'));
+    console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 45).join('\n'));
   }
 }
 
