@@ -55,6 +55,11 @@ const _signals = <String, double>{
   'd1_128_builddrop': 0,
   'd2_120_calm': 0,
   'd3_124_contrast': 0,
+  // Step-2 test signals (tools/splice_trace.py writes the WAV and the
+  // feature trace; EMIT=1 puts the native fields of THIS audio into it).
+  's1_chords_room': 0,
+  's1_chords_silent': 0,
+  's2_drums_enter': 0,
 };
 
 const _tempoCandidates = <double>[

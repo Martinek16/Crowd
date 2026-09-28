@@ -18,6 +18,7 @@ import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
 import '../../audio/phase_source_selector.dart';
+import '../../audio/heard_gate.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
 import '../../audio/evidence_gate.dart';
@@ -523,7 +524,8 @@ class SwapEffect extends VisualizerEffect {
   EgState get egState => _evidenceGate.state;
 
   /// Brightness multiplier the gate asks for (1.0 = normal).
-  double get calmBrightnessScale => _evidenceGate.brightnessScale;
+  double get calmBrightnessScale =>
+      _evidenceGate.brightnessScale * _heardBrt;
 
   /// Every resolved beat: the state it left the gate in (window shares
   /// `eg_a`…`eg_d`), whether that beat was confirmed by a heard onset, the
@@ -1529,6 +1531,17 @@ class SwapEffect extends VisualizerEffect {
   final OnsetPhaseTracker _opBass = OnsetPhaseTracker();
   // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
   final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
+  // bl_pl_antiphase: the any-onset trackers (nb, osf) peak wherever most
+  // onsets land, which on d1 / t4 was the "and"; test their phase against the
+  // kick rise the way bc_antiphase tests the PLL's, continuously.
+  final AntiphaseGuard _apLive = AntiphaseGuard()..rolling = true;
+  String _apLiveSrc = '';
+  bool _apLiveOn = false;
+  // bl_heard: no heard onset, no BarCadence swap.
+  final HeardGate _heard = HeardGate();
+  bool _heardOnset = false;
+  bool _prevNatBeat = false;
+  double _heardBrt = 1.0;
   bool _onsetWasTrusted = false;
   final KickEdge _kickEdge = KickEdge();
   bool _barLock = false;
@@ -1916,6 +1929,13 @@ class SwapEffect extends VisualizerEffect {
     final fs = (cfg['fast_start'] as num?)?.toDouble();
     if (fs != null) _fastStart = fs >= 0.5;
     _antiphase.applyRemoteConfig(cfg);
+    // Ratio from bc_antiphase_ratio; ON/OFF only from its own key — the
+    // guard's own parser reads bc_antiphase, which is 1 on the live row.
+    _apLive.applyRemoteConfig(cfg);
+    final apl = (cfg['bl_pl_antiphase'] as num?)?.toDouble();
+    if (apl != null) _apLiveOn = apl >= 0.5;
+    _apLive.enabled = _apLiveOn;
+    _heard.applyRemoteConfig(cfg);
     _onsetPhase.applyRemoteConfig(cfg);
     _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
@@ -2475,6 +2495,13 @@ class SwapEffect extends VisualizerEffect {
     )) {
       onSwapHeard?.call(h);
     }
+    // bl_heard's onset: a native OSF edge (BeatPresence's) or a native isBeat
+    // edge — the two witnesses measured for it.
+    final natBeat = a.raw.nativeIsBeat ?? false;
+    _heardOnset = _beatPresence.onsetEdge || (natBeat && !_prevNatBeat);
+    _prevNatBeat = natBeat;
+    _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
+    _heardBrt = _heard.brightnessScale(nowMs: nowMs.toDouble(), bpm: a.bpm);
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
     // event worth a row: t4_128_break alone produced 40 of them in 90 s. Only
     // transitions that change what the show DOES are logged; the window shares
@@ -2532,6 +2559,9 @@ class SwapEffect extends VisualizerEffect {
         !startHold &&
         // evidence_gate D: a rescue swap in a silent room IS the artefact.
         !_evidenceGate.colourFrozen &&
+        // bl_heard: the rescue lands on a heard onset or not at all — music
+        // keeps never-freeze, a silent room gets nothing.
+        !(_heard.enabled && !_heardOnset) &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -2674,6 +2704,26 @@ class SwapEffect extends VisualizerEffect {
     // or window means get double-counted while SwapEffect is active.
     _evidence.update(a, nowMs, dtMsAudio);
 
+    // bl_heard: an onset after a gap swaps now, in every clock state — a
+    // sparse intro may never lock, and while the clock searches the wake and
+    // beat-less paths below return before BarCadence (spliced
+    // s1_chords_silent: half the chords missed when this sat further down).
+    // The grid takes the next crossing whole.
+    if (_heard.takeHit(
+        nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
+      _barCadence.snapNextObservation();
+      if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
+        _noteBlSwap(nowMs, 'hit', 'hit');
+        _unifiedChain.notePriorFire(nowMs.toDouble());
+        _metronome.notePhaseAnchor();
+      }
+      // The same bookkeeping as the wake swap, so it does not fire again
+      // on the next frame.
+      _wasSilent = false;
+      _texturalNovelty.reset();
+      return;
+    }
+
     // ── Immediate wake swap (startup / silence-resume) ──────────────────────
     // The instant audio is present after silence — or on the very first frame
     // of a session (no swap yet) — flip once now so the visual reacts without
@@ -2748,7 +2798,8 @@ class SwapEffect extends VisualizerEffect {
           isSilent: false,
         );
         _wasSilent = _evidence.isSilent;
-        if (tr.decision == TexturalDecision.fire) {
+        if (tr.decision == TexturalDecision.fire &&
+            _heard.heardRecently(nowMs: nowMs.toDouble(), bpm: a.bpm)) {
           _commitTexturalSwap(nowMs, a, maxHoldForced: tr.maxHoldForced);
         } else if (_energyPulseEnabled &&
             a.gatedOnset >= 0.5 &&
@@ -2976,9 +3027,23 @@ class SwapEffect extends VisualizerEffect {
           'bass' => _opBass,
           _ => null,
         };
-        final gridPhase = liveTracker != null
+        var gridPhase = liveTracker != null
             ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
             : (onsetSteer ? _onsetPhase.phase : pllPhase);
+        if (_apLive.enabled && (liveSrc == 'nb' || liveSrc == 'osf')) {
+          if (liveSrc != _apLiveSrc) {
+            _apLive.reset();
+            _apLiveSrc = liveSrc;
+          }
+          gridPhase = _apLive.onFrame(
+            phase: gridPhase,
+            bpm: a.bpm,
+            energy: bands.length >= 2 ? bands[0] + bands[1] : 0.0,
+          );
+        } else if (_apLiveSrc.isNotEmpty) {
+          _apLive.reset();
+          _apLiveSrc = '';
+        }
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride = _evidenceGate.enabled;
         _barCadence.strideOverride = sectionStrideOverride;
@@ -3012,7 +3077,10 @@ class SwapEffect extends VisualizerEffect {
           // forced: skips the pulse refractory — the swap IS the beat, and a
           // chain pulse a few ms earlier must not cancel it. The absolute
           // colour floor still applies.
-          if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
+          final heard =
+              _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
+          if (!heard) _logBlock('hd');
+          if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
             final seen = _barCadence.lastObservedMs;
             final free = !pllTrusted ||
                 seen < 0 ||
@@ -3046,9 +3114,14 @@ class SwapEffect extends VisualizerEffect {
             'bpm': double.parse(_barCadence.anchorBpm.toStringAsFixed(1)),
           });
         }
-        if (_barCadence.coast(nowMs.toDouble()) &&
-            _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
-          _noteBlSwap(nowMs, 'co', 'fly');
+        final coastEdge = _barCadence.coast(nowMs.toDouble());
+        if (coastEdge) {
+          final heard =
+              _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
+          if (!heard) _logBlock('hd');
+          if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
+            _noteBlSwap(nowMs, 'co', 'fly');
+          }
         } else if (r.decision == BeatChainDecision.fire &&
             _holdPulse &&
             _barPulseOk()) {
@@ -3072,6 +3145,8 @@ class SwapEffect extends VisualizerEffect {
         _opNatBeat.reset();
         _opBass.reset();
         _phaseSel.reset();
+        _apLive.reset();
+        _apLiveSrc = '';
         _onsetWasTrusted = false;
       } else {
         _barCadence.pause();
@@ -3345,6 +3420,7 @@ class SwapEffect extends VisualizerEffect {
     _beatPresence.reset();
     _evidenceGate.reset();
     _hearing.reset();
+    _heard.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

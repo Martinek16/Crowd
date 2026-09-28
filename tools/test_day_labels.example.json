@@ -1,0 +1,15 @@
+{
+  "playlist": "test-day-1",
+  "tracks": [
+    {"i": 1, "title": "", "type": "four_on_floor", "expect": "every_beat"},
+    {"i": 2, "title": "", "type": "pop_rock", "expect": "every_beat"},
+    {"i": 3, "title": "", "type": "intro_sparse", "expect": "on_hits"},
+    {"i": 4, "title": "", "type": "fast", "expect": "every_2nd"},
+    {"i": 5, "title": "", "type": "builddrop", "expect": "every_beat", "drums_at_s": 30},
+    {"i": 6, "title": "", "type": "halftime", "expect": "every_2nd"},
+    {"i": 7, "title": "", "type": "breakdown", "expect": "calm"},
+    {"i": 8, "title": "", "type": "ballad", "expect": "calm"},
+    {"i": 9, "title": "", "type": "speech", "expect": "none"},
+    {"i": 10, "title": "", "type": "silence", "expect": "none"}
+  ]
+}

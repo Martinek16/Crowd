@@ -1352,6 +1352,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bpl': cfgNum('bl_phase_live'),
         'bpha': cfgNum('bph_alias_release'),
         'bscap': cfgNum('bl_stride_cap'),
+        'bhd': cfgNum('bl_heard'),
+        'bplap': cfgNum('bl_pl_antiphase'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
