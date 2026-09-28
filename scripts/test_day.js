@@ -115,7 +115,10 @@ function fit(tr, labels) {
   // End anchor: the final quiet stretch >= 20 s is the silence track.
   const tail = quietRuns(tr, 0.01, 20).filter((r) => r[1] >= tr.durS - 1).pop();
   const endS = silIdx >= 0 && tail ? tail[0] : tr.durS;
-  if (silIdx >= 0 && !tail) flags.push('no final silence found — the last track runs to the end');
+  // No final silence = the run stopped early (crash, stop): the trace ends
+  // inside some track, and the tracks after it were never played.
+  const truncated = silIdx >= 0 && !tail;
+  if (truncated) flags.push('no final silence — the run stopped early; tracks after the last one fitted are missing');
   // The track before the silence (speech) is anchored to its end.
   let lastStart = null;
   const nMusic = played.length - (silIdx >= 0 && tail ? 1 : 0);
@@ -129,7 +132,15 @@ function fit(tr, labels) {
   // DP over the music tracks: states = possible start times of track k.
   let states = new Map([[0, { t: 0, cost: 0, prev: null, real: true }]]);
   const hist = [states];
+  // Truncated run: any state whose track contains the end of the trace may
+  // be the last one (no cost for being cut — the run was).
+  const terminals = [];
   for (let k = 0; k < nMusic; k++) {
+    if (truncated) {
+      for (const [key, st] of states) {
+        if (st.t < tr.durS && tr.durS <= st.t + played[k].dur_s + 10) terminals.push({ k, key, cost: st.cost });
+      }
+    }
     const d = played[k].dur_s;
     const next = new Map();
     const put = (t, cost, prev, real) => {
@@ -160,14 +171,19 @@ function fit(tr, labels) {
   const starts = new Array(nMusic + 1);
   const real = new Array(nMusic + 1);
   let bestKey = null, best = Infinity;
-  for (const [key, st] of states) if (st.cost < best) { best = st.cost; bestKey = key; }
+  let lastK = nMusic;
+  if (truncated) {
+    for (const t of terminals) if (t.cost < best) { best = t.cost; bestKey = t.key; lastK = t.k; }
+  } else {
+    for (const [key, st] of states) if (st.cost < best) { best = st.cost; bestKey = key; }
+  }
   if (bestKey == null) {
     flags.push('no consistent fit — durations do not fit this run; cut at the listed durations');
     let s = 0;
     for (let k = 0; k <= nMusic; k++) { starts[k] = s; real[k] = false; if (k < nMusic) s += played[k].dur_s + GAP_S; }
   } else {
     let key = bestKey;
-    for (let k = nMusic; k >= 0; k--) {
+    for (let k = lastK; k >= 0; k--) {
       const st = hist[k].get(key);
       starts[k] = st.t;
       real[k] = st.real;
@@ -175,17 +191,20 @@ function fit(tr, labels) {
     }
   }
   const out = [];
-  for (let k = 0; k < played.length; k++) {
+  const nOut = truncated ? lastK + 1 : played.length;
+  for (let k = 0; k < nOut; k++) {
     const s = k < nMusic ? starts[k] : lastStart;
-    const e = k < nMusic ? gapBefore(dips, starts[k + 1]) : endS;
+    const e = truncated && k === lastK ? tr.durS
+      : (k < nMusic ? gapBefore(dips, starts[k + 1]) : endS);
     const len = e - s;
     const why = [];
     if (k > 0 && k < nMusic && !real[k]) why.push('start not on a gap');
     if (k < nMusic && k + 1 < nMusic && !real[k + 1]) why.push('end not on a gap');
-    if (len < 0.92 * played[k].dur_s) why.push(`${Math.round(len)} s of ${played[k].dur_s} s played`);
+    if (truncated && k === lastK) why.push(`run ended ${Math.round(len)} s into it`);
+    else if (len < 0.92 * played[k].dur_s) why.push(`${Math.round(len)} s of ${played[k].dur_s} s played`);
     out.push({ lab: played[k], start: s, end: e, startReal: k === 0 || k >= nMusic || real[k], why });
   }
-  if (silIdx >= 0) out.push({ lab: tracks[silIdx], start: endS, end: tr.durS, silence: true, why: tail ? [] : ['not found'] });
+  if (silIdx >= 0 && !truncated) out.push({ lab: tracks[silIdx], start: endS, end: tr.durS, silence: true, why: [] });
   for (const t of out) {
     if (!t.lab.drums) continue;
     const r = drumsIn(tr, t.start, t.end, t.lab.drums);
@@ -393,12 +412,33 @@ async function main() {
       throw new Error('usage: test_day.js sessions <id>[,<id>...] --traces <trace>[,...] (one trace per session)');
     }
     if (!process.env.SUPABASE_DB_URL) throw new Error('SUPABASE_DB_URL is not set');
-    // Each run has its own cuts (a track may be cut short in one run only).
+    // Each run has its own cuts (a track may be cut short in one run only),
+    // but the drums enter at the same point of the same file: every run takes
+    // the offset from the run where that step was the strongest.
+    const trs = traces.map(loadTrace);
+    const fits = trs.map((tr) => fit(tr, labels));
+    const bestOff = {};
+    for (const ft of fits) {
+      for (const t of ft.tracks) {
+        if (t.drumsS == null) continue;
+        const cur = bestOff[t.lab.i];
+        if (!cur || t.drumsRatio > cur.ratio) bestOff[t.lab.i] = { off: t.drumsS - t.start, ratio: t.drumsRatio };
+      }
+    }
+    for (const ft of fits) {
+      for (const t of ft.tracks) {
+        const b = bestOff[t.lab.i];
+        if (!b || t.drumsS == null) continue;
+        const off = Math.min(b.off, t.end - t.start - 12);
+        t.drumsS = t.start + off;
+        t.drumsRatio = b.ratio;
+        t.why = t.why.filter((w) => !w.startsWith('drum entry weak'));
+        if (b.ratio < 2) t.why.push(`drum entry weak (x${f(b.ratio, 1)})`);
+      }
+    }
     for (let k = 0; k < ids.length; k++) {
-      const tr = loadTrace(traces[k]);
-      const fitted = fit(tr, labels);
-      printFit(fitted, traces[k]);
-      report([sessionSource(await fetchSession(ids[k]), tr)], fitted);
+      printFit(fits[k], traces[k]);
+      report([sessionSource(await fetchSession(ids[k]), trs[k])], fits[k]);
     }
   } else {
     console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(0, 45).join('\n'));
