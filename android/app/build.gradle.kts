@@ -43,6 +43,14 @@ android {
         }
     }
 
+    // The field-trace AUDIO recorder exists in debug and profile builds only;
+    // release compiles a stub that cannot record (AudioTrace.kt, both copies).
+    sourceSets {
+        getByName("debug").java.srcDir("src/audioTrace/kotlin")
+        maybeCreate("profile").java.srcDir("src/audioTrace/kotlin")
+        getByName("release").java.srcDir("src/audioTraceOff/kotlin")
+    }
+
     buildTypes {
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
