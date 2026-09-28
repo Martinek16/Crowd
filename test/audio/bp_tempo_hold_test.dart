@@ -63,4 +63,249 @@ void main() {
     expect(h.lowPresence, 0.6);
     expect(h.lowBars, 1);
   });
+
+  // ── bph_v2 ─────────────────────────────────────────────────────────────────
+  //
+  // a9d89c8a / c0136f4a: the hold remembered 160, 174, 103, 171 and 188 and
+  // then protected them. Written to break v2, not to confirm it — the first
+  // three tests below each failed against a naive version of the rule.
+  group('bph_v2', () {
+    BpTempoHold v2({int maxBars = 32, int missBars = 4}) => BpTempoHold()
+      ..applyRemoteConfig({
+        'bp_tempo_hold': 1,
+        'bph_v2': 1,
+        'bph_max_bars': maxBars,
+        'bph_miss_bars': missBars,
+      });
+
+    /// A bar with drums, corroborated: two sources on the unison.
+    void good(BpTempoHold h, double bpm) => h.onBar(
+      0.9,
+      bpm,
+      bankBpm: bpm,
+      ioiBpm: bpm,
+      bexBpm: bpm,
+      measuredPeriodMs: 60000 / bpm,
+      regularInBar: 4,
+    );
+
+    test('v2 off is byte-identical to v1 on the same bars', () {
+      final a = _on();
+      final b = _on();
+      for (var i = 0; i < 8; i++) {
+        a.onBar(0.9, 123);
+        good(b, 123);
+      }
+      for (var i = 0; i < 6; i++) {
+        a.onBar(0.05, 79.9);
+        b.onBar(
+          0.05,
+          79.9,
+          bankBpm: 79.9,
+          ioiBpm: 79.9,
+          bexBpm: 79.9,
+          measuredPeriodMs: 60000 / 79.9,
+          regularInBar: 4,
+        );
+      }
+      // Same holding state and same held value: the extra arguments are inert
+      // while the flag is off, including the ones that would release a hold.
+      expect(a.holding, b.holding);
+      expect(a.apply(79.9), b.apply(79.9));
+      expect(b.capReleases, 0);
+      expect(b.missReleases, 0);
+    });
+
+    test('entry: an uncorroborated tempo is never remembered', () {
+      final h = v2();
+      // Eight bars of drums at a stable 188, but only ONE source agrees and the
+      // other two sit on the true 125 — which is what 3:2 looks like.
+      for (var i = 0; i < 8; i++) {
+        h.onBar(
+          0.9,
+          188,
+          bankBpm: 125,
+          ioiBpm: 125,
+          bexBpm: 188,
+          measuredPeriodMs: 60000 / 125,
+          regularInBar: 4,
+        );
+      }
+      for (var i = 0; i < 6; i++) {
+        h.onBar(0.02, 90);
+      }
+      expect(h.holding, isFalse, reason: '1 of 3 sources is not corroboration');
+      expect(h.apply(90), 90);
+    });
+
+    test('entry: 3:2 and 2:3 do NOT count as agreement', () {
+      final h = v2();
+      for (var i = 0; i < 8; i++) {
+        // Both other sources are a fifth away: 188 = 1.5 x 125, 83 = 2/3 x 125.
+        h.onBar(
+          0.9,
+          125,
+          bankBpm: 188,
+          ioiBpm: 83.3,
+          measuredPeriodMs: 60000 / 125,
+          regularInBar: 4,
+        );
+      }
+      for (var i = 0; i < 4; i++) {
+        h.onBar(0.02, 90);
+      }
+      expect(h.holding, isFalse);
+    });
+
+    test('entry: an octave counts, and so does the unison', () {
+      final h = v2();
+      for (var i = 0; i < 8; i++) {
+        // Bank on the double, IOI on the half — both the same song.
+        h.onBar(
+          0.9,
+          125,
+          bankBpm: 250,
+          ioiBpm: 62.5,
+          measuredPeriodMs: 60000 / 125,
+          regularInBar: 4,
+        );
+      }
+      h.onBar(0.02, 90);
+      h.onBar(0.02, 90);
+      expect(h.holding, isTrue);
+      expect(h.apply(90), 125);
+    });
+
+    test('entry: a tempo still moving is not remembered', () {
+      final h = v2();
+      // Corroborated every bar, but the published value drifts more than 2 %
+      // per bar, so it never accumulates four stable bars.
+      for (var i = 0; i < 10; i++) {
+        final bpm = 120 + i * 4.0;
+        h.onBar(
+          0.9,
+          bpm,
+          bankBpm: bpm,
+          ioiBpm: bpm,
+          measuredPeriodMs: 60000 / bpm,
+          regularInBar: 4,
+        );
+      }
+      for (var i = 0; i < 4; i++) {
+        h.onBar(0.02, 90);
+      }
+      expect(h.holding, isFalse, reason: 'no stable value existed to remember');
+    });
+
+    test('ceiling: a hold cannot outlive bph_max_bars', () {
+      final h = v2(maxBars: 8);
+      for (var i = 0; i < 8; i++) {
+        good(h, 125);
+      }
+      // Silent bars: nothing to measure, so only the ceiling can end this.
+      for (var i = 0; i < 2; i++) {
+        h.onBar(0.02, 90);
+      }
+      expect(h.holding, isTrue);
+      for (var i = 0; i < 8; i++) {
+        h.onBar(0.02, 90);
+      }
+      expect(h.holding, isFalse);
+      expect(h.capReleases, 1);
+      expect(
+        h.apply(90),
+        90,
+        reason: 'the release forgets the value, so the measured tempo stands',
+      );
+    });
+
+    test('disagreement: 188 held against onsets at 125 is released', () {
+      final h = v2(missBars: 4);
+      for (var i = 0; i < 8; i++) {
+        good(h, 188);
+      }
+      h.onBar(0.02, 90);
+      h.onBar(0.02, 90);
+      expect(h.holding, isTrue, reason: 'the hold arms on corroborated 188');
+      // The drums are irregular enough to keep the presence down, but there ARE
+      // regular onsets, and their period is the true 125 — 1.5x the held one.
+      for (var i = 0; i < 4; i++) {
+        h.onBar(
+          0.1,
+          90,
+          measuredPeriodMs: 60000 / 125,
+          regularInBar: 3,
+        );
+      }
+      expect(h.holding, isFalse);
+      expect(h.missReleases, 1);
+      expect(h.apply(90), 90);
+    });
+
+    test('misses must be consecutive, and confidence is never a condition', () {
+      final h = v2(missBars: 4);
+      for (var i = 0; i < 8; i++) {
+        good(h, 188);
+      }
+      h.onBar(0.02, 90);
+      h.onBar(0.02, 90);
+      // Three misses, then one bar that agrees: the counter resets and the hold
+      // survives. A single noisy bar must not drop a good hold.
+      for (var i = 0; i < 3; i++) {
+        h.onBar(0.1, 90, measuredPeriodMs: 60000 / 125, regularInBar: 3);
+      }
+      h.onBar(0.1, 90, measuredPeriodMs: 60000 / 188, regularInBar: 3);
+      for (var i = 0; i < 3; i++) {
+        h.onBar(0.1, 90, measuredPeriodMs: 60000 / 125, regularInBar: 3);
+      }
+      expect(h.holding, isTrue);
+      expect(h.missReleases, 0);
+    });
+
+    test('no evidence is not disagreement: the breakdown hold survives', () {
+      final h = v2();
+      for (var i = 0; i < 8; i++) {
+        good(h, 123);
+      }
+      // 20 bars of a vocal breakdown: a period is still being reported from
+      // before the drums stopped, but fewer than two regular onsets land, so
+      // nothing may be concluded and the hold stands. This is the never-freeze
+      // side of the rule — the 2def916a case the module was written for.
+      for (var i = 0; i < 20; i++) {
+        h.onBar(0.03, 79.9, measuredPeriodMs: 60000 / 79.9, regularInBar: 1);
+      }
+      expect(h.holding, isTrue);
+      expect(h.apply(79.9), 123);
+      expect(h.missReleases, 0);
+    });
+
+    test('the octave of the held tempo is not a miss', () {
+      final h = v2(missBars: 2);
+      for (var i = 0; i < 8; i++) {
+        good(h, 125);
+      }
+      h.onBar(0.02, 90);
+      h.onBar(0.02, 90);
+      // Half-time onsets: one edge per two beats. Same song, so no release.
+      for (var i = 0; i < 6; i++) {
+        h.onBar(0.1, 90, measuredPeriodMs: 2 * 60000 / 125, regularInBar: 4);
+      }
+      expect(h.holding, isTrue);
+      expect(h.apply(90), 125);
+    });
+
+    test('remote config clamps the v2 keys', () {
+      final h = BpTempoHold()
+        ..applyRemoteConfig({
+          'bph_v2': 1,
+          'bph_max_bars': 1000,
+          'bph_miss_bars': 0,
+          'bph_stable_bars': 99,
+        });
+      expect(h.v2, isTrue);
+      expect(h.maxBars, 128);
+      expect(h.missBars, 1);
+      expect(h.stableBars, 16);
+    });
+  });
 }

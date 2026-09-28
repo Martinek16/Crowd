@@ -640,6 +640,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
   int _lastBpHolds = -1;
+  int _lastBphReleases = -1;
   double _lastPushedBpm = 1;
   int _lastPushedBpmMs = 0;
   /// Previous BPM — used to detect significant jumps (>15%) for event logging.
@@ -1358,6 +1359,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bre': cfgNum('brt_env'),
         'bkv': cfgNum('bank_veto'),
         'bph': cfgNum('bp_tempo_hold'),
+        // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
+        'bph2': cfgNum('bph_v2'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
@@ -2609,6 +2612,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         });
       }
       _lastBpHolds = bpHolds;
+    }
+    // bph_v2: one event per forced release, tagged with why. `cap` means the
+    // hold ran its 32 bars, `miss` means the measured period disagreed — the
+    // second is the one that says the hold was on a wrong tempo.
+    final bphRel =
+        _audioController.analyzer.bpCapReleases +
+        _audioController.analyzer.bpMissReleases;
+    if (bphRel != _lastBphReleases) {
+      if (_lastBphReleases >= 0) {
+        _sessionEventLogger.logBarEvent('bph_release', {
+          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+          'cap': _audioController.analyzer.bpCapReleases,
+          'miss': _audioController.analyzer.bpMissReleases,
+        });
+      }
+      _lastBphReleases = bphRel;
     }
     final vetoes = _audioController.analyzer.bankVetoes;
     if (vetoes != _lastBankVetoes) {

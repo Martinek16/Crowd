@@ -1536,6 +1536,33 @@ abstract final class DspParams {
         'before the evidence gate calls it "no beat" (state C).',
   );
 
+  // ── BpTempoHold v2 (bph_v2) ───────────────────────────────────────────────
+  //
+  // In the registry rather than in the module's own prefix parse so
+  // `remote_cfg n` moves when they arrive: these are the two knobs that decide
+  // how long a wrong hold can live, and a9d89c8a / c0136f4a showed that a hold
+  // with no ceiling runs to the end of the session.
+  static final bphMaxBars = DspParam(
+    'bph_max_bars',
+    defaultValue: 32.0,
+    min: 4.0,
+    max: 128.0,
+    description:
+        'Closed bars a bp_tempo_hold may last before it releases whatever the '
+        'beat presence says. 32 bars is ~1 min at 128 BPM.',
+  );
+
+  static final bphMissBars = DspParam(
+    'bph_miss_bars',
+    defaultValue: 4.0,
+    min: 1.0,
+    max: 16.0,
+    description:
+        'Consecutive bars whose measured onset period is not a 1/2/half '
+        'harmonic of the held tempo before the hold is dropped. Only bars with '
+        'at least two regular onsets count — no evidence means hold.',
+  );
+
   static final List<DspParam> registry = [
     // BeatDetector
     threshBase, bpmDecayDefault, phaseSnapWin, phaseCorrection, bpmMaxMissed,
@@ -1576,6 +1603,8 @@ abstract final class DspParams {
     feFlashEveryNBeats, feMinToggleGapMs,
     // EvidenceGate
     egFillBeats,
+    // BpTempoHold v2
+    bphMaxBars, bphMissBars,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

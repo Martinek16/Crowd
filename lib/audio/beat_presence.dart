@@ -59,6 +59,13 @@ class BeatPresence {
   /// The beat period it found (ms), 0 before it has one.
   double get periodMs => _period;
 
+  /// Regular onsets counted over the bar that just closed, raw and unsmoothed.
+  /// [presence] is smoothed with the previous bar, so it cannot answer "did
+  /// this bar have anything to measure" — which is what `bph_v2` asks before it
+  /// is allowed to call a held tempo wrong.
+  int get regularInBar => _regularInBar;
+  int _regularInBar = 0;
+
   void reset() {
     _prevOsf = 0;
     _lastOnsetMs = -1;
@@ -72,6 +79,7 @@ class BeatPresence {
     _bars = 0;
     _regularEdge = false;
     _onsetEdge = false;
+    _regularInBar = 0;
   }
 
   /// One frame of the native OSF. Returns true when a bar closed.
@@ -120,6 +128,7 @@ class BeatPresence {
     if (nowMs - _barStartMs < barMs) return false;
     final raw = (_regular / 4).clamp(0.0, 1.0);
     _presence = _bars == 0 ? raw : 0.5 * _presence + 0.5 * raw;
+    _regularInBar = _regular;
     _regular = 0;
     _barStartMs = nowMs;
     _bars++;
