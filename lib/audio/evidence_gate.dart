@@ -138,6 +138,57 @@ class EvidenceGate {
   // snap on the PREVIOUS state alone never armed it.
   bool _deaf = false;
 
+  // ── Attribution (2026-09-28, logging only) ────────────────────────────────
+  // The +93 field session sat in C for 54 % of its length while bpm_conf was
+  // 0.85, presence 1.00 and the clock locked. Nothing in the telemetry could
+  // say WHICH test failed, because the gate does not block a swap — it changes
+  // the stride, so `blk` stayed empty. These record the decision itself.
+
+  /// Why the state is what it is, as of the last [_recompute]. One of:
+  /// `a_bar` (confirmations in the bar), `a_streak`, `a_chain` (the grid-free
+  /// way home), `a_cold` (cold start), `b_fill`, `c_deaf` (deaf, and one
+  /// confirmation does not undo it), `c_miss`, `d_silent`, `d_quiet`.
+  String lastReason = 'init';
+
+  /// How each reason has fired since [resetCounters]. Small and bounded: nine
+  /// keys, no history.
+  final Map<String, int> reasonCounts = <String, int>{};
+
+  /// The signed distance from the last UNCONFIRMED predicted beat to the
+  /// nearest regular onset (ms, positive = onset after the beat), NaN when
+  /// there was no onset near enough to name. This is the number that separates
+  /// "the room went quiet" from "the window is in the wrong place": a
+  /// systematic offset larger than [windowMs] misses every beat while the
+  /// drums are plainly there.
+  double lastMissOffsetMs = double.nan;
+
+  int _missNear = 0;
+  double _missOffSum = 0;
+  double _missOffAbsSum = 0;
+
+  /// Unconfirmed beats that HAD a regular onset within 4x[windowMs] — a miss
+  /// by placement, not by silence.
+  int get nearMisses => _missNear;
+
+  /// Mean signed and absolute offset of those, in ms. NaN with no samples.
+  double get missOffsetMeanMs => _missNear == 0 ? double.nan : _missOffSum / _missNear;
+  double get missOffsetAbsMeanMs =>
+      _missNear == 0 ? double.nan : _missOffAbsSum / _missNear;
+
+  /// Clears the counters a telemetry window owns. The STATE is untouched —
+  /// this is a readout, not a reset.
+  void resetCounters() {
+    reasonCounts.clear();
+    _missNear = 0;
+    _missOffSum = 0;
+    _missOffAbsSum = 0;
+  }
+
+  void _note(String reason) {
+    lastReason = reason;
+    reasonCounts[reason] = (reasonCounts[reason] ?? 0) + 1;
+  }
+
   EgState get state => enabled ? _state : EgState.hears;
 
   /// Beats resolved and beats confirmed (telemetry).
@@ -200,6 +251,9 @@ class EvidenceGate {
     _prevGapMs = 0;
     _heardPeriodMs = 0;
     _intensity = 0.5;
+    lastReason = 'init';
+    lastMissOffsetMs = double.nan;
+    resetCounters();
   }
 
   /// One frame. [isBeat] marks a PREDICTED beat at [nowMs];
@@ -265,9 +319,25 @@ class EvidenceGate {
       _confirmed++;
       _streak++;
       _sinceConfirm = 0;
+      lastMissOffsetMs = double.nan;
     } else {
       _streak = 0;
       _sinceConfirm++;
+      // How far the nearest regular onset was. Searched out to 4x the window
+      // so a beat that missed by placement is distinguishable from one that
+      // missed because nothing was played.
+      var nearest = double.nan;
+      for (final o in _onsets) {
+        final d = o - beatMs;
+        if (d.abs() > 4 * windowMs) continue;
+        if (nearest.isNaN || d.abs() < nearest.abs()) nearest = d;
+      }
+      lastMissOffsetMs = nearest;
+      if (!nearest.isNaN) {
+        _missNear++;
+        _missOffSum += nearest;
+        _missOffAbsSum += nearest.abs();
+      }
     }
     _bar.add(hit);
     while (_bar.length > 4) {
@@ -284,11 +354,13 @@ class EvidenceGate {
     final EgState next;
     if (_silent) {
       next = EgState.quiet;
+      _note('d_silent');
     } else if (_deaf && _regularRun >= returnOnsets) {
       // The grid-free way home: the prediction belongs to the previous song,
       // the heard onsets do not. Checked BEFORE the confirmation rules so a
       // new tempo never has to wait for the old grid to line up with it.
       next = EgState.hears;
+      _note('a_chain');
       // The old accounting belonged to the previous song. Without voiding it
       // the very next frame fell straight back through the C test and the
       // state flapped C→A→C at ~20 Hz (t5_128_break100 at 28.6 s). The heard
@@ -307,13 +379,16 @@ class EvidenceGate {
       // at 2.8 s and lost 80 % of its swaps to it. Bounded, so a session that
       // never confirms anything (speech) still leaves A.
       next = EgState.hears;
+      _note('a_cold');
     } else if (_sinceConfirm > quietBeats && roomQuiet) {
       // D needs the room to be quiet as well. Loud and beat-less is a build-up
       // or a riser: that stays in C, where the colour still moves every two
       // bars and the brightness is free to follow the intensity up.
       next = EgState.quiet;
+      _note('d_quiet');
     } else if (inBar >= confirmsPerBar || _streak >= 2) {
       next = EgState.hears;
+      _note(inBar >= confirmsPerBar ? 'a_bar' : 'a_streak');
     } else if (_deaf) {
       // Once it has stopped hearing, ONE confirmation does not undo it — the
       // way back is two in a row (or two in the bar), as above. Without this,
@@ -321,10 +396,13 @@ class EvidenceGate {
       // its beats back in B, because each lucky hit handed out another two
       // bars of "carry on".
       next = EgState.noBeat;
+      _note('c_deaf');
     } else if (_sinceConfirm <= fillBeats) {
       next = EgState.filling;
+      _note('b_fill');
     } else {
       next = EgState.noBeat;
+      _note('c_miss');
     }
     if (next == EgState.noBeat || next == EgState.quiet) {
       _deaf = true;

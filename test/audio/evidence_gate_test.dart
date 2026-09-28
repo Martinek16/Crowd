@@ -47,6 +47,7 @@ bool _beatGrid(double t) {
 }
 
 void main() {
+  _attributionTests();
   test('off: always A, no stride, no dim, no freeze', () {
     final g = EvidenceGate();
     _run(g, fromMs: 0, ms: 20000, beatAt: _beatGrid);
@@ -363,5 +364,77 @@ void main() {
       );
       expect(g.state, isNot(EgState.hears), reason: 'returned on gap $gap');
     }
+  });
+}
+
+/// The attribution added on 2026-09-28 (logging only, no behaviour change).
+///
+/// The +93 field session sat in C for 54 % of its length with a locked clock
+/// and a confident tempo, and nothing in the telemetry could say which test
+/// failed — the gate changes the stride rather than blocking a swap, so `blk`
+/// stayed empty. These are the numbers that close that hole.
+void _attributionTests() {
+  group('attribution', () {
+    EvidenceGate gate() => EvidenceGate()..enabled = true;
+
+    test('a beat that misses by placement is not a beat that missed by silence',
+        () {
+      final g = gate();
+      const beatMs = 500.0;
+      // A regular onset 120 ms after the predicted beat — outside the 70 ms
+      // window, well inside 4x it. This is the shape of a systematic lead.
+      g.onFrame(nowMs: beatMs, regularOnset: false, silent: false, isBeat: true);
+      g.onFrame(
+          nowMs: beatMs + 120, regularOnset: true, silent: false, isBeat: false);
+      g.onFrame(
+          nowMs: beatMs + 400, regularOnset: false, silent: false, isBeat: false);
+
+      expect(g.nearMisses, 1, reason: 'the onset was there, 120 ms off');
+      expect(g.lastMissOffsetMs, closeTo(120, 1));
+      expect(g.missOffsetMeanMs, closeTo(120, 1));
+    });
+
+    test('silence leaves no miss offset at all', () {
+      final g = gate();
+      g.onFrame(nowMs: 500, regularOnset: false, silent: false, isBeat: true);
+      g.onFrame(nowMs: 900, regularOnset: false, silent: false, isBeat: false);
+      expect(g.nearMisses, 0);
+      expect(g.lastMissOffsetMs.isNaN, isTrue);
+      expect(g.missOffsetMeanMs.isNaN, isTrue);
+    });
+
+    test('every state carries a reason, and the counters add up', () {
+      final g = gate();
+      var t = 0.0;
+      for (var i = 0; i < 40; i++) {
+        t += 100;
+        g.onFrame(
+            nowMs: t, regularOnset: false, silent: false, isBeat: i % 5 == 0);
+      }
+      expect(g.lastReason, isNot('init'));
+      expect(g.reasonCounts, isNotEmpty);
+      // Nine reasons at most, and every key is one of the documented ones.
+      const known = {
+        'a_bar', 'a_streak', 'a_chain', 'a_cold',
+        'b_fill', 'c_deaf', 'c_miss', 'd_silent', 'd_quiet',
+      };
+      expect(g.reasonCounts.keys.toSet().difference(known), isEmpty);
+    });
+
+    test('resetCounters clears the readout without moving the state', () {
+      final g = gate();
+      for (var i = 0; i < 30; i++) {
+        g.onFrame(
+            nowMs: i * 100.0,
+            regularOnset: false,
+            silent: false,
+            isBeat: i % 5 == 0);
+      }
+      final before = g.state;
+      g.resetCounters();
+      expect(g.reasonCounts, isEmpty);
+      expect(g.nearMisses, 0);
+      expect(g.state, before, reason: 'a readout must not be a reset');
+    });
   });
 }
