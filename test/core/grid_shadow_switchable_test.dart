@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:crowd/audio/grid_engine.dart';
 import 'package:crowd/audio/grid_shadow.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,13 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// Two halves, because the flag can die in two different places:
 ///
 ///   1. the read path — a server value must change observable behaviour (§12.4);
-///   2. the write path — the device upserts its own row into the SAME table at
-///      session start, so a column it writes is a column it can overwrite.
-///
-/// The second half is the one that has no test anywhere else. It reads the
-/// payload out of the source rather than calling it, because
-/// `upsertDspVersionConfig` needs an initialised Supabase client; a list that
-/// drifts is exactly what this is here to catch.
+///   2. the write path — until 2026-09-28 the device upserted its own row into
+///      the SAME table at session start, overwriting hand-set columns. The app
+///      no longer writes config at all; the second test keeps it that way.
 void main() {
   group('grid_shadow is switchable from the database', () {
     test('a non-default server value reaches the runner and the engine', () {
@@ -36,37 +31,18 @@ void main() {
           reason: 'grid_min_interval_ms must reach the engine, not just the row');
     });
 
-    test('the session-start upsert cannot overwrite any grid key', () {
-      final src = File('lib/core/supabase_service.dart').readAsStringSync();
-
-      final start = src.indexOf("await _db.from('dsp_version_config').upsert(");
-      expect(start, greaterThan(-1),
-          reason: 'upsertDspVersionConfig payload not found — did it move?');
-      final end = src.indexOf('onConflict:', start);
-      expect(end, greaterThan(start));
-      final payload = src.substring(start, end);
-
-      // A key written as `'x': ?value` is dropped when the value is null, which
-      // it always is unless the caller passes it. A key written as `'x': value`
-      // is sent on every session start and therefore overwrites the column.
-      final alwaysSent = <String>[];
-      for (final m in RegExp(r"'([a-z_0-9]+)':\s*(\??)").allMatches(payload)) {
-        if (m.group(2) == '') alwaysSent.add(m.group(1)!);
+    test('the app never writes a config table', () {
+      final writes = RegExp(
+          r"from\('dsp_(version_)?config'\)\s*\.\s*(upsert|insert|update|delete)\(");
+      final offenders = <String>[];
+      for (final f in Directory('lib').listSync(recursive: true)) {
+        if (f is! File || !f.path.endsWith('.dart')) continue;
+        if (writes.hasMatch(f.readAsStringSync())) offenders.add(f.path);
       }
-      expect(alwaysSent, isNotEmpty,
-          reason: 'parsed no keys — the payload shape changed');
-
-      final gridKeys = <String>{
-        ...GridShadowRunner.configKeys,
-        ...GridEngine.configKeys,
-        'grid_enabled',
-      };
-      final clash = alwaysSent.where(gridKeys.contains).toList();
-
-      expect(clash, isEmpty,
-          reason: 'these grid keys are rewritten by the device on every '
-              'visualizer start, so a value set by hand in dsp_version_config '
-              'would be reverted before the next session could use it: $clash');
+      expect(offenders, isEmpty,
+          reason: 'a config write from the app overwrites hand-set values '
+              '(grid_shadow, every dark-launch flag) on the next session start, '
+              'and the anon key it would use ships in every APK: $offenders');
     });
   });
 }
