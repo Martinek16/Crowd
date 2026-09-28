@@ -165,9 +165,15 @@ String _replay(File trace, double window) {
   effect.onSwapHeard = (h) => lines.add(
       '{"t":$curT,"e":"hear","p":"${h.path}","o":${h.onset ? 1 : 0},'
       '"r":${h.regular ? 1 : 0},'
-      '"off":${h.offsetMs.isFinite ? h.offsetMs.toStringAsFixed(1) : 'null'}}');
-  effect.onBlSwap = (ps, why) =>
-      lines.add('{"t":$curT,"e":"blsw","ps":"$ps","why":"$why"}');
+      '"off":${h.offsetMs.isFinite ? h.offsetMs.toStringAsFixed(1) : 'null'},'
+      '"roff":${h.regularOffsetMs.isFinite ? h.regularOffsetMs.toStringAsFixed(1) : 'null'}}');
+  // The lead comes with the callback: effectiveFireLeadMs has a side effect
+  // (the adaptive lead's deadband), so reading it here would change the run.
+  effect.onBlSwap = (ps, why, lead) => lines.add('{"t":$curT,"e":"blsw",'
+      '"ps":"$ps","why":"$why","lead":${lead.toStringAsFixed(1)}}');
+  // Onset-phase candidates' confidence (peak/mean) at every bl edge.
+  effect.onOnsetCandidates = (m) => lines.add('{"t":$curT,"e":"opx",'
+      '${m.entries.map((e) => '"${e.key}":${e.value.toStringAsFixed(2)}').join(',')}}');
   effect.onEgState = (from, to) => lines.add(
       '{"t":$curT,"e":"eg_state","from":${from.index},"to":${to.index}}');
   effect.onJumpSwap = (_, hard) =>

@@ -17,6 +17,7 @@ import '../../audio/color_metronome.dart';
 import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
+import '../../audio/phase_source_selector.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
 import '../../audio/evidence_gate.dart';
@@ -542,8 +543,10 @@ class SwapEffect extends VisualizerEffect {
 
   /// Every committed BarCadence swap: the phase source that steered it
   /// (`op` onset tracker, `pll` native PLL, `clk` Dart BeatClock, `fly` the
-  /// analyzer's flywheel) and [BarCadence.strideWhy].
-  void Function(String phaseSrc, String strideWhy)? onBlSwap;
+  /// analyzer's flywheel; with `bl_phase_live` also `nb` / `b01` / `osf` /
+  /// `bass` / `free`), [BarCadence.strideWhy] and the fire lead it was
+  /// scheduled with (ms).
+  void Function(String phaseSrc, String strideWhy, double leadMs)? onBlSwap;
 
   /// The gate changed state (`eg_state`).
   void Function(EgState from, EgState to)? onEgState;
@@ -823,7 +826,7 @@ class SwapEffect extends VisualizerEffect {
   /// on its own (grid distrusted, or no crossing for 1.5 beats), `co` coast.
   void _noteBlSwap(int nowMs, String path, String phaseSrc) {
     _hearing.noteSwap(beatMs: nowMs + _appliedFireLeadMs, path: path);
-    onBlSwap?.call(phaseSrc, _barCadence.strideWhy);
+    onBlSwap?.call(phaseSrc, _barCadence.strideWhy, _appliedFireLeadMs);
   }
 
   int _prevSwapMsForSpacing = 0;
@@ -1524,6 +1527,8 @@ class SwapEffect extends VisualizerEffect {
   final OnsetPhaseTracker _opOsf = OnsetPhaseTracker()..useRise = false;
   final OnsetPhaseTracker _opNatBeat = OnsetPhaseTracker()..useRise = false;
   final OnsetPhaseTracker _opBass = OnsetPhaseTracker();
+  // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
+  final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
   bool _onsetWasTrusted = false;
   final KickEdge _kickEdge = KickEdge();
   bool _barLock = false;
@@ -1912,6 +1917,7 @@ class SwapEffect extends VisualizerEffect {
     if (fs != null) _fastStart = fs >= 0.5;
     _antiphase.applyRemoteConfig(cfg);
     _onsetPhase.applyRemoteConfig(cfg);
+    _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
     if (pc != null) _pulseCap = pc >= 0.5;
     _kickEdge.applyRemoteConfig(cfg);
@@ -2921,7 +2927,33 @@ class SwapEffect extends VisualizerEffect {
             energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
         _opBass.onFrame(
             nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
-        final onsetSteer = _onsetPhase.enabled && _onsetPhase.steering;
+        // bl_phase_live: the onset trackers lead when one is confident; the
+        // native PLL only while it is live; otherwise nobody (free flywheel).
+        // Off: the +77 path below, untouched.
+        final live = _phaseSel.enabled;
+        final liveSrc = live
+            ? _phaseSel.select(
+                nowMs: nowMs.toDouble(),
+                bpm: a.bpm,
+                pllOk: _phaseSel.pllLive(
+                  nativeConf: a.raw.nativeTempoConf ?? 0.0,
+                  pllBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
+                  bpm: a.bpm,
+                ),
+                nativeConf: a.raw.nativeTempoConf ?? 0.0,
+                conf: {
+                  'nb': _opNatBeat.confidence,
+                  'b01': _onsetPhase.confidence,
+                  'osf': _opOsf.confidence,
+                  'bass': _opBass.confidence,
+                },
+              )
+            : '';
+        if (live && _phaseSel.takeEntered()) {
+          _barCadence.snapNextObservation();
+        }
+        final onsetSteer =
+            !live && _onsetPhase.enabled && _onsetPhase.steering;
         if (onsetSteer && !_onsetWasTrusted) {
           _barCadence.snapNextObservation();
         }
@@ -2937,11 +2969,22 @@ class SwapEffect extends VisualizerEffect {
         );
         // Onset phase while it is confident; otherwise the +77 path (PLL
         // phase through the anti-phase test), never a free run.
-        final gridPhase = onsetSteer ? _onsetPhase.phase : pllPhase;
+        final liveTracker = switch (liveSrc) {
+          'nb' => _opNatBeat,
+          'b01' => _onsetPhase,
+          'osf' => _opOsf,
+          'bass' => _opBass,
+          _ => null,
+        };
+        final gridPhase = liveTracker != null
+            ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
+            : (onsetSteer ? _onsetPhase.phase : pllPhase);
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride = _evidenceGate.enabled;
         _barCadence.strideOverride = sectionStrideOverride;
-        final pllTrusted = onsetSteer || !_barCadence.srcConsistency || pllOk;
+        final pllTrusted = live
+            ? liveSrc != PhaseSourceSelector.none
+            : onsetSteer || !_barCadence.srcConsistency || pllOk;
         final edge = _barCadence.onFrame(
           pllTrusted: pllTrusted,
           nowMs: nowMs.toDouble(),
@@ -2975,7 +3018,10 @@ class SwapEffect extends VisualizerEffect {
                 seen < 0 ||
                 a.bpm <= 0 ||
                 nowMs - seen > 1.5 * 60000.0 / a.bpm;
-            _noteBlSwap(nowMs, free ? 'fw' : 'in', _phaseSource(a, onsetSteer));
+            _noteBlSwap(nowMs, free ? 'fw' : 'in',
+                live && liveSrc != PhaseSourceSelector.pll
+                    ? liveSrc
+                    : _phaseSource(a, onsetSteer));
           }
         } else if (r.decision == BeatChainDecision.fire &&
             _holdPulse &&
@@ -3025,6 +3071,7 @@ class SwapEffect extends VisualizerEffect {
         _opOsf.reset();
         _opNatBeat.reset();
         _opBass.reset();
+        _phaseSel.reset();
         _onsetWasTrusted = false;
       } else {
         _barCadence.pause();

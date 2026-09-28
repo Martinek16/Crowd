@@ -885,4 +885,87 @@ void main() {
       expect(b.lastObservedMs, -1);
     });
   });
+
+  group('bl_stride_cap (every beat up to the cap)', () {
+    BarCadence capped() => BarCadence()..applyRemoteConfig({'bl_stride_cap': 178});
+
+    test('133 BPM: every beat, no band0 — the 2b6e9cd5 case', () {
+      final c = capped();
+      final gaps = _gapsInBeats(_run(c, bpm: 133, seconds: 30), 133);
+      expect(c.stride, 1);
+      expect(c.strideWhy, 'cap1');
+      for (final g in gaps.skip(2)) {
+        expect(g, closeTo(1.0, 0.05));
+      }
+    });
+
+    test('150 and 175 BPM every beat; 185 every second beat', () {
+      for (final bpm in [150.0, 175.0]) {
+        final c = capped();
+        _run(c, bpm: bpm, seconds: 20);
+        expect(c.stride, 1, reason: '$bpm');
+      }
+      final c = capped();
+      _run(c, bpm: 185, seconds: 20);
+      expect(c.stride, 2);
+      expect(c.strideWhy, 'cap2');
+    });
+
+    test('at 170 BPM no gap reaches the 334 ms safety floor, 10–23 ms frames', () {
+      // Measured 2026-09-28 on a clean grid: 0 % of gaps under 334 ms up to
+      // 172 BPM for 10 / 20 / 23 ms frames; at 178 BPM 15–35 % are (the
+      // flywheel fires on the nearest frame, a 337 ms beat has no margin),
+      // and the floor then DROPS those swaps. The cap value is config.
+      for (final frame in [10.0, 20.0, 23.0]) {
+        final c = capped();
+        final sw = <double>[];
+        var pos = 0.0;
+        var prev = 0.0;
+        for (var t = 0.0; t < 60000; t += frame) {
+          pos += (t - prev) / (60000 / 170);
+          prev = t;
+          if (c.onFrame(nowMs: t, phase: pos % 1.0, bpm: 170, leadMs: 80,
+              beatInBar: pos.floor() % 4)) {
+            sw.add(t);
+          }
+        }
+        expect(c.stride, 1);
+        for (var i = 11; i < sw.length; i++) {
+          expect(sw[i] - sw[i - 1], greaterThanOrEqualTo(334),
+              reason: 'frame $frame ms');
+        }
+      }
+    });
+
+    test('a tempo sitting just under the cap after a fast part does not flap', () {
+      // 190 for 20 s (stride 2), then 174 — inside the band: stays 2.
+      final c = capped();
+      _run(c, bpm: 190, seconds: 20);
+      expect(c.stride, 2);
+      _run(c, bpm: 174, seconds: 30, startMs: 20000);
+      expect(c.stride, 2);
+      expect(c.strideWhy, 'capband');
+      // Well under the band: back to every beat.
+      _run(c, bpm: 160, seconds: 30, startMs: 50000);
+      expect(c.stride, 1);
+    });
+
+    test('an override still wins over the cap', () {
+      final c = capped()
+        ..sectionStride = true
+        ..strideOverride = 8;
+      _run(c, bpm: 120, seconds: 10);
+      expect(c.strideWhy, 'ovr');
+    });
+
+    test('0 is off and the clamp holds', () {
+      final off = BarCadence()..applyRemoteConfig({'bl_stride_cap': 0});
+      _run(off, bpm: 133, seconds: 20);
+      expect(off.stride, 2, reason: 'off = the old band0 behaviour');
+      expect((BarCadence()..applyRemoteConfig({'bl_stride_cap': 999}))
+          .strideCapBpm, 220);
+      expect((BarCadence()..applyRemoteConfig({'bl_stride_cap': 50}))
+          .strideCapBpm, 100);
+    });
+  });
 }

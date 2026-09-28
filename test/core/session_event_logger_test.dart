@@ -407,6 +407,20 @@ void main() {
       expect(s['hoff90'], 150);
     });
 
+    test('hoffr: offsets to the nearest REGULAR onset, separately', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.sampleBeat(bpm: 128, isBeat: true, clockState: 'locked');
+      logger.logSwapHearing('in', true, true, 10, 12);
+      logger.logSwapHearing('in', true, false, -30, 40);
+      logger.logSwapHearing('in', false, false, 150);
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s['hoffr_n'], 2, reason: 'no regular onset, no sample');
+      expect(s['hoffr10'], 12);
+      expect(s['hoffr90'], 40);
+      expect(s['hoff_n'], 3);
+    });
+
     test('bl phase source, stride reason, PLL frozen and ratio', () {
       final logger = SessionEventLogger();
       logger.start(effect: 'basic', palette: 'mono', role: 'solo');

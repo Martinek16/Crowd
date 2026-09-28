@@ -20,8 +20,11 @@
 ///   the field (81–224 edges/min with and without drums), so the two together
 ///   say whether "heard" means anything;
 /// * `offsetMs` — signed distance of the nearest onset (any kind) to the beat,
-///   positive = onset after the beat, NaN when none within ±[searchMs]. Its
-///   spread is the grid jitter the Phase 2 window will be derived from.
+///   positive = onset after the beat, NaN when none within ±[searchMs]. On
+///   field material this is dominated by chance onsets (kick edges vs the swap
+///   grid: vector strength 0.01–0.05), so it cannot judge the phase there;
+/// * `regularOffsetMs` — the same for the nearest REGULAR onset. This is the
+///   field phase measure (`hoffr`).
 ///
 /// Pure Dart, injected time.
 class SwapHearing {
@@ -29,7 +32,9 @@ class SwapHearing {
   final bool onset;
   final bool regular;
   final double offsetMs;
-  const SwapHearing(this.path, this.onset, this.regular, this.offsetMs);
+  final double regularOffsetMs;
+  const SwapHearing(this.path, this.onset, this.regular, this.offsetMs,
+      [this.regularOffsetMs = double.nan]);
 }
 
 class SwapHearingProbe {
@@ -80,6 +85,7 @@ class SwapHearingProbe {
         !off.isNaN && off.abs() <= heardMs,
         !reg.isNaN && reg.abs() <= heardMs,
         off,
+        reg,
       ));
     }
     return out;

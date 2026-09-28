@@ -309,23 +309,98 @@ void main() {
     });
   });
 
-  group('bpHoldIsOctave (bp_hold.oct telemetry)', () {
-    test('2b6e9cd5: 208.3 held while bank and IOI hear ~104', () {
-      expect(bpHoldIsOctave(held: 208.3, bank: 104, ioi: 103), isTrue);
-      expect(bpHoldIsOctave(held: 64, bank: 128, ioi: 127), isTrue);
+  group('bpHoldAlias', () {
+    test('2b6e9cd5 208.3 vs ~104 is 2; d85b01ad 89.8 vs ~132 is 2/3', () {
+      expect(bpHoldAlias(held: 208.3, bank: 104, ioi: 103), 2.0);
+      expect(bpHoldAlias(held: 64, bank: 128, ioi: 127), 0.5);
+      expect(bpHoldAlias(held: 89.8, bank: 134, ioi: 129.7), 2 / 3);
+      expect(bpHoldAlias(held: 188, bank: 125, ioi: 126), 1.5);
     });
 
-    test('a correct hold, a 3:2 alias and disagreeing references are not', () {
-      expect(bpHoldIsOctave(held: 128, bank: 128, ioi: 127), isFalse);
-      expect(bpHoldIsOctave(held: 158.9, bank: 107, ioi: 106), isFalse);
-      expect(bpHoldIsOctave(held: 208, bank: 104, ioi: 93), isFalse,
-          reason: 'the references must agree before either can accuse');
+    test('a correct hold and a non-alias disagreement are not aliases', () {
+      expect(bpHoldAlias(held: 128, bank: 128, ioi: 127), isNull);
+      // af825476: 126.8 held, bank + IOI on ~104 (1.22) in a breakdown.
+      expect(bpHoldAlias(held: 126.8, bank: 104, ioi: 103.9), isNull);
     });
 
-    test('a missing reference never flags', () {
-      expect(bpHoldIsOctave(held: 208, bank: 0, ioi: 104), isFalse);
-      expect(bpHoldIsOctave(held: 208, bank: 104, ioi: double.nan), isFalse);
-      expect(bpHoldIsOctave(held: 0, bank: 104, ioi: 104), isFalse);
+    test('references that disagree with each other accuse nobody', () {
+      expect(bpHoldAlias(held: 208, bank: 104, ioi: 93), isNull);
+      expect(bpHoldAlias(held: 208, bank: 0, ioi: 104), isNull);
+      expect(bpHoldAlias(held: 208, bank: 104, ioi: double.nan), isNull);
+      expect(bpHoldAlias(held: 0, bank: 104, ioi: 104), isNull);
+    });
+  });
+
+  group('bph_alias_release', () {
+    BpTempoHold holding(double bpm, {bool alias = true}) {
+      final h = _on()..applyRemoteConfig({'bph_alias_release': alias ? 1 : 0});
+      for (var i = 0; i < 8; i++) {
+        h.onBar(0.9, bpm);
+      }
+      h.onBar(0.1, bpm);
+      h.onBar(0.1, bpm);
+      expect(h.holding, isTrue);
+      return h;
+    }
+
+    test('d85b01ad: 89.8 held, bank + IOI on ~132 for 2 bars: released and forgotten', () {
+      final h = holding(89.8);
+      h.onBar(0.1, 89.8, bankBpm: 134, ioiBpm: 129.7);
+      expect(h.holding, isTrue, reason: 'one bar is not enough');
+      h.onBar(0.1, 89.8, bankBpm: 132, ioiBpm: 130);
+      expect(h.holding, isFalse);
+      expect(h.heldBpm, 0, reason: 'forgotten, or the post-hold keeper '
+          'puts the alias straight back');
+      expect(h.aliasReleases, 1);
+      expect(h.apply(131), 131);
+    });
+
+    test('the alias must hold on consecutive bars', () {
+      final h = holding(89.8);
+      for (var i = 0; i < 10; i++) {
+        h.onBar(0.1, 89.8,
+            bankBpm: 132, ioiBpm: i.isEven ? 130 : 100); // every other bar
+      }
+      expect(h.holding, isTrue);
+      expect(h.aliasReleases, 0);
+    });
+
+    test('af825476: a breakdown with bank + IOI agreeing on a NON-alias keeps the hold', () {
+      final h = holding(126.8);
+      for (var i = 0; i < 20; i++) {
+        h.onBar(0.05, 126.8, bankBpm: 104, ioiBpm: 104.5);
+      }
+      expect(h.holding, isTrue);
+      expect(h.apply(104), 126.8);
+    });
+
+    test('bank + IOI on the SAME tempo as the hold keep it too', () {
+      final h = holding(123);
+      for (var i = 0; i < 20; i++) {
+        h.onBar(0.05, 123, bankBpm: 123, ioiBpm: 122);
+      }
+      expect(h.holding, isTrue);
+    });
+
+    test('flag off: the 2:1 alias is held as before (byte-identical)', () {
+      final h = holding(208.3, alias: false);
+      for (var i = 0; i < 20; i++) {
+        h.onBar(0.1, 208.3, bankBpm: 104, ioiBpm: 103);
+      }
+      expect(h.holding, isTrue);
+      expect(h.aliasReleases, 0);
+    });
+
+    test('after an alias release a real good bar can be remembered again', () {
+      final h = holding(89.8);
+      h.onBar(0.1, 89.8, bankBpm: 132, ioiBpm: 130);
+      h.onBar(0.1, 89.8, bankBpm: 132, ioiBpm: 130);
+      expect(h.holding, isFalse);
+      h.onBar(0.9, 131);
+      h.onBar(0.1, 131);
+      h.onBar(0.1, 131);
+      expect(h.holding, isTrue);
+      expect(h.heldBpm, 131);
     });
   });
 }

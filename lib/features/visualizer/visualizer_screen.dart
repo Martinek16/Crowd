@@ -21,7 +21,7 @@ import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
 import '../../audio/beat_explanation.dart';
 import '../../audio/evidence_gate.dart';
-import '../../audio/bp_tempo_hold.dart' show bpHoldIsOctave;
+import '../../audio/bp_tempo_hold.dart' show bpHoldAlias;
 import '../../audio/grid_shadow.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
@@ -1348,6 +1348,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bph': cfgNum('bp_tempo_hold'),
         // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
         'bph2': cfgNum('bph_v2'),
+        // Phase 2 step 1 (2026-09-28): all three parse their own keys.
+        'bpl': cfgNum('bl_phase_live'),
+        'bpha': cfgNum('bph_alias_release'),
+        'bscap': cfgNum('bl_stride_cap'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
@@ -2596,15 +2600,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (bpHolds != _lastBpHolds) {
       if (_lastBpHolds >= 0) {
         // What the hold froze against what the detectors hear right now:
-        // `oct` = the held tempo is an octave off both, and they agree.
+        // `alias` = held / their mean when that is 2, ½, 3/2 or 2/3 and they
+        // agree with each other; `oct` = the 2 / ½ case (kept for history).
         final held = analyzed.bpm;
         final bank = analyzed.raw.nativeBankBpm ?? 0.0;
         final ioi = _audioController.analyzer.dartBpm;
+        final alias = bpHoldAlias(held: held, bank: bank, ioi: ioi);
         _sessionEventLogger.logBarEvent('bp_hold', {
           'bpm': double.parse(held.toStringAsFixed(1)),
           if (bank > 0) 'bank': double.parse(bank.toStringAsFixed(1)),
           if (ioi > 0) 'ioi': double.parse(ioi.toStringAsFixed(1)),
-          if (bpHoldIsOctave(held: held, bank: bank, ioi: ioi)) 'oct': 1,
+          if (alias != null) 'alias': double.parse(alias.toStringAsFixed(3)),
+          if (alias == 2.0 || alias == 0.5) 'oct': 1,
         });
       }
       _lastBpHolds = bpHolds;
@@ -2614,13 +2621,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // second is the one that says the hold was on a wrong tempo.
     final bphRel =
         _audioController.analyzer.bpCapReleases +
-        _audioController.analyzer.bpMissReleases;
+        _audioController.analyzer.bpMissReleases +
+        _audioController.analyzer.bpAliasReleases;
     if (bphRel != _lastBphReleases) {
       if (_lastBphReleases >= 0) {
         _sessionEventLogger.logBarEvent('bph_release', {
           'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
           'cap': _audioController.analyzer.bpCapReleases,
           'miss': _audioController.analyzer.bpMissReleases,
+          'ali': _audioController.analyzer.bpAliasReleases,
         });
       }
       _lastBphReleases = bphRel;
@@ -3815,8 +3824,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
               _sessionEventLogger.logEgBeat(st.index, confirmed,
                   missOffsetMs: missOff, reason: reason);
           swap.onSwapHeard = (h) => _sessionEventLogger.logSwapHearing(
-              h.path, h.onset, h.regular, h.offsetMs);
-          swap.onBlSwap = _sessionEventLogger.logBlSwap;
+              h.path, h.onset, h.regular, h.offsetMs, h.regularOffsetMs);
+          swap.onBlSwap =
+              (ps, why, _) => _sessionEventLogger.logBlSwap(ps, why);
           swap.onEgState = (from, to) => _sessionEventLogger
               .logEgState(_egLetter(from), _egLetter(to));
           swap.onGridOffset  = (offsetMs) {

@@ -811,6 +811,7 @@ class AudioAnalyzer {
   /// is what makes them the A/B read.
   int get bpCapReleases => _bpHold.capReleases;
   int get bpMissReleases => _bpHold.missReleases;
+  int get bpAliasReleases => _bpHold.aliasReleases;
   bool _bpWasHolding = false;
 
   /// Held tempi released by `bex_oct_release` (telemetry).

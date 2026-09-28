@@ -46,6 +46,29 @@
 /// presence-returns release keeps it, so the breakdown behaviour the goldens
 /// cover is untouched.
 ///
+/// ## `bph_alias_release` (2026-09-28, dark)
+///
+/// A hold on a METRICAL ALIAS of what the two independent detectors both hear
+/// is dropped. d85b01ad (+94) held 89.8 while the native bank and the Dart IOI
+/// tracker heard 125–152 (≈ 3:2); 2b6e9cd5 held 208.3 against ~104 (2:1). If
+/// the bank and IOI agree within 5 % for [aliasBars] closed bars in a row, and
+/// the held tempo is 2×, ½×, 3:2 or 2:3 of their mean within 5 %, the hold
+/// releases and FORGETS the value — otherwise the analyzer's post-hold
+/// harmonic keeper would put the alias straight back.
+///
+/// Any OTHER disagreement keeps the hold: af825476 held 126.8 while bank and
+/// IOI agreed on ~104 (1.22) with no regular beat — a breakdown, which is what
+/// the hold is for.
+///
+/// REPLAY (2026-09-28, the `bph_v2` metric: a 10 s window is wrong when its
+/// tempo is not 1 / 2 / ½ of the ±60 s local mode): field_63f 12 → 18 wrong
+/// windows (longest run 30 → 70 s), field_c32 21 → 20, field_2def and every
+/// synthetic trace unchanged. After a release the arbiter published 142 / 130
+/// / 76 / 71 where the hold had 202 / 189 / 174 / 124. Moving the hold onto
+/// the bank + IOI mean instead of releasing was worse (63f: 30). Bank + IOI
+/// agreeing is not a reliable reference on its own. Not for the field until
+/// that is understood.
+///
 /// Pure Dart, injected time.
 class BpTempoHold {
   bool enabled = false;
@@ -68,6 +91,18 @@ class BpTempoHold {
   /// before it may be remembered.
   int stableBars = 4;
   double stableTol = 0.02;
+
+  /// `bph_alias_release`: drop a hold on an alias of bank + IOI. Off ⇒
+  /// byte-identical.
+  bool aliasRelease = false;
+
+  /// Closed bars in a row the alias must be seen before the hold goes.
+  static const int aliasBars = 2;
+  int _aliasRun = 0;
+  int _aliasReleases = 0;
+
+  /// Holds dropped because bank + IOI agreed on an alias of them (telemetry).
+  int get aliasReleases => _aliasReleases;
 
   /// Ratio tolerance for "this source agrees" and for the period harmonic.
   static const double _ratioTol = 0.05;
@@ -105,6 +140,7 @@ class BpTempoHold {
   double get heldBpm => _goodBpm;
 
   void reset() {
+    _aliasRun = 0;
     _goodBpm = 0;
     _low = 0;
     _stableBpm = 0;
@@ -139,6 +175,24 @@ class BpTempoHold {
               _agreeing(publishedBpm, bankBpm, ioiBpm, bexBpm) >= 2)) {
         _goodBpm = publishedBpm;
       }
+    }
+
+    // ── Alias release: bank + IOI agree, and the held tempo is an alias of
+    // them. Before every other rule, like the v2 release.
+    if (aliasRelease && wasHolding) {
+      if (bpHoldAlias(held: _goodBpm, bank: bankBpm, ioi: ioiBpm) != null) {
+        _aliasRun++;
+        if (_aliasRun >= aliasBars) {
+          _aliasReleases++;
+          _aliasRun = 0;
+          _forget();
+          return;
+        }
+      } else {
+        _aliasRun = 0;
+      }
+    } else {
+      _aliasRun = 0;
     }
 
     // ── v2 release, before the presence rule: a hold that has been proven
@@ -243,22 +297,27 @@ class BpTempoHold {
     if (ms != null) missBars = ms.clamp(1.0, 16.0).round();
     final sb = (cfg['bph_stable_bars'] as num?)?.toDouble();
     if (sb != null) stableBars = sb.clamp(1.0, 16.0).round();
+    final ar = (cfg['bph_alias_release'] as num?)?.toDouble();
+    if (ar != null) aliasRelease = ar >= 0.5;
   }
 }
 
-/// Telemetry (`bp_hold.oct`, 2026-09-28): is a held tempo an OCTAVE away from
-/// what the native bank and the Dart IOI detector both hear right now?
-/// 2b6e9cd5 held 208.3 BPM in 48 of 136 holds — a bex double of ~104 — and
-/// the fleet cannot tell that from a correct hold without the two references
-/// side by side. True only when the two agree within 6 % with each other and
-/// the held tempo is 2× or ½× their mean, within 6 %.
-bool bpHoldIsOctave({
+/// Is a held tempo a METRICAL ALIAS of what the native bank and the Dart IOI
+/// detector both hear right now? Returns the alias ratio held / their mean
+/// (2, ½, 3/2 or 2/3), or null. Null too unless the two agree within 5 % with
+/// each other — one wandering detector accuses nobody. Used by
+/// `bph_alias_release` and by the `bp_hold` telemetry (`oct`, `alias`).
+double? bpHoldAlias({
   required double held,
   required double bank,
   required double ioi,
 }) {
-  if (!(held > 0) || !(bank > 0) || !(ioi > 0)) return false;
-  if ((bank / ioi - 1).abs() > 0.06) return false;
+  if (!(held > 0) || !(bank > 0) || !(ioi > 0)) return null;
+  if (!held.isFinite || !bank.isFinite || !ioi.isFinite) return null;
+  if ((bank / ioi - 1).abs() > 0.05) return null;
   final r = held / ((bank + ioi) / 2);
-  return (r / 2 - 1).abs() <= 0.06 || (r * 2 - 1).abs() <= 0.06;
+  for (final m in const [2.0, 0.5, 1.5, 2 / 3]) {
+    if ((r / m - 1).abs() <= 0.05) return m;
+  }
+  return null;
 }

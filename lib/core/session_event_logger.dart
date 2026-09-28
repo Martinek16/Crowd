@@ -419,6 +419,7 @@ class SessionEventLogger {
   // of the nearest onset to its beat.
   final Map<String, List<int>> _hear = <String, List<int>>{};
   final List<double> _hearOff = <double>[];
+  final List<double> _hearRegOff = <double>[];
   final Map<String, int> _blPs = <String, int>{};
   final Map<String, int> _blSw = <String, int>{};
   // Native PLL frozen (native tempo conf < 0.3: the PLL blends at 0.002 toward
@@ -2080,12 +2081,14 @@ class SessionEventLogger {
 
   /// One BarCadence swap resolved against what was heard. [path] `in` / `fw`
   /// / `co`; [offsetMs] NaN when no onset was within the search window.
-  void logSwapHearing(String path, bool onset, bool regular, double offsetMs) {
+  void logSwapHearing(String path, bool onset, bool regular, double offsetMs,
+      [double regularOffsetMs = double.nan]) {
     final c = _hear.putIfAbsent(path, () => [0, 0, 0]);
     c[0]++;
     if (onset) c[1]++;
     if (regular) c[2]++;
     if (offsetMs.isFinite) _hearOff.add(offsetMs);
+    if (regularOffsetMs.isFinite) _hearRegOff.add(regularOffsetMs);
   }
 
   /// One committed BarCadence swap: its phase source and stride reason.
@@ -2100,8 +2103,11 @@ class SessionEventLogger {
       miss += c[0] - c[1];
     }
     final v = List<double>.of(_hearOff)..sort();
+    final w = List<double>.of(_hearRegOff)..sort();
     double q(double f) =>
         double.parse(v[((v.length - 1) * f).round()].toStringAsFixed(0));
+    double qr(double f) =>
+        double.parse(w[((w.length - 1) * f).round()].toStringAsFixed(0));
     return {
       'hear': {for (final e in _hear.entries) e.key: List<int>.of(e.value)},
       'hear_miss': miss,
@@ -2110,6 +2116,14 @@ class SessionEventLogger {
         'hoff50': q(0.5),
         'hoff90': q(0.9),
         'hoff_n': v.length,
+      },
+      // hoffr*: the same against the nearest REGULAR onset — the field
+      // phase measure (a bare onset edge is near chance on field material).
+      if (w.isNotEmpty) ...{
+        'hoffr10': qr(0.1),
+        'hoffr50': qr(0.5),
+        'hoffr90': qr(0.9),
+        'hoffr_n': w.length,
       },
     };
   }
@@ -2357,7 +2371,8 @@ class SessionEventLogger {
     _sls.fillRange(0, 4, 0); _slsChg = 0;
     _egState.fillRange(0, 4, 0); _egBeats = 0; _egConfirmed = 0;
     _egNear = 0; _egNearSum = 0; _egNearAbsSum = 0; _egWhy.clear();
-    _hear.clear(); _hearOff.clear(); _blPs.clear(); _blSw.clear();
+    _hear.clear(); _hearOff.clear(); _hearRegOff.clear();
+    _blPs.clear(); _blSw.clear();
     _pllFrozenN = 0; _pllConfN = 0; _pllRatio.clear();
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0; _brtVals.clear(); _bpVals.clear();
