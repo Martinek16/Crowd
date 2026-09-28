@@ -42,6 +42,16 @@ compare the rework against.
 `Diploma_*.docx` is personal and gitignored (`docs/*.docx`). Generated golden audio lives in
 `test/assets/` and is gitignored too — run `dart run tool/generate_golden_audio.dart`.
 
+`dart_defines/prod.json` holds the Supabase keys and is gitignored, which means **a fresh
+`git worktree add` cannot build** — `scripts/build_apk.sh` dies on
+`Did not find the file passed to "--dart-define-from-file"` after a full Gradle run. Make
+worktrees with the script instead, which adds the worktree and copies that file across:
+
+```bash
+scripts/new_worktree.sh ../crowd_merge feat/ui-redesign-plus-audio          # existing branch
+scripts/new_worktree.sh ../crowd_x feat/new-thing feat/ui-redesign-plus-audio  # new branch
+```
+
 ## Related, but elsewhere
 
 * Platform detail (Kotlin/Swift capture, FFT, native PLL) → the `crowd-native` skill.

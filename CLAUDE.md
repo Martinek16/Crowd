@@ -48,7 +48,14 @@ flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 
 flutter test test/audio       # DSP suite — 645 tests green, 2026-09-12
 flutter test                  # full suite — 957 tests green, 2026-09-12
 flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
+scripts/new_worktree.sh <path> <branch> [start-point]   # worktree that can build
 ```
+
+Work happens on `feat/ui-redesign-plus-audio` in `C:\Crowd\crowd_merge` (owner, 2026-09-28):
+it is the only tree that carries both the UI redesign and the night audio work. Do not build or
+install out of `C:\Crowd\crowd` or `C:\Crowd\crowd_night` unless the owner asks. A new
+worktree must come from `scripts/new_worktree.sh` — `git worktree add` alone leaves out the
+gitignored `dart_defines/prod.json` and the APK build fails at the very end.
 
 ---
 
