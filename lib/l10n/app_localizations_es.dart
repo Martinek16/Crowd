@@ -1068,49 +1068,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get audioLearningTitle => 'Aprendizaje de audio';
 
   @override
-  String get audioLearningIntro =>
-      'Crowd crea un pequeño perfil de ajuste privado para este teléfono exacto, de modo que las luces se sincronizan con el ritmo con mayor precisión cuanto más lo usas.';
-
-  @override
-  String get audioLearningStatusActive => 'El aprendizaje está activo';
-
-  @override
-  String get audioLearningStatusFresh => 'Aún no se ha aprendido ningún ajuste';
-
-  @override
-  String audioLearningSessions(int count) {
-    return 'Ajustado durante $count sesiones en este teléfono';
-  }
-
-  @override
-  String get audioLearningStatusFreshSub =>
-      'Empieza a aprender desde tu próximo show.';
-
-  @override
-  String get audioLearningStatSessionsLabel => 'sesiones';
-
-  @override
-  String get audioLearningStatTweaksLabel => 'ajustes';
-
-  @override
-  String get audioLearningStatLastLabel => 'último ajuste';
-
-  @override
-  String get audioLearningLastToday => 'hoy';
-
-  @override
-  String get audioLearningLastYesterday => 'hace 1 d';
-
-  @override
-  String audioLearningLastDaysAgo(int count) {
-    return 'hace $count d';
-  }
-
-  @override
-  String get audioLearningStatExplain =>
-      'Cada show modifica un puñado de ajustes de audio. Más sesiones y ajustes significan una sincronización con el ritmo más precisa y personal en este teléfono.';
-
-  @override
   String get audioLearningWhatTitle => 'Qué es';
 
   @override
@@ -1132,14 +1089,11 @@ class AppLocalizationsEs extends AppLocalizations {
       'Si alguna vez las luces se sienten fuera de ritmo —por ejemplo tras usar la app en una sala muy distinta o con un nuevo equipo de sonido— restablece el ajuste para borrar lo aprendido y empezar de cero.';
 
   @override
-  String get audioLearningResetHeader => 'Restablecer ajuste';
-
-  @override
   String get audioLearningResetWarn =>
       'Esto borra de forma permanente el ajuste aprendido en este teléfono. Tus próximos shows volverán a aprender desde cero.';
 
   @override
-  String get audioLearningResetCta => 'Restablecer aprendizaje de audio';
+  String get audioLearningResetCta => 'Reiniciar datos';
 
   @override
   String get audioLearningResetConfirm => 'Sí, restablecer ajuste';
@@ -1151,48 +1105,16 @@ class AppLocalizationsEs extends AppLocalizations {
   String get latencyCalTitle => 'Sincronización del altavoz';
 
   @override
-  String get latencyCalBody =>
-      'Cada teléfono necesita un instante para oír su propio altavoz. Crowd puede reproducir 12 tonos de prueba y medir ese retardo, para que las luces caigan justo en el ritmo. Hazlo una vez en una sala silenciosa y con el volumen multimedia alto.';
-
-  @override
-  String get latencyCalCta => 'Medir el retardo';
-
-  @override
-  String latencyCalStored(int ms) {
-    return 'Corrección actual: $ms ms';
-  }
+  String get latencyCalCta => 'Medir';
 
   @override
   String get latencyCalRunning => 'Escuchando… guarda silencio unos segundos.';
 
   @override
-  String latencyCalResult(int ms) {
-    return 'Retardo medido: $ms ms';
-  }
+  String get latencyCalNoisy => 'Demasiado ruido de fondo — no se guardó.';
 
   @override
-  String get latencyCalGood =>
-      'Buena medición. Guárdala para afinar la sincronización.';
-
-  @override
-  String get latencyCalNoisy =>
-      'Los tonos volvieron de forma irregular, así que la medición es menos fiable. En una sala más silenciosa saldrá mejor, pero puedes guardarla igualmente.';
-
-  @override
-  String get latencyCalFailed =>
-      'No se oyeron los tonos de prueba. Sube el volumen multimedia, deja el teléfono sobre una mesa e inténtalo de nuevo.';
-
-  @override
-  String get latencyCalSave => 'Guardar';
-
-  @override
-  String get latencyCalSaveAnyway => 'Guardar igualmente';
-
-  @override
-  String get latencyCalClose => 'Cerrar';
-
-  @override
-  String get latencyCalClear => 'Borrar medición';
+  String get latencyCalFailed => 'La medición falló — inténtalo otra vez.';
 
   @override
   String get privacyBetaHeader => 'Beta';
@@ -1208,14 +1130,13 @@ class AppLocalizationsEs extends AppLocalizations {
   String get settingsVersionDate => 'Junio de 2026';
 
   @override
-  String get settingsSetup => 'Configuración';
+  String get settingsSetup => 'Tu show';
 
   @override
   String get settingsColorPalette => 'Paleta de colores';
 
   @override
-  String get settingsFlashNote =>
-      'El flash usa la linterna del dispositivo: los colores no se aplican';
+  String get settingsFlashNote => 'Usa la linterna, sin colores';
 
   @override
   String get settingsEffectStyle => 'Estilo de efecto';
@@ -1224,19 +1145,100 @@ class AppLocalizationsEs extends AppLocalizations {
   String get settingsStarting => 'Iniciando…';
 
   @override
-  String get settingsOnline => 'En línea';
+  String get settingsOnline => 'En directo';
 
   @override
   String get settingsInviteGuests => 'Invitar a invitados';
 
   @override
-  String get settingsGroupMode => 'Modo grupo';
+  String get settingsGroupMode => 'Invitados';
 
   @override
-  String get settingsHostGroup => 'Crear un grupo';
+  String get settingsHostGroup => 'Deja que otros se unan';
 
   @override
   String get settingsJoinCode => 'Código para unirse';
+
+  @override
+  String get groupVisibleNearby => 'Visible cerca';
+
+  @override
+  String get groupQrOnly => 'Solo QR';
+
+  @override
+  String get groupSharingOff => 'Apagado';
+
+  @override
+  String get groupLetOthersJoinSub => 'Other phones can join this show';
+
+  @override
+  String groupPhonesJoined(int count) {
+    return '$count unidos';
+  }
+
+  @override
+  String get groupOnlyYourPhone => 'Solo tu teléfono';
+
+  @override
+  String get paletteCustom => 'Custom';
+
+  @override
+  String get settingsEditShow => 'Edit show';
+
+  @override
+  String get settingsShowIcon => 'Icon';
+
+  @override
+  String get settingsShowIconHint => 'Tap the icon for a new one';
+
+  @override
+  String get groupVisibleNearbyLabel => 'Visible to people nearby';
+
+  @override
+  String get groupVisibleNearbySub => 'Anyone nearby can join';
+
+  @override
+  String get groupQrOnlySub => 'Only via QR code';
+
+  @override
+  String get groupStatusStarting => 'Starting…';
+
+  @override
+  String get groupStatusLiveWifi => 'Live · On Wi-Fi';
+
+  @override
+  String groupStatusLiveWifiNamed(String ssid) {
+    return 'Live · On Wi-Fi: $ssid';
+  }
+
+  @override
+  String get groupStatusLiveDirect => 'Live · Direct Wi-Fi';
+
+  @override
+  String get groupStatusLiveNoNetwork => 'Live · No network';
+
+  @override
+  String get groupPrivateShort => 'Privado';
+
+  @override
+  String get groupPrivateHiddenDesc =>
+      'Oculto para los cercanos · unirse solo por QR';
+
+  @override
+  String groupJoinedOf(int joined, int max) {
+    return '$joined/$max unidos';
+  }
+
+  @override
+  String groupUpToOnWifi(int count) {
+    return 'Hasta $count por Wi-Fi';
+  }
+
+  @override
+  String get groupCodeCopied => 'Código copiado';
+
+  @override
+  String get actionShare => 'Compartir';
 
   @override
   String get settingsConfigureNameGuest =>
@@ -1352,7 +1354,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get groupSecurity => 'Seguridad';
 
   @override
-  String get groupPrivateEvent => 'Evento privado';
+  String get groupPrivateEvent => 'Show privado';
 
   @override
   String get groupPrivateDescOn =>
@@ -1380,7 +1382,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get groupSetup => 'Configuración del grupo';
 
   @override
-  String get groupEventName => 'Nombre del evento';
+  String get groupEventName => 'Nombre del show';
 
   @override
   String get groupInvite => 'Invitar';
@@ -1682,13 +1684,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Estás probando una versión inicial y ayudas a darle forma';
 
   @override
-  String get betaPointData => 'Solo comparte informes anónimos de fallos y uso';
+  String get betaPointData => 'El uso mejora la detección del ritmo';
 
   @override
-  String get betaPointPrivate => 'Nunca tu audio, nombre ni nada personal';
-
-  @override
-  String get audioLearningStatMatchLabel => 'sincronía';
+  String get betaPointPrivate => 'Nunca tu audio, nombre o ubicación';
 
   @override
   String get netWifiImprove =>
@@ -1720,4 +1719,233 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get buildUnidentifiedBanner =>
       'Build not identified — telemetry is OFF';
+
+  @override
+  String get audioAdvanced => 'Más detalles';
+
+  @override
+  String audioFactAccuracyMs(int ms) {
+    return '±$ms ms';
+  }
+
+  @override
+  String audioFactTweaksN(int count) {
+    return '$count ajustes afinados';
+  }
+
+  @override
+  String get audioFactLock => 'Enganche al beat (último show)';
+
+  @override
+  String get audioLockGood => 'bueno';
+
+  @override
+  String get audioLockFair => 'aceptable';
+
+  @override
+  String get audioLockWeak => 'flojo';
+
+  @override
+  String get audioFactsDetail => 'Detalles de la medición';
+
+  @override
+  String get audioDetailTones => 'Tonos de prueba oídos';
+
+  @override
+  String get audioDetailRoom => 'Sala al medir';
+
+  @override
+  String get audioDetailReported => 'El teléfono informa';
+
+  @override
+  String get audioDetailMeasured => 'Medido de verdad';
+
+  @override
+  String get audioDetailQuiet => 'bastante silencioso';
+
+  @override
+  String get audioDetailLoud => 'demasiado ruido';
+
+  @override
+  String get audioWhatMeasure =>
+      '«Medir» reproduce unos tonos de prueba y mide cuándo los oye el micrófono. Ese retardo se resta, así las luces caen en el beat.';
+
+  @override
+  String get audioWhatReset =>
+      '«Reiniciar» borra lo que este teléfono aprendió al oír música. Úsalo solo si las luces empeoraron.';
+
+  @override
+  String get latencyCalOk => 'Medición correcta.';
+
+  @override
+  String get latencyCalFailHeadset =>
+      'Desconecta los auriculares — hace falta el altavoz del teléfono.';
+
+  @override
+  String get latencyCalFailMusic => 'Detén la música de este teléfono.';
+
+  @override
+  String get latencyCalFailVolume => 'Sube el volumen multimedia.';
+
+  @override
+  String get latencyCalFailNoise => 'Hay demasiado ruido — mide en silencio.';
+
+  @override
+  String get latencyCalFailNoSignal =>
+      'El micrófono no oyó el altavoz — ¿silenciado o tapado?';
+
+  @override
+  String get latencyCalFailMic => 'Otra app está usando el micrófono.';
+
+  @override
+  String get latencyCalFailShow => 'Detén primero el espectáculo de luces.';
+
+  @override
+  String get feedbackSend => 'Enviar';
+
+  @override
+  String get feedbackHint => '¿Qué ha pasado? Cuantos más detalles, mejor.';
+
+  @override
+  String get feedbackContactHint => 'Correo (opcional, si quieres respuesta)';
+
+  @override
+  String get privacyLastUpdated => 'septiembre de 2026';
+
+  @override
+  String get homeHeadline => 'Tu teléfono es el espectáculo de luces.';
+
+  @override
+  String get homeNearbyFind => 'Buscar shows cerca';
+
+  @override
+  String get homeNearbyFindMeta => 'Toca para buscar';
+
+  @override
+  String get homeNearbyNone => 'No hay shows cerca';
+
+  @override
+  String get homeNearbyNoneMeta => 'Toca para buscar otra vez';
+
+  @override
+  String get homeNearbySearching => 'Buscando…';
+
+  @override
+  String get homeNearbyJoin => 'Toca para unirte';
+
+  @override
+  String get homeNearbyMany => 'Shows cerca';
+
+  @override
+  String get homeNearbyChoose => 'Toca para elegir';
+
+  @override
+  String get homeNearbyOffline => 'Sin red';
+
+  @override
+  String get homeNearbyOfflineMeta => 'Activa el Wi-Fi para encontrar shows';
+
+  @override
+  String get nearbySheetTitle => 'Shows cerca';
+
+  @override
+  String get homeTileFeedback => 'Comentarios';
+
+  @override
+  String get homeTileAudio => 'Audio';
+
+  @override
+  String get homeTilePrivacy => 'Privacidad';
+
+  @override
+  String get audioLearningLastToday => 'hoy';
+
+  @override
+  String get audioLearningLastYesterday => 'hace 1 d';
+
+  @override
+  String get latencyCalGood =>
+      'Buena medición. Guárdala para afinar la sincronización.';
+
+  @override
+  String get feedbackSent => 'Enviado';
+
+  @override
+  String get feedbackErrorNetwork =>
+      'No se pudo enviar — revisa la conexión e inténtalo otra vez.';
+
+  @override
+  String get feedbackErrorDetail => 'Añade un poco más de detalle.';
+
+  @override
+  String get betaPointFix => 'Informes de fallos: arreglos más rápidos';
+
+  @override
+  String get betaPointOff => 'Desactívalo cuando quieras';
+
+  @override
+  String get reportIntro => 'Cuéntanos qué pasó o qué mejorarías.';
+
+  @override
+  String get reportSentBody => 'Tus comentarios van en camino. ¡Gracias!';
+
+  @override
+  String get reportDone => 'Listo';
+
+  @override
+  String get audioIntro =>
+      'Crowd aprende cómo tu teléfono capta el beat para que las luces lo sigan mejor.';
+
+  @override
+  String get audioStatusNone => 'Sin ajuste todavía';
+
+  @override
+  String get audioTimingNone => 'Sin medir';
+
+  @override
+  String get latencyCalChecking => 'Preparando el teléfono…';
+
+  @override
+  String get latencyCalReady => 'Altavoz, volumen y sala comprobados.';
+
+  @override
+  String homeNearbyPhones(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count teléfonos',
+      one: '1 teléfono',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String audioLearningLastDaysAgo(Object count) {
+    return 'hace $count d';
+  }
+
+  @override
+  String audioStatusLearned(int count) {
+    return '$count shows aprendidos';
+  }
+
+  @override
+  String audioTimingMs(int ms) {
+    return '$ms ms';
+  }
+
+  @override
+  String audioDetailLine(
+    Object db,
+    Object kept,
+    Object played,
+    Object verdict,
+  ) {
+    return 'Tonos oídos $kept de $played · sala $db dB, $verdict';
+  }
+
+  @override
+  String audioDetailDelay(Object measured, Object reported) {
+    return 'El teléfono informa $reported ms, real $measured ms';
+  }
 }

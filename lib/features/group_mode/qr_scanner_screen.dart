@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../app/di.dart';
-import '../../common/app_colors.dart';
+import '../../common/crowd_tokens.dart';
 import '../../common/app_router.dart';
 import 'invalid_qr_screen.dart';
 
@@ -163,10 +163,8 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                         child: Text(
                           l10n.qrScanTitle,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
+                          style: CrowdTokens.tileLabel.copyWith(
+                            color: CrowdTokens.light.onHero,
                           ),
                         ),
                       ),
@@ -194,20 +192,20 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 16,
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: Colors.white70,
+              color: CrowdTokens.light.onHero,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: CrowdTokens.s12),
           Flexible(
             child: Text(
               l10n.qrScanChecking,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 15),
+              style: CrowdTokens.body.copyWith(color: _onCamera),
             ),
           ),
         ],
@@ -221,21 +219,25 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.error.withValues(alpha: 0.5)),
+              color: CrowdTokens.light.error.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(CrowdTokens.r12),
+              border: Border.all(
+                color: CrowdTokens.light.error.withValues(alpha: 0.5),
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline_rounded,
-                    size: 18, color: Colors.white),
-                const SizedBox(width: 10),
+                Icon(Icons.error_outline_rounded,
+                    size: 18, color: CrowdTokens.light.onHero),
+                const SizedBox(width: CrowdTokens.s8),
                 Flexible(
                   child: Text(
                     l10n.qrScanNotFound,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                    style: CrowdTokens.body.copyWith(
+                      color: CrowdTokens.light.onHero,
+                    ),
                   ),
                 ),
               ],
@@ -249,17 +251,21 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                 ? null
                 : () => Navigator.pop(context, _pendingCode),
             style: TextButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.12),
-              foregroundColor: Colors.white,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              backgroundColor: CrowdTokens.light.onHero.withValues(alpha: 0.12),
+              foregroundColor: CrowdTokens.light.onHero,
+              padding: const EdgeInsets.symmetric(
+                horizontal: CrowdTokens.s24,
+                vertical: CrowdTokens.s12,
+              ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(CrowdTokens.r12),
               ),
             ),
             child: Text(
               l10n.qrScanTryAnyway,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: CrowdTokens.tileLabel.copyWith(
+                color: CrowdTokens.light.onHero,
+              ),
             ),
           ),
         ],
@@ -269,7 +275,14 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     return Text(
       l10n.qrScanHint,
       textAlign: TextAlign.center,
-      style: const TextStyle(color: Colors.white70, fontSize: 15),
+      style: CrowdTokens.body.copyWith(color: _onCamera),
     );
   }
+
+  /// The quieter of the two inks allowed over the camera feed. The tokens carry
+  /// no muted colour for a dark backdrop — `textMuted` is tuned for the sand
+  /// canvas and disappears here — so the hero ink is dimmed instead.
+  static final Color _onCamera = CrowdTokens.light.onHero.withValues(
+    alpha: 0.7,
+  );
 }

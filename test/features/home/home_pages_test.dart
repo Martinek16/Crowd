@@ -1,0 +1,287 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crowd/core/dsp_params.dart';
+import 'package:crowd/features/home/widgets/home_pages.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+
+/// A sub-page as [CrowdSubpage] lays it out, on a small phone.
+///
+/// The point of the test is the promise the shell makes: the content scrolls,
+/// the pinned action does not, and neither overflows at text scale 1.0 or at
+/// the 1.6 the tokens clamp to.
+Widget _harness({
+  required double scale,
+  Size size = const Size(360, 640),
+  List<Widget> children = const [],
+  String? intro,
+  Widget? bottomAction,
+  Widget? bottomActions,
+  EdgeInsets viewInsets = EdgeInsets.zero,
+}) {
+  return MaterialApp(
+    home: MediaQuery(
+      data: MediaQueryData(
+        size: size,
+        textScaler: TextScaler.linear(scale),
+        viewInsets: viewInsets,
+      ),
+      child: CrowdSubpage(
+        title: 'Audio',
+        intro: intro,
+        bottomAction: bottomAction,
+        bottomActions: bottomActions,
+        children: children,
+      ),
+    ),
+  );
+}
+
+/// Roughly what the Audio page carries: two blocks of rows and an action.
+List<Widget> _audioLike() => [
+  const SubpageSection('Learning'),
+  const SubpageRow(label: 'Status', value: 'No tuning yet'),
+  const SubpageDivider(),
+  SubpageRow(label: 'Reset audio data', chevron: true, onTap: () {}),
+  const SubpageSection('Speaker timing'),
+  const SubpageRow(label: 'Status', value: 'Not measured'),
+  const SubpageDivider(),
+  SubpageButton(label: 'Measure timing', filled: false, onTap: () {}),
+];
+
+double _scrollExtent(WidgetTester tester) {
+  return tester
+      .state<ScrollableState>(find.byType(Scrollable))
+      .position
+      .maxScrollExtent;
+}
+
+Widget _audioPageHarness({bool showDevTools = false}) {
+  return MaterialApp(
+    locale: const Locale('en'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: AudioPage(showDevTools: showDevTools),
+  );
+}
+
+void main() {
+  group('CrowdSubpage', () {
+    testWidgets('lays out header, intro and content without overflowing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          scale: 1.0,
+          intro: 'Nothing is recorded.',
+          children: _audioLike(),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Audio'), findsOneWidget);
+      expect(find.text('Nothing is recorded.'), findsOneWidget);
+    });
+
+    testWidgets('and it still does not overflow at the clamped text scale', (
+      tester,
+    ) async {
+      // 2.0 asked for, 1.6 delivered: the page clamps the system scale.
+      await tester.pumpWidget(_harness(scale: 2.0, children: _audioLike()));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a document too long to fit scrolls', (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          scale: 1.0,
+          children: List.generate(
+            20,
+            (i) => SubpageItem(title: 'Block $i', body: const ['x']),
+          ),
+        ),
+      );
+      expect(_scrollExtent(tester), greaterThan(0));
+    });
+
+    testWidgets('the pinned action stays out of the scroll view', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          scale: 1.0,
+          bottomAction: SubpageButton(label: 'Send', onTap: () {}),
+          children: List.generate(
+            20,
+            (i) => SubpageItem(title: 'Block $i', body: const ['x']),
+          ),
+        ),
+      );
+      final before = tester.getTopLeft(find.text('Send')).dy;
+      await tester.drag(find.byType(Scrollable), const Offset(0, -300));
+      await tester.pump();
+      expect(_scrollExtent(tester), greaterThan(0));
+      expect(
+        tester.getTopLeft(find.text('Send')).dy,
+        before,
+        reason: 'The pinned action must not move when the content scrolls',
+      );
+    });
+
+    testWidgets('pinned actions stay at the bottom while content scrolls', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          scale: 1.0,
+          bottomActions: Row(
+            children: [
+              Expanded(
+                child: SubpageButton(label: 'Measure', onTap: () {}),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SubpageButton(label: 'Reset', onTap: () {}),
+              ),
+            ],
+          ),
+          children: List.generate(
+            20,
+            (i) => SubpageItem(title: 'Block $i', body: const ['x']),
+          ),
+        ),
+      );
+      final before = tester.getTopLeft(find.text('Measure')).dy;
+      await tester.drag(find.byType(Scrollable), const Offset(0, -300));
+      await tester.pump();
+      expect(_scrollExtent(tester), greaterThan(0));
+      expect(tester.getTopLeft(find.text('Measure')).dy, before);
+      expect(tester.getTopLeft(find.text('Reset')).dy, before);
+    });
+
+    testWidgets('switching fields does not move the page above the keyboard', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          scale: 1.0,
+          viewInsets: const EdgeInsets.only(bottom: 300),
+          bottomAction: SubpageButton(label: 'Send', onTap: () {}),
+          children: const [
+            TextField(
+              autofocus: true,
+              minLines: 6,
+              maxLines: null,
+              scrollPadding: EdgeInsets.zero,
+            ),
+            SizedBox(height: 12),
+            TextField(scrollPadding: EdgeInsets.zero),
+          ],
+        ),
+      );
+      await tester.pump();
+
+      final titleTop = tester.getTopLeft(find.text('Audio')).dy;
+      final scrollable = Scrollable.of(tester.element(find.text('Audio')));
+      expect(scrollable.position.pixels, 0);
+
+      await tester.showKeyboard(find.byType(TextField).last);
+      await tester.pump();
+
+      expect(tester.getTopLeft(find.text('Audio')).dy, titleTop);
+      expect(
+        scrollable.position.pixels,
+        0,
+        reason: 'Changing focus must not lift an already-visible form',
+      );
+    });
+  });
+
+  group('AudioPage', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    // The §17.1 sweep takes minutes and dumps a report into the log. It exists
+    // for the developer holding the phone, and `showDevTools` defaults to
+    // kDebugMode so it is gone from release and profile builds — this is the
+    // assertion that keeps it that way.
+    testWidgets('hides the dev sweep button when kDebugMode is false', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_audioPageHarness(showDevTools: false));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('full audio check'), findsNothing);
+    });
+
+    testWidgets('and shows it when it is on', (tester) async {
+      await tester.pumpWidget(_audioPageHarness(showDevTools: true));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('full audio check'), findsNothing);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('full audio check'), findsOneWidget);
+    });
+
+    // The table is the page's only place for a measured fact. Before anything is
+    // measured it must still have all its rows, saying so in words — an empty
+    // or half-height table reads as a page that failed to load.
+    testWidgets('the facts table names every missing fact', (tester) async {
+      await tester.pumpWidget(_audioPageHarness());
+      await tester.pumpAndSettle();
+      expect(find.text('Not measured'), findsOneWidget);
+      expect(find.text('No tuning yet'), findsOneWidget);
+      // Two rows, two subjects — and the delay figure appears in the table and
+      // nowhere else on the page.
+      expect(find.byType(Divider), findsOneWidget);
+      expect(find.textContaining('Measured delay'), findsNothing);
+    });
+
+    testWidgets('reports both statuses before anything has been measured', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_audioPageHarness());
+      await tester.pumpAndSettle();
+      expect(find.text('No tuning yet'), findsOneWidget);
+      expect(find.text('Not measured'), findsOneWidget);
+    });
+
+    testWidgets('keeps the audio summary, explanation and reset on one page', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_audioPageHarness());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('audio-summary')), findsOneWidget);
+      expect(find.text('Advanced'), findsOneWidget);
+      expect(find.textContaining('plays a few test tones'), findsNothing);
+      // Both actions live at the bottom bar, measure on the right.
+      expect(find.text('Measure'), findsOneWidget);
+      expect(find.text('Reset audio data'), findsOneWidget);
+      expect(find.text('Save'), findsNothing);
+      expect(find.text('Clear'), findsNothing);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      // Measuring is explained in plain words, one tap away. The reset
+      // paragraph was dropped: the tuned-settings list took that height and the
+      // page must stay scroll-free.
+      expect(find.textContaining('plays a few test tones'), findsOneWidget);
+      expect(find.textContaining('clears what this phone learned'), findsNothing);
+    });
+
+    testWidgets('names the tuned settings under Advanced, not on the summary', (
+      tester,
+    ) async {
+      final p = DspParams.byKey('native_osf_beat_thresh')!;
+      addTearDown(p.resetOverride);
+      p.setOverride(p.defaultValue + (p.max - p.defaultValue) / 2,
+          learned: true);
+
+      await tester.pumpWidget(_audioPageHarness());
+      await tester.pumpAndSettle();
+      // The summary row carries the shows only; the count of tuned settings
+      // moved into "Advanced" together with the list of what changed.
+      expect(find.textContaining('settings tuned'), findsNothing);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('SETTINGS TUNED'), findsOneWidget);
+      expect(find.text('native_osf_beat_thresh'), findsOneWidget);
+    });
+  });
+}

@@ -1055,49 +1055,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioLearningTitle => 'Audio learning';
 
   @override
-  String get audioLearningIntro =>
-      'Crowd builds a small, private tuning profile for this exact phone so the lights lock onto the beat more tightly the more you use it.';
-
-  @override
-  String get audioLearningStatusActive => 'Learning is active';
-
-  @override
-  String get audioLearningStatusFresh => 'No tuning learned yet';
-
-  @override
-  String audioLearningSessions(int count) {
-    return 'Tuned over $count sessions on this phone';
-  }
-
-  @override
-  String get audioLearningStatusFreshSub =>
-      'It starts learning from your next show.';
-
-  @override
-  String get audioLearningStatSessionsLabel => 'sessions';
-
-  @override
-  String get audioLearningStatTweaksLabel => 'tweaks';
-
-  @override
-  String get audioLearningStatLastLabel => 'last tuned';
-
-  @override
-  String get audioLearningLastToday => 'today';
-
-  @override
-  String get audioLearningLastYesterday => '1d ago';
-
-  @override
-  String audioLearningLastDaysAgo(int count) {
-    return '${count}d ago';
-  }
-
-  @override
-  String get audioLearningStatExplain =>
-      'Each show nudges a handful of audio settings. More sessions and tweaks mean a tighter, more personal beat lock on this phone.';
-
-  @override
   String get audioLearningWhatTitle => 'What it is';
 
   @override
@@ -1119,14 +1076,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'If the lights ever feel off-beat — for example after using the app in a very different room or with a new sound system — reset the tuning to clear what was learned and start fresh.';
 
   @override
-  String get audioLearningResetHeader => 'Reset tuning';
-
-  @override
   String get audioLearningResetWarn =>
       'This permanently clears the tuning learned on this phone. Your next few shows will re-learn from scratch.';
 
   @override
-  String get audioLearningResetCta => 'Reset audio learning';
+  String get audioLearningResetCta => 'Reset audio data';
 
   @override
   String get audioLearningResetConfirm => 'Yes, reset tuning';
@@ -1138,48 +1092,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get latencyCalTitle => 'Speaker timing';
 
   @override
-  String get latencyCalBody =>
-      'Every phone needs a moment to hear its own speaker. Crowd can play 12 short test tones and measure that delay, so the lights land exactly on the beat. Do it once in a quiet room with the media volume up.';
-
-  @override
-  String get latencyCalCta => 'Measure timing';
-
-  @override
-  String latencyCalStored(int ms) {
-    return 'Current correction: $ms ms';
-  }
+  String get latencyCalCta => 'Measure';
 
   @override
   String get latencyCalRunning => 'Listening… stay quiet for a few seconds.';
 
   @override
-  String latencyCalResult(int ms) {
-    return 'Measured delay: $ms ms';
-  }
+  String get latencyCalNoisy => 'Too much background noise — not saved.';
 
   @override
-  String get latencyCalGood =>
-      'Good measurement. Save it to sharpen the timing.';
-
-  @override
-  String get latencyCalNoisy =>
-      'The tones came back unevenly, so this reading is less certain. A quieter room gives a better one — or save this anyway.';
-
-  @override
-  String get latencyCalFailed =>
-      'Could not hear the test tones. Turn the media volume up, put the phone on a table and try again.';
-
-  @override
-  String get latencyCalSave => 'Save';
-
-  @override
-  String get latencyCalSaveAnyway => 'Save anyway';
-
-  @override
-  String get latencyCalClose => 'Close';
-
-  @override
-  String get latencyCalClear => 'Clear measurement';
+  String get latencyCalFailed => 'Measurement failed — try again.';
 
   @override
   String get privacyBetaHeader => 'Beta';
@@ -1195,14 +1117,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsVersionDate => 'June 2026';
 
   @override
-  String get settingsSetup => 'Setup';
+  String get settingsSetup => 'Your show';
 
   @override
   String get settingsColorPalette => 'Color palette';
 
   @override
-  String get settingsFlashNote =>
-      'Flash uses the device flashlight — colors not applied';
+  String get settingsFlashNote => 'Uses the flashlight, no colors';
 
   @override
   String get settingsEffectStyle => 'Effect style';
@@ -1211,19 +1132,99 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsStarting => 'Starting…';
 
   @override
-  String get settingsOnline => 'Online';
+  String get settingsOnline => 'Live';
 
   @override
   String get settingsInviteGuests => 'Invite guests';
 
   @override
-  String get settingsGroupMode => 'Group mode';
+  String get settingsGroupMode => 'Guests';
 
   @override
-  String get settingsHostGroup => 'Host a group';
+  String get settingsHostGroup => 'Let others join';
 
   @override
   String get settingsJoinCode => 'Join code';
+
+  @override
+  String get groupVisibleNearby => 'Visible nearby';
+
+  @override
+  String get groupQrOnly => 'QR only';
+
+  @override
+  String get groupSharingOff => 'Off';
+
+  @override
+  String get groupLetOthersJoinSub => 'Other phones can join this show';
+
+  @override
+  String groupPhonesJoined(int count) {
+    return '$count joined';
+  }
+
+  @override
+  String get groupOnlyYourPhone => 'Only your phone';
+
+  @override
+  String get paletteCustom => 'Custom';
+
+  @override
+  String get settingsEditShow => 'Edit show';
+
+  @override
+  String get settingsShowIcon => 'Icon';
+
+  @override
+  String get settingsShowIconHint => 'Tap the icon for a new one';
+
+  @override
+  String get groupVisibleNearbyLabel => 'Visible to people nearby';
+
+  @override
+  String get groupVisibleNearbySub => 'Anyone nearby can join';
+
+  @override
+  String get groupQrOnlySub => 'Only via QR code';
+
+  @override
+  String get groupStatusStarting => 'Starting…';
+
+  @override
+  String get groupStatusLiveWifi => 'Live · On Wi-Fi';
+
+  @override
+  String groupStatusLiveWifiNamed(String ssid) {
+    return 'Live · On Wi-Fi: $ssid';
+  }
+
+  @override
+  String get groupStatusLiveDirect => 'Live · Direct Wi-Fi';
+
+  @override
+  String get groupStatusLiveNoNetwork => 'Live · No network';
+
+  @override
+  String get groupPrivateShort => 'Private';
+
+  @override
+  String get groupPrivateHiddenDesc => 'Hidden from nearby · join by QR only';
+
+  @override
+  String groupJoinedOf(int joined, int max) {
+    return '$joined/$max joined';
+  }
+
+  @override
+  String groupUpToOnWifi(int count) {
+    return 'Up to $count on Wi-Fi';
+  }
+
+  @override
+  String get groupCodeCopied => 'Code copied';
+
+  @override
+  String get actionShare => 'Share';
 
   @override
   String get settingsConfigureNameGuest => 'Configure name and guest settings';
@@ -1337,7 +1338,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupSecurity => 'Security';
 
   @override
-  String get groupPrivateEvent => 'Private event';
+  String get groupPrivateEvent => 'Private show';
 
   @override
   String get groupPrivateDescOn => 'Join via QR or code only';
@@ -1361,7 +1362,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupSetup => 'Group Setup';
 
   @override
-  String get groupEventName => 'Event name';
+  String get groupEventName => 'Show name';
 
   @override
   String get groupInvite => 'Invite';
@@ -1652,13 +1653,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'You\'re testing an early version — and helping shape it';
 
   @override
-  String get betaPointData => 'Shares only anonymous crash and usage reports';
+  String get betaPointData => 'Usage stats sharpen beat detection';
 
   @override
-  String get betaPointPrivate => 'Never your audio, name, or anything personal';
-
-  @override
-  String get audioLearningStatMatchLabel => 'beat match';
+  String get betaPointPrivate => 'Never your audio, name or location';
 
   @override
   String get netWifiImprove =>
@@ -1689,4 +1687,232 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get buildUnidentifiedBanner =>
       'Build not identified — telemetry is OFF';
+
+  @override
+  String get audioAdvanced => 'Advanced';
+
+  @override
+  String audioFactAccuracyMs(int ms) {
+    return '±$ms ms';
+  }
+
+  @override
+  String audioFactTweaksN(int count) {
+    return '$count settings tuned';
+  }
+
+  @override
+  String get audioFactLock => 'Beat lock last show';
+
+  @override
+  String get audioLockGood => 'good';
+
+  @override
+  String get audioLockFair => 'fair';
+
+  @override
+  String get audioLockWeak => 'weak';
+
+  @override
+  String get audioFactsDetail => 'Measurement details';
+
+  @override
+  String get audioDetailTones => 'Test tones heard';
+
+  @override
+  String get audioDetailRoom => 'Room while measuring';
+
+  @override
+  String get audioDetailReported => 'Phone reported';
+
+  @override
+  String get audioDetailMeasured => 'Actually measured';
+
+  @override
+  String get audioDetailQuiet => 'quiet enough';
+
+  @override
+  String get audioDetailLoud => 'too loud';
+
+  @override
+  String get audioWhatMeasure =>
+      'Measure plays a few test tones and times how long the microphone takes to hear them. That delay is subtracted, so the lights land on the beat.';
+
+  @override
+  String get audioWhatReset =>
+      'Reset clears what this phone learned about hearing music. Use it only if the lights got worse.';
+
+  @override
+  String get latencyCalOk => 'Measurement successful.';
+
+  @override
+  String get latencyCalFailHeadset =>
+      'Unplug headphones — the phone’s own speaker is needed.';
+
+  @override
+  String get latencyCalFailMusic => 'Stop the music playing on this phone.';
+
+  @override
+  String get latencyCalFailVolume => 'Turn the media volume up.';
+
+  @override
+  String get latencyCalFailNoise => 'Too loud here — measure somewhere quiet.';
+
+  @override
+  String get latencyCalFailNoSignal =>
+      'The mic did not hear the speaker — unmute or uncover the phone.';
+
+  @override
+  String get latencyCalFailMic => 'Another app is using the microphone.';
+
+  @override
+  String get latencyCalFailShow => 'Stop the light show first.';
+
+  @override
+  String get feedbackSend => 'Send';
+
+  @override
+  String get feedbackHint => 'What happened? The more detail, the better.';
+
+  @override
+  String get feedbackContactHint => 'Email (optional, if you want a reply)';
+
+  @override
+  String get privacyLastUpdated => 'September 2026';
+
+  @override
+  String get homeHeadline => 'Your phone is the light show.';
+
+  @override
+  String get homeNearbyFind => 'Find shows nearby';
+
+  @override
+  String get homeNearbyFindMeta => 'Tap to search';
+
+  @override
+  String get homeNearbyNone => 'No shows nearby';
+
+  @override
+  String get homeNearbyNoneMeta => 'Tap to search again';
+
+  @override
+  String get homeNearbySearching => 'Searching…';
+
+  @override
+  String get homeNearbyJoin => 'Tap to join';
+
+  @override
+  String get homeNearbyMany => 'Shows nearby';
+
+  @override
+  String get homeNearbyChoose => 'Tap to choose';
+
+  @override
+  String get homeNearbyOffline => 'No network';
+
+  @override
+  String get homeNearbyOfflineMeta => 'Turn on Wi-Fi to find shows';
+
+  @override
+  String get nearbySheetTitle => 'Shows nearby';
+
+  @override
+  String get homeTileFeedback => 'Feedback';
+
+  @override
+  String get homeTileAudio => 'Audio';
+
+  @override
+  String get homeTilePrivacy => 'Privacy';
+
+  @override
+  String get audioLearningLastToday => 'today';
+
+  @override
+  String get audioLearningLastYesterday => '1d ago';
+
+  @override
+  String get latencyCalGood => 'Measurement complete and saved automatically.';
+
+  @override
+  String get feedbackSent => 'Sent';
+
+  @override
+  String get feedbackErrorNetwork =>
+      'Could not send — check your connection and try again.';
+
+  @override
+  String get feedbackErrorDetail => 'Please add a bit more detail.';
+
+  @override
+  String get betaPointFix => 'Crash reports help us fix bugs faster';
+
+  @override
+  String get betaPointOff => 'Switch it off whenever you like';
+
+  @override
+  String get reportIntro => 'Tell us what happened or what to improve.';
+
+  @override
+  String get reportSentBody => 'Your feedback is on its way. Thank you!';
+
+  @override
+  String get reportDone => 'Done';
+
+  @override
+  String get audioIntro =>
+      'Crowd learns how your phone picks up the beat so the lights can follow it more closely.';
+
+  @override
+  String get audioStatusNone => 'No tuning yet';
+
+  @override
+  String get audioTimingNone => 'Not measured';
+
+  @override
+  String get latencyCalChecking => 'Getting the phone ready…';
+
+  @override
+  String get latencyCalReady => 'Speaker, volume and room all checked.';
+
+  @override
+  String homeNearbyPhones(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phones',
+      one: '1 phone',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String audioLearningLastDaysAgo(Object count) {
+    return '${count}d ago';
+  }
+
+  @override
+  String audioStatusLearned(int count) {
+    return '$count shows learned';
+  }
+
+  @override
+  String audioTimingMs(int ms) {
+    return '$ms ms';
+  }
+
+  @override
+  String audioDetailLine(
+    Object db,
+    Object kept,
+    Object played,
+    Object verdict,
+  ) {
+    return 'Tones heard $kept of $played · room $db dB, $verdict';
+  }
+
+  @override
+  String audioDetailDelay(Object measured, Object reported) {
+    return 'Phone reports $reported ms, really $measured ms';
+  }
 }

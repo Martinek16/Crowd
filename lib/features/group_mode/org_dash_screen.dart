@@ -16,7 +16,6 @@ import '../../audio/audio_reactive_controller.dart';
 import '../org_event/org_event.dart';
 import '../org_event/org_event_repository.dart';
 import '../../common/app_colors.dart';
-import '../../common/color_palettes.dart';
 import '../../l10n/app_localizations.dart';
 import '../../common/models.dart';
 import '../../common/responsive.dart';
@@ -1338,7 +1337,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         preset.customColor2 ?? const Color(0xFFFF4081),
       ];
     }
-    return ColorPalettes.getByIndex(preset.palette.index).colors.take(2).toList();
+    return (paletteColors[preset.palette] ?? const <Color>[]).take(2).toList();
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -6405,7 +6404,7 @@ class _CreatePresetSheetState extends State<_CreatePresetSheet> {
               children: widget.paletteOrder.map((p) {
                 final List<Color> pColors = p == ColorPalette.custom
                     ? [_customColor1, _customColor2]
-                    : ColorPalettes.getByIndex(p.index).colors;
+                    : (paletteColors[p] ?? const <Color>[]);
                 return _DashPaletteCard(
                   colors:     pColors,
                   isSelected: p == _palette,

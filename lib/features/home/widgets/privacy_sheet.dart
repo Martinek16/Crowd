@@ -3,10 +3,18 @@ import 'package:flutter/gestures.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import '../../../common/app_colors.dart';
-import '../../../common/responsive.dart';
+import '../../../common/crowd_tokens.dart';
+import 'home_pages.dart';
 
-/// Legal privacy text, embedded inside [SettingsSheet] as a sub-page.
+/// The legal privacy text: four group headings, a flat item per subject.
+///
+/// No cards and no accent ink — the page is one column of text on the canvas,
+/// and the only thing that separates two subjects is the hairline [SubpageItem]
+/// draws. Links are the body ink underlined, so the page carries two colours
+/// in total.
+///
+/// Carries no scroll view of its own: [PrivacyPage] is the scroll, and a second
+/// one nested inside it would have no height to work with.
 class PrivacyContent extends StatefulWidget {
   const PrivacyContent({super.key});
 
@@ -24,9 +32,9 @@ class _PrivacyContentState extends State<PrivacyContent> {
     _settingsRecognizer = TapGestureRecognizer()..onTap = openAppSettings;
     _websiteRecognizer = TapGestureRecognizer()
       ..onTap = () => launchUrl(
-            Uri.parse('https://crowdapp.live'),
-            mode: LaunchMode.externalApplication,
-          );
+        Uri.parse('https://crowdapp.live'),
+        mode: LaunchMode.externalApplication,
+      );
   }
 
   @override
@@ -38,159 +46,118 @@ class _PrivacyContentState extends State<PrivacyContent> {
 
   @override
   Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    const titleColor = AppColors.textPrimary;
-    const subtitleColor = Color(0xFF5E6B73);
+    final body = SubpageItem.bodyStyle(t.textMuted);
+    final link = SubpageItem.bodyStyle(t.text).copyWith(
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      decorationColor: t.text.withValues(alpha: 0.4),
+    );
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-          context.dp(20), context.dp(4), context.dp(20), context.dp(28)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildSectionHeader(context, l10n.privacyHardwareHeader),
-          SizedBox(height: context.dp(4)),
-
-          _buildSection(context, l10n.privacyMicTitle, l10n.privacyMicBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(context, l10n.privacyCameraTitle, l10n.privacyCameraBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(context, l10n.privacyFlashTitle, l10n.privacyFlashBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(context, l10n.privacyNearbyTitle, l10n.privacyNearbyBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(
-              context, l10n.privacyLocalNetTitle, l10n.privacyLocalNetBody),
-
-          SizedBox(height: context.dp(20)),
-          _buildSectionHeader(context, l10n.privacyBetaHeader),
-          SizedBox(height: context.dp(4)),
-          _buildSection(
-              context, l10n.privacyBetaTitle, l10n.privacyBetaBody),
-
-          SizedBox(height: context.dp(20)),
-          _buildSectionHeader(context, l10n.privacyDataHeader),
-          SizedBox(height: context.dp(4)),
-
-          _buildSection(
-              context, l10n.privacyStorageTitle, l10n.privacyStorageBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(
-              context, l10n.privacyAnalyticsTitle, l10n.privacyAnalyticsBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(context, l10n.privacyNoAdsTitle, l10n.privacyNoAdsBody),
-
-          SizedBox(height: context.dp(20)),
-          _buildSectionHeader(context, l10n.privacyRightsHeader),
-          SizedBox(height: context.dp(4)),
-
-          _buildSection(
-              context, l10n.privacyChildrenTitle, l10n.privacyChildrenBody),
-          SizedBox(height: context.dp(10)),
-          _buildSection(
-              context, l10n.privacyDeletionTitle, l10n.privacyDeletionBody),
-
-          SizedBox(height: context.dp(14)),
-          // Your choices
-          Text(
-            l10n.privacyChoicesTitle,
-            style: TextStyle(
-              fontSize: context.sp(14),
-              fontWeight: FontWeight.w600,
-              color: titleColor,
-            ),
-          ),
-          SizedBox(height: context.dp(1)),
-          RichText(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SubpageSection(l10n.privacyHardwareHeader),
+        SubpageItem(title: l10n.privacyMicTitle, body: [l10n.privacyMicBody]),
+        SubpageItem(
+          title: l10n.privacyCameraTitle,
+          body: [l10n.privacyCameraBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyFlashTitle,
+          body: [l10n.privacyFlashBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyNearbyTitle,
+          body: [l10n.privacyNearbyBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyLocalNetTitle,
+          body: [l10n.privacyLocalNetBody],
+        ),
+        SubpageSection(l10n.privacyBetaHeader),
+        SubpageItem(title: l10n.privacyBetaTitle, body: [l10n.privacyBetaBody]),
+        SubpageSection(l10n.privacyDataHeader),
+        SubpageItem(
+          title: l10n.privacyStorageTitle,
+          body: [l10n.privacyStorageBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyAnalyticsTitle,
+          body: [l10n.privacyAnalyticsBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyNoAdsTitle,
+          body: [l10n.privacyNoAdsBody],
+        ),
+        SubpageSection(l10n.privacyRightsHeader),
+        SubpageItem(
+          title: l10n.privacyChildrenTitle,
+          body: [l10n.privacyChildrenBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyDeletionTitle,
+          body: [l10n.privacyDeletionBody],
+        ),
+        SubpageItem(
+          title: l10n.privacyChoicesTitle,
+          // The device-settings link is inline in the sentence it belongs to,
+          // so it carries the paragraph's line height rather than a 48 px
+          // target. The standalone link below is the tappable one.
+          child: RichText(
             text: TextSpan(
-              style: TextStyle(
-                fontSize: context.sp(12),
-                height: 1.4,
-                color: subtitleColor,
-              ),
+              style: body,
               children: [
                 TextSpan(text: l10n.privacyChoicesPart1),
                 TextSpan(
                   text: l10n.privacyChoicesLink,
-                  style: const TextStyle(
-                    color: AppColors.brand,
-                    fontWeight: FontWeight.bold,
-                    decoration: TextDecoration.underline,
-                    decorationColor: AppColors.brand,
-                    decorationThickness: 1.5,
-                  ),
+                  style: link,
                   recognizer: _settingsRecognizer,
                 ),
                 TextSpan(text: l10n.privacyChoicesPart2),
               ],
             ),
           ),
-          SizedBox(height: context.dp(12)),
-          _buildSection(
-              context, l10n.privacyContactTitle, l10n.privacyContactBody),
-          SizedBox(height: context.dp(14)),
-          Center(
-            child: RichText(
-              text: TextSpan(
-                style: TextStyle(
-                  fontSize: context.sp(12),
-                  color: subtitleColor,
-                ),
-                children: [
-                  TextSpan(text: l10n.privacyMoreAt),
-                  TextSpan(
-                    text: 'crowdapp.live',
-                    style: const TextStyle(
-                      color: AppColors.brand,
-                      fontWeight: FontWeight.w600,
-                      decoration: TextDecoration.underline,
-                      decorationColor: AppColors.brand,
-                    ),
-                    recognizer: _websiteRecognizer,
-                  ),
-                ],
-              ),
-            ),
+        ),
+        SubpageItem(
+          title: l10n.privacyContactTitle,
+          child: Text.rich(
+            _websiteText(text: l10n.privacyContactBody, body: body, link: link),
           ),
-        ],
-      ),
+        ),
+        // The revision month is the page's colophon: centred, with enough air
+        // to stay separate from the policy but no duplicate website row above
+        // it. Month and year only — a "Last updated" label said nothing the
+        // date did not.
+        const SizedBox(height: CrowdTokens.s24),
+        SizedBox(
+          width: double.infinity,
+          child: Text(
+            l10n.privacyLastUpdated,
+            textAlign: TextAlign.center,
+            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildSectionHeader(BuildContext context, String title) {
-    return Text(
-      title.toUpperCase(),
-      style: TextStyle(
-        fontSize: context.sp(10),
-        fontWeight: FontWeight.w800,
-        letterSpacing: 1.2,
-        color: AppColors.brand,
-      ),
-    );
-  }
+  TextSpan _websiteText({
+    required String text,
+    required TextStyle body,
+    required TextStyle link,
+  }) {
+    const website = 'crowdapp.live';
+    final start = text.indexOf(website);
+    if (start < 0) return TextSpan(text: text, style: body);
 
-  Widget _buildSection(BuildContext context, String title, String content) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+    return TextSpan(
+      style: body,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: context.sp(14),
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        SizedBox(height: context.dp(1)),
-        Text(
-          content,
-          style: TextStyle(
-            fontSize: context.sp(12),
-            height: 1.4,
-            color: const Color(0xFF5E6B73),
-          ),
-        ),
+        TextSpan(text: text.substring(0, start)),
+        TextSpan(text: website, style: link, recognizer: _websiteRecognizer),
+        TextSpan(text: text.substring(start + website.length)),
       ],
     );
   }

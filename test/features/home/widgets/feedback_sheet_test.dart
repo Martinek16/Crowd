@@ -1,17 +1,23 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import 'package:crowd/features/home/widgets/feedback_sheet.dart';
 
-// Wraps FeedbackSheet behind a Navigator.push so Navigator.pop works in tests.
-Widget _makeTestApp(FeedbackSheet sheet) {
+// Pushes the form onto a route so Navigator.pop works in tests, and pins the
+// locale to English so the assertions can read the copy.
+Widget _makeTestApp(FeedbackForm form) {
   return MaterialApp(
+    locale: const Locale('en'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     home: Builder(
       builder: (ctx) => Scaffold(
         body: TextButton(
-          onPressed: () => Navigator.of(ctx).push(
-            MaterialPageRoute(builder: (_) => Scaffold(body: sheet)),
-          ),
+          onPressed: () => Navigator.of(
+            ctx,
+          ).push(MaterialPageRoute(builder: (_) => Scaffold(body: form))),
           child: const Text('Open'),
         ),
       ),
@@ -25,19 +31,85 @@ Future<void> _openSheet(WidgetTester tester) async {
 }
 
 void main() {
-  group('FeedbackSheet', () {
+  group('FeedbackForm', () {
     // ── Initial state ──────────────────────────────────────────────────────
 
-    testWidgets('Send button disabled when text field is empty', (tester) async {
-      await tester.pumpWidget(_makeTestApp(FeedbackSheet(
-        appVersion: '1.0.0',
-        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => true,
-      )));
+    testWidgets('Send button disabled when text field is empty', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
       await _openSheet(tester);
 
       final btn = tester.widget<FilledButton>(find.byType(FilledButton));
-      expect(btn.onPressed, isNull,
-          reason: 'Send must be disabled with empty input');
+      expect(
+        btn.onPressed,
+        isNull,
+        reason: 'Send must be disabled with empty input',
+      );
+      expect(
+        tester.widget<Text>(find.text('Send')).style!.color,
+        CrowdTokens.light.text,
+      );
+    });
+
+    testWidgets('fields keep the Report-coloured border when focused', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            autofocus: false,
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
+      await _openSheet(tester);
+
+      final fields = tester.widgetList<TextField>(find.byType(TextField));
+      expect(
+        fields.every((field) => field.scrollPadding == EdgeInsets.zero),
+        isTrue,
+      );
+      final field = fields.first;
+      expect(
+        (field.decoration!.enabledBorder! as OutlineInputBorder).borderSide,
+        BorderSide(color: CrowdTokens.light.optionCard),
+      );
+      expect(
+        (field.decoration!.focusedBorder! as OutlineInputBorder).borderSide,
+        BorderSide(color: CrowdTokens.light.optionCard),
+      );
+
+      await tester.tap(find.byType(TextField).first);
+      await tester.pump();
+
+      final focused = tester.widget<TextField>(find.byType(TextField).first);
+      expect(
+        (focused.decoration!.focusedBorder! as OutlineInputBorder).borderSide,
+        BorderSide(color: CrowdTokens.light.optionCard),
+      );
     });
 
     // ── Success path ───────────────────────────────────────────────────────
@@ -46,14 +118,25 @@ void main() {
       String? capturedMessage;
       String? capturedCategory;
 
-      await tester.pumpWidget(_makeTestApp(FeedbackSheet(
-        appVersion: '2.3.1',
-        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async {
-          capturedMessage = message;
-          capturedCategory = category;
-          return true;
-        },
-      )));
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '2.3.1',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async {
+                  capturedMessage = message;
+                  capturedCategory = category;
+                  return true;
+                },
+          ),
+        ),
+      );
       await _openSheet(tester);
 
       await tester.enterText(find.byType(TextField).first, 'Great app!');
@@ -73,11 +156,21 @@ void main() {
     testWidgets('shows spinner while onSend is pending', (tester) async {
       final completer = Completer<bool>();
 
-      await tester.pumpWidget(_makeTestApp(FeedbackSheet(
-        appVersion: '1.0.0',
-        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) =>
-            completer.future,
-      )));
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) => completer.future,
+          ),
+        ),
+      );
       await _openSheet(tester);
 
       await tester.enterText(find.byType(TextField).first, 'test');
@@ -86,8 +179,11 @@ void main() {
       await tester.tap(find.text('Send'));
       await tester.pump(); // _sending = true, rebuild → spinner visible
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget,
-          reason: 'Spinner must show while send is in progress');
+      expect(
+        find.byType(CircularProgressIndicator),
+        findsOneWidget,
+        reason: 'Spinner must show while send is in progress',
+      );
       expect(find.text('Send'), findsNothing);
 
       // Complete and drain all timers
@@ -97,37 +193,71 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('shows Sent! then closes on success', (tester) async {
-      await tester.pumpWidget(_makeTestApp(FeedbackSheet(
-        appVersion: '1.0.0',
-        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => true,
-      )));
+    testWidgets('confirms the send, then Done closes the page', (tester) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
       await _openSheet(tester);
 
       await tester.enterText(find.byType(TextField).first, 'Works great');
       await tester.pump();
 
       await tester.tap(find.text('Send'));
-      await tester.pumpAndSettle(); // send completes → _sent = true
+      await tester.pumpAndSettle(); // send completes -> the form is replaced
 
-      expect(find.text('Sent!'), findsOneWidget,
-          reason: 'Button must show Sent! after success');
+      expect(
+        find.byType(TextField),
+        findsNothing,
+        reason: 'The form must be gone once the report is away',
+      );
+      expect(
+        find.textContaining('on its way'),
+        findsOneWidget,
+        reason: 'A confirmation must replace it',
+      );
 
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle(); // Navigator.pop fires
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
 
-      expect(find.byType(FeedbackSheet), findsNothing,
-          reason: 'Sheet must be dismissed after success');
+      expect(
+        find.byType(FeedbackForm),
+        findsNothing,
+        reason: 'Done must pop the page',
+      );
     });
 
     // ── Failure path ───────────────────────────────────────────────────────
 
-    testWidgets('shows inline error and keeps sheet open on failure',
-        (tester) async {
-      await tester.pumpWidget(_makeTestApp(FeedbackSheet(
-        appVersion: '1.0.0',
-        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => false,
-      )));
+    testWidgets('shows inline error and keeps the form open on failure', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => false,
+          ),
+        ),
+      );
       await _openSheet(tester);
 
       await tester.enterText(find.byType(TextField).first, 'Bug report');
@@ -136,20 +266,41 @@ void main() {
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Could not send'), findsOneWidget,
-          reason: 'Inline error must appear on failure');
-      expect(find.byType(FeedbackSheet), findsOneWidget,
-          reason: 'Sheet must stay open so user can retry');
-      expect(find.text('Send'), findsOneWidget,
-          reason: 'Send button must re-enable after failure');
+      expect(
+        find.textContaining('Could not send'),
+        findsOneWidget,
+        reason: 'Inline error must appear on failure',
+      );
+      expect(
+        find.byType(FeedbackForm),
+        findsOneWidget,
+        reason: 'Form must stay open so user can retry',
+      );
+      expect(
+        find.text('Send'),
+        findsOneWidget,
+        reason: 'Send button must re-enable after failure',
+      );
     });
 
-    testWidgets('clears error when user edits text after failure',
-        (tester) async {
-      await tester.pumpWidget(_makeTestApp(FeedbackSheet(
-        appVersion: '1.0.0',
-        onSend: ({required message, String category = 'other', String? contact, required appVersion, sessionId}) async => false,
-      )));
+    testWidgets('clears error when user edits text after failure', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => false,
+          ),
+        ),
+      );
       await _openSheet(tester);
 
       await tester.enterText(find.byType(TextField).first, 'test');
@@ -163,8 +314,11 @@ void main() {
       await tester.enterText(find.byType(TextField).first, 'test edited');
       await tester.pump();
 
-      expect(find.textContaining('Could not send'), findsNothing,
-          reason: 'Error must clear when user starts editing again');
+      expect(
+        find.textContaining('Could not send'),
+        findsNothing,
+        reason: 'Error must clear when user starts editing again',
+      );
     });
   });
 }

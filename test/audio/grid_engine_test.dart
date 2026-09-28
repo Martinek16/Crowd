@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:crowd/audio/grid_engine.dart';
-import 'package:flutter/painting.dart' show Color, HSVColor;
+import 'package:flutter/painting.dart' show Color;
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/flash_limiter.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1084,10 +1084,20 @@ void main() {
       }
     });
 
-    test('27b. Mono is black and white, and nothing else is exempt', () {
-      final mono = paletteColors[ColorPalette.monochrome]!;
-      expect(mono[0], const Color(0xFF000000));
-      expect(mono[1], const Color(0xFFFFFFFF));
+    // The two palettes allowed over the luminance-gap ceiling, and the only
+    // ones. Mono has been exempt since 2026-09-14 — the app's two neutrals are
+    // the point of that palette. Electric joined it with the matte set on
+    // 2026-09-28, by the owner's decision, at dL 0.575.
+    //
+    // Nothing else may be added here without the owner saying so in the
+    // changelog: an exemption that spreads is not an exemption, it is a deleted
+    // rule, which is what test 27b is for.
+    const dLExempt = <ColorPalette>[
+      ColorPalette.monochrome,
+      ColorPalette.prestige,
+    ];
+
+    test('27b. only the named palettes are over the luminance ceiling', () {
       final exempt = <ColorPalette>[];
       for (final e in paletteColors.entries) {
         if (e.key == ColorPalette.custom) continue;
@@ -1096,36 +1106,38 @@ void main() {
             .abs();
         if (dL > 0.45) exempt.add(e.key);
       }
-      expect(exempt, <ColorPalette>[ColorPalette.monochrome],
+      expect(exempt, dLExempt,
           reason: 'palettes over the ceiling: $exempt');
     });
 
-    test('27. every palette: dL <= 0.45, V >= 0.85, R/(R+G+B) < 0.8', () {
-      // Not a GridEngine test — a product constraint from §11.3 that the grid
-      // cannot rescue.
+    test('27. every palette: dL <= 0.45 unless exempt, R/(R+G+B) < 0.8', () {
+      // Not a GridEngine test — a product constraint that the grid cannot
+      // rescue.
       //
-      // MONO IS EXEMPT, by the owner's decision of 2026-09-14, and the
-      // exemption is narrow: black and white is the point of that palette, and
-      // what protects the viewer is invariant 2 (swaps at least 334 ms apart,
-      // WCAG 2.3.1's three-per-second boundary) plus §11.4's reduced-flashing
-      // mode. The 0.45 ceiling is this project's own margin on top of the
-      // standard. Every OTHER palette still has to satisfy it — an exemption
-      // that spreads is not an exemption, it is a deleted rule, which is what
-      // test 27b is for.
+      // §11.3's HSV-value floor of 0.85 is GONE, by the owner's decision of
+      // 2026-09-28: the shipped set is matte and every colour in it sits under
+      // that floor. It was a taste rule — it stopped palettes from looking
+      // washed out — and the taste changed.
+      //
+      // What is asserted here is what protects the viewer rather than the look:
+      // the saturated-red ratio, and the luminance gap outside the two named
+      // exemptions. The rest of the protection is elsewhere and was not
+      // touched — invariant 2 keeps swaps at least 334 ms apart, which is WCAG
+      // 2.3.1's three-per-second boundary, and §11.4 halves it again for
+      // anyone who asks.
       for (final entry in paletteColors.entries) {
         if (entry.key == ColorPalette.custom) continue;
-        if (entry.key == ColorPalette.monochrome) continue;
         final a = entry.value[0];
         final b = entry.value[1];
-        final dL = (FlashLimiter.relativeLuminance(a) -
-                FlashLimiter.relativeLuminance(b))
-            .abs();
-        expect(dL, lessThanOrEqualTo(0.45), reason: '${entry.key.name} dL');
+        if (!dLExempt.contains(entry.key)) {
+          final dL = (FlashLimiter.relativeLuminance(a) -
+                  FlashLimiter.relativeLuminance(b))
+              .abs();
+          expect(dL, lessThanOrEqualTo(0.45), reason: '${entry.key.name} dL');
+        }
         for (final c in <Color>[a, b]) {
           expect(FlashLimiter.isSaturatedRed(c), isFalse,
               reason: '${entry.key.name} saturated red');
-          expect(HSVColor.fromColor(c).value, greaterThanOrEqualTo(0.85),
-              reason: '${entry.key.name} HSV value');
         }
       }
     });

@@ -74,7 +74,7 @@ final groupControllerProvider = StateNotifierProvider<GroupController, GroupStat
   return GroupController(ref.watch(groupRepositoryProvider));
 });
 
-// Pending group session — replaces static GroupSettingsScreen.pendingSession.
-// Set by GroupSettingsScreen when user taps Done; cleared on cold start in main().
+// The group config the host built on Setup, handed to VisualizerScreen. A cold
+// start begins with a fresh ProviderScope, so there is nothing to clear.
 final pendingGroupSessionProvider = StateProvider<GroupSession?>((ref) => null);
 

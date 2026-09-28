@@ -1062,49 +1062,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioLearningTitle => 'Pembelajaran audio';
 
   @override
-  String get audioLearningIntro =>
-      'Crowd membangun profil penyetelan kecil dan pribadi untuk ponsel ini secara khusus agar lampu mengunci ke ketukan makin presisi semakin sering kamu memakainya.';
-
-  @override
-  String get audioLearningStatusActive => 'Pembelajaran aktif';
-
-  @override
-  String get audioLearningStatusFresh => 'Belum ada penyetelan yang dipelajari';
-
-  @override
-  String audioLearningSessions(int count) {
-    return 'Disetel selama $count sesi di ponsel ini';
-  }
-
-  @override
-  String get audioLearningStatusFreshSub =>
-      'Mulai belajar dari pertunjukanmu berikutnya.';
-
-  @override
-  String get audioLearningStatSessionsLabel => 'sesi';
-
-  @override
-  String get audioLearningStatTweaksLabel => 'penyetelan';
-
-  @override
-  String get audioLearningStatLastLabel => 'terakhir disetel';
-
-  @override
-  String get audioLearningLastToday => 'hari ini';
-
-  @override
-  String get audioLearningLastYesterday => '1 h lalu';
-
-  @override
-  String audioLearningLastDaysAgo(int count) {
-    return '$count h lalu';
-  }
-
-  @override
-  String get audioLearningStatExplain =>
-      'Setiap pertunjukan menyesuaikan beberapa pengaturan audio. Lebih banyak sesi dan penyetelan berarti penguncian ketukan yang lebih presisi dan personal di ponsel ini.';
-
-  @override
   String get audioLearningWhatTitle => 'Apa ini';
 
   @override
@@ -1126,14 +1083,11 @@ class AppLocalizationsId extends AppLocalizations {
       'Jika lampu terasa meleset dari ketukan — misalnya setelah memakai aplikasi di ruangan yang sangat berbeda atau dengan sistem suara baru — setel ulang penyetelan untuk menghapus yang telah dipelajari dan mulai dari awal.';
 
   @override
-  String get audioLearningResetHeader => 'Setel ulang penyetelan';
-
-  @override
   String get audioLearningResetWarn =>
       'Ini menghapus permanen penyetelan yang dipelajari di ponsel ini. Beberapa pertunjukan berikutnya akan belajar ulang dari awal.';
 
   @override
-  String get audioLearningResetCta => 'Setel ulang pembelajaran audio';
+  String get audioLearningResetCta => 'Reset data audio';
 
   @override
   String get audioLearningResetConfirm => 'Ya, setel ulang penyetelan';
@@ -1145,48 +1099,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get latencyCalTitle => 'Penyelarasan speaker';
 
   @override
-  String get latencyCalBody =>
-      'Setiap ponsel butuh sesaat untuk mendengar speakernya sendiri. Crowd dapat memutar 12 nada uji singkat dan mengukur jeda itu, agar lampu jatuh tepat pada ketukan. Lakukan sekali di ruangan sepi dengan volume media dinaikkan.';
-
-  @override
-  String get latencyCalCta => 'Ukur jeda';
-
-  @override
-  String latencyCalStored(int ms) {
-    return 'Koreksi saat ini: $ms ms';
-  }
+  String get latencyCalCta => 'Ukur';
 
   @override
   String get latencyCalRunning => 'Mendengarkan… tetap tenang beberapa detik.';
 
   @override
-  String latencyCalResult(int ms) {
-    return 'Jeda terukur: $ms ms';
-  }
+  String get latencyCalNoisy => 'Terlalu banyak bising latar — tidak disimpan.';
 
   @override
-  String get latencyCalGood =>
-      'Pengukuran bagus. Simpan agar ketukannya lebih presisi.';
-
-  @override
-  String get latencyCalNoisy =>
-      'Nada kembali tidak merata, jadi hasilnya kurang pasti. Ruangan yang lebih sepi memberi hasil lebih baik — tapi kamu tetap bisa menyimpannya.';
-
-  @override
-  String get latencyCalFailed =>
-      'Nada uji tidak terdengar. Naikkan volume media, letakkan ponsel di meja, lalu coba lagi.';
-
-  @override
-  String get latencyCalSave => 'Simpan';
-
-  @override
-  String get latencyCalSaveAnyway => 'Tetap simpan';
-
-  @override
-  String get latencyCalClose => 'Tutup';
-
-  @override
-  String get latencyCalClear => 'Hapus pengukuran';
+  String get latencyCalFailed => 'Pengukuran gagal — coba lagi.';
 
   @override
   String get privacyBetaHeader => 'Beta';
@@ -1202,14 +1124,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsVersionDate => 'Juni 2026';
 
   @override
-  String get settingsSetup => 'Penyiapan';
+  String get settingsSetup => 'Pertunjukanmu';
 
   @override
   String get settingsColorPalette => 'Palet warna';
 
   @override
-  String get settingsFlashNote =>
-      'Flash menggunakan senter perangkat — warna tidak diterapkan';
+  String get settingsFlashNote => 'Pakai senter, tanpa warna';
 
   @override
   String get settingsEffectStyle => 'Gaya efek';
@@ -1218,19 +1139,100 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsStarting => 'Memulai…';
 
   @override
-  String get settingsOnline => 'Online';
+  String get settingsOnline => 'Live';
 
   @override
   String get settingsInviteGuests => 'Undang tamu';
 
   @override
-  String get settingsGroupMode => 'Mode grup';
+  String get settingsGroupMode => 'Tamu';
 
   @override
-  String get settingsHostGroup => 'Buat grup';
+  String get settingsHostGroup => 'Biarkan yang lain bergabung';
 
   @override
   String get settingsJoinCode => 'Kode gabung';
+
+  @override
+  String get groupVisibleNearby => 'Terlihat di sekitar';
+
+  @override
+  String get groupQrOnly => 'Hanya QR';
+
+  @override
+  String get groupSharingOff => 'Nonaktif';
+
+  @override
+  String get groupLetOthersJoinSub => 'Other phones can join this show';
+
+  @override
+  String groupPhonesJoined(int count) {
+    return '$count bergabung';
+  }
+
+  @override
+  String get groupOnlyYourPhone => 'Hanya ponselmu';
+
+  @override
+  String get paletteCustom => 'Custom';
+
+  @override
+  String get settingsEditShow => 'Edit show';
+
+  @override
+  String get settingsShowIcon => 'Icon';
+
+  @override
+  String get settingsShowIconHint => 'Tap the icon for a new one';
+
+  @override
+  String get groupVisibleNearbyLabel => 'Visible to people nearby';
+
+  @override
+  String get groupVisibleNearbySub => 'Anyone nearby can join';
+
+  @override
+  String get groupQrOnlySub => 'Only via QR code';
+
+  @override
+  String get groupStatusStarting => 'Starting…';
+
+  @override
+  String get groupStatusLiveWifi => 'Live · On Wi-Fi';
+
+  @override
+  String groupStatusLiveWifiNamed(String ssid) {
+    return 'Live · On Wi-Fi: $ssid';
+  }
+
+  @override
+  String get groupStatusLiveDirect => 'Live · Direct Wi-Fi';
+
+  @override
+  String get groupStatusLiveNoNetwork => 'Live · No network';
+
+  @override
+  String get groupPrivateShort => 'Privat';
+
+  @override
+  String get groupPrivateHiddenDesc =>
+      'Tersembunyi dari sekitar · gabung lewat QR saja';
+
+  @override
+  String groupJoinedOf(int joined, int max) {
+    return '$joined/$max bergabung';
+  }
+
+  @override
+  String groupUpToOnWifi(int count) {
+    return 'Hingga $count lewat Wi-Fi';
+  }
+
+  @override
+  String get groupCodeCopied => 'Kode disalin';
+
+  @override
+  String get actionShare => 'Bagikan';
 
   @override
   String get settingsConfigureNameGuest => 'Atur nama dan pengaturan tamu';
@@ -1344,7 +1346,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupSecurity => 'Keamanan';
 
   @override
-  String get groupPrivateEvent => 'Acara privat';
+  String get groupPrivateEvent => 'Show privat';
 
   @override
   String get groupPrivateDescOn =>
@@ -1370,7 +1372,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupSetup => 'Penyiapan Grup';
 
   @override
-  String get groupEventName => 'Nama acara';
+  String get groupEventName => 'Nama show';
 
   @override
   String get groupInvite => 'Undang';
@@ -1665,15 +1667,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Kamu menguji versi awal — dan membantu membentuknya';
 
   @override
-  String get betaPointData =>
-      'Hanya membagikan laporan kerusakan dan penggunaan anonim';
+  String get betaPointData => 'Data pakai menajamkan deteksi ketukan';
 
   @override
-  String get betaPointPrivate =>
-      'Tidak pernah audio, nama, atau data pribadimu';
-
-  @override
-  String get audioLearningStatMatchLabel => 'kecocokan';
+  String get betaPointPrivate => 'Tidak pernah audio, nama, atau lokasi';
 
   @override
   String get netWifiImprove =>
@@ -1704,4 +1701,234 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get buildUnidentifiedBanner =>
       'Build not identified — telemetry is OFF';
+
+  @override
+  String get audioAdvanced => 'Selengkapnya';
+
+  @override
+  String audioFactAccuracyMs(int ms) {
+    return '±$ms ms';
+  }
+
+  @override
+  String audioFactTweaksN(int count) {
+    return '$count setelan disesuaikan';
+  }
+
+  @override
+  String get audioFactLock => 'Kuncian beat (show terakhir)';
+
+  @override
+  String get audioLockGood => 'bagus';
+
+  @override
+  String get audioLockFair => 'cukup';
+
+  @override
+  String get audioLockWeak => 'lemah';
+
+  @override
+  String get audioFactsDetail => 'Rincian pengukuran';
+
+  @override
+  String get audioDetailTones => 'Nada uji terdengar';
+
+  @override
+  String get audioDetailRoom => 'Ruangan saat mengukur';
+
+  @override
+  String get audioDetailReported => 'Ponsel melaporkan';
+
+  @override
+  String get audioDetailMeasured => 'Terukur sebenarnya';
+
+  @override
+  String get audioDetailQuiet => 'cukup sepi';
+
+  @override
+  String get audioDetailLoud => 'terlalu bising';
+
+  @override
+  String get audioWhatMeasure =>
+      '“Ukur” memainkan beberapa nada uji dan mengukur kapan mikrofon mendengarnya. Jeda itu dikurangi supaya lampu jatuh di beat.';
+
+  @override
+  String get audioWhatReset =>
+      '“Reset” menghapus apa yang dipelajari ponsel ini dari mendengar musik. Pakai hanya jika lampu jadi lebih buruk.';
+
+  @override
+  String get latencyCalOk => 'Pengukuran berhasil.';
+
+  @override
+  String get latencyCalFailHeadset =>
+      'Lepas headphone — perlu speaker ponsel sendiri.';
+
+  @override
+  String get latencyCalFailMusic => 'Hentikan musik di ponsel ini.';
+
+  @override
+  String get latencyCalFailVolume => 'Naikkan volume media.';
+
+  @override
+  String get latencyCalFailNoise =>
+      'Di sini terlalu bising — ukur di tempat sepi.';
+
+  @override
+  String get latencyCalFailNoSignal =>
+      'Mikrofon tidak mendengar speaker — dibisukan atau tertutup?';
+
+  @override
+  String get latencyCalFailMic => 'Aplikasi lain sedang memakai mikrofon.';
+
+  @override
+  String get latencyCalFailShow => 'Hentikan dulu pertunjukan cahaya.';
+
+  @override
+  String get feedbackSend => 'Kirim';
+
+  @override
+  String get feedbackHint => 'Apa yang terjadi? Semakin detail, semakin baik.';
+
+  @override
+  String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
+
+  @override
+  String get privacyLastUpdated => 'September 2026';
+
+  @override
+  String get homeHeadline => 'Ponselmu adalah pertunjukan cahaya.';
+
+  @override
+  String get homeNearbyFind => 'Cari show di sekitar';
+
+  @override
+  String get homeNearbyFindMeta => 'Ketuk untuk mencari';
+
+  @override
+  String get homeNearbyNone => 'Tidak ada show di sekitar';
+
+  @override
+  String get homeNearbyNoneMeta => 'Ketuk untuk mencari lagi';
+
+  @override
+  String get homeNearbySearching => 'Mencari…';
+
+  @override
+  String get homeNearbyJoin => 'Ketuk untuk bergabung';
+
+  @override
+  String get homeNearbyMany => 'Show di sekitar';
+
+  @override
+  String get homeNearbyChoose => 'Ketuk untuk memilih';
+
+  @override
+  String get homeNearbyOffline => 'Tidak ada jaringan';
+
+  @override
+  String get homeNearbyOfflineMeta => 'Nyalakan Wi-Fi untuk menemukan show';
+
+  @override
+  String get nearbySheetTitle => 'Show di sekitar';
+
+  @override
+  String get homeTileFeedback => 'Masukan';
+
+  @override
+  String get homeTileAudio => 'Audio';
+
+  @override
+  String get homeTilePrivacy => 'Privasi';
+
+  @override
+  String get audioLearningLastToday => 'hari ini';
+
+  @override
+  String get audioLearningLastYesterday => '1 h lalu';
+
+  @override
+  String get latencyCalGood =>
+      'Pengukuran bagus. Simpan agar ketukannya lebih presisi.';
+
+  @override
+  String get feedbackSent => 'Terkirim';
+
+  @override
+  String get feedbackErrorNetwork =>
+      'Gagal mengirim — periksa koneksi lalu coba lagi.';
+
+  @override
+  String get feedbackErrorDetail => 'Tambahkan sedikit detail lagi.';
+
+  @override
+  String get betaPointFix => 'Laporan crash mempercepat perbaikan';
+
+  @override
+  String get betaPointOff => 'Matikan kapan saja';
+
+  @override
+  String get reportIntro =>
+      'Ceritakan apa yang terjadi atau apa yang perlu diperbaiki.';
+
+  @override
+  String get reportSentBody => 'Masukanmu sedang dikirim. Terima kasih!';
+
+  @override
+  String get reportDone => 'Selesai';
+
+  @override
+  String get audioIntro =>
+      'Crowd mempelajari cara ponselmu menangkap beat agar lampu mengikutinya lebih rapat.';
+
+  @override
+  String get audioStatusNone => 'Belum ada penyetelan';
+
+  @override
+  String get audioTimingNone => 'Belum diukur';
+
+  @override
+  String get latencyCalChecking => 'Menyiapkan ponsel…';
+
+  @override
+  String get latencyCalReady => 'Speaker, volume, dan ruangan sudah diperiksa.';
+
+  @override
+  String homeNearbyPhones(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ponsel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String audioLearningLastDaysAgo(Object count) {
+    return '$count h lalu';
+  }
+
+  @override
+  String audioStatusLearned(int count) {
+    return '$count show dipelajari';
+  }
+
+  @override
+  String audioTimingMs(int ms) {
+    return '$ms ms';
+  }
+
+  @override
+  String audioDetailLine(
+    Object db,
+    Object kept,
+    Object played,
+    Object verdict,
+  ) {
+    return 'Nada terdengar $kept dari $played · ruangan $db dB, $verdict';
+  }
+
+  @override
+  String audioDetailDelay(Object measured, Object reported) {
+    return 'Ponsel melaporkan $reported ms, sebenarnya $measured ms';
+  }
 }

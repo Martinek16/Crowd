@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 /// Simple connectivity checker for Group Mode.
 /// Verifies that the device has a usable local network (WiFi) connection
 /// before attempting UDP broadcast operations.
@@ -46,6 +48,21 @@ class ConnectivityChecker {
       return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// The name of the Wi-Fi network this phone is on, or null when the system
+  /// will not say — which is the common case, not the exception: Android hides
+  /// the SSID unless location is both permitted and switched on, and iOS needs
+  /// an entitlement the app does not carry. Every caller must have something
+  /// to show without it.
+  static Future<String?> currentSsid() async {
+    try {
+      const channel = MethodChannel('com.crowd.lightshow/platform');
+      final ssid = await channel.invokeMethod<String>('currentSsid');
+      return (ssid == null || ssid.isEmpty) ? null : ssid;
+    } catch (_) {
+      return null;
     }
   }
 

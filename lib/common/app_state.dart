@@ -32,7 +32,9 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
   AppStateNotifier()
       : super(AppStateData(
           settings: VisualizerSettings(
-            palette: ColorPalette.monochrome,
+            // Teal + orange: the default a new install opens on. Mono is the
+            // last tile in the grid and never the one already selected.
+            palette: ColorPalette.nature,
             style: EffectStyle.basic,
           ),
         ));

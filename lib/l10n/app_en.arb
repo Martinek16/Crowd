@@ -453,84 +453,71 @@
   "privacyFeedbackButton": "Report a bug or send feedback",
   "privacyResetAudioButton": "Reset audio learning",
   "audioLearningTitle": "Audio learning",
-  "audioLearningIntro": "Crowd builds a small, private tuning profile for this exact phone so the lights lock onto the beat more tightly the more you use it.",
-  "audioLearningStatusActive": "Learning is active",
-  "audioLearningStatusFresh": "No tuning learned yet",
-  "audioLearningSessions": "Tuned over {count} sessions on this phone",
-  "@audioLearningSessions": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "audioLearningStatusFreshSub": "It starts learning from your next show.",
-  "audioLearningStatSessionsLabel": "sessions",
-  "audioLearningStatTweaksLabel": "tweaks",
-  "audioLearningStatLastLabel": "last tuned",
-  "audioLearningLastToday": "today",
-  "audioLearningLastYesterday": "1d ago",
-  "audioLearningLastDaysAgo": "{count}d ago",
-  "@audioLearningLastDaysAgo": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "audioLearningStatExplain": "Each show nudges a handful of audio settings. More sessions and tweaks mean a tighter, more personal beat lock on this phone.",
   "audioLearningWhatTitle": "What it is",
   "audioLearningWhatBody": "Every phone's microphone hears music a little differently. Crowd learns how yours responds and adapts its beat detection to match — so the show feels tighter on your device specifically.",
   "audioLearningHowTitle": "How it works",
   "audioLearningHowBody": "After each show, Crowd reviews how well the lights tracked the music and gently nudges its own audio settings. This happens entirely on your phone — no audio is recorded or kept, and nothing is ever uploaded.",
   "audioLearningWhenTitle": "When to reset",
   "audioLearningWhenBody": "If the lights ever feel off-beat — for example after using the app in a very different room or with a new sound system — reset the tuning to clear what was learned and start fresh.",
-  "audioLearningResetHeader": "Reset tuning",
   "audioLearningResetWarn": "This permanently clears the tuning learned on this phone. Your next few shows will re-learn from scratch.",
-  "audioLearningResetCta": "Reset audio learning",
+  "audioLearningResetCta": "Reset audio data",
   "audioLearningResetConfirm": "Yes, reset tuning",
   "audioLearningCancel": "Cancel",
   "latencyCalTitle": "Speaker timing",
-  "latencyCalBody": "Every phone needs a moment to hear its own speaker. Crowd can play 12 short test tones and measure that delay, so the lights land exactly on the beat. Do it once in a quiet room with the media volume up.",
-  "latencyCalCta": "Measure timing",
-  "latencyCalStored": "Current correction: {ms} ms",
-  "@latencyCalStored": {
-    "placeholders": {
-      "ms": {
-        "type": "int"
-      }
-    }
-  },
+  "latencyCalCta": "Measure",
   "latencyCalRunning": "Listening… stay quiet for a few seconds.",
-  "latencyCalResult": "Measured delay: {ms} ms",
-  "@latencyCalResult": {
-    "placeholders": {
-      "ms": {
-        "type": "int"
-      }
-    }
-  },
-  "latencyCalGood": "Good measurement. Save it to sharpen the timing.",
-  "latencyCalNoisy": "The tones came back unevenly, so this reading is less certain. A quieter room gives a better one — or save this anyway.",
-  "latencyCalFailed": "Could not hear the test tones. Turn the media volume up, put the phone on a table and try again.",
-  "latencyCalSave": "Save",
-  "latencyCalSaveAnyway": "Save anyway",
-  "latencyCalClose": "Close",
-  "latencyCalClear": "Clear measurement",
+  "latencyCalNoisy": "Too much background noise — not saved.",
+  "latencyCalFailed": "Measurement failed — try again.",
   "privacyBetaHeader": "Beta",
   "privacyBetaTitle": "Crowd is in beta",
   "privacyBetaBody": "Crowd is in beta — an early version we're still actively building. Some effects or Group Mode connections may not work perfectly yet, and things can change between updates. Turning on \"Help improve Crowd\" shares anonymous crash and usage reports so we can find and fix problems faster and make the app better for everyone. No audio, name, or anything that identifies you is ever collected.",
   "settingsVersionDate": "June 2026",
-  "settingsSetup": "Setup",
+  "settingsSetup": "Your show",
   "settingsColorPalette": "Color palette",
-  "settingsFlashNote": "Flash uses the device flashlight — colors not applied",
+  "settingsFlashNote": "Uses the flashlight, no colors",
   "settingsEffectStyle": "Effect style",
   "settingsStarting": "Starting…",
-  "settingsOnline": "Online",
+  "settingsOnline": "Live",
   "settingsInviteGuests": "Invite guests",
-  "settingsGroupMode": "Group mode",
-  "settingsHostGroup": "Host a group",
+  "settingsGroupMode": "Guests",
+  "settingsHostGroup": "Let others join",
   "settingsJoinCode": "Join code",
+  "groupVisibleNearby": "Visible nearby",
+  "groupQrOnly": "QR only",
+  "groupSharingOff": "Off",
+  "groupLetOthersJoinSub": "Other phones can join this show",
+  "groupPhonesJoined": "{count} joined",
+  "@groupPhonesJoined": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "groupOnlyYourPhone": "Only your phone",
+  "paletteCustom": "Custom",
+  "settingsEditShow": "Edit show",
+  "settingsShowIcon": "Icon",
+  "settingsShowIconHint": "Tap the icon for a new one",
+  "groupVisibleNearbyLabel": "Visible to people nearby",
+  "groupVisibleNearbySub": "Anyone nearby can join",
+  "groupQrOnlySub": "Only via QR code",
+  "groupStatusStarting": "Starting…",
+  "groupStatusLiveWifi": "Live · On Wi-Fi",
+  "groupStatusLiveWifiNamed": "Live · On Wi-Fi: {ssid}",
+  "@groupStatusLiveWifiNamed": {
+    "placeholders": { "ssid": { "type": "String" } }
+  },
+  "groupStatusLiveDirect": "Live · Direct Wi-Fi",
+  "groupStatusLiveNoNetwork": "Live · No network",
+  "groupPrivateShort": "Private",
+  "groupPrivateHiddenDesc": "Hidden from nearby · join by QR only",
+  "groupJoinedOf": "{joined}/{max} joined",
+  "@groupJoinedOf": {
+    "placeholders": { "joined": { "type": "int" }, "max": { "type": "int" } }
+  },
+  "groupUpToOnWifi": "Up to {count} on Wi-Fi",
+  "@groupUpToOnWifi": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "groupCodeCopied": "Code copied",
+  "actionShare": "Share",
   "settingsConfigureNameGuest": "Configure name and guest settings",
   "settingsCustomColors": "Custom colors",
   "settingsColor1": "Color 1",
@@ -579,7 +566,7 @@
   },
   "groupLimitJoin": "Limit how many can join",
   "groupSecurity": "Security",
-  "groupPrivateEvent": "Private event",
+  "groupPrivateEvent": "Private show",
   "groupPrivateDescOn": "Join via QR or code only",
   "groupPrivateDescOff": "Visible to everyone nearby",
   "groupLockPin": "Lock with PIN",
@@ -587,7 +574,7 @@
   "groupLockPinDescOff": "Anyone with the code can join",
   "groupEnterPinError": "Enter a 4-digit PIN",
   "groupSetup": "Group Setup",
-  "groupEventName": "Event name",
+  "groupEventName": "Show name",
   "groupInvite": "Invite",
   "groupShowQr": "Show QR code",
   "groupShowQrDesc": "Tap to open — scan to join instantly",
@@ -694,15 +681,14 @@
   "@betaPointHelp": {
     "description": "Beta explainer bullet: what joining beta means (you help improve the app)."
   },
-  "betaPointData": "Shares only anonymous crash and usage reports",
+  "betaPointData": "Usage stats sharpen beat detection",
   "@betaPointData": {
     "description": "Beta explainer bullet: what beta stores (anonymous crash and usage data)."
   },
-  "betaPointPrivate": "Never your audio, name, or anything personal",
+  "betaPointPrivate": "Never your audio, name or location",
   "@betaPointPrivate": {
     "description": "Beta explainer bullet: what beta never collects (your audio or identity)."
   },
-  "audioLearningStatMatchLabel": "beat match",
   "netWifiImprove": "Keep every phone on the same Wi-Fi and close to the router — that's how the most guests stay perfectly in sync.",
   "@netWifiImprove": {
     "description": "Tip shown for the Wi-Fi tier in the connection info sheet"
@@ -738,5 +724,117 @@
   "buildUnidentifiedBanner": "Build not identified — telemetry is OFF",
   "@buildUnidentifiedBanner": {
     "description": "Shown when GIT_SHA is absent so no session is recorded."
+  },
+  "audioAdvanced": "Advanced",
+  "audioFactAccuracyMs": "±{ms} ms",
+  "audioFactTweaksN": "{count} settings tuned",
+  "audioFactLock": "Beat lock last show",
+  "audioLockGood": "good",
+  "audioLockFair": "fair",
+  "audioLockWeak": "weak",
+  "audioFactsDetail": "Measurement details",
+  "audioDetailTones": "Test tones heard",
+  "audioDetailRoom": "Room while measuring",
+  "audioDetailReported": "Phone reported",
+  "audioDetailMeasured": "Actually measured",
+  "audioDetailQuiet": "quiet enough",
+  "audioDetailLoud": "too loud",
+  "audioWhatMeasure": "Measure plays a few test tones and times how long the microphone takes to hear them. That delay is subtracted, so the lights land on the beat.",
+  "audioWhatReset": "Reset clears what this phone learned about hearing music. Use it only if the lights got worse.",
+  "latencyCalOk": "Measurement successful.",
+  "latencyCalFailHeadset": "Unplug headphones — the phone’s own speaker is needed.",
+  "latencyCalFailMusic": "Stop the music playing on this phone.",
+  "latencyCalFailVolume": "Turn the media volume up.",
+  "latencyCalFailNoise": "Too loud here — measure somewhere quiet.",
+  "latencyCalFailNoSignal": "The mic did not hear the speaker — unmute or uncover the phone.",
+  "latencyCalFailMic": "Another app is using the microphone.",
+  "latencyCalFailShow": "Stop the light show first.",
+  "@audioFactAccuracyMs": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "@audioFactTweaksN": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "feedbackSend": "Send",
+  "@feedbackSend": {
+    "description": "Feedback/privacy copy"
+  },
+  "feedbackHint": "What happened? The more detail, the better.",
+  "@feedbackHint": {
+    "description": "Feedback/privacy copy"
+  },
+  "feedbackContactHint": "Email (optional, if you want a reply)",
+  "@feedbackContactHint": {
+    "description": "Feedback/privacy copy"
+  },
+  "privacyLastUpdated": "September 2026",
+  "@privacyLastUpdated": {
+    "description": "Feedback/privacy copy"
+  },
+  "homeHeadline": "Your phone is the light show.",
+  "homeNearbyFind": "Find shows nearby",
+  "homeNearbyFindMeta": "Tap to search",
+  "homeNearbyNone": "No shows nearby",
+  "homeNearbyNoneMeta": "Tap to search again",
+  "homeNearbySearching": "Searching…",
+  "homeNearbyJoin": "Tap to join",
+  "homeNearbyMany": "Shows nearby",
+  "homeNearbyChoose": "Tap to choose",
+  "homeNearbyOffline": "No network",
+  "homeNearbyOfflineMeta": "Turn on Wi-Fi to find shows",
+  "nearbySheetTitle": "Shows nearby",
+  "homeTileFeedback": "Feedback",
+  "homeTileAudio": "Audio",
+  "homeTilePrivacy": "Privacy",
+  "audioLearningLastToday": "today",
+  "audioLearningLastYesterday": "1d ago",
+  "latencyCalGood": "Measurement complete and saved automatically.",
+  "feedbackSent": "Sent",
+  "feedbackErrorNetwork": "Could not send — check your connection and try again.",
+  "feedbackErrorDetail": "Please add a bit more detail.",
+  "betaPointFix": "Crash reports help us fix bugs faster",
+  "betaPointOff": "Switch it off whenever you like",
+  "reportIntro": "Tell us what happened or what to improve.",
+  "reportSentBody": "Your feedback is on its way. Thank you!",
+  "reportDone": "Done",
+  "audioIntro": "Crowd learns how your phone picks up the beat so the lights can follow it more closely.",
+  "audioStatusNone": "No tuning yet",
+  "audioTimingNone": "Not measured",
+  "latencyCalChecking": "Getting the phone ready…",
+  "latencyCalReady": "Speaker, volume and room all checked.",
+  "homeNearbyPhones": "{count, plural, =1{1 phone} other{{count} phones}}",
+  "audioLearningLastDaysAgo": "{count}d ago",
+  "audioStatusLearned": "{count} shows learned",
+  "audioTimingMs": "{ms} ms",
+  "audioDetailLine": "Tones heard {kept} of {played} · room {db} dB, {verdict}",
+  "audioDetailDelay": "Phone reports {reported} ms, really {measured} ms",
+  "@homeNearbyPhones": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@audioStatusLearned": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@audioTimingMs": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
   }
 }

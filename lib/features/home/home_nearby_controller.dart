@@ -1,0 +1,122 @@
+import '../group_mode/discovered_room.dart';
+
+/// What the Home "nearby" tile is currently saying.
+enum NearbyState {
+  /// Android has not granted the NAN/BLE permissions yet. The tile is the
+  /// prompt: tapping it is what triggers the system dialog, so the request
+  /// always lands in context. iOS never reaches this state — `ensureNanBle`
+  /// is a no-op there.
+  permissionNeeded,
+
+  /// No IPv4 interface and nothing discovered. Distinct from [searching] only
+  /// so the copy can tell the user the one thing that might fix it.
+  noNetwork,
+
+  /// Discovery is running and has found nothing yet.
+  searching,
+
+  /// Exactly one joinable room. Tapping joins it — but only once the list has
+  /// held still, see [canJoinDirectly].
+  one,
+
+  /// Two or more joinable rooms. Tapping opens the sheet.
+  many,
+}
+
+/// The decision logic behind the Home nearby tile.
+///
+/// Deliberately free of Flutter, platform channels and wall-clock reads: the
+/// widget owns the plumbing (permission probe, connectivity probe, discovery
+/// subscription, lifecycle) and feeds the results in, while every rule that
+/// could be wrong lives here where a test can drive it. `nowMs` is injected for
+/// the same reason the DSP modules inject it.
+///
+/// Two rules exist purely to stop a mistap:
+///  - a one-room list must hold still for [settleMs] before a tap joins it, so
+///    a room appearing under a descending finger cannot hijack the tap;
+///  - any accepted tap locks the tile for [debounceMs], so a double tap cannot
+///    push two routes.
+class HomeNearbyController {
+  /// How long the room list must be unchanged before a single room becomes a
+  /// direct-join target.
+  static const int settleMs = 1000;
+
+  /// Dead time after an accepted tap.
+  static const int debounceMs = 600;
+
+  bool _permissionGranted = false;
+  bool _hasNetwork = true;
+
+  List<DiscoveredRoom> _rooms = const [];
+  Set<String> _roomIds = const {};
+  int _lastChangeMs = 0;
+  int? _lastAcceptedTapMs;
+
+  /// Joinable rooms, in discovery order. Private rooms are already filtered
+  /// out and the order is never re-sorted, which is what lets the sheet stay
+  /// live without a row moving under the user's finger.
+  List<DiscoveredRoom> get rooms => _rooms;
+
+  void setPermissionGranted(bool value) => _permissionGranted = value;
+
+  void setHasNetwork(bool value) => _hasNetwork = value;
+
+  /// Feed the latest discovery snapshot in.
+  ///
+  /// Stability is keyed on the set of room IDs, not on the room objects: hosts
+  /// re-broadcast every beacon, so `lastSeen` and `members` move constantly and
+  /// object equality would reset the settle window forever.
+  void updateRooms(List<DiscoveredRoom> all, {required int nowMs}) {
+    final visible = all.where((r) => r.isListable).toList(growable: false);
+    final ids = visible.map((r) => r.roomId).toSet();
+
+    _rooms = visible;
+    if (ids.length != _roomIds.length || !ids.containsAll(_roomIds)) {
+      _roomIds = ids;
+      _lastChangeMs = nowMs;
+    }
+  }
+
+  NearbyState get state {
+    // A visible room outranks both "can't search" states: the permission only
+    // gates NAN (UDP finds rooms without it) and NAN reaches peers with no
+    // IPv4 at all, so either message would contradict what is on screen.
+    if (_rooms.length >= 2) return NearbyState.many;
+    if (_rooms.length == 1) return NearbyState.one;
+    if (!_permissionGranted) return NearbyState.permissionNeeded;
+    if (!_hasNetwork) return NearbyState.noNetwork;
+    return NearbyState.searching;
+  }
+
+  /// True when a tap should join the single room outright instead of opening
+  /// the sheet.
+  bool canJoinDirectly({required int nowMs}) =>
+      _rooms.length == 1 && nowMs - _lastChangeMs >= settleMs;
+
+  /// Claim the tap. Returns false when it lands inside the dead time after a
+  /// previous accepted tap, in which case the caller must do nothing.
+  bool acceptTap({required int nowMs}) {
+    final last = _lastAcceptedTapMs;
+    if (last != null && nowMs - last < debounceMs) return false;
+    _lastAcceptedTapMs = nowMs;
+    return true;
+  }
+
+  /// Phones in a room, as advertised by its beacon.
+  ///
+  /// A beacon with no (or a junk) `members` field still has a host behind it,
+  /// so the floor is 1 — "0 phones" would be a lie about a live room.
+  static int phonesIn(DiscoveredRoom room) {
+    final n = int.tryParse(room.txtData['members'] ?? '') ?? 0;
+    return n > 0 ? n : 1;
+  }
+
+  /// Drop all evidence. Called when discovery is paused, so a stale room list
+  /// cannot survive a trip to another screen and be tapped on return.
+  void reset() {
+    _rooms = const [];
+    _roomIds = const {};
+    _lastChangeMs = 0;
+    _lastAcceptedTapMs = null;
+  }
+}

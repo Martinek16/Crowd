@@ -493,11 +493,45 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     ?.let { it >= 0.5f } ?: false
                 Thread {
                     val res = try {
-                        runLoopbackCalibration(
-                            injectMs = calInject,
-                            reqBufferBytes = calBufBytes,
-                            pcmFloat = calFloat
-                        )
+                        val blocker = calibrationBlocker()
+                        if (blocker != null) {
+                            mapOf<String, Any>("ok" to false, "error" to blocker)
+                        } else {
+                            // Media volume is raised for the run and restored
+                            // afterwards: a phone at 2/15 hears nothing and the
+                            // run fails for a reason the user cannot see.
+                            val am = context
+                                .getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            val savedVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            val raised = try {
+                                am.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
+                                am.getStreamVolume(AudioManager.STREAM_MUSIC) >=
+                                    (maxVol * 4) / 5
+                            } catch (_: SecurityException) {
+                                // DND policy / fixed-volume device.
+                                false
+                            }
+                            try {
+                                if (!raised) {
+                                    mapOf<String, Any>(
+                                        "ok" to false, "error" to "volume_locked"
+                                    )
+                                } else {
+                                    runLoopbackCalibration(
+                                        injectMs = calInject,
+                                        reqBufferBytes = calBufBytes,
+                                        pcmFloat = calFloat
+                                    )
+                                }
+                            } finally {
+                                try {
+                                    am.setStreamVolume(
+                                        AudioManager.STREAM_MUSIC, savedVol, 0
+                                    )
+                                } catch (_: SecurityException) {}
+                            }
+                        }
                     } catch (e: Exception) {
                         mapOf<String, Any>("ok" to false, "error" to (e.message ?: "exception"))
                     } finally {
@@ -2145,10 +2179,45 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      *
      * Defaults reproduce the shipped behaviour exactly.
      */
+    /**
+     * Everything that makes a loopback run pointless BEFORE it costs 6 s of
+     * clicks. Returns the error code to report, or null when the phone is in a
+     * state where the measurement can succeed.
+     *
+     * Route first: over Bluetooth or a headset the clicks never reach the
+     * built-in speaker, so the run measures the headset's own delay (or
+     * nothing) and a plausible-looking number comes out of it. Music playing
+     * is the other silent poisoner — its transients vote in the click-pairing
+     * histogram.
+     */
+    private fun calibrationBlocker(): String? {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val route = getAudioRoute()
+        if (route != "builtInSpeaker") return "route_$route"
+        if (am.isMusicActive) return "music_playing"
+        if (am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) <= 0) {
+            return "volume_locked"
+        }
+        return null
+    }
+
+    /** RMS of a captured span in dBFS; -120 for digital silence. */
+    private fun rmsDbfs(buf: ShortArray, from: Int, to: Int): Double {
+        if (to <= from) return -120.0
+        var acc = 0.0
+        for (i in from until to) {
+            val v = buf[i] / 32768.0
+            acc += v * v
+        }
+        val rms = sqrt(acc / (to - from))
+        return if (rms <= 1e-6) -120.0 else 20.0 * log10(rms)
+    }
+
     private fun runLoopbackCalibration(
         injectMs: Int = 0,
         reqBufferBytes: Int = 8192 * 2,
-        pcmFloat: Boolean = false
+        pcmFloat: Boolean = false,
+        maxNoiseDbfs: Double = -24.0
     ): Map<String, Any> {
         val rate = 48000
         val clickCount = 12
@@ -2309,6 +2378,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // in this anchor and not a property of the device. A stale sample has a
         // LARGER offset than an honest one, so the minimum discards it.
         var dacBaseNano = Long.MAX_VALUE
+        // Room level measured during the mic warmup, reported on every run so a
+        // "quiet enough" verdict is a number the user can see, not a claim.
+        var noiseDbfs = -120.0
         val halSamples = ArrayList<Double>(16)
         val ts = AudioTimestamp()
 
@@ -2331,6 +2403,20 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 warm += n
                 chunkEndFrames.add(framesCaptured.toLong())
                 chunkEndNanos.add(System.nanoTime())
+            }
+
+            // Room-noise gate. The warmup frames are already captured, so this
+            // costs nothing, and it refuses BEFORE the 6 s click train instead
+            // of after: the detector needs a click peak >= 25x the envelope
+            // median, which a loud room makes impossible.
+            // ponytail: one absolute threshold, reported back so it can be
+            // tuned from field values rather than guessed again.
+            noiseDbfs = rmsDbfs(captureBuf, 0, framesCaptured)
+            if (framesCaptured > 0 && noiseDbfs > maxNoiseDbfs) {
+                return mapOf(
+                    "ok" to false, "error" to "room_loud",
+                    "noiseDbfs" to noiseDbfs
+                )
             }
 
             track.play()
@@ -2472,7 +2558,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             "reqBytes" to wantBytes,
             "minBuffBytes" to minBuff,
             "grantedFrames" to grantedFrames,
-            "format" to if (useFloat) "f32" else "pcm16"
+            "format" to if (useFloat) "f32" else "pcm16",
+            "noiseDbfs" to noiseDbfs
         )
     }
 }

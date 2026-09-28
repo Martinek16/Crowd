@@ -10,11 +10,11 @@ import 'app/di.dart' show sharedPreferencesProvider, analyticsOptInProvider;
 import 'core/logger.dart';
 import 'core/analytics.dart';
 import 'core/app_info.dart';
+import 'core/device/device_avatar.dart';
 import 'core/beta_telemetry_service.dart';
 import 'core/device_param_store.dart';
 import 'core/dsp_learner.dart';
 import 'core/supabase_service.dart';
-import 'features/settings/group_settings_screen.dart';
 
 // Re-entrancy guard at file scope so all three error handlers (Flutter,
 // platform, and the runZonedGuarded handler below) share the same flag.
@@ -130,6 +130,10 @@ Future<void> _bootstrap() async {
     await prefs.remove('analytics_first_open_done');
   }
 
+  // This phone's avatar seed, so a beacon built later can read it without
+  // awaiting. The UUID behind it is created here on first launch.
+  await DeviceAvatar.seed();
+
   // Load per-device learned DSP overrides and register the post-session
   // learner. Must run before the first visualizer session so overrides are
   // already applied when native audio starts.
@@ -154,11 +158,6 @@ Future<void> _bootstrap() async {
   if (analyticsOptIn && SupabaseService.isInitialized) {
     unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
   }
-
-  // Clear any group session config left over from a previous run.
-  // Without this, opening Setup after a cold restart would show stale
-  // event name / PIN / max-guests from the last session.
-  GroupSettingsScreen.pendingSession = null;
 
   // Run the app with Riverpod + SharedPreferences override
   runApp(

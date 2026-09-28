@@ -2050,78 +2050,6 @@ abstract class AppLocalizations {
   /// **'Audio learning'**
   String get audioLearningTitle;
 
-  /// No description provided for @audioLearningIntro.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd builds a small, private tuning profile for this exact phone so the lights lock onto the beat more tightly the more you use it.'**
-  String get audioLearningIntro;
-
-  /// No description provided for @audioLearningStatusActive.
-  ///
-  /// In en, this message translates to:
-  /// **'Learning is active'**
-  String get audioLearningStatusActive;
-
-  /// No description provided for @audioLearningStatusFresh.
-  ///
-  /// In en, this message translates to:
-  /// **'No tuning learned yet'**
-  String get audioLearningStatusFresh;
-
-  /// No description provided for @audioLearningSessions.
-  ///
-  /// In en, this message translates to:
-  /// **'Tuned over {count} sessions on this phone'**
-  String audioLearningSessions(int count);
-
-  /// No description provided for @audioLearningStatusFreshSub.
-  ///
-  /// In en, this message translates to:
-  /// **'It starts learning from your next show.'**
-  String get audioLearningStatusFreshSub;
-
-  /// No description provided for @audioLearningStatSessionsLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'sessions'**
-  String get audioLearningStatSessionsLabel;
-
-  /// No description provided for @audioLearningStatTweaksLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'tweaks'**
-  String get audioLearningStatTweaksLabel;
-
-  /// No description provided for @audioLearningStatLastLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'last tuned'**
-  String get audioLearningStatLastLabel;
-
-  /// No description provided for @audioLearningLastToday.
-  ///
-  /// In en, this message translates to:
-  /// **'today'**
-  String get audioLearningLastToday;
-
-  /// No description provided for @audioLearningLastYesterday.
-  ///
-  /// In en, this message translates to:
-  /// **'1d ago'**
-  String get audioLearningLastYesterday;
-
-  /// No description provided for @audioLearningLastDaysAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'{count}d ago'**
-  String audioLearningLastDaysAgo(int count);
-
-  /// No description provided for @audioLearningStatExplain.
-  ///
-  /// In en, this message translates to:
-  /// **'Each show nudges a handful of audio settings. More sessions and tweaks mean a tighter, more personal beat lock on this phone.'**
-  String get audioLearningStatExplain;
-
   /// No description provided for @audioLearningWhatTitle.
   ///
   /// In en, this message translates to:
@@ -2158,12 +2086,6 @@ abstract class AppLocalizations {
   /// **'If the lights ever feel off-beat — for example after using the app in a very different room or with a new sound system — reset the tuning to clear what was learned and start fresh.'**
   String get audioLearningWhenBody;
 
-  /// No description provided for @audioLearningResetHeader.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset tuning'**
-  String get audioLearningResetHeader;
-
   /// No description provided for @audioLearningResetWarn.
   ///
   /// In en, this message translates to:
@@ -2173,7 +2095,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioLearningResetCta.
   ///
   /// In en, this message translates to:
-  /// **'Reset audio learning'**
+  /// **'Reset audio data'**
   String get audioLearningResetCta;
 
   /// No description provided for @audioLearningResetConfirm.
@@ -2194,23 +2116,11 @@ abstract class AppLocalizations {
   /// **'Speaker timing'**
   String get latencyCalTitle;
 
-  /// No description provided for @latencyCalBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Every phone needs a moment to hear its own speaker. Crowd can play 12 short test tones and measure that delay, so the lights land exactly on the beat. Do it once in a quiet room with the media volume up.'**
-  String get latencyCalBody;
-
   /// No description provided for @latencyCalCta.
   ///
   /// In en, this message translates to:
-  /// **'Measure timing'**
+  /// **'Measure'**
   String get latencyCalCta;
-
-  /// No description provided for @latencyCalStored.
-  ///
-  /// In en, this message translates to:
-  /// **'Current correction: {ms} ms'**
-  String latencyCalStored(int ms);
 
   /// No description provided for @latencyCalRunning.
   ///
@@ -2218,53 +2128,17 @@ abstract class AppLocalizations {
   /// **'Listening… stay quiet for a few seconds.'**
   String get latencyCalRunning;
 
-  /// No description provided for @latencyCalResult.
-  ///
-  /// In en, this message translates to:
-  /// **'Measured delay: {ms} ms'**
-  String latencyCalResult(int ms);
-
-  /// No description provided for @latencyCalGood.
-  ///
-  /// In en, this message translates to:
-  /// **'Good measurement. Save it to sharpen the timing.'**
-  String get latencyCalGood;
-
   /// No description provided for @latencyCalNoisy.
   ///
   /// In en, this message translates to:
-  /// **'The tones came back unevenly, so this reading is less certain. A quieter room gives a better one — or save this anyway.'**
+  /// **'Too much background noise — not saved.'**
   String get latencyCalNoisy;
 
   /// No description provided for @latencyCalFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not hear the test tones. Turn the media volume up, put the phone on a table and try again.'**
+  /// **'Measurement failed — try again.'**
   String get latencyCalFailed;
-
-  /// No description provided for @latencyCalSave.
-  ///
-  /// In en, this message translates to:
-  /// **'Save'**
-  String get latencyCalSave;
-
-  /// No description provided for @latencyCalSaveAnyway.
-  ///
-  /// In en, this message translates to:
-  /// **'Save anyway'**
-  String get latencyCalSaveAnyway;
-
-  /// No description provided for @latencyCalClose.
-  ///
-  /// In en, this message translates to:
-  /// **'Close'**
-  String get latencyCalClose;
-
-  /// No description provided for @latencyCalClear.
-  ///
-  /// In en, this message translates to:
-  /// **'Clear measurement'**
-  String get latencyCalClear;
 
   /// No description provided for @privacyBetaHeader.
   ///
@@ -2293,7 +2167,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSetup.
   ///
   /// In en, this message translates to:
-  /// **'Setup'**
+  /// **'Your show'**
   String get settingsSetup;
 
   /// No description provided for @settingsColorPalette.
@@ -2305,7 +2179,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsFlashNote.
   ///
   /// In en, this message translates to:
-  /// **'Flash uses the device flashlight — colors not applied'**
+  /// **'Uses the flashlight, no colors'**
   String get settingsFlashNote;
 
   /// No description provided for @settingsEffectStyle.
@@ -2323,7 +2197,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsOnline.
   ///
   /// In en, this message translates to:
-  /// **'Online'**
+  /// **'Live'**
   String get settingsOnline;
 
   /// No description provided for @settingsInviteGuests.
@@ -2335,13 +2209,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsGroupMode.
   ///
   /// In en, this message translates to:
-  /// **'Group mode'**
+  /// **'Guests'**
   String get settingsGroupMode;
 
   /// No description provided for @settingsHostGroup.
   ///
   /// In en, this message translates to:
-  /// **'Host a group'**
+  /// **'Let others join'**
   String get settingsHostGroup;
 
   /// No description provided for @settingsJoinCode.
@@ -2349,6 +2223,150 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Join code'**
   String get settingsJoinCode;
+
+  /// No description provided for @groupVisibleNearby.
+  ///
+  /// In en, this message translates to:
+  /// **'Visible nearby'**
+  String get groupVisibleNearby;
+
+  /// No description provided for @groupQrOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'QR only'**
+  String get groupQrOnly;
+
+  /// No description provided for @groupSharingOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get groupSharingOff;
+
+  /// No description provided for @groupLetOthersJoinSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Other phones can join this show'**
+  String get groupLetOthersJoinSub;
+
+  /// No description provided for @groupPhonesJoined.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} joined'**
+  String groupPhonesJoined(int count);
+
+  /// No description provided for @groupOnlyYourPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Only your phone'**
+  String get groupOnlyYourPhone;
+
+  /// No description provided for @paletteCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get paletteCustom;
+
+  /// No description provided for @settingsEditShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit show'**
+  String get settingsEditShow;
+
+  /// No description provided for @settingsShowIcon.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon'**
+  String get settingsShowIcon;
+
+  /// No description provided for @settingsShowIconHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the icon for a new one'**
+  String get settingsShowIconHint;
+
+  /// No description provided for @groupVisibleNearbyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Visible to people nearby'**
+  String get groupVisibleNearbyLabel;
+
+  /// No description provided for @groupVisibleNearbySub.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone nearby can join'**
+  String get groupVisibleNearbySub;
+
+  /// No description provided for @groupQrOnlySub.
+  ///
+  /// In en, this message translates to:
+  /// **'Only via QR code'**
+  String get groupQrOnlySub;
+
+  /// No description provided for @groupStatusStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting…'**
+  String get groupStatusStarting;
+
+  /// No description provided for @groupStatusLiveWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Live · On Wi-Fi'**
+  String get groupStatusLiveWifi;
+
+  /// No description provided for @groupStatusLiveWifiNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Live · On Wi-Fi: {ssid}'**
+  String groupStatusLiveWifiNamed(String ssid);
+
+  /// No description provided for @groupStatusLiveDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Live · Direct Wi-Fi'**
+  String get groupStatusLiveDirect;
+
+  /// No description provided for @groupStatusLiveNoNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Live · No network'**
+  String get groupStatusLiveNoNetwork;
+
+  /// No description provided for @groupPrivateShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Private'**
+  String get groupPrivateShort;
+
+  /// No description provided for @groupPrivateHiddenDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden from nearby · join by QR only'**
+  String get groupPrivateHiddenDesc;
+
+  /// No description provided for @groupJoinedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{joined}/{max} joined'**
+  String groupJoinedOf(int joined, int max);
+
+  /// No description provided for @groupUpToOnWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to {count} on Wi-Fi'**
+  String groupUpToOnWifi(int count);
+
+  /// No description provided for @groupCodeCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Code copied'**
+  String get groupCodeCopied;
+
+  /// No description provided for @actionShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get actionShare;
 
   /// No description provided for @settingsConfigureNameGuest.
   ///
@@ -2557,7 +2575,7 @@ abstract class AppLocalizations {
   /// No description provided for @groupPrivateEvent.
   ///
   /// In en, this message translates to:
-  /// **'Private event'**
+  /// **'Private show'**
   String get groupPrivateEvent;
 
   /// No description provided for @groupPrivateDescOn.
@@ -2605,7 +2623,7 @@ abstract class AppLocalizations {
   /// No description provided for @groupEventName.
   ///
   /// In en, this message translates to:
-  /// **'Event name'**
+  /// **'Show name'**
   String get groupEventName;
 
   /// No description provided for @groupInvite.
@@ -3145,20 +3163,14 @@ abstract class AppLocalizations {
   /// Beta explainer bullet: what beta stores (anonymous crash and usage data).
   ///
   /// In en, this message translates to:
-  /// **'Shares only anonymous crash and usage reports'**
+  /// **'Usage stats sharpen beat detection'**
   String get betaPointData;
 
   /// Beta explainer bullet: what beta never collects (your audio or identity).
   ///
   /// In en, this message translates to:
-  /// **'Never your audio, name, or anything personal'**
+  /// **'Never your audio, name or location'**
   String get betaPointPrivate;
-
-  /// No description provided for @audioLearningStatMatchLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'beat match'**
-  String get audioLearningStatMatchLabel;
 
   /// Tip shown for the Wi-Fi tier in the connection info sheet
   ///
@@ -3213,6 +3225,396 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Build not identified — telemetry is OFF'**
   String get buildUnidentifiedBanner;
+
+  /// No description provided for @audioAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get audioAdvanced;
+
+  /// No description provided for @audioFactAccuracyMs.
+  ///
+  /// In en, this message translates to:
+  /// **'±{ms} ms'**
+  String audioFactAccuracyMs(int ms);
+
+  /// No description provided for @audioFactTweaksN.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} settings tuned'**
+  String audioFactTweaksN(int count);
+
+  /// No description provided for @audioFactLock.
+  ///
+  /// In en, this message translates to:
+  /// **'Beat lock last show'**
+  String get audioFactLock;
+
+  /// No description provided for @audioLockGood.
+  ///
+  /// In en, this message translates to:
+  /// **'good'**
+  String get audioLockGood;
+
+  /// No description provided for @audioLockFair.
+  ///
+  /// In en, this message translates to:
+  /// **'fair'**
+  String get audioLockFair;
+
+  /// No description provided for @audioLockWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'weak'**
+  String get audioLockWeak;
+
+  /// No description provided for @audioFactsDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement details'**
+  String get audioFactsDetail;
+
+  /// No description provided for @audioDetailTones.
+  ///
+  /// In en, this message translates to:
+  /// **'Test tones heard'**
+  String get audioDetailTones;
+
+  /// No description provided for @audioDetailRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room while measuring'**
+  String get audioDetailRoom;
+
+  /// No description provided for @audioDetailReported.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone reported'**
+  String get audioDetailReported;
+
+  /// No description provided for @audioDetailMeasured.
+  ///
+  /// In en, this message translates to:
+  /// **'Actually measured'**
+  String get audioDetailMeasured;
+
+  /// No description provided for @audioDetailQuiet.
+  ///
+  /// In en, this message translates to:
+  /// **'quiet enough'**
+  String get audioDetailQuiet;
+
+  /// No description provided for @audioDetailLoud.
+  ///
+  /// In en, this message translates to:
+  /// **'too loud'**
+  String get audioDetailLoud;
+
+  /// No description provided for @audioWhatMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure plays a few test tones and times how long the microphone takes to hear them. That delay is subtracted, so the lights land on the beat.'**
+  String get audioWhatMeasure;
+
+  /// No description provided for @audioWhatReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset clears what this phone learned about hearing music. Use it only if the lights got worse.'**
+  String get audioWhatReset;
+
+  /// No description provided for @latencyCalOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement successful.'**
+  String get latencyCalOk;
+
+  /// No description provided for @latencyCalFailHeadset.
+  ///
+  /// In en, this message translates to:
+  /// **'Unplug headphones — the phone’s own speaker is needed.'**
+  String get latencyCalFailHeadset;
+
+  /// No description provided for @latencyCalFailMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the music playing on this phone.'**
+  String get latencyCalFailMusic;
+
+  /// No description provided for @latencyCalFailVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn the media volume up.'**
+  String get latencyCalFailVolume;
+
+  /// No description provided for @latencyCalFailNoise.
+  ///
+  /// In en, this message translates to:
+  /// **'Too loud here — measure somewhere quiet.'**
+  String get latencyCalFailNoise;
+
+  /// No description provided for @latencyCalFailNoSignal.
+  ///
+  /// In en, this message translates to:
+  /// **'The mic did not hear the speaker — unmute or uncover the phone.'**
+  String get latencyCalFailNoSignal;
+
+  /// No description provided for @latencyCalFailMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Another app is using the microphone.'**
+  String get latencyCalFailMic;
+
+  /// No description provided for @latencyCalFailShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the light show first.'**
+  String get latencyCalFailShow;
+
+  /// Feedback/privacy copy
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get feedbackSend;
+
+  /// Feedback/privacy copy
+  ///
+  /// In en, this message translates to:
+  /// **'What happened? The more detail, the better.'**
+  String get feedbackHint;
+
+  /// Feedback/privacy copy
+  ///
+  /// In en, this message translates to:
+  /// **'Email (optional, if you want a reply)'**
+  String get feedbackContactHint;
+
+  /// Feedback/privacy copy
+  ///
+  /// In en, this message translates to:
+  /// **'September 2026'**
+  String get privacyLastUpdated;
+
+  /// No description provided for @homeHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone is the light show.'**
+  String get homeHeadline;
+
+  /// No description provided for @homeNearbyFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Find shows nearby'**
+  String get homeNearbyFind;
+
+  /// No description provided for @homeNearbyFindMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to search'**
+  String get homeNearbyFindMeta;
+
+  /// No description provided for @homeNearbyNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No shows nearby'**
+  String get homeNearbyNone;
+
+  /// No description provided for @homeNearbyNoneMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to search again'**
+  String get homeNearbyNoneMeta;
+
+  /// No description provided for @homeNearbySearching.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching…'**
+  String get homeNearbySearching;
+
+  /// No description provided for @homeNearbyJoin.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to join'**
+  String get homeNearbyJoin;
+
+  /// No description provided for @homeNearbyMany.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows nearby'**
+  String get homeNearbyMany;
+
+  /// No description provided for @homeNearbyChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to choose'**
+  String get homeNearbyChoose;
+
+  /// No description provided for @homeNearbyOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No network'**
+  String get homeNearbyOffline;
+
+  /// No description provided for @homeNearbyOfflineMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Wi-Fi to find shows'**
+  String get homeNearbyOfflineMeta;
+
+  /// No description provided for @nearbySheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows nearby'**
+  String get nearbySheetTitle;
+
+  /// No description provided for @homeTileFeedback.
+  ///
+  /// In en, this message translates to:
+  /// **'Feedback'**
+  String get homeTileFeedback;
+
+  /// No description provided for @homeTileAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get homeTileAudio;
+
+  /// No description provided for @homeTilePrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy'**
+  String get homeTilePrivacy;
+
+  /// No description provided for @audioLearningLastToday.
+  ///
+  /// In en, this message translates to:
+  /// **'today'**
+  String get audioLearningLastToday;
+
+  /// No description provided for @audioLearningLastYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'1d ago'**
+  String get audioLearningLastYesterday;
+
+  /// No description provided for @latencyCalGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement complete and saved automatically.'**
+  String get latencyCalGood;
+
+  /// No description provided for @feedbackSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get feedbackSent;
+
+  /// No description provided for @feedbackErrorNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not send — check your connection and try again.'**
+  String get feedbackErrorNetwork;
+
+  /// No description provided for @feedbackErrorDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Please add a bit more detail.'**
+  String get feedbackErrorDetail;
+
+  /// No description provided for @betaPointFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Crash reports help us fix bugs faster'**
+  String get betaPointFix;
+
+  /// No description provided for @betaPointOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch it off whenever you like'**
+  String get betaPointOff;
+
+  /// No description provided for @reportIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell us what happened or what to improve.'**
+  String get reportIntro;
+
+  /// No description provided for @reportSentBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your feedback is on its way. Thank you!'**
+  String get reportSentBody;
+
+  /// No description provided for @reportDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get reportDone;
+
+  /// No description provided for @audioIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd learns how your phone picks up the beat so the lights can follow it more closely.'**
+  String get audioIntro;
+
+  /// No description provided for @audioStatusNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No tuning yet'**
+  String get audioStatusNone;
+
+  /// No description provided for @audioTimingNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not measured'**
+  String get audioTimingNone;
+
+  /// No description provided for @latencyCalChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting the phone ready…'**
+  String get latencyCalChecking;
+
+  /// No description provided for @latencyCalReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaker, volume and room all checked.'**
+  String get latencyCalReady;
+
+  /// No description provided for @homeNearbyPhones.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 phone} other{{count} phones}}'**
+  String homeNearbyPhones(int count);
+
+  /// No description provided for @audioLearningLastDaysAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d ago'**
+  String audioLearningLastDaysAgo(Object count);
+
+  /// No description provided for @audioStatusLearned.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} shows learned'**
+  String audioStatusLearned(int count);
+
+  /// No description provided for @audioTimingMs.
+  ///
+  /// In en, this message translates to:
+  /// **'{ms} ms'**
+  String audioTimingMs(int ms);
+
+  /// No description provided for @audioDetailLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Tones heard {kept} of {played} · room {db} dB, {verdict}'**
+  String audioDetailLine(Object db, Object kept, Object played, Object verdict);
+
+  /// No description provided for @audioDetailDelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone reports {reported} ms, really {measured} ms'**
+  String audioDetailDelay(Object measured, Object reported);
 }
 
 class _AppLocalizationsDelegate

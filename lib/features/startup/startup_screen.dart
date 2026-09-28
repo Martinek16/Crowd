@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/app_router.dart';
+import '../../common/crowd_tokens.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/permissions_service.dart';
@@ -173,8 +174,32 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Native splash is preserved on top — this scaffold is never visible.
-    return const Scaffold(backgroundColor: Colors.white);
+    // Not a dead frame: the native splash is removed on the first frame, so this
+    // screen is what onboarding, the mic prompt and device profiling sit on. It
+    // continues the splash rather than interrupting it — the same sand canvas,
+    // and the wordmark on the inset Home pins it at.
+    final t = CrowdTokens.of(context);
+    return Scaffold(
+      backgroundColor: t.bg,
+      body: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            CrowdTokens.gutter,
+            CrowdTokens.s8,
+            CrowdTokens.gutter,
+            0,
+          ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Text(
+              'Crowd',
+              style: CrowdTokens.wordmark.copyWith(color: t.text),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

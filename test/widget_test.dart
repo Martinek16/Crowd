@@ -54,7 +54,9 @@ void main() {
     test('Default settings are correct', () {
       final state = container.read(appStateProvider);
       final settings = state.settings;
-      expect(settings.palette, ColorPalette.monochrome);
+      // Teal + orange since 2026-09-28; mono is a deliberate pick, never the
+      // palette a new install starts on.
+      expect(settings.palette, ColorPalette.nature);
       expect(settings.style, EffectStyle.basic);
       expect(settings.qualityLevel, 1);
     });
@@ -111,8 +113,9 @@ void main() {
       );
       final colors = resolveColors(settings);
       expect(colors.length, 2);
-      expect(colors[0], const Color(0xFFFF00C0));
-      expect(colors[1], const Color(0xFFFFD000));
+      // Electric: violet + soft yellow.
+      expect(colors[0], const Color(0xFF6B4FA8));
+      expect(colors[1], const Color(0xFFF4D864));
     });
 
     test('resolveColors returns custom colors when palette is custom', () {

@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <bitmap android:gravity="fill" android:src="@drawable/background"/>
-    </item>
+    <!-- A colour, not @drawable/background: that bitmap is a 1x1 PNG the splash
+         generator writes from pubspec, and it still holds the old cream. The
+         colour resource is the same value the Android 12 splash and CrowdTokens
+         .heroBg use, so all three stay one edit. -->
+    <item android:drawable="@color/splash_background"/>
     <item>
         <bitmap android:gravity="center" android:src="@drawable/splash"/>
     </item>

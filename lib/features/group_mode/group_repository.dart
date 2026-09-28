@@ -9,6 +9,7 @@ import '../../core/udp_transport.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/logger.dart';
 import '../../core/analytics.dart';
+import '../../core/device/device_avatar.dart';
 import '../../core/connectivity_checker.dart';
 import '../../core/supabase_service.dart';
 import '../../audio/time_sync.dart';
@@ -483,6 +484,10 @@ class GroupRepository {
         'isLocked': session.isLocked,
         'isPublic': session.isPublic,
         if (session.maxGuests != null) 'maxGuests': session.maxGuests,
+        // Six hex characters that draw this phone's avatar. Not an identifier:
+        // see [DeviceAvatar]. Additive on the wire — a guest on an older build
+        // ignores the key.
+        if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
         'members': _memberCount,
       });
       await _wifiAware.publish(
@@ -532,6 +537,7 @@ class GroupRepository {
       'isLocked': session.isLocked,
       'isPublic': session.isPublic,
       if (session.maxGuests != null) 'maxGuests': session.maxGuests,
+      if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
       'members': _memberCount,
     });
     final packet = BinaryPacket(
@@ -566,6 +572,7 @@ class GroupRepository {
         txtData: {
           if (data['maxGuests'] != null) 'capacity': data['maxGuests'].toString(),
           if (data['members'] != null) 'members': data['members'].toString(),
+          if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
         },
       );
       if (!_discoveryController.isClosed) {
@@ -719,6 +726,7 @@ class GroupRepository {
         txtData: {
           if (data['maxGuests'] != null) 'capacity': data['maxGuests'].toString(),
           if (data['members'] != null) 'members': data['members'].toString(),
+          if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
         },
       );
       if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
@@ -864,6 +872,7 @@ class GroupRepository {
           txtData: {
             if (data['maxGuests'] != null) 'capacity': data['maxGuests'].toString(),
             if (data['members'] != null) 'members': data['members'].toString(),
+            if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {

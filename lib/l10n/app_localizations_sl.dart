@@ -1062,49 +1062,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get audioLearningTitle => 'Učenje zvoka';
 
   @override
-  String get audioLearningIntro =>
-      'Crowd za prav ta telefon ustvari majhen, zaseben profil nastavitev, da luči vse bolj natančno sledijo ritmu, več ko aplikacijo uporabljaš.';
-
-  @override
-  String get audioLearningStatusActive => 'Učenje je aktivno';
-
-  @override
-  String get audioLearningStatusFresh => 'Učenje še ni zabeleženo';
-
-  @override
-  String audioLearningSessions(int count) {
-    return 'Prilagojeno čez $count sej na tem telefonu';
-  }
-
-  @override
-  String get audioLearningStatusFreshSub =>
-      'Učenje se začne ob naslednjem šovu.';
-
-  @override
-  String get audioLearningStatSessionsLabel => 'sej';
-
-  @override
-  String get audioLearningStatTweaksLabel => 'prilagoditev';
-
-  @override
-  String get audioLearningStatLastLabel => 'nazadnje';
-
-  @override
-  String get audioLearningLastToday => 'danes';
-
-  @override
-  String get audioLearningLastYesterday => 'pred 1d';
-
-  @override
-  String audioLearningLastDaysAgo(int count) {
-    return 'pred ${count}d';
-  }
-
-  @override
-  String get audioLearningStatExplain =>
-      'Vsak šov rahlo prilagodi nekaj zvočnih nastavitev. Več sej in prilagoditev pomeni tesnejše, bolj osebno ujemanje z ritmom na tem telefonu.';
-
-  @override
   String get audioLearningWhatTitle => 'Kaj je to';
 
   @override
@@ -1126,14 +1083,11 @@ class AppLocalizationsSl extends AppLocalizations {
       'Če luči kdaj delujejo neusklajeno z ritmom — na primer po uporabi v zelo drugačnem prostoru ali z novim ozvočenjem — ponastavi nastavitve, da počistiš naučeno in začneš znova.';
 
   @override
-  String get audioLearningResetHeader => 'Ponastavi nastavitve';
-
-  @override
   String get audioLearningResetWarn =>
       'To trajno počisti nastavitve, naučene na tem telefonu. Naslednjih nekaj šovov se bo učilo znova od začetka.';
 
   @override
-  String get audioLearningResetCta => 'Ponastavi učenje zvoka';
+  String get audioLearningResetCta => 'Ponastavi podatke';
 
   @override
   String get audioLearningResetConfirm => 'Da, ponastavi';
@@ -1145,48 +1099,16 @@ class AppLocalizationsSl extends AppLocalizations {
   String get latencyCalTitle => 'Uskladitev zvočnika';
 
   @override
-  String get latencyCalBody =>
-      'Vsak telefon potrebuje trenutek, da sliši svoj zvočnik. Crowd lahko predvaja 12 kratkih preizkusnih tonov in izmeri ta zamik, da luči zadenejo točno na dobo. Naredi enkrat, v tihem prostoru in z glasnostjo predstavnosti navzgor.';
-
-  @override
-  String get latencyCalCta => 'Izmeri zamik';
-
-  @override
-  String latencyCalStored(int ms) {
-    return 'Trenutni popravek: $ms ms';
-  }
+  String get latencyCalCta => 'Izmeri';
 
   @override
   String get latencyCalRunning => 'Poslušam … bodi tiho nekaj sekund.';
 
   @override
-  String latencyCalResult(int ms) {
-    return 'Izmerjen zamik: $ms ms';
-  }
+  String get latencyCalNoisy => 'Preveč hrupa v ozadju — ni shranjeno.';
 
   @override
-  String get latencyCalGood =>
-      'Dobra meritev. Shrani jo za natančnejše ujemanje.';
-
-  @override
-  String get latencyCalNoisy =>
-      'Toni so se vrnili neenakomerno, zato je meritev manj zanesljiva. V tišjem prostoru bo boljša – lahko pa jo vseeno shraniš.';
-
-  @override
-  String get latencyCalFailed =>
-      'Preizkusnih tonov ni bilo slišati. Povečaj glasnost predstavnosti, položi telefon na mizo in poskusi znova.';
-
-  @override
-  String get latencyCalSave => 'Shrani';
-
-  @override
-  String get latencyCalSaveAnyway => 'Vseeno shrani';
-
-  @override
-  String get latencyCalClose => 'Zapri';
-
-  @override
-  String get latencyCalClear => 'Počisti meritev';
+  String get latencyCalFailed => 'Meritev ni uspela — poskusi znova.';
 
   @override
   String get privacyBetaHeader => 'Beta';
@@ -1202,14 +1124,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsVersionDate => 'junij 2026';
 
   @override
-  String get settingsSetup => 'Nastavitev';
+  String get settingsSetup => 'Tvoj šov';
 
   @override
   String get settingsColorPalette => 'Barvna paleta';
 
   @override
-  String get settingsFlashNote =>
-      'Bliskavica uporablja svetilko naprave — barve niso uporabljene';
+  String get settingsFlashNote => 'Uporablja svetilko, brez barv';
 
   @override
   String get settingsEffectStyle => 'Slog učinka';
@@ -1218,19 +1139,100 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsStarting => 'Zaganjanje…';
 
   @override
-  String get settingsOnline => 'Na spletu';
+  String get settingsOnline => 'V živo';
 
   @override
   String get settingsInviteGuests => 'Povabi goste';
 
   @override
-  String get settingsGroupMode => 'Skupinski način';
+  String get settingsGroupMode => 'Gostje';
 
   @override
-  String get settingsHostGroup => 'Gosti skupino';
+  String get settingsHostGroup => 'Naj se pridružijo drugi';
 
   @override
   String get settingsJoinCode => 'Koda za pridružitev';
+
+  @override
+  String get groupVisibleNearby => 'Vidno v bližini';
+
+  @override
+  String get groupQrOnly => 'Samo QR';
+
+  @override
+  String get groupSharingOff => 'Izklop';
+
+  @override
+  String get groupLetOthersJoinSub => 'Other phones can join this show';
+
+  @override
+  String groupPhonesJoined(int count) {
+    return '$count pridruženih';
+  }
+
+  @override
+  String get groupOnlyYourPhone => 'Samo tvoj telefon';
+
+  @override
+  String get paletteCustom => 'Custom';
+
+  @override
+  String get settingsEditShow => 'Edit show';
+
+  @override
+  String get settingsShowIcon => 'Icon';
+
+  @override
+  String get settingsShowIconHint => 'Tap the icon for a new one';
+
+  @override
+  String get groupVisibleNearbyLabel => 'Visible to people nearby';
+
+  @override
+  String get groupVisibleNearbySub => 'Anyone nearby can join';
+
+  @override
+  String get groupQrOnlySub => 'Only via QR code';
+
+  @override
+  String get groupStatusStarting => 'Starting…';
+
+  @override
+  String get groupStatusLiveWifi => 'Live · On Wi-Fi';
+
+  @override
+  String groupStatusLiveWifiNamed(String ssid) {
+    return 'Live · On Wi-Fi: $ssid';
+  }
+
+  @override
+  String get groupStatusLiveDirect => 'Live · Direct Wi-Fi';
+
+  @override
+  String get groupStatusLiveNoNetwork => 'Live · No network';
+
+  @override
+  String get groupPrivateShort => 'Zasebno';
+
+  @override
+  String get groupPrivateHiddenDesc =>
+      'Skrito pred bližnjimi · pridružitev le prek QR';
+
+  @override
+  String groupJoinedOf(int joined, int max) {
+    return '$joined/$max pridruženih';
+  }
+
+  @override
+  String groupUpToOnWifi(int count) {
+    return 'Do $count prek Wi-Fi';
+  }
+
+  @override
+  String get groupCodeCopied => 'Koda kopirana';
+
+  @override
+  String get actionShare => 'Deli';
 
   @override
   String get settingsConfigureNameGuest => 'Nastavi ime in nastavitve gostov';
@@ -1345,7 +1347,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupSecurity => 'Varnost';
 
   @override
-  String get groupPrivateEvent => 'Zasebni dogodek';
+  String get groupPrivateEvent => 'Zasebni šov';
 
   @override
   String get groupPrivateDescOn => 'Pridružitev le prek QR ali kode';
@@ -1369,7 +1371,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupSetup => 'Nastavitev skupine';
 
   @override
-  String get groupEventName => 'Ime dogodka';
+  String get groupEventName => 'Ime šova';
 
   @override
   String get groupInvite => 'Povabi';
@@ -1664,13 +1666,10 @@ class AppLocalizationsSl extends AppLocalizations {
       'Preizkušaš zgodnjo različico — in pomagaš jo oblikovati';
 
   @override
-  String get betaPointData => 'Deli le anonimna poročila o sesutjih in uporabi';
+  String get betaPointData => 'Statistika izboljša zaznavanje ritma';
 
   @override
-  String get betaPointPrivate => 'Nikoli tvoj zvok, ime ali karkoli osebnega';
-
-  @override
-  String get audioLearningStatMatchLabel => 'ujemanje';
+  String get betaPointPrivate => 'Nikoli tvoj zvok, ime ali lokacija';
 
   @override
   String get netWifiImprove =>
@@ -1701,4 +1700,233 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get buildUnidentifiedBanner =>
       'Paket ni prepoznan — telemetrija je IZKLOPLJENA';
+
+  @override
+  String get audioAdvanced => 'Napredno';
+
+  @override
+  String audioFactAccuracyMs(int ms) {
+    return '±$ms ms';
+  }
+
+  @override
+  String audioFactTweaksN(int count) {
+    return '$count prilagojenih nastavitev';
+  }
+
+  @override
+  String get audioFactLock => 'Ujemanje z ritmom (zadnji šov)';
+
+  @override
+  String get audioLockGood => 'dobro';
+
+  @override
+  String get audioLockFair => 'še v redu';
+
+  @override
+  String get audioLockWeak => 'šibko';
+
+  @override
+  String get audioFactsDetail => 'Podrobnosti meritve';
+
+  @override
+  String get audioDetailTones => 'Slišani testni toni';
+
+  @override
+  String get audioDetailRoom => 'Prostor med meritvijo';
+
+  @override
+  String get audioDetailReported => 'Telefon je poročal';
+
+  @override
+  String get audioDetailMeasured => 'Dejansko izmerjeno';
+
+  @override
+  String get audioDetailQuiet => 'dovolj tiho';
+
+  @override
+  String get audioDetailLoud => 'preveč hrupa';
+
+  @override
+  String get audioWhatMeasure =>
+      'Izmeri predvaja nekaj testnih tonov in izmeri, kdaj jih mikrofon sliši. Ta zamik se odšteje, da luči padejo na ritem.';
+
+  @override
+  String get audioWhatReset =>
+      'Ponastavi izbriše vse, kar se je telefon naučil o poslušanju glasbe. Uporabi samo, če luči delujejo slabše.';
+
+  @override
+  String get latencyCalOk => 'Meritev je uspela.';
+
+  @override
+  String get latencyCalFailHeadset =>
+      'Odklopi slušalke — potreben je zvočnik telefona.';
+
+  @override
+  String get latencyCalFailMusic => 'Ustavi glasbo na tem telefonu.';
+
+  @override
+  String get latencyCalFailVolume => 'Povečaj glasnost predstavnosti.';
+
+  @override
+  String get latencyCalFailNoise => 'Tu je preveč hrupa — izmeri v tišini.';
+
+  @override
+  String get latencyCalFailNoSignal =>
+      'Mikrofon ni slišal zvočnika — telefon ni utišan ali pokrit?';
+
+  @override
+  String get latencyCalFailMic => 'Mikrofon uporablja druga aplikacija.';
+
+  @override
+  String get latencyCalFailShow => 'Najprej ustavi svetlobno predstavo.';
+
+  @override
+  String get feedbackSend => 'Pošlji';
+
+  @override
+  String get feedbackHint => 'Kaj se je zgodilo? Več podrobnosti, bolje je.';
+
+  @override
+  String get feedbackContactHint => 'E-pošta (neobvezno, če želiš odgovor)';
+
+  @override
+  String get privacyLastUpdated => 'september 2026';
+
+  @override
+  String get homeHeadline => 'Tvoj telefon je svetlobna predstava.';
+
+  @override
+  String get homeNearbyFind => 'Poišči šove v bližini';
+
+  @override
+  String get homeNearbyFindMeta => 'Tapni za iskanje';
+
+  @override
+  String get homeNearbyNone => 'V bližini ni šovov';
+
+  @override
+  String get homeNearbyNoneMeta => 'Tapni za ponovno iskanje';
+
+  @override
+  String get homeNearbySearching => 'Iščem…';
+
+  @override
+  String get homeNearbyJoin => 'Tapni za pridružitev';
+
+  @override
+  String get homeNearbyMany => 'Šovi v bližini';
+
+  @override
+  String get homeNearbyChoose => 'Tapni za izbiro';
+
+  @override
+  String get homeNearbyOffline => 'Ni omrežja';
+
+  @override
+  String get homeNearbyOfflineMeta => 'Vklopi Wi-Fi za iskanje šovov';
+
+  @override
+  String get nearbySheetTitle => 'Šovi v bližini';
+
+  @override
+  String get homeTileFeedback => 'Povratne informacije';
+
+  @override
+  String get homeTileAudio => 'Zvok';
+
+  @override
+  String get homeTilePrivacy => 'Zasebnost';
+
+  @override
+  String get audioLearningLastToday => 'danes';
+
+  @override
+  String get audioLearningLastYesterday => 'pred 1d';
+
+  @override
+  String get latencyCalGood => 'Meritev je uspela in je samodejno shranjena.';
+
+  @override
+  String get feedbackSent => 'Poslano';
+
+  @override
+  String get feedbackErrorNetwork =>
+      'Pošiljanje ni uspelo — preveri povezavo in poskusi znova.';
+
+  @override
+  String get feedbackErrorDetail => 'Dodaj še malo podrobnosti.';
+
+  @override
+  String get betaPointFix => 'Poročila o sesutjih pohitrijo popravke';
+
+  @override
+  String get betaPointOff => 'Izklopiš lahko kadar koli';
+
+  @override
+  String get reportIntro => 'Povej, kaj se je zgodilo ali kaj naj izboljšamo.';
+
+  @override
+  String get reportSentBody => 'Tvoja povratna informacija je na poti. Hvala!';
+
+  @override
+  String get reportDone => 'Končano';
+
+  @override
+  String get audioIntro =>
+      'Crowd se uči, kako tvoj telefon zaznava ritem, da luči sledijo bolj natančno.';
+
+  @override
+  String get audioStatusNone => 'Ni še uglasitve';
+
+  @override
+  String get audioTimingNone => 'Ni izmerjeno';
+
+  @override
+  String get latencyCalChecking => 'Pripravljam telefon …';
+
+  @override
+  String get latencyCalReady => 'Zvočnik, glasnost in prostor so preverjeni.';
+
+  @override
+  String homeNearbyPhones(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count telefonov',
+      two: '2 telefona',
+      one: '1 telefon',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String audioLearningLastDaysAgo(Object count) {
+    return 'pred ${count}d';
+  }
+
+  @override
+  String audioStatusLearned(int count) {
+    return '$count šovov naučenih';
+  }
+
+  @override
+  String audioTimingMs(int ms) {
+    return '$ms ms';
+  }
+
+  @override
+  String audioDetailLine(
+    Object db,
+    Object kept,
+    Object played,
+    Object verdict,
+  ) {
+    return 'Slišani toni $kept od $played · hrup $db dB, $verdict';
+  }
+
+  @override
+  String audioDetailDelay(Object measured, Object reported) {
+    return 'Telefon poroča $reported ms, dejansko $measured ms';
+  }
 }

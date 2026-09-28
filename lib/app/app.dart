@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
 import '../common/app_colors.dart';
+import '../common/crowd_tokens.dart';
 import '../core/supabase_service.dart';
 import '../features/startup/startup_screen.dart';
 
@@ -14,7 +15,8 @@ class CrowdApp extends ConsumerStatefulWidget {
   ConsumerState<CrowdApp> createState() => _CrowdAppState();
 }
 
-class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver {
+class _CrowdAppState extends ConsumerState<CrowdApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -62,26 +64,89 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
 
     // Roboto — standard, clean, neutral. Bundled variable font (assets/fonts).
     final brandText = const TextTheme().copyWith(
-      bodyLarge:     const TextStyle(fontFamily: 'Roboto',color: AppColors.textBody),
-      bodyMedium:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textBody),
-      bodySmall:     const TextStyle(fontFamily: 'Roboto',color: AppColors.textSecondary),
-      labelLarge:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textBody,    fontWeight: FontWeight.w600),
-      labelMedium:   const TextStyle(fontFamily: 'Roboto',color: AppColors.textSecondary),
-      labelSmall:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textHint),
-      titleLarge:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      titleMedium:   const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      titleSmall:    const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w600),
-      displayLarge:  const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w800),
-      displayMedium: const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      displaySmall:  const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      headlineLarge: const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      headlineMedium:const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-      headlineSmall: const TextStyle(fontFamily: 'Roboto',color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+      bodyLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textBody,
+      ),
+      bodyMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textBody,
+      ),
+      bodySmall: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textSecondary,
+      ),
+      labelLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textBody,
+        fontWeight: FontWeight.w600,
+      ),
+      labelMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textSecondary,
+      ),
+      labelSmall: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textHint,
+      ),
+      titleLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      titleSmall: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+      displayLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w800,
+      ),
+      displayMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      displaySmall: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      headlineLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      headlineMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      headlineSmall: const TextStyle(
+        fontFamily: 'Roboto',
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
     );
 
     return MaterialApp(
       title: 'Crowd',
       debugShowCheckedModeBanner: false,
+      // Material 3 stretches a scroll view when a drag continues past either
+      // edge. Crowd's pages are flat documents and sheets, so that deformation
+      // reads as the whole layout being pulled out of shape. Clamp every scroll
+      // position at its bounds and remove the overscroll decoration globally.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        overscroll: false,
+        physics: const ClampingScrollPhysics(),
+      ),
       // English by default; uses the phone's language only when it is one we
       // support. Without this callback Flutter would fall back to the first
       // entry in supportedLocales (alphabetically 'de'), not English.
@@ -101,12 +166,48 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
         scaffoldBackgroundColor: AppColors.surface,
         colorScheme: colorScheme,
         textTheme: brandText,
+        // Home-only design tokens. No dark ThemeData and no ThemeMode.system:
+        // the other screens hardcode cream surfaces, so a global dark theme
+        // would flip their Material chrome and leave their fills light.
+        extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+        // Every remaining AlertDialog and SnackBar in the app — the org
+        // dashboard's confirms, the forced-update box, the permission hints.
+        // Material 3's defaults render them as a pale lavender box with purple
+        // text, which is the only chrome in Crowd that matches no screen.
+        // Consumer-path confirmations do not use these: they go through
+        // `CrowdConfirm`, a bottom sheet.
+        dialogTheme: DialogThemeData(
+          backgroundColor: CrowdTokens.light.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CrowdTokens.r24),
+          ),
+          titleTextStyle: CrowdTokens.tileLabel.copyWith(
+            color: CrowdTokens.light.text,
+          ),
+          contentTextStyle: CrowdTokens.body.copyWith(
+            color: CrowdTokens.light.textMuted,
+          ),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: CrowdTokens.light.heroBg,
+          contentTextStyle: CrowdTokens.body.copyWith(
+            color: CrowdTokens.light.onHero,
+          ),
+          actionTextColor: CrowdTokens.light.accentQr,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          ),
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.textBody,
           elevation: 0,
           centerTitle: true,
-          titleTextStyle: TextStyle(fontFamily: 'Roboto',
+          titleTextStyle: TextStyle(
+            fontFamily: 'Roboto',
             fontSize: 18,
             fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,
@@ -118,7 +219,8 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
             backgroundColor: AppColors.brand,
             foregroundColor: Colors.white,
             elevation: 0,
-            textStyle: const TextStyle(fontFamily: 'Roboto',
+            textStyle: const TextStyle(
+              fontFamily: 'Roboto',
               fontSize: 15,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.2,
@@ -133,7 +235,8 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.brand,
             side: const BorderSide(color: AppColors.brand, width: 1.5),
-            textStyle: const TextStyle(fontFamily: 'Roboto',
+            textStyle: const TextStyle(
+              fontFamily: 'Roboto',
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
@@ -152,7 +255,8 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
-          hintStyle: const TextStyle(fontFamily: 'Roboto',
+          hintStyle: const TextStyle(
+            fontFamily: 'Roboto',
             color: AppColors.textHint,
             fontSize: 14,
           ),
@@ -178,7 +282,10 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
             borderRadius: BorderRadius.circular(AppRadius.medium),
             borderSide: const BorderSide(color: AppColors.error, width: 1.5),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
         ),
         dividerTheme: const DividerThemeData(
           color: AppColors.border,
@@ -187,10 +294,12 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
         ),
         switchTheme: SwitchThemeData(
           thumbColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? Colors.white : null,
+            (states) =>
+                states.contains(WidgetState.selected) ? Colors.white : null,
           ),
           trackColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? AppColors.brand : null,
+            (states) =>
+                states.contains(WidgetState.selected) ? AppColors.brand : null,
           ),
         ),
       ),
@@ -198,14 +307,14 @@ class _CrowdAppState extends ConsumerState<CrowdApp> with WidgetsBindingObserver
       // icons (clock/notifications) over the app's own light background. The
       // visualizer pushes its own AnnotatedRegion (light icons on black) on
       // top while a session runs; when it pops, this outer region re-applies
-      // dark icons. Status bar is transparent so the scaffold's light surface
-      // shows through edge-to-edge.
+      // dark icons. Both system bars are transparent so the current screen
+      // paints continuously behind them in edge-to-edge mode.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: const SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: Brightness.dark, // Android
-          statusBarBrightness: Brightness.light,    // iOS
-          systemNavigationBarColor: AppColors.surface,
+          statusBarBrightness: Brightness.light, // iOS
+          systemNavigationBarColor: Colors.transparent,
           systemNavigationBarDividerColor: Colors.transparent,
           systemNavigationBarContrastEnforced: false,
           systemNavigationBarIconBrightness: Brightness.dark,

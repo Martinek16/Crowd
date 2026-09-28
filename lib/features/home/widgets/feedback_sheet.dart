@@ -1,75 +1,28 @@
 import 'package:flutter/material.dart';
-import '../../../common/responsive.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import '../../../common/crowd_tokens.dart';
 import '../../../core/supabase_service.dart';
+import 'home_pages.dart';
 
-typedef FeedbackSend = Future<bool> Function({
-  required String message,
-  required String appVersion,
-  String? sessionId,
-  String? contact,
-});
+typedef FeedbackSend =
+    Future<bool> Function({
+      required String message,
+      required String appVersion,
+      String? sessionId,
+      String? contact,
+    });
 
-/// Feedback bottom sheet — standalone modal wrapper around [FeedbackForm].
+/// The Report page: two fields on the bare canvas and one pinned Send.
+///
+/// It is the whole page rather than a form some host embeds, because the Send
+/// button is pinned to the bottom of the screen and has to live outside the
+/// scroll view — a widget that only returns its fields cannot place it there.
+///
+/// Error feedback is inline (not a SnackBar) so it stays visible above the
+/// keyboard. On success the form is replaced by a confirmation and a Done
+/// button: [onSent] if provided, otherwise the route is popped.
 ///
 /// [onSend] is injectable for testing; defaults to [SupabaseService.sendFeedback].
-class FeedbackSheet extends StatelessWidget {
-  final String appVersion;
-  final String? sessionId;
-  final FeedbackSend? onSend;
-
-  const FeedbackSheet({
-    super.key,
-    required this.appVersion,
-    this.sessionId,
-    this.onSend,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        context.dp(20), context.dp(20), context.dp(20), context.dp(20) + bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: context.dp(36),
-              height: context.dp(4),
-              decoration: BoxDecoration(
-                color: Colors.black26,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          SizedBox(height: context.dp(16)),
-          Text(
-            'Send feedback',
-            style: TextStyle(
-              fontSize: context.sp(17),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: context.dp(12)),
-          FeedbackForm(
-            appVersion: appVersion,
-            sessionId: sessionId,
-            onSend: onSend,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Embeddable feedback form (no handle/title) — reused inside [SettingsSheet].
-///
-/// Error feedback is shown inline (not via SnackBar) so it works when nested
-/// without a local Scaffold ancestor. On success, [onSent] is invoked if
-/// provided; otherwise the enclosing route is popped.
 class FeedbackForm extends StatefulWidget {
   final String appVersion;
   final String? sessionId;
@@ -95,8 +48,9 @@ class _FeedbackFormState extends State<FeedbackForm> {
   final _contactController = TextEditingController();
   bool _sending = false;
   bool _sent = false;
-  bool _hasError = false;
-  String _errorText = 'Could not send — check your connection';
+
+  /// Null until a send fails, then the reason to show under the fields.
+  String? _errorText;
 
   @override
   void dispose() {
@@ -112,27 +66,25 @@ class _FeedbackFormState extends State<FeedbackForm> {
     if (letters.length < 4) return true; // needs some real words
     final compact = msg.replaceAll(RegExp(r'\s'), '');
     if (RegExp(r'^(.)\1+$').hasMatch(compact)) return true; // "aaaaaa"
-    final links = RegExp(r'https?://|www\.', caseSensitive: false)
-        .allMatches(msg)
-        .length;
+    final links = RegExp(
+      r'https?://|www\.',
+      caseSensitive: false,
+    ).allMatches(msg).length;
     if (links >= 3) return true; // link spam
     return false;
   }
 
   Future<void> _send() async {
+    final l10n = AppLocalizations.of(context);
     final msg = _messageController.text.trim();
     if (msg.isEmpty) return;
     if (_looksLikeSpam(msg)) {
-      setState(() {
-        _hasError = true;
-        _errorText = 'Please add a little more detail so we can help.';
-      });
+      setState(() => _errorText = l10n.feedbackErrorDetail);
       return;
     }
     setState(() {
       _sending = true;
-      _hasError = false;
-      _errorText = 'Could not send — check your connection';
+      _errorText = null;
     });
 
     final sendFn = widget.onSend ?? SupabaseService.sendFeedback;
@@ -146,81 +98,127 @@ class _FeedbackFormState extends State<FeedbackForm> {
     );
 
     if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _sent = success;
+      _errorText = success ? null : l10n.feedbackErrorNetwork;
+    });
+  }
 
-    if (success) {
-      setState(() { _sending = false; _sent = true; });
-      await Future.delayed(const Duration(seconds: 1));
-      if (!mounted) return;
-      if (widget.onSent != null) {
-        widget.onSent!();
-      } else {
-        Navigator.pop(context);
-      }
+  void _done() {
+    if (widget.onSent != null) {
+      widget.onSent!();
     } else {
-      setState(() { _sending = false; _hasError = true; });
+      Navigator.pop(context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
+
+    if (_sent) {
+      return CrowdSubpage(
+        title: l10n.homeTileFeedback,
+        bottomAction: SubpageButton(
+          label: l10n.reportDone,
+          onTap: _done,
+          fillColor: t.optionCard,
+        ),
+        children: [
+          Text(
+            l10n.reportSentBody,
+            style: CrowdTokens.body.copyWith(color: t.text),
+          ),
+        ],
+      );
+    }
+
+    final empty = _messageController.text.trim().isEmpty;
+    return CrowdSubpage(
+      title: l10n.homeTileFeedback,
+      intro: l10n.reportIntro,
+      bottomAction: SubpageButton(
+        label: l10n.feedbackSend,
+        busy: _sending,
+        onTap: empty ? null : _send,
+        fillColor: t.optionCard,
+      ),
       children: [
-        TextField(
+        _field(
           controller: _messageController,
-          maxLines: 4,
-          keyboardType: TextInputType.multiline,
-          textInputAction: TextInputAction.newline,
+          hint: l10n.feedbackHint,
+          minLines: 6,
+          maxLines: null,
           autofocus: widget.autofocus,
-          onChanged: (_) => setState(() => _hasError = false),
-          style: TextStyle(fontSize: context.sp(14)),
-          decoration: InputDecoration(
-            labelText: 'Feedback',
-            hintText: 'Tell us what happened or what to improve',
-            // Pin the label/hint to the top of the tall multiline box instead of
-            // vertically centering it while empty and unfocused.
-            alignLabelWithHint: true,
-            labelStyle: TextStyle(fontSize: context.sp(13)),
-            hintStyle: TextStyle(fontSize: context.sp(13)),
-            border: const OutlineInputBorder(),
-            errorText: _hasError ? _errorText : null,
-          ),
+          keyboardType: TextInputType.multiline,
         ),
-        SizedBox(height: context.dp(10)),
-        TextField(
+        const SizedBox(height: CrowdTokens.s12),
+        _field(
           controller: _contactController,
+          hint: l10n.feedbackContactHint,
           keyboardType: TextInputType.emailAddress,
-          textCapitalization: TextCapitalization.none,
-          autocorrect: false,
-          style: TextStyle(fontSize: context.sp(14)),
-          decoration: InputDecoration(
-            labelText: 'Email or contact',
-            labelStyle: TextStyle(fontSize: context.sp(13)),
-            border: const OutlineInputBorder(),
-          ),
         ),
-        SizedBox(height: context.dp(12)),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: (_sending || _messageController.text.trim().isEmpty)
-                ? null
-                : _send,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(double.infinity, 50),
+        if (_errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: CrowdTokens.s12),
+            child: Text(
+              _errorText!,
+              style: CrowdTokens.body.copyWith(color: t.error),
             ),
-            child: _sending
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white),
-                  )
-                : Text(_sent ? 'Sent!' : 'Send'),
           ),
-        ),
       ],
+    );
+  }
+
+  /// A text box on a quiet raised-neutral surface. Its thin border matches the
+  /// Report action and stays identical in both focus states.
+  Widget _field({
+    required TextEditingController controller,
+    required String hint,
+    int? maxLines = 1,
+    int? minLines,
+    bool autofocus = false,
+    TextInputType? keyboardType,
+  }) {
+    final t = CrowdTokens.of(context);
+    final radius = BorderRadius.circular(CrowdTokens.r12);
+    final border = OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: t.optionCard),
+    );
+    return TextField(
+      controller: controller,
+      maxLines: maxLines,
+      minLines: minLines,
+      textAlignVertical: TextAlignVertical.top,
+      autofocus: autofocus,
+      keyboardType: keyboardType,
+      autocorrect: keyboardType != TextInputType.emailAddress,
+      // Both fields already clear the keyboard. Flutter's default 20 px
+      // scroll padding otherwise nudges the whole form upward when focus moves
+      // from the message to the contact field.
+      scrollPadding: EdgeInsets.zero,
+      textInputAction: maxLines == 1
+          ? TextInputAction.done
+          : TextInputAction.newline,
+      cursorColor: t.text,
+      style: CrowdTokens.body.copyWith(color: t.text),
+      // The Send button is enabled by the message box being non-empty, and the
+      // error clears as soon as the user starts editing again.
+      onChanged: (_) => setState(() => _errorText = null),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: CrowdTokens.body.copyWith(color: t.textMuted),
+        filled: true,
+        // A barely raised warm tone: lighter than the canvas, never white.
+        fillColor: Color.lerp(t.bg, t.surface, 0.5)!,
+        contentPadding: const EdgeInsets.all(CrowdTokens.s16),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border,
+      ),
     );
   }
 }

@@ -82,6 +82,16 @@ abstract final class PermissionsService {
   /// Android 12+: BLUETOOTH_ADVERTISE/CONNECT/SCAN (BLE GATT server).
   ///
   /// Returns true when NAN is usable (Android) or always on iOS.
+  /// Whether NAN is already usable, without ever showing a system prompt.
+  ///
+  /// Home needs this to decide what its nearby tile says on first frame;
+  /// [ensureNanBle] would pop the dialog uninvited.
+  static Future<bool> get hasNanBle async {
+    if (Platform.isIOS) return true;
+    return await Permission.nearbyWifiDevices.isGranted ||
+        await Permission.location.isGranted;
+  }
+
   static Future<bool> ensureNanBle() async {
     if (Platform.isIOS) return true;
 

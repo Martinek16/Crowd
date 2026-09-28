@@ -24,6 +24,63 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Why a loopback run refused, derived from the native error code.
+///
+/// The native side refuses BEFORE it plays 6 s of clicks whenever the phone is
+/// in a state the measurement cannot survive (headset route, music playing,
+/// media volume that cannot be raised, a room louder than the clicks). Each one
+/// needs its own sentence: "measurement failed" told the user nothing and every
+/// cause has a different fix.
+enum LatencyCalFailure {
+  /// Output is a headset / Bluetooth speaker — the built-in speaker is needed.
+  headset,
+
+  /// Something is playing on this phone; its transients poison click pairing.
+  musicPlaying,
+
+  /// Media volume could not be raised (DND policy or fixed-volume device).
+  volumeLocked,
+
+  /// Room level above the gate, measured during the mic warmup.
+  roomLoud,
+
+  /// Clicks played but nothing louder than the room came back.
+  noSignal,
+
+  /// The mic could not be opened — another app holds it.
+  micBusy,
+
+  /// The light show is running; capture cannot be shared.
+  showRunning,
+
+  /// Anything else, including a failure of the measurement itself.
+  unknown,
+}
+
+/// Maps a native error code (or a [PlatformException] code) to its cause.
+LatencyCalFailure latencyCalFailureOf(String code) {
+  final c = code.trim();
+  if (c.startsWith('route_')) return LatencyCalFailure.headset;
+  switch (c) {
+    case 'music_playing':
+      return LatencyCalFailure.musicPlaying;
+    case 'volume_locked':
+      return LatencyCalFailure.volumeLocked;
+    case 'room_loud':
+      return LatencyCalFailure.roomLoud;
+    case 'no_signal':
+      return LatencyCalFailure.noSignal;
+    case 'mic_init':
+    case 'mic_start':
+    case 'mic_rate':
+      return LatencyCalFailure.micBusy;
+    case 'BUSY':
+      return LatencyCalFailure.showRunning;
+    default:
+      return LatencyCalFailure.unknown;
+  }
+}
+
 /// Pure statistics over the raw per-click latency samples — kept free of
 /// platform channels so the whole decision logic is unit-testable.
 class LatencyCalibrationStats {
@@ -38,6 +95,7 @@ class LatencyCalibrationStats {
     this.reason = '',
     this.spreadOnlyFailure = false,
     this.debug = '',
+    this.noiseDbfs = 0,
   });
 
   /// Median loopback latency after outlier rejection (ms).
@@ -71,6 +129,11 @@ class LatencyCalibrationStats {
   /// showing to a tester who can accept it by eye.
   final bool spreadOnlyFailure;
 
+  /// Room level measured during the mic warmup (dBFS), 0 when not reported.
+  /// The one number that says whether the ROOM, rather than the phone, is why a
+  /// run came out the way it did.
+  final double noiseDbfs;
+
   /// Raw per-click nearest-onset deltas, for reading a failed run by eye:
   /// agreeing numbers mean the pairing gate is wrong, scattered numbers mean
   /// the detector is, and a short list means the mic never heard the speaker.
@@ -92,6 +155,7 @@ class LatencyCalibrationStats {
     int minKept = 6,
     double maxSpreadMs = 15.0,
     String debug = '',
+    double noiseDbfs = 0,
   }) {
     final finite =
         samples.where((s) => s.isFinite && s > 0 && s < 500).toList()..sort();
@@ -107,6 +171,7 @@ class LatencyCalibrationStats {
         reason: 'only ${finite.length}/$played clicks matched, need $minKept '
             '($detected onsets heard)',
         debug: debug,
+        noiseDbfs: noiseDbfs,
       );
     }
     final med = _median(finite);
@@ -142,6 +207,7 @@ class LatencyCalibrationStats {
       reason: fails.join('; '),
       spreadOnlyFailure: tooWide && !tooFew && !implausible,
       debug: debug,
+      noiseDbfs: noiseDbfs,
     );
   }
 
@@ -233,6 +299,40 @@ class LatencyCalibrationStats {
   }
 }
 
+/// The stored measurement as the page needs it: the correction and how tight
+/// the clicks agreed. The page shows both on one line, so nothing else about
+/// the run is read back.
+class LatencyCalSummary {
+  const LatencyCalSummary({
+    required this.offsetMs,
+    required this.spreadMs,
+    this.medianMs = -1,
+    this.halMs = -1,
+    this.kept = 0,
+    this.played = 0,
+    this.noiseDbfs = 0,
+  });
+
+  /// Correction applied to the fire lead (ms).
+  final double offsetMs;
+
+  /// Click-to-click agreement of that run (ms), -1 when not stored.
+  final double spreadMs;
+
+  /// Measured loopback latency (ms), -1 when not stored.
+  final double medianMs;
+
+  /// What the HAL claimed during that run (ms), -1 when unavailable.
+  final double halMs;
+
+  /// Clicks kept / played by that run, 0 when not stored.
+  final int kept;
+  final int played;
+
+  /// Room level during that run (dBFS), 0 when not stored.
+  final double noiseDbfs;
+}
+
 /// Persistence for the last good calibration. Only [offsetMs] is consumed by
 /// the show; the rest is kept for diagnostics.
 abstract final class LatencyCalibrationStore {
@@ -249,11 +349,44 @@ abstract final class LatencyCalibrationStore {
           'halMs': stats.halLatencyMs,
           'spreadMs': stats.spreadMs,
           'kept': stats.kept,
+          // Stored so the page can still explain the run after a restart: how
+          // many tones came back and how loud the room was are the two facts
+          // that say whether to trust the correction above them.
+          'played': stats.played,
+          'noiseDbfs': stats.noiseDbfs,
           'atMs': DateTime.now().millisecondsSinceEpoch,
         }),
       );
     } catch (_) {
       // Persist failures are non-fatal — the user can recalibrate.
+    }
+  }
+
+  /// Everything the page shows about the stored measurement, in one read.
+  /// Null when nothing was ever measured — the page then has one state to
+  /// render, not three fields to test separately.
+  static Future<LatencyCalSummary?> loadSummary() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final offset = decoded['offsetMs'];
+      if (offset is! num || !offset.isFinite) return null;
+      double num2(Object? v, double fallback) =>
+          v is num && v.isFinite ? v.toDouble() : fallback;
+      return LatencyCalSummary(
+        offsetMs: offset.toDouble(),
+        spreadMs: num2(decoded['spreadMs'], -1),
+        medianMs: num2(decoded['medianMs'], -1),
+        halMs: num2(decoded['halMs'], -1),
+        kept: (decoded['kept'] as num?)?.toInt() ?? 0,
+        played: (decoded['played'] as num?)?.toInt() ?? 0,
+        noiseDbfs: num2(decoded['noiseDbfs'], 0),
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -318,9 +451,14 @@ class LatencyCalibrator {
       },
     );
     if (res == null || res['ok'] != true) {
+      final code = (res?['error'] as String?) ?? 'unknown';
+      final noise = (res?['noiseDbfs'] as num?)?.toDouble();
       throw PlatformException(
         code: 'CAL_FAILED',
-        message: (res?['error'] as String?) ?? 'unknown',
+        message: code,
+        // The measured room level is the one refusal detail worth carrying: a
+        // "too loud" verdict with no number behind it cannot be checked.
+        details: noise == null ? null : 'noise ${noise.toStringAsFixed(1)} dBFS',
       );
     }
     final clicks = _msList(res['clickDacMs']);
@@ -335,6 +473,7 @@ class LatencyCalibrator {
       // differing from `req` is the one check that says whether the HAL
       // honoured the request — without it a sweep is four runs of the same
       // path under four names.
+      noiseDbfs: (res['noiseDbfs'] as num?)?.toDouble() ?? 0,
       debug: '${LatencyCalibrationStats.rawDeltas(clicks, onsets)}'
           ' | inj=${(res['injectMs'] as num?)?.toInt() ?? 0}'
           ' req=${(res['reqBytes'] as num?)?.toInt() ?? -1}B'

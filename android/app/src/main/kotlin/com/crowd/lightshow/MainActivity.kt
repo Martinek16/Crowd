@@ -66,6 +66,9 @@ class MainActivity: FlutterActivity() {
                         result.success("enabled")
                     }
                 }
+                "currentSsid" -> {
+                    result.success(currentSsid())
+                }
                 "isWifiEnabled" -> {
                     val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                     result.success(wm.isWifiEnabled)
@@ -74,6 +77,26 @@ class MainActivity: FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        }
+    }
+
+    /**
+     * The name of the Wi-Fi network this phone is on, or null.
+     *
+     * Null is the normal answer, not an error: without the location permission
+     * granted AND location services on, the system hands back the literal
+     * "<unknown ssid>" rather than the name. The host status line says "On
+     * Wi-Fi" in that case, so nothing depends on this succeeding.
+     */
+    @Suppress("DEPRECATION")
+    private fun currentSsid(): String? {
+        return try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val name = (wm.connectionInfo?.ssid ?: return null).trim('"')
+            if (name.isEmpty() || name == "<unknown ssid>") null else name
+        } catch (e: Throwable) {
+            Log.w("MainActivity", "currentSsid: ${e.javaClass.simpleName}")
+            null
         }
     }
 

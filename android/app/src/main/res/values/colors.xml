@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0A8A96</color>
+    <!-- CrowdTokens.bg — the sand canvas Home is built on. Keep in sync with
+         flutter_native_splash.color in pubspec.yaml. -->
+    <color name="splash_background">#EFE9D3</color>
 </resources>

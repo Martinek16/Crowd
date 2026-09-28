@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:crowd/audio/latency_calibration.dart';
 
@@ -199,6 +200,101 @@ void main() {
       expect(s.ok, isFalse);
       expect(s.spreadOnlyFailure, isFalse);
       expect(s.reason, contains('plausible'));
+    });
+  });
+
+  group('latencyCalFailureOf', () {
+    test('every route code maps to the headset advice', () {
+      for (final r in const [
+        'route_bluetoothA2DP',
+        'route_bluetoothSCO',
+        'route_bluetoothLE',
+        'route_wiredHeadset',
+        'route_wiredHeadphones',
+      ]) {
+        expect(latencyCalFailureOf(r), LatencyCalFailure.headset, reason: r);
+      }
+    });
+
+    test('preflight refusals each get their own cause', () {
+      expect(latencyCalFailureOf('music_playing'),
+          LatencyCalFailure.musicPlaying);
+      expect(latencyCalFailureOf('volume_locked'),
+          LatencyCalFailure.volumeLocked);
+      expect(latencyCalFailureOf('room_loud'), LatencyCalFailure.roomLoud);
+      expect(latencyCalFailureOf('no_signal'), LatencyCalFailure.noSignal);
+      expect(latencyCalFailureOf('BUSY'), LatencyCalFailure.showRunning);
+    });
+
+    test('all three mic codes collapse to one sentence', () {
+      for (final c in const ['mic_init', 'mic_start', 'mic_rate']) {
+        expect(latencyCalFailureOf(c), LatencyCalFailure.micBusy, reason: c);
+      }
+    });
+
+    test('measurement-side failures stay unknown, not mis-blamed on the room',
+        () {
+      // These happen AFTER the preflight passed, so blaming the room or the
+      // volume would send the user to fix something that is already fine.
+      for (final c in const [
+        'track_init',
+        'track_write',
+        'capture_short',
+        'no_track_timestamp',
+        'exception',
+        '',
+        'route',
+        'unsupported',
+      ]) {
+        expect(latencyCalFailureOf(c), LatencyCalFailure.unknown, reason: c);
+      }
+    });
+
+    test('surrounding whitespace does not change the cause', () {
+      expect(latencyCalFailureOf('  room_loud '), LatencyCalFailure.roomLoud);
+    });
+  });
+
+  group('LatencyCalibrationStore round trip', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    test('a saved run comes back with the numbers the page explains it with',
+        () async {
+      final stats = LatencyCalibrationStats.fromSamples(
+        List<double>.filled(11, 214.0),
+        played: 12,
+        detected: 12,
+        halLatencyMs: 78.0,
+        noiseDbfs: -41.0,
+      );
+      expect(stats.ok, isTrue);
+      await LatencyCalibrationStore.save(stats);
+      final back = await LatencyCalibrationStore.loadSummary();
+      expect(back, isNotNull);
+      expect(back!.offsetMs, closeTo(214.0 - 78.0, 0.01));
+      expect(back.medianMs, closeTo(214.0, 0.01));
+      expect(back.halMs, closeTo(78.0, 0.01));
+      expect(back.kept, 11);
+      expect(back.played, 12);
+      expect(back.noiseDbfs, closeTo(-41.0, 0.01));
+    });
+
+    test('nothing stored reads as null, not as a zero measurement', () async {
+      expect(await LatencyCalibrationStore.loadSummary(), isNull);
+      expect(await LatencyCalibrationStore.loadOffsetMs(), 0);
+    });
+
+    test('a stored run missing the newer fields still loads', () async {
+      // Rows written by an older build have no `played` or `noiseDbfs`; the
+      // page must show the correction and simply skip the tones line.
+      SharedPreferences.setMockInitialValues({
+        'latency_cal_v1': '{"offsetMs":136.0,"spreadMs":2.0}',
+      });
+      final back = await LatencyCalibrationStore.loadSummary();
+      expect(back!.offsetMs, closeTo(136.0, 0.01));
+      expect(back.played, 0);
+      expect(back.noiseDbfs, 0);
+      expect(back.medianMs, -1);
     });
   });
 }

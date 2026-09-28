@@ -6,7 +6,25 @@ enum EventPhase { idle, testing, warmup, live }
 
 enum VisualizerRole { solo, host, client }
 
-enum ColorPalette { monochrome, nature, opulence, prestige, tenderness, energy, custom }
+// `sunset` is appended rather than slotted into reading order on purpose:
+// settings serialize the palette by NAME, but anything that ever stored an
+// index would shift under an insert. Reading order lives in the Setup screen's
+// own list.
+enum ColorPalette {
+  monochrome,
+  nature,
+  opulence,
+  prestige,
+  tenderness,
+  energy,
+  custom,
+  sunset,
+  // Appended for the same reason `sunset` was, and for one more: the group
+  // wire sends the palette as an INDEX (`visualizer_screen` reads
+  // `ColorPalette.values[paletteIdx]`), so an insert would repaint every
+  // guest on an older build.
+  aurora,
+}
 
 class VisualizerSettings {
   final ColorPalette palette;
@@ -111,42 +129,52 @@ class VisualizerSettings {
   }
 }
 
+/// The six presets, and what the show actually draws — the palette grid reads
+/// this same table, so a swatch is the output colour bit for bit.
+///
+/// MATTE SET, owner's decision of 2026-09-28. It replaces the fully saturated
+/// table and, with it, spec v3.6 §11.3's HSV-value floor of 0.85: every colour
+/// here is deliberately below it, because matte is what the brand is. The floor
+/// existed to stop palettes from looking washed out on a phone, which is a
+/// taste rule, and the owner has made the opposite call.
+///
+/// What did NOT move, and must not: the 334 ms swap floor (invariant 2, WCAG
+/// 2.3.1's three-per-second boundary), §11.4's reduced-flashing mode, and the
+/// saturated-red ratio — no colour here reaches R/(R+G+B) 0.8, and the two reds
+/// measure 0.57 and 0.67. Those are viewer-safety rules, not taste.
+///
+/// The luminance-gap ceiling of 0.45 survives with two named exemptions, Mono
+/// and Electric; see `test/audio/grid_engine_test.dart` test 27, which is what
+/// stops that list from growing.
 final Map<ColorPalette, List<Color>> paletteColors = {
-  // BLACK AND WHITE, by the owner's decision of 2026-09-14, and it is the one
-  // palette exempt from §11.3's two limits.
-  //
-  // The history, because the exemption has to be read with it: this pair was
-  // #000000/#FFFFFF until 2026-09-13, when it became cool white against warm
-  // white — dL 1.000 against a 0.45 ceiling, V 0.0 against a 0.85 floor. The
-  // owner's verdict on the replacement, 2026-09-14: ugly and unsuitable. Black
-  // and white is what this palette is FOR.
-  //
-  // What still protects the viewer, and must not be weakened to make this
-  // prettier: invariant 2 keeps swaps at least 334 ms apart, which is WCAG
-  // 2.3.1's three-per-second boundary, and §11.4's reduced-flashing mode halves
-  // it again for anyone who asks. The 0.45 ceiling was this project's own extra
-  // margin on top of that standard, not the standard itself.
-  //
-  // The black is pure #000000 on purpose: on the OLED panels the show runs on
-  // that is pixels OFF, which is as black as a phone can be. `ColorSafety`
-  // never lifts the bottom end — it only trims the top, so the white renders at
-  // 245 — and §18.6-a keeps the drawn colour the palette colour bit for bit.
-  ColorPalette.monochrome: const [Color(0xFF000000), Color(0xFFFFFFFF)],
-  // Barça. Hues kept, both lifted out of the dark: was #004D98/#A50044 at HSV
-  // value 0.60/0.65 against the 0.85 floor in spec v3.6 §11.3. dL was already
-  // the best of any palette (0.008) and stays there (0.027).
-  ColorPalette.nature:     const [Color(0xFF2E7FE8), Color(0xFFE84D8A)], // Barça
-  ColorPalette.opulence:   const [Color(0xFFFF7A00), Color(0xFF00BFFF)], // Surf
-  ColorPalette.prestige:   const [Color(0xFFFF00C0), Color(0xFFFFD000)], // Glam
-  // Volt. Hues unchanged — acid lime against violet — but the brightness gap
-  // is closed: was #CCFF00/#9B59FF at dL 0.630, now dL 0.274, V 0.87/1.00.
-  //
-  // The 0.85 floor is HARD and #AEDD00 clears it by 0.02. Nobody may darken
-  // this hue "a little" without re-measuring: one step down and the palette
-  // stops satisfying the rule, silently, with nothing on screen to show it.
-  // test/audio/grid_engine_test.dart test 27 is what catches it.
-  ColorPalette.tenderness: const [Color(0xFFAEDD00), Color(0xFFB583FF)], // Volt
-  ColorPalette.energy:     const [Color(0xFFFF1060), Color(0xFF00EAB0)], // Rush
+  // Mono. Was pure #000000/#FFFFFF (owner, 2026-09-14) and is now the app's own
+  // near-black against its cream: the palette that used to be a torch is now
+  // the brand's two neutrals. dL 0.907 — the largest gap of any palette, which
+  // is why it keeps the exemption it has always had.
+  ColorPalette.monochrome: const [Color(0xFF1C1B19), Color(0xFFF6F4E7)],
+  // Fire & Ice — teal against orange, and the default a new install opens on.
+  // dL 0.044, the tightest pair in the set.
+  ColorPalette.nature:     const [Color(0xFF0F95B0), Color(0xFFF26838)],
+  // Barça — the club's blue and garnet, at last close to the real ones. dL
+  // 0.004: the two read as one brightness, which is exactly the point.
+  ColorPalette.opulence:   const [Color(0xFF3A5BA8), Color(0xFFA8324F)],
+  // Electric — violet against soft yellow. dL 0.575, over the 0.45 ceiling:
+  // the second exemption, granted with the matte set because the pair is what
+  // "electric" means here. Still far inside the mono gap that ships today, and
+  // the 334 ms floor is untouched.
+  ColorPalette.prestige:   const [Color(0xFF6B4FA8), Color(0xFFF4D864)],
+  // Berry — magenta against a dusty lime. dL 0.299.
+  ColorPalette.tenderness: const [Color(0xFFC04E8A), Color(0xFFA9C44A)],
+  // Watermelon — flesh green against rind red. dL 0.266.
+  ColorPalette.energy:     const [Color(0xFF6FBF98), Color(0xFFD13631)],
+  // Sunset — amber against the deep plum the hero already uses. dL 0.412, the
+  // widest gap in the set that still clears the ceiling.
+  ColorPalette.sunset:     const [Color(0xFFE7A72C), Color(0xFF602238)],
+  // Aurora — the app's near-black against the mint the avatars use. dL 0.430,
+  // inside the 0.45 ceiling without an exemption. Replaced Watermelon and
+  // Sunset in the "Your show" grid on 2026-09-28; both stay in this table
+  // because the org dashboard still offers them.
+  ColorPalette.aurora:     const [Color(0xFF14201A), Color(0xFF6FBF98)],
   ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };
 

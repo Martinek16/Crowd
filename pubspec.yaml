@@ -74,18 +74,24 @@ flutter_launcher_icons:
   min_sdk_android: 21
 
 flutter_native_splash:
-  # Always light — no dark-mode variant. The app UI is light, so a dark splash
-  # in the OS dark mode looked wrong. Omitting color_dark/image_dark makes the
-  # splash use the light colours in both light and dark system themes.
-  color: "#F7F4EE"
-  image: assets/icons/transparent/icon_transparent_1024.png
+  # One colour in both system themes — omitting color_dark/image_dark is what
+  # makes the OS dark mode reuse these values. The colour is CrowdTokens.bg, the
+  # sand canvas Home is built on, and the mark is drawn in Home's three accents,
+  # so the splash is the app's palette rather than a second one.
+  #
+  # The mark is not the launcher icon: that one separates its figures with white
+  # strokes, which only disappear on a white canvas. `crowd_mark_1024.png`
+  # separates them with transparency instead. Neither file is bundled — both are
+  # read from the path at build time.
+  color: "#EFE9D3"
+  image: assets/icons/crowd_mark_1024.png
   android: true
   ios: true
   fullscreen: true
   android_12:
-    color: "#F7F4EE"
-    image: assets/icons/transparent/icon_transparent_1024.png
-    icon_background_color: "#F7F4EE"
+    color: "#EFE9D3"
+    image: assets/icons/crowd_mark_1024.png
+    icon_background_color: "#EFE9D3"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -120,9 +126,11 @@ flutter:
     - family: Roboto
       fonts:
         - asset: assets/fonts/Roboto-VF.ttf
-    - family: Outfit
+    # Geist (OFL-1.1, vercel/geist-font). Home screen only for now — see
+    # lib/common/crowd_tokens.dart. Weights 500/600 are the only ones used.
+    - family: Geist
       fonts:
-        - asset: assets/fonts/Outfit-VF.ttf
+        - asset: assets/fonts/Geist-VF.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
