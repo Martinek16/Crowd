@@ -109,14 +109,24 @@ void main() {
     });
 
     test('Watermelon and Sunset are off the grid but still in the table', () {
-      // The org dashboard still offers both, and the group wire sends the
-      // palette as an enum INDEX — dropping either would repaint every guest
-      // on an older build.
+      // Stored and preset values may still name them, and the group wire
+      // sends the palette as an enum INDEX — dropping either would repaint
+      // every guest on an older build.
       expect(grid, isNot(contains(ColorPalette.energy)));
       expect(grid, isNot(contains(ColorPalette.sunset)));
       expect(paletteColors[ColorPalette.energy], isNotNull);
       expect(paletteColors[ColorPalette.sunset], isNotNull);
       expect(ColorPalette.values.last, ColorPalette.aurora);
+    });
+
+    test('a retired palette migrates to Fire & Ice, nothing else moves', () {
+      expect(migrateRetiredPalette(ColorPalette.energy), ColorPalette.nature);
+      expect(migrateRetiredPalette(ColorPalette.sunset), ColorPalette.nature);
+      for (final p in ColorPalette.values) {
+        if (retiredPalettes.contains(p)) continue;
+        expect(migrateRetiredPalette(p), p);
+      }
+      expect(retiredPalettes.intersection(grid.toSet()), isEmpty);
     });
   });
 

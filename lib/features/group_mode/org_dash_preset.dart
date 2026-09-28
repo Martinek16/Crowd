@@ -51,10 +51,10 @@ class OrgPreset {
   factory OrgPreset.fromJson(Map<String, dynamic> j) => OrgPreset(
     id: j['id'] as String,
     name: j['name'] as String,
-    palette: ColorPalette.values.firstWhere(
+    palette: migrateRetiredPalette(ColorPalette.values.firstWhere(
       (p) => p.name == j['palette'],
-      orElse: () => ColorPalette.energy,
-    ),
+      orElse: () => ColorPalette.nature,
+    )),
     effect: EffectStyle.values[j['effect'] as int? ?? 0],
     pinned: j['pinned'] as bool? ?? false,
     customColor1: j['c1'] != null ? Color(j['c1'] as int) : null,

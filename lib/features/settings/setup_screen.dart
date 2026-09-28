@@ -373,11 +373,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// the only tile two cells wide.
   ///
   /// Watermelon and Sunset left the grid on 2026-09-28 and Aurora took their
-  /// place. Both survive in `paletteColors` because the org dashboard still
-  /// offers them, and a host who is somehow still on one — the palette is not
-  /// persisted, so only a synced or preset show can be — is moved to Fire & Ice
-  /// by [_migrateRetiredPalette] rather than shown a grid with nothing
-  /// selected.
+  /// place. A host who is somehow still on one — the palette is not persisted,
+  /// so only a synced or preset show can be — is moved to Fire & Ice by
+  /// [_migrateRetiredPalette] rather than shown a grid with nothing selected.
   static const _paletteOrder = [
     ColorPalette.nature, // Fire & Ice — teal + orange, the default
     ColorPalette.opulence, // Barça — blue + garnet
@@ -387,21 +385,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     ColorPalette.monochrome, // Mono — near-black + cream
   ];
 
-  /// The palettes the grid no longer offers, and what a host on one lands on.
-  static const _retiredPalettes = {ColorPalette.energy, ColorPalette.sunset};
-
   void _migrateRetiredPalette(ColorPalette current) {
-    if (!_retiredPalettes.contains(current)) return;
+    if (!retiredPalettes.contains(current)) return;
     // After the frame: this runs out of build, and setting a provider there
     // is what the framework forbids.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (!_retiredPalettes.contains(
-        ref.read(appStateProvider).settings.palette,
-      )) {
-        return;
-      }
-      ref.read(appStateProvider.notifier).setPalette(ColorPalette.nature);
+      final now = ref.read(appStateProvider).settings.palette;
+      if (!retiredPalettes.contains(now)) return;
+      ref.read(appStateProvider.notifier).setPalette(migrateRetiredPalette(now));
     });
   }
 

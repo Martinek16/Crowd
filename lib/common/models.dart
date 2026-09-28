@@ -26,6 +26,17 @@ enum ColorPalette {
   aurora,
 }
 
+/// Palettes no picker offers any more (2026-09-28). They stay in
+/// [paletteColors] so a stored, preset or synced value still draws; every place
+/// that reads one moves it to Fire & Ice through [migrateRetiredPalette].
+const Set<ColorPalette> retiredPalettes = {
+  ColorPalette.energy,
+  ColorPalette.sunset,
+};
+
+ColorPalette migrateRetiredPalette(ColorPalette p) =>
+    retiredPalettes.contains(p) ? ColorPalette.nature : p;
+
 extension ColorPaletteTelemetry on ColorPalette {
   /// The name the user sees, for telemetry and analytics only. The enum NAME
   /// stays the persistence and wire key (saved settings, org presets, org
@@ -189,8 +200,8 @@ final Map<ColorPalette, List<Color>> paletteColors = {
   ColorPalette.sunset:     const [Color(0xFFE7A72C), Color(0xFF602238)],
   // Aurora — the app's near-black against the mint the avatars use. dL 0.430,
   // inside the 0.45 ceiling without an exemption. Replaced Watermelon and
-  // Sunset in the "Your show" grid on 2026-09-28; both stay in this table
-  // because the org dashboard still offers them.
+  // Sunset in the "Your show" grid and the org dashboard on 2026-09-28; both
+  // stay in this table only for stored values ([retiredPalettes]).
   ColorPalette.aurora:     const [Color(0xFF14201A), Color(0xFF6FBF98)],
   ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };

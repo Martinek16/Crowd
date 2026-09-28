@@ -72,7 +72,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   // ── Settings ───────────────────────────────────────────────────────────────
   EffectStyle  _effect  = EffectStyle.pulse;
-  ColorPalette _palette = ColorPalette.energy;
+  ColorPalette _palette = ColorPalette.nature;
   // access
   bool _isLocked          = false;
   late final TextEditingController _lockPinController;
@@ -168,13 +168,14 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   String?           _activePollId;
   Map<int, int>     _pollVotes = {};
 
+  // The Setup grid's set and order (setup_screen `_paletteOrder`).
   static const _paletteOrder = [
-    ColorPalette.monochrome,
     ColorPalette.nature,
     ColorPalette.opulence,
     ColorPalette.prestige,
     ColorPalette.tenderness,
-    ColorPalette.energy,
+    ColorPalette.aurora,
+    ColorPalette.monochrome,
     ColorPalette.custom,
   ];
 
@@ -876,7 +877,9 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
         }
         final palName = controls['palette'] as String?;
         if (palName != null) {
-          final pal = ColorPalette.values.where((p) => p.name == palName).firstOrNull;
+          final found =
+              ColorPalette.values.where((p) => p.name == palName).firstOrNull;
+          final pal = found == null ? null : migrateRetiredPalette(found);
           if (pal != null) {
             _palette = pal;
             ref.read(appStateProvider.notifier).setPalette(pal);
