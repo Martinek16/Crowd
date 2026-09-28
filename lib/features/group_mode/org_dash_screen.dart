@@ -576,7 +576,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   void _setEffect(EffectStyle style) {
     if (_isHosting && _sessionLogger.isStarted) {
-      _sessionLogger.logEffectChange(style.name, _palette.name);
+      _sessionLogger.logEffectChange(style.name, _palette.telemetryId);
     }
     setState(() => _effect = style);
     ref.read(appStateProvider.notifier).setStyle(style);
@@ -586,7 +586,7 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
 
   void _setPalette(ColorPalette palette) {
     if (_isHosting && _sessionLogger.isStarted) {
-      _sessionLogger.logEffectChange(_effect.name, palette.name);
+      _sessionLogger.logEffectChange(_effect.name, palette.telemetryId);
     }
     setState(() => _palette = palette);
     ref.read(appStateProvider.notifier).setPalette(palette);

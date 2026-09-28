@@ -26,6 +26,23 @@ enum ColorPalette {
   aurora,
 }
 
+extension ColorPaletteTelemetry on ColorPalette {
+  /// The name the user sees, for telemetry and analytics only. The enum NAME
+  /// stays the persistence and wire key (saved settings, org presets, org
+  /// dashboard controls), so it cannot follow a rename in the UI.
+  String get telemetryId => switch (this) {
+        ColorPalette.monochrome => 'mono',
+        ColorPalette.nature => 'fire_ice',
+        ColorPalette.opulence => 'barca',
+        ColorPalette.prestige => 'electric',
+        ColorPalette.tenderness => 'berry',
+        ColorPalette.energy => 'watermelon',
+        ColorPalette.sunset => 'sunset',
+        ColorPalette.aurora => 'aurora',
+        ColorPalette.custom => 'custom',
+      };
+}
+
 class VisualizerSettings {
   final ColorPalette palette;
   final EffectStyle style;

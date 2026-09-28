@@ -617,7 +617,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: () {
         HapticFeedback.selectionClick();
         ref.read(appStateProvider.notifier).setPalette(palette);
-        Analytics.paletteChanged(palette: palette.name);
+        Analytics.paletteChanged(palette: palette.telemetryId);
       },
     );
   }

@@ -984,7 +984,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _analyticsLastStyle = _appState.settings.style;
     _analyticsStylesUsed.add(_analyticsLastStyle!.name);
     final sessionColors = resolveColors(_appState.settings);
-    _lastLoggedPalette = _appState.settings.palette.name;
+    _lastLoggedPalette = _appState.settings.palette.telemetryId;
     _gridOffsetProbe.reset();
     _sessionEventLogger.start(
       effect:  _appState.settings.style.name,
@@ -3630,7 +3630,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (!changed) return;
     _activeColorsNotifier.value = newColors;
     // Session event log: record palette change with timestamp
-    final newPalette = settings.palette.name;
+    final newPalette = settings.palette.telemetryId;
     if (newPalette != _lastLoggedPalette) {
       _sessionEventLogger.logPaletteChange(from: _lastLoggedPalette, to: newPalette);
       _lastLoggedPalette = newPalette;
