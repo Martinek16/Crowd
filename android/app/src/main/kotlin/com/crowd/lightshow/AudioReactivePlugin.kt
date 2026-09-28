@@ -1898,17 +1898,18 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             val bassAlternates =
                 bassStrong < 0.03f || bassWeak < bassStrong * altBassRatioThresh
             if (strong > 0.05f && weak < strong * altRatioThresh && bassAlternates) {
-                val halfBpm = nativeTempoBpm / 2f
-                var halfIdx = -1
-                var halfDist = Float.MAX_VALUE
-                for (i in tempoCandidates.indices) {
-                    val d = abs(tempoCandidates[i] - halfBpm)
-                    if (d < halfDist) { halfDist = d; halfIdx = i }
-                }
+                // The bank that produced bestIdx (cands / res: v1 or nb_v2) —
+                // see OctaveDemotion.kt for the crash the v1 arrays caused.
+                val halfIdx = demoteToHalf(cands, res, bestIdx, nativeTempoBpm / 2f)
                 if (halfIdx >= 0) {
-                    resonators[halfIdx] = max(resonators[halfIdx], resonators[bestIdx] * 1.05f)
-                    resonators[bestIdx] *= 0.35f
-                    nativeTempoBpm = tempoCandidates[halfIdx]
+                    if (v2) {
+                        // The winner is sticky (beaten only by 25 %) and the
+                        // stability count runs on it: both move with the lock.
+                        nbWinner = halfIdx
+                        nbStableBpm = cands[halfIdx]
+                        nbStableHops = 0
+                    }
+                    nativeTempoBpm = cands[halfIdx]
                     memorizedBpm = nativeTempoBpm
                     pllPeriodMs = 60000f / nativeTempoBpm
                     lastOctaveFixMs = nowMs
