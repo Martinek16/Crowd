@@ -165,3 +165,21 @@ EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
 4. New config keys ⇒ matching `supabase/*_migration.sql`, applied by you.
 5. Short Slovenian report in chat: what changed, which flag enables it, what to expect
    in the A/B, analyze + test results, and the revert line.
+
+## Release checklist
+
+The app does **not** write its own config row any more (2026-09-28): the anon key ships
+inside every APK, so `dsp_version_config` is read-only for it
+(`supabase/20260928_anon_dsp_version_config_readonly.sql`). Config writes go through the
+service-role key in `.env.local`, which is untracked and never enters `dart_defines/`.
+
+On every version bump, before building:
+
+```bash
+tools/cfg_write.sh check      # fails loudly if pubspec's version has no config row
+tools/cfg_write.sh release    # creates it by COPYING the newest row (flags stay as they run)
+bash scripts/build_apk.sh
+```
+
+A missing row is not a visible error on the phone — the build simply runs on Dart defaults
+with every flag off, which reads as a DSP regression and is not one.

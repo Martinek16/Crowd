@@ -22,7 +22,6 @@ import '../../core/beat_probe.dart';
 import '../../audio/beat_explanation.dart';
 import '../../audio/evidence_gate.dart';
 import '../../audio/grid_shadow.dart';
-import '../../audio/beat_detector.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../audio/clock_sync.dart';
@@ -1057,24 +1056,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       eventCode: widget.session?.eventCode,
       deviceGrade: deviceGrade,
     );
-    // Record the DSP config for this app version (one row per version, idempotent).
-    SupabaseService.upsertDspVersionConfig(
-      appVersion:      AppInfo.version,
-      threshBase:      _adaptiveThresh.baseThreshold,
-      threshNudge:     AdaptiveBeatThreshold.kNudgeStep,
-      threshMin:       AdaptiveBeatThreshold.kMinThreshold,
-      threshMax:       AdaptiveBeatThreshold.kMaxThreshold,
-      threshBadMax:    AdaptiveBeatThreshold.kMaxBadRatio,
-      threshBadMin:    AdaptiveBeatThreshold.kMinBadRatio,
-      threshWindowN:   AdaptiveBeatThreshold.kWindowBeats,
-      bpmRangeMin:     BeatDetector.kMinBpm,
-      bpmRangeMax:     BeatDetector.kMaxBpm,
-      bpmSmoothing:    BeatDetector.kBpmSmoothing,
-      bpmDecayDefault: BeatDetector.kBpmDecayBase,
-      bpmMaxMissed:    BeatDetector.kMaxMissedBeats,
-      phaseSnapWin:    BeatDetector.kPhaseSnapWindow,
-      phaseCorrection: BeatDetector.kPhaseCorrection,
-    );
+    // The app does NOT write its config row any more (2026-09-28). The anon
+    // key ships inside every APK, so a write path here is a write path for
+    // anyone who decompiles one; `supabase/20260928_anon_dsp_version_config_readonly.sql`
+    // takes the privilege away. The row for a new version is created at
+    // release time with the service-role key — `tools/cfg_write.sh release`.
     if (widget.role != VisualizerRole.solo) {
       _analyticsGroupSyncStart = DateTime.now();
       // Keep Wi-Fi awake + receiving broadcast so group sync ticks arrive
