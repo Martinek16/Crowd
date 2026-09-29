@@ -1356,6 +1356,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bplap': cfgNum('bl_pl_antiphase'),
         // Parsed inside DensityHeard, so `n` cannot show it arrived.
         'bdh': cfgNum('bl_density_heard'),
+        // Parsed inside TempoConsensus, so `n` cannot show it arrived.
+        'tcc': cfgNum('tc_consensus'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),

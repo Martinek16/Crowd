@@ -189,6 +189,7 @@ String _replay(File trace, double window) {
       lines.add('{"t":$curT,"e":"jump","hard":$hard}');
 
   int? firstT;
+  var lastTmp = -1 << 30;
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();
     if (text.isEmpty) continue;
@@ -209,6 +210,28 @@ String _replay(File trace, double window) {
     leadBefore = effect.barCadenceLeads(t);
     curPh = a.beatPhase;
     effect.onAnalyzedAudio(a, t, settings);
+    // Tempo detectors once a second: published vs every candidate, and who
+    // is the source (tempo-accuracy study, 2026-09-29).
+    if (t - lastTmp >= 1000) {
+      lastTmp = t;
+      String f(double? v) => (v ?? 0).toStringAsFixed(1);
+      lines.add('{"t":$t,"e":"tmp","pub":${f(a.bpm)},'
+          '"conf":${a.bpmConfidence.toStringAsFixed(2)},'
+          '"clk":"${a.beatClockState.name}",'
+          '"nat":${f(a.raw.nativeTempoBpm)},'
+          '"natc":${(a.raw.nativeTempoConf ?? 0).toStringAsFixed(2)},'
+          '"natraw":${f(a.nativeBpmRaw)},'
+          '"pll":${f(a.raw.nativePllBpm)},'
+          '"bank":${f(a.raw.nativeBankBpm)},'
+          '"bankc":${(a.raw.nativeBankConf ?? 0).toStringAsFixed(2)},'
+          '"dart":${f(a.dartBpm)},'
+          '"dartc":${analyzer.dartBpmConfidence.toStringAsFixed(2)},'
+          '"bex":${f(analyzer.bexBpm)},"bexst":${analyzer.bexStable},'
+          '"srcN":${analyzer.bpmSourceIsNative},'
+          '"srcBex":${analyzer.bexIsTempoSource},'
+          '"bph":${analyzer.bpHolding},'
+          '"tc":${analyzer.consensusOverrides}}');
+    }
   }
   return '${lines.join('\n')}\n';
 }

@@ -16,6 +16,7 @@ import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
+import 'tempo_consensus.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
 import 'bank_veto.dart';
@@ -799,6 +800,10 @@ class AudioAnalyzer {
   final BankVeto _bankVeto = BankVeto();
   int get bankVetoes => _bankVeto.vetoes;
 
+  /// `tc_consensus`: two agreeing detectors outvote the published tempo.
+  final TempoConsensus _consensus = TempoConsensus();
+  int get consensusOverrides => _consensus.overrides;
+
   /// `bp_tempo_hold`: no new tempo while the drums are out. Its own beat
   /// presence, fed from the same native OSF as the effect's.
   final BeatPresence _bpPresence = BeatPresence();
@@ -1429,6 +1434,25 @@ class AudioAnalyzer {
       }
     }
     _bpWasHolding = holding;
+
+    // tc_consensus: last word on the tempo — two independent detectors that
+    // agree outvote whatever the chain above published (BEX's held value, a
+    // bp_tempo_hold). The held values follow, so the chain does not pull the
+    // published tempo back the moment the pair drops out.
+    final agreed = _consensus.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      published: effectiveBpm,
+      bankBpm: features.nativeBankBpm ?? 0.0,
+      ioiBpm: _beatDetector.bpm,
+      ioiRailed: _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0,
+      bexBpm: _bexResult?.bpm ?? 0.0,
+      bexStable: _bexResult?.stable ?? false,
+    );
+    if (agreed != null) {
+      effectiveBpm = agreed;
+      if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
+      _dwell.adopt(agreed);
+    }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase =
@@ -2217,6 +2241,7 @@ class AudioAnalyzer {
     _bex.applyRemoteConfig(cfg);
     _octRelease.applyRemoteConfig(cfg);
     _bankVeto.applyRemoteConfig(cfg);
+    _consensus.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
@@ -2246,6 +2271,7 @@ class AudioAnalyzer {
     _nfTracker.reset();
     _bpPresence.reset();
     _bpHold.reset();
+    _consensus.reset();
     _beatClock.reset();
     _degradation.reset();
     _sectionDetector.reset();
