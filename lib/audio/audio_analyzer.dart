@@ -16,6 +16,7 @@ import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
+import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
@@ -804,6 +805,15 @@ class AudioAnalyzer {
   final TempoConsensus _consensus = TempoConsensus();
   int get consensusOverrides => _consensus.overrides;
 
+  /// `tc_period`: the OSF pulse periodicity over 4 s, measured every 500 ms
+  /// only while it votes.
+  final PulsePeriodicity _period = PulsePeriodicity(400);
+  double _periodNextMs = -1;
+  double _periodBpm = 0;
+  double _periodClarity = 0;
+  double get periodBpm => _periodBpm;
+  double get periodClarity => _periodClarity;
+
   /// `bp_tempo_hold`: no new tempo while the drums are out. Its own beat
   /// presence, fed from the same native OSF as the effect's.
   final BeatPresence _bpPresence = BeatPresence();
@@ -1439,6 +1449,16 @@ class AudioAnalyzer {
     // agree outvote whatever the chain above published (BEX's held value, a
     // bp_tempo_hold). The held values follow, so the chain does not pull the
     // published tempo back the moment the pair drops out.
+    if (_consensus.enabled && _consensus.periodVoter) {
+      final now = features.timestamp.toDouble();
+      _period.onFrame(nowMs: now, osf: features.nativeOsf ?? 0.0);
+      if (now >= _periodNextMs && _period.filled >= _period.capacity) {
+        _periodNextMs = now + 500;
+        final (c, lag) = _period.measure(_period.capacity);
+        _periodClarity = c;
+        _periodBpm = PulsePeriodicity.foldedBpm(lag);
+      }
+    }
     final agreed = _consensus.onFrame(
       nowMs: features.timestamp.toDouble(),
       published: effectiveBpm,
@@ -1447,6 +1467,8 @@ class AudioAnalyzer {
       ioiRailed: _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0,
       bexBpm: _bexResult?.bpm ?? 0.0,
       bexStable: _bexResult?.stable ?? false,
+      periodBpm: _periodBpm,
+      periodClarity: _periodClarity,
     );
     if (agreed != null) {
       effectiveBpm = agreed;
@@ -2272,6 +2294,10 @@ class AudioAnalyzer {
     _bpPresence.reset();
     _bpHold.reset();
     _consensus.reset();
+    _period.reset();
+    _periodNextMs = -1;
+    _periodBpm = 0;
+    _periodClarity = 0;
     _beatClock.reset();
     _degradation.reset();
     _sectionDetector.reset();

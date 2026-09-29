@@ -13,6 +13,8 @@ TempoConsensus on() => TempoConsensus()..applyRemoteConfig({'tc_consensus': 1});
   bool railed = false,
   double bex = 0,
   bool bexStable = false,
+  double per = 0,
+  double perClar = 0,
   double seconds = 10,
   double fromMs = 0,
 }) {
@@ -27,6 +29,8 @@ TempoConsensus on() => TempoConsensus()..applyRemoteConfig({'tc_consensus': 1});
       ioiRailed: railed,
       bexBpm: bex,
       bexStable: bexStable,
+      periodBpm: per,
+      periodClarity: perClar,
     );
     out = r ?? published;
     if (r != null) first ??= t - fromMs;
@@ -138,5 +142,61 @@ void main() {
     expect(c.enabled, isTrue);
     expect(c.tol, 0.1);
     expect(c.agreeMs, 1000);
+  });
+
+  group('tc_period (the OSF periodicity votes)', () {
+    TempoConsensus onP() => TempoConsensus()
+      ..applyRemoteConfig({'tc_consensus': 1, 'tc_period': 1});
+
+    test('off by default: the periodicity does not vote', () {
+      final (_, first) =
+          run(on(), published: 188, bank: 126, per: 125, perClar: 0.9);
+      expect(first, isNull);
+    });
+
+    test('a clear periodicity + one detector: confirmed in 1 s, not 4', () {
+      final (out, first) =
+          run(onP(), published: 188, bank: 126, per: 125, perClar: 0.7);
+      expect(out, closeTo(125.5, 0.1));
+      expect(first, closeTo(1000, 40));
+    });
+
+    test('a weak periodicity (0.35) does not vote', () {
+      final (_, first) = run(onP(),
+          published: 125, bank: 94, per: 96.8, perClar: 0.35, seconds: 20);
+      expect(first, isNull, reason: 'run 1 Believer: ¾ of 125');
+    });
+
+    test('a periodicity between 0.5 and 0.6 votes but does not hurry', () {
+      final (_, first) =
+          run(onP(), published: 188, bank: 126, per: 125, perClar: 0.55);
+      expect(first, closeTo(4000, 40));
+    });
+
+    test('once confirmed it stays confirmed when the pair changes members',
+        () {
+      final c = onP();
+      run(c, published: 188, bank: 126, per: 125, perClar: 0.7, seconds: 1.5);
+      // The periodicity drops out; bank + a stable BEX carry the same tempo.
+      final (out, first) = run(c,
+          published: 188, bank: 126, bex: 125.4, bexStable: true,
+          seconds: 1, fromMs: 1500);
+      expect(first, 0, reason: 'no new 4 s wait');
+      expect(out, closeTo(125.7, 0.1));
+    });
+
+    test('config: keys clamped', () {
+      final c = TempoConsensus()
+        ..applyRemoteConfig({
+          'tc_period': 1,
+          'tc_period_min_clar': 5,
+          'tc_fast_ms': 1,
+          'tc_fast_clar': -1,
+        });
+      expect(c.periodVoter, isTrue);
+      expect(c.periodMinClarity, 1.0);
+      expect(c.fastMs, 250);
+      expect(c.fastClarity, 0.0);
+    });
   });
 }

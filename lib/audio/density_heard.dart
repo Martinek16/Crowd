@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'pulse_periodicity.dart';
 
 /// Swap DENSITY from how much pulse is heard right now (`bl_density_heard`,
 /// 2026-09-29). Dark: off.
@@ -80,20 +80,12 @@ class DensityHeard {
   double holdBelow = 0.20;
   double holdBp = 0.10;
 
-  static const double _stepMs = 10;
   static const double _hopMs = 500;
   static const int _n8 = 800;
   static const int _n3 = 300;
   static const int _n2 = 200;
-  static const int _minLag = 30; // 300 ms
-  static const int _maxLag = 100; // 1000 ms
-  static const List<double> _sides = [0.6, 0.7, 0.8, 1.2, 1.3, 1.4];
 
-  final Float64List _buf = Float64List(_n8);
-  int _head = 0; // next write index
-  int _filled = 0;
-  double _lastT = -1; // time of the last written sample
-  double _lastV = 0;
+  final PulsePeriodicity _pulse = PulsePeriodicity(_n8);
   double _nextEvalMs = -1;
 
   double _c8 = 0;
@@ -131,35 +123,19 @@ class DensityHeard {
     double presence = 0,
   }) {
     _bp = presence.isFinite ? presence : 0.0;
-    final v = osf.isFinite ? osf : 0.0;
-    if (_lastT < 0) {
-      _write(v);
-      _lastT = nowMs;
-      _lastV = v;
+    _pulse.onFrame(nowMs: nowMs, osf: osf);
+    if (_nextEvalMs < 0) {
       _nextEvalMs = nowMs + _hopMs;
       return false;
     }
-    final dt = nowMs - _lastT;
-    if (dt >= _stepMs) {
-      // Linear fill between frames; a stall longer than 200 ms is silence to
-      // the pulse (the rms gate drops frames), not a ramp.
-      final n = (dt / _stepMs).floor();
-      final gap = dt > 200;
-      final todo = n > _n8 ? _n8 : n;
-      for (var k = n - todo + 1; k <= n; k++) {
-        _write(gap
-            ? (k == n ? v : 0.0)
-            : _lastV + (v - _lastV) * (k * _stepMs / dt));
-      }
-      _lastT += n * _stepMs;
-      _lastV = v;
-    }
     if (nowMs < _nextEvalMs) return false;
     _nextEvalMs = nowMs + _hopMs;
-    if (_filled < _n8) return false;
-    _c8 = _measure(_n8, lag: true);
-    _c3 = _measure(_n3);
-    _c2 = _measure(_n2);
+    if (_pulse.filled < _n8) return false;
+    final (c8, lag8) = _pulse.measure(_n8);
+    _c8 = c8;
+    _bestLagMs = lag8;
+    _c3 = _pulse.measure(_n3).$1;
+    _c2 = _pulse.measure(_n2).$1;
     if (_lastEvidenceMs < 0 ||
         (_c8 >= evC8 && _c3 >= freshC3) ||
         _c3 >= evC3 ||
@@ -173,66 +149,9 @@ class DensityHeard {
     return true;
   }
 
-  void _write(double v) {
-    _buf[_head] = v;
-    _head = (_head + 1) % _n8;
-    if (_filled < _n8) _filled++;
-  }
-
-  /// Clarity of the last [n] samples.
-  double _measure(int n, {bool lag = false}) {
-    final x = Float64List(n);
-    var mean = 0.0;
-    for (var i = 0; i < n; i++) {
-      x[i] = _buf[(_head - n + i + _n8) % _n8];
-      mean += x[i];
-    }
-    mean /= n;
-    var e = 0.0;
-    for (var i = 0; i < n; i++) {
-      x[i] -= mean;
-      e += x[i] * x[i];
-    }
-    if (e <= 1e-12) {
-      if (lag) _bestLagMs = 0;
-      return 0;
-    }
-    final hi = (_maxLag * _sides.last).round() + 1;
-    final ac = Float64List(hi + 1);
-    for (var l = (_minLag * _sides.first).round(); l <= hi && l < n; l++) {
-      var s = 0.0;
-      for (var i = 0; i + l < n; i++) {
-        s += x[i] * x[i + l];
-      }
-      ac[l] = s / e;
-    }
-    var best = double.negativeInfinity;
-    var bestL = 0;
-    for (var l = _minLag; l <= _maxLag; l++) {
-      var peak = ac[l];
-      if (ac[l - 1] > peak) peak = ac[l - 1];
-      if (ac[l + 1] > peak) peak = ac[l + 1];
-      var side = 0.0;
-      for (final f in _sides) {
-        side += ac[(l * f).round()];
-      }
-      final c = peak - side / _sides.length;
-      if (c > best) {
-        best = c;
-        bestL = l;
-      }
-    }
-    if (lag) _bestLagMs = bestL * _stepMs;
-    return best;
-  }
-
   /// Clear all evidence (session reset).
   void reset() {
-    _buf.fillRange(0, _n8, 0);
-    _head = 0;
-    _filled = 0;
-    _lastT = -1;
-    _lastV = 0;
+    _pulse.reset();
     _nextEvalMs = -1;
     _c8 = 0;
     _c3 = 0;

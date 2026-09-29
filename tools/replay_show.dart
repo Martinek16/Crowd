@@ -230,7 +230,9 @@ String _replay(File trace, double window) {
           '"srcN":${analyzer.bpmSourceIsNative},'
           '"srcBex":${analyzer.bexIsTempoSource},'
           '"bph":${analyzer.bpHolding},'
-          '"tc":${analyzer.consensusOverrides}}');
+          '"tc":${analyzer.consensusOverrides},'
+          '"per":${analyzer.periodBpm.toStringAsFixed(1)},'
+          '"perc":${analyzer.periodClarity.toStringAsFixed(2)}}');
     }
   }
   return '${lines.join('\n')}\n';

@@ -36,6 +36,24 @@ class TempoConsensus {
   /// `tc_agree_ms`: how long two voters must agree.
   double agreeMs = 4000;
 
+  /// `tc_period` (2026-09-29): the pulse periodicity of the native OSF votes
+  /// too — its best autocorrelation lag over 4 s, folded into 90–180 BPM
+  /// ([PulsePeriodicity]), while its clarity is at least [periodMinClarity].
+  /// Alone, over 1 s steps, it is right 96–99 % of every golden (x1 / x2 / t2 /
+  /// s2 included, where the chain is not) and 63–100 % of the test-day drum
+  /// tracks. On Modjo it said 125 while the grid held 112. Its vote counts
+  /// from clarity 0.5: at 0.3 bank + a 0.35-clarity periodicity agreed on ¾
+  /// of Believer (94) while BEX was between two stable decisions (98 → 97 %).
+  bool periodVoter = false;
+  double periodMinClarity = 0.5;
+
+  /// `tc_fast_ms` / `tc_fast_clar`: a consensus the periodicity backs at
+  /// clarity ≥ [fastClarity] needs only [fastMs] (owner: adapt within ~2 s,
+  /// at most 5). Once reached it stays confirmed while the pair lasts, however
+  /// the pair is made up.
+  double fastMs = 1000;
+  double fastClarity = 0.6;
+
   /// A pair may drop out this long without restarting the count — the bank
   /// steps and BEX's stable flag flickers between decisions.
   static const double _graceMs = 500;
@@ -44,6 +62,7 @@ class TempoConsensus {
   double _cand = 0;
   double _sinceMs = -1;
   double _lastSeenMs = -1;
+  bool _confirmed = false;
   double _bexStableMs = -1;
   double _bexLast = 0;
 
@@ -55,9 +74,8 @@ class TempoConsensus {
   /// Frames the published tempo was replaced (telemetry).
   int overrides = 0;
 
-  /// The current consensus (0 = none yet, or not held for [agreeMs]).
-  double consensusAt(double nowMs) =>
-      _cand > 0 && _sinceMs >= 0 && nowMs - _sinceMs >= agreeMs ? _cand : 0;
+  /// The current confirmed consensus (0 = none).
+  double get consensus => _confirmed ? _cand : 0;
 
   bool _near(double a, double b) =>
       a > 0 && b > 0 && (a / b - 1).abs() <= tol;
@@ -75,6 +93,8 @@ class TempoConsensus {
     required bool ioiRailed,
     required double bexBpm,
     required bool bexStable,
+    double periodBpm = 0,
+    double periodClarity = 0,
   }) {
     if (!enabled) return null;
     if (bexStable && bexBpm > 0) {
@@ -86,6 +106,8 @@ class TempoConsensus {
       if (bankBpm > 0) bankBpm,
       if (ioiBpm > 0 && !ioiRailed) ioiBpm,
       if (bexBpm > 0 && bexStable) bexBpm,
+      if (periodVoter && periodBpm > 0 && periodClarity >= periodMinClarity)
+        periodBpm,
     ];
     double? pair;
     for (var i = 0; i < v.length && pair == null; i++) {
@@ -103,11 +125,19 @@ class TempoConsensus {
       _cand = pair;
       _sinceMs = nowMs;
       _lastSeenMs = nowMs;
+      _confirmed = false;
     } else if (_cand > 0 && nowMs - _lastSeenMs > _graceMs) {
       _cand = 0;
       _sinceMs = -1;
+      _confirmed = false;
     }
-    final c = consensusAt(nowMs);
+    if (_cand > 0 && !_confirmed) {
+      final strong = periodVoter &&
+          periodClarity >= fastClarity &&
+          _near(periodBpm, _cand);
+      if (nowMs - _sinceMs >= (strong ? fastMs : agreeMs)) _confirmed = true;
+    }
+    final c = consensus;
     if (c <= 0 || _near(published, c)) return null;
     if (bexRecent && _alias(c, _bexLast)) return null;
     overrides++;
@@ -118,6 +148,7 @@ class TempoConsensus {
     _cand = 0;
     _sinceMs = -1;
     _lastSeenMs = -1;
+    _confirmed = false;
     _bexStableMs = -1;
     _bexLast = 0;
   }
@@ -129,5 +160,13 @@ class TempoConsensus {
     if (t != null) tol = t.clamp(0.01, 0.1);
     final a = (cfg['tc_agree_ms'] as num?)?.toDouble();
     if (a != null) agreeMs = a.clamp(1000.0, 20000.0);
+    final pv = (cfg['tc_period'] as num?)?.toDouble();
+    if (pv != null) periodVoter = pv >= 0.5;
+    final pm = (cfg['tc_period_min_clar'] as num?)?.toDouble();
+    if (pm != null) periodMinClarity = pm.clamp(0.0, 1.0);
+    final fm = (cfg['tc_fast_ms'] as num?)?.toDouble();
+    if (fm != null) fastMs = fm.clamp(250.0, 20000.0);
+    final fc = (cfg['tc_fast_clar'] as num?)?.toDouble();
+    if (fc != null) fastClarity = fc.clamp(0.0, 2.0);
   }
 }
