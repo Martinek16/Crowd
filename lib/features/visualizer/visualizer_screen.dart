@@ -1354,6 +1354,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bscap': cfgNum('bl_stride_cap'),
         'bhd': cfgNum('bl_heard'),
         'bplap': cfgNum('bl_pl_antiphase'),
+        // Parsed inside DensityHeard, so `n` cannot show it arrived.
+        'bdh': cfgNum('bl_density_heard'),
         'fst': cfgNum('fast_start'),
         'nb2': cfgNum('nb_v2'),
         'nbk': cfgNum('nb_v2_kick_mix'),
@@ -3820,6 +3822,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onJumpSwap = (_, hard) => _sessionEventLogger.logJumpSwap(hard);
           swap.onStrideBar = (st, _) => _sessionEventLogger.logStrideBar(st);
           swap.onBeatPresence = _sessionEventLogger.logBeatPresence;
+          swap.onDensity =
+              (c, _, st) => _sessionEventLogger.logDensity(c, st);
           swap.onStrideChange = (from, to, lvl) => _sessionEventLogger
               .logStrideChange(from, to, lvl.name.substring(0, 1));
           swap.onEgBeat = (st, confirmed, missOff, reason) =>

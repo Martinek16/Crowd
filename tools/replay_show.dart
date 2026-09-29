@@ -174,6 +174,15 @@ String _replay(File trace, double window) {
   // Onset-phase candidates' confidence (peak/mean) at every bl edge.
   effect.onOnsetCandidates = (m) => lines.add('{"t":$curT,"e":"opx",'
       '${m.entries.map((e) => '"${e.key}":${e.value.toStringAsFixed(2)}').join(',')}}');
+  // bl_density_heard inputs: flywheel beats and heard onsets.
+  effect.onBarBeat =
+      (b) => lines.add('{"t":$curT,"e":"bt","b":${b.toStringAsFixed(1)}}');
+  effect.onHeardOnset = (o, n, r, osf) => lines.add('{"t":$curT,"e":"on",'
+      '"o":${o ? 1 : 0},"n":${n ? 1 : 0},"r":${r ? 1 : 0},'
+      '"osf":${osf.toStringAsFixed(3)}}');
+  effect.onDensity = (c, lag, st) => lines.add('{"t":$curT,"e":"clar",'
+      '"c":${c.toStringAsFixed(3)},"lag":${lag.toStringAsFixed(0)},'
+      '"s":${st ?? 'null'}}');
   effect.onEgState = (from, to) => lines.add(
       '{"t":$curT,"e":"eg_state","from":${from.index},"to":${to.index}}');
   effect.onJumpSwap = (_, hard) =>

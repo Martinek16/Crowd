@@ -433,6 +433,10 @@ class SessionEventLogger {
   final List<double> _brtVals = <double>[];
   // Beat presence per bar (0 = no regular kick, 1 = every beat).
   final List<double> _bpVals = <double>[];
+  // bl_density_heard (2026-09-29): pulse clarity (~2 per second) and the
+  // stride it asked for — the shadow answer while the flag is off.
+  final List<double> _clarVals = <double>[];
+  final Map<String, int> _dh = <String, int>{};
   // Effective native direct-onset gate (2026-07-12): avg of the ~1 Hz
   // dspAdaptiveOsfThresh telemetry over the window. Makes the adaptive OSF
   // threshold visible fleet-side — the score gate shown in the webapp is a
@@ -1450,6 +1454,10 @@ class SessionEventLogger {
         'brt': double.parse((_brtSum / _brtN).toStringAsFixed(2)),
       if (_brtVals.isNotEmpty) ..._pcts('brt', _brtVals),
       if (_bpVals.isNotEmpty) ..._pcts('bp', _bpVals),
+      // clar_10/50/90 pulse clarity; dh {stride: n} the density it chose
+      // ('0' = hold, 'n' = no full window yet).
+      if (_clarVals.isNotEmpty) ..._pcts('clar', _clarVals),
+      if (_dh.isNotEmpty) 'dh': Map<String, int>.from(_dh),
       // Effective native direct-onset gate (2026-07-12).
       if (_osfGateN > 0)
         'osf_gate': double.parse((_osfGateSum / _osfGateN).toStringAsFixed(3)),
@@ -2008,6 +2016,14 @@ class SessionEventLogger {
     if (v.isFinite) _bpVals.add(v);
   }
 
+  /// One pulse-clarity measurement and the stride it asks for (null before
+  /// a full window).
+  void logDensity(double clarity, int? stride) {
+    if (clarity.isFinite) _clarVals.add(clarity);
+    final k = stride?.toString() ?? 'n';
+    _dh[k] = (_dh[k] ?? 0) + 1;
+  }
+
   /// `<key>_10`, `<key>_50`, `<key>_90` of [v].
   static Map<String, double> _pcts(String key, List<double> v) {
     final s = List<double>.of(v)..sort();
@@ -2376,6 +2392,7 @@ class SessionEventLogger {
     _pllFrozenN = 0; _pllConfN = 0; _pllRatio.clear();
     _weakDroughtN = 0;
     _brtSum = 0; _brtN = 0; _brtVals.clear(); _bpVals.clear();
+    _clarVals.clear(); _dh.clear();
     _osfGateSum = 0; _osfGateN = 0;
     _htgFrames = 0; _htgActiveN = 0;
     _htgHiSum = 0; _htgLoSum = 0; _htgParityN = 0;

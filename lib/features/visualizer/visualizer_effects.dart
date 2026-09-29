@@ -18,6 +18,7 @@ import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
 import '../../audio/phase_source_selector.dart';
+import '../../audio/density_heard.dart';
 import '../../audio/heard_gate.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
@@ -549,6 +550,26 @@ class SwapEffect extends VisualizerEffect {
   /// `bass` / `free`), [BarCadence.strideWhy] and the fire lead it was
   /// scheduled with (ms).
   void Function(String phaseSrc, String strideWhy, double leadMs)? onBlSwap;
+
+  /// Telemetry only: every BarCadence flywheel beat, at the instant the beat
+  /// itself is expected (fire target + lead), and every frame with a heard
+  /// onset (native OSF edge, native isBeat edge, BeatPresence regular edge)
+  /// with the raw OSF value — the inputs of `bl_density_heard`.
+  void Function(double beatMs)? onBarBeat;
+  void Function(bool osfEdge, bool nbEdge, bool regular, double osf)?
+      onHeardOnset;
+
+  /// Every pulse-clarity measurement (~2 per second): the clarity, the lag it
+  /// peaked at (ms) and the stride it asks for (null before a full window) —
+  /// the shadow answer while `bl_density_heard` is off.
+  void Function(double clarity, double lagMs, int? stride)? onDensity;
+  int _barBeats = 0;
+
+  void _barBeatCheck() {
+    if (_barCadence.beats == _barBeats) return;
+    _barBeats = _barCadence.beats;
+    onBarBeat?.call(_barCadence.lastBeatMs);
+  }
 
   /// The gate changed state (`eg_state`).
   void Function(EgState from, EgState to)? onEgState;
@@ -1542,6 +1563,10 @@ class SwapEffect extends VisualizerEffect {
   bool _heardOnset = false;
   bool _prevNatBeat = false;
   double _heardBrt = 1.0;
+
+  // bl_density_heard: how often BarCadence swaps follows the heard pulse.
+  // The clarity is measured always (telemetry); the stride only with the flag.
+  final DensityHeard _density = DensityHeard();
   bool _onsetWasTrusted = false;
   final KickEdge _kickEdge = KickEdge();
   bool _barLock = false;
@@ -1936,6 +1961,7 @@ class SwapEffect extends VisualizerEffect {
     if (apl != null) _apLiveOn = apl >= 0.5;
     _apLive.enabled = _apLiveOn;
     _heard.applyRemoteConfig(cfg);
+    _density.applyRemoteConfig(cfg);
     _onsetPhase.applyRemoteConfig(cfg);
     _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
@@ -2498,9 +2524,20 @@ class SwapEffect extends VisualizerEffect {
     // bl_heard's onset: a native OSF edge (BeatPresence's) or a native isBeat
     // edge — the two witnesses measured for it.
     final natBeat = a.raw.nativeIsBeat ?? false;
-    _heardOnset = _beatPresence.onsetEdge || (natBeat && !_prevNatBeat);
+    final nbEdge = natBeat && !_prevNatBeat;
+    _heardOnset = _beatPresence.onsetEdge || nbEdge;
     _prevNatBeat = natBeat;
+    if (_heardOnset || _beatPresence.regularEdge) {
+      onHeardOnset?.call(_beatPresence.onsetEdge, nbEdge,
+          _beatPresence.regularEdge, a.raw.nativeOsf ?? a.gatedOsf);
+    }
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
+    if (_density.onFrame(
+        nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
+      onDensity?.call(
+          _density.clarity, _density.bestLagMs, _density.shadowStride);
+    }
+    _barCadence.densityStride = _density.stride;
     _heardBrt = _heard.brightnessScale(nowMs: nowMs.toDouble(), bpm: a.bpm);
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
     // event worth a row: t4_128_break alone produced 40 of them in 90 s. Only
@@ -2562,6 +2599,8 @@ class SwapEffect extends VisualizerEffect {
         // bl_heard: the rescue lands on a heard onset or not at all — music
         // keeps never-freeze, a silent room gets nothing.
         !(_heard.enabled && !_heardOnset) &&
+        // bl_density_heard: no pulse heard — the colour holds on purpose.
+        !_density.holds &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -3061,6 +3100,7 @@ class SwapEffect extends VisualizerEffect {
           jumpAllowed: a.bpmConfidence >= _barCadence.jumpMinConf,
         );
         _noteCadence(_barCadence.stride);
+        _barBeatCheck();
         _barTelemetry(nowMs);
         if (edge) {
           _barNoteSwap(nowMs);
@@ -3115,6 +3155,7 @@ class SwapEffect extends VisualizerEffect {
           });
         }
         final coastEdge = _barCadence.coast(nowMs.toDouble());
+        _barBeatCheck();
         if (coastEdge) {
           final heard =
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
@@ -3421,6 +3462,7 @@ class SwapEffect extends VisualizerEffect {
     _evidenceGate.reset();
     _hearing.reset();
     _heard.reset();
+    _density.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

@@ -439,6 +439,30 @@ void main() {
       expect(s['pll_r50'], closeTo(158.9 / 107, 1e-3));
     });
 
+    test('bl_density_heard: clarity percentiles and the chosen density', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.sampleBeat(bpm: 120, isBeat: true, clockState: 'locked');
+      logger.logDensity(0.1, null);
+      logger.logDensity(0.15, 0);
+      logger.logDensity(0.5, 1);
+      logger.logDensity(0.6, 1);
+      logger.logDensity(double.nan, 1);
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s['clar_50'], 0.5);
+      expect(s['clar_10'], 0.1);
+      expect(s['dh'], {'n': 1, '0': 1, '1': 3});
+    });
+
+    test('no density measured: no clar / dh keys', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.sampleBeat(bpm: 120, isBeat: true, clockState: 'locked');
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+      expect(s.containsKey('clar_50'), isFalse);
+      expect(s.containsKey('dh'), isFalse);
+    });
+
     test('no native conf reported: no pll_frz (older builds)', () {
       final logger = SessionEventLogger();
       logger.start(effect: 'basic', palette: 'mono', role: 'solo');

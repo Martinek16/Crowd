@@ -194,6 +194,19 @@ class BarCadence {
   bool sectionStride = false;
   int? strideOverride;
 
+  /// `bl_density_heard` (2026-09-29): the stride the HEARD pulse asks for
+  /// ([DensityHeard.stride]): 1, 2, 4, or 0 = hold (no swap, the pattern
+  /// keeps counting). Null = off, the tempo rule. Takes precedence over
+  /// [strideOverride]. Changes land where a bar opens, except the rise to
+  /// every beat, which is immediate. [capBpm] stays a ceiling: above it every
+  /// beat becomes every second (back under `cap − capBand`).
+  int? densityStride;
+  bool _hold = false;
+  bool _capHeld = false;
+
+  /// The density rule is holding the colour.
+  bool get holding => _hold;
+
   /// The next observed grid crossing is taken whole (gain 1): the phase
   /// source just became trustworthy after a stretch of coasting on a guess.
   void snapNextObservation() => _snapNext = true;
@@ -311,11 +324,26 @@ class BarCadence {
     _candidateSinceMs = -1;
     _offBeats = 0;
     _jumpCount = 0;
+    _hold = false;
     _startAcquisition();
   }
 
   /// Beats between colour swaps; 0 until the first beat was seen.
   int get stride => _stride;
+
+  /// Every flywheel beat so far (grid, free run and coast) and the instant of
+  /// the last one: its fire target plus the lead it was fired with, i.e.
+  /// where the beat itself is expected to be heard. For `bl_density_heard`.
+  int get beats => _beats;
+  double get lastBeatMs => _lastBeatMs;
+  int _beats = 0;
+  double _lastBeatMs = -1;
+  double _leadMs = 0;
+
+  void _noteBeat(double targetMs) {
+    _beats++;
+    _lastBeatMs = targetMs + _leadMs;
+  }
 
   /// Why [stride] is what it is, as of the last beat (telemetry only):
   /// `ovr` [strideOverride] (evidence gate / section level), `song` chosen per
@@ -359,6 +387,8 @@ class BarCadence {
     _jumpCount = 0;
     _bigErr = 0;
     _strideWhy = '';
+    _hold = false;
+    _capHeld = false;
   }
 
   /// Run on the last tempo with no grid (`bl_coast_ms`). Returns true when
@@ -374,9 +404,10 @@ class BarCadence {
     }
     _prevFrameMs = nowMs;
     if (nowMs + _frameMs / 2 < _nextMs) return false;
+    _noteBeat(_nextMs);
     _count++;
     _advancePast(nowMs, _period(_anchorBpm));
-    return _count % _stride == 0;
+    return !_hold && _count % _stride == 0;
   }
 
   /// Next beat strictly after [nowMs], in whole periods — the phase survives
@@ -410,6 +441,7 @@ class BarCadence {
     bool pllTrusted = true,
   }) {
     _jumpOk = jumpAllowed;
+    _leadMs = leadMs.isFinite ? leadMs : 0.0;
     if (!bpm.isFinite || bpm <= 0 || !phase.isFinite) {
       _prevQ = -1;
       return false;
@@ -473,6 +505,7 @@ class BarCadence {
 
     if (_nextMs < 0) {
       if (observed) {
+        _noteBeat(nowMs);
         final swap = _onBeat(nowMs, bpm, phase, beatInBar, beatsPerBar);
         _nextMs = nowMs + 60000.0 / _anchorBpm;
         return swap;
@@ -541,6 +574,7 @@ class BarCadence {
     }
     // Fire on the frame nearest the target, not the first one after it.
     if (nowMs + _frameMs / 2 < _nextMs) return false;
+    _noteBeat(_nextMs);
     final swap = _onBeat(nowMs, bpm, phase, beatInBar, beatsPerBar);
     // A stall longer than a beat (frame gap) must not fire a catch-up burst.
     // With coasting on, whole periods keep the phase through the gap; off, the
@@ -674,7 +708,26 @@ class BarCadence {
           : _anchorBpm + _tempoAlphaNow * (bpm - _anchorBpm);
     }
     var restart = false;
-    if (sectionStride) {
+    if (densityStride == null) _hold = false;
+    if (densityStride != null) {
+      final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+      _capHeld = _anchorBpm > capBpm ||
+          (_capHeld && _anchorBpm >= capBpm - capBand);
+      final d = densityStride!;
+      final want = d == 1 && _capHeld ? 2 : d;
+      _strideWhy = 'dh$want';
+      final cur = _hold ? 0 : _stride;
+      if (_stride == 0) {
+        _hold = want == 0;
+        _stride = want == 0 ? bpb : want;
+        restart = true;
+      } else if (want != cur && (want == 1 || (_count + 1) % bpb == 0)) {
+        // The upcoming beat opens a bar (or the pulse is back: every beat
+        // needs no alignment).
+        _hold = want == 0;
+        if (want != 0) _stride = want;
+      }
+    } else if (sectionStride) {
       // sl_stride: the tempo rule keeps its own stride (with its hold); the
       // section level may override it; either way the stride in force only
       // changes where the next beat opens a bar, so every gap is 1, 2 or 4.
@@ -736,7 +789,7 @@ class BarCadence {
     } else {
       _count++;
     }
-    return _count % _stride == 0;
+    return !_hold && _count % _stride == 0;
   }
 
   /// The tempo rule: every beat below [slowBpm], every 2nd above [fastBpm],
