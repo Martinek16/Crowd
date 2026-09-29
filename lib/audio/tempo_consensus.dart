@@ -50,9 +50,11 @@ class TempoConsensus {
   /// `tc_fast_ms` / `tc_fast_clar`: a consensus the periodicity backs at
   /// clarity ≥ [fastClarity] needs only [fastMs] (owner: adapt within ~2 s,
   /// at most 5). Once reached it stays confirmed while the pair lasts, however
-  /// the pair is made up.
+  /// the pair is made up. 0.5, not 0.6: run 2 Modjo's four-on-the-floor sat
+  /// at 0.48–0.59 for its first 5 s after BEX settled (right tempo 13 → 10 s,
+  /// run 2 Highway 15 → 13 s, nothing lower); 0.45 cost run 1 Believer 98 → 89.
   double fastMs = 1000;
-  double fastClarity = 0.6;
+  double fastClarity = 0.5;
 
   /// A pair may drop out this long without restarting the count — the bank
   /// steps and BEX's stable flag flickers between decisions.

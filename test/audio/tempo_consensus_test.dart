@@ -167,9 +167,17 @@ void main() {
       expect(first, isNull, reason: 'run 1 Believer: ¾ of 125');
     });
 
-    test('a periodicity between 0.5 and 0.6 votes but does not hurry', () {
+    test('a voting periodicity (>= 0.5) hurries the pair to 1 s', () {
       final (_, first) =
           run(onP(), published: 188, bank: 126, per: 125, perClar: 0.55);
+      expect(first, closeTo(1000, 40));
+    });
+
+    test('with tc_fast_clar raised, a 0.55 periodicity votes but waits 4 s',
+        () {
+      final c = onP()..applyRemoteConfig({'tc_fast_clar': 0.6});
+      final (_, first) =
+          run(c, published: 188, bank: 126, per: 125, perClar: 0.55);
       expect(first, closeTo(4000, 40));
     });
 
