@@ -16,93 +16,121 @@ import 'dart:typed_data';
 /// recorded through the phone (Modjo at a correct 126 BPM: 0.4–2 edges per
 /// beat in random phase, vector strength 0.05–0.4), pink noise read 0.53, and
 /// a grid that comes back from a break 0.4 beat off (t4/t5/d3) reads as "no
-/// rhythm". A threshold on edges throws away what a compressed room mix
-/// still has.
+/// rhythm".
 ///
 /// WHAT IS MEASURED. Pulse clarity: the autocorrelation of the CONTINUOUS
-/// native OSF over the last [windowMs] (10 ms resampling), at the best lag in
-/// 300–1000 ms, minus the mean at 0.6/0.7/0.8/1.2/1.3/1.4 × that lag. No
-/// edges, no threshold, no grid, no tempo: a steady pulse at ANY tempo is a
-/// peak above its own neighbourhood; a piano, a voice or noise is flat. Run 1,
-/// 8 s windows: Adele, speech, pink noise, vocal, the Wake Me Up verse 0.04–
-/// 0.29; Modjo 0.45–0.71 (0.08–0.16 in its quieter part). Its best lag also
-/// found 125 BPM where the grid held 112 — kept as telemetry only.
+/// native OSF (10 ms resampling) at the best lag in 300–1000 ms, minus the
+/// mean at 0.6/0.7/0.8/1.2/1.3/1.4 × that lag — over the last 8 s ([c8]),
+/// 3 s ([c3]) and 2 s ([c2]), every 0.5 s. No edges, no grid, no tempo.
 ///
-/// THRESHOLDS, from 8 s windows every 0.5 s on test-day runs 1 + 2, the
-/// goldens and field_2def / 63f / c32 (drums = labelled every-beat tracks, or
-/// BeatPresence ≥ 0.5 on the field sets; calm = Adele, speech, the Wake Me Up
-/// verse, pink noise, a vocal):
+/// V1 (a clarity → stride map, 0.20 hold … 0.40 every beat) was right on calm
+/// material and wrong on rock and pop through the phone microphone: sustained
+/// guitars flatten the OSF pulse to 0.19–0.40, so Believer fell to 0.44–0.63
+/// swaps per beat, Highway to Hell (drums in) 0.30–0.43, D.R.E. 0.58 — where
+/// the beat engine alone was right ~90 % of the time. And after the drums came
+/// back the 8 s window took 6–12 s to notice.
 ///
-///   hold 0.20 / 0.25 / 0.30 — drums held 18 / 25 / 32 % (field 2 / 4 / 6 %,
-///   Highway to Hell 43 / 59 / 70 %); calm NOT held 6 / 4 / 2 %.
-///   beat 0.40 / 0.45 / 0.50 — drums at every beat 47 / 37 / 27 % (field
-///   81 / 67 / 52 %); calm at every beat 1 / 1 / 0 %.
+/// RULE (v2): the engine's every-beat stays the default; hearing decides only
+/// when to STOP. Evidence of a beat is a clear pulse in any window —
+/// [c8] ≥ [evC8] while [c3] ≥ [freshC3], [c3] ≥ [evC3] or [c2] ≥ [evC2] (the
+/// short ones are the fast way back in). While evidence was seen within [releaseMs]: every beat. After
+/// that the colour HOLDS only when two independent signals agree there is no
+/// beat — [c8] < [holdBelow] AND BeatPresence < [holdBp] (a regular onset
+/// chain, grid-free) — and otherwise swaps once a bar. In hold nothing
+/// changes the colour: no grid swap, no watchdog, no `bl_heard` hit (a piano
+/// note after a pause was 42 swaps in 200 s of Adele).
 ///
-/// Rock through a phone microphone (Highway to Hell, drums in) sits at
-/// 0.19–0.24: sustained guitars flatten the OSF pulse. The lowest band
-/// (`bands[0]`) lifts it to 0.28–0.36 but also lifts an acoustic verse to
-/// 0.29–0.31 — measured, not used.
+/// Measured on runs 1 + 2, the goldens and field_2def / 63f / c32 (0.5 s steps,
+/// swaps per beat estimated from the level): Modjo 0.90 / 0.91, Believer
+/// 0.89 / 0.95, D.R.E. 0.96 / 0.97, Fisher 1.00, WMU drums 0.85 / 0.84, the
+/// goldens 1.00, field bars with BeatPresence ≥ 0.5 0.98–1.00; Adele 0.21,
+/// speech 0.25, the WMU verse 0.29 / 0.30, pink noise 0.23, silence 0; back to
+/// every beat 0–2.5 s after the drums enter (spliced s2 2.0 s). Not met:
+/// Highway to Hell with drums 0.80 / 0.62 — its pulse reads like a ballad's
+/// for stretches longer than any release that keeps Adele under 0.3.
 ///
-/// RULE. Clarity → stride, with hysteresis ±[hyst] around each boundary:
-/// under [holdBelow] the colour holds (brightness keeps following the
-/// energy), up to the midpoint every bar (4), up to [beatAbove] every 2nd,
-/// above it every beat. [stride] is null (the tempo rule) until the first
-/// full window. BarCadence applies it: tempo decides WHEN, this decides HOW
-/// OFTEN; changes land where a bar opens, except the rise to every beat.
+/// Why these partners. A clear pulse is rare in calm material: 8 s ≥ 0.26 in
+/// 2.0 % of calm samples, 3 s ≥ 0.40 in 1.3 %, 2 s ≥ 0.50 in 0–1.4 %.
+/// BeatPresence and regular-onset counts are not evidence of a beat (pink
+/// noise: bp ≥ 0.5 in 13 %, ≥ 0.25 in 46 %) but a low one IS a second witness
+/// for "no beat" (calm p90 ≤ 0.19). Every 2nd as the in-between level instead
+/// of every bar put calm material over 0.3.
 ///
 /// Pure Dart, injected time.
 class DensityHeard {
   /// `bl_density_heard`.
   bool enabled = false;
 
-  /// `bl_dh_hold`: under this clarity the colour holds.
+  /// `bl_dh_ev` / `bl_dh_ev3` / `bl_dh_ev2`: clarity that counts as a beat
+  /// heard, over 8 s / 3 s / 2 s.
+  double evC8 = 0.26;
+  double evC3 = 0.40;
+  double evC2 = 0.50;
+
+  /// `bl_dh_fresh`: an 8 s pulse counts only while the 3 s window still
+  /// holds at least this much — otherwise it is the previous song leaving the
+  /// window (run 1: the Adele intro carried the end of Wake Me Up for 6 s, the
+  /// Wake Me Up verse the end of D.R.E.; that verse 0.29 → 0.21 swaps/beat).
+  double freshC3 = 0.15;
+
+  /// `bl_dh_release_ms`: every beat for this long after the last evidence.
+  double releaseMs = 6000;
+
+  /// `bl_dh_hold` / `bl_dh_hold_bp`: the colour holds only under both.
   double holdBelow = 0.20;
-
-  /// `bl_dh_beat`: above this, every beat.
-  double beatAbove = 0.40;
-
-  /// `bl_dh_hyst`: how far past a boundary clarity must go to cross it.
-  double hyst = 0.03;
-
-  /// `bl_dh_window_ms`: the analysis window.
-  double windowMs = 8000;
+  double holdBp = 0.10;
 
   static const double _stepMs = 10;
   static const double _hopMs = 500;
+  static const int _n8 = 800;
+  static const int _n3 = 300;
+  static const int _n2 = 200;
   static const int _minLag = 30; // 300 ms
   static const int _maxLag = 100; // 1000 ms
   static const List<double> _sides = [0.6, 0.7, 0.8, 1.2, 1.3, 1.4];
 
-  Float64List _buf = Float64List(800);
+  final Float64List _buf = Float64List(_n8);
   int _head = 0; // next write index
   int _filled = 0;
   double _lastT = -1; // time of the last written sample
   double _lastV = 0;
   double _nextEvalMs = -1;
 
-  double _clarity = 0;
+  double _c8 = 0;
+  double _c3 = 0;
+  double _c2 = 0;
   double _bestLagMs = 0;
-  int _level = -1; // -1 = no full window yet; 0 hold, 1 bar, 2 2nd, 3 beat
+  double _bp = 0;
+  double _lastEvidenceMs = -1;
+  int? _stride;
 
-  /// Last measured clarity (0 before the first full window).
-  double get clarity => _clarity;
+  /// Clarity over 8 s / 3 s / 2 s (0 before the window is full).
+  double get clarity => _c8;
+  double get c8 => _c8;
+  double get c3 => _c3;
+  double get c2 => _c2;
 
-  /// The lag the clarity peak sat at (ms), 0 before the first window.
+  /// The lag the 8 s clarity peaked at (ms), 0 before the first window.
   double get bestLagMs => _bestLagMs;
 
-  /// Beats between swaps the heard pulse asks for: 1, 2, 4, or 0 = hold.
-  /// Null before the first full window (and always while off).
-  int? get stride => !enabled || _level < 0 ? null : const [0, 4, 2, 1][_level];
+  /// Beats between swaps the heard pulse asks for: 1, 4, or 0 = hold. Null
+  /// before the first full 8 s window (and always while off).
+  int? get stride => enabled ? _stride : null;
 
   /// The same answer, computed whether or not the flag is on (telemetry).
-  int? get shadowStride => _level < 0 ? null : const [0, 4, 2, 1][_level];
+  int? get shadowStride => _stride;
 
-  /// The colour must stand still (flag on, clarity under the hold boundary).
+  /// The colour must stand still (flag on, no beat heard by either witness).
   bool get holds => stride == 0;
 
-  /// Feed every frame with the native OSF. True when a new clarity was
-  /// measured on this frame.
-  bool onFrame({required double nowMs, required double osf}) {
+  /// Feed every frame with the native OSF and BeatPresence's presence. True
+  /// when a new measurement was taken on this frame.
+  bool onFrame({
+    required double nowMs,
+    required double osf,
+    double presence = 0,
+  }) {
+    _bp = presence.isFinite ? presence : 0.0;
     final v = osf.isFinite ? osf : 0.0;
     if (_lastT < 0) {
       _write(v);
@@ -117,7 +145,7 @@ class DensityHeard {
       // the pulse (the rms gate drops frames), not a ramp.
       final n = (dt / _stepMs).floor();
       final gap = dt > 200;
-      final todo = n > _buf.length ? _buf.length : n;
+      final todo = n > _n8 ? _n8 : n;
       for (var k = n - todo + 1; k <= n; k++) {
         _write(gap
             ? (k == n ? v : 0.0)
@@ -128,24 +156,35 @@ class DensityHeard {
     }
     if (nowMs < _nextEvalMs) return false;
     _nextEvalMs = nowMs + _hopMs;
-    if (_filled < _buf.length) return false;
-    _measure();
-    _updateLevel();
+    if (_filled < _n8) return false;
+    _c8 = _measure(_n8, lag: true);
+    _c3 = _measure(_n3);
+    _c2 = _measure(_n2);
+    if (_lastEvidenceMs < 0 ||
+        (_c8 >= evC8 && _c3 >= freshC3) ||
+        _c3 >= evC3 ||
+        _c2 >= evC2) {
+      // The first full window starts on every beat, as the tempo rule did.
+      _lastEvidenceMs = nowMs;
+    }
+    _stride = nowMs - _lastEvidenceMs < releaseMs
+        ? 1
+        : (_c8 < holdBelow && _bp < holdBp ? 0 : 4);
     return true;
   }
 
   void _write(double v) {
     _buf[_head] = v;
-    _head = (_head + 1) % _buf.length;
-    if (_filled < _buf.length) _filled++;
+    _head = (_head + 1) % _n8;
+    if (_filled < _n8) _filled++;
   }
 
-  void _measure() {
-    final n = _buf.length;
+  /// Clarity of the last [n] samples.
+  double _measure(int n, {bool lag = false}) {
     final x = Float64List(n);
     var mean = 0.0;
     for (var i = 0; i < n; i++) {
-      x[i] = _buf[(_head + i) % n];
+      x[i] = _buf[(_head - n + i + _n8) % _n8];
       mean += x[i];
     }
     mean /= n;
@@ -155,9 +194,8 @@ class DensityHeard {
       e += x[i] * x[i];
     }
     if (e <= 1e-12) {
-      _clarity = 0;
-      _bestLagMs = 0;
-      return;
+      if (lag) _bestLagMs = 0;
+      return 0;
     }
     final hi = (_maxLag * _sides.last).round() + 1;
     final ac = Float64List(hi + 1);
@@ -184,56 +222,44 @@ class DensityHeard {
         bestL = l;
       }
     }
-    _clarity = best;
-    _bestLagMs = bestL * _stepMs;
-  }
-
-  void _updateLevel() {
-    final mid = (holdBelow + beatAbove) / 2;
-    final b = [holdBelow, mid, beatAbove];
-    final c = _clarity;
-    if (_level < 0) {
-      _level = c < b[0] ? 0 : (c < b[1] ? 1 : (c < b[2] ? 2 : 3));
-      return;
-    }
-    while (_level < 3 && c >= b[_level] + hyst) {
-      _level++;
-    }
-    while (_level > 0 && c < b[_level - 1] - hyst) {
-      _level--;
-    }
+    if (lag) _bestLagMs = bestL * _stepMs;
+    return best;
   }
 
   /// Clear all evidence (session reset).
   void reset() {
-    _buf = Float64List((windowMs / _stepMs).round());
+    _buf.fillRange(0, _n8, 0);
     _head = 0;
     _filled = 0;
     _lastT = -1;
     _lastV = 0;
     _nextEvalMs = -1;
-    _clarity = 0;
+    _c8 = 0;
+    _c3 = 0;
+    _c2 = 0;
     _bestLagMs = 0;
-    _level = -1;
+    _bp = 0;
+    _lastEvidenceMs = -1;
+    _stride = null;
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
-    final on = (cfg['bl_density_heard'] as num?)?.toDouble();
+    double? n(String k) => (cfg[k] as num?)?.toDouble();
+    final on = n('bl_density_heard');
     if (on != null) enabled = on >= 0.5;
-    final h = (cfg['bl_dh_hold'] as num?)?.toDouble();
+    final e8 = n('bl_dh_ev');
+    if (e8 != null) evC8 = e8.clamp(0.1, 1.0);
+    final fr = n('bl_dh_fresh');
+    if (fr != null) freshC3 = fr.clamp(0.0, 1.0);
+    final e3 = n('bl_dh_ev3');
+    if (e3 != null) evC3 = e3.clamp(0.1, 2.0);
+    final e2 = n('bl_dh_ev2');
+    if (e2 != null) evC2 = e2.clamp(0.1, 2.0);
+    final rel = n('bl_dh_release_ms');
+    if (rel != null) releaseMs = rel.clamp(1000.0, 30000.0);
+    final h = n('bl_dh_hold');
     if (h != null) holdBelow = h.clamp(0.0, 0.8);
-    final bt = (cfg['bl_dh_beat'] as num?)?.toDouble();
-    if (bt != null) beatAbove = bt.clamp(0.05, 1.0);
-    if (beatAbove < holdBelow) beatAbove = holdBelow;
-    final hy = (cfg['bl_dh_hyst'] as num?)?.toDouble();
-    if (hy != null) hyst = hy.clamp(0.0, 0.15);
-    final w = (cfg['bl_dh_window_ms'] as num?)?.toDouble();
-    if (w != null) {
-      final nw = w.clamp(4000.0, 12000.0);
-      if (nw != windowMs) {
-        windowMs = nw;
-        reset();
-      }
-    }
+    final hb = n('bl_dh_hold_bp');
+    if (hb != null) holdBp = hb.clamp(0.0, 1.0);
   }
 }

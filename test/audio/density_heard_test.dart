@@ -13,10 +13,11 @@ List<(double, double, int?)> feed(
   double Function(double t) osfAt, {
   double fromMs = 0,
   double frameMs = 20,
+  double presence = 0,
 }) {
   final out = <(double, double, int?)>[];
   for (var t = fromMs; t < fromMs + seconds * 1000; t += frameMs) {
-    if (d.onFrame(nowMs: t, osf: osfAt(t))) {
+    if (d.onFrame(nowMs: t, osf: osfAt(t), presence: presence)) {
       out.add((t, d.clarity, d.stride));
     }
   }
@@ -51,7 +52,7 @@ double Function(double t) randomOnsets(double perSec, int seed) {
 }
 
 void main() {
-  test('off: the clarity is measured, the stride is not handed out', () {
+  test('off: the answer is measured, not handed out', () {
     final d = DensityHeard();
     final m = feed(d, 12, kick(500));
     expect(m, isNotEmpty);
@@ -60,18 +61,19 @@ void main() {
     expect(d.holds, isFalse);
   });
 
-  test('nothing is decided before a full window', () {
+  test('nothing is decided before a full 8 s window', () {
     final d = on();
-    final m = feed(d, 7.9, kick(500));
-    expect(m, isEmpty);
+    expect(feed(d, 7.9, kick(500)), isEmpty);
     expect(d.stride, isNull, reason: 'the tempo rule owns the first 8 s');
   });
 
-  test('a steady kick at 120 BPM: every beat', () {
+  test('a steady kick at 120 BPM: every beat, all three windows clear', () {
     final d = on();
     final m = feed(d, 20, kick(500));
-    expect(m.first.$2, greaterThan(0.8));
     expect(m.every((x) => x.$3 == 1), isTrue);
+    expect(d.c8, greaterThan(0.8));
+    expect(d.c3, greaterThan(0.6));
+    expect(d.c2, greaterThan(0.5));
     expect(d.bestLagMs, closeTo(500, 20));
   });
 
@@ -80,71 +82,82 @@ void main() {
       final d = on();
       feed(d, 20, kick(60000 / bpm));
       expect(d.stride, 1, reason: '$bpm BPM');
-      expect(d.clarity, greaterThan(0.6), reason: '$bpm BPM');
     }
   });
 
-  test('four-on-the-floor with an off-beat hat is still every beat', () {
+  test('four-on-the-floor with an off-beat hat is every beat', () {
     final d = on();
     feed(d, 20, (t) => max(kick(500)(t), kick(500, gain: 0.6)(t + 250)));
     expect(d.stride, 1);
   });
 
-  test('random onsets never swap on every beat or every 2nd; mostly hold',
-      () {
-    // Sharp Poisson spikes are the worst case for a best-of-71-lags peak:
-    // they reach 0.2–0.3 (every bar) where recorded speech and pink noise
-    // stay under 0.20.
-    for (final seed in [1, 2, 3, 4, 5]) {
-      final d = on();
-      final m = feed(d, 30, randomOnsets(3, seed));
-      final held = m.where((x) => x.$3 == 0).length / m.length;
-      expect(held, greaterThan(0.6), reason: 'seed $seed');
-      expect(m.where((x) => x.$3 == 1 || x.$3 == 2), isEmpty,
-          reason: 'seed $seed: ${m.map((x) => x.$2.toStringAsFixed(2)).toSet()}');
-    }
-  });
-
-  test('silence: clarity 0, hold', () {
+  test('silence: every beat for the release, then hold', () {
     final d = on();
-    feed(d, 12, (_) => 0.0);
-    expect(d.clarity, 0);
-    expect(d.stride, 0);
+    final m = feed(d, 20, (_) => 0.0);
+    expect(d.c8, 0);
+    expect(m.first.$3, 1, reason: 'the first window starts on every beat');
+    expect(m.where((x) => x.$1 >= 8000 + d.releaseMs).every((x) => x.$3 == 0),
+        isTrue);
     expect(d.holds, isTrue);
   });
 
-  test('drums stop: every beat walks down to hold, never back up', () {
+  test('no pulse but BeatPresence says a beat: every bar, never hold', () {
     final d = on();
-    final noise = randomOnsets(3, 7);
-    feed(d, 20, kick(500));
-    expect(d.stride, 1);
-    final m = feed(d, 30, noise, fromMs: 20000);
-    final strides = [1, ...m.map((x) => x.$3!)];
-    var ups = 0;
-    const order = {0: 0, 4: 1, 2: 2, 1: 3};
-    for (var i = 1; i < strides.length; i++) {
-      if (order[strides[i]]! > order[strides[i - 1]]!) ups++;
+    feed(d, 20, (_) => 0.0, presence: 0.3);
+    expect(d.stride, 4);
+  });
+
+  test('random sharp onsets: the known ceiling — never stuck on every beat',
+      () {
+    // Sharp Poisson spikes are the worst case for a best-of-71-lags peak: a
+    // window reads "pulse" in 3–7 % of the steps (recorded speech and pink
+    // noise: 0–1.4 %), and each buys [releaseMs] of every beat. Requiring two
+    // steps in a row cut that here but cost the recorded drums more (Highway
+    // 0.62 -> 0.56 swaps/beat, re-entry 2.5 -> 26 s) — so the colour still
+    // comes to rest, just not always.
+    for (final seed in [1, 2, 3, 4, 5]) {
+      final d = on();
+      final m = feed(d, 60, randomOnsets(3, seed))
+          .where((x) => x.$1 >= 8000 + d.releaseMs)
+          .toList();
+      final held = m.where((x) => x.$3 == 0).length / m.length;
+      final beat = m.where((x) => x.$3 == 1).length / m.length;
+      expect(held, greaterThan(0.15), reason: 'seed $seed');
+      expect(beat, lessThan(0.85), reason: 'seed $seed');
+      expect(m.where((x) => x.$3 == 1 || x.$3 == 0 || x.$3 == 4).length,
+          m.length);
     }
-    expect(ups, 0, reason: 'hysteresis: no flicker on the way down');
-    expect(strides.last, 0);
   });
 
-  test('drums return: every beat within one window', () {
+  test('the previous song leaving the 8 s window is not evidence', () {
+    // A kick, then 4 s of silence: the 8 s window still reads a clear pulse,
+    // the 3 s one is empty — so the release runs from when the kick stopped.
     final d = on();
-    feed(d, 20, randomOnsets(3, 9));
+    feed(d, 20, kick(500));
+    final m = feed(d, 12, (_) => 0.0, fromMs: 20000);
+    final down = m.firstWhere((x) => x.$3 == 0).$1 - 20000;
+    expect(d.c8, lessThan(0.05));
+    expect(down, lessThan(3000 + d.releaseMs + 1000),
+        reason: 'released ~3 s (3 s window empties) + release after the kick');
+  });
+
+  test('drums stop: every beat holds for the release, then hold', () {
+    final d = on();
+    feed(d, 20, kick(500));
+    final m = feed(d, 30, randomOnsets(3, 7), fromMs: 20000);
+    final firstDown = m.firstWhere((x) => x.$3 != 1).$1;
+    expect(firstDown - 20000, greaterThanOrEqualTo(d.releaseMs),
+        reason: 'a fill or a one-bar hole must not thin the cadence');
+    expect(m.last.$3, 0);
+  });
+
+  test('drums return after a calm stretch: every beat within 2.5 s', () {
+    final d = on();
+    feed(d, 30, randomOnsets(3, 9));
     expect(d.stride, 0);
-    final m = feed(d, 12, kick(500), fromMs: 20000);
+    final m = feed(d, 10, kick(500), fromMs: 30000);
     final back = m.firstWhere((x) => x.$3 == 1);
-    expect(back.$1 - 20000, lessThanOrEqualTo(8000));
-  });
-
-  test('a weak pulse under noise sits between hold and every beat', () {
-    final d = on();
-    final noise = randomOnsets(4, 11);
-    final m = feed(d, 30, (t) => max(kick(500, gain: 0.7)(t), noise(t) * 0.8));
-    final mid = m.where((x) => x.$3 == 2 || x.$3 == 4).length;
-    expect(mid / m.length, greaterThan(0.5),
-        reason: 'clarity ${m.map((x) => x.$2.toStringAsFixed(2)).toSet()}');
+    expect(back.$1 - 30000, lessThanOrEqualTo(2500));
   });
 
   test('frame gaps are silence, not a ramp; a long stall does not crash', () {
@@ -154,12 +167,10 @@ void main() {
     // The rms gate drops frames: 10 s without one, then quiet frames.
     d.onFrame(nowMs: 20000, osf: 0.9);
     feed(d, 1, (_) => 0.0, fromMs: 20020);
-    expect(d.clarity, lessThan(0.05), reason: 'the window is the gap');
-    expect(d.stride, 0);
-    // A kick after the gap is heard as soon as it repeats: the zeros carry
-    // no energy, so 3 s of kick in an 8 s window is already a clear pulse.
-    feed(d, 3, kick(500), fromMs: 21020);
-    expect(d.stride, 1);
+    expect(d.c8, lessThan(0.05), reason: 'the window is the gap');
+    // The kick is back: the short windows see it within a couple of seconds.
+    final m = feed(d, 3, kick(500), fromMs: 21020);
+    expect(m.last.$3, 1);
     d.onFrame(nowMs: 60000, osf: 0);
     feed(d, 10, kick(500), fromMs: 60020);
     expect(d.stride, 1);
@@ -177,31 +188,41 @@ void main() {
     expect(d.bestLagMs, closeTo(500, 20));
   });
 
-  test('non-finite OSF is read as 0', () {
+  test('non-finite inputs are read as 0', () {
     final d = on();
-    feed(d, 12, (_) => double.nan);
-    expect(d.clarity, 0);
+    feed(d, 20, (_) => double.nan, presence: double.nan);
+    expect(d.c8, 0);
+    expect(d.stride, 0);
   });
 
-  test('remote config is clamped; beat never under hold; window change resets',
-      () {
+  test('reset clears the evidence', () {
+    final d = on();
+    feed(d, 12, kick(500));
+    d.reset();
+    expect(d.stride, isNull);
+    expect(d.c8, 0);
+  });
+
+  test('remote config is clamped', () {
     final d = DensityHeard()
       ..applyRemoteConfig({
         'bl_density_heard': 1,
+        'bl_dh_ev': 0,
+        'bl_dh_ev3': 9,
+        'bl_dh_ev2': -1,
+        'bl_dh_fresh': 3,
+        'bl_dh_release_ms': 1e9,
         'bl_dh_hold': 5,
-        'bl_dh_beat': 0.1,
-        'bl_dh_hyst': 1,
-        'bl_dh_window_ms': 100,
+        'bl_dh_hold_bp': -1,
       });
     expect(d.enabled, isTrue);
+    expect(d.evC8, 0.1);
+    expect(d.evC3, 2.0);
+    expect(d.evC2, 0.1);
+    expect(d.freshC3, 1.0);
+    expect(d.releaseMs, 30000);
     expect(d.holdBelow, 0.8);
-    expect(d.beatAbove, 0.8);
-    expect(d.hyst, 0.15);
-    expect(d.windowMs, 4000);
-    feed(d, 5, kick(500));
-    expect(d.stride, isNotNull, reason: 'a 4 s window is full after 5 s');
-    d.applyRemoteConfig({'bl_dh_window_ms': 12000});
-    expect(d.stride, isNull, reason: 'a new window starts empty');
+    expect(d.holdBp, 0.0);
     d.applyRemoteConfig({'bl_density_heard': 0});
     expect(d.enabled, isFalse);
   });

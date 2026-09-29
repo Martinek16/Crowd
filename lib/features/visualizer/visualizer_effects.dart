@@ -2533,7 +2533,9 @@ class SwapEffect extends VisualizerEffect {
     }
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
     if (_density.onFrame(
-        nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
+        nowMs: nowMs.toDouble(),
+        osf: a.raw.nativeOsf ?? a.gatedOsf,
+        presence: _beatPresence.presence)) {
       onDensity?.call(
           _density.clarity, _density.bestLagMs, _density.shadowStride);
     }
@@ -2748,8 +2750,11 @@ class SwapEffect extends VisualizerEffect {
     // beat-less paths below return before BarCadence (spliced
     // s1_chords_silent: half the chords missed when this sat further down).
     // The grid takes the next crossing whole.
-    if (_heard.takeHit(
-        nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
+    // bl_density_heard hold: the colour stands still — a hit after a pause
+    // too (a piano note is not a beat coming back; the pulse measure is).
+    if (!_density.holds &&
+        _heard.takeHit(
+            nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();
       if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
         _noteBlSwap(nowMs, 'hit', 'hit');
