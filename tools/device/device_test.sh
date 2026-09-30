@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+#
+# make device-test: the corpus through a REAL phone — laptop speaker, room, mic,
+# the installed APK — scored with the same metrics as `make eval`.
+#
+#   tools/device/device_test.sh                 every corpus track
+#   TRACKS=a,b tools/device/device_test.sh      a subset
+#   BUILD=1 …                                   build + install the APK first
+#                                               (CLAUDE.md rule 2: only with the owner's OK)
+#   AUDIO_CLOCK=1 …                             run with se_audio_clock on
+#
+# Per track: the phone gets a probe marker with `showlog_enabled=1` (and the
+# audio-clock arm) — beat_probe.dart readOverrides, so the fleet config is
+# never touched — the show is started by tapping through the UI, the laptop
+# plays the sync marker + the track (tools/device/marker.py), the show is ended
+# with BACK so the app flushes and uploads its show log, the log is fetched
+# from Supabase (service key, tools/device/fetch_showlog.py) and scored by
+# tools/device/score_device.py. Results: eval/device/<track>.score.json and a
+# table at the end.
+#
+# The adb/speaker handling is tools/run_probe.sh's: the same device contract,
+# the same audio_win.ps1 endpoint borrowing, the same UI taps.
+set -euo pipefail
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+cd "$(dirname "$0")/../.."
+
+PKG=com.crowd.lightshow
+ACTIVITY="$PKG/.MainActivity"
+DEVDIR="/sdcard/Android/data/$PKG/files"
+SPEAKER_ID=${PROBE_SPEAKER:-'{0.0.0.00000000}.{C67DF9CC-AECC-47FF-8D34-DD5B39D00616}'}
+SPEAKER_VOL="${PROBE_VOL:-0.60}"
+OUT=eval/device
+if [ -x tools/corpus/.venv/Scripts/python.exe ]; then PY=tools/corpus/.venv/Scripts/python.exe; else PY=tools/corpus/.venv/bin/python; fi
+
+if ! command -v adb >/dev/null; then
+  for sdk in "${ANDROID_HOME:-}" "$HOME/AppData/Local/Android/Sdk" "$HOME/Library/Android/sdk"; do
+    [ -n "$sdk" ] && [ -e "$sdk/platform-tools/adb" -o -e "$sdk/platform-tools/adb.exe" ] && PATH="$PATH:$sdk/platform-tools" && break
+  done
+fi
+command -v adb >/dev/null || { echo "adb not on PATH (set ANDROID_HOME)"; exit 2; }
+[ "$(adb get-state 2>/dev/null)" = device ] || { echo "no phone on adb"; exit 2; }
+MODEL=$(adb shell getprop ro.product.model | tr -d '\r')
+
+if [ "${BUILD:-}" = 1 ]; then
+  bash scripts/build_apk.sh
+  adb install -r build/app/outputs/flutter-apk/app-release.apk
+fi
+
+audio() { powershell -ExecutionPolicy Bypass -File tools/audio_win.ps1 "$@"; }
+saved_audio=$(audio get 2>/dev/null || true)
+cleanup() {
+  [ -n "$saved_audio" ] && audio set "${saved_audio%%|*}" "$(cut -d'|' -f2 <<<"$saved_audio")" >/dev/null 2>&1 || true
+  adb shell rm -f "$DEVDIR/probe_on" >/dev/null 2>&1 || true
+  adb shell svc power stayon false >/dev/null 2>&1 || true
+  adb shell rm -f /sdcard/probe_ui.xml >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+audio set "$SPEAKER_ID" "$SPEAKER_VOL" >/dev/null
+adb shell svc power stayon true >/dev/null
+
+tap_label() {
+  local want="$1" xml bounds nums
+  for _ in $(seq 12); do
+    sleep 1
+    adb shell uiautomator dump /sdcard/probe_ui.xml >/dev/null 2>&1 || continue
+    xml=$(adb shell cat /sdcard/probe_ui.xml 2>/dev/null) || continue
+    bounds=$(tr '>' '\n' <<<"$xml" | grep -E "content-desc=\"($want)" \
+      | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1)
+    [ -n "$bounds" ] || continue
+    nums=($(grep -oE '[0-9]+' <<<"$bounds"))
+    adb shell input tap $(((nums[0] + nums[2]) / 2)) $(((nums[1] + nums[3]) / 2))
+    return 0
+  done
+  return 1
+}
+
+mkdir -p "$OUT"
+tracks=()
+for d in corpus/*/; do
+  name=$(basename "$d")
+  if [ -n "${TRACKS:-}" ] && [[ ",$TRACKS," != *",$name,"* ]]; then continue; fi
+  [ -f "$d/audio.wav" ] && [ -f "$d/reference.json" ] && tracks+=("$name")
+done
+[ ${#tracks[@]} -gt 0 ] || { echo "no corpus tracks with audio.wav + reference.json"; exit 2; }
+
+for name in "${tracks[@]}"; do
+  echo "== $name ($MODEL)"
+  played="$OUT/$name.played.wav"
+  "$PY" - "$name" "$played" <<'PY'
+import sys, soundfile as sf
+sys.path.insert(0, "tools/device")
+import marker
+y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=True)
+sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
+PY
+  adb shell am force-stop "$PKG"
+  printf 'showlog_enabled=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}" \
+    | adb shell "cat > $DEVDIR/probe_on"
+  adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  adb shell am start -n "$ACTIVITY" >/dev/null
+  if ! { tap_label 'Start the Show|Začni šov' && tap_label 'Start Light Show|Zaženi svetlobno šov'; }; then
+    printf '   auto-tap failed — tap START on the phone, then Enter: '
+    read -r _ < /dev/tty || sleep 20
+  fi
+  sleep 3
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  echo "   playing marker + track …"
+  audio play "$played" >/dev/null
+  sleep 2
+  # BACK ends the show the normal way: the app writes the last part and uploads.
+  adb shell input keyevent KEYCODE_BACK
+  sleep 10
+  "$PY" tools/device/fetch_showlog.py --latest --since "$since" --model "$MODEL" --out "$OUT/$name.log.jsonl"
+  "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
+    --json "$OUT/$name.score.json" >/dev/null
+done
+
+"$PY" - "$MODEL" "${tracks[@]}" <<'PY'
+import json, sys
+model, names = sys.argv[1], sys.argv[2:]
+rows = [json.load(open(f"eval/device/{n}.score.json")) for n in names]
+print(f"\ndevice-test on {model}")
+for r in rows:
+    failed = [k for k, ok in r["gates"].items() if not ok]
+    print(f"  {r['track']:32s} {r['score']:6.2f}  {r['status']}{'  (' + ', '.join(failed) + ')' if failed else ''}  lag {r['lag_s']} s")
+print(f"TOTAL {sum(r['score'] for r in rows) / len(rows):.2f}  FAIL {sum(r['status'] == 'FAIL' for r in rows)}/{len(rows)}")
+PY

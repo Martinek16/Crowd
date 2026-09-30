@@ -67,6 +67,9 @@ def main():
     ap.add_argument("--app-root", type=Path, default=ROOT)
     ap.add_argument("--out", type=Path, default=ROOT / "eval")
     ap.add_argument("--runs", type=int, default=2)
+    ap.add_argument("--model", default="",
+                    help="device model: display latency = its measured loopback latency (tools/eval/device_latency.json, "
+                         "from fetch_showlog.py --latency) + device_display_ms, instead of the 85 ms constant")
     ap.add_argument("--clock", choices=["audio", "wall"], default="audio",
                     help="audio = se_audio_clock on (default); wall = simulated DateTime.now() jitter")
     a = ap.parse_args()
@@ -77,6 +80,13 @@ def main():
     cfg_doc = json.loads(cfg_path.read_text())
     scoring = json.loads((ROOT / "tools/eval/scoring.json").read_text())
     scoring["_pulse_gain"] = float(cfg_doc["merged"].get("se_pulse_gain") or 0.0)
+    if a.model:
+        lat = json.loads((ROOT / "tools/eval/device_latency.json").read_text()).get(a.model)             if (ROOT / "tools/eval/device_latency.json").exists() else None
+        if not lat:
+            raise SystemExit(f"no measured latency for {a.model} in tools/eval/device_latency.json "
+                             f"(python tools/device/fetch_showlog.py --latency > tools/eval/device_latency.json)")
+        scoring["thresholds"]["display_latency_ms"] = lat["latcal_ms"] + scoring["thresholds"]["device_display_ms"]
+        print(f"display latency for {a.model}: {scoring['thresholds']['display_latency_ms']:.0f} ms")
 
     want = {t for t in a.tracks.split(",") if t}
     tracks, errors = [], []
@@ -144,6 +154,7 @@ def main():
         "app_branch": git(["rev-parse", "--abbrev-ref", "HEAD"], app),
         "app_dirty": bool(git(["status", "--porcelain", "--", "lib", "android"], app)),
         "clock": a.clock,
+        "model": a.model or None,
         "config": {"file": str(cfg_path.relative_to(ROOT)), "app_version": cfg_doc["app_version"],
                    "v2_id": (cfg_doc.get("dsp_config_v2") or {}).get("id")},
         "scoring": {k: v for k, v in scoring.items() if not k.startswith("_")},

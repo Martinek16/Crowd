@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Show replay</title>
+<style>
+:root{--bg:#f6f6f4;--fg:#161616;--mut:#6b6b6b;--line:#dcdcd8;--card:#fff;--acc:#2563eb}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121212;--fg:#ececec;--mut:#9a9a9a;--line:#2e2e2e;--card:#1b1b1b;--acc:#60a5fa}}
+:root[data-theme="dark"]{--bg:#121212;--fg:#ececec;--mut:#9a9a9a;--line:#2e2e2e;--card:#1b1b1b;--acc:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0 0 4px}
+p.sub{margin:0 0 12px;color:var(--mut)}
+.drop{border:1px dashed var(--line);border-radius:8px;padding:14px;background:var(--card);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.stage{display:flex;gap:16px;margin-top:14px;flex-wrap:wrap}
+.phone{width:180px;aspect-ratio:9/19;border-radius:22px;border:6px solid #000;position:relative;overflow:hidden;flex:none;background:#000}
+.phone .fill{position:absolute;inset:0}
+.phone .dim{position:absolute;inset:0;background:#000}
+.info{flex:1;min-width:220px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.info dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}
+.info dt{color:var(--mut)}
+.info dd{margin:0;font-variant-numeric:tabular-nums}
+.controls{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+button,select{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+input[type=range]{flex:1;min-width:160px}
+canvas{width:100%;height:90px;display:block;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.hint{color:var(--mut);font-size:12px;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Show replay</h1>
+  <p class="sub">What the screen showed, from a show log — no audio. Works for <code>eval/out/&lt;track&gt;/events.run1.jsonl</code> and for a phone's parts (<code>part_*.jsonl.gz</code>, pick them all).</p>
+  <div class="drop">
+    <input id="file" type="file" multiple accept=".jsonl,.gz,.json,.txt">
+    <span id="meta" class="hint">No log loaded.</span>
+  </div>
+  <div class="stage">
+    <div class="phone" aria-label="screen"><div class="fill" id="fill"></div><div class="dim" id="dim"></div></div>
+    <div class="info">
+      <dl>
+        <dt>time</dt><dd id="i-t">–</dd>
+        <dt>colour</dt><dd id="i-c">–</dd>
+        <dt>brightness</dt><dd id="i-b">–</dd>
+        <dt>last event</dt><dd id="i-why">–</dd>
+        <dt>bpm / conf</dt><dd id="i-bpm">–</dd>
+        <dt>clock</dt><dd id="i-st">–</dd>
+        <dt>swaps so far</dt><dd id="i-n">–</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="controls">
+    <button id="play" disabled>Play</button>
+    <select id="speed" aria-label="speed"><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>
+    <input id="seek" type="range" min="0" max="1000" value="0" disabled aria-label="position">
+  </div>
+  <canvas id="tl" aria-label="timeline: swaps and brightness"></canvas>
+  <p class="hint">Timeline: ticks = colour swaps (colour after the swap), line = panel brightness. The phone's panel brightness is shown as a darkening of the colour; a monitor cannot reproduce it exactly.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let rows = [], swaps = [], ticks = [], palette = ['#00E5FF', '#FF4081'], dur = 0, t = 0, playing = false, last = 0;
+
+async function readFile(f) {
+  if (f.name.endsWith('.gz')) {
+    const s = f.stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(s).text();
+  }
+  return await f.text();
+}
+
+$('file').addEventListener('change', async e => {
+  const files = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name));
+  const text = (await Promise.all(files.map(readFile))).join('\n');
+  rows = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try { rows.push(JSON.parse(line)); } catch (_) { /* partial line at a part edge */ }
+  }
+  const head = rows.find(r => r.why === 'header') || {};
+  if (Array.isArray(head.palette) && head.palette.length >= 2) palette = head.palette;
+  swaps = rows.filter(r => r.why.startsWith('swap'));
+  ticks = rows.filter(r => r.why === 'tick' && r.b != null);
+  dur = rows.length ? rows[rows.length - 1].t : 0;
+  $('meta').textContent = `${rows.length} rows · ${(dur / 1000).toFixed(1)} s · ${swaps.length} swaps · ` +
+    [head.source, head.app_version && `v${head.app_version}+${head.build}`, head.sha, head.model].filter(Boolean).join(' · ');
+  $('play').disabled = $('seek').disabled = !rows.length;
+  t = 0; draw(); timeline();
+});
+
+function at(ms) {
+  // last row at or before ms (rows are in time order)
+  let lo = 0, hi = rows.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (rows[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; }
+  return k;
+}
+function brightAt(ms) {
+  // binary search: a 4 h show has ~150 000 ticks and this runs every frame
+  let lo = 0, hi = ticks.length - 1, v = null;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (ticks[m].t <= ms) { v = ticks[m].b; lo = m + 1; } else hi = m - 1; }
+  return v;
+}
+function draw() {
+  const k = at(t);
+  if (k < 0) return;
+  const r = rows[k];
+  const b = brightAt(t);
+  $('fill').style.background = palette[r.c] || '#888';
+  $('dim').style.opacity = b == null ? 0 : (1 - b).toFixed(3);
+  $('i-t').textContent = (t / 1000).toFixed(2) + ' s';
+  $('i-c').textContent = `${r.c === 0 ? 'A' : 'B'} ${palette[r.c] || ''}`;
+  $('i-b').textContent = b == null ? '–' : b.toFixed(3);
+  $('i-why').textContent = `${r.why} @ ${(r.t / 1000).toFixed(2)} s`;
+  $('i-bpm').textContent = `${r.bpm} / ${r.conf}`;
+  $('i-st').textContent = r.st;
+  $('i-n').textContent = swaps.filter(s => s.t <= t).length;
+  $('seek').value = dur ? Math.round(t / dur * 1000) : 0;
+  cursor();
+}
+function frame(now) {
+  if (!playing) return;
+  t = Math.min(dur, t + (now - last) * parseFloat($('speed').value));
+  last = now;
+  draw();
+  if (t >= dur) { playing = false; $('play').textContent = 'Play'; return; }
+  requestAnimationFrame(frame);
+}
+$('play').onclick = () => {
+  playing = !playing;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  if (playing) { if (t >= dur) t = 0; last = performance.now(); requestAnimationFrame(frame); }
+};
+$('seek').oninput = e => { t = e.target.value / 1000 * dur; draw(); };
+
+let tlImg = null;
+function timeline() {
+  const c = $('tl'), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  if (!dur) return;
+  const x = ms => ms / dur * w;
+  for (const s of swaps) { g.fillStyle = palette[s.c] || '#888'; g.fillRect(x(s.t), 4, 1.5, 36); }
+  g.strokeStyle = getComputedStyle(document.body).getPropertyValue('--acc');
+  g.beginPath();
+  ticks.forEach((r, i) => { const y = h - 6 - r.b * (h - 52); i ? g.lineTo(x(r.t), y) : g.moveTo(x(r.t), y); });
+  g.stroke();
+  tlImg = g.getImageData(0, 0, c.width, c.height);
+}
+function cursor() {
+  const c = $('tl'), g = c.getContext('2d');
+  if (!tlImg || !dur) return;
+  g.putImageData(tlImg, 0, 0);
+  const dpr = devicePixelRatio || 1;
+  g.fillStyle = getComputedStyle(document.body).getPropertyValue('--fg');
+  g.fillRect(t / dur * c.width, 0, 2 * dpr, c.height);
+}
+addEventListener('resize', () => { timeline(); cursor(); });
+</script>
+</body>
+</html>

@@ -72,8 +72,16 @@ dependencies {
     runtimeOnly(files(flutterJar, androidJar))
 }
 
+// Built with JDK 21 (Android Studio's JBR), bytecode for Java 11, so the
+// launcher also runs on the JDK 11 that is first on PATH on this machine.
 kotlin {
     jvmToolchain(21)
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11) }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
 }
 
 application {
