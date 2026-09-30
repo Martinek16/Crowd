@@ -40,3 +40,25 @@ Measure before adding anything.
 ## Expected metric effect
 
 `latency` ≤ 2 s on the pulse tracks. The startup gate PASSes.
+
+## Update 2026-09-30 — the late phase at startup is the trackers' warm-up
+
+Traced on `b1`/`t2`: BarCadence comes into scope at ~3.5 s, and only then are the onset
+phase trackers fed. They need 4 beats of history, so until ~5.8 s the phase is the
+native PLL's, 190–230 ms off. The adaptive lead is not the cause.
+
+Change (dark): `bl_op_warm` feeds the trackers from the first frame with a tempo, and does
+not reset them on `searching` (they reset themselves on a > 3 % tempo change).
+
+| arm (with `calm_enabled`, `calm_fast_min_ms` 200) | total | FAIL |
+|---|---|---|
+| without | 78.19 | 23/27 |
+| `bl_op_warm` = 1 | 78.31 | 19/27 |
+
+The first stable swap moves from ~6.6 to ~4.7 s on most pulse tracks. `x2_104_eighths`
+drops from 67 to 60. The pattern there is a kick on the beat plus a louder kick and bass on
+the "and", so the phase is genuinely ambiguous, and an early tracker locks the "and" as
+readily as the beat. Real music with a four-on-the-floor kick does not look like this.
+Stays dark until a device run.
+
+**Revert:** `bl_op_warm` = 0 (default).

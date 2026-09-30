@@ -1567,6 +1567,26 @@ class SwapEffect extends VisualizerEffect {
   final OnsetPhaseTracker _opOsf = OnsetPhaseTracker()..useRise = false;
   final OnsetPhaseTracker _opNatBeat = OnsetPhaseTracker()..useRise = false;
   final OnsetPhaseTracker _opBass = OnsetPhaseTracker();
+
+  /// `bl_op_warm` (2026-09-30, dark): feed the phase trackers from the first
+  /// frame with a tempo, not only once BarCadence is in scope. Measured
+  /// (eval, b1 / t2): in scope at ~3.5 s, the trackers then need 4 beats of
+  /// history, so until ~5.8 s the phase came from the native PLL, 190–230 ms
+  /// off — the first stable swap came after 6–8 s (work/issue-5.md). The
+  /// trackers reset themselves on a > 3 % tempo change, so they are not reset
+  /// on "searching" either while this is on.
+  bool _opWarm = false;
+
+  void _feedPhaseTrackers(AnalyzedAudio a, int nowMs) {
+    final tNow = nowMs.toDouble();
+    _onsetPhase.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
+    _opOsf.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.gatedOsf);
+    _opNatBeat.onFrame(
+        nowMs: tNow,
+        bpm: a.bpm,
+        energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
+    _opBass.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
+  }
   // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
   final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
   // bl_pl_antiphase: the any-onset trackers (nb, osf) peak wherever most
@@ -1980,6 +2000,8 @@ class SwapEffect extends VisualizerEffect {
     _heard.applyRemoteConfig(cfg);
     _density.applyRemoteConfig(cfg);
     _pulseState.applyRemoteConfig(cfg);
+    final opWarm = (cfg['bl_op_warm'] as num?)?.toDouble();
+    if (opWarm != null) _opWarm = opWarm >= 0.5;
     final calmDim = (cfg['calm_dim'] as num?)?.toDouble();
     if (calmDim != null) _calmDim = calmDim.clamp(0.4, 1.0);
     _onsetPhase.applyRemoteConfig(cfg);
@@ -2676,6 +2698,7 @@ class SwapEffect extends VisualizerEffect {
       _pgPending = false;
     }
     _prevBeatClockState = a.beatClockState;
+    if (_opWarm && a.bpm > 0) _feedPhaseTrackers(a, nowMs);
     if (_fsActive && _fastStartFrame(a, nowMs)) return;
 
     // ── Grid-vs-music offset telemetry (anticipation phase 1) ────────────────
@@ -3054,16 +3077,8 @@ class SwapEffect extends VisualizerEffect {
         }
         final bands = a.raw.bands;
         // Always runs: shadow telemetry (op_*) even with bl_onset_phase off.
-        _onsetPhase.onBands(
-            nowMs: nowMs.toDouble(), bpm: a.bpm, bands: bands);
-        final tNow = nowMs.toDouble();
-        _opOsf.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.gatedOsf);
-        _opNatBeat.onFrame(
-            nowMs: tNow,
-            bpm: a.bpm,
-            energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
-        _opBass.onFrame(
-            nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
+        // With bl_op_warm the trackers are fed from the first frame instead.
+        if (!_opWarm) _feedPhaseTrackers(a, nowMs);
         // bl_phase_live: the onset trackers lead when one is confident; the
         // native PLL only while it is live; otherwise nobody (free flywheel).
         // Off: the +77 path below, untouched.
@@ -3228,10 +3243,12 @@ class SwapEffect extends VisualizerEffect {
       if (state == BeatConfidence.searching) {
         _barCadence.reset();
         _antiphase.reset();
-        _onsetPhase.reset();
-        _opOsf.reset();
-        _opNatBeat.reset();
-        _opBass.reset();
+        if (!_opWarm) {
+          _onsetPhase.reset();
+          _opOsf.reset();
+          _opNatBeat.reset();
+          _opBass.reset();
+        }
         _phaseSel.reset();
         _apLive.reset();
         _apLiveSrc = '';

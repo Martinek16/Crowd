@@ -102,10 +102,11 @@ void main() {
 
   test('config is clamped', () {
     final s = PulseState()
-      ..applyRemoteConfig({'calm_enabled': 1, 'calm_lo': -3, 'calm_hi': 9, 'calm_window_ms': 1, 'calm_broad_bands': 40});
+      ..applyRemoteConfig({'calm_enabled': 1, 'calm_lo': -3, 'calm_hi': 9, 'calm_window_ms': 1, 'calm_broad_bands': 40, 'calm_fast_min_ms': 10});
     expect(s.lo, 0.05);
     expect(s.hi, 0.95);
     expect(s.windowMs, 1500);
     expect(s.broadBands, 6);
+    expect(s.fastMinMs, 120);
   });
 }

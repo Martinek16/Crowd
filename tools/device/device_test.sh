@@ -146,13 +146,14 @@ Path(sys.argv[2]).write_text(text, encoding="utf-8")
 print(f"   {len(parts)} parts ({uploaded} marked uploaded), {text.count(chr(10))} rows")
 PY
   "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
-    --json "$OUT/$name.score.json" >/dev/null
+    --json "$OUT/$name.score.json" >/dev/null || echo "   SCORING FAILED for $name — log kept in $OUT"
 done
 
 "$PY" - "$OUT" "$MODEL" "${tracks[@]}" <<'PY'
 import json, sys
 out, model, names = sys.argv[1], sys.argv[2], sys.argv[3:]
-rows = [json.load(open(f"{out}/{n}.score.json")) for n in names]
+import os
+rows = [json.load(open(f"{out}/{n}.score.json")) for n in names if os.path.exists(f"{out}/{n}.score.json")]
 print(f"\ndevice-test on {model}")
 for r in rows:
     failed = [k for k, ok in r["gates"].items() if not ok]

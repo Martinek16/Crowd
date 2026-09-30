@@ -40,6 +40,10 @@ class PulseState {
   /// No fast return this soon after the clarity called NO PULSE: the attacks
   /// that briefly lined up are the ones the window just outvoted.
   double fastRefractoryMs = 1500;
+
+  /// Shortest mean attack spacing that counts as a pulse (an eighth at
+  /// ~150 BPM is 200 ms).
+  double fastMinMs = 200;
   double _calmSinceMs = -1e9;
   double _nowMs = 0;
 
@@ -129,10 +133,10 @@ class PulseState {
   }
 
   /// The last [fastBeats] + 1 attacks, evenly spaced (every gap within
-  /// ±[fastTol] of their mean) at a pulse-like rate (250–1000 ms). Needs no
+  /// ±[fastTol] of their mean) at a pulse-like rate ([fastMinMs]–1000 ms). Needs no
   /// tempo: at the start and after a break the app's tempo is not to be
   /// trusted, the drums' own spacing is. Kick on the beat, kick on the eighth,
-  /// a hat on every eighth — all even. Syllables of speech rarely line up four
+  /// a hat on every eighth — all even, down to [fastMinMs]. Syllables of speech rarely line up four
   /// in a row; single-band notes are not attacks at all.
   bool _fastReturn(double bpm) {
     final need = fastBeats + 1;
@@ -140,7 +144,7 @@ class PulseState {
     final a = _attacks.sublist(_attacks.length - need);
     final gaps = [for (var i = 1; i < a.length; i++) a[i] - a[i - 1]];
     final mean = gaps.reduce((x, y) => x + y) / gaps.length;
-    if (mean < 250 || mean > 1000) return false;
+    if (mean < fastMinMs || mean > 1000) return false;
     for (final g in gaps) {
       if ((g - mean).abs() > fastTol * mean) return false;
     }
@@ -194,5 +198,6 @@ class PulseState {
     broadBands = (d('calm_broad_bands') ?? broadBands.toDouble()).clamp(2.0, 6.0).round();
     fastBeats = (d('calm_fast_beats') ?? fastBeats.toDouble()).clamp(2.0, 4.0).round();
     fastRefractoryMs = (d('calm_fast_refractory_ms') ?? fastRefractoryMs).clamp(0.0, 10000.0);
+    fastMinMs = (d('calm_fast_min_ms') ?? fastMinMs).clamp(120.0, 600.0);
   }
 }

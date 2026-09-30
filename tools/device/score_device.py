@@ -128,12 +128,18 @@ def main():
     # is measured by the phone itself (end row), plus scan-out and the panel.
     end = next((e for e in reversed(events) if e["why"] == "end"), {})
     raster, hz = end.get("disp_raster_p50_ms"), end.get("refresh_hz")
-    if raster is None or not hz:
-        raise SystemExit("show log has no measured display latency (no 'end' row with disp_raster_p50_ms) — "
-                         "was the show ended with BACK?")
     # + how old the frame already was when the decision was made (capture
     # latency the timestamp does not cover + native -> Dart delivery), measured.
     age = end.get("frame_age_p50_ms")
+    fallback = False
+    if raster is None or not hz:
+        # Too few swaps to measure (a calm track): the model's own median.
+        head = next((e for e in events if e["why"] == "header"), {})
+        lat = json.loads((ROOT / "tools/eval/device_latency.json").read_text()).get(head.get("model", ""), {})
+        if not lat:
+            raise SystemExit("no measured display latency in the log and none on file for this model")
+        raster, hz, age = lat["disp_raster_p50_ms"], lat["refresh_hz"], lat.get("frame_age_p50_ms")
+        fallback = True
     display_ms = (age or 0.0) + raster + 1000.0 / hz + scoring["thresholds"]["panel_response_ms"]
     dev = dict(scoring)
     dev["thresholds"] = {**scoring["thresholds"], "display_latency_ms": display_ms}
@@ -147,6 +153,8 @@ def main():
            "disp_raster_p95_ms": end.get("disp_raster_p95_ms"), "refresh_hz": hz,
            "score": score, "status": "PASS" if all(gates.values()) else "FAIL", "gates": gates,
            "components": comp, "metrics": m}
+    if fallback:
+        out["display_from"] = "model median (tools/eval/device_latency.json): no swaps to measure in this log"
     if age is None:
         out["warning_age"] = "log predates frame-age measurement: display latency lacks capture+delivery time"
     if corr < 0.5:

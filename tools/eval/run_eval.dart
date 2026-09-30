@@ -129,6 +129,10 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   // In-canvas white pulse. Painted only when se_pulse_gain > 0.
   effect.onBeatPulse = log.pulse;
   effect.onBarBeat = (_) => log.gridBeat();
+  // Diagnostics for the analyst: which phase source and lead each BarCadence
+  // swap used (rows the metrics ignore).
+  effect.onBlSwap = (ps, why, lead) =>
+      log.marker('blsw', {'ps': ps, 'sw': why, 'lead': double.parse(lead.toStringAsFixed(1))});
   effect.onBarEvent = (e, f) {
     if (e.startsWith('calm')) log.marker(e, f);
   };
