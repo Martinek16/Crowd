@@ -8,6 +8,15 @@ The change history is in [CHANGELOG.md](CHANGELOG.md). The list of all A/B flags
 
 ---
 
+## One config table (2026-09-30)
+
+`dsp_config` (v2) is the single source of truth. Live row **id 10**, min_app_version
+1.6.7: the complete config (187 keys) + `cfg_source_v2_only` = 1. Builds that know the
+switch read only this row; older builds merge the frozen `dsp_version_config` row under it
+and get the same map. Read it: `python tools/eval/pull_config.py 1.6.7` (writes
+`tools/eval/config/1.6.7.json`, reports `old_build_drift`). Write it:
+`tools/cfg_write.sh set key=value`. Everything below about per-version rows is history.
+
 ## Measurements that do not mean what their name says
 
 Not configuration, but the same failure mode: a value read without knowing what

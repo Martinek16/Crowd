@@ -1,5 +1,9 @@
 # FLAGS_AUDIT — every `dsp_version_config` column, classified
 
+> **Since 2026-09-30 the live config is one table:** `dsp_config` row 10 carries the
+> complete merged config below (+ `cfg_source_v2_only`), and `dsp_version_config` is
+> frozen. The classification still holds key by key; "the row" below now means that v2 row.
+
 Snapshot **2026-09-30**. Code: worktree `crowd_merge`, branch `feat/ui-redesign-plus-audio`, `515c52d` (1.6.7+102). Database: prod `imnamasuyayjhpnujrdj`, read-only (anon REST). Nothing was deleted or changed.
 
 ## What "live" means here

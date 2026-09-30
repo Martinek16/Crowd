@@ -27,8 +27,11 @@ corpus/<t>/audio.wav
 Every track runs twice, end to end (harness included); `deterministic` is a
 byte comparison of the two event logs.
 
-### Event log
+### Event log (= the phone's show log)
 
+Written by `lib/core/show_log.dart` — the SAME class on the phone (`showlog_enabled`) and
+here, so a field session and an eval run are scored by `metrics.py` alike and open in
+`tools/eval/replay.html`. The first row is `header` (build, config hash, palette, device).
 One JSON object per line, every row with the same fields:
 
 | field | meaning |
@@ -38,9 +41,24 @@ One JSON object per line, every row with the same fields:
 | `b` | panel brightness 0–1 (battery cap 1.0), NaN if the config's brightness path is not modelled |
 | `why` | `swap:<path>` (SwapEffect path tag: `bl`, `fs`, `wd`, `tx`, `txm`, `wk`, `cm`, `cmp`, `cg`, `uc`, `ucm`), `beat` (the grid's beat), `tick` (10 Hz brightness sample), `pulse` (in-canvas white pulse), `cfg`, `start` |
 | `bpm`, `conf`, `st` | published tempo, `bpmConfidence`, BeatClock state |
+| `rms` | raw rms; on `tick` rows the loudest frame since the previous tick |
+| `pk` | `tick` rows: `t` of that loudest frame (aligns a phone log to the file) |
 
 Phase 3 puts the same schema on the phone, so a device show log and an eval
 log score with the same code.
+
+## On a phone: `make device-test`
+
+`tools/device/device_test.sh`: for every track the laptop plays the sync marker
+(`tools/device/marker.py`, five clicks at irregular gaps) and then the track; the phone
+runs the installed APK with `showlog_enabled=1` (probe marker, fleet config untouched);
+the show log is fetched from Supabase (`fetch_showlog.py`, service key) and scored by
+`score_device.py`. Alignment is acoustic — the click pattern in the log's `pk`/`rms`
+column — so laptop, air and capture latency drop out; what remains between a swap row and
+the photon is `device_display_ms` (35 ms, unmeasured). Validated on a simulated phone log:
+lag found within 11 ms. `eval.py --model <model>` uses a model's measured loopback latency
+(`fetch_showlog.py --latency > tools/eval/device_latency.json`) + `device_display_ms`
+instead of the 85 ms constant.
 
 ## Fidelity — what is the app, what is modelled
 

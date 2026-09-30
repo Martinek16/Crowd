@@ -56,6 +56,7 @@ flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 make eval                     # corpus through the real pipeline -> eval/score.json + report.html
 make eval-compare BRANCH=x    # x vs main, fails on a regression (tools/eval/README.md)
 make reference TRACKS=a,b     # corpus reference.json/.png (beat_this + HPSS; overrides win)
+make device-test              # corpus through the phone (adb + speaker), same metrics; BUILD=1 needs the owner's OK
 scripts/new_worktree.sh <path> <branch> [start-point]   # worktree that can build
 ```
 
@@ -127,15 +128,15 @@ Every new pipeline module follows `grid_phase_bias.dart` / `tempo_octave_arbiter
 7. Header doc-comment: motivation with measured numbers + session IDs, sign
    conventions, why this design.
 
-**Remote config flow:** Supabase per-version row → `fetchDspVersionConfig(AppInfo.version)`
-**merged with the newest matching `dsp_config` v2 row (v2 wins)** in `visualizer_screen` →
-`DspParams.applyMap(cfg)` + `analyzer.applyRemoteConfig(cfg)`
-(fans out to detector/clock/sub-modules) + effects' `applyRemoteConfig`. New columns
-need a `supabase/*_migration.sql`; apply it yourself via MCP, never hand the user SQL.
-
-**Two tables are live today** (2026-09-30: `dsp_version_config` row + `dsp_config` row 8,
-which alone switches `bl_heard`, `bl_phase_live`, `tc_consensus`, `tc_period`). Read both
-before concluding what runs. Phase 3 makes one table the single source of truth.
+**Remote config flow — ONE table since 2026-09-30:** `dsp_config` (v2, JSONB `params`).
+The live row (id 10, min_app_version 1.6.7) carries the COMPLETE config plus
+`cfg_source_v2_only` = 1; with it `visualizer_screen` ignores `dsp_version_config`
+(older builds merge that row underneath and get the identical map —
+`tools/eval/pull_config.py` reports any drift). Then `DspParams.applyMap(cfg)` +
+`analyzer.applyRemoteConfig(cfg)` (fans out to detector/clock/sub-modules) + effects'
+`applyRemoteConfig`. Change config with `tools/cfg_write.sh set key=value` — no column, no
+migration per key. `dsp_version_config` is frozen (never dropped). New tables still need a
+`supabase/*_migration.sql`; apply it yourself, never hand the user SQL.
 
 **Gotcha:** `DspParams.applyMap()` only counts keys the central registry knows. A
 module that parses its own prefix (`opg_*`, `toa_*`) never moves that count, so
@@ -197,18 +198,17 @@ EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
 
 ## Release checklist
 
-The app does **not** write its own config row any more (2026-09-28): the anon key ships
-inside every APK, so `dsp_version_config` is read-only for it
-(`supabase/20260928_anon_dsp_version_config_readonly.sql`). Config writes go through the
-service-role key in `.env.local`, which is untracked and never enters `dart_defines/`.
+The app does **not** write config (2026-09-28): the anon key ships inside every APK.
+Config writes go through the service-role key in `.env.local`, which is untracked and
+never enters `dart_defines/`.
 
 On every version bump, before building:
 
 ```bash
-tools/cfg_write.sh check      # fails loudly if pubspec's version has no config row
-tools/cfg_write.sh release    # creates it by COPYING the newest row (flags stay as they run)
+tools/cfg_write.sh check      # the live dsp_config row must be complete for pubspec's version
 bash scripts/build_apk.sh
 ```
 
-A missing row is not a visible error on the phone — the build simply runs on Dart defaults
-with every flag off, which reads as a DSP regression and is not one.
+A new version needs no new row (the live one applies to every version >= its
+min_app_version). A version that must run different config gets its own row with a
+higher min_app_version.
