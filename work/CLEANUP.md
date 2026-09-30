@@ -16,3 +16,19 @@ Built by the janitor agent (Phase 6). Nothing here is deleted before the archivi
 | `dsp_version_config` table (frozen 2026-09-30) and `tools/cfg_copy_row.py` | the live config is `dsp_config` row 10; never drop — archive or leave | ASK |
 | `tools/replay_show.dart`, `tools/native_sim.dart` | superseded on the eval path by `tools/eval/run_eval.dart` + `tools/jvm-harness`; replay_show skips the screen's noise gate | ASK |
 | Kept show-log parts on the test phone (`/sdcard/Android/data/com.crowd.lightshow/files/show_logs/*/*.uploaded`) | written by device-test (`showlog_keep_local`), already uploaded | DELETE after each device-test review |
+
+## Done 2026-10-01 (after tag `archive/pre-cleanup-2026-10-01` on GitHub)
+
+| item | why |
+|---|---|
+| local branches `feat/lighting-phase0-diagnostics`, `-phase1-analysis`, `-phase2-safety`, `-swap-regularity` | fully contained in `infra/eval-system`; tags `archive/2026-10-01/<branch>` on GitHub |
+| worktree `C:\Crowd\crowd_night` (1.5 GB, clean) | branch `feat/lighting-night` is on GitHub and contained in `infra/eval-system`; the branch itself is kept |
+
+## Still open (owner)
+
+| item | evidence | action |
+|---|---|---|
+| `tools/step2_eval.py`, `tools/tally.py`, `tools/probe_table.sh`, `tools/true_beat.py` | unreferenced ad-hoc readers of `tools/results/*`; `make eval` measures the same against the true beat | DELETE (owner OK) |
+| `tools/results/` (1.1 GB, gitignored) | probe/golden outputs of 2026-09-22…28, read only by the four scripts above | DELETE (owner OK — local data, not in git) |
+| `.claude/worktrees/reverent-wescoff`, `silly-jemison-3b4fc6` | March/April; 13 and 11 uncommitted files | ASK — uncommitted work would be lost |
+| `feat/bc-phase-levers` | 1 commit not in `infra/eval-system` (pre-lock kick weight, half-beat guard, dark); tag `archive/2026-10-01/feat/bc-phase-levers` | ASK |

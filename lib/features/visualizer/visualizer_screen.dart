@@ -3992,7 +3992,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // swap_interval_cv can be read without mistaking a deliberate
           // cadence change for jitter.
           swap.onCadenceChange = _sessionEventLogger.logCadenceChange;
-          swap.onBarEvent = _sessionEventLogger.logBarEvent;
+          swap.onBarEvent = (e, f) {
+            _sessionEventLogger.logBarEvent(e, f);
+            // The show log carries the calm state so the calm gate can be
+            // read off a device run (same rows as tools/eval/run_eval.dart).
+            if (e.startsWith('calm')) _showLog?.marker(e, f);
+          };
+          // BarCadence's flywheel beats: the grid the colour follows, which
+          // the calm gate measures swaps against (`gbeat` rows).
+          swap.onBarBeat = (_) => _showLog?.gridBeat();
           swap.onOnsetPhase = _sessionEventLogger.logOnsetPhase;
           swap.onOnsetCandidates = _sessionEventLogger.logOnsetCandidates;
           swap.onPllPhase = _sessionEventLogger.logPllPhase;
