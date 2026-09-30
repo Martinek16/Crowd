@@ -255,6 +255,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // no beat modulation at all.
   bool _brtEnv = false;
   int _brtEnvLastMs = 0;
+  // se_audio_clock (2026-09-30, dark): SwapEffect decides on the audio frame's
+  // own timestamp instead of DateTime.now() at delivery, so the same audio
+  // gives the same swaps whatever the platform-channel jitter (SPEC R7, G10).
+  // Both are epoch ms, so nothing the effect compares against changes scale.
+  bool _audioClock = false;
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
   // Drop headroom: a short (+12 % cap, 4 s linear fade) ceiling boost armed on
@@ -1217,6 +1222,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _brightnessSteps.applyRemoteConfig(cfg);
     final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
+    _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
     _sessionEventLogger.drawFlashThreshold = _flashLimiter.deltaLThreshold;
@@ -1306,6 +1312,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'cme': cfgNum('cm_enabled'),
         'mgp': cfgNum('se_min_gap_ms'),
         'pgl': cfgNum('se_phase_guard_prox_late'),
+        // se_audio_clock: self-parsed by the screen, invisible to `n`.
+        'aclk': cfgNum('se_audio_clock'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
         'cmt': cfgNum('cm_target_ms'),
@@ -2790,7 +2798,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _updateAutoBrightness(gated);
     }
     // Drive visual effects with gated audio
-    _currentEffect?.onAnalyzedAudio(gated, nowMs, settings);
+    _currentEffect?.onAnalyzedAudio(
+        gated, _audioClock ? gated.raw.timestamp : nowMs, settings);
 
     // Client follower: mirror the host's authoritative swap colour. The local
     // SwapEffect early-returns from onAnalyzedAudio in follower mode, so this is

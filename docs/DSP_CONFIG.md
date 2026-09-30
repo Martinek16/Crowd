@@ -252,6 +252,13 @@ it has to be run by hand. Until it is, `BrightnessSteps` runs on its Dart defaul
 the same numbers the migration writes, so nothing behaves differently; only the A/B lever is
 missing (§12.6).
 
+### `se_audio_clock` — the colour decision on audio time (2026-09-30)
+
+Dark, default 0, read by `visualizer_screen.dart` (`cfgBool`), logged as `aclk`. On: the
+screen hands `SwapEffect.onAnalyzedAudio` the frame's `raw.timestamp` (epoch ms at capture on
+both platforms) instead of `DateTime.now()`. No column — set it in `dsp_config.params` until
+Phase 3 settles on one config table.
+
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 
 Parsed by the module's own `applyRemoteConfig`, **not** through the `DspParams` registry — so

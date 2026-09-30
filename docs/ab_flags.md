@@ -192,6 +192,7 @@ The most common source of misreading the table. All of the below are `null` on 1
 
 | Flag | Where the default lives | Why it is not enabled yet |
 |---|---|---|
+| `se_audio_clock` | `visualizer_screen.dart` (`_audioClock`) | **SwapEffect decides on the audio frame's timestamp** instead of `DateTime.now()` at delivery (SPEC R7, G10). Added 2026-09-30. No column: switch via `dsp_config` v2 `params`. Eval (`--clock wall` vs audio): determinism 0/6 → 6/6 tracks, total 67.24 → 67.25. Logged as `aclk` in `remote_cfg` |
 | `ts2_enabled` | `time_sync.dart:45` | Two-way (NTP) clock sync in a group. Has not been measured since group mode was reworked |
 | `clar_icon_enabled` | `visualizer_screen.dart` | Audio quality coaching icon. Read outside the registry, thresholds `clar_icon_good`=0.6 / `clar_icon_bad`=0.3 |
 | `se_locked_free_run_enabled` | `visualizer_effects.dart` | Predictive free run in the locked state |
