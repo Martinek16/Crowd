@@ -93,6 +93,19 @@ def compute(events, ref, scoring, deterministic: bool):
     m["legal_stride_share"] = ((strides["1"] + strides["2"] + strides["4"]) / n_str) if n_str else None
     m["stride3"] = strides["3"]
 
+    # ── Never-freeze in pulse (CLAUDE.md rule 7): the longest colour hold ────
+    # Reported, not scored or gated (a gate needs the owner's OK). From each
+    # pulse segment's start + the start-up budget to its end; device 2026-09-30:
+    # a 90 s steady ramp held one colour while on_beat and beat_f looked fine.
+    holds = []
+    for s in pulse:
+        a0 = s["start"] + th["latency_max_s"]
+        if s["end"] <= a0:
+            continue
+        ts = [a0] + [t for t, _ in seen if a0 < t < s["end"]] + [s["end"]]
+        holds.append(max(b - a for a, b in zip(ts, ts[1:])))
+    m["pulse_max_hold_s"] = round(max(holds), 2) if holds else None
+
     # ── R1/R6 in no_pulse: "change slower on tempo, or not at all" ───────────
     # Allowed: swaps on the app's own grid, >= 4 of its beats apart. Violations:
     # a forced path, a swap off that grid, or two swaps closer than 4 beats.

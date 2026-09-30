@@ -1,6 +1,27 @@
 import 'audio_analyzer.dart';
 import 'audio_features.dart';
 
+/// The screen's fixed raw-RMS floor since the first commit (2026-03-15).
+const double kScreenNoiseFloorRms = 0.020;
+
+/// `ng_floor_rms` (2026-10-01, dark: default [kScreenNoiseFloorRms]).
+///
+/// Measured on SM-G780G, device-test 2026-09-30: the same tracks through the
+/// same speaker, 8.5 dB quieter at the phone, read raw rms median 0.009
+/// (p10 0.002) instead of 0.024–0.035; the room between tracks reads 0.0001.
+/// Below the floor this gate scales `nativeOsf` by rms / floor (0.45 at
+/// 0.009), so BeatPresence's 0.55 edge never fires and `nativeIsBeat` is
+/// dropped under 0.6 — `bl_heard` (live) then hears nothing, blocks every
+/// BarCadence swap AND the watchdog: one colour for 85 s of a steady beat.
+/// Offline, the played ramp at −26 dB reproduces it (2 swaps vs 179; block
+/// reason `hd` 175 times). Missing value / NaN keeps [current]; clamped to
+/// [0.0005, 0.05].
+double noiseFloorFromConfig(Map<String, dynamic> cfg, double current) {
+  final v = (cfg['ng_floor_rms'] as num?)?.toDouble();
+  if (v == null || !v.isFinite) return current;
+  return v.clamp(0.0005, 0.05);
+}
+
 /// Attenuate amplitude without dropping timing or evidence fields.
 AnalyzedAudio applyAnalyzedNoiseGate(AnalyzedAudio a, double floor) {
     if (!floor.isFinite || floor <= 0) return a;

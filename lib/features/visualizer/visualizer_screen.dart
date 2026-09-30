@@ -234,7 +234,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   Timer? _statusBadgeTimer;
 
   // Noise gate: raw RMS threshold below which effects are suppressed
-  static const _noiseFloorRms = 0.020;
+  // (`ng_floor_rms`, see analyzed_noise_gate.dart).
+  double _noiseFloorRms = kScreenNoiseFloorRms;
 
   // Active display colors — updated on every audio frame; read by the painter.
   // Initialized at declaration so dispose() is always safe.
@@ -1257,6 +1258,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     _showLogKeepLocal = cfgBool(cfg, 'showlog_keep_local') ?? _showLogKeepLocal;
+    _noiseFloorRms = noiseFloorFromConfig(cfg, _noiseFloorRms);
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).

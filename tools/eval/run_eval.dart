@@ -28,10 +28,6 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// VisualizerScreen._noiseFloorRms. The screen gates every analysed frame with
-/// it before the effect sees it (visualizer_screen.dart `_applyNoiseGate`).
-const double _screenNoiseFloorRms = 0.020;
-
 /// Native feature rate the phone asks for (QualityProfile.balanced/high).
 const int _featureHz = 60;
 
@@ -137,6 +133,9 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     if (e.startsWith('calm')) log.marker(e, f);
   };
 
+  // VisualizerScreen._noiseFloorRms: the screen gates every analysed frame
+  // with it before the effect sees it; `ng_floor_rms` moves it with the config.
+  var noiseFloor = kScreenNoiseFloorRms;
   var lastNow = -1;
   var cfgApplied = false;
   var nextBrtMs = 0;
@@ -154,13 +153,14 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       analyzer.applyRemoteConfig(cfg);
       effect.applyRemoteConfig(cfg);
       brt.configure(cfg);
+      noiseFloor = noiseFloorFromConfig(cfg, noiseFloor);
       cfgApplied = true;
       log.marker('cfg');
     }
     final raw = analyzer.analyze(AudioFeatures.fromMap(map));
     // Row fields (rms especially) from the UN-gated frame, as on the phone.
     log.frame(t, raw);
-    final a = applyAnalyzedNoiseGate(raw, _screenNoiseFloorRms);
+    final a = applyAnalyzedNoiseGate(raw, noiseFloor);
     // VisualizerScreen: brightness first, then the effect, same frame.
     if (t >= nextBrtMs) {
       log.tick(brt.step(t, effect));
