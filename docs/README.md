@@ -1,6 +1,6 @@
 # docs/ — what lives where
 
-Five maintained documents plus the active lighting work. Nothing else belongs here: one-off
+Maintained documents plus the active lighting work. Nothing else belongs here: one-off
 reports go in chat, and plans that have been executed go into `CHANGELOG.md` as an entry, not
 into a file of their own.
 
@@ -8,6 +8,9 @@ into a file of their own.
 
 | File | What it answers | Trust it for |
 |---|---|---|
+| [SPEC.md](SPEC.md) | what the show must do, as measurable rules, and the *Known gaps* where the code differs | the target every change is judged against. Owner-authored |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | every audio/visual module, and the decision chain behind a colour swap and a brightness change | how the pipeline works now |
+| [FLAGS_AUDIT.md](FLAGS_AUDIT.md) | every `dsp_version_config` column: active / default / never enabled / dead, plus duplicate mechanisms | which config does anything (snapshot 2026-09-30) |
 | [CHANGELOG.md](CHANGELOG.md) | what changed, when, why, and whether it was kept | history and the reasoning behind a decision |
 | [DSP_CONFIG.md](DSP_CONFIG.md) | every remote key, its clamp, and the schema state | what a key means and where its default lives |
 | [DSP_MODULES.md](DSP_MODULES.md) | every pipeline module and whether it runs | which module owns a behaviour |

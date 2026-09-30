@@ -15,27 +15,32 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 
 1. **Talk to the user in Slovenian.** Short, plain explanations. Code, identifiers
    and comments stay in English.
-2. **Never run `flutter build` or `flutter run`.** The user builds and field-tests
-   APKs himself. Your job ends at green tests + clean analyze.
-3. **No git commit/push unless explicitly asked.** Work happens on `main`; the user
-   commits at release points. (This overrides the global feature-branch rule.)
+2. **Never run `flutter build` or `flutter run`** in normal work. The user builds and
+   field-tests APKs himself. Your job ends at green tests + clean analyze. Eval and cleanup
+   batches use `flutter analyze` + tests (+ `make eval` once it exists); a full build only
+   with the owner's explicit OK for that batch.
+3. **Commits and pushes** (owner, 2026-09-30): standing permission to commit and push to
+   `infra/*` and feature branches without asking. **Merges into `main` and into
+   `feat/ui-redesign-plus-audio` always need the owner's approval** — never merge them
+   yourself. Work happens on the branches named under Commands, not on `main`.
 4. **Use Bash `flutter analyze` / `flutter test`** — not the Dart/Flutter MCP tools
    (user rejected them).
 5. **Dark-launch everything.** New runtime behavior ships compiled-in but OFF,
    enabled via remote config. Never change live behavior without a kill switch.
-6. **Evidence-first cadence** (owner decision 2026-07-29, replaced the every-beat
-   mandate): swap only on evidence the tempo is actually right — not to keep
-   something happening. Tempo matters more than catching every transient. A very
-   fast grid is a suspect, not an achievement. Firing on every other beat is fine.
-   No evidence ⇒ hold: a colour that stands still beats one that changes at the
-   wrong moment. Half-time folding of a doubled grid is therefore allowed (`htg_*`).
+6. **Cadence, brightness and colour follow [`docs/SPEC.md`](docs/SPEC.md)** (owner,
+   2026-09-30; replaces the evidence-first rule of 2026-07-29). SPEC describes the
+   target, the code is measured against it, and its *Known gaps* list what does not
+   match yet. Only the owner edits SPEC.md.
 7. **Never-freeze mandate:** the visual must never go dark or static during music.
-   The watchdog (`wd`) + textural takeover exist for this — do not weaken them.
+   In NO PULSE (SPEC R1), never-freeze is guaranteed by brightness; the colour may stand.
+   The colour watchdog and other forced swaps must not fire in NO PULSE; in CONFIDENT
+   PULSE they stay the safety net — do not weaken them there.
 8. **New DSP work must be unit-testable offline** — pure Dart, no music, no device.
    If you cannot write a deterministic test for it, redesign it.
 9. **Prefer editing existing files.** Reports go in chat (Slovenian), not into new
-   .md files. The four docs under `docs/` (CHANGELOG, DSP_CONFIG, DSP_MODULES,
-   ab_flags) are the exception — they are maintained, keep them current.
+   .md files. Exceptions, all maintained: `docs/` CHANGELOG, DSP_CONFIG, DSP_MODULES,
+   ab_flags, ARCHITECTURE, FLAGS_AUDIT, SPEC; `work/issue-<n>.md` per change;
+   `work/CLEANUP.md`.
 10. **Don't re-derive telemetry stats here.** Deep session analysis belongs in the
     webapp or on a cheaper model.
 
@@ -51,9 +56,10 @@ flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 scripts/new_worktree.sh <path> <branch> [start-point]   # worktree that can build
 ```
 
-Work happens on `feat/ui-redesign-plus-audio` in `C:\Crowd\crowd_merge` (owner, 2026-09-28):
-it is the only tree that carries both the UI redesign and the night audio work. Do not build or
-install out of `C:\Crowd\crowd` or `C:\Crowd\crowd_night` unless the owner asks. A new
+Work happens in `C:\Crowd\crowd_merge` (owner, 2026-09-28): it is the only tree that carries
+both the UI redesign and the night audio work. Branch `feat/ui-redesign-plus-audio` holds the
+app; the eval-system work (phases 1+, 2026-09-30) is on `infra/eval-system`, branched from
+it. Do not build or install out of `C:\Crowd\crowd` or `C:\Crowd\crowd_night` unless the owner asks. A new
 worktree must come from `scripts/new_worktree.sh` — `git worktree add` alone leaves out the
 gitignored `dart_defines/prod.json` and the APK build fails at the very end.
 
@@ -80,7 +86,8 @@ lib/styles/       PREVIEW-ONLY styles — runtime effects live in
                   lib/features/visualizer/visualizer_effects.dart
 android/ ios/     native plugins
 supabase/         *_migration.sql, one per config change
-docs/             CHANGELOG, DSP_CONFIG (every remote key), DSP_MODULES, ab_flags
+docs/             SPEC (the target), ARCHITECTURE (how it works now), FLAGS_AUDIT
+                  (every config column), CHANGELOG, DSP_CONFIG, DSP_MODULES, ab_flags
 ```
 
 Do not keep a file-by-file map here — it goes stale. To find code, run
@@ -118,13 +125,31 @@ Every new pipeline module follows `grid_phase_bias.dart` / `tempo_octave_arbiter
    conventions, why this design.
 
 **Remote config flow:** Supabase per-version row → `fetchDspVersionConfig(AppInfo.version)`
-in `visualizer_screen` → `DspParams.applyMap(cfg)` + `analyzer.applyRemoteConfig(cfg)`
+**merged with the newest matching `dsp_config` v2 row (v2 wins)** in `visualizer_screen` →
+`DspParams.applyMap(cfg)` + `analyzer.applyRemoteConfig(cfg)`
 (fans out to detector/clock/sub-modules) + effects' `applyRemoteConfig`. New columns
 need a `supabase/*_migration.sql`; apply it yourself via MCP, never hand the user SQL.
+
+**Two tables are live today** (2026-09-30: `dsp_version_config` row + `dsp_config` row 8,
+which alone switches `bl_heard`, `bl_phase_live`, `tc_consensus`, `tc_period`). Read both
+before concluding what runs. Phase 3 makes one table the single source of truth.
 
 **Gotcha:** `DspParams.applyMap()` only counts keys the central registry knows. A
 module that parses its own prefix (`opg_*`, `toa_*`) never moves that count, so
 `remote_cfg n` is **not** proof a flag arrived — log such flags explicitly.
+
+---
+
+## Eval gate and change rules (owner, 2026-09-30)
+
+1. **No audio/visual change is merged unless `make eval` total score ≥ main and no corpus
+   track regresses by more than 2 points.**
+2. **No new config flag without an eval result that justifies it.** Prefer removing a
+   mechanism over adding one. Dark launch (rule 5) still applies to what is added.
+3. **Every change references a `work/issue-<n>.md`.**
+4. **`docs/ARCHITECTURE.md` is updated in the same commit as any structural change.**
+5. **Versioning:** semver + build number + git SHA, reported in every session. Reset to
+   1.0.0 at the first public release.
 
 ---
 
@@ -163,7 +188,8 @@ EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
 3. New behavior behind a default-OFF remote flag with clamped keys, `reset()`, and a
    documented A/B expectation (which telemetry metric moves, in which direction).
 4. New config keys ⇒ matching `supabase/*_migration.sql`, applied by you.
-5. Short Slovenian report in chat: what changed, which flag enables it, what to expect
+5. Audio/visual change: `make eval` result against main, per the eval gate above.
+6. Short Slovenian report in chat: what changed, which flag enables it, what to expect
    in the A/B, analyze + test results, and the revert line.
 
 ## Release checklist

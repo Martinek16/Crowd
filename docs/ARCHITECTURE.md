@@ -1,0 +1,133 @@
+# Architecture — how sound becomes colour and brightness
+
+State of **`crowd_merge` @ `515c52d` (1.6.7+102)** with the live config of 2026-09-30.
+**The live config is two tables:** `dsp_config` v2 row 8 merged over `dsp_version_config`
+row 1.6.7 (§6). Phase 3 must make one table the single source of truth. Every config column, and
+whether it does anything, is in [FLAGS_AUDIT.md](FLAGS_AUDIT.md).
+
+## 1. The path
+
+```
+mic ─► native plugin (Kotlin / Swift)          DSP every 10.7 ms hop (48 kHz); features to Dart ~every 21 ms
+        FFT → 6 bands, rms, flux, centroid, OSF (onset strength),
+        resonator bank (tempo) → PLL (beat phase, isBeat)
+     ─► AudioAnalyzer.analyze()  (Dart)          → AnalyzedAudio: bpm, phase, clock state, onsets …
+     ─► VisualizerScreen
+          ├─ SwapEffect.onAnalyzedAudio()        decides: swap colour A↔B, or not
+          ├─ SwapEffect.paint()                  draws A or B (+ a white pulse, gain 0 live)
+          └─ _updateAutoBrightness()  10 Hz      sets the panel brightness
+```
+
+Group mode replaces the local decision on clients: the host's swap state is applied
+(`followerMode`), timed by `ClockSync` + `SwapScheduler` + `GridDescriptor`.
+
+## 2. Modules
+
+`in → out` is what the module consumes and produces. `keys` = config prefixes it reads.
+
+| stage | module (lib/audio unless noted) | in → out | keys |
+|---|---|---|---|
+| capture | `AudioReactivePlugin.kt/.swift` | PCM → bands, rms, OSF, bank tempo+conf, PLL phase/isBeat/pllBpm, bankBpm, stale bit | `native_*`, `nb_v2*`, `pll_*` |
+| level | `auto_gain`, `venue_calibrator`, `noise_floor_gate`, `device_threshold_normalizer`, `degradation_index` | rms, OSF → gain, noise floor, gating mask, per-device thresholds, distance index | `ag_` `vcal_` `aa_ng_*` `dtn_` `dgi_` `nsb_` `sat_` |
+| tempo candidates | `beat_detector` (Dart IOI histogram), native bank, `beat_explanation` (BEX: which period explains the attacks) | onsets → three independent BPM estimates | `bd_` `bpm_*` `thresh_base` `hb_fold_` `toa_` `bex_` |
+| tempo publication | inside `audio_analyzer` + `native_octave_guard`, `half_tempo_guard`, `tempo_dwell`, `tempo_floor_guard`, `octave_release`, `bank_veto`, `bp_tempo_hold`, `tempo_consensus` | candidates → one `bpm` (see §3) | `aa_*` `noct_` `htg_` `tdw_` `tfg_` `bank_veto*` `bp_*` `tc_*` (v2) |
+| grid | `beat_clock` (+ `transient_guard`, `grid_phase_bias`, `accent_profile`) | bpm, PLL phase, onsets → clock state locked/drifting/searching, `msToNextBeat`, beat-in-bar | `bc_` `tg_` `ms_` `ap_` |
+| side analysis | `pulse_detector`, `musical_section`, `clarity_estimator`, `pipeline_watchdog`, `visual_boredom_detector` | bands, energy → pulses, section (drop/break), clarity, gridTrust | `pd_` `ms_` `clar_` |
+| "is a beat heard" | `beat_presence`, `evidence_gate`, `heard_gate`, `density_heard`, `pulse_periodicity`, `features/visualizer/acoustic_evidence` | OSF edges → presence per bar, heard onset, silence | `evidence_gate`/`eg_*`, `bl_heard*`, `bl_density_heard`/`bl_dh_*` (v2 only), `ae_` |
+| colour timing | `unified_beat_chain` (FIRE/COAST/RESET), `color_metronome`, **`bar_cadence`**, `phase_source_selector`, `onset_phase_tracker`, `antiphase_guard`, `textural_novelty`, `regime_hysteresis`, `adaptive_fire_lead` | grid + evidence → "swap now" | `se_*` `cm_*` `bl_*` `bc_antiphase*` `tx_` `rgm_` `afl_` |
+| look | `section_level` (contrast/crossfade, off), `features/visualizer/visual_state_machine` (pulse), `flash_limiter` (off), `brightness_env`, `brightness_steps` (off) | swap events, intensity → pixels, panel brightness | `sl_` `brt_*` `fl_` `se_pulse_*` |
+| telemetry only | `swap_hearing_probe`, `swap_quality_monitor`, `grid_offset_probe`, `onset_peak_goff`, `grid_shadow` (+ `grid_engine`, draws nothing), `beat_drift_monitor` | → session logs | `swq_` `ugoff_` `opg_` `grid_shadow` `bdm_` |
+
+## 3. What decides the tempo
+
+`AudioAnalyzer.analyze()` writes the published `bpm` in this order; each stage may overwrite
+the previous one:
+
+1. **Source arbiter** — native bank if its confidence EMA > 0.12 (hysteresis, 3 s switch
+   limit), else Dart IOI. `NativeOctaveGuard` vetoes a native tempo that is half the Dart one.
+2. **BEX takeover** (`bex_tempo_src = 1`) — once BEX has a *stable* answer (8 decisions,
+   ~2.75–4.5 s) it replaces 1 and is **held** until the next stable answer. On the test-day
+   replays this was the source 100 % of the time.
+3. Half-tempo fold (`htg`), 4. dwell + floor guard (`tdw`, `tfg`), 5. octave release
+   (`bex_oct_release`), 6. bank veto (off), 7. **`bp_tempo_hold`** — freezes the tempo while
+   BeatPresence says the drums are out, 8. **`tc_consensus`** (+`tc_period`, v2) — two
+   agreeing detectors outvote the published value.
+
+The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
+is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase
+source (§4, step 9).
+
+## 4. What causes a colour swap
+
+`SwapEffect.onAnalyzedAudio()` runs once per audio frame; the **first** rule that acts ends
+the frame. Live (1.6.7 + v2):
+
+1. Config not applied yet (< 2 s) → nothing.
+2. **Watchdog** — no swap for 4.5 s (`se_watchdog_max_hold_ms`), or first frame → swap `wd`.
+   Blocked while fast-start holds, while BarCadence leads at start, by evidence-gate D (off),
+   by `bl_heard` without an onset, by a density hold (off), or during a deliberate chain hold.
+3. RMS gate closed (adaptive floor) → stop.
+4. **fast_start** — until the clock is in scope, BarCadence runs on the Dart IOI tempo and
+   phase (swap `fs`); colour A holds until there is a Dart tempo (≤ 5 s, then old path).
+5. **`bl_heard` hit** — an onset after a gap → swap `bl` now, grid snaps to it.
+6. Wake swap after silence (`wk`) — only when BarCadence is not leading.
+7. **Beat-less regime** — clock searching or bpm confidence below 0.15 (debounced) →
+   textural-novelty boundary → swap `tx` / `txm`.
+8. UnifiedBeatChain steps (FIRE/COAST/RESET). While BarCadence leads its FIRE only drives
+   the white pulse, which is at gain 0 live.
+9. **BarCadence** (`cm_bar_lock = 1`) — in scope = clock not searching, confidence ≥
+   `cm_min_conf` (0.5), not silent. Phase source (`bl_phase_live = 1`): the first confident
+   onset tracker (bass > bands 0+1 > OSF > native beats), else the PLL while it is live, else a
+   free flywheel. Anti-phase test on (re)lock (`bc_antiphase`). The flywheel fires once per
+   beat; **stride** 1 below 120 BPM, 2 above 140, dead band keeps. `bl_heard` must allow the
+   edge. → swap `bl`. Out of scope it **coasts** on the last tempo for up to 8 s (`bl_coast_ms`).
+10. Otherwise ColorMetronome stride + phase-guard park → `cm`/`cmp`/`cg`; otherwise the chain's
+    FIRE with stride/fold/min-gap/phase guard → `uc`/`ucm`. Per `swap_hearing_probe.dart`,
+    `bl` was 99.6 % of swaps on 2b6e9cd5 / 858272d3, so 10 is rarely reached.
+
+Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-beat refractory
+(skipped for BarCadence), a 334 ms absolute floor (WCAG) → toggles A↔B, logs the path tag.
+
+## 5. What changes the brightness
+
+* **Panel brightness** (`VisualizerScreen._updateAutoBrightness`, 10 Hz). Silence → 8 % of the
+  cap. Otherwise, live `brt_env = 1`: target = mix of SectionLevel intensity (raw RMS + bass +
+  onset density vs a ~30 s baseline) and BeatPresence, mapped to 65–100 % of the ceiling,
+  times the `bl_heard` dim (after 2 beats without an onset) and the evidence-gate dim (off);
+  smoothed up τ 0.4 s, down τ 4 s. The ceiling follows the battery tier (eased). The older
+  energy-LPF + drop-boost path and `brt_stepped` are not used while `brt_env` is on.
+* **Pixels.** The screen is a flat fill of colour A or B (hard cut; SectionLevel crossfade is
+  off). A white "pulse" is added on chain FIRE / swaps by the VisualStateMachine, but
+  `se_pulse_gain = 0` makes it invisible. `ColorSafety` clamps at `drawGate`; the flash
+  limiter is off (`fl_enabled = 0`).
+
+## 6. Config flow
+
+`_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the `dsp_version_config` row for
+`AppInfo.version` and the newest active `dsp_config` v2 row with `min_app_version` ≤ the app
+(8 rows in the table; for 1.6.7 that is row 8: `bl_heard`, `bl_phase_live`, `tc_consensus`,
+`tc_period` = 1, `evidence_gate` = 0, `bpm_range_min` = 80), merges them (v2 wins), adds
+debug-only beat-probe overrides, applies the A/B split (`ab_split`, `se_phase_guard_enabled`),
+then: `DspParams.applyMap` (central registry; also the `DspLearner` per-device overrides) →
+`analyzer.applyRemoteConfig` (fans out to every audio module) → effects' `applyRemoteConfig` →
+native keys go to the plugin via `setConfig`. `cfg_refresh_min` can re-fetch mid-show.
+`remote_config` (key/value, read at startup) is a third channel and is empty.
+
+## 7. Offline tooling that already exists
+
+`WavFileSource.kt` lets the real Kotlin plugin read a WAV (device run, writes a native trace,
+posts nothing to Dart). `tools/native_sim.dart` is a **line-by-line Dart port** of the Kotlin
+front end (WAV → trace on the laptop). `tools/replay_show.dart` replays a trace through the
+real `AudioAnalyzer` + `SwapEffect` and writes a probe log; `tools/run_golden.sh`,
+`run_field_trace.sh`, `true_beat.py`, `step2_eval.py` wrap it. `tools/results/` holds outputs.
+Phase 2 first tries to run the real Kotlin DSP on the JVM; `native_sim` is the fallback, with
+its differences documented.
+
+## 8. Known sources of non-determinism
+
+The colour decision runs on the **wall clock**: `SwapEffect.onAnalyzedAudio` gets
+`nowMs = DateTime.now()` (`visualizer_screen.dart:2692`), not the audio frame timestamp, so the
+same audio delivered with different jitter swaps at different times. Brightness uses the wall
+clock too. Also: per-device learned overrides (`DspLearner`), the per-session A/B split, and a
+mid-session config refresh. Phase 2 moves the colour decision to audio-frame time behind a
+flag, proven by eval (SPEC G10).
