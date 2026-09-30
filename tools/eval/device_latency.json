@@ -1,0 +1,10 @@
+{
+ "SM-G780G": {
+  "latcal_ms": 0.0,
+  "frame_age_p50_ms": 20.5,
+  "disp_raster_p50_ms": 5.9,
+  "refresh_hz": 120.0,
+  "sessions": 10,
+  "source": "make device-test 2026-09-30, 10 tracks at 30-50 cm"
+ }
+}

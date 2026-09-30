@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_transitions.py` (deterministic). EDM form at 128: groove 0-30, breakdown with melody 30-45 (no drums), build-up 45-60 (snare roll doubling every 3.75 s to 32nds + riser, no kick), drop 60-90 (kick, hats, bass). The roll must not double the tempo; the drop must lock at once.

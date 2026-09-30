@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_transitions.py` (deterministic). 140 BPM four-on-the-floor 0-30 and 60-90; 30-60 a half-time drop (kick on 1, snare on 3, sub bass). Beats stay the 140 grid; a 70 BPM reading is an octave error.

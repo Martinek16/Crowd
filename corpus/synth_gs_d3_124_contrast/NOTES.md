@@ -1,0 +1,1 @@
+Synthetic: `tools/signals/d3_124_contrast.wav` from `tools/gen_signals.dart` (bit-deterministic). Generator truth: `{"transition_ms":30000.0,"bpm_after":124.0,"beat0_after_ms":0.0,"bpm_before":124.0,"beat0_before_ms":0.0,"sections":[[0,30,"quiet"],[30,60,"loud"],[60,75,"quiet"],[75,90,"loud"]]}`

@@ -1,0 +1,1 @@
+Synthetic: `tools/signals/t3_128_jump148.wav` from `tools/gen_signals.dart` (bit-deterministic). Generator truth: `{"transition_ms":45000.0,"bpm_after":148.0,"beat0_after_ms":45200.0,"bpm_before":128.0,"beat0_before_ms":0.0}`

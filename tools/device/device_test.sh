@@ -8,6 +8,8 @@
 #   BUILD=1 …                                   build + install the APK first
 #                                               (CLAUDE.md rule 2: only with the owner's OK)
 #   AUDIO_CLOCK=1 …                             run with se_audio_clock on
+#   EXTRA_CFG=calm_enabled=1,k=v …              any other arm keys (probe marker only)
+#   OUT=eval/device_calm …                      where the results go (default eval/device)
 #   PROBE_SPEAKER=default …                     use the Windows default output and volume as set
 #
 # Per track: the phone gets a probe marker with `showlog_enabled=1` (and the
@@ -17,7 +19,7 @@
 # with BACK so the app flushes and uploads its show log, the parts are pulled
 # off the phone with adb (showlog_keep_local keeps them in the external files
 # dir after the upload, renamed *.uploaded — no run-as, no service key) and
-# scored by tools/device/score_device.py. eval/device/<track>.prefix names the
+# scored by tools/device/score_device.py. $OUT/<track>.prefix names the
 # session, so the upload is checked with a metadata query on show_logs. Results: eval/device/<track>.score.json and a
 # table at the end.
 #
@@ -32,7 +34,7 @@ ACTIVITY="$PKG/.MainActivity"
 DEVDIR="/sdcard/Android/data/$PKG/files"
 SPEAKER_ID=${PROBE_SPEAKER:-'{0.0.0.00000000}.{C67DF9CC-AECC-47FF-8D34-DD5B39D00616}'}
 SPEAKER_VOL="${PROBE_VOL:-0.60}"
-OUT=eval/device
+OUT=${OUT:-eval/device}
 if [ -x tools/corpus/.venv/Scripts/python.exe ]; then PY=tools/corpus/.venv/Scripts/python.exe; else PY=tools/corpus/.venv/bin/python; fi
 
 if ! command -v adb >/dev/null; then
@@ -41,6 +43,12 @@ if ! command -v adb >/dev/null; then
   done
 fi
 command -v adb >/dev/null || { echo "adb not on PATH (set ANDROID_HOME)"; exit 2; }
+# Several devices (an emulator next to the phone): take the first physical one
+# unless ANDROID_SERIAL says otherwise.
+if [ -z "${ANDROID_SERIAL:-}" ]; then
+  ANDROID_SERIAL=$(adb devices | awk 'NR > 1 && $2 == "device" && $1 !~ /^emulator/ {print $1; exit}')
+  export ANDROID_SERIAL
+fi
 [ "$(adb get-state 2>/dev/null)" = device ] || { echo "no phone on adb"; exit 2; }
 MODEL=$(adb shell getprop ro.product.model | tr -d '\r')
 
@@ -100,7 +108,9 @@ y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=Tr
 sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
 PY
   adb shell am force-stop "$PKG"
-  printf 'showlog_enabled=1\nshowlog_keep_local=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}" \
+  # EXTRA_CFG="calm_enabled=1,k=v": an arm for this run only (probe marker).
+  { printf 'showlog_enabled=1\nshowlog_keep_local=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}"
+    tr ',' '\n' <<<"${EXTRA_CFG:-}"; } \
     | adb shell "cat > $DEVDIR/probe_on"
   adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
@@ -139,10 +149,10 @@ PY
     --json "$OUT/$name.score.json" >/dev/null
 done
 
-"$PY" - "$MODEL" "${tracks[@]}" <<'PY'
+"$PY" - "$OUT" "$MODEL" "${tracks[@]}" <<'PY'
 import json, sys
-model, names = sys.argv[1], sys.argv[2:]
-rows = [json.load(open(f"eval/device/{n}.score.json")) for n in names]
+out, model, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+rows = [json.load(open(f"{out}/{n}.score.json")) for n in names]
 print(f"\ndevice-test on {model}")
 for r in rows:
     failed = [k for k, ok in r["gates"].items() if not ok]

@@ -19,6 +19,7 @@ import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
 import '../../audio/phase_source_selector.dart';
 import '../../audio/density_heard.dart';
+import '../../audio/pulse_state.dart';
 import '../../audio/heard_gate.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
@@ -522,11 +523,27 @@ class SwapEffect extends VisualizerEffect {
   /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
   /// beats decides the cadence, not the flywheel.
   final EvidenceGate _evidenceGate = EvidenceGate();
+
+  /// `calm_enabled` (2026-09-30): PULSE or NO PULSE from what is heard. In NO
+  /// PULSE only BarCadence's grid swaps pass, every 4th beat, never closer than
+  /// four beats; watchdog, wake, fast start, textural and bl_heard hits are
+  /// held, and the brightness dims by [_calmDim] (SPEC R1, R3).
+  final PulseState _pulseState = PulseState();
+  double _calmDim = 0.8;
+  PulseState get pulseState => _pulseState;
+
+  /// True when a swap on [path] may not change the colour now.
+  bool _calmBlocks(int nowMs, String path) {
+    if (!_pulseState.calm) return false;
+    if (path != 'bl') return true;
+    if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
+    return nowMs - _lastColorSwapMs < 3.75 * 60000.0 / _bpm;
+  }
   EgState get egState => _evidenceGate.state;
 
   /// Brightness multiplier the gate asks for (1.0 = normal).
   double get calmBrightnessScale =>
-      _evidenceGate.brightnessScale * _heardBrt;
+      _evidenceGate.brightnessScale * _heardBrt * (_pulseState.calm ? _calmDim : 1.0);
 
   /// Every resolved beat: the state it left the gate in (window shares
   /// `eg_a`…`eg_d`), whether that beat was confirmed by a heard onset, the
@@ -1962,6 +1979,9 @@ class SwapEffect extends VisualizerEffect {
     _apLive.enabled = _apLiveOn;
     _heard.applyRemoteConfig(cfg);
     _density.applyRemoteConfig(cfg);
+    _pulseState.applyRemoteConfig(cfg);
+    final calmDim = (cfg['calm_dim'] as num?)?.toDouble();
+    if (calmDim != null) _calmDim = calmDim.clamp(0.4, 1.0);
     _onsetPhase.applyRemoteConfig(cfg);
     _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
@@ -2301,6 +2321,10 @@ class SwapEffect extends VisualizerEffect {
   /// True when the colour actually changed.
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
+    if (_calmBlocks(nowMs, path ?? (forced ? 'ucm' : 'uc'))) {
+      _logBlock('calm');
+      return false;
+    }
     // evidence_gate D: nothing has been heard for ~8 bars. The colour stands
     // still and only the brightness moves — see the module header on why this
     // is an exception to never-freeze and not a hole in it.
@@ -2419,6 +2443,10 @@ class SwapEffect extends VisualizerEffect {
   /// whether textural is finding segment edges or just timing out.
   void _commitTexturalSwap(int nowMs, AnalyzedAudio a,
       {bool maxHoldForced = false}) {
+    if (_calmBlocks(nowMs, maxHoldForced ? 'txm' : 'tx')) {
+      _logBlock('calm');
+      return;
+    }
     if (_evidenceGate.colourFrozen) {
       _logBlock('egd');
       return;
@@ -2447,6 +2475,10 @@ class SwapEffect extends VisualizerEffect {
   /// keep-alive, not a beat. Path tag 'wd' so session logs show exactly how
   /// often the safety net (rather than a musical decision) carried the visual.
   void _commitWatchdogSwap(int nowMs, AnalyzedAudio a) {
+    if (_calmBlocks(nowMs, 'wd')) {
+      _logBlock('calm');
+      return;
+    }
     // The first-frame case (`_lastColorSwapMs <= 0`) is exempt inside
     // [_absoluteFloorBlocks], so power-on still lights the show immediately.
     if (_absoluteFloorBlocks(nowMs)) {
@@ -2540,6 +2572,14 @@ class SwapEffect extends VisualizerEffect {
           _density.clarity, _density.bestLagMs, _density.shadowStride);
     }
     _barCadence.densityStride = _density.stride;
+    _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
+    _barCadence.calm = _pulseState.calm;
+    if (_pulseState.takeChanged()) {
+      onBarEvent?.call(_pulseState.calm ? 'calm_on' : 'calm_off',
+          {'clar': double.parse(_pulseState.clarity.toStringAsFixed(2)), 'src': _pulseState.why});
+      // Back from calm: take the next observed crossing whole.
+      if (!_pulseState.calm) _barCadence.snapNextObservation();
+    }
     _heardBrt = _heard.brightnessScale(nowMs: nowMs.toDouble(), bpm: a.bpm);
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
     // event worth a row: t4_128_break alone produced 40 of them in 90 s. Only
@@ -2756,7 +2796,9 @@ class SwapEffect extends VisualizerEffect {
         _heard.takeHit(
             nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();
-      if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
+      // `blh`: a swap on a heard onset, not on the grid — its own tag, so the
+      // calm gate and the telemetry can tell it from a BarCadence edge.
+      if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'blh')) {
         _noteBlSwap(nowMs, 'hit', 'hit');
         _unifiedChain.notePriorFire(nowMs.toDouble());
         _metronome.notePhaseAnchor();
@@ -3468,6 +3510,7 @@ class SwapEffect extends VisualizerEffect {
     _hearing.reset();
     _heard.reset();
     _density.reset();
+    _pulseState.reset();
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

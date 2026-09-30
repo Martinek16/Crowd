@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_transitions.py` (deterministic). 72 BPM ballad: kick on 1 and 3 with piano chords on every beat and a melody 0-45; 45-90 piano chords + melody only. HPSS may still call the piano pulse — check reference.png.

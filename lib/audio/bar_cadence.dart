@@ -201,6 +201,13 @@ class BarCadence {
   /// every beat, which is immediate. [capBpm] stays a ceiling: above it every
   /// beat becomes every second (back under `cap − capBand`).
   int? densityStride;
+
+  /// `calm_enabled` (PulseState, 2026-09-30): no pulse is heard. The flywheel
+  /// keeps the tempo it has and swaps every 4th beat, switching where a bar
+  /// opens — "in calm parts change slower on tempo" (owner). Leaving calm
+  /// restarts the stride from the tempo rule at once, re-aligned to the bar.
+  bool calm = false;
+  bool _wasCalm = false;
   bool _hold = false;
   bool _capHeld = false;
 
@@ -365,6 +372,7 @@ class BarCadence {
   void reset() {
     _anchorBpm = 0;
     _stride = 0;
+    _wasCalm = false;
     _tempoStride = 0;
     _steadyBeats = 0;
     _steadyRef = 0;
@@ -708,8 +716,23 @@ class BarCadence {
           : _anchorBpm + _tempoAlphaNow * (bpm - _anchorBpm);
     }
     var restart = false;
+    if (_wasCalm && !calm) {
+      _stride = 0; // pulse is back: the stride the music asks for, now
+      _hold = false;
+    }
+    _wasCalm = calm;
     if (densityStride == null) _hold = false;
-    if (densityStride != null) {
+    if (calm) {
+      _strideWhy = 'calm';
+      _hold = false;
+      final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+      if (_stride == 0) {
+        _stride = 4;
+        restart = true;
+      } else if (_stride != 4 && (_count + 1) % max(bpb, 4) == 0) {
+        _stride = 4;
+      }
+    } else if (densityStride != null) {
       final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
       _capHeld = _anchorBpm > capBpm ||
           (_capHeld && _anchorBpm >= capBpm - capBand);

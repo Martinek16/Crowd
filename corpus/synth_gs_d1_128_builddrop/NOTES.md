@@ -1,0 +1,1 @@
+Synthetic: `tools/signals/d1_128_builddrop.wav` from `tools/gen_signals.dart` (bit-deterministic). Generator truth: `{"transition_ms":45000.0,"bpm_after":128.0,"beat0_after_ms":0.0,"bpm_before":128.0,"beat0_before_ms":0.0,"sections":[[0,30,"groove"],[30,45,"buildup"],[45,90,"drop"]]}`

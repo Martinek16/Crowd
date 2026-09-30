@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_transitions.py` (deterministic). 124 BPM with drums to 35 s, a vocal-like line alone 35-52 s, a new song at 98 BPM from 52 s. The show must go calm on 124, then pick up 98 at once.

@@ -1,0 +1,1 @@
+Synthetic: `tools/signals/d2_120_calm.wav` from `tools/gen_signals.dart` (bit-deterministic). Generator truth: `{"transition_ms":60000.0,"bpm_after":120.0,"beat0_after_ms":0.0,"bpm_before":120.0,"beat0_before_ms":0.0,"sections":[[0,30,"loud"],[30,60,"calm"],[60,90,"loud"]]}`

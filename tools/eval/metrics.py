@@ -101,7 +101,9 @@ def compute(events, ref, scoring, deterministic: bool):
     grace = th["no_pulse_grace_s"]
     slack = th["no_pulse_grid_tol_beats"]
     forced = set(th["no_pulse_forced_paths"])
-    grid_t = [e["t"] / 1000.0 for e in events if e["why"] == "beat"]
+    # The app has two grids: the published one (`beat`) and BarCadence's
+    # flywheel (`gbeat`), which the colour follows. On either is on tempo.
+    grid_t = sorted(e["t"] / 1000.0 for e in events if e["why"] in ("beat", "gbeat"))
     viol, reasons, ok_n = [], {}, 0
     prev_t = None
     for ts, e in seen:
@@ -115,9 +117,9 @@ def compute(events, ref, scoring, deterministic: bool):
             if path in forced:
                 why = f"forced:{path}"
             elif beat is None or nearest(grid_t, td) > slack * beat:
-                why = "off_grid"
+                why = f"off_grid:{path}"
             elif prev_t is not None and td - prev_t < (4 - slack) * beat:
-                why = "under_4_beats"
+                why = f"under_4_beats:{path}"
             if why:
                 viol.append((ts, e))
                 reasons[why] = reasons.get(why, 0) + 1

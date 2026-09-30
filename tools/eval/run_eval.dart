@@ -128,6 +128,10 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   effect.onSwapPath = log.swap;
   // In-canvas white pulse. Painted only when se_pulse_gain > 0.
   effect.onBeatPulse = log.pulse;
+  effect.onBarBeat = (_) => log.gridBeat();
+  effect.onBarEvent = (e, f) {
+    if (e.startsWith('calm')) log.marker(e, f);
+  };
 
   var lastNow = -1;
   var cfgApplied = false;

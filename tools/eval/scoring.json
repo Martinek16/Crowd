@@ -2,7 +2,7 @@
  "_comment": "SPEC thresholds (owner-confirmed initial values, 2026-09-30), score weights (owner, 2026-09-30) and hard per-track gates. Thresholds and gates change only with the owner's OK.",
  "thresholds": {
   "on_beat_ms": 70,
-  "display_latency_ms": 85,
+  "display_latency_ms": 38,
   "panel_response_ms": 3,
   "tempo_tol": 0.04,
   "no_pulse_grace_s": 2.0,
@@ -38,5 +38,5 @@
   "startup_latency_max_s": 5.0,
   "deterministic": true
  },
- "_display_comment": "Offline, display_latency_ms (85) is the whole mic -> photon path, a simulation constant. On a device the decision -> rendered-frame time is MEASURED (show log end row: disp_raster_p50_ms, FrameTiming) plus one refresh period (raster finish -> scan-out, from refresh_hz); only panel_response_ms is a documented constant (AMOLED pixel response, a few ms)."
+ "_display_comment": "display_latency_ms: frame timestamp -> photon, MEASURED on SM-G780G by make device-test (2026-09-30, 10 tracks): frame age 20.5 + raster 5.9 + one 120 Hz refresh 8.3 + panel 3 ms. Replaces the initial 85 ms. The frame timestamp is capture-compensated on the phone, and the offline timestamp is the file clock, so the same path applies to both. eval --model uses a model's own measurement; panel_response_ms is the only constant."
 }

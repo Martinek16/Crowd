@@ -1,0 +1,1 @@
+Synthetic: `tools/signals/t5_128_break100.wav` from `tools/gen_signals.dart` (bit-deterministic). Generator truth: `{"transition_ms":53000.0,"bpm_after":100.0,"beat0_after_ms":53300.0,"bpm_before":128.0,"beat0_before_ms":0.0}`

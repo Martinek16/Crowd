@@ -1,0 +1,1 @@
+Synthetic: `tools/signals/x2_104_eighths.wav` from `tools/gen_signals.dart` (bit-deterministic). Generator truth: `{"transition_ms":45000.0,"bpm_after":104.0,"beat0_after_ms":0.0,"bpm_before":104.0,"beat0_before_ms":0.0}`

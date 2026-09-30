@@ -14,7 +14,7 @@ import '../audio/audio_analyzer.dart';
 /// | `t` | audio time of the frame, ms since the first frame of the show |
 /// | `c` | colour on screen after this row: 0 = A, 1 = B |
 /// | `b` | panel brightness 0–1 as last written (null = not known) |
-/// | `why` | `swap:<path>`, `beat`, `tick`, `pulse`, `cfg`, `start`, `end`, `header` |
+/// | `why` | `swap:<path>`, `beat` (published grid), `gbeat` (BarCadence's grid), `tick`, `pulse`, `cfg`, `start`, `end`, `header` |
 /// | `bpm`, `conf`, `st` | published tempo, `bpmConfidence`, BeatClock state |
 /// | `rms` | raw (un-gated) rms: on `tick` rows the loudest frame since the previous tick, elsewhere the current frame. Lets a device log be aligned to the audio file (a 30 ms click survives 10 Hz ticks) |
 /// | `pk` | `tick` rows only: `t` of that loudest frame (frame resolution, ~21 ms) |
@@ -101,6 +101,10 @@ class ShowLog {
     _colour = c;
     _row(why);
   }
+
+  /// A beat of the grid the colour follows (BarCadence's flywheel), when that
+  /// differs from the published grid (`beat`).
+  void gridBeat() => _row('gbeat');
 
   /// In-canvas white pulse (visible only when `se_pulse_gain` > 0).
   void pulse() => _row('pulse');

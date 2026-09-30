@@ -26,12 +26,21 @@ LIMIT = 5.0
 
 
 def main():
+    import argparse
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    dev_dir = ROOT / "eval/device"
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", type=Path, default=ROOT / "eval/device")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="the arm the device ran (EXTRA_CFG), applied to the simulation too")
+    a = ap.parse_args()
+    dev_dir = a.dir if a.dir.is_absolute() else ROOT / a.dir
     scores = sorted(dev_dir.glob("*.score.json"))
     if not scores:
         raise SystemExit("no eval/device/*.score.json — run make device-test first")
     cfg = json.loads(default_config().read_text())["merged"]
+    for kv in a.set:
+        k, v = kv.split("=", 1)
+        cfg[k] = json.loads(v)
     scoring = json.loads((ROOT / "tools/eval/scoring.json").read_text())
     scoring["_pulse_gain"] = float(cfg.get("se_pulse_gain") or 0.0)
     harness = ROOT / "tools/jvm-harness/build/install/jvm-harness/bin" / ("jvm-harness.bat" if IS_WIN else "jvm-harness")
