@@ -13,9 +13,10 @@ t = 618 ms on (`conf` 0.99 vs 1.0).
 
 1. **Static state across shows.** `BeatDetector._minBpm/_maxBpm` are `static` and set by
    `bpm_range_*`. Run 1 started on the compiled 40 BPM floor, run 2 on the previous run's 80.
-   On a phone this is the second show in the same app process. `BeatDetector.resetBpmRange()`
-   now restores them, and eval calls it before every run. Afterwards all six tracks are
-   byte-identical run to run, and a track run alone matches the same track in a batch.
+   On a phone this is the second show in the same app process. Eval now puts the compiled
+   range back through `applyRemoteConfig` before every run; the app is unchanged there (open,
+   part of SPEC G10). Afterwards all six tracks are byte-identical run to run, and a track run
+   alone matches the same track in a batch.
 2. **Wall clock.** `VisualizerScreen` passes `DateTime.now()` to
    `SwapEffect.onAnalyzedAudio`. Eval `--clock wall` models that as a delivery delay of
    15 ms + uniform 0–20 ms per frame. Result: 0 of 6 tracks deterministic. Scores stayed within

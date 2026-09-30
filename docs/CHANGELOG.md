@@ -38,10 +38,10 @@ unchanged in `tools/eval/run_eval.dart`. References come from beat_this + HPSS
 (`tools/corpus/make_reference.py`), overridable per track. Six synthetic seed tracks.
 `make eval-compare BRANCH=x` diffs two branches. New dark flag `se_audio_clock`: SwapEffect
 gets the audio frame's timestamp instead of `DateTime.now()`.
-`BeatDetector.resetBpmRange()` added — the eval calls it between runs.
 **Why:** Stop tuning by feel (owner, 2026-09-30). The first eval run was not deterministic:
 `BeatDetector`'s `bpm_range_*` bounds are static, so a second show in the same process starts
-on the previous row's range until its own row lands. With simulated delivery jitter
+on the previous row's range until its own row lands (eval puts the compiled range back
+through the config path before each run; the app is unchanged there). With simulated delivery jitter
 (`--clock wall`) all six tracks lose determinism at an unchanged score (67.24 vs 67.25);
 with the audio clock all six are byte-identical run to run.
 **Flag / key:** `se_audio_clock` (default 0, no column — switch via `dsp_config` v2 params).

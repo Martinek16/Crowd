@@ -149,19 +149,8 @@ class BeatDetector {
   // Static because a raised ceiling is a fleet-wide decision, not per-instance,
   // and [kMaxBpm] is read statically by AudioAnalyzer. Defaults unchanged, so
   // an absent column is bit-exact with before.
-  static const double _defaultMinBpm = 40.0;
-  static const double _defaultMaxBpm = 192.0;
-  static double _minBpm = _defaultMinBpm;
-  static double _maxBpm = _defaultMaxBpm;
-
-  /// Back to the compiled range. Because the range is static it outlives every
-  /// detector: a second show in the same process starts on the previous row's
-  /// `bpm_range_*` until its own row arrives. The eval calls this before every
-  /// run so two runs of the same audio start from the same state (SPEC R7).
-  static void resetBpmRange() {
-    _minBpm = _defaultMinBpm;
-    _maxBpm = _defaultMaxBpm;
-  }
+  static double _minBpm = 40.0;
+  static double _maxBpm = 192.0;
   static const double _bpmSmoothing = 0.80;
   static const double _thresholdSmoothing = 0.90;
   static const int _maxMissedBeats = 6;

@@ -20,7 +20,6 @@ import 'dart:math';
 import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
-import 'package:crowd/audio/beat_detector.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/brightness_env.dart';
@@ -100,11 +99,15 @@ String _fmt(double v, [int d = 3]) => v.isFinite ? v.toStringAsFixed(d) : 'null'
 /// device log replaces it), never earlier than the previous frame.
 String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     {required String clock, required Random rng}) {
-  // Process-wide state the app keeps across shows; a run must not inherit the
-  // previous run's (see BeatDetector.resetBpmRange).
-  BeatDetector.resetBpmRange();
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
+  // BeatDetector's bpm_range_* bounds are STATIC: they outlive the analyzer, so
+  // run 2 would start on run 1's row (80 BPM floor) instead of the compiled
+  // 40/192 — on the phone, the second show in one process does the same
+  // (SPEC G10). Put the compiled values back through the config path, which
+  // every app version has. Must match beat_detector.dart `_minBpm`/`_maxBpm`;
+  // a drift shows up as deterministic = false.
+  analyzer.applyRemoteConfig(const {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
   final effect = SwapEffect();
   final settings = VisualizerSettings(
     palette: ColorPalette.values.first,
