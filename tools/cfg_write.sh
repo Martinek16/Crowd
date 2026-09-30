@@ -2,11 +2,17 @@
 #
 # Writes DSP config to prod with the SERVICE-ROLE key, never the anon key.
 #
-#   tools/cfg_write.sh version 1.6.7 '{"bp_tempo_hold": 1}'      # dsp_version_config row
-#   tools/cfg_write.sh v2 8 '{"bpm_range_min": 80, "evidence_gate": 0}'   # dsp_config.params
-#   tools/cfg_write.sh show                                      # print both, change nothing
-#   tools/cfg_write.sh check                                     # row for pubspec's version?
-#   tools/cfg_write.sh release                                   # create it by copying the newest
+#   tools/cfg_write.sh set showlog_enabled=1 se_audio_clock=0   # merge keys into the live v2 row
+#   tools/cfg_write.sh v2 10 '{...complete params...}'          # replace a v2 row's params
+#   tools/cfg_write.sh show                                      # print both tables, change nothing
+#   tools/cfg_write.sh check                                     # complete v2 row for pubspec's version?
+#
+# ONE TABLE (2026-09-30): `dsp_config` (v2) is the single source of truth. The
+# live row carries the COMPLETE config plus `cfg_source_v2_only` = 1, and builds
+# that know the switch never read `dsp_version_config`. That table is frozen:
+# `version` refuses to write it. A new app version needs nothing — the row
+# applies to every version >= its min_app_version; a version that must differ
+# gets a new row (copy the params, change them, higher min_app_version).
 #
 # WHERE THE KEY COMES FROM, and nowhere else:
 #
@@ -66,14 +72,40 @@ case "${1:-show}" in
     echo
     ;;
   version)
-    ver=${2:?usage: cfg_write.sh version <app_version> <json>}
-    body=${3:?usage: cfg_write.sh version <app_version> <json>}
-    printf '%s' "$body" > /tmp/cfg_body.json
-    api -X PATCH "$URL/rest/v1/dsp_version_config?app_version=eq.$ver" \
+    echo "refusing: dsp_version_config is frozen since 2026-09-30 (one config table)." >&2
+    echo "Use: tools/cfg_write.sh set key=value ...  (writes the live dsp_config row)" >&2
+    exit 1
+    ;;
+  set)
+    shift
+    [ $# -gt 0 ] || { echo "usage: cfg_write.sh set key=value [key=value ...]" >&2; exit 1; }
+    ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+    api "$URL/rest/v1/dsp_config?select=id,min_app_version,active,rollout_pct,schema_version,params&order=id.desc" \
+      > /tmp/cfg_rows.json
+    # The row the app picks for pubspec's version (DspConfigV2.selectParams), its
+    # params merged with the given keys, written back whole.
+    python - "$ver" "$@" < /tmp/cfg_rows.json > /tmp/cfg_body.json <<'PY'
+import json, sys
+ver, pairs = sys.argv[1], sys.argv[2:]
+sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.split('+')[0].split('.')]
+rows = json.load(sys.stdin)
+row = next(r for r in rows if r['active'] and (r['schema_version'] or 0) <= 1
+           and sv(ver) >= sv(r['min_app_version'] or '0') and (r['rollout_pct'] or 100) >= 100)
+if not float(row['params'].get('cfg_source_v2_only') or 0) >= 0.5:
+    sys.exit(f"row {row['id']} is not a complete single-table row (no cfg_source_v2_only)")
+p = dict(row['params'])
+for kv in pairs:
+    k, v = kv.split('=', 1)
+    p[k] = json.loads(v)
+print(json.dumps({'id': row['id'], 'body': {'params': p}}))
+PY
+    id=$(python -c 'import json;print(json.load(open("/tmp/cfg_body.json"))["id"])')
+    python -c 'import json;print(json.dumps(json.load(open("/tmp/cfg_body.json"))["body"]))' > /tmp/cfg_patch.json
+    api -X PATCH "$URL/rest/v1/dsp_config?id=eq.$id" \
       -H "Content-Type: application/json" -H "Prefer: return=representation" \
-      --data-binary @/tmp/cfg_body.json
-    rm -f /tmp/cfg_body.json
-    echo
+      --data-binary @/tmp/cfg_patch.json \
+      | python -c 'import sys,json;r=json.load(sys.stdin);print("updated dsp_config row",r[0]["id"]) if isinstance(r,list) and r else print("FAILED:",json.dumps(r))'
+    rm -f /tmp/cfg_rows.json /tmp/cfg_body.json /tmp/cfg_patch.json
     ;;
   v2)
     id=${2:?usage: cfg_write.sh v2 <row id> <params json>}
@@ -91,44 +123,27 @@ PY
     echo
     ;;
   check)
-    # Read-only guard for the release checklist. The app stopped creating its own
-    # row on 2026-09-28, so a version with no row runs on Dart defaults and every
-    # flag in the table is silently off — the "wrong config row" failure, which
-    # looks like a DSP regression and is not one.
+    # Read-only guard for the release checklist: the row pubspec's version will
+    # read must be a complete single-table row, or the build runs on a partial
+    # config — the "wrong config row" failure, which looks like a DSP regression.
+    # A new version needs no new row: the live one applies to every version >= its
+    # min_app_version.
     ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
-    n=$(api "$URL/rest/v1/dsp_version_config?app_version=eq.$ver&select=app_version" \
-        | python -c 'import sys,json;print(len(json.load(sys.stdin)))')
-    if [ "$n" = "1" ]; then
-      echo "OK: dsp_version_config has a row for $ver"
-    else
-      echo "MISSING: no dsp_version_config row for $ver — run: tools/cfg_write.sh release" >&2
-      exit 1
-    fi
+    python tools/eval/pull_config.py "$ver" >/dev/null
+    python - "$ver" <<'PY'
+import json, sys
+d = json.load(open(f"tools/eval/config/{sys.argv[1]}.json"))
+if not d["v2_only"]:
+    sys.exit(f"MISSING: no complete dsp_config row (cfg_source_v2_only) applies to {sys.argv[1]}")
+print(f"OK: dsp_config row {d['dsp_config_v2']['id']} carries the complete config for {sys.argv[1]} ({len(d['merged'])} keys)")
+PY
     ;;
   release)
-    # Copy the newest existing row onto pubspec's version. A copy, not a row of
-    # defaults: every flag the fleet is running stays running. That is the
-    # opposite of what the app's old upsert did — it wrote the Dart default of
-    # every column it named over hand-tuned values, on every session start.
-    ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
-    existing=$(api "$URL/rest/v1/dsp_version_config?app_version=eq.$ver&select=app_version" \
-        | python -c 'import sys,json;print(len(json.load(sys.stdin)))')
-    if [ "$existing" != "0" ]; then
-      echo "dsp_version_config already has a row for $ver — nothing to do"
-      exit 0
-    fi
-    api "$URL/rest/v1/dsp_version_config?select=*&order=first_seen_at.desc&limit=1" \
-      > /tmp/cfg_src.json
-    python tools/cfg_copy_row.py "$ver" < /tmp/cfg_src.json > /tmp/cfg_new.json
-    echo "copying config onto $ver ..."
-    api -X POST "$URL/rest/v1/dsp_version_config" \
-      -H "Content-Type: application/json" -H "Prefer: return=representation" \
-      --data-binary @/tmp/cfg_new.json \
-      | python -c 'import sys,json;r=json.load(sys.stdin);print("created row for",r[0]["app_version"]) if isinstance(r,list) and r else print("FAILED:",json.dumps(r))'
-    rm -f /tmp/cfg_src.json /tmp/cfg_new.json
+    echo "nothing to do: with one config table a new version reads the live dsp_config row." >&2
+    echo "Run: tools/cfg_write.sh check" >&2
     ;;
   *)
-    echo "usage: cfg_write.sh show | check | release | version <ver> <json> | v2 <id> <params json>" >&2
+    echo "usage: cfg_write.sh show | check | set k=v ... | v2 <id> <params json>" >&2
     exit 1
     ;;
 esac

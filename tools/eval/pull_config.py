@@ -9,7 +9,10 @@ merges in visualizer_screen `_fetchAndApplyRemoteConfig`:
 
 with the v2 row chosen like `DspConfigV2.selectParams`: active, schema_version <= 1,
 min_app_version <= version, rollout bucket (only 100 % rows are taken here — a
-partial rollout depends on the device id and is reported instead of guessed).
+partial rollout depends on the device id and is reported instead of guessed) —
+or the v2 params alone when they carry `cfg_source_v2_only` = 1 (the single
+config table, 2026-09-30). It also reports `old_build_drift`: keys where a build
+without that switch would see something else.
 
 Eval runs on the committed snapshot, never on the network, so a score is
 reproducible; refresh it deliberately with `make eval-config`.
@@ -56,20 +59,34 @@ def main():
         chosen = r
         break
 
-    merged = {**row, **(chosen["params"] if chosen else {})}
+    params = chosen["params"] if chosen else {}
+    v2_only = float(params.get("cfg_source_v2_only") or 0) >= 0.5
+    # As the app merges it (visualizer_screen `_fetchAndApplyRemoteConfig`).
+    merged = dict(params) if v2_only else {**row, **params}
     merged.pop("app_version", None)
+    # A build that predates `cfg_source_v2_only` still merges the row under the
+    # v2 params; the single-table switch is only safe while both give one map.
+    old_build = {**row, **params}
+    old_build.pop("app_version", None)
+    drift = sorted(k for k in set(old_build) | set(merged)
+                   if k != "cfg_source_v2_only" and old_build.get(k) != merged.get(k))
     out = {
         "app_version": version,
         "dsp_version_config": row,
         "dsp_config_v2": {"id": chosen["id"], "params": chosen["params"]} if chosen else None,
         "partial_rollouts_skipped": skipped,
+        "v2_only": v2_only,
+        "old_build_drift": drift,
         "merged": dict(sorted(merged.items())),
     }
     dest = ROOT / "tools/eval/config" / f"{version}.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(f"{dest.relative_to(ROOT)}: {len(row)} row keys + v2 id {chosen['id'] if chosen else None} "
-          f"-> {len(merged)} keys" + (f"; partial rollouts not applied: {skipped}" if skipped else ""))
+          f"-> {len(merged)} keys{' (v2 only)' if v2_only else ''}"
+          + (f"; partial rollouts not applied: {skipped}" if skipped else ""))
+    if drift:
+        print(f"WARNING: builds without the single-table switch see {len(drift)} different keys: {drift[:10]}")
 
 
 if __name__ == "__main__":
