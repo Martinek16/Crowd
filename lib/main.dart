@@ -39,6 +39,34 @@ void _reportCrash(String screen, Object error, StackTrace? stack) {
   }
 }
 
+/// The fonts bundled under `assets/fonts`, each with its copyright line.
+const _bundledFonts = [
+  (
+    'Geist',
+    'Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)',
+  ),
+  (
+    'Oswald',
+    'Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)',
+  ),
+  (
+    'Roboto',
+    'Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)',
+  ),
+];
+
+/// The bundled fonts ship under the SIL Open Font License, which asks for its
+/// text to travel with the font. Flutter's licence page collects packages, not
+/// assets, so the fonts are registered by hand.
+void _registerFontLicences() {
+  LicenseRegistry.addLicense(() async* {
+    final ofl = await rootBundle.loadString('assets/licenses/OFL.txt');
+    for (final (font, copyright) in _bundledFonts) {
+      yield LicenseEntryWithLineBreaks([font], '$copyright\n\n$ofl');
+    }
+  });
+}
+
 void main() {
   // runZonedGuarded catches async errors that escape Flutter's own zone
   // (e.g. an uncaught Future.error inside a callback). FlutterError.onError
@@ -53,6 +81,7 @@ void main() {
 
 Future<void> _bootstrap() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  _registerFontLicences();
   // Keep native splash visible until startup work completes
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 

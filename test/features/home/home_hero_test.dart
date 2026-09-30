@@ -27,10 +27,8 @@ Widget _hero({
   ),
 );
 
-double _headlineSize(WidgetTester tester) => tester
-    .widget<Text>(find.textContaining('light show'))
-    .style!
-    .fontSize!;
+double _headlineSize(WidgetTester tester) =>
+    tester.widget<Text>(find.textContaining('light show')).style!.fontSize!;
 
 void main() {
   // Absolute sizes are not asserted: the tester draws with a fixed-width

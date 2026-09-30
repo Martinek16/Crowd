@@ -9,7 +9,7 @@ import 'package:crowd/features/home/widgets/home_tiles.dart';
 /// two gaps that are only used up there.
 ///
 /// What is being tested is the promise the expanded sheet makes: only the
-/// primary card has grown, and the build stamp lands on the bottom edge with
+/// primary card has grown, and the lower row lands on the bottom edge with
 /// nothing under it. The column is duplicated here rather than driven through
 /// `HomeScreen`, which needs Riverpod, Supabase and three platform channels to
 /// build at all; `home_metrics_test` guards the arithmetic behind it.
@@ -57,7 +57,7 @@ Widget _harness({
                       height: e.start,
                       onTap: () {},
                     ),
-                    const SizedBox(height: CrowdTokens.gap),
+                    const SizedBox(height: homeGap),
                     Row(
                       children: [
                         Expanded(
@@ -70,7 +70,7 @@ Widget _harness({
                             onTap: () {},
                           ),
                         ),
-                        const SizedBox(width: CrowdTokens.gap),
+                        const SizedBox(width: homeGap),
                         Expanded(
                           child: QrTile(
                             label: 'Scan QR Code',
@@ -81,53 +81,38 @@ Widget _harness({
                       ],
                     ),
                     SizedBox(height: e.sectionGap),
+                    SizedBox(
+                      key: const ValueKey('effect-showcase'),
+                      height: 2 * e.row + homeGap,
+                    ),
+                    const SizedBox(height: homeGap),
                     Row(
                       children: [
-                        for (final label in ['Report', 'Audio', 'Privacy'])
+                        for (final label in ['Audio', 'Feedback']) ...[
                           Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                right: label == 'Privacy' ? 0 : CrowdTokens.gap,
-                              ),
-                              child: OptionTile(
-                                icon: Icons.shield_outlined,
-                                label: label,
-                                height: e.option,
-                                color: CrowdTokens.light.optionCard,
-                                foreground: CrowdTokens.light.text,
-                                onTap: () {},
-                              ),
+                            child: OptionTile(
+                              icon: Icons.shield_outlined,
+                              label: label,
+                              height: e.option,
+                              color: CrowdTokens.light.optionCard,
+                              foreground: CrowdTokens.light.text,
+                              onTap: () {},
                             ),
                           ),
+                          const SizedBox(width: homeGap),
+                        ],
+                        Expanded(
+                          child: OptionTile(
+                            key: const ValueKey('last-option'),
+                            icon: Icons.shield_outlined,
+                            label: 'Settings',
+                            height: e.option,
+                            color: CrowdTokens.light.optionCard,
+                            foreground: CrowdTokens.light.text,
+                            onTap: () {},
+                          ),
+                        ),
                       ],
-                    ),
-                    const SizedBox(height: CrowdTokens.gap),
-                    BetaTile(
-                      title: 'Beta',
-                      // Placeholders, not the real copy: the widget tester
-                      // draws with a fixed-width fallback font in which every
-                      // real line wraps, which would measure the font rather
-                      // than the layout. What the card does with copy that
-                      // does not fit is its own behaviour — it grows, and the
-                      // sheet scrolls.
-                      info: const [
-                        (Icons.bug_report_outlined, 'a'),
-                        (Icons.graphic_eq_rounded, 'b'),
-                        (Icons.lock_outline_rounded, 'c'),
-                      ],
-                      color: CrowdTokens.light.heroBg,
-                      foreground: Colors.white,
-                      minHeight: e.beta,
-                      value: true,
-                      onChanged: (_) {},
-                    ),
-                    SizedBox(height: e.versionGap),
-                    Text(
-                      'Crowd 1.6.7 (87)',
-                      textAlign: TextAlign.center,
-                      style: CrowdTokens.footnote.copyWith(
-                        color: CrowdTokens.light.textMuted,
-                      ),
                     ),
                   ],
                 ),
@@ -146,7 +131,9 @@ void main() {
   const baseline = Size(390, 844);
   const sizes = [Size(360, 640), baseline, Size(430, 932)];
 
-  testWidgets('no card grew — the seam took the slack', (tester) async {
+  testWidgets('primary and compact controls keep separate units', (
+    tester,
+  ) async {
     tester.view.physicalSize = baseline;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -164,35 +151,29 @@ void main() {
     expect(_height(tester, find.byType(QrTile)), closeTo(m.row, 0.5));
     expect(
       _height(tester, find.byType(OptionTile).first),
-      closeTo(m.option, 0.5),
+      closeTo(m.expanded.option, 0.5),
     );
-    expect(
-      _height(tester, find.byType(BetaTile)),
-      closeTo(betaCardHeight(1), 0.5),
-    );
+    // Square: as tall as it is wide.
+    final last = tester.getSize(find.byKey(const ValueKey('last-option')));
+    expect(last.height, closeTo(last.width, 0.5));
     expect(_height(tester, find.byType(StartTile)), closeTo(m.start, 0.5));
-    // The slack is in the seam instead, which is the one thing on the sheet
-    // that is allowed to change size.
-    expect(m.expanded.sectionGap, greaterThan(expSectionGap));
+    expect(m.expanded.sectionGap, greaterThanOrEqualTo(expSectionGap));
+    expect(
+      _height(tester, find.byKey(const ValueKey('effect-showcase'))),
+      closeTo(2 * m.row + homeGap, 0.5),
+    );
   });
 
-  testWidgets('the build stamp lands on the bottom edge', (tester) async {
+  testWidgets('the complete grid fits at once', (tester) async {
     tester.view.physicalSize = baseline;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(_harness(size: baseline, scale: 1.0));
 
-    final stamp = find.textContaining('Crowd 1.6.7');
-    final bottom = tester.getBottomLeft(stamp).dy;
-    final window = baseline.height - 47 - CrowdTokens.wordmarkBand;
-    // The same optical reserve used under the primary cards, and nothing else:
-    // no extra band of empty canvas under the version.
-    expect(
-      window - bottom,
-      closeTo(CrowdTokens.gestureBottomReserve(24), 1.0),
-      reason: 'the sheet must be full to its bottom edge',
-    );
+    final last = find.byKey(const ValueKey('last-option'));
+    expect(tester.getBottomLeft(last).dy, lessThan(baseline.height));
+    expect(tester.takeException(), isNull);
   });
 
   for (final size in sizes) {

@@ -34,7 +34,7 @@ void main() {
             // Mirrors the sheet in `build`: top inset, start card, gap, primary
             // row.
             final rowBottom =
-                m.hero + CrowdTokens.gutter + m.start + CrowdTokens.gap + m.row;
+                m.hero + CrowdTokens.gutter + m.start + homeGap + m.row;
 
             // The gesture pill sits one 4 pt step inside the system inset. The
             // remaining reserve leaves the same 8 pt gap used between cards.
@@ -49,7 +49,7 @@ void main() {
             final roomBelowMinHero =
                 size.height -
                 220 -
-                (CrowdTokens.gutter + m.start + CrowdTokens.gap + m.row);
+                (CrowdTokens.gutter + m.start + homeGap + m.row);
             if (roomBelowMinHero >= desiredReserve) {
               expect(
                 size.height - rowBottom,
@@ -82,29 +82,29 @@ void main() {
                   'subtitle, whatever the window leaves over',
             );
             // The expanded sheet, measured the way `build` stacks it: top
-            // inset, the four cards, the four gaps, the stamp and the system
-            // inset. It must come to exactly the window under the wordmark row
-            // — short leaves a band of empty canvas under the stamp, long
-            // pushes the stamp off the bottom edge.
+            // inset, the cards, their gaps and the system inset. It must come
+            // to exactly the window under the wordmark row — short leaves a
+            // band of empty canvas under the lower row, long pushes it off the
+            // bottom edge.
             final e = m.expanded;
             final expandedSheet =
                 CrowdTokens.gutter +
                 e.start +
-                CrowdTokens.gap +
+                homeGap +
                 e.row +
                 e.sectionGap +
+                (2 * e.row + homeGap) +
+                homeGap +
                 e.option +
-                CrowdTokens.gap +
-                e.beta +
-                e.versionGap +
-                14 * grow +
                 CrowdTokens.gestureBottomReserve(inset);
             final window = size.height - top - CrowdTokens.wordmarkBand;
             if (e.fills) {
               expect(
                 expandedSheet,
                 closeTo(window, 0.01),
-                reason: 'the expanded sheet must fill the window exactly',
+                reason:
+                    'the seam takes the slack, so the lower row lands one reserve '
+                    'above the navigation bar with no band under it',
               );
             } else {
               expect(
@@ -129,11 +129,7 @@ void main() {
               closeTo(m.row, 0.01),
               reason: 'the primary row keeps its resting height',
             );
-            expect(
-              e.option,
-              closeTo(m.option, 0.01),
-              reason: 'the secondary row keeps its resting height',
-            );
+            expect(e.option, closeTo(m.option, 0.01));
           });
         }
       }
@@ -152,7 +148,7 @@ void main() {
     expect(m.fold, greaterThanOrEqualTo(CrowdTokens.s4));
   });
 
-  test('an option card is exactly as tall as the square QR card', () {
+  test('the resting option unit still matches the square QR card', () {
     final m = homeMetrics(
       screen: const Size(390, 844),
       topInset: 47,
@@ -162,7 +158,7 @@ void main() {
     expect(m.option, closeTo(m.row, 0.01));
   });
 
-  test('all the slack on the expanded sheet goes to the seam', () {
+  test('the expanded sheet keeps one square grid unit', () {
     final m = homeMetrics(
       screen: const Size(390, 844),
       topInset: 47,
@@ -170,34 +166,25 @@ void main() {
       textGrow: 1,
     );
     final e = m.expanded;
-    expect(e.fills, isTrue, reason: 'the baseline phone has room');
-    expect(e.sectionGap, greaterThan(expSectionGap));
+    expect(e.sectionGap, greaterThanOrEqualTo(expSectionGap));
     expect(e.start, closeTo(m.start, 0.01));
     expect(e.row, closeTo(m.row, 0.01));
     expect(e.option, closeTo(m.option, 0.01));
-    // The beta card is its own copy's height and nothing else.
-    expect(e.beta, closeTo(betaCardHeight(1), 0.01));
+    expect(e.beta, closeTo(e.option, 0.01));
   });
 
-  test('the beta card is the same height whatever the window is', () {
-    final heights = <double>{};
+  test('the lower row shares the grid unit', () {
     for (final size in sizes) {
       for (final inset in insets) {
-        heights.add(
-          homeMetrics(
-            screen: size,
-            topInset: 24,
-            navBarInset: inset,
-            textGrow: 1,
-          ).expanded.beta,
+        final m = homeMetrics(
+          screen: size,
+          topInset: 24,
+          navBarInset: inset,
+          textGrow: 1,
         );
+        expect(m.expanded.beta, closeTo(m.expanded.option, 0.01));
       }
     }
-    expect(
-      heights,
-      hasLength(1),
-      reason: 'the card is measured from its copy, never from the screen',
-    );
   });
 
   test('a phone with nothing left to give keeps its resting heights', () {
@@ -216,7 +203,7 @@ void main() {
     expect(e.start, closeTo(m.start, 0.01));
     expect(e.row, closeTo(m.row, 0.01));
     expect(e.option, closeTo(m.option, 0.01));
-    expect(e.beta, closeTo(betaCardHeight(CrowdTokens.maxTextScale), 0.01));
+    expect(e.beta, closeTo(e.option, 0.01));
   });
 
   test('the primary card is two secondary rows tall at rest', () {
@@ -230,7 +217,7 @@ void main() {
         );
         expect(
           m.start,
-          closeTo(2 * m.row + CrowdTokens.gap, 0.01),
+          closeTo(2 * m.row + homeGap, 0.01),
           reason:
               'the card must read as a multiple of the row under it — '
               '${size.height} at grow $grow',

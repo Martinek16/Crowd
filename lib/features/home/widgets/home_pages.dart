@@ -1,26 +1,36 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import '../../../app/di.dart';
 import '../../../audio/latency_calibration.dart';
 import '../../../common/crowd_confirm.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
+import '../../../core/beta_telemetry_service.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
+import '../../../core/supabase_service.dart';
 import 'feedback_sheet.dart';
-import 'privacy_sheet.dart';
+import 'home_tiles.dart';
 
-/// The three destinations behind Home's secondary cards.
+/// The destinations behind Home's secondary cards and the Settings rows.
 ///
 /// There is no index page: Home carries a card per entry, so a page always opens
 /// straight on the thing that was tapped. What used to be two separate audio
 /// pages — the learner and the speaker-timing measurement — is one page now: the
 /// user has no way to know which of the two a symptom belongs to.
-enum HomePage { feedback, audio, privacy }
+enum HomePage { feedback, audio, settings, licences }
 
 /// Opens [page] as a full screen that comes in from the left.
 ///
@@ -36,7 +46,8 @@ Future<void> openHomePage(BuildContext context, HomePage page) {
       pageBuilder: (context, animation, secondaryAnimation) => switch (page) {
         HomePage.feedback => const FeedbackPage(),
         HomePage.audio => const AudioPage(),
-        HomePage.privacy => const PrivacyPage(),
+        HomePage.settings => const SettingsPage(),
+        HomePage.licences => const LicencesPage(),
       },
       transitionsBuilder: (context, animation, secondary, child) =>
           SlideTransition(
@@ -686,17 +697,552 @@ class FeedbackPage extends StatelessWidget {
   }
 }
 
-/// The legal text: the one page that is a document rather than a screen.
-class PrivacyPage extends StatelessWidget {
-  const PrivacyPage({super.key});
+/// Settings: groups of rows at the top — the app's own switches, then the legal
+/// pages — and at the foot of the screen one card for
+/// the beta, in plain words: what it is, what we get, what we never get, the
+/// opt-in and the way to ask for the data to be deleted. The build stamp sits
+/// right under it.
+///
+/// Dark mode and notifications are stored only: nothing reads them yet.
+class SettingsPage extends ConsumerStatefulWidget {
+  const SettingsPage({super.key});
+
+  static const darkModeKey = 'settings_dark_mode';
+  static const notificationsKey = 'settings_notifications';
+
+  /// Each language's own name for itself, so the row reads right whichever
+  /// language the app is in. Not translated on purpose.
+  static const _languageNames = {
+    'de': 'Deutsch',
+    'en': 'English',
+    'es': 'Español',
+    'fr': 'Français',
+    'hr': 'Hrvatski',
+    'id': 'Bahasa Indonesia',
+    'it': 'Italiano',
+    'pt': 'Português',
+    'sl': 'Slovenščina',
+  };
+
+  @override
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  void _setPref(String key, bool value) {
+    unawaited(ref.read(sharedPreferencesProvider).setBool(key, value));
+    setState(() {});
+  }
+
+  Future<void> _setOptIn(bool enabled) async {
+    final l10n = AppLocalizations.of(context);
+    if (!enabled) {
+      final confirmed = await CrowdConfirm.show(
+        context,
+        title: l10n.betaConfirmDisableTitle,
+        body: l10n.betaConfirmDisableBody,
+        confirmLabel: l10n.betaConfirmDisableCta,
+        cancelLabel: l10n.actionCancel,
+        destructive: true,
+      );
+      if (!confirmed || !mounted) return;
+    }
+
+    await ref
+        .read(sharedPreferencesProvider)
+        .setBool('analytics_opt_in', enabled);
+    if (!mounted) return;
+    ref.read(analyticsOptInProvider.notifier).state = enabled;
+    Analytics.setOptIn(enabled);
+    BetaTelemetryService.setOptIn(enabled);
+    if (enabled) {
+      unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
+    }
+  }
+
+  late final _deleteTap = TapGestureRecognizer()..onTap = _requestDeletion;
+
+  /// Privacy and terms live on the website, not in the app: the stores want
+  /// a public URL anyway, and the text can change without a release.
+  void _openWeb(String path) => unawaited(
+    launchUrl(
+      Uri.parse('https://crowdapp.live/$path'),
+      mode: LaunchMode.externalApplication,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _deleteTap.dispose();
+    super.dispose();
+  }
+
+  /// A sheet with "phone language" first and then every language the app
+  /// ships, each in its own name. The pick applies at once, app-wide, and is
+  /// kept across launches; "phone language" clears it.
+  Future<void> _pickLanguage() async {
+    final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
+    final current = ref.read(appLocaleProvider)?.languageCode;
+    // Empty string stands for "follow the phone"; null is a dismissed sheet.
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: t.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r24),
+        ),
+      ),
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (code, name) in [
+                ('', l10n.settingsLanguagePhone),
+                for (final e in SettingsPage._languageNames.entries)
+                  (e.key, e.value),
+              ])
+                InkWell(
+                  onTap: () => Navigator.pop(context, code),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CrowdTokens.gutter,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: CrowdTokens.body.copyWith(color: t.text),
+                          ),
+                        ),
+                        if ((current ?? '') == code)
+                          Icon(Icons.check_rounded, size: 24, color: t.text),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (picked.isEmpty) {
+      await prefs.remove(appLocaleKey);
+    } else {
+      await prefs.setString(appLocaleKey, picked);
+    }
+    if (!mounted) return;
+    ref.read(appLocaleProvider.notifier).state = picked.isEmpty
+        ? null
+        : Locale(picked);
+  }
+
+  /// There is no server-side delete yet: the privacy policy's route is a
+  /// request, so the link says so and opens the feedback form.
+  Future<void> _requestDeletion() async {
+    final l10n = AppLocalizations.of(context);
+    final go = await CrowdConfirm.show(
+      context,
+      title: l10n.settingsDeleteData,
+      body: l10n.settingsDeleteBody,
+      confirmLabel: l10n.homeTileFeedback,
+      cancelLabel: l10n.actionCancel,
+    );
+    if (go && mounted) await openHomePage(context, HomePage.feedback);
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final optIn = ref.watch(analyticsOptInProvider);
+    bool pref(String key) => prefs.getBool(key) ?? false;
+
+    // The beta card and the build stamp sit at the foot of the screen, with
+    // the settings rows at the top and the air between them: the page is one
+    // screen tall until the copy needs more, then it scrolls. What the column
+    // gets is the window less the status bar, the page's top padding, the
+    // header row (a 48 dp back target and the gap under it) and the bottom
+    // reserve — the same optical gap over the navigation bar Home keeps, which
+    // is what lets all of it fit a 360x800 phone without scrolling.
+    final media = MediaQuery.of(context);
+    final fill = math.max(
+      0.0,
+      media.size.height -
+          media.padding.top -
+          CrowdTokens.s8 -
+          CrowdTokens.minTarget -
+          CrowdTokens.s16 -
+          CrowdTokens.gestureBottomReserve(media.viewPadding.bottom),
+    );
+
     return CrowdSubpage(
-      title: l10n.homeTilePrivacy,
+      title: l10n.homeTileSettings,
       alignFooterToGestureBar: true,
-      children: const [PrivacyContent()],
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(minHeight: fill),
+          child: IntrinsicHeight(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  children: [
+                    // General: how the app speaks, looks and reaches you.
+                    SubpageGroup(
+                      children: [
+                        _SettingRow(
+                          icon: Icons.language_outlined,
+                          label: l10n.settingsLanguage,
+                          detail: ref.watch(appLocaleProvider) == null
+                              ? l10n.settingsLanguagePhone
+                              : SettingsPage
+                                    ._languageNames[Localizations.localeOf(
+                                  context,
+                                ).languageCode],
+                          onChanged: (_) => _pickLanguage(),
+                        ),
+                        _SettingRow(
+                          icon: Icons.dark_mode_outlined,
+                          label: l10n.settingsDarkMode,
+                          value: pref(SettingsPage.darkModeKey),
+                          onChanged: (v) =>
+                              _setPref(SettingsPage.darkModeKey, v),
+                        ),
+                        _SettingRow(
+                          icon: Icons.notifications_none_outlined,
+                          label: l10n.settingsNotifications,
+                          value: pref(SettingsPage.notificationsKey),
+                          onChanged: (v) =>
+                              _setPref(SettingsPage.notificationsKey, v),
+                        ),
+                        _SettingRow(
+                          icon: Icons.tune_outlined,
+                          label: l10n.settingsPermissions,
+                          onChanged: (_) => openAppSettings(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: CrowdTokens.s12),
+                    // Help and contact are Home's Website and Feedback cards;
+                    // they are not repeated here.
+                    SubpageGroup(
+                      children: [
+                        _SettingRow(
+                          icon: Icons.shield_outlined,
+                          label: l10n.homeTilePrivacy,
+                          onChanged: (_) => _openWeb('privacy'),
+                        ),
+                        _SettingRow(
+                          icon: Icons.description_outlined,
+                          label: l10n.settingsTerms,
+                          onChanged: (_) => _openWeb('terms'),
+                        ),
+                        _SettingRow(
+                          icon: Icons.info_outline,
+                          label: l10n.settingsLicenses,
+                          onChanged: (_) =>
+                              openHomePage(context, HomePage.licences),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: CrowdTokens.s16),
+                  child: Column(
+                    children: [
+                      // The beta, in plain words: what it is, what we get,
+                      // what we never get, its switch and the way out.
+                      BetaTile(
+                        title: l10n.settingsBetaTitle,
+                        body: l10n.settingsBetaBody,
+                        info: [
+                          (Icons.graphic_eq_outlined, l10n.settingsBetaGetBeat),
+                          (
+                            Icons.bug_report_outlined,
+                            l10n.settingsBetaGetCrash,
+                          ),
+                          (
+                            Icons.smartphone_outlined,
+                            l10n.settingsBetaGetPhone,
+                          ),
+                          (Icons.mic_off_outlined, l10n.settingsBetaNever),
+                        ],
+                        color: homeOlive,
+                        foreground: t.text,
+                        value: optIn,
+                        onChanged: _setOptIn,
+                        // Part of the card's copy, not a button of its own:
+                        // asking for the data to go is the last thing the
+                        // card has to say.
+                        footer: Text.rich(
+                          TextSpan(
+                            text: l10n.settingsBetaDeleteAsk,
+                            children: [
+                              TextSpan(
+                                text: l10n.settingsDeleteData,
+                                recognizer: _deleteTap,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: CrowdTokens.tileMeta.copyWith(
+                            color: t.text.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: CrowdTokens.s12),
+                      Text(
+                        'Crowd ${AppInfo.versionLabel} (${AppInfo.buildNumber})',
+                        textAlign: TextAlign.center,
+                        style: CrowdTokens.footnote.copyWith(
+                          color: t.textMuted.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One row of a [SubpageGroup]: icon, label, then a toggle — or, with no
+/// [value], an optional [detail] and a chevron to the page it opens. The whole
+/// row is the target.
+///
+/// [onChanged] may be null: the row is laid out for a setting whose behaviour
+/// ships later, and a tap on it does nothing yet.
+class _SettingRow extends StatelessWidget {
+  const _SettingRow({
+    required this.icon,
+    required this.label,
+    this.value,
+    this.detail,
+    this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool? value;
+  final String? detail;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return Semantics(
+      toggled: value,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged == null
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                onChanged!(!(value ?? false));
+              },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s16),
+          child: Row(
+            children: [
+              Icon(icon, size: 24, color: t.text),
+              const SizedBox(width: CrowdTokens.s12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: CrowdTokens.body.copyWith(color: t.text),
+                ),
+              ),
+              if (value case final on?)
+                CrowdToggle(
+                  value: on,
+                  foreground: t.text,
+                  knob: Color.lerp(t.bg, t.surface, 0.5)!,
+                )
+              else ...[
+                if (detail case final d?)
+                  Text(d, style: CrowdTokens.body.copyWith(color: t.textMuted)),
+                Icon(Icons.chevron_right_rounded, size: 22, color: t.textMuted),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The open-source notices in the app's own page rather than Material's grey
+/// licence screen: one compact row per package, sorted by name, that unfolds
+/// into its licence text in small type. The texts come from [LicenseRegistry],
+/// which Flutter fills from every dependency at build time (the bundled fonts
+/// are added by hand in `main.dart`), so the list keeps itself current.
+class LicencesPage extends StatefulWidget {
+  const LicencesPage({super.key});
+
+  @override
+  State<LicencesPage> createState() => _LicencesPageState();
+}
+
+class _LicencesPageState extends State<LicencesPage> {
+  late final Future<List<(String, String)>> _licences = _load();
+  final _open = <String>{};
+
+  static Future<List<(String, String)>> _load() async {
+    final byPackage = <String, List<String>>{};
+    await for (final entry in LicenseRegistry.licenses) {
+      final text = entry.paragraphs.map((p) => p.text).join('\n');
+      for (final package in entry.packages) {
+        (byPackage[package] ??= []).add(text);
+      }
+    }
+    final names = byPackage.keys.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return [for (final name in names) (name, byPackage[name]!.join('\n\n'))];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
+    return CrowdSubpage(
+      title: l10n.settingsLicenses,
+      alignFooterToGestureBar: true,
+      contentGap: CrowdTokens.s8,
+      children: [
+        FutureBuilder<List<(String, String)>>(
+          future: _licences,
+          builder: (context, snapshot) {
+            final packages = snapshot.data;
+            if (packages == null) {
+              return Padding(
+                padding: const EdgeInsets.only(top: CrowdTokens.s24),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: t.textMuted,
+                    ),
+                  ),
+                ),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, (name, text)) in packages.indexed) ...[
+                  if (i > 0) const SubpageDivider(),
+                  _LicenceRow(
+                    name: name,
+                    text: text,
+                    open: _open.contains(name),
+                    onTap: () => setState(
+                      () => _open.contains(name)
+                          ? _open.remove(name)
+                          : _open.add(name),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: CrowdTokens.s16),
+        SizedBox(
+          width: double.infinity,
+          child: Text(
+            'Crowd ${AppInfo.versionLabel} (${AppInfo.buildNumber})',
+            textAlign: TextAlign.center,
+            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One package: its name on a 40 dp row, and when open its licence text in
+/// footnote type — the notices are there to be available, not to be read.
+class _LicenceRow extends StatelessWidget {
+  const _LicenceRow({
+    required this.name,
+    required this.text,
+    required this.open,
+    required this.onTap,
+  });
+
+  final String name;
+  final String text;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: open,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: SizedBox(
+              height: 40,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CrowdTokens.tileMeta.copyWith(color: t.text),
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: open ? 0.25 : 0,
+                    duration: CrowdTokens.fast,
+                    curve: CrowdTokens.standard,
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: t.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
+            child: Text(
+              text,
+              style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+            ),
+          ),
+      ],
     );
   }
 }

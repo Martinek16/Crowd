@@ -21,9 +21,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeNoLogin => 'TANPA LOGIN';
 
   @override
-  String get privacyPolicy => 'Kebijakan Privasi';
-
-  @override
   String get settingsAndPrivacy => 'Opsi';
 
   @override
@@ -932,131 +929,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get privacyResetTitle => 'Atur ulang pembelajaran audio?';
 
   @override
-  String get privacyResetBody =>
-      'Crowd perlahan belajar bagaimana mikrofon ponselmu mendengar musik, agar lampu makin pas dengan irama seiring pemakaian. Atur ulang jika lampu terasa meleset — ini menghapus yang dipelajari dan mulai dari awal pada sesi berikutnya.';
-
-  @override
-  String get privacyResetConfirm => 'Atur Ulang';
-
-  @override
   String get privacyResetDone =>
       'Pembelajaran audio diatur ulang ke pengaturan default.';
-
-  @override
-  String get privacyHardwareHeader => 'Izin & Penggunaan Perangkat Keras';
-
-  @override
-  String get privacyMicTitle => 'Mikrofon';
-
-  @override
-  String get privacyMicBody =>
-      'Menganalisis musik secara real-time untuk menggerakkan pertunjukan cahaya. Semuanya tetap di perangkatmu — audio tidak pernah direkam, disimpan, atau dikirim ke mana pun.';
-
-  @override
-  String get privacyCameraTitle => 'Kamera';
-
-  @override
-  String get privacyCameraBody =>
-      'Hanya digunakan untuk memindai kode QR saat bergabung ke grup. Tidak ada foto atau video yang disimpan atau dikirim.';
-
-  @override
-  String get privacyFlashTitle => 'Senter';
-
-  @override
-  String get privacyFlashBody =>
-      'Diaktifkan untuk efek kilatan visual saat pertunjukan berlangsung. Tidak ada data yang diakses.';
-
-  @override
-  String get privacyNearbyTitle => 'Perangkat Terdekat & Lokasi';
-
-  @override
-  String get privacyNearbyBody =>
-      'Digunakan untuk menemukan dan menyambung langsung ke ponsel terdekat dalam Mode Grup melalui Wi-Fi Aware dan Bluetooth — tanpa perlu internet atau router. Pada beberapa versi Android, izin lokasi diperlukan untuk pemindaian Bluetooth/Wi-Fi. Lokasi aslimu tidak pernah diakses atau disimpan.';
-
-  @override
-  String get privacyLocalNetTitle => 'Jaringan Lokal';
-
-  @override
-  String get privacyLocalNetBody =>
-      'Mode Grup mengirim paket sinkronisasi irama (data tempo, frekuensi) langsung antar ponsel di jaringan lokal. Tidak ada data pribadi yang disertakan. Lalu lintas tidak pernah mencapai internet.';
-
-  @override
-  String get privacyDataHeader => 'Data & Analitik';
-
-  @override
-  String get privacyStorageTitle => 'Penyimpanan Lokal';
-
-  @override
-  String get privacyStorageBody =>
-      'Hanya preferensi aplikasimu (palet, gaya efek) yang disimpan di perangkatmu. Tidak ada yang diunggah ke server.';
-
-  @override
-  String get privacyAnalyticsTitle => 'Analitik Anonim (opsional)';
-
-  @override
-  String get privacyAnalyticsBody =>
-      'Jika kamu menyetujui di bawah, laporan kerusakan dan peristiwa penggunaan anonim akan dikirim untuk membantu meningkatkan aplikasi. Tidak ada data pribadi, audio, atau pengidentifikasi perangkat yang disertakan. Diproses oleh PostHog (sesuai GDPR). Berhenti kapan saja.';
-
-  @override
-  String get privacyNoAdsTitle => 'Tanpa Iklan, Tanpa Penjualan Data';
-
-  @override
-  String get privacyNoAdsBody =>
-      'Crowd tidak berisi iklan dan tidak pernah menjual atau membagikan data ke pihak ketiga.';
-
-  @override
-  String get privacyRightsHeader => 'Hak-Hakmu';
-
-  @override
-  String get privacyChildrenTitle => 'Privasi Anak';
-
-  @override
-  String get privacyChildrenBody =>
-      'Tidak ada data pribadi yang dikumpulkan dari pengguna mana pun, sehingga aplikasi aman untuk semua usia. Kami tidak secara sengaja menargetkan anak di bawah 13 tahun.';
-
-  @override
-  String get privacyDeletionTitle => 'Penghapusan Data';
-
-  @override
-  String get privacyDeletionBody =>
-      'Menghapus aplikasi akan menghapus semua preferensi lokal. Jika kamu menyetujui analitik, kirim email kepada kami untuk meminta penghapusan catatan terkait.';
-
-  @override
-  String get privacyChoicesTitle => 'Pilihanmu';
-
-  @override
-  String get privacyChoicesPart1 =>
-      'Kamu dapat mencabut izin apa pun kapan saja di ';
-
-  @override
-  String get privacyChoicesLink => 'pengaturan perangkat';
-
-  @override
-  String get privacyChoicesPart2 =>
-      '. Aplikasi berfungsi dalam mode solo tanpa akses mikrofon.';
-
-  @override
-  String get privacyContactTitle => 'Kontak';
-
-  @override
-  String get privacyContactBody =>
-      'Ada pertanyaan tentang kebijakan ini? Gunakan tombol umpan balik di bawah atau kunjungi crowdapp.live.';
-
-  @override
-  String get privacyMoreAt => 'Selengkapnya di ';
-
-  @override
-  String get privacyHelpTitle => 'Bantu tingkatkan Crowd';
-
-  @override
-  String get privacyHelpBody =>
-      'Aktifkan untuk membantu membuat Crowd lebih baik bagi semua. Hanya membagikan laporan kerusakan dan penggunaan anonim — tidak pernah audio, nama, atau data pribadimu. Kamu yang kendali: matikan kapan saja.';
-
-  @override
-  String get privacyFeedbackButton => 'Laporkan bug atau kirim umpan balik';
-
-  @override
-  String get privacyResetAudioButton => 'Atur ulang pembelajaran audio';
 
   @override
   String get audioLearningTitle => 'Pembelajaran audio';
@@ -1109,16 +983,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get latencyCalFailed => 'Pengukuran gagal — coba lagi.';
-
-  @override
-  String get privacyBetaHeader => 'Beta';
-
-  @override
-  String get privacyBetaTitle => 'Crowd dalam versi beta';
-
-  @override
-  String get privacyBetaBody =>
-      'Crowd masih dalam versi beta — versi awal yang masih kami kembangkan secara aktif. Beberapa efek atau koneksi Mode Grup mungkin belum bekerja sempurna, dan hal-hal bisa berubah antar pembaruan. Mengaktifkan \"Bantu tingkatkan Crowd\" membagikan laporan crash dan penggunaan anonim agar kami dapat menemukan dan memperbaiki masalah lebih cepat serta membuat aplikasi lebih baik untuk semua. Audio, nama, atau apa pun yang mengidentifikasimu tidak pernah dikumpulkan.';
 
   @override
   String get settingsVersionDate => 'Juni 2026';
@@ -1793,9 +1657,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
 
   @override
-  String get privacyLastUpdated => 'September 2026';
-
-  @override
   String get homeHeadline => 'Ponselmu adalah pertunjukan cahaya.';
 
   @override
@@ -1839,6 +1700,68 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get homeTilePrivacy => 'Privasi';
+
+  @override
+  String get homeTileSettings => 'Pengaturan';
+
+  @override
+  String get homeTileFollow => 'Ikuti kami';
+
+  @override
+  String get settingsDarkMode => 'Mode gelap';
+
+  @override
+  String get settingsNotifications => 'Notifikasi';
+
+  @override
+  String get settingsDeleteData => 'Hapus data saya';
+
+  @override
+  String get settingsBetaTitle => 'Bantu buat Crowd lebih baik';
+
+  @override
+  String get settingsBetaBody =>
+      'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
+
+  @override
+  String get settingsBetaGetBeat => 'Apakah lampu mengikuti irama';
+
+  @override
+  String get settingsBetaGetCrash => 'Apakah aplikasi macet atau tertutup';
+
+  @override
+  String get settingsBetaGetPhone => 'Model ponsel dan versi sistemmu';
+
+  @override
+  String get settingsBetaNever => 'Tidak pernah suara, nama, atau lokasimu';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Ingin datanya dihapus? ';
+
+  @override
+  String get settingsDeleteBody =>
+      'Kirim pesan singkat dan kami akan menghapus semua yang dikirim ponselmu.';
+
+  @override
+  String get homeTileWebsite => 'Situs web';
+
+  @override
+  String get settingsLanguage => 'Bahasa';
+
+  @override
+  String get settingsPermissions => 'Izin';
+
+  @override
+  String get settingsTerms => 'Ketentuan penggunaan';
+
+  @override
+  String get settingsLicenses => 'Lisensi';
+
+  @override
+  String get settingsLanguagePhone => 'Bahasa ponsel';
+
+  @override
+  String get homeTileImprove => 'Tingkatkan';
 
   @override
   String get audioLearningLastToday => 'hari ini';

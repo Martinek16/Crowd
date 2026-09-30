@@ -136,12 +136,6 @@ abstract class AppLocalizations {
   /// **'NO LOGIN'**
   String get homeNoLogin;
 
-  /// No description provided for @privacyPolicy.
-  ///
-  /// In en, this message translates to:
-  /// **'Privacy Policy'**
-  String get privacyPolicy;
-
   /// Home bottom link + settings sheet title
   ///
   /// In en, this message translates to:
@@ -1822,227 +1816,11 @@ abstract class AppLocalizations {
   /// **'Reset audio learning?'**
   String get privacyResetTitle;
 
-  /// No description provided for @privacyResetBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd quietly learns how your phone\'s mic hears music, so the lights follow the beat better the more you use it. Reset this if the lights ever feel off — it clears what was learned and starts fresh from your next session.'**
-  String get privacyResetBody;
-
-  /// No description provided for @privacyResetConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset'**
-  String get privacyResetConfirm;
-
   /// No description provided for @privacyResetDone.
   ///
   /// In en, this message translates to:
   /// **'Audio learning reset to defaults.'**
   String get privacyResetDone;
-
-  /// No description provided for @privacyHardwareHeader.
-  ///
-  /// In en, this message translates to:
-  /// **'Permissions & Hardware Use'**
-  String get privacyHardwareHeader;
-
-  /// No description provided for @privacyMicTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Microphone'**
-  String get privacyMicTitle;
-
-  /// No description provided for @privacyMicBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Analyses music in real time to drive the light show. Everything stays on your device — audio is never recorded, saved, or sent anywhere.'**
-  String get privacyMicBody;
-
-  /// No description provided for @privacyCameraTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Camera'**
-  String get privacyCameraTitle;
-
-  /// No description provided for @privacyCameraBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Only used to scan QR codes when joining a group. No photos or video are stored or transmitted.'**
-  String get privacyCameraBody;
-
-  /// No description provided for @privacyFlashTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Flashlight'**
-  String get privacyFlashTitle;
-
-  /// No description provided for @privacyFlashBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Activated for visual flash effects while a show is running. No data is accessed.'**
-  String get privacyFlashBody;
-
-  /// No description provided for @privacyNearbyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Nearby Devices & Location'**
-  String get privacyNearbyTitle;
-
-  /// No description provided for @privacyNearbyBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Used to discover and connect directly to nearby phones in Group Mode via Wi-Fi Aware and Bluetooth — no internet or router required. On some Android versions, location permission is required for Bluetooth/Wi-Fi scanning. Your actual location is never accessed or stored.'**
-  String get privacyNearbyBody;
-
-  /// No description provided for @privacyLocalNetTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Local Network'**
-  String get privacyLocalNetTitle;
-
-  /// No description provided for @privacyLocalNetBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Group Mode sends beat-sync packets (tempo, frequency data) directly between phones on the local network. No personal data is included. Traffic never reaches the internet.'**
-  String get privacyLocalNetBody;
-
-  /// No description provided for @privacyDataHeader.
-  ///
-  /// In en, this message translates to:
-  /// **'Data & Analytics'**
-  String get privacyDataHeader;
-
-  /// No description provided for @privacyStorageTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Local Storage'**
-  String get privacyStorageTitle;
-
-  /// No description provided for @privacyStorageBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Only your app preferences (palette, effect style) are saved on your device. Nothing is uploaded to a server.'**
-  String get privacyStorageBody;
-
-  /// No description provided for @privacyAnalyticsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Anonymous Analytics (optional)'**
-  String get privacyAnalyticsTitle;
-
-  /// No description provided for @privacyAnalyticsBody.
-  ///
-  /// In en, this message translates to:
-  /// **'If you opt in below, anonymous crash reports and usage events are sent to help improve the app. No personal data, audio, or device identifiers are included. Processed by PostHog (GDPR-compliant). Opt out any time.'**
-  String get privacyAnalyticsBody;
-
-  /// No description provided for @privacyNoAdsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Ads, No Data Selling'**
-  String get privacyNoAdsTitle;
-
-  /// No description provided for @privacyNoAdsBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd contains no ads and never sells or shares data with third parties.'**
-  String get privacyNoAdsBody;
-
-  /// No description provided for @privacyRightsHeader.
-  ///
-  /// In en, this message translates to:
-  /// **'Your Rights'**
-  String get privacyRightsHeader;
-
-  /// No description provided for @privacyChildrenTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Children\'s Privacy'**
-  String get privacyChildrenTitle;
-
-  /// No description provided for @privacyChildrenBody.
-  ///
-  /// In en, this message translates to:
-  /// **'No personal data is collected from any user, making the app safe for all ages. We do not knowingly target children under 13.'**
-  String get privacyChildrenBody;
-
-  /// No description provided for @privacyDeletionTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Data Deletion'**
-  String get privacyDeletionTitle;
-
-  /// No description provided for @privacyDeletionBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Uninstalling the app removes all local preferences. If you opted into analytics, email us to request deletion of any associated records.'**
-  String get privacyDeletionBody;
-
-  /// No description provided for @privacyChoicesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Your choices'**
-  String get privacyChoicesTitle;
-
-  /// No description provided for @privacyChoicesPart1.
-  ///
-  /// In en, this message translates to:
-  /// **'You can revoke any permission at any time in your '**
-  String get privacyChoicesPart1;
-
-  /// No description provided for @privacyChoicesLink.
-  ///
-  /// In en, this message translates to:
-  /// **'device settings'**
-  String get privacyChoicesLink;
-
-  /// No description provided for @privacyChoicesPart2.
-  ///
-  /// In en, this message translates to:
-  /// **'. The app works in solo mode without microphone access.'**
-  String get privacyChoicesPart2;
-
-  /// No description provided for @privacyContactTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Contact'**
-  String get privacyContactTitle;
-
-  /// No description provided for @privacyContactBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Questions about this policy? Use the feedback button below or visit crowdapp.live.'**
-  String get privacyContactBody;
-
-  /// No description provided for @privacyMoreAt.
-  ///
-  /// In en, this message translates to:
-  /// **'More at '**
-  String get privacyMoreAt;
-
-  /// No description provided for @privacyHelpTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Help improve Crowd'**
-  String get privacyHelpTitle;
-
-  /// No description provided for @privacyHelpBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn this on to help make Crowd better for everyone. It shares only anonymous crash and usage reports — never your audio, name, or anything personal. You\'re in control: switch it off anytime.'**
-  String get privacyHelpBody;
-
-  /// No description provided for @privacyFeedbackButton.
-  ///
-  /// In en, this message translates to:
-  /// **'Report a bug or send feedback'**
-  String get privacyFeedbackButton;
-
-  /// No description provided for @privacyResetAudioButton.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset audio learning'**
-  String get privacyResetAudioButton;
 
   /// No description provided for @audioLearningTitle.
   ///
@@ -2139,24 +1917,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Measurement failed — try again.'**
   String get latencyCalFailed;
-
-  /// No description provided for @privacyBetaHeader.
-  ///
-  /// In en, this message translates to:
-  /// **'Beta'**
-  String get privacyBetaHeader;
-
-  /// No description provided for @privacyBetaTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd is in beta'**
-  String get privacyBetaTitle;
-
-  /// No description provided for @privacyBetaBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd is in beta — an early version we\'re still actively building. Some effects or Group Mode connections may not work perfectly yet, and things can change between updates. Turning on \"Help improve Crowd\" shares anonymous crash and usage reports so we can find and fix problems faster and make the app better for everyone. No audio, name, or anything that identifies you is ever collected.'**
-  String get privacyBetaBody;
 
   /// No description provided for @settingsVersionDate.
   ///
@@ -3388,12 +3148,6 @@ abstract class AppLocalizations {
   /// **'Email (optional, if you want a reply)'**
   String get feedbackContactHint;
 
-  /// Feedback/privacy copy
-  ///
-  /// In en, this message translates to:
-  /// **'September 2026'**
-  String get privacyLastUpdated;
-
   /// No description provided for @homeHeadline.
   ///
   /// In en, this message translates to:
@@ -3483,6 +3237,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Privacy'**
   String get homeTilePrivacy;
+
+  /// No description provided for @homeTileSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get homeTileSettings;
+
+  /// No description provided for @homeTileFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow us'**
+  String get homeTileFollow;
+
+  /// No description provided for @settingsDarkMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark mode'**
+  String get settingsDarkMode;
+
+  /// No description provided for @settingsNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get settingsNotifications;
+
+  /// No description provided for @settingsDeleteData.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete my data'**
+  String get settingsDeleteData;
+
+  /// No description provided for @settingsBetaTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Help make Crowd better'**
+  String get settingsBetaTitle;
+
+  /// No description provided for @settingsBetaBody.
+  ///
+  /// In en, this message translates to:
+  /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
+  String get settingsBetaBody;
+
+  /// No description provided for @settingsBetaGetBeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Whether the lights followed the beat'**
+  String get settingsBetaGetBeat;
+
+  /// No description provided for @settingsBetaGetCrash.
+  ///
+  /// In en, this message translates to:
+  /// **'Whether the app froze or closed'**
+  String get settingsBetaGetCrash;
+
+  /// No description provided for @settingsBetaGetPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone model and system version'**
+  String get settingsBetaGetPhone;
+
+  /// No description provided for @settingsBetaNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never your sound, name or location'**
+  String get settingsBetaNever;
+
+  /// No description provided for @settingsBetaDeleteAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Want it deleted? '**
+  String get settingsBetaDeleteAsk;
+
+  /// No description provided for @settingsDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Send us a short message and we\'ll delete everything your phone has sent us.'**
+  String get settingsDeleteBody;
+
+  /// No description provided for @homeTileWebsite.
+  ///
+  /// In en, this message translates to:
+  /// **'Website'**
+  String get homeTileWebsite;
+
+  /// No description provided for @settingsLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get settingsLanguage;
+
+  /// No description provided for @settingsPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions'**
+  String get settingsPermissions;
+
+  /// No description provided for @settingsTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'Terms of use'**
+  String get settingsTerms;
+
+  /// No description provided for @settingsLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Licences'**
+  String get settingsLicenses;
+
+  /// No description provided for @settingsLanguagePhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone language'**
+  String get settingsLanguagePhone;
+
+  /// No description provided for @homeTileImprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Improve'**
+  String get homeTileImprove;
 
   /// No description provided for @audioLearningLastToday.
   ///

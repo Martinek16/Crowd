@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../features/group_mode/group_repository.dart';
@@ -35,6 +37,14 @@ final deviceCheckerProvider = Provider<DeviceChecker>((ref) {
 
 final appStateProvider = StateNotifierProvider<AppStateNotifier, AppStateData>((ref) {
   return AppStateNotifier();
+});
+
+// The language the user picked in Settings, or null to follow the phone.
+// Stored as a language code under [appLocaleKey].
+const appLocaleKey = 'app_locale';
+final appLocaleProvider = StateProvider<Locale?>((ref) {
+  final code = ref.watch(sharedPreferencesProvider).getString(appLocaleKey);
+  return code == null ? null : Locale(code);
 });
 
 // Analytics opt-in — overridden in main() with value from SharedPreferences.
@@ -77,4 +87,3 @@ final groupControllerProvider = StateNotifierProvider<GroupController, GroupStat
 // The group config the host built on Setup, handed to VisualizerScreen. A cold
 // start begins with a fresh ProviderScope, so there is nothing to clear.
 final pendingGroupSessionProvider = StateProvider<GroupSession?>((ref) => null);
-

@@ -262,7 +262,10 @@ void main() {
       // paragraph was dropped: the tuned-settings list took that height and the
       // page must stay scroll-free.
       expect(find.textContaining('plays a few test tones'), findsOneWidget);
-      expect(find.textContaining('clears what this phone learned'), findsNothing);
+      expect(
+        find.textContaining('clears what this phone learned'),
+        findsNothing,
+      );
     });
 
     testWidgets('names the tuned settings under Advanced, not on the summary', (
@@ -270,8 +273,10 @@ void main() {
     ) async {
       final p = DspParams.byKey('native_osf_beat_thresh')!;
       addTearDown(p.resetOverride);
-      p.setOverride(p.defaultValue + (p.max - p.defaultValue) / 2,
-          learned: true);
+      p.setOverride(
+        p.defaultValue + (p.max - p.defaultValue) / 2,
+        learned: true,
+      );
 
       await tester.pumpWidget(_audioPageHarness());
       await tester.pumpAndSettle();

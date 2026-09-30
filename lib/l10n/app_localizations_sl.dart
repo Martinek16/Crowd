@@ -21,9 +21,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get homeNoLogin => 'BREZ PRIJAVE';
 
   @override
-  String get privacyPolicy => 'Pravilnik o zasebnosti';
-
-  @override
   String get settingsAndPrivacy => 'Možnosti';
 
   @override
@@ -931,132 +928,8 @@ class AppLocalizationsSl extends AppLocalizations {
   String get privacyResetTitle => 'Ponastavi učenje zvoka?';
 
   @override
-  String get privacyResetBody =>
-      'Aplikacija se po vsaki seji uči mikrofona tvojega telefona in akustike prizorišča. Ponastavitev vrne zaznavanje ritma na tovarniške nastavitve, učenje pa se začne znova ob naslednji seji.';
-
-  @override
-  String get privacyResetConfirm => 'Ponastavi';
-
-  @override
   String get privacyResetDone =>
       'Učenje zvoka ponastavljeno na privzete vrednosti.';
-
-  @override
-  String get privacyHardwareHeader => 'Dovoljenja in uporaba strojne opreme';
-
-  @override
-  String get privacyMicTitle => 'Mikrofon';
-
-  @override
-  String get privacyMicBody =>
-      'Analizira glasbo v realnem času za upravljanje svetlobnega šova. Vse ostane na tvoji napravi — zvok se nikoli ne snema, shranjuje ali pošilja nikamor.';
-
-  @override
-  String get privacyCameraTitle => 'Kamera';
-
-  @override
-  String get privacyCameraBody =>
-      'Uporablja se samo za skeniranje QR kod pri pridružitvi skupini. Nobene fotografije ali videoposnetki se ne shranjujejo ali prenašajo.';
-
-  @override
-  String get privacyFlashTitle => 'Svetilka';
-
-  @override
-  String get privacyFlashBody =>
-      'Aktivira se za vizualne učinke utripanja med potekom šova. Do nobenih podatkov se ne dostopa.';
-
-  @override
-  String get privacyNearbyTitle => 'Bližnje naprave in lokacija';
-
-  @override
-  String get privacyNearbyBody =>
-      'Uporablja se za odkrivanje in neposredno povezovanje z bližnjimi telefoni v skupinskem načinu prek Wi-Fi Aware in Bluetooth — brez interneta ali usmerjevalnika. Na nekaterih različicah Androida je za skeniranje Bluetooth/Wi-Fi potrebno dovoljenje za lokacijo. Do tvoje dejanske lokacije se nikoli ne dostopa in se ne shranjuje.';
-
-  @override
-  String get privacyLocalNetTitle => 'Lokalno omrežje';
-
-  @override
-  String get privacyLocalNetBody =>
-      'Skupinski način pošilja pakete za sinhronizacijo ritma (tempo, podatki o frekvenci) neposredno med telefoni v lokalnem omrežju. Nobeni osebni podatki niso vključeni. Promet nikoli ne doseže interneta.';
-
-  @override
-  String get privacyDataHeader => 'Podatki in analitika';
-
-  @override
-  String get privacyStorageTitle => 'Lokalno shranjevanje';
-
-  @override
-  String get privacyStorageBody =>
-      'Na tvoji napravi se shranijo le nastavitve aplikacije (paleta, slog učinka). Nič se ne naloži na strežnik.';
-
-  @override
-  String get privacyAnalyticsTitle => 'Anonimna analitika (izbirno)';
-
-  @override
-  String get privacyAnalyticsBody =>
-      'Če se spodaj prijaviš, se pošljejo anonimna poročila o sesutjih in dogodki uporabe za izboljšanje aplikacije. Vključeni niso nobeni osebni podatki, zvok ali identifikatorji naprave. Obdeluje PostHog (skladno z GDPR). Odjaviš se lahko kadar koli.';
-
-  @override
-  String get privacyNoAdsTitle => 'Brez oglasov, brez prodaje podatkov';
-
-  @override
-  String get privacyNoAdsBody =>
-      'Crowd ne vsebuje oglasov ter nikoli ne prodaja ali deli podatkov s tretjimi osebami.';
-
-  @override
-  String get privacyRightsHeader => 'Tvoje pravice';
-
-  @override
-  String get privacyChildrenTitle => 'Zasebnost otrok';
-
-  @override
-  String get privacyChildrenBody =>
-      'Od nobenega uporabnika se ne zbirajo osebni podatki, zato je aplikacija varna za vse starosti. Otrok, mlajših od 13 let, namerno ne ciljamo.';
-
-  @override
-  String get privacyDeletionTitle => 'Brisanje podatkov';
-
-  @override
-  String get privacyDeletionBody =>
-      'Odstranitev aplikacije izbriše vse lokalne nastavitve. Če si se prijavil na analitiko, nam pošlji e-pošto za zahtevo izbrisa morebitnih povezanih zapisov.';
-
-  @override
-  String get privacyChoicesTitle => 'Tvoje izbire';
-
-  @override
-  String get privacyChoicesPart1 =>
-      'Vsako dovoljenje lahko kadar koli prekličeš v svojih ';
-
-  @override
-  String get privacyChoicesLink => 'nastavitvah naprave';
-
-  @override
-  String get privacyChoicesPart2 =>
-      '. Aplikacija deluje v samostojnem načinu brez dostopa do mikrofona.';
-
-  @override
-  String get privacyContactTitle => 'Stik';
-
-  @override
-  String get privacyContactBody =>
-      'Vprašanja o tem pravilniku? Uporabi spodnji gumb za povratne informacije ali obišči crowdapp.live.';
-
-  @override
-  String get privacyMoreAt => 'Več na ';
-
-  @override
-  String get privacyHelpTitle => 'Pomagaj izboljšati Crowd';
-
-  @override
-  String get privacyHelpBody =>
-      'Vklopi, da pomagaš izboljšati Crowd za vse. Deli le anonimna poročila o sesutjih in uporabi — nikoli tvojega zvoka, imena ali osebnih podatkov. Nadzor imaš ti: izklopiš lahko kadar koli.';
-
-  @override
-  String get privacyFeedbackButton =>
-      'Prijavi napako ali pošlji povratne informacije';
-
-  @override
-  String get privacyResetAudioButton => 'Ponastavi učenje zvoka';
 
   @override
   String get audioLearningTitle => 'Učenje zvoka';
@@ -1109,16 +982,6 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get latencyCalFailed => 'Meritev ni uspela — poskusi znova.';
-
-  @override
-  String get privacyBetaHeader => 'Beta';
-
-  @override
-  String get privacyBetaTitle => 'Crowd je v beta različici';
-
-  @override
-  String get privacyBetaBody =>
-      'Crowd je v beti — zgodnji različici, ki jo še aktivno razvijamo. Nekateri učinki ali povezave v skupinskem načinu morda še ne delujejo brezhibno in stvari se lahko med posodobitvami spremenijo. Če vklopiš »Pomagaj izboljšati Crowd«, deliš anonimna poročila o napakah in uporabi, da težave hitreje najdemo in odpravimo ter aplikacijo naredimo boljšo za vse. Zvok, ime ali karkoli, kar bi te identificiralo, se nikoli ne zbira.';
 
   @override
   String get settingsVersionDate => 'junij 2026';
@@ -1791,9 +1654,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get feedbackContactHint => 'E-pošta (neobvezno, če želiš odgovor)';
 
   @override
-  String get privacyLastUpdated => 'september 2026';
-
-  @override
   String get homeHeadline => 'Tvoj telefon je svetlobna predstava.';
 
   @override
@@ -1837,6 +1697,69 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get homeTilePrivacy => 'Zasebnost';
+
+  @override
+  String get homeTileSettings => 'Nastavitve';
+
+  @override
+  String get homeTileFollow => 'Sledi nam';
+
+  @override
+  String get settingsDarkMode => 'Temni način';
+
+  @override
+  String get settingsNotifications => 'Obvestila';
+
+  @override
+  String get settingsDeleteData => 'Izbriši moje podatke';
+
+  @override
+  String get settingsBetaTitle => 'Pomagaj izboljšati Crowd';
+
+  @override
+  String get settingsBetaBody =>
+      'Po vsakem showu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
+
+  @override
+  String get settingsBetaGetBeat => 'Ali so luči sledile ritmu';
+
+  @override
+  String get settingsBetaGetCrash =>
+      'Ali se je aplikacija zataknila ali zaprla';
+
+  @override
+  String get settingsBetaGetPhone => 'Model telefona in različica sistema';
+
+  @override
+  String get settingsBetaNever => 'Nikoli tvojega zvoka, imena ali lokacije';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Želiš, da jih izbrišemo? ';
+
+  @override
+  String get settingsDeleteBody =>
+      'Pošlji nam kratko sporočilo in izbrisali bomo vse, kar nam je poslal tvoj telefon.';
+
+  @override
+  String get homeTileWebsite => 'Spletna stran';
+
+  @override
+  String get settingsLanguage => 'Jezik';
+
+  @override
+  String get settingsPermissions => 'Dovoljenja';
+
+  @override
+  String get settingsTerms => 'Pogoji uporabe';
+
+  @override
+  String get settingsLicenses => 'Licence';
+
+  @override
+  String get settingsLanguagePhone => 'Jezik telefona';
+
+  @override
+  String get homeTileImprove => 'Izboljšaj';
 
   @override
   String get audioLearningLastToday => 'danes';

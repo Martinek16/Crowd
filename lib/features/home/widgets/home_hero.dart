@@ -113,7 +113,10 @@ class _FitHeadline extends StatelessWidget {
     TextScaler scaler,
   ) {
     final painter = TextPainter(
-      text: TextSpan(text: text, style: style.copyWith(fontSize: size)),
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(fontSize: size),
+      ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: maxLines,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
+import 'di.dart';
 import '../common/app_colors.dart';
 import '../common/crowd_tokens.dart';
 import '../core/supabase_service.dart';
@@ -147,9 +148,11 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         overscroll: false,
         physics: const ClampingScrollPhysics(),
       ),
-      // English by default; uses the phone's language only when it is one we
-      // support. Without this callback Flutter would fall back to the first
-      // entry in supportedLocales (alphabetically 'de'), not English.
+      // The language picked in Settings wins; with none picked, English by
+      // default and the phone's language only when it is one we support.
+      // Without the callback Flutter would fall back to the first entry in
+      // supportedLocales (alphabetically 'de'), not English.
+      locale: ref.watch(appLocaleProvider),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       localeResolutionCallback: (deviceLocale, supportedLocales) {

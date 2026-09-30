@@ -6,11 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
-import '../../common/crowd_confirm.dart';
 import '../../common/crowd_tokens.dart';
+import '../../common/models.dart';
 import '../../core/analytics.dart';
 import '../../core/app_info.dart';
 import '../../core/beta_telemetry_service.dart';
@@ -222,29 +223,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (mounted) await _startDiscovery();
   }
 
-  Future<void> _setBetaOptIn(bool enabled) async {
-    final l10n = AppLocalizations.of(context);
-    if (!enabled) {
-      final confirmed = await CrowdConfirm.show(
-        context,
-        title: l10n.betaConfirmDisableTitle,
-        body: l10n.betaConfirmDisableBody,
-        confirmLabel: l10n.betaConfirmDisableCta,
-        cancelLabel: l10n.actionCancel,
-        destructive: true,
-      );
-      if (!confirmed || !mounted) return;
-    }
+  Future<void> _openExternal(String url) async {
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
 
-    final prefs = ref.read(sharedPreferencesProvider);
-    await prefs.setBool('analytics_opt_in', enabled);
-    if (!mounted) return;
-    ref.read(analyticsOptInProvider.notifier).state = enabled;
-    Analytics.setOptIn(enabled);
-    BetaTelemetryService.setOptIn(enabled);
-    if (enabled) {
-      unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
-    }
+  void _selectEffect(EffectStyle style) {
+    final from = ref.read(appStateProvider).settings.style;
+    if (from == style) return;
+    ref.read(appStateProvider.notifier).setStyle(style);
+    Analytics.effectChanged(from: from.name, to: style.name);
   }
 
   // ── Beta opt-in ───────────────────────────────────────────────────────────
@@ -357,7 +344,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       navBarInset: media.viewPadding.bottom,
       textGrow: grow,
     );
-    final betaOptIn = ref.watch(analyticsOptInProvider);
 
     /// How far the sheet has covered the wordmark row: 0 while the row still
     /// sits over the hero, 1 once the sheet is behind all of it.
@@ -526,7 +512,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                   height: to(m.start, e.start),
                                   onTap: _onStart,
                                 ),
-                                const SizedBox(height: CrowdTokens.gap),
+                                const SizedBox(height: homeGap),
                                 Row(
                                   children: [
                                     Expanded(
@@ -548,7 +534,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                         onTap: _onNearby,
                                       ),
                                     ),
-                                    const SizedBox(width: CrowdTokens.gap),
+                                    const SizedBox(width: homeGap),
                                     Expanded(
                                       child: QrTile(
                                         label: l10n.qrScanTitle,
@@ -569,109 +555,93 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                   child: Column(
                                     children: [
                                       Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Expanded(
-                                            child: OptionTile(
-                                              icon: Icons.flag_outlined,
-                                              label: l10n.homeTileFeedback,
-                                              height: m.option,
-                                              color: t.optionCard,
-                                              foreground: t.text,
-                                              onTap: () => _openOption(
-                                                HomePage.feedback,
+                                            child: Column(
+                                              children: [
+                                                HomeLinkTile(
+                                                  leading: InstagramMark(
+                                                    color: t.text,
+                                                  ),
+                                                  label: l10n.homeTileFollow,
+                                                  height: m.option,
+                                                  color: homeTerracottaLight,
+                                                  foreground: t.text,
+                                                  onTap: () => unawaited(
+                                                    _openExternal(
+                                                      'https://www.instagram.com/crowdapp.live/',
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: homeGap),
+                                                HomeLinkTile(
+                                                  icon: Icons.language_outlined,
+                                                  label: l10n.homeTileWebsite,
+                                                  height: m.option,
+                                                  color: homeStone,
+                                                  foreground: t.text,
+                                                  onTap: () => unawaited(
+                                                    _openExternal(
+                                                      'https://crowdapp.live',
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: homeGap),
+                                          Expanded(
+                                            flex: 2,
+                                            child: HomeEffectCarousel(
+                                              height: 2 * m.option + homeGap,
+                                              onSelected: _selectEffect,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: homeGap),
+                                      Row(
+                                        children: [
+                                          for (final (
+                                                i,
+                                                (icon, label, page, fill),
+                                              )
+                                              in [
+                                                (
+                                                  Icons.graphic_eq_outlined,
+                                                  l10n.homeTileAudio,
+                                                  HomePage.audio,
+                                                  homeGreige,
+                                                ),
+                                                (
+                                                  Icons.flag_outlined,
+                                                  l10n.homeTileFeedback,
+                                                  HomePage.feedback,
+                                                  homeOchre,
+                                                ),
+                                                (
+                                                  Icons.settings_outlined,
+                                                  l10n.homeTileSettings,
+                                                  HomePage.settings,
+                                                  homeOlive,
+                                                ),
+                                              ].indexed) ...[
+                                            if (i > 0)
+                                              const SizedBox(width: homeGap),
+                                            Expanded(
+                                              child: OptionTile(
+                                                icon: icon,
+                                                label: label,
+                                                height: e.option,
+                                                color: fill,
+                                                foreground: t.text,
+                                                onTap: () => _openOption(page),
                                               ),
                                             ),
-                                          ),
-                                          const SizedBox(
-                                            width: CrowdTokens.gap,
-                                          ),
-                                          Expanded(
-                                            child: OptionTile(
-                                              icon: Icons.graphic_eq_rounded,
-                                              label: l10n.homeTileAudio,
-                                              height: m.option,
-                                              color: t.optionCard,
-                                              foreground: t.text,
-                                              onTap: () =>
-                                                  _openOption(HomePage.audio),
-                                            ),
-                                          ),
-                                          const SizedBox(
-                                            width: CrowdTokens.gap,
-                                          ),
-                                          Expanded(
-                                            child: OptionTile(
-                                              icon: Icons.shield_outlined,
-                                              label: l10n.homeTilePrivacy,
-                                              height: m.option,
-                                              color: t.optionCard,
-                                              foreground: t.text,
-                                              onTap: () =>
-                                                  _openOption(HomePage.privacy),
-                                            ),
-                                          ),
+                                          ],
                                         ],
-                                      ),
-                                      const SizedBox(height: CrowdTokens.gap),
-                                      // Full width: the opt-in is a decision, not
-                                      // a fourth navigation tile, and the switch
-                                      // needs room beside its copy.
-                                      BetaTile(
-                                        title: l10n.privacyHelpTitle,
-                                        // Three lines, each its own icon and
-                                        // each short enough to stay one line:
-                                        // twice what the user gets out of the
-                                        // opt-in, once what never leaves the
-                                        // phone. That it is reversible is the
-                                        // toggle's own job to say.
-                                        info: [
-                                          (
-                                            Icons.bug_report_outlined,
-                                            l10n.betaPointFix,
-                                          ),
-                                          (
-                                            Icons.graphic_eq_rounded,
-                                            l10n.betaPointData,
-                                          ),
-                                          (
-                                            Icons.lock_outline_rounded,
-                                            l10n.betaPointPrivate,
-                                          ),
-                                        ],
-                                        // The same quiet neutral as the three
-                                        // cards above it, with the standard
-                                        // text colour for clear contrast.
-                                        color: t.optionBeta,
-                                        foreground: t.text,
-                                        // A floor, not a height, and the same
-                                        // one in both states: the card never
-                                        // grows with the sheet. A text scale
-                                        // that needs more than the floor grows
-                                        // the card and scrolls the sheet rather
-                                        // than clipping a line.
-                                        minHeight: e.beta,
-                                        value: betaOptIn,
-                                        onChanged: _setBetaOptIn,
-                                      ),
-                                      SizedBox(
-                                        height: to(
-                                          CrowdTokens.gap,
-                                          e.versionGap,
-                                        ),
-                                      ),
-                                      // Last line of the sheet, and what the eight
-                                      // units are measured against: once the cards
-                                      // have taken their share there is exactly
-                                      // this much left, so the stamp lands on the
-                                      // bottom edge with nothing under it.
-                                      Text(
-                                        'Crowd ${AppInfo.versionLabel} (${AppInfo.buildNumber})',
-                                        textAlign: TextAlign.center,
-                                        style: CrowdTokens.footnote.copyWith(
-                                          color: t.textMuted.withValues(
-                                            alpha: 0.6,
-                                          ),
-                                        ),
                                       ),
                                     ],
                                   ),
@@ -748,7 +718,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           child: Align(
                             alignment: Alignment.topLeft,
                             child: Text(
-                              'Crowd',
+                              'Crowd.',
                               style: CrowdTokens.wordmark.copyWith(
                                 color: Color.lerp(t.onHero, t.text, progress)!,
                               ),
@@ -792,7 +762,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     double option,
     double beta,
     double sectionGap,
-    double versionGap,
     bool fills,
   })
   expanded,
@@ -803,8 +772,8 @@ homeMetrics({
   required double navBarInset,
   required double textGrow,
 }) {
-  final compact = screen.height < 700;
-  final row = (compact ? 72.0 : 80.0) * textGrow;
+  // Width, gutters and the two gaps define one square grid unit.
+  final row = (screen.width - 2 * CrowdTokens.gutter - 2 * homeGap) / 3;
   // Keep the same visible gap under the primary row as the gap between cards.
   // Android's gesture pill starts one 4 pt step inside the reported navigation
   // inset, so reserving the rest produces an 8 pt optical gap. A phone that
@@ -818,15 +787,15 @@ homeMetrics({
   //
   // This is the card at rest; `expanded.start` is the same card at the top of
   // the scroll.
-  final start = math.max(120.0 * textGrow, 2 * row + CrowdTokens.gap);
+  final start = 2 * row + homeGap;
   // The sheet at rest: its top inset down to the bottom of the primary row.
-  final primary = CrowdTokens.gutter + start + CrowdTokens.gap + row;
+  final primary = CrowdTokens.gutter + start + homeGap + row;
   // Whatever the cards do not take goes to the hero, never to the fold: slack in
   // the fold is a band of empty canvas between the primary row and the bottom
   // edge, and at rest that reads as a clipped screen rather than as a folded one.
   final hero = (screen.height - (primary + reserve)).clamp(
     220.0,
-    screen.height * 0.72,
+    screen.height * 0.55,
   );
   final fold = math.max(CrowdTokens.s4, screen.height - hero - primary);
 
@@ -849,26 +818,20 @@ homeMetrics({
   // wordmark's band takes.
   //
   // What is left for the seam is the window minus everything else in the
-  // column: the top inset, the four cards, the four gaps, the stamp and the
-  // system inset. The stamp is the one estimate — [CrowdTokens.footnote]'s own
-  // line box, which is exact as long as the stamp stays one line.
+  // column: the top inset, the cards, their gaps and the system inset. The
+  // build stamp lives on the Settings page, so the lower row ends the sheet.
   final window = screen.height - topInset - CrowdTokens.wordmarkBand;
-  final stamp = 14.0 * textGrow;
-  final expGaps =
-      CrowdTokens.gap + // primary card → primary row
-      expSectionGap + // primary row → secondary row
-      CrowdTokens.gap + // secondary row → beta card
-      expVersionGap; // beta card → stamp
-  final beta = betaCardHeight(textGrow);
+  final showcase = 2 * row + homeGap;
   final slack =
       window -
       (CrowdTokens.gutter +
-          expGaps +
-          start + // the primary card, at its resting height
-          row + // primary row
-          row + // secondary row, the same module
-          beta +
-          stamp +
+          start +
+          homeGap +
+          row +
+          expSectionGap +
+          showcase +
+          homeGap +
+          row +
           reserve);
   // On a short or large-text phone the column is already taller than the
   // window: there is no seam to open and the sheet scrolls instead. The scroll
@@ -892,30 +855,28 @@ homeMetrics({
     expanded: (
       start: start,
       row: row,
+      // The lower row is three grid units, like every row above it: the sheet
+      // reads as one 3-wide grid with the showcase as its 2x2 block.
       option: row,
-      beta: beta,
+      beta: row,
       // The seam carries the slack on top of its own width, so the two blocks
       // it separates stay as far apart as they were designed to be even on a
       // window with nothing to give.
-      sectionGap: expSectionGap + (fills ? slack : 0),
-      versionGap: expVersionGap,
+      sectionGap: expSectionGap + math.max(0.0, slack),
       fills: fills,
     ),
   );
 }
 
-/// The one gap on the expanded sheet that is not [CrowdTokens.gap]: it splits
-/// the two cards that start a show from the three that only configure one.
-/// Wider than any other gap on Home and narrower than a card, so it reads as a
-/// seam rather than as a hole. The flexible part of this seam is also what
-/// moves only the lower group when the build stamp's bottom reserve changes,
-/// keeping the two primary cards exactly where they were.
-const double expSectionGap = 40;
+/// Distance between two cards on Home. Tighter than [CrowdTokens.gap], which
+/// the setup and group screens keep: Home's grid reads as one block.
+const double homeGap = 6;
 
-/// The gap over the build stamp. As tight as it goes: the stamp is a caption
-/// under the card, not a line of its own, and what it gave up went to
-/// [expSectionGap].
-const double expVersionGap = 2;
+/// The one gap on the expanded sheet that is not [homeGap]: it splits
+/// the three cards that start or join a show from the ones that only configure.
+/// Twice [homeGap] and narrower than a card, so it reads as a seam rather than
+/// as a hole.
+const double expSectionGap = CrowdTokens.s12;
 
 /// Lines of disclosure on the beta card. Each one names something the app does
 /// or does not do with what leaves the phone.

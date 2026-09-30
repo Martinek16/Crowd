@@ -21,9 +21,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeNoLogin => 'BEZ PRIJAVE';
 
   @override
-  String get privacyPolicy => 'Pravila o privatnosti';
-
-  @override
   String get settingsAndPrivacy => 'Opcije';
 
   @override
@@ -936,131 +933,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get privacyResetTitle => 'Poništiti učenje zvuka?';
 
   @override
-  String get privacyResetBody =>
-      'Crowd postupno uči kako mikrofon tvog telefona čuje glazbu, pa svjetla sve bolje prate ritam što više koristiš aplikaciju. Poništi ako svjetla ne odgovaraju — briše naučeno i kreće ispočetka u sljedećoj sesiji.';
-
-  @override
-  String get privacyResetConfirm => 'Poništi';
-
-  @override
   String get privacyResetDone => 'Učenje zvuka vraćeno na zadane postavke.';
-
-  @override
-  String get privacyHardwareHeader => 'Dozvole i korištenje hardvera';
-
-  @override
-  String get privacyMicTitle => 'Mikrofon';
-
-  @override
-  String get privacyMicBody =>
-      'Analizira glazbu u stvarnom vremenu za pokretanje svjetlosne predstave. Sve ostaje na tvom uređaju — zvuk se nikad ne snima, sprema ni šalje bilo kamo.';
-
-  @override
-  String get privacyCameraTitle => 'Kamera';
-
-  @override
-  String get privacyCameraBody =>
-      'Koristi se samo za skeniranje QR kodova pri pridruživanju grupi. Fotografije ni videozapisi ne pohranjuju se niti prenose.';
-
-  @override
-  String get privacyFlashTitle => 'Svjetiljka';
-
-  @override
-  String get privacyFlashBody =>
-      'Aktivira se za vizualne efekte bljeskanja tijekom predstave. Ne pristupa se nikakvim podacima.';
-
-  @override
-  String get privacyNearbyTitle => 'Uređaji u blizini i lokacija';
-
-  @override
-  String get privacyNearbyBody =>
-      'Koristi se za otkrivanje i izravno povezivanje s telefonima u blizini u grupnom načinu rada putem Wi-Fi Aware i Bluetooth — bez interneta ili usmjerivača. Na nekim verzijama Androida potrebna je dozvola za lokaciju radi Bluetooth/Wi-Fi skeniranja. Tvojoj stvarnoj lokaciji nikad se ne pristupa niti se pohranjuje.';
-
-  @override
-  String get privacyLocalNetTitle => 'Lokalna mreža';
-
-  @override
-  String get privacyLocalNetBody =>
-      'Grupni način rada šalje pakete za sinkronizaciju ritma (tempo, podaci o frekvenciji) izravno između telefona na lokalnoj mreži. Ne uključuju se osobni podaci. Promet nikad ne dospijeva do interneta.';
-
-  @override
-  String get privacyDataHeader => 'Podaci i analitika';
-
-  @override
-  String get privacyStorageTitle => 'Lokalna pohrana';
-
-  @override
-  String get privacyStorageBody =>
-      'Samo tvoje postavke aplikacije (paleta, stil efekta) spremaju se na tvom uređaju. Ništa se ne prenosi na poslužitelj.';
-
-  @override
-  String get privacyAnalyticsTitle => 'Anonimna analitika (neobavezno)';
-
-  @override
-  String get privacyAnalyticsBody =>
-      'Ako se prijaviš u nastavku, anonimni izvještaji o rušenju i događaji o korištenju šalju se kako bi pomogli poboljšati aplikaciju. Ne uključuju se osobni podaci, zvuk ni identifikatori uređaja. Obrađuje PostHog (sukladno GDPR-u). Odjavi se bilo kada.';
-
-  @override
-  String get privacyNoAdsTitle => 'Bez oglasa, bez prodaje podataka';
-
-  @override
-  String get privacyNoAdsBody =>
-      'Crowd ne sadrži oglase i nikad ne prodaje niti dijeli podatke s trećim stranama.';
-
-  @override
-  String get privacyRightsHeader => 'Tvoja prava';
-
-  @override
-  String get privacyChildrenTitle => 'Privatnost djece';
-
-  @override
-  String get privacyChildrenBody =>
-      'Od korisnika se ne prikupljaju nikakvi osobni podaci, čime je aplikacija sigurna za sve uzraste. Ne ciljamo svjesno djecu mlađu od 13 godina.';
-
-  @override
-  String get privacyDeletionTitle => 'Brisanje podataka';
-
-  @override
-  String get privacyDeletionBody =>
-      'Deinstaliranje aplikacije uklanja sve lokalne postavke. Ako si se prijavio na analitiku, pošalji nam e-poštu za zahtjev za brisanje povezanih zapisa.';
-
-  @override
-  String get privacyChoicesTitle => 'Tvoji izbori';
-
-  @override
-  String get privacyChoicesPart1 =>
-      'Možeš opozvati bilo koju dozvolu u bilo kojem trenutku u svojim ';
-
-  @override
-  String get privacyChoicesLink => 'postavkama uređaja';
-
-  @override
-  String get privacyChoicesPart2 =>
-      '. Aplikacija radi u samostalnom načinu rada bez pristupa mikrofonu.';
-
-  @override
-  String get privacyContactTitle => 'Kontakt';
-
-  @override
-  String get privacyContactBody =>
-      'Pitanja o ovim pravilima? Koristi gumb za povratne informacije u nastavku ili posjeti crowdapp.live.';
-
-  @override
-  String get privacyMoreAt => 'Više na ';
-
-  @override
-  String get privacyHelpTitle => 'Pomozi poboljšati Crowd';
-
-  @override
-  String get privacyHelpBody =>
-      'Uključi da pomogneš poboljšati Crowd za sve. Dijeli samo anonimna izvješća o rušenjima i korištenju — nikad tvoj zvuk, ime ni osobne podatke. Ti imaš kontrolu: isključi kad god želiš.';
-
-  @override
-  String get privacyFeedbackButton =>
-      'Prijavi grešku ili pošalji povratnu informaciju';
-
-  @override
-  String get privacyResetAudioButton => 'Poništi učenje zvuka';
 
   @override
   String get audioLearningTitle => 'Učenje zvuka';
@@ -1113,16 +986,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get latencyCalFailed => 'Mjerenje nije uspjelo — pokušaj ponovno.';
-
-  @override
-  String get privacyBetaHeader => 'Beta';
-
-  @override
-  String get privacyBetaTitle => 'Crowd je u beta verziji';
-
-  @override
-  String get privacyBetaBody =>
-      'Crowd je u beti — ranoj verziji koju još aktivno razvijamo. Neki efekti ili veze u Grupnom načinu možda još ne rade savršeno, a stvari se mogu mijenjati između ažuriranja. Uključivanjem »Pomozi poboljšati Crowd« dijeliš anonimna izvješća o padovima i korištenju kako bismo brže pronašli i riješili probleme te aplikaciju učinili boljom za sve. Zvuk, ime ili bilo što što te identificira nikad se ne prikuplja.';
 
   @override
   String get settingsVersionDate => 'Lipanj 2026.';
@@ -1795,9 +1658,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get feedbackContactHint => 'E-pošta (neobavezno, ako želiš odgovor)';
 
   @override
-  String get privacyLastUpdated => 'rujan 2026.';
-
-  @override
   String get homeHeadline => 'Tvoj telefon je svjetlosna predstava.';
 
   @override
@@ -1841,6 +1701,69 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get homeTilePrivacy => 'Privatnost';
+
+  @override
+  String get homeTileSettings => 'Postavke';
+
+  @override
+  String get homeTileFollow => 'Prati nas';
+
+  @override
+  String get settingsDarkMode => 'Tamni način';
+
+  @override
+  String get settingsNotifications => 'Obavijesti';
+
+  @override
+  String get settingsDeleteData => 'Izbriši moje podatke';
+
+  @override
+  String get settingsBetaTitle => 'Pomozi poboljšati Crowd';
+
+  @override
+  String get settingsBetaBody =>
+      'Nakon svakog showa mobitel nam pošalje kratko, anonimno izvješće o tome kako su svjetla radila.';
+
+  @override
+  String get settingsBetaGetBeat => 'Jesu li svjetla pratila ritam';
+
+  @override
+  String get settingsBetaGetCrash =>
+      'Je li se aplikacija zamrznula ili zatvorila';
+
+  @override
+  String get settingsBetaGetPhone => 'Model mobitela i verzija sustava';
+
+  @override
+  String get settingsBetaNever => 'Nikad tvoj zvuk, ime ili lokacija';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Želiš da ih obrišemo? ';
+
+  @override
+  String get settingsDeleteBody =>
+      'Pošalji nam kratku poruku i obrisat ćemo sve što nam je tvoj mobitel poslao.';
+
+  @override
+  String get homeTileWebsite => 'Web stranica';
+
+  @override
+  String get settingsLanguage => 'Jezik';
+
+  @override
+  String get settingsPermissions => 'Dopuštenja';
+
+  @override
+  String get settingsTerms => 'Uvjeti korištenja';
+
+  @override
+  String get settingsLicenses => 'Licence';
+
+  @override
+  String get settingsLanguagePhone => 'Jezik mobitela';
+
+  @override
+  String get homeTileImprove => 'Poboljšaj';
 
   @override
   String get audioLearningLastToday => 'danas';

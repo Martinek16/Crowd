@@ -21,9 +21,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNoLogin => 'NO LOGIN';
 
   @override
-  String get privacyPolicy => 'Privacy Policy';
-
-  @override
   String get settingsAndPrivacy => 'Options';
 
   @override
@@ -926,130 +923,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get privacyResetTitle => 'Reset audio learning?';
 
   @override
-  String get privacyResetBody =>
-      'Crowd quietly learns how your phone\'s mic hears music, so the lights follow the beat better the more you use it. Reset this if the lights ever feel off — it clears what was learned and starts fresh from your next session.';
-
-  @override
-  String get privacyResetConfirm => 'Reset';
-
-  @override
   String get privacyResetDone => 'Audio learning reset to defaults.';
-
-  @override
-  String get privacyHardwareHeader => 'Permissions & Hardware Use';
-
-  @override
-  String get privacyMicTitle => 'Microphone';
-
-  @override
-  String get privacyMicBody =>
-      'Analyses music in real time to drive the light show. Everything stays on your device — audio is never recorded, saved, or sent anywhere.';
-
-  @override
-  String get privacyCameraTitle => 'Camera';
-
-  @override
-  String get privacyCameraBody =>
-      'Only used to scan QR codes when joining a group. No photos or video are stored or transmitted.';
-
-  @override
-  String get privacyFlashTitle => 'Flashlight';
-
-  @override
-  String get privacyFlashBody =>
-      'Activated for visual flash effects while a show is running. No data is accessed.';
-
-  @override
-  String get privacyNearbyTitle => 'Nearby Devices & Location';
-
-  @override
-  String get privacyNearbyBody =>
-      'Used to discover and connect directly to nearby phones in Group Mode via Wi-Fi Aware and Bluetooth — no internet or router required. On some Android versions, location permission is required for Bluetooth/Wi-Fi scanning. Your actual location is never accessed or stored.';
-
-  @override
-  String get privacyLocalNetTitle => 'Local Network';
-
-  @override
-  String get privacyLocalNetBody =>
-      'Group Mode sends beat-sync packets (tempo, frequency data) directly between phones on the local network. No personal data is included. Traffic never reaches the internet.';
-
-  @override
-  String get privacyDataHeader => 'Data & Analytics';
-
-  @override
-  String get privacyStorageTitle => 'Local Storage';
-
-  @override
-  String get privacyStorageBody =>
-      'Only your app preferences (palette, effect style) are saved on your device. Nothing is uploaded to a server.';
-
-  @override
-  String get privacyAnalyticsTitle => 'Anonymous Analytics (optional)';
-
-  @override
-  String get privacyAnalyticsBody =>
-      'If you opt in below, anonymous crash reports and usage events are sent to help improve the app. No personal data, audio, or device identifiers are included. Processed by PostHog (GDPR-compliant). Opt out any time.';
-
-  @override
-  String get privacyNoAdsTitle => 'No Ads, No Data Selling';
-
-  @override
-  String get privacyNoAdsBody =>
-      'Crowd contains no ads and never sells or shares data with third parties.';
-
-  @override
-  String get privacyRightsHeader => 'Your Rights';
-
-  @override
-  String get privacyChildrenTitle => 'Children\'s Privacy';
-
-  @override
-  String get privacyChildrenBody =>
-      'No personal data is collected from any user, making the app safe for all ages. We do not knowingly target children under 13.';
-
-  @override
-  String get privacyDeletionTitle => 'Data Deletion';
-
-  @override
-  String get privacyDeletionBody =>
-      'Uninstalling the app removes all local preferences. If you opted into analytics, email us to request deletion of any associated records.';
-
-  @override
-  String get privacyChoicesTitle => 'Your choices';
-
-  @override
-  String get privacyChoicesPart1 =>
-      'You can revoke any permission at any time in your ';
-
-  @override
-  String get privacyChoicesLink => 'device settings';
-
-  @override
-  String get privacyChoicesPart2 =>
-      '. The app works in solo mode without microphone access.';
-
-  @override
-  String get privacyContactTitle => 'Contact';
-
-  @override
-  String get privacyContactBody =>
-      'Questions about this policy? Use the feedback button below or visit crowdapp.live.';
-
-  @override
-  String get privacyMoreAt => 'More at ';
-
-  @override
-  String get privacyHelpTitle => 'Help improve Crowd';
-
-  @override
-  String get privacyHelpBody =>
-      'Turn this on to help make Crowd better for everyone. It shares only anonymous crash and usage reports — never your audio, name, or anything personal. You\'re in control: switch it off anytime.';
-
-  @override
-  String get privacyFeedbackButton => 'Report a bug or send feedback';
-
-  @override
-  String get privacyResetAudioButton => 'Reset audio learning';
 
   @override
   String get audioLearningTitle => 'Audio learning';
@@ -1102,16 +976,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get latencyCalFailed => 'Measurement failed — try again.';
-
-  @override
-  String get privacyBetaHeader => 'Beta';
-
-  @override
-  String get privacyBetaTitle => 'Crowd is in beta';
-
-  @override
-  String get privacyBetaBody =>
-      'Crowd is in beta — an early version we\'re still actively building. Some effects or Group Mode connections may not work perfectly yet, and things can change between updates. Turning on \"Help improve Crowd\" shares anonymous crash and usage reports so we can find and fix problems faster and make the app better for everyone. No audio, name, or anything that identifies you is ever collected.';
 
   @override
   String get settingsVersionDate => 'June 2026';
@@ -1778,9 +1642,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get feedbackContactHint => 'Email (optional, if you want a reply)';
 
   @override
-  String get privacyLastUpdated => 'September 2026';
-
-  @override
   String get homeHeadline => 'Your phone is the light show.';
 
   @override
@@ -1824,6 +1685,68 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeTilePrivacy => 'Privacy';
+
+  @override
+  String get homeTileSettings => 'Settings';
+
+  @override
+  String get homeTileFollow => 'Follow us';
+
+  @override
+  String get settingsDarkMode => 'Dark mode';
+
+  @override
+  String get settingsNotifications => 'Notifications';
+
+  @override
+  String get settingsDeleteData => 'Delete my data';
+
+  @override
+  String get settingsBetaTitle => 'Help make Crowd better';
+
+  @override
+  String get settingsBetaBody =>
+      'After each show your phone sends us a short, anonymous report on how the lights worked.';
+
+  @override
+  String get settingsBetaGetBeat => 'Whether the lights followed the beat';
+
+  @override
+  String get settingsBetaGetCrash => 'Whether the app froze or closed';
+
+  @override
+  String get settingsBetaGetPhone => 'Your phone model and system version';
+
+  @override
+  String get settingsBetaNever => 'Never your sound, name or location';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Want it deleted? ';
+
+  @override
+  String get settingsDeleteBody =>
+      'Send us a short message and we\'ll delete everything your phone has sent us.';
+
+  @override
+  String get homeTileWebsite => 'Website';
+
+  @override
+  String get settingsLanguage => 'Language';
+
+  @override
+  String get settingsPermissions => 'Permissions';
+
+  @override
+  String get settingsTerms => 'Terms of use';
+
+  @override
+  String get settingsLicenses => 'Licences';
+
+  @override
+  String get settingsLanguagePhone => 'Phone language';
+
+  @override
+  String get homeTileImprove => 'Improve';
 
   @override
   String get audioLearningLastToday => 'today';

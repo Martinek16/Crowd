@@ -21,9 +21,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get homeNoLogin => 'SEM LOGIN';
 
   @override
-  String get privacyPolicy => 'Política de Privacidade';
-
-  @override
   String get settingsAndPrivacy => 'Opções';
 
   @override
@@ -935,131 +932,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get privacyResetTitle => 'Redefinir aprendizado de áudio?';
 
   @override
-  String get privacyResetBody =>
-      'O app aprende sobre o microfone do seu telefone e a acústica do ambiente após cada sessão. Redefinir retorna a detecção de ritmo às configurações de fábrica e o aprendizado recomeçará na próxima sessão.';
-
-  @override
-  String get privacyResetConfirm => 'Redefinir';
-
-  @override
   String get privacyResetDone =>
       'Aprendizado de áudio redefinido para o padrão.';
-
-  @override
-  String get privacyHardwareHeader => 'Permissões e uso de hardware';
-
-  @override
-  String get privacyMicTitle => 'Microfone';
-
-  @override
-  String get privacyMicBody =>
-      'Analisa a música em tempo real para conduzir o show de luzes. Tudo permanece no seu dispositivo — o áudio nunca é gravado, salvo ou enviado para qualquer lugar.';
-
-  @override
-  String get privacyCameraTitle => 'Câmera';
-
-  @override
-  String get privacyCameraBody =>
-      'Usada apenas para escanear códigos QR ao entrar num grupo. Nenhuma foto ou vídeo é armazenado ou transmitido.';
-
-  @override
-  String get privacyFlashTitle => 'Lanterna';
-
-  @override
-  String get privacyFlashBody =>
-      'Ativada para efeitos visuais de flash enquanto um show está em andamento. Nenhum dado é acessado.';
-
-  @override
-  String get privacyNearbyTitle => 'Dispositivos próximos e localização';
-
-  @override
-  String get privacyNearbyBody =>
-      'Usados para descobrir e conectar diretamente a telefones próximos no modo grupo via Wi-Fi Aware e Bluetooth — sem necessidade de internet ou roteador. Em algumas versões do Android, a permissão de localização é necessária para a busca por Bluetooth/Wi-Fi. Sua localização real nunca é acessada ou armazenada.';
-
-  @override
-  String get privacyLocalNetTitle => 'Rede local';
-
-  @override
-  String get privacyLocalNetBody =>
-      'O modo grupo envia pacotes de sincronização de ritmo (dados de tempo e frequência) diretamente entre telefones na rede local. Nenhum dado pessoal é incluído. O tráfego nunca chega à internet.';
-
-  @override
-  String get privacyDataHeader => 'Dados e análises';
-
-  @override
-  String get privacyStorageTitle => 'Armazenamento local';
-
-  @override
-  String get privacyStorageBody =>
-      'Apenas suas preferências do app (paleta, estilo de efeito) são salvas no seu dispositivo. Nada é enviado para um servidor.';
-
-  @override
-  String get privacyAnalyticsTitle => 'Análises anônimas (opcional)';
-
-  @override
-  String get privacyAnalyticsBody =>
-      'Se você optar por participar abaixo, relatórios de falhas e eventos de uso anônimos são enviados para ajudar a melhorar o app. Nenhum dado pessoal, áudio ou identificador de dispositivo é incluído. Processado pelo PostHog (em conformidade com o GDPR). Você pode cancelar a qualquer momento.';
-
-  @override
-  String get privacyNoAdsTitle => 'Sem anúncios, sem venda de dados';
-
-  @override
-  String get privacyNoAdsBody =>
-      'O Crowd não contém anúncios e nunca vende ou compartilha dados com terceiros.';
-
-  @override
-  String get privacyRightsHeader => 'Seus direitos';
-
-  @override
-  String get privacyChildrenTitle => 'Privacidade de crianças';
-
-  @override
-  String get privacyChildrenBody =>
-      'Nenhum dado pessoal é coletado de qualquer usuário, tornando o app seguro para todas as idades. Não direcionamos intencionalmente o app a crianças menores de 13 anos.';
-
-  @override
-  String get privacyDeletionTitle => 'Exclusão de dados';
-
-  @override
-  String get privacyDeletionBody =>
-      'Desinstalar o app remove todas as preferências locais. Se você optou pelas análises, envie-nos um e-mail para solicitar a exclusão de quaisquer registros associados.';
-
-  @override
-  String get privacyChoicesTitle => 'Suas escolhas';
-
-  @override
-  String get privacyChoicesPart1 =>
-      'Você pode revogar qualquer permissão a qualquer momento nas ';
-
-  @override
-  String get privacyChoicesLink => 'configurações do dispositivo';
-
-  @override
-  String get privacyChoicesPart2 =>
-      '. O app funciona no modo solo sem acesso ao microfone.';
-
-  @override
-  String get privacyContactTitle => 'Contato';
-
-  @override
-  String get privacyContactBody =>
-      'Dúvidas sobre esta política? Use o botão de feedback abaixo ou visite crowdapp.live.';
-
-  @override
-  String get privacyMoreAt => 'Mais em ';
-
-  @override
-  String get privacyHelpTitle => 'Ajude a melhorar o Crowd';
-
-  @override
-  String get privacyHelpBody =>
-      'Ativa para ajudar a tornar o Crowd melhor para todos. Partilha apenas relatórios anónimos de falhas e utilização — nunca o teu áudio, nome ou dados pessoais. O controlo é teu: desliga quando quiseres.';
-
-  @override
-  String get privacyFeedbackButton => 'Relatar um erro ou enviar feedback';
-
-  @override
-  String get privacyResetAudioButton => 'Redefinir aprendizado de áudio';
 
   @override
   String get audioLearningTitle => 'Aprendizagem de áudio';
@@ -1112,16 +986,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get latencyCalFailed => 'A medição falhou — tenta de novo.';
-
-  @override
-  String get privacyBetaHeader => 'Beta';
-
-  @override
-  String get privacyBetaTitle => 'O Crowd está em beta';
-
-  @override
-  String get privacyBetaBody =>
-      'O Crowd está em beta — uma versão inicial que ainda estamos a desenvolver ativamente. Alguns efeitos ou ligações do Modo Grupo podem ainda não funcionar na perfeição, e as coisas podem mudar entre atualizações. Ao ativar «Ajudar a melhorar o Crowd» partilhas relatórios anónimos de falhas e uso para encontrarmos e corrigirmos problemas mais depressa e tornarmos a app melhor para todos. Áudio, nome ou algo que te identifique nunca é recolhido.';
 
   @override
   String get settingsVersionDate => 'Junho de 2026';
@@ -1803,9 +1667,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get feedbackContactHint => 'E-mail (opcional, se quiseres resposta)';
 
   @override
-  String get privacyLastUpdated => 'setembro de 2026';
-
-  @override
   String get homeHeadline => 'O teu telemóvel é o espetáculo.';
 
   @override
@@ -1849,6 +1710,69 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get homeTilePrivacy => 'Privacidade';
+
+  @override
+  String get homeTileSettings => 'Definições';
+
+  @override
+  String get homeTileFollow => 'Siga-nos';
+
+  @override
+  String get settingsDarkMode => 'Modo escuro';
+
+  @override
+  String get settingsNotifications => 'Notificações';
+
+  @override
+  String get settingsDeleteData => 'Eliminar os meus dados';
+
+  @override
+  String get settingsBetaTitle => 'Ajuda a melhorar o Crowd';
+
+  @override
+  String get settingsBetaBody =>
+      'Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.';
+
+  @override
+  String get settingsBetaGetBeat => 'Se as luzes seguiram o ritmo';
+
+  @override
+  String get settingsBetaGetCrash => 'Se a app bloqueou ou fechou';
+
+  @override
+  String get settingsBetaGetPhone =>
+      'O modelo do telemóvel e a versão do sistema';
+
+  @override
+  String get settingsBetaNever => 'Nunca o teu som, nome ou localização';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Queres que os apaguemos? ';
+
+  @override
+  String get settingsDeleteBody =>
+      'Envia-nos uma mensagem curta e apagamos tudo o que o teu telemóvel nos enviou.';
+
+  @override
+  String get homeTileWebsite => 'Site';
+
+  @override
+  String get settingsLanguage => 'Idioma';
+
+  @override
+  String get settingsPermissions => 'Permissões';
+
+  @override
+  String get settingsTerms => 'Termos de utilização';
+
+  @override
+  String get settingsLicenses => 'Licenças';
+
+  @override
+  String get settingsLanguagePhone => 'Idioma do telemóvel';
+
+  @override
+  String get homeTileImprove => 'Melhorar';
 
   @override
   String get audioLearningLastToday => 'hoje';
