@@ -87,4 +87,7 @@ secrets.json
 /eval/
 tools/corpus/.venv/
 corpus/*/reference.detail.json
+# Corpus audio is copyrighted: never in git. reference.json carries its sha256.
+corpus/**/audio.wav
+corpus/**/source.*
 __pycache__/

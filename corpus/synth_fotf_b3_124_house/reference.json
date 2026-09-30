@@ -1,5 +1,6 @@
 {
  "version": 1,
+ "audio_sha256": "dbe6f016ce8cf54b145ec4a55cda196ce619d65f161e4696eb0f9b823e194e2c",
  "duration_s": 90.0,
  "tracker": "beat_this final0 (cpu, no dbn)",
  "rules": {

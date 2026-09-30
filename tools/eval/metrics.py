@@ -198,6 +198,21 @@ def compute(events, ref, scoring, deterministic: bool):
     return m
 
 
+def gates(m, scoring):
+    """Hard per-track gates (owner, 2026-09-30): a good average must not hide a
+    broken track. Returns {gate: passed} for the gates that apply."""
+    g = scoring["gates"]
+    out = {}
+    if m["no_pulse_swaps_per_min"] is not None:
+        out["calm"] = m["no_pulse_swaps_per_min"] <= g["calm_max_swaps_per_min"]
+    if m["latencies"]:
+        first = m["latencies"][0]["latency_s"]
+        out["startup"] = first is not None and first <= g["startup_latency_max_s"]
+    if g.get("deterministic"):
+        out["deterministic"] = bool(m["deterministic"])
+    return out
+
+
 def score(m, scoring):
     """0–100 per component; the track score is the weighted mean of the
     components that apply to the track (no no_pulse segment -> no calm score)."""

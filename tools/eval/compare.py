@@ -76,16 +76,18 @@ def main():
         if d is not None and d < -limit:
             regressed.append(name)
         rows.append((name, b, n, d))
-    ok = br["total"] >= base["total"] and not regressed and br["deterministic"]
+    new_fail = sorted(set(br.get("failed_tracks", [])) - set(base.get("failed_tracks", [])))
+    ok = br["total"] >= base["total"] and not regressed and br["deterministic"] and not new_fail
     doc = {"base": {"ref": a.base, "sha": base["app_sha"], "total": base["total"]},
            "branch": {"ref": a.branch, "sha": br["app_sha"], "total": br["total"]},
            "delta_total": round(br["total"] - base["total"], 2), "regressed_tracks": regressed,
-           "branch_deterministic": br["deterministic"], "pass": ok,
+           "branch_deterministic": br["deterministic"], "new_failed_tracks": new_fail, "pass": ok,
            "tracks": {r[0]: {"base": r[1], "branch": r[2], "delta": r[3]} for r in rows}}
     (ROOT / "eval/compare.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     md = [f"# eval-compare: {a.branch} vs {a.base}", "",
           f"Total {base['total']:.2f} → {br['total']:.2f} ({doc['delta_total']:+.2f}) · "
-          f"{'PASS' if ok else 'FAIL'}" + (f" · regressed > {limit}: {', '.join(regressed)}" if regressed else ""), "",
+          f"{'PASS' if ok else 'FAIL'}" + (f" · regressed > {limit}: {', '.join(regressed)}" if regressed else "")
+          + (f" · newly failing gates: {', '.join(new_fail)}" if new_fail else ""), "",
           "| track | base | branch | Δ |", "|---|---|---|---|"]
     md += [f"| {n} | {b if b is not None else '–'} | {c if c is not None else '–'} | "
            f"{'' if d is None else f'{d:+.2f}'}{' ⚠' if n in regressed else ''} |" for n, b, c, d in rows]

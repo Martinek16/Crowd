@@ -1,5 +1,5 @@
 {
- "_comment": "SPEC thresholds (owner-confirmed initial values, 2026-09-30) and the score weights. Thresholds change only with the owner's OK. Weights are a first cut, not yet owner-approved.",
+ "_comment": "SPEC thresholds (owner-confirmed initial values, 2026-09-30), score weights (owner, 2026-09-30) and hard per-track gates. Thresholds and gates change only with the owner's OK.",
  "thresholds": {
   "on_beat_ms": 70,
   "display_latency_ms": 85,
@@ -14,14 +14,20 @@
   "calm_zero_at_per_min": 8.0
  },
  "weights": {
+  "calm": 20,
   "tempo": 20,
-  "beat_f": 10,
   "on_beat": 15,
   "stride": 15,
-  "calm": 15,
   "latency": 10,
   "brightness": 10,
+  "beat_f": 5,
   "colour": 5
  },
- "regression_limit_points": 2.0
+ "regression_limit_points": 2.0,
+ "gates": {
+  "_comment": "A track that fails a gate is FAIL whatever its score (owner, 2026-09-30).",
+  "calm_max_swaps_per_min": 0.0,
+  "startup_latency_max_s": 5.0,
+  "deterministic": true
+ }
 }

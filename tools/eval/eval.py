@@ -41,6 +41,15 @@ def java_env():
     return env
 
 
+def sha256(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 def git(args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True).stdout.strip()
 
@@ -70,12 +79,18 @@ def main():
     scoring["_pulse_gain"] = float(cfg_doc["merged"].get("se_pulse_gain") or 0.0)
 
     want = {t for t in a.tracks.split(",") if t}
-    tracks = []
+    tracks, errors = [], []
     for d in sorted((ROOT / "corpus").iterdir()):
         if not d.is_dir() or (want and d.name not in want):
             continue
         if not (d / "audio.wav").exists() or not (d / "reference.json").exists():
             print(f"skip {d.name}: needs audio.wav and reference.json (make reference)")
+            continue
+        want_sha = json.loads((d / "reference.json").read_text()).get("audio_sha256")
+        if want_sha != sha256(d / "audio.wav"):
+            msg = f"{d.name}: audio.wav does not match reference.json audio_sha256 — wrong file, or rerun make reference"
+            print("ERROR " + msg)
+            errors.append(msg)
             continue
         tracks.append(d)
     if not tracks:
@@ -113,13 +128,18 @@ def main():
         ref = json.loads((d / "reference.json").read_text())
         m = metrics.compute(events, ref, scoring, det)
         comp, track_score = metrics.score(m, scoring)
-        results[d.name] = {"score": track_score, "components": comp, "metrics": m}
-        print(f"  {d.name:32s} {track_score:6.2f}  {'' if det else 'NOT DETERMINISTIC'}")
+        g = metrics.gates(m, scoring)
+        status = "PASS" if all(g.values()) else "FAIL"
+        results[d.name] = {"score": track_score, "status": status, "gates": g, "components": comp, "metrics": m}
+        failed = [k for k, ok in g.items() if not ok]
+        print(f"  {d.name:32s} {track_score:6.2f}  {status}{'  (' + ', '.join(failed) + ')' if failed else ''}")
 
     total = round(sum(r["score"] for r in results.values()) / len(results), 2)
     doc = {
         "total": total,
         "deterministic": all(r["metrics"]["deterministic"] for r in results.values()),
+        "failed_tracks": sorted(n for n, r in results.items() if r["status"] == "FAIL"),
+        "errors": errors,
         "app_sha": git(["rev-parse", "--short", "HEAD"], app),
         "app_branch": git(["rev-parse", "--abbrev-ref", "HEAD"], app),
         "app_dirty": bool(git(["status", "--porcelain", "--", "lib", "android"], app)),
@@ -131,7 +151,7 @@ def main():
     }
     (out / "score.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     (out / "report.html").write_text(report(doc, tracks, out), encoding="utf-8")
-    print(f"TOTAL {total}  deterministic={doc['deterministic']}  -> {out / 'score.json'}, {out / 'report.html'}")
+    print(f"TOTAL {total}  FAIL {len(doc['failed_tracks'])}/{len(results)}  deterministic={doc['deterministic']}  -> {out / 'score.json'}, {out / 'report.html'}")
 
 
 # ── report ─────────────────────────────────────────────────────────────────
@@ -191,7 +211,8 @@ def report(doc, tracks, out):
     for name, r in doc["tracks"].items():
         cells = "".join(f"<td>{fmt(r['components'].get(c))}</td>" for c in comps)
         rows.append(f"<tr><th scope=row><a href='#{html.escape(name)}'>{html.escape(name)}</a></th>"
-                    f"<td class=num><b>{r['score']:.2f}</b></td>{cells}"
+                    f"<td class=num><b>{r['score']:.2f}</b></td>"
+                    f"<td>{r['status'] if r['status'] == 'PASS' else '<b>FAIL</b> ' + html.escape(', '.join(k for k, ok in r['gates'].items() if not ok))}</td>{cells}"
                     f"<td>{'yes' if r['metrics']['deterministic'] else '<b>NO</b>'}</td></tr>")
     sections = []
     for d in tracks:
@@ -216,11 +237,11 @@ table{{border-collapse:collapse}}td,th{{border-bottom:1px solid var(--line);padd
 .brt{{fill:none;stroke:#f59e0b;stroke-width:1.2}}.bpm{{fill:none;stroke:#2563eb;stroke-width:1}}.rbpm{{fill:none;stroke:var(--mut);stroke-dasharray:3 2}}
 .lbl,.ax{{fill:var(--mut);font-size:11px}}
 </style>
-<h1>Crowd eval — total {doc['total']:.2f}</h1>
+<h1>Crowd eval — total {doc['total']:.2f} · FAIL {len(doc['failed_tracks'])}/{len(doc['tracks'])}</h1>
 <p>app {html.escape(doc['app_branch'])} @ {html.escape(doc['app_sha'])}{' (dirty)' if doc['app_dirty'] else ''} ·
 config {html.escape(doc['config']['file'])} (v2 row {doc['config']['v2_id']}) ·
 deterministic: {'yes' if doc['deterministic'] else '<b>NO</b>'}</p>
-<table><tr><th scope=col>track</th><th scope=col>score</th>{head}<th scope=col>det.</th></tr>{''.join(rows)}</table>
+<table><tr><th scope=col>track</th><th scope=col>score</th><th scope=col>gates</th>{head}<th scope=col>det.</th></tr>{''.join(rows)}</table>
 <p>Timeline rows: <b>ref</b> green = pulse, red = no_pulse, ticks = beats (tall = downbeats) · <b>app</b> swaps by reason {legend} ·
 <b>bright</b> panel brightness · <b>bpm</b> app (blue) vs reference (dashed). Swap marks are at decision time (seen {doc['scoring']['thresholds']['display_latency_ms']} ms later).</p>
 {''.join(sections)}

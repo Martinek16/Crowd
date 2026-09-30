@@ -4,7 +4,3 @@
 *.jpg binary
 *.wav binary
 *.docx binary
-
-# Eval corpus audio lives in Git LFS (tools/eval/README.md)
-corpus/**/*.wav filter=lfs diff=lfs merge=lfs -text
-corpus/**/source.* filter=lfs diff=lfs merge=lfs -text

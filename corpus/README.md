@@ -4,7 +4,7 @@ One folder per track:
 
 ```
 corpus/<track>/
-  audio.wav        16-bit PCM, 48 kHz (mono or stereo). Git LFS.
+  audio.wav        16-bit PCM, 48 kHz (mono or stereo). LOCAL ONLY, never in git
   source.*         optional: drop any audio here instead; `make reference` converts it to audio.wav
   reference.json   beats, downbeats, pulse / no_pulse segments  (make reference)
   reference.png    the same, drawn — look at it before trusting a score
@@ -14,6 +14,19 @@ corpus/<track>/
 
 Folder names: lowercase, `_` for spaces, a coverage prefix from the table below
 (`fotf_`, `piano_`, …) so a report sorts by what it tests.
+
+## Audio stays out of git
+
+The songs are copyrighted, so git holds only `reference.json`, `overrides.json`,
+`reference.png` and `NOTES.md`; `audio.wav` and `source.*` are gitignored and live on the
+machine that runs eval. `reference.json` records the file's `audio_sha256`, and eval
+refuses to score a track whose audio.wav hashes differently (it lists it under
+`errors` in eval/score.json). NOTES.md says where each file came from.
+
+The `synth_*` audio is generated: `dart run tools/gen_signals.dart` writes b3, t2 and t4
+into tools/signals/; s1, s2 and n3 come from `tools/splice_trace.py` and a Windows SAPI
+speech source. Copy them in as `corpus/<track>/audio.wav`; the checksum tells you if yours
+is the same file.
 
 ## Adding a track
 

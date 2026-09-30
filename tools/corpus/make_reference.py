@@ -210,8 +210,12 @@ def make(track: Path):
     duration = len(y) / sr
     beats, downbeats, tracker = track_beats(wav, y, sr)
     segments, env, fps, detail = pulse_segments(y, sr, beats, duration)
+    import hashlib
     ref = {
         "version": VERSION,
+        # eval refuses to score a track whose audio.wav does not hash to this, so a
+        # reference can never silently be applied to a different file.
+        "audio_sha256": hashlib.sha256(wav.read_bytes()).hexdigest(),
         "duration_s": round(duration, 3),
         "tracker": tracker,
         "rules": {"win_s": WIN_S, "step_s": STEP_S, "pulse_acf": PULSE_ACF,

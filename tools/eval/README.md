@@ -79,8 +79,20 @@ values and change only with the owner's OK.
 | `brightness` | R3 | no > 0.08 step per 100 ms (−5 each), no beat-locked modulation > 0.02 (−50), dimmer in `no_pulse` (−50 if not) |
 | `colour` | R4 | no visible blend frame |
 
-Determinism (R7) is a gate, not a score: a non-deterministic track is reported,
-and `eval-compare` fails a branch that is not deterministic.
+Weights (owner, 2026-09-30): calm 20, tempo 20, on_beat 15, stride 15, latency 10,
+brightness 10, beat_f 5, colour 5.
+
+### Gates
+
+A track that fails a gate is **FAIL** whatever its score (`scoring.json` → `gates`):
+
+| gate | FAIL when |
+|---|---|
+| `calm` | any swap in `no_pulse` later than the 2 s grace (`calm_max_swaps_per_min` = 0: SPEC R1 says slow or none, R6 says prediction never drives) |
+| `startup` | the first `pulse` segment has no stable swap within 5 s |
+| `deterministic` | the two runs differ |
+
+`eval-compare` fails a branch that makes a passing track FAIL.
 
 Total = mean of the track scores. The merge rule (CLAUDE.md): total ≥ base and
 no track down by more than 2 points.
