@@ -37,13 +37,21 @@ The show is always in exactly one of two states, and the state follows what is *
   * **Never** a swap caused by a vocal, a single loud note, or any other isolated transient.
 * **NO PULSE** — no regular pulse is audible (breakdown without drums, vocals without beat,
   speech, silence).
-  * The show calms down: slow swaps or none, and dimmer.
+  * The show calms down — "in calm parts change slower on tempo, or not at all" (owner,
+    2026-09-30), and dimmer:
+    * **allowed:** swaps **on the app's own grid**, at least **4 beats** apart;
+    * **not allowed:** any watchdog or forced swap (wake, fast start, textural boundary or
+      max-hold, watchdog), any swap off the grid, any two swaps closer than 4 beats.
   * When the beat returns, CONFIDENT PULSE resumes **immediately**, with the same latency
     budget as start-up (R5).
 
-*Metrics:* swaps during `no_pulse`; swaps off main beats (in `pulse`); strides ∉ {1, 2, 4}
-(3-beat strides counted separately); latency from each `pulse` segment start to the first
-stable swap; time from each `no_pulse` start to the last swap ≤ 2 s *(initial)*.
+*Metrics:* swaps off main beats (in `pulse`); strides ∉ {1, 2, 4} (3-beat strides counted
+separately); latency from each `pulse` segment start to the first stable swap. In
+`no_pulse`, after a 2 s grace *(initial)*, every swap is checked: forced path
+(`wd`, `wk`, `fs`, `tx`, `txm`) → violation; more than ¼ beat *(initial)* from the nearest
+beat of the app's published grid → violation; less than 4 of the app's beats after the
+previous swap (−¼ beat slack) → violation. Any violation fails the track (eval gate
+`calm`).
 
 ### R2 — Tempo first
 
@@ -88,9 +96,10 @@ stride afterwards on the same material.
 What is heard decides. Prediction (flywheel, held tempo, coasting) may support the *timing*
 of a swap, but may never be the *reason* a swap happens.
 
-*Metrics:* covered by R1 (swaps in `no_pulse`, stop-time after a pulse ends) and by the
-event `reason` field — a swap whose reason is a pure prediction (coast, free flywheel,
-watchdog) inside a `no_pulse` segment is a violation.
+*Metrics:* covered by R1. In `no_pulse` the owner allows slow swaps that follow the grid
+the app already has (≥ 4 beats apart); what is never allowed is a swap whose reason is a
+safety net or a guess with no grid behind it (watchdog, wake, fast start, textural
+boundary) — see the R1 calm check.
 
 ### R7 — Determinism
 

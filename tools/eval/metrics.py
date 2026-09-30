@@ -93,18 +93,43 @@ def compute(events, ref, scoring, deterministic: bool):
     m["legal_stride_share"] = ((strides["1"] + strides["2"] + strides["4"]) / n_str) if n_str else None
     m["stride3"] = strides["3"]
 
-    # ── R1/R6 in no_pulse: calm, stop within grace ───────────────────────────
+    # ── R1/R6 in no_pulse: "change slower on tempo, or not at all" ───────────
+    # Allowed: swaps on the app's own grid, >= 4 of its beats apart. Violations:
+    # a forced path, a swap off that grid, or two swaps closer than 4 beats.
+    # Judged in decision time against the app's grid beats (both are the app's
+    # clock); the grid's lag to the audio does not matter here.
     grace = th["no_pulse_grace_s"]
-    viol = [(ts, e) for ts, e in seen
-            if (s := seg_at(segs, ts)) and s["label"] == "no_pulse" and ts - s["start"] > grace]
+    slack = th["no_pulse_grid_tol_beats"]
+    forced = set(th["no_pulse_forced_paths"])
+    grid_t = [e["t"] / 1000.0 for e in events if e["why"] == "beat"]
+    viol, reasons, ok_n = [], {}, 0
+    prev_t = None
+    for ts, e in seen:
+        td = e["t"] / 1000.0
+        s = seg_at(segs, ts)
+        in_np = s and s["label"] == "no_pulse" and ts - s["start"] > grace
+        if in_np:
+            beat = 60.0 / e["bpm"] if e["bpm"] > 0 else None
+            path = e["why"][5:]
+            why = None
+            if path in forced:
+                why = f"forced:{path}"
+            elif beat is None or nearest(grid_t, td) > slack * beat:
+                why = "off_grid"
+            elif prev_t is not None and td - prev_t < (4 - slack) * beat:
+                why = "under_4_beats"
+            if why:
+                viol.append((ts, e))
+                reasons[why] = reasons.get(why, 0) + 1
+            else:
+                ok_n += 1
+        prev_t = td
     np_min = sum(max(0.0, s["end"] - s["start"] - grace) for s in nopulse) / 60.0
     m["no_pulse_minutes"] = round(np_min, 2)
-    m["no_pulse_swaps"] = len(viol)
-    m["no_pulse_swaps_per_min"] = (len(viol) / np_min) if np_min > 0 else None
-    by = {}
-    for _, e in viol:
-        by[e["why"]] = by.get(e["why"], 0) + 1
-    m["no_pulse_swaps_by_reason"] = by
+    m["no_pulse_swaps_ok"] = ok_n
+    m["no_pulse_violations"] = len(viol)
+    m["no_pulse_violations_per_min"] = (len(viol) / np_min) if np_min > 0 else None
+    m["no_pulse_violations_by_reason"] = reasons
 
     # ── R5 start-up and resume: latency to the first stable swap ─────────────
     def first_stable(seg):
@@ -203,8 +228,8 @@ def gates(m, scoring):
     broken track. Returns {gate: passed} for the gates that apply."""
     g = scoring["gates"]
     out = {}
-    if m["no_pulse_swaps_per_min"] is not None:
-        out["calm"] = m["no_pulse_swaps_per_min"] <= g["calm_max_swaps_per_min"]
+    if m["no_pulse_violations_per_min"] is not None:
+        out["calm"] = m["no_pulse_violations"] == 0
     if m["latencies"]:
         first = m["latencies"][0]["latency_s"]
         out["startup"] = first is not None and first <= g["startup_latency_max_s"]
@@ -226,8 +251,8 @@ def score(m, scoring):
         comp["on_beat"] = 100 * m["on_beat_share"]
     if m["legal_stride_share"] is not None:
         comp["stride"] = 100 * m["legal_stride_share"]
-    if m["no_pulse_swaps_per_min"] is not None:
-        comp["calm"] = 100 * max(0.0, 1 - m["no_pulse_swaps_per_min"] / th["calm_zero_at_per_min"])
+    if m["no_pulse_violations_per_min"] is not None:
+        comp["calm"] = 100 * max(0.0, 1 - m["no_pulse_violations_per_min"] / th["calm_zero_at_per_min"])
     if m["latencies"]:
         vals = []
         for l in m["latencies"]:

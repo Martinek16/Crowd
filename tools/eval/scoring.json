@@ -3,9 +3,17 @@
  "thresholds": {
   "on_beat_ms": 70,
   "display_latency_ms": 85,
-  "device_display_ms": 35,
+  "panel_response_ms": 3,
   "tempo_tol": 0.04,
   "no_pulse_grace_s": 2.0,
+  "no_pulse_grid_tol_beats": 0.25,
+  "no_pulse_forced_paths": [
+   "wd",
+   "wk",
+   "fs",
+   "tx",
+   "txm"
+  ],
   "brightness_step": 0.08,
   "brightness_beat_mod": 0.02,
   "brightness_step_penalty": 5,
@@ -26,10 +34,9 @@
  },
  "regression_limit_points": 2.0,
  "gates": {
-  "_comment": "A track that fails a gate is FAIL whatever its score (owner, 2026-09-30).",
-  "calm_max_swaps_per_min": 0.0,
+  "_comment": "A track that fails a gate is FAIL whatever its score (owner, 2026-09-30). calm: any no_pulse violation (forced path, off the app grid, or under 4 beats apart).",
   "startup_latency_max_s": 5.0,
   "deterministic": true
  },
- "_device_display_comment": "device_display_ms: decision -> photon on the phone (platform delivery + one frame + compositor). Unmeasured initial value; the offline 85 ms is this plus the capture latency."
+ "_display_comment": "Offline, display_latency_ms (85) is the whole mic -> photon path, a simulation constant. On a device the decision -> rendered-frame time is MEASURED (show log end row: disp_raster_p50_ms, FrameTiming) plus one refresh period (raster finish -> scan-out, from refresh_hz); only panel_response_ms is a documented constant (AMOLED pixel response, a few ms)."
 }

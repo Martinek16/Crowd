@@ -55,10 +55,14 @@ runs the installed APK with `showlog_enabled=1` (probe marker, fleet config unto
 the show log is fetched from Supabase (`fetch_showlog.py`, service key) and scored by
 `score_device.py`. Alignment is acoustic — the click pattern in the log's `pk`/`rms`
 column — so laptop, air and capture latency drop out; what remains between a swap row and
-the photon is `device_display_ms` (35 ms, unmeasured). Validated on a simulated phone log:
-lag found within 11 ms. `eval.py --model <model>` uses a model's measured loopback latency
-(`fetch_showlog.py --latency > tools/eval/device_latency.json`) + `device_display_ms`
-instead of the 85 ms constant.
+the photon is MEASURED by the phone: decision → rendered frame from Flutter's
+`FrameTiming` (`lib/core/display_latency.dart`, p50/p95 in the log's `end` row), plus one
+refresh period to scan-out; only the panel response (`panel_response_ms`, 3 ms) is a
+constant. Android `Window.FrameMetrics` cannot be used: Flutter draws into its own
+SurfaceView, whose frames FrameMetrics does not report. Validated on a simulated phone
+log: lag found within 11 ms. `eval.py --model <model>` uses that model's measured loopback
++ display latency (`fetch_showlog.py --latency > tools/eval/device_latency.json`) instead
+of the 85 ms constant.
 
 ## Fidelity — what is the app, what is modelled
 
@@ -92,7 +96,7 @@ values and change only with the owner's OK.
 | `beat_f` | R2 | grid beats match reference beats (F-measure, ±70 ms) in `pulse`, after removing the grid's constant lag (reported as `grid_lag_ms`; the raw F is `beat_f_raw`) |
 | `on_beat` | R1 | every swap seen in `pulse` lands within ±70 ms of a reference beat (seen = decision + 85 ms) |
 | `stride` | R1 | every pair of consecutive on-beat swaps is 1, 2 or 4 beats apart |
-| `calm` | R1/R6 | no swap in `no_pulse` later than 2 s after it starts; 0 at 8 swaps/min |
+| `calm` | R1/R6 | no calm violation in `no_pulse` (see gates); 0 at 8 violations/min |
 | `latency` | R5 | first stable swap (4 on-beat swaps, legal strides) ≤ 2 s after each `pulse` segment starts; 0 at ≥ 5 s |
 | `brightness` | R3 | no > 0.08 step per 100 ms (−5 each), no beat-locked modulation > 0.02 (−50), dimmer in `no_pulse` (−50 if not) |
 | `colour` | R4 | no visible blend frame |
@@ -106,7 +110,7 @@ A track that fails a gate is **FAIL** whatever its score (`scoring.json` → `ga
 
 | gate | FAIL when |
 |---|---|
-| `calm` | any swap in `no_pulse` later than the 2 s grace (`calm_max_swaps_per_min` = 0: SPEC R1 says slow or none, R6 says prediction never drives) |
+| `calm` | any `no_pulse` violation after the 2 s grace: a forced path (`wd`, `wk`, `fs`, `tx`, `txm`), a swap more than ¼ beat off the app's grid, or two swaps under 4 of its beats apart (SPEC R1, owner 2026-09-30) |
 | `startup` | the first `pulse` segment has no stable swap within 5 s |
 | `deterministic` | the two runs differ |
 
