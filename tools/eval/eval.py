@@ -68,8 +68,8 @@ def main():
     ap.add_argument("--out", type=Path, default=ROOT / "eval")
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--model", default="",
-                    help="device model: display latency = its measured loopback latency (tools/eval/device_latency.json, "
-                         "from fetch_showlog.py --latency) + device_display_ms, instead of the 85 ms constant")
+                    help="device model: display latency = its measured loopback + decision->frame latency "
+                         "(tools/eval/device_latency.json, from fetch_showlog.py --latency) instead of the 85 ms constant")
     ap.add_argument("--clock", choices=["audio", "wall"], default="audio",
                     help="audio = se_audio_clock on (default); wall = simulated DateTime.now() jitter")
     a = ap.parse_args()
@@ -85,7 +85,11 @@ def main():
         if not lat:
             raise SystemExit(f"no measured latency for {a.model} in tools/eval/device_latency.json "
                              f"(python tools/device/fetch_showlog.py --latency > tools/eval/device_latency.json)")
-        scoring["thresholds"]["display_latency_ms"] = lat["latcal_ms"] + scoring["thresholds"]["device_display_ms"]
+        # mic -> photon for this model: the input part the loopback calibration
+        # measured + the measured decision -> frame + scan-out + panel.
+        scoring["thresholds"]["display_latency_ms"] = (
+            lat["latcal_ms"] + lat["disp_raster_p50_ms"] + 1000.0 / lat["refresh_hz"]
+            + scoring["thresholds"]["panel_response_ms"])
         print(f"display latency for {a.model}: {scoring['thresholds']['display_latency_ms']:.0f} ms")
 
     want = {t for t in a.tracks.split(",") if t}

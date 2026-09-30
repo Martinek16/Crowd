@@ -10,8 +10,10 @@ followed by the track — and the best lag (parabola-refined) maps phone time to
 file time. Without the marker (`--no-marker`, e.g. a field log of a known
 song) periodic music can lock a bar off. That lag absorbs every latency up to the frame
 timestamp (laptop output, air, capture), so what is left between a swap row
-and the photon is only the app's delivery + render time:
-`scoring.json` → `thresholds.device_display_ms`.
+and the photon is the app's decision → frame time, which the phone MEASURES
+(`end` row: `disp_raster_p50_ms`, FrameTiming), plus one refresh period
+(raster finish → scan-out, `refresh_hz`) and the panel response
+(`scoring.json` → `panel_response_ms`, the only constant left).
 """
 import argparse
 import json
@@ -122,15 +124,23 @@ def main():
         tf = e["t"] / 1000.0 - lag
         if 0 <= tf <= dur:
             shifted.append({**e, "t": int(round(tf * 1000))})
-    # On the device the decision already happened after capture; only delivery
-    # + render remain between the row and the photon.
+    # On the device the decision already happened after capture; what remains
+    # is measured by the phone itself (end row), plus scan-out and the panel.
+    end = next((e for e in reversed(events) if e["why"] == "end"), {})
+    raster, hz = end.get("disp_raster_p50_ms"), end.get("refresh_hz")
+    if raster is None or not hz:
+        raise SystemExit("show log has no measured display latency (no 'end' row with disp_raster_p50_ms) — "
+                         "was the show ended with BACK?")
+    display_ms = raster + 1000.0 / hz + scoring["thresholds"]["panel_response_ms"]
     dev = dict(scoring)
-    dev["thresholds"] = {**scoring["thresholds"], "display_latency_ms": scoring["thresholds"]["device_display_ms"]}
+    dev["thresholds"] = {**scoring["thresholds"], "display_latency_ms": display_ms}
     m = metrics.compute(shifted, ref, dev, deterministic=True)
     comp, score = metrics.score(m, dev)
     gates = metrics.gates(m, dev)
     gates.pop("deterministic", None)
     out = {"track": a.track.name, "lag_s": round(lag, 3), "align_corr": round(corr, 3),
+           "display_ms": round(display_ms, 1), "disp_raster_p50_ms": raster,
+           "disp_raster_p95_ms": end.get("disp_raster_p95_ms"), "refresh_hz": hz,
            "score": score, "status": "PASS" if all(gates.values()) else "FAIL", "gates": gates,
            "components": comp, "metrics": m}
     if corr < 0.5:

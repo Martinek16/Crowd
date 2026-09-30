@@ -54,11 +54,16 @@ def main():
     k = key()
 
     if a.latency:
-        rows = get("/rest/v1/show_logs?select=device_model,latcal_ms&latcal_ms=gt.0", k)
+        rows = get("/rest/v1/show_logs?select=device_model,latcal_ms,disp_raster_p50_ms,refresh_hz"
+                   "&disp_raster_p50_ms=not.is.null", k)
         per = {}
         for r in rows:
-            per.setdefault(r["device_model"] or "?", []).append(r["latcal_ms"])
-        out = {m: {"latcal_ms": sorted(v)[len(v) // 2], "sessions": len(v)} for m, v in sorted(per.items())}
+            per.setdefault(r["device_model"] or "?", []).append(r)
+        med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None  # noqa: E731
+        out = {m: {"latcal_ms": med([r["latcal_ms"] or 0 for r in v]),
+                   "disp_raster_p50_ms": med([r["disp_raster_p50_ms"] for r in v]),
+                   "refresh_hz": med([r["refresh_hz"] for r in v if r["refresh_hz"]]),
+                   "sessions": len(v)} for m, v in sorted(per.items())}
         print(json.dumps(out, indent=1))
         return
 

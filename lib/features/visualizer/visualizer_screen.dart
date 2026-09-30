@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert' as dart_convert;
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show FramePhase;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
@@ -72,6 +73,7 @@ import '../../core/session_event_logger.dart';
 import '../../core/session_report.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/display_latency.dart';
 import '../../core/show_log.dart';
 import '../../core/show_log_recorder.dart';
 import '../../core/supabase_service.dart';
@@ -275,6 +277,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   int _showLogNextTickMs = 0;
   double _lastWrittenBrightness = double.nan;
   String? _showLogModel;
+  // Colour decision → rendered frame (FrameTiming), for the show log / eval.
+  DisplayLatencyMeter? _dispMeter;
+  bool _timingsHooked = false;
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
   // Drop headroom: a short (+12 % cap, 4 s linear fade) ceiling boost armed on
@@ -1686,11 +1691,43 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     );
     _showRec = rec;
     _showLog = ShowLog(rec.add);
+    _dispMeter = DisplayLatencyMeter();
+    if (!_timingsHooked) {
+      SchedulerBinding.instance.addTimingsCallback(_onFrameTimings);
+      _timingsHooked = true;
+    }
     _showLogNextTickMs = 0;
     try {
       _showLogModel = (await DeviceChecker.loadDeviceIdentity())['model']?.toString();
     } catch (_) {}
     unawaited(ShowLogRecorder.uploadPending(root, SupabaseService.uploadShowLogPart));
+  }
+
+  /// Flutter reports rendered frames in batches. Build start is on the engine
+  /// clock; the raster finish also comes in wall time, which gives the offset.
+  void _onFrameTimings(List<FrameTiming> timings) {
+    final m = _dispMeter;
+    if (m == null) return;
+    for (final f in timings) {
+      final rasterWall = f.timestampInMicroseconds(FramePhase.rasterFinishWallTime);
+      final offset = rasterWall - f.timestampInMicroseconds(FramePhase.rasterFinish);
+      m.frame(
+        buildStartWallUs: f.timestampInMicroseconds(FramePhase.buildStart) + offset,
+        rasterFinishWallUs: rasterWall,
+      );
+    }
+  }
+
+  /// Display-latency fields for the `end` row and the index.
+  Map<String, Object?> _displayStats() {
+    final s = _dispMeter?.stats();
+    final displays = WidgetsBinding.instance.platformDispatcher.displays;
+    return {
+      'disp_raster_p50_ms': s?.p50,
+      'disp_raster_p95_ms': s?.p95,
+      'disp_samples': _dispMeter?.samples ?? 0,
+      'refresh_hz': displays.isEmpty ? null : displays.first.refreshRate,
+    };
   }
 
   Future<void> _flushShowLog({bool ended = false}) async {
@@ -1711,6 +1748,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       'latcal_ms': _latCalLeadMs,
       'parts': rec.parts,
       'rows': rec.rowsTotal,
+      ..._displayStats(),
       'ended': ended,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
@@ -2269,7 +2307,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         downgrades: _audioController.profileDowngrades,
       );
     }
-    _showLog?.marker('end');
+    _showLog?.marker('end', _displayStats());
     unawaited(_flushShowLog(ended: true));
     _showLog = null;
     final sessionEvents = _sessionEventLogger.isStarted
@@ -3884,6 +3922,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onSwapPath    = (path) {
             _sessionEventLogger.logSwap(path);
             _showLog?.swap(path);
+            _dispMeter?.decision(DateTime.now().microsecondsSinceEpoch);
           };
           swap.onSwapBar     = (beatInBar, parked) =>
               _sessionEventLogger.logSwapBar(beatInBar, parked: parked);
