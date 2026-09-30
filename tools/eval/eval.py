@@ -51,6 +51,7 @@ def default_config():
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles default to cp1250
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", type=Path, default=None)
     ap.add_argument("--tracks", default="")
