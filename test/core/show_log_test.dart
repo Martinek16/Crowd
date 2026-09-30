@@ -145,6 +145,26 @@ void main() {
       expect(order, ['a/part_0000.jsonl.gz', 'a/part_0001.jsonl.gz']);
     });
 
+    test('keepLocal: part goes to the kept root, is uploaded once, then kept as .uploaded', () async {
+      final kept = await Directory.systemTemp.createTemp('showlog_kept_');
+      addTearDown(() => kept.delete(recursive: true));
+      final sent = <String>[];
+      final rec = ShowLogRecorder(root: root, sessionId: 's1', keptRoot: kept, upload: (n, _) async {
+        sent.add(n);
+        return true;
+      });
+      rec.add('{"t":0}');
+      await rec.flush(keep: true, keepLocal: true);
+      rec.add('{"t":1}');
+      await rec.flush(keep: true, keepLocal: true);
+      expect(sent, ['s1/part_0000.jsonl.gz', 's1/part_0001.jsonl.gz'],
+          reason: 'each part uploaded exactly once, never re-sent once marked');
+      final files = kept.listSync(recursive: true).whereType<File>().map((f) => f.uri.pathSegments.last).toList()
+        ..sort();
+      expect(files, ['part_0000.jsonl.gz.uploaded', 'part_0001.jsonl.gz.uploaded']);
+      expect(parts(), isEmpty, reason: 'nothing in the normal root');
+    });
+
     test('an earlier session left on disk is sent at the next sweep, first', () async {
       final order = <String>[];
       Future<bool> no(String n, Uint8List _) async => false;

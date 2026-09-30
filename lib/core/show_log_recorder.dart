@@ -22,10 +22,17 @@ class ShowLogRecorder {
     required this.root,
     required this.sessionId,
     required this.upload,
+    this.keptRoot,
   });
 
   /// e.g. `<application support>/show_logs`.
   final Directory root;
+
+  /// Where parts go while `keepLocal` is on (device-test): the app's EXTERNAL
+  /// files dir, which adb can read on a release build without `run-as`. There
+  /// an uploaded part is renamed `*.uploaded`, never deleted — the tester pulls
+  /// it, the janitor clears it. Null = keeping is not possible here.
+  final Directory? keptRoot;
   final String sessionId;
 
   /// Sends one part; `name` is `<sessionId>/part_NNNN.jsonl.gz`. True = stored
@@ -51,14 +58,17 @@ class ShowLogRecorder {
 
   /// Writes the collected rows as the next part (if [keep]) and uploads what
   /// is pending. With [keep] false the rows are dropped — the flag is off.
-  Future<void> flush({required bool keep}) async {
+  /// With [keepLocal] (and a [keptRoot]) the part is written there and kept
+  /// after its upload.
+  Future<void> flush({required bool keep, bool keepLocal = false}) async {
+    final dirRoot = keepLocal && keptRoot != null ? keptRoot! : root;
     if (_rows > 0) {
       final text = _buf.toString();
       _buf.clear();
       _rows = 0;
       if (keep) {
         try {
-          final dir = Directory('${root.path}/$sessionId');
+          final dir = Directory('${dirRoot.path}/$sessionId');
           await dir.create(recursive: true);
           final name = 'part_${_part.toString().padLeft(4, '0')}.jsonl.gz';
           await File('${dir.path}/$name')
@@ -70,23 +80,33 @@ class ShowLogRecorder {
       }
     }
     await uploadPending(root, upload);
+    final kept = keptRoot;
+    if (kept != null) await uploadPending(kept, upload, keep: true);
   }
 
   static bool _sweeping = false;
 
+  /// Suffix of a kept part the server already has.
+  static const String uploadedSuffix = '.uploaded';
+
   /// Uploads every part under [root], oldest session first, and deletes each
-  /// one that the server accepted. Safe to call at any time; one sweep at once.
+  /// one that the server accepted — or, with [keep], renames it
+  /// `*.uploaded`. Safe to call at any time; one sweep at once.
   static Future<void> uploadPending(
     Directory root,
-    Future<bool> Function(String name, Uint8List gz) upload,
-  ) async {
+    Future<bool> Function(String name, Uint8List gz) upload, {
+    bool keep = false,
+  }) async {
     if (_sweeping || !await root.exists()) return;
     _sweeping = true;
     try {
       final sessions = (await root.list().toList()).whereType<Directory>().toList()
         ..sort((a, b) => a.path.compareTo(b.path));
       for (final s in sessions) {
-        final parts = (await s.list().toList()).whereType<File>().toList()
+        final parts = (await s.list().toList())
+            .whereType<File>()
+            .where((f) => !f.path.endsWith(uploadedSuffix))
+            .toList()
           ..sort((a, b) => a.path.compareTo(b.path));
         for (final p in parts) {
           final name = '${s.uri.pathSegments.where((x) => x.isNotEmpty).last}/'
@@ -99,7 +119,11 @@ class ShowLogRecorder {
             AppLogger.w('ShowLog', 'upload $name failed: $e');
           }
           if (!ok) return; // offline: keep everything, try on the next flush
-          await p.delete();
+          if (keep) {
+            await p.rename('${p.path}$uploadedSuffix');
+          } else {
+            await p.delete();
+          }
         }
         if ((await s.list().toList()).isEmpty) await s.delete();
       }

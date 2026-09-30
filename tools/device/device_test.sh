@@ -14,9 +14,11 @@
 # audio-clock arm) — beat_probe.dart readOverrides, so the fleet config is
 # never touched — the show is started by tapping through the UI, the laptop
 # plays the sync marker + the track (tools/device/marker.py), the show is ended
-# with BACK so the app flushes and uploads its show log, the log is fetched
-# from Supabase (service key, tools/device/fetch_showlog.py) and scored by
-# tools/device/score_device.py. Results: eval/device/<track>.score.json and a
+# with BACK so the app flushes and uploads its show log, the parts are pulled
+# off the phone with adb (showlog_keep_local keeps them in the external files
+# dir after the upload, renamed *.uploaded — no run-as, no service key) and
+# scored by tools/device/score_device.py. eval/device/<track>.prefix names the
+# session, so the upload is checked with a metadata query on show_logs. Results: eval/device/<track>.score.json and a
 # table at the end.
 #
 # The adb/speaker handling is tools/run_probe.sh's: the same device contract,
@@ -98,7 +100,7 @@ y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=Tr
 sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
 PY
   adb shell am force-stop "$PKG"
-  printf 'showlog_enabled=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}" \
+  printf 'showlog_enabled=1\nshowlog_keep_local=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}" \
     | adb shell "cat > $DEVDIR/probe_on"
   adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
@@ -116,7 +118,23 @@ PY
   # BACK ends the show the normal way: the app writes the last part and uploads.
   adb shell input keyevent KEYCODE_BACK
   sleep 10
-  "$PY" tools/device/fetch_showlog.py --latest --since "$since" --model "$MODEL" --out "$OUT/$name.log.jsonl"
+  # The log comes off the phone, not out of Supabase: with showlog_keep_local the
+  # app keeps every part in its external files dir after the upload (renamed
+  # *.uploaded), which adb reads on a release build. Newest session folder = this run.
+  sess=$(adb shell ls -t "$DEVDIR/show_logs" | tr -d '\r' | head -1)
+  [ -n "$sess" ] || { echo "   no show log on the phone — did the show start?"; exit 1; }
+  rm -rf "$OUT/$name.parts" && mkdir -p "$OUT/$name.parts"
+  adb pull "$DEVDIR/show_logs/$sess/." "$OUT/$name.parts" >/dev/null
+  echo "$sess" > "$OUT/$name.prefix"
+  "$PY" - "$OUT/$name.parts" "$OUT/$name.log.jsonl" <<'PY'
+import gzip, sys
+from pathlib import Path
+parts = sorted(Path(sys.argv[1]).glob("part_*"))
+uploaded = sum(p.name.endswith(".uploaded") for p in parts)
+text = "".join(gzip.decompress(p.read_bytes()).decode() for p in parts)
+Path(sys.argv[2]).write_text(text, encoding="utf-8")
+print(f"   {len(parts)} parts ({uploaded} marked uploaded), {text.count(chr(10))} rows")
+PY
   "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
     --json "$OUT/$name.score.json" >/dev/null
 done

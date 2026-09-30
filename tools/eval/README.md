@@ -51,9 +51,12 @@ log score with the same code.
 
 `tools/device/device_test.sh`: for every track the laptop plays the sync marker
 (`tools/device/marker.py`, five clicks at irregular gaps) and then the track; the phone
-runs the installed APK with `showlog_enabled=1` (probe marker, fleet config untouched);
-the show log is fetched from Supabase (`fetch_showlog.py`, service key) and scored by
-`score_device.py`. Alignment is acoustic — the click pattern in the log's `pk`/`rms`
+runs the installed APK with `showlog_enabled=1` and `showlog_keep_local=1` (probe marker,
+fleet config untouched); the app keeps its parts in its external files dir after the upload
+(renamed `*.uploaded`), `adb pull` takes them off the phone — release build, no `run-as`,
+no service key — and `score_device.py` scores them. The upload itself is checked with a
+metadata query on `show_logs` (`eval/device/<track>.prefix` names the session).
+`fetch_showlog.py` (service key) stays for field sessions, where the phone is not at hand. Alignment is acoustic — the click pattern in the log's `pk`/`rms`
 column — so laptop, air and capture latency drop out; what remains between a swap row and
 the photon is MEASURED by the phone: decision → rendered frame from Flutter's
 `FrameTiming` (`lib/core/display_latency.dart`, p50/p95 in the log's `end` row), plus one

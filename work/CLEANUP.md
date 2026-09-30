@@ -15,3 +15,4 @@ Built by the janitor agent (Phase 6). Nothing here is deleted before the archivi
 | `beta_beat_events` + the 7200-entry buffer in `BetaTelemetryService` | the show log carries every grid beat, lossless and uncapped; keep until the show log has run in the field | ASK |
 | `dsp_version_config` table (frozen 2026-09-30) and `tools/cfg_copy_row.py` | the live config is `dsp_config` row 10; never drop — archive or leave | ASK |
 | `tools/replay_show.dart`, `tools/native_sim.dart` | superseded on the eval path by `tools/eval/run_eval.dart` + `tools/jvm-harness`; replay_show skips the screen's noise gate | ASK |
+| Kept show-log parts on the test phone (`/sdcard/Android/data/com.crowd.lightshow/files/show_logs/*/*.uploaded`) | written by device-test (`showlog_keep_local`), already uploaded | DELETE after each device-test review |

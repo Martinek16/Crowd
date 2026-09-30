@@ -272,6 +272,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // collect from the first frame; parts are kept and uploaded only while the
   // flag is on.
   bool _showLogEnabled = false;
+  // device-test only (probe marker): keep parts in the external files dir after
+  // upload, so adb can pull them from a release build (no run-as, no key).
+  bool _showLogKeepLocal = false;
   ShowLog? _showLog;
   ShowLogRecorder? _showRec;
   int _showLogNextTickMs = 0;
@@ -1252,6 +1255,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
+    _showLogKeepLocal = cfgBool(cfg, 'showlog_keep_local') ?? _showLogKeepLocal;
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
@@ -1345,6 +1349,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // se_audio_clock: self-parsed by the screen, invisible to `n`.
         'aclk': cfgNum('se_audio_clock'),
         'slog': cfgNum('showlog_enabled'),
+        'slkl': cfgNum('showlog_keep_local'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
         'cmt': cfgNum('cm_target_ms'),
@@ -1684,10 +1689,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // sends the oldest session first, and a UUID alone does not sort by time.
     final stamp = DateTime.now().toUtc().toIso8601String()
         .replaceAll(RegExp(r'[-:]'), '').substring(0, 15);
+    // device-test keeps its parts where adb can read them (Android only).
+    final ext = Platform.isAndroid ? await getExternalStorageDirectory() : null;
     final rec = ShowLogRecorder(
       root: root,
       sessionId: '${stamp}_$_supabaseSessionId',
       upload: SupabaseService.uploadShowLogPart,
+      keptRoot: ext == null ? null : Directory('${ext.path}/show_logs'),
     );
     _showRec = rec;
     _showLog = ShowLog(rec.add);
@@ -1735,7 +1743,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     if (rec == null) return;
     if (ended) _showRec = null;
     final keep = _showLogEnabled;
-    await rec.flush(keep: keep);
+    await rec.flush(keep: keep, keepLocal: _showLogKeepLocal);
     if (!keep || rec.parts == 0) return;
     await SupabaseService.upsertShowLog({
       'session_id': _supabaseSessionId,
