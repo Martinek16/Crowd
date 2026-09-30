@@ -8,6 +8,7 @@
 #   BUILD=1 …                                   build + install the APK first
 #                                               (CLAUDE.md rule 2: only with the owner's OK)
 #   AUDIO_CLOCK=1 …                             run with se_audio_clock on
+#   PROBE_SPEAKER=default …                     use the Windows default output and volume as set
 #
 # Per track: the phone gets a probe marker with `showlog_enabled=1` (and the
 # audio-clock arm) — beat_probe.dart readOverrides, so the fleet config is
@@ -47,7 +48,10 @@ if [ "${BUILD:-}" = 1 ]; then
 fi
 
 audio() { powershell -ExecutionPolicy Bypass -File tools/audio_win.ps1 "$@"; }
-saved_audio=$(audio get 2>/dev/null || true)
+# PROBE_SPEAKER=default: play on whatever Windows output and volume the operator
+# set by hand — nothing is switched, nothing is restored.
+saved_audio=""
+[ "$SPEAKER_ID" = default ] || saved_audio=$(audio get 2>/dev/null || true)
 cleanup() {
   [ -n "$saved_audio" ] && audio set "${saved_audio%%|*}" "$(cut -d'|' -f2 <<<"$saved_audio")" >/dev/null 2>&1 || true
   adb shell rm -f "$DEVDIR/probe_on" >/dev/null 2>&1 || true
@@ -55,7 +59,7 @@ cleanup() {
   adb shell rm -f /sdcard/probe_ui.xml >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-audio set "$SPEAKER_ID" "$SPEAKER_VOL" >/dev/null
+[ "$SPEAKER_ID" = default ] || audio set "$SPEAKER_ID" "$SPEAKER_VOL" >/dev/null
 adb shell svc power stayon true >/dev/null
 
 tap_label() {
@@ -99,7 +103,8 @@ PY
   adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
   adb shell am start -n "$ACTIVITY" >/dev/null
-  if ! { tap_label 'Start the Show|Začni šov' && tap_label 'Start Light Show|Zaženi svetlobno šov'; }; then
+  # The colour swaps (and so the show log's swap rows) are the Basic effect's.
+  if ! { tap_label 'Start the Show|Začni šov' && tap_label 'Basic|Osnovni'          && tap_label 'Start Light Show|Zaženi svetlobno šov'; }; then
     printf '   auto-tap failed — tap START on the phone, then Enter: '
     read -r _ < /dev/tty || sleep 20
   fi
