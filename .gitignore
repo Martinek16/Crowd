@@ -82,3 +82,9 @@ test/assets/*.wav
 .env.*
 *.env
 secrets.json
+
+# Eval system: generated output, local toolchains
+/eval/
+tools/corpus/.venv/
+corpus/*/reference.detail.json
+__pycache__/

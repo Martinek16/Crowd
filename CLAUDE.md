@@ -53,6 +53,9 @@ flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 
 flutter test test/audio       # DSP suite — 645 tests green, 2026-09-12
 flutter test                  # full suite — 957 tests green, 2026-09-12
 flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
+make eval                     # corpus through the real pipeline -> eval/score.json + report.html
+make eval-compare BRANCH=x    # x vs main, fails on a regression (tools/eval/README.md)
+make reference TRACKS=a,b     # corpus reference.json/.png (beat_this + HPSS; overrides win)
 scripts/new_worktree.sh <path> <branch> [start-point]   # worktree that can build
 ```
 

@@ -12,7 +12,7 @@ mic ─► native plugin (Kotlin / Swift)          DSP every 10.7 ms hop (48 kHz
         FFT → 6 bands, rms, flux, centroid, OSF (onset strength),
         resonator bank (tempo) → PLL (beat phase, isBeat)
      ─► AudioAnalyzer.analyze()  (Dart)          → AnalyzedAudio: bpm, phase, clock state, onsets …
-     ─► VisualizerScreen
+     ─► VisualizerScreen: applyAnalyzedNoiseGate(rms floor 0.020) on every frame
           ├─ SwapEffect.onAnalyzedAudio()        decides: swap colour A↔B, or not
           ├─ SwapEffect.paint()                  draws A or B (+ a white pulse, gain 0 live)
           └─ _updateAutoBrightness()  10 Hz      sets the panel brightness
@@ -113,15 +113,17 @@ then: `DspParams.applyMap` (central registry; also the `DspLearner` per-device o
 native keys go to the plugin via `setConfig`. `cfg_refresh_min` can re-fetch mid-show.
 `remote_config` (key/value, read at startup) is a third channel and is empty.
 
-## 7. Offline tooling that already exists
+## 7. Offline eval (`make eval`, tools/eval/README.md)
 
-`WavFileSource.kt` lets the real Kotlin plugin read a WAV (device run, writes a native trace,
-posts nothing to Dart). `tools/native_sim.dart` is a **line-by-line Dart port** of the Kotlin
-front end (WAV → trace on the laptop). `tools/replay_show.dart` replays a trace through the
-real `AudioAnalyzer` + `SwapEffect` and writes a probe log; `tools/run_golden.sh`,
-`run_field_trace.sh`, `true_beat.py`, `step2_eval.py` wrap it. `tools/results/` holds outputs.
-Phase 2 first tries to run the real Kotlin DSP on the JVM; `native_sim` is the fallback, with
-its differences documented.
+`corpus/<track>/audio.wav` → `tools/jvm-harness` (the unchanged `AudioReactivePlugin.kt` on
+the JVM, via its own WAV file-run path) → `tools/eval/run_eval.dart` (unchanged
+`AudioAnalyzer`, the screen's noise gate, unchanged `SwapEffect`; config applied at 700 ms
+as on the phone; the `brt_env` brightness loop rebuilt from the screen's pure functions) →
+event log → `tools/eval/metrics.py` against `reference.json` (beat_this + HPSS, overridable) →
+`eval/score.json`, `eval/report.html`. What is modelled rather than run is listed under
+"Fidelity" in the eval README. Older tools remain: `tools/native_sim.dart` (hand-written
+Dart port of the Kotlin, now only a fallback), `tools/replay_show.dart` (replays without the
+noise gate the screen applies), `run_golden.sh`, `run_field_trace.sh`.
 
 ## 8. Known sources of non-determinism
 
@@ -129,5 +131,6 @@ The colour decision runs on the **wall clock**: `SwapEffect.onAnalyzedAudio` get
 `nowMs = DateTime.now()` (`visualizer_screen.dart:2692`), not the audio frame timestamp, so the
 same audio delivered with different jitter swaps at different times. Brightness uses the wall
 clock too. Also: per-device learned overrides (`DspLearner`), the per-session A/B split, and a
-mid-session config refresh. Phase 2 moves the colour decision to audio-frame time behind a
-flag, proven by eval (SPEC G10).
+mid-session config refresh, and `BeatDetector`'s static `bpm_range_*` carried from one show to
+the next in the same process. Dark flag `se_audio_clock` hands the effect the frame's
+timestamp instead (SPEC G10).

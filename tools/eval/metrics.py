@@ -1,0 +1,238 @@
+"""SPEC metrics for one track: event log (run_eval.dart) + reference.json -> dict.
+
+Every rule id below is a SPEC.md rule. Thresholds come from tools/eval/scoring.json
+(`thresholds`); they are the SPEC's *(initial)* values and change only with the
+owner's OK.
+
+Time bases: event `t` is the audio time of the frame the decision was made on.
+A swap is SEEN `display_latency_ms` later (mic -> pixel, one documented constant);
+on-beat and stop-time checks use the seen time. Grid beats (`why: beat`) are
+compared in audio time — they are where the app thinks the beat is.
+"""
+import json
+from bisect import bisect_left
+from pathlib import Path
+
+import numpy as np
+
+
+def load_events(path: Path):
+    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def seg_at(segments, t):
+    for s in segments:
+        if s["start"] <= t < s["end"]:
+            return s
+    return None
+
+
+def nearest(sorted_arr, x):
+    if not len(sorted_arr):
+        return float("inf")
+    i = bisect_left(sorted_arr, x)
+    best = float("inf")
+    for j in (i - 1, i):
+        if 0 <= j < len(sorted_arr):
+            best = min(best, abs(sorted_arr[j] - x))
+    return best
+
+
+def local_ibi(beats, t, win=4.0):
+    near = beats[(beats >= t - win / 2) & (beats <= t + win / 2)]
+    return float(np.median(np.diff(near))) if len(near) >= 3 else None
+
+
+def f_measure(ref, est, tol):
+    """mir_eval-style beat F-measure: greedy one-to-one matching within ±tol."""
+    if len(ref) == 0 or len(est) == 0:
+        return 0.0
+    used = np.zeros(len(est), bool)
+    hits = 0
+    for r in ref:
+        d = np.abs(est - r)
+        d[used] = np.inf
+        j = int(np.argmin(d))
+        if d[j] <= tol:
+            used[j] = True
+            hits += 1
+    p, rcl = hits / len(est), hits / len(ref)
+    return 0.0 if hits == 0 else 2 * p * rcl / (p + rcl)
+
+
+def compute(events, ref, scoring, deterministic: bool):
+    th = scoring["thresholds"]
+    lat = th["display_latency_ms"] / 1000.0
+    tol = th["on_beat_ms"] / 1000.0
+    beats = np.array(ref["beats"], float)
+    segs = ref["segments"]
+    pulse = [s for s in segs if s["label"] == "pulse"]
+    nopulse = [s for s in segs if s["label"] == "no_pulse"]
+
+    swaps = [e for e in events if e["why"].startswith("swap:")]
+    seen = [(e["t"] / 1000.0 + lat, e) for e in swaps]
+    ticks = [e for e in events if e["why"] == "tick"]
+    grid = np.array([e["t"] / 1000.0 for e in events if e["why"] == "beat"])
+    pulses = [e for e in events if e["why"] == "pulse"]
+
+    m = {"swaps": len(swaps), "deterministic": deterministic}
+
+    # ── R1 in pulse: on the main beat, legal stride ──────────────────────────
+    in_pulse = [(ts, e) for ts, e in seen if (s := seg_at(segs, ts)) and s["label"] == "pulse"]
+    on = [(ts, e, nearest(beats, ts) <= tol) for ts, e in in_pulse]
+    m["pulse_swaps"] = len(on)
+    m["on_beat_share"] = (sum(1 for *_, ok in on if ok) / len(on)) if on else None
+    strides = {"1": 0, "2": 0, "3": 0, "4": 0, "other": 0}
+    for (t0, e0, ok0), (t1, e1, ok1) in zip(on, on[1:]):
+        if not (ok0 and ok1) or seg_at(segs, t0) is not seg_at(segs, t1):
+            continue
+        k = int(np.sum((beats > t0 + tol) & (beats <= t1 + tol)))
+        strides[str(k) if str(k) in strides else "other"] += 1
+    n_str = sum(strides.values())
+    m["strides"] = strides
+    m["legal_stride_share"] = ((strides["1"] + strides["2"] + strides["4"]) / n_str) if n_str else None
+    m["stride3"] = strides["3"]
+
+    # ── R1/R6 in no_pulse: calm, stop within grace ───────────────────────────
+    grace = th["no_pulse_grace_s"]
+    viol = [(ts, e) for ts, e in seen
+            if (s := seg_at(segs, ts)) and s["label"] == "no_pulse" and ts - s["start"] > grace]
+    np_min = sum(max(0.0, s["end"] - s["start"] - grace) for s in nopulse) / 60.0
+    m["no_pulse_minutes"] = round(np_min, 2)
+    m["no_pulse_swaps"] = len(viol)
+    m["no_pulse_swaps_per_min"] = (len(viol) / np_min) if np_min > 0 else None
+    by = {}
+    for _, e in viol:
+        by[e["why"]] = by.get(e["why"], 0) + 1
+    m["no_pulse_swaps_by_reason"] = by
+
+    # ── R5 start-up and resume: latency to the first stable swap ─────────────
+    def first_stable(seg):
+        run = []
+        for ts, e, ok in on:
+            if not (seg["start"] <= ts < seg["end"]):
+                continue
+            if not ok:
+                run = []
+                continue
+            if run:
+                k = int(np.sum((beats > run[-1] + tol) & (beats <= ts + tol)))
+                if k not in (1, 2, 4):
+                    run = []
+            run.append(ts)
+            if len(run) == 4:
+                return run[0]
+        return None
+
+    lats = []
+    for s in pulse:
+        if s["end"] - s["start"] < th["latency_min_segment_s"]:
+            continue
+        b0 = beats[(beats >= s["start"]) & (beats < s["end"])]
+        start = float(b0[0]) if len(b0) else s["start"]
+        fs = first_stable(s)
+        lats.append({"segment_start": s["start"], "latency_s": None if fs is None else round(max(0.0, fs - start), 3)})
+    m["latencies"] = lats
+
+    # ── R2 tempo, strict and octave-tolerant ─────────────────────────────────
+    strict = tolerant = n_t = 0
+    for e in ticks:
+        ts = e["t"] / 1000.0
+        s = seg_at(segs, ts)
+        if not s or s["label"] != "pulse":
+            continue
+        ibi = local_ibi(beats, ts)
+        if not ibi:
+            continue
+        ref_bpm = 60.0 / ibi
+        n_t += 1
+        ok = abs(e["bpm"] / ref_bpm - 1) <= th["tempo_tol"]
+        strict += ok
+        tolerant += ok or any(abs(e["bpm"] / (ref_bpm * f) - 1) <= th["tempo_tol"] for f in (2.0, 0.5))
+    m["tempo_strict"] = strict / n_t if n_t else None
+    m["tempo_octave_tolerant"] = tolerant / n_t if n_t else None
+
+    ref_pulse_beats = np.array([b for b in beats if (s := seg_at(segs, b)) and s["label"] == "pulse"])
+    est_pulse = np.array([b for b in grid if (s := seg_at(segs, b)) and s["label"] == "pulse"])
+    # The grid's phase zero sits a constant DSP delay after the audio (~150 ms
+    # on the synthetic set); the fire lead exists to hide it, and the on_beat
+    # metric judges the result. The F-measure asks the other question — does
+    # the grid TRACK the beat — so the median offset is removed first and
+    # reported on its own as grid_lag_ms.
+    lag = 0.0
+    if len(ref_pulse_beats) and len(est_pulse):
+        offs = [e - ref_pulse_beats[np.argmin(np.abs(ref_pulse_beats - e))] for e in est_pulse]
+        lag = float(np.median(offs))
+    m["grid_lag_ms"] = round(lag * 1000, 1) if len(est_pulse) else None
+    m["beat_f_raw"] = f_measure(ref_pulse_beats, est_pulse, tol) if len(ref_pulse_beats) else None
+    m["beat_f"] = f_measure(ref_pulse_beats, est_pulse - lag, tol) if len(ref_pulse_beats) else None
+
+    # ── R3 brightness ────────────────────────────────────────────────────────
+    bvals = [(e["t"] / 1000.0, e["b"]) for e in ticks if e["b"] is not None]
+    if bvals and all(np.isfinite(v) for _, v in bvals):
+        tb = np.array([x for x, _ in bvals])
+        vb = np.array([v for _, v in bvals])
+        steps = int(np.sum(np.abs(np.diff(vb)) > th["brightness_step"]))
+        m["brightness_steps"] = steps
+        phase_d = []
+        for b0, b1 in zip(ref_pulse_beats, ref_pulse_beats[1:]):
+            v0 = np.interp(b0, tb, vb)
+            vh = np.interp((b0 + b1) / 2, tb, vb)
+            phase_d.append(abs(v0 - vh))
+        m["brightness_beat_mod"] = float(np.mean(phase_d)) if phase_d else None
+        def mean_in(label):
+            sel = [v for x, v in bvals if (s := seg_at(segs, x)) and s["label"] == label]
+            return float(np.mean(sel)) if sel else None
+        mp, mn = mean_in("pulse"), mean_in("no_pulse")
+        m["brightness_mean_pulse"], m["brightness_mean_no_pulse"] = mp, mn
+        m["no_pulse_dimmer"] = (mn < mp) if (mp is not None and mn is not None) else None
+    else:
+        m["brightness_steps"] = None
+        m["brightness_beat_mod"] = None
+        m["no_pulse_dimmer"] = None
+        m["brightness_note"] = "brightness path not modelled for this config"
+
+    # ── R4 two colours only ──────────────────────────────────────────────────
+    visible = scoring.get("_pulse_gain", 0.0) > 0
+    m["blend_frames"] = len(pulses) if visible else 0
+    return m
+
+
+def score(m, scoring):
+    """0–100 per component; the track score is the weighted mean of the
+    components that apply to the track (no no_pulse segment -> no calm score)."""
+    th = scoring["thresholds"]
+    comp = {}
+    if m["tempo_strict"] is not None:
+        comp["tempo"] = 100 * m["tempo_strict"]
+    if m["beat_f"] is not None:
+        comp["beat_f"] = 100 * m["beat_f"]
+    if m["on_beat_share"] is not None:
+        comp["on_beat"] = 100 * m["on_beat_share"]
+    if m["legal_stride_share"] is not None:
+        comp["stride"] = 100 * m["legal_stride_share"]
+    if m["no_pulse_swaps_per_min"] is not None:
+        comp["calm"] = 100 * max(0.0, 1 - m["no_pulse_swaps_per_min"] / th["calm_zero_at_per_min"])
+    if m["latencies"]:
+        vals = []
+        for l in m["latencies"]:
+            x = l["latency_s"]
+            if x is None or x >= th["latency_max_s"]:
+                vals.append(0.0)
+            elif x <= th["latency_target_s"]:
+                vals.append(100.0)
+            else:
+                vals.append(100 * (th["latency_max_s"] - x) / (th["latency_max_s"] - th["latency_target_s"]))
+        comp["latency"] = float(np.mean(vals))
+    if m["brightness_steps"] is not None:
+        b = 100 - th["brightness_step_penalty"] * m["brightness_steps"]
+        if m["brightness_beat_mod"] is not None and m["brightness_beat_mod"] > th["brightness_beat_mod"]:
+            b -= 50
+        if m["no_pulse_dimmer"] is False:
+            b -= 50
+        comp["brightness"] = max(0.0, b)
+    comp["colour"] = 100.0 if m["blend_frames"] == 0 else 0.0
+    w = scoring["weights"]
+    total_w = sum(w[k] for k in comp)
+    track = sum(w[k] * v for k, v in comp.items()) / total_w if total_w else 0.0
+    return {k: round(v, 2) for k, v in comp.items()}, round(track, 2)

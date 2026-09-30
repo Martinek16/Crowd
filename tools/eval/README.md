@@ -1,0 +1,86 @@
+# tools/eval — the offline show, scored against SPEC.md
+
+```
+make eval                          # every corpus track -> eval/score.json, eval/report.html
+make eval TRACKS=a,b               # a subset
+make eval-compare BRANCH=x         # x vs main (BASE=… to change), exits 1 on a regression
+make eval-config                   # re-snapshot the live config for pubspec's version
+make reference [TRACKS=a,b]        # corpus/<track>/reference.json + .png
+make venv                          # tools/corpus/.venv (CPU-only torch), once
+```
+
+Needs: GNU make, Flutter, the Android SDK + Flutter engine jars (read from
+`android/local.properties`), a JDK 17+ (Android Studio's JBR is picked up
+automatically on Windows), `uv`. Nothing here builds or installs the app.
+
+## The chain
+
+```
+corpus/<t>/audio.wav
+  └─ tools/jvm-harness      AudioReactivePlugin.kt, UNCHANGED, on the JVM   -> trace.runN.jsonl
+       └─ tools/eval/run_eval.dart
+            AudioAnalyzer (unchanged) -> applyAnalyzedNoiseGate(0.020, as the screen)
+            -> SwapEffect.onAnalyzedAudio (unchanged)                         -> events.runN.jsonl
+            └─ tools/eval/metrics.py  vs corpus/<t>/reference.json           -> score.json, report.html
+```
+
+Every track runs twice, end to end (harness included); `deterministic` is a
+byte comparison of the two event logs.
+
+### Event log
+
+One JSON object per line, every row with the same fields:
+
+| field | meaning |
+|---|---|
+| `t` | audio time of the frame, ms (the WAV's sample clock) |
+| `c` | colour index on screen after this row, 0 = A, 1 = B |
+| `b` | panel brightness 0–1 (battery cap 1.0), NaN if the config's brightness path is not modelled |
+| `why` | `swap:<path>` (SwapEffect path tag: `bl`, `fs`, `wd`, `tx`, `txm`, `wk`, `cm`, `cmp`, `cg`, `uc`, `ucm`), `beat` (the grid's beat), `tick` (10 Hz brightness sample), `pulse` (in-canvas white pulse), `cfg`, `start` |
+| `bpm`, `conf`, `st` | published tempo, `bpmConfidence`, BeatClock state |
+
+Phase 3 puts the same schema on the phone, so a device show log and an eval
+log score with the same code.
+
+## Fidelity — what is the app, what is modelled
+
+| part | status |
+|---|---|
+| Native DSP (FFT, bands, OSF, resonator bank, PLL, beat events) | **the app's code.** `tools/jvm-harness` compiles `AudioReactivePlugin.kt`, `WavFileSource.kt`, `OctaveDemotion.kt` and the release `AudioTrace.kt` from `android/app/src` via Gradle sourceSets, and drives the plugin's own golden-file path (`applyConfig` + `processAudioLoop`, sample clock). |
+| Android-only dependencies | compiled against the real `android.jar` + `flutter.jar`; at runtime a file run touches only `Handler`, `Looper`, `AudioTimestamp` (field initialisers), `Log`, and `Context`/`AudioManager`/`PowerManager` (the periodic telemetry event, which never reaches the trace). Those seven are shimmed in `tools/jvm-harness/src/shim`. `AudioCaptureService` (androidx) has a compile-only stand-in. Any other Android call on the path would throw "Stub!" and fail the run. No app source was edited. |
+| AudioAnalyzer, noise gate, SwapEffect | **the app's code**, called the way VisualizerScreen calls them. |
+| Clock | the effect gets the audio time. The phone passes `DateTime.now()` (SPEC G10) — eval shows the audio-clock behaviour. |
+| Config | the committed snapshot `tools/eval/config/<version>.json` (row + v2 merged, as the phone merges). Dart side applied at 700 ms (the phone's fetch delay), before that Dart defaults. **Gap:** the native side gets the live config from frame 0; the phone runs its first ~0.7 s on registry defaults. |
+| Per-device learned overrides (`DspLearner`), A/B split | not applied — eval is a clean device. |
+| `pll_tempo_inject` (Dart → native tempo feedback) | cannot be modelled: native runs before Dart. Off live. |
+| Brightness | VisualizerScreen's `brt_env` branch (live), rebuilt from the same pure functions (`brtEnvTarget`, `brtEnvStep`) with the screen's palette floor/ceiling and the effect's `calmBrightnessScale`. The legacy energy-LPF branch, `brt_stepped`, the startup SilenceDetector dim and the battery cap are NOT modelled; with `brt_env` off, `b` is NaN and no brightness metric is scored. Upgrade path: move `_updateAutoBrightness` into a pure class both use. |
+| White pulse | logged as `pulse`; counted as an R4 blend only when `se_pulse_gain > 0`. |
+| Mic, room, AGC of the phone | not modelled — that is `make device-test` (Phase 3). |
+
+`tools/native_sim.dart` (a hand-written Dart port of the Kotlin) is no longer on
+the eval path; it stays as the fallback. Differences to the plugin are not
+tracked any more — the harness runs the plugin itself.
+
+## Scoring
+
+Per track, 0–100 per component, weighted mean of the components that apply
+(a track without a `no_pulse` segment has no `calm` score). Weights and the
+SPEC thresholds live in `scoring.json`; thresholds are owner-confirmed initial
+values and change only with the owner's OK.
+
+| component | from | 100 means |
+|---|---|---|
+| `tempo` | R2 | app tempo within ±4 % of the reference on every 100 ms tick in `pulse` (strict; the octave-tolerant share is reported next to it) |
+| `beat_f` | R2 | grid beats match reference beats (F-measure, ±70 ms) in `pulse`, after removing the grid's constant lag (reported as `grid_lag_ms`; the raw F is `beat_f_raw`) |
+| `on_beat` | R1 | every swap seen in `pulse` lands within ±70 ms of a reference beat (seen = decision + 85 ms) |
+| `stride` | R1 | every pair of consecutive on-beat swaps is 1, 2 or 4 beats apart |
+| `calm` | R1/R6 | no swap in `no_pulse` later than 2 s after it starts; 0 at 8 swaps/min |
+| `latency` | R5 | first stable swap (4 on-beat swaps, legal strides) ≤ 2 s after each `pulse` segment starts; 0 at ≥ 5 s |
+| `brightness` | R3 | no > 0.08 step per 100 ms (−5 each), no beat-locked modulation > 0.02 (−50), dimmer in `no_pulse` (−50 if not) |
+| `colour` | R4 | no visible blend frame |
+
+Determinism (R7) is a gate, not a score: a non-deterministic track is reported,
+and `eval-compare` fails a branch that is not deterministic.
+
+Total = mean of the track scores. The merge rule (CLAUDE.md): total ≥ base and
+no track down by more than 2 points.
