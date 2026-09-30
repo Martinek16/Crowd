@@ -19,6 +19,23 @@ class DisplayLatencyMeter {
 
   final List<int> _pending = [];
   final List<int> _samplesUs = [];
+  final List<int> _ageMs = [];
+
+  /// How old the audio frame was when the decision was made: decision wall
+  /// time minus the frame's (capture-compensated) timestamp. Capture latency
+  /// the timestamp does not cover + native → Dart delivery. The part of the
+  /// path before the frame the display samples above cannot see.
+  void frameAge(int ms) {
+    if (ms >= 0 && ms <= 2000) _ageMs.add(ms);
+  }
+
+  /// Median and 95th percentile of [frameAge], ms, or null.
+  ({double p50, double p95})? ageStats() {
+    if (_ageMs.isEmpty) return null;
+    final s = List<int>.of(_ageMs)..sort();
+    double at(double q) => s[((s.length - 1) * q).round()].toDouble();
+    return (p50: at(0.5), p95: at(0.95));
+  }
 
   /// Wall-clock µs (DateTime.now().microsecondsSinceEpoch) of a colour decision.
   void decision(int wallUs) {

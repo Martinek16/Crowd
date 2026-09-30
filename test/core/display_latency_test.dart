@@ -29,6 +29,16 @@ void main() {
     expect(m.stats(), isNull);
   });
 
+  test('frame age: impossible values (clock jumps) are not samples', () {
+    final m = DisplayLatencyMeter()
+      ..frameAge(40)
+      ..frameAge(60)
+      ..frameAge(-5)
+      ..frameAge(99999);
+    expect(m.ageStats()!.p50, anyOf(40.0, 60.0));
+    expect(m.ageStats()!.p95, 60.0);
+  });
+
   test('p95 comes from the slow tail, not the mean', () {
     final m = DisplayLatencyMeter();
     for (var i = 0; i < 20; i++) {

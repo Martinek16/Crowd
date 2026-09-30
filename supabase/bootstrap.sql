@@ -1203,6 +1203,12 @@ alter table public.show_logs add column if not exists disp_raster_p95_ms double 
 alter table public.show_logs add column if not exists disp_samples integer;
 alter table public.show_logs add column if not exists refresh_hz double precision;
 
+-- ── show_logs frame age (mirrors supabase/20260930_show_logs_frame_age.sql) ──
+-- Show log index: frame age at the colour decision (capture latency the frame
+-- timestamp does not cover + native -> Dart delivery), 2026-09-30.
+alter table public.show_logs add column if not exists frame_age_p50_ms double precision;
+alter table public.show_logs add column if not exists frame_age_p95_ms double precision;
+
 -- =============================================================================
 -- Done. Fresh project is now schema-identical to production.
 -- Seed data (dsp_version_config rows, remote_config, events) is NOT included —

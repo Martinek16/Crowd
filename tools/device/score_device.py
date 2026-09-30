@@ -131,7 +131,10 @@ def main():
     if raster is None or not hz:
         raise SystemExit("show log has no measured display latency (no 'end' row with disp_raster_p50_ms) — "
                          "was the show ended with BACK?")
-    display_ms = raster + 1000.0 / hz + scoring["thresholds"]["panel_response_ms"]
+    # + how old the frame already was when the decision was made (capture
+    # latency the timestamp does not cover + native -> Dart delivery), measured.
+    age = end.get("frame_age_p50_ms")
+    display_ms = (age or 0.0) + raster + 1000.0 / hz + scoring["thresholds"]["panel_response_ms"]
     dev = dict(scoring)
     dev["thresholds"] = {**scoring["thresholds"], "display_latency_ms": display_ms}
     m = metrics.compute(shifted, ref, dev, deterministic=True)
@@ -140,9 +143,12 @@ def main():
     gates.pop("deterministic", None)
     out = {"track": a.track.name, "lag_s": round(lag, 3), "align_corr": round(corr, 3),
            "display_ms": round(display_ms, 1), "disp_raster_p50_ms": raster,
+           "frame_age_p50_ms": age,
            "disp_raster_p95_ms": end.get("disp_raster_p95_ms"), "refresh_hz": hz,
            "score": score, "status": "PASS" if all(gates.values()) else "FAIL", "gates": gates,
            "components": comp, "metrics": m}
+    if age is None:
+        out["warning_age"] = "log predates frame-age measurement: display latency lacks capture+delivery time"
     if corr < 0.5:
         out["warning"] = "weak rms alignment — was the right file playing, loud enough?"
     print(json.dumps({k: v for k, v in out.items() if k != "metrics"}, indent=1))

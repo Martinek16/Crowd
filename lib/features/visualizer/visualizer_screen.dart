@@ -282,6 +282,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   String? _showLogModel;
   // Colour decision → rendered frame (FrameTiming), for the show log / eval.
   DisplayLatencyMeter? _dispMeter;
+  int _lastFrameTsMs = 0;
   bool _timingsHooked = false;
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
@@ -1729,11 +1730,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// Display-latency fields for the `end` row and the index.
   Map<String, Object?> _displayStats() {
     final s = _dispMeter?.stats();
+    final age = _dispMeter?.ageStats();
     final displays = WidgetsBinding.instance.platformDispatcher.displays;
     return {
       'disp_raster_p50_ms': s?.p50,
       'disp_raster_p95_ms': s?.p95,
       'disp_samples': _dispMeter?.samples ?? 0,
+      'frame_age_p50_ms': age?.p50,
+      'frame_age_p95_ms': age?.p95,
       'refresh_hz': displays.isEmpty ? null : displays.first.refreshRate,
     };
   }
@@ -2917,6 +2921,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       }
       // Un-gated frame: rms is what the microphone heard.
       showLog.frame(analyzed.raw.timestamp, analyzed);
+      _lastFrameTsMs = analyzed.raw.timestamp;
     }
 
     // Presence telemetry — effect-independent, same gated frame the effect
@@ -3930,7 +3935,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           swap.onSwapPath    = (path) {
             _sessionEventLogger.logSwap(path);
             _showLog?.swap(path);
-            _dispMeter?.decision(DateTime.now().microsecondsSinceEpoch);
+            final nowUs = DateTime.now().microsecondsSinceEpoch;
+            _dispMeter
+              ?..decision(nowUs)
+              ..frameAge(nowUs ~/ 1000 - _lastFrameTsMs);
           };
           swap.onSwapBar     = (beatInBar, parked) =>
               _sessionEventLogger.logSwapBar(beatInBar, parked: parked);
