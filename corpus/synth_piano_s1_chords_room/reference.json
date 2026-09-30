@@ -1,0 +1,23 @@
+{
+ "version": 1,
+ "duration_s": 90.0,
+ "tracker": "beat_this final0 (cpu, no dbn)",
+ "rules": {
+  "win_s": 4.0,
+  "step_s": 0.5,
+  "pulse_acf": 0.3,
+  "pulse_energy": 0.12,
+  "min_seg_s": 2.0,
+  "lag_slack_frames": 2
+ },
+ "beats": [],
+ "downbeats": [],
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 90.0,
+   "label": "no_pulse"
+  }
+ ],
+ "overrides_applied": []
+}
