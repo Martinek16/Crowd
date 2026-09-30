@@ -22,6 +22,7 @@ import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_params.dart';
+import 'package:crowd/core/show_log.dart';
 import 'package:crowd/features/visualizer/brightness_env.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
@@ -90,8 +91,6 @@ Map<String, dynamic> _nativeConfig(Map<String, dynamic> cfg) {
   return m;
 }
 
-String _fmt(double v, [int d = 3]) => v.isFinite ? v.toStringAsFixed(d) : 'null';
-
 /// `clock`: `audio` hands the effect the frame's audio time (the phone with
 /// `se_audio_clock` on). `wall` models the phone's default, `DateTime.now()` at
 /// delivery: the audio time plus a delivery delay of 15 ms + uniform 0–20 ms per
@@ -116,47 +115,29 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   final brt = _BrightnessModel(resolveColors(settings), cfg);
 
   final lines = <String>[];
-  var t = 0;
-  var colour = 0;
-  var bpm = 0.0;
-  var conf = 0.0;
-  var state = 'searching';
-  var brightness = brt.value;
-
-  void row(String why, {Map<String, Object?> extra = const {}}) {
-    final m = <String, Object?>{
-      't': t,
-      'c': colour,
-      'b': double.parse(_fmt(brightness)),
-      'why': why,
-      'bpm': double.parse(_fmt(bpm, 1)),
-      'conf': double.parse(_fmt(conf, 2)),
-      'st': state,
-      ...extra,
-    };
-    lines.add(jsonEncode(m));
-  }
+  // The phone's own show-log class: same rows, same schema, same code.
+  final log = ShowLog(lines.add)
+    ..header(0, {
+      'source': 'eval',
+      'clock': clock,
+      'palette': resolveColors(settings).take(2).map(colorToHex).toList(),
+    });
 
   // Every colour commit in SwapEffect goes through one of its _commit* paths,
   // each of which toggles A/B and reports its path tag here.
-  effect.onSwapPath = (path) {
-    colour = 1 - colour;
-    row('swap:$path');
-  };
+  effect.onSwapPath = log.swap;
   // In-canvas white pulse. Painted only when se_pulse_gain > 0.
-  effect.onBeatPulse = () => row('pulse');
+  effect.onBeatPulse = log.pulse;
 
-  var prevPhase = 0.0;
   var lastNow = -1;
   var cfgApplied = false;
   var nextBrtMs = 0;
-  row('start');
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();
     if (text.isEmpty) continue;
     final map = jsonDecode(text) as Map<String, dynamic>;
     if (map['type'] != 'features') continue;
-    t = (map['t'] as num).toInt();
+    final t = (map['t'] as num).toInt();
     // The phone applies the row to all three consumers in one go once the
     // fetch returns (visualizer_screen `_fetchAndApplyRemoteConfig`).
     if (!cfgApplied && t >= cfgDelayMs) {
@@ -166,22 +147,16 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       effect.applyRemoteConfig(cfg);
       brt.configure(cfg);
       cfgApplied = true;
-      row('cfg');
+      log.marker('cfg');
     }
-    final a = applyAnalyzedNoiseGate(
-        analyzer.analyze(AudioFeatures.fromMap(map)), _screenNoiseFloorRms);
-    bpm = a.bpm;
-    conf = a.bpmConfidence;
-    state = a.beatClockState.name;
-    // The published grid's beat: the phase wraps. This is what the swap
-    // timing is built on, so it is what the beat F-measure scores.
-    if (bpm > 0 && a.beatPhase < prevPhase - 0.5) row('beat');
-    prevPhase = a.beatPhase;
+    final raw = analyzer.analyze(AudioFeatures.fromMap(map));
+    // Row fields (rms especially) from the UN-gated frame, as on the phone.
+    log.frame(t, raw);
+    final a = applyAnalyzedNoiseGate(raw, _screenNoiseFloorRms);
     // VisualizerScreen: brightness first, then the effect, same frame.
     if (t >= nextBrtMs) {
-      brightness = brt.step(t, effect);
+      log.tick(brt.step(t, effect));
       nextBrtMs = t + 100;
-      row('tick');
     }
     var now = t;
     if (clock == 'wall') {

@@ -2,6 +2,7 @@ import '../../audio/session_clock.dart';
 import '../../audio/analyzed_noise_gate.dart';
 import 'dart:async';
 import 'dart:convert' as dart_convert;
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
@@ -69,6 +70,10 @@ import '../../core/device_param_store.dart';
 import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
 import '../../core/session_report.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../../core/show_log.dart';
+import '../../core/show_log_recorder.dart';
 import '../../core/supabase_service.dart';
 
 class VisualizerScreen extends ConsumerStatefulWidget {
@@ -260,6 +265,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   // gives the same swaps whatever the platform-channel jitter (SPEC R7, G10).
   // Both are epoch ms, so nothing the effect compares against changes scale.
   bool _audioClock = false;
+  // Show log (2026-09-30, dark `showlog_enabled`): every visual event of the
+  // session, lossless, in the eval's schema (lib/core/show_log.dart). Rows
+  // collect from the first frame; parts are kept and uploaded only while the
+  // flag is on.
+  bool _showLogEnabled = false;
+  ShowLog? _showLog;
+  ShowLogRecorder? _showRec;
+  int _showLogNextTickMs = 0;
+  double _lastWrittenBrightness = double.nan;
+  String? _showLogModel;
   double _brightnessEnergyAvg = 0.5; // low-pass filtered energy (~4 s time constant)
   int _lastBrightnessUpdateMs = 0; // throttle screen brightness calls
   // Drop headroom: a short (+12 % cap, 4 s linear fade) ceiling boost armed on
@@ -992,6 +1007,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final sessionColors = resolveColors(_appState.settings);
     _lastLoggedPalette = _appState.settings.palette.telemetryId;
     _gridOffsetProbe.reset();
+    unawaited(_startShowLog());
     _sessionEventLogger.start(
       effect:  _appState.settings.style.name,
       palette: _lastLoggedPalette,
@@ -1153,7 +1169,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       SupabaseService.fetchDspVersionConfig(AppInfo.version),
       SupabaseService.fetchDspConfigV2(AppInfo.version),
     ]);
-    final cfg = <String, dynamic>{...?results[0], ...?results[1]};
+    // One config table (2026-09-30): the v2 row carries the COMPLETE config and
+    // `cfg_source_v2_only` says so — then dsp_version_config is not read at all,
+    // so a stray edit there can no longer change what runs. Builds without this
+    // line merge the row under the v2 params, which yields the same map as long
+    // as the v2 row is complete (tools/eval/pull_config.py checks that).
+    final v2 = results[1];
+    final v2Only = v2 != null && (cfgBool(v2, 'cfg_source_v2_only') ?? false);
+    final cfg = <String, dynamic>{if (!v2Only) ...?results[0], ...?v2};
     // Debug-only, adb-only: the beat probe's marker file may carry `k=v` lines
     // that win over the row, so a probe sweep can move one flag across arms
     // without touching live config. No marker on a user device ⇒ no keys.
@@ -1223,6 +1246,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
+    _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
+    _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
     _sessionEventLogger.drawFlashThreshold = _flashLimiter.deltaLThreshold;
@@ -1314,6 +1339,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'pgl': cfgNum('se_phase_guard_prox_late'),
         // se_audio_clock: self-parsed by the screen, invisible to `n`.
         'aclk': cfgNum('se_audio_clock'),
+        'slog': cfgNum('showlog_enabled'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
         'cmt': cfgNum('cm_target_ms'),
@@ -1644,6 +1670,52 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _writeBrightness(_smoothBrightness);
   }
 
+  /// Opens the session's show log. Rows start collecting at once; whether
+  /// they are kept is decided per flush by `showlog_enabled`. Parts left over
+  /// from earlier sessions (offline, killed app) are sent now.
+  Future<void> _startShowLog() async {
+    final root = Directory('${(await getApplicationSupportDirectory()).path}/show_logs');
+    // The folder (= Storage prefix) starts with the UTC start time: the sweep
+    // sends the oldest session first, and a UUID alone does not sort by time.
+    final stamp = DateTime.now().toUtc().toIso8601String()
+        .replaceAll(RegExp(r'[-:]'), '').substring(0, 15);
+    final rec = ShowLogRecorder(
+      root: root,
+      sessionId: '${stamp}_$_supabaseSessionId',
+      upload: SupabaseService.uploadShowLogPart,
+    );
+    _showRec = rec;
+    _showLog = ShowLog(rec.add);
+    _showLogNextTickMs = 0;
+    try {
+      _showLogModel = (await DeviceChecker.loadDeviceIdentity())['model']?.toString();
+    } catch (_) {}
+    unawaited(ShowLogRecorder.uploadPending(root, SupabaseService.uploadShowLogPart));
+  }
+
+  Future<void> _flushShowLog({bool ended = false}) async {
+    final rec = _showRec;
+    if (rec == null) return;
+    if (ended) _showRec = null;
+    final keep = _showLogEnabled;
+    await rec.flush(keep: keep);
+    if (!keep || rec.parts == 0) return;
+    await SupabaseService.upsertShowLog({
+      'session_id': _supabaseSessionId,
+      'storage_prefix': rec.sessionId,
+      'app_version': AppInfo.version,
+      'app_build': AppInfo.buildNumber,
+      'git_sha': AppInfo.gitSha,
+      'platform': Platform.isAndroid ? 'android' : 'ios',
+      'device_model': _showLogModel,
+      'latcal_ms': _latCalLeadMs,
+      'parts': rec.parts,
+      'rows': rec.rowsTotal,
+      'ended': ended,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
   /// The ONLY place this screen writes the panel (§18.1-a).
   ///
   /// Every call is offered to [BrightnessSteps.admit], which drops it when the
@@ -1652,6 +1724,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// an A arm, and the continuous path is it.
   void _writeBrightness(double value) {
     if (!_brightnessSteps.admit(value)) return;
+    _lastWrittenBrightness = value;
     try {
       ScreenBrightness.instance.setApplicationScreenBrightness(value);
     } catch (_) {
@@ -2196,6 +2269,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         downgrades: _audioController.profileDowngrades,
       );
     }
+    _showLog?.marker('end');
+    unawaited(_flushShowLog(ended: true));
+    _showLog = null;
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
         : null;
@@ -2715,6 +2791,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         hasNativeDsp: _hasNativeDsp,
         events: _sessionEventLogger.currentEvents,
       );
+      unawaited(_flushShowLog());
     }
 
     // Beta telemetry mid-session flush: UPSERT snapshots + beat events.
@@ -2773,6 +2850,28 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Apply noise gate — suppresses reactions to ambient noise below threshold.
     // Silence detector and debug display always use the original signal.
     final gated = _applyNoiseGate(analyzed);
+    final showLog = _showLog;
+    if (showLog != null) {
+      if (!showLog.started) {
+        showLog.header(analyzed.raw.timestamp, {
+          'source': 'device',
+          'session_id': _supabaseSessionId,
+          'app_version': AppInfo.version,
+          'build': AppInfo.buildNumber,
+          'sha': AppInfo.gitSha,
+          'platform': Platform.isAndroid ? 'android' : 'ios',
+          'model': ?_showLogModel,
+          'role': widget.role.name,
+          'effect': ?_currentStyle?.name,
+          'audio_clock': _audioClock,
+          'latcal_ms': _latCalLeadMs,
+          // Colour 0 / 1 as drawn (A / B), so the replay page shows real colours.
+          'palette': resolveColors(_appState.settings).take(2).map(colorToHex).toList(),
+        });
+      }
+      // Un-gated frame: rms is what the microphone heard.
+      showLog.frame(analyzed.raw.timestamp, analyzed);
+    }
 
     // Presence telemetry — effect-independent, same gated frame the effect
     // receives. dt mirrors SwapEffect's audio-timestamp delta so the EMA time
@@ -2797,6 +2896,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     } else if (settings.autoBrightness && _currentStyle != EffectStyle.flash) {
       _updateAutoBrightness(gated);
     }
+    if (showLog != null && gated.raw.timestamp >= _showLogNextTickMs) {
+      _showLogNextTickMs = gated.raw.timestamp + 100;
+      showLog.tick(_lastWrittenBrightness);
+    }
     // Drive visual effects with gated audio
     _currentEffect?.onAnalyzedAudio(
         gated, _audioClock ? gated.raw.timestamp : nowMs, settings);
@@ -2811,7 +2914,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         _syncHostShowingA != null &&
         !_gridActive) {
       final eff = _currentEffect;
-      if (eff is SwapEffect) eff.applyHostSwap(_syncHostShowingA!);
+      if (eff is SwapEffect) {
+        eff.applyHostSwap(_syncHostShowingA!);
+        _showLog?.colourIs(eff.isShowingA ? 0 : 1, 'swap:host');
+      }
     }
 
     // Host mode: send sync data to clients at adaptive rate:
@@ -3775,7 +3881,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // Item A: diagnostic logging for swap trigger paths and block reasons.
           // SessionEventLogger aggregates these per 10s window inside beat_sample,
           // so this stays cheap even at >1 swap/sec.
-          swap.onSwapPath    = _sessionEventLogger.logSwap;
+          swap.onSwapPath    = (path) {
+            _sessionEventLogger.logSwap(path);
+            _showLog?.swap(path);
+          };
           swap.onSwapBar     = (beatInBar, parked) =>
               _sessionEventLogger.logSwapBar(beatInBar, parked: parked);
                 // A blocked swap, and — for the phase guard only — what the shadow
@@ -3820,7 +3929,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
           // Pulse/colour hierarchy + grid-offset diagnostics (2026-07-02):
           // brightness-only pulses and grid-vs-music offset samples, both
           // aggregated per beat_sample window ('pulses' / 'goff').
-          swap.onBeatPulse   = _sessionEventLogger.logBeatPulse;
+          swap.onBeatPulse   = () {
+            _sessionEventLogger.logBeatPulse();
+            _showLog?.pulse();
+          };
           // Marks the telemetry window when the colour stride changes, so
           // swap_interval_cv can be read without mistaking a deliberate
           // cadence change for jitter.

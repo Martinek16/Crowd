@@ -1,0 +1,120 @@
+import 'dart:convert';
+
+import '../audio/audio_analyzer.dart';
+
+/// The show log: one JSON row per visual event, the SAME schema on the phone
+/// and in the offline eval (`tools/eval/run_eval.dart` drives this class too),
+/// so a field session and an eval run are scored by the same code
+/// (`tools/eval/metrics.py`) and replayed by the same page (`tools/eval/replay.html`).
+///
+/// Every row has every field:
+///
+/// | field | meaning |
+/// |---|---|
+/// | `t` | audio time of the frame, ms since the first frame of the show |
+/// | `c` | colour on screen after this row: 0 = A, 1 = B |
+/// | `b` | panel brightness 0–1 as last written (null = not known) |
+/// | `why` | `swap:<path>`, `beat`, `tick`, `pulse`, `cfg`, `start`, `end`, `header` |
+/// | `bpm`, `conf`, `st` | published tempo, `bpmConfidence`, BeatClock state |
+/// | `rms` | raw (un-gated) rms: on `tick` rows the loudest frame since the previous tick, elsewhere the current frame. Lets a device log be aligned to the audio file (a 30 ms click survives 10 Hz ticks) |
+/// | `pk` | `tick` rows only: `t` of that loudest frame (frame resolution, ~21 ms) |
+///
+/// `header` is the first row and carries the build / config / device identity
+/// in extra fields. Pure Dart: time comes in, nothing is read from a clock.
+class ShowLog {
+  ShowLog(this.sink);
+
+  /// Receives one finished JSONL line per row (no trailing newline).
+  final void Function(String line) sink;
+
+  int? _t0;
+  int _t = 0;
+  int _colour = 0;
+  double _b = double.nan;
+  double _bpm = 0;
+  double _conf = 0;
+  String _st = 'searching';
+  double _rms = 0;
+  double _rmsPeak = 0;
+  int _rmsPeakT = 0;
+  double _prevPhase = 0;
+
+  int get colour => _colour;
+  bool get started => _t0 != null;
+
+  // null, not NaN: the log is read by JSON.parse in the replay page too.
+  static String _f(double v, int d) => v.isFinite ? v.toStringAsFixed(d) : 'null';
+
+  void _row(String why, [Map<String, Object?> extra = const {}]) {
+    final buf = StringBuffer()
+      ..write('{"t":$_t,"c":$_colour,"b":${_f(_b, 3)},"why":')
+      ..write(jsonEncode(why))
+      ..write(',"bpm":${_f(_bpm, 1)},"conf":${_f(_conf, 2)},"st":"$_st",')
+      ..write('"rms":${_f(_rms, 4)}');
+    for (final e in extra.entries) {
+      buf
+        ..write(',')
+        ..write(jsonEncode(e.key))
+        ..write(':')
+        ..write(jsonEncode(e.value));
+    }
+    buf.write('}');
+    sink(buf.toString());
+  }
+
+  /// First row. [t0] is the audio time (ms, any epoch) of the show's first
+  /// frame; every later `t` is relative to it.
+  void header(int t0, Map<String, Object?> identity) {
+    _t0 = t0;
+    _t = 0;
+    _row('header', {'schema': 1, 't0': t0, ...identity});
+  }
+
+  /// Once per analysed frame, before anything else acts on it. [tMs] is the
+  /// frame's audio time on the same epoch as [header]'s `t0`. Emits a `beat`
+  /// row when the published grid's phase wraps.
+  void frame(int tMs, AnalyzedAudio a) {
+    _t0 ??= tMs;
+    _t = tMs - _t0!;
+    _bpm = a.bpm;
+    _conf = a.bpmConfidence;
+    _st = a.beatClockState.name;
+    _rms = a.raw.rms;
+    if (_rms > _rmsPeak) {
+      _rmsPeak = _rms;
+      _rmsPeakT = _t;
+    }
+    if (_bpm > 0 && a.beatPhase < _prevPhase - 0.5) _row('beat');
+    _prevPhase = a.beatPhase;
+  }
+
+  /// A committed colour swap, tagged with SwapEffect's path.
+  void swap(String path) {
+    _colour = 1 - _colour;
+    _row('swap:$path');
+  }
+
+  /// The effect's own A/B state after a change it did not report as a swap
+  /// (group follower). Only logs when it differs.
+  void colourIs(int c, String why) {
+    if (c == _colour) return;
+    _colour = c;
+    _row(why);
+  }
+
+  /// In-canvas white pulse (visible only when `se_pulse_gain` > 0).
+  void pulse() => _row('pulse');
+
+  /// The panel brightness as last written; sampled at 10 Hz.
+  void tick(double brightness) {
+    _b = brightness;
+    final frameRms = _rms;
+    _rms = _rmsPeak;
+    _row('tick', {'pk': _rmsPeak > 0 ? _rmsPeakT : _t});
+    _rms = frameRms;
+    _rmsPeak = 0;
+  }
+
+  /// Anything else worth a row (`cfg`, `start`, `end`), with extra fields.
+  void marker(String why, [Map<String, Object?> extra = const {}]) => _row(why, extra);
+}

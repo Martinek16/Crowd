@@ -1,8 +1,7 @@
 # Architecture — how sound becomes colour and brightness
 
 State of **`crowd_merge` @ `515c52d` (1.6.7+102)** with the live config of 2026-09-30.
-**The live config is two tables:** `dsp_config` v2 row 8 merged over `dsp_version_config`
-row 1.6.7 (§6). Phase 3 must make one table the single source of truth. Every config column, and
+**The live config is one table:** `dsp_config` v2 row 10 carries all of it (§6). Every config column, and
 whether it does anything, is in [FLAGS_AUDIT.md](FLAGS_AUDIT.md).
 
 ## 1. The path
@@ -103,14 +102,16 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
 
 ## 6. Config flow
 
-`_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the `dsp_version_config` row for
-`AppInfo.version` and the newest active `dsp_config` v2 row with `min_app_version` ≤ the app
-(8 rows in the table; for 1.6.7 that is row 8: `bl_heard`, `bl_phase_live`, `tc_consensus`,
-`tc_period` = 1, `evidence_gate` = 0, `bpm_range_min` = 80), merges them (v2 wins), adds
+`_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the newest active `dsp_config` v2
+row with `min_app_version` ≤ the app — row 10, the complete config with
+`cfg_source_v2_only` = 1, so the frozen `dsp_version_config` row is not used (builds before
+the switch merge it underneath and get the same map), adds
 debug-only beat-probe overrides, applies the A/B split (`ab_split`, `se_phase_guard_enabled`),
 then: `DspParams.applyMap` (central registry; also the `DspLearner` per-device overrides) →
 `analyzer.applyRemoteConfig` (fans out to every audio module) → effects' `applyRemoteConfig` →
 native keys go to the plugin via `setConfig`. `cfg_refresh_min` can re-fetch mid-show.
+With `showlog_enabled` the screen also records every visual event (`ShowLog`: swaps with
+their path, 10 Hz brightness + rms ticks, grid beats) and uploads it in gzipped parts.
 `remote_config` (key/value, read at startup) is a third channel and is empty.
 
 ## 7. Offline eval (`make eval`, tools/eval/README.md)

@@ -1,0 +1,164 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/core/show_log.dart';
+import 'package:crowd/core/show_log_recorder.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+AnalyzedAudio frame({double bpm = 120, double phase = 0.1, double rms = 0.2}) =>
+    AnalyzedAudio.zero().copyWith(
+      raw: AudioFeatures(
+        env: 0, onset: 0, bands: const [0, 0, 0, 0, 0, 0], rms: rms, peak: rms, timestamp: 0),
+      bpm: bpm,
+      bpmConfidence: 0.8,
+      beatPhase: phase,
+      beatClockState: BeatConfidence.locked,
+    );
+
+void main() {
+  group('ShowLog rows', () {
+    late List<Map<String, dynamic>> rows;
+    late ShowLog log;
+    setUp(() {
+      rows = [];
+      log = ShowLog((l) => rows.add(jsonDecode(l) as Map<String, dynamic>));
+    });
+
+    test('every row carries every schema field, times relative to the header', () {
+      log.header(1000000, {'source': 'test'});
+      log.frame(1000250, frame());
+      log.swap('bl');
+      log.tick(0.4);
+      for (final r in rows) {
+        expect(r.keys, containsAll(['t', 'c', 'b', 'why', 'bpm', 'conf', 'st', 'rms']));
+      }
+      expect(rows.first['why'], 'header');
+      expect(rows.first['t0'], 1000000);
+      expect(rows[1]['t'], 250);
+      expect(rows[1]['why'], 'swap:bl');
+      expect(rows[1]['st'], 'locked');
+    });
+
+    test('brightness is null until a value was written — never NaN (JSON.parse)', () {
+      log.header(0, const {});
+      log.frame(10, frame());
+      log.pulse();
+      expect(rows.last['b'], isNull);
+      log.tick(double.nan);
+      expect(rows.last['b'], isNull);
+    });
+
+    test('a swap flips the colour; colourIs only logs a real change', () {
+      log.header(0, const {});
+      log.swap('bl');
+      log.swap('wd');
+      expect(rows.map((r) => r['c']).skip(1).toList(), [1, 0]);
+      log.colourIs(0, 'swap:host');
+      expect(rows.length, 3);
+      log.colourIs(1, 'swap:host');
+      expect(rows.last['c'], 1);
+      expect(rows.last['why'], 'swap:host');
+    });
+
+    test('a beat row on the grid phase wrap only, and not without a tempo', () {
+      log.header(0, const {});
+      log.frame(0, frame(phase: 0.9));
+      log.frame(20, frame(phase: 0.05));
+      log.frame(40, frame(phase: 0.3));
+      log.frame(60, frame(phase: 0.95, bpm: 0));
+      log.frame(80, frame(phase: 0.02, bpm: 0));
+      expect(rows.where((r) => r['why'] == 'beat').map((r) => r['t']).toList(), [20]);
+    });
+  });
+
+  group('ShowLogRecorder', () {
+    late Directory root;
+    setUp(() async => root = await Directory.systemTemp.createTemp('showlog_'));
+    tearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+
+    List<File> parts() => root
+        .listSync(recursive: true)
+        .whereType<File>()
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+
+    test('flag off: rows are dropped, nothing is written or sent', () async {
+      var sent = 0;
+      final rec = ShowLogRecorder(root: root, sessionId: 's1', upload: (_, _) async {
+        sent++;
+        return true;
+      });
+      rec.add('{"t":0}');
+      await rec.flush(keep: false);
+      expect(parts(), isEmpty);
+      expect(sent, 0);
+      expect(rec.parts, 0);
+    });
+
+    test('offline: the part stays on disk, and is sent (then deleted) later', () async {
+      var online = false;
+      final got = <String, Uint8List>{};
+      Future<bool> up(String n, Uint8List gz) async {
+        if (!online) return false;
+        got[n] = gz;
+        return true;
+      }
+
+      final rec = ShowLogRecorder(root: root, sessionId: 's1', upload: up);
+      rec.add('{"t":0,"why":"header"}');
+      rec.add('{"t":5,"why":"swap:bl"}');
+      await rec.flush(keep: true);
+      expect(parts().length, 1);
+
+      online = true;
+      rec.add('{"t":9,"why":"tick"}');
+      await rec.flush(keep: true);
+      expect(parts(), isEmpty, reason: 'both parts accepted, both deleted');
+      expect(got.keys, ['s1/part_0000.jsonl.gz', 's1/part_0001.jsonl.gz']);
+      final first = utf8.decode(gzip.decode(got['s1/part_0000.jsonl.gz']!));
+      expect(first.trim().split('\n').length, 2, reason: 'lossless: every row of the part');
+      expect(Directory('${root.path}/s1').existsSync(), isFalse);
+    });
+
+    test('an upload failure stops the sweep: no later part overtakes an earlier one', () async {
+      final order = <String>[];
+      var failFirst = true;
+      Future<bool> up(String n, Uint8List _) async {
+        if (failFirst && n.endsWith('0000.jsonl.gz')) {
+          failFirst = false;
+          return false;
+        }
+        order.add(n);
+        return true;
+      }
+
+      final a = ShowLogRecorder(root: root, sessionId: 'a', upload: up);
+      a.add('x');
+      await a.flush(keep: true); // fails, stays
+      a.add('y');
+      await a.flush(keep: true); // sweep: 0000 now ok, then 0001
+      expect(order, ['a/part_0000.jsonl.gz', 'a/part_0001.jsonl.gz']);
+    });
+
+    test('an earlier session left on disk is sent at the next sweep, first', () async {
+      final order = <String>[];
+      Future<bool> no(String n, Uint8List _) async => false;
+      final old = ShowLogRecorder(root: root, sessionId: '2026-09-29_old', upload: no);
+      old.add('old');
+      await old.flush(keep: true);
+      final now = ShowLogRecorder(root: root, sessionId: '2026-09-30_new', upload: (n, _) async {
+        order.add(n);
+        return true;
+      });
+      now.add('new');
+      await now.flush(keep: true);
+      expect(order.first, startsWith('2026-09-29_old/'));
+      expect(order.length, 2);
+    });
+  });
+}

@@ -800,6 +800,8 @@ class SessionEventLogger {
   /// FNV-1a over the sorted `key=value` pairs. Deliberately not `hashCode`:
   /// this number is compared across app runs and builds, so it must depend on
   /// nothing but the content.
+  static int configFingerprint(Map<String, dynamic> cfg) => _configFingerprint(cfg);
+
   static int _configFingerprint(Map<String, dynamic> cfg) {
     final keys = cfg.keys.toList()..sort();
     var h = 0x811c9dc5;

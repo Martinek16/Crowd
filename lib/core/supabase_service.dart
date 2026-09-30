@@ -643,6 +643,44 @@ abstract final class SupabaseService {
   /// Mid-session checkpoint: persist elapsed time, peaks, and partial events
   /// without setting [ended_at]. Used by periodic flush so analytics UIs treat
   /// the session as still live until [updateAppSession] runs at close.
+  // ── Show log (lib/core/show_log.dart) ───────────────────────────────────
+  //
+  // Parts go to Storage bucket `show-logs` (anon may INSERT only, never read or
+  // overwrite); the per-session index row goes to `show_logs`. Migration:
+  // supabase/20260930_show_logs.sql.
+
+  /// One gzipped JSONL part. True when the server has it (a 409 "already
+  /// exists" counts: an earlier attempt landed but its answer was lost).
+  static Future<bool> uploadShowLogPart(String name, Uint8List gz) async {
+    if (_notReady('uploadShowLogPart')) return false;
+    try {
+      await _db.storage.from('show-logs').uploadBinary(
+            name,
+            gz,
+            fileOptions: const FileOptions(contentType: 'application/gzip', upsert: false),
+          );
+      return true;
+    } on StorageException catch (e) {
+      if (e.statusCode == '409' || e.message.contains('already exists')) return true;
+      AppLogger.w('Supabase', 'uploadShowLogPart $name failed: ${e.message}');
+      return false;
+    } catch (e) {
+      AppLogger.w('Supabase', 'uploadShowLogPart $name failed: $e');
+      return false;
+    }
+  }
+
+  /// The session's index row: identity of the build, the config and the device,
+  /// and how many parts/rows exist. Upserted at every flush.
+  static Future<void> upsertShowLog(Map<String, dynamic> row) async {
+    if (_notReady('upsertShowLog')) return;
+    try {
+      await _db.from('show_logs').upsert(row, onConflict: 'session_id');
+    } catch (e) {
+      AppLogger.w('Supabase', 'upsertShowLog failed: $e');
+    }
+  }
+
   static Future<void> patchAppSessionProgress({
     required String sessionId,
     required int durationS,
