@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_transitions.py` (deterministic). 124 BPM with chords; drums fade from 30 s and are gone at 55 s; a melody enters at 40 s. The show should slow its colour down onto the tempo, not keep swapping every beat. no_pulse from 48 s (drums below audibility near the end of the fade).

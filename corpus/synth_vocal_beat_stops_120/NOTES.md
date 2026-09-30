@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_transitions.py` (deterministic). 120 BPM house 0-30 s, then drums stop and a melody line (irregular, some loud notes) over chords plays 30-60 s, drums return 60-90 s. The show must calm down on the tempo at 30 s and come back at 60 s.
