@@ -7,7 +7,7 @@ and `.claude/worktrees/`.
 ## Daily use
 
 ```
-cd C:\Crowd\crowd_merge
+cd C:\Crowd\crowd
 claude
 > Improve the audio silence handling.
 ```
@@ -16,8 +16,9 @@ That is all. The main session is the lead: CLAUDE.md tells it to load `crowd-dev
 which classifies the task (Level 0-4), picks only the agents that add something, runs
 implement -> verify -> review, and reports in Slovenian. You never start agents by hand.
 
-Run `claude` in `crowd_merge`, not in `C:\Crowd\crowd` — the old worktree has neither this
-system nor the current CLAUDE.md. Auto memory is shared across worktrees of the repo.
+Run `claude` in `C:\Crowd\crowd` on `main` — since the 2026-10-01 consolidation it is the
+only working tree and carries this system and the current CLAUDE.md. Auto memory is shared
+across worktrees of the repo.
 
 ## Agents (`.claude/agents/`)
 
@@ -72,7 +73,7 @@ Your shortcuts (never auto-run): `/verify [--full] [--base ref]`, `/deep-review 
 Your user settings already allow tools in auto mode. The project adds:
 - **ask:** `flutter build/run/install`, `scripts/build_apk.sh`, `make device-test BUILD=1`,
   `tools/cfg_write.sh set` (live fleet config), `adb install/uninstall`, `git merge/rebase/tag`,
-  pushes to `main` / `feat/ui-redesign-plus-audio`, `gh pr merge`, `gh release`.
+  pushes to `main`, `gh pr merge`, `gh release`.
 - **deny:** reading or editing (Edit covers every write tool) `dart_defines/`, reading `.env.local`, keystores,
   `android/key.properties`; editing `docs/SPEC.md`; force push, `reset --hard`, `git clean`.
 

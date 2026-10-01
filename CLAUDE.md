@@ -20,9 +20,8 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
    batches use `flutter analyze` + tests (+ `make eval` once it exists); a full build only
    with the owner's explicit OK for that batch.
 3. **Commits and pushes** (owner, 2026-09-30): standing permission to commit and push to
-   `infra/*` and feature branches without asking. **Merges into `main` and into
-   `feat/ui-redesign-plus-audio` always need the owner's approval** — never merge them
-   yourself. Work happens on the branches named under Commands, not on `main`.
+   `infra/*` and feature branches without asking. **Merges into `main` always need the
+   owner's approval** — never merge them yourself. See Commands for where work happens.
 4. **Use Bash `flutter analyze` / `flutter test`** — not the Dart/Flutter MCP tools
    (user rejected them).
 5. **Dark-launch everything.** New runtime behavior ships compiled-in but OFF,
@@ -50,8 +49,8 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 
 ```bash
 flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 0 infos)
-flutter test test/audio       # DSP suite — 1160 tests green (~2 min), 2026-10-01
-flutter test                  # full suite — 2043 tests green (~3 min), 2026-10-01
+flutter test test/audio       # DSP suite — 1185 tests green (~3 min), 2026-10-01
+flutter test                  # full suite — 2087 tests green, 2 skipped (~4 min), 2026-10-01
 python .claude/hooks/verify.py  # scoped: analyze + owning suites + Kotlin harness + hygiene
 flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 make eval                     # corpus through the real pipeline -> eval/score.json + report.html
@@ -61,12 +60,14 @@ make device-test              # corpus through the phone (adb + speaker), same m
 scripts/new_worktree.sh <path> <branch> [start-point]   # worktree that can build
 ```
 
-Work happens in `C:\Crowd\crowd_merge` (owner, 2026-09-28): it is the only tree that carries
-both the UI redesign and the night audio work. Branch `feat/ui-redesign-plus-audio` holds the
-app; the eval-system work (phases 1+, 2026-09-30) is on `infra/eval-system`, branched from
-it. Do not build or install out of `C:\Crowd\crowd` or `C:\Crowd\crowd_night` unless the owner asks. A new
-worktree must come from `scripts/new_worktree.sh` — `git worktree add` alone leaves out the
-gitignored `dart_defines/prod.json` and the APK build fails at the very end.
+Work happens in `C:\Crowd\crowd` on `main` (owner, 2026-10-01): since the 2026-10-01
+consolidation `main` is the one version — redesigned UI, the newest DSP/eval work and this
+dev system — and `C:\Crowd\crowd` is the only working tree. The untracked assets live there
+too (`dart_defines/`, `corpus/*/audio.wav`, `tools/corpus/.venv`, `eval/`, `tools/results/`).
+A larger change goes on a short branch off `main` and comes back with the owner's OK (rule 3).
+Older branches (`infra/eval-system`, `feat/ui-redesign-plus-audio`, …) are history on GitHub,
+not places to work. A new worktree must come from `scripts/new_worktree.sh` — `git worktree add`
+alone leaves out the gitignored `dart_defines/prod.json` and the APK build fails at the very end.
 
 ---
 

@@ -76,8 +76,7 @@ IMPLEMENT -> python .claude/hooks/verify.py -> FAIL? diagnose root cause, fix, r
 - verify.py OK (no FAIL); every UNVERIFIED line listed in the report;
 - Level 2+: reviewer PASS (or rejected findings justified);
 - audio/visual change: eval gate result (`make eval-compare BRANCH=<b>`, after commit; standing
-  permission to commit to `infra/*` and feature branches, never merge to main /
-  feat/ui-redesign-plus-audio);
+  permission to commit to `infra/*` and feature branches, never merge to main);
 - docs + `work/issue-<n>.md` updated; flag, A/B expectation and revert line stated.
 
 Never equate "code written" with done. If evidence is missing, the report says "untested".
