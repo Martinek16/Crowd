@@ -517,7 +517,8 @@ class SwapEffect extends VisualizerEffect {
   /// The stride the evidence gate asks for (state C: two bars), null =
   /// BarCadence's tempo rule. Always null while `evidence_gate` is off. Group
   /// host: the shared grid's stride follows it too.
-  bool get sectionStrideEnabled => _evidenceGate.enabled;
+  bool get sectionStrideEnabled =>
+      _evidenceGate.enabled || _sectionLevel.dynEnabled;
   int? get sectionStrideOverride =>
       _evidenceGate.strideOverride ??
       // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
@@ -550,9 +551,16 @@ class SwapEffect extends VisualizerEffect {
 
   bool _calmBlocks(int nowMs, String path) {
     if (!_calmNow) return false;
+    // sl_dyn QUIET is a quiet part of MUSIC (CLAUDE.md rule 7): the watchdog
+    // and the textural max-hold stay the never-freeze net — BarCadence may be
+    // out of scope or past its coast exactly when the drums leave. Only
+    // PulseState's NO PULSE (calm_enabled) holds them.
+    if (!_pulseState.calm && (path == 'wd' || path == 'txm')) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
-    return nowMs - _lastColorSwapMs < 3.75 * 60000.0 / _bpm;
+    // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
+    final st = _barCadence.stride > 0 ? _barCadence.stride : 4;
+    return nowMs - _lastColorSwapMs < (st - 0.25) * 60000.0 / _bpm;
   }
   EgState get egState => _evidenceGate.state;
 

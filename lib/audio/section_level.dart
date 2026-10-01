@@ -136,7 +136,7 @@ class SectionLevel {
   int dynOutBars = 2;
   int dynInBars = 3;
   int dynMaxBars = 32;
-  int dynDropBars = 8;
+  int dynDropBars = 8; // 0 = no DROP rate
   DynRate _dyn = DynRate.normal;
   double _dynBaseL = 0, _dynBaseB = 0;
   bool _dynSeeded = false;
@@ -158,7 +158,7 @@ class SectionLevel {
     // A drop counts only out of a quiet part (or within 4 bars of leaving
     // one): breakdown -> drop is the musical drop. Any loud step (field: 9–30 %
     // of real sets) made every-beat bursts and 1.7–2.5 rate changes/min.
-    if (drop && _dynLastQuietBars >= 4 &&
+    if (drop && dynDropBars > 0 && _dynLastQuietBars >= 4 &&
         (_dyn == DynRate.quiet || _dynBarsSinceQuiet <= 4)) {
       _dyn = DynRate.drop;
       _dynDropLeft = dynDropBars;

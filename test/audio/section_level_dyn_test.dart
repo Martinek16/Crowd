@@ -148,6 +148,27 @@ void main() {
     expect(bars.any((b) => b.$2 != DynRate.normal), isFalse, reason: '$bars');
   });
 
+  test('a quiet part shorter than 4 bars is not followed by a DROP', () {
+    final sl = _on();
+    // 3 low bars to enter, 1 bar in QUIET, then a loud step ×1.5.
+    final bars = _run(sl, fromMs: 0, toMs: 120000, level: (t) {
+      if (t >= 64000 && t < 72000) return (0.08, 0.2);
+      if (t >= 72000) return (0.3, 1.5);
+      return (0.2, 1.0);
+    });
+    expect(bars.any((b) => b.$2 == DynRate.quiet), isTrue, reason: 'entered QUIET');
+    expect(bars.any((b) => b.$2 == DynRate.drop), isFalse, reason: '$bars');
+  });
+
+  test('sl_dyn_drop_bars 0: never DROP', () {
+    final sl = _on()..applyRemoteConfig({'sl_dyn_drop_bars': 0});
+    final bars = _run(sl, fromMs: 0, toMs: 160000, level: (t) {
+      if (t >= 64000 && t < 96000) return (0.08, 0.2);
+      return (0.2, 1.0);
+    });
+    expect(bars.any((b) => b.$2 == DynRate.drop), isFalse);
+  });
+
   test('a tempo change inside QUIET keeps QUIET', () {
     final sl = _on();
     final b1 = _run(sl, fromMs: 0, toMs: 64000, level: (t) => (0.2, 1.0));

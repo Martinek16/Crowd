@@ -144,6 +144,15 @@ uploaded = sum(p.name.endswith(".uploaded") for p in parts)
 text = "".join(gzip.decompress(p.read_bytes()).decode() for p in parts)
 Path(sys.argv[2]).write_text(text, encoding="utf-8")
 print(f"   {len(parts)} parts ({uploaded} marked uploaded), {text.count(chr(10))} rows")
+# The phone heard nothing: speaker off / muted / disconnected. Every later track
+# would be silent too, so stop the batch instead of scoring silence
+# (2026-10-01: a whole A/B ran with the speaker off).
+import json, statistics
+rms = [r["rms"] for r in map(json.loads, filter(None, text.splitlines()))
+       if r.get("why") == "tick" and r.get("rms") is not None]
+if rms and sorted(rms)[int(len(rms) * 0.9)] < 0.002:
+    print("   NO AUDIO at the phone (raw rms p90 < 0.002) - speaker off or muted? stopping.")
+    sys.exit(3)
 PY
   "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
     --json "$OUT/$name.score.json" >/dev/null || echo "   SCORING FAILED for $name — log kept in $OUT"

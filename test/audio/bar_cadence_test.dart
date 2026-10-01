@@ -1100,4 +1100,20 @@ void main() {
       expect(sw, isNotEmpty);
     });
   });
+
+  test('calm: stride 4 at 120 BPM, stride 2 when 4 beats exceed 4.5 s (45 BPM)', () {
+    final fast = BarCadence()..calm = true;
+    final g1 = _gapsInBeats(_run(fast, bpm: 120), 120);
+    expect(fast.stride, 4);
+    for (final g in g1.skip(1)) {
+      expect(g, closeTo(4.0, 0.05));
+    }
+    final slow = BarCadence()..calm = true;
+    final g2 = _gapsInBeats(_run(slow, bpm: 45, seconds: 60), 45);
+    expect(slow.stride, 2);
+    for (final g in g2.skip(1)) {
+      expect(g, closeTo(2.0, 0.05));
+      expect(g * 60 / 45, lessThanOrEqualTo(4.5));
+    }
+  });
 }
