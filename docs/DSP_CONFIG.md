@@ -284,6 +284,7 @@ All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_c
 | `sl_dyn` (+ `sl_dyn_lvl` 0.5, `sl_dyn_bass` 0.4, `sl_dyn_gap` 0.2, `sl_dyn_in_bars` 3, `sl_dyn_out_bars` 2, `sl_dyn_max_bars` 32, `sl_dyn_drop_bars` 8) | 0 | 1 | section rate level QUIET / NORMAL / DROP (work/issue-11.md) |
 | `bl_slow_bpm` / `bl_fast_bpm` (existing keys) | 120 / 140 | 100 / 110 | every 2nd beat from 110 BPM (owner 2026-10-01: every beat at 128 too fast; work/issue-10.md) |
 | `se_silent_adaptive` | 0 | 1 | SwapEffect "silent" = the adaptive rms gate shut instead of raw rms < 0.004 (work/issue-7.md) |
+| `show_fresh_analyzer` | 0 | 1 | each visualizer show starts on a new `AudioAnalyzer`; read on the OUTGOING analyzer, so it acts from the show after the row that set it. Logged `sfa` (this show fresh) and `sfa_cfg` (work/issue-3.md) |
 
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 

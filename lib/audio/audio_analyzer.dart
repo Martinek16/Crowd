@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import '../core/dsp_params.dart' show cfgDouble;
 import 'audio_features.dart';
 import 'beat_clock.dart';
 import 'beat_detector.dart';
@@ -559,6 +560,13 @@ bool dwellBypassesDwell({
 /// [AudioFeatures].
 class AudioAnalyzer {
   bool _unifiedClock = false;
+
+  /// `show_fresh_analyzer` (issue-3, dark): the NEXT show starts on a new
+  /// analyzer (compiled defaults, no learned state) instead of this one.
+  /// Read by [AudioReactiveController.beginShow] on the outgoing analyzer, so it
+  /// takes effect from the show after the one whose row set it.
+  bool get freshPerShow => _freshPerShow;
+  bool _freshPerShow = false;
 
   /// BeatClock locks taken through `bc_same_tempo_prior` (telemetry).
   int get priorLocks => _beatClock.priorLocks;
@@ -1175,7 +1183,7 @@ class AudioAnalyzer {
           _lastNativeFreshMs = nowMs;
         }
         _lastNativeBpmSeen = nativeBpm;
-        final dartRailed = _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0;
+        final dartRailed = _beatDetector.isRailed;
         // Octave check runs every frame, not only on switch-eligible ones, so
         // the evidence counters see the whole session.
         _nativeOctaveGuard.update(
@@ -1464,7 +1472,7 @@ class AudioAnalyzer {
       published: effectiveBpm,
       bankBpm: features.nativeBankBpm ?? 0.0,
       ioiBpm: _beatDetector.bpm,
-      ioiRailed: _beatDetector.bpm >= BeatDetector.kMaxBpm - 1.0,
+      ioiRailed: _beatDetector.isRailed,
       bexBpm: _bexResult?.bpm ?? 0.0,
       bexStable: _bexResult?.stable ?? false,
       periodBpm: _periodBpm,
@@ -2167,6 +2175,8 @@ class AudioAnalyzer {
   /// also fanned out to child DSP components (BeatClock, PulseDetector,
   /// AutoGain) and registered in [DspParams] so learners can nudge them.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final fresh = cfgDouble(cfg, 'show_fresh_analyzer');
+    if (fresh != null) _freshPerShow = fresh >= 0.5;
     _unifiedClock = (cfg['aa_unified_clock'] as num? ?? 0) >= 0.5;
     _timeBased = (cfg['aa_time_based'] as num? ?? 0) >= 0.5;
     _sectionDetector.timeBased = _timeBased;

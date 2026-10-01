@@ -207,45 +207,58 @@ void main() {
 // was handed to a native estimator stuck at 70 BPM.
 void _railsTests() {
   group('bpm range rails', () {
-    tearDown(() {
-      // Static state — restore the shipped defaults for every other test file.
-      BeatDetector().applyRemoteConfig(
-          {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
-    });
-
     test('defaults unchanged when the keys are absent', () {
-      BeatDetector().applyRemoteConfig({});
-      expect(BeatDetector.kMinBpm, 40.0);
-      expect(BeatDetector.kMaxBpm, 192.0);
+      final d = BeatDetector()..applyRemoteConfig({});
+      expect(d.minBpm, 40.0);
+      expect(d.maxBpm, 192.0);
     });
 
     test('ceiling can be raised so 190 BPM material is no longer at the rail', () {
-      BeatDetector().applyRemoteConfig({'bpm_range_max': 210.0});
-      expect(BeatDetector.kMaxBpm, 210.0);
-      final d = BeatDetector();
+      final d = BeatDetector()..applyRemoteConfig({'bpm_range_max': 210.0});
+      expect(d.maxBpm, 210.0);
       expect(d.isRailed, isFalse);
     });
 
     test('out-of-range values are clamped, not obeyed', () {
-      BeatDetector().applyRemoteConfig(
-          {'bpm_range_min': 5.0, 'bpm_range_max': 9999.0});
-      expect(BeatDetector.kMinBpm, 30.0);
-      expect(BeatDetector.kMaxBpm, 260.0);
+      final d = BeatDetector()
+        ..applyRemoteConfig({'bpm_range_min': 5.0, 'bpm_range_max': 9999.0});
+      expect(d.minBpm, 30.0);
+      expect(d.maxBpm, 260.0);
     });
 
     test('an inverted range cannot be configured', () {
-      BeatDetector().applyRemoteConfig(
-          {'bpm_range_min': 100.0, 'bpm_range_max': 150.0});
-      expect(BeatDetector.kMinBpm, 100.0);
-      expect(BeatDetector.kMaxBpm, greaterThan(BeatDetector.kMinBpm));
+      final d = BeatDetector()
+        ..applyRemoteConfig({'bpm_range_min': 100.0, 'bpm_range_max': 150.0});
+      expect(d.minBpm, 100.0);
+      expect(d.maxBpm, greaterThan(d.minBpm));
     });
 
     test('non-numeric and non-finite values are ignored', () {
-      BeatDetector().applyRemoteConfig({'bpm_range_max': 200.0});
-      BeatDetector().applyRemoteConfig(
-          {'bpm_range_max': 'x', 'bpm_range_min': double.nan});
-      expect(BeatDetector.kMaxBpm, 200.0);
-      expect(BeatDetector.kMinBpm, 40.0);
+      final d = BeatDetector()..applyRemoteConfig({'bpm_range_max': 200.0});
+      d.applyRemoteConfig({'bpm_range_max': 'x', 'bpm_range_min': double.nan});
+      expect(d.maxBpm, 200.0);
+      expect(d.minBpm, 40.0);
+    });
+
+    // issue-3: the range was static, so a second show in the same process
+    // (a new detector) started on the previous show's row until its own row
+    // arrived. Fails on the static version: the new detector reads 80/150.
+    test("a new detector does not inherit another detector's range", () {
+      BeatDetector()
+          .applyRemoteConfig({'bpm_range_min': 80.0, 'bpm_range_max': 150.0});
+      final next = BeatDetector();
+      expect(next.minBpm, 40.0);
+      expect(next.maxBpm, 192.0);
+    });
+
+    // Mid-show restart (app resume, audio watchdog) calls reset() and does not
+    // re-fetch the config, so reset() must keep the configured range.
+    test('reset() keeps the configured range', () {
+      final d = BeatDetector()
+        ..applyRemoteConfig({'bpm_range_min': 80.0, 'bpm_range_max': 170.0})
+        ..reset();
+      expect(d.minBpm, 80.0);
+      expect(d.maxBpm, 170.0);
     });
   });
 }

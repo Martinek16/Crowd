@@ -102,12 +102,11 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     {required String clock, required Random rng}) {
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
-  // BeatDetector's bpm_range_* bounds are STATIC: they outlive the analyzer, so
-  // run 2 would start on run 1's row (80 BPM floor) instead of the compiled
-  // 40/192 — on the phone, the second show in one process does the same
-  // (SPEC G10). Put the compiled values back through the config path, which
-  // every app version has. Must match beat_detector.dart `_minBpm`/`_maxBpm`;
-  // a drift shows up as deterministic = false.
+  // Since issue-3 the bpm_range_* bounds are per detector, so a new analyzer
+  // already starts on 40/192 and this line is a no-op. It stays for older refs
+  // that `compare.py` runs with THIS runner: there the bounds are STATIC and
+  // run 2 would start on run 1's row. Must match beat_detector.dart
+  // `_minBpm`/`_maxBpm`; a drift shows up as deterministic = false.
   analyzer.applyRemoteConfig(const {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
   final effect = SwapEffect();
   final settings = VisualizerSettings(
