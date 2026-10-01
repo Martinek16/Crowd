@@ -108,6 +108,8 @@ y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=Tr
 sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
 PY
   adb shell am force-stop "$PKG"
+  # A fresh install has no external files dir until the app first asks for it.
+  adb shell mkdir -p "$DEVDIR" >/dev/null 2>&1 || true
   # EXTRA_CFG="calm_enabled=1,k=v": an arm for this run only (probe marker).
   { printf 'showlog_enabled=1\nshowlog_keep_local=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}"
     tr ',' '\n' <<<"${EXTRA_CFG:-}"; } \
