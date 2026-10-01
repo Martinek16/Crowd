@@ -851,8 +851,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final nowUs = elapsed.inMicroseconds;
       if (_lastTickerTimestampUs > 0) {
         _frameTimeMs = (nowUs - _lastTickerTimestampUs) / 1000.0;
-        if (_frameTimesMs.length < _maxFrameSamples)
+        if (_frameTimesMs.length < _maxFrameSamples) {
           _frameTimesMs.add(_frameTimeMs);
+        }
         BetaTelemetryService.onFrameTime(_frameTimeMs);
         // Decay beat flash — frame-rate-independent exp release (~100ms half-life)
         if (_beatFlashIntensity > 0.002) {
@@ -1032,8 +1033,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _clientCountTimer = Timer.periodic(const Duration(seconds: 2), (_) {
         final n = _groupRepo.memberCount - 1; // exclude host itself
         if (n != _connectedCount && mounted && !_isDisposed) {
-          if (n > _connectedCount)
+          if (n > _connectedCount) {
             _lastSentSettings = null; // force immediate resync
+          }
           setState(() => _connectedCount = n);
         }
       });
@@ -2031,8 +2033,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _autoRejoinTimer = Timer(
       Duration(milliseconds: _autoRejoinDelayMs),
       () async {
-        if (!mounted || _isDisposed || !_isConnectionLost || _isHostGone)
+        if (!mounted || _isDisposed || !_isConnectionLost || _isHostGone) {
           return;
+        }
         _autoRejoinDelayMs = (_autoRejoinDelayMs * 2).clamp(
           _autoRejoinBaseDelayMs,
           _autoRejoinMaxDelayMs,
@@ -2159,8 +2162,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       } catch (e) {
         final errorMsg = e.toString().toLowerCase();
         if (errorMsg.contains('permission') || errorMsg.contains('denied')) {
-          if (mounted && !_isDisposed)
+          if (mounted && !_isDisposed) {
             setState(() => _hasPermissionError = true);
+          }
         } else {
           // Non-permission errors: controller already fell back to demo mode.
           // Flag so the banner can explain the situation to the user.
@@ -3578,8 +3582,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // changes / skips on its own" artifact. Hold until the index genuinely
     // advances; a real crossing only ever increases it. Epoch re-anchors reset
     // _gridSeedIndex in _parseSyncPayload, so this never strands across epochs.
-    if (idx <= _gridSeedIndex)
+    if (idx <= _gridSeedIndex) {
       return; // not advanced (or jitter pushed it back)
+    }
     // Absolute parity: colour is a pure function of the swap index, so it is
     // immune to a missed boundary or an index skip — both host and client land
     // on the SAME colour for the SAME interval. (Relative stepping could invert
@@ -4324,8 +4329,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (good != null) _qIconGood = good.clamp(0.0, 1.0);
     final bad = (cfg['clar_icon_bad'] as num?)?.toDouble();
     if (bad != null) _qIconBad = bad.clamp(0.0, 1.0);
-    if (_qIconBad >= _qIconGood)
+    if (_qIconBad >= _qIconGood) {
       _qIconBad = (_qIconGood - 0.05).clamp(0.0, 1.0);
+    }
   }
 
   /// Triple tap → exit visualizer and permanently dismiss the hint.
@@ -4353,8 +4359,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (_tapCount == 2 && widget.role != VisualizerRole.solo) {
       _statusBadgeTimer?.cancel();
       _statusBadgeTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted && !_isDisposed)
+        if (mounted && !_isDisposed) {
           setState(() => _statusBadgeVisible = false);
+        }
       });
       if (mounted && !_isDisposed) setState(() => _statusBadgeVisible = true);
     }

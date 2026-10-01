@@ -38,9 +38,10 @@ class _TickerProbe {
 }
 
 void main() {
+  // Whitespace-collapsed, so the source contract survives `dart format`.
   final source = File(
     'lib/features/visualizer/visualizer_screen.dart',
-  ).readAsStringSync();
+  ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
   final intervalMatch = RegExp(
     r'_idleRepaintIntervalUs\s*=\s*(\d+)',
   ).firstMatch(source);
@@ -167,7 +168,7 @@ void _vsmDiagnostics() {
   test('painter is fed the paint delta, not the ticker delta', () {
     final source = File(
       'lib/features/visualizer/visualizer_screen.dart',
-    ).readAsStringSync();
+    ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
     expect(
       source,
       contains('deltaTimeMs: _paintDeltaMs > 0 ? _paintDeltaMs : 16.67'),
