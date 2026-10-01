@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/gestures.dart';
@@ -11,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
 import '../../../audio/latency_calibration.dart';
+import '../../../common/app_router.dart';
 import '../../../common/crowd_confirm.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
@@ -30,35 +30,36 @@ import 'home_tiles.dart';
 /// straight on the thing that was tapped. What used to be two separate audio
 /// pages — the learner and the speaker-timing measurement — is one page now: the
 /// user has no way to know which of the two a symptom belongs to.
-enum HomePage { feedback, audio, settings, licences }
+enum HomePage { feedback, audio, settings, about, licences }
 
-/// Opens [page] as a full screen that comes in from the left.
-///
-/// From the left rather than the right on purpose: these pages are Home's
-/// contents pulled out sideways, not the next step of a flow, and the direction
-/// is what says so before any copy is read.
-Future<void> openHomePage(BuildContext context, HomePage page) {
+/// Opens [page] on the app's one route, growing out of the card in [from].
+Future<void> openHomePage(
+  BuildContext context,
+  HomePage page, {
+  BuildContext? from,
+}) {
   return Navigator.push<void>(
     context,
-    PageRouteBuilder<void>(
-      transitionDuration: CrowdTokens.medium,
-      reverseTransitionDuration: CrowdTokens.medium,
-      pageBuilder: (context, animation, secondaryAnimation) => switch (page) {
-        HomePage.feedback => const FeedbackPage(),
-        HomePage.audio => const AudioPage(),
-        HomePage.settings => const SettingsPage(),
-        HomePage.licences => const LicencesPage(),
-      },
-      transitionsBuilder: (context, animation, secondary, child) =>
-          SlideTransition(
-            position: Tween(
-              begin: const Offset(-1, 0),
-              end: Offset.zero,
-            ).chain(CurveTween(curve: CrowdTokens.enter)).animate(animation),
-            child: child,
-          ),
-    ),
+    appRoute(switch (page) {
+      HomePage.feedback => const FeedbackPage(),
+      HomePage.audio => const AudioPage(),
+      HomePage.settings => const SettingsPage(),
+      HomePage.about => const AboutPage(),
+      HomePage.licences => const LicencesPage(),
+    }, from: from),
   );
+}
+
+/// Opens one of our own web pages in an in-app browser tab (Custom Tabs on
+/// Android, Safari view on iOS): it slides up over the app and Back lands
+/// straight here, where a switch to the browser app left the user in another
+/// app. Falls back to that browser app when no in-app browser exists.
+Future<void> openWebPage(Uri uri) async {
+  var opened = false;
+  try {
+    opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+  } catch (_) {}
+  if (!opened) await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
 /// The shell all three Home sub-pages are built from: canvas, one header block,
@@ -349,7 +350,7 @@ class SubpageGroup extends StatelessWidget {
         // Audio page without becoming cards that compete with its actions.
         color: Color.lerp(t.bg, t.surface, 0.5),
         border: Border.all(color: t.optionCard),
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -649,7 +650,7 @@ class SubpageButton extends StatelessWidget {
             ),
           );
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+      borderRadius: BorderRadius.circular(CrowdTokens.r8),
     );
     return SizedBox(
       width: double.infinity,
@@ -697,18 +698,16 @@ class FeedbackPage extends StatelessWidget {
   }
 }
 
-/// Settings: groups of rows at the top — the app's own switches, then the legal
-/// pages — and at the foot of the screen one card for
-/// the beta, in plain words: what it is, what we get, what we never get, the
-/// opt-in and the way to ask for the data to be deleted. The build stamp sits
-/// right under it.
+/// Settings: groups of rows — the show, the app's own switches, then About —
+/// and straight under them one card for the beta, in plain words: what it is,
+/// what we get, what we never get, the opt-in and the way to ask for the data
+/// to be deleted.
 ///
-/// Dark mode and notifications are stored only: nothing reads them yet.
+/// Dark mode flips the app's palette through [darkModeProvider]. There is no
+/// notifications row: the app sends none, and a switch that does nothing is
+/// worse than no switch.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
-
-  static const darkModeKey = 'settings_dark_mode';
-  static const notificationsKey = 'settings_notifications';
 
   /// Each language's own name for itself, so the row reads right whichever
   /// language the app is in. Not translated on purpose.
@@ -762,36 +761,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   late final _deleteTap = TapGestureRecognizer()..onTap = _requestDeletion;
 
-  /// Privacy and terms live on the website, not in the app: the stores want
-  /// a public URL anyway, and the text can change without a release.
-  void _openWeb(String path) => unawaited(
-    launchUrl(
-      Uri.parse('https://crowdapp.live/$path'),
-      mode: LaunchMode.externalApplication,
-    ),
-  );
-
   @override
   void dispose() {
     _deleteTap.dispose();
     super.dispose();
   }
 
-  /// A sheet with "phone language" first and then every language the app
-  /// ships, each in its own name. The pick applies at once, app-wide, and is
-  /// kept across launches; "phone language" clears it.
+  /// A sheet with every language the app ships, each in its own name. Until
+  /// one is picked the app follows the phone, and the phone's language is the
+  /// one ticked (owner, 2026-09-30: no separate "phone language" entry). The
+  /// pick applies at once, app-wide, and is kept across launches.
   Future<void> _pickLanguage() async {
-    final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
-    final current = ref.read(appLocaleProvider)?.languageCode;
-    // Empty string stands for "follow the phone"; null is a dismissed sheet.
+    final current = Localizations.localeOf(context).languageCode;
+    // Null is a dismissed sheet.
     final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: t.surface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (context) => SafeArea(
@@ -800,11 +790,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (code, name) in [
-                ('', l10n.settingsLanguagePhone),
-                for (final e in SettingsPage._languageNames.entries)
-                  (e.key, e.value),
-              ])
+              for (final MapEntry(key: code, value: name)
+                  in SettingsPage._languageNames.entries)
                 InkWell(
                   onTap: () => Navigator.pop(context, code),
                   child: Container(
@@ -820,7 +807,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             style: CrowdTokens.body.copyWith(color: t.text),
                           ),
                         ),
-                        if ((current ?? '') == code)
+                        if (current == code)
                           Icon(Icons.check_rounded, size: 24, color: t.text),
                       ],
                     ),
@@ -832,16 +819,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ),
     );
     if (picked == null || !mounted) return;
-    final prefs = ref.read(sharedPreferencesProvider);
-    if (picked.isEmpty) {
-      await prefs.remove(appLocaleKey);
-    } else {
-      await prefs.setString(appLocaleKey, picked);
-    }
+    await ref.read(sharedPreferencesProvider).setString(appLocaleKey, picked);
     if (!mounted) return;
-    ref.read(appLocaleProvider.notifier).state = picked.isEmpty
-        ? null
-        : Locale(picked);
+    ref.read(appLocaleProvider.notifier).state = Locale(picked);
   }
 
   /// There is no server-side delete yet: the privacy policy's route is a
@@ -862,159 +842,114 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
-    final prefs = ref.watch(sharedPreferencesProvider);
     final optIn = ref.watch(analyticsOptInProvider);
-    bool pref(String key) => prefs.getBool(key) ?? false;
-
-    // The beta card and the build stamp sit at the foot of the screen, with
-    // the settings rows at the top and the air between them: the page is one
-    // screen tall until the copy needs more, then it scrolls. What the column
-    // gets is the window less the status bar, the page's top padding, the
-    // header row (a 48 dp back target and the gap under it) and the bottom
-    // reserve — the same optical gap over the navigation bar Home keeps, which
-    // is what lets all of it fit a 360x800 phone without scrolling.
-    final media = MediaQuery.of(context);
-    final fill = math.max(
-      0.0,
-      media.size.height -
-          media.padding.top -
-          CrowdTokens.s8 -
-          CrowdTokens.minTarget -
-          CrowdTokens.s16 -
-          CrowdTokens.gestureBottomReserve(media.viewPadding.bottom),
-    );
 
     return CrowdSubpage(
       title: l10n.homeTileSettings,
       alignFooterToGestureBar: true,
       children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(minHeight: fill),
-          child: IntrinsicHeight(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // The show: what the phone itself does while it is the
+        // light. Both default on — how every show ran before.
+        SubpageGroup(
+          children: [
+            _SettingRow(
+              icon: Icons.brightness_6_outlined,
+              label: l10n.settingsMusicBrightness,
+              value: ref.watch(musicBrightnessProvider),
+              onChanged: (v) {
+                _setPref(musicBrightnessKey, v);
+                ref.read(musicBrightnessProvider.notifier).state = v;
+              },
+            ),
+            _SettingRow(
+              icon: Icons.flashlight_on_outlined,
+              label: l10n.settingsTorch,
+              value: ref.watch(torchAllowedProvider),
+              onChanged: (v) {
+                _setPref(torchAllowedKey, v);
+                ref.read(torchAllowedProvider.notifier).state = v;
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: CrowdTokens.s12),
+        // General: how the app speaks, looks and reaches you.
+        SubpageGroup(
+          children: [
+            _SettingRow(
+              icon: Icons.language_outlined,
+              label: l10n.settingsLanguage,
+              // The language in use: the phone's until one is
+              // picked here.
+              detail: SettingsPage
+                  ._languageNames[Localizations.localeOf(context).languageCode],
+              onChanged: (_) => _pickLanguage(),
+            ),
+            _SettingRow(
+              icon: Icons.dark_mode_outlined,
+              label: l10n.settingsDarkMode,
+              value: ref.watch(darkModeProvider),
+              onChanged: (v) {
+                _setPref(darkModeKey, v);
+                ref.read(darkModeProvider.notifier).state = v;
+              },
+            ),
+            _SettingRow(
+              icon: Icons.tune_outlined,
+              label: l10n.settingsPermissions,
+              onChanged: (_) => openAppSettings(),
+            ),
+          ],
+        ),
+        const SizedBox(height: CrowdTokens.s12),
+        // The app itself: what it is, its legal pages, licences,
+        // contact and the version — a row like the others.
+        SubpageGroup(
+          children: [
+            _SettingRow(
+              icon: Icons.info_outline,
+              label: l10n.settingsAbout,
+              detail: AppInfo.versionLabel,
+              onChanged: (_) => openHomePage(context, HomePage.about),
+            ),
+          ],
+        ),
+        const SizedBox(height: CrowdTokens.s12),
+        // The beta, in plain words: what it is, what we get, what we never
+        // get, its switch and the way out — straight under About, not pinned
+        // to the foot of the screen.
+        BetaTile(
+          title: l10n.settingsBetaTitle,
+          body: l10n.settingsBetaBody,
+          info: [
+            (Icons.graphic_eq_outlined, l10n.settingsBetaGetBeat),
+            (Icons.bug_report_outlined, l10n.settingsBetaGetCrash),
+            (Icons.smartphone_outlined, l10n.settingsBetaGetPhone),
+            (Icons.mic_off_outlined, l10n.settingsBetaNever),
+          ],
+          color: t.tileSettings,
+          foreground: t.text,
+          value: optIn,
+          onChanged: _setOptIn,
+          // Part of the card's copy, not a button of its own:
+          // asking for the data to go is the last thing the
+          // card has to say.
+          footer: Text.rich(
+            TextSpan(
+              text: l10n.settingsBetaDeleteAsk,
               children: [
-                Column(
-                  children: [
-                    // General: how the app speaks, looks and reaches you.
-                    SubpageGroup(
-                      children: [
-                        _SettingRow(
-                          icon: Icons.language_outlined,
-                          label: l10n.settingsLanguage,
-                          detail: ref.watch(appLocaleProvider) == null
-                              ? l10n.settingsLanguagePhone
-                              : SettingsPage
-                                    ._languageNames[Localizations.localeOf(
-                                  context,
-                                ).languageCode],
-                          onChanged: (_) => _pickLanguage(),
-                        ),
-                        _SettingRow(
-                          icon: Icons.dark_mode_outlined,
-                          label: l10n.settingsDarkMode,
-                          value: pref(SettingsPage.darkModeKey),
-                          onChanged: (v) =>
-                              _setPref(SettingsPage.darkModeKey, v),
-                        ),
-                        _SettingRow(
-                          icon: Icons.notifications_none_outlined,
-                          label: l10n.settingsNotifications,
-                          value: pref(SettingsPage.notificationsKey),
-                          onChanged: (v) =>
-                              _setPref(SettingsPage.notificationsKey, v),
-                        ),
-                        _SettingRow(
-                          icon: Icons.tune_outlined,
-                          label: l10n.settingsPermissions,
-                          onChanged: (_) => openAppSettings(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: CrowdTokens.s12),
-                    // Help and contact are Home's Website and Feedback cards;
-                    // they are not repeated here.
-                    SubpageGroup(
-                      children: [
-                        _SettingRow(
-                          icon: Icons.shield_outlined,
-                          label: l10n.homeTilePrivacy,
-                          onChanged: (_) => _openWeb('privacy'),
-                        ),
-                        _SettingRow(
-                          icon: Icons.description_outlined,
-                          label: l10n.settingsTerms,
-                          onChanged: (_) => _openWeb('terms'),
-                        ),
-                        _SettingRow(
-                          icon: Icons.info_outline,
-                          label: l10n.settingsLicenses,
-                          onChanged: (_) =>
-                              openHomePage(context, HomePage.licences),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: CrowdTokens.s16),
-                  child: Column(
-                    children: [
-                      // The beta, in plain words: what it is, what we get,
-                      // what we never get, its switch and the way out.
-                      BetaTile(
-                        title: l10n.settingsBetaTitle,
-                        body: l10n.settingsBetaBody,
-                        info: [
-                          (Icons.graphic_eq_outlined, l10n.settingsBetaGetBeat),
-                          (
-                            Icons.bug_report_outlined,
-                            l10n.settingsBetaGetCrash,
-                          ),
-                          (
-                            Icons.smartphone_outlined,
-                            l10n.settingsBetaGetPhone,
-                          ),
-                          (Icons.mic_off_outlined, l10n.settingsBetaNever),
-                        ],
-                        color: homeOlive,
-                        foreground: t.text,
-                        value: optIn,
-                        onChanged: _setOptIn,
-                        // Part of the card's copy, not a button of its own:
-                        // asking for the data to go is the last thing the
-                        // card has to say.
-                        footer: Text.rich(
-                          TextSpan(
-                            text: l10n.settingsBetaDeleteAsk,
-                            children: [
-                              TextSpan(
-                                text: l10n.settingsDeleteData,
-                                recognizer: _deleteTap,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  decoration: TextDecoration.underline,
-                                ),
-                              ),
-                            ],
-                          ),
-                          style: CrowdTokens.tileMeta.copyWith(
-                            color: t.text.withValues(alpha: 0.85),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: CrowdTokens.s12),
-                      Text(
-                        'Crowd ${AppInfo.versionLabel} (${AppInfo.buildNumber})',
-                        textAlign: TextAlign.center,
-                        style: CrowdTokens.footnote.copyWith(
-                          color: t.textMuted.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ],
+                TextSpan(
+                  text: l10n.settingsDeleteData,
+                  recognizer: _deleteTap,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.underline,
                   ),
                 ),
               ],
+            ),
+            style: CrowdTokens.tileMeta.copyWith(
+              color: t.text.withValues(alpha: 0.85),
             ),
           ),
         ),
@@ -1078,14 +1013,121 @@ class _SettingRow extends StatelessWidget {
                   knob: Color.lerp(t.bg, t.surface, 0.5)!,
                 )
               else ...[
+                // Expanded and end-aligned, one line: the detail sits against
+                // the chevron (a Flexible slot starts mid-row), and a long one
+                // (an e-mail address, a language name at a large text scale)
+                // ellipses instead of pushing the chevron off the row.
                 if (detail case final d?)
-                  Text(d, style: CrowdTokens.body.copyWith(color: t.textMuted)),
+                  Expanded(
+                    child: Text(
+                      d,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: CrowdTokens.body.copyWith(color: t.textMuted),
+                    ),
+                  ),
                 Icon(Icons.chevron_right_rounded, size: 22, color: t.textMuted),
               ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// About: the app's name, version and one line on what it does, then its
+/// legal pages, the open-source licences and how to reach us.
+///
+/// Privacy and terms live on the website, not in the app: the stores want a
+/// public URL anyway, and the text can change without a release.
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  static const contactEmail = 'info@crowdapp.live';
+
+  /// Opens the mail app; a phone without one gets the address on the
+  /// clipboard instead, so the tap never does nothing.
+  static Future<void> _mail(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final copied = AppLocalizations.of(context).aboutEmailCopied;
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri(scheme: 'mailto', path: contactEmail));
+    } catch (_) {}
+    if (opened) return;
+    await Clipboard.setData(const ClipboardData(text: contactEmail));
+    messenger.showSnackBar(SnackBar(content: Text(copied)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
+    void web(String path) =>
+        unawaited(openWebPage(Uri.parse('https://crowdapp.live/$path')));
+
+    return CrowdSubpage(
+      title: l10n.settingsAbout,
+      children: [
+        Center(
+          child: Column(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(CrowdTokens.r16),
+                child: Image.asset(
+                  'assets/icons/transparent/android_launcher_round_192x192.png',
+                  width: 72,
+                  height: 72,
+                ),
+              ),
+              const SizedBox(height: CrowdTokens.s12),
+              Text(
+                'Crowd',
+                style: CrowdTokens.pageTitle.copyWith(color: t.text),
+              ),
+              const SizedBox(height: CrowdTokens.s4),
+              Text(
+                '${AppInfo.versionLabel} (${AppInfo.buildNumber})',
+                style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
+              ),
+              const SizedBox(height: CrowdTokens.s16),
+              Text(
+                l10n.aboutTagline,
+                textAlign: TextAlign.center,
+                style: CrowdTokens.body.copyWith(color: t.text),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: CrowdTokens.s24),
+        SubpageGroup(
+          children: [
+            _SettingRow(
+              icon: Icons.shield_outlined,
+              label: l10n.aboutPrivacy,
+              onChanged: (_) => web('privacy'),
+            ),
+            _SettingRow(
+              icon: Icons.description_outlined,
+              label: l10n.settingsTerms,
+              onChanged: (_) => web('terms'),
+            ),
+            _SettingRow(
+              icon: Icons.code_rounded,
+              label: l10n.aboutLicences,
+              onChanged: (_) => openHomePage(context, HomePage.licences),
+            ),
+            _SettingRow(
+              icon: Icons.mail_outline_rounded,
+              label: l10n.aboutContact,
+              detail: contactEmail,
+              onChanged: (_) => unawaited(_mail(context)),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -1279,7 +1321,7 @@ class _AudioFacts extends StatelessWidget {
       decoration: BoxDecoration(
         color: Color.lerp(t.bg, t.surface, 0.5),
         border: Border.all(color: t.optionCard),
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
       ),
       child: Column(
         children: [

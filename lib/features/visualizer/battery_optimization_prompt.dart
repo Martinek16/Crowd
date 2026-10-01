@@ -2,7 +2,9 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../common/app_colors.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import '../../common/crowd_tokens.dart';
+import '../home/widgets/home_pages.dart';
 
 /// One-time prompt asking the user to exempt Crowd from Android battery
 /// optimization (Doze mode). Without the exemption the OS aggressively
@@ -14,13 +16,17 @@ import '../../common/app_colors.dart';
 ///
 /// Behaviour:
 ///   - Skipped if already granted
-///   - Skipped if user previously tapped "Not now" (persisted flag)
-///   - Shown at most once per install; user can re-enable from Settings
+///   - Shown at most once per install, however it is closed — the button, a
+///     swipe or a barrier tap. Only "Not now" and "Allow" used to count, so a
+///     swipe brought the sheet back at the start of every show.
+///
+/// Drawn in [CrowdTokens] with the copy in the ARBs (2026-09-30); it was the
+/// old brand's white sheet with English hardcoded into it.
 class BatteryOptimizationPrompt {
   static const _dismissedKey = 'battery_opt_prompt_dismissed';
 
   /// Show the prompt if appropriate. Safe to call on every session start —
-  /// guards short-circuit it after the first acknowledgement.
+  /// guards short-circuit it after the first showing.
   ///
   /// Returns true if the prompt was shown (regardless of outcome), false
   /// if it was skipped.
@@ -33,13 +39,18 @@ class BatteryOptimizationPrompt {
 
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_dismissedKey) ?? false) return false;
+    await prefs.setBool(_dismissedKey, true);
 
     if (!context.mounted) return false;
+    final t = CrowdTokens.of(context);
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
+      useSafeArea: true,
+      backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
       ),
       builder: (_) => const _BatteryOptimizationSheet(),
     );
@@ -51,111 +62,68 @@ class _BatteryOptimizationSheet extends StatelessWidget {
   const _BatteryOptimizationSheet();
 
   Future<void> _allow(BuildContext context) async {
-    // Persist dismissal first so we don't re-prompt if the user accepts.
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(BatteryOptimizationPrompt._dismissedKey, true);
     await Permission.ignoreBatteryOptimizations.request();
-    if (context.mounted) Navigator.of(context).pop();
-  }
-
-  Future<void> _skip(BuildContext context) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(BatteryOptimizationPrompt._dismissedKey, true);
     if (context.mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).padding.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(24, 20, 24, 20 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Pill handle
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 18),
-              decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.brand.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
+    final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(CrowdTokens.s24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
                   Icons.battery_charging_full_rounded,
-                  color: AppColors.brand,
-                  size: 26,
+                  color: t.text,
+                  size: 24,
                 ),
-              ),
-              const SizedBox(width: 14),
-              const Expanded(
-                child: Text(
-                  'Keep the show running',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                    height: 1.2,
+                const SizedBox(width: CrowdTokens.s12),
+                Expanded(
+                  child: Text(
+                    l10n.batteryTitle,
+                    style: CrowdTokens.tileTitle.copyWith(color: t.text),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Android may pause Crowd in the background to save battery, '
-            'cutting the light show short. Allow background activity so '
-            'the visualiser keeps running for the full event.',
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
+              ],
             ),
-          ),
-          const SizedBox(height: 22),
-          FilledButton(
-            onPressed: () => _allow(context),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
+            const SizedBox(height: CrowdTokens.s12),
+            Text(
+              l10n.batteryBody,
+              style: CrowdTokens.body.copyWith(color: t.textMuted),
             ),
-            child: const Text(
-              'Allow background activity',
-              style:
-                  TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            const SizedBox(height: CrowdTokens.s24),
+            Row(
+              children: [
+                Expanded(
+                  child: SubpageButton(
+                    label: l10n.betaSkip,
+                    fillColor: t.optionCard,
+                    onFillColor: t.text,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                ),
+                const SizedBox(width: CrowdTokens.s8),
+                Expanded(
+                  flex: 2,
+                  child: SubpageButton(
+                    label: l10n.batteryAllow,
+                    fillColor: t.accentStart,
+                    onFillColor: t.onAccentStart,
+                    onTap: () => _allow(context),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => _skip(context),
-            style: TextButton.styleFrom(
-              minimumSize: const Size.fromHeight(44),
-            ),
-            child: const Text(
-              'Not now',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

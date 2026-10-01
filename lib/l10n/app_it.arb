@@ -545,7 +545,6 @@
   "homeTileSettings": "Impostazioni",
   "homeTileFollow": "Seguici",
   "settingsDarkMode": "Modalità scura",
-  "settingsNotifications": "Notifiche",
   "settingsDeleteData": "Elimina i miei dati",
   "settingsBetaTitle": "Aiutaci a migliorare Crowd",
   "settingsBetaBody": "Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.",
@@ -560,6 +559,14 @@
   "settingsPermissions": "Autorizzazioni",
   "settingsTerms": "Termini d'uso",
   "settingsLicenses": "Licenze",
+  "settingsAbout": "Informazioni",
+  "aboutTagline": "Rende ogni telefono parte dello spettacolo di luci.",
+  "aboutPrivacy": "Informativa sulla privacy",
+  "aboutLicences": "Licenze open source",
+  "aboutContact": "Contatti",
+  "aboutEmailCopied": "Indirizzo email copiato",
+  "settingsMusicBrightness": "La luminosità segue la musica",
+  "settingsTorch": "Consenti la torcia",
   "settingsLanguagePhone": "Lingua del telefono",
   "homeTileImprove": "Migliora",
   "audioLearningLastToday": "oggi",
@@ -592,5 +599,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Show pubblico",
+  "groupPublicOnSub": "I telefoni vicini lo vedono e possono unirsi",
+  "groupGuestEffectsOffSub": "Gli ospiti mostrano il tuo effetto",
+  "showBrightnessMusicSub": "Più luminoso quando la musica sale",
+  "showBrightnessSteadySub": "Una luminosità costante",
+  "batteryTitle": "Tieni acceso lo show",
+  "batteryBody": "Android può mettere in pausa Crowd in background per risparmiare batteria e interrompere lo show. Consenti l’attività in background perché duri tutto l’evento.",
+  "batteryAllow": "Consenti attività in background"
 }

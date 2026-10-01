@@ -4,11 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart';
-import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
@@ -22,7 +22,6 @@ import '../../core/supabase_service.dart';
 import '../../platform/network_lock_service.dart';
 import '../group_mode/discovered_room.dart';
 import '../group_mode/event_info_screen.dart';
-import '../group_mode/group_mode_screen.dart';
 import '../group_mode/qr_scanner_screen.dart';
 import '../settings/setup_screen.dart';
 import 'home_nearby_controller.dart';
@@ -30,7 +29,7 @@ import 'widgets/hero_background.dart';
 import 'widgets/home_hero.dart';
 import 'widgets/home_tiles.dart';
 import 'widgets/home_pages.dart';
-import 'widgets/nearby_sheet.dart';
+import 'widgets/nearby_page.dart';
 
 /// Home: a dark hero that collapses to a wordmark bar, over a sheet of tiles.
 ///
@@ -58,11 +57,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// taps it, which is the one thing an auto-utility must not need.
   ///
   /// The card never asks for a tap to search: discovery runs from the moment
-  /// Home is on screen and this timer keeps it running. A tap only opens the
-  /// browse screen.
+  /// Home is on screen and this timer keeps it running. A tap only acts on
+  /// what was found — nothing found, the tap does nothing.
   static const _rescanEvery = Duration(seconds: 20);
 
   Timer? _rescanTimer;
+
+  /// One key per card that opens a page, so the page can grow out of it.
+  final _cardKeys = <Object, GlobalKey>{};
+  GlobalKey _cardKey(Object id) => _cardKeys.putIfAbsent(id, GlobalKey.new);
 
   @override
   void initState() {
@@ -70,6 +73,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _maybeShowBetaPrompt();
+      // Asked here, once per Home, instead of on a tap: the nearby card must
+      // search without being touched. Not on every rescan or resume — a denial
+      // would otherwise bring the dialog back every 20 s. After a denial the
+      // card's tap is the way back to the dialog.
+      await PermissionsService.ensureNanBle();
       if (mounted) await _startDiscovery();
     });
   }
@@ -133,15 +141,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _nearby.reset();
   }
 
-  /// Push a screen, then resume discovery — several of the destinations stop it.
-  ///
-  /// [route] is the transition: the default for everything reached from a card,
-  /// and [appRouteZoom] for the one card that starts a show.
-  Future<void> _push(
-    Widget screen, [
-    PageRoute<void> Function(Widget) route = appRoute,
-  ]) async {
-    await Navigator.push(context, route(screen));
+  /// Push a screen out of the card keyed [from], then resume discovery —
+  /// several of the destinations stop it.
+  Future<void> _push(Widget screen, {required Object from}) async {
+    await Navigator.push(
+      context,
+      appRoute(screen, from: _cardKeys[from]?.currentContext),
+    );
     if (mounted) await _startDiscovery();
   }
 
@@ -149,7 +155,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _onStart() {
     Analytics.capture('start_tapped');
-    _push(const SetupScreen(), appRouteZoom);
+    _push(const SetupScreen(), from: 'start');
   }
 
   Future<void> _onNearby() async {
@@ -164,23 +170,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         _nearby.setPermissionGranted(granted);
         await _startDiscovery();
       case NearbyState.one when _nearby.canJoinDirectly(nowMs: now):
-        await _push(EventInfoScreen(room: _nearby.rooms.single));
-      case NearbyState.many:
-        await NearbySheet.show(
-          context,
-          rooms: _nearby.rooms,
-          onJoin: (room) {
-            Navigator.pop(context);
-            _push(EventInfoScreen(room: room));
-          },
+        await _push(
+          EventInfoScreen(room: _nearby.rooms.single),
+          from: 'nearby',
         );
-      // A single room that has not held still yet, nothing found, or no local
-      // network: open the full browse screen instead of joining blind. It also
-      // carries the manual code field and the "no Wi-Fi" explanation.
+      case NearbyState.many:
+        await _push(NearbyPage(rooms: _nearby.rooms), from: 'nearby');
+      // A single room that has not held still yet: the tap may have been aimed
+      // at the card before the room landed on it, so it joins nothing. Nothing
+      // found or no network: the card is not tappable at all.
       case NearbyState.one:
       case NearbyState.searching:
       case NearbyState.noNetwork:
-        await _push(const GroupModeScreen());
+        return;
     }
   }
 
@@ -189,11 +191,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     final granted = await PermissionsService.ensureCamera();
-    if (!granted || !mounted) return;
+    if (!mounted) return;
+    if (!granted) {
+      // Denied for good: the system will not ask again, so a tap that did
+      // nothing would leave the card dead. Settings is the only way back.
+      if (await Permission.camera.isPermanentlyDenied) await openAppSettings();
+      return;
+    }
 
     final code = await Navigator.push<String>(
       context,
-      appRoute(const QRScannerScreen()),
+      appRoute(const QRScannerScreen(), from: _cardKeys['qr']?.currentContext),
     );
     if (code == null || code.trim().isEmpty || !mounted) {
       if (mounted) await _startDiscovery();
@@ -215,14 +223,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       match != null
           ? EventInfoScreen(room: match, isQrScan: true)
           : EventInfoScreen(directCode: wanted, isQrScan: true),
+      from: 'qr',
     );
   }
 
   Future<void> _openOption(HomePage page) async {
-    await openHomePage(context, page);
+    await openHomePage(context, page, from: _cardKeys[page]?.currentContext);
     if (mounted) await _startDiscovery();
   }
 
+  /// Instagram only: an external app launch opens the Instagram app when it
+  /// is installed. Our own pages go through [openWebPage] instead.
   Future<void> _openExternal(String url) async {
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
@@ -243,11 +254,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await prefs.setBool('demo_prompt_done', true);
 
     if (!mounted) return;
+    final t = CrowdTokens.of(context);
     final accepted = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black54,
+      useSafeArea: true,
+      backgroundColor: t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
+      ),
       builder: (_) => const _DemoPromptSheet(),
     );
 
@@ -368,14 +385,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return MediaQuery(
       data: media.copyWith(textScaler: scaler),
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
+        value: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: Brightness.light,
           statusBarBrightness: Brightness.dark,
           systemNavigationBarColor: Colors.transparent,
           systemNavigationBarDividerColor: Colors.transparent,
           systemNavigationBarContrastEnforced: false,
-          systemNavigationBarIconBrightness: Brightness.dark,
+          systemNavigationBarIconBrightness: t.isDark
+              ? Brightness.light
+              : Brightness.dark,
         ),
         child: Scaffold(
           backgroundColor: t.heroBg,
@@ -434,7 +453,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             color: t.bg,
                             borderRadius: BorderRadius.vertical(
                               top: Radius.circular(
-                                CrowdTokens.r24 * (1 - corner * corner),
+                                CrowdTokens.r16 * (1 - corner * corner),
                               ),
                             ),
                           ),
@@ -507,6 +526,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                     text: l10n.homeMisbuildNoBackend,
                                   ),
                                 StartTile(
+                                  key: _cardKey('start'),
                                   title: l10n.homeStartTitle,
                                   meta: l10n.homeStartSubtitle,
                                   height: to(m.start, e.start),
@@ -522,21 +542,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                       // its phone count.
                                       flex: 2,
                                       child: NearbyTile(
+                                        key: _cardKey('nearby'),
                                         label: nearby.label,
                                         meta: nearby.meta,
                                         found: nearby.found,
                                         height: m.row,
-                                        // Tappable while discovery is still
-                                        // running: the tap opens the browse
-                                        // screen, which is where waiting for a
-                                        // room belongs. Dimming the card made
-                                        // the first seconds on Home look broken.
-                                        onTap: _onNearby,
+                                        // Nothing found, nothing to tap: the
+                                        // card keeps searching on its own.
+                                        // Not dimmed — see [CrowdTile].
+                                        onTap: switch (_nearby.state) {
+                                          NearbyState.searching ||
+                                          NearbyState.noNetwork => null,
+                                          _ => _onNearby,
+                                        },
                                       ),
                                     ),
                                     const SizedBox(width: homeGap),
                                     Expanded(
                                       child: QrTile(
+                                        key: _cardKey('qr'),
                                         label: l10n.qrScanTitle,
                                         height: m.row,
                                         onTap: _onScanQr,
@@ -567,7 +591,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                                   ),
                                                   label: l10n.homeTileFollow,
                                                   height: m.option,
-                                                  color: homeTerracottaLight,
+                                                  color: t.tileFollow,
                                                   foreground: t.text,
                                                   onTap: () => unawaited(
                                                     _openExternal(
@@ -580,11 +604,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                                   icon: Icons.language_outlined,
                                                   label: l10n.homeTileWebsite,
                                                   height: m.option,
-                                                  color: homeStone,
+                                                  color: t.tileWebsite,
                                                   foreground: t.text,
                                                   onTap: () => unawaited(
-                                                    _openExternal(
-                                                      'https://crowdapp.live',
+                                                    openWebPage(
+                                                      Uri.parse(
+                                                        'https://crowdapp.live',
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
@@ -613,25 +639,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                                   Icons.graphic_eq_outlined,
                                                   l10n.homeTileAudio,
                                                   HomePage.audio,
-                                                  homeGreige,
+                                                  t.tileAudio,
                                                 ),
                                                 (
                                                   Icons.flag_outlined,
                                                   l10n.homeTileFeedback,
                                                   HomePage.feedback,
-                                                  homeOchre,
+                                                  t.tileFeedback,
                                                 ),
                                                 (
                                                   Icons.settings_outlined,
                                                   l10n.homeTileSettings,
                                                   HomePage.settings,
-                                                  homeOlive,
+                                                  t.tileSettings,
                                                 ),
                                               ].indexed) ...[
                                             if (i > 0)
                                               const SizedBox(width: homeGap),
                                             Expanded(
                                               child: OptionTile(
+                                                key: _cardKey(page),
                                                 icon: icon,
                                                 label: label,
                                                 height: e.option,
@@ -696,12 +723,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   animation: _scrollController,
                   builder: (context, child) {
                     final progress = headerProgress();
+                    // Over a dark sheet the icons stay light all the way up.
+                    final pale = progress > 0.55 && !t.isDark;
                     final style = SystemUiOverlayStyle(
                       statusBarColor: Colors.transparent,
-                      statusBarIconBrightness: progress > 0.55
+                      statusBarIconBrightness: pale
                           ? Brightness.dark
                           : Brightness.light,
-                      statusBarBrightness: progress > 0.55
+                      statusBarBrightness: pale
                           ? Brightness.light
                           : Brightness.dark,
                     );
@@ -961,7 +990,7 @@ class _MisbuildBanner extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: t.error,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
       ),
       child: Text(
         text,
@@ -974,135 +1003,103 @@ class _MisbuildBanner extends StatelessWidget {
 
 // ── Beta opt-in prompt ────────────────────────────────────────────────────────
 
+/// The one-time beta ask on first launch, in the app's own sheet.
+///
+/// Same surface and buttons as [CrowdConfirm], and the same plain-words copy
+/// the Settings page's beta switch uses (2026-09-29) — it used to be the old
+/// "Join the Beta Programme" box on a fixed white fill, which in dark mode was
+/// the one light slab on a dark screen, and it spoke a different language from
+/// the switch it turns on. Pops `true` only on the confirm button.
 class _DemoPromptSheet extends StatelessWidget {
   const _DemoPromptSheet();
 
   @override
   Widget build(BuildContext context) {
-    final bottomPad = MediaQuery.of(context).padding.bottom;
+    final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      padding: EdgeInsets.fromLTRB(24, 20, 24, 28 + bottomPad),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.border,
-              borderRadius: BorderRadius.circular(999),
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(CrowdTokens.s24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.betaConfirmEnableTitle,
+              style: CrowdTokens.tileTitle.copyWith(color: t.text),
             ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            l10n.betaTitle,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-              height: 1.2,
+            const SizedBox(height: CrowdTokens.s12),
+            Text(
+              l10n.betaConfirmEnableBody,
+              style: CrowdTokens.body.copyWith(color: t.textMuted),
             ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 10),
-          Text(
-            l10n.betaBody,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
+            const SizedBox(height: CrowdTokens.s16),
+            _BetaPoint(
+              icon: Icons.bug_report_outlined,
+              text: l10n.betaPointFix,
             ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceAlt,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
+            _BetaPoint(
+              icon: Icons.graphic_eq_rounded,
+              text: l10n.betaPointData,
             ),
-            child: Column(
+            _BetaPoint(
+              icon: Icons.lock_outline_rounded,
+              text: l10n.betaPointPrivate,
+            ),
+            _BetaPoint(
+              icon: Icons.toggle_off_outlined,
+              text: l10n.betaPointOff,
+            ),
+            const SizedBox(height: CrowdTokens.s24),
+            Row(
               children: [
-                _InfoRow(
-                  icon: Icons.devices_rounded,
-                  text: l10n.betaInfoDevice,
+                Expanded(
+                  child: SubpageButton(
+                    label: l10n.betaSkip,
+                    fillColor: t.optionCard,
+                    onFillColor: t.text,
+                    onTap: () => Navigator.pop(context, false),
+                  ),
                 ),
-                _InfoRow(
-                  icon: Icons.network_wifi_rounded,
-                  text: l10n.betaInfoNetwork,
-                ),
-                _InfoRow(
-                  icon: Icons.bar_chart_rounded,
-                  text: l10n.betaInfoPerformance,
-                ),
-                _InfoRow(
-                  icon: Icons.block_rounded,
-                  text: l10n.betaInfoNoPersonal,
+                const SizedBox(width: CrowdTokens.s8),
+                // Equal halves: at 1:2 the skip label ("Omitir por ahora",
+                // "Preskoči za zdaj") wrapped into a clipped "Omitir por ah…".
+                Expanded(
+                  child: SubpageButton(
+                    label: l10n.betaConfirmEnableCta,
+                    fillColor: t.accentStart,
+                    onFillColor: t.onAccentStart,
+                    onTap: () => Navigator.pop(context, true),
+                  ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-              child: Text(
-                l10n.betaJoin,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(
-                l10n.betaSkip,
-                style: const TextStyle(
-                  fontSize: 15,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _InfoRow extends StatelessWidget {
+class _BetaPoint extends StatelessWidget {
+  const _BetaPoint({required this.icon, required this.text});
+
   final IconData icon;
   final String text;
-  const _InfoRow({required this.icon, required this.text});
 
   @override
   Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: AppColors.brand),
-          const SizedBox(width: 10),
+          Icon(icon, size: 20, color: t.text),
+          const SizedBox(width: CrowdTokens.s12),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 13, color: AppColors.textBody),
-            ),
+            child: Text(text, style: CrowdTokens.body.copyWith(color: t.text)),
           ),
         ],
       ),

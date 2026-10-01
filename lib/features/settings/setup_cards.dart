@@ -73,14 +73,14 @@ class _PaletteCardState extends State<PaletteCard> {
           duration: CrowdTokens.medium,
           curve: CrowdTokens.standard,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            borderRadius: BorderRadius.circular(CrowdTokens.r8),
             border: Border.all(
               color: widget.isSelected ? t.text : t.optionCard,
               width: width,
             ),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(CrowdTokens.r12 - width),
+            borderRadius: BorderRadius.circular(CrowdTokens.r8 - width),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -91,13 +91,18 @@ class _PaletteCardState extends State<PaletteCard> {
                 // apart — a gap smaller than the difference the sort was
                 // supposed to express, so the club's blue landed on whichever
                 // side the rounding chose.
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final c in widget.colors)
-                      Expanded(child: ColoredBox(color: c)),
-                  ],
-                ),
+                //
+                // An unset Custom tile has no colours of its own yet (the
+                // caller fills white), so it shows the neutral fill under its
+                // label: white with cream copy vanished in dark mode.
+                if (!widget.isCustom || widget.customSet)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final c in widget.colors)
+                        Expanded(child: ColoredBox(color: c)),
+                    ],
+                  ),
                 if (widget.isCustom)
                   widget.customSet
                       ? Positioned(
@@ -109,16 +114,17 @@ class _PaletteCardState extends State<PaletteCard> {
                             color: t.bg,
                           ),
                         )
-                      : Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                      // Stacked, not side by side: the tile is one cell wide
+                      // now, and "Personnalisé" beside a pencil does not fit
+                      // in a quarter of a phone.
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CrowdTokens.s4,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(
-                                Icons.edit_rounded,
-                                size: 16,
-                                color: t.text,
-                              ),
-                              const SizedBox(width: CrowdTokens.s4),
+                              Icon(Icons.edit_rounded, size: 16, color: t.text),
                               Text(
                                 AppLocalizations.of(context).paletteCustom,
                                 maxLines: 1,
@@ -194,13 +200,12 @@ class _EffectCardState extends State<EffectCard>
     with SingleTickerProviderStateMixin {
   double _scale = 1.0;
 
-  /// One loop for whichever preview is selected. Slow on purpose: the row is
-  /// four illustrations on a settings page, and a preview that performs at
-  /// show speed fights the page it is on. Only the selected card runs one —
-  /// four animations at once is a screensaver.
+  /// The selected card's scene: four beats at 120 BPM, show speed. It is the
+  /// one moving thing on the page and it is meant to look like the show, not
+  /// like a settings illustration — the other three cards hold a still.
   late final AnimationController _loop = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 4200),
+    duration: const Duration(milliseconds: 2000),
   );
 
   /// Whether the system asks for no motion. Read in
@@ -237,8 +242,6 @@ class _EffectCardState extends State<EffectCard>
     } else if (!wanted && _loop.isAnimating) {
       _loop
         ..stop()
-        // Back to the still every unselected card shows, so the four
-        // illustrations stay comparable.
         ..value = 0;
     }
   }
@@ -252,33 +255,77 @@ class _EffectCardState extends State<EffectCard>
   Color get _c2 =>
       widget.colors.length > 1 ? widget.colors[1] : widget.colors.first;
 
-  /// The still, and — while this card is the selected one — the loop.
-  ///
-  /// [t] is 0…1 over [_loop] and every painter reads the same one, so the four
-  /// previews cannot drift apart in speed the way four controllers would.
+  /// Where each still is frozen: a frame from the middle of the effect doing
+  /// its thing, not its first frame. At 0 Pulse was a bare bloom with no ring.
+  static const _stillT = {
+    EffectStyle.basic: 0.0,
+    EffectStyle.pulse: 0.12,
+    EffectStyle.flow: 0.15,
+    EffectStyle.flash: 0.02,
+  };
+
+  /// The effect's own screen at loop position [t] — the still, and what the
+  /// scene draws on each phone.
+  CustomPainter _screen(double t, Color canvas) {
+    final tokens = CrowdTokens.of(context);
+    return switch (widget.effectStyle) {
+      // The whole screen is one colour and it cuts to the next one on the
+      // beat — that is all Basic is, so the preview is the screen, not a
+      // stage with a bloom over it. The bloom read as a different effect.
+      EffectStyle.basic => _BasicCutPainter(_c1, _c2, t),
+      EffectStyle.pulse => _PulseRingsPainter(_c1, _c2, t),
+      EffectStyle.flow => _FlowWavesPainter(_c1, _c2, canvas, t),
+      // The torch is white light whatever the palette is, so this still is
+      // the one the colours above it never reach: a phone seen from the
+      // front with its lamp firing in the dark.
+      EffectStyle.flash => _FlashCornerPainter(tokens.heroBg, tokens.onHero, t),
+    };
+  }
+
+  /// Unselected: a still of the effect mid-action. Selected: the scene — the
+  /// effect running on phones held up in a dark room at show tempo, which is
+  /// the picture a host actually has to imagine.
   Widget _preview() {
     final radius = BorderRadius.circular(CrowdTokens.s8);
     final tokens = CrowdTokens.of(context);
+    final still = _stillT[widget.effectStyle]!;
+    if (!widget.isSelected) {
+      return ClipRRect(
+        borderRadius: radius,
+        child: CustomPaint(
+          painter: _screen(still, _canvas(context)),
+          child: const SizedBox.expand(),
+        ),
+      );
+    }
     return ClipRRect(
       borderRadius: radius,
       child: AnimatedBuilder(
         animation: _loop,
         builder: (context, _) {
-          final t = _loop.value;
-          final painter = switch (widget.effectStyle) {
-            // The whole screen is one colour and it cuts to the next one on
-            // the beat — that is all Basic is, so the preview is the screen,
-            // not a stage with a bloom over it. The bloom read as a different
-            // effect entirely.
-            EffectStyle.basic => _BasicCutPainter(_c1, _c2, t),
-            EffectStyle.pulse => _PulseRingsPainter(_c1, _c2, t),
-            EffectStyle.flow => _FlowWavesPainter(_c1, _c2, _canvas(context), t),
-            // The torch is white light whatever the palette is, so this
-            // preview is the one the colours above it never reach: a phone
-            // seen from the front with its lamp firing in the dark.
-            EffectStyle.flash => _FlashCornerPainter(tokens.heroBg, tokens.onHero, t),
-          };
-          return CustomPaint(painter: painter, child: const SizedBox.expand());
+          final t = _motionOff ? still / 2 : _loop.value;
+          // The phones' screens run two beats per painter loop, so one
+          // controller loop is four beats.
+          final beatT = (t * 2) % 1.0;
+          return CustomPaint(
+            painter: _CrowdScenePainter(
+              style: widget.effectStyle,
+              c1: _c1,
+              c2: _c2,
+              room: tokens.heroBg,
+              light: tokens.onHero,
+              t: beatT,
+              screen: widget.effectStyle == EffectStyle.flash
+                  ? null
+                  : _screen(
+                      // Flow drifts on the whole loop: at beat speed the
+                      // ribbons raced instead of flowing.
+                      widget.effectStyle == EffectStyle.flow ? t : beatT,
+                      Color.lerp(tokens.heroBg, _c1, 0.25)!,
+                    ),
+            ),
+            child: const SizedBox.expand(),
+          );
         },
       ),
     );
@@ -311,7 +358,7 @@ class _EffectCardState extends State<EffectCard>
                 duration: CrowdTokens.medium,
                 curve: CrowdTokens.standard,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
                   border: Border.all(
                     color: selected ? t.text : Colors.transparent,
                     width: 2,
@@ -342,6 +389,187 @@ class _EffectCardState extends State<EffectCard>
   }
 }
 
+/// The selected effect as the stage sees it: three phones held up in a dark
+/// room, all running the effect on the same beat, their light spilling into
+/// the dark around them.
+///
+/// A scene rather than the screen alone: a host choosing an effect is choosing
+/// what a room full of phones will look like, and a swatch that changes colour
+/// does not say that. Three phones also say the app's other half — they are in
+/// sync.
+///
+/// Each phone's screen is the still's own painter clipped into the screen
+/// rectangle, so the scene cannot drift from what the card shows unselected.
+/// Flash is drawn from the back instead: the torch is the effect.
+class _CrowdScenePainter extends CustomPainter {
+  const _CrowdScenePainter({
+    required this.style,
+    required this.c1,
+    required this.c2,
+    required this.room,
+    required this.light,
+    required this.t,
+    required this.screen,
+  });
+
+  final EffectStyle style;
+  final Color c1;
+  final Color c2;
+
+  /// The hero's near-black: the room the phones are in.
+  final Color room;
+
+  /// The cream every foreground on a dark surface uses; the torch's light.
+  final Color light;
+
+  /// Painter loop position, 0…1 — two beats, the clock the screens use.
+  final double t;
+
+  /// What the screens show. Null for Flash, whose phones face away.
+  final CustomPainter? screen;
+
+  /// Where in the current beat the loop is, 0…1.
+  double get _beat => (t * 2) % 1.0;
+
+  /// The torch envelope, the still's own: instant on, short fall, then dark.
+  double get _torch {
+    final b = _beat;
+    return b < 0.22 ? 1.0 - (b / 0.22) * 0.35 : 0.0;
+  }
+
+  /// The colour the screens throw into the room right now, and how strongly.
+  (Color, double) get _spill {
+    final bloom = (1 - _beat / 0.35).clamp(0.0, 1.0);
+    return switch (style) {
+      EffectStyle.basic => (t < 0.5 ? c1 : c2, 0.34),
+      EffectStyle.pulse => (Color.lerp(c1, c2, bloom)!, 0.24 + 0.18 * bloom),
+      EffectStyle.flow => (Color.lerp(c1, c2, 0.5)!, 0.28),
+      EffectStyle.flash => (light, 0.55 * _torch),
+    };
+  }
+
+  /// Two behind, one in front: (centre x, top, width, opacity, tilt), as
+  /// fractions of the frame. The front phone runs off the bottom edge, held
+  /// up from below it.
+  static const _phones = [
+    (0.20, 0.36, 0.25, 0.55, -0.14),
+    (0.80, 0.33, 0.25, 0.55, 0.12),
+    (0.50, 0.22, 0.38, 1.0, 0.0),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final s = size.shortestSide;
+    canvas.drawRect(Offset.zero & size, Paint()..color = room);
+
+    // The light first, under every phone: it is on the room, not on them.
+    final (spill, spillAlpha) = _spill;
+    for (final (cx, top, pw, dim, _) in _phones) {
+      final a = (spillAlpha * dim).clamp(0.0, 1.0);
+      if (a < 0.01) continue;
+      final centre = Offset(w * cx, h * top + s * pw);
+      final r = s * pw * 2.2;
+      canvas.drawCircle(
+        centre,
+        r,
+        Paint()
+          ..shader = ui.Gradient.radial(centre, r, [
+            spill.withValues(alpha: a),
+            spill.withValues(alpha: 0),
+          ]),
+      );
+    }
+
+    for (final (cx, top, pw, dim, tilt) in _phones) {
+      final width = s * pw;
+      final rect = Rect.fromLTWH(
+        w * cx - width / 2,
+        h * top,
+        width,
+        width * 1.9,
+      );
+      canvas.save();
+      canvas.translate(rect.center.dx, rect.center.dy);
+      canvas.rotate(tilt);
+      canvas.translate(-rect.center.dx, -rect.center.dy);
+      // The two behind are dimmer: further from the stage, same beat.
+      if (dim < 1) {
+        canvas.saveLayer(
+          rect.inflate(width * 2),
+          Paint()..color = Color.fromRGBO(0, 0, 0, dim),
+        );
+      }
+      _phone(canvas, rect);
+      if (dim < 1) canvas.restore();
+      canvas.restore();
+    }
+  }
+
+  void _phone(Canvas canvas, Rect rect) {
+    final pw = rect.width;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(pw * 0.2)),
+      Paint()..color = Color.lerp(room, light, 0.16)!,
+    );
+
+    final content = screen;
+    if (content != null) {
+      final screenRect = rect.deflate(pw * 0.07);
+      canvas.save();
+      canvas.clipRRect(
+        RRect.fromRectAndRadius(screenRect, Radius.circular(pw * 0.14)),
+      );
+      canvas.translate(screenRect.left, screenRect.top);
+      content.paint(canvas, screenRect.size);
+      canvas.restore();
+      return;
+    }
+
+    // Flash: the back of the phone — a camera bump, and the lamp beside it.
+    final bump = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        rect.left + pw * 0.12,
+        rect.top + pw * 0.12,
+        pw * 0.42,
+        pw * 0.42,
+      ),
+      Radius.circular(pw * 0.12),
+    );
+    canvas.drawRRect(bump, Paint()..color = light.withValues(alpha: 0.10));
+    final lamp = Offset(bump.right + pw * 0.14, bump.top + pw * 0.10);
+    final env = _torch;
+    if (env > 0.01) {
+      final glow = pw * (0.6 + 1.1 * env);
+      canvas.drawCircle(
+        lamp,
+        glow,
+        Paint()
+          ..shader = ui.Gradient.radial(lamp, glow, [
+            light.withValues(alpha: 0.9 * env),
+            light.withValues(alpha: 0),
+          ]),
+      );
+    }
+    // Dark when it is off — an unlit torch is not a dim torch.
+    canvas.drawCircle(
+      lamp,
+      pw * 0.08,
+      Paint()..color = env > 0.01 ? light : light.withValues(alpha: 0.25),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CrowdScenePainter old) =>
+      old.t != t ||
+      old.style != style ||
+      old.c1 != c1 ||
+      old.c2 != c2 ||
+      old.room != room ||
+      old.light != light;
+}
+
 /// Basic: the whole screen is one colour, and on the beat it cuts to the next.
 ///
 /// `SwapEffect` never blends — the owner's rule after 63f72239 is that every
@@ -359,10 +587,7 @@ class _BasicCutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = t < 0.5 ? c1 : c2,
-    );
+    canvas.drawRect(Offset.zero & size, Paint()..color = t < 0.5 ? c1 : c2);
   }
 
   @override
@@ -393,9 +618,8 @@ class _PulseRingsPainter extends CustomPainter {
     canvas.drawRect(Offset.zero & size, Paint()..color = c1);
 
     final centre = Offset(size.width / 2, size.height / 2);
-    final exit = sqrt(
-      size.width * size.width + size.height * size.height,
-    ) / 2 * 1.12;
+    final exit =
+        sqrt(size.width * size.width + size.height * size.height) / 2 * 1.12;
     final band = size.shortestSide * 0.09;
 
     for (final phase in [0.0, 0.5]) {
@@ -509,7 +733,9 @@ class _FlowWavesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FlowWavesPainter old) =>
-      old.c1 != c1 || old.c2 != c2 || old.canvasColor != canvasColor ||
+      old.c1 != c1 ||
+      old.c2 != c2 ||
+      old.canvasColor != canvasColor ||
       old.t != t;
 }
 
@@ -571,10 +797,7 @@ class _FlashCornerPainter extends CustomPainter {
       Rect.fromLTWH(w * 0.22, h * 0.24, s * 0.52, s * 0.52),
       Radius.circular(s * 0.16),
     );
-    canvas.drawRRect(
-      bump,
-      Paint()..color = light.withValues(alpha: 0.08),
-    );
+    canvas.drawRRect(bump, Paint()..color = light.withValues(alpha: 0.08));
     final lens = s * 0.11;
     final lensPaint = Paint()..color = light.withValues(alpha: 0.30);
     canvas.drawCircle(
@@ -605,10 +828,7 @@ class _FlashCornerPainter extends CustomPainter {
     canvas.drawCircle(
       lamp,
       s * 0.075,
-      Paint()
-        ..color = env > 0.01
-            ? light
-            : light.withValues(alpha: 0.22),
+      Paint()..color = env > 0.01 ? light : light.withValues(alpha: 0.22),
     );
   }
 
@@ -652,7 +872,7 @@ class CustomColorPickerSheet extends StatefulWidget {
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (_) => CustomColorPickerSheet(
@@ -858,7 +1078,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                 backgroundColor: t.text,
                 foregroundColor: t.bg,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
                 ),
               ),
               child: Text(
@@ -884,7 +1104,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
           height: 62,
           decoration: BoxDecoration(
             color: ColorSafety.toSafeGamut(color),
-            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            borderRadius: BorderRadius.circular(CrowdTokens.r8),
             border: Border.all(
               color: isActive ? t.text : t.optionCard,
               width: isActive ? 2.5 : 1.0,

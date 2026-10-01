@@ -1712,9 +1712,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsDarkMode => 'Tamni način';
 
   @override
-  String get settingsNotifications => 'Obavijesti';
-
-  @override
   String get settingsDeleteData => 'Izbriši moje podatke';
 
   @override
@@ -1758,6 +1755,30 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Licence';
+
+  @override
+  String get settingsAbout => 'O aplikaciji';
+
+  @override
+  String get aboutTagline => 'Svaki mobitel postaje dio svjetlosnog showa.';
+
+  @override
+  String get aboutPrivacy => 'Pravila privatnosti';
+
+  @override
+  String get aboutLicences => 'Licence otvorenog koda';
+
+  @override
+  String get aboutContact => 'Kontakt';
+
+  @override
+  String get aboutEmailCopied => 'Adresa e-pošte kopirana';
+
+  @override
+  String get settingsMusicBrightness => 'Svjetlina prati glazbu';
+
+  @override
+  String get settingsTorch => 'Dopusti svjetiljku';
 
   @override
   String get settingsLanguagePhone => 'Jezik mobitela';
@@ -1855,4 +1876,30 @@ class AppLocalizationsHr extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Telefon prijavljuje $reported ms, stvarno $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Javna predstava';
+
+  @override
+  String get groupPublicOnSub =>
+      'Mobiteli u blizini je vide i mogu se pridružiti';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Gosti prikazuju tvoj efekt';
+
+  @override
+  String get showBrightnessMusicSub => 'Svjetlije kad je glazba glasnija';
+
+  @override
+  String get showBrightnessSteadySub => 'Jedna stalna svjetlina';
+
+  @override
+  String get batteryTitle => 'Neka predstava traje do kraja';
+
+  @override
+  String get batteryBody =>
+      'Android može zaustaviti Crowd u pozadini radi štednje baterije i prekinuti svjetlosnu predstavu. Dopusti rad u pozadini da traje cijeli događaj.';
+
+  @override
+  String get batteryAllow => 'Dopusti rad u pozadini';
 }

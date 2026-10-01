@@ -108,11 +108,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   String? _ssid;
 
   // ── Show config ───────────────────────────────────────────────────────────
-  // Two switches and a name, and that is the whole of it. The guest-count
-  // stepper and the join PIN were removed on 2026-09-28: the cap is technical
-  // (see [hostMaxGuests]) and a PIN on a show a guest has to be standing in
-  // the room of was protecting nothing.
-  bool _isPublic = true;
+  // A name and a few switches. The guest-count stepper and the join PIN were
+  // removed on 2026-09-28: the cap is technical (see [hostMaxGuests]) and a PIN
+  // on a show a guest has to be standing in the room of was protecting
+  // nothing. The "visible nearby" switch went on 2026-09-30: beside "let
+  // others join" it read as the same switch twice, so the show is now either
+  // public — found nearby, joinable — or it is only this phone.
+
+  /// Guests may pick their own effect; the palette still follows the host.
+  /// Carried to guests in the join ack and in every settings sync.
+  bool _allowGuestEffects = false;
 
   /// A group field changed after hosting had already started, so Start has to
   /// re-host with the new config before it navigates.
@@ -164,7 +169,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ref.read(pendingGroupSessionProvider);
     _eventCode = existing?.eventCode ?? generateJoinCode();
     _showName = existing?.eventName ?? GroupSession.generateEventName();
-    if (existing != null) _isPublic = existing.isPublic;
+    if (existing != null) _allowGuestEffects = existing.allowGuestEffects;
     if (existing?.eventName == 'CELEBRATION') {
       _goldUnlocked = true;
       _eventColor = _gold;
@@ -273,7 +278,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     eventName: _showName.trim().isEmpty
         ? 'Party $_eventCode'
         : _showName.trim(),
-    isPublic: _isPublic,
+    isPublic: true,
+    allowGuestEffects: _allowGuestEffects,
     // Never locked: the PIN was removed from the host UI on 2026-09-28. The
     // field stays on the wire so a guest on an older build still parses a
     // beacon from this one.
@@ -369,19 +375,22 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   /// The grid's reading order, which is not the enum's. Brightest and most
   /// useful first, black-and-white last: mono is a deliberate choice, never the
-  /// one a host lands on by accident. Custom stays after it, at the end, and is
-  /// the only tile two cells wide.
+  /// one a host lands on by accident. Custom is not in this list — it is one
+  /// cell like the rest, pinned to the far right of the second row.
   ///
-  /// Watermelon and Sunset left the grid on 2026-09-28 and Aurora took their
-  /// place. A host who is somehow still on one — the palette is not persisted,
-  /// so only a synced or preset show can be — is moved to Fire & Ice by
+  /// Watermelon and Sunset left the grid on 2026-09-28, Aurora on 2026-09-30
+  /// (owner: the black-and-green pair read as a dead screen) and Coral took its
+  /// place. All three survive in `paletteColors` because the org dashboard
+  /// still offers them and the group wire sends the palette as an index; a
+  /// host who is somehow still on one — the palette is not persisted, so only
+  /// a synced or preset show can be — is moved to Fire & Ice by
   /// [_migrateRetiredPalette] rather than shown a grid with nothing selected.
   static const _paletteOrder = [
     ColorPalette.nature, // Fire & Ice — teal + orange, the default
     ColorPalette.opulence, // Barça — blue + garnet
     ColorPalette.prestige, // Electric — violet + yellow
     ColorPalette.tenderness, // Berry — magenta + lime
-    ColorPalette.aurora, // Aurora — near-black + mint
+    ColorPalette.coral, // Coral — indigo + coral
     ColorPalette.monochrome, // Mono — near-black + cream
   ];
 
@@ -393,7 +402,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       if (!mounted) return;
       final now = ref.read(appStateProvider).settings.palette;
       if (!retiredPalettes.contains(now)) return;
-      ref.read(appStateProvider.notifier).setPalette(migrateRetiredPalette(now));
+      ref
+          .read(appStateProvider.notifier)
+          .setPalette(migrateRetiredPalette(now));
     });
   }
 
@@ -506,62 +517,57 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// puts under its preview.
   static const double _effectLabelHeight = 18 + CrowdTokens.s4;
 
-  /// Six palettes and Custom, two rows of four cells — Custom takes the last
-  /// two.
+  /// Six palettes and Custom, two rows of four equal cells. Custom sits in the
+  /// last one, far right on the second row, and the cell before it is left
+  /// empty rather than stretching Custom over it: every tile is the same size,
+  /// so no swatch looks more important than another.
   ///
-  /// A grid again, not the one 40 dp line it was for a day: at a ninth of the
-  /// page each swatch was too small to read its two colours, which is the only
-  /// thing the tile has to do. Laid out by hand rather than with a
-  /// `GridView.count`, because one tile spans two cells and the grid cannot
-  /// say that without a third-party delegate.
+  /// A grid, not the one 40 dp line it was for a day: at a ninth of the page
+  /// each swatch was too small to read its two colours, which is the only
+  /// thing the tile has to do.
   ///
   /// Flash drives the torch, not the screen, so the palette has nothing to do
   /// while it is selected — the grid dims and stops taking taps rather than
   /// disappearing, so the page does not reflow under the finger.
   Widget _paletteGrid(VisualizerSettings settings) {
     final isFlash = settings.style == EffectStyle.flash;
+    // Row by row, four cells each; null is the empty cell before Custom.
+    final cells = <ColorPalette?>[
+      ..._paletteOrder,
+      for (var i = _paletteOrder.length; i < 7; i++) null,
+      ColorPalette.custom,
+    ];
     return IgnorePointer(
       ignoring: isFlash,
       child: Opacity(
         opacity: isFlash ? 0.45 : 1,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // The same cell the GridView drew: a quarter of the row, at the
-            // 1.35 aspect the owner picked on 2026-09-28. The wide tile is two
-            // of those plus the gap that used to sit between them, so both
-            // rows line up on the same four columns.
+            // A quarter of the row, at the 1.35 aspect the owner picked on
+            // 2026-09-28.
             final side = (constraints.maxWidth - 3 * CrowdTokens.gap) / 4;
             final height = side / 1.35;
-            Widget cell(ColorPalette palette, {bool wide = false}) => SizedBox(
-              width: wide ? 2 * side + CrowdTokens.gap : side,
-              child: _paletteTile(settings, palette),
+            Widget row(int from) => SizedBox(
+              height: height,
+              child: Row(
+                children: [
+                  for (var i = from; i < from + 4; i++) ...[
+                    if (i > from) const SizedBox(width: CrowdTokens.gap),
+                    SizedBox(
+                      width: side,
+                      child: cells[i] == null
+                          ? null
+                          : _paletteTile(settings, cells[i]!),
+                    ),
+                  ],
+                ],
+              ),
             );
             return Column(
               children: [
-                SizedBox(
-                  height: height,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < 4; i++) ...[
-                        if (i > 0) const SizedBox(width: CrowdTokens.gap),
-                        cell(_paletteOrder[i]),
-                      ],
-                    ],
-                  ),
-                ),
+                row(0),
                 const SizedBox(height: CrowdTokens.gap),
-                SizedBox(
-                  height: height,
-                  child: Row(
-                    children: [
-                      cell(_paletteOrder[4]),
-                      const SizedBox(width: CrowdTokens.gap),
-                      cell(_paletteOrder[5]),
-                      const SizedBox(width: CrowdTokens.gap),
-                      cell(ColorPalette.custom, wide: true),
-                    ],
-                  ),
-                ),
+                row(4),
               ],
             );
           },
@@ -619,13 +625,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// The header is the show and nothing else: avatar, name, a pencil, and —
   /// once the room is up — how good the network is and how many phones are in.
   /// No control sits in it. Everything the host can change is a row under the
-  /// hairline, starting with the switch that turns the room on.
+  /// hairline, ending with the switch that turns the room on.
   ///
-  /// What used to be here and is not any more (2026-09-28): the "Guests"
-  /// heading and the separate "Let others join" row above the card, the join
-  /// code, the guest stepper, the PIN, and the visibility segmented control,
-  /// which is a switch now — "QR only" is what being invisible nearby means,
-  /// not a third state.
+  /// What used to be here and is not any more: the "Guests" heading and the
+  /// separate "Let others join" row above the card, the join code, the guest
+  /// stepper, the PIN (all 2026-09-28), and the "Visible nearby" switch
+  /// (2026-09-30), which is folded into the one Public switch at the bottom.
   Widget _sharingBlock({
     required bool sharing,
     required bool online,
@@ -656,9 +661,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         phonesLabel: sharing
             ? l10n.groupPhonesJoined(joined)
             : l10n.groupOnlyYourPhone,
-        // QR-only: the count says how many are in, the padlock says not just
-        // anybody could have walked in.
-        phonesLocked: sharing && !_isPublic,
         // The Celebration egg moved off the signal corner onto the avatar
         // (2026-09-28): the signal now opens the network sheet, and sixteen
         // deliberate taps cannot share a target with a modal.
@@ -679,13 +681,56 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               thickness: 1,
               color: t.text.withValues(alpha: 0.08),
             ),
-            // Rows again, not the three-state segmented control (owner,
-            // 2026-09-28): the setting's name on the left with its state
-            // under it, the control on the right, the way the rest of the app
-            // writes a setting.
+            // Rows, not a segmented control (owner, 2026-09-28): the
+            // setting's name on the left with its state under it, the control
+            // on the right, the way the rest of the app writes a setting.
+            //
+            // This phone first: the same switch Home's settings page holds,
+            // on the same provider and key, so the two cannot disagree.
             _SettingRow(
-              label: l10n.settingsHostGroup,
-              sub: sharing ? l10n.groupLetOthersJoinSub : l10n.groupOnlyYourPhone,
+              label: l10n.settingsMusicBrightness,
+              sub: ref.watch(musicBrightnessProvider)
+                  ? l10n.showBrightnessMusicSub
+                  : l10n.showBrightnessSteadySub,
+              trailing: CrowdToggle(
+                value: ref.watch(musicBrightnessProvider),
+                foreground: t.text,
+                knob: t.surface,
+              ),
+              onTap: () {
+                final next = !ref.read(musicBrightnessProvider);
+                unawaited(
+                  ref
+                      .read(sharedPreferencesProvider)
+                      .setBool(musicBrightnessKey, next),
+                );
+                ref.read(musicBrightnessProvider.notifier).state = next;
+              },
+            ),
+            // Then the guests. Always on the page, even while the show is
+            // private: it is part of the show's config either way, and a row
+            // that appears above the switch would move it under the finger.
+            _SettingRow(
+              label: l10n.orgDashGuestEffects,
+              sub: _allowGuestEffects
+                  ? l10n.orgDashGuestEffectsSub
+                  : l10n.groupGuestEffectsOffSub,
+              trailing: CrowdToggle(
+                value: _allowGuestEffects,
+                foreground: t.text,
+                knob: t.surface,
+              ),
+              onTap: () =>
+                  _editConfig(() => _allowGuestEffects = !_allowGuestEffects),
+            ),
+            // Last, at the bottom (owner, 2026-09-30): the one switch that
+            // decides whether anybody else is in the show at all. Public means
+            // phones nearby see the room and can join; off, it is only this
+            // phone. It replaced "Let others join" + "Visible nearby", which
+            // read as the same switch twice.
+            _SettingRow(
+              label: l10n.groupPublicLabel,
+              sub: sharing ? l10n.groupPublicOnSub : l10n.groupOnlyYourPhone,
               trailing: CrowdToggle(
                 value: sharing,
                 foreground: _goldUnlocked && sharing ? _gold : t.text,
@@ -693,21 +738,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               ),
               onTap: () => unawaited(_setGroupEnabled(!sharing)),
             ),
-            // Only once the room is up: what it means to be invisible nearby
-            // is a question about a room that exists.
-            if (sharing)
-              _SettingRow(
-                label: l10n.groupVisibleNearbyLabel,
-                sub: _isPublic
-                    ? l10n.groupVisibleNearbySub
-                    : l10n.groupQrOnlySub,
-                trailing: CrowdToggle(
-                  value: _isPublic,
-                  foreground: t.text,
-                  knob: t.surface,
-                ),
-                onTap: () => _editConfig(() => _isPublic = !_isPublic),
-              ),
             // The network is said once, in the corner glyph that opens the
             // sheet — the row under it was the same fact a second time. Only
             // what the glyph cannot carry stays here: the beacon has not come
@@ -758,7 +788,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (ctx) => _EditShowSheet(
@@ -800,7 +830,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       label: '$label. ${l10n.netHowLabel}',
       child: InkWell(
         onTap: () => unawaited(_showNetworkSheet()),
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
         child: Padding(
           padding: const EdgeInsets.all(CrowdTokens.s4),
           child: Icon(
@@ -890,7 +920,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (ctx) => SafeArea(
@@ -967,8 +997,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     // LayoutBuilder there re-entered its own layout —
     // `'!_debugDoingThisLayout': is not true`. The slot is arithmetic anyway:
     // the page pins the bar 16 dp from each edge.
-    final barWidth =
-        MediaQuery.sizeOf(context).width - 2 * CrowdTokens.s16;
+    final barWidth = MediaQuery.sizeOf(context).width - 2 * CrowdTokens.s16;
     final slot = (barWidth - CrowdTokens.gap) / 5 + CrowdTokens.gap;
 
     return TweenAnimationBuilder<double>(
@@ -1104,7 +1133,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (ctx) => SafeArea(
@@ -1135,7 +1164,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       padding: const EdgeInsets.all(CrowdTokens.s16),
                       decoration: BoxDecoration(
                         color: t.bg,
-                        borderRadius: BorderRadius.circular(CrowdTokens.r24),
+                        borderRadius: BorderRadius.circular(CrowdTokens.r16),
                       ),
                       child: SizedBox(
                         height: side - 2 * CrowdTokens.s16,
@@ -1228,13 +1257,13 @@ class _InviteButton extends StatelessWidget {
             HapticFeedback.selectionClick();
             onTap();
           },
-          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          borderRadius: BorderRadius.circular(CrowdTokens.r8),
           child: Container(
             height: 52,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: t.optionCard,
-              borderRadius: BorderRadius.circular(CrowdTokens.r12),
+              borderRadius: BorderRadius.circular(CrowdTokens.r8),
             ),
             child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
           ),
@@ -1288,7 +1317,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+      borderRadius: BorderRadius.circular(CrowdTokens.r8),
       borderSide: BorderSide(color: t.optionCard),
     );
 
@@ -1324,7 +1353,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
                       padding: const EdgeInsets.all(CrowdTokens.s8),
                       decoration: BoxDecoration(
                         color: Color.lerp(t.bg, t.surface, 0.5),
-                        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
                       ),
                       child: CrowdAvatar(seed: _seed, size: 32),
                     ),
@@ -1375,7 +1404,6 @@ class _EditShowSheetState extends State<_EditShowSheet> {
     );
   }
 }
-
 
 /// One setting on the card: its name on the left, what it is doing now under
 /// that, and the control on the right. The two lines sit tight together — they

@@ -21,6 +21,7 @@ import 'recent_rooms.dart';
 class EventInfoScreen extends ConsumerStatefulWidget {
   final DiscoveredRoom? room;
   final String? directCode;
+
   /// True when the code was obtained by scanning a QR code (not manually typed).
   final bool isQrScan;
 
@@ -30,9 +31,9 @@ class EventInfoScreen extends ConsumerStatefulWidget {
     this.directCode,
     this.isQrScan = false,
   }) : assert(
-          room != null || directCode != null,
-          'Provide either room or directCode',
-        );
+         room != null || directCode != null,
+         'Provide either room or directCode',
+       );
 
   @override
   ConsumerState<EventInfoScreen> createState() => _EventInfoScreenState();
@@ -92,10 +93,15 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       unawaited(HapticFeedback.lightImpact());
       return;
     }
-    setState(() { _isConnecting = true; _pinError = false; _inlineError = null; });
+    setState(() {
+      _isConnecting = true;
+      _pinError = false;
+      _inlineError = null;
+    });
 
-    final joinMethod =
-        widget.room != null ? 'nearby' : (widget.isQrScan ? 'qr' : 'code');
+    final joinMethod = widget.room != null
+        ? 'nearby'
+        : (widget.isQrScan ? 'qr' : 'code');
     final joinStartedAt = DateTime.now();
 
     // Network check — skip for NAN peers (no WiFi needed)
@@ -108,11 +114,13 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           _isConnecting = false;
           _inlineError = l10n.eventNoNetworkBody;
         });
-        unawaited(SupabaseService.sendJoinAttempt(
-          eventCode: _eventCode,
-          method: joinMethod,
-          result: 'no_network',
-        ));
+        unawaited(
+          SupabaseService.sendJoinAttempt(
+            eventCode: _eventCode,
+            method: joinMethod,
+            result: 'no_network',
+          ),
+        );
         return;
       }
     }
@@ -136,22 +144,23 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         if (!mounted) return;
 
         // Parse host settings from ack payload
-        bool flashWarning      = true;
-        int  initialPhase      = 0;
-        int  holdingEffect     = 1;
+        bool flashWarning = true;
+        int initialPhase = 0;
+        int holdingEffect = 1;
         int? scheduledStartMs;
         bool allowGuestEffects = false;
         String? ackRoomId;
         try {
-          final ackData = jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
+          final ackData =
+              jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
           // Safety: never let a network packet suppress the photosensitivity
           // warning — an attacker could send flashWarning:false via a fake joinAck.
           // flashWarning = ackData['flashWarning'] as bool? ?? true; // intentionally ignored
-          ackRoomId         = ackData['roomId']             as String?;
-          initialPhase      = ackData['phase']              as int?  ?? 0;
-          holdingEffect     = ackData['holdingEffect']      as int?  ?? 1;
-          scheduledStartMs  = ackData['scheduledStartMs']   as int?;
-          allowGuestEffects = ackData['allowGuestEffects']  as bool? ?? false;
+          ackRoomId = ackData['roomId'] as String?;
+          initialPhase = ackData['phase'] as int? ?? 0;
+          holdingEffect = ackData['holdingEffect'] as int? ?? 1;
+          scheduledStartMs = ackData['scheduledStartMs'] as int?;
+          allowGuestEffects = ackData['allowGuestEffects'] as bool? ?? false;
         } catch (_) {}
 
         // ACKs are also broadcast, so every nearby guest receives them. Ignore
@@ -173,13 +182,15 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         Analytics.groupNetworkMode(
           mode: packet.nanPeerId != null ? 'nan' : 'udp',
         );
-        unawaited(SupabaseService.sendJoinAttempt(
-          eventCode: _eventCode,
-          method: joinMethod,
-          result: 'success',
-          latencyMs: DateTime.now().difference(joinStartedAt).inMilliseconds,
-          transport: packet.nanPeerId != null ? 'nan' : 'udp',
-        ));
+        unawaited(
+          SupabaseService.sendJoinAttempt(
+            eventCode: _eventCode,
+            method: joinMethod,
+            result: 'success',
+            latencyMs: DateTime.now().difference(joinStartedAt).inMilliseconds,
+            transport: packet.nanPeerId != null ? 'nan' : 'udp',
+          ),
+        );
         RecentRooms.add(_eventCode, _eventName);
         setState(() {
           _isConnecting = false;
@@ -187,24 +198,26 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         });
 
         final ackSession = GroupSession(
-          roomId:            widget.room?.roomId ?? 'room_$_eventCode',
-          role:              VisualizerRole.client,
-          eventCode:         _eventCode,
-          eventName:         _eventName,
-          isPublic:          widget.room?.isListable ?? true,
-          isLocked:          _isLocked,
-          lockPin:           pin,
-          flashWarning:      flashWarning,
-          holdingEffect:     holdingEffect,
+          roomId: widget.room?.roomId ?? 'room_$_eventCode',
+          role: VisualizerRole.client,
+          eventCode: _eventCode,
+          eventName: _eventName,
+          isPublic: widget.room?.isListable ?? true,
+          isLocked: _isLocked,
+          lockPin: pin,
+          flashWarning: flashWarning,
+          holdingEffect: holdingEffect,
           initialGuestPhase: initialPhase,
-          scheduledStartMs:  scheduledStartMs,
+          scheduledStartMs: scheduledStartMs,
           allowGuestEffects: allowGuestEffects,
           // Record host's source address so VisualizerScreen can filter packets.
-          hostAddress:       packet.sourceAddress ?? packet.nanPeerId,
+          hostAddress: packet.sourceAddress ?? packet.nanPeerId,
         );
         Navigator.push(
           context,
-          appRoute(VisualizerScreen(role: VisualizerRole.client, session: ackSession)),
+          appRoute(
+            VisualizerScreen(role: VisualizerRole.client, session: ackSession),
+          ),
         );
       } else if (packet.type == PacketType.joinReject) {
         _joinAckSubscription?.cancel();
@@ -222,12 +235,14 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           _ => 'rejected',
         };
         Analytics.groupJoinFailed(reason: reasonStr);
-        unawaited(SupabaseService.sendJoinAttempt(
-          eventCode: _eventCode,
-          method: joinMethod,
-          result: reasonStr,
-          latencyMs: DateTime.now().difference(joinStartedAt).inMilliseconds,
-        ));
+        unawaited(
+          SupabaseService.sendJoinAttempt(
+            eventCode: _eventCode,
+            method: joinMethod,
+            result: reasonStr,
+            latencyMs: DateTime.now().difference(joinStartedAt).inMilliseconds,
+          ),
+        );
         final String msg = switch (reason) {
           0x01 => l10n.eventErrWrongPin,
           0x02 => l10n.eventErrNotFound,
@@ -239,7 +254,10 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         if (reason == 0x01) {
           // Show PIN field even on direct-code joins — we now know the room
           // is locked even though we didn't discover it via NAN/mDNS.
-          setState(() { _pinError = true; _requiresPin = true; });
+          setState(() {
+            _pinError = true;
+            _requiresPin = true;
+          });
           _pinController.clear();
         }
         // All join failures surface inline (red banner above Connect); the
@@ -260,12 +278,14 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
     _joinTimeoutTimer = Timer(const Duration(seconds: 30), () {
       _joinAckSubscription?.cancel();
-      unawaited(SupabaseService.sendJoinAttempt(
-        eventCode: _eventCode,
-        method: joinMethod,
-        result: 'timeout',
-        latencyMs: DateTime.now().difference(joinStartedAt).inMilliseconds,
-      ));
+      unawaited(
+        SupabaseService.sendJoinAttempt(
+          eventCode: _eventCode,
+          method: joinMethod,
+          result: 'timeout',
+          latencyMs: DateTime.now().difference(joinStartedAt).inMilliseconds,
+        ),
+      );
       if (!mounted) return;
       final timeoutMsg = isNanJoin
           ? l10n.eventHostNotRespondingNearby
@@ -332,10 +352,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           // Whatever the host wrote about the event — the only copy on this
           // page that a guest did not already see on the tile they tapped.
           if (description != null)
-            Text(
-              description,
-              style: CrowdTokens.body.copyWith(color: t.text),
-            ),
+            Text(description, style: CrowdTokens.body.copyWith(color: t.text)),
           if (needsPin) ...[
             if (description != null) const SizedBox(height: CrowdTokens.s24),
             _PinField(
@@ -397,10 +414,8 @@ class _PinFieldState extends State<_PinField> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
-      borderSide: BorderSide(
-        color: widget.hasError ? t.error : t.optionCard,
-      ),
+      borderRadius: BorderRadius.circular(CrowdTokens.r8),
+      borderSide: BorderSide(color: widget.hasError ? t.error : t.optionCard),
     );
 
     return Column(

@@ -24,6 +24,10 @@ enum ColorPalette {
   // `ColorPalette.values[paletteIdx]`), so an insert would repaint every
   // guest on an older build.
   aurora,
+  // Appended, like the two above. An older guest clamps an index it does not
+  // know to its own last value, so it draws Aurora for this one until it
+  // updates — wrong colours, not a crash.
+  coral,
 }
 
 /// Palettes no picker offers any more (2026-09-28). They stay in
@@ -32,6 +36,7 @@ enum ColorPalette {
 const Set<ColorPalette> retiredPalettes = {
   ColorPalette.energy,
   ColorPalette.sunset,
+  ColorPalette.aurora,
 };
 
 ColorPalette migrateRetiredPalette(ColorPalette p) =>
@@ -42,16 +47,17 @@ extension ColorPaletteTelemetry on ColorPalette {
   /// stays the persistence and wire key (saved settings, org presets, org
   /// dashboard controls), so it cannot follow a rename in the UI.
   String get telemetryId => switch (this) {
-        ColorPalette.monochrome => 'mono',
-        ColorPalette.nature => 'fire_ice',
-        ColorPalette.opulence => 'barca',
-        ColorPalette.prestige => 'electric',
-        ColorPalette.tenderness => 'berry',
-        ColorPalette.energy => 'watermelon',
-        ColorPalette.sunset => 'sunset',
-        ColorPalette.aurora => 'aurora',
-        ColorPalette.custom => 'custom',
-      };
+    ColorPalette.monochrome => 'mono',
+    ColorPalette.nature => 'fire_ice',
+    ColorPalette.opulence => 'barca',
+    ColorPalette.prestige => 'electric',
+    ColorPalette.tenderness => 'berry',
+    ColorPalette.energy => 'watermelon',
+    ColorPalette.sunset => 'sunset',
+    ColorPalette.aurora => 'aurora',
+    ColorPalette.coral => 'coral',
+    ColorPalette.custom => 'custom',
+  };
 }
 
 class VisualizerSettings {
@@ -61,8 +67,6 @@ class VisualizerSettings {
   final Color? customColor1;
   final Color? customColor2;
   final Color? customColor3;
-  // Auto-brightness is always enabled — saves battery by dimming screen during quiet sections.
-  bool get autoBrightness => true;
 
   VisualizerSettings({
     required this.palette,
@@ -103,8 +107,14 @@ class VisualizerSettings {
           other.customColor3 == customColor3;
 
   @override
-  int get hashCode =>
-      Object.hash(palette, style, qualityLevel, customColor1, customColor2, customColor3);
+  int get hashCode => Object.hash(
+    palette,
+    style,
+    qualityLevel,
+    customColor1,
+    customColor2,
+    customColor3,
+  );
 
   // Serialization — uses palette name (not index) to survive enum reordering
   Map<String, dynamic> toJson() {
@@ -125,7 +135,7 @@ class VisualizerSettings {
       // Legacy: old saves used integer index — migrate gracefully
       const legacyMap = {
         0: ColorPalette.monochrome,
-        1: ColorPalette.prestige,   // was rainbow → prestige
+        1: ColorPalette.prestige, // was rainbow → prestige
         2: ColorPalette.nature,
         3: ColorPalette.opulence,
         4: ColorPalette.prestige,
@@ -182,28 +192,32 @@ final Map<ColorPalette, List<Color>> paletteColors = {
   ColorPalette.monochrome: const [Color(0xFF1C1B19), Color(0xFFF6F4E7)],
   // Fire & Ice — teal against orange, and the default a new install opens on.
   // dL 0.044, the tightest pair in the set.
-  ColorPalette.nature:     const [Color(0xFF0F95B0), Color(0xFFF26838)],
+  ColorPalette.nature: const [Color(0xFF0F95B0), Color(0xFFF26838)],
   // Barça — the club's blue and garnet, at last close to the real ones. dL
   // 0.004: the two read as one brightness, which is exactly the point.
-  ColorPalette.opulence:   const [Color(0xFF3A5BA8), Color(0xFFA8324F)],
+  ColorPalette.opulence: const [Color(0xFF3A5BA8), Color(0xFFA8324F)],
   // Electric — violet against soft yellow. dL 0.575, over the 0.45 ceiling:
   // the second exemption, granted with the matte set because the pair is what
   // "electric" means here. Still far inside the mono gap that ships today, and
   // the 334 ms floor is untouched.
-  ColorPalette.prestige:   const [Color(0xFF6B4FA8), Color(0xFFF4D864)],
+  ColorPalette.prestige: const [Color(0xFF6B4FA8), Color(0xFFF4D864)],
   // Berry — magenta against a dusty lime. dL 0.299.
   ColorPalette.tenderness: const [Color(0xFFC04E8A), Color(0xFFA9C44A)],
   // Watermelon — flesh green against rind red. dL 0.266.
-  ColorPalette.energy:     const [Color(0xFF6FBF98), Color(0xFFD13631)],
+  ColorPalette.energy: const [Color(0xFF6FBF98), Color(0xFFD13631)],
   // Sunset — amber against the deep plum the hero already uses. dL 0.412, the
   // widest gap in the set that still clears the ceiling.
-  ColorPalette.sunset:     const [Color(0xFFE7A72C), Color(0xFF602238)],
+  ColorPalette.sunset: const [Color(0xFFE7A72C), Color(0xFF602238)],
   // Aurora — the app's near-black against the mint the avatars use. dL 0.430,
   // inside the 0.45 ceiling without an exemption. Replaced Watermelon and
   // Sunset in the "Your show" grid and the org dashboard on 2026-09-28; both
   // stay in this table only for stored values ([retiredPalettes]).
-  ColorPalette.aurora:     const [Color(0xFF14201A), Color(0xFF6FBF98)],
-  ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
+  ColorPalette.aurora: const [Color(0xFF14201A), Color(0xFF6FBF98)],
+  // Coral — deep indigo against warm coral. dL 0.295; the coral's red share
+  // is 0.51, far from the 0.8 wall. Took Aurora's place in the grid on
+  // 2026-09-30; Aurora stays here for the same reason Sunset did.
+  ColorPalette.coral: const [Color(0xFF2E3A8C), Color(0xFFF0806A)],
+  ColorPalette.custom: const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };
 
 /// Convert a [Color] to a CSS hex string, e.g. '#FF6F61'.
@@ -221,17 +235,18 @@ List<Color> resolveColors(VisualizerSettings settings) {
     final c3 = settings.customColor3;
     return c3 != null ? [c1, c2, c3] : [c1, c2];
   }
-  return paletteColors[settings.palette] ?? [const Color(0xFF00E5FF), const Color(0xFFFF4081)];
+  return paletteColors[settings.palette] ??
+      [const Color(0xFF00E5FF), const Color(0xFFFF4081)];
 }
 
 /// Type-safe keys for [OrgEventRepository.saveSettings] / [loadSettings].
 /// Use these instead of raw string literals to catch category typos at compile time.
 abstract final class SettingsCategory {
-  static const String access   = 'access';
-  static const String flow     = 'flow';
+  static const String access = 'access';
+  static const String flow = 'flow';
   static const String audience = 'audience';
   static const String controls = 'controls';
-  static const String event    = 'event';
+  static const String event = 'event';
 }
 
 class Group {

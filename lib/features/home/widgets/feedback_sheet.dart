@@ -183,7 +183,7 @@ class _FeedbackFormState extends State<FeedbackForm> {
     TextInputType? keyboardType,
   }) {
     final t = CrowdTokens.of(context);
-    final radius = BorderRadius.circular(CrowdTokens.r12);
+    final radius = BorderRadius.circular(CrowdTokens.r8);
     final border = OutlineInputBorder(
       borderRadius: radius,
       borderSide: BorderSide(color: t.optionCard),

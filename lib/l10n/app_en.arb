@@ -753,7 +753,6 @@
   "homeTileSettings": "Settings",
   "homeTileFollow": "Follow us",
   "settingsDarkMode": "Dark mode",
-  "settingsNotifications": "Notifications",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
   "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
@@ -768,6 +767,17 @@
   "settingsPermissions": "Permissions",
   "settingsTerms": "Terms of use",
   "settingsLicenses": "Licences",
+  "settingsAbout": "About",
+  "aboutTagline": "Turns every phone into part of the light show.",
+  "aboutPrivacy": "Privacy policy",
+  "aboutLicences": "Open-source licences",
+  "aboutContact": "Contact",
+  "aboutEmailCopied": "Email address copied",
+  "settingsMusicBrightness": "Brightness follows the music",
+  "settingsTorch": "Allow flashlight",
+  "@aboutTagline": {
+    "description": "One line under the app name on the About page: what Crowd does."
+  },
   "settingsLanguagePhone": "Phone language",
   "homeTileImprove": "Improve",
   "audioLearningLastToday": "today",
@@ -812,5 +822,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Public show",
+  "groupPublicOnSub": "Phones nearby see it and can join",
+  "groupGuestEffectsOffSub": "Guests show your effect",
+  "showBrightnessMusicSub": "Brighter when the music gets louder",
+  "showBrightnessSteadySub": "One steady brightness",
+  "batteryTitle": "Keep the show running",
+  "batteryBody": "Android may pause Crowd in the background to save battery and cut the light show short. Allow background activity so it keeps running for the whole event.",
+  "batteryAllow": "Allow background activity"
 }

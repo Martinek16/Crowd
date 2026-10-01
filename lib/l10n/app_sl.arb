@@ -547,7 +547,6 @@
   "homeTileSettings": "Nastavitve",
   "homeTileFollow": "Sledi nam",
   "settingsDarkMode": "Temni način",
-  "settingsNotifications": "Obvestila",
   "settingsDeleteData": "Izbriši moje podatke",
   "settingsBetaTitle": "Pomagaj izboljšati Crowd",
   "settingsBetaBody": "Po vsakem showu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.",
@@ -562,6 +561,14 @@
   "settingsPermissions": "Dovoljenja",
   "settingsTerms": "Pogoji uporabe",
   "settingsLicenses": "Licence",
+  "settingsAbout": "O aplikaciji",
+  "aboutTagline": "Vsak telefon postane del svetlobne predstave.",
+  "aboutPrivacy": "Politika zasebnosti",
+  "aboutLicences": "Odprtokodne licence",
+  "aboutContact": "Kontakt",
+  "aboutEmailCopied": "E-poštni naslov kopiran",
+  "settingsMusicBrightness": "Svetlost sledi glasbi",
+  "settingsTorch": "Dovoli bliskavico",
   "settingsLanguagePhone": "Jezik telefona",
   "homeTileImprove": "Izboljšaj",
   "audioLearningLastToday": "danes",
@@ -593,5 +600,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Javna predstava",
+  "groupPublicOnSub": "Telefoni v bližini jo vidijo in se lahko pridružijo",
+  "groupGuestEffectsOffSub": "Gostje prikazujejo tvoj učinek",
+  "showBrightnessMusicSub": "Svetleje, ko je glasba glasnejša",
+  "showBrightnessSteadySub": "Ena stalna svetlost",
+  "batteryTitle": "Naj predstava teče do konca",
+  "batteryBody": "Android lahko Crowd v ozadju ustavi, da varčuje z baterijo, in prekine svetlobno predstavo. Dovoli delovanje v ozadju, da teče ves dogodek.",
+  "batteryAllow": "Dovoli delovanje v ozadju"
 }

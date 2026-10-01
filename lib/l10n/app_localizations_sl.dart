@@ -1708,9 +1708,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsDarkMode => 'Temni način';
 
   @override
-  String get settingsNotifications => 'Obvestila';
-
-  @override
   String get settingsDeleteData => 'Izbriši moje podatke';
 
   @override
@@ -1754,6 +1751,30 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Licence';
+
+  @override
+  String get settingsAbout => 'O aplikaciji';
+
+  @override
+  String get aboutTagline => 'Vsak telefon postane del svetlobne predstave.';
+
+  @override
+  String get aboutPrivacy => 'Politika zasebnosti';
+
+  @override
+  String get aboutLicences => 'Odprtokodne licence';
+
+  @override
+  String get aboutContact => 'Kontakt';
+
+  @override
+  String get aboutEmailCopied => 'E-poštni naslov kopiran';
+
+  @override
+  String get settingsMusicBrightness => 'Svetlost sledi glasbi';
+
+  @override
+  String get settingsTorch => 'Dovoli bliskavico';
 
   @override
   String get settingsLanguagePhone => 'Jezik telefona';
@@ -1852,4 +1873,30 @@ class AppLocalizationsSl extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Telefon poroča $reported ms, dejansko $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Javna predstava';
+
+  @override
+  String get groupPublicOnSub =>
+      'Telefoni v bližini jo vidijo in se lahko pridružijo';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Gostje prikazujejo tvoj učinek';
+
+  @override
+  String get showBrightnessMusicSub => 'Svetleje, ko je glasba glasnejša';
+
+  @override
+  String get showBrightnessSteadySub => 'Ena stalna svetlost';
+
+  @override
+  String get batteryTitle => 'Naj predstava teče do konca';
+
+  @override
+  String get batteryBody =>
+      'Android lahko Crowd v ozadju ustavi, da varčuje z baterijo, in prekine svetlobno predstavo. Dovoli delovanje v ozadju, da teče ves dogodek.';
+
+  @override
+  String get batteryAllow => 'Dovoli delovanje v ozadju';
 }

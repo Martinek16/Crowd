@@ -37,7 +37,6 @@ void main() {
       // …and the alphabet the codes actually come from is the one declared.
       expect(seen.difference(joinCodeAlphabet.split('').toSet()), isEmpty);
     });
-
   });
 
   group('the palettes the grid offers', () {
@@ -49,7 +48,7 @@ void main() {
       ColorPalette.opulence, // Barça
       ColorPalette.prestige, // Electric
       ColorPalette.tenderness, // Berry
-      ColorPalette.aurora, // Aurora
+      ColorPalette.coral, // Coral
       ColorPalette.monochrome, // Mono
     ];
 
@@ -70,9 +69,9 @@ void main() {
         const Color(0xFFC04E8A),
         const Color(0xFFA9C44A),
       ]);
-      expect(paletteColors[ColorPalette.aurora], [
-        const Color(0xFF14201A),
-        const Color(0xFF6FBF98),
+      expect(paletteColors[ColorPalette.coral], [
+        const Color(0xFF2E3A8C),
+        const Color(0xFFF0806A),
       ]);
       expect(paletteColors[ColorPalette.monochrome], [
         const Color(0xFF1C1B19),
@@ -108,25 +107,22 @@ void main() {
       }
     });
 
-    test('Watermelon and Sunset are off the grid but still in the table', () {
-      // Stored and preset values may still name them, and the group wire
-      // sends the palette as an enum INDEX — dropping either would repaint
-      // every guest on an older build.
-      expect(grid, isNot(contains(ColorPalette.energy)));
-      expect(grid, isNot(contains(ColorPalette.sunset)));
-      expect(paletteColors[ColorPalette.energy], isNotNull);
-      expect(paletteColors[ColorPalette.sunset], isNotNull);
-      expect(ColorPalette.values.last, ColorPalette.aurora);
-    });
-
-    test('a retired palette migrates to Fire & Ice, nothing else moves', () {
-      expect(migrateRetiredPalette(ColorPalette.energy), ColorPalette.nature);
-      expect(migrateRetiredPalette(ColorPalette.sunset), ColorPalette.nature);
-      for (final p in ColorPalette.values) {
-        if (retiredPalettes.contains(p)) continue;
-        expect(migrateRetiredPalette(p), p);
+    test('retired palettes are off the grid but still in the table', () {
+      // The org dashboard still offers them, and the group wire sends the
+      // palette as an enum INDEX — dropping one would repaint every guest on
+      // an older build.
+      for (final retired in [
+        ColorPalette.energy,
+        ColorPalette.sunset,
+        ColorPalette.aurora,
+      ]) {
+        expect(grid, isNot(contains(retired)));
+        expect(paletteColors[retired], isNotNull);
       }
-      expect(retiredPalettes.intersection(grid.toSet()), isEmpty);
+      // Coral was appended, never inserted: every index an older guest
+      // already knows still means the palette it meant.
+      expect(ColorPalette.values.last, ColorPalette.coral);
+      expect(ColorPalette.aurora.index, ColorPalette.coral.index - 1);
     });
   });
 
@@ -177,6 +173,34 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.byType(EffectCard), findsNWidgets(4));
+    });
+
+    testWidgets('every effect plays its scene when selected', (tester) async {
+      // The selected card draws three phones with the effect clipped into
+      // each screen (Flash: from the back). Walk each one through a beat and
+      // a half so every branch of the scene painter actually paints.
+      for (final style in EffectStyle.values) {
+        await tester.pumpWidget(
+          harness(
+            SizedBox(
+              width: 90,
+              height: 110,
+              child: EffectCard(
+                key: ValueKey(style),
+                effectStyle: style,
+                isSelected: true,
+                colors: const [Color(0xFF2E3A8C), Color(0xFFF0806A)],
+                onTap: () {},
+              ),
+            ),
+            1.0,
+          ),
+        );
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 90));
+        }
+        expect(tester.takeException(), isNull, reason: style.name);
+      }
     });
 
     testWidgets('a palette card marks the selected one', (tester) async {

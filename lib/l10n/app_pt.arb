@@ -545,7 +545,6 @@
   "homeTileSettings": "Definições",
   "homeTileFollow": "Siga-nos",
   "settingsDarkMode": "Modo escuro",
-  "settingsNotifications": "Notificações",
   "settingsDeleteData": "Eliminar os meus dados",
   "settingsBetaTitle": "Ajuda a melhorar o Crowd",
   "settingsBetaBody": "Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.",
@@ -560,6 +559,14 @@
   "settingsPermissions": "Permissões",
   "settingsTerms": "Termos de utilização",
   "settingsLicenses": "Licenças",
+  "settingsAbout": "Sobre",
+  "aboutTagline": "Transforma cada telemóvel numa parte do espetáculo de luzes.",
+  "aboutPrivacy": "Política de privacidade",
+  "aboutLicences": "Licenças de código aberto",
+  "aboutContact": "Contacto",
+  "aboutEmailCopied": "Endereço de email copiado",
+  "settingsMusicBrightness": "O brilho segue a música",
+  "settingsTorch": "Permitir lanterna",
   "settingsLanguagePhone": "Idioma do telemóvel",
   "homeTileImprove": "Melhorar",
   "audioLearningLastToday": "hoje",
@@ -592,5 +599,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Show público",
+  "groupPublicOnSub": "Celulares por perto veem e podem entrar",
+  "groupGuestEffectsOffSub": "Os convidados mostram o seu efeito",
+  "showBrightnessMusicSub": "Mais brilho quando a música sobe",
+  "showBrightnessSteadySub": "Um brilho constante",
+  "batteryTitle": "Mantenha o show rodando",
+  "batteryBody": "O Android pode pausar o Crowd em segundo plano para poupar bateria e cortar o show de luzes. Permita a atividade em segundo plano para que dure o evento inteiro.",
+  "batteryAllow": "Permitir atividade em segundo plano"
 }

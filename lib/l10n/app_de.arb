@@ -539,7 +539,6 @@
   "homeTileSettings": "Einstellungen",
   "homeTileFollow": "Folge uns",
   "settingsDarkMode": "Dunkelmodus",
-  "settingsNotifications": "Benachrichtigungen",
   "settingsDeleteData": "Meine Daten löschen",
   "settingsBetaTitle": "Hilf mit, Crowd besser zu machen",
   "settingsBetaBody": "Nach jeder Show schickt uns dein Handy einen kurzen, anonymen Bericht, wie die Lichter liefen.",
@@ -554,6 +553,14 @@
   "settingsPermissions": "Berechtigungen",
   "settingsTerms": "Nutzungsbedingungen",
   "settingsLicenses": "Lizenzen",
+  "settingsAbout": "Über",
+  "aboutTagline": "Macht jedes Handy zum Teil der Lichtshow.",
+  "aboutPrivacy": "Datenschutzerklärung",
+  "aboutLicences": "Open-Source-Lizenzen",
+  "aboutContact": "Kontakt",
+  "aboutEmailCopied": "E-Mail-Adresse kopiert",
+  "settingsMusicBrightness": "Helligkeit folgt der Musik",
+  "settingsTorch": "Taschenlampe erlauben",
   "settingsLanguagePhone": "Handysprache",
   "homeTileImprove": "Verbessern",
   "audioLearningLastToday": "heute",
@@ -586,5 +593,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Öffentliche Show",
+  "groupPublicOnSub": "Handys in der Nähe sehen sie und können beitreten",
+  "groupGuestEffectsOffSub": "Gäste zeigen deinen Effekt",
+  "showBrightnessMusicSub": "Heller, wenn die Musik lauter wird",
+  "showBrightnessSteadySub": "Eine gleichbleibende Helligkeit",
+  "batteryTitle": "Lass die Show weiterlaufen",
+  "batteryBody": "Android kann Crowd im Hintergrund anhalten, um Akku zu sparen, und die Lichtshow abbrechen. Erlaube Hintergrundaktivität, damit sie das ganze Event läuft.",
+  "batteryAllow": "Hintergrundaktivität erlauben"
 }

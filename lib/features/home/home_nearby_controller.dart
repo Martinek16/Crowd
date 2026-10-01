@@ -2,10 +2,9 @@ import '../group_mode/discovered_room.dart';
 
 /// What the Home "nearby" tile is currently saying.
 enum NearbyState {
-  /// Android has not granted the NAN/BLE permissions yet. The tile is the
-  /// prompt: tapping it is what triggers the system dialog, so the request
-  /// always lands in context. iOS never reaches this state — `ensureNanBle`
-  /// is a no-op there.
+  /// Android has not granted the NAN/BLE permissions. Home asks once on its
+  /// own when it opens; once that was denied, tapping the tile asks again.
+  /// iOS never reaches this state — `ensureNanBle` is a no-op there.
   permissionNeeded,
 
   /// No IPv4 interface and nothing discovered. Distinct from [searching] only
@@ -16,10 +15,10 @@ enum NearbyState {
   searching,
 
   /// Exactly one joinable room. Tapping joins it — but only once the list has
-  /// held still, see [canJoinDirectly].
+  /// held still, see [canJoinDirectly]; before that the tap does nothing.
   one,
 
-  /// Two or more joinable rooms. Tapping opens the sheet.
+  /// Two or more joinable rooms. Tapping opens the picker page.
   many,
 }
 

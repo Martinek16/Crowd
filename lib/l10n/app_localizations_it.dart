@@ -1730,9 +1730,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsDarkMode => 'Modalità scura';
 
   @override
-  String get settingsNotifications => 'Notifiche';
-
-  @override
   String get settingsDeleteData => 'Elimina i miei dati';
 
   @override
@@ -1776,6 +1773,31 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Licenze';
+
+  @override
+  String get settingsAbout => 'Informazioni';
+
+  @override
+  String get aboutTagline =>
+      'Rende ogni telefono parte dello spettacolo di luci.';
+
+  @override
+  String get aboutPrivacy => 'Informativa sulla privacy';
+
+  @override
+  String get aboutLicences => 'Licenze open source';
+
+  @override
+  String get aboutContact => 'Contatti';
+
+  @override
+  String get aboutEmailCopied => 'Indirizzo email copiato';
+
+  @override
+  String get settingsMusicBrightness => 'La luminosità segue la musica';
+
+  @override
+  String get settingsTorch => 'Consenti la torcia';
 
   @override
   String get settingsLanguagePhone => 'Lingua del telefono';
@@ -1874,4 +1896,29 @@ class AppLocalizationsIt extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Il telefono dichiara $reported ms, in realtà $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Show pubblico';
+
+  @override
+  String get groupPublicOnSub => 'I telefoni vicini lo vedono e possono unirsi';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Gli ospiti mostrano il tuo effetto';
+
+  @override
+  String get showBrightnessMusicSub => 'Più luminoso quando la musica sale';
+
+  @override
+  String get showBrightnessSteadySub => 'Una luminosità costante';
+
+  @override
+  String get batteryTitle => 'Tieni acceso lo show';
+
+  @override
+  String get batteryBody =>
+      'Android può mettere in pausa Crowd in background per risparmiare batteria e interrompere lo show. Consenti l’attività in background perché duri tutto l’evento.';
+
+  @override
+  String get batteryAllow => 'Consenti attività in background';
 }
