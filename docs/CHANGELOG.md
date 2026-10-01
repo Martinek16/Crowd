@@ -48,6 +48,86 @@ use the redesigned paths.
 **Outcome:** integrated; 178 focused UI, settings, startup, audio-state and
 show-log tests pass. Static analysis has no application errors.
 
+### 2026-09-30 — Loading screen: continues the splash; Android 12 splash no longer clipped
+**What:** `StartupScreen` draws the splash mark itself (`CrowdMarkPainter`, geometry fitted to
+`crowd_mark_1024.png` within a pixel) at the native splash's size and place, still, so the
+hand-off from the native splash is invisible. No animation and no minimum time: the screen
+lasts exactly as long as the startup work (a grow + hop animation with a 1.1 s hold was tried
+the same day and removed on owner request). Always the light canvas, so the in-app dark switch
+no longer flashes sand → black on the first frame. Android 12+: new
+`crowd_mark_android12_1024.png` (mark at 69 %, inside the 2/3 circle mask) and no icon
+background colour (icon box 288 dp instead of 240). The mark is recoloured to Home's current
+accents (Start #C4472F, Join #4C875A, QR #C06F1E); it still carried the pre-2026-09-29 tones.
+The Startup and onboarding wordmark now reads "Crowd." like Home's. Beta prompt: Skip and
+Yes are equal halves (at 1:2 the Spanish/Slovenian skip label wrapped into a clipped
+"Omitir por ah…").
+**Why:** Owner request — a branding pass over the first-run screens. The Android 12 mask cut
+off the mark's sides and bottom corners (mark reached 480 px from centre, mask radius 341 px).
+**Flag / key:** none — UI only, no runtime DSP behaviour.
+**A/B expectation:** n/a. Launch time unchanged.
+**Revert:** `git checkout -- lib/features/startup lib/features/home/home_screen.dart pubspec.yaml
+assets/icons/crowd_mark_1024.png android/app/src/main/res ios/Runner/Assets.xcassets` and delete
+`assets/icons/crowd_mark_android12_1024.png`, `test/features/startup/crowd_mark_painter_test.dart`.
+**Outcome:** untested on device.
+
+### 2026-09-30 — Home cards: one opening motion, a nearby card that needs no tap
+**What:** Every page now opens with one route (`appRoute`): it grows out of the card that was
+tapped (clip from the card's rect and corner to full screen, fade-in, 350/300 ms) and folds
+back into it on Back; with no card it opens from 90 % of the screen. Replaces the Start zoom
+(`appRouteZoom`, removed), the fade + 3 % rise and the slide from the left on the option
+cards. Nearby card: Home requests NAN/BLE by itself once on open; nothing found / no network
+⇒ the card is not tappable (no dimming); one settled show ⇒ joins; two or more ⇒ a
+`NearbyPage` sub-page (was a bottom sheet). Home no longer routes to `GroupModeScreen`.
+QR card: a permanently denied camera opens the app's system settings instead of doing
+nothing.
+**Why:** Owner request — the card should search on its own and every card should open the
+same smooth way. The zoom grew from screen centre while the Start card sits in the lower
+half, and scaled Home behind it.
+**Flag / key:** none — UI only, no runtime DSP behaviour.
+**A/B expectation:** n/a.
+**Revert:** `git checkout -- lib/common/app_router.dart lib/features/home` (+ restore
+`nearby_sheet.dart`).
+**Outcome:** untested on device.
+
+### 2026-09-30 — First-run popups on the new tokens, and four of them fixed
+**What:** Onboarding, the force-update gate, the first-launch beta ask, the battery
+prompt and the first-show intro overlay are redrawn in `CrowdTokens` (sand/near-black
+canvas, Geist, terracotta primary, dark-mode aware); the beta ask uses the plain-words
+copy of the Settings switch. Fixes: onboarding can no longer be left by Android back
+(skipped the photosensitivity ack) and `onboarding_done` is written only after the last
+slide; the update gate cannot be dismissed into an empty screen and re-fetches remote
+config before re-checking (the cache was only refreshed after Home, so a switched-off
+`force_update` never cleared); the battery sheet counts any close as "shown" (a swipe
+brought it back every show), waits for the first-show intro instead of stacking on it,
+and is localised; the mic "go to settings" snackbar is localised.
+**Why:** Owner: every popup at start should be in the new branding and actually work.
+**Flag / key:** none — UI only.
+**A/B expectation:** n/a.
+**Revert:** revert `onboarding_sheet.dart`, `startup_screen.dart`, `home_screen.dart`,
+`battery_optimization_prompt.dart`, `visualizer_intro_overlay.dart`,
+`permissions_service.dart` and the two hunks in `visualizer_screen.dart`.
+**Outcome:** untested on device.
+
+### 2026-09-30 — "Your show" iteration 5: Coral, effect scenes, one Public switch
+**What:** Aurora (near-black + mint) left the palette grid; new palette Coral
+(`#2E3A8C` indigo + `#F0806A` coral, dL 0.295) appended to `ColorPalette` and put in
+its place. Custom is one cell now, far right on the second row (the cell before it is
+empty). Effect cards: unselected ones show a still frozen mid-action; the selected one
+plays a scene — three phones held up in a dark room running the effect in sync at
+120 BPM (Flash drawn from the back, torch firing). The show card's "Let others join" +
+"Visible nearby" switches are folded into one **Public show** switch at the bottom
+(QR-only mode is gone: public = found nearby and joinable, off = only this phone). Two
+new rows above it: **Brightness follows the music** (same provider/key as Home's
+settings) and **Guest effects** (`GroupSession.allowGuestEffects`, already carried in
+join ack + settings sync byte 14).
+**Why:** Owner review of the page: the black-green pair read as a dead screen, the two
+sharing switches read as the same switch twice, and a still swatch did not tell a host
+what the room would look like.
+**Flag / key:** none — UI only, no runtime DSP change.
+**A/B expectation:** n/a.
+**Revert:** revert the diff to `setup_screen.dart`, `setup_cards.dart`, `models.dart`
+(keep the `coral` enum value if any build with it shipped — the wire sends the index).
+**Outcome:** untested on device.
 ### 2026-10-01 — A new analyzer per show: `show_fresh_analyzer` (dark); `bpm_range_*` per detector (issue-3)
 **What:** (1) `BeatDetector`'s `bpm_range_*` bounds are per instance (were static; `kMinBpm`/`kMaxBpm` → `minBpm`/`maxBpm`, the analyzer reads `isRailed`). (2) `AudioReactiveController.beginShow()`, called in `VisualizerScreen.initState`, replaces the process-wide `AudioAnalyzer` with a new one when the outgoing analyzer has `show_fresh_analyzer` ≥ 0.5. Not called on resume, watchdog restart, permission retry, rejoin, or by the org dash. (3) `remote_cfg` logs `sfa` (this show started fresh) and `sfa_cfg`.
 **Why:** SPEC R7. The controller lives for the process, so its analyzer carried show 1's config (~320 keys parsed "absent = keep") and learned state (`_dwell`, `_bex*`, `_useNativeBpm`, …) into show 2 until show 2's row arrived, and for the whole show if the fetch was empty; the static range survived even a new analyzer. The issue's proposal (reset the range in `reset()`/constructor) was rejected: `reset()` runs mid-show on resume and the watchdog, which do not re-fetch the row, so the show would fall back to 40/192 after backgrounding. Eval (51 tracks): 65.97 → 65.97, run-1 event logs byte-identical base / flag off / flag on (one truncated base run-2 log, infrastructure) — eval builds one analyzer per run and cannot see this; the proof is the new controller test (fails with the range static, fails without the swap).

@@ -124,6 +124,17 @@ void main() {
       expect(ColorPalette.values.last, ColorPalette.coral);
       expect(ColorPalette.aurora.index, ColorPalette.coral.index - 1);
     });
+
+    test('a retired palette migrates to Fire & Ice, nothing else moves', () {
+      expect(migrateRetiredPalette(ColorPalette.energy), ColorPalette.nature);
+      expect(migrateRetiredPalette(ColorPalette.sunset), ColorPalette.nature);
+      expect(migrateRetiredPalette(ColorPalette.aurora), ColorPalette.nature);
+      for (final p in ColorPalette.values) {
+        if (retiredPalettes.contains(p)) continue;
+        expect(migrateRetiredPalette(p), p);
+      }
+      expect(retiredPalettes.intersection(grid.toSet()), isEmpty);
+    });
   });
 
   group('pickers at the largest text scale', () {
