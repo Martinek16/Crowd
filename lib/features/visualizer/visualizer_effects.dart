@@ -2000,10 +2000,9 @@ class SwapEffect extends VisualizerEffect {
     _heard.applyRemoteConfig(cfg);
     _density.applyRemoteConfig(cfg);
     _pulseState.applyRemoteConfig(cfg);
-    final opWarm = (cfg['bl_op_warm'] as num?)?.toDouble();
-    if (opWarm != null) _opWarm = opWarm >= 0.5;
-    final calmDim = (cfg['calm_dim'] as num?)?.toDouble();
-    if (calmDim != null) _calmDim = calmDim.clamp(0.4, 1.0);
+    _opWarm = cfgBool(cfg, 'bl_op_warm') ?? _opWarm;
+    final calmDim = cfgDouble(cfg, 'calm_dim');
+    if (calmDim != null && calmDim.isFinite) _calmDim = calmDim.clamp(0.4, 1.0);
     _onsetPhase.applyRemoteConfig(cfg);
     _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();

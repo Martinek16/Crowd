@@ -1353,6 +1353,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'aclk': cfgNum('se_audio_clock'),
         'slog': cfgNum('showlog_enabled'),
         'slkl': cfgNum('showlog_keep_local'),
+        // 2026-09-30/10-01, all dark and self-parsed (invisible to `n`): calm,
+        // the startup trackers, the confirm window and the noise-gate floor.
+        'calm': cfgNum('calm_enabled'),
+        'cfm': cfgNum('calm_fast_min_ms'),
+        'blow': cfgNum('bl_op_warm'),
+        'bccw': cfgNum('bc_confirm_window_frac'),
+        'ngf': cfgNum('ng_floor_rms'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
         'cmt': cfgNum('cm_target_ms'),

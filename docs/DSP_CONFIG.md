@@ -268,6 +268,19 @@ screen hands `SwapEffect.onAnalyzedAudio` the frame's `raw.timestamp` (epoch ms 
 both platforms) instead of `DateTime.now()`. No column — set it in `dsp_config.params` until
 Phase 3 settles on one config table.
 
+### Dark keys of 2026-09-30 / 10-01 — `calm_*`, `bl_op_warm`, `bc_confirm_window_frac`, `ng_floor_rms`
+
+All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_cfg` as
+`calm`, `cfm`, `blow`, `bccw`, `ngf` (none of them moves `n`).
+
+| key | default | proposed B arm | what |
+|---|---|---|---|
+| `calm_enabled` (+ `calm_*`, `calm_dim`) | 0 | 1 | PULSE / NO PULSE from band-rise periodicity (`pulse_state.dart`, work/issue-6.md) |
+| `calm_fast_min_ms` | 200 | 200 | shortest even attack spacing for the fast return to PULSE |
+| `bl_op_warm` | 0 | 1 | onset phase trackers fed from the first frame (work/issue-5.md) |
+| `bc_confirm_window_frac` | 0 | 0.25 | beat-clock confirmation window (ab_flags.md) |
+| `ng_floor_rms` | 0.020 | 0.001 | screen noise-gate floor, raw rms; clamp [0.0005, 0.05] (work/issue-7.md) |
+
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 
 Parsed by the module's own `applyRemoteConfig`, **not** through the `DspParams` registry — so

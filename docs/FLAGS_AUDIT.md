@@ -926,6 +926,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bl_heard` | ON via dsp_config v2 | P | heard_gate |
 | `bl_heard_beats` | Dart default value | P | heard_gate |
 | `bl_heard_dim` | Dart default value | B | heard_gate |
+| `bl_op_warm` | Dart default off |  | visualizer_effects |
 | `bl_phase_live` | ON via dsp_config v2 | F | phase_source_selector |
 | `bl_pl_antiphase` | Dart default off | F | visualizer_effects |
 | `bl_pl_conf_min` | Dart default value | F | phase_source_selector |
@@ -938,6 +939,19 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bph_miss_bars` | Dart default value | T | bp_tempo_hold |
 | `bph_stable_bars` | Dart default value | T | bp_tempo_hold |
 | `bph_v2` | Dart default off | T | bp_tempo_hold |
+| `calm_broad_bands` | Dart default value |  | pulse_state |
+| `calm_dim` | Dart default value |  | visualizer_effects |
+| `calm_enabled` | Dart default off |  | pulse_state |
+| `calm_fast_beats` | Dart default value |  | pulse_state |
+| `calm_fast_min_ms` | Dart default value |  | pulse_state |
+| `calm_fast_refractory_ms` | Dart default value |  | pulse_state |
+| `calm_fast_tol` | Dart default value |  | pulse_state |
+| `calm_hi` | Dart default value |  | pulse_state |
+| `calm_hold_ms` | Dart default value |  | pulse_state |
+| `calm_lo` | Dart default value |  | pulse_state |
+| `calm_rise` | Dart default value |  | pulse_state |
+| `calm_start` | Dart default value |  | pulse_state |
+| `calm_window_ms` | Dart default value |  | pulse_state |
 | `cm_evidence_gate` | Dart default off | C | color_metronome |
 | `cm_park_keep_parity` | Dart default off | C | visualizer_effects |
 | `eg_chain_tol` | Dart default value | P | evidence_gate |
@@ -955,6 +969,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `grid_hold_nobeat_ms` | Dart default value | G | grid_engine |
 | `nat_salience_lock` | Dart default off | T | beat_clock |
 | `nat_salience_min` | Dart default value | T | beat_clock |
+| `ng_floor_rms` | Dart default value (0.020) |  | analyzed_noise_gate, visualizer_screen |
 | `tc_agree_ms` | Dart default value | T | tempo_consensus |
 | `tc_consensus` | ON via dsp_config v2 | T | tempo_consensus |
 | `tc_fast_clar` | Dart default value | T | tempo_consensus |

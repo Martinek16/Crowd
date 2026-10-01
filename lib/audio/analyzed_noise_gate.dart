@@ -1,3 +1,4 @@
+import '../core/dsp_params.dart';
 import 'audio_analyzer.dart';
 import 'audio_features.dart';
 
@@ -17,7 +18,7 @@ const double kScreenNoiseFloorRms = 0.020;
 /// reason `hd` 175 times). Missing value / NaN keeps [current]; clamped to
 /// [0.0005, 0.05].
 double noiseFloorFromConfig(Map<String, dynamic> cfg, double current) {
-  final v = (cfg['ng_floor_rms'] as num?)?.toDouble();
+  final v = cfgDouble(cfg, 'ng_floor_rms');
   if (v == null || !v.isFinite) return current;
   return v.clamp(0.0005, 0.05);
 }
