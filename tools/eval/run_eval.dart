@@ -55,14 +55,20 @@ void main() {
         final native = _nativeConfig(cfg);
         final nativePath = '${out.path}/native_cfg.json';
         File(nativePath).writeAsStringSync(jsonEncode(native));
-        final tracePath = '${out.path}/trace.run$run.jsonl';
-        final r = Process.runSync(
-          harness,
-          ['--wav', t['wav'] as String, '--out', tracePath, '--cfg', nativePath],
-          runInShell: true,
-        );
-        if (r.exitCode != 0) {
-          throw StateError('jvm-harness failed on ${t['wav']}: ${r.stderr}');
+        // `trace`: a native feature trace recorded on a phone (field golden,
+        // `t` relative to its first frame) is replayed as is — real music
+        // through a real mic, no harness. Otherwise the harness runs the WAV.
+        final given = t['trace'] as String?;
+        final tracePath = given ?? '${out.path}/trace.run$run.jsonl';
+        if (given == null) {
+          final r = Process.runSync(
+            harness,
+            ['--wav', t['wav'] as String, '--out', tracePath, '--cfg', nativePath],
+            runInShell: true,
+          );
+          if (r.exitCode != 0) {
+            throw StateError('jvm-harness failed on ${t['wav']}: ${r.stderr}');
+          }
         }
         // Seed per run: in `wall` mode two runs see different jitter, which is
         // the point — it shows what the phone's DateTime.now() does to R7.

@@ -121,3 +121,13 @@ A track that fails a gate is **FAIL** whatever its score (`scoring.json` → `ga
 
 Total = mean of the track scores. The merge rule (CLAUDE.md): total ≥ base and
 no track down by more than 2 points.
+
+## Real music: `field_eval.py`
+
+The corpus is synthetic and has a reference beat; it passed `calm_enabled` (+7) which then failed
+on the owner's real music. `python tools/eval/field_eval.py [--set k=v] --name <arm>` replays the
+field native traces (`tools/results/field_*.golden.jsonl`, real songs through a phone mic) through
+the Dart pipeline and reports, per trace, the NO PULSE share of music time, colour holds > 5 s,
+swaps/min and the share of swaps on the app's grid. No reference beat — it cannot judge on-beat
+precision, only whether the show behaves like a show. Run it for every arm that changes when or
+whether the colour moves.

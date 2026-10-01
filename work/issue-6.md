@@ -1,7 +1,8 @@
 # issue-6 — the show keeps swapping when the beat is gone (SPEC R1 NO PULSE)
 
-**Status:** change made, dark (`calm_enabled`), on `infra/eval-system`. Eval: better on
-every no_pulse track. Device A/B pending.
+**Status:** FAILED ON REAL MUSIC 2026-10-01 — keep `calm_enabled` = 0, do not propose it. The
+synthetic eval said +7 points; the owner's own session on clear-beat music was calm ~90 % of the
+time ("it stands still and does not hit"), and the field traces confirm it (below).
 
 ## Symptom
 
@@ -70,3 +71,22 @@ Steady tracks: within ±1. `x3_96_rolls`: 67 → 42. The kick on every 8th makes
 a coin flip, and the calm exit lands on the "and"; the octave-tolerant tempo is 99 %.
 
 **Revert:** `calm_enabled` = 0 (default).
+
+## Real music (2026-10-01): the detector does not separate
+
+Owner session 11:40, APK `abb3c0b`, real songs with clear beats: `calm_on` for ~210 of 240 s, clarity
+0.21–0.32 (threshold 0.35). `tools/eval/field_eval.py` on three field native traces (phone mic,
+real songs; 26–40 min each):
+
+| arm | calm share of music time | swaps/min | holds > 5 s |
+|---|---|---|---|
+| calm off (live) | 0 | 109–113 | 0 |
+| calm, lo/hi 0.35/0.50 | 0.92–0.94 | 33–38 | 9–13 |
+| calm, 0.20/0.30 | 0.52–0.71 | 55–66 | 2–9 |
+| calm, 0.15/0.25 | 0.24–0.34 | 85–89 | 1–4 |
+| calm, 0.10/0.18 | 0.02–0.03 | 107–111 | 0–1 — but synthetic speech becomes PULSE (100 → 43) |
+
+No threshold keeps real music in PULSE and speech in NO PULSE: band-rise periodicity (≥ 2 bands
+rising > 0.15 together) is what synthetic drums do, not what real music through a phone mic does.
+A replacement needs real recordings with labelled drum / no-drum parts to be designed against —
+the synthetic corpus cannot tell.

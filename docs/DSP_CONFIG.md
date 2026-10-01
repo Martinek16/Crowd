@@ -276,8 +276,8 @@ All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_c
 
 | key | default | proposed B arm | what |
 |---|---|---|---|
-| `calm_enabled` (+ `calm_*`, `calm_dim`) | 0 | 1 | PULSE / NO PULSE from band-rise periodicity (`pulse_state.dart`, work/issue-6.md) |
-| `calm_fast_min_ms` | 200 | 200 | shortest even attack spacing for the fast return to PULSE |
+| `calm_enabled` (+ `calm_*`, `calm_dim`) | 0 | **0** — failed on real music (issue-6) | PULSE / NO PULSE from band-rise periodicity (`pulse_state.dart`, work/issue-6.md) |
+| `calm_fast_min_ms` | 200 | — | shortest even attack spacing for the fast return to PULSE |
 | `bl_op_warm` | 0 | 1 | onset phase trackers fed from the first frame (work/issue-5.md) |
 | `bc_confirm_window_frac` | 0 | 0.25 | beat-clock confirmation window (ab_flags.md) |
 | `ng_floor_rms` | 0.020 | 0.003 | screen noise-gate floor, raw rms; clamp [0.0005, 0.05] (work/issue-7.md) |
