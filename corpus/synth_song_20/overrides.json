@@ -199,5 +199,42 @@
    "no_pulse"
   ]
  ],
- "notes": "exact truth from tools/corpus/gen_songs.py"
+ "notes": "exact truth from tools/corpus/gen_songs.py",
+ "sections": [
+  [
+   0.0,
+   5.647,
+   "intro"
+  ],
+  [
+   5.647,
+   16.9,
+   "verse"
+  ],
+  [
+   16.9,
+   33.968,
+   "drop"
+  ],
+  [
+   33.968,
+   45.515,
+   "breakdown_quiet"
+  ],
+  [
+   45.515,
+   59.23,
+   "build"
+  ],
+  [
+   59.23,
+   73.054,
+   "drop"
+  ],
+  [
+   73.054,
+   86.991,
+   "outro"
+  ]
+ ]
 }

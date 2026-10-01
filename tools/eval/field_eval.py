@@ -61,7 +61,39 @@ def measure(events):
     if on_at is not None:
         calm_ms += sum(1 for k in range(int(on_at // 100), int(ticks[-1]["t"] // 100)) if k in loud) * 100
 
+    # sl_dyn: share of music time per rate level, from the `dyn` rows.
+    lv, at, cur = {"quiet": 0, "drop": 0}, 0, "normal"
+    for e in events + [{"t": ticks[-1]["t"], "why": "dyn", "r": "end"}]:
+        if e["why"] != "dyn":
+            continue
+        if cur in lv:
+            lv[cur] += sum(1 for k in range(int(at // 100), int(e["t"] // 100)) if k in loud) * 100
+        cur, at = e.get("r"), e["t"]
+
     swaps = [e["t"] for e in events if e["why"].startswith("swap:")]
+    # Visible rate changes: the gap between swaps, in beats, rounded to 1/2/4/8; a
+    # change counts when the new class holds for 3 swaps (one odd gap is not a change).
+    cls = []
+    bpm_at = {e["t"]: e.get("bpm") for e in events if e["why"].startswith("swap:")}
+    for a, b in zip(swaps, swaps[1:]):
+        bpm = bpm_at.get(b) or 0
+        if bpm > 0 and b - a < 10000:
+            g = (b - a) * bpm / 60000
+            cls.append(min((1, 2, 4, 8), key=lambda c: abs(c - g)))
+    changes, run_c, run_n = 0, None, 0
+    for c in cls:
+        if c == run_c:
+            run_n += 1
+            continue
+        run_c, run_n = c, 1
+    stable = []
+    for c in cls:
+        if stable and stable[-1][0] == c:
+            stable[-1][1] += 1
+        else:
+            stable.append([c, 1])
+    kept = [c for c, n in stable if n >= 3]
+    changes = sum(1 for x, y in zip(kept, kept[1:]) if x != y)
     holds = []
     for a, b in zip(swaps, swaps[1:]):
         gap_loud = sum(1 for k in range(int(a // 100), int(b // 100)) if k in loud) * 0.1
@@ -83,6 +115,9 @@ def measure(events):
         "longest_hold_s": round(max(holds), 1) if holds else 0,
         "swaps_min": round(len(swaps) / (music_s / 60), 1) if music_s else None,
         "on_grid": round(on / len(swaps), 3) if swaps else None,
+        "quiet_share": round(lv["quiet"] / 1000 / music_s, 3) if music_s else None,
+        "drop_share": round(lv["drop"] / 1000 / music_s, 3) if music_s else None,
+        "rate_changes_min": round(changes / (music_s / 60), 2) if music_s else None,
     }
 
 

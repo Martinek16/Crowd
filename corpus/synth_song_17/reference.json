@@ -211,8 +211,41 @@
    "label": "pulse"
   }
  ],
+ "sections": [
+  {
+   "start": 0.0,
+   "end": 6.857,
+   "kind": "intro"
+  },
+  {
+   "start": 6.857,
+   "end": 13.714,
+   "kind": "verse"
+  },
+  {
+   "start": 13.714,
+   "end": 34.286,
+   "kind": "build"
+  },
+  {
+   "start": 34.286,
+   "end": 48.0,
+   "kind": "drop"
+  },
+  {
+   "start": 48.0,
+   "end": 54.857,
+   "kind": "breakdown"
+  },
+  {
+   "start": 54.857,
+   "end": 70.595,
+   "kind": "drop"
+  }
+ ],
  "overrides_applied": [
   "beats",
+  "sections",
   "segment 0.0-6.857 no_pulse",
   "segment 6.857-48.0 pulse",
   "segment 48.0-54.857 no_pulse",

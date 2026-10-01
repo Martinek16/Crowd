@@ -151,5 +151,32 @@
    "pulse"
   ]
  ],
- "notes": "exact truth from tools/corpus/gen_songs.py"
+ "notes": "exact truth from tools/corpus/gen_songs.py",
+ "sections": [
+  [
+   0.0,
+   15.738,
+   "intro"
+  ],
+  [
+   15.738,
+   31.475,
+   "verse"
+  ],
+  [
+   31.475,
+   55.082,
+   "verse"
+  ],
+  [
+   55.082,
+   70.82,
+   "breakdown"
+  ],
+  [
+   70.82,
+   94.426,
+   "verse"
+  ]
+ ]
 }

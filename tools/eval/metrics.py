@@ -115,6 +115,20 @@ def compute(events, ref, scoring, deterministic: bool):
         prev = [t for t in ts if t <= a0]
         edges = [prev[-1] if prev else a0] + [t for t in ts if t > a0] + [end]
         holds.append(max(b - a for a, b in zip(edges, edges[1:])))
+    # ── Dynamics (owner 2026-10-01: "slower in calm parts, intense in drops") ──
+    # Reported only. Generated songs carry section kinds; the colour rate per
+    # kind (swaps/s, seen time) and drop/breakdown ratio say whether the show
+    # breathes with the song. `_quiet` sections count with their base kind.
+    dyn = {}
+    for sec in ref.get("sections") or []:
+        k = sec["kind"].replace("_quiet", "")
+        n = sum(1 for t, _ in seen if sec["start"] <= t < sec["end"])
+        acc = dyn.setdefault(k, [0, 0.0])
+        acc[0] += n
+        acc[1] += sec["end"] - sec["start"]
+    m["dyn_rate"] = {k: round(n / d, 3) for k, (n, d) in dyn.items() if d > 0} or None
+    r = m["dyn_rate"] or {}
+    m["dyn_ratio"] = round(r["drop"] / r["breakdown"], 2) if r.get("drop") and r.get("breakdown") else None
     m["pulse_max_hold_s"] = round(max(holds), 2) if holds else None
 
     # ── R1/R6 in no_pulse: "change slower on tempo, or not at all" ───────────

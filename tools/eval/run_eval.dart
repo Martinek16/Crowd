@@ -136,7 +136,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   effect.onBlSwap = (ps, why, lead) =>
       log.marker('blsw', {'ps': ps, 'sw': why, 'lead': double.parse(lead.toStringAsFixed(1))});
   effect.onBarEvent = (e, f) {
-    if (e.startsWith('calm')) log.marker(e, f);
+    if (e.startsWith('calm') || e == 'dyn') log.marker(e, f);
   };
 
   // VisualizerScreen._noiseFloorRms: the screen gates every analysed frame

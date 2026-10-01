@@ -1361,6 +1361,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'bccw': cfgNum('bc_confirm_window_frac'),
         'ngf': cfgNum('ng_floor_rms'),
         'ssa': cfgNum('se_silent_adaptive'),
+        'sld': cfgNum('sl_dyn'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
         'cmt': cfgNum('cm_target_ms'),
@@ -4006,7 +4007,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
             _sessionEventLogger.logBarEvent(e, f);
             // The show log carries the calm state so the calm gate can be
             // read off a device run (same rows as tools/eval/run_eval.dart).
-            if (e.startsWith('calm')) _showLog?.marker(e, f);
+            if (e.startsWith('calm') || e == 'dyn') _showLog?.marker(e, f);
           };
           // BarCadence's flywheel beats: the grid the colour follows, which
           // the calm gate measures swaps against (`gbeat` rows).

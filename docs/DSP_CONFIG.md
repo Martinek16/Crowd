@@ -271,7 +271,7 @@ Phase 3 settles on one config table.
 ### Dark keys of 2026-09-30 / 10-01 — `calm_*`, `bl_op_warm`, `bc_confirm_window_frac`, `ng_floor_rms`
 
 All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_cfg` as
-`calm`, `cfm`, `blow`, `bccw`, `ngf`, `ssa` (none of them moves `n`). `ng_floor_rms` and
+`calm`, `cfm`, `blow`, `bccw`, `ngf`, `ssa`, `sld` (none of them moves `n`). `ng_floor_rms` and
 `se_silent_adaptive` go together: the effect's adaptive gate sees the rms after the screen gate.
 
 | key | default | proposed B arm | what |
@@ -281,6 +281,8 @@ All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_c
 | `bl_op_warm` | 0 | 1 | onset phase trackers fed from the first frame (work/issue-5.md) |
 | `bc_confirm_window_frac` | 0 | 0.25 | beat-clock confirmation window (ab_flags.md) |
 | `ng_floor_rms` | 0.020 | 0.003 | screen noise-gate floor, raw rms; clamp [0.0005, 0.05] (work/issue-7.md) |
+| `sl_dyn` (+ `sl_dyn_lvl` 0.5, `sl_dyn_bass` 0.4, `sl_dyn_gap` 0.2, `sl_dyn_in_bars` 3, `sl_dyn_out_bars` 2, `sl_dyn_max_bars` 32, `sl_dyn_drop_bars` 8) | 0 | 1 | section rate level QUIET / NORMAL / DROP (work/issue-11.md) |
+| `bl_slow_bpm` / `bl_fast_bpm` | 120 / 140 | 100 / 110 | every 2nd beat from 110 BPM (owner: every beat at 128 too fast) |
 | `se_silent_adaptive` | 0 | 1 | SwapEffect "silent" = the adaptive rms gate shut instead of raw rms < 0.004 (work/issue-7.md) |
 
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)

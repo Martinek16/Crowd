@@ -1,7 +1,12 @@
 import 'dart:math';
 
+import '../core/dsp_params.dart';
+
 /// Colour-change contrast chosen by [SectionLevel].
 enum JumpSize { small, medium, large }
+
+/// `sl_dyn`: the colour RATE level of a section.
+enum DynRate { normal, quiet, drop }
 
 /// Section intensity → how big a colour change should look (`sl_jump`,
 /// 2026-09-26). Step 1 of the dynamics work: INTENSITY ONLY — it never
@@ -107,6 +112,89 @@ class SectionLevel {
   /// This bar was a drop (telemetry / diagnosis).
   bool get drop => _drop;
 
+  // ── sl_dyn (2026-10-01, dark): the rate level, QUIET / NORMAL / DROP ──────
+  // Owner: "on-beat works; make it dynamic — slow down in calm parts, intense
+  // in drops, like a show prepared for a concert; in quiet parts follow the
+  // tempo, not whatever is loudest". The level moves only on a STEP against
+  // the session's own baseline, so steady music never changes rate (sl_stride,
+  // retired 2026-09-27, thresholded a smoothed intensity that sits ~0.6 in any
+  // loud song and flapped 1.3–1.6×/min). QUIET = raw rms AND bass both well
+  // under a baseline that rises fast (0.5/bar) and falls slowly (~30 s), for
+  // [dynInBars] (3) bars: a quiet intro does not become the reference, a filtered build
+  // (bass gone, level kept) is not QUIET. Out after [dynOutBars] bars back
+  // above the entry + [dynGap], on a drop, or after [dynMaxBars] (the baseline
+  // re-seeds, so a quiet song does not sit in QUIET). The baseline is frozen
+  // while QUIET. DROP = [drop] out of a quiet part of ≥ 4 bars, for [dynDropBars] bars
+  // (field: 1–2-bar dips were fills, and calling the return a drop flapped). Onset density is not
+  // used: through a phone mic it is chance (81–224 edges/min either way).
+  // Signal check (2026-10-01, 24 generated songs + 3 field traces): drop /
+  // verse QUIET ≤ 2 %, breakdowns ~50 %, real sets QUIET 5–15 % in 6–50 s runs.
+  bool dynEnabled = false;
+  double dynLvl = 0.5;
+  double dynBass = 0.4;
+  double dynGap = 0.2;
+  int dynOutBars = 2;
+  int dynInBars = 3;
+  int dynMaxBars = 32;
+  int dynDropBars = 8;
+  DynRate _dyn = DynRate.normal;
+  double _dynBaseL = 0, _dynBaseB = 0;
+  bool _dynSeeded = false;
+  int _dynLow = 0, _dynHigh = 0, _dynQuietBars = 0, _dynDropLeft = 0;
+  int _dynBarsSinceQuiet = 1 << 30;
+  int _dynLastQuietBars = 0;
+
+  /// The rate level; always [DynRate.normal] while `sl_dyn` is off.
+  DynRate get dynRate => dynEnabled ? _dyn : DynRate.normal;
+
+  void _stepDyn(double l, double b, double barMs, bool drop) {
+    if (!_dynSeeded) {
+      _dynBaseL = l;
+      _dynBaseB = b;
+      _dynSeeded = true;
+    }
+    final rl = l / max(_dynBaseL, 1e-9);
+    final rb = b / max(_dynBaseB, 1e-9);
+    // A drop counts only out of a quiet part (or within 4 bars of leaving
+    // one): breakdown -> drop is the musical drop. Any loud step (field: 9–30 %
+    // of real sets) made every-beat bursts and 1.7–2.5 rate changes/min.
+    if (drop && _dynLastQuietBars >= 4 &&
+        (_dyn == DynRate.quiet || _dynBarsSinceQuiet <= 4)) {
+      _dyn = DynRate.drop;
+      _dynDropLeft = dynDropBars;
+      _dynLow = _dynHigh = _dynQuietBars = 0;
+    } else if (_dyn == DynRate.quiet) {
+      _dynQuietBars++;
+      _dynLastQuietBars = _dynQuietBars;
+      _dynHigh = (rl > dynLvl + dynGap || rb > dynBass + dynGap) ? _dynHigh + 1 : 0;
+      if (_dynHigh >= dynOutBars) {
+        _dyn = DynRate.normal;
+        _dynLow = 0;
+      } else if (_dynQuietBars >= dynMaxBars) {
+        // A long quiet stretch is the new normal: re-seed and leave.
+        _dyn = DynRate.normal;
+        _dynBaseL = l;
+        _dynBaseB = b;
+        _dynLow = 0;
+      }
+    } else {
+      if (_dyn == DynRate.drop && --_dynDropLeft <= 0) _dyn = DynRate.normal;
+      _dynLow = (rl <= dynLvl && rb <= dynBass) ? _dynLow + 1 : 0;
+      if (_dynLow >= dynInBars) {
+        _dyn = DynRate.quiet;
+        _dynQuietBars = 0;
+        _dynLastQuietBars = 0;
+        _dynHigh = 0;
+      }
+    }
+    _dynBarsSinceQuiet = _dyn == DynRate.quiet ? 0 : _dynBarsSinceQuiet + 1;
+    if (_dyn != DynRate.quiet) {
+      final down = (barMs / _baselineMs).clamp(0.01, 0.5);
+      _dynBaseL += (l > _dynBaseL ? 0.5 : down) * (l - _dynBaseL);
+      _dynBaseB += (b > _dynBaseB ? 0.5 : down) * (b - _dynBaseB);
+    }
+  }
+
   /// The slow intensity the level tracks decide on.
   double get slowIntensity => _slowI;
 
@@ -161,6 +249,12 @@ class SectionLevel {
     _stride.reset();
     _hardCut = false;
     _bars = 0;
+    _dyn = DynRate.normal;
+    _dynBaseL = _dynBaseB = 0;
+    _dynSeeded = false;
+    _dynLow = _dynHigh = _dynQuietBars = _dynDropLeft = 0;
+    _dynBarsSinceQuiet = 1 << 30;
+    _dynLastQuietBars = 0;
   }
 
   /// Feed one frame. Returns true when a bar just closed (outputs updated).
@@ -252,6 +346,7 @@ class SectionLevel {
     _hist.add(_intensity);
     if (_hist.length > 6) _hist.removeAt(0);
     _trend = _slope(_hist);
+    _stepDyn(l, b, barMs, _drop);
 
     _decide();
   }
@@ -336,6 +431,18 @@ class SectionLevel {
     if (st != null) strideEnabled = st >= 0.5;
     final stl = (cfg['sl_stride_l'] as num?)?.toDouble();
     if (stl != null) strideLMode = stl >= 0.5 ? 1 : 0;
+    dynEnabled = cfgBool(cfg, 'sl_dyn') ?? dynEnabled;
+    double? d(String k) {
+      final v = cfgDouble(cfg, k);
+      return v != null && v.isFinite ? v : null;
+    }
+    dynLvl = (d('sl_dyn_lvl') ?? dynLvl).clamp(0.2, 0.9);
+    dynBass = (d('sl_dyn_bass') ?? dynBass).clamp(0.1, 0.9);
+    dynGap = (d('sl_dyn_gap') ?? dynGap).clamp(0.05, 0.6);
+    dynOutBars = (d('sl_dyn_out_bars') ?? dynOutBars.toDouble()).clamp(1.0, 8.0).round();
+    dynInBars = (d('sl_dyn_in_bars') ?? dynInBars.toDouble()).clamp(1.0, 8.0).round();
+    dynMaxBars = (d('sl_dyn_max_bars') ?? dynMaxBars.toDouble()).clamp(8.0, 64.0).round();
+    dynDropBars = (d('sl_dyn_drop_bars') ?? dynDropBars.toDouble()).clamp(0.0, 32.0).round();
   }
 }
 

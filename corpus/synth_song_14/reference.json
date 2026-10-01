@@ -175,8 +175,36 @@
    "label": "pulse"
   }
  ],
+ "sections": [
+  {
+   "start": 0.0,
+   "end": 20.87,
+   "kind": "intro"
+  },
+  {
+   "start": 20.87,
+   "end": 31.304,
+   "kind": "verse"
+  },
+  {
+   "start": 31.304,
+   "end": 52.174,
+   "kind": "verse"
+  },
+  {
+   "start": 52.174,
+   "end": 73.043,
+   "kind": "breakdown"
+  },
+  {
+   "start": 73.043,
+   "end": 96.269,
+   "kind": "verse"
+  }
+ ],
  "overrides_applied": [
   "beats",
+  "sections",
   "segment 0.0-20.87 no_pulse",
   "segment 20.87-52.174 pulse",
   "segment 52.174-73.043 no_pulse",

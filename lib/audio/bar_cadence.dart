@@ -726,11 +726,14 @@ class BarCadence {
       _strideWhy = 'calm';
       _hold = false;
       final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+      // Never-freeze: 4 beats only while they fit in 4.5 s (a slow song in
+      // a quiet part goes every 2nd beat instead).
+      final calmStride = 4 * 60000 / max(bpm, 1e-6) <= 4500 ? 4 : 2;
       if (_stride == 0) {
-        _stride = 4;
+        _stride = calmStride;
         restart = true;
-      } else if (_stride != 4 && (_count + 1) % max(bpb, 4) == 0) {
-        _stride = 4;
+      } else if (_stride != calmStride && (_count + 1) % max(bpb, 4) == 0) {
+        _stride = calmStride;
       }
     } else if (densityStride != null) {
       final bpb = beatsPerBar > 0 ? beatsPerBar : 4;

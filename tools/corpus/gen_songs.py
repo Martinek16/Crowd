@@ -51,6 +51,7 @@ class Song:
         self.rng = np.random.default_rng(seed)
         self.seed = seed
         self.parts = []          # (t0, t1, label, description)
+        self.sections = []       # (t0, t1, kind)
         self.beats = []          # exact beat times of the whole song
         self.pulse_beats = []
 
@@ -212,9 +213,11 @@ class Song:
                 self.pulse_beats += beats[:half]
                 t0b = beats[half] if half < len(beats) else t_end
                 self.parts.append((t0b, t_end, "no_pulse", "outro pad"))
+                self.sections.append((round(t, 3), round(t_end, 3), "outro"))
                 t, bpm = t_end, bpm1
                 continue
             label = "pulse" if pulse else "no_pulse"
+            self.sections.append((round(t, 3), round(t_end, 3), kind + ("_quiet" if g < 1 else "")))
             self.parts.append((t, t_end, label, f"{kind} {bpm:.0f}->{bpm1:.0f} " + "+".join(desc) +
                                (" QUIET" if g < 1 else "")))
             if pulse:
@@ -248,7 +251,8 @@ def main():
         segs = merge(s.parts)
         segs[-1] = (segs[-1][0], dur, segs[-1][2])
         notes = "; ".join(f"{t0:.1f}-{t1:.1f} {lab}: {d}" for t0, t1, lab, d in s.parts)
-        write(f"synth_song_{seed}", y, s.pulse_beats, segs, notes, source="tools/corpus/gen_songs.py")
+        write(f"synth_song_{seed}", y, s.pulse_beats, segs, notes, source="tools/corpus/gen_songs.py",
+              extra={"sections": [list(x) for x in s.sections]})
 
 
 if __name__ == "__main__":

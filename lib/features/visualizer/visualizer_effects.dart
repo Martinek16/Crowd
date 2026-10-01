@@ -518,7 +518,12 @@ class SwapEffect extends VisualizerEffect {
   /// BarCadence's tempo rule. Always null while `evidence_gate` is off. Group
   /// host: the shared grid's stride follows it too.
   bool get sectionStrideEnabled => _evidenceGate.enabled;
-  int? get sectionStrideOverride => _evidenceGate.strideOverride;
+  int? get sectionStrideOverride =>
+      _evidenceGate.strideOverride ??
+      // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
+      (_sectionLevel.dynRate == DynRate.drop
+          ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
+          : null);
 
   /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
   /// beats decides the cadence, not the flywheel.
@@ -533,8 +538,18 @@ class SwapEffect extends VisualizerEffect {
   PulseState get pulseState => _pulseState;
 
   /// True when a swap on [path] may not change the colour now.
+  /// `sl_dyn` QUIET: the section is a quiet part (SectionLevel); the show
+  /// runs on the calm path — stride 4 on the bar, forced paths held, dimmer.
+  bool get _dynQuiet => _sectionLevel.dynRate == DynRate.quiet;
+
+  /// The calm path is on: PulseState's NO PULSE (`calm_enabled`) or `sl_dyn`
+  /// QUIET.
+  bool get _calmNow => _pulseState.calm || _dynQuiet;
+  bool _prevCalmNow = false;
+  DynRate _prevDyn = DynRate.normal;
+
   bool _calmBlocks(int nowMs, String path) {
-    if (!_pulseState.calm) return false;
+    if (!_calmNow) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
     return nowMs - _lastColorSwapMs < 3.75 * 60000.0 / _bpm;
@@ -543,7 +558,7 @@ class SwapEffect extends VisualizerEffect {
 
   /// Brightness multiplier the gate asks for (1.0 = normal).
   double get calmBrightnessScale =>
-      _evidenceGate.brightnessScale * _heardBrt * (_pulseState.calm ? _calmDim : 1.0);
+      _evidenceGate.brightnessScale * _heardBrt * (_calmNow ? _calmDim : 1.0);
 
   /// Every resolved beat: the state it left the gate in (window shares
   /// `eg_a`…`eg_d`), whether that beat was confirmed by a heard onset, the
@@ -1502,7 +1517,8 @@ class SwapEffect extends VisualizerEffect {
       return false;
     }
     if (a.dartBpm > 0) {
-      _barCadence.sectionStride = _evidenceGate.enabled;
+      _barCadence.sectionStride =
+            _evidenceGate.enabled || _sectionLevel.dynEnabled;
       _barCadence.strideOverride = sectionStrideOverride;
       if (_barCadence.onFrame(
         nowMs: nowMs.toDouble(),
@@ -2615,13 +2631,19 @@ class SwapEffect extends VisualizerEffect {
     }
     _barCadence.densityStride = _density.stride;
     _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
-    _barCadence.calm = _pulseState.calm;
+    _barCadence.calm = _calmNow;
     if (_pulseState.takeChanged()) {
       onBarEvent?.call(_pulseState.calm ? 'calm_on' : 'calm_off',
           {'clar': double.parse(_pulseState.clarity.toStringAsFixed(2)), 'src': _pulseState.why});
-      // Back from calm: take the next observed crossing whole.
-      if (!_pulseState.calm) _barCadence.snapNextObservation();
     }
+    final dyn = _sectionLevel.dynRate;
+    if (dyn != _prevDyn) {
+      onBarEvent?.call('dyn', {'r': dyn.name});
+      _prevDyn = dyn;
+    }
+    // Back from calm (either source): take the next observed crossing whole.
+    if (_prevCalmNow && !_calmNow) _barCadence.snapNextObservation();
+    _prevCalmNow = _calmNow;
     _heardBrt = _heard.brightnessScale(nowMs: nowMs.toDouble(), bpm: a.bpm);
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
     // event worth a row: t4_128_break alone produced 40 of them in 90 s. Only
@@ -3167,7 +3189,8 @@ class SwapEffect extends VisualizerEffect {
           _apLiveSrc = '';
         }
         final pllOk = _srcAgree(a, nowMs);
-        _barCadence.sectionStride = _evidenceGate.enabled;
+        _barCadence.sectionStride =
+            _evidenceGate.enabled || _sectionLevel.dynEnabled;
         _barCadence.strideOverride = sectionStrideOverride;
         final pllTrusted = live
             ? liveSrc != PhaseSourceSelector.none
@@ -3200,7 +3223,9 @@ class SwapEffect extends VisualizerEffect {
           // forced: skips the pulse refractory — the swap IS the beat, and a
           // chain pulse a few ms earlier must not cancel it. The absolute
           // colour floor still applies.
-          final heard =
+          // In the calm path the edge is the tempo grid itself; a quiet part
+          // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
+          final heard = _calmNow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3240,7 +3265,9 @@ class SwapEffect extends VisualizerEffect {
         final coastEdge = _barCadence.coast(nowMs.toDouble());
         _barBeatCheck();
         if (coastEdge) {
-          final heard =
+          // In the calm path the edge is the tempo grid itself; a quiet part
+          // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
+          final heard = _calmNow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3549,6 +3576,8 @@ class SwapEffect extends VisualizerEffect {
     _heard.reset();
     _density.reset();
     _pulseState.reset();
+    _prevCalmNow = false;
+    _prevDyn = DynRate.normal;
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;

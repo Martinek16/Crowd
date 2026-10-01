@@ -153,6 +153,11 @@ def apply_overrides(ref, track: Path):
         if key in ov:
             ref[key] = sorted(float(x) for x in ov[key])
             applied.append(key)
+    # Section kinds (intro / verse / build / drop / breakdown / outro) from a generator: the
+    # dynamics metrics compare the colour rate between them. Passed through as is.
+    if "sections" in ov:
+        ref["sections"] = [{"start": float(a), "end": float(b), "kind": k} for a, b, k in ov["sections"]]
+        applied.append("sections")
     for s0, s1, label in ov.get("segments", []):
         if label not in ("pulse", "no_pulse"):
             sys.exit(f"{path}: segment label must be pulse or no_pulse, got {label!r}")

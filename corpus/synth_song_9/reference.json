@@ -161,8 +161,31 @@
    "label": "no_pulse"
   }
  ],
+ "sections": [
+  {
+   "start": 0.0,
+   "end": 15.484,
+   "kind": "intro"
+  },
+  {
+   "start": 15.484,
+   "end": 31.145,
+   "kind": "build"
+  },
+  {
+   "start": 31.145,
+   "end": 54.908,
+   "kind": "drop"
+  },
+  {
+   "start": 54.908,
+   "end": 70.75,
+   "kind": "outro"
+  }
+ ],
  "overrides_applied": [
   "beats",
+  "sections",
   "segment 0.0-15.484 no_pulse",
   "segment 15.484-62.829 pulse",
   "segment 62.829-70.75 no_pulse"
