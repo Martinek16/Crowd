@@ -1,7 +1,7 @@
 # issue-7 — the colour freezes when the music is quiet (CLAUDE.md rule 7, SPEC G12)
 
-**Status:** change made, dark (`ng_floor_rms`), on `infra/eval-system`. Offline confirmed;
-device A/B pending.
+**Status:** change made, dark (`ng_floor_rms`, `se_silent_adaptive`), on `infra/eval-system`.
+Offline confirmed; first device A/B done (below), reviewer PASS (83065ea).
 
 ## Symptom
 
@@ -52,6 +52,26 @@ sensitivity. Pink-noise control: 0.0005 and 0.003 behave the same (calm grid swa
 
 Left over (not this gate): quiet passages with no OSF edges at all (ballad, the build of
 `d1_128_builddrop` 13–30 s, the intros of `drop_edm_128` and `d3_124_contrast`) still hold 11–29 s.
+
+## Device A/B (SM-G780G, APK 425497d, 2026-10-01, interleaved per track)
+
+A = calm + `bl_op_warm` + `bc_confirm_window_frac` 0.25; B = A + `ng_floor_rms` 0.001. The speaker was
+at a medium level this time (raw rms 0.013–0.048), so neither arm froze (longest hold ≤ 5 s).
+
+| track | A | B |
+|---|---|---|
+| drop_edm_128 | 65.9 | **93.1** |
+| fotf_b3_124_house | 78.5 | 85.8 |
+| tempo_ramp_up_100_140 | 76.8 | 78.8 |
+| vocal_bridge_124_98 | 85.1 | 86.2 |
+| gs_d1_128_builddrop | 83.2 | 82.3 |
+| break_drums_fade_124 | **81.4** | 65.8 |
+| speech_n3 / piano_s1 | 100 / 100 | 100 / 100 |
+| mean | 83.85 | 86.50 |
+
+drums_fade: in B the fading drum tail (reference `no_pulse`) is still heard as a pulse, so 7 swaps
+land under 4 beats apart there; the 0.020 floor used to mute that tail into calm. One run per arm —
+the same signal gave on_beat 58 vs 96 % on fotf between arms, so single-track deltas are noisy.
 
 ## Proposal for the owner (SPEC is owner-only)
 
