@@ -20,7 +20,7 @@ enum AudioReadinessState {
 class AudioReactiveController {
   final AudioReactiveBridge _bridge = AudioReactiveBridge();
   late final PerformanceManager _performanceManager;
-  final AudioAnalyzer _analyzer = AudioAnalyzer();
+  AudioAnalyzer _analyzer = AudioAnalyzer();
 
   final _featuresController = StreamController<AudioFeatures>.broadcast();
   final _analyzedController = StreamController<AnalyzedAudio>.broadcast();
@@ -54,8 +54,35 @@ class AudioReactiveController {
   /// Stream of analyzed audio with BPM, beat phase, auto-gain, etc.
   Stream<AnalyzedAudio> get analyzedStream => _analyzedController.stream;
 
-  /// Access the analyzer for direct queries.
+  /// Access the analyzer for direct queries. Read it through this getter every
+  /// time — [beginShow] may replace the instance, so never cache it in a field.
   AudioAnalyzer get analyzer => _analyzer;
+
+  /// Marks the start of a new SHOW (a new VisualizerScreen), not of an audio
+  /// session: pause/resume and the audio watchdog restart capture inside one
+  /// show and must keep its config, so they never call this. The org dash does
+  /// not call it yet: it reads only the frozen v1 config and its stop/start is a
+  /// pause inside one event (issue-3 follow-up).
+  ///
+  /// This controller lives for the whole process (audioControllerProvider is
+  /// not autoDispose), so its analyzer used to carry the previous show's
+  /// config (~320 "absent key = keep" fields) and learned state (tempo dwell,
+  /// BEX, native-source choice, …) into the next show until that show's row
+  /// arrived — and some state for longer. issue-3, SPEC R7.
+  ///
+  /// With `show_fresh_analyzer` set on the outgoing analyzer the new show gets a
+  /// new [AudioAnalyzer], i.e. the analyzer state the first show of the process
+  /// starts from. Process-wide state outside the analyzer stays as it is:
+  /// the DspParams registry (incl. learned DspLearner values), the `clar*`
+  /// globals in visualizer_effects.dart, AbSplit and the native plugin's
+  /// config. The old analyzer is dropped: it owns no timers or subscriptions,
+  /// and the event callbacks read [_analyzer] per frame, so there is never a
+  /// second pipeline. Returns true when the analyzer was replaced.
+  bool beginShow() {
+    if (!_analyzer.freshPerShow) return false;
+    _analyzer = AudioAnalyzer();
+    return true;
+  }
 
   /// Last effective direct-onset gate reported by native telemetry (~1 Hz).
   /// 0.0 until the first telemetry event arrives (or on builds that don't

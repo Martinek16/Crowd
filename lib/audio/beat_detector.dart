@@ -146,11 +146,15 @@ class BeatDetector {
   // Dart correctly reported 190 in 100 % of windows. A ceiling that the real
   // material reaches is not a safety rail, it is a bug generator.
   //
-  // Static because a raised ceiling is a fleet-wide decision, not per-instance,
-  // and [kMaxBpm] is read statically by AudioAnalyzer. Defaults unchanged, so
-  // an absent column is bit-exact with before.
-  static double _minBpm = 40.0;
-  static double _maxBpm = 192.0;
+  // Per instance (issue-3, 2026-10-01). These were static ("a fleet-wide
+  // decision"), so they outlived the detector: a second show in the same
+  // process started on the previous show's row (eval run 2 of
+  // synth_break_s2_drums_enter started on an 80 BPM floor instead of 40 and
+  // diverged from t = 618 ms). The fleet decision is the config row, which is
+  // applied to every new detector anyway. Defaults unchanged, so an absent
+  // column is bit-exact with before.
+  double _minBpm = 40.0;
+  double _maxBpm = 192.0;
   static const double _bpmSmoothing = 0.80;
   static const double _thresholdSmoothing = 0.90;
   static const int _maxMissedBeats = 6;
@@ -242,8 +246,8 @@ class BeatDetector {
   // ── Config constants exposed for telemetry ────────────────────────────────
   // These let SupabaseService record the exact parameter values that were
   // active when a session ran, enabling A/B comparison across app versions.
-  static double get kMinBpm             => _minBpm;
-  static double get kMaxBpm             => _maxBpm;
+  double get minBpm                     => _minBpm;
+  double get maxBpm                     => _maxBpm;
 
   /// True while the IOI histogram is pinned at its own upper clamp.
   ///

@@ -438,6 +438,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   late final AudioReactiveController _audioController;
   late final UdpTransport _udpTransport;
   late final GroupRepository _groupRepo;
+
+  /// This show started on a new AudioAnalyzer (`show_fresh_analyzer`, issue-3).
+  /// Logged as `sfa`; the row's own value (`sfa_cfg`) acts on the NEXT show.
+  bool _freshAnalyzerThisShow = false;
   late final DeviceStateChannel _deviceStateChannel;
 
   // Disposed flag — set at the very start of dispose() so that any
@@ -752,6 +756,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
     // Cache provider references before any async work
     _audioController = ref.read(audioControllerProvider);
+    // A new show (issue-3): before anything touches the analyzer — the audio
+    // start below and the transient-guard callback further down. Resume and the
+    // audio watchdog restart capture inside this show and must not call it.
+    _freshAnalyzerThisShow = _audioController.beginShow();
     _udpTransport = ref.read(udpTransportProvider);
     _groupRepo = ref.read(groupRepositoryProvider);
     _deviceStateChannel = ref.read(deviceStateChannelProvider);
@@ -1316,6 +1324,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'band_norm': cfgNum('native_band_norm_enabled'),
         'dwell': cfgNum('aa_tempo_dwell_enabled'),
         'opg': cfgNum('opg_enabled'),
+        'sfa': _freshAnalyzerThisShow ? 1.0 : 0.0,
+        'sfa_cfg': cfgNum('show_fresh_analyzer'),
         // What the SERVER sent, captured before the split could overwrite it.
         // Reading it out of `cfg` here would make `pg` and `arm` the same
         // number by construction, and the pair exists so a divergence shows.

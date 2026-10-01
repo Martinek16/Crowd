@@ -132,6 +132,10 @@ The colour decision runs on the **wall clock**: `SwapEffect.onAnalyzedAudio` get
 `nowMs = DateTime.now()` (`visualizer_screen.dart:2692`), not the audio frame timestamp, so the
 same audio delivered with different jitter swaps at different times. Brightness uses the wall
 clock too. Also: per-device learned overrides (`DspLearner`), the per-session A/B split, and a
-mid-session config refresh, and `BeatDetector`'s static `bpm_range_*` carried from one show to
-the next in the same process. Dark flag `se_audio_clock` hands the effect the frame's
+mid-session config refresh. The audio analyzer itself is one per process
+(`AudioReactiveController`, provider not autoDispose) and used to carry the previous show's config
+and learned state into the next show; since issue-3 `AudioReactiveController.beginShow()` (called
+in `VisualizerScreen.initState`) gives each show a new `AudioAnalyzer` when `show_fresh_analyzer`
+is on, and `bpm_range_*` are per detector (were static). Still process-wide: `DspParams`, the
+`clar*` globals, AbSplit, native config, and the org dash (no `beginShow`, v1 config only). Dark flag `se_audio_clock` hands the effect the frame's
 timestamp instead (SPEC G10).

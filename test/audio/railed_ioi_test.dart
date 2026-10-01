@@ -55,15 +55,15 @@ void main() {
         t += 17;
       }
       expect(d.bpm, greaterThan(60));
-      expect(d.bpm, lessThan(BeatDetector.kMaxBpm - 1.0));
+      expect(d.bpm, lessThan(d.maxBpm - 1.0));
       expect(d.isRailed, isFalse);
     });
 
     test('the flag is exactly "within 1 BPM of the ceiling"', () {
       // Guards the threshold itself: a detector reporting the clamp value is
-      // railed, one a few BPM under it is not. kMaxBpm is a compile-time
-      // constant (192.0), so this pins the boundary the guard keys on.
-      expect(BeatDetector.kMaxBpm, 192.0);
+      // railed, one a few BPM under it is not. The default ceiling is 192.0,
+      // so this pins the boundary the guard keys on.
+      expect(BeatDetector().maxBpm, 192.0);
     });
   });
 

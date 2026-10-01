@@ -282,6 +282,7 @@ All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_c
 | `bc_confirm_window_frac` | 0 | 0.25 | beat-clock confirmation window (ab_flags.md) |
 | `ng_floor_rms` | 0.020 | 0.003 | screen noise-gate floor, raw rms; clamp [0.0005, 0.05] (work/issue-7.md) |
 | `se_silent_adaptive` | 0 | 1 | SwapEffect "silent" = the adaptive rms gate shut instead of raw rms < 0.004 (work/issue-7.md) |
+| `show_fresh_analyzer` | 0 | 1 | each visualizer show starts on a new `AudioAnalyzer`; read on the OUTGOING analyzer, so it acts from the show after the row that set it. Logged `sfa` (this show fresh) and `sfa_cfg` (work/issue-3.md) |
 
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 
