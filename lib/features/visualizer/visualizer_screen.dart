@@ -1360,6 +1360,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         'blow': cfgNum('bl_op_warm'),
         'bccw': cfgNum('bc_confirm_window_frac'),
         'ngf': cfgNum('ng_floor_rms'),
+        'ssa': cfgNum('se_silent_adaptive'),
         // 2026-09-12 levers — the three that changed the live cadence.
         'sfx': cfgNum('native_superflux_enabled'),
         'cmt': cfgNum('cm_target_ms'),

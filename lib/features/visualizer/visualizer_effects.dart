@@ -1248,6 +1248,17 @@ class SwapEffect extends VisualizerEffect {
   // the legacy fixed threshold.
   final NoiseFloorGate _rmsGate = NoiseFloorGate();
   bool _rmsGateEnabled = true;
+
+  /// `se_silent_adaptive` (2026-10-01, dark): "silent" for BeatPresence and
+  /// the evidence gate is the adaptive [_rmsGate] being shut (last frame's
+  /// state; it is updated further down the frame) instead of raw rms < 0.004.
+  /// Measured: at −26 dB the d1 groove reads raw rms 0.0014 with the native
+  /// OSF crossing 0.55 on 4.6 % of frames — the same as at full level — yet
+  /// every edge was dropped as "silent", `bl_heard` heard nothing and the
+  /// colour held 13–30 s. The phone at night read rms p10 0.002. An absolute
+  /// level depends on each phone's microphone; the adaptive gate follows the
+  /// room's own floor (work/issue-7.md).
+  bool _silentAdaptive = false;
   // How far the fill is lerped toward white at pulse peak (VSM intensity 1.0).
   // Remote-tunable via se_pulse_gain; 0.0 disables the whitening entirely.
   //
@@ -2001,6 +2012,7 @@ class SwapEffect extends VisualizerEffect {
     _density.applyRemoteConfig(cfg);
     _pulseState.applyRemoteConfig(cfg);
     _opWarm = cfgBool(cfg, 'bl_op_warm') ?? _opWarm;
+    _silentAdaptive = cfgBool(cfg, 'se_silent_adaptive') ?? _silentAdaptive;
     final calmDim = cfgDouble(cfg, 'calm_dim');
     if (calmDim != null && calmDim.isFinite) _calmDim = calmDim.clamp(0.4, 1.0);
     _onsetPhase.applyRemoteConfig(cfg);
@@ -2538,7 +2550,9 @@ class SwapEffect extends VisualizerEffect {
           _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
       _strideShadowBar();
     }
-    final silentFrame = a.raw.rms < 0.004;
+    final silentFrame = _silentAdaptive && _rmsGateEnabled
+        ? !_rmsGate.isOpen
+        : a.raw.rms < 0.004;
     if (_beatPresence.onFrame(
       nowMs: nowMs.toDouble(),
       osf: a.raw.nativeOsf ?? a.gatedOsf,

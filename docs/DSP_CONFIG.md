@@ -271,7 +271,7 @@ Phase 3 settles on one config table.
 ### Dark keys of 2026-09-30 / 10-01 — `calm_*`, `bl_op_warm`, `bc_confirm_window_frac`, `ng_floor_rms`
 
 All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_cfg` as
-`calm`, `cfm`, `blow`, `bccw`, `ngf` (none of them moves `n`).
+`calm`, `cfm`, `blow`, `bccw`, `ngf`, `ssa` (none of them moves `n`).
 
 | key | default | proposed B arm | what |
 |---|---|---|---|
@@ -279,7 +279,8 @@ All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_c
 | `calm_fast_min_ms` | 200 | 200 | shortest even attack spacing for the fast return to PULSE |
 | `bl_op_warm` | 0 | 1 | onset phase trackers fed from the first frame (work/issue-5.md) |
 | `bc_confirm_window_frac` | 0 | 0.25 | beat-clock confirmation window (ab_flags.md) |
-| `ng_floor_rms` | 0.020 | 0.001 | screen noise-gate floor, raw rms; clamp [0.0005, 0.05] (work/issue-7.md) |
+| `ng_floor_rms` | 0.020 | 0.003 | screen noise-gate floor, raw rms; clamp [0.0005, 0.05] (work/issue-7.md) |
+| `se_silent_adaptive` | 0 | 1 | SwapEffect "silent" = the adaptive rms gate shut instead of raw rms < 0.004 (work/issue-7.md) |
 
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 

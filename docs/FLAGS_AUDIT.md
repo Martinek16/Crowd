@@ -970,6 +970,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `nat_salience_lock` | Dart default off | T | beat_clock |
 | `nat_salience_min` | Dart default value | T | beat_clock |
 | `ng_floor_rms` | Dart default value (0.020) |  | analyzed_noise_gate, visualizer_screen |
+| `se_silent_adaptive` | Dart default off |  | visualizer_effects |
 | `tc_agree_ms` | Dart default value | T | tempo_consensus |
 | `tc_consensus` | ON via dsp_config v2 | T | tempo_consensus |
 | `tc_fast_clar` | Dart default value | T | tempo_consensus |
