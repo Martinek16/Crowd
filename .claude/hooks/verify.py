@@ -74,9 +74,13 @@ def changed(base):
         i += 1
     if base:
         paths |= set(git("diff", "--name-only", "--diff-filter=d", f"{base}...HEAD").split())
-    skip = ("/build/", ".dart_tool/", "__pycache__", "tools/results/", "eval/")
-    return sorted(p.replace("\\", "/") for p in paths
-                  if not any(s in p for s in skip) and (ROOT / p).is_file())
+    # Substrings anywhere in the path; top-level output dirs by prefix only, so
+    # `eval/` (results) is skipped but `tools/eval/` (code) is not.
+    skip = ("/build/", ".dart_tool/", "__pycache__")
+    top = ("build/", "eval/", "tools/results/")
+    paths = (p.replace("\\", "/") for p in paths)
+    return sorted(p for p in paths if not any(s in p for s in skip)
+                  and not p.startswith(top) and (ROOT / p).is_file())
 
 
 def added_lines(path, base):
