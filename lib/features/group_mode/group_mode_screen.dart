@@ -10,10 +10,13 @@ import '../../common/app_input_decoration.dart';
 import '../../core/connectivity_checker.dart';
 import 'group_card.dart';
 import 'group_controller.dart';
+import 'group_permissions.dart';
 import 'discovered_room.dart';
 import 'event_info_screen.dart';
 import 'qr_scanner_screen.dart';
 import 'recent_rooms.dart';
+import '../../core/analytics.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class GroupModeScreen extends ConsumerStatefulWidget {
   const GroupModeScreen({super.key});
@@ -37,6 +40,15 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
   }
 
   Future<void> _checkConnectivityAndDiscover() async {
+    // Request NAN/BLE permissions on first entry — needed for peer discovery
+    // on Android. Deferred from app startup so the prompt only appears the
+    // first time the user actually opens Group Mode.
+    await requestNanBlePermissions();
+    Analytics.permissionsRequested(
+      permission: 'nearby_devices',
+      granted: await Permission.nearbyWifiDevices.isGranted,
+    );
+
     final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
     if (!mounted) return;
     setState(() => _hasNetwork = hasNetwork);
@@ -51,6 +63,12 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
   }
 
   Future<void> _handleQRCodeScan() async {
+    // Request camera permission right before the scanner opens — the user
+    // immediately understands why the prompt appears.
+    final granted = await requestCameraPermission();
+    Analytics.permissionsRequested(permission: 'camera', granted: granted);
+    if (!granted || !mounted) return;
+
     final code = await Navigator.push<String>(
       context,
       appRoute(const QRScannerScreen()),

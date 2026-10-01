@@ -8,14 +8,23 @@ import '../../common/app_colors.dart';
 import '../../common/app_router.dart';
 import '../../common/responsive.dart';
 import '../../core/device/device_checker.dart';
-import '../group_mode/group_permissions.dart';
 import '../home/home_screen.dart';
+import '../onboarding/onboarding_screen.dart';
 import '../../core/analytics.dart';
 import '../../core/app_info.dart';
 import '../../core/supabase_service.dart';
 
 /// Startup screen — first-launch device profiling and analytics.
-/// Mic permission is requested by the visualizer when it's actually needed.
+///
+/// First-launch flow:
+///   1. (first launch only) Onboarding slides
+///   2. Mic permission prompt
+///   3. Device profiling (cached on first launch)
+///   4. Remote config / force-update check
+///   5. Navigate to HomeScreen
+///
+/// Camera + NAN/BLE permissions are deferred to the moment they are needed
+/// (QR scanner / Group Mode entry).
 class StartupScreen extends StatefulWidget {
   const StartupScreen({super.key});
 
@@ -37,8 +46,11 @@ class _StartupScreenState extends State<StartupScreen> {
   }
 
   Future<void> _runStartup() async {
-    // Analytics: app_first_open (once per install)
     final prefs = await SharedPreferences.getInstance();
+
+    // Analytics: app_first_open (once per install). Internally gated by
+    // Analytics.optIn at PostHog level (analytics.dart:33) — emits nothing
+    // when the user has not opted in.
     if (!(prefs.getBool('analytics_first_open_done') ?? false)) {
       await prefs.setBool('analytics_first_open_done', true);
       Analytics.appFirstOpen(
@@ -48,44 +60,32 @@ class _StartupScreenState extends State<StartupScreen> {
       );
     }
 
-    // Request mic permission here so the visualizer never needs to prompt mid-show
+    // First-launch onboarding gate. Slides explain what the app does and
+    // why it needs the mic before triggering the system prompt.
+    final onboardingDone = prefs.getBool('onboarding_done') ?? false;
+    if (!onboardingDone) {
+      // Kick off device profiling in the background while the user reads
+      // the slides — no separate spinner needed on first launch.
+      final profilingFuture = _ensureDeviceProfile();
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        appRoute(const OnboardingScreen()),
+      );
+      await prefs.setBool('onboarding_done', true);
+      await profilingFuture; // make sure profile is ready before we continue
+    }
+
+    // Mic permission — request after onboarding so the user has context.
     final micStatus = await Permission.microphone.request();
     Analytics.permissionsRequested(
       permission: 'microphone',
       granted: micStatus.isGranted,
     );
 
-    // Request camera + NAN/BLE permissions (Android only) so group mode never prompts
-    await requestGroupPermissions();
-
-    // Track camera permission result (both platforms — needed for QR scanner)
-    Analytics.permissionsRequested(
-      permission: 'camera',
-      granted: await Permission.camera.isGranted,
-    );
-    // Track NAN permission on Android
-    if (Platform.isAndroid) {
-      Analytics.permissionsRequested(
-        permission: 'nearby_devices',
-        granted: await Permission.nearbyWifiDevices.isGranted,
-      );
-    }
-
-    // Device profiling (first launch only)
-    final profileDone = await DeviceChecker.isProfileComplete();
-    DeviceProfile profile;
-    if (!profileDone) {
-      if (mounted) setState(() => _profiling = true);
-      profile = await DeviceChecker.fullDeviceProfile();
-    } else {
-      profile = await DeviceChecker.loadCachedProfile();
-    }
-
-    // Quick runtime check
+    // Device profiling (idempotent — no-op if already done above).
+    final profile = await _ensureDeviceProfile(showSpinner: true);
     final runtime = await DeviceChecker.quickCheck();
     if (mounted) setState(() => _profiling = false);
-
-    // Log device analysis to console
     _logDeviceInfo(profile, runtime);
 
     // Remote config — check for force update before navigating
@@ -102,10 +102,21 @@ class _StartupScreenState extends State<StartupScreen> {
       }
     }
 
-    // Navigate to home
     if (mounted) {
       unawaited(Navigator.of(context).pushReplacement(appRoute(const HomeScreen())));
     }
+  }
+
+  /// Run device profiling if it hasn't been cached yet. When [showSpinner]
+  /// is true a small spinner is shown while profiling runs; otherwise it
+  /// runs silently in the background (used during onboarding).
+  Future<DeviceProfile> _ensureDeviceProfile({bool showSpinner = false}) async {
+    final profileDone = await DeviceChecker.isProfileComplete();
+    if (profileDone) return DeviceChecker.loadCachedProfile();
+
+    if (showSpinner && mounted) setState(() => _profiling = true);
+    final profile = await DeviceChecker.fullDeviceProfile();
+    return profile;
   }
 
   Future<void> _showForceUpdateDialog(String message) async {

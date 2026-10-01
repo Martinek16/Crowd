@@ -29,6 +29,8 @@ public class AudioStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         switch call.method {
         case "getAudioState":
             result(buildStateMap())
+        case "getMicDiagnostics":
+            result(buildDiagnosticsMap())
         case "startListening":
             startListening()
             result(nil)
@@ -87,6 +89,42 @@ public class AudioStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             "permission": permission,
             "isInterrupted": false, // Updated via notification
             "lastRouteChange": nil as Any?, // Will be set on change events
+        ]
+    }
+
+    private func buildDiagnosticsMap() -> [String: Any?] {
+        let session = AVAudioSession.sharedInstance()
+
+        let permission: String
+        switch session.recordPermission {
+        case .granted: permission = "granted"
+        case .denied: permission = "denied"
+        case .undetermined: permission = "undetermined"
+        @unknown default: permission = "undetermined"
+        }
+
+        // Another app is playing audio (call, music, video, etc.)
+        let otherAudioPlaying = session.isOtherAudioPlaying
+        // Hint from system that secondary audio should be silenced — true during calls/Siri
+        let secondaryHint = session.secondaryAudioShouldBeSilencedHint
+
+        // System low-power / battery saver mode
+        let powerSave = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+        // System volume — 0.0 typically means the device is muted (mute switch is not exposed on iOS,
+        // but volume==0 is a strong signal that nothing will play out).
+        let outputVolume = session.outputVolume
+
+        // Whether any input route exists at all (e.g. mic disabled entirely)
+        let hasInput = !session.currentRoute.inputs.isEmpty
+
+        return [
+            "permission": permission,
+            "otherAudioPlaying": otherAudioPlaying,
+            "secondaryAudioHint": secondaryHint,
+            "powerSaveMode": powerSave,
+            "outputVolume": outputVolume,
+            "hasInput": hasInput,
         ]
     }
 

@@ -64,6 +64,16 @@ class AnalyzedAudio {
   /// to avoid false positives from crowd chatter and HVAC rumble.
   final double gatedOnset;
 
+  /// True when the beat grid is solidly locked: BPM confidence ≥ 0.62,
+  /// ≥ 8 consecutive beats, and recent beats confirmed by real onsets.
+  /// Effects should gate color swaps on this flag.
+  final bool isRhythmLocked;
+
+  /// True 25 ms before the next predicted beat when rhythm is locked.
+  /// Use this to pre-trigger visuals so the color change is on-screen
+  /// exactly at beat-time, compensating for Flutter render latency.
+  final bool isBeatImminent;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -79,6 +89,8 @@ class AnalyzedAudio {
     required this.gainFactor,
     this.onsetBufferCount = 0,
     this.gatedOnset = 0.0,
+    this.isRhythmLocked = false,
+    this.isBeatImminent = false,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -231,6 +243,8 @@ class AudioAnalyzer {
       gainFactor: agResult.gain,
       onsetBufferCount: _beatDetector.onsetBufferCount,
       gatedOnset: (agResult.normalizedOnset * gatingMask).clamp(0.0, 1.0),
+      isRhythmLocked: _beatDetector.isRhythmLocked,
+      isBeatImminent: _beatDetector.isBeatImminent,
     );
   }
 

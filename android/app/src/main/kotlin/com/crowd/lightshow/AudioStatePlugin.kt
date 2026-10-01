@@ -10,7 +10,9 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.os.Build
+import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -54,6 +56,7 @@ class AudioStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getAudioState" -> result.success(buildStateMap())
+            "getMicDiagnostics" -> result.success(buildDiagnosticsMap())
             "startListening" -> {
                 startAllListeners()
                 result.success(null)
@@ -134,6 +137,49 @@ class AudioStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         return dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                 dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                 dev.type == AudioDeviceInfo.TYPE_USB_HEADSET
+    }
+
+    private fun buildDiagnosticsMap(): Map<String, Any?> {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+        val permission = getRecordPermission()
+
+        // Audio mode — IN_CALL / IN_COMMUNICATION means another component holds the mic
+        val mode = when (am.mode) {
+            AudioManager.MODE_IN_CALL -> "inCall"
+            AudioManager.MODE_IN_COMMUNICATION -> "inCommunication"
+            AudioManager.MODE_RINGTONE -> "ringtone"
+            AudioManager.MODE_NORMAL -> "normal"
+            else -> "unknown"
+        }
+
+        val ringer = when (am.ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> "silent"
+            AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+            AudioManager.RINGER_MODE_NORMAL -> "normal"
+            else -> "unknown"
+        }
+
+        val micMuted = try { am.isMicrophoneMute } catch (_: Exception) { false }
+
+        // Active recording clients (other apps recording audio) — API 24+
+        val activeRecorders: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try { am.activeRecordingConfigurations.size } catch (_: Exception) { -1 }
+        } else -1
+
+        val powerSave: Boolean = try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.isPowerSaveMode
+        } catch (_: Exception) { false }
+
+        return mapOf(
+            "permission" to permission,
+            "audioMode" to mode,
+            "ringerMode" to ringer,
+            "micMuted" to micMuted,
+            "activeRecorders" to activeRecorders,
+            "powerSaveMode" to powerSave,
+        )
     }
 
     private fun getRecordPermission(): String {

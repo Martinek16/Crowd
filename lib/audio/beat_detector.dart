@@ -43,6 +43,10 @@ class BeatDetector {
   // the phase grid can re-lock to an onset before firing again.
   bool _suppressNextBeat = false;
 
+  // Consecutive confirmed beats at confidence ≥ 0.60.
+  // Used by isRhythmLocked to require a sustained lock before effects fire.
+  int _consecutiveLockedBeats = 0;
+
   // Configuration
   static const double _minBpm = 60.0;
   static const double _maxBpm = 200.0;
@@ -88,6 +92,36 @@ class BeatDetector {
 
   /// Number of onset timestamps currently in the IOI buffer (max 24).
   int get onsetBufferCount => _onsetRingCount;
+
+  /// True when rhythm is solidly locked.
+  ///
+  /// Three conditions must ALL hold:
+  ///   1. BPM confidence ≥ 0.62 — histogram shows a clear dominant tempo.
+  ///   2. ≥ 8 consecutive phase-predicted beats — the grid has been stable.
+  ///   3. ≤ 2 predicted beats without an onset in a row — real audio is
+  ///      confirming the predictions. This is the key guard: if the phase
+  ///      grid fires "beat" but no actual drum hit confirms it, the system
+  ///      is locked onto ghost beats (reverb tail, sustained chord, silence)
+  ///      and must NOT trigger effect swaps.
+  bool get isRhythmLocked =>
+      _bpmConfidence >= 0.62 &&
+      _consecutiveLockedBeats >= 8 &&
+      _predictedBeatsWithoutOnset <= 2;
+
+  /// Fires 25 ms before the next predicted beat when rhythm is locked.
+  ///
+  /// Effects should use this (instead of [isBeat]) to pre-trigger color
+  /// changes so the visual update is on-screen exactly when the beat hits,
+  /// compensating for Flutter render-pipeline latency (~16–33 ms).
+  /// Falls silent during the first 5% of the beat cycle to avoid overlap
+  /// with the previous beat's window.
+  bool get isBeatImminent {
+    if (!isRhythmLocked || _beatInterval <= 0) return false;
+    final msToNextBeat = (1.0 - _beatPhase) * _beatInterval;
+    // 40 ms window guarantees at least one frame fires even at 30 Hz (33 ms/frame).
+    // Guard _beatPhase > 0.05 prevents re-firing immediately after the beat itself.
+    return msToNextBeat < 40.0 && _beatPhase > 0.05;
+  }
 
   /// Apply venue calibration: onset sensitivity multiplier (VenueCalibrator output).
   void setSensitivity(double multiplier) {
@@ -304,8 +338,19 @@ class BeatDetector {
     // Gate on confidence — at loud events, low-confidence BPM should not
     // trigger beat flashes since the grid is likely drifted off the music.
     if (elapsed >= _beatInterval * 0.85 && _beatPhase < 0.15) {
-      // Raise confidence gate to 0.42; skip if phase grid just snapped
-      _isBeat = _bpmConfidence > 0.42 && !_suppressNextBeat;
+      // Raise confidence gate to 0.60; skip if phase grid just snapped.
+      // Higher gate (was 0.42) prevents spurious swaps on partial BPM locks —
+      // at fast tempos histogram confidence hovers 0.42–0.58 without a true lock.
+      _isBeat = _bpmConfidence > 0.60 && !_suppressNextBeat;
+      if (_isBeat) {
+        _consecutiveLockedBeats++;
+        // If beats are predicted but never confirmed by real onsets, the grid
+        // is drifting off the music.  Decay the consecutive counter so
+        // isRhythmLocked loses its _predictedBeatsWithoutOnset ≤ 2 condition.
+        // (No explicit action needed here — _predictedBeatsWithoutOnset handles it.)
+      } else {
+        _consecutiveLockedBeats = 0;
+      }
       _suppressNextBeat = false; // consumed — re-enable after this beat
       _lastBeatTime += _beatInterval;
       final drift = timestampMs - _lastBeatTime;
@@ -317,6 +362,8 @@ class BeatDetector {
 
       if (_predictedBeatsWithoutOnset >= _maxMissedBeats) {
         _bpmConfidence *= 0.5;
+        // Also reset lock counter: too many unconfirmed beats = grid is wrong.
+        _consecutiveLockedBeats = 0;
       }
     }
 
@@ -373,6 +420,7 @@ class BeatDetector {
     _lastOnsetTime = 0.0;
     _phaseError = 0.0;
     _suppressNextBeat = false;
+    _consecutiveLockedBeats = 0;
     _minOnsetGapMs = 50.0;
     _sensitivityMultiplier = 1.0;
     _bpmDecayBase = 0.88;

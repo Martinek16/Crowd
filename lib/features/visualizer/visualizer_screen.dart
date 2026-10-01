@@ -15,6 +15,7 @@ import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/silence_detector.dart';
+import '../../audio/mic_diagnostics.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/udp_transport.dart';
@@ -65,8 +66,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
   // Silence detection
   final SilenceDetector _silenceDetector = SilenceDetector();
-  bool _isSilent = false;
-  bool _silenceDismissedForSession = false;
+  SilenceKind _silenceKind = SilenceKind.none;
+  bool _startupSilenceDismissed = false;
+  bool _stalledSilenceDismissed = false;
+  MicDiagnostics? _lastMicDiagnostics;
+  bool _stallRecoveryAttempted = false;
   
   // Effects State — cached to avoid re-allocation
   final Map<EffectStyle, VisualizerEffect> _effectCache = {};
@@ -261,9 +265,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _renderTicker.start();
 
     // Setup silence detection
-    _silenceSubscription = _silenceDetector.silenceStream.listen((isSilent) {
+    _silenceSubscription = _silenceDetector.silenceStream.listen((kind) async {
+      if (!mounted || _isDisposed) return;
+      setState(() => _silenceKind = kind);
+      if (kind == SilenceKind.none) {
+        // Audio recovered — reset recovery flag so a future stall can retry.
+        _stallRecoveryAttempted = false;
+        return;
+      }
+
+      // Stalled: attempt one silent pipeline restart before the user notices.
+      // If frames return, the detector will emit `none` and dismiss the
+      // overlay automatically. If silence persists, the overlay stays.
+      if (kind == SilenceKind.stalled && !_stallRecoveryAttempted) {
+        _stallRecoveryAttempted = true;
+        unawaited(_attemptStallRecovery());
+      }
+
+      final diag = await MicDiagnosticsService.fetch();
       if (mounted && !_isDisposed) {
-        setState(() => _isSilent = isSilent);
+        setState(() => _lastMicDiagnostics = diag);
       }
     });
 
@@ -512,7 +533,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     } else if (state == AppLifecycleState.resumed) {
       _hasPermissionError = false;
       _silenceDetector.reset();
-      _silenceDismissedForSession = false;
+      _startupSilenceDismissed = false;
+      _stalledSilenceDismissed = false;
+      _stallRecoveryAttempted = false;
       _setupBrightness();
       _startAudio();
       // Restore heartbeat state accurately based on time since last packet.
@@ -649,6 +672,58 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     _audioController.stop().then((_) {
       if (mounted) _startAudio();
     });
+  }
+
+  /// Silent recovery for the 30s stall case: stop+restart the audio
+  /// pipeline once. If frames return, the silence detector will flip back to
+  /// `none` and the overlay disappears without the user seeing it.
+  Future<void> _attemptStallRecovery() async {
+    if (!mounted || _isDisposed) return;
+    try {
+      await _analyzedSubscription?.cancel();
+      _analyzedSubscription = null;
+      await _audioController.stop();
+    } catch (_) {
+      // Ignore — proceed to restart regardless.
+    }
+    if (!mounted || _isDisposed) return;
+    _silenceDetector.reset();
+    _startAudio();
+  }
+
+  /// Best-effort human-readable reason for the silence overlay.
+  /// Uses controller error first, then a native diagnostics probe, then a
+  /// generic fallback list if nothing specific can be determined.
+  String _silenceReason(AudioReactiveController controller, bool isStalled) {
+    final err = controller.errorMessage?.trim();
+    if (err != null && err.isNotEmpty) {
+      final lower = err.toLowerCase();
+      if (lower.contains('permission') || lower.contains('denied')) {
+        return 'Microphone permission was denied.\n'
+            'Grant mic access in system settings, then return to the app.';
+      }
+      return 'Audio pipeline error:\n$err';
+    }
+
+    final specific = _lastMicDiagnostics?.probableCause();
+    if (specific != null) {
+      return 'Reason: $specific';
+    }
+
+    if (controller.state == AudioReadinessState.error) {
+      return 'Audio pipeline reported an error.\n'
+          'Try closing other apps that may be using the microphone.';
+    }
+
+    final header = isStalled
+        ? 'The mic stream went silent for 30+ seconds. Possible causes:'
+        : 'No sound has reached the mic yet. Possible causes:';
+    return '$header\n'
+        '• Another app is using the microphone (call, recorder, meeting app)\n'
+        '• Microphone permission was revoked in system settings\n'
+        '• Phone is muted, in silent/DND mode, or hardware mute switch is on\n'
+        '• The OS suspended audio capture to save battery\n'
+        '• There is simply no sound loud enough nearby';
   }
 
   void _onAnalyzedData(AnalyzedAudio analyzed) {
@@ -1464,64 +1539,100 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
                 ),
               ),
               // Silence overlay — animated fade
-              Positioned.fill(
-                child: AnimatedOpacity(
-                  opacity: (_isSilent && !audioController.isUsingFallback && !_silenceDismissedForSession) ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 350),
-                  child: IgnorePointer(
-                    ignoring: !(_isSilent && !audioController.isUsingFallback && !_silenceDismissedForSession),
-                    child: GestureDetector(
-                      onTap: () {
-                        _silenceDetector.dismiss();
-                        setState(() {
-                          _isSilent = false;
-                          _silenceDismissedForSession = true;
-                        });
-                      },
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        child: const Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.volume_off_rounded,
-                                size: 48,
-                                color: Colors.white38,
-                              ),
-                              SizedBox(height: 16),
-                              Text(
-                                'No audio detected',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                'Play music nearby',
-                                style: TextStyle(
+              Builder(builder: (context) {
+                final dismissedForKind = _silenceKind == SilenceKind.startup
+                    ? _startupSilenceDismissed
+                    : _silenceKind == SilenceKind.stalled
+                        ? _stalledSilenceDismissed
+                        : true;
+                final showOverlay = _silenceKind != SilenceKind.none &&
+                    !audioController.isUsingFallback &&
+                    !dismissedForKind;
+                final isStalled = _silenceKind == SilenceKind.stalled;
+                final title = isStalled
+                    ? 'Audio input stalled'
+                    : 'No audio detected';
+                final subtitle = isStalled
+                    ? 'Mic stopped delivering signal'
+                    : 'Play music nearby';
+                final reason = _silenceReason(audioController, isStalled);
+                return Positioned.fill(
+                  child: AnimatedOpacity(
+                    opacity: showOverlay ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 350),
+                    child: IgnorePointer(
+                      ignoring: !showOverlay,
+                      child: GestureDetector(
+                        onTap: () {
+                          final wasStalled = _silenceKind == SilenceKind.stalled;
+                          _silenceDetector.dismiss();
+                          setState(() {
+                            _silenceKind = SilenceKind.none;
+                            if (wasStalled) {
+                              _stalledSilenceDismissed = true;
+                            } else {
+                              _startupSilenceDismissed = true;
+                            }
+                          });
+                        },
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.78),
+                          padding: const EdgeInsets.symmetric(horizontal: 32),
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.volume_off_rounded,
+                                  size: 48,
                                   color: Colors.white38,
-                                  fontSize: 14,
                                 ),
-                              ),
-                              SizedBox(height: 24),
-                              Text(
-                                'Tap to hide for this session',
-                                style: TextStyle(
-                                  color: Colors.white24,
-                                  fontSize: 12,
+                                const SizedBox(height: 16),
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 6),
+                                Text(
+                                  subtitle,
+                                  style: const TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                Text(
+                                  reason,
+                                  textAlign: TextAlign.left,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 13,
+                                    height: 1.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 28),
+                                const Text(
+                                  'Tap anywhere to close this window',
+                                  style: TextStyle(
+                                    color: Colors.white38,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s
               if (_showHint)
                 Positioned(

@@ -37,21 +37,34 @@ abstract class VisualizerEffect {
 
 class SwapEffect extends VisualizerEffect {
   bool _showingA = true;       // which color is currently displayed
-  int _lastTriggerMs = 0;
   double _beatEnergy = 0.0;    // energy at last beat (drives glow intensity)
   double _glowIntensity = 0.0; // decays per frame (~115ms half-life)
   double _centroid = 0.5;      // smoothed spectral centroid (drives glow spread)
+
+  // Hold-period countdown: decrements on each beat trigger.
+  // When it reaches 0 the next eligible beat performs the color swap.
+  // This guarantees EXACTLY N beats between swaps — never more, never less.
+  int _beatsUntilNextSwap = 0;
+
+  // Timestamp of the last beat we processed (isBeatImminent OR isBeat).
+  // Used to deduplicate: if isBeatImminent fires at t=0, isBeat at t=25ms
+  // both reference the same musical beat and only one should count.
+  int _lastBeatMs = 0;
+
+  // Tracks whether rhythm was locked last frame so we can reset the hold
+  // counter when lock is freshly acquired after a break.
+  bool _wasLocked = false;
 
   @override
   void onAudio(AudioFeatures f, int nowMs, VisualizerSettings settings) {
     final onsetT = AppConstants.onsetForSensitivity(0.5);
     final envT = AppConstants.envForSensitivity(0.5);
     final trigger = f.onset >= onsetT || f.env >= envT;
-    if (trigger && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
+    if (trigger && (nowMs - _lastBeatMs) >= AppConstants.cooldownSwapMs) {
       _showingA = !_showingA;
       _beatEnergy = f.env.clamp(0.2, 1.0);
       _glowIntensity = _beatEnergy * 0.55;
-      _lastTriggerMs = nowMs;
+      _lastBeatMs = nowMs;
     }
   }
 
@@ -62,34 +75,55 @@ class SwapEffect extends VisualizerEffect {
     // Smooth centroid — bright (treble) audio = wider glow spread
     _centroid += (a.spectralCentroid - _centroid) * 0.15;
 
-    if (a.isBeat && (nowMs - _lastTriggerMs) >= _bpmCooldown(a.bpm)) {
+    // Reset hold counter when rhythm lock is freshly acquired so the very
+    // first locked beat triggers a swap (clean start after silence / break).
+    if (a.isRhythmLocked && !_wasLocked) {
+      _beatsUntilNextSwap = 0;
+      _lastBeatMs = 0;
+    }
+    _wasLocked = a.isRhythmLocked;
+
+    // isBeatImminent fires 25 ms before the predicted beat to compensate for
+    // Flutter render latency. isBeat is a fallback for the first beat of a
+    // new lock (no imminent signal precedes it) or if imminent was missed.
+    // No fallback when unlocked — wrong-moment swaps are worse than no swaps.
+    final isTrigger = a.isRhythmLocked && (a.isBeatImminent || a.isBeat);
+    if (!isTrigger) return;
+
+    // Deduplicate: isBeatImminent and isBeat reference the same musical beat
+    // (~25 ms apart). Only process the first arrival per beat window.
+    // Window size = half the beat interval (generous to handle BPM drift).
+    final halfBeatMs = a.bpm > 0 ? (30000 / a.bpm).round() : 250;
+    if (nowMs - _lastBeatMs < halfBeatMs) return;
+    _lastBeatMs = nowMs;
+
+    if (_beatsUntilNextSwap <= 0) {
+      // Hold period is over — swap colors on this beat.
       _showingA = !_showingA;
       _beatEnergy = a.energyLevel.clamp(0.2, 1.0);
-      // Glow scales with energy AND centroid: loud + bright = more visible
       _glowIntensity = (_beatEnergy * (0.4 + _centroid * 0.3)).clamp(0.1, 0.85);
-      _lastTriggerMs = nowMs;
-    } else if (!a.isBeat) {
-      // Fallback: noise-gated transient (clap, snap)
-      if (a.gatedOnset >= 0.35 && (nowMs - _lastTriggerMs) >= AppConstants.cooldownSwapMs) {
-        _showingA = !_showingA;
-        _beatEnergy = a.normalizedEnv.clamp(0.2, 1.0);
-        _glowIntensity = (_beatEnergy * 0.4).clamp(0.1, 0.55);
-        _lastTriggerMs = nowMs;
-      }
+      // Lock in the hold duration at swap time so mid-phrase BPM fluctuations
+      // cannot shorten the hold and cause a premature double-swap.
+      _beatsUntilNextSwap = _swapIntervalBeats(a.bpm) - 1;
+    } else {
+      _beatsUntilNextSwap--;
     }
   }
 
-  int _bpmCooldown(double bpm) {
-    if (bpm <= 0) return AppConstants.cooldownSwapMs;
-    // Full beat interval — prevents double-trigger from phase jitter
-    return (60000 / bpm).round().clamp(350, 1200);
+  /// Beats to hold current color before swapping again.
+  /// BPM-adaptive: slow music swaps more often; fast music holds longer.
+  int _swapIntervalBeats(double bpm) {
+    if (bpm < 90) return 2;
+    if (bpm < 130) return 4;
+    if (bpm < 160) return 8;
+    return 16;
   }
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
 
-    // Instant snap: no blend, solid current color
+    // Instant snap — solid current color, no crossfade
     final bgColor   = _showingA ? a : b;
     final glowColor = _showingA ? b : a;
     c.drawRect(Offset.zero & s, Paint()..color = bgColor);
@@ -116,10 +150,12 @@ class SwapEffect extends VisualizerEffect {
   @override
   void reset() {
     _showingA = true;
-    _lastTriggerMs = 0;
     _beatEnergy = 0.0;
     _glowIntensity = 0.0;
     _centroid = 0.5;
+    _beatsUntilNextSwap = 0;
+    _lastBeatMs = 0;
+    _wasLocked = false;
   }
 }
 
@@ -183,9 +219,9 @@ class PulseEffectV2 extends VisualizerEffect {
 
     if (a.isBeat && (nowMs - _lastWaveMs) >= _bpmCooldown(a.bpm)) {
       _spawnWave(nowMs, intensity);
-    } else if (!a.isBeat &&
-        (a.gatedOnset >= 0.35 || a.normalizedEnv >= 0.45) &&
-        (nowMs - _lastWaveMs) >= AppConstants.cooldownSwapMs) {
+    } else if (!a.isRhythmLocked &&
+        (a.gatedOnset >= 0.65 || a.normalizedEnv >= 0.60) &&
+        (nowMs - _lastWaveMs) >= 1200) {
       _spawnWave(nowMs, intensity);
     }
   }
@@ -325,9 +361,9 @@ class BarsEffect extends VisualizerEffect {
     if (a.isBeat && (nowMs - _lastBeatMs) >= _bpmCooldown(a.bpm)) {
       _beatPulse = a.energyLevel;
       _lastBeatMs = nowMs;
-    } else if (!a.isBeat &&
-        (a.gatedOnset >= 0.35 || a.normalizedEnv >= 0.45) &&
-        (nowMs - _lastBeatMs) >= AppConstants.cooldownSwapMs) {
+    } else if (!a.isRhythmLocked &&
+        (a.gatedOnset >= 0.65 || a.normalizedEnv >= 0.60) &&
+        (nowMs - _lastBeatMs) >= 1200) {
       _beatPulse = a.normalizedEnv * 0.75;
       _lastBeatMs = nowMs;
     }
