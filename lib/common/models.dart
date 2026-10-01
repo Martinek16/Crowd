@@ -20,6 +20,12 @@ class VisualizerSettings {
   final bool? _autoBrightness;
   bool get autoBrightness => _autoBrightness ?? false;
 
+  /// Automatically pick the visualizer effect based on the live audio.
+  /// Defaults to true on new installs so users get a zero-config experience.
+  /// Nullable to survive hot reload of pre-existing serialized instances.
+  final bool? _autoEffect;
+  bool get autoEffect => _autoEffect ?? true;
+
   VisualizerSettings({
     required this.palette,
     required this.style,
@@ -28,7 +34,9 @@ class VisualizerSettings {
     this.customColor2,
     this.customColor3,
     bool autoBrightness = false,
-  }) : _autoBrightness = autoBrightness;
+    bool autoEffect = true,
+  })  : _autoBrightness = autoBrightness,
+        _autoEffect = autoEffect;
 
   VisualizerSettings copyWith({
     ColorPalette? palette,
@@ -38,6 +46,7 @@ class VisualizerSettings {
     Color? customColor2,
     Color? customColor3,
     bool? autoBrightness,
+    bool? autoEffect,
   }) {
     return VisualizerSettings(
       palette: palette ?? this.palette,
@@ -47,6 +56,7 @@ class VisualizerSettings {
       customColor2: customColor2 ?? this.customColor2,
       customColor3: customColor3 ?? this.customColor3,
       autoBrightness: autoBrightness ?? this.autoBrightness,
+      autoEffect: autoEffect ?? this.autoEffect,
     );
   }
 
@@ -60,11 +70,12 @@ class VisualizerSettings {
           other.customColor1 == customColor1 &&
           other.customColor2 == customColor2 &&
           other.customColor3 == customColor3 &&
-          other._autoBrightness == _autoBrightness;
+          other._autoBrightness == _autoBrightness &&
+          other._autoEffect == _autoEffect;
 
   @override
-  int get hashCode =>
-      Object.hash(palette, style, qualityLevel, customColor1, customColor2, customColor3, _autoBrightness);
+  int get hashCode => Object.hash(palette, style, qualityLevel, customColor1,
+      customColor2, customColor3, _autoBrightness, _autoEffect);
 
   // Serialization — uses palette name (not index) to survive enum reordering
   Map<String, dynamic> toJson() {
@@ -73,6 +84,7 @@ class VisualizerSettings {
       'style': style.index,
       'qualityLevel': qualityLevel,
       'autoBrightness': autoBrightness,
+      'autoEffect': autoEffect,
       if (customColor1 != null) 'customColor1': customColor1!.toARGB32(),
       if (customColor2 != null) 'customColor2': customColor2!.toARGB32(),
       if (customColor3 != null) 'customColor3': customColor3!.toARGB32(),
@@ -106,6 +118,7 @@ class VisualizerSettings {
       style: EffectStyle.values[json['style'] as int? ?? 0],
       qualityLevel: json['qualityLevel'] as int? ?? 1,
       autoBrightness: json['autoBrightness'] as bool? ?? false,
+      autoEffect: json['autoEffect'] as bool? ?? true,
       customColor1: json['customColor1'] != null
           ? Color(json['customColor1'] as int)
           : null,

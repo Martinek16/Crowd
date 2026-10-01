@@ -83,12 +83,14 @@ abstract final class Analytics {
   /// [effect]: final effect style used.
   /// [paletteColors]: final palette as hex e.g. '#FF6F61,#008080'.
   /// [stylesUsed]: all effect styles used during the session.
+  /// [role]: 'solo' | 'host' | 'client' for session attribution.
   static void sessionEnded({
     required double durationMinutes,
     required int peakDeviceCount,
     required String effect,
     required String paletteColors,
     required List<String> stylesUsed,
+    String? role,
   }) {
     capture('session_ended', properties: {
       'duration_minutes': durationMinutes,
@@ -96,6 +98,7 @@ abstract final class Analytics {
       'effect': effect,
       'palette_colors': paletteColors,
       'styles_used': stylesUsed.join(','),
+      if (role != null && role.isNotEmpty) 'role': role,
     });
   }
 

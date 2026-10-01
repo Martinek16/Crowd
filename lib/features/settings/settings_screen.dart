@@ -131,6 +131,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           // --- Effect Style ---
                           _buildEffectSection(settings, colorScheme),
 
+                          // --- Auto Effect (audio-driven style pick) ---
+                          _buildAutoEffectToggle(settings),
+
                           // --- Color Palette ---
                           _buildPaletteSection(settings, colorScheme),
 
@@ -511,6 +514,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auto Effect Toggle — audio-driven effect style picker
+  // ---------------------------------------------------------------------------
+  Widget _buildAutoEffectToggle(VisualizerSettings settings) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Container(
+          padding: EdgeInsets.symmetric(
+              horizontal: context.dp(14), vertical: context.dp(12)),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded,
+                  size: context.dp(22), color: const Color(0xFF1FA2AD)),
+              SizedBox(width: context.dp(12)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Auto effect',
+                      style: TextStyle(
+                        fontSize: context.sp(13),
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSection,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Pick the style automatically based on the music',
+                      style: TextStyle(
+                        fontSize: context.sp(11),
+                        color: AppColors.textSubtle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Transform.scale(
+                scale: 0.80,
+                alignment: Alignment.centerRight,
+                child: Switch.adaptive(
+                  value: settings.autoEffect,
+                  activeTrackColor: AppColors.switchActive,
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    ref.read(appStateProvider.notifier).setAutoEffect(v);
+                  },
+                ),
+              ),
             ],
           ),
         ),

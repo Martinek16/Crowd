@@ -1,9 +1,13 @@
 import 'dart:math';
 import 'dart:typed_data';
+import '../common/models.dart' show EffectStyle;
+import 'audio_context_tracker.dart';
 import 'audio_features.dart';
 import 'beat_clock.dart';
 import 'beat_detector.dart';
 import 'auto_gain.dart';
+import 'effect_auto_selector.dart';
+import 'music_gate.dart';
 import 'pulse_detector.dart';
 import 'venue_calibrator.dart';
 
@@ -133,6 +137,49 @@ class AnalyzedAudio {
   /// Supplements [beatPhase] with hysteresis-filtered confidence states.
   final double flywheelPhase;
 
+  /// Smoothed music-vs-speech confidence (0–1).
+  ///
+  /// 1.0 = strong sustained bass → clearly music; 0.0 = mid-band-dominant →
+  /// likely speech or crowd chatter. Used internally to damp onset gating
+  /// during non-music and exposed for effects that want to visually react.
+  final double musicConfidence;
+
+  /// Auto-picked [EffectStyle] recommendation based on current audio traits.
+  ///
+  /// Null until the selector has produced a stable recommendation. Consumers
+  /// should treat null as "no preference — keep user's manual pick".
+  /// Flash is never recommended automatically (intrusive torch/flash).
+  final EffectStyle? recommendedEffect;
+
+  /// Spectral + volume novelty score (0 ≈ steady, >0.13 usually = section change).
+  /// Computed from dual-EMA deltas of [spectralCentroid] and [raw.rms].
+  final double spectralNovelty;
+
+  /// Onsets per second over the last ~4 s (rhythmic activity independent
+  /// of whether a BPM lock exists). High = rhythmic music; near zero = ambient.
+  final double onsetDensity;
+
+  /// "Harmonic-percussive" proxy: ratio of slow-EMA onset to fast-EMA onset.
+  /// Large (>1.3) → smooth/sustained (vocals, ambient, pads).
+  /// Small (<0.7) → bursty (percussion-driven).
+  final double hpr;
+
+  /// Max − min RMS over the last ~10 s window. Indicates whether the song is
+  /// dynamic (verse/chorus contrast) vs flat (tech-house groove).
+  final double rmsDynamicRange;
+
+  /// True when the signal has been steadily decaying below its long-term
+  /// average for ~2.5 s — i.e. a fade-out or end-of-song.
+  final bool fadingOut;
+
+  /// True for exactly one frame when a transition event has been detected
+  /// (novelty spike past threshold, respecting a 3 s cooldown).
+  final bool transitionEvent;
+
+  /// True for up to ~2 s after a transition event. While open, the effect
+  /// selector is allowed to switch without waiting for the full hysteresis.
+  final bool transitionWindowOpen;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -158,6 +205,15 @@ class AnalyzedAudio {
     this.msToNextBeat = 0.0,
     this.beatClockState = BeatConfidence.searching,
     this.flywheelPhase = 0.0,
+    this.musicConfidence = 0.5,
+    this.recommendedEffect,
+    this.spectralNovelty = 0.0,
+    this.onsetDensity = 0.0,
+    this.hpr = 1.0,
+    this.rmsDynamicRange = 0.0,
+    this.fadingOut = false,
+    this.transitionEvent = false,
+    this.transitionWindowOpen = false,
   });
 
   /// Silent/zero analyzed audio for initialization.
@@ -192,6 +248,9 @@ class AudioAnalyzer {
   final PulseDetector _pulseDetector = PulseDetector();
   final VenueCalibrator _venueCalibrator = VenueCalibrator();
   final BeatClock _beatClock = BeatClock();
+  final MusicGate _musicGate = MusicGate();
+  final EffectAutoSelector _effectSelector = EffectAutoSelector();
+  final AudioContextTracker _context = AudioContextTracker();
 
   // Previous beat phase — used to detect phase crossings (isBeat fallback).
   double _prevPhase = 0.0;
@@ -245,7 +304,14 @@ class AudioAnalyzer {
     //     Opens fully once signal is 1.3× the noise floor (~2 dB SNR).
     final nf = _venueCalibrator.settings.noiseFloor;
     final snr = features.rms / (nf + 0.001);
-    final gatingMask = ((snr - 0.8) / 0.5).clamp(0.0, 1.0);
+    final noiseFloorMask = ((snr - 0.8) / 0.5).clamp(0.0, 1.0);
+
+    // 1d. Music gate — damps onset sensitivity when the signal is
+    //     speech-dominant (mid-bands) rather than music (sustained bass).
+    //     Combined with the noise-floor mask so speech in a quiet bar no
+    //     longer triggers false beats.  Music → 1.0 (unchanged), speech → 0.5.
+    final musicConf = _musicGate.process(features.bands, features.rms);
+    final gatingMask = noiseFloorMask * (0.5 + 0.5 * musicConf);
 
     // 2. Beat detection — use native mel-weighted OSF when available (more accurate
     // than spectral flux: bass/kick weighted 4×, pink-noise treble decay, running-max
@@ -461,6 +527,49 @@ class AudioAnalyzer {
             msSinceBeatCalc < beatWindowMs ||
             msToNextBeatCalc < beatWindowMs * 0.65);
 
+    // ── Musical context tracker ───────────────────────────────────────────────
+    // Updates cheap higher-level signals (novelty, onset density, HPR, fade-out,
+    // transition events). All O(1) per frame. Must run before the selector so
+    // the selector can react to transition events on the same frame.
+    _context.process(
+      rms: features.rms,
+      centroid: centroid.clamp(0.0, 1.0),
+      normalizedOnset: agResult.normalizedOnset,
+      dtMs: deltaMs,
+    );
+
+    // ── Effect auto-selector ──────────────────────────────────────────────────
+    // Build an interim AnalyzedAudio view so the selector can read the fields
+    // it needs.  The selector returns the currently recommended effect with
+    // hysteresis applied, or simply keeps the last recommendation.
+    final interim = AnalyzedAudio(
+      raw: features,
+      normalizedEnv: agResult.normalizedEnv,
+      normalizedOnset: agResult.normalizedOnset,
+      normalizedRms: agResult.normalizedRms,
+      bpm: effectiveBpm,
+      bpmConfidence: effectiveConf,
+      beatPhase: effectivePhase,
+      isBeat: effectiveIsBeat,
+      spectralCentroid: centroid.clamp(0.0, 1.0),
+      energyLevel: _smoothEnergy.clamp(0.0, 1.0),
+      energyProfile: _currentProfile,
+      gainFactor: agResult.gain,
+      beatClockState: _beatClock.confidence,
+      spectralNovelty: _context.spectralNovelty,
+      onsetDensity: _context.onsetDensity,
+      hpr: _context.hpr,
+      rmsDynamicRange: _context.rmsDynamicRange,
+      fadingOut: _context.fadingOut,
+      transitionEvent: _context.transitionEventThisFrame,
+      transitionWindowOpen: _context.transitionWindowOpen,
+    );
+    final recommended = _effectSelector.update(
+      analyzed: interim,
+      musicConfidence: musicConf,
+      dtMs: deltaMs,
+    );
+
     return AnalyzedAudio(
       raw: features,
       normalizedEnv: agResult.normalizedEnv,
@@ -486,6 +595,15 @@ class AudioAnalyzer {
       msToNextBeat: msToNextBeatCalc,
       beatClockState: _beatClock.confidence,
       flywheelPhase: _beatClock.phase,
+      musicConfidence: musicConf,
+      recommendedEffect: recommended,
+      spectralNovelty: _context.spectralNovelty,
+      onsetDensity: _context.onsetDensity,
+      hpr: _context.hpr,
+      rmsDynamicRange: _context.rmsDynamicRange,
+      fadingOut: _context.fadingOut,
+      transitionEvent: _context.transitionEventThisFrame,
+      transitionWindowOpen: _context.transitionWindowOpen,
     );
   }
 
@@ -582,6 +700,12 @@ class AudioAnalyzer {
     _beatDetector.setBpmDecayBase(s.bpmDecayBase);
   }
 
+  /// Seed the auto-effect selector with the user's last manual pick so the
+  /// first recommendation doesn't jump away from it.
+  void seedEffectSelector(EffectStyle style) {
+    _effectSelector.setInitial(style);
+  }
+
   /// Reset all state (e.g. when audio restarts).
   void reset() {
     _beatDetector.reset();
@@ -589,6 +713,9 @@ class AudioAnalyzer {
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _beatClock.reset();
+    _musicGate.reset();
+    _effectSelector.reset();
+    _context.reset();
     _smoothEnergy = 0.0;
     _smoothCentroid = 0.5;
     _prevPhase = 0.0;

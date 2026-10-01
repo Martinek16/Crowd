@@ -279,6 +279,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
 
     // Initialize the active effect immediately so first paint isn't blank
     _updateActiveEffect(_appState.settings.style);
+    // Seed the auto-effect selector with the user's last manual pick so its
+    // first recommendation doesn't immediately jump to a different style.
+    _audioController.analyzer.seedEffectSelector(_appState.settings.style);
 
     // Ticker drives rendering at screen refresh rate (60fps+).
     // Audio data updates effect state; ticker ensures smooth animation.
@@ -886,8 +889,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
 
     final settings = _appState.settings;
-    if (_currentStyle != settings.style) {
-      _updateActiveEffect(settings.style);
+    // When auto-effect is on, prefer the analyzer's live recommendation.
+    // Falls back to the user's last manual pick until the selector warms up.
+    final effectiveStyle = settings.autoEffect
+        ? (analyzed.recommendedEffect ?? settings.style)
+        : settings.style;
+    if (_currentStyle != effectiveStyle) {
+      _updateActiveEffect(effectiveStyle);
     }
 
     // Host: propagate settings to clients when palette/style changes, or as a

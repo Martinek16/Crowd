@@ -43,9 +43,18 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
     );
   }
 
+  /// Manually pick an effect style. Automatically disables auto-effect so
+  /// the user's explicit choice isn't overridden on the next audio frame.
   void setStyle(EffectStyle style) {
     state = state.copyWith(
-      settings: state.settings.copyWith(style: style),
+      settings: state.settings.copyWith(style: style, autoEffect: false),
+    );
+  }
+
+  /// Toggle auto-effect picking (audio-driven effect selection).
+  void setAutoEffect(bool enabled) {
+    state = state.copyWith(
+      settings: state.settings.copyWith(autoEffect: enabled),
     );
   }
 

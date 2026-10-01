@@ -162,6 +162,7 @@ abstract final class SupabaseService {
   /// Insert a new session row when the visualizer opens.
   /// [sessionId] is the PostHog session UUID so both systems can be correlated.
   /// [eventCode] is the org event code when hosting an organised event, null otherwise.
+  /// [deviceGrade] is the device performance tier ('low' / 'mid' / 'high') when known.
   static Future<void> insertAppSession({
     required String sessionId,
     required String role,
@@ -169,6 +170,7 @@ abstract final class SupabaseService {
     required String paletteColors,
     required String appVersion,
     String? eventCode,
+    String? deviceGrade,
   }) async {
     try {
       final deviceId = await getDeviceId();
@@ -181,6 +183,7 @@ abstract final class SupabaseService {
         'platform': Platform.isAndroid ? 'android' : 'ios',
         'app_version': appVersion,
         if (eventCode != null && eventCode.isNotEmpty) 'event_code': eventCode,
+        if (deviceGrade != null && deviceGrade.isNotEmpty) 'device_grade': deviceGrade,
       });
     } catch (e) {
       AppLogger.w('Supabase', 'insertAppSession failed: $e');
@@ -188,10 +191,16 @@ abstract final class SupabaseService {
   }
 
   /// Update the session row when the visualizer closes.
+  /// [venueProfile] is the VenueCalibrator's classified profile ('quiet' / 'club' / etc.) if calibrated.
+  /// [hasNativeDsp] indicates whether native FFT was active for the session.
+  /// [events] is a compact timeline from SessionEventLogger (style/palette/beat transitions).
   static Future<void> updateAppSession({
     required String sessionId,
     required int durationS,
     required int peakMembers,
+    String? venueProfile,
+    bool? hasNativeDsp,
+    List<Map<String, dynamic>>? events,
   }) async {
     if (sessionId.isEmpty) return;
     try {
@@ -199,6 +208,9 @@ abstract final class SupabaseService {
         'ended_at': DateTime.now().toIso8601String(),
         'duration_s': durationS,
         'peak_members': peakMembers,
+        if (venueProfile != null && venueProfile.isNotEmpty) 'venue_profile': venueProfile,
+        'has_native_dsp': ?hasNativeDsp,
+        if (events != null && events.isNotEmpty) 'events': events,
       }).eq('session_id', sessionId);
     } catch (e) {
       AppLogger.w('Supabase', 'updateAppSession failed: $e');
@@ -210,11 +222,36 @@ abstract final class SupabaseService {
   /// Upsert DSP time-series into beta_dsp_log as a single row per session.
   /// Column-oriented layout (one array per metric) is far more space-efficient
   /// than one row per 2-second snapshot.
+  ///
+  /// [summary] is an optional session-level aggregate (music_conf_avg,
+  /// onset_density_avg, effect_switches, effect_histogram, etc.) persisted
+  /// in a single jsonb column so the schema can evolve without migrations.
+  ///
+  /// DB migration (run once; columns are added lazily):
+  ///   ALTER TABLE beta_dsp_log
+  ///     ADD COLUMN IF NOT EXISTS music_conf    double precision[],
+  ///     ADD COLUMN IF NOT EXISTS onset_density double precision[],
+  ///     ADD COLUMN IF NOT EXISTS hpr           double precision[],
+  ///     ADD COLUMN IF NOT EXISTS novelty       double precision[],
+  ///     ADD COLUMN IF NOT EXISTS rms_range     double precision[],
+  ///     ADD COLUMN IF NOT EXISTS transitions   integer[],
+  ///     ADD COLUMN IF NOT EXISTS fade_pct      double precision[],
+  ///     ADD COLUMN IF NOT EXISTS beat_state    smallint[],
+  ///     ADD COLUMN IF NOT EXISTS effect_rec    text[],
+  ///     ADD COLUMN IF NOT EXISTS summary       jsonb;
   static Future<void> sendBetaDspBatch({
     required String sessionId,
     required List<Map<String, dynamic>> snapshots,
+    String? role,
+    int packetLossCount = 0,
+    int totalPackets = 0,
+    Map<String, dynamic>? summary,
   }) async {
     if (snapshots.isEmpty) return;
+    // Only include context arrays when the new tracker actually produced data
+    // (all entries will have these keys from the current build, but older
+    // buffered snapshots may not — guard against mixed shapes).
+    final hasContext = snapshots.first.containsKey('music_conf');
     try {
       await _db.from('beta_dsp_log').upsert({
         'session_id': sessionId,
@@ -227,6 +264,21 @@ abstract final class SupabaseService {
         'bands':       [for (final s in snapshots) s['bands']],
         'centroid':    [for (final s in snapshots) s['centroid']],
         'agc_gain':    [for (final s in snapshots) s['agc_gain']],
+        if (hasContext) ...{
+          'music_conf':    [for (final s in snapshots) s['music_conf']],
+          'onset_density': [for (final s in snapshots) s['onset_density']],
+          'hpr':           [for (final s in snapshots) s['hpr']],
+          'novelty':       [for (final s in snapshots) s['novelty']],
+          'rms_range':     [for (final s in snapshots) s['rms_range']],
+          'transitions':   [for (final s in snapshots) s['transitions'] ?? 0],
+          'fade_pct':      [for (final s in snapshots) s['fade_pct']],
+          'beat_state':    [for (final s in snapshots) s['beat_state'] ?? 0],
+          'effect_rec':    [for (final s in snapshots) s['effect_rec'] ?? ''],
+        },
+        if (role != null && role.isNotEmpty) 'role': role,
+        if (packetLossCount > 0) 'packet_loss_count': packetLossCount,
+        if (totalPackets > 0) 'total_packets': totalPackets,
+        if (summary != null && summary.isNotEmpty) 'summary': summary,
       }, onConflict: 'session_id');
     } catch (e) {
       AppLogger.w('Supabase', 'sendBetaDspBatch failed: $e');
