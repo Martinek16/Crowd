@@ -59,7 +59,9 @@ def envelope_log(events):
 
 def marker_lag(events):
     """Phone time of the marker's first click: the first run of five tick peaks
-    whose gaps match CLICKS_S within ±40 ms, each ≥ 6× the quiet before it."""
+    whose gaps match CLICKS_S within ±40 ms, the first ≥ 6× the quiet before it,
+    the rest ≥ 0.3× the first (100 ms tick rows catch a click's peak unevenly:
+    0.44× seen at night volume, 2026-10-01)."""
     pk = [(e["pk"] / 1000.0, e["rms"]) for e in events
           if e["why"] == "tick" and e.get("pk") is not None and e.get("rms") is not None]
     gaps = np.diff(sync.CLICKS_S)
@@ -71,7 +73,7 @@ def marker_lag(events):
         times, want = [t0], t0
         for g in gaps:
             want += g
-            hit = [t for t, v in pk[i + 1:i + 40] if abs(t - want) <= 0.04 and v >= 0.5 * v0]
+            hit = [t for t, v in pk[i + 1:i + 40] if abs(t - want) <= 0.04 and v >= 0.3 * v0]
             if not hit:
                 break
             times.append(hit[0])
