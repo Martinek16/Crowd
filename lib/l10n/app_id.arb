@@ -545,7 +545,6 @@
   "homeTileSettings": "Pengaturan",
   "homeTileFollow": "Ikuti kami",
   "settingsDarkMode": "Mode gelap",
-  "settingsNotifications": "Notifikasi",
   "settingsDeleteData": "Hapus data saya",
   "settingsBetaTitle": "Bantu buat Crowd lebih baik",
   "settingsBetaBody": "Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.",
@@ -560,6 +559,14 @@
   "settingsPermissions": "Izin",
   "settingsTerms": "Ketentuan penggunaan",
   "settingsLicenses": "Lisensi",
+  "settingsAbout": "Tentang",
+  "aboutTagline": "Menjadikan setiap ponsel bagian dari pertunjukan cahaya.",
+  "aboutPrivacy": "Kebijakan privasi",
+  "aboutLicences": "Lisensi sumber terbuka",
+  "aboutContact": "Kontak",
+  "aboutEmailCopied": "Alamat email disalin",
+  "settingsMusicBrightness": "Kecerahan mengikuti musik",
+  "settingsTorch": "Izinkan senter",
   "settingsLanguagePhone": "Bahasa ponsel",
   "homeTileImprove": "Tingkatkan",
   "audioLearningLastToday": "hari ini",
@@ -592,5 +599,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Pertunjukan publik",
+  "groupPublicOnSub": "Ponsel di sekitar melihatnya dan bisa bergabung",
+  "groupGuestEffectsOffSub": "Tamu menampilkan efekmu",
+  "showBrightnessMusicSub": "Lebih terang saat musik makin keras",
+  "showBrightnessSteadySub": "Satu kecerahan tetap",
+  "batteryTitle": "Biarkan pertunjukan tetap berjalan",
+  "batteryBody": "Android bisa menjeda Crowd di latar belakang untuk menghemat baterai dan memotong pertunjukan cahaya. Izinkan aktivitas latar belakang agar tetap berjalan sepanjang acara.",
+  "batteryAllow": "Izinkan aktivitas latar belakang"
 }

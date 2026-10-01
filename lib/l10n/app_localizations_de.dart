@@ -1726,9 +1726,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsDarkMode => 'Dunkelmodus';
 
   @override
-  String get settingsNotifications => 'Benachrichtigungen';
-
-  @override
   String get settingsDeleteData => 'Meine Daten löschen';
 
   @override
@@ -1772,6 +1769,30 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Lizenzen';
+
+  @override
+  String get settingsAbout => 'Über';
+
+  @override
+  String get aboutTagline => 'Macht jedes Handy zum Teil der Lichtshow.';
+
+  @override
+  String get aboutPrivacy => 'Datenschutzerklärung';
+
+  @override
+  String get aboutLicences => 'Open-Source-Lizenzen';
+
+  @override
+  String get aboutContact => 'Kontakt';
+
+  @override
+  String get aboutEmailCopied => 'E-Mail-Adresse kopiert';
+
+  @override
+  String get settingsMusicBrightness => 'Helligkeit folgt der Musik';
+
+  @override
+  String get settingsTorch => 'Taschenlampe erlauben';
 
   @override
   String get settingsLanguagePhone => 'Handysprache';
@@ -1872,4 +1893,30 @@ class AppLocalizationsDe extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Handy meldet $reported ms, wirklich $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Öffentliche Show';
+
+  @override
+  String get groupPublicOnSub =>
+      'Handys in der Nähe sehen sie und können beitreten';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Gäste zeigen deinen Effekt';
+
+  @override
+  String get showBrightnessMusicSub => 'Heller, wenn die Musik lauter wird';
+
+  @override
+  String get showBrightnessSteadySub => 'Eine gleichbleibende Helligkeit';
+
+  @override
+  String get batteryTitle => 'Lass die Show weiterlaufen';
+
+  @override
+  String get batteryBody =>
+      'Android kann Crowd im Hintergrund anhalten, um Akku zu sparen, und die Lichtshow abbrechen. Erlaube Hintergrundaktivität, damit sie das ganze Event läuft.';
+
+  @override
+  String get batteryAllow => 'Hintergrundaktivität erlauben';
 }

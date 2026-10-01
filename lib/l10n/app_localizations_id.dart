@@ -1711,9 +1711,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsDarkMode => 'Mode gelap';
 
   @override
-  String get settingsNotifications => 'Notifikasi';
-
-  @override
   String get settingsDeleteData => 'Hapus data saya';
 
   @override
@@ -1756,6 +1753,31 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Lisensi';
+
+  @override
+  String get settingsAbout => 'Tentang';
+
+  @override
+  String get aboutTagline =>
+      'Menjadikan setiap ponsel bagian dari pertunjukan cahaya.';
+
+  @override
+  String get aboutPrivacy => 'Kebijakan privasi';
+
+  @override
+  String get aboutLicences => 'Lisensi sumber terbuka';
+
+  @override
+  String get aboutContact => 'Kontak';
+
+  @override
+  String get aboutEmailCopied => 'Alamat email disalin';
+
+  @override
+  String get settingsMusicBrightness => 'Kecerahan mengikuti musik';
+
+  @override
+  String get settingsTorch => 'Izinkan senter';
 
   @override
   String get settingsLanguagePhone => 'Bahasa ponsel';
@@ -1854,4 +1876,30 @@ class AppLocalizationsId extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Ponsel melaporkan $reported ms, sebenarnya $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Pertunjukan publik';
+
+  @override
+  String get groupPublicOnSub =>
+      'Ponsel di sekitar melihatnya dan bisa bergabung';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Tamu menampilkan efekmu';
+
+  @override
+  String get showBrightnessMusicSub => 'Lebih terang saat musik makin keras';
+
+  @override
+  String get showBrightnessSteadySub => 'Satu kecerahan tetap';
+
+  @override
+  String get batteryTitle => 'Biarkan pertunjukan tetap berjalan';
+
+  @override
+  String get batteryBody =>
+      'Android bisa menjeda Crowd di latar belakang untuk menghemat baterai dan memotong pertunjukan cahaya. Izinkan aktivitas latar belakang agar tetap berjalan sepanjang acara.';
+
+  @override
+  String get batteryAllow => 'Izinkan aktivitas latar belakang';
 }

@@ -35,16 +35,16 @@ const bool kDemoRoom = bool.fromEnvironment(
 /// fails the way an unreachable room does, which is the correct behaviour for
 /// a room that does not exist — the point is the screens on the way there.
 DiscoveredRoom demoRoom() => DiscoveredRoom(
-      roomId: 'room_DEMO01',
-      name: 'Demo Event',
-      hostAddress: '127.0.0.1',
-      port: 0,
-      isLocked: false,
-      isListable: true,
-      isNanPeer: false,
-      lastSeen: DateTime.now(),
-      txtData: const {'members': '12', 'organized': 'true'},
-    );
+  roomId: 'room_DEMO01',
+  name: 'Demo Event',
+  hostAddress: '127.0.0.1',
+  port: 0,
+  isLocked: false,
+  isListable: true,
+  isNanPeer: false,
+  lastSeen: DateTime.now(),
+  txtData: const {'members': '12', 'organized': 'true'},
+);
 
 class GroupModeScreen extends ConsumerStatefulWidget {
   const GroupModeScreen({super.key});
@@ -86,9 +86,10 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppLocalizations.of(context).groupModeJoiningSsid(ssid)),
+          content: Text(
+            AppLocalizations.of(context).groupModeJoiningSsid(ssid),
+          ),
           duration: const Duration(seconds: 5),
-          backgroundColor: CrowdTokens.of(context).text,
         ),
       );
     });
@@ -296,7 +297,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
   /// Type a name to filter, or a full code to reveal a private room.
   Widget _searchField(CrowdTokens t, AppLocalizations l10n) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+      borderRadius: BorderRadius.circular(CrowdTokens.r8),
       borderSide: BorderSide(color: t.optionCard),
     );
     return TextField(

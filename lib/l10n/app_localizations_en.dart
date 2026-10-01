@@ -1696,9 +1696,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDarkMode => 'Dark mode';
 
   @override
-  String get settingsNotifications => 'Notifications';
-
-  @override
   String get settingsDeleteData => 'Delete my data';
 
   @override
@@ -1741,6 +1738,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Licences';
+
+  @override
+  String get settingsAbout => 'About';
+
+  @override
+  String get aboutTagline => 'Turns every phone into part of the light show.';
+
+  @override
+  String get aboutPrivacy => 'Privacy policy';
+
+  @override
+  String get aboutLicences => 'Open-source licences';
+
+  @override
+  String get aboutContact => 'Contact';
+
+  @override
+  String get aboutEmailCopied => 'Email address copied';
+
+  @override
+  String get settingsMusicBrightness => 'Brightness follows the music';
+
+  @override
+  String get settingsTorch => 'Allow flashlight';
 
   @override
   String get settingsLanguagePhone => 'Phone language';
@@ -1838,4 +1859,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Phone reports $reported ms, really $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Public show';
+
+  @override
+  String get groupPublicOnSub => 'Phones nearby see it and can join';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Guests show your effect';
+
+  @override
+  String get showBrightnessMusicSub => 'Brighter when the music gets louder';
+
+  @override
+  String get showBrightnessSteadySub => 'One steady brightness';
+
+  @override
+  String get batteryTitle => 'Keep the show running';
+
+  @override
+  String get batteryBody =>
+      'Android may pause Crowd in the background to save battery and cut the light show short. Allow background activity so it keeps running for the whole event.';
+
+  @override
+  String get batteryAllow => 'Allow background activity';
 }

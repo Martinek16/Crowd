@@ -9,8 +9,12 @@ import '../../../common/crowd_tokens.dart';
 /// The one press-and-haptics shell every Home tile is built from.
 ///
 /// Sizes, colours and content come from the caller — this widget owns only the
-/// interaction: one selection click and the disabled treatment. Keeping that in
-/// one place is what stops the three tiles from drifting apart.
+/// interaction: one selection click, or none when disabled. Keeping that in one
+/// place is what stops the three tiles from drifting apart.
+///
+/// A disabled tile is not dimmed: the only one is the nearby card while it
+/// searches, which already has its own muted fill, and at half opacity on top
+/// of that the first seconds on Home looked broken.
 ///
 /// There is deliberately no press animation: the tiles are large and the haptic
 /// already confirms the touch, so a scale would only make the layout twitch.
@@ -22,7 +26,7 @@ class CrowdTile extends StatelessWidget {
     required this.semanticLabel,
     required this.child,
     this.onTap,
-    this.radius = CrowdTokens.r20,
+    this.radius = CrowdTokens.r12,
     this.padding = CrowdTokens.s16,
   });
 
@@ -32,7 +36,7 @@ class CrowdTile extends StatelessWidget {
   final String semanticLabel;
   final Widget child;
 
-  /// Null disables the tile: dimmed, no haptic, no callback.
+  /// Null disables the tile: no haptic, no callback.
   final VoidCallback? onTap;
 
   final double radius;
@@ -52,36 +56,33 @@ class CrowdTile extends StatelessWidget {
                 onTap!();
               }
             : null,
-        child: Opacity(
-          opacity: enabled ? 1.0 : 0.5,
-          // The height is set by the SizedBox, never by the AnimatedContainer:
-          // Home drives it off the scroll offset, and an implicit animation fed
-          // a new target every frame restarts its 300 ms tween every frame. The
-          // card then lagged the finger, and on the way back down it was still
-          // at its expanded height while the scroll had already come to rest —
-          // which is what pushed the primary row over the navigation bar.
-          //
-          // `double.infinity` inside the tight box is the same height with no
-          // target to animate; the fill still crosses over, which is the one
-          // thing this tile actually wants animated — the nearby card when a
-          // show appears.
-          // Full width of whatever holds it: in a Column the tile would
-          // otherwise shrink to its label, so "Website" came out narrower than
-          // "Instagram" above it.
-          child: SizedBox(
-            width: double.infinity,
-            height: height,
-            child: AnimatedContainer(
-              duration: CrowdTokens.medium,
-              curve: CrowdTokens.standard,
-              height: double.infinity,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(radius),
-              ),
-              padding: EdgeInsets.all(padding),
-              child: child,
+        // The height is set by the SizedBox, never by the AnimatedContainer:
+        // Home drives it off the scroll offset, and an implicit animation fed
+        // a new target every frame restarts its 300 ms tween every frame. The
+        // card then lagged the finger, and on the way back down it was still
+        // at its expanded height while the scroll had already come to rest —
+        // which is what pushed the primary row over the navigation bar.
+        //
+        // `double.infinity` inside the tight box is the same height with no
+        // target to animate; the fill still crosses over, which is the one
+        // thing this tile actually wants animated — the nearby card when a
+        // show appears.
+        // Full width of whatever holds it: in a Column the tile would
+        // otherwise shrink to its label, so "Website" came out narrower than
+        // "Instagram" above it.
+        child: SizedBox(
+          width: double.infinity,
+          height: height,
+          child: AnimatedContainer(
+            duration: CrowdTokens.medium,
+            curve: CrowdTokens.standard,
+            height: double.infinity,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(radius),
             ),
+            padding: EdgeInsets.all(padding),
+            child: child,
           ),
         ),
       ),
@@ -224,23 +225,6 @@ class NearbyTile extends StatelessWidget {
     );
   }
 }
-
-/// The cards under the primary row: faded steps of the primary palette, all
-/// at about the same lightness, so nothing down here competes with the three
-/// cards above (owner palette, 2026-09-29):
-///  - Follow us: faded terracotta;
-///  - Website: cool stone — the one cool note, so it cannot be mistaken for
-///    the olive Settings card beside it;
-///  - Audio: neutral greige;
-///  - Feedback: faded ochre;
-///  - Settings: olive.
-/// Dark [CrowdTokens.text] measures 9:1 or better on every one. Light-only,
-/// like [CrowdTokens.light]; move into the tokens when dark ships.
-const Color homeTerracottaLight = Color(0xFFD8B3A3);
-const Color homeStone = Color(0xFFBFC3C8);
-const Color homeOlive = Color(0xFFBFC4AC);
-const Color homeOchre = Color(0xFFE3C9A0);
-const Color homeGreige = Color(0xFFD6CDBB);
 
 /// The icon slot every secondary card shares: one size (24, or 20 when the card
 /// is compact) in a fixed box, so glyphs with different ink heights — a flag is
@@ -453,14 +437,14 @@ class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
   ];
   static final _pageCount = _slides.length;
 
-  /// A matte print finish, so club photos sit among Home's washed earth
-  /// tones instead of punching holes in them: saturation down to 55 %,
-  /// contrast down to 80 %, and the blacks lifted into a warm dark
-  /// (offsets R 42, G 38, B 32 of 255) rather than pure black.
+  /// A light matte print finish, so club photos sit among Home's matte tones
+  /// without turning muddy: saturation down to 75 %, contrast down to 90 %,
+  /// and the blacks lifted slightly warm (offsets R 21, G 19, B 15 of 255).
+  /// The earlier 55 % / 80 % pass read grey-brown on the phone.
   static const _matte = ColorFilter.matrix([
-    0.5166, 0.2575, 0.0260, 0, 42, //
-    0.0766, 0.6975, 0.0260, 0, 38, //
-    0.0766, 0.2575, 0.4660, 0, 32, //
+    0.7228, 0.1609, 0.0162, 0, 21, //
+    0.0478, 0.8359, 0.0162, 0, 19, //
+    0.0478, 0.1609, 0.6912, 0, 15, //
     0, 0, 0, 1, 0, //
   ]);
 
@@ -505,7 +489,7 @@ class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
       child: SizedBox(
         height: widget.height,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(CrowdTokens.r20),
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
           child: Stack(
             children: [
               PageView.builder(
@@ -626,7 +610,7 @@ class BetaTile extends StatelessWidget {
           padding: const EdgeInsets.all(CrowdTokens.s12),
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(CrowdTokens.r20),
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
           ),
           // Centred rather than top-aligned: on the expanded sheet the card is
           // two units tall whatever its copy is, and a toggle row pinned to the

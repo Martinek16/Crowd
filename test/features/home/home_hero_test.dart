@@ -5,7 +5,7 @@ import 'package:crowd/features/home/widgets/hero_background.dart';
 import 'package:crowd/features/home/widgets/home_hero.dart';
 
 /// The hero's two moving parts: a headline that has to survive a narrow phone
-/// on two lines, and a backdrop that has to stop moving when the system says so.
+/// on two lines, and a backdrop that paints once and never schedules a frame.
 Widget _hero({
   required Size size,
   bool disableAnimations = false,
@@ -52,24 +52,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the backdrop paints and stops when motion is off', (
-    tester,
-  ) async {
+  testWidgets('the backdrop paints and settles', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      _hero(
-        size: const Size(390, 844),
-        disableAnimations: true,
-        background: const HeroBackground(),
-      ),
+      _hero(size: const Size(390, 844), background: const HeroBackground()),
     );
 
     expect(find.byType(HeroBackground), findsOneWidget);
-    // A running controller would leave the tester with a pending frame; a
-    // stopped one settles. This is what `disableAnimations` has to buy.
+    // Home has no decorative motion: a backdrop that animated would leave the
+    // tester with a pending frame and this would time out.
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
   });

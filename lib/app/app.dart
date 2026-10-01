@@ -137,6 +137,14 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
       ),
     );
 
+    // The Settings switch. Every screen built on [CrowdTokens] follows it; the
+    // organiser screens and the first-launch sheets still read [AppColors] and
+    // stay light.
+    final tokens = ref.watch(darkModeProvider)
+        ? CrowdTokens.dark
+        : CrowdTokens.light;
+    final ink = tokens.isDark ? Brightness.light : Brightness.dark;
+
     return MaterialApp(
       title: 'Crowd',
       debugShowCheckedModeBanner: false,
@@ -169,10 +177,10 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         scaffoldBackgroundColor: AppColors.surface,
         colorScheme: colorScheme,
         textTheme: brandText,
-        // Home-only design tokens. No dark ThemeData and no ThemeMode.system:
-        // the other screens hardcode cream surfaces, so a global dark theme
-        // would flip their Material chrome and leave their fills light.
-        extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+        // The palette itself is swapped, not the Material brightness: a dark
+        // ThemeData would also flip the default ink of the few screens that
+        // still paint their own light fills.
+        extensions: <ThemeExtension<dynamic>>[tokens],
         // Every remaining AlertDialog and SnackBar in the app — the org
         // dashboard's confirms, the forced-update box, the permission hints.
         // Material 3's defaults render them as a pale lavender box with purple
@@ -180,28 +188,22 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         // Consumer-path confirmations do not use these: they go through
         // `CrowdConfirm`, a bottom sheet.
         dialogTheme: DialogThemeData(
-          backgroundColor: CrowdTokens.light.surface,
+          backgroundColor: tokens.surface,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CrowdTokens.r24),
+            borderRadius: BorderRadius.circular(CrowdTokens.r16),
           ),
-          titleTextStyle: CrowdTokens.tileLabel.copyWith(
-            color: CrowdTokens.light.text,
-          ),
-          contentTextStyle: CrowdTokens.body.copyWith(
-            color: CrowdTokens.light.textMuted,
-          ),
+          titleTextStyle: CrowdTokens.tileLabel.copyWith(color: tokens.text),
+          contentTextStyle: CrowdTokens.body.copyWith(color: tokens.textMuted),
         ),
         snackBarTheme: SnackBarThemeData(
-          backgroundColor: CrowdTokens.light.heroBg,
-          contentTextStyle: CrowdTokens.body.copyWith(
-            color: CrowdTokens.light.onHero,
-          ),
-          actionTextColor: CrowdTokens.light.accentQr,
+          backgroundColor: (tokens.isDark ? tokens.optionCard : tokens.heroBg),
+          contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
+          actionTextColor: tokens.accentQr,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            borderRadius: BorderRadius.circular(CrowdTokens.r8),
           ),
         ),
         appBarTheme: const AppBarTheme(
@@ -306,21 +308,24 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
           ),
         ),
       ),
-      // Default system-UI overlay for all light screens: dark status-bar
-      // icons (clock/notifications) over the app's own light background. The
+      // Default system-UI overlay: status-bar icons (clock/notifications) in
+      // the palette's own ink — dark over the light canvas, light over the dark
+      // one. The
       // visualizer pushes its own AnnotatedRegion (light icons on black) on
       // top while a session runs; when it pops, this outer region re-applies
-      // dark icons. Both system bars are transparent so the current screen
+      // the palette's icons. Both system bars are transparent so the current screen
       // paints continuously behind them in edge-to-edge mode.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
+        value: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark, // Android
-          statusBarBrightness: Brightness.light, // iOS
+          statusBarIconBrightness: ink, // Android
+          statusBarBrightness: tokens.isDark
+              ? Brightness.dark
+              : Brightness.light, // iOS
           systemNavigationBarColor: Colors.transparent,
           systemNavigationBarDividerColor: Colors.transparent,
           systemNavigationBarContrastEnforced: false,
-          systemNavigationBarIconBrightness: Brightness.dark,
+          systemNavigationBarIconBrightness: ink,
         ),
         child: child ?? const SizedBox.shrink(),
       ),

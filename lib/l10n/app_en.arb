@@ -686,6 +686,25 @@
     "description": "Shown when GIT_SHA is absent so no session is recorded."
   },
   "audioAdvanced": "Advanced",
+  "audioSummaryShows": "Shows analysed",
+  "audioNoData": "No data yet",
+  "audioLastShowDetails": "Last analysed show",
+  "audioLastShowHelp": "These are the saved signals from the latest show. They explain how steadily this phone followed the music; the smaller field name is the name used in stored data.",
+  "audioCalibrationDetails": "Phone timing measurement",
+  "audioLearnedSettingsDetails": "Learned adjustments",
+  "audioLearnedSettingsHelp": "Crowd can fine-tune audio detection for this phone after a show. Only values that changed from the standard setup appear here.",
+  "audioNoStoredSession": "Complete a show to see its analysis here.",
+  "audioNoCalibrationDetails": "No phone timing measurement has been saved yet.",
+  "audioNoLearnedSettings": "This phone is still using the standard audio setup.",
+  "audioDetailLastAnalyzed": "Last analysed",
+  "audioDetailFrames": "Audio frames analysed",
+  "audioDetailFreeze": "Time the analysis was frozen",
+  "audioDetailSearching": "Time spent searching for the beat",
+  "audioDetailSwapRate": "Light changes per second",
+  "audioDetailForcedSwaps": "Changes forced without a beat",
+  "audioDetailKickLimited": "Beat changes held back",
+  "audioDetailPhaseSpread": "Timing variation across the beat",
+  "audioDetailScoreModel": "Analysis model",
   "audioFactAccuracyMs": "±{ms} ms",
   "audioFactTweaksN": "{count} settings tuned",
   "audioFactLock": "Beat lock last show",
@@ -753,7 +772,6 @@
   "homeTileSettings": "Settings",
   "homeTileFollow": "Follow us",
   "settingsDarkMode": "Dark mode",
-  "settingsNotifications": "Notifications",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
   "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
@@ -768,6 +786,17 @@
   "settingsPermissions": "Permissions",
   "settingsTerms": "Terms of use",
   "settingsLicenses": "Licences",
+  "settingsAbout": "About",
+  "aboutTagline": "Turns every phone into part of the light show.",
+  "aboutPrivacy": "Privacy policy",
+  "aboutLicences": "Open-source licences",
+  "aboutContact": "Contact",
+  "aboutEmailCopied": "Email address copied",
+  "settingsMusicBrightness": "Brightness follows the music",
+  "settingsTorch": "Allow flashlight",
+  "@aboutTagline": {
+    "description": "One line under the app name on the About page: what Crowd does."
+  },
   "settingsLanguagePhone": "Phone language",
   "homeTileImprove": "Improve",
   "audioLearningLastToday": "today",
@@ -812,5 +841,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Public show",
+  "groupPublicOnSub": "Phones nearby see it and can join",
+  "groupGuestEffectsOffSub": "Guests show your effect",
+  "showBrightnessMusicSub": "Brighter when the music gets louder",
+  "showBrightnessSteadySub": "One steady brightness",
+  "batteryTitle": "Keep the show running",
+  "batteryBody": "Android may pause Crowd in the background to save battery and cut the light show short. Allow background activity so it keeps running for the whole event.",
+  "batteryAllow": "Allow background activity"
 }

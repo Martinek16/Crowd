@@ -3256,12 +3256,6 @@ abstract class AppLocalizations {
   /// **'Dark mode'**
   String get settingsDarkMode;
 
-  /// No description provided for @settingsNotifications.
-  ///
-  /// In en, this message translates to:
-  /// **'Notifications'**
-  String get settingsNotifications;
-
   /// No description provided for @settingsDeleteData.
   ///
   /// In en, this message translates to:
@@ -3345,6 +3339,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Licences'**
   String get settingsLicenses;
+
+  /// No description provided for @settingsAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get settingsAbout;
+
+  /// One line under the app name on the About page: what Crowd does.
+  ///
+  /// In en, this message translates to:
+  /// **'Turns every phone into part of the light show.'**
+  String get aboutTagline;
+
+  /// No description provided for @aboutPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get aboutPrivacy;
+
+  /// No description provided for @aboutLicences.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-source licences'**
+  String get aboutLicences;
+
+  /// No description provided for @aboutContact.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact'**
+  String get aboutContact;
+
+  /// No description provided for @aboutEmailCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Email address copied'**
+  String get aboutEmailCopied;
+
+  /// No description provided for @settingsMusicBrightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Brightness follows the music'**
+  String get settingsMusicBrightness;
+
+  /// No description provided for @settingsTorch.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow flashlight'**
+  String get settingsTorch;
 
   /// No description provided for @settingsLanguagePhone.
   ///
@@ -3489,6 +3531,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Phone reports {reported} ms, really {measured} ms'**
   String audioDetailDelay(Object measured, Object reported);
+
+  /// No description provided for @groupPublicLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Public show'**
+  String get groupPublicLabel;
+
+  /// No description provided for @groupPublicOnSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Phones nearby see it and can join'**
+  String get groupPublicOnSub;
+
+  /// No description provided for @groupGuestEffectsOffSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Guests show your effect'**
+  String get groupGuestEffectsOffSub;
+
+  /// No description provided for @showBrightnessMusicSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Brighter when the music gets louder'**
+  String get showBrightnessMusicSub;
+
+  /// No description provided for @showBrightnessSteadySub.
+  ///
+  /// In en, this message translates to:
+  /// **'One steady brightness'**
+  String get showBrightnessSteadySub;
+
+  /// No description provided for @batteryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the show running'**
+  String get batteryTitle;
+
+  /// No description provided for @batteryBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Android may pause Crowd in the background to save battery and cut the light show short. Allow background activity so it keeps running for the whole event.'**
+  String get batteryBody;
+
+  /// No description provided for @batteryAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow background activity'**
+  String get batteryAllow;
 }
 
 class _AppLocalizationsDelegate

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import 'analytics.dart';
 
 /// Centralised runtime permission flow.
@@ -29,7 +30,7 @@ abstract final class PermissionsService {
 
     if (status.isPermanentlyDenied) {
       if (context != null && context.mounted) {
-        _showSettingsSnackbar(context, 'Microphone access required');
+        _showMicSettingsSnackbar(context);
       }
       return false;
     }
@@ -44,13 +45,12 @@ abstract final class PermissionsService {
       );
     }
     if (status.isPermanentlyDenied && context != null && context.mounted) {
-      _showSettingsSnackbar(context, 'Microphone access required');
+      _showMicSettingsSnackbar(context);
     }
     return status.isGranted;
   }
 
-  static Future<PermissionStatus> micStatus() =>
-      Permission.microphone.status;
+  static Future<PermissionStatus> micStatus() => Permission.microphone.status;
 
   // ---------------------------------------------------------------------------
   // Group mode (camera + NAN/BLE on Android)
@@ -95,7 +95,8 @@ abstract final class PermissionsService {
   static Future<bool> ensureNanBle() async {
     if (Platform.isIOS) return true;
 
-    final alreadyAsked = !(await Permission.nearbyWifiDevices.isDenied) ||
+    final alreadyAsked =
+        !(await Permission.nearbyWifiDevices.isDenied) ||
         !(await Permission.location.isDenied);
 
     final toRequest = <Permission>[];
@@ -118,7 +119,8 @@ abstract final class PermissionsService {
       await toRequest.request();
     }
 
-    final hasNan = await Permission.nearbyWifiDevices.isGranted ||
+    final hasNan =
+        await Permission.nearbyWifiDevices.isGranted ||
         await Permission.location.isGranted;
     if (!alreadyAsked) {
       Analytics.permissionsRequested(
@@ -140,12 +142,17 @@ abstract final class PermissionsService {
   // Internals
   // ---------------------------------------------------------------------------
 
-  static void _showSettingsSnackbar(BuildContext context, String message) {
+  /// Permanently denied: the system will not ask again, so the only way back
+  /// is the app's page in system settings. Localised — this was the last
+  /// hardcoded English on the path into a show.
+  static void _showMicSettingsSnackbar(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        action: const SnackBarAction(
-          label: 'Settings',
+        content: Text(l10n.micAccessNeeded),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: l10n.homeTileSettings,
           onPressed: openAppSettings,
         ),
       ),

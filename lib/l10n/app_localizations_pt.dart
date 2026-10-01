@@ -1721,9 +1721,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsDarkMode => 'Modo escuro';
 
   @override
-  String get settingsNotifications => 'Notificações';
-
-  @override
   String get settingsDeleteData => 'Eliminar os meus dados';
 
   @override
@@ -1767,6 +1764,31 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Licenças';
+
+  @override
+  String get settingsAbout => 'Sobre';
+
+  @override
+  String get aboutTagline =>
+      'Transforma cada telemóvel numa parte do espetáculo de luzes.';
+
+  @override
+  String get aboutPrivacy => 'Política de privacidade';
+
+  @override
+  String get aboutLicences => 'Licenças de código aberto';
+
+  @override
+  String get aboutContact => 'Contacto';
+
+  @override
+  String get aboutEmailCopied => 'Endereço de email copiado';
+
+  @override
+  String get settingsMusicBrightness => 'O brilho segue a música';
+
+  @override
+  String get settingsTorch => 'Permitir lanterna';
 
   @override
   String get settingsLanguagePhone => 'Idioma do telemóvel';
@@ -1865,4 +1887,29 @@ class AppLocalizationsPt extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'O telemóvel indica $reported ms, real $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Show público';
+
+  @override
+  String get groupPublicOnSub => 'Celulares por perto veem e podem entrar';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Os convidados mostram o seu efeito';
+
+  @override
+  String get showBrightnessMusicSub => 'Mais brilho quando a música sobe';
+
+  @override
+  String get showBrightnessSteadySub => 'Um brilho constante';
+
+  @override
+  String get batteryTitle => 'Mantenha o show rodando';
+
+  @override
+  String get batteryBody =>
+      'O Android pode pausar o Crowd em segundo plano para poupar bateria e cortar o show de luzes. Permita a atividade em segundo plano para que dure o evento inteiro.';
+
+  @override
+  String get batteryAllow => 'Permitir atividade em segundo plano';
 }

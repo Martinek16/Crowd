@@ -545,7 +545,6 @@
   "homeTileSettings": "Réglages",
   "homeTileFollow": "Suis-nous",
   "settingsDarkMode": "Mode sombre",
-  "settingsNotifications": "Notifications",
   "settingsDeleteData": "Supprimer mes données",
   "settingsBetaTitle": "Aide-nous à améliorer Crowd",
   "settingsBetaBody": "Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.",
@@ -560,6 +559,14 @@
   "settingsPermissions": "Autorisations",
   "settingsTerms": "Conditions d'utilisation",
   "settingsLicenses": "Licences",
+  "settingsAbout": "À propos",
+  "aboutTagline": "Fait de chaque téléphone une partie du show lumière.",
+  "aboutPrivacy": "Politique de confidentialité",
+  "aboutLicences": "Licences open source",
+  "aboutContact": "Contact",
+  "aboutEmailCopied": "Adresse e-mail copiée",
+  "settingsMusicBrightness": "La luminosité suit la musique",
+  "settingsTorch": "Autoriser la lampe torche",
   "settingsLanguagePhone": "Langue du téléphone",
   "homeTileImprove": "Améliorer",
   "audioLearningLastToday": "aujourd'hui",
@@ -592,5 +599,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "groupPublicLabel": "Show public",
+  "groupPublicOnSub": "Les téléphones à proximité le voient et peuvent le rejoindre",
+  "groupGuestEffectsOffSub": "Les invités affichent ton effet",
+  "showBrightnessMusicSub": "Plus lumineux quand la musique monte",
+  "showBrightnessSteadySub": "Une luminosité constante",
+  "batteryTitle": "Garde le show allumé",
+  "batteryBody": "Android peut mettre Crowd en pause en arrière-plan pour économiser la batterie et couper le show. Autorise l’activité en arrière-plan pour qu’il tienne tout l’événement.",
+  "batteryAllow": "Autoriser l’arrière-plan"
 }

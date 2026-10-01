@@ -289,4 +289,39 @@ void main() {
       expect(find.text('native_osf_beat_thresh'), findsOneWidget);
     });
   });
+
+  group('AboutPage', () {
+    Widget about(double scale) => MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: const Size(360, 640),
+          textScaler: TextScaler.linear(scale),
+        ),
+        child: const AboutPage(),
+      ),
+    );
+
+    for (final scale in [1.0, 1.6]) {
+      testWidgets('carries name, legal pages, licences and contact at $scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(about(scale));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Crowd'), findsOneWidget);
+        expect(find.text('Privacy policy'), findsOneWidget);
+        expect(find.text('Terms of use'), findsOneWidget);
+        expect(find.text('Open-source licences'), findsOneWidget);
+        expect(find.text(AboutPage.contactEmail), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }

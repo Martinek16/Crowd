@@ -220,7 +220,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: CrowdTokens.light.error.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(CrowdTokens.r12),
+              borderRadius: BorderRadius.circular(CrowdTokens.r8),
               border: Border.all(
                 color: CrowdTokens.light.error.withValues(alpha: 0.5),
               ),
@@ -228,8 +228,11 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.error_outline_rounded,
-                    size: 18, color: CrowdTokens.light.onHero),
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: CrowdTokens.light.onHero,
+                ),
                 const SizedBox(width: CrowdTokens.s8),
                 Flexible(
                   child: Text(
@@ -258,7 +261,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                 vertical: CrowdTokens.s12,
               ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                borderRadius: BorderRadius.circular(CrowdTokens.r8),
               ),
             ),
             child: Text(

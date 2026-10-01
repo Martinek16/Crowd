@@ -1731,9 +1731,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsDarkMode => 'Mode sombre';
 
   @override
-  String get settingsNotifications => 'Notifications';
-
-  @override
   String get settingsDeleteData => 'Supprimer mes données';
 
   @override
@@ -1777,6 +1774,31 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsLicenses => 'Licences';
+
+  @override
+  String get settingsAbout => 'À propos';
+
+  @override
+  String get aboutTagline =>
+      'Fait de chaque téléphone une partie du show lumière.';
+
+  @override
+  String get aboutPrivacy => 'Politique de confidentialité';
+
+  @override
+  String get aboutLicences => 'Licences open source';
+
+  @override
+  String get aboutContact => 'Contact';
+
+  @override
+  String get aboutEmailCopied => 'Adresse e-mail copiée';
+
+  @override
+  String get settingsMusicBrightness => 'La luminosité suit la musique';
+
+  @override
+  String get settingsTorch => 'Autoriser la lampe torche';
 
   @override
   String get settingsLanguagePhone => 'Langue du téléphone';
@@ -1876,4 +1898,30 @@ class AppLocalizationsFr extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Le téléphone annonce $reported ms, réel $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Show public';
+
+  @override
+  String get groupPublicOnSub =>
+      'Les téléphones à proximité le voient et peuvent le rejoindre';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Les invités affichent ton effet';
+
+  @override
+  String get showBrightnessMusicSub => 'Plus lumineux quand la musique monte';
+
+  @override
+  String get showBrightnessSteadySub => 'Une luminosité constante';
+
+  @override
+  String get batteryTitle => 'Garde le show allumé';
+
+  @override
+  String get batteryBody =>
+      'Android peut mettre Crowd en pause en arrière-plan pour économiser la batterie et couper le show. Autorise l’activité en arrière-plan pour qu’il tienne tout l’événement.';
+
+  @override
+  String get batteryAllow => 'Autoriser l’arrière-plan';
 }
