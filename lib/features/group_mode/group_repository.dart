@@ -137,6 +137,7 @@ class GroupRepository {
   // Rate limiting for join requests: source → list of timestamps
   final Map<String, List<DateTime>> _joinAttempts = {};
   static const int _maxJoinAttempts = 5;
+  static const int _maxJoinAttemptSources = 256;
   static const Duration _joinRateWindow = Duration(seconds: 60);
 
   // Accepted client sources — prevents _memberCount inflating on rapid reconnects.
@@ -182,6 +183,9 @@ class GroupRepository {
   static const Duration _hostHeartbeatInterval = Duration(seconds: 3);
 
   static const int _nanPort = 4445;
+
+  Timer? _nanRoomRefreshTimer;
+  static const Duration _nanRoomRefreshEvery = Duration(seconds: 3);
 
   final BasicShowLink basicLink = BasicShowLink();
   Timer? _basicTimer;
@@ -297,6 +301,7 @@ class GroupRepository {
   // ─── Discovery (client) ───────────────────────────────────────────────────
 
   Future<void> startDiscovery() async {
+    await _awaitPendingStop();
     // Start UDP transport for join/ack and fallback sync
     if (!_transport.isRunning) await _transport.startClient();
 
@@ -324,6 +329,21 @@ class GroupRepository {
     _clientDiscovering = true;
     await _startClientNan();
 
+    // NAN rooms arrive only when the native state changes, and a passive
+    // subscriber hears a host once — so a live NAN room never refreshed its
+    // lastSeen and the room TTL dropped it. Re-stamp the peers the native side
+    // still holds. (API 34+ removes a lost host natively; below that a host
+    // that left stays listed until discovery restarts.)
+    _nanRoomRefreshTimer?.cancel();
+    _nanRoomRefreshTimer = Timer.periodic(_nanRoomRefreshEvery, (_) async {
+      if (!_nanAvailable || _hostSession != null) return;
+      final snapshot = await _wifiAware.getSnapshot();
+      if (!_clientDiscovering) return;
+      for (final peer in snapshot.peers) {
+        _handleWifiAwarePeer(peer);
+      }
+    });
+
     // All platforms: BLE scan for Android-hosted hotspots (offline cross-platform).
     // iOS uses CBCentralManager; Android uses BluetoothLeScanner.
     await _bleSubscription?.cancel();
@@ -343,6 +363,7 @@ class GroupRepository {
   // ─── Hosting (host) ───────────────────────────────────────────────────────
 
   Future<void> startHosting(GroupSession session) async {
+    await _awaitPendingStop();
     _hostSession = session;
     basicLink.start(session.roomId, isHost: true, nowMs: SessionClock.nowMs);
     _startBasicTimer();
@@ -478,7 +499,7 @@ class GroupRepository {
       }
       _nanAvailable = true;
       _nanWarningEmitted = false;
-      final serviceInfo = jsonEncode({
+      final serviceInfo = utf8.decode(_fitNanPayload({
         'roomId': session.roomId,
         'name': session.eventName,
         'isLocked': session.isLocked,
@@ -489,7 +510,7 @@ class GroupRepository {
         // ignores the key.
         if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
         'members': _memberCount,
-      });
+      }, 'name', headerBytes: 0));
       await _wifiAware.publish(
         serviceName: 'crowd_lightshow',
         serviceInfo: serviceInfo,
@@ -751,7 +772,11 @@ class GroupRepository {
     final bytes = _extractBytes(event['bytes']);
     if (bytes == null) return;
 
-    final address = event['address'] as String?;
+    // NAN messages arrive with address "" (no IP). Left as "", every
+    // `sourceAddress ?? nanPeerId` key collapsed to the same "" — all NAN guests
+    // shared one rate limit, one member slot, one heartbeat clock.
+    final rawAddress = event['address'] as String?;
+    final address = (rawAddress == null || rawAddress.isEmpty) ? null : rawAddress;
     final port = event['port'] as int?;
     final nanPeerId = event['peerId'] as String?;
 
@@ -968,6 +993,13 @@ class GroupRepository {
   }
 
   void _recordJoinAttempt(String source) {
+    // Keys are sender-controlled (spoofable UDP source, random-MAC NAN peer
+    // ids) and an entry is only pruned when the same sender returns, so bound
+    // the map: past the cap, drop the oldest entries.
+    if (!_joinAttempts.containsKey(source) &&
+        _joinAttempts.length >= _maxJoinAttemptSources) {
+      _joinAttempts.remove(_joinAttempts.keys.first);
+    }
     _joinAttempts.putIfAbsent(source, () => []).add(DateTime.now());
   }
 
@@ -1022,7 +1054,9 @@ class GroupRepository {
       final eventCode = data['eventCode'] as String?;
       final method = data['method'] as String? ?? 'code';
 
-      if (eventCode != null && eventCode != session.eventCode) {
+      // Every client build sends eventCode; a join without one is not from
+      // Crowd and was accepted before (null skipped the check).
+      if (eventCode == null || eventCode != session.eventCode) {
         AppLogger.w('GroupRepo', 'Join rejected: wrong event code');
         Analytics.groupJoinRejected(reason: 'wrong_code');
         _logHostReject(packet, 'wrong_code', method: method);
@@ -1120,8 +1154,7 @@ class GroupRepository {
         if (session.scheduledStartMs != null)
           'scheduledStartMs': session.scheduledStartMs,
       };
-      final ackPayload =
-          Uint8List.fromList(utf8.encode(jsonEncode(ackData)));
+      final ackPayload = _fitNanPayload(ackData, 'eventName');
       final ackPacket = BinaryPacket(
         type: PacketType.joinAck,
         payload: ackPayload,
@@ -1191,7 +1224,7 @@ class GroupRepository {
       if (session.scheduledStartMs != null)
         'scheduledStartMs': session.scheduledStartMs,
     };
-    final ackPayload = Uint8List.fromList(utf8.encode(jsonEncode(ackData)));
+    final ackPayload = _fitNanPayload(ackData, 'eventName');
     final ackPacket = BinaryPacket(type: PacketType.joinAck, payload: ackPayload);
 
     if (approval.packet.nanPeerId != null) {
@@ -1417,16 +1450,52 @@ class GroupRepository {
       final intervalMs = overflow > 12
           ? (overflow * 25).clamp(_nanMsgSyncIntervalMs, 2000)
           : _nanMsgSyncIntervalMs;
-      if (packet.type == PacketType.basicShow || now - _lastNanMsgSyncMs >= intervalMs) {
-        _lastNanMsgSyncMs = now;
-        for (final peerId in _nanJoinedPeerIds) {
-          _wifiAware.sendNanMessageNoWait(peerId, bytes);
+      // Only the high-rate grid tick is thinned. Control packets (showPhase,
+      // settings, heartbeat, audience commands, basicShow) are rare and some
+      // are never re-sent, so they always go out — before, they shared the
+      // tick's 200 ms gate and reached message-only guests ~1 time in 6, and
+      // a lost showPhase left a guest stuck in waiting/paused.
+      final isTick = packet.type == PacketType.syncTick;
+      if (!isTick || now - _lastNanMsgSyncMs >= intervalMs) {
+        if (isTick) _lastNanMsgSyncMs = now;
+        if (bytes.length <= nanMessageMaxBytes) {
+          for (final peerId in _nanJoinedPeerIds) {
+            _wifiAware.sendNanMessageNoWait(peerId, bytes);
+          }
+        } else {
+          AppLogger.w('GroupRepo',
+              'NAN message skipped: ${packet.type} is ${bytes.length} B > $nanMessageMaxBytes B');
         }
       }
     }
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
+
+  /// Smallest NAN follow-up message / service-specific-info every chip must
+  /// accept (Wi-Fi Aware spec minimum; Android exposes the real value through
+  /// Characteristics.getMaxServiceSpecificInfoLength). Larger sends are dropped
+  /// by the framework with only a log line, so the guest silently misses them.
+  static const int nanMessageMaxBytes = 255;
+
+  /// JSON-encodes [data] so that, with a [headerBytes] packet header, it fits a
+  /// NAN message: the free-text field [shrinkKey] (an event name, up to 40
+  /// characters of any script) is shortened until it does. Everything else in
+  /// these maps is short and fixed. Used for packets that also travel over UDP,
+  /// which has no such limit — the trim only matters for long non-Latin names.
+  static Uint8List _fitNanPayload(Map<String, dynamic> data, String shrinkKey,
+      {int headerBytes = 7}) {
+    var out = Uint8List.fromList(utf8.encode(jsonEncode(data)));
+    final name = data[shrinkKey];
+    if (name is! String) return out;
+    var runes = name.runes.toList();
+    while (out.length + headerBytes > nanMessageMaxBytes && runes.isNotEmpty) {
+      runes = runes.sublist(0, runes.length - 1);
+      out = Uint8List.fromList(utf8.encode(
+          jsonEncode({...data, shrinkKey: String.fromCharCodes(runes)})));
+    }
+    return out;
+  }
 
   void _registerClientAddress(String? address) {
     if (address == null || address.isEmpty) return;
@@ -1504,7 +1573,29 @@ class GroupRepository {
 
   // ─── Lifecycle ────────────────────────────────────────────────────────────
 
-  Future<void> stop() async {
+  // In-flight stop(). Screens call stop() from dispose() without awaiting it, so
+  // re-entering group mode quickly let the old stop() cancel the NEW session's
+  // subscriptions and detach its NAN session halfway through start.
+  Future<void>? _pendingStop;
+
+  Future<void> _awaitPendingStop() async {
+    final pending = _pendingStop;
+    if (pending == null) return;
+    // A failed teardown must not fail the next start; it only has to be over.
+    try {
+      await pending;
+    } catch (_) {}
+  }
+
+  Future<void> stop() {
+    final run = _stop();
+    _pendingStop = run;
+    return run.whenComplete(() {
+      if (identical(_pendingStop, run)) _pendingStop = null;
+    });
+  }
+
+  Future<void> _stop() async {
     _basicTimer?.cancel(); _basicTimer = null; basicLink.reset();
     _basicHostAddress = null;
     // If we're the host, tell guests the session is truly ending BEFORE we tear
@@ -1535,6 +1626,8 @@ class GroupRepository {
     _bleIosHostSubscription = null;
     _nanDataPathTimer?.cancel();
     _nanDataPathTimer = null;
+    _nanRoomRefreshTimer?.cancel();
+    _nanRoomRefreshTimer = null;
     _approvalExpiryTimer?.cancel();
     _approvalExpiryTimer = null;
     _clientTimeoutTimer?.cancel();
@@ -1542,6 +1635,7 @@ class GroupRepository {
     _announceTimer?.cancel();
     _announceTimer = null;
     _clientLastSeen.clear();
+    _joinAttempts.clear();
     _hostSession = null;
     _memberCount = 1;
     _showStarted = false;

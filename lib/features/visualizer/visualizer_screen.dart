@@ -3345,6 +3345,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role == VisualizerRole.client) {
       // Host accepted our rejoin request — clear the disconnected overlay.
       // Refresh allowed host address in case the host's IP changed (e.g. restart).
+      // Hosts broadcast every ACK, so with two rooms on one LAN this branch
+      // also sees the other room's ACKs. Only our room's ACK may re-pin the
+      // host — otherwise every join in room B moved room A's guests onto B.
+      if (!_ackIsForOurRoom(packet.payload)) return;
       final rejoinSrc = packet.sourceAddress ?? packet.nanPeerId;
       if (rejoinSrc != null && rejoinSrc != _allowedHostAddress) {
         // Host identity changed (restart / new IP) — two-way samples measured
@@ -3378,6 +3382,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
+  /// True when a joinAck payload names this guest's room. Compared on the
+  /// event code (the `room_` prefix stripped, case-insensitive) — the form the
+  /// join screen uses.
+  bool _ackIsForOurRoom(Uint8List payload) {
+    final session = widget.session;
+    if (session == null) return false;
+    try {
+      final map =
+          dart_convert.jsonDecode(dart_convert.utf8.decode(payload))
+              as Map<String, dynamic>;
+      final ackRoomId = map['roomId'];
+      if (ackRoomId is! String) return false;
+      String code(String id) =>
+          (id.startsWith('room_') ? id.substring(5) : id).toUpperCase();
+      return code(ackRoomId) == code(session.roomId) ||
+          code(ackRoomId) == session.eventCode.toUpperCase();
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _handleAudienceCmd(Uint8List payload) {
     try {
       final map =
@@ -3390,14 +3415,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         if (raw != null && mounted) {
           setState(() {
             _guestPollVotes = raw.map(
-              (k, v) => MapEntry(int.tryParse(k) ?? 0, v as int),
+              (k, v) => MapEntry(int.tryParse(k) ?? 0, v is int ? v : 0),
             );
           });
         }
         return;
       }
+      // The overlay's build casts these fields; a wrong type from the network
+      // threw inside build and left an error box on screen (dur:0 = forever).
+      if (!_audienceCmdWellFormed(map)) return;
       _overlayTimer?.cancel();
-      final dur = (map['dur'] as int?) ?? 10;
+      final dur = ((map['dur'] as int?) ?? 10).clamp(0, 3600);
       setState(() {
         _audienceOverlay = map;
         if (t == 'poll') {
@@ -3411,6 +3439,28 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         });
       }
     } catch (_) {}
+  }
+
+  /// Every field [_AudienceOverlay] reads has the type it casts to.
+  static bool _audienceCmdWellFormed(Map<String, dynamic> m) {
+    bool optString(String k) => m[k] == null || m[k] is String;
+    final t = m['t'];
+    if (t is! String || (m['dur'] != null && m['dur'] is! int)) return false;
+    switch (t) {
+      case 'raffle':
+        return (m['winner'] == null || m['winner'] is int) &&
+            optString('label');
+      case 'msg':
+        return optString('title') && optString('body');
+      case 'poll':
+        final opts = m['opts'];
+        return optString('id') &&
+            optString('q') &&
+            (opts == null ||
+                (opts is List && opts.length <= 16 && opts.every((e) => e is String)));
+      default:
+        return true;
+    }
   }
 
   void _sendPollVote(String pollId, int optIdx) {

@@ -66,6 +66,9 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     private var isPublishing = false
     private var isSubscribing = false
+    // Bumped per publish/subscribe call; callbacks of an older call are ignored.
+    private var publishGen = 0
+    private var subscribeGen = 0
     private val discoveredPeers = mutableMapOf<String, Map<String, Any?>>()
     private val peerHandles = mutableMapOf<String, PeerHandle>()
     private var connectedPeer: Map<String, Any?>? = null
@@ -218,12 +221,6 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 if (peerId.isNotEmpty() && bytes.isNotEmpty()) sendNanMessage(peerId, bytes)
                 result.success(null)
             }
-            // Sprint 1: broadcast NAN message to all known peers (fallback for >8 clients)
-            "sendNanMessageToAll" -> {
-                val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
-                if (bytes.isNotEmpty()) sendNanMessageToAll(bytes)
-                result.success(null)
-            }
             "getNanClientAddresses" -> result.success(nanClientIpv6Map.values.toList())
 
             else -> result.notImplemented()
@@ -285,6 +282,13 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         try {
             mgr.attach(object : AttachCallback() {
                 override fun onAttached(session: WifiAwareSession) {
+                    // Dart times out after 5 s and calls start again, so two
+                    // attaches can be in flight. Keep the first, close the rest.
+                    if (wifiAwareSession != null) {
+                        session.close()
+                        mainHandler.post { result.success(true) }
+                        return
+                    }
                     wifiAwareSession = session; lastError = null; emitState()
                     mainHandler.post { result.success(true) }
                 }
@@ -318,10 +322,23 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             } catch (_: Exception) {}
         }
 
+        // A second publish (re-publish on Wi-Fi recovery) must replace the first,
+        // not run beside it: two live sessions advertise the room twice and leak
+        // the old one. The generation makes every callback of a replaced
+        // session, started or still pending, a no-op.
+        publishSession?.close(); publishSession = null; isPublishing = false
+        // A host has no use for a subscribe session, and keeping one broke
+        // replies: sendNanMessage picked it, while the guests' PeerHandles
+        // belong to this publish session (handles are per session; their ids
+        // can even collide across sessions).
+        subscribeSession?.close(); subscribeSession = null; isSubscribing = false
+        val gen = ++publishGen
         try {
             session.publish(configBuilder.build(), object : DiscoverySessionCallback() {
                 override fun onPublishStarted(ds: PublishDiscoverySession) {
+                    if (gen != publishGen) { ds.close(); return }
                     publishSession = ds; isPublishing = true; lastError = null; emitState()
+                    logDataPathCapacity("publish")
                     startHostNanDataPath()
                     // Sprint 5: also register via mDNS for Android↔iOS interop on WiFi
                     startNsdRegistration(serviceInfo)
@@ -338,7 +355,16 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 override fun onMessageSendFailed(messageId: Int) {
                     Log.w("WifiAware", "NAN message $messageId send failed")
                 }
+                override fun onSessionConfigFailed() {
+                    // e.g. serviceInfo longer than the chip's limit. Without this
+                    // the host looked "published" while nobody could find it.
+                    Log.w("WifiAware", "NAN publish config failed")
+                    if (gen != publishGen) return
+                    isPublishing = false; lastError = "sessionFailed"; emitState()
+                }
                 override fun onSessionTerminated() {
+                    // A replaced session must not clear its successor.
+                    if (gen != publishGen) return
                     publishSession = null; isPublishing = false; emitState()
                 }
             }, mainHandler)
@@ -359,9 +385,13 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             .setSubscribeType(SubscribeConfig.SUBSCRIBE_TYPE_PASSIVE)
             .build()
 
+        // Same replace-not-duplicate rule as publish().
+        subscribeSession?.close(); subscribeSession = null; isSubscribing = false
+        val gen = ++subscribeGen
         try {
             session.subscribe(config, object : DiscoverySessionCallback() {
                 override fun onSubscribeStarted(ds: SubscribeDiscoverySession) {
+                    if (gen != subscribeGen) { ds.close(); return }
                     subscribeSession = ds; isSubscribing = true; lastError = null; emitState()
                     // Sprint 5: also start mDNS discovery for Android↔iOS interop on WiFi
                     startNsdDiscovery()
@@ -372,6 +402,16 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                     registerPeer(peerHandle, serviceSpecificInfo)
                     connectToPeerInternal(peerHandle.hashCode().toString())
                 }
+                // API 34+: the host went out of range or stopped publishing.
+                // Forget it so Dart stops re-stamping the room (the room TTL
+                // then removes it from the list). Never called below API 34.
+                override fun onServiceLost(peerHandle: PeerHandle, reason: Int) {
+                    if (gen != subscribeGen) return
+                    val peerId = peerHandle.hashCode().toString()
+                    discoveredPeers.remove(peerId)
+                    peerHandles.remove(peerId)
+                    emitState()
+                }
                 override fun onMessageReceived(peerHandle: PeerHandle, message: ByteArray) {
                     forwardNanMessage(peerHandle, message)
                 }
@@ -379,7 +419,13 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 override fun onMessageSendFailed(messageId: Int) {
                     Log.w("WifiAware", "NAN message $messageId send failed")
                 }
+                override fun onSessionConfigFailed() {
+                    Log.w("WifiAware", "NAN subscribe config failed")
+                    if (gen != subscribeGen) return
+                    isSubscribing = false; lastError = "sessionFailed"; emitState()
+                }
                 override fun onSessionTerminated() {
+                    if (gen != subscribeGen) return
                     subscribeSession = null; isSubscribing = false; emitState()
                 }
             }, mainHandler)
@@ -410,6 +456,10 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     private fun forwardNanMessage(peerHandle: PeerHandle, message: ByteArray) {
         val peerId = peerHandle.hashCode().toString()
+        // A PASSIVE subscriber is never "discovered" by the publisher, so the
+        // host first learns a client's handle here. Without it every reply
+        // (JOIN_ACK, reject, pong, message-fallback sync) is dropped.
+        peerHandles[peerId] = peerHandle
         mainHandler.post {
             dataEventSink?.success(mapOf(
                 "type" to "nanMessage",
@@ -425,21 +475,11 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     private fun sendNanMessage(peerId: String, payload: ByteArray) {
         val peerHandle = peerHandles[peerId] ?: return
-        val session = subscribeSession ?: publishSession ?: return
+        val session = publishSession ?: subscribeSession ?: return
         try {
             session.sendMessage(peerHandle, nanMsgId.getAndIncrement(), payload)
         } catch (e: Exception) {
             Log.w("WifiAware", "sendNanMessage failed: ${e.message}")
-        }
-    }
-
-    // Sprint 1: Send NAN message to ALL known peers (fallback for clients without data path)
-    private fun sendNanMessageToAll(payload: ByteArray) {
-        val session = publishSession ?: subscribeSession ?: return
-        for ((_, peerHandle) in peerHandles) {
-            try {
-                session.sendMessage(peerHandle, nanMsgId.getAndIncrement(), payload)
-            } catch (e: Exception) { /* skip unavailable peer */ }
         }
     }
 
@@ -459,12 +499,6 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         clientNanCallback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
-
-        val specifier = buildNetworkSpecifier(discoverySession, peerHandle)
-        val req = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
-            .setNetworkSpecifier(specifier)
-            .build()
 
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -487,8 +521,22 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 connectedPeer = null; nanPeerIpv6 = null; stopNanSocket(); emitState()
             }
         }
-        clientNanCallback = cb
-        cm.requestNetwork(req, cb, mainHandler)
+        // Runs inside an Aware callback, not a method handler, so an uncaught
+        // SecurityException (no CHANGE_NETWORK_STATE), or an IAE/ISE from the
+        // specifier builder, would kill the process.
+        try {
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
+                .setNetworkSpecifier(buildNetworkSpecifier(discoverySession, peerHandle))
+                .build()
+            clientNanCallback = cb
+            cm.requestNetwork(req, cb, mainHandler)
+        } catch (e: Exception) {
+            Log.w("WifiAware", "client requestNetwork failed: ${e.message}")
+            clientNanCallback = null
+            pendingConnectPeerIds.remove(peerId)
+            lastError = "dataPathFailed"; emitState()
+        }
     }
 
     private fun startHostNanDataPath() {
@@ -497,12 +545,6 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
         hostNanCallback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
-
-        val specifier = buildNetworkSpecifier(session, null)
-        val req = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
-            .setNetworkSpecifier(specifier)
-            .build()
 
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { lastError = null; emitState() }
@@ -525,8 +567,20 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 nanClientIpv6Map.remove(network.toString()); emitState()
             }
         }
-        hostNanCallback = cb
-        cm.requestNetwork(req, cb, mainHandler)
+        // Called from onPublishStarted — see connectToPeerInternal for why this
+        // must not throw.
+        try {
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
+                .setNetworkSpecifier(buildNetworkSpecifier(session, null))
+                .build()
+            hostNanCallback = cb
+            cm.requestNetwork(req, cb, mainHandler)
+        } catch (e: Exception) {
+            Log.w("WifiAware", "host requestNetwork failed: ${e.message}")
+            hostNanCallback = null
+            lastError = "dataPathFailed"; emitState()
+        }
     }
 
     private fun buildNetworkSpecifier(
@@ -829,12 +883,36 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         "nanReady"          to (nanSocket != null),
     )
 
+    /// (chip maximum, currently free) NAN data paths; null where the API level
+    /// lacks the call or on error. The chip limit is what caps no-router group
+    /// size — log it rather than guess (~4–8 in old comments, never measured).
+    /// Each call is gated on its own API level: on API 31–32 the API 33 getter
+    /// throws NoSuchMethodError, an Error that `catch (Exception)` lets through.
+    /// Logged only (two binder calls); nothing in Dart reads it yet.
+    private fun dataPathCapacity(): Pair<Int?, Int?> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null to null
+        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
+            ?: return null to null
+        val max = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try { mgr.characteristics?.numberOfSupportedDataPaths } catch (_: Exception) { null }
+        } else null
+        val free = try { mgr.availableAwareResources?.availableDataPathsCount } catch (_: Exception) { null }
+        return max to free
+    }
+
+    private fun logDataPathCapacity(where: String) {
+        val (max, free) = dataPathCapacity()
+        Log.i("WifiAware", "data paths ($where): max=$max free=$free clients=${nanClientIpv6Map.size}")
+    }
+
     private fun emitState() {
         val state = buildStateMap()
         mainHandler.post { stateEventSink?.success(state) }
     }
 
     private fun cleanup() {
+        // A publish/subscribe still pending must not come alive after a stop.
+        publishGen++; subscribeGen++
         stopNsdRegistration()
         stopNsdDiscovery()
         disconnectNan()

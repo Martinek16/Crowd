@@ -39,6 +39,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /// BLE GATT server + LocalOnlyHotspot for Android host.
 /// Enables iOS clients to discover hotspot credentials via BLE
@@ -72,7 +74,9 @@ class BlePlugin : FlutterPlugin {
     // A single scanner prevents duplicate GATT connections when both scan active.
     private var unifiedScanner: BluetoothLeScanner? = null
     private var unifiedScanCallback: ScanCallback? = null
-    private val unifiedGattClients = mutableMapOf<String, BluetoothGatt>()
+    // Written from GATT callbacks (binder thread), iterated on main in
+    // stopUnifiedScanner — a plain map can throw ConcurrentModificationException.
+    private val unifiedGattClients = ConcurrentHashMap<String, BluetoothGatt>()
     private val scannedDevices = mutableSetOf<String>()
     private var hotspotScanActive = false
     private var iosHostScanActive = false
@@ -147,8 +151,14 @@ class BlePlugin : FlutterPlugin {
         hotspotReservation?.close()
         hotspotReservation = null
 
+        // LocalOnlyHotspotCallback can call onFailed after onStarted (e.g. the
+        // hotspot is torn down for tethering); a second reply crashes Flutter.
+        val replied = AtomicBoolean(false)
+        var mine: WifiManager.LocalOnlyHotspotReservation? = null
         wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
             override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                if (replied.getAndSet(true)) { reservation.close(); return }
+                mine = reservation
                 hotspotReservation = reservation
                 val cfg = reservation.wifiConfiguration
                 val ssid = cfg?.SSID?.trim('"') ?: "CrowdHotspot"
@@ -158,6 +168,11 @@ class BlePlugin : FlutterPlugin {
             }
             override fun onFailed(reason: Int) {
                 Log.e(TAG, "LocalOnlyHotspot failed: $reason")
+                // Only forget our own reservation: a late failure of an old
+                // callback must not orphan a newer hotspot that stopHotspot()
+                // would then never close.
+                if (mine != null && hotspotReservation === mine) hotspotReservation = null
+                if (replied.getAndSet(true)) return
                 mainHandler.post { result.error("HOTSPOT_FAILED", "reason=$reason", null) }
             }
         }, mainHandler)
@@ -336,7 +351,13 @@ class BlePlugin : FlutterPlugin {
                 if (!scannedDevices.add(device.address)) return
                 val ctx = context ?: return
                 Log.d(TAG, "Crowd device candidate: ${device.address}")
-                device.connectGatt(ctx, false, unifiedGattCallback)
+                // Scan callback, not a method handler: a SecurityException here
+                // (BLUETOOTH_CONNECT denied — only SCAN is checked) would crash.
+                try {
+                    device.connectGatt(ctx, false, unifiedGattCallback)
+                } catch (e: Exception) {
+                    Log.w(TAG, "connectGatt failed: ${e.message}")
+                }
             }
             override fun onScanFailed(errorCode: Int) {
                 Log.e(TAG, "Unified BLE scan failed: $errorCode")
@@ -461,17 +482,32 @@ class BlePlugin : FlutterPlugin {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         joinNetworkCallback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
 
+        // onAvailable fires again whenever the hotspot drops and comes back;
+        // only the first event may answer the method call.
+        val replied = AtomicBoolean(false)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 cm.bindProcessToNetwork(network)
-                mainHandler.post { result.success(true) }
+                if (!replied.getAndSet(true)) mainHandler.post { result.success(true) }
+            }
+            override fun onLost(network: Network) {
+                // Unpin, or every later socket (Supabase, telemetry) stays bound
+                // to a network that no longer exists.
+                if (cm.boundNetworkForProcess == network) cm.bindProcessToNetwork(null)
             }
             override fun onUnavailable() {
-                mainHandler.post { result.success(false) }
+                if (!replied.getAndSet(true)) mainHandler.post { result.success(false) }
             }
         }
         joinNetworkCallback = callback
-        cm.requestNetwork(request, callback, mainHandler, 15_000)
+        try {
+            cm.requestNetwork(request, callback, mainHandler, 15_000)
+        } catch (e: Exception) {
+            // No CHANGE_NETWORK_STATE in the manifest ⇒ SecurityException.
+            Log.w(TAG, "joinNetwork requestNetwork failed: ${e.message}")
+            joinNetworkCallback = null
+            if (!replied.getAndSet(true)) result.success(false)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -501,6 +537,7 @@ class BlePlugin : FlutterPlugin {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             joinNetworkCallback?.let { try { cm?.unregisterNetworkCallback(it) } catch (_: Exception) {} }
             joinNetworkCallback = null
+            try { cm?.bindProcessToNetwork(null) } catch (_: Exception) {}
         }
         // Remove stored legacy network profile so credentials don't persist on device.
         if (legacyNetId != -1) {

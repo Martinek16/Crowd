@@ -167,6 +167,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
   /// Active poll: id → option-index → vote count
   String?           _activePollId;
   Map<int, int>     _pollVotes = {};
+  int               _activePollOptionCount = 0;
+  final Set<String> _pollVoters = {};
 
   // The Setup grid's set and order (setup_screen `_paletteOrder`).
   static const _paletteOrder = [
@@ -1032,6 +1034,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       setState(() {
         _activePollId = item.id;
         _pollVotes    = {};
+        _activePollOptionCount = item.options.length;
+        _pollVoters.clear();
       });
       _interactionSub?.cancel();
       _interactionSub = ref
@@ -1049,15 +1053,24 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
       final map = dart_convert.jsonDecode(
           dart_convert.utf8.decode(packet.payload)) as Map<String, dynamic>;
       if (map['t'] == 'vote' && map['id'] == _activePollId) {
-        final opt = map['opt'] as int? ?? 0;
+        final opt = map['opt'];
+        // One vote per guest, and only for an option that exists: votes come
+        // from the network, and an arbitrary `opt` grew the map without bound.
+        final voter = packet.nanPeerId ?? packet.sourceAddress;
+        if (opt is! int || opt < 0 || opt >= _activePollOptionCount) return;
+        if (voter == null || !_pollVoters.add(voter)) return;
         setState(() {
           _pollVotes = {..._pollVotes, opt: (_pollVotes[opt] ?? 0) + 1};
         });
-        // Broadcast updated counts back to all guests
+        // Broadcast updated counts back to all guests. JSON keys must be
+        // strings — a Map<int, int> made jsonEncode throw, so no guest ever
+        // saw live results. Guests parse the keys with int.tryParse.
         _sendAudienceCmd({
           't': 'pollResult',
           'id': _activePollId,
-          'counts': _pollVotes,
+          'counts': {
+            for (final e in _pollVotes.entries) '${e.key}': e.value,
+          },
         });
       }
     } catch (_) {}

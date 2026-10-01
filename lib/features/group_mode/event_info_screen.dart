@@ -157,21 +157,30 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           // warning — an attacker could send flashWarning:false via a fake joinAck.
           // flashWarning = ackData['flashWarning'] as bool? ?? true; // intentionally ignored
           ackRoomId = ackData['roomId'] as String?;
-          initialPhase = ackData['phase'] as int? ?? 0;
-          holdingEffect = ackData['holdingEffect'] as int? ?? 1;
-          scheduledStartMs = ackData['scheduledStartMs'] as int?;
+          initialPhase = (ackData['phase'] as int? ?? 0).clamp(0, 3);
+          holdingEffect = (ackData['holdingEffect'] as int? ?? 1).clamp(0, 1);
+          // Network input: DateTime.fromMillisecondsSinceEpoch throws beyond
+          // ±8.64e15, and it runs inside the waiting overlay's build — a forged
+          // value turned the guest screen into an error box. Keep only a start
+          // within a year of now.
+          final start = ackData['scheduledStartMs'] as int?;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          const yearMs = 365 * 24 * 3600 * 1000;
+          scheduledStartMs = start != null && (start - nowMs).abs() <= yearMs
+              ? start
+              : null;
           allowGuestEffects = ackData['allowGuestEffects'] as bool? ?? false;
         } catch (_) {}
 
         // ACKs are also broadcast, so every nearby guest receives them. Ignore
         // an ACK for a different room so a guest joining room A is never pulled
         // into room B. Keep listening (don't cancel) until our own ACK arrives.
-        if (ackRoomId != null) {
-          final ackCode = ackRoomId.startsWith('room_')
-              ? ackRoomId.substring(5)
-              : ackRoomId;
-          if (ackCode.toUpperCase() != _eventCode.toUpperCase()) return;
-        }
+        // Every host build puts roomId in the ACK, so one without it is not
+        // ours — before, a missing roomId skipped this check entirely.
+        if (ackRoomId == null) return;
+        final ackCode =
+            ackRoomId.startsWith('room_') ? ackRoomId.substring(5) : ackRoomId;
+        if (ackCode.toUpperCase() != _eventCode.toUpperCase()) return;
 
         // This ACK is for us — stop listening and proceed.
         _joinAckSubscription?.cancel();

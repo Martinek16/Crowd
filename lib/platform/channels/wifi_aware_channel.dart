@@ -184,15 +184,6 @@ class WifiAwareChannel {
     });
   }
 
-  /// Sprint 1: Send NAN message to ALL known NAN peers.
-  /// Fallback for clients without data path when NAN hardware limit (~4–8) is reached.
-  /// Fire-and-forget — does not await the platform response.
-  void sendNanMessageToAllNoWait(Uint8List bytes) {
-    _methodChannel.invokeMethod<void>('sendNanMessageToAll', {
-      'bytes': bytes,
-    });
-  }
-
   /// Returns the list of connected NAN client IPv6 addresses (host mode only).
   Future<List<String>> getNanClientAddresses() async {
     try {
