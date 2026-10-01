@@ -1,7 +1,7 @@
 # issue-8 — BarCadence's frequency term winds up on quiet, sparse material (SPEC R1 on-beat)
 
-**Status:** found offline 2026-10-01, no code change. Candidate: config `bl_freq_gain` (existing
-key, Dart default 0.006). Device A/B pending.
+**Status:** CLOSED 2026-10-01 — the device contradicts the eval. Keep `bl_freq_gain` 0.006. No code
+change. The eval is missing something the phone has (below).
 
 ## Symptom
 
@@ -44,4 +44,27 @@ what follows a ramp — reported bpm lags ~3 % there, see the ramp finding in th
 2. Anti-windup: integrate only on trusted observations (e.g. not in calm, not while the phase
    source is below its confidence) — keeps the ramp benefit. Needs a design + tests.
 
-**Revert:** remove the key (Dart default 0.006).
+## Device A/B (SM-G780G, APK abb3c0b, interleaved per track)
+
+Both arms: calm + `bl_op_warm` + `bc_confirm_window_frac` 0.25 + `ng_floor_rms` 0.003 +
+`se_silent_adaptive`; B adds `bl_freq_gain` 0.
+
+| track | A (0.006) | B (0) |
+|---|---|---|
+| gs_d2_120_calm | 79.0 | 75.3 |
+| break_t4_128_break | 91.2 | 93.6 |
+| tempo_t2_124_jump128 | 71.5 | 71.7 |
+| gs_t5_128_break100 | 83.2 | 81.9 |
+| tempo_ramp_up_100_140 | 80.8 | 74.3 |
+| tempo_ramp_down_140_95 | 70.9 | 68.0 |
+| gs_d1_128_builddrop / break_drums_fade_124 | see eval/dev_fg* | |
+| mean of 8 | **78.69** | 77.61 |
+
+d2 on the phone, median swap offset per section 5–30 / 30–60 / 60–90 s: A −36 / −8 / +13 ms (no
+drift at all), B −51 / −87 / −73 ms. Without the frequency term the phone runs a steady ~70 ms
+early. The phone's reported tempo is only ~0.1 % high (120.1, 128.0, 124.1), which explains ~10 ms
+at `steadyPhaseGain` 0.04, not 70 — the integrator is absorbing a constant offset the eval does not
+have. Until the eval models that (device clock / delivery timing), eval-only evidence on the
+BarCadence loop gains is not enough to change them.
+
+**Revert:** nothing changed.
