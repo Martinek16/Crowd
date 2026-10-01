@@ -1,0 +1,27 @@
+# Pull-request validation: the same gate as CLAUDE.md "Definition of Done" 1-2.
+# Runs on PRs and by hand only, so pushes to work branches cost no Actions minutes.
+# The eval gate (make eval-compare) needs the Android SDK + JVM harness and stays local.
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.1
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "worktree": {
+    "baseRef": "head"
+  },
+  "permissions": {
+    "ask": [
+      "Bash(flutter build *)",
+      "Bash(flutter run *)",
+      "Bash(flutter install *)",
+      "Bash(bash scripts/build_apk.sh*)",
+      "Bash(scripts/build_apk.sh*)",
+      "Bash(make device-test BUILD=1*)",
+      "Bash(BUILD=1 *)",
+      "Bash(tools/cfg_write.sh set *)",
+      "Bash(bash tools/cfg_write.sh set *)",
+      "Bash(adb install *)",
+      "Bash(adb uninstall *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git push * main*)",
+      "Bash(git push * feat/ui-redesign-plus-audio*)",
+      "Bash(git tag *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh release *)"
+    ],
+    "deny": [
+      "Read(dart_defines/**)",
+      "Edit(dart_defines/**)",
+      "Write(dart_defines/**)",
+      "Read(.env.local)",
+      "Read(android/key.properties)",
+      "Read(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Edit(docs/SPEC.md)",
+      "Write(docs/SPEC.md)",
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean *)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/hooks.py\" session-start",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/hooks.py\" stop",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/marti/AppData/Local/Programs/Python/Python312/Scripts/graphify.EXE hook-guard search"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -40,7 +40,7 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 9. **Prefer editing existing files.** Reports go in chat (Slovenian), not into new
    .md files. Exceptions, all maintained: `docs/` CHANGELOG, DSP_CONFIG, DSP_MODULES,
    ab_flags, ARCHITECTURE, FLAGS_AUDIT, SPEC; `work/issue-<n>.md` per change;
-   `work/CLEANUP.md`.
+   `work/CLEANUP.md`; `.claude/AI_DEV_SYSTEM.md` (the dev system itself).
 10. **Don't re-derive telemetry stats here.** Deep session analysis belongs in the
     webapp or on a cheaper model.
 
@@ -50,8 +50,9 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 
 ```bash
 flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 0 infos)
-flutter test test/audio       # DSP suite — 645 tests green, 2026-09-12
-flutter test                  # full suite — 957 tests green, 2026-09-12
+flutter test test/audio       # DSP suite — 1160 tests green (~2 min), 2026-10-01
+flutter test                  # full suite — 2043 tests green (~3 min), 2026-10-01
+python .claude/hooks/verify.py  # scoped: analyze + owning suites + Kotlin harness + hygiene
 flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 make eval                     # corpus through the real pipeline -> eval/score.json + report.html
 make eval-compare BRANCH=x    # x vs main, fails on a regression (tools/eval/README.md)
@@ -66,6 +67,30 @@ app; the eval-system work (phases 1+, 2026-09-30) is on `infra/eval-system`, bra
 it. Do not build or install out of `C:\Crowd\crowd` or `C:\Crowd\crowd_night` unless the owner asks. A new
 worktree must come from `scripts/new_worktree.sh` — `git worktree add` alone leaves out the
 gitignored `dart_defines/prod.json` and the APK build fails at the very end.
+
+---
+
+## How to work here: you are the lead
+
+The main session is the lead orchestrator. For any request to fix, implement, improve,
+investigate or review, load the `crowd-dev-workflow` skill and follow it.
+
+**Standing request from the owner (counts as "the user asked"):** spawn the project agents in
+`.claude/agents/` whenever the workflow calls for them — do not wait to be asked per task.
+Mandatory, not optional:
+- judging a commit, branch or diff ("is it correct", "review", "before I merge") ->
+  `adversarial-reviewer` in its own context (+ `security-robustness-reviewer` /
+  `performance-engineer` when the diff touches their area); you merge and check the findings;
+- any Level 2+ code change -> `adversarial-reviewer` before you report done;
+- Level 3-4 implementation -> `software-architect` before the first edit.
+
+Proportion: only agents that answer what one Grep cannot; project agents over plugin agents;
+pass them the memory rules they need (auto memory does not reach subagents). Loop: implement ->
+`python .claude/hooks/verify.py` -> fix -> reviewer PASS, max 3 rounds per stage, then stop and
+say what is needed. Written code is not done; the Stop hook blocks once if code changed after
+the last passing verify.
+
+Domain procedures: `dsp-change`, `investigate-bug`, `crowd-native`, `crowd-networking`.
 
 ---
 
@@ -92,6 +117,7 @@ android/ ios/     native plugins
 supabase/         *_migration.sql, one per config change
 docs/             SPEC (the target), ARCHITECTURE (how it works now), FLAGS_AUDIT
                   (every config column), CHANGELOG, DSP_CONFIG, DSP_MODULES, ab_flags
+.claude/          AI dev system: agents/, skills/, hooks/ — see .claude/AI_DEV_SYSTEM.md
 ```
 
 Do not keep a file-by-file map here — it goes stale. To find code, run
