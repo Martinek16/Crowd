@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_songs.py` (deterministic). 0.0-15.5 no_pulse: intro 124->124 ; 15.5-38.7 pulse: drop 124->124 kick+clap24+hats+bass+arp16; 38.7-46.5 no_pulse: breakdown 124->124 piano; 46.5-61.9 pulse: drop 124->124 kick+clap24+hats+bass+arp16

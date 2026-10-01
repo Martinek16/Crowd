@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_songs.py` (deterministic). 0.0-21.8 pulse: intro 132->132 hats8+kick; 21.8-43.6 pulse: verse 132->132 kick-broken+hats-16th+bass+vocal; 43.6-58.2 pulse: build 132->132 kick+hats-16th+riser+snare-roll; 58.2-72.7 pulse: drop 132->132 kick+clap24+hats+bass+arp16; 72.7-87.3 no_pulse: breakdown 132->132 piano+arp16

@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_songs.py` (deterministic). 0.0-22.3 pulse: intro 92->80 kick; 22.3-58.2 pulse: verse 80->80 kick-broken+snare24+hats-8th+bass+vocal+piano; 58.2-94.0 pulse: verse 80->80 kick-half+snare24+hats-16th+bass+vocal+piano

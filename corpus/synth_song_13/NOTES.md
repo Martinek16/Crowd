@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_songs.py` (deterministic). 0.0-16.9 no_pulse: intro 170->170 hats8; 16.9-30.7 pulse: build 140->140 kick+hats-16th+riser+snare-roll; 30.7-51.2 pulse: drop 140->140 kick+clap24+hats+bass; 51.2-58.1 pulse: outro kick; 58.1-64.9 no_pulse: outro pad

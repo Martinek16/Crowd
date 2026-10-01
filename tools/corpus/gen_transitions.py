@@ -92,7 +92,7 @@ def melody(buf, t0, t1, rng, loud=0.5):
         t += dur * rng.uniform(0.8, 1.5)
 
 
-def write(name, y, beats, segments, notes):
+def write(name, y, beats, segments, notes, source="tools/corpus/gen_transitions.py"):
     d = ROOT / "corpus" / name
     d.mkdir(parents=True, exist_ok=True)
     y = y / (np.max(np.abs(y)) + 1e-9) * 0.7
@@ -100,9 +100,9 @@ def write(name, y, beats, segments, notes):
     (d / "overrides.json").write_text(json.dumps({
         "beats": beats,
         "segments": [[s, e, lab] for s, e, lab in segments],
-        "notes": "exact truth from tools/corpus/gen_transitions.py",
+        "notes": f"exact truth from {source}",
     }, indent=1) + "\n", encoding="utf-8")
-    (d / "NOTES.md").write_text(f"Synthetic, `tools/corpus/gen_transitions.py` (deterministic). {notes}\n",
+    (d / "NOTES.md").write_text(f"Synthetic, `{source}` (deterministic). {notes}\n",
                                 encoding="utf-8")
     print(f"corpus/{name}: {len(y) / SR:.0f} s, {len(beats)} beats")
 
