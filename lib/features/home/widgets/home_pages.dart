@@ -14,6 +14,7 @@ import '../../../common/app_router.dart';
 import '../../../common/crowd_confirm.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
+import '../../../core/audio_learning_snapshot.dart';
 import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
 import '../../../core/device_param_store.dart';
@@ -1359,23 +1360,60 @@ class _AudioFacts extends StatelessWidget {
   }
 }
 
+/// A friendly metric name paired with its persisted field name and value.
+/// Keeping both names visible makes screenshots comparable with future
+/// database rows without turning the summary above into a developer screen.
+class _AudioDetailRows extends StatelessWidget {
+  const _AudioDetailRows(this.rows, {super.key});
+
+  final List<(String, String, String)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return Column(
+      children: [
+        for (final (index, row) in rows.indexed) ...[
+          if (index > 0)
+            Divider(height: CrowdTokens.s12, thickness: 1, color: t.optionCard),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(row.$1, style: CrowdTokens.footnote.copyWith(color: t.text)),
+                    const SizedBox(height: 1),
+                    Text(
+                      row.$2,
+                      style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: CrowdTokens.s12),
+              Text(
+                row.$3,
+                textAlign: TextAlign.right,
+                style: CrowdTokens.footnote.copyWith(
+                  color: t.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _AudioPageState extends State<AudioPage> {
-  // Audio-learning status, read once when the page opens. Both fall back to
-  // their empty state after a reset.
-  int _learnedSessions = 0;
-  bool _hasLearned = false;
+  // Typed boundary shared by the UI and a future database payload.
+  AudioLearningSnapshot _learning = AudioLearningSnapshot.empty;
 
   bool _resetting = false;
-
-  /// Last session's consistency score (0-100 from DspLearner), -1 when no
-  /// session has been scored yet. It is the only stored number that says
-  /// whether the tuning is actually working, which is what the page is for.
-  double _lockScore = -1;
-
-  /// Which audio settings the learning has moved on this phone, key -> value.
-  /// The map, not a count: "Advanced" names what changed, the count is its
-  /// length.
-  Map<String, double> _learnedTweaks = const {};
 
   /// The stored measurement (correction, agreement, when), null when there is
   /// none. One object, so "never measured" is one state and not three.
@@ -1412,11 +1450,7 @@ class _AudioPageState extends State<AudioPage> {
     setState(() {
       _calSaved = saved;
       final learned = DspParams.learnedOverrides();
-      _hasLearned = learned.isNotEmpty;
-      _learnedTweaks = learned;
-      _learnedSessions = (stats['session_count'] as int?) ?? 0;
-      final score = stats['learn_score'];
-      _lockScore = score is num && score.isFinite ? score.toDouble() : -1;
+      _learning = AudioLearningSnapshot.fromStored(stats, learned);
     });
   }
 
@@ -1442,10 +1476,7 @@ class _AudioPageState extends State<AudioPage> {
     if (!mounted) return;
     setState(() {
       _resetting = false;
-      _hasLearned = false;
-      _learnedTweaks = const {};
-      _learnedSessions = 0;
-      _lockScore = -1;
+      _learning = AudioLearningSnapshot.empty;
     });
     ScaffoldMessenger.of(
       context,
@@ -1588,11 +1619,19 @@ class _AudioPageState extends State<AudioPage> {
         _AudioFacts(_facts(l10n), key: const Key('audio-summary')),
         const SizedBox(height: CrowdTokens.s12),
         SubpageExpandable(
-          label: l10n.audioAdvanced,
-          // One paragraph only: the tuned-settings list now lives in this
-          // section and the page must not start scrolling.
+          label: l10n.audioLastShowDetails,
+          body: [l10n.audioLastShowHelp],
+          child: _sessionDetails(l10n),
+        ),
+        SubpageExpandable(
+          label: l10n.audioCalibrationDetails,
           body: [l10n.audioWhatMeasure],
-          child: Column(children: _advancedBody(l10n)),
+          child: Column(children: [..._detailBody(l10n), ..._sweepBody(l10n)]),
+        ),
+        SubpageExpandable(
+          label: l10n.audioLearnedSettingsDetails,
+          body: [l10n.audioLearnedSettingsHelp],
+          child: Column(children: _tweakBody(l10n)),
         ),
       ],
     );
@@ -1615,25 +1654,104 @@ class _AudioPageState extends State<AudioPage> {
                   '  ${l10n.audioFactAccuracyMs(saved.spreadMs.round())}',
       ),
       (
-        l10n.audioLearningTitle,
-        _hasLearned
-            ? l10n.audioStatusLearned(_learnedSessions)
-            : l10n.audioStatusNone,
+        l10n.audioSummaryShows,
+        _learning.sessionCount.toString(),
       ),
-      // Only once a session has been scored: an invented "0" would read as a
-      // verdict on this phone rather than as "nothing measured yet".
-      if (_lockScore >= 0)
-        (
-          l10n.audioFactLock,
-          '${_lockScore >= 75
+      (
+        l10n.audioFactLock,
+        _learning.score == null
+            ? l10n.audioNoData
+            : '${_learning.score! >= 75
                   ? l10n.audioLockGood
-                  : _lockScore >= 50
+                  : _learning.score! >= 50
                   ? l10n.audioLockFair
                   : l10n.audioLockWeak}'
-              '  ${_lockScore.round()}/100',
-        ),
+              '  ${_learning.score!.round()}/100',
+      ),
     ];
   }
+
+  Widget _sessionDetails(AppLocalizations l10n) {
+    final t = CrowdTokens.of(context);
+    if (!_learning.hasSession) {
+      return Text(
+        l10n.audioNoStoredSession,
+        style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+      );
+    }
+    final rows = <(String, String, String)>[
+      if (_learning.lastSessionAt != null)
+        (
+          l10n.audioDetailLastAnalyzed,
+          'last_session_at',
+          _relativeDay(l10n, _learning.lastSessionAt!),
+        ),
+      if (_learning.frames != null)
+        (l10n.audioDetailFrames, 'frames', _learning.frames.toString()),
+      if (_learning.score != null)
+        (
+          l10n.audioFactLock,
+          'learn_score',
+          '${_learning.score!.toStringAsFixed(1)} / 100',
+        ),
+      if (_learning.freezePct != null)
+        (
+          l10n.audioDetailFreeze,
+          'freeze_pct',
+          _percent(_learning.freezePct!),
+        ),
+      if (_learning.searchingPct != null)
+        (
+          l10n.audioDetailSearching,
+          'searching_pct',
+          _percent(_learning.searchingPct!),
+        ),
+      if (_learning.swapRateHz != null)
+        (
+          l10n.audioDetailSwapRate,
+          'swap_rate_hz',
+          '${_learning.swapRateHz!.toStringAsFixed(2)} Hz',
+        ),
+      if (_learning.forceSwapRatio != null)
+        (
+          l10n.audioDetailForcedSwaps,
+          'force_swap_ratio',
+          _percent(_learning.forceSwapRatio!),
+        ),
+      if (_learning.kickRefractoryRatio != null)
+        (
+          l10n.audioDetailKickLimited,
+          'kick_refractory_ratio',
+          _percent(_learning.kickRefractoryRatio!),
+        ),
+      if (_learning.phaseSpreadFrac != null)
+        (
+          l10n.audioDetailPhaseSpread,
+          'phase_spread_frac',
+          _percent(_learning.phaseSpreadFrac!),
+        ),
+      if (_learning.scoreVersion != null)
+        (
+          l10n.audioDetailScoreModel,
+          'learn_score_ver',
+          'v${_learning.scoreVersion}',
+        ),
+    ];
+    return _AudioDetailRows(rows, key: const Key('audio-session-details'));
+  }
+
+  String _relativeDay(AppLocalizations l10n, DateTime value) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final date = DateTime(value.year, value.month, value.day);
+    final days = today.difference(date).inDays;
+    if (days <= 0) return l10n.audioLearningLastToday;
+    if (days == 1) return l10n.audioLearningLastYesterday;
+    return l10n.audioLearningLastDaysAgo(days);
+  }
+
+  static String _percent(double ratio) =>
+      '${(ratio * 100).toStringAsFixed(1)}%';
 
   /// One sentence per refusal cause, each naming the single thing to change.
   /// The generic "measurement failed" line is the last resort, not the default:
@@ -1758,7 +1876,17 @@ class _AudioPageState extends State<AudioPage> {
       if (median >= 0)
         (l10n.audioDetailMeasured, l10n.audioTimingMs(median.round())),
     ];
-    if (rows.isEmpty) return const [];
+    if (rows.isEmpty) {
+      return [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            l10n.audioNoCalibrationDetails,
+            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+          ),
+        ),
+      ];
+    }
     final label = CrowdTokens.footnote.copyWith(color: t.textMuted);
     final value = CrowdTokens.footnote.copyWith(
       color: t.text,
@@ -1795,26 +1923,35 @@ class _AudioPageState extends State<AudioPage> {
   /// What "Advanced" holds: the numbers behind the last measurement, then the
   /// one-off diagnostic and whatever it last reported. No actions of its own —
   /// both buttons live at the bottom of the page, where a button is looked for.
-  List<Widget> _advancedBody(AppLocalizations l10n) {
-    return [..._detailBody(l10n), ..._tweakBody(l10n), ..._sweepBody(l10n)];
-  }
-
   /// Which settings the learning moved, with the value it settled on. The count
   /// used to ride along on the summary row, where it said a number and nothing
   /// about what changed; here it is the heading over the list itself. Param
   /// keys stay unlocalised — they are the names in the config, not prose.
   List<Widget> _tweakBody(AppLocalizations l10n) {
-    if (_learnedTweaks.isEmpty) return const [];
+    final tweaks = _learning.learnedOverrides;
+    if (tweaks.isEmpty) {
+      return [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            l10n.audioNoLearnedSettings,
+            style: CrowdTokens.footnote.copyWith(
+              color: CrowdTokens.of(context).textMuted,
+            ),
+          ),
+        ),
+      ];
+    }
     final t = CrowdTokens.of(context);
     final label = CrowdTokens.footnote.copyWith(color: t.textMuted);
     final value = CrowdTokens.footnote.copyWith(
       color: t.text,
       fontWeight: FontWeight.w600,
     );
-    final keys = _learnedTweaks.keys.toList()..sort();
+    final keys = tweaks.keys.toList()..sort();
     return [
       Text(
-        l10n.audioFactTweaksN(_learnedTweaks.length).toUpperCase(),
+        l10n.audioFactTweaksN(tweaks.length).toUpperCase(),
         style: label.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: CrowdTokens.s4),
@@ -1825,7 +1962,7 @@ class _AudioPageState extends State<AudioPage> {
             children: [
               Expanded(child: Text(k, style: label)),
               const SizedBox(width: CrowdTokens.s8),
-              Text(_fmt(_learnedTweaks[k]!), style: value),
+              Text(_fmt(tweaks[k]!), style: value),
             ],
           ),
         ),

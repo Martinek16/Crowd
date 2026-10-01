@@ -311,6 +311,7 @@ class LatencyCalSummary {
     this.kept = 0,
     this.played = 0,
     this.noiseDbfs = 0,
+    this.measuredAt,
   });
 
   /// Correction applied to the fire lead (ms).
@@ -331,6 +332,9 @@ class LatencyCalSummary {
 
   /// Room level during that run (dBFS), 0 when not stored.
   final double noiseDbfs;
+
+  /// When this successful measurement was saved, null for legacy records.
+  final DateTime? measuredAt;
 }
 
 /// Persistence for the last good calibration. Only [offsetMs] is consumed by
@@ -384,6 +388,11 @@ abstract final class LatencyCalibrationStore {
         kept: (decoded['kept'] as num?)?.toInt() ?? 0,
         played: (decoded['played'] as num?)?.toInt() ?? 0,
         noiseDbfs: num2(decoded['noiseDbfs'], 0),
+        measuredAt: switch (decoded['atMs']) {
+          final num value when value.isFinite =>
+            DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal(),
+          _ => null,
+        },
       );
     } catch (_) {
       return null;
