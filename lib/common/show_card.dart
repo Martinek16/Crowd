@@ -207,7 +207,7 @@ class ShowCard extends StatelessWidget {
       decoration: filled
           ? BoxDecoration(
               color: t.optionCard,
-              borderRadius: BorderRadius.circular(CrowdTokens.r20),
+              borderRadius: BorderRadius.circular(CrowdTokens.r12),
             )
           : null,
       child: content,
@@ -248,7 +248,7 @@ class CrowdSegmented extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: t.optionCard,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
       ),
       child: Row(
         children: [

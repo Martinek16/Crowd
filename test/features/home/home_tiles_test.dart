@@ -43,7 +43,7 @@ Widget _harness({required double scale, required Size size}) {
                       height: m.start,
                       onTap: () {},
                     ),
-                    const SizedBox(height: CrowdTokens.gap),
+                    const SizedBox(height: homeGap),
                     Row(
                       children: [
                         Expanded(
@@ -55,7 +55,7 @@ Widget _harness({required double scale, required Size size}) {
                             onTap: () {},
                           ),
                         ),
-                        const SizedBox(width: CrowdTokens.gap),
+                        const SizedBox(width: homeGap),
                         SizedBox(
                           width: m.row,
                           child: QrTile(
@@ -66,14 +66,14 @@ Widget _harness({required double scale, required Size size}) {
                         ),
                       ],
                     ),
-                    const SizedBox(height: CrowdTokens.gap),
+                    const SizedBox(height: homeGap),
                     Row(
                       children: [
                         for (final label in ['Report', 'Audio', 'Privacy'])
                           Expanded(
                             child: Padding(
                               padding: EdgeInsets.only(
-                                right: label == 'Privacy' ? 0 : CrowdTokens.gap,
+                                right: label == 'Privacy' ? 0 : homeGap,
                               ),
                               child: OptionTile(
                                 icon: Icons.shield_outlined,
@@ -87,12 +87,15 @@ Widget _harness({required double scale, required Size size}) {
                           ),
                       ],
                     ),
-                    const SizedBox(height: CrowdTokens.gap),
+                    const SizedBox(height: homeGap),
                     BetaTile(
                       title: 'Help improve Crowd',
                       info: const [
                         (Icons.bug_report_outlined, 'Phone model and OS'),
-                        (Icons.lock_outline_rounded, 'Never your audio or name'),
+                        (
+                          Icons.lock_outline_rounded,
+                          'Never your audio or name',
+                        ),
                         (Icons.toggle_off_outlined, 'Off whenever you like'),
                       ],
                       color: CrowdTokens.light.optionBeta,

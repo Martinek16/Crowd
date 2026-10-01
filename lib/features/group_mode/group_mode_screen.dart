@@ -88,7 +88,6 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
         SnackBar(
           content: Text(AppLocalizations.of(context).groupModeJoiningSsid(ssid)),
           duration: const Duration(seconds: 5),
-          backgroundColor: CrowdTokens.of(context).text,
         ),
       );
     });
@@ -296,7 +295,7 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
   /// Type a name to filter, or a full code to reveal a private room.
   Widget _searchField(CrowdTokens t, AppLocalizations l10n) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+      borderRadius: BorderRadius.circular(CrowdTokens.r8),
       borderSide: BorderSide(color: t.optionCard),
     );
     return TextField(

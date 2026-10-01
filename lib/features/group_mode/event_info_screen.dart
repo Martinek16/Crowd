@@ -397,7 +397,7 @@ class _PinFieldState extends State<_PinField> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+      borderRadius: BorderRadius.circular(CrowdTokens.r8),
       borderSide: BorderSide(
         color: widget.hasError ? t.error : t.optionCard,
       ),

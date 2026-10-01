@@ -24,6 +24,10 @@ enum ColorPalette {
   // `ColorPalette.values[paletteIdx]`), so an insert would repaint every
   // guest on an older build.
   aurora,
+  // Appended, like the two above. An older guest clamps an index it does not
+  // know to its own last value, so it draws Aurora for this one until it
+  // updates — wrong colours, not a crash.
+  coral,
 }
 
 class VisualizerSettings {
@@ -33,8 +37,6 @@ class VisualizerSettings {
   final Color? customColor1;
   final Color? customColor2;
   final Color? customColor3;
-  // Auto-brightness is always enabled — saves battery by dimming screen during quiet sections.
-  bool get autoBrightness => true;
 
   VisualizerSettings({
     required this.palette,
@@ -175,6 +177,10 @@ final Map<ColorPalette, List<Color>> paletteColors = {
   // Sunset in the "Your show" grid on 2026-09-28; both stay in this table
   // because the org dashboard still offers them.
   ColorPalette.aurora:     const [Color(0xFF14201A), Color(0xFF6FBF98)],
+  // Coral — deep indigo against warm coral. dL 0.295; the coral's red share
+  // is 0.51, far from the 0.8 wall. Took Aurora's place in the grid on
+  // 2026-09-30; Aurora stays here for the same reason Sunset did.
+  ColorPalette.coral:      const [Color(0xFF2E3A8C), Color(0xFFF0806A)],
   ColorPalette.custom:     const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };
 

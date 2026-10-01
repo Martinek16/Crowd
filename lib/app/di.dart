@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../features/group_mode/group_repository.dart';
@@ -33,9 +35,45 @@ final deviceCheckerProvider = Provider<DeviceChecker>((ref) {
 
 // --- App State ---
 
-final appStateProvider = StateNotifierProvider<AppStateNotifier, AppStateData>((ref) {
+final appStateProvider = StateNotifierProvider<AppStateNotifier, AppStateData>((
+  ref,
+) {
   return AppStateNotifier();
 });
+
+// The language the user picked in Settings, or null to follow the phone.
+// Stored as a language code under [appLocaleKey].
+const appLocaleKey = 'app_locale';
+final appLocaleProvider = StateProvider<Locale?>((ref) {
+  final code = ref.watch(sharedPreferencesProvider).getString(appLocaleKey);
+  return code == null ? null : Locale(code);
+});
+
+// Dark mode from the Settings switch; off by default. Swaps [CrowdTokens]
+// app-wide in `CrowdApp` — screens still on `AppColors` stay light.
+const darkModeKey = 'settings_dark_mode';
+final darkModeProvider = StateProvider<bool>(
+  (ref) => ref.watch(sharedPreferencesProvider).getBool(darkModeKey) ?? false,
+);
+
+// Show settings from the top of Settings. Both default ON, which is how every
+// show behaved before the switches existed.
+//
+// Off: the screen holds one steady level (60 % of the battery/thermal cap)
+// instead of following the music's energy.
+const musicBrightnessKey = 'settings_music_brightness';
+final musicBrightnessProvider = StateProvider<bool>(
+  (ref) =>
+      ref.watch(sharedPreferencesProvider).getBool(musicBrightnessKey) ?? true,
+);
+
+// Off: the camera flashlight never lights, whatever the effect — including a
+// host that switches its guests to Flash.
+const torchAllowedKey = 'settings_torch_allowed';
+final torchAllowedProvider = StateProvider<bool>(
+  (ref) =>
+      ref.watch(sharedPreferencesProvider).getBool(torchAllowedKey) ?? true,
+);
 
 // Analytics opt-in — overridden in main() with value from SharedPreferences.
 // Any widget can watch this to reactively show/hide beta indicators.
@@ -70,11 +108,11 @@ final groupRepositoryProvider = Provider((ref) {
 });
 
 // Group Controller
-final groupControllerProvider = StateNotifierProvider<GroupController, GroupState>((ref) {
-  return GroupController(ref.watch(groupRepositoryProvider));
-});
+final groupControllerProvider =
+    StateNotifierProvider<GroupController, GroupState>((ref) {
+      return GroupController(ref.watch(groupRepositoryProvider));
+    });
 
 // The group config the host built on Setup, handed to VisualizerScreen. A cold
 // start begins with a fresh ProviderScope, so there is nothing to clear.
 final pendingGroupSessionProvider = StateProvider<GroupSession?>((ref) => null);
-

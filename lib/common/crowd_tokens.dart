@@ -7,11 +7,10 @@ import 'package:flutter/material.dart';
 /// a Home widget reads every colour, size and duration from here, never from a
 /// literal.
 ///
-/// Only the light palette exists today. Dark is deliberately absent rather than
-/// stubbed: the other nine screens hardcode cream surfaces and white card
-/// fills, so registering a dark [ThemeData] app-wide would half-flip them.
-/// When dark ships, add a `CrowdTokens.dark` instance here and a local `Theme`
-/// override in `HomeScreen` — not a global `ThemeMode.system`.
+/// Two palettes: [light] and [dark], swapped app-wide by `CrowdApp` from the
+/// Settings switch. Only the palette is swapped, not the Material brightness:
+/// the organiser screens and first-launch sheets still read `AppColors` and
+/// stay light, and a dark [ThemeData] would flip their default ink.
 ///
 /// Spacing, radii, motion and the touch-target floor are `static const`, not
 /// instance fields: they are identical in light and dark, so making them
@@ -35,6 +34,11 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     required this.optionCard,
     required this.optionBeta,
     required this.error,
+    required this.tileFollow,
+    required this.tileWebsite,
+    required this.tileAudio,
+    required this.tileFeedback,
+    required this.tileSettings,
   });
 
   // ── Colours ───────────────────────────────────────────────────────────────
@@ -80,6 +84,20 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   final Color optionBeta;
   final Color error;
 
+  /// The five cards under Home's primary row, one matte hue each at about one
+  /// lightness, so the grid is playful without any of them competing with the
+  /// three primary cards. They carry [text] as their foreground in both
+  /// palettes: pastels under dark ink in light, deep tones under cream in dark.
+  final Color tileFollow;
+  final Color tileWebsite;
+  final Color tileAudio;
+  final Color tileFeedback;
+  final Color tileSettings;
+
+  /// Whether this palette puts light ink on a dark canvas — what the system
+  /// bars follow.
+  bool get isDark => bg.computeLuminance() < 0.5;
+
   /// Light palette: a warm sand canvas under three earth-toned accent tiles.
   ///
   /// The three accents are ordered by how loud they are, so the primary tile is
@@ -93,13 +111,16 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     textMuted: Color(0xFF6B665C),
     heroBg: Color(0xFF1C1B19),
     onHero: Color(0xFFEFE9D3),
-    accentStart: Color(0xFFAC5045),
+    // Matte but crisp, at mid lightness: the owner found the 4.5:1 versions
+    // too dark (2026-09-29). Cream titles are large text, so the bar is 3:1:
+    // start 4.0, join 3.5, the QR glyph 3.1 (was 1.85).
+    accentStart: Color(0xFFC4472F),
     onAccentStart: Color(0xFFEFE9D3),
-    accentJoin: Color(0xFF658761),
+    accentJoin: Color(0xFF4C875A),
     onAccentJoin: Color(0xFFEFE9D3),
-    accentQr: Color(0xFFDFA05D),
+    accentQr: Color(0xFFC06F1E),
     onAccentQr: Color(0xFFEFE9D3),
-    nearbyIdle: Color(0xFF4F5A4B),
+    nearbyIdle: Color(0xFF56654F),
     // Secondary actions stay close to the canvas so they remain visibly
     // subordinate to the three coloured primary cards. A slightly deeper warm
     // sand is enough to define their edges without turning the bottom of Home
@@ -110,6 +131,48 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     optionCard: Color(0xFFD9D1B8),
     optionBeta: Color(0xFFD9D1B8),
     error: Color(0xFFAC5045),
+    // Dark text 7.4:1 or better on every one, and each 1.5:1 or more off the
+    // canvas so its edge reads without a border (owner palette, 2026-09-29).
+    tileFollow: Color(0xFFDE9A84), // salmon
+    tileWebsite: Color(0xFF9FB6CE), // dusty blue
+    tileAudio: Color(0xFFBFAAD8), // lilac
+    tileFeedback: Color(0xFFE8B45C), // mustard
+    tileSettings: Color(0xFFAEC283), // sage
+  );
+
+  /// Dark palette: a warm near-black canvas, never pure black, with cream ink.
+  ///
+  /// Crowd is used in dark rooms, so the rule is that nothing large is light:
+  /// the five lower cards keep their hues at mid lightness under cream copy
+  /// (4.1:1 or better) — the light pastels would glare there, and the deep
+  /// tones tried first read as too dark (owner, 2026-09-29). The three
+  /// primary accents are unchanged; on this canvas they already stand about
+  /// 3:1 off it. The canvas sits a step under [heroBg] so the sheet still
+  /// separates from the hero above it.
+  static const CrowdTokens dark = CrowdTokens(
+    bg: Color(0xFF131210),
+    surface: Color(0xFF1F1E1B),
+    text: Color(0xFFEFE9D3),
+    textMuted: Color(0xFFA39E92),
+    heroBg: Color(0xFF1C1B19),
+    onHero: Color(0xFFEFE9D3),
+    accentStart: Color(0xFFC4472F),
+    onAccentStart: Color(0xFFEFE9D3),
+    accentJoin: Color(0xFF4C875A),
+    onAccentJoin: Color(0xFFEFE9D3),
+    accentQr: Color(0xFFC06F1E),
+    onAccentQr: Color(0xFFEFE9D3),
+    nearbyIdle: Color(0xFF576751),
+    optionCard: Color(0xFF2E2C28),
+    optionBeta: Color(0xFF2E2C28),
+    // Lifted from the light error so destructive copy still reads on the
+    // near-black canvas.
+    error: Color(0xFFE07A64),
+    tileFollow: Color(0xFF944E38),
+    tileWebsite: Color(0xFF496683),
+    tileAudio: Color(0xFF6B5289),
+    tileFeedback: Color(0xFF8E6929),
+    tileSettings: Color(0xFF667642),
   );
 
   // ── Spacing (8pt grid) ────────────────────────────────────────────────────
@@ -154,19 +217,30 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   static const double wordmarkBand = s8 + 44;
 
   // ── Radii ─────────────────────────────────────────────────────────────────
+  // Tight on purpose (owner, 2026-09-29): crisp edges read sharper than soft
+  // pills. Cards are r12, sheets r16, small fields and banners r8.
+  static const double r8 = 8;
   static const double r12 = 12;
-  static const double r20 = 20;
-  static const double r24 = 24;
+  static const double r16 = 16;
 
   // ── Motion ────────────────────────────────────────────────────────────────
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration medium = Duration(milliseconds: 300);
 
+  /// A page leaving. Shorter than [medium], which is the page arriving: going
+  /// back should feel like letting go, not like a second wait.
+  static const Duration pageOut = Duration(milliseconds: 250);
+
   /// Elements entering the screen.
   static const Curve enter = Cubic(0.05, 0.7, 0.1, 1);
 
-  /// Everything else — press states, cross-fades.
+  /// Everything else — press states, cross-fades, and every page arriving.
   static const Curve standard = Cubic(0.2, 0, 0, 1);
+
+  /// A page leaving: starts at once and speeds up, so Back never lingers on
+  /// its first frames. A reversed [standard] did the opposite — a slow
+  /// start and then a snap.
+  static const Curve exit = Cubic(0.3, 0, 0.8, 0.15);
 
   /// Smallest tappable edge, in logical pixels.
   static const double minTarget = 48;
@@ -299,6 +373,11 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     Color? optionCard,
     Color? optionBeta,
     Color? error,
+    Color? tileFollow,
+    Color? tileWebsite,
+    Color? tileAudio,
+    Color? tileFeedback,
+    Color? tileSettings,
   }) {
     return CrowdTokens(
       bg: bg ?? this.bg,
@@ -317,6 +396,11 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       optionCard: optionCard ?? this.optionCard,
       optionBeta: optionBeta ?? this.optionBeta,
       error: error ?? this.error,
+      tileFollow: tileFollow ?? this.tileFollow,
+      tileWebsite: tileWebsite ?? this.tileWebsite,
+      tileAudio: tileAudio ?? this.tileAudio,
+      tileFeedback: tileFeedback ?? this.tileFeedback,
+      tileSettings: tileSettings ?? this.tileSettings,
     );
   }
 
@@ -340,6 +424,11 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       optionCard: Color.lerp(optionCard, other.optionCard, t)!,
       optionBeta: Color.lerp(optionBeta, other.optionBeta, t)!,
       error: Color.lerp(error, other.error, t)!,
+      tileFollow: Color.lerp(tileFollow, other.tileFollow, t)!,
+      tileWebsite: Color.lerp(tileWebsite, other.tileWebsite, t)!,
+      tileAudio: Color.lerp(tileAudio, other.tileAudio, t)!,
+      tileFeedback: Color.lerp(tileFeedback, other.tileFeedback, t)!,
+      tileSettings: Color.lerp(tileSettings, other.tileSettings, t)!,
     );
   }
 }

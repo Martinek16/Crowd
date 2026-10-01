@@ -707,6 +707,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
   /// Cached app state — initialised in initState(), kept current via ref.listenManual.
   /// Safe to read in dispose() and async callbacks without touching ref.
   late AppStateData _appState;
+
+  /// Settings → "Brightness follows the music". Off holds one steady level.
+  bool get _autoBrightness => ref.read(musicBrightnessProvider);
   ProviderSubscription<AppStateData>? _appStateSubscription;
 
   @override
@@ -934,8 +937,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // until after the first frame so the visualiser is already on screen.
     // The helper short-circuits on iOS / when already granted / when the
     // user previously declined, so this is a cheap no-op in steady state.
+    // Not over the first-run intro: on a first show the two stacked, the sheet
+    // on top of the overlay it hid. With the intro up, _dismissIntro asks.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _isDisposed) return;
+      if (!mounted || _isDisposed || _showIntro) return;
       BatteryOptimizationPrompt.maybeShow(context);
     });
 
@@ -1469,7 +1474,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _brightnessEnergyAvg = 0.5;
       _smoothBrightness = (seedFloor + seedCeiling) / 2.0;
       // Apply immediately — don't wait for first audio frame
-      final initialBrightness = _appState.settings.autoBrightness
+      final initialBrightness = _autoBrightness
           ? _smoothBrightness
           : 0.60 * _maxBrightness;
       _writeBrightness(initialBrightness);
@@ -1569,7 +1574,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         // Auto-brightness OFF won't re-apply on its own, so push the updated
         // manual level now. When ON, _updateAutoBrightness re-clamps to the
         // new palette-aware range on the next frame automatically.
-        if (!_appState.settings.autoBrightness) {
+        if (!_autoBrightness) {
           _writeBrightness(0.60 * _maxBrightness);
         }
       } catch (_) {}
@@ -2746,7 +2751,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
         _syncHostBrightness != null &&
         _currentStyle != EffectStyle.flash) {
       _applyHostBrightness(_syncHostBrightness!);
-    } else if (settings.autoBrightness && _currentStyle != EffectStyle.flash) {
+    } else if (_autoBrightness && _currentStyle != EffectStyle.flash) {
       _updateAutoBrightness(gated);
     }
     // Drive visual effects with gated audio
@@ -2875,9 +2880,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       }
     }
 
-    // Toggle physical torch when in Flash mode
+    // Toggle physical torch when in Flash mode — unless Settings forbids it.
     if (_currentEffect is FlashEffect) {
-      TorchService.setTorch((_currentEffect as FlashEffect).active);
+      TorchService.setTorch(
+        ref.read(torchAllowedProvider) &&
+            (_currentEffect as FlashEffect).active,
+      );
     }
   }
 
@@ -3623,7 +3631,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     }
     // Reset brightness energy average and smooth seed on palette change so the
     // screen adapts to the new palette's range immediately, not over 4 seconds.
-    if (settings.autoBrightness && _currentStyle != EffectStyle.flash) {
+    if (_autoBrightness && _currentStyle != EffectStyle.flash) {
       _brightnessEnergyAvg = 0.5;
       final (f, c) = _brightnessRange();
       _smoothBrightness = ((f + c) / 2.0).clamp(f, c);
@@ -3852,6 +3860,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
       _sessionStartHeldForIntro = false;
       _startAudio();
       if (widget.role == VisualizerRole.host) _announceLiveOnEntry();
+    }
+    // The battery ask the intro held back (see the post-frame call in
+    // initState). Once per install; a no-op when already granted.
+    if (mounted && !_isDisposed) {
+      unawaited(BatteryOptimizationPrompt.maybeShow(context));
     }
   }
 

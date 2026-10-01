@@ -262,7 +262,10 @@ void main() {
       // paragraph was dropped: the tuned-settings list took that height and the
       // page must stay scroll-free.
       expect(find.textContaining('plays a few test tones'), findsOneWidget);
-      expect(find.textContaining('clears what this phone learned'), findsNothing);
+      expect(
+        find.textContaining('clears what this phone learned'),
+        findsNothing,
+      );
     });
 
     testWidgets('names the tuned settings under Advanced, not on the summary', (
@@ -270,8 +273,10 @@ void main() {
     ) async {
       final p = DspParams.byKey('native_osf_beat_thresh')!;
       addTearDown(p.resetOverride);
-      p.setOverride(p.defaultValue + (p.max - p.defaultValue) / 2,
-          learned: true);
+      p.setOverride(
+        p.defaultValue + (p.max - p.defaultValue) / 2,
+        learned: true,
+      );
 
       await tester.pumpWidget(_audioPageHarness());
       await tester.pumpAndSettle();
@@ -283,5 +288,40 @@ void main() {
       expect(find.textContaining('SETTINGS TUNED'), findsOneWidget);
       expect(find.text('native_osf_beat_thresh'), findsOneWidget);
     });
+  });
+
+  group('AboutPage', () {
+    Widget about(double scale) => MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: const Size(360, 640),
+          textScaler: TextScaler.linear(scale),
+        ),
+        child: const AboutPage(),
+      ),
+    );
+
+    for (final scale in [1.0, 1.6]) {
+      testWidgets('carries name, legal pages, licences and contact at $scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(about(scale));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Crowd'), findsOneWidget);
+        expect(find.text('Privacy policy'), findsOneWidget);
+        expect(find.text('Terms of use'), findsOneWidget);
+        expect(find.text('Open-source licences'), findsOneWidget);
+        expect(find.text(AboutPage.contactEmail), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

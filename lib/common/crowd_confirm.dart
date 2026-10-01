@@ -8,7 +8,7 @@ import 'crowd_tokens.dart';
 /// renders as a small lavender-white box in Roboto — the one shape in the app
 /// that belongs to no screen. Confirmations are bottom sheets instead, for two
 /// reasons: the rest of the app already asks for decisions in sheets
-/// (`NearbySheet`, the privacy and battery prompts), and a sheet's buttons sit
+/// (the battery prompt), and a sheet's buttons sit
 /// under the thumb rather than in the top third of the screen.
 ///
 /// Returns `true` only on the confirm button; a barrier tap, a swipe down and
@@ -32,7 +32,7 @@ abstract final class CrowdConfirm {
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (_) => _ConfirmSheet(
@@ -127,10 +127,10 @@ class _Button extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: fill,
-      borderRadius: BorderRadius.circular(CrowdTokens.r20),
+      borderRadius: BorderRadius.circular(CrowdTokens.r12),
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(CrowdTokens.r20),
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
         child: Container(
           height: 56,
           alignment: Alignment.center,

@@ -21,9 +21,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeNoLogin => 'SANS CONNEXION';
 
   @override
-  String get privacyPolicy => 'Politique de confidentialité';
-
-  @override
   String get settingsAndPrivacy => 'Options';
 
   @override
@@ -941,133 +938,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get privacyResetTitle => 'Réinitialiser l\'apprentissage audio ?';
 
   @override
-  String get privacyResetBody =>
-      'Crowd apprend peu à peu comment le micro de ton téléphone entend la musique, pour que les lumières suivent mieux le rythme au fil du temps. Réinitialise si les lumières semblent décalées : cela efface ce qui a été appris et repart de zéro à la prochaine session.';
-
-  @override
-  String get privacyResetConfirm => 'Réinitialiser';
-
-  @override
   String get privacyResetDone =>
       'Apprentissage audio réinitialisé aux valeurs par défaut.';
-
-  @override
-  String get privacyHardwareHeader =>
-      'Autorisations et utilisation du matériel';
-
-  @override
-  String get privacyMicTitle => 'Microphone';
-
-  @override
-  String get privacyMicBody =>
-      'Analyse la musique en temps réel pour piloter le spectacle lumineux. Tout reste sur votre appareil — l\'audio n\'est jamais enregistré, sauvegardé ni envoyé où que ce soit.';
-
-  @override
-  String get privacyCameraTitle => 'Caméra';
-
-  @override
-  String get privacyCameraBody =>
-      'Utilisée uniquement pour scanner les codes QR lors de l\'adhésion à un groupe. Aucune photo ni vidéo n\'est stockée ou transmise.';
-
-  @override
-  String get privacyFlashTitle => 'Lampe torche';
-
-  @override
-  String get privacyFlashBody =>
-      'Activée pour les effets de flash visuels pendant un spectacle. Aucune donnée n\'est consultée.';
-
-  @override
-  String get privacyNearbyTitle => 'Appareils à proximité et localisation';
-
-  @override
-  String get privacyNearbyBody =>
-      'Utilisée pour découvrir et se connecter directement aux téléphones à proximité en mode Groupe via Wi-Fi Aware et Bluetooth — aucun internet ni routeur requis. Sur certaines versions d\'Android, l\'autorisation de localisation est nécessaire pour la recherche Bluetooth/Wi-Fi. Votre position réelle n\'est jamais consultée ni stockée.';
-
-  @override
-  String get privacyLocalNetTitle => 'Réseau local';
-
-  @override
-  String get privacyLocalNetBody =>
-      'Le mode Groupe envoie des paquets de synchronisation du rythme (tempo, données de fréquence) directement entre les téléphones sur le réseau local. Aucune donnée personnelle n\'est incluse. Le trafic n\'atteint jamais internet.';
-
-  @override
-  String get privacyDataHeader => 'Données et analyses';
-
-  @override
-  String get privacyStorageTitle => 'Stockage local';
-
-  @override
-  String get privacyStorageBody =>
-      'Seules vos préférences d\'application (palette, style d\'effet) sont enregistrées sur votre appareil. Rien n\'est envoyé vers un serveur.';
-
-  @override
-  String get privacyAnalyticsTitle => 'Analyses anonymes (facultatif)';
-
-  @override
-  String get privacyAnalyticsBody =>
-      'Si vous acceptez ci-dessous, des rapports de plantage et des événements d\'utilisation anonymes sont envoyés pour aider à améliorer l\'application. Aucune donnée personnelle, audio ni identifiant d\'appareil n\'est inclus. Traité par PostHog (conforme au RGPD). Désactivez à tout moment.';
-
-  @override
-  String get privacyNoAdsTitle => 'Pas de publicité, pas de vente de données';
-
-  @override
-  String get privacyNoAdsBody =>
-      'Crowd ne contient aucune publicité et ne vend ni ne partage jamais de données avec des tiers.';
-
-  @override
-  String get privacyRightsHeader => 'Vos droits';
-
-  @override
-  String get privacyChildrenTitle => 'Confidentialité des enfants';
-
-  @override
-  String get privacyChildrenBody =>
-      'Aucune donnée personnelle n\'est collectée auprès des utilisateurs, ce qui rend l\'application sûre pour tous les âges. Nous ne ciblons pas sciemment les enfants de moins de 13 ans.';
-
-  @override
-  String get privacyDeletionTitle => 'Suppression des données';
-
-  @override
-  String get privacyDeletionBody =>
-      'La désinstallation de l\'application supprime toutes les préférences locales. Si vous avez activé les analyses, écrivez-nous pour demander la suppression de tout enregistrement associé.';
-
-  @override
-  String get privacyChoicesTitle => 'Vos choix';
-
-  @override
-  String get privacyChoicesPart1 =>
-      'Vous pouvez révoquer toute autorisation à tout moment dans les ';
-
-  @override
-  String get privacyChoicesLink => 'paramètres de l\'appareil';
-
-  @override
-  String get privacyChoicesPart2 =>
-      '. L\'application fonctionne en mode solo sans accès au microphone.';
-
-  @override
-  String get privacyContactTitle => 'Contact';
-
-  @override
-  String get privacyContactBody =>
-      'Des questions sur cette politique ? Utilisez le bouton de retour ci-dessous ou visitez crowdapp.live.';
-
-  @override
-  String get privacyMoreAt => 'Plus d\'infos sur ';
-
-  @override
-  String get privacyHelpTitle => 'Aider à améliorer Crowd';
-
-  @override
-  String get privacyHelpBody =>
-      'Active-le pour aider à améliorer Crowd pour tout le monde. Il partage seulement des rapports anonymes de plantages et d\'usage — jamais ton audio, ton nom ou des données personnelles. Tu gardes le contrôle : désactive-le quand tu veux.';
-
-  @override
-  String get privacyFeedbackButton =>
-      'Signaler un bug ou envoyer un commentaire';
-
-  @override
-  String get privacyResetAudioButton => 'Réinitialiser l\'apprentissage audio';
 
   @override
   String get audioLearningTitle => 'Apprentissage audio';
@@ -1121,16 +993,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get latencyCalFailed => 'La mesure a échoué — réessayez.';
-
-  @override
-  String get privacyBetaHeader => 'Bêta';
-
-  @override
-  String get privacyBetaTitle => 'Crowd est en bêta';
-
-  @override
-  String get privacyBetaBody =>
-      'Crowd est en bêta — une version précoce que nous développons encore activement. Certains effets ou connexions du Mode Groupe peuvent ne pas encore fonctionner parfaitement, et les choses peuvent changer d\'une mise à jour à l\'autre. En activant « Aider à améliorer Crowd », tu partages des rapports anonymes de plantage et d\'usage pour que nous trouvions et corrigions les problèmes plus vite et améliorions l\'app pour tout le monde. Aucun audio, nom ou élément t\'identifiant n\'est jamais collecté.';
 
   @override
   String get settingsVersionDate => 'Juin 2026';
@@ -1815,9 +1677,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'E-mail (facultatif, si tu veux une réponse)';
 
   @override
-  String get privacyLastUpdated => 'septembre 2026';
-
-  @override
   String get homeHeadline => 'Ton téléphone est le spectacle.';
 
   @override
@@ -1861,6 +1720,91 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get homeTilePrivacy => 'Confidentialité';
+
+  @override
+  String get homeTileSettings => 'Réglages';
+
+  @override
+  String get homeTileFollow => 'Suis-nous';
+
+  @override
+  String get settingsDarkMode => 'Mode sombre';
+
+  @override
+  String get settingsDeleteData => 'Supprimer mes données';
+
+  @override
+  String get settingsBetaTitle => 'Aide-nous à améliorer Crowd';
+
+  @override
+  String get settingsBetaBody =>
+      'Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.';
+
+  @override
+  String get settingsBetaGetBeat => 'Si les lumières ont suivi le rythme';
+
+  @override
+  String get settingsBetaGetCrash => 'Si l\'app s\'est figée ou fermée';
+
+  @override
+  String get settingsBetaGetPhone =>
+      'Le modèle de ton téléphone et la version du système';
+
+  @override
+  String get settingsBetaNever => 'Jamais ton son, ton nom ou ta position';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Tu veux qu\'on les supprime ? ';
+
+  @override
+  String get settingsDeleteBody =>
+      'Envoie-nous un petit message et on supprimera tout ce que ton téléphone nous a envoyé.';
+
+  @override
+  String get homeTileWebsite => 'Site web';
+
+  @override
+  String get settingsLanguage => 'Langue';
+
+  @override
+  String get settingsPermissions => 'Autorisations';
+
+  @override
+  String get settingsTerms => 'Conditions d\'utilisation';
+
+  @override
+  String get settingsLicenses => 'Licences';
+
+  @override
+  String get settingsAbout => 'À propos';
+
+  @override
+  String get aboutTagline =>
+      'Fait de chaque téléphone une partie du show lumière.';
+
+  @override
+  String get aboutPrivacy => 'Politique de confidentialité';
+
+  @override
+  String get aboutLicences => 'Licences open source';
+
+  @override
+  String get aboutContact => 'Contact';
+
+  @override
+  String get aboutEmailCopied => 'Adresse e-mail copiée';
+
+  @override
+  String get settingsMusicBrightness => 'La luminosité suit la musique';
+
+  @override
+  String get settingsTorch => 'Autoriser la lampe torche';
+
+  @override
+  String get settingsLanguagePhone => 'Langue du téléphone';
+
+  @override
+  String get homeTileImprove => 'Améliorer';
 
   @override
   String get audioLearningLastToday => 'aujourd\'hui';
@@ -1954,4 +1898,30 @@ class AppLocalizationsFr extends AppLocalizations {
   String audioDetailDelay(Object measured, Object reported) {
     return 'Le téléphone annonce $reported ms, réel $measured ms';
   }
+
+  @override
+  String get groupPublicLabel => 'Show public';
+
+  @override
+  String get groupPublicOnSub =>
+      'Les téléphones à proximité le voient et peuvent le rejoindre';
+
+  @override
+  String get groupGuestEffectsOffSub => 'Les invités affichent ton effet';
+
+  @override
+  String get showBrightnessMusicSub => 'Plus lumineux quand la musique monte';
+
+  @override
+  String get showBrightnessSteadySub => 'Une luminosité constante';
+
+  @override
+  String get batteryTitle => 'Garde le show allumé';
+
+  @override
+  String get batteryBody =>
+      'Android peut mettre Crowd en pause en arrière-plan pour économiser la batterie et couper le show. Autorise l’activité en arrière-plan pour qu’il tienne tout l’événement.';
+
+  @override
+  String get batteryAllow => 'Autoriser l’arrière-plan';
 }

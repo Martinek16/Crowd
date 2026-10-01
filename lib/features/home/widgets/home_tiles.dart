@@ -1,12 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import '../../../common/models.dart';
 import '../../../common/crowd_tokens.dart';
 
 /// The one press-and-haptics shell every Home tile is built from.
 ///
 /// Sizes, colours and content come from the caller — this widget owns only the
-/// interaction: one selection click and the disabled treatment. Keeping that in
-/// one place is what stops the three tiles from drifting apart.
+/// interaction: one selection click, or none when disabled. Keeping that in one
+/// place is what stops the three tiles from drifting apart.
+///
+/// A disabled tile is not dimmed: the only one is the nearby card while it
+/// searches, which already has its own muted fill, and at half opacity on top
+/// of that the first seconds on Home looked broken.
 ///
 /// There is deliberately no press animation: the tiles are large and the haptic
 /// already confirms the touch, so a scale would only make the layout twitch.
@@ -18,7 +26,7 @@ class CrowdTile extends StatelessWidget {
     required this.semanticLabel,
     required this.child,
     this.onTap,
-    this.radius = CrowdTokens.r20,
+    this.radius = CrowdTokens.r12,
     this.padding = CrowdTokens.s16,
   });
 
@@ -28,7 +36,7 @@ class CrowdTile extends StatelessWidget {
   final String semanticLabel;
   final Widget child;
 
-  /// Null disables the tile: dimmed, no haptic, no callback.
+  /// Null disables the tile: no haptic, no callback.
   final VoidCallback? onTap;
 
   final double radius;
@@ -48,32 +56,33 @@ class CrowdTile extends StatelessWidget {
                 onTap!();
               }
             : null,
-        child: Opacity(
-          opacity: enabled ? 1.0 : 0.5,
-          // The height is set by the SizedBox, never by the AnimatedContainer:
-          // Home drives it off the scroll offset, and an implicit animation fed
-          // a new target every frame restarts its 300 ms tween every frame. The
-          // card then lagged the finger, and on the way back down it was still
-          // at its expanded height while the scroll had already come to rest —
-          // which is what pushed the primary row over the navigation bar.
-          //
-          // `double.infinity` inside the tight box is the same height with no
-          // target to animate; the fill still crosses over, which is the one
-          // thing this tile actually wants animated — the nearby card when a
-          // show appears.
-          child: SizedBox(
-            height: height,
-            child: AnimatedContainer(
-              duration: CrowdTokens.medium,
-              curve: CrowdTokens.standard,
-              height: double.infinity,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(radius),
-              ),
-              padding: EdgeInsets.all(padding),
-              child: child,
+        // The height is set by the SizedBox, never by the AnimatedContainer:
+        // Home drives it off the scroll offset, and an implicit animation fed
+        // a new target every frame restarts its 300 ms tween every frame. The
+        // card then lagged the finger, and on the way back down it was still
+        // at its expanded height while the scroll had already come to rest —
+        // which is what pushed the primary row over the navigation bar.
+        //
+        // `double.infinity` inside the tight box is the same height with no
+        // target to animate; the fill still crosses over, which is the one
+        // thing this tile actually wants animated — the nearby card when a
+        // show appears.
+        // Full width of whatever holds it: in a Column the tile would
+        // otherwise shrink to its label, so "Website" came out narrower than
+        // "Instagram" above it.
+        child: SizedBox(
+          width: double.infinity,
+          height: height,
+          child: AnimatedContainer(
+            duration: CrowdTokens.medium,
+            curve: CrowdTokens.standard,
+            height: double.infinity,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(radius),
             ),
+            padding: EdgeInsets.all(padding),
+            child: child,
           ),
         ),
       ),
@@ -131,7 +140,9 @@ class StartTile extends StatelessWidget {
               ],
             ),
           ),
-          Icon(Icons.play_arrow_rounded, size: 42, color: t.onAccentStart),
+          // A disc, not a bare triangle: at 42 dp the triangle read as a
+          // decoration; a filled play button reads as the thing to press.
+          Icon(Icons.play_circle_rounded, size: 56, color: t.onAccentStart),
         ],
       ),
     );
@@ -215,6 +226,14 @@ class NearbyTile extends StatelessWidget {
   }
 }
 
+/// The icon slot every secondary card shares: one size (24, or 20 when the card
+/// is compact) in a fixed box, so glyphs with different ink heights — a flag is
+/// tall, a globe round — still put every label on the same baseline.
+Widget homeTileIcon(Widget icon, {required bool compact}) => SizedBox.square(
+  dimension: compact ? 20 : 24,
+  child: Align(alignment: Alignment.centerLeft, child: icon),
+);
+
 /// A secondary Home card: an icon over a one-word label.
 ///
 /// Everything that used to live behind the options button is one of these, so
@@ -239,16 +258,18 @@ class OptionTile extends StatelessWidget {
   final double height;
   final Color color;
   final Color foreground;
+
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final compact = height < 90;
     return CrowdTile(
       color: color,
       height: height,
       // Tighter than the primary cards: at a third of the screen wide, a 16 dp
       // inset leaves the icon and the label floating in the middle of the card.
-      padding: CrowdTokens.s12,
+      padding: compact ? CrowdTokens.s8 : CrowdTokens.s12,
       semanticLabel: label,
       onTap: onTap,
       child: Column(
@@ -258,17 +279,11 @@ class OptionTile extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // One size for all three, in a fixed box: the three glyphs have
-          // different ink heights (a flag is tall, a shield wide), and without
-          // the box their labels sat on three different baselines.
-          SizedBox(
-            height: 22,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Icon(icon, size: 20, color: foreground),
-            ),
+          homeTileIcon(
+            Icon(icon, size: compact ? 20 : 24, color: foreground),
+            compact: compact,
           ),
-          const SizedBox(height: CrowdTokens.s4),
+          SizedBox(height: compact ? 2 : CrowdTokens.s4),
           Text(
             label,
             maxLines: 1,
@@ -276,9 +291,256 @@ class OptionTile extends StatelessWidget {
             // A step below [CrowdTokens.tileLabel]: at a third of the screen
             // the longest of the three labels ("Feedback", and longer in de/fr)
             // ellipsed at 17.
-            style: CrowdTokens.optionLabel.copyWith(color: foreground),
+            style: CrowdTokens.optionLabel.copyWith(
+              color: foreground,
+              fontSize: compact ? 11.5 : null,
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A one-cell external destination in Home's 3-column grid.
+class HomeLinkTile extends StatelessWidget {
+  const HomeLinkTile({
+    super.key,
+    this.icon,
+    this.leading,
+    required this.label,
+    required this.height,
+    required this.color,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final IconData? icon;
+  final Widget? leading;
+  final String label;
+  final double height;
+  final Color color;
+  final Color foreground;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    assert(icon != null || leading != null);
+    final compact = height < 90;
+    return CrowdTile(
+      color: color,
+      height: height,
+      padding: compact ? CrowdTokens.s8 : CrowdTokens.s12,
+      semanticLabel: label,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          homeTileIcon(
+            leading ?? Icon(icon, size: compact ? 20 : 24, color: foreground),
+            compact: compact,
+          ),
+          SizedBox(height: compact ? 2 : CrowdTokens.s4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: CrowdTokens.optionLabel.copyWith(
+              color: foreground,
+              fontSize: compact ? 11.5 : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The official Instagram glyph reduced to its monochrome geometry.
+class InstagramMark extends StatelessWidget {
+  const InstagramMark({super.key, required this.color, this.size = 24});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(painter: _InstagramMarkPainter(color)),
+  );
+}
+
+class _InstagramMarkPainter extends CustomPainter {
+  const _InstagramMarkPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Drawn inside the same 2-in-24 inset a Material icon keeps, with a 2 dp
+    // stroke at 24: filling the whole box made it read a size larger than the
+    // globe beside it.
+    final box = (Offset.zero & size).deflate(size.shortestSide / 12);
+    final s = box.shortestSide;
+    final stroke = s * 0.1;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        box.deflate(stroke / 2),
+        Radius.circular(s * 0.25),
+      ),
+      paint,
+    );
+    canvas.drawCircle(box.center, s * 0.22, paint);
+    canvas.drawCircle(
+      Offset(box.left + box.width * 0.73, box.top + box.height * 0.27),
+      s * 0.055,
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_InstagramMarkPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// A two-by-two block of show photos on Home.
+///
+/// Each photo covers the block: it is scaled to fill it and whatever falls
+/// outside is cropped, never squeezed. Swiping only browses; tapping commits
+/// Flow. The page advances slowly on its own so Home has life before the user
+/// touches it, while Reduce Motion leaves it still.
+class HomeEffectCarousel extends StatefulWidget {
+  const HomeEffectCarousel({
+    super.key,
+    required this.height,
+    required this.onSelected,
+  });
+
+  final double height;
+  final ValueChanged<EffectStyle> onSelected;
+
+  @override
+  State<HomeEffectCarousel> createState() => _HomeEffectCarouselState();
+}
+
+class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
+  static const _slides = [
+    'assets/images/carousel/slide_1.jpg',
+    'assets/images/carousel/slide_2.jpg',
+    'assets/images/carousel/slide_3.jpg',
+  ];
+  static final _pageCount = _slides.length;
+
+  /// A light matte print finish, so club photos sit among Home's matte tones
+  /// without turning muddy: saturation down to 75 %, contrast down to 90 %,
+  /// and the blacks lifted slightly warm (offsets R 21, G 19, B 15 of 255).
+  /// The earlier 55 % / 80 % pass read grey-brown on the phone.
+  static const _matte = ColorFilter.matrix([
+    0.7228, 0.1609, 0.0162, 0, 21, //
+    0.0478, 0.8359, 0.0162, 0, 19, //
+    0.0478, 0.1609, 0.6912, 0, 15, //
+    0, 0, 0, 1, 0, //
+  ]);
+
+  final PageController _pages = PageController();
+  Timer? _advance;
+  int _page = 0;
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.of(context).disableAnimations;
+    _syncMotion();
+  }
+
+  void _syncMotion() {
+    _advance?.cancel();
+    if (_reduceMotion) return;
+    _advance = Timer.periodic(const Duration(seconds: 7), (_) {
+      if (!mounted || !_pages.hasClients) return;
+      _pages.animateToPage(
+        (_page + 1) % _pageCount,
+        duration: CrowdTokens.medium,
+        curve: CrowdTokens.enter,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _advance?.cancel();
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return Semantics(
+      label: AppLocalizations.of(context).effectFlow,
+      button: true,
+      child: SizedBox(
+        height: widget.height,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          child: Stack(
+            children: [
+              PageView.builder(
+                controller: _pages,
+                itemCount: _pageCount,
+                onPageChanged: (page) => setState(() => _page = page),
+                itemBuilder: (context, index) => GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onSelected(EffectStyle.flow);
+                  },
+                  child: ColorFiltered(
+                    colorFilter: _matte,
+                    child: Image.asset(
+                      _slides[index],
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: double.infinity,
+                      // A photo decoding a frame late should not flash the
+                      // canvas through the rounded block.
+                      gaplessPlayback: true,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: CrowdTokens.s12,
+                bottom: CrowdTokens.s12,
+                child: IgnorePointer(
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < _pageCount; i++)
+                        AnimatedContainer(
+                          duration: CrowdTokens.fast,
+                          width: i == _page ? 16 : 5,
+                          height: 5,
+                          margin: const EdgeInsets.only(left: CrowdTokens.s4),
+                          decoration: BoxDecoration(
+                            color: t.onHero.withValues(
+                              alpha: i == _page ? 1 : 0.45,
+                            ),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -304,10 +566,19 @@ class BetaTile extends StatelessWidget {
     required this.foreground,
     required this.value,
     required this.onChanged,
+    this.body,
+    this.footer,
     this.minHeight = 0,
   });
 
+  /// The card's last line, under the info rows.
+  final Widget? footer;
+
   final String title;
+
+  /// A short paragraph under the title: what the programme is, before the
+  /// lines that say what it does.
+  final String? body;
 
   /// One icon and one short line per kind of data that leaves the phone, in
   /// display order. The icon carries the meaning; the line only names it.
@@ -339,7 +610,7 @@ class BetaTile extends StatelessWidget {
           padding: const EdgeInsets.all(CrowdTokens.s12),
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(CrowdTokens.r20),
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
           ),
           // Centred rather than top-aligned: on the expanded sheet the card is
           // two units tall whatever its copy is, and a toggle row pinned to the
@@ -370,6 +641,20 @@ class BetaTile extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (body case final text?)
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      top: CrowdTokens.s8,
+                      bottom: CrowdTokens.s8,
+                    ),
+                    child: Text(
+                      text,
+                      style: CrowdTokens.tileMeta.copyWith(
+                        color: foreground.withValues(alpha: 0.9),
+                        height: 20 / 13,
+                      ),
+                    ),
+                  ),
                 // One line per kind of data: the card's job is disclosure, and a
                 // list is read at a glance where a sentence has to be parsed.
                 for (final (icon, line) in info)
@@ -383,7 +668,7 @@ class BetaTile extends StatelessWidget {
                       children: [
                         Icon(
                           icon,
-                          size: 14,
+                          size: 16,
                           color: foreground.withValues(alpha: 0.8),
                         ),
                         const SizedBox(width: CrowdTokens.s8),
@@ -397,6 +682,11 @@ class BetaTile extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
+                if (footer case final f?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: CrowdTokens.s12),
+                    child: f,
                   ),
               ],
             ),

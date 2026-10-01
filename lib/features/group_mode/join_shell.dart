@@ -76,12 +76,12 @@ class JoinScaffold extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: t.bg,
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(CrowdTokens.r24),
+                      top: Radius.circular(CrowdTokens.r16),
                     ),
                   ),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(CrowdTokens.r24),
+                      top: Radius.circular(CrowdTokens.r16),
                     ),
                     child: Column(
                       children: [
@@ -258,7 +258,7 @@ class JoinButton extends StatelessWidget {
           disabledBackgroundColor: fill.withValues(alpha: 0.4),
           disabledForegroundColor: ink.withValues(alpha: 0.4),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            borderRadius: BorderRadius.circular(CrowdTokens.r8),
           ),
         ),
         child: busy
