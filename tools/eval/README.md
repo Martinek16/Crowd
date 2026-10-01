@@ -19,7 +19,7 @@ automatically on Windows), `uv`. Nothing here builds or installs the app.
 corpus/<t>/audio.wav
   └─ tools/jvm-harness      AudioReactivePlugin.kt, UNCHANGED, on the JVM   -> trace.runN.jsonl
        └─ tools/eval/run_eval.dart
-            AudioAnalyzer (unchanged) -> applyAnalyzedNoiseGate(0.020, as the screen)
+            AudioAnalyzer (unchanged) -> applyAnalyzedNoiseGate(floor 0.020 or `ng_floor_rms`, as the screen)
             -> SwapEffect.onAnalyzedAudio (unchanged)                         -> events.runN.jsonl
             └─ tools/eval/metrics.py  vs corpus/<t>/reference.json           -> score.json, report.html
 ```

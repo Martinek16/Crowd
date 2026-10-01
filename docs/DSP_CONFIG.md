@@ -271,7 +271,8 @@ Phase 3 settles on one config table.
 ### Dark keys of 2026-09-30 / 10-01 — `calm_*`, `bl_op_warm`, `bc_confirm_window_frac`, `ng_floor_rms`
 
 All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_cfg` as
-`calm`, `cfm`, `blow`, `bccw`, `ngf`, `ssa` (none of them moves `n`).
+`calm`, `cfm`, `blow`, `bccw`, `ngf`, `ssa` (none of them moves `n`). `ng_floor_rms` and
+`se_silent_adaptive` go together: the effect's adaptive gate sees the rms after the screen gate.
 
 | key | default | proposed B arm | what |
 |---|---|---|---|

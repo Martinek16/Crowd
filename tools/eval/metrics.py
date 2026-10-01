@@ -94,16 +94,27 @@ def compute(events, ref, scoring, deterministic: bool):
     m["stride3"] = strides["3"]
 
     # ── Never-freeze in pulse (CLAUDE.md rule 7): the longest colour hold ────
-    # Reported, not scored or gated (a gate needs the owner's OK). From each
-    # pulse segment's start + the start-up budget to its end; device 2026-09-30:
-    # a 90 s steady ramp held one colour while on_beat and beat_f looked fine.
-    holds = []
+    # Reported, not scored or gated (a gate needs the owner's OK). Adjacent
+    # pulse segments are one run; the start-up budget applies only at the
+    # start of a run (track start or after no_pulse), so a hold that crosses
+    # a pulse/pulse boundary is measured whole. Device 2026-09-30: a 90 s
+    # steady ramp held one colour while on_beat and beat_f looked fine.
+    runs = []
     for s in pulse:
-        a0 = s["start"] + th["latency_max_s"]
-        if s["end"] <= a0:
+        if runs and abs(runs[-1][1] - s["start"]) < 1e-6:
+            runs[-1][1] = s["end"]
+        else:
+            runs.append([s["start"], s["end"]])
+    holds = []
+    for start, end in runs:
+        a0 = start + th["latency_max_s"]
+        if end <= a0:
             continue
-        ts = [a0] + [t for t, _ in seen if a0 < t < s["end"]] + [s["end"]]
-        holds.append(max(b - a for a, b in zip(ts, ts[1:])))
+        ts = [t for t, _ in seen if start <= t < end]
+        # A hold already running at a0 counts from its last swap, not from a0.
+        prev = [t for t in ts if t <= a0]
+        edges = [prev[-1] if prev else a0] + [t for t in ts if t > a0] + [end]
+        holds.append(max(b - a for a, b in zip(edges, edges[1:])))
     m["pulse_max_hold_s"] = round(max(holds), 2) if holds else None
 
     # ── R1/R6 in no_pulse: "change slower on tempo, or not at all" ───────────

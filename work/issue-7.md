@@ -53,6 +53,14 @@ sensitivity. Pink-noise control: 0.0005 and 0.003 behave the same (calm grid swa
 Left over (not this gate): quiet passages with no OSF edges at all (ballad, the build of
 `d1_128_builddrop` 13–30 s, the intros of `drop_edm_128` and `d3_124_contrast`) still hold 11–29 s.
 
+## Proposal for the owner (SPEC is owner-only)
+
+The eval had no never-freeze measure in `pulse`: the 85 s hold above scored 82.8, because
+`on_beat`, `beat_f` and `tempo` do not look at how often the colour changes. `pulse_max_hold_s`
+is now reported per track (not scored, not gated). Proposed SPEC Known-gap row and gate: a colour
+hold > 5 s in `pulse` (watchdog 4.5 s) = FAIL. (Added to SPEC.md as G12 by mistake in `cd75a30`,
+removed again — owner to decide.)
+
 ## Second absolute level: `silent` (2026-10-01)
 
 With the floor out of the way the d1 groove at −26 dB still held 13–30 s: raw rms 0.0014, native
@@ -67,7 +75,10 @@ unchanged, near-silent room and a flat hum not heard).
 | `ng_floor_rms` 0.001 | 77.89 | 5 |
 | + `se_silent_adaptive` | 77.69 | 4 (drop_edm 29 → 1 s, d1 25 → 6.8 s) |
 
-Full-level corpus: `se_silent_adaptive` changes nothing. `ng_floor_rms` (any value 0.001–0.006)
+Full-level corpus: `se_silent_adaptive` changes nothing.
+
+The two flags belong together: the effect's rms gate is fed the rms AFTER the screen gate, so with
+`ng_floor_rms` at 0.020 `se_silent_adaptive` alone only opens at raw rms ≥ ~0.005. `ng_floor_rms` (any value 0.001–0.006)
 moves `d2_120_calm` −10.6 and `d3_124_contrast` +4.4: the quiet middle of d2 is no longer muted,
 and BarCadence's frequency integrator winds up on it — see work/issue-8.md.
 

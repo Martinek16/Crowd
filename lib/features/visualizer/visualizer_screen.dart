@@ -1303,7 +1303,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen> with Single
     // Wire name -> config key. Convenience only: the raw `cfg` passed below
     // carries the key count and fingerprint, so a flag missing from this list
     // no longer makes its delivery unprovable.
-    double? cfgNum(String key) => (cfg[key] as num?)?.toDouble();
+    double? cfgNum(String key) => cfgDouble(cfg, key);
     // `n` must never be written one session behind, so wait for the counter
     // this entry started. It is a prefs read that has already had the whole
     // network fetch above to finish in.

@@ -16,8 +16,9 @@ final _settings = VisualizerSettings(
   style: EffectStyle.basic,
 );
 
-SwapEffect _effect({required bool adaptive}) =>
-    SwapEffect()..applyRemoteConfig({'se_silent_adaptive': adaptive ? 1.0 : 0.0});
+SwapEffect _effect({required bool adaptive, Map<String, dynamic> extra = const {}}) =>
+    SwapEffect()
+      ..applyRemoteConfig({'se_silent_adaptive': adaptive ? 1.0 : 0.0, ...extra});
 
 /// Plays [seconds] of 120 BPM frames: on each beat one frame at [peakRms] with
 /// a native OSF spike, otherwise [troughRms] and a low OSF. Returns the heard
@@ -28,12 +29,12 @@ double _heardPerS(
   required double troughRms,
   double seconds = 20,
   double tailS = 8,
+  double beatMs = 500,
 }) {
   final heard = <int>[];
   eff.onHeardOnset = (osfEdge, nb, regular, osf) {
     if (osfEdge) heard.add(0);
   };
-  const beatMs = 500.0;
   const frameMs = 1000.0 / 60.0;
   var t = 0.0;
   var nextBeat = beatMs;
@@ -57,7 +58,7 @@ double _heardPerS(
         normalizedEnv: 0.5,
         normalizedOnset: onBeat ? 0.9 : 0.0,
         normalizedRms: 0.5,
-        bpm: 120,
+        bpm: 60000 / beatMs,
         bpmConfidence: 0.85,
         beatPhase: (t % beatMs) / beatMs,
         isBeat: onBeat,
@@ -105,6 +106,24 @@ void main() {
           _heardPerS(_effect(adaptive: true),
               peakRms: 0.003, troughRms: 0.003, seconds: 60, tailS: 10),
           0);
+    });
+
+    test('on: hits after a gap longer than the gate hold are still heard', () {
+      // 2 s between hits: the 1.5 s hold has run out, so a gate read before
+      // this frame's update would still be shut on the hit itself.
+      final off = _heardPerS(_effect(adaptive: false),
+          peakRms: 0.08, troughRms: 0.02, beatMs: 2000, seconds: 30, tailS: 16);
+      final on = _heardPerS(_effect(adaptive: true),
+          peakRms: 0.08, troughRms: 0.02, beatMs: 2000, seconds: 30, tailS: 16);
+      expect(off, closeTo(0.5, 0.1));
+      expect(on, off);
+    });
+
+    test('on: basic show (returns before the rms gate) still hears a quiet groove', () {
+      expect(
+          _heardPerS(_effect(adaptive: true, extra: {'basic_show_enabled': 1.0}),
+              peakRms: 0.003, troughRms: 0.0008),
+          closeTo(2.0, 0.3));
     });
   });
 }

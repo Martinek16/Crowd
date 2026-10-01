@@ -2550,9 +2550,16 @@ class SwapEffect extends VisualizerEffect {
           _sectionLevel.intensity, _sectionLevel.trend, _sectionLevel.size);
       _strideShadowBar();
     }
-    final silentFrame = _silentAdaptive && _rmsGateEnabled
-        ? !_rmsGate.isOpen
-        : a.raw.rms < 0.004;
+    // se_silent_adaptive: the adaptive gate is updated HERE, once, on this
+    // frame's rms — before the group / basic-show / follower / watchdog
+    // returns below, which would otherwise leave it stale (shut for a whole
+    // group session; shut on the first hit after a > 1.5 s gap). Flag off:
+    // updated further down exactly as before.
+    final bool? earlyGateOpen = _silentAdaptive && _rmsGateEnabled
+        ? _rmsGate.update(a.raw.rms, nowMs.toDouble())
+        : null;
+    final silentFrame =
+        earlyGateOpen != null ? !earlyGateOpen : a.raw.rms < 0.004;
     if (_beatPresence.onFrame(
       nowMs: nowMs.toDouble(),
       osf: a.raw.nativeOsf ?? a.gatedOsf,
@@ -2691,7 +2698,8 @@ class SwapEffect extends VisualizerEffect {
     // instead of the fixed 0.005 so distant/quiet playback (rms 0.003–0.008
     // at ~1m) still animates. Must stay BELOW the watchdog block above
     // (never-freeze invariant). se_rms_gate_enabled=0 → legacy threshold.
-    final rmsGateOpen = _rmsGate.update(a.raw.rms, nowMs.toDouble());
+    final rmsGateOpen =
+        earlyGateOpen ?? _rmsGate.update(a.raw.rms, nowMs.toDouble());
     if (_rmsGateEnabled ? !rmsGateOpen : a.raw.rms < 0.005) return;
 
     _bpm = a.bpm;
