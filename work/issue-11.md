@@ -1,6 +1,10 @@
 # issue-11 — the show does not breathe with the song (dynamics, owner 2026-10-01)
 
-**Status:** change made, dark (`sl_dyn`), on `infra/eval-system`. Eval + field done; device pending.
+**Status:** change made, dark (`sl_dyn`), on `infra/eval-system`. Eval + field done; reviewer PASS
+on `ea04931`. Device A/B NOT done (speaker was off, then release 1.6.7+103 was installed — see below).
+
+**Release 1.6.7+103 contains `60679c1` but NOT the fix `ea04931`: do not enable `sl_dyn` on +103**
+(QUIET held the watchdog there — a lost clock in a breakdown froze the colour, 32 s in the test).
 
 ## Symptom
 
@@ -44,5 +48,16 @@ Signal check before code (field traces + songs): drop/verse QUIET ≤ 2 %, break
 
 Iterations that failed the field check: any loud step = DROP (drop 9–30 % of real sets, 1.7–2.5
 changes/min); 2-bar QUIET entry (2–5 s dips = fills, flapping).
+
+## Review (adversarial-reviewer)
+
+Round 1 (60679c1): BLOCKER — QUIET held `wd`/`txm`, so with the clock lost and BarCadence's coast
+over nothing changed the colour (reproduced: 32 017 ms hold in `dyn_quiet_wiring_test`); MAJOR — the
+calm gap was a fixed 3.75 beats while the calm stride drops to 2 below ~53 BPM. Fixed in `ea04931`
+(sl_dyn QUIET keeps the watchdog and txm; gap = stride in force − ¼ beat). Round 2: PASS.
+
+Side finding while testing: a FLAT quiet pad (peak/trough < 2.2) closes the effect's adaptive rms
+gate and everything except the watchdog stops — live behaviour with or without `sl_dyn`
+(memory: rmsgate floorMax). One colour per ~4.5–5 s in such passages.
 
 **Revert:** `sl_dyn` = 0 (default).

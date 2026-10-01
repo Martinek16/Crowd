@@ -17,7 +17,7 @@ final _settings = VisualizerSettings(
 /// a soft onset on every beat, 3× over the trough) at 120 BPM. [clockInQuiet] is the beat clock's
 /// state during the quiet part. Returns swap times (ms) and dyn events.
 (List<int>, List<String>) _play({
-  required bool dyn,
+  required bool? dyn,
   required BeatConfidence clockInQuiet,
   double quietS = 40,
 }) {
@@ -32,7 +32,7 @@ final _settings = VisualizerSettings(
       'bl_coast_ms': 8000.0,
       'bl_phase_live': 1.0,
       'se_watchdog_max_hold_ms': 4500.0,
-      'sl_dyn': dyn ? 1.0 : 0.0,
+      if (dyn != null) 'sl_dyn': dyn ? 1.0 : 0.0,
     });
   final swaps = <int>[];
   final events = <String>[];
@@ -121,8 +121,10 @@ void main() {
     expect(_longestGap(on, 66000, 104000), lessThanOrEqualTo(4500 + 500 + 20));
   });
 
-  test('flag off: the same input behaves as before (no dyn events)', () {
-    final (_, ev) = _play(dyn: false, clockInQuiet: BeatConfidence.searching);
+  test('flag off: the same swaps as without the key, and no dyn events', () {
+    final (off, ev) = _play(dyn: false, clockInQuiet: BeatConfidence.searching);
+    final (none, _) = _play(dyn: null, clockInQuiet: BeatConfidence.searching);
     expect(ev, isEmpty);
+    expect(off, none);
   });
 }

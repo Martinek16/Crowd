@@ -147,7 +147,7 @@ print(f"   {len(parts)} parts ({uploaded} marked uploaded), {text.count(chr(10))
 # The phone heard nothing: speaker off / muted / disconnected. Every later track
 # would be silent too, so stop the batch instead of scoring silence
 # (2026-10-01: a whole A/B ran with the speaker off).
-import json, statistics
+import json
 rms = [r["rms"] for r in map(json.loads, filter(None, text.splitlines()))
        if r.get("why") == "tick" and r.get("rms") is not None]
 if rms and sorted(rms)[int(len(rms) * 0.9)] < 0.002:
