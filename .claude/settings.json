@@ -30,13 +30,11 @@
     "deny": [
       "Read(dart_defines/**)",
       "Edit(dart_defines/**)",
-      "Write(dart_defines/**)",
       "Read(.env.local)",
       "Read(android/key.properties)",
       "Read(**/*.jks)",
       "Read(**/*.keystore)",
       "Edit(docs/SPEC.md)",
-      "Write(docs/SPEC.md)",
       "Bash(git push --force*)",
       "Bash(git push -f *)",
       "Bash(git reset --hard*)",
