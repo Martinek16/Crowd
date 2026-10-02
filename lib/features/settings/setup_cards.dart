@@ -219,12 +219,13 @@ class _EffectCardState extends State<EffectCard>
     with SingleTickerProviderStateMixin {
   double _scale = 1.0;
 
-  /// The selected card's scene: four beats at 120 BPM, show speed. It is the
-  /// one moving thing on the page and it is meant to look like the show, not
-  /// like a settings illustration — the other three cards hold a still.
+  /// The selected card's scene: four beats at 75 BPM. It is the one moving
+  /// thing on the page — the other three cards hold a still. It ran at show
+  /// speed (120 BPM) until 2026-10-02; at a quarter of the page that read as
+  /// restless, so it moves slower than a show would (owner).
   late final AnimationController _loop = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2000),
+    duration: const Duration(milliseconds: 3200),
   );
 
   /// Whether the system asks for no motion. Read in
@@ -339,7 +340,12 @@ class _EffectCardState extends State<EffectCard>
                   : _screen(
                       // Flow drifts on the whole loop: at beat speed the
                       // ribbons raced instead of flowing.
-                      widget.effectStyle == EffectStyle.flow ? t : beatT,
+                      // Pulse too: its three rings each cross the screen
+                      // over the whole loop.
+                      widget.effectStyle == EffectStyle.flow ||
+                              widget.effectStyle == EffectStyle.pulse
+                          ? t
+                          : beatT,
                       Color.lerp(tokens.heroBg, _c1, 0.25)!,
                     ),
             ),
@@ -780,9 +786,12 @@ class _PulseRingsPainter extends CustomPainter {
   final Color c1;
   final Color c2;
 
-  /// Loop position, 0…1. Two beats per loop, half a loop apart, so one ring is
-  /// always on its way out while the next is born.
+  /// Loop position, 0…1. Three rings a loop, a third apart, each crossing the
+  /// whole frame over the whole loop — three on screen at once, the finer
+  /// pattern the owner asked for (2026-10-02; it was two).
   final double t;
+
+  static const int _rings = 3;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -793,14 +802,11 @@ class _PulseRingsPainter extends CustomPainter {
     final centre = Offset(size.width / 2, size.height / 2);
     final exit =
         sqrt(size.width * size.width + size.height * size.height) / 2 * 1.12;
-    final band = size.shortestSide * 0.09;
+    final band = size.shortestSide * 0.07;
 
-    for (final phase in [0.0, 0.5]) {
-      final age = (t - phase) % 1.0;
-      // Each ring lives half the loop; the other half is the gap between the
-      // beats that spawn them.
-      if (age > 0.5) continue;
-      final progress = age / 0.5;
+    for (var i = 0; i < _rings; i++) {
+      final age = (t - i / _rings) % 1.0;
+      final progress = age;
       // Ease-out, like a wavefront losing energy rather than a linear sweep.
       final eased = 1 - pow(1 - progress, 2).toDouble();
       final r = exit * (0.06 + eased * 0.94);
@@ -831,10 +837,10 @@ class _PulseRingsPainter extends CustomPainter {
       );
     }
 
-    // The bloom at the source: brightest on the beat, gone well before the
-    // next one.
-    final beat = (t * 2) % 1.0;
-    final bloom = (1 - beat / 0.35).clamp(0.0, 1.0);
+    // The bloom at the source: brightest as each ring is born, gone well
+    // before the next one.
+    final sinceSpawn = (t % (1 / _rings)) * _rings;
+    final bloom = (1 - sinceSpawn / 0.35).clamp(0.0, 1.0);
     if (bloom > 0.01) {
       final br = size.shortestSide * (0.06 + 0.08 * bloom);
       canvas.drawCircle(
