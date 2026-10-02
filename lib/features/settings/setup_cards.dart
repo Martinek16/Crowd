@@ -115,26 +115,16 @@ class _PaletteCardState extends State<PaletteCard> {
                           left: CrowdTokens.s4,
                           child: _Badge(icon: Icons.edit_rounded),
                         )
-                      // Stacked: "Personnalisé" beside a glyph does not fit in
-                      // a quarter of a phone.
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: CrowdTokens.s4,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.add_rounded, size: 18, color: t.text),
-                              Text(
-                                AppLocalizations.of(context).paletteCustom,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: CrowdTokens.tileMeta.copyWith(
-                                  color: t.text,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                      // Just the plus (owner, 2026-10-02): the empty tile is
+                      // the way in, and the sheet it opens says what it is.
+                      : Semantics(
+                          label: AppLocalizations.of(context).paletteCustom,
+                          child: Center(
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: 24,
+                              color: t.text,
+                            ),
                           ),
                         ),
                 if (widget.isSelected)
