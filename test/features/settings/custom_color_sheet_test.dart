@@ -56,6 +56,20 @@ void main() {
     expect(applied, (a, b));
   });
 
+  testWidgets('the disc between the tiles swaps the pair', (tester) async {
+    const a = Color(0xFF4C90D9);
+    const b = Color(0xFFD9974C);
+    (Color, Color)? applied;
+    await open(tester, c1: a, c2: b, onApply: (x, y) => applied = (x, y));
+
+    await tester.tap(find.byIcon(Icons.swap_horiz_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(applied, (b, a));
+  });
+
   testWidgets('an empty pair shows add marks and cannot be applied', (
     tester,
   ) async {

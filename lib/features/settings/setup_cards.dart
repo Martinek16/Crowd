@@ -1275,18 +1275,62 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   static Color _inkOn(Color color) =>
       color.computeLuminance() > 0.35 ? Colors.black : Colors.white;
 
+  void _swap() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      final c = _color1;
+      _color1 = _color2;
+      _color2 = c;
+    });
+  }
+
   /// The two colours as two equal tiles (owner, 2026-10-02: simpler, and
-  /// both alike). The one being edited carries a ring; nothing else differs.
+  /// both alike), with the swap disc on the gap between them. The one being
+  /// edited carries a ring; nothing else differs.
   Widget _pairPreview() {
+    final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     return SizedBox(
       height: 64,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          _slot(0, _color1, l10n.settingsColor1),
-          const SizedBox(width: CrowdTokens.s8),
-          _slot(1, _color2, l10n.settingsColor2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _slot(0, _color1, l10n.settingsColor1),
+              const SizedBox(width: CrowdTokens.s8),
+              _slot(1, _color2, l10n.settingsColor2),
+            ],
+          ),
+          Semantics(
+            button: true,
+            label: l10n.settingsSwapColors,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _swap,
+              // A 48 dp target around the 36 dp disc.
+              child: SizedBox.square(
+                dimension: CrowdTokens.minTarget,
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: t.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: t.text.withValues(alpha: 0.08)),
+                    ),
+                    child: Icon(
+                      Icons.swap_horiz_rounded,
+                      size: 20,
+                      color: t.text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1297,6 +1341,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     final isActive = _editingIndex == index;
     final fill = color == null ? t.cardFill : ColorSafety.toSafeGamut(color);
     final ink = color == null ? t.text : _inkOn(color);
+    final radius = BorderRadius.circular(CrowdTokens.r8);
     return Expanded(
       child: Semantics(
         button: true,
@@ -1307,18 +1352,21 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             HapticFeedback.selectionClick();
             setState(() => _editingIndex = index);
           },
-          child: AnimatedContainer(
-            duration: CrowdTokens.fast,
-            curve: CrowdTokens.standard,
+          child: Container(
             padding: const EdgeInsets.all(CrowdTokens.s8),
             decoration: BoxDecoration(
               color: fill,
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              border: Border.all(
-                color: isActive ? t.text : t.text.withValues(alpha: 0.08),
-                width: isActive ? 2.5 : 1,
-              ),
+              borderRadius: radius,
+              border: Border.all(color: t.text.withValues(alpha: 0.08)),
             ),
+            // The ring is painted over the tile, not part of its border, so
+            // selecting a tile moves nothing inside it (owner, 2026-10-02).
+            foregroundDecoration: isActive
+                ? BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(color: t.text, width: 2.5),
+                  )
+                : null,
             child: Stack(
               children: [
                 if (color == null)

@@ -1110,13 +1110,16 @@ class AppLocalizationsIt extends AppLocalizations {
       'Configura nome e impostazioni ospiti';
 
   @override
-  String get settingsCustomColors => 'Colori personalizzati';
+  String get settingsCustomColors => 'Palette personalizzata';
 
   @override
   String get settingsColor1 => 'Colore 1';
 
   @override
   String get settingsColor2 => 'Colore 2';
+
+  @override
+  String get settingsSwapColors => 'Scambia colori';
 
   @override
   String get settingsColorsMustDiffer =>

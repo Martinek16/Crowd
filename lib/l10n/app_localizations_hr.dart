@@ -1105,13 +1105,16 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsConfigureNameGuest => 'Postavi naziv i postavke gostiju';
 
   @override
-  String get settingsCustomColors => 'Prilagođene boje';
+  String get settingsCustomColors => 'Prilagođena paleta';
 
   @override
   String get settingsColor1 => 'Boja 1';
 
   @override
   String get settingsColor2 => 'Boja 2';
+
+  @override
+  String get settingsSwapColors => 'Zamijeni boje';
 
   @override
   String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';

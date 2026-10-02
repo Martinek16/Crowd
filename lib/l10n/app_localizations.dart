@@ -2137,7 +2137,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCustomColors.
   ///
   /// In en, this message translates to:
-  /// **'Custom colors'**
+  /// **'Custom palette'**
   String get settingsCustomColors;
 
   /// No description provided for @settingsColor1.
@@ -2151,6 +2151,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Color 2'**
   String get settingsColor2;
+
+  /// No description provided for @settingsSwapColors.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap colors'**
+  String get settingsSwapColors;
 
   /// No description provided for @settingsColorsMustDiffer.
   ///

@@ -1102,13 +1102,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsConfigureNameGuest => 'Atur nama dan pengaturan tamu';
 
   @override
-  String get settingsCustomColors => 'Warna kustom';
+  String get settingsCustomColors => 'Palet kustom';
 
   @override
   String get settingsColor1 => 'Warna 1';
 
   @override
   String get settingsColor2 => 'Warna 2';
+
+  @override
+  String get settingsSwapColors => 'Tukar warna';
 
   @override
   String get settingsColorsMustDiffer => 'Pilih dua warna yang jelas berbeda';
