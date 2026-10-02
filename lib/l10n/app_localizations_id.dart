@@ -1940,11 +1940,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get netGoodBody =>
-      'Tanpa Wi-Fi. Beberapa ponsel pertama dapat tautan langsung cepat, sisanya lebih lambat. Hanya ponsel Android, di dekatmu.';
+      'Wi-Fi menyala, tanpa jaringan. Beberapa ponsel pertama dapat tautan langsung cepat, sisanya lebih lambat. Hanya ponsel Android, di dekatmu.';
 
   @override
   String get netPoorBody =>
-      'Tanpa Wi-Fi. Ponsel berbicara langsung dengan ponselmu, tapi lambat. Hanya beberapa ponsel Android, di dekatmu.';
+      'Wi-Fi menyala, tanpa jaringan. Ponsel berbicara langsung dengan ponselmu, tapi lambat. Hanya beberapa ponsel Android, di dekatmu.';
 
   @override
   String get netOfflineBody2 =>
@@ -1962,7 +1962,8 @@ class AppLocalizationsId extends AppLocalizations {
       'Gabung ke Wi-Fi bersama tamu — tetap jalan tanpa internet. Jadinya Sangat baik.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
 
   @override
-  String get netTipsOffline => 'Nyalakan Wi-Fi.\nGabung ke Wi-Fi bersama tamu.';
+  String get netTipsOffline =>
+      'Nyalakan Wi-Fi — tidak perlu bergabung ke jaringan.\nAtau gabung ke Wi-Fi bersama tamu.';
 
   @override
   String get netHeadChecking => 'Memeriksa koneksi…';

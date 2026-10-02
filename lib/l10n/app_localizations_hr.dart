@@ -1940,11 +1940,11 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get netGoodBody =>
-      'Nema Wi-Fi mreže. Prvih nekoliko telefona dobije brzu izravnu vezu, ostali sporiju. Samo Android telefoni, u blizini.';
+      'Wi-Fi je uključen, mreža nije potrebna. Prvih nekoliko telefona dobije brzu izravnu vezu, ostali sporiju. Samo Android telefoni, u blizini.';
 
   @override
   String get netPoorBody =>
-      'Nema Wi-Fi mreže. Telefoni s tvojim razgovaraju izravno, ali sporo. Samo nekoliko Android telefona, u blizini.';
+      'Wi-Fi je uključen, mreža nije potrebna. Telefoni s tvojim razgovaraju izravno, ali sporo. Samo nekoliko Android telefona, u blizini.';
 
   @override
   String get netOfflineBody2 =>
@@ -1963,7 +1963,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get netTipsOffline =>
-      'Uključi Wi-Fi.\nSpoji se na Wi-Fi zajedno s gostima.';
+      'Uključi Wi-Fi — ne moraš se spojiti na mrežu.\nIli se spoji na Wi-Fi zajedno s gostima.';
 
   @override
   String get netHeadChecking => 'Provjeravam vezu…';

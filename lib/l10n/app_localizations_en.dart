@@ -1922,11 +1922,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get netGoodBody =>
-      'No Wi-Fi. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.';
+      'Wi-Fi is on, no network needed. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.';
 
   @override
   String get netPoorBody =>
-      'No Wi-Fi. Phones talk to yours directly, but slowly. Only a few Android phones, close by.';
+      'Wi-Fi is on, no network needed. Phones talk to yours directly, but slowly. Only a few Android phones, close by.';
 
   @override
   String get netOfflineBody2 =>
@@ -1944,7 +1944,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.';
 
   @override
-  String get netTipsOffline => 'Turn on Wi-Fi.\nJoin a Wi-Fi with your guests.';
+  String get netTipsOffline =>
+      'Turn on Wi-Fi — you don’t have to join a network.\nOr join a Wi-Fi with your guests.';
 
   @override
   String get netHeadChecking => 'Checking connection…';

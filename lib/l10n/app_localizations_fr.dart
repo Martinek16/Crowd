@@ -1962,11 +1962,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get netGoodBody =>
-      'Pas de Wi-Fi. Les premiers téléphones ont un lien direct rapide, les autres un plus lent. Android seulement, à proximité.';
+      'Wi-Fi activé, aucun réseau requis. Les premiers téléphones ont un lien direct rapide, les autres un plus lent. Android seulement, à proximité.';
 
   @override
   String get netPoorBody =>
-      'Pas de Wi-Fi. Les téléphones parlent directement au tien, mais lentement. Quelques Android seulement, à proximité.';
+      'Wi-Fi activé, aucun réseau requis. Les téléphones parlent directement au tien, mais lentement. Quelques Android seulement, à proximité.';
 
   @override
   String get netOfflineBody2 =>
@@ -1985,7 +1985,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get netTipsOffline =>
-      'Active le Wi-Fi.\nRejoins un Wi-Fi avec tes invités.';
+      'Active le Wi-Fi, inutile de rejoindre un réseau.\nOu rejoins un Wi-Fi avec tes invités.';
 
   @override
   String get netHeadChecking => 'Vérification de la connexion…';

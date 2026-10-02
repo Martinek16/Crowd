@@ -1957,11 +1957,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get netGoodBody =>
-      'Kein WLAN. Die ersten Handys bekommen eine schnelle Direktverbindung, die übrigen eine langsamere. Nur Android-Handys, in der Nähe.';
+      'WLAN ist an, kein Netz nötig. Die ersten Handys bekommen eine schnelle Direktverbindung, die übrigen eine langsamere. Nur Android-Handys, in der Nähe.';
 
   @override
   String get netPoorBody =>
-      'Kein WLAN. Handys sprechen direkt mit deinem, aber langsam. Nur wenige Android-Handys, in der Nähe.';
+      'WLAN ist an, kein Netz nötig. Handys sprechen direkt mit deinem, aber langsam. Nur wenige Android-Handys, in der Nähe.';
 
   @override
   String get netOfflineBody2 =>
@@ -1980,7 +1980,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get netTipsOffline =>
-      'WLAN einschalten.\nMit den Gästen ins selbe WLAN gehen.';
+      'WLAN einschalten — du musst keinem Netz beitreten.\nOder mit den Gästen ins selbe WLAN gehen.';
 
   @override
   String get netHeadChecking => 'Verbindung wird geprüft …';

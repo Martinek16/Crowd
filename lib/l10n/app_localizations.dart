@@ -3643,13 +3643,13 @@ abstract class AppLocalizations {
   /// No description provided for @netGoodBody.
   ///
   /// In en, this message translates to:
-  /// **'No Wi-Fi. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.'**
+  /// **'Wi-Fi is on, no network needed. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.'**
   String get netGoodBody;
 
   /// No description provided for @netPoorBody.
   ///
   /// In en, this message translates to:
-  /// **'No Wi-Fi. Phones talk to yours directly, but slowly. Only a few Android phones, close by.'**
+  /// **'Wi-Fi is on, no network needed. Phones talk to yours directly, but slowly. Only a few Android phones, close by.'**
   String get netPoorBody;
 
   /// No description provided for @netOfflineBody2.
@@ -3679,7 +3679,7 @@ abstract class AppLocalizations {
   /// No description provided for @netTipsOffline.
   ///
   /// In en, this message translates to:
-  /// **'Turn on Wi-Fi.\nJoin a Wi-Fi with your guests.'**
+  /// **'Turn on Wi-Fi — you don’t have to join a network.\nOr join a Wi-Fi with your guests.'**
   String get netTipsOffline;
 
   /// No description provided for @netHeadChecking.

@@ -1950,11 +1950,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get netGoodBody =>
-      'Sem Wi-Fi. Os primeiros telemóveis têm uma ligação direta rápida, os restantes uma mais lenta. Só Android, por perto.';
+      'Wi-Fi ligado, sem rede. Os primeiros telemóveis têm uma ligação direta rápida, os restantes uma mais lenta. Só Android, por perto.';
 
   @override
   String get netPoorBody =>
-      'Sem Wi-Fi. Os telemóveis falam diretamente com o teu, mas devagar. Só alguns Android, por perto.';
+      'Wi-Fi ligado, sem rede. Os telemóveis falam diretamente com o teu, mas devagar. Só alguns Android, por perto.';
 
   @override
   String get netOfflineBody2 =>
@@ -1973,7 +1973,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get netTipsOffline =>
-      'Liga o Wi-Fi.\nLiga-te a uma Wi-Fi com os convidados.';
+      'Liga o Wi-Fi; não precisas de te ligar a uma rede.\nOu liga-te a uma Wi-Fi com os convidados.';
 
   @override
   String get netHeadChecking => 'A verificar ligação…';
