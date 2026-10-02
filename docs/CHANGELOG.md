@@ -61,6 +61,8 @@ Never committed, by choice: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal), 
   The Celebration egg still gives 50. The cap goes into the session's `maxGuests`, which
   `GroupRepository` enforces per join (reject 0x03). The card shows "joined/cap" using the
   enforced number. If the tier changes while hosting, Start re-hosts at the new cap.
+- In the offline tier (no Wi-Fi network, no Wi-Fi Aware) the Public switch cannot be turned on.
+  Tapping it opens the Connection sheet. A running room is not stopped.
 - The "Connection" sheet shows the tier, its cap, one sentence and short "make it better"
   tips.
 - This brings back a per-link cap, which was deleted on 2026-09-28 (`ConnectionTier`) when the

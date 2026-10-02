@@ -799,15 +799,29 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             // guest drift from the host, and every guest is meant to look
             // like the host. The session still sends allowGuestEffects=false,
             // which older guests already read as "follow the host".
+            //
+            // No link at all (offline): the switch cannot be turned on — a
+            // room nobody can reach is not a mode (owner, 2026-10-02). The
+            // tap opens the Connection sheet instead, which says how to get
+            // a link. A room already running is never switched off by this.
             _SettingRow(
               label: l10n.groupPublicLabel,
-              sub: sharing ? l10n.groupPublicOnSub : l10n.groupOnlyYourPhone,
-              trailing: CrowdToggle(
-                value: sharing,
-                foreground: _goldUnlocked && sharing ? _gold : t.text,
-                knob: t.surface,
+              sub: sharing
+                  ? l10n.groupPublicOnSub
+                  : _tier == LinkTier.offline
+                  ? l10n.netHeadOffline
+                  : l10n.groupOnlyYourPhone,
+              trailing: Opacity(
+                opacity: !sharing && _tier == LinkTier.offline ? 0.35 : 1,
+                child: CrowdToggle(
+                  value: sharing,
+                  foreground: _goldUnlocked && sharing ? _gold : t.text,
+                  knob: t.surface,
+                ),
               ),
-              onTap: () => unawaited(_setGroupEnabled(!sharing)),
+              onTap: () => !sharing && _tier == LinkTier.offline
+                  ? unawaited(_showNetworkSheet())
+                  : unawaited(_setGroupEnabled(!sharing)),
             ),
             // The network is said once, in the corner glyph that opens the
             // sheet. Only what the glyph cannot carry stays here: the beacon

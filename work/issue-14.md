@@ -61,6 +61,11 @@ card reads 8/8. Then join Wi-Fi, return to the page, press Start: the card reads
 
 ## Owner decisions
 
+- Offline means there is no link, so group mode stays off: the Public switch is disabled and
+  opens the Connection sheet. The BLE + LocalOnlyHotspot path would only reach iPhones and
+  Android 9 or older, and it was never field-tested. Any tier that works, even for a handful
+  of phones, stays on.
+
 The guests card keeps only Public. No door, approval, list or brightness rows.
 
 ## Not built (proposal, rejected by owner)
