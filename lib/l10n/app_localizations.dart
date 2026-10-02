@@ -2152,6 +2152,12 @@ abstract class AppLocalizations {
   /// **'Color 2'**
   String get settingsColor2;
 
+  /// No description provided for @settingsSwapColors.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap colors'**
+  String get settingsSwapColors;
+
   /// No description provided for @settingsColorsMustDiffer.
   ///
   /// In en, this message translates to:
@@ -3579,6 +3585,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow background activity'**
   String get batteryAllow;
+
+  /// No description provided for @groupPhonesJoinedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}/{max} joined'**
+  String groupPhonesJoinedOf(int count, int max);
+
+  /// No description provided for @netConnectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get netConnectionTitle;
+
+  /// No description provided for @netTierChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get netTierChecking;
+
+  /// No description provided for @netTierExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Excellent'**
+  String get netTierExcellent;
+
+  /// No description provided for @netTierGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good'**
+  String get netTierGood;
+
+  /// No description provided for @netTierPoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak'**
+  String get netTierPoor;
+
+  /// No description provided for @netTierOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection'**
+  String get netTierOffline;
+
+  /// No description provided for @netTierCapacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to {max} guests'**
+  String netTierCapacity(int max);
+
+  /// No description provided for @netExcellentBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You are on a Wi-Fi network. Phones on the same network join through it. Some guest Wi-Fis block this.'**
+  String get netExcellentBody;
+
+  /// No description provided for @netGoodBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No Wi-Fi. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.'**
+  String get netGoodBody;
+
+  /// No description provided for @netPoorBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No Wi-Fi. Phones talk to yours directly, but slowly. Only a few Android phones, close by.'**
+  String get netPoorBody;
+
+  /// No description provided for @netOfflineBody2.
+  ///
+  /// In en, this message translates to:
+  /// **'No Wi-Fi and no direct link, so most phones cannot reach yours. The show still runs on this phone.'**
+  String get netOfflineBody2;
+
+  /// No description provided for @netImproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Make it better'**
+  String get netImproveTitle;
+
+  /// No description provided for @netTipsExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask guests to join the same Wi-Fi.\nStay close to the router.'**
+  String get netTipsExcellent;
+
+  /// No description provided for @netTipsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.'**
+  String get netTipsLink;
+
+  /// No description provided for @netTipsOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Wi-Fi.\nJoin a Wi-Fi with your guests.'**
+  String get netTipsOffline;
+
+  /// No description provided for @netHeadChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking connection…'**
+  String get netHeadChecking;
+
+  /// No description provided for @netHeadExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Excellent connection'**
+  String get netHeadExcellent;
+
+  /// No description provided for @netHeadGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good connection'**
+  String get netHeadGood;
+
+  /// No description provided for @netHeadPoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak connection'**
+  String get netHeadPoor;
+
+  /// No description provided for @netHeadOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection'**
+  String get netHeadOffline;
 }
 
 class _AppLocalizationsDelegate

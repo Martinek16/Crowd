@@ -99,9 +99,21 @@ class _FitHeadline extends StatelessWidget {
           text,
           maxLines: maxLines + 1,
           overflow: TextOverflow.ellipsis,
-          style: style.copyWith(fontSize: size),
+          style: _at(style, size),
         );
       },
+    );
+  }
+
+  /// [style] at [size], its tracking scaled with it: the token's tracking is
+  /// an absolute value written for the full size, and kept as is at the
+  /// [minSize] floor it closed the letters up until they touched.
+  static TextStyle _at(TextStyle style, double size) {
+    final full = style.fontSize ?? size;
+    final tracking = style.letterSpacing;
+    return style.copyWith(
+      fontSize: size,
+      letterSpacing: tracking == null ? null : tracking * size / full,
     );
   }
 
@@ -113,10 +125,7 @@ class _FitHeadline extends StatelessWidget {
     TextScaler scaler,
   ) {
     final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: style.copyWith(fontSize: size),
-      ),
+      text: TextSpan(text: text, style: _at(style, size)),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: maxLines,

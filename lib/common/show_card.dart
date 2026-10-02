@@ -117,9 +117,6 @@ class ShowCard extends StatelessWidget {
     );
 
     final body = Row(
-      crossAxisAlignment: trailing == null
-          ? CrossAxisAlignment.center
-          : CrossAxisAlignment.start,
       children: [
         if (onAvatarTap == null && onAvatarDoubleTap == null)
           CrowdAvatar(seed: avatarSeed, size: avatar)
@@ -178,10 +175,12 @@ class ShowCard extends StatelessWidget {
             ),
           ),
         ),
-        if (trailing != null)
-          // Top-aligned, so the badge sits on the card's own top line rather
-          // than floating beside the middle of the name block.
-          Align(alignment: Alignment.topRight, child: trailing!),
+        // Centred on the avatar's line, at the far right (owner, 2026-10-02):
+        // on the top line the signal badge read as a footnote to the name.
+        if (trailing != null) ...[
+          const SizedBox(width: CrowdTokens.s8),
+          trailing!,
+        ],
         if (chevron && onTap != null)
           Icon(Icons.chevron_right_rounded, size: 20, color: t.textMuted),
       ],
@@ -206,8 +205,14 @@ class ShowCard extends StatelessWidget {
           : const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
       decoration: filled
           ? BoxDecoration(
-              color: t.optionCard,
+              // Light: the sheets' raised cream under a hairline, not the
+              // option-card sand — on the sand canvas that read as a khaki
+              // block (owner, 2026-10-02). Dark keeps the navy step it had.
+              color: t.isDark ? t.optionCard : t.surface,
               borderRadius: BorderRadius.circular(CrowdTokens.r12),
+              border: t.isDark
+                  ? null
+                  : Border.all(color: t.text.withValues(alpha: 0.08)),
             )
           : null,
       child: content,

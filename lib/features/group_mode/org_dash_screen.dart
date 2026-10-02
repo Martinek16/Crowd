@@ -176,7 +176,8 @@ class _OrgDashScreenState extends ConsumerState<OrgDashScreen> {
     ColorPalette.opulence,
     ColorPalette.prestige,
     ColorPalette.tenderness,
-    ColorPalette.aurora,
+    ColorPalette.coral,
+    ColorPalette.lagoon,
     ColorPalette.monochrome,
     ColorPalette.custom,
   ];

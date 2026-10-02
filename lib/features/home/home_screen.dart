@@ -348,6 +348,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     final nearby = _nearbyCopy(l10n);
+    final palette = resolveColors(ref.watch(appStateProvider).settings);
 
     // Past ~1.6 the fixed tile heights cannot hold two lines without clipping.
     final scaler = media.textScaler.clamp(
@@ -408,7 +409,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 height: m.hero,
                 child: HomeHero(
                   headline: l10n.homeHeadline,
-                  background: const HeroBackground(),
+                  background: HeroBackground(c1: palette[0], c2: palette[1]),
                 ),
               ),
               CustomScrollView(

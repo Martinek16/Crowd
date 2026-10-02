@@ -20,6 +20,7 @@ import '../../core/analytics.dart';
 import '../../core/connectivity_checker.dart';
 import '../../core/device/device_avatar.dart';
 import '../../core/permissions_service.dart';
+import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
 import '../group_mode/group_state.dart';
 import '../home/widgets/home_pages.dart';
@@ -61,6 +62,60 @@ const int hostMaxGuests = 20;
 /// own any more — this is the one thing it still changes.
 const int celebrationMaxGuests = 50;
 
+/// How well this host can carry a room, from what it can see before any guest
+/// arrives (owner, 2026-10-02: three honest tiers, each with its own ceiling).
+///
+/// - [excellent]: the phone is on Wi-Fi. Guests on the same network sync over
+///   UDP broadcast, whose load does not grow with the room.
+/// - [good]: no Wi-Fi, but Wi-Fi Aware is up and the NAN data path is enabled
+///   (`nan_data_path_enabled`): a real link to the first few guests, messages
+///   for the rest.
+/// - [poor]: no Wi-Fi, Wi-Fi Aware messages only — 255-byte payloads at 5 Hz,
+///   Android to Android, short range.
+/// - [offline]: no Wi-Fi and no Wi-Fi Aware (radio off, or iOS without Wi-Fi):
+///   no Android phone can reach this one.
+///
+/// `hasWifiNetwork` cannot tell a router from a phone hotspot, nor see AP
+/// client isolation, so [excellent] is what the phone can know, not a promise.
+enum LinkTier { checking, excellent, good, poor, offline }
+
+LinkTier linkTier({
+  required bool onWifi,
+  required bool nanAvailable,
+  required bool nanDataPath,
+}) {
+  if (onWifi) return LinkTier.excellent;
+  if (!nanAvailable) return LinkTier.offline;
+  return nanDataPath ? LinkTier.good : LinkTier.poor;
+}
+
+/// The guest ceiling a tier can carry, which `GroupRepository` enforces per
+/// join (reject 0x03).
+///
+/// Kill switch `link_tier_caps` (remote config, default ON — owner asked for
+/// it, 2026-10-02): 0 puts every tier back on [hostMaxGuests] while the card
+/// and the Connection sheet keep showing the tier.
+///
+/// ponytail: [good] and [poor] are reasoned, not measured. Messages keep 5 Hz
+/// up to 12 peers and slow to N·25 ms past that (`group_repository`), so poor
+/// stops at 8 with margin; the data path's per-chip limit is unmeasured
+/// (~4–8), with messages carrying the rest up to 12. Re-measure on a field
+/// test with 8+ phones and move these two numbers.
+int tierMaxGuests(LinkTier tier, {bool capsOn = true}) => !capsOn
+    ? hostMaxGuests
+    : switch (tier) {
+        LinkTier.checking || LinkTier.excellent => hostMaxGuests,
+        LinkTier.good => 12,
+        // Offline still starts the LocalOnlyHotspot an iOS guest can join, so it
+        // keeps the weakest real ceiling rather than zero.
+        LinkTier.poor || LinkTier.offline => 8,
+      };
+
+/// `link_tier_caps` as cached: absent means ON (the owner asked for the caps),
+/// a JSON bool is itself, anything else reads like every other remote flag.
+bool linkTierCapsOn(Object? value) =>
+    value == null || (value is bool ? value : GroupRepository.parseFlag(value));
+
 /// The characters a join code may contain. 0/O, 1/I and L are left out — they
 /// are the pairs a guest mistypes off a screen held up across a room.
 const String joinCodeAlphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -96,11 +151,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// guests read. Loaded once; null for the frame before it arrives.
   String? _avatarSeed = DeviceAvatar.cachedSeed;
 
-  /// How good the room is for a show right now: a real LAN carries a crowd, a
-  /// direct NAN link carries a handful, and neither carries anybody. Probed on
-  /// open and on resume — never mid-edit, so the badge cannot change under a
+  /// How good the room is for a show right now ([LinkTier]). Probed on open
+  /// and on resume — never mid-edit, so the badge cannot change under a
   /// finger that is doing something else.
-  _Signal _signal = _Signal.unknown;
+  LinkTier _tier = LinkTier.checking;
 
   /// The Wi-Fi the phone is on, when the system will say. Null is the normal
   /// answer on iOS and on any Android without location on — the status line
@@ -114,10 +168,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   // nothing. The "visible nearby" switch went on 2026-09-30: beside "let
   // others join" it read as the same switch twice, so the show is now either
   // public — found nearby, joinable — or it is only this phone.
-
-  /// Guests may pick their own effect; the palette still follows the host.
-  /// Carried to guests in the join ack and in every settings sync.
-  bool _allowGuestEffects = false;
 
   /// A group field changed after hosting had already started, so Start has to
   /// re-host with the new config before it navigates.
@@ -169,7 +219,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ref.read(pendingGroupSessionProvider);
     _eventCode = existing?.eventCode ?? generateJoinCode();
     _showName = existing?.eventName ?? GroupSession.generateEventName();
-    if (existing != null) _allowGuestEffects = existing.allowGuestEffects;
     if (existing?.eventName == 'CELEBRATION') {
       _goldUnlocked = true;
       _eventColor = _gold;
@@ -201,15 +250,29 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     try {
       final hasWifi = await ConnectivityChecker.hasWifiNetwork();
       final ssid = hasWifi ? await ConnectivityChecker.currentSsid() : null;
+      // Wi-Fi Aware only matters without Wi-Fi; iOS has none to offer.
+      final nan =
+          !hasWifi &&
+          Platform.isAndroid &&
+          await ref.read(wifiAwareChannelProvider).isAvailable();
       if (!mounted) return;
       setState(() {
-        _signal = hasWifi
-            ? _Signal.lan
-            : (Platform.isAndroid ? _Signal.direct : _Signal.none);
+        _tier = linkTier(
+          onWifi: hasWifi,
+          nanAvailable: nan,
+          nanDataPath: ref.read(groupRepositoryProvider).nanDataPathEnabled,
+        );
         _ssid = ssid;
       });
+      // The link changed under a running room (Wi-Fi joined, radio off):
+      // its ceiling is fixed at hosting start, so Start re-hosts at the new
+      // one — the same path every other edit takes.
+      final running = ref.read(groupControllerProvider).session;
+      if (running != null && running.maxGuests != _tierCap) {
+        _configDirty = true;
+      }
     } catch (_) {
-      if (mounted) setState(() => _signal = _Signal.none);
+      if (mounted) setState(() => _tier = LinkTier.offline);
     }
   }
 
@@ -279,13 +342,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ? 'Party $_eventCode'
         : _showName.trim(),
     isPublic: true,
-    allowGuestEffects: _allowGuestEffects,
+    // Guests always follow the host (2026-10-02); the field stays on the wire
+    // for older builds, which read false as exactly that.
+    allowGuestEffects: false,
     // Never locked: the PIN was removed from the host UI on 2026-09-28. The
     // field stays on the wire so a guest on an older build still parses a
     // beacon from this one.
     isLocked: false,
     lockPin: null,
-    maxGuests: _goldUnlocked ? celebrationMaxGuests : hostMaxGuests,
+    // The tier's ceiling as it reads when hosting starts; the card shows the
+    // session's own number, so it never claims a ceiling it does not enforce.
+    maxGuests: _tierCap,
   );
 
   Future<void> _startHosting() async {
@@ -391,6 +458,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     ColorPalette.prestige, // Electric — violet + yellow
     ColorPalette.tenderness, // Berry — magenta + lime
     ColorPalette.coral, // Coral — indigo + coral
+    ColorPalette.lagoon, // Lagoon — emerald + pink
     ColorPalette.monochrome, // Mono — near-black + cream
   ];
 
@@ -411,7 +479,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
     final appState = ref.watch(appStateProvider);
     final settings = appState.settings;
     _migrateRetiredPalette(settings.palette);
@@ -444,14 +511,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             const SizedBox(height: CrowdTokens.s16),
             SubpageSection(l10n.settingsEffectStyle, rule: false, dense: true),
             _effectRow(settings),
-            if (settings.style == EffectStyle.flash)
-              Padding(
-                padding: const EdgeInsets.only(top: CrowdTokens.s8),
-                child: Text(
-                  l10n.settingsFlashNote,
-                  style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
-                ),
-              ),
             const SizedBox(height: CrowdTokens.s16),
             SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
             _sharingBlock(sharing: sharing, online: online, joined: joined),
@@ -517,10 +576,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// puts under its preview.
   static const double _effectLabelHeight = 18 + CrowdTokens.s4;
 
-  /// Six palettes and Custom, two rows of four equal cells. Custom sits in the
-  /// last one, far right on the second row, and the cell before it is left
-  /// empty rather than stretching Custom over it: every tile is the same size,
-  /// so no swatch looks more important than another.
+  /// Seven palettes and Custom, two rows of four equal cells, Custom last.
+  /// The seventh cell sat empty until Lagoon took it (2026-10-02): every tile
+  /// is the same size, so no swatch looks more important than another.
   ///
   /// A grid, not the one 40 dp line it was for a day: at a ninth of the page
   /// each swatch was too small to read its two colours, which is the only
@@ -528,19 +586,20 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   ///
   /// Flash drives the torch, not the screen, so the palette has nothing to do
   /// while it is selected — the grid dims and stops taking taps rather than
-  /// disappearing, so the page does not reflow under the finger.
+  /// disappearing, so the page does not reflow under the finger. The reason
+  /// sits on the dimmed grid itself (2026-10-02): as a line under the effects
+  /// it pushed the guests card down the moment Flash was picked, and it
+  /// explained a grid half a screen away from it.
   Widget _paletteGrid(VisualizerSettings settings) {
+    final t = CrowdTokens.of(context);
     final isFlash = settings.style == EffectStyle.flash;
-    // Row by row, four cells each; null is the empty cell before Custom.
-    final cells = <ColorPalette?>[
-      ..._paletteOrder,
-      for (var i = _paletteOrder.length; i < 7; i++) null,
-      ColorPalette.custom,
-    ];
-    return IgnorePointer(
+    // Row by row, four cells each.
+    final cells = [..._paletteOrder, ColorPalette.custom];
+    final grid = IgnorePointer(
       ignoring: isFlash,
-      child: Opacity(
-        opacity: isFlash ? 0.45 : 1,
+      child: AnimatedOpacity(
+        duration: CrowdTokens.medium,
+        opacity: isFlash ? 0.25 : 1,
         child: LayoutBuilder(
           builder: (context, constraints) {
             // A quarter of the row, at the 1.35 aspect the owner picked on
@@ -555,9 +614,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                     if (i > from) const SizedBox(width: CrowdTokens.gap),
                     SizedBox(
                       width: side,
-                      child: cells[i] == null
-                          ? null
-                          : _paletteTile(settings, cells[i]!),
+                      child: _paletteTile(settings, cells[i]),
                     ),
                   ],
                 ],
@@ -573,6 +630,48 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           },
         ),
       ),
+    );
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        grid,
+        IgnorePointer(
+          child: AnimatedOpacity(
+            duration: CrowdTokens.medium,
+            opacity: isFlash ? 1 : 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: CrowdTokens.s12,
+                vertical: CrowdTokens.s8,
+              ),
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                border: Border.all(color: t.text.withValues(alpha: 0.08)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.flashlight_on_rounded, size: 16, color: t.text),
+                  const SizedBox(width: CrowdTokens.s8),
+                  Flexible(
+                    child: Text(
+                      AppLocalizations.of(context).settingsFlashNote,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: CrowdTokens.tileMeta.copyWith(
+                        color: t.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -625,12 +724,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// The header is the show and nothing else: avatar, name, a pencil, and —
   /// once the room is up — how good the network is and how many phones are in.
   /// No control sits in it. Everything the host can change is a row under the
-  /// hairline, ending with the switch that turns the room on.
+  /// hairline, starting with the switch that turns the room on.
   ///
   /// What used to be here and is not any more: the "Guests" heading and the
   /// separate "Let others join" row above the card, the join code, the guest
   /// stepper, the PIN (all 2026-09-28), and the "Visible nearby" switch
-  /// (2026-09-30), which is folded into the one Public switch at the bottom.
+  /// (2026-09-30), which is folded into the one Public switch; the brightness
+  /// and guest-effects rows (2026-10-02).
   Widget _sharingBlock({
     required bool sharing,
     required bool online,
@@ -658,8 +758,14 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         onRename: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
         // Under the name, always: how many are in, or that nobody is. Off, the
         // card is about this phone, so it says so.
+        // Public: how many are in out of how many the link carries — the
+        // running session's own ceiling once it is up, so the number is the
+        // one the repository enforces (owner, 2026-10-02).
         phonesLabel: sharing
-            ? l10n.groupPhonesJoined(joined)
+            // Offline: nobody can find this phone, so no ceiling to show.
+            ? (_tier == LinkTier.offline
+                  ? l10n.groupPhonesJoined(joined)
+                  : l10n.groupPhonesJoinedOf(joined, _shownCap))
             : l10n.groupOnlyYourPhone,
         // The Celebration egg moved off the signal corner onto the avatar
         // (2026-09-28): the signal now opens the network sheet, and sixteen
@@ -681,53 +787,18 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               thickness: 1,
               color: t.text.withValues(alpha: 0.08),
             ),
-            // Rows, not a segmented control (owner, 2026-09-28): the
-            // setting's name on the left with its state under it, the control
-            // on the right, the way the rest of the app writes a setting.
+            // The one switch that decides whether anybody else is in the show
+            // at all — first and, for now, alone (owner, 2026-10-02). Public
+            // means phones nearby see the room and can join; off, it is only
+            // this phone.
             //
-            // This phone first: the same switch Home's settings page holds,
-            // on the same provider and key, so the two cannot disagree.
-            _SettingRow(
-              label: l10n.settingsMusicBrightness,
-              sub: ref.watch(musicBrightnessProvider)
-                  ? l10n.showBrightnessMusicSub
-                  : l10n.showBrightnessSteadySub,
-              trailing: CrowdToggle(
-                value: ref.watch(musicBrightnessProvider),
-                foreground: t.text,
-                knob: t.surface,
-              ),
-              onTap: () {
-                final next = !ref.read(musicBrightnessProvider);
-                unawaited(
-                  ref
-                      .read(sharedPreferencesProvider)
-                      .setBool(musicBrightnessKey, next),
-                );
-                ref.read(musicBrightnessProvider.notifier).state = next;
-              },
-            ),
-            // Then the guests. Always on the page, even while the show is
-            // private: it is part of the show's config either way, and a row
-            // that appears above the switch would move it under the finger.
-            _SettingRow(
-              label: l10n.orgDashGuestEffects,
-              sub: _allowGuestEffects
-                  ? l10n.orgDashGuestEffectsSub
-                  : l10n.groupGuestEffectsOffSub,
-              trailing: CrowdToggle(
-                value: _allowGuestEffects,
-                foreground: t.text,
-                knob: t.surface,
-              ),
-              onTap: () =>
-                  _editConfig(() => _allowGuestEffects = !_allowGuestEffects),
-            ),
-            // Last, at the bottom (owner, 2026-09-30): the one switch that
-            // decides whether anybody else is in the show at all. Public means
-            // phones nearby see the room and can join; off, it is only this
-            // phone. It replaced "Let others join" + "Visible nearby", which
-            // read as the same switch twice.
+            // What left the card on 2026-10-02: "Brightness follows the
+            // music" is this phone's own setting (Home's settings page holds
+            // it) and settingsSync does not carry it, so on a guest card it
+            // promised something the guests never got; "Guest effects" let a
+            // guest drift from the host, and every guest is meant to look
+            // like the host. The session still sends allowGuestEffects=false,
+            // which older guests already read as "follow the host".
             _SettingRow(
               label: l10n.groupPublicLabel,
               sub: sharing ? l10n.groupPublicOnSub : l10n.groupOnlyYourPhone,
@@ -739,26 +810,18 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               onTap: () => unawaited(_setGroupEnabled(!sharing)),
             ),
             // The network is said once, in the corner glyph that opens the
-            // sheet — the row under it was the same fact a second time. Only
-            // what the glyph cannot carry stays here: the beacon has not come
-            // up, or it failed.
-            if (sharing && _roomTrouble(online: online) != null)
+            // sheet. Only what the glyph cannot carry stays here: the beacon
+            // failed. The "Starting…" line went on 2026-10-02 (owner): the
+            // card shows the room the moment the switch goes on, and the
+            // greyed glyph already says the beacon is still coming up.
+            if (sharing && _roomError != null)
               Padding(
                 padding: const EdgeInsets.only(top: CrowdTokens.s8),
                 child: Text(
-                  _roomTrouble(online: online)!,
+                  _roomError!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color:
-                        ref
-                                .read(groupControllerProvider)
-                                .errorMessage
-                                ?.isNotEmpty ==
-                            true
-                        ? t.error
-                        : t.textMuted,
-                  ),
+                  style: CrowdTokens.tileMeta.copyWith(color: t.error),
                 ),
               ),
           ],
@@ -815,104 +878,88 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     }
   }
 
-  /// The network, as one glyph on the card's top line. The colour is the
-  /// message; the sheet behind it is the explanation.
+  /// The link, as one Wi-Fi mark at the card's right edge, lit as far as the
+  /// tier reaches. Breathing means the
+  /// link is still being probed or the room is still coming up. The sheet
+  /// behind it says what the tier means and how to raise it.
   Widget _signalGlyph({required bool online, required bool sharing}) {
-    final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final (icon, color, label) = _signalFace();
-    // Hosting is on but the beacon has not come up: the glyph greys out, which
-    // is what the old "Starting…" line said.
-    final pending = sharing && !online;
-
-    return Semantics(
-      button: true,
-      label: '$label. ${l10n.netHowLabel}',
-      child: InkWell(
-        onTap: () => unawaited(_showNetworkSheet()),
-        borderRadius: BorderRadius.circular(CrowdTokens.r8),
-        child: Padding(
-          padding: const EdgeInsets.all(CrowdTokens.s4),
-          child: Icon(
-            icon,
-            size: 20,
-            color: pending ? t.textMuted.withValues(alpha: 0.6) : color,
-          ),
-        ),
-      ),
+    final (lit, color, name) = _tierFace(_tier);
+    return _SignalBadge(
+      lit: lit,
+      color: color,
+      busy: _tier == LinkTier.checking || (sharing && !online),
+      label: '${l10n.netConnectionTitle}: $name',
+      onTap: () => unawaited(_showNetworkSheet()),
     );
   }
 
-  /// The one thing the corner glyph cannot carry: the beacon is still coming
-  /// up, or it failed. Null when the room is simply fine.
-  String? _roomTrouble({required bool online}) {
-    final l10n = AppLocalizations.of(context);
+  /// The one thing the corner glyph cannot carry: the beacon failed. Null
+  /// while it is coming up or fine.
+  String? get _roomError {
     final error = ref.read(groupControllerProvider).errorMessage;
-    if (error != null && error.isNotEmpty) return error;
-    return online ? null : l10n.groupStatusStarting;
+    return error == null || error.isEmpty ? null : error;
   }
 
-  /// Glyph, colour and one-line name for the current link. On Wi-Fi the SSID is
-  /// the name, because "Wi-Fi" is not news and the network's name is.
-  (IconData, Color, String) _signalFace() {
-    final t = CrowdTokens.of(context);
+  /// The ceiling this host would run a room at right now.
+  int get _tierCap => _goldUnlocked
+      ? celebrationMaxGuests
+      : tierMaxGuests(
+          _tier,
+          capsOn: linkTierCapsOn(
+            cachedRemoteConfigValue(
+              ref.read(sharedPreferencesProvider),
+              'link_tier_caps',
+            ),
+          ),
+        );
+
+  /// The ceiling to show: the running room's own once hosting is up — the
+  /// number the repository enforces — and the tier's before that.
+  int get _shownCap =>
+      ref.read(groupControllerProvider).session?.maxGuests ?? _tierCap;
+
+  /// How many parts of the Wi-Fi mark are lit, their colour, and the tier's
+  /// name (owner, 2026-10-02): excellent lights the whole mark green; good
+  /// lights the dot and the small arc yellow; poor lights only the dot red;
+  /// offline and checking light nothing.
+  (int, Color, String) _tierFace(LinkTier tier) {
     final l10n = AppLocalizations.of(context);
-    return switch (_signal) {
-      _Signal.lan => (
-        Icons.wifi_rounded,
-        const Color(0xFF3BA55C),
-        _ssid ?? l10n.netWifiConnected,
-      ),
-      _Signal.direct => (
-        Icons.wifi_tethering_rounded,
-        const Color(0xFFD4A017),
-        l10n.netNoRouterP2p,
-      ),
-      _Signal.none => (
-        Icons.wifi_off_rounded,
-        t.error,
-        l10n.netNoNetworkDetected,
-      ),
-      _Signal.unknown => (
-        Icons.wifi_rounded,
-        t.textMuted,
-        l10n.netConnectingBest,
-      ),
+    return switch (tier) {
+      LinkTier.checking => (0, _signalGreen, l10n.netTierChecking),
+      LinkTier.excellent => (3, _signalGreen, l10n.netTierExcellent),
+      LinkTier.good => (2, const Color(0xFFE2B33C), l10n.netTierGood),
+      LinkTier.poor => (1, const Color(0xFFD9483B), l10n.netTierPoor),
+      LinkTier.offline => (0, _signalGreen, l10n.netTierOffline),
     };
   }
 
-  /// What this link can do, and what would make it better.
-  ///
-  /// The copy has been in the ARBs for all nine locales since the network
-  /// explainer was first written; this is the screen that finally asks for it.
+  static const Color _signalGreen = Color(0xFF3BA55C);
+
+  /// "Connection": the tier, what it carries, one plain sentence, and what
+  /// the host can do to raise it. Short on purpose (owner, 2026-10-02) — the
+  /// host needs the next step, not how the radio works.
   Future<void> _showNetworkSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     unawaited(HapticFeedback.selectionClick());
 
-    final (icon, color, _) = _signalFace();
-    final (title, body, improveLabel, improve) = switch (_signal) {
-      _Signal.lan => (
-        _ssid ?? l10n.netWifi,
-        l10n.netWifiBody,
-        l10n.netKeepStrongLabel,
-        l10n.netWifiImprove,
-      ),
-      _Signal.direct => (
-        l10n.netNanTitle,
-        l10n.netNanBody,
-        l10n.netImproveLabel,
-        l10n.netNanImprove,
-      ),
-      // Still probing: the offline copy is the honest one — nothing has been
-      // found yet, and the way out of that is the same way out of offline.
-      _ => (
-        l10n.netOfflineTitle,
-        l10n.netOfflineBody,
-        l10n.netImproveLabel,
-        l10n.netOfflineImprove,
-      ),
+    final (lit, color, _) = _tierFace(_tier);
+    final (body, tips) = switch (_tier) {
+      LinkTier.checking => (l10n.netConnectingBest, null),
+      LinkTier.excellent => (l10n.netExcellentBody, l10n.netTipsExcellent),
+      LinkTier.good => (l10n.netGoodBody, l10n.netTipsLink),
+      LinkTier.poor => (l10n.netPoorBody, l10n.netTipsLink),
+      LinkTier.offline => (l10n.netOfflineBody2, l10n.netTipsOffline),
     };
+    // On Wi-Fi the network's name is the useful detail, when the system gives
+    // it. The ceiling is the enforced one; offline says nobody can find this
+    // phone, so a number there would contradict it.
+    final detail = [
+      if (_tier == LinkTier.excellent && _ssid != null) _ssid!,
+      if (_tier != LinkTier.checking && _tier != LinkTier.offline)
+        l10n.netTierCapacity(_shownCap),
+    ].join(' · ');
 
     await showModalBottomSheet<void>(
       context: context,
@@ -926,38 +973,102 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       builder: (ctx) => SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.all(CrowdTokens.s24),
+          // Tighter on top than the other sheets (owner, 2026-10-02): the
+          // header is the answer, so it sits right under the handle edge.
+          padding: const EdgeInsets.fromLTRB(
+            CrowdTokens.s24,
+            CrowdTokens.s16,
+            CrowdTokens.s24,
+            CrowdTokens.s24,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              // One header line: the status phrase, the mark beside it, the
+              // ceiling under it.
               Row(
                 children: [
-                  Icon(icon, size: 24, color: color),
+                  _TierGlyph(lit: lit, color: color, size: 32),
                   const SizedBox(width: CrowdTokens.s12),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: CrowdTokens.tileLabel.copyWith(color: t.text),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // One phrase, the status first: "Weak connection"
+                        // (owner, 2026-10-02), at row size, not page-title
+                        // size.
+                        Text(
+                          switch (_tier) {
+                            LinkTier.checking => l10n.netHeadChecking,
+                            LinkTier.excellent => l10n.netHeadExcellent,
+                            LinkTier.good => l10n.netHeadGood,
+                            LinkTier.poor => l10n.netHeadPoor,
+                            LinkTier.offline => l10n.netHeadOffline,
+                          },
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CrowdTokens.tileLabel.copyWith(
+                            color: t.text,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (detail.isNotEmpty)
+                          Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CrowdTokens.tileMeta.copyWith(
+                              color: t.textMuted,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: CrowdTokens.s12),
               Text(body, style: CrowdTokens.body.copyWith(color: t.textMuted)),
-              const SizedBox(height: CrowdTokens.s16),
-              Text(
-                improveLabel,
-                style: CrowdTokens.tileMeta.copyWith(
-                  color: t.text,
-                  fontWeight: FontWeight.w700,
+              if (tips != null) ...[
+                const SizedBox(height: CrowdTokens.s16),
+                Text(
+                  l10n.netImproveTitle,
+                  style: CrowdTokens.tileMeta.copyWith(
+                    color: t.text,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(height: CrowdTokens.s4),
-              Text(
-                improve,
-                style: CrowdTokens.body.copyWith(color: t.textMuted),
-              ),
+                const SizedBox(height: CrowdTokens.s8),
+                for (final tip in tips.split('\n'))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // A plain bullet (owner, 2026-10-02), on the
+                        // first line's middle.
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: t.text,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: CrowdTokens.s8),
+                        Expanded(
+                          child: Text(
+                            tip,
+                            style: CrowdTokens.body.copyWith(color: t.text),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -1273,13 +1384,185 @@ class _InviteButton extends StatelessWidget {
   }
 }
 
-/// How good the room is for a show.
-///
-/// Three states and no more: a LAN carries a crowd, a direct Wi-Fi Aware link
-/// carries a handful, and neither carries anybody. Drawn by `_signalRow` /
-/// `_signalFace` in the card's footer — it used to be a bare glyph in the
-/// card's corner, where there was no room to name the network.
-enum _Signal { unknown, lan, direct, none }
+/// The Wi-Fi mark — a dot and two arcs — with the first [lit] parts, counted
+/// from the dot, in [color] and the rest in a quiet grey. One drawing instead
+/// of three stock icons, so the three tiers are the same mark filled to a
+/// different height, which is what the owner asked to read at a glance.
+class _TierGlyph extends StatelessWidget {
+  const _TierGlyph({
+    super.key,
+    required this.lit,
+    required this.color,
+    required this.size,
+  });
+
+  /// 0 (nothing lit) to 3 (dot and both arcs).
+  final int lit;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _WifiMarkPainter(
+        lit: lit,
+        color: color,
+        grey: t.textMuted.withValues(alpha: 0.45),
+      ),
+    );
+  }
+}
+
+class _WifiMarkPainter extends CustomPainter {
+  const _WifiMarkPainter({
+    required this.lit,
+    required this.color,
+    required this.grey,
+  });
+
+  final int lit;
+  final Color color;
+  final Color grey;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final origin = Offset(size.width / 2, size.height * 0.80);
+    Color part(int i) => i < lit ? color : grey;
+
+    canvas.drawCircle(origin, s * 0.10, Paint()..color = part(0));
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.12
+      ..strokeCap = StrokeCap.round;
+    // A quarter circle each, opening upwards around the dot.
+    for (final (i, r) in [(1, 0.36), (2, 0.62)]) {
+      canvas.drawArc(
+        Rect.fromCircle(center: origin, radius: s * r),
+        -3 * pi / 4,
+        pi / 2,
+        false,
+        stroke..color = part(i),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WifiMarkPainter old) =>
+      old.lit != lit || old.color != color || old.grey != grey;
+}
+
+/// The network badge: the tier's Wi-Fi mark, breathing while the link is
+/// being probed or the room is coming up. It replaced a bare 20 dp glyph on the card's top line that read
+/// as decoration rather than as a state (owner, 2026-10-02). It presses like
+/// the other controls on the page, because it opens a sheet.
+class _SignalBadge extends StatefulWidget {
+  const _SignalBadge({
+    required this.lit,
+    required this.color,
+    required this.busy,
+    required this.label,
+    required this.onTap,
+  });
+
+  final int lit;
+  final Color color;
+  final bool busy;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_SignalBadge> createState() => _SignalBadgeState();
+}
+
+class _SignalBadgeState extends State<_SignalBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+  bool _motionOff = false;
+  double _scale = 1;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _motionOff = MediaQuery.of(context).disableAnimations;
+    _syncBreath();
+  }
+
+  @override
+  void didUpdateWidget(_SignalBadge old) {
+    super.didUpdateWidget(old);
+    _syncBreath();
+  }
+
+  void _syncBreath() {
+    final wanted = widget.busy && !_motionOff;
+    if (wanted && !_breath.isAnimating) {
+      _breath.repeat();
+    } else if (!wanted && _breath.isAnimating) {
+      _breath
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _scale = 0.9),
+        onTapUp: (_) {
+          setState(() => _scale = 1);
+          widget.onTap();
+        },
+        onTapCancel: () => setState(() => _scale = 1),
+        child: SizedBox.square(
+          dimension: CrowdTokens.minTarget,
+          child: AnimatedScale(
+            scale: _scale,
+            duration: CrowdTokens.fast,
+            curve: CrowdTokens.standard,
+            // The glyph alone, no disc or ring around it (owner,
+            // 2026-10-02). While busy it breathes between full and faint.
+            child: AnimatedBuilder(
+              animation: _breath,
+              builder: (context, child) => Opacity(
+                opacity: _breath.isAnimating
+                    ? 0.35 + 0.65 * (0.5 + 0.5 * cos(_breath.value * 2 * pi))
+                    : 1,
+                child: child,
+              ),
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: CrowdTokens.medium,
+                  child: _TierGlyph(
+                    key: ValueKey((widget.lit, widget.color)),
+                    lit: widget.lit,
+                    color: widget.color,
+                    size: 28,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The name-and-icon sheet. Pops its result rather than writing through a
 /// callback, so nothing it holds outlives it.
@@ -1294,13 +1577,42 @@ class _EditShowSheet extends StatefulWidget {
 }
 
 class _EditShowSheetState extends State<_EditShowSheet> {
+  /// Long enough for any real show name, short enough that a guest's list row
+  /// shows it whole and the NAN join ack does not have to cut it.
+  static const int _maxName = 24;
+
+  // The whole name selected: the field opens on a generated name, and the
+  // first keystroke should replace it, not append to it.
   late final TextEditingController _controller = TextEditingController(
     text: widget.name,
-  );
+  )..selection = TextSelection(baseOffset: 0, extentOffset: widget.name.length);
+  final FocusNode _focus = FocusNode();
   late String _seed = widget.seed;
+  Animation<double>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_route != null) return;
+    _route = ModalRoute.of(context)?.animation;
+    _route?.addStatusListener(_focusWhenOpen);
+    if (_route == null || _route!.isCompleted) _focus.requestFocus();
+  }
+
+  /// The keyboard comes up once the sheet has finished rising, not with it
+  /// (owner, 2026-10-02): with `autofocus` the two moved at once and the sheet
+  /// rode the keyboard's insets frame by frame mid-slide — the jump the owner
+  /// saw when tapping the pencil.
+  void _focusWhenOpen(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _route?.removeStatusListener(_focusWhenOpen);
+    if (mounted) _focus.requestFocus();
+  }
 
   @override
   void dispose() {
+    _route?.removeStatusListener(_focusWhenOpen);
+    _focus.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1355,7 +1667,20 @@ class _EditShowSheetState extends State<_EditShowSheet> {
                         color: Color.lerp(t.bg, t.surface, 0.5),
                         borderRadius: BorderRadius.circular(CrowdTokens.r8),
                       ),
-                      child: CrowdAvatar(seed: _seed, size: 32),
+                      // A new icon turns in rather than cutting: the roll is
+                      // the only feedback the tap has.
+                      child: AnimatedSwitcher(
+                        duration: CrowdTokens.medium,
+                        transitionBuilder: (child, a) => RotationTransition(
+                          turns: Tween(begin: 0.75, end: 1.0).animate(a),
+                          child: FadeTransition(opacity: a, child: child),
+                        ),
+                        child: CrowdAvatar(
+                          key: ValueKey(_seed),
+                          seed: _seed,
+                          size: 32,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1363,7 +1688,8 @@ class _EditShowSheetState extends State<_EditShowSheet> {
                 Expanded(
                   child: TextField(
                     controller: _controller,
-                    autofocus: true,
+                    focusNode: _focus,
+                    maxLength: _maxName,
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _done(),
@@ -1378,9 +1704,16 @@ class _EditShowSheetState extends State<_EditShowSheet> {
                         horizontal: CrowdTokens.s16,
                         vertical: CrowdTokens.s12,
                       ),
+                      // The limit is felt at the 24th character, not counted
+                      // under the field on every keystroke.
+                      counterText: '',
                       border: border,
                       enabledBorder: border,
-                      focusedBorder: border,
+                      // The field says it has the keyboard: the old focused
+                      // border was the resting one.
+                      focusedBorder: border.copyWith(
+                        borderSide: BorderSide(color: t.text, width: 1.5),
+                      ),
                     ),
                   ),
                 ),

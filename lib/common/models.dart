@@ -28,6 +28,8 @@ enum ColorPalette {
   // know to its own last value, so it draws Aurora for this one until it
   // updates — wrong colours, not a crash.
   coral,
+  // Appended, like the three above; an older guest draws Coral for it.
+  lagoon,
 }
 
 /// Palettes no picker offers any more (2026-09-28). They stay in
@@ -56,6 +58,7 @@ extension ColorPaletteTelemetry on ColorPalette {
     ColorPalette.sunset => 'sunset',
     ColorPalette.aurora => 'aurora',
     ColorPalette.coral => 'coral',
+    ColorPalette.lagoon => 'lagoon',
     ColorPalette.custom => 'custom',
   };
 }
@@ -167,7 +170,7 @@ class VisualizerSettings {
   }
 }
 
-/// The six presets, and what the show actually draws — the palette grid reads
+/// The seven presets, and what the show actually draws — the palette grid reads
 /// this same table, so a swatch is the output colour bit for bit.
 ///
 /// MATTE SET, owner's decision of 2026-09-28. It replaces the fully saturated
@@ -217,6 +220,10 @@ final Map<ColorPalette, List<Color>> paletteColors = {
   // is 0.51, far from the 0.8 wall. Took Aurora's place in the grid on
   // 2026-09-30; Aurora stays here for the same reason Sunset did.
   ColorPalette.coral: const [Color(0xFF2E3A8C), Color(0xFFF0806A)],
+  // Lagoon — deep emerald against soft pink. dL 0.251; the pink's red share is
+  // 0.41. Filled the grid's empty seventh cell on 2026-10-02: the set had no
+  // green and no pink.
+  ColorPalette.lagoon: const [Color(0xFF1F8A70), Color(0xFFEE9AB6)],
   ColorPalette.custom: const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
 };
 

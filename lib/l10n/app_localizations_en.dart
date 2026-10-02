@@ -1103,6 +1103,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsColor2 => 'Color 2';
 
   @override
+  String get settingsSwapColors => 'Swap colors';
+
+  @override
   String get settingsColorsMustDiffer => 'Pick two clearly different colors';
 
   @override
@@ -1884,4 +1887,77 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Allow background activity';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max joined';
+  }
+
+  @override
+  String get netConnectionTitle => 'Connection';
+
+  @override
+  String get netTierChecking => 'Checking…';
+
+  @override
+  String get netTierExcellent => 'Excellent';
+
+  @override
+  String get netTierGood => 'Good';
+
+  @override
+  String get netTierPoor => 'Weak';
+
+  @override
+  String get netTierOffline => 'No connection';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Up to $max guests';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'You are on a Wi-Fi network. Phones on the same network join through it. Some guest Wi-Fis block this.';
+
+  @override
+  String get netGoodBody =>
+      'No Wi-Fi. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.';
+
+  @override
+  String get netPoorBody =>
+      'No Wi-Fi. Phones talk to yours directly, but slowly. Only a few Android phones, close by.';
+
+  @override
+  String get netOfflineBody2 =>
+      'No Wi-Fi and no direct link, so most phones cannot reach yours. The show still runs on this phone.';
+
+  @override
+  String get netImproveTitle => 'Make it better';
+
+  @override
+  String get netTipsExcellent =>
+      'Ask guests to join the same Wi-Fi.\nStay close to the router.';
+
+  @override
+  String get netTipsLink =>
+      'Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.';
+
+  @override
+  String get netTipsOffline => 'Turn on Wi-Fi.\nJoin a Wi-Fi with your guests.';
+
+  @override
+  String get netHeadChecking => 'Checking connection…';
+
+  @override
+  String get netHeadExcellent => 'Excellent connection';
+
+  @override
+  String get netHeadGood => 'Good connection';
+
+  @override
+  String get netHeadPoor => 'Weak connection';
+
+  @override
+  String get netHeadOffline => 'No connection';
 }

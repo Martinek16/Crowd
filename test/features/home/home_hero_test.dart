@@ -58,7 +58,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      _hero(size: const Size(390, 844), background: const HeroBackground()),
+      _hero(
+        size: const Size(390, 844),
+        background: const HeroBackground(c1: Colors.red, c2: Colors.blue),
+      ),
     );
 
     expect(find.byType(HeroBackground), findsOneWidget);
@@ -66,5 +69,30 @@ void main() {
     // tester with a pending frame and this would time out.
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a shrunk headline keeps the tracking in proportion', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_hero(size: const Size(300, 640)));
+    final style = tester.widget<Text>(find.textContaining('light show')).style!;
+    const full = CrowdTokens.display;
+    expect(style.fontSize, lessThan(full.fontSize!));
+    expect(
+      style.letterSpacing! / style.fontSize!,
+      closeTo(full.letterSpacing! / full.fontSize!, 1e-9),
+    );
+  });
+
+  test('the phones light in the palette colour that stands off the room', () {
+    const room = Color(0xFF1C1B19);
+    // Mono: the first colour is the room itself.
+    const mono = HeroBackground(c1: Color(0xFF1C1B19), c2: Color(0xFFF2F0EA));
+    expect(mono.screenColor(room), const Color(0xFFF2F0EA));
+    const bright = HeroBackground(c1: Color(0xFF00E5FF), c2: Color(0xFF2E3A8C));
+    expect(bright.screenColor(room), const Color(0xFF00E5FF));
   });
 }

@@ -16,6 +16,7 @@ import '../../core/connectivity_checker.dart';
 import '../../core/supabase_service.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
+import 'guest_roster.dart';
 import 'recent_rooms.dart';
 
 class EventInfoScreen extends ConsumerStatefulWidget {
@@ -52,6 +53,20 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
   StreamSubscription? _joinAckSubscription;
   Timer? _joinTimeoutTimer;
+  // JOIN resends inside the 30 s wait ([joinResendAtMs]). The limiter lives
+  // as long as the screen, so a retry tap counts against the same 5 / 60 s
+  // budget the host enforces — a resend the host would drop is not sent.
+  final List<Timer> _joinResendTimers = [];
+  final JoinRateLimiter _joinLimiter = JoinRateLimiter();
+
+  /// Ends the join wait: timeout and every pending resend.
+  void _stopJoinTimers() {
+    _joinTimeoutTimer?.cancel();
+    for (final t in _joinResendTimers) {
+      t.cancel();
+    }
+    _joinResendTimers.clear();
+  }
 
   String get _eventName {
     // Discovered rooms carry the host's real name (via the announce beacon).
@@ -77,7 +92,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   void dispose() {
     _pinController.dispose();
     _joinAckSubscription?.cancel();
-    _joinTimeoutTimer?.cancel();
+    _stopJoinTimers();
     super.dispose();
   }
 
@@ -184,7 +199,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
         // This ACK is for us — stop listening and proceed.
         _joinAckSubscription?.cancel();
-        _joinTimeoutTimer?.cancel();
+        _stopJoinTimers();
 
         Analytics.groupJoinSuccess();
         // Report transport mode from client side: NAN when peerId is present, UDP otherwise.
@@ -230,7 +245,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         );
       } else if (packet.type == PacketType.joinReject) {
         _joinAckSubscription?.cancel();
-        _joinTimeoutTimer?.cancel();
+        _stopJoinTimers();
         if (!mounted) return;
         setState(() => _isConnecting = false);
         HapticFeedback.heavyImpact();
@@ -275,17 +290,38 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       }
     });
 
-    if (widget.room != null) {
-      groupController.joinRoom(widget.room!, pin: pin);
-    } else {
-      groupController.joinByCode(
+    // The request or its ACK can be lost on the radio; resend the same join
+    // at 6 s and 15 s while still waiting.
+    void sendJoin() {
+      if (!_joinLimiter.tryAttempt(
         _eventCode,
-        pin: pin,
-        method: widget.isQrScan ? 'qr' : 'code',
+        DateTime.now().millisecondsSinceEpoch,
+      )) {
+        return;
+      }
+      if (widget.room != null) {
+        groupController.joinRoom(widget.room!, pin: pin);
+      } else {
+        groupController.joinByCode(
+          _eventCode,
+          pin: pin,
+          method: widget.isQrScan ? 'qr' : 'code',
+        );
+      }
+    }
+
+    _stopJoinTimers();
+    sendJoin();
+    for (final atMs in joinResendAtMs.skip(1)) {
+      _joinResendTimers.add(
+        Timer(Duration(milliseconds: atMs), () {
+          if (mounted && _isConnecting) sendJoin();
+        }),
       );
     }
 
     _joinTimeoutTimer = Timer(const Duration(seconds: 30), () {
+      _stopJoinTimers();
       _joinAckSubscription?.cancel();
       unawaited(
         SupabaseService.sendJoinAttempt(
@@ -338,7 +374,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                 quiet: true,
                 onTap: () {
                   _joinAckSubscription?.cancel();
-                  _joinTimeoutTimer?.cancel();
+                  _stopJoinTimers();
                   if (mounted) setState(() => _isConnecting = false);
                 },
               ),

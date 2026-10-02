@@ -97,10 +97,20 @@ class FakeWifiAware extends Fake implements WifiAwareChannel {
   }
 
   @override
-  Future<bool> connect({required String peerId}) async => true;
+  Future<bool> connect({required String peerId, required String roomId}) async =>
+      true;
   @override
   void sendNanMessageNoWait(String peerId, Uint8List bytes) =>
       messages.add((peerId, bytes));
+  @override
+  void sendNanMessageManyNoWait(List<String> peerIds, Uint8List bytes) {
+    for (final p in peerIds) {
+      messages.add((p, bytes));
+    }
+  }
+
+  @override
+  void sendNanDataAllNoWait(Uint8List bytes, int port) {}
   @override
   void sendNanDataNoWait(Uint8List bytes, String targetIp, int port) {}
 

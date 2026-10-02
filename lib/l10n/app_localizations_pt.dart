@@ -1115,6 +1115,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsColor2 => 'Cor 2';
 
   @override
+  String get settingsSwapColors => 'Trocar cores';
+
+  @override
   String get settingsColorsMustDiffer =>
       'Escolhe duas cores claramente diferentes';
 
@@ -1912,4 +1915,78 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Permitir atividade em segundo plano';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max ligados';
+  }
+
+  @override
+  String get netConnectionTitle => 'Ligação';
+
+  @override
+  String get netTierChecking => 'A verificar…';
+
+  @override
+  String get netTierExcellent => 'Excelente';
+
+  @override
+  String get netTierGood => 'Boa';
+
+  @override
+  String get netTierPoor => 'Fraca';
+
+  @override
+  String get netTierOffline => 'Sem ligação';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Até $max convidados';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Estás numa rede Wi-Fi. Os telemóveis na mesma rede ligam-se por ela. Algumas redes de convidados bloqueiam isto.';
+
+  @override
+  String get netGoodBody =>
+      'Sem Wi-Fi. Os primeiros telemóveis têm uma ligação direta rápida, os restantes uma mais lenta. Só Android, por perto.';
+
+  @override
+  String get netPoorBody =>
+      'Sem Wi-Fi. Os telemóveis falam diretamente com o teu, mas devagar. Só alguns Android, por perto.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Sem Wi-Fi nem ligação direta, a maioria dos telemóveis não chega ao teu. O espetáculo continua neste telemóvel.';
+
+  @override
+  String get netImproveTitle => 'Como melhorar';
+
+  @override
+  String get netTipsExcellent =>
+      'Pede aos convidados para usarem a mesma Wi-Fi.\nFiquem perto do router.';
+
+  @override
+  String get netTipsLink =>
+      'Liga-te a uma Wi-Fi com os convidados, mesmo sem internet. Assim fica Excelente.\nMantém os telemóveis perto do teu.\nPermite “Dispositivos próximos” ao Crowd.';
+
+  @override
+  String get netTipsOffline =>
+      'Liga o Wi-Fi.\nLiga-te a uma Wi-Fi com os convidados.';
+
+  @override
+  String get netHeadChecking => 'A verificar ligação…';
+
+  @override
+  String get netHeadExcellent => 'Ligação excelente';
+
+  @override
+  String get netHeadGood => 'Ligação boa';
+
+  @override
+  String get netHeadPoor => 'Ligação fraca';
+
+  @override
+  String get netHeadOffline => 'Sem ligação';
 }

@@ -33,6 +33,7 @@ import '../../audio/time_sync.dart';
 import '../../audio/swap_quality_monitor.dart';
 import '../../audio/latency_calibration.dart';
 import '../../audio/swap_scheduler.dart';
+import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/udp_transport.dart';
@@ -366,9 +367,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // from the grid (host-follows-grid) without the circular dependency of
   // measuring the very flips it is trying to schedule. bpm + musical stride
   // track the music; the anchor fixes the shared timeline every device extends.
-  int _hostGridAnchorMs = 0; // host clock the grid is anchored to
-  int _hostGridSwapStride = 1; // beats per swap, from detected bpm via the band
-  int _hostGridEpoch = 0; // bumps whenever the stride re-anchors
+  // Anchor / stride / epoch are owned by HostGridSteer (hgs_*; flag off =
+  // the legacy steering, bit-for-bit).
+  final HostGridSteer _hostGridSteer = HostGridSteer();
   // Host's own Layer-3 schedule, steered from detection. When grid-follow is on
   // the host flips its SwapEffect off THIS schedule (same math clients run on
   // the received descriptor), so host and clients share one timeline.
@@ -474,6 +475,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // Sync sequence counter (for packet loss detection in group mode)
   int _syncSequence = 0;
   int _lastReceivedSequence = 0;
+  // Backward sequence steps up to this many packets are reordered duplicates
+  // (dropped); larger ones are a host restart (accepted, timeline reset).
+  static const int _seqReorderWindow = 64;
   int _packetLossCount = 0;
 
   // True once we receive a frame with native DSP fields (nativeOsf != null).
@@ -884,8 +888,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             : null;
       }
 
-      final swapChanged =
-          eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
       // Host follows its OWN grid when grid-follow is on: suppress the reactive
       // gauntlet (followerMode) so the only thing flipping the colour is the
       // host grid tick on the shared host-clock boundary — same path clients
@@ -940,6 +942,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           eff is SwapEffect) {
         _handleClientGridTick(eff);
       }
+      // Read AFTER the grid ticks above: a grid flip applied on this vsync must
+      // count as a change, or the idle throttle (basic style / silence) holds
+      // it back up to _idleRepaintIntervalUs and the phone paints late.
+      final swapChanged =
+          eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
       bool idle;
       if (swapChanged || _beatFlashIntensity > 0.002) {
         idle = false;
@@ -1288,6 +1295,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final gridFlag = cfg['grid_sync_enabled'];
     if (gridFlag is num) _gridSyncEnabled = gridFlag >= 0.5;
     _gridShadow.applyRemoteConfig(cfg);
+    // Host grid steer (dark launch `hgs_enabled`). Parses its own `hgs_*`
+    // prefix, so DspParams' key count never moves for it — log it explicitly.
+    _hostGridSteer.applyRemoteConfig(cfg);
+    AppLogger.i(
+      'Visualizer',
+      'host_grid_steer enabled=${_hostGridSteer.enabled} '
+          'max_step_ms=${_hostGridSteer.maxStepMs}',
+    );
     // ts2 — two-way clock sync (dark launch, default OFF in Dart). One flag
     // gates both sides: the host answers pings, the client sends them.
     _timeSync.applyRemoteConfig(cfg);
@@ -1988,14 +2003,35 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
+  /// Client: forget everything measured against the previous host timeline —
+  /// clock offset (both estimators), the installed grid, the swap-index seed
+  /// and the sequence high-water mark. Called on host change (joinAck from a
+  /// new source), host restart (sequence reset) and reconnect after a
+  /// heartbeat timeout. Without it a new host's grid is read through the old
+  /// host's clock offset for up to the 4 s ClockSync window and its swap
+  /// indices are held behind the old host's high-water index. The next
+  /// syncTick re-installs everything on the same packet (one-way sample +
+  /// grid + seed), so the cost is at most one packet of reactive fallback.
+  void _resetHostTimeline() {
+    _timeSync.reset();
+    _timeSyncPingsSent = 0; // re-arm the join burst for the new timeline
+    _clockSync.reset();
+    _clientSwapScheduler.reset();
+    _gridSeedIndex = -1;
+    _gridSeedEpoch = -1;
+    _lastGridUpdateMs = 0;
+    _lastReceivedSequence = 0;
+  }
+
   /// Reset the heartbeat timeout timer (called when any packet from host is received).
   void _resetHeartbeatTimeout() {
     _lastPacketReceivedMs = DateTime.now().millisecondsSinceEpoch;
     _heartbeatTimeoutTimer?.cancel();
     _connectionLostTimer?.cancel();
     if (_isConnectionLost && mounted && !_isDisposed) {
-      // Reconnected — reset sequence tracking so gap detection starts fresh
-      _lastReceivedSequence = 0;
+      // Reconnected after >= _heartbeatTimeout of silence: the host may have
+      // restarted or been replaced meanwhile — start its timeline fresh.
+      _resetHostTimeline();
       _packetLossCount = 0;
       _autoRejoinTimer?.cancel();
       _autoRejoinDelayMs = _autoRejoinBaseDelayMs;
@@ -3302,14 +3338,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // (older seq arriving after a newer one via a slower channel) would
       // rewind beat phase / grid state for a frame. First copy wins — it came
       // over the fastest channel, which is also the best clock-sync sample.
-      // A LARGE backward jump means the host restarted (sequence reset) —
-      // accept it and restart tracking.
+      // A backward jump beyond _seqReorderWindow means the host restarted
+      // (sequence reset) — accept it and restart its timeline. The window used
+      // to be 1000 packets, which dropped a restarted host's ticks for ~40 s
+      // whenever the old host had sent fewer than ~1000 + its new count; a
+      // straggler more than 64 packets (~2.5 s) late is useless anyway.
       final seq = packet.sequence;
       if (_lastReceivedSequence > 0) {
         if (seq == _lastReceivedSequence) return; // duplicate channel copy
         if (seq < _lastReceivedSequence) {
-          if (_lastReceivedSequence - seq < 1000) return; // stale out-of-order
+          if (_lastReceivedSequence - seq <= _seqReorderWindow) {
+            return; // stale out-of-order copy from a slower channel
+          }
           _packetLossCount = 0; // host restart — reset gap tracking
+          _resetHostTimeline();
         } else if (seq > _lastReceivedSequence + 1) {
           _packetLossCount += seq - _lastReceivedSequence - 1;
         }
@@ -3355,9 +3397,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // against the old host would poison the min-RTT window. Re-arm the join
         // burst so the new host is re-converged in <1 s, not at the slow 1/s
         // drift interval (the ping timer keeps running; only the counter gates
-        // burst vs interval spacing).
-        _timeSync.reset();
-        _timeSyncPingsSent = 0;
+        // burst vs interval spacing). The one-way offset, grid, swap-index
+        // seed and sequence tracking belong to the old host too.
+        _resetHostTimeline();
         _allowedHostAddress = rejoinSrc;
       }
       _resetHeartbeatTimeout();
@@ -3583,7 +3625,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   ///
   /// The host's swap cadence is adaptive (full / half-time / bar-only), so the
   /// spacing between flips is ~N beats. We snap that spacing to a whole-beat
-  /// stride and bump [_hostGridEpoch] whenever it changes, which tells clients
+  /// stride and bump the grid epoch whenever it changes, which tells clients
   /// to re-anchor their schedule rather than interpolate across the change.
   /// True when the client has a usable shared grid to measure against: a clock
   /// offset, a ready schedule, a parity seed, and a recent grid update. A stale
@@ -3616,6 +3658,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool get _gridActive =>
       !_groupRepo.basicLink.active && _gridSyncEnabled && _gridMeasurable;
 
+  /// Never-freeze (CLAUDE.md rule 7): after the heartbeat timeout the client
+  /// keeps flipping on the extrapolated grid until the coast ends
+  /// (_gridCoastMs). In that window the 85 % black overlay would hide a show
+  /// that is still running, so only the signal badge reports the lost link.
+  /// Time-dependent (grid age) — read it from a _slowTicker builder.
+  bool get _coastingThroughLoss {
+    if (!_isConnectionLost || !_gridActive) return false;
+    final eff = _currentEffect;
+    return eff is SwapEffect && !eff.basicActive;
+  }
+
+  /// The connection-lost overlay: lost and nothing left to coast on.
+  bool get _showLossOverlay => _isConnectionLost && !_coastingThroughLoss;
+
   /// Per-frame client grid handler. Detects shared swap-boundary crossings on
   /// the host clock, advances the A/B colour parity, logs the crossing for the
   /// cross-device spread metric (always), and — only when the kill switch is on
@@ -3625,22 +3681,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final localMs = DateTime.now().millisecondsSinceEpoch;
     final hostNow = _hostClockTime(localMs).round();
     final idx = _clientSwapScheduler.currentSwapIndex(hostNow);
-    // Forward-only guard. Host time never truly runs backward, so a swap index
-    // BELOW the one we last acted on is always one-way-clock jitter (the offset
-    // floor snaps down / the leak nudges up by a few ms per packet). Acting on
-    // it would toggle A/B back and forth right at a boundary — the "device
-    // changes / skips on its own" artifact. Hold until the index genuinely
-    // advances; a real crossing only ever increases it. Epoch re-anchors reset
-    // _gridSeedIndex in _parseSyncPayload, so this never strands across epochs.
-    if (idx <= _gridSeedIndex) {
-      return; // not advanced (or jitter pushed it back)
-    }
+    // A one-step drop is one-way-clock jitter at a boundary (the offset floor
+    // snaps down a few ms) — acting on it would toggle A/B back and forth, the
+    // "device changes / skips on its own" artifact, so hold. A drop of two or
+    // more is a new timeline (host restart / host change / re-anchor the epoch
+    // check missed) — adopt it instead of freezing until the old high-water
+    // index comes round again. See SwapScheduler.shouldAct.
+    if (!SwapScheduler.shouldAct(idx, _gridSeedIndex)) return;
     // Absolute parity: colour is a pure function of the swap index, so it is
     // immune to a missed boundary or an index skip — both host and client land
     // on the SAME colour for the SAME interval. (Relative stepping could invert
     // permanently if the seed was captured off-by-one across the host→client
-    // flight.) _gridSeedIndex stays the monotonic high-water mark for the
-    // forward-only guard + once-per-boundary flip.
+    // flight.) _gridSeedIndex is the last index acted on, for the jitter
+    // guard + once-per-boundary flip.
     final showingA = _gridAnchorShowingA ^ idx.isOdd;
     _gridSeedIndex = idx;
     // Telemetry first (dark-launch baseline), then the gated action. Skipped
@@ -3659,7 +3712,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// True once the host has a usable grid (bpm locked + anchored). Mirrors the
   /// client's [_gridMeasurable]; gates both the boundary telemetry and the
   /// gated display flip.
-  bool get _hostGridReady => _hostSwapScheduler.ready && _hostGridAnchorMs != 0;
+  bool get _hostGridReady =>
+      _hostSwapScheduler.ready && _hostGridSteer.anchorMs != 0;
 
   /// True when the host should drive its OWN display off the shared grid instead
   /// of the reactive gauntlet. The kill switch gates the action; the grid is
@@ -3673,51 +3727,35 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// the epoch and re-anchors so every follower's swap index resets together.
   void _steerHostGrid(AnalyzedAudio analyzed, int nowMs) {
     final bpm = analyzed.bpm;
-    if (bpm <= 0) return;
+    // NaN/inf would reach SwapScheduler and throw in floor() every frame.
+    if (!(bpm > 0) || !bpm.isFinite) return;
     final eff = _currentEffect;
     // sl_stride: the section level's stride (1/2/4) overrides the tempo band.
     final slStride = eff is SwapEffect ? eff.sectionStrideOverride : null;
     final stride =
         slStride ??
         (eff is SwapEffect
-            ? eff.strideForBpm(bpm, _hostGridSwapStride)
-            : _hostGridSwapStride);
-    // Anchor on the next PREDICTED beat, not the arbitrary current instant, so
-    // every grid boundary (anchor + k·swapMs) lands ON a beat. msToNextBeat is
-    // the host's own detection lead, so the anchor is a real musical downbeat a
-    // few hundred ms ahead — which also hands every follower free scheduling
-    // lead (≈ one beat ≫ network latency) to flip exactly on time.
-    final beatAnchor = nowMs + analyzed.msToNextBeat.clamp(0.0, 5000.0).round();
-    var reseed = false;
-    if (_hostGridAnchorMs == 0) {
-      _hostGridAnchorMs =
-          beatAnchor; // seed the shared timeline on the next beat
-      reseed = true;
-    }
-    if (stride != _hostGridSwapStride) {
-      _hostGridSwapStride = stride;
-      _hostGridEpoch = (_hostGridEpoch + 1) & 0xFFFF;
-      // Re-anchor the new stride on the next beat so the grid extrapolates
-      // forward (anchor + k·swapMs) from a known on-beat phase; the epoch bump
-      // tells followers to re-seed their swap index off the new anchor together.
-      _hostGridAnchorMs = beatAnchor;
-      // sl_stride: a stride change starts on the next downbeat, so the
-      // group's gaps stay 1/2/4 beats and stride 4 lands on beat 1.
-      if (eff is SwapEffect && eff.sectionStrideEnabled) {
-        final bpb = analyzed.beatsPerBar > 0 ? analyzed.beatsPerBar : 4;
-        final bib = analyzed.beatInBar;
-        if (bib >= 0) {
-          final k = (bpb - (bib + 1) % bpb) % bpb;
-          _hostGridAnchorMs = beatAnchor + (k * 60000 / bpm).round();
-        }
-      }
-      reseed = true;
-    }
+            ? eff.strideForBpm(bpm, _hostGridSteer.stride)
+            : _hostGridSteer.stride);
+    // Anchors land on the next PREDICTED beat (msToNextBeat), which also hands
+    // every follower ~one beat of scheduling lead ≫ network latency.
+    final reseed = _hostGridSteer.update(
+      nowMs: nowMs,
+      bpm: bpm,
+      msToNextBeat: analyzed.msToNextBeat,
+      stride: stride,
+      locked: analyzed.beatClockState == BeatConfidence.locked,
+      beatInBar: analyzed.beatInBar,
+      beatsPerBar: analyzed.beatsPerBar,
+      sectionStride: eff is SwapEffect && eff.sectionStrideEnabled,
+    );
+    // Same int anchor + the same bpm byte 44 carries, so the host flips off
+    // exactly the grid its followers reconstruct.
     _hostSwapScheduler.updateGrid(
       bpm: bpm,
-      anchorHostMs: _hostGridAnchorMs,
-      swapStride: _hostGridSwapStride,
-      epoch: _hostGridEpoch,
+      anchorHostMs: _hostGridSteer.anchorMs,
+      swapStride: _hostGridSteer.stride,
+      epoch: _hostGridSteer.epoch,
       paletteSeed: 0,
     );
     if (reseed) {
@@ -3734,9 +3772,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   void _handleHostGridTick(SwapEffect eff) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final idx = _hostSwapScheduler.currentSwapIndex(nowMs);
-    // Forward-only (wall clock is monotonic, so this only matters for symmetry
-    // with the client): never act on a swap index at or below the last one.
-    if (idx <= _hostGridSeedIndex) return; // still inside the current interval
+    // Same rule as the client: hold on a one-step drop (anchor rounding at a
+    // boundary), adopt a drop of two or more (wall-clock step back, or a
+    // legacy bpm change that moved the index without an epoch bump).
+    if (!SwapScheduler.shouldAct(idx, _hostGridSeedIndex)) return;
     final steps = idx - _hostGridSeedIndex;
     final showingA = (steps & 1) == 0
         ? _hostGridSeedShowingA
@@ -3746,7 +3785,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _sessionEventLogger.logGridSwap(
       localMs: nowMs,
       hostMs: nowMs,
-      epoch: _hostGridEpoch,
+      epoch: _hostGridSteer.epoch,
       swapIndex: idx,
     );
     if (_gridSyncEnabled && !eff.basicActive) eff.applyHostSwap(showingA);
@@ -3825,10 +3864,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // sentinel and clients keep adapting locally.
     GridDescriptor(
       hostTimeMs: nowMs,
-      anchorHostMs: _hostGridAnchorMs != 0 ? _hostGridAnchorMs : nowMs,
-      swapStride: _hostGridSwapStride,
+      anchorHostMs: _hostGridSteer.anchorMs != 0
+          ? _hostGridSteer.anchorMs
+          : nowMs,
+      swapStride: _hostGridSteer.stride,
       paletteSeed: 0,
-      epoch: _hostGridEpoch,
+      epoch: _hostGridSteer.epoch,
       // The SHARED half only. The other half is this host's own device offset,
       // which is not a property of the group and must never be published as if
       // it were — a client comparing its own offset against the host's would
@@ -4725,147 +4766,159 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 ),
 
               // Client: signal quality badge — top-left (rebuilt every ticker frame).
-              // Hidden until a double-tap reveals it (see _handleTap).
-              if (widget.role == VisualizerRole.client &&
-                  !_isConnectionLost &&
-                  _statusBadgeVisible)
+              // Hidden until a double-tap reveals it (see _handleTap), and
+              // forced visible while the grid coasts through a lost link
+              // (_coastingThroughLoss) — the only sign the link is down then.
+              if (widget.role == VisualizerRole.client)
                 Positioned(
                   top: topInset + 8,
                   left: 16,
                   child: ValueListenableBuilder<int>(
                     valueListenable: _slowTicker,
-                    builder: (context, value, child) => _ClientSignalBadge(
-                      lastPacketMs: _lastPacketReceivedMs,
-                      isNan: _groupRepo.isNanReady,
-                    ),
+                    builder: (context, value, child) =>
+                        _coastingThroughLoss ||
+                            (_statusBadgeVisible && !_isConnectionLost)
+                        ? _ClientSignalBadge(
+                            lastPacketMs: _lastPacketReceivedMs,
+                            isNan: _groupRepo.isNanReady,
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
 
               // Guest phase overlay: waiting (0) or ended (2).
               // Suppressed while the connection-lost overlay is showing so the
               // guest only ever sees one message at a time (never "Show ended"
-              // behind "Host disconnected").
-              if (widget.role == VisualizerRole.client && !_isConnectionLost)
+              // behind "Host disconnected"). Kept while the grid coasts, so a
+              // host leaving after "Show ended" never lights the phones again.
+              if (widget.role == VisualizerRole.client)
                 Positioned.fill(
-                  child: AnimatedOpacity(
-                    opacity: _guestPhase == 1 ? 0.0 : 1.0,
-                    duration: const Duration(milliseconds: 700),
-                    child: IgnorePointer(
-                      ignoring: _guestPhase == 1,
-                      child: _GuestPhaseOverlay(
-                        phase: _guestPhase,
-                        eventName: widget.session?.eventName ?? '',
-                        holdingEffect:
-                            _liveHoldingEffect ??
-                            (widget.session?.holdingEffect ?? 1),
-                        scheduledStartMs: widget.session?.scheduledStartMs,
-                        onExit: _exitVisualizer,
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _slowTicker,
+                    builder: (context, value, child) =>
+                        _showLossOverlay ? const SizedBox.shrink() : child!,
+                    child: AnimatedOpacity(
+                      opacity: _guestPhase == 1 ? 0.0 : 1.0,
+                      duration: const Duration(milliseconds: 700),
+                      child: IgnorePointer(
+                        ignoring: _guestPhase == 1,
+                        child: _GuestPhaseOverlay(
+                          phase: _guestPhase,
+                          eventName: widget.session?.eventName ?? '',
+                          holdingEffect:
+                              _liveHoldingEffect ??
+                              (widget.session?.holdingEffect ?? 1),
+                          scheduledStartMs: widget.session?.scheduledStartMs,
+                          onExit: _exitVisualizer,
+                        ),
                       ),
                     ),
                   ),
                 ),
 
-              // Connection lost overlay (group mode) — animated fade
+              // Connection lost overlay (group mode) — animated fade. Held
+              // back while the grid still coasts (see _coastingThroughLoss);
+              // the 4 Hz builder raises it once the coast runs out.
               Positioned.fill(
-                child: AnimatedOpacity(
-                  opacity:
-                      (_isConnectionLost &&
-                          widget.role == VisualizerRole.client)
-                      ? 1.0
-                      : 0.0,
-                  duration: const Duration(milliseconds: 350),
-                  child: IgnorePointer(
-                    ignoring:
-                        !(_isConnectionLost &&
-                            widget.role == VisualizerRole.client),
-                    child: GestureDetector(
-                      onTap: () {},
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.85),
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.wifi_off_rounded,
-                                size: 48,
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _slowTicker,
+                  builder: (context, value, child) {
+                    final show =
+                        widget.role == VisualizerRole.client &&
+                        _showLossOverlay;
+                    return AnimatedOpacity(
+                      opacity: show ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 350),
+                      child: IgnorePointer(ignoring: !show, child: child),
+                    );
+                  },
+                  child: GestureDetector(
+                    onTap: () {},
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.85),
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.wifi_off_rounded,
+                              size: 48,
+                              color: Colors.white38,
+                            ),
+                            const SizedBox(height: 20),
+                            Text(
+                              _isHostGone
+                                  ? AppLocalizations.of(
+                                      context,
+                                    ).visHostNotFound
+                                  : AppLocalizations.of(
+                                      context,
+                                    ).visHostDisconnected,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _isHostGone
+                                  ? AppLocalizations.of(
+                                      context,
+                                    ).visHostMayHaveLeft
+                                  : AppLocalizations.of(
+                                      context,
+                                    ).visHostOffline,
+                              style: const TextStyle(
                                 color: Colors.white38,
+                                fontSize: 14,
                               ),
-                              const SizedBox(height: 20),
-                              Text(
-                                _isHostGone
-                                    ? AppLocalizations.of(
+                            ),
+                            const SizedBox(height: 24),
+                            if (!_isHostGone) ...[
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  TextButton(
+                                    onPressed: _rejoinGroup,
+                                    child: Text(
+                                      AppLocalizations.of(
                                         context,
-                                      ).visHostNotFound
-                                    : AppLocalizations.of(
-                                        context,
-                                      ).visHostDisconnected,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                _isHostGone
-                                    ? AppLocalizations.of(
-                                        context,
-                                      ).visHostMayHaveLeft
-                                    : AppLocalizations.of(
-                                        context,
-                                      ).visHostOffline,
-                                style: const TextStyle(
-                                  color: Colors.white38,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              if (!_isHostGone) ...[
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    TextButton(
-                                      onPressed: _rejoinGroup,
-                                      child: Text(
-                                        AppLocalizations.of(
-                                          context,
-                                        ).actionReconnect,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                      ).actionReconnect,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
                                       ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    TextButton(
-                                      onPressed: _exitVisualizer,
-                                      child: Text(
-                                        AppLocalizations.of(context).actionExit,
-                                        style: const TextStyle(
-                                          color: Colors.white38,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ] else ...[
-                                TextButton(
-                                  onPressed: _exitVisualizer,
-                                  child: Text(
-                                    AppLocalizations.of(context).actionExit,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
+                                  const SizedBox(width: 12),
+                                  TextButton(
+                                    onPressed: _exitVisualizer,
+                                    child: Text(
+                                      AppLocalizations.of(context).actionExit,
+                                      style: const TextStyle(
+                                        color: Colors.white38,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ] else ...[
+                              TextButton(
+                                onPressed: _exitVisualizer,
+                                child: Text(
+                                  AppLocalizations.of(context).actionExit,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              ],
+                              ),
                             ],
-                          ),
+                          ],
                         ),
                       ),
                     ),

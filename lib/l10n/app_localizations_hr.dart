@@ -1114,6 +1114,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsColor2 => 'Boja 2';
 
   @override
+  String get settingsSwapColors => 'Zamijeni boje';
+
+  @override
   String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';
 
   @override
@@ -1902,4 +1905,78 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Dopusti rad u pozadini';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max pridruženih';
+  }
+
+  @override
+  String get netConnectionTitle => 'Veza';
+
+  @override
+  String get netTierChecking => 'Provjeravam…';
+
+  @override
+  String get netTierExcellent => 'Odlično';
+
+  @override
+  String get netTierGood => 'Dobro';
+
+  @override
+  String get netTierPoor => 'Slabo';
+
+  @override
+  String get netTierOffline => 'Nema veze';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Do $max gostiju';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Na Wi-Fi mreži si. Telefoni na istoj mreži pridružuju se preko nje. Neke mreže za goste to blokiraju.';
+
+  @override
+  String get netGoodBody =>
+      'Nema Wi-Fi mreže. Prvih nekoliko telefona dobije brzu izravnu vezu, ostali sporiju. Samo Android telefoni, u blizini.';
+
+  @override
+  String get netPoorBody =>
+      'Nema Wi-Fi mreže. Telefoni s tvojim razgovaraju izravno, ali sporo. Samo nekoliko Android telefona, u blizini.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Nema Wi-Fi mreže ni izravne veze, pa većina telefona ne dolazi do tvojeg. Show i dalje radi na ovom telefonu.';
+
+  @override
+  String get netImproveTitle => 'Kako poboljšati';
+
+  @override
+  String get netTipsExcellent =>
+      'Neka se gosti spoje na istu Wi-Fi mrežu.\nOstanite blizu usmjerivača.';
+
+  @override
+  String get netTipsLink =>
+      'Spoji se na Wi-Fi zajedno s gostima — radi i bez interneta. Tada je veza odlična.\nTelefoni neka budu blizu tvojeg.\nDopusti Crowdu »Uređaji u blizini«.';
+
+  @override
+  String get netTipsOffline =>
+      'Uključi Wi-Fi.\nSpoji se na Wi-Fi zajedno s gostima.';
+
+  @override
+  String get netHeadChecking => 'Provjeravam vezu…';
+
+  @override
+  String get netHeadExcellent => 'Odlična veza';
+
+  @override
+  String get netHeadGood => 'Dobra veza';
+
+  @override
+  String get netHeadPoor => 'Slaba veza';
+
+  @override
+  String get netHeadOffline => 'Nema veze';
 }

@@ -6,6 +6,7 @@ import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/color_safety.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
+import '../home/widgets/home_pages.dart' show SubpageButton;
 import '../visualizer/flash_limiter.dart';
 
 /// The pickers on the Setup page, in Home's design language.
@@ -92,9 +93,6 @@ class _PaletteCardState extends State<PaletteCard> {
                 // supposed to express, so the club's blue landed on whichever
                 // side the rounding chose.
                 //
-                // An unset Custom tile has no colours of its own yet (the
-                // caller fills white), so it shows the neutral fill under its
-                // label: white with cream copy vanished in dark mode.
                 if (!widget.isCustom || widget.customSet)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -102,30 +100,47 @@ class _PaletteCardState extends State<PaletteCard> {
                       for (final c in widget.colors)
                         Expanded(child: ColoredBox(color: c)),
                     ],
+                  )
+                // An unset Custom tile has no colours of its own yet, so it
+                // shows the range it opens: the picker's own matte hues. The
+                // khaki card fill it used to sit on read as a disabled cell
+                // (owner, 2026-10-02).
+                else
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: matteHues,
+                      ),
+                    ),
                   ),
                 if (widget.isCustom)
                   widget.customSet
-                      ? Positioned(
+                      // A badge, not a bare glyph: a pencil in one ink vanished
+                      // on half of the colours a host can pick.
+                      ? const Positioned(
                           top: CrowdTokens.s4,
                           left: CrowdTokens.s4,
-                          child: Icon(
-                            Icons.edit_rounded,
-                            size: 14,
-                            color: t.bg,
-                          ),
+                          child: _Badge(icon: Icons.edit_rounded),
                         )
-                      // Stacked, not side by side: the tile is one cell wide
-                      // now, and "Personnalisé" beside a pencil does not fit
-                      // in a quarter of a phone.
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: CrowdTokens.s4,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.edit_rounded, size: 16, color: t.text),
-                              Text(
+                      : Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: CrowdTokens.s4,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: CrowdTokens.s8,
+                                vertical: CrowdTokens.s4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.surface,
+                                borderRadius: BorderRadius.circular(
+                                  CrowdTokens.r8,
+                                ),
+                              ),
+                              child: Text(
                                 AppLocalizations.of(context).paletteCustom,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -134,7 +149,7 @@ class _PaletteCardState extends State<PaletteCard> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                 if (widget.isSelected)
@@ -156,6 +171,36 @@ class _PaletteCardState extends State<PaletteCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The custom picker's hue range at one matte tone (HSV saturation 0.65, value
+/// 0.85), red only at the left end. The hue bar draws it, and the unset Custom
+/// tile shows it as the promise of what the tile opens.
+const List<Color> matteHues = [
+  Color(0xFFD94C4C),
+  Color(0xFFD9D94C),
+  Color(0xFF4CD94C),
+  Color(0xFF4CD9D9),
+  Color(0xFF4C4CD9),
+  Color(0xFFD94CD9),
+];
+
+/// A small glyph on a cream disc: readable on any colour a host can pick.
+class _Badge extends StatelessWidget {
+  const _Badge({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return Container(
+      width: 20,
+      height: 20,
+      decoration: BoxDecoration(color: t.surface, shape: BoxShape.circle),
+      child: Icon(icon, size: 12, color: t.text),
     );
   }
 }
@@ -272,7 +317,7 @@ class _EffectCardState extends State<EffectCard>
       // The whole screen is one colour and it cuts to the next one on the
       // beat — that is all Basic is, so the preview is the screen, not a
       // stage with a bloom over it. The bloom read as a different effect.
-      EffectStyle.basic => _BasicCutPainter(_c1, _c2, t),
+      EffectStyle.basic => BasicCutPainter(_c1, _c2, t),
       EffectStyle.pulse => _PulseRingsPainter(_c1, _c2, t),
       EffectStyle.flow => _FlowWavesPainter(_c1, _c2, canvas, t),
       // The torch is white light whatever the palette is, so this still is
@@ -283,8 +328,8 @@ class _EffectCardState extends State<EffectCard>
   }
 
   /// Unselected: a still of the effect mid-action. Selected: the scene — the
-  /// effect running on phones held up in a dark room at show tempo, which is
-  /// the picture a host actually has to imagine.
+  /// effect running on phones held up across a crowd in a dark room at show
+  /// tempo, which is the picture a host actually has to imagine.
   Widget _preview() {
     final radius = BorderRadius.circular(CrowdTokens.s8);
     final tokens = CrowdTokens.of(context);
@@ -308,7 +353,7 @@ class _EffectCardState extends State<EffectCard>
           // controller loop is four beats.
           final beatT = (t * 2) % 1.0;
           return CustomPaint(
-            painter: _CrowdScenePainter(
+            painter: AudienceScenePainter(
               style: widget.effectStyle,
               c1: _c1,
               c2: _c2,
@@ -401,8 +446,8 @@ class _EffectCardState extends State<EffectCard>
 /// Each phone's screen is the still's own painter clipped into the screen
 /// rectangle, so the scene cannot drift from what the card shows unselected.
 /// Flash is drawn from the back instead: the torch is the effect.
-class _CrowdScenePainter extends CustomPainter {
-  const _CrowdScenePainter({
+class CrowdScenePainter extends CustomPainter {
+  const CrowdScenePainter({
     required this.style,
     required this.c1,
     required this.c2,
@@ -561,7 +606,7 @@ class _CrowdScenePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CrowdScenePainter old) =>
+  bool shouldRepaint(CrowdScenePainter old) =>
       old.t != t ||
       old.style != style ||
       old.c1 != c1 ||
@@ -570,14 +615,168 @@ class _CrowdScenePainter extends CustomPainter {
       old.light != light;
 }
 
+/// The selected effect as the audience sees it: the back of a crowd in a dark
+/// room, phones held up over the heads, every screen running the effect on the
+/// same beat and throwing its colour onto the people around it.
+///
+/// Not three phones up close (owner, 2026-10-02): a host choosing an effect is
+/// choosing what the room will look like, and a phone close-up says device,
+/// not show. It has to read at ~85 dp, so it is few, bold shapes — three rows
+/// of silhouettes, nine phones, no lines thinner than an arm.
+///
+/// A [CrowdScenePainter] in a different room: the beat clock, the torch
+/// envelope, the spill and the phone itself (the still's painter clipped into
+/// its screen; Flash from the back) are inherited, so the scene cannot drift
+/// from the still or from Home's hero.
+class AudienceScenePainter extends CrowdScenePainter {
+  const AudienceScenePainter({
+    required super.style,
+    required super.c1,
+    required super.c2,
+    required super.room,
+    required super.light,
+    required super.t,
+    required super.screen,
+  });
+
+  /// Back to front: (head centre y, head radius, silhouette tone, phone dim,
+  /// head centres x). y and x are fractions of the frame, the radius of its
+  /// shortest side. Further back is smaller, higher and closer to the room;
+  /// the tone is how far towards [light] a silhouette goes — enough to read on
+  /// near-black, never enough to stop being dark.
+  static const _rows = [
+    (0.50, 0.055, 0.06, 0.55, [0.06, 0.28, 0.50, 0.72, 0.94]),
+    (0.70, 0.08, 0.09, 0.75, [0.04, 0.32, 0.60, 0.88]),
+    (0.96, 0.12, 0.12, 1.0, [0.06, 0.50, 0.94]),
+  ];
+
+  /// The phones held up in each row: (centre x, width, tilt). A fixed layout,
+  /// not a random one — every frame and every test sees the same crowd.
+  static const _raised = [
+    [
+      (0.10, 0.09, -0.12),
+      (0.36, 0.09, 0.08),
+      (0.62, 0.09, -0.05),
+      (0.88, 0.09, 0.14),
+    ],
+    [(0.22, 0.12, 0.10), (0.50, 0.12, -0.08), (0.78, 0.12, 0.04)],
+    [(0.08, 0.17, -0.10), (0.64, 0.17, 0.09)],
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final s = size.shortestSide;
+    canvas.drawRect(Offset.zero & size, Paint()..color = room);
+
+    // The stage: a faint wash at the top edge, so the crowd faces somewhere.
+    final stage = Offset(w / 2, 0);
+    final stageR = s * 0.75;
+    canvas.drawCircle(
+      stage,
+      stageR,
+      Paint()
+        ..shader = ui.Gradient.radial(stage, stageR, [
+          light.withValues(alpha: 0.10),
+          light.withValues(alpha: 0),
+        ]),
+    );
+
+    final (spill, spillAlpha) = _spill;
+    for (var i = 0; i < _rows.length; i++) {
+      final (headY, headR, tone, dim, heads) = _rows[i];
+      final y = h * headY;
+      final r = s * headR;
+      final body = Paint()..color = Color.lerp(room, light, tone)!;
+      final phones = [
+        for (final (cx, pw, tilt) in _raised[i])
+          (
+            Rect.fromLTWH(
+              w * cx - s * pw / 2,
+              y - r * 1.6 - s * pw * 1.8,
+              s * pw,
+              s * pw * 1.8,
+            ),
+            tilt,
+          ),
+      ];
+
+      // Arms, then heads and shoulders in the same tone: one silhouette. The
+      // arm meets the phone's tilted bottom edge, not its upright one.
+      for (final (rect, tilt) in phones) {
+        final half = rect.height / 2;
+        final hand = rect.center + Offset(-half * sin(tilt), half * cos(tilt));
+        canvas.drawLine(
+          hand,
+          Offset(hand.dx, y + r * 1.5),
+          Paint()
+            ..color = body.color
+            ..strokeWidth = rect.width * 0.4
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+      for (final cx in heads) {
+        final head = Offset(w * cx, y);
+        canvas.drawCircle(head, r, body);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset(head.dx, y + r * 2.1),
+              width: r * 3.6,
+              height: r * 2.4,
+            ),
+            Radius.circular(r * 1.1),
+          ),
+          body,
+        );
+      }
+
+      // The screens' light on this row's heads and the room behind them —
+      // over the silhouettes, under the phones that throw it.
+      final a = (spillAlpha * dim).clamp(0.0, 1.0);
+      if (a >= 0.01) {
+        for (final (rect, _) in phones) {
+          final glow = rect.width * 2.6;
+          canvas.drawCircle(
+            rect.center,
+            glow,
+            Paint()
+              ..shader = ui.Gradient.radial(rect.center, glow, [
+                spill.withValues(alpha: a),
+                spill.withValues(alpha: 0),
+              ]),
+          );
+        }
+      }
+
+      for (final (rect, tilt) in phones) {
+        canvas.save();
+        canvas.translate(rect.center.dx, rect.center.dy);
+        canvas.rotate(tilt);
+        canvas.translate(-rect.center.dx, -rect.center.dy);
+        if (dim < 1) {
+          canvas.saveLayer(
+            rect.inflate(rect.width * 2),
+            Paint()..color = Color.fromRGBO(0, 0, 0, dim),
+          );
+        }
+        _phone(canvas, rect);
+        if (dim < 1) canvas.restore();
+        canvas.restore();
+      }
+    }
+  }
+}
+
 /// Basic: the whole screen is one colour, and on the beat it cuts to the next.
 ///
 /// `SwapEffect` never blends — the owner's rule after 63f72239 is that every
 /// frame is exactly A or B — so the preview must not either. It was a hard
 /// edge sweeping across, which is a wipe, which is an animation this effect
 /// does not have. Flat fill, instant cut, long hold.
-class _BasicCutPainter extends CustomPainter {
-  const _BasicCutPainter(this.c1, this.c2, this.t);
+class BasicCutPainter extends CustomPainter {
+  const BasicCutPainter(this.c1, this.c2, this.t);
 
   final Color c1;
   final Color c2;
@@ -591,7 +790,7 @@ class _BasicCutPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BasicCutPainter old) =>
+  bool shouldRepaint(BasicCutPainter old) =>
       old.c1 != c1 || old.c2 != c2 || (old.t < 0.5) != (t < 0.5);
 }
 
@@ -744,8 +943,8 @@ class _FlowWavesPainter extends CustomPainter {
 ///
 /// Only the top-left quarter of the device, blown up to fill the frame — the
 /// whole phone drawn small made the lamp a dot nobody could read. At this size
-/// the camera bump and the lamp are the picture, and the lamp is the only
-/// thing that moves.
+/// the camera bump — a Pro-style triangle of three lenses, the lamp top right
+/// — is the picture, and the lamp is the only thing that moves.
 class _FlashCornerPainter extends CustomPainter {
   const _FlashCornerPainter(this.background, this.light, this.t);
 
@@ -790,29 +989,46 @@ class _FlashCornerPainter extends CustomPainter {
         ..color = light.withValues(alpha: 0.45),
     );
 
-    // The camera bump: a rounded square with two lenses, and the lamp under
-    // them. Everything is placed off this rectangle so the group stays put
-    // when the frame changes shape.
+    // The camera bump, laid out as a current Pro phone's: three big lenses in
+    // a triangle, the lamp top right, LiDAR and a mic hole bottom right. That
+    // layout is what people recognise as "the back of a phone" at a glance.
+    // Everything is placed off this square so the group stays put when the
+    // frame changes shape.
+    final b = s * 0.62;
     final bump = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.22, h * 0.24, s * 0.52, s * 0.52),
-      Radius.circular(s * 0.16),
+      Rect.fromLTWH(w * 0.18, h * 0.20, b, b),
+      Radius.circular(b * 0.27),
     );
     canvas.drawRRect(bump, Paint()..color = light.withValues(alpha: 0.08));
-    final lens = s * 0.11;
-    final lensPaint = Paint()..color = light.withValues(alpha: 0.30);
+    Offset at(double x, double y) =>
+        Offset(bump.left + b * x, bump.top + b * y);
+    final glass = Color.lerp(background, Colors.black, 0.6)!;
+    // Each lens: a metal ring, dark glass, one glint.
+    final lens = b * 0.20;
+    for (final c in [at(0.27, 0.27), at(0.27, 0.73), at(0.70, 0.50)]) {
+      canvas.drawCircle(
+        c,
+        lens,
+        Paint()..color = light.withValues(alpha: 0.40),
+      );
+      canvas.drawCircle(c, lens * 0.76, Paint()..color = glass);
+      canvas.drawCircle(
+        c - Offset(lens * 0.28, lens * 0.28),
+        lens * 0.13,
+        Paint()..color = light.withValues(alpha: 0.55),
+      );
+    }
+    final lidar = at(0.76, 0.83);
     canvas.drawCircle(
-      Offset(bump.left + s * 0.15, bump.top + s * 0.15),
-      lens,
-      lensPaint,
+      lidar,
+      b * 0.07,
+      Paint()..color = light.withValues(alpha: 0.22),
     );
-    canvas.drawCircle(
-      Offset(bump.left + s * 0.37, bump.top + s * 0.15),
-      lens,
-      lensPaint,
-    );
+    canvas.drawCircle(lidar, b * 0.05, Paint()..color = glass);
+    canvas.drawCircle(at(0.55, 0.88), b * 0.025, Paint()..color = glass);
 
     // The lamp. Dark when it is off — an unlit torch is not a dim torch.
-    final lamp = Offset(bump.left + s * 0.15, bump.top + s * 0.38);
+    final lamp = at(0.76, 0.17);
     if (env > 0.01) {
       final glow = s * (0.20 + 0.55 * env);
       canvas.drawCircle(
@@ -827,7 +1043,7 @@ class _FlashCornerPainter extends CustomPainter {
     }
     canvas.drawCircle(
       lamp,
-      s * 0.075,
+      b * 0.08,
       Paint()..color = env > 0.01 ? light : light.withValues(alpha: 0.22),
     );
   }
@@ -980,110 +1196,159 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        CrowdTokens.s24,
-        CrowdTokens.s16,
-        CrowdTokens.s24,
-        CrowdTokens.s16,
-      ).copyWith(bottom: CrowdTokens.s16 + bottomPadding),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l10n.settingsCustomColors,
-            style: CrowdTokens.tileTitle.copyWith(color: t.text),
-          ),
-          const SizedBox(height: CrowdTokens.s16),
-
-          // Two colour slot cards — the one being edited is highlighted.
-          Row(
-            children: [
-              _slot(0, _color1, l10n.settingsColor1),
-              const SizedBox(width: CrowdTokens.s8),
-              _slot(1, _color2, l10n.settingsColor2),
-            ],
-          ),
-          const SizedBox(height: CrowdTokens.s16),
-
-          // Preset swatches — single tidy 6-across grid of curated colours.
-          GridView.builder(
-            shrinkWrap: true,
-            // Without this, a vertical GridView auto-injects the MediaQuery
-            // top/bottom padding (status + nav bar insets) — in a bottom sheet
-            // that adds a ~40px phantom gap below the swatches. Zero it out.
-            padding: EdgeInsets.zero,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 6,
-              crossAxisSpacing: CrowdTokens.s8,
-              mainAxisSpacing: CrowdTokens.s8,
+    // The app's sheet frame: the same 24 dp margin, title style and accent
+    // button as the show's name sheet and the invite sheet, so the picker
+    // reads as part of the page it was opened from (owner, 2026-10-02).
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(CrowdTokens.s24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.settingsCustomColors,
+              style: CrowdTokens.tileTitle.copyWith(color: t.text),
             ),
-            itemCount: _presets.length,
-            itemBuilder: (context, index) {
-              final color = _presets[index];
-              final isActive = _activeColor == color;
-              // Lock any swatch too close to the other slot's colour — picking
-              // it would leave the gradient with no visible contrast.
-              final taken = _tooSimilar(
-                _editingIndex == 0 ? _color2 : _color1,
-                color,
-              );
-              return GestureDetector(
-                onTap: taken
-                    ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        _setActiveColor(color);
-                      },
-                child: Opacity(
-                  opacity: taken ? 0.3 : 1.0,
-                  child: AnimatedContainer(
-                    duration: CrowdTokens.fast,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isActive ? t.text : Colors.transparent,
-                        width: isActive ? 2.5 : 1,
+            const SizedBox(height: CrowdTokens.s16),
+            _pairPreview(),
+            const SizedBox(height: CrowdTokens.s16),
+            // Preset swatches — single tidy 6-across grid of curated colours.
+            GridView.builder(
+              shrinkWrap: true,
+              // Without this, a vertical GridView auto-injects the MediaQuery
+              // top/bottom padding (status + nav bar insets) — in a bottom
+              // sheet that adds a ~40px phantom gap below the swatches.
+              padding: EdgeInsets.zero,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 6,
+                crossAxisSpacing: CrowdTokens.s8,
+                mainAxisSpacing: CrowdTokens.s8,
+              ),
+              itemCount: _presets.length,
+              itemBuilder: (context, index) {
+                final color = _presets[index];
+                final isActive = _activeColor == color;
+                // Lock any swatch too close to the other slot's colour —
+                // picking it would leave the pair with no visible contrast.
+                final taken = _tooSimilar(
+                  _editingIndex == 0 ? _color2 : _color1,
+                  color,
+                );
+                return GestureDetector(
+                  onTap: taken
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          _setActiveColor(color);
+                        },
+                  child: Opacity(
+                    opacity: taken ? 0.25 : 1.0,
+                    child: AnimatedContainer(
+                      duration: CrowdTokens.fast,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isActive ? t.text : Colors.transparent,
+                          width: 2.5,
+                        ),
                       ),
+                      child: isActive
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: _inkOn(color),
+                            )
+                          : null,
                     ),
                   ),
-                ),
-              );
-            },
-          ),
-          // Hue bar for fine-tuning the active slot — the swatches sit right
-          // against it (this gap is the ONLY one above the bar), larger gap
-          // below so it reads as tied to the swatches.
-          const SizedBox(height: CrowdTokens.s8),
-          _HueBar(
-            selectedColor: _activeColor,
-            onColorSelected: _setActiveColor,
-          ),
-          const SizedBox(height: CrowdTokens.s32),
-
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: FilledButton(
-              onPressed: () {
+                );
+              },
+            ),
+            const SizedBox(height: CrowdTokens.s12),
+            _HueBar(
+              selectedColor: _activeColor,
+              onColorSelected: _setActiveColor,
+            ),
+            const SizedBox(height: CrowdTokens.s24),
+            SubpageButton(
+              label: l10n.actionApply,
+              fillColor: t.accentStart,
+              onFillColor: t.onAccentStart,
+              onTap: () {
                 widget.onConfirm(_color1, _color2, _color3);
                 Navigator.pop(context);
               },
-              style: FilledButton.styleFrom(
-                backgroundColor: t.text,
-                foregroundColor: t.bg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Dark or light ink, whichever reads on [color].
+  static Color _inkOn(Color color) =>
+      color.computeLuminance() > 0.35 ? Colors.black : Colors.white;
+
+  void _swap() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      final c = _color1;
+      _color1 = _color2;
+      _color2 = c;
+    });
+  }
+
+  /// The pair as the palette tile will show it: one card, two halves. Each
+  /// half is the slot that edits it, so the preview and the control are the
+  /// same object — two separate boxes asked the host to imagine them side by
+  /// side. The swap sits on the seam.
+  Widget _pairPreview() {
+    final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
+    return SizedBox(
+      height: 72,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(CrowdTokens.r8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _slot(0, _color1, l10n.settingsColor1),
+                _slot(1, _color2, l10n.settingsColor2),
+              ],
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: l10n.settingsSwapColors,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _swap,
+              // A 48 dp target around the 36 dp disc.
+              child: SizedBox.square(
+                dimension: CrowdTokens.minTarget,
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: t.surface,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.swap_horiz_rounded,
+                      size: 20,
+                      color: t.text,
+                    ),
+                  ),
                 ),
-              ),
-              child: Text(
-                l10n.actionApply,
-                style: CrowdTokens.tileLabel.copyWith(color: t.bg),
               ),
             ),
           ),
@@ -1093,31 +1358,51 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   }
 
   Widget _slot(int index, Color color, String label) {
-    final t = CrowdTokens.of(context);
     final isActive = _editingIndex == index;
+    final ink = _inkOn(color);
     return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _editingIndex = index),
-        child: AnimatedContainer(
-          duration: CrowdTokens.fast,
-          curve: CrowdTokens.standard,
-          height: 62,
-          decoration: BoxDecoration(
+      child: Semantics(
+        button: true,
+        selected: isActive,
+        label: label,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _editingIndex = index);
+          },
+          child: AnimatedContainer(
+            duration: CrowdTokens.fast,
+            curve: CrowdTokens.standard,
             color: ColorSafety.toSafeGamut(color),
-            borderRadius: BorderRadius.circular(CrowdTokens.r8),
-            border: Border.all(
-              color: isActive ? t.text : t.optionCard,
-              width: isActive ? 2.5 : 1.0,
-            ),
-          ),
-          child: Center(
+            padding: const EdgeInsets.all(CrowdTokens.s8),
+            // The half being edited carries its name in full ink with a
+            // ring inside its edge; the other one's name fades.
+            foregroundDecoration: isActive
+                ? BoxDecoration(
+                    border: Border.all(
+                      color: ink.withValues(alpha: 0.9),
+                      width: 2.5,
+                    ),
+                    borderRadius: BorderRadius.horizontal(
+                      left: index == 0
+                          ? const Radius.circular(CrowdTokens.r8)
+                          : Radius.zero,
+                      right: index == 1
+                          ? const Radius.circular(CrowdTokens.r8)
+                          : Radius.zero,
+                    ),
+                  )
+                : null,
+            alignment: index == 0
+                ? Alignment.bottomLeft
+                : Alignment.bottomRight,
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: CrowdTokens.tileMeta.copyWith(
-                fontWeight: FontWeight.w600,
-                color: color.computeLuminance() > 0.35
-                    ? Colors.black
-                    : Colors.white,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                color: ink.withValues(alpha: isActive ? 1 : 0.6),
               ),
             ),
           ),
@@ -1144,13 +1429,13 @@ class _HueBarState extends State<_HueBar> {
   static const double _valueRangePx = 140.0;
   double _dragStartDy = 0;
   double _dragStartValue = 0.95;
-  // The handle only shows while the user is actively touching the bar.
+  // The handle grows while the bar is being touched.
   bool _active = false;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 54,
+      height: 40,
       child: LayoutBuilder(
         builder: (context, constraints) {
           return GestureDetector(
@@ -1186,49 +1471,43 @@ class _HueBarState extends State<_HueBar> {
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     // Even hue spread with red only on the left (no wrap-around
                     // red on the right edge). Same muted tone (S 0.65, V 0.85)
                     // as the swatches, not the neon full-saturation rainbow.
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFFD94C4C),
-                        Color(0xFFD9D94C),
-                        Color(0xFF4CD94C),
-                        Color(0xFF4CD9D9),
-                        Color(0xFF4C4CD9),
-                        Color(0xFFD94CD9),
-                      ],
-                    ),
+                    gradient: const LinearGradient(colors: matteHues),
                   ),
                 ),
-                // Handle marking the current hue position — shown only while the
-                // user is touching the bar. Just the picked colour, no ring.
-                if (_active)
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    left: (_huePosition(constraints.maxWidth) - 8).clamp(
-                      0.0,
-                      constraints.maxWidth - 16,
-                    ),
-                    child: Center(
-                      child: Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          color: widget.selectedColor,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.3),
-                              blurRadius: 4,
-                            ),
-                          ],
-                        ),
+                // The handle is always there (2026-10-02): a bar with no
+                // marker gave no hint that it was a control, or where the
+                // current colour sat on it. It grows while it is held.
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  width: 30,
+                  left: (_huePosition(constraints.maxWidth) - 15).clamp(
+                    0.0,
+                    constraints.maxWidth - 30,
+                  ),
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: CrowdTokens.fast,
+                      width: _active ? 30 : 24,
+                      height: _active ? 30 : 24,
+                      decoration: BoxDecoration(
+                        color: widget.selectedColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.3),
+                            blurRadius: 4,
+                          ),
+                        ],
                       ),
                     ),
                   ),
+                ),
               ],
             ),
           );

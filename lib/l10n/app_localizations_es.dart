@@ -1117,6 +1117,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get settingsColor2 => 'Color 2';
 
   @override
+  String get settingsSwapColors => 'Intercambiar colores';
+
+  @override
   String get settingsColorsMustDiffer =>
       'Elige dos colores claramente diferentes';
 
@@ -1918,4 +1921,78 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Permitir actividad en segundo plano';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max unidos';
+  }
+
+  @override
+  String get netConnectionTitle => 'Conexión';
+
+  @override
+  String get netTierChecking => 'Comprobando…';
+
+  @override
+  String get netTierExcellent => 'Excelente';
+
+  @override
+  String get netTierGood => 'Buena';
+
+  @override
+  String get netTierPoor => 'Débil';
+
+  @override
+  String get netTierOffline => 'Sin conexión';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Hasta $max invitados';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Estás en una red Wi-Fi. Los teléfonos en la misma red se unen por ella. Algunas Wi-Fi de invitados lo bloquean.';
+
+  @override
+  String get netGoodBody =>
+      'Sin Wi-Fi. Los primeros teléfonos tienen un enlace directo rápido, el resto uno más lento. Solo Android, cerca.';
+
+  @override
+  String get netPoorBody =>
+      'Sin Wi-Fi. Los teléfonos hablan con el tuyo directamente, pero despacio. Solo unos pocos Android, cerca.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Sin Wi-Fi ni enlace directo: la mayoría de teléfonos no llegan al tuyo. El show sigue en este teléfono.';
+
+  @override
+  String get netImproveTitle => 'Cómo mejorarla';
+
+  @override
+  String get netTipsExcellent =>
+      'Pide a los invitados que usen la misma Wi-Fi.\nQuedaos cerca del router.';
+
+  @override
+  String get netTipsLink =>
+      'Únete a una Wi-Fi con tus invitados; funciona sin internet. Así será Excelente.\nMantén los teléfonos cerca del tuyo.\nPermite “Dispositivos cercanos” a Crowd.';
+
+  @override
+  String get netTipsOffline =>
+      'Activa la Wi-Fi.\nÚnete a una Wi-Fi con tus invitados.';
+
+  @override
+  String get netHeadChecking => 'Comprobando conexión…';
+
+  @override
+  String get netHeadExcellent => 'Conexión excelente';
+
+  @override
+  String get netHeadGood => 'Conexión buena';
+
+  @override
+  String get netHeadPoor => 'Conexión débil';
+
+  @override
+  String get netHeadOffline => 'Sin conexión';
 }

@@ -1118,6 +1118,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsColor2 => 'Farbe 2';
 
   @override
+  String get settingsSwapColors => 'Farben tauschen';
+
+  @override
   String get settingsColorsMustDiffer =>
       'Wähle zwei deutlich unterschiedliche Farben';
 
@@ -1919,4 +1922,78 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Hintergrundaktivität erlauben';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max dabei';
+  }
+
+  @override
+  String get netConnectionTitle => 'Verbindung';
+
+  @override
+  String get netTierChecking => 'Wird geprüft …';
+
+  @override
+  String get netTierExcellent => 'Sehr gut';
+
+  @override
+  String get netTierGood => 'Gut';
+
+  @override
+  String get netTierPoor => 'Schwach';
+
+  @override
+  String get netTierOffline => 'Keine Verbindung';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Bis zu $max Gäste';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Du bist in einem WLAN. Handys im selben Netz treten darüber bei. Manche Gäste-WLANs blockieren das.';
+
+  @override
+  String get netGoodBody =>
+      'Kein WLAN. Die ersten Handys bekommen eine schnelle Direktverbindung, die übrigen eine langsamere. Nur Android-Handys, in der Nähe.';
+
+  @override
+  String get netPoorBody =>
+      'Kein WLAN. Handys sprechen direkt mit deinem, aber langsam. Nur wenige Android-Handys, in der Nähe.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Kein WLAN und keine Direktverbindung, die meisten Handys erreichen deins nicht. Die Show läuft trotzdem auf diesem Handy.';
+
+  @override
+  String get netImproveTitle => 'So wird es besser';
+
+  @override
+  String get netTipsExcellent =>
+      'Gäste ins selbe WLAN holen.\nIn der Nähe des Routers bleiben.';
+
+  @override
+  String get netTipsLink =>
+      'Geh mit deinen Gästen ins selbe WLAN — auch ohne Internet. Dann ist sie sehr gut.\nHandys nah an deinem halten.\nCrowd „Geräte in der Nähe“ erlauben.';
+
+  @override
+  String get netTipsOffline =>
+      'WLAN einschalten.\nMit den Gästen ins selbe WLAN gehen.';
+
+  @override
+  String get netHeadChecking => 'Verbindung wird geprüft …';
+
+  @override
+  String get netHeadExcellent => 'Sehr gute Verbindung';
+
+  @override
+  String get netHeadGood => 'Gute Verbindung';
+
+  @override
+  String get netHeadPoor => 'Schwache Verbindung';
+
+  @override
+  String get netHeadOffline => 'Keine Verbindung';
 }

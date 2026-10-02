@@ -140,21 +140,20 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     tileSettings: Color(0xFFAEC283), // sage
   );
 
-  /// Dark palette: a warm near-black canvas, never pure black, with cream ink.
+  /// Dark palette: deep navy, never black (owner, 2026-10-02) — the same
+  /// reason the light canvas is sand rather than white. Navy sets off the
+  /// warm accents where a warm near-black flattened them.
   ///
-  /// Crowd is used in dark rooms, so the rule is that nothing large is light:
-  /// the five lower cards keep their hues at mid lightness under cream copy
-  /// (4.1:1 or better) — the light pastels would glare there, and the deep
-  /// tones tried first read as too dark (owner, 2026-09-29). The three
-  /// primary accents are unchanged; on this canvas they already stand about
-  /// 3:1 off it. The canvas sits a step under [heroBg] so the sheet still
-  /// separates from the hero above it.
+  /// Crowd is used in dark rooms, so nothing large is light: the five lower
+  /// cards are deep tones under cream copy. The three primary accents are the
+  /// light palette's own. The canvas sits a step under [heroBg] so the sheet's
+  /// rounded top still separates from the hero above it.
   static const CrowdTokens dark = CrowdTokens(
-    bg: Color(0xFF131210),
-    surface: Color(0xFF1F1E1B),
+    bg: Color(0xFF111A24),
+    surface: Color(0xFF1A2532),
     text: Color(0xFFEFE9D3),
-    textMuted: Color(0xFFA39E92),
-    heroBg: Color(0xFF1C1B19),
+    textMuted: Color(0xFF93A0AE),
+    heroBg: Color(0xFF17222F),
     onHero: Color(0xFFEFE9D3),
     accentStart: Color(0xFFC4472F),
     onAccentStart: Color(0xFFEFE9D3),
@@ -163,16 +162,16 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     accentQr: Color(0xFFC06F1E),
     onAccentQr: Color(0xFFEFE9D3),
     nearbyIdle: Color(0xFF576751),
-    optionCard: Color(0xFF2E2C28),
-    optionBeta: Color(0xFF2E2C28),
+    optionCard: Color(0xFF273A4E),
+    optionBeta: Color(0xFF273A4E),
     // Lifted from the light error so destructive copy still reads on the
-    // near-black canvas.
+    // navy canvas.
     error: Color(0xFFE07A64),
-    tileFollow: Color(0xFF944E38),
-    tileWebsite: Color(0xFF496683),
-    tileAudio: Color(0xFF6B5289),
-    tileFeedback: Color(0xFF8E6929),
-    tileSettings: Color(0xFF667642),
+    tileFollow: Color(0xFF3A3F6E),
+    tileWebsite: Color(0xFF5A422D),
+    tileAudio: Color(0xFF294E50),
+    tileFeedback: Color(0xFF623C31),
+    tileSettings: Color(0xFF532F3B),
   );
 
   // ── Spacing (8pt grid) ────────────────────────────────────────────────────
@@ -299,12 +298,14 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     fontWeight: FontWeight.w500,
   );
 
+  /// The hero headline. Under [wordmark]'s weight and close to its size: at
+  /// 52 it outsized the brand and the two read as rival titles (2026-10-02).
   static const TextStyle display = TextStyle(
     fontFamily: _family,
-    fontSize: 52,
-    height: 52 / 52,
+    fontSize: 44,
+    height: 46 / 44,
     fontWeight: FontWeight.w600,
-    letterSpacing: -2.5,
+    letterSpacing: -2.1,
   );
 
   static const TextStyle tileTitle = TextStyle(
