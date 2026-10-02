@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Half-time feel at 140 BPM: kick on 1, snare on 3 only, closed hats on 8ths, sub bass on 1, pad. Truth beats are the 140 grid (as synth_drop_halftime_140); a 70 BPM reading is the octave (tempo_octave_tolerant accepts it, tempo_strict does not). Pulse.

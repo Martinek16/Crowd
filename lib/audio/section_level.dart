@@ -127,6 +127,10 @@ class SectionLevel {
   // while QUIET. DROP = [drop] out of a quiet part of ≥ 4 bars, for [dynDropBars] bars
   // (field: 1–2-bar dips were fills, and calling the return a drop flapped). Onset density is not
   // used: through a phone mic it is chance (81–224 edges/min either way).
+  // DROP also comes out of a part WITHOUT BASS of ≥ [dynNoBassBars] bars
+  // (2026-10-02, issue-11): the EDM build keeps kick, hats and risers at full
+  // level and pulls the bass, so it is never QUIET, and the drop after it ran
+  // at the verse rate (generated songs: drop 1.17 = verse 1.17 swaps/s).
   // Signal check (2026-10-01, 24 generated songs + 3 field traces): drop /
   // verse QUIET ≤ 2 %, breakdowns ~50 %, real sets QUIET 5–15 % in 6–50 s runs.
   bool dynEnabled = false;
@@ -137,12 +141,15 @@ class SectionLevel {
   int dynInBars = 3;
   int dynMaxBars = 32;
   int dynDropBars = 8; // 0 = no DROP rate
+  int dynNoBassBars = 4; // 0 = DROP only out of QUIET
   DynRate _dyn = DynRate.normal;
   double _dynBaseL = 0, _dynBaseB = 0;
   bool _dynSeeded = false;
   int _dynLow = 0, _dynHigh = 0, _dynQuietBars = 0, _dynDropLeft = 0;
   int _dynBarsSinceQuiet = 1 << 30;
   int _dynLastQuietBars = 0;
+  int _dynNoBass = 0, _dynLastNoBass = 0;
+  int _dynBarsSinceNoBass = 1 << 30;
 
   /// The rate level; always [DynRate.normal] while `sl_dyn` is off.
   DynRate get dynRate => dynEnabled ? _dyn : DynRate.normal;
@@ -155,14 +162,30 @@ class SectionLevel {
     }
     final rl = l / max(_dynBaseL, 1e-9);
     final rb = b / max(_dynBaseB, 1e-9);
+    // Bass-less run, level ignored. Measured before the drop test, so the bar
+    // the bass returns on ends the run and keeps its length.
+    if (rb <= dynBass) {
+      _dynNoBass++;
+      _dynBarsSinceNoBass = 0;
+    } else {
+      if (_dynNoBass > 0) _dynLastNoBass = _dynNoBass;
+      _dynNoBass = 0;
+      _dynBarsSinceNoBass++;
+    }
+    final afterNoBass = dynNoBassBars > 0 &&
+        _dynLastNoBass >= dynNoBassBars &&
+        _dynBarsSinceNoBass <= 1;
     // A drop counts only out of a quiet part (or within 4 bars of leaving
     // one): breakdown -> drop is the musical drop. Any loud step (field: 9–30 %
     // of real sets) made every-beat bursts and 1.7–2.5 rate changes/min.
-    if (drop && dynDropBars > 0 && _dynLastQuietBars >= 4 &&
-        (_dyn == DynRate.quiet || _dynBarsSinceQuiet <= 4)) {
+    if (drop && dynDropBars > 0 &&
+        ((_dynLastQuietBars >= 4 &&
+                (_dyn == DynRate.quiet || _dynBarsSinceQuiet <= 4)) ||
+            afterNoBass)) {
       _dyn = DynRate.drop;
       _dynDropLeft = dynDropBars;
       _dynLow = _dynHigh = _dynQuietBars = 0;
+      _dynLastNoBass = 0;
     } else if (_dyn == DynRate.quiet) {
       _dynQuietBars++;
       _dynLastQuietBars = _dynQuietBars;
@@ -255,6 +278,8 @@ class SectionLevel {
     _dynLow = _dynHigh = _dynQuietBars = _dynDropLeft = 0;
     _dynBarsSinceQuiet = 1 << 30;
     _dynLastQuietBars = 0;
+    _dynNoBass = _dynLastNoBass = 0;
+    _dynBarsSinceNoBass = 1 << 30;
   }
 
   /// Feed one frame. Returns true when a bar just closed (outputs updated).
@@ -443,6 +468,7 @@ class SectionLevel {
     dynInBars = (d('sl_dyn_in_bars') ?? dynInBars.toDouble()).clamp(1.0, 8.0).round();
     dynMaxBars = (d('sl_dyn_max_bars') ?? dynMaxBars.toDouble()).clamp(8.0, 64.0).round();
     dynDropBars = (d('sl_dyn_drop_bars') ?? dynDropBars.toDouble()).clamp(0.0, 32.0).round();
+    dynNoBassBars = (d('sl_dyn_nobass_bars') ?? dynNoBassBars.toDouble()).clamp(0.0, 16.0).round();
   }
 }
 

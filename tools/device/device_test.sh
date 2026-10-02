@@ -57,12 +57,18 @@ if [ "${BUILD:-}" = 1 ]; then
   adb install -r build/app/outputs/flutter-apk/app-release.apk
 fi
 
+# One phone, one speaker: a second batch would force-stop the app and play over
+# this one (2026-10-02: two orphaned batches ran at once and every log was junk).
+LOCK="${TMP:-/tmp}/crowd_device_test.lock"
+mkdir "$LOCK" 2>/dev/null || { echo "another device test holds $LOCK (pid $(cat "$LOCK/pid" 2>/dev/null)); stop it or remove the dir"; exit 2; }
+echo $$ > "$LOCK/pid"
 audio() { powershell -ExecutionPolicy Bypass -File tools/audio_win.ps1 "$@"; }
 # PROBE_SPEAKER=default: play on whatever Windows output and volume the operator
 # set by hand — nothing is switched, nothing is restored.
 saved_audio=""
 [ "$SPEAKER_ID" = default ] || saved_audio=$(audio get 2>/dev/null || true)
 cleanup() {
+  rm -rf "$LOCK"
   [ -n "$saved_audio" ] && audio set "${saved_audio%%|*}" "$(cut -d'|' -f2 <<<"$saved_audio")" >/dev/null 2>&1 || true
   adb shell rm -f "$DEVDIR/probe_on" >/dev/null 2>&1 || true
   adb shell svc power stayon false >/dev/null 2>&1 || true
@@ -70,6 +76,7 @@ cleanup() {
 }
 trap cleanup EXIT
 [ "$SPEAKER_ID" = default ] || audio set "$SPEAKER_ID" "$SPEAKER_VOL" >/dev/null
+echo "speaker: $(audio get 2>/dev/null || echo unknown) (wanted ${SPEAKER_ID} @ ${SPEAKER_VOL})"
 adb shell svc power stayon true >/dev/null
 
 tap_label() {
@@ -97,17 +104,19 @@ for d in corpus/*/; do
 done
 [ ${#tracks[@]} -gt 0 ] || { echo "no corpus tracks with audio.wav + reference.json"; exit 2; }
 
-for name in "${tracks[@]}"; do
-  echo "== $name ($MODEL)"
-  played="$OUT/$name.played.wav"
-  "$PY" - "$name" "$played" <<'PY'
-import sys, soundfile as sf
-sys.path.insert(0, "tools/device")
-import marker
-y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=True)
-sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
-PY
+# Mic capture by the app, from AudioService's recording event log: the last
+# `rec` event for this package. "update"/"start" = capturing, "stop" = not.
+rec_events() { adb shell dumpsys audio | tr -d '\r' | grep "pack:$PKG" | grep -E ' rec (update|start|stop) '; }
+
+# Starts the show and returns once the app is capturing from the mic on a NEW
+# recording (its riid was not in the log before); 3 tries, then fail.
+start_show() {
+  local before n
+  sessions_before=$(adb shell ls "$DEVDIR/show_logs" 2>/dev/null | tr -d '\r')
   adb shell am force-stop "$PKG"
+  sleep 1
+  # The event log is a ring buffer: compare recording ids, not line counts.
+  before=$(rec_events | tail -1 | grep -o 'riid:[0-9]*' || true)
   # A fresh install has no external files dir until the app first asks for it.
   adb shell mkdir -p "$DEVDIR" >/dev/null 2>&1 || true
   # EXTRA_CFG="calm_enabled=1,k=v": an arm for this run only (probe marker).
@@ -118,27 +127,55 @@ PY
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
   adb shell am start -n "$ACTIVITY" >/dev/null
   # The colour swaps (and so the show log's swap rows) are the Basic effect's.
-  if ! { tap_label 'Start the Show|Začni šov' && tap_label 'Basic|Osnovni'          && tap_label 'Start Light Show|Zaženi svetlobno šov'; }; then
-    printf '   auto-tap failed — tap START on the phone, then Enter: '
-    read -r _ < /dev/tty || sleep 20
-  fi
-  sleep 3
-  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  echo "   playing marker + track …"
-  audio play "$played" >/dev/null
-  sleep 2
-  # BACK ends the show the normal way: the app writes the last part and uploads.
-  adb shell input keyevent KEYCODE_BACK
-  sleep 10
-  # The log comes off the phone, not out of Supabase: with showlog_keep_local the
-  # app keeps every part in its external files dir after the upload (renamed
-  # *.uploaded), which adb reads on a release build. Newest session folder = this run.
-  sess=$(adb shell ls -t "$DEVDIR/show_logs" | tr -d '\r' | head -1)
-  [ -n "$sess" ] || { echo "   no show log on the phone — did the show start?"; exit 1; }
-  rm -rf "$OUT/$name.parts" && mkdir -p "$OUT/$name.parts"
-  adb pull "$DEVDIR/show_logs/$sess/." "$OUT/$name.parts" >/dev/null
-  echo "$sess" > "$OUT/$name.prefix"
-  "$PY" - "$OUT/$name.parts" "$OUT/$name.log.jsonl" <<'PY'
+  tap_label 'Start the Show|Začni šov' && tap_label 'Basic|Osnovni' \
+    && tap_label 'Start Light Show|Zaženi svetlobno šov' || return 1
+  for _ in $(seq 20); do
+    sleep 1
+    n=$(rec_events | tail -1)
+    if grep -qE ' rec (update|start) ' <<<"$n" && [ "$(grep -o 'riid:[0-9]*' <<<"$n")" != "$before" ]; then
+      echo "   show running, mic capturing"
+      return 0
+    fi
+  done
+  return 1
+}
+
+for name in "${tracks[@]}"; do
+  echo "== $name ($MODEL)"
+  played="$OUT/$name.played.wav"
+  "$PY" - "$name" "$played" <<'PY'
+import sys, soundfile as sf
+sys.path.insert(0, "tools/device")
+import marker
+y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=True)
+sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
+PY
+  # A measurement counts only when the show was provably listening before the
+  # first click and its log covers the whole track (2026-10-02: one run started
+  # the show ~28 s into the song, another pulled an 8 s aborted session).
+  ok=0
+  for attempt in 1 2 3; do
+    rm -f "$OUT/$name.score.json"
+    start_show || { echo "   show did not start (attempt $attempt)"; continue; }
+    sleep 2
+    echo "   playing marker + track …"
+    audio play "$played" >/dev/null
+    sleep 2
+    # BACK ends the show the normal way: the app writes the last part and uploads.
+    adb shell input keyevent KEYCODE_BACK
+    sleep 10
+    # The log comes off the phone, not out of Supabase: with showlog_keep_local the
+    # app keeps every part in its external files dir after the upload (renamed
+    # *.uploaded), which adb reads on a release build. Only a session folder that
+    # did not exist before this start is this run; of several, the longest.
+    sess=$(comm -13 <(sort <<<"$sessions_before") <(adb shell ls "$DEVDIR/show_logs" | tr -d '\r' | sort) \
+      | while read -r d; do [ -n "$d" ] && echo "$(adb shell "cat $DEVDIR/show_logs/$d/part_* 2>/dev/null | wc -c" | tr -d '\r') $d"; done \
+      | sort -n | tail -1 | cut -d' ' -f2)
+    [ -n "$sess" ] || { echo "   no new show log on the phone (attempt $attempt)"; continue; }
+    rm -rf "$OUT/$name.parts" && mkdir -p "$OUT/$name.parts"
+    adb pull "$DEVDIR/show_logs/$sess/." "$OUT/$name.parts" >/dev/null
+    echo "$sess" > "$OUT/$name.prefix"
+    "$PY" - "$OUT/$name.parts" "$OUT/$name.log.jsonl" <<'PY' || exit 3
 import gzip, sys
 from pathlib import Path
 parts = sorted(Path(sys.argv[1]).glob("part_*"))
@@ -156,8 +193,33 @@ if rms and sorted(rms)[int(len(rms) * 0.9)] < 0.002:
     print("   NO AUDIO at the phone (raw rms p90 < 0.002) - speaker off or muted? stopping.")
     sys.exit(3)
 PY
-  "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
-    --json "$OUT/$name.score.json" >/dev/null || echo "   SCORING FAILED for $name — log kept in $OUT"
+    "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
+      --json "$OUT/$name.score.json" >/dev/null || { echo "   SCORING FAILED (attempt $attempt)"; continue; }
+    if "$PY" - "$OUT/$name.log.jsonl" "$OUT/$name.score.json" "corpus/$name/audio.wav" <<'PY'
+import json, sys, soundfile as sf
+rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+sc = json.load(open(sys.argv[2]))
+dur = sf.info(sys.argv[3]).duration
+ticks = [r for r in rows if r.get("why") == "tick"]
+first_loud = next((r["t"] for r in ticks if (r.get("rms") or 0) > 0.005), None)
+end = max(r["t"] for r in rows)
+lag_ms = sc["lag_s"] * 1000
+why = []
+if first_loud is None or first_loud < 1000:
+    why.append(f"sound already playing when the show started (first loud tick {first_loud} ms)")
+if end < lag_ms + dur * 1000 - 1500:
+    why.append(f"log ends at {end/1000:.1f} s, track ends at {lag_ms/1000 + dur:.1f} s")
+if sc["align_corr"] < 0.5:
+    why.append(f"weak marker alignment {sc['align_corr']}")
+sc["valid"] = not why
+sc["invalid_why"] = why
+json.dump(sc, open(sys.argv[2], "w"), indent=1)
+print("   valid run" if not why else "   INVALID: " + "; ".join(why))
+sys.exit(0 if not why else 1)
+PY
+    then ok=1; break; fi
+  done
+  [ "$ok" = 1 ] || echo "   GAVE UP on $name after 3 attempts — score (if any) marked invalid"
 done
 
 "$PY" - "$OUT" "$MODEL" "${tracks[@]}" <<'PY'

@@ -158,6 +158,10 @@ def apply_overrides(ref, track: Path):
     if "sections" in ov:
         ref["sections"] = [{"start": float(a), "end": float(b), "kind": k} for a, b, k in ov["sections"]]
         applied.append("sections")
+    # Exact onset times of every synthesised note / hit (gen_music.py): "no change without an event".
+    if "events" in ov:
+        ref["events"] = sorted(float(x) for x in ov["events"])
+        applied.append("events")
     for s0, s1, label in ov.get("segments", []):
         if label not in ("pulse", "no_pulse"):
             sys.exit(f"{path}: segment label must be pulse or no_pulse, got {label!r}")

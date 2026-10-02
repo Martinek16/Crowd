@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Tempo jump: rock beat + bass at 100 BPM for 16 bars, a band stop on the last two beats of bar 16 (1.2 s, reverb tail only), then a new groove at 140 BPM from the next downbeat (crash). The stop is a separate no_pulse segment (under the 2 s grace, so not calm-scored) so that the 140 part gets its own re-lock latency.

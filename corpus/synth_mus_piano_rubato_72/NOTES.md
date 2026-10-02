@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Rubato piano ballad around 72 BPM: the tempo drifts +-8 % (two slow sines, per beat), the last 3 bars ritardando to ~50 BPM, then a held final chord (fermata). LH bass on 1, soft chord on 2-3-4, RH melody in mixed rhythms. no_pulse throughout (no percussion). Exact beats are the integrated per-beat tempo.

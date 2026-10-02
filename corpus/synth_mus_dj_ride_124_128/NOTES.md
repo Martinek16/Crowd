@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). House groove (kick every beat, clap 2 and 4, open hat and bass on the off-beats). 20 s at 124, then a DJ pitch ride 124 -> 128 BPM linear in time over 30 s, then 128 to the end. Pulse.

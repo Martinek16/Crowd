@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). A fast plucked arpeggio in 16ths at 130 BPM (520 notes/min, even level) over one loud piano chord per bar; no drums. no_pulse. The show must not take the arpeggio as the beat (stride of a 16th) nor swap on every chord; calm on the 130 grid or stand.
