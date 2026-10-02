@@ -47,10 +47,37 @@ chord, strum and drum hit. `metrics.py` reports `eventless_share` (swaps with no
 Onset proximity alone proves nothing: no_pulse audio has 136–284 onsets/min, so an "eventless"
 share must be read against its chance level.
 
+### Why every "beat / no beat" classifier so far failed in the field
+
+Pulse clarity (DensityHeard's OSF autocorrelation, 4 s windows) on the synthetic corpus: `pulse`
+p50 0.76, `no_pulse` p50 0.20 (AUC 0.89). On the three field traces (real, mostly drum music
+through the phone mic, music windows only): p50 0.27–0.32, p25 0.15, p10 0.04–0.06. Real drum
+music through a phone reads like SYNTHETIC music without a beat. The high-band (hats/snare),
+low-band and mid-band flux periodicities show the same compression (field p50 0.17–0.26).
+Every threshold calibrated on the synthetic corpus (calm, evidence_gate, density) therefore
+misfires on real music. A detector can only be calibrated on labelled PHONE-MIC recordings of
+real music: `device_test.sh TRACE=1` (native feature trace of the phone, aligned to the corpus
+truth) + real CC-licensed tracks in `corpus/real_*`.
+
+### Arms (offline, 65 tracks, `--runs 1`)
+
+| arm | total | old 27 | songs 24 | mus 14 | field holds > 5 s | field swaps/min |
+|---|---|---|---|---|---|---|
+| LIVE | 65.77 | 70.92 | 60.40 | 65.03 | 0 | 109–113 |
+| P (`bl_op_warm`, `bc_confirm_window_frac` .25, `ng_floor_rms` .003, `se_silent_adaptive`, `bl_slow/fast` 100/110, `sl_dyn`) | 67.72 | 71.83 | 64.33 | 65.60 | 0 | 77–80 |
+| D = P + `bl_density_heard` | 68.14 | 73.89 | 63.07 | 65.72 | **19–29, longest 30–45 s** | 90–97 |
+
+D is rejected: it freezes real music, and its every-beat level overrides the tempo stride rule
+(`bar_cadence.dart` — the density branch comes before the section/tempo branches), so the rate
+goes UP on beat music. P loses on `piano_s1` (−18) and `ballad_72` (−11): with the lower screen
+floor the quiet piano is no longer muted and the grid + `blh` swap through it.
+
+Event detectors (exact `events` truth): raw-rms rise ×2 against the previous 0.6 s is precise
+on synthetic piano/guitar (p 0.92–1.0) but fires a median 0–18 /min on field music (compressed
+masters have a flat level) — a "no swap without an event" gate built on it would freeze real
+music. Band-rise / OSF edges fire 150–280 /min on field music but also 230 /min on a sung pad
+and 260 /min on speech. No event detector checked so far separates them.
+
 ## Root cause
 
-(to be confirmed by the arms below)
-
-## Arms
-
-(in progress)
+(open — needs phone-mic labelled data, see above)

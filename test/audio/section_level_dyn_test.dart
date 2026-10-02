@@ -149,8 +149,7 @@ void main() {
   });
 
   test('a quiet part shorter than 4 bars is not followed by a DROP', () {
-    // The QUIET path alone: the 4 low bars are also a bass-less run.
-    final sl = _on()..applyRemoteConfig({'sl_dyn_nobass_bars': 0});
+    final sl = _on();
     // 3 low bars to enter, 1 bar in QUIET, then a loud step ×1.5.
     final bars = _run(sl, fromMs: 0, toMs: 120000, level: (t) {
       if (t >= 64000 && t < 72000) return (0.08, 0.2);
@@ -159,61 +158,6 @@ void main() {
     });
     expect(bars.any((b) => b.$2 == DynRate.quiet), isTrue, reason: 'entered QUIET');
     expect(bars.any((b) => b.$2 == DynRate.drop), isFalse, reason: '$bars');
-  });
-
-  // ── DROP out of a part without bass (2026-10-02) ──────────────────────
-  // The EDM build: kick, hats, riser at full level, bass gone; then the drop.
-  (double, double) build(double t, {double from = 64000, double to = 80000}) {
-    if (t >= from && t < to) return (0.14, 0.2);
-    return (0.2, 1.0);
-  }
-
-  test('an 8-bar filtered build then the bass back: DROP on the return, not QUIET', () {
-    final sl = _on();
-    final bars = _run(sl, fromMs: 0, toMs: 128000, level: build);
-    expect(bars.any((b) => b.$2 == DynRate.quiet), isFalse);
-    final drop = bars.where((b) => b.$2 == DynRate.drop).toList();
-    expect(drop, isNotEmpty, reason: '$bars');
-    expect(drop.first.$1, inInclusiveRange(80.0, 80.0 + 2 * 2 + 0.1));
-    expect(bars.last.$2, DynRate.normal);
-  });
-
-  test('a 2- or 3-bar bass dropout (a fill) is not followed by a DROP', () {
-    for (final len in [4000.0, 6000.0]) {
-      final sl = _on();
-      final bars = _run(sl, fromMs: 0, toMs: 110000,
-          level: (t) => build(t, to: 64000 + len));
-      expect(bars.any((b) => b.$2 != DynRate.normal), isFalse, reason: '$len: $bars');
-    }
-  });
-
-  test('the bass fading back in over 8 bars is not a DROP', () {
-    final sl = _on();
-    final bars = _run(sl, fromMs: 0, toMs: 140000, level: (t) {
-      if (t >= 64000 && t < 80000) return (0.2, 0.2);
-      if (t >= 80000 && t < 96000) return (0.2, 0.2 + 0.8 * (t - 80000) / 16000);
-      return (0.2, 1.0);
-    });
-    expect(bars.any((b) => b.$2 == DynRate.drop), isFalse, reason: '$bars');
-  });
-
-  test('sl_dyn_nobass_bars 0: a build then the bass back stays NORMAL', () {
-    final sl = _on()..applyRemoteConfig({'sl_dyn_nobass_bars': 0});
-    final bars = _run(sl, fromMs: 0, toMs: 128000, level: build);
-    expect(bars.every((b) => b.$2 == DynRate.normal), isTrue, reason: '$bars');
-  });
-
-  test('two builds in a row: each drop re-arms only after its own bass-less run', () {
-    final sl = _on();
-    final bars = _run(sl, fromMs: 0, toMs: 200000, level: (t) {
-      if ((t >= 64000 && t < 80000) || (t >= 128000 && t < 144000)) return (0.14, 0.2);
-      return (0.2, 1.0);
-    });
-    var runs = 0;
-    for (var i = 0; i < bars.length; i++) {
-      if (bars[i].$2 == DynRate.drop && (i == 0 || bars[i - 1].$2 != DynRate.drop)) runs++;
-    }
-    expect(runs, 2, reason: '$bars');
   });
 
   test('sl_dyn_drop_bars 0: never DROP', () {
@@ -262,9 +206,5 @@ void main() {
     expect(sl.dynDropBars, 0);
     expect(sl.dynOutBars, 1);
     expect(sl.dynInBars, 8);
-    sl.applyRemoteConfig({'sl_dyn_nobass_bars': 99});
-    expect(sl.dynNoBassBars, 16);
-    sl.applyRemoteConfig({'sl_dyn_nobass_bars': -3});
-    expect(sl.dynNoBassBars, 0);
   });
 }
