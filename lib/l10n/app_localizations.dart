@@ -1765,25 +1765,25 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSlide1Title.
   ///
   /// In en, this message translates to:
-  /// **'Sound,\nseen.'**
+  /// **'Your phone,\na light.'**
   String get onboardingSlide1Title;
 
   /// No description provided for @onboardingSlide1Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Music, turned to light.'**
+  /// **'Hold it up. It hears the music and lights up on the beat.'**
   String get onboardingSlide1Tagline;
 
   /// No description provided for @onboardingSlide2Title.
   ///
   /// In en, this message translates to:
-  /// **'Feels\nthe beat.'**
+  /// **'Many phones,\none show.'**
   String get onboardingSlide2Title;
 
   /// No description provided for @onboardingSlide2Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Live. On-device.'**
+  /// **'Start a show and phones nearby join in. Wi-Fi on, no internet needed.'**
   String get onboardingSlide2Tagline;
 
   /// No description provided for @onboardingSlide3Title.
@@ -1795,7 +1795,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSlide3Tagline.
   ///
   /// In en, this message translates to:
-  /// **'We listen. Nothing leaves your phone.'**
+  /// **'Crowd uses the mic only to hear the beat. Sound is never recorded or sent.'**
   String get onboardingSlide3Tagline;
 
   /// No description provided for @onboardingPhotoAck.
@@ -1807,7 +1807,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingGrantMic.
   ///
   /// In en, this message translates to:
-  /// **'Grant mic access'**
+  /// **'Allow microphone'**
   String get onboardingGrantMic;
 
   /// No description provided for @privacyResetTitle.
@@ -3711,6 +3711,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No connection'**
   String get netHeadOffline;
+
+  /// No description provided for @onboardingSoundTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up\nsound?'**
+  String get onboardingSoundTitle;
+
+  /// No description provided for @onboardingSoundTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone plays a few clicks and measures its own delay, so the lights hit the beat. A few seconds, somewhere quiet.'**
+  String get onboardingSoundTagline;
 }
 
 class _AppLocalizationsDelegate

@@ -1289,6 +1289,22 @@ class _LicenceRow extends StatelessWidget {
   }
 }
 
+/// One sentence per calibration refusal cause, each naming the single thing
+/// to change. The generic "measurement failed" line is the last resort, not
+/// the default: the native side refuses for a named reason before it plays
+/// anything. Shared by the Audio page and the onboarding's sound step.
+String latencyCalFailureText(AppLocalizations l10n, String code) =>
+    switch (latencyCalFailureOf(code)) {
+      LatencyCalFailure.headset => l10n.latencyCalFailHeadset,
+      LatencyCalFailure.musicPlaying => l10n.latencyCalFailMusic,
+      LatencyCalFailure.volumeLocked => l10n.latencyCalFailVolume,
+      LatencyCalFailure.roomLoud => l10n.latencyCalFailNoise,
+      LatencyCalFailure.noSignal => l10n.latencyCalFailNoSignal,
+      LatencyCalFailure.micBusy => l10n.latencyCalFailMic,
+      LatencyCalFailure.showRunning => l10n.latencyCalFailShow,
+      LatencyCalFailure.unknown => l10n.latencyCalFailed,
+    };
+
 /// Everything audio, on one screen: a compact status summary, the one
 /// measurement a user can run, and the reset at the end.
 class AudioPage extends StatefulWidget {
@@ -1385,7 +1401,7 @@ class _AudioPageState extends State<AudioPage> {
 
   /// Native refusal code of the last run ('room_loud', 'route_...'), null when
   /// the last run did not refuse. It is a CODE, never a sentence: the sentence
-  /// is chosen by [_failureText] so every cause gets its own fix.
+  /// is chosen by [latencyCalFailureText] so every cause gets its own fix.
   String? _calError;
 
   /// Raw detail behind the refusal, shown in debug builds only.
@@ -1635,30 +1651,6 @@ class _AudioPageState extends State<AudioPage> {
     ];
   }
 
-  /// One sentence per refusal cause, each naming the single thing to change.
-  /// The generic "measurement failed" line is the last resort, not the default:
-  /// the native side refuses for a named reason before it plays anything.
-  String _failureText(AppLocalizations l10n, String code) {
-    switch (latencyCalFailureOf(code)) {
-      case LatencyCalFailure.headset:
-        return l10n.latencyCalFailHeadset;
-      case LatencyCalFailure.musicPlaying:
-        return l10n.latencyCalFailMusic;
-      case LatencyCalFailure.volumeLocked:
-        return l10n.latencyCalFailVolume;
-      case LatencyCalFailure.roomLoud:
-        return l10n.latencyCalFailNoise;
-      case LatencyCalFailure.noSignal:
-        return l10n.latencyCalFailNoSignal;
-      case LatencyCalFailure.micBusy:
-        return l10n.latencyCalFailMic;
-      case LatencyCalFailure.showRunning:
-        return l10n.latencyCalFailShow;
-      case LatencyCalFailure.unknown:
-        return l10n.latencyCalFailed;
-    }
-  }
-
   /// The outcome of the last run, as ONE line: a spinner while it runs, then
   /// either the failure's own sentence or "measurement successful".
   ///
@@ -1684,11 +1676,11 @@ class _AudioPageState extends State<AudioPage> {
       // the sentence says what to change, the suffix says why it was chosen.
       text = widget.showDevTools
           ? [
-              _failureText(l10n, _calError!),
+              latencyCalFailureText(l10n, _calError!),
               _calError,
               _calErrorDetail,
             ].whereType<String>().join(' · ')
-          : _failureText(l10n, _calError!);
+          : latencyCalFailureText(l10n, _calError!);
       colour = t.error;
     } else if (s != null && !s.ok && !s.spreadOnlyFailure) {
       // A run that played its clicks but produced nothing usable: the clicks

@@ -906,30 +906,32 @@ class AppLocalizationsIt extends AppLocalizations {
   String get startupUpdateAction => 'Ho aggiornato, continua';
 
   @override
-  String get onboardingSlide1Title => 'Il suono,\nvisto.';
+  String get onboardingSlide1Title => 'Il tuo telefono,\nuna luce.';
 
   @override
-  String get onboardingSlide1Tagline => 'La musica, trasformata in luce.';
+  String get onboardingSlide1Tagline =>
+      'Alzalo. Sente la musica e si accende a tempo.';
 
   @override
-  String get onboardingSlide2Title => 'Sente\nil ritmo.';
+  String get onboardingSlide2Title => 'Tanti telefoni,\nuno show.';
 
   @override
-  String get onboardingSlide2Tagline => 'Dal vivo. Sul dispositivo.';
+  String get onboardingSlide2Tagline =>
+      'Avvia uno show e i telefoni vicini si uniscono. Wi-Fi attivo, niente internet.';
 
   @override
   String get onboardingSlide3Title => 'Pronto.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Ascoltiamo. Niente lascia il tuo telefono.';
+      'Crowd usa il microfono solo per sentire il ritmo. Il suono non viene mai registrato né inviato.';
 
   @override
   String get onboardingPhotoAck =>
       'Luci intense e lampeggianti. Per me va bene.';
 
   @override
-  String get onboardingGrantMic => 'Concedi accesso al microfono';
+  String get onboardingGrantMic => 'Consenti microfono';
 
   @override
   String get privacyResetTitle => 'Reimpostare l\'apprendimento audio?';
@@ -1998,4 +2000,11 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get netHeadOffline => 'Nessuna connessione';
+
+  @override
+  String get onboardingSoundTitle => 'Regoliamo\nil suono?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio.';
 }

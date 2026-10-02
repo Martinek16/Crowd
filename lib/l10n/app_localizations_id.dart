@@ -900,30 +900,32 @@ class AppLocalizationsId extends AppLocalizations {
   String get startupUpdateAction => 'Sudah diperbarui, lanjutkan';
 
   @override
-  String get onboardingSlide1Title => 'Suara,\nterlihat.';
+  String get onboardingSlide1Title => 'Ponselmu,\njadi lampu.';
 
   @override
-  String get onboardingSlide1Tagline => 'Musik, diubah menjadi cahaya.';
+  String get onboardingSlide1Tagline =>
+      'Angkat ponselmu. Ia mendengar musik dan menyala mengikuti ketukan.';
 
   @override
-  String get onboardingSlide2Title => 'Merasakan\nirama.';
+  String get onboardingSlide2Title => 'Banyak ponsel,\nsatu pertunjukan.';
 
   @override
-  String get onboardingSlide2Tagline => 'Live. Di perangkat.';
+  String get onboardingSlide2Tagline =>
+      'Mulai pertunjukan dan ponsel di sekitar ikut bergabung. Wi-Fi menyala, tanpa internet.';
 
   @override
   String get onboardingSlide3Title => 'Siap.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Kami mendengarkan. Tidak ada yang keluar dari ponselmu.';
+      'Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.';
 
   @override
   String get onboardingPhotoAck =>
       'Lampu berkedip terang. Saya tidak keberatan dengan itu.';
 
   @override
-  String get onboardingGrantMic => 'Berikan akses mikrofon';
+  String get onboardingGrantMic => 'Izinkan mikrofon';
 
   @override
   String get privacyResetTitle => 'Atur ulang pembelajaran audio?';
@@ -1979,4 +1981,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get netHeadOffline => 'Tidak ada koneksi';
+
+  @override
+  String get onboardingSoundTitle => 'Atur\nsuara?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.';
 }

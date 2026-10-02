@@ -904,30 +904,32 @@ class AppLocalizationsDe extends AppLocalizations {
   String get startupUpdateAction => 'Ich habe aktualisiert, weiter';
 
   @override
-  String get onboardingSlide1Title => 'Klang,\nsichtbar.';
+  String get onboardingSlide1Title => 'Dein Handy,\nein Licht.';
 
   @override
-  String get onboardingSlide1Tagline => 'Musik, zu Licht gemacht.';
+  String get onboardingSlide1Tagline =>
+      'Halt es hoch. Es hört die Musik und leuchtet im Takt.';
 
   @override
-  String get onboardingSlide2Title => 'Spürt\nden Beat.';
+  String get onboardingSlide2Title => 'Viele Handys,\neine Show.';
 
   @override
-  String get onboardingSlide2Tagline => 'Live. Auf dem Gerät.';
+  String get onboardingSlide2Tagline =>
+      'Starte eine Show, Handys in der Nähe machen mit. WLAN an, kein Internet nötig.';
 
   @override
   String get onboardingSlide3Title => 'Bereit.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Wir hören zu. Nichts verlässt dein Telefon.';
+      'Crowd nutzt das Mikrofon nur, um den Takt zu hören. Ton wird nie aufgenommen oder gesendet.';
 
   @override
   String get onboardingPhotoAck =>
       'Helle, blinkende Lichter. Damit bin ich einverstanden.';
 
   @override
-  String get onboardingGrantMic => 'Mikrofonzugriff erlauben';
+  String get onboardingGrantMic => 'Mikrofon erlauben';
 
   @override
   String get privacyResetTitle => 'Audio-Lernen zurücksetzen?';
@@ -1996,4 +1998,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get netHeadOffline => 'Keine Verbindung';
+
+  @override
+  String get onboardingSoundTitle => 'Ton\neinrichten?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Dein Handy spielt ein paar Klicks und misst seine Verzögerung, damit das Licht den Takt trifft. Ein paar Sekunden, an einem ruhigen Ort.';
 }

@@ -900,29 +900,31 @@ class AppLocalizationsSl extends AppLocalizations {
   String get startupUpdateAction => 'Posodobil sem, nadaljuj';
 
   @override
-  String get onboardingSlide1Title => 'Zvok,\nviden.';
+  String get onboardingSlide1Title => 'Telefon\npostane luč.';
 
   @override
-  String get onboardingSlide1Tagline => 'Glasba, spremenjena v svetlobo.';
+  String get onboardingSlide1Tagline =>
+      'Dvigni ga. Sliši glasbo in zasveti v ritmu.';
 
   @override
-  String get onboardingSlide2Title => 'Čuti\nritem.';
+  String get onboardingSlide2Title => 'Več telefonov,\nen show.';
 
   @override
-  String get onboardingSlide2Tagline => 'V živo. Na napravi.';
+  String get onboardingSlide2Tagline =>
+      'Začni show in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
 
   @override
   String get onboardingSlide3Title => 'Pripravljeno.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Mi poslušamo. Nič ne zapusti tvojega telefona.';
+      'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
 
   @override
   String get onboardingPhotoAck => 'Svetle utripajoče luči. S tem se strinjam.';
 
   @override
-  String get onboardingGrantMic => 'Dovoli dostop do mikrofona';
+  String get onboardingGrantMic => 'Dovoli mikrofon';
 
   @override
   String get privacyResetTitle => 'Ponastavi učenje zvoka?';
@@ -1976,4 +1978,11 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get netHeadOffline => 'Ni povezave';
+
+  @override
+  String get onboardingSoundTitle => 'Nastavimo\nzvok?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini.';
 }
