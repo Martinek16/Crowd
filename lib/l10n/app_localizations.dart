@@ -2152,12 +2152,6 @@ abstract class AppLocalizations {
   /// **'Color 2'**
   String get settingsColor2;
 
-  /// No description provided for @settingsSwapColors.
-  ///
-  /// In en, this message translates to:
-  /// **'Swap colors'**
-  String get settingsSwapColors;
-
   /// No description provided for @settingsColorsMustDiffer.
   ///
   /// In en, this message translates to:
@@ -3157,7 +3151,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeHeadline.
   ///
   /// In en, this message translates to:
-  /// **'Your phone is the light show.'**
+  /// **'A thousand lights.\nOne beat.'**
   String get homeHeadline;
 
   /// No description provided for @homeNearbyFind.

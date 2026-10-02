@@ -101,20 +101,11 @@ class _PaletteCardState extends State<PaletteCard> {
                         Expanded(child: ColoredBox(color: c)),
                     ],
                   )
-                // An unset Custom tile has no colours of its own yet, so it
-                // shows the range it opens: the picker's own matte hues. The
-                // khaki card fill it used to sit on read as a disabled cell
-                // (owner, 2026-10-02).
+                // An unset Custom tile has no colours of its own yet: it is
+                // the guests card's own fill (owner, 2026-10-02), not a
+                // rainbow and not the khaki option fill.
                 else
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: matteHues,
-                      ),
-                    ),
-                  ),
+                  ColoredBox(color: t.cardFill),
                 if (widget.isCustom)
                   widget.customSet
                       // A badge, not a bare glyph: a pencil in one ink vanished
@@ -124,23 +115,17 @@ class _PaletteCardState extends State<PaletteCard> {
                           left: CrowdTokens.s4,
                           child: _Badge(icon: Icons.edit_rounded),
                         )
-                      : Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: CrowdTokens.s4,
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: CrowdTokens.s8,
-                                vertical: CrowdTokens.s4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: t.surface,
-                                borderRadius: BorderRadius.circular(
-                                  CrowdTokens.r8,
-                                ),
-                              ),
-                              child: Text(
+                      // Stacked: "Personnalisé" beside a glyph does not fit in
+                      // a quarter of a phone.
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CrowdTokens.s4,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.add_rounded, size: 18, color: t.text),
+                              Text(
                                 AppLocalizations.of(context).paletteCustom,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -149,7 +134,7 @@ class _PaletteCardState extends State<PaletteCard> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
                 if (widget.isSelected)
@@ -176,8 +161,7 @@ class _PaletteCardState extends State<PaletteCard> {
 }
 
 /// The custom picker's hue range at one matte tone (HSV saturation 0.65, value
-/// 0.85), red only at the left end. The hue bar draws it, and the unset Custom
-/// tile shows it as the promise of what the tile opens.
+/// 0.85), red only at the left end — what the hue bar draws.
 const List<Color> matteHues = [
   Color(0xFFD94C4C),
   Color(0xFFD9D94C),
@@ -1069,15 +1053,17 @@ class CustomColorPickerSheet extends StatefulWidget {
     required this.onConfirm,
   });
 
-  final Color initialColor1;
-  final Color initialColor2;
+  /// Null for a slot the host has not picked yet: it shows the theme's card
+  /// fill, not a white that reads as a chosen colour (owner, 2026-10-02).
+  final Color? initialColor1;
+  final Color? initialColor2;
   final Color initialColor3;
   final void Function(Color, Color, Color) onConfirm;
 
   static Future<void> show(
     BuildContext context, {
-    required Color color1,
-    required Color color2,
+    required Color? color1,
+    required Color? color2,
     required Color color3,
     required void Function(Color, Color, Color) onConfirm,
   }) {
@@ -1105,8 +1091,8 @@ class CustomColorPickerSheet extends StatefulWidget {
 }
 
 class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
-  late Color _color1;
-  late Color _color2;
+  Color? _color1;
+  Color? _color2;
   late Color _color3;
   int _editingIndex = 0;
 
@@ -1167,7 +1153,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     // shipped palettes all sit under the threshold (Rush #FF1060 is the highest
     // at 0.695); only Custom could reach #FF0000 = 1.000. Same silent-haptic
     // wall as the too-similar guard, so the hue-bar drag just stops there.
-    if (_tooSimilar(other, color) || FlashLimiter.isSaturatedRed(color)) {
+    if ((other != null && _tooSimilar(other, color)) ||
+        FlashLimiter.isSaturatedRed(color)) {
       if (!_wasBlocked) {
         _wasBlocked = true;
         HapticFeedback.lightImpact();
@@ -1178,6 +1165,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     setState(() {
       if (_editingIndex == 0) {
         _color1 = color;
+        // First pick on an empty pair: the second slot is the next question.
+        if (_color2 == null) _editingIndex = 1;
       } else if (_editingIndex == 1) {
         _color2 = color;
       } else {
@@ -1186,7 +1175,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     });
   }
 
-  Color get _activeColor {
+  Color? get _activeColor {
     if (_editingIndex == 0) return _color1;
     if (_editingIndex == 1) return _color2;
     return _color3;
@@ -1234,10 +1223,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                 final isActive = _activeColor == color;
                 // Lock any swatch too close to the other slot's colour —
                 // picking it would leave the pair with no visible contrast.
-                final taken = _tooSimilar(
-                  _editingIndex == 0 ? _color2 : _color1,
-                  color,
-                );
+                final other = _editingIndex == 0 ? _color2 : _color1;
+                final taken = other != null && _tooSimilar(other, color);
                 return GestureDetector(
                   onTap: taken
                       ? null
@@ -1271,7 +1258,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             ),
             const SizedBox(height: CrowdTokens.s12),
             _HueBar(
-              selectedColor: _activeColor,
+              // An empty slot has no hue yet; the handle rests at the start.
+              selectedColor: _activeColor ?? _presets.first,
               onColorSelected: _setActiveColor,
             ),
             const SizedBox(height: CrowdTokens.s24),
@@ -1279,10 +1267,13 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
               label: l10n.actionApply,
               fillColor: t.accentStart,
               onFillColor: t.onAccentStart,
-              onTap: () {
-                widget.onConfirm(_color1, _color2, _color3);
-                Navigator.pop(context);
-              },
+              // Both colours first: half a pair is not a palette.
+              onTap: _color1 == null || _color2 == null
+                  ? null
+                  : () {
+                      widget.onConfirm(_color1!, _color2!, _color3);
+                      Navigator.pop(context);
+                    },
             ),
           ],
         ),
@@ -1294,72 +1285,28 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   static Color _inkOn(Color color) =>
       color.computeLuminance() > 0.35 ? Colors.black : Colors.white;
 
-  void _swap() {
-    HapticFeedback.selectionClick();
-    setState(() {
-      final c = _color1;
-      _color1 = _color2;
-      _color2 = c;
-    });
-  }
-
-  /// The pair as the palette tile will show it: one card, two halves. Each
-  /// half is the slot that edits it, so the preview and the control are the
-  /// same object — two separate boxes asked the host to imagine them side by
-  /// side. The swap sits on the seam.
+  /// The two colours as two equal tiles (owner, 2026-10-02: simpler, and
+  /// both alike). The one being edited carries a ring; nothing else differs.
   Widget _pairPreview() {
-    final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     return SizedBox(
-      height: 72,
-      child: Stack(
-        alignment: Alignment.center,
+      height: 64,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(CrowdTokens.r8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _slot(0, _color1, l10n.settingsColor1),
-                _slot(1, _color2, l10n.settingsColor2),
-              ],
-            ),
-          ),
-          Semantics(
-            button: true,
-            label: l10n.settingsSwapColors,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _swap,
-              // A 48 dp target around the 36 dp disc.
-              child: SizedBox.square(
-                dimension: CrowdTokens.minTarget,
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: t.surface,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 20,
-                      color: t.text,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          _slot(0, _color1, l10n.settingsColor1),
+          const SizedBox(width: CrowdTokens.s8),
+          _slot(1, _color2, l10n.settingsColor2),
         ],
       ),
     );
   }
 
-  Widget _slot(int index, Color color, String label) {
+  Widget _slot(int index, Color? color, String label) {
+    final t = CrowdTokens.of(context);
     final isActive = _editingIndex == index;
-    final ink = _inkOn(color);
+    final fill = color == null ? t.cardFill : ColorSafety.toSafeGamut(color);
+    final ink = color == null ? t.text : _inkOn(color);
     return Expanded(
       child: Semantics(
         button: true,
@@ -1373,37 +1320,32 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
           child: AnimatedContainer(
             duration: CrowdTokens.fast,
             curve: CrowdTokens.standard,
-            color: ColorSafety.toSafeGamut(color),
             padding: const EdgeInsets.all(CrowdTokens.s8),
-            // The half being edited carries its name in full ink with a
-            // ring inside its edge; the other one's name fades.
-            foregroundDecoration: isActive
-                ? BoxDecoration(
-                    border: Border.all(
-                      color: ink.withValues(alpha: 0.9),
-                      width: 2.5,
-                    ),
-                    borderRadius: BorderRadius.horizontal(
-                      left: index == 0
-                          ? const Radius.circular(CrowdTokens.r8)
-                          : Radius.zero,
-                      right: index == 1
-                          ? const Radius.circular(CrowdTokens.r8)
-                          : Radius.zero,
-                    ),
-                  )
-                : null,
-            alignment: index == 0
-                ? Alignment.bottomLeft
-                : Alignment.bottomRight,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileMeta.copyWith(
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: ink.withValues(alpha: isActive ? 1 : 0.6),
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(CrowdTokens.r8),
+              border: Border.all(
+                color: isActive ? t.text : t.text.withValues(alpha: 0.08),
+                width: isActive ? 2.5 : 1,
               ),
+            ),
+            child: Stack(
+              children: [
+                if (color == null)
+                  Center(child: Icon(Icons.add_rounded, size: 20, color: ink)),
+                Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CrowdTokens.tileMeta.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: ink,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

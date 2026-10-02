@@ -1114,9 +1114,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsColor2 => 'Boja 2';
 
   @override
-  String get settingsSwapColors => 'Zamijeni boje';
-
-  @override
   String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';
 
   @override
@@ -1661,7 +1658,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get feedbackContactHint => 'E-pošta (neobavezno, ako želiš odgovor)';
 
   @override
-  String get homeHeadline => 'Tvoj telefon je svjetlosna predstava.';
+  String get homeHeadline => 'Tisuću svjetala.\nJedan puls.';
 
   @override
   String get homeNearbyFind => 'Nađi nastupe u blizini';

@@ -697,8 +697,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           HapticFeedback.selectionClick();
           CustomColorPickerSheet.show(
             context,
-            color1: c1,
-            color2: c2,
+            color1: settings.customColor1,
+            color2: settings.customColor2,
             color3: c3,
             onConfirm: (a, b, c) =>
                 ref.read(appStateProvider.notifier).setCustomColors(a, b, c),

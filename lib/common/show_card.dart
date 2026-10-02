@@ -208,7 +208,7 @@ class ShowCard extends StatelessWidget {
               // Light: the sheets' raised cream under a hairline, not the
               // option-card sand — on the sand canvas that read as a khaki
               // block (owner, 2026-10-02). Dark keeps the navy step it had.
-              color: t.isDark ? t.optionCard : t.surface,
+              color: t.cardFill,
               borderRadius: BorderRadius.circular(CrowdTokens.r12),
               border: t.isDark
                   ? null

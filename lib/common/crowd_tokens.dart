@@ -98,6 +98,11 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// bars follow.
   bool get isDark => bg.computeLuminance() < 0.5;
 
+  /// A card that holds settings on a page: the sheets' raised cream in light
+  /// (under a hairline — the option sand read as khaki there), the navy step in
+  /// dark. The show card and the empty Custom swatch share it.
+  Color get cardFill => isDark ? optionCard : surface;
+
   /// Light palette: a warm sand canvas under three earth-toned accent tiles.
   ///
   /// The three accents are ordered by how loud they are, so the primary tile is

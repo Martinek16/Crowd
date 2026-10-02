@@ -1111,9 +1111,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsColor2 => 'Warna 2';
 
   @override
-  String get settingsSwapColors => 'Tukar warna';
-
-  @override
   String get settingsColorsMustDiffer => 'Pilih dua warna yang jelas berbeda';
 
   @override
@@ -1660,7 +1657,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
 
   @override
-  String get homeHeadline => 'Ponselmu adalah pertunjukan cahaya.';
+  String get homeHeadline => 'Seribu cahaya.\nSatu irama.';
 
   @override
   String get homeNearbyFind => 'Cari show di sekitar';

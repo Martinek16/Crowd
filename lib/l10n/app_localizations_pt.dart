@@ -1115,9 +1115,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsColor2 => 'Cor 2';
 
   @override
-  String get settingsSwapColors => 'Trocar cores';
-
-  @override
   String get settingsColorsMustDiffer =>
       'Escolhe duas cores claramente diferentes';
 
@@ -1670,7 +1667,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get feedbackContactHint => 'E-mail (opcional, se quiseres resposta)';
 
   @override
-  String get homeHeadline => 'O teu telemóvel é o espetáculo.';
+  String get homeHeadline => 'Mil luzes.\nUma batida.';
 
   @override
   String get homeNearbyFind => 'Encontrar shows por perto';

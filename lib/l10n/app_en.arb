@@ -482,7 +482,6 @@
   "settingsCustomColors": "Custom colors",
   "settingsColor1": "Color 1",
   "settingsColor2": "Color 2",
-  "settingsSwapColors": "Swap colors",
   "settingsColorsMustDiffer": "Pick two clearly different colors",
   "effectBasic": "Basic",
   "effectPulse": "Pulse",
@@ -736,7 +735,7 @@
   "@feedbackContactHint": {
     "description": "Feedback/privacy copy"
   },
-  "homeHeadline": "Your phone is the light show.",
+  "homeHeadline": "A thousand lights.\nOne beat.",
   "homeNearbyFind": "Find shows nearby",
   "homeNearbyFindMeta": "Tap to search",
   "homeNearbyNone": "No shows nearby",
