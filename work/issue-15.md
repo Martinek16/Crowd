@@ -103,6 +103,17 @@ pulse parts; "hard" = piano, guitar, waltz, orchestral, ballad, rubato.
 while offline WAV runs of the same tracks are concentrated. The phase source on phone audio is
 the problem to solve (T1); the snap fix is real but small.
 
+### Why the phone phase is wrong (2026-10-03 evening)
+
+- Swaps on the phone ARE locked (vector strength 0.41) but often half a beat off: straight +146…+240 ms.
+- Leading source on phone audio is `nb` (native isBeat tracker) or `osf`; `bass` rarely reaches its
+  confidence. Offline WAV: `bass` leads and is on the beat.
+- Through the JBL + phone mic the lowest band peaks on the OFF-beat on house (off-beat bass is
+  louder than the kick's sub), band5 (hats) too; bassRaw / band1 peaks sit on the beat but weakly.
+- No config arm helps on the 34 clips (snap fix 0.245, confirm window 0.222, phase_live=0 0.193,
+  conf_min 6 / 4.5 0.241 / 0.229, antiphase guard unchanged). Needs a resolver for φ vs φ+½ beat
+  (design in progress). More phone traces with exact truth: batch `collect1` (53 synth tracks).
+
 ## Conditions matrix (device)
 
 `tools/device/matrix.py` (field-test-director protocol): 11 × 60 s windows (10 real + jump),
