@@ -38,21 +38,11 @@ class AntiphaseGuard {
   static const int beats = 8;
   static const double winMs = 40;
 
-  /// `bc_antiphase_rolling`: also test continuously while in scope, on
-  /// back-to-back windows of [beats] beats, and flip only when TWO windows in
-  /// a row (16 beats) both reach the ratio and 6/8. For a hard cut that never
-  /// loses the lock (golden t1 crossfade, t2 124→128): nothing re-arms the
-  /// one-shot test there. No tie-break — undecided keeps the grid.
-  bool rolling = false;
-
   /// Telemetry of the last flip: `and`/`beat` onset ratio and the beats that
   /// voted for the "and", out of [beats]. [flips] counts them.
   double lastRatio = 0;
   int lastVotes = 0;
   int flips = 0;
-  bool lastWasRolling = false;
-
-  int _rollPrev = 0; // verdict of the previous rolling window
 
   double _offset = 0;
   bool _armed = false;
@@ -75,7 +65,6 @@ class AntiphaseGuard {
   void arm() {
     if (!enabled) return;
     _armed = true;
-    _rollPrev = 0;
     _b0 = _b5 = 0;
     _beatsFor0 = _beatsFor5 = 0;
     _s0 = _n0 = _s5 = _n5 = 0;
@@ -87,7 +76,6 @@ class AntiphaseGuard {
   void reset() {
     _offset = 0;
     _armed = false;
-    _rollPrev = 0;
     _prevEnergy = -1;
     _b0 = _b5 = 0;
     _beatsFor0 = _beatsFor5 = 0;
@@ -113,8 +101,7 @@ class AntiphaseGuard {
         ? 0.0
         : (energy - _prevEnergy).clamp(0.0, double.infinity);
     if (energy.isFinite) _prevEnergy = energy;
-    final collecting = _armed || rolling;
-    if (!collecting || !bpm.isFinite || bpm <= 0) return p;
+    if (!_armed || !bpm.isFinite || bpm <= 0) return p;
 
     final w = winMs / (60000.0 / bpm);
     final d0 = p < 0.5 ? p : 1 - p;
@@ -149,27 +136,16 @@ class AntiphaseGuard {
     final verdict = m5 > m0 * ratio && _beatsFor5 >= need
         ? -1 // the "and"
         : (m0 > m5 * ratio && _beatsFor0 >= need ? 1 : 0);
-    if (_armed) {
-      _armed = false;
-      _rollPrev = 0;
-      if (verdict == -1) {
-        _flip(r, votes, rollingFlip: false);
-      } else if (verdict == 0 &&
-          flywheelPhase != null &&
-          flywheelPhase.isFinite) {
-        // Undecided: side with the coasted flywheel.
-        final keep = _circ(p - flywheelPhase).abs();
-        final flip = _circ(p + 0.5 - flywheelPhase).abs();
-        if (flip < keep) _flip(r, votes, rollingFlip: false);
-      }
-    } else {
-      // Rolling: two windows in a row must both point at the "and".
-      if (verdict == -1 && _rollPrev == -1) {
-        _flip(r, votes, rollingFlip: true);
-        _rollPrev = 0;
-      } else {
-        _rollPrev = verdict;
-      }
+    _armed = false;
+    if (verdict == -1) {
+      _flip(r, votes);
+    } else if (verdict == 0 &&
+        flywheelPhase != null &&
+        flywheelPhase.isFinite) {
+      // Undecided: side with the coasted flywheel.
+      final keep = _circ(p - flywheelPhase).abs();
+      final flip = _circ(p + 0.5 - flywheelPhase).abs();
+      if (flip < keep) _flip(r, votes);
     }
     _s0 = _n0 = _s5 = _n5 = 0;
     _beatsFor0 = _beatsFor5 = 0;
@@ -178,11 +154,10 @@ class AntiphaseGuard {
     return p < 0 ? p + 1.0 : p;
   }
 
-  void _flip(double r, int votes, {required bool rollingFlip}) {
+  void _flip(double r, int votes) {
     _offset = _offset == 0 ? 0.5 : 0;
     lastRatio = r;
     lastVotes = votes;
-    lastWasRolling = rollingFlip;
     flips++;
   }
 
@@ -193,7 +168,5 @@ class AntiphaseGuard {
     if (on != null) enabled = on >= 0.5;
     final r = (cfg['bc_antiphase_ratio'] as num?)?.toDouble();
     if (r != null) ratio = r.clamp(1.05, 3.0);
-    final roll = (cfg['bc_antiphase_rolling'] as num?)?.toDouble();
-    if (roll != null) rolling = roll >= 0.5;
   }
 }

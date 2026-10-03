@@ -22,8 +22,8 @@ A NULL column means the Dart default in the reading module applies. For boolean 
 | **ACTIVE** | code reads it and the live config sets it, or it is a flag that is effectively ON | 180 |
 | **DEFAULT** | code reads it, live config leaves it NULL → the Dart default runs | 240 |
 | **DISABLED** | flag, effectively OFF now, but ON in some earlier row (a retired arm) or a pulled kill switch | 4 |
-| **NEVER-ENABLED** | flag, Dart default OFF, never ≥ 0.5 in any of the 24 rows nor in v2 | 24 |
-| **DEAD** | no code in lib/, android/, ios/ reads the value | 53 |
+| **NEVER-ENABLED** | flag, Dart default OFF, never ≥ 0.5 in any of the 24 rows nor in v2 | 23 |
+| **DEAD** | no code in lib/, android/, ios/ reads the value | 54 |
 | **META** | row bookkeeping (`app_version`, `first_seen_at`, `notes`) | 3 |
 
 Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off (they are read, but by a module that does not run), and **319** columns that are NULL in all 24 rows.
@@ -45,8 +45,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 
 1. **`se_min_gap_ms = 550` is set live and read by nothing.** The only reference is the telemetry echo `'mgp': cfgNum('se_min_gap_ms')` (`visualizer_screen.dart:1307`). Anyone reading the row believes a 550 ms colour floor is in force.
 2. **The live config is split across two tables.** Four behaviour flags that are ON for 1.6.7 (`bl_heard`, `bl_phase_live`, `tc_consensus`, `tc_period`) exist only in `dsp_config.params`; `dsp_version_config` has no column for them. A `select` on the version row does not show what runs. A third channel, `remote_config` (key/value, read at startup), is empty (0 rows, owner-verified with service access). A fourth, the beat-probe marker file, is debug-only.
-3. **57 keys are read by code but have no column** (table at the end). They can only be switched through `dsp_config` v2. `supabase/20260928_bph_v2.sql` and `supabase/20260926_nb_v2.sql` exist as files, but `bph_*` and `nat_salience_*` are not columns in prod — the migrations were not applied (or were applied to v2 only). Owner, 2026-09-30: do **not** apply them; they are cleanup candidates.
-4. **53 columns are dead**: 32 have no reference anywhere, 20 are registered in `DspParams` whose value no module reads (e.g. `se_groove_*`, `se_flywheel_*`, `vs_*`, `ps_max_ms`), 1 is echo-only (`se_min_gap_ms`). `grid_enabled` is set to 0 on all 24 rows and nothing reads it.
+3. **77 keys are read by code but have no column** (table at the end). They can only be switched through `dsp_config` v2. `supabase/20260928_bph_v2.sql` and `supabase/20260926_nb_v2.sql` exist as files, but `bph_*` and `nat_salience_*` are not columns in prod — the migrations were not applied (or were applied to v2 only). Owner, 2026-09-30: do **not** apply them; they are cleanup candidates.
+4. **54 columns are dead**: 33 have no reference anywhere (`bc_antiphase_rolling` since issue-17, 2026-10-03), 20 are registered in `DspParams` whose value no module reads (e.g. `se_groove_*`, `se_flywheel_*`, `vs_*`, `ps_max_ms`), 1 is echo-only (`se_min_gap_ms`). `grid_enabled` is set to 0 on all 24 rows and nothing reads it.
 5. **`se_pulse_gain = 0` on the live row** makes the whole in-canvas beat-pulse path invisible — `_commitUnifiedPulse`, `se_hold_pulse`, `pulse_cap`, `se_pulse_saturate`, `se_pulse_warmup_floor` all still run and log, but paint nothing. Janitor candidate together with `se_min_gap_ms` (owner, 2026-09-30); not deleted yet.
 6. **`se_phase_guard_enabled` has an A/B split** (`ab_split`, NULL live) that can overwrite the row value per session (`visualizer_screen.dart:1171`). With `ab_split` NULL the row value (1) runs.
 7. **319 columns are NULL on every one of the 24 rows** — they have never carried a value; their only effect is the Dart default.
@@ -178,7 +178,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bc_accent_stable_bars` | DEFAULT |  |  | beat_clock | Dart default |
 | `bc_antiphase` | ACTIVE | 1 | F | antiphase_guard | on (set) |
 | `bc_antiphase_ratio` | DEFAULT |  | F | antiphase_guard | Dart default |
-| `bc_antiphase_rolling` | NEVER-ENABLED |  | F | antiphase_guard | off |
+| `bc_antiphase_rolling` | DEAD |  | F |  | no reference in lib/, android/, ios/ (rolling mode removed 2026-10-03, issue-17) |
 | `bc_bias_ema_alpha` | DEFAULT |  | L | grid_phase_bias | Dart default |
 | `bc_bias_enabled` | ACTIVE | 1 | L | grid_phase_bias | on (set) |
 | `bc_bias_gain` | DEFAULT |  | L | grid_phase_bias | Dart default |
@@ -928,10 +928,12 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bl_heard_dim` | Dart default value | B | heard_gate |
 | `bl_op_warm` | Dart default off |  | visualizer_effects |
 | `bl_phase_live` | ON via dsp_config v2 | F | phase_source_selector |
-| `bl_pl_antiphase` | Dart default off | F | visualizer_effects |
 | `bl_pl_conf_min` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_conf` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_tol` | Dart default value | F | phase_source_selector |
+| `bl_pr` | Dart default off | F | phase_resolver |
+| `bl_pr_hold_beats` | Dart default value | F | phase_resolver |
+| `bl_pr_ratio` | Dart default value | F | phase_resolver |
 | `bl_snap_hold_freq` | Dart default off |  | bar_cadence |
 | `bl_stride_cap` | Dart default off |  | bar_cadence |
 | `bl_stride_cap_bpm` | Dart default value |  | bar_cadence |
