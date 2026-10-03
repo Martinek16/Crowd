@@ -152,6 +152,10 @@ def cells(plan, tracks, conds, arm_b):
         for i, (t, _, _) in enumerate(tracks):
             rot = conds[i % len(conds):] + conds[:i % len(conds)]
             yield from [(t, "near", "a", "")] + [(t, c, "", "") for c in rot] + [(t, "near", "b", "")]
+    elif plan == "collect":
+        # One near run per FULL corpus track: phone traces with exact truth for phone_eval.
+        for t, _, _ in tracks:
+            yield (t, "near", "", "")
     elif plan == "ab":
         for i, (t, _, _) in enumerate(tracks):
             for j, c in enumerate(conds):
@@ -161,7 +165,10 @@ def cells(plan, tracks, conds, arm_b):
 
 
 def run(args):
-    tracks = [WINDOWS[int(i) - 1] for i in args.tracks.split(",")] if args.tracks else WINDOWS
+    if args.plan == "collect":
+        tracks = [(t, 0, None) for t in args.tracks.split(",")]
+    else:
+        tracks = [WINDOWS[int(i) - 1] for i in args.tracks.split(",")] if args.tracks else WINDOWS
     conds = args.conds.split(",") if args.conds else (OTHERS if args.plan == "baseline" else ["near"])
     base = OUT / args.batch
     base.mkdir(parents=True, exist_ok=True)
@@ -177,7 +184,7 @@ def run(args):
         if sc.exists() and json.loads(sc.read_text()).get("valid"):
             continue
         print(f"[{n + 1}/{len(plan)}] {t} {name}", flush=True)
-        env = dict(os.environ, TRACKS=t, CORPUS=f"eval/device_corpus/{variant}", OUT=str(out.relative_to(ROOT)).replace("\\", "/"),
+        env = dict(os.environ, TRACKS=t, CORPUS="corpus" if args.plan == "collect" else f"eval/device_corpus/{variant}", OUT=str(out.relative_to(ROOT)).replace("\\", "/"),
                    PROBE_SPEAKER=spk, PROBE_VOL=str(vol), TRACE="1",
                    EXTRA_CFG=arm or os.environ.get("EXTRA_CFG", ""))
         r = subprocess.run([bash, "tools/device/device_test.sh"], cwd=ROOT, env=env)
@@ -197,7 +204,7 @@ def rescore(args):
     for log in sorted((OUT / args.batch).glob("*/*/*.log.jsonl")):
         track = log.name.split(".")[0]
         cond = log.parent.name.split("_", 1)[1].split("_")[0]
-        corpus = RENDER / CONDS[cond][0] / track
+        corpus = (ROOT / "corpus" / track) if (OUT / args.batch / "plan.json").exists() and             json.loads((OUT / args.batch / "plan.json").read_text()).get("plan") == "collect" else RENDER / CONDS[cond][0] / track
         sc = log.with_name(f"{track}.score.json")
         r = subprocess.run([py, "tools/device/score_device.py", "--log", str(log), "--track", str(corpus),
                             "--json", str(sc)], cwd=ROOT, capture_output=True, text=True)
@@ -276,8 +283,8 @@ def main():
     sub.add_parser("render")
     r = sub.add_parser("run")
     r.add_argument("--batch", required=True)
-    r.add_argument("--plan", choices=["baseline", "ab"], default="baseline")
-    r.add_argument("--tracks", default="", help="1-based WINDOWS indexes, e.g. 1,3,9")
+    r.add_argument("--plan", choices=["baseline", "ab", "collect"], default="baseline")
+    r.add_argument("--tracks", default="", help="1-based WINDOWS indexes, e.g. 1,3,9 (collect: corpus names)")
     r.add_argument("--conds", default="")
     r.add_argument("--arm-b", default="", help="k=v,... for the B arm (plan ab)")
     p = sub.add_parser("report")

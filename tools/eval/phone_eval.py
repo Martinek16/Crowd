@@ -50,9 +50,11 @@ def main():
         from matrix import CONDS, RENDER  # noqa: E402
         a.marker_at = "end"
         srcs = []
+        plan = ROOT / "eval/device_matrix" / a.matrix / "plan.json"
+        collect = plan.exists() and json.loads(plan.read_text()).get("plan") == "collect"
         for src in sorted((ROOT / "eval/device_matrix" / a.matrix).glob("*/*/*.trace.jsonl")):
             cell = src.parent.name
-            refdir_ = RENDER / CONDS[cell.split("_", 1)[1].split("_")[0]][0] / src.name.split(".")[0]
+            refdir_ = (ROOT / "corpus" if collect else RENDER / CONDS[cell.split("_", 1)[1].split("_")[0]][0])                 / src.name.split(".")[0]
             srcs.append((f"{src.name.split('.')[0]}__{cell}", src, refdir_))
     else:
         srcs = [(s.name.split(".")[0], s, a.corpus / s.name.split(".")[0]) for s in sorted(a.dir.glob("*.trace.jsonl"))]
