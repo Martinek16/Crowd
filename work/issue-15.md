@@ -90,6 +90,13 @@ pulse parts; "hard" = piano, guitar, waltz, orchestral, ballad, rubato.
   songwriter −19, far straight −13 (unconfirmed).
 - Laptop speaker (`small`) dropped: the phone does not hear it, and the JBL powers off meanwhile.
 
+### Full baseline done 18:27 (66 runs, 11 tracks, all valid)
+
+T7 median Δ vs near: quiet +0.0, loud −0.2, far −0.5, crowd −2.1 (near repeat median 3.1, max 23.2).
+Rooms barely move the median — the app is about equally (in)accurate in every room; the outliers
+(jump −26/−32 in loud/far, entertainer −22 loud, songwriter −19/−20) are unconfirmed single runs.
+T7 is not the weak point; T1/T5/T4 are.
+
 ### Phone-trace replay of the 34 device clips (`phone_eval --matrix base`)
 
 | arm | score | swaps within ±⅛ beat (mean) | clips ≥ 0.6 |
