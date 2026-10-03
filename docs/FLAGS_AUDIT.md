@@ -45,7 +45,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 
 1. **`se_min_gap_ms = 550` is set live and read by nothing.** The only reference is the telemetry echo `'mgp': cfgNum('se_min_gap_ms')` (`visualizer_screen.dart:1307`). Anyone reading the row believes a 550 ms colour floor is in force.
 2. **The live config is split across two tables.** Four behaviour flags that are ON for 1.6.7 (`bl_heard`, `bl_phase_live`, `tc_consensus`, `tc_period`) exist only in `dsp_config.params`; `dsp_version_config` has no column for them. A `select` on the version row does not show what runs. A third channel, `remote_config` (key/value, read at startup), is empty (0 rows, owner-verified with service access). A fourth, the beat-probe marker file, is debug-only.
-3. **56 keys are read by code but have no column** (table at the end). They can only be switched through `dsp_config` v2. `supabase/20260928_bph_v2.sql` and `supabase/20260926_nb_v2.sql` exist as files, but `bph_*` and `nat_salience_*` are not columns in prod — the migrations were not applied (or were applied to v2 only). Owner, 2026-09-30: do **not** apply them; they are cleanup candidates.
+3. **57 keys are read by code but have no column** (table at the end). They can only be switched through `dsp_config` v2. `supabase/20260928_bph_v2.sql` and `supabase/20260926_nb_v2.sql` exist as files, but `bph_*` and `nat_salience_*` are not columns in prod — the migrations were not applied (or were applied to v2 only). Owner, 2026-09-30: do **not** apply them; they are cleanup candidates.
 4. **53 columns are dead**: 32 have no reference anywhere, 20 are registered in `DspParams` whose value no module reads (e.g. `se_groove_*`, `se_flywheel_*`, `vs_*`, `ps_max_ms`), 1 is echo-only (`se_min_gap_ms`). `grid_enabled` is set to 0 on all 24 rows and nothing reads it.
 5. **`se_pulse_gain = 0` on the live row** makes the whole in-canvas beat-pulse path invisible — `_commitUnifiedPulse`, `se_hold_pulse`, `pulse_cap`, `se_pulse_saturate`, `se_pulse_warmup_floor` all still run and log, but paint nothing. Janitor candidate together with `se_min_gap_ms` (owner, 2026-09-30); not deleted yet.
 6. **`se_phase_guard_enabled` has an A/B split** (`ab_split`, NULL live) that can overwrite the row value per session (`visualizer_screen.dart:1171`). With `ab_split` NULL the row value (1) runs.
@@ -932,6 +932,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bl_pl_conf_min` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_conf` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_tol` | Dart default value | F | phase_source_selector |
+| `bl_snap_hold_freq` | Dart default off |  | bar_cadence |
 | `bl_stride_cap` | Dart default off |  | bar_cadence |
 | `bl_stride_cap_bpm` | Dart default value |  | bar_cadence |
 | `bph_alias_release` | Dart default off | T | bp_tempo_hold |

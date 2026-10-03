@@ -166,6 +166,18 @@ class BarCadence {
   int _steadyBeats = 0;
   int _steadyBigErr = 0;
 
+  /// `bl_snap_hold_freq` (2026-10-03, dark, work/issue-16.md): a snap
+  /// ([snapNextObservation], gain 1) moves the phase only and leaves
+  /// [_periodAdjMs] alone on that observation. Without it the frequency update
+  /// is scaled by (g / [phaseGain])² while [steadyWeight] > 0 — 44× for a
+  /// snap — so one phase step became a period error: eval replay
+  /// real_fotf_edm_detection_mode at 26.0 s, e = +211 ms, period adjust
+  /// 6.27 → 23.66 ms (+5 %, clamped), swaps sliding ~20 ms/beat for 20 s.
+  /// Corpus (78 traces, live 1.6.7 config): 89 snaps moved the period by
+  /// ≥ 1 % on 33 tracks. Loop gains unchanged; every normal observation
+  /// still feeds the integral. Off = bit-identical to before.
+  bool snapHoldFreq = false;
+
   /// 0 = normal gains, 1 = fully steady.
   double get steadyWeight {
     if (!steadyGain || _steadyBeats < 32) return 0;
@@ -569,9 +581,11 @@ class BarCadence {
           : (kicksSteer
                 ? gridGainWithKicks
                 : _phaseGainNow + (steadyPhaseGain - _phaseGainNow) * sw);
+      final snapped = _snapNext;
       _snapNext = false;
       _move(g * e, period);
-      if (!kicksSteer) {
+      // bl_snap_hold_freq: a snap is a phase step, not period evidence.
+      if (!kicksSteer && !(snapped && snapHoldFreq)) {
         // ∝ gain²: the same damping at the heavier phase gain.
         final r = phaseGain > 0 && sw > 0 ? g / phaseGain : 1.0;
         _periodAdjMs = (_periodAdjMs + freqGain * r * r * e).clamp(
@@ -851,6 +865,11 @@ class BarCadence {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final sg = (cfg['bl_steady_gain'] as num?)?.toDouble();
     if (sg != null) steadyGain = sg >= 0.5;
+    // Type-checked, not cast: a bool/string written by hand must not throw and
+    // leave every bl_* key below unapplied.
+    final shfRaw = cfg['bl_snap_hold_freq'];
+    final shf = shfRaw is num ? shfRaw.toDouble() : null;
+    if (shf != null && shf.isFinite) snapHoldFreq = shf >= 0.5;
     final spg = (cfg['bl_steady_phase_gain'] as num?)?.toDouble();
     if (spg != null) steadyPhaseGain = spg.clamp(0.01, 0.15);
     final slow = (cfg['bl_slow_bpm'] as num?)?.toDouble();

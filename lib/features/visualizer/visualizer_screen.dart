@@ -1466,6 +1466,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'eg': cfgNum('evidence_gate'),
         'ssl': cfgNum('sl_stride_l'),
         'bsg': cfgNum('bl_steady_gain'),
+        // Parsed inside BarCadence, so `n` cannot show it arrived.
+        'bshf': cfgNum('bl_snap_hold_freq'),
         'bre': cfgNum('brt_env'),
         'bkv': cfgNum('bank_veto'),
         'bph': cfgNum('bp_tempo_hold'),
