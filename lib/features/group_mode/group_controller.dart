@@ -11,9 +11,40 @@ class GroupController extends StateNotifier<GroupState> {
   StreamSubscription<DiscoveredRoom>? _discoverySubscription;
   StreamSubscription<int>? _memberCountSubscription;
 
+  // Bumped by every start and stop. stop() is called from dispose() without
+  // await, so a start can begin while it is still running; the stop then
+  // must not wipe the new session's state or subscription.
+  int _gen = 0;
+
+  /// A room whose host has not been heard for this long is gone. Hosts beacon
+  /// every 2 s over UDP and the repository re-stamps NAN rooms every 3 s, so
+  /// 8 s is four missed beacons — same window as the Group Mode list.
+  static const Duration roomTtl = Duration(seconds: 8);
+  Timer? _pruneTimer;
+
+  /// [rooms] without the ones last seen more than [roomTtl] before [now].
+  static List<DiscoveredRoom> withoutStale(
+    List<DiscoveredRoom> rooms,
+    DateTime now,
+  ) {
+    final cutoff = now.subtract(roomTtl);
+    return rooms.where((r) => !r.lastSeen.isBefore(cutoff)).toList();
+  }
+
+  /// The room list used to be append-only: Home's nearby card kept showing a
+  /// host that had stopped (and joined into it on tap) until Home was left.
+  void _pruneStaleRooms() {
+    final rooms = state.discoveredRooms;
+    final kept = withoutStale(rooms, DateTime.now());
+    if (kept.length != rooms.length) {
+      state = state.copyWith(discoveredRooms: kept);
+    }
+  }
+
   GroupController(this._repository) : super(const GroupState());
 
   Future<void> startDiscovery() async {
+    _gen++;
     try {
       state = state.copyWith(status: GroupConnectionStatus.discovering);
 
@@ -30,6 +61,12 @@ class GroupController extends StateNotifier<GroupState> {
         state = state.copyWith(discoveredRooms: currentRooms);
       });
 
+      _pruneTimer?.cancel();
+      _pruneTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => _pruneStaleRooms(),
+      );
+
       await _repository.startDiscovery();
     } catch (e) {
       state = state.copyWith(
@@ -40,6 +77,7 @@ class GroupController extends StateNotifier<GroupState> {
   }
 
   Future<void> startHosting(GroupSession session) async {
+    _gen++;
     try {
       state = state.copyWith(
         status: GroupConnectionStatus.connecting,
@@ -88,11 +126,29 @@ class GroupController extends StateNotifier<GroupState> {
   }
 
   Future<void> stop() async {
-    await _discoverySubscription?.cancel();
+    // Start the repository stop first, synchronously: it registers the
+    // in-flight stop that the next startDiscovery/startHosting waits for. Awaiting
+    // the cancels first left a window where a start in the same turn ran
+    // unserialised.
+    final gen = ++_gen;
+    _pruneTimer?.cancel();
+    _pruneTimer = null;
+    final repoStop = _repository.stop();
+    final discovery = _discoverySubscription;
+    final members = _memberCountSubscription;
     _discoverySubscription = null;
-    await _memberCountSubscription?.cancel();
     _memberCountSubscription = null;
-    await _repository.stop();
-    state = const GroupState(status: GroupConnectionStatus.disconnected);
+    await discovery?.cancel();
+    await members?.cancel();
+    await repoStop;
+    if (gen == _gen) {
+      state = const GroupState(status: GroupConnectionStatus.disconnected);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pruneTimer?.cancel();
+    super.dispose();
   }
 }

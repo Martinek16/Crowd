@@ -16,6 +16,7 @@ import '../../core/connectivity_checker.dart';
 import '../../core/supabase_service.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
+import 'guest_roster.dart';
 import 'recent_rooms.dart';
 
 class EventInfoScreen extends ConsumerStatefulWidget {
@@ -52,6 +53,20 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
   StreamSubscription? _joinAckSubscription;
   Timer? _joinTimeoutTimer;
+  // JOIN resends inside the 30 s wait ([joinResendAtMs]). The limiter lives
+  // as long as the screen, so a retry tap counts against the same 5 / 60 s
+  // budget the host enforces — a resend the host would drop is not sent.
+  final List<Timer> _joinResendTimers = [];
+  final JoinRateLimiter _joinLimiter = JoinRateLimiter();
+
+  /// Ends the join wait: timeout and every pending resend.
+  void _stopJoinTimers() {
+    _joinTimeoutTimer?.cancel();
+    for (final t in _joinResendTimers) {
+      t.cancel();
+    }
+    _joinResendTimers.clear();
+  }
 
   String get _eventName {
     // Discovered rooms carry the host's real name (via the announce beacon).
@@ -77,7 +92,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   void dispose() {
     _pinController.dispose();
     _joinAckSubscription?.cancel();
-    _joinTimeoutTimer?.cancel();
+    _stopJoinTimers();
     super.dispose();
   }
 
@@ -157,25 +172,34 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           // warning — an attacker could send flashWarning:false via a fake joinAck.
           // flashWarning = ackData['flashWarning'] as bool? ?? true; // intentionally ignored
           ackRoomId = ackData['roomId'] as String?;
-          initialPhase = ackData['phase'] as int? ?? 0;
-          holdingEffect = ackData['holdingEffect'] as int? ?? 1;
-          scheduledStartMs = ackData['scheduledStartMs'] as int?;
+          initialPhase = (ackData['phase'] as int? ?? 0).clamp(0, 3);
+          holdingEffect = (ackData['holdingEffect'] as int? ?? 1).clamp(0, 1);
+          // Network input: DateTime.fromMillisecondsSinceEpoch throws beyond
+          // ±8.64e15, and it runs inside the waiting overlay's build — a forged
+          // value turned the guest screen into an error box. Keep only a start
+          // within a year of now.
+          final start = ackData['scheduledStartMs'] as int?;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          const yearMs = 365 * 24 * 3600 * 1000;
+          scheduledStartMs = start != null && (start - nowMs).abs() <= yearMs
+              ? start
+              : null;
           allowGuestEffects = ackData['allowGuestEffects'] as bool? ?? false;
         } catch (_) {}
 
         // ACKs are also broadcast, so every nearby guest receives them. Ignore
         // an ACK for a different room so a guest joining room A is never pulled
         // into room B. Keep listening (don't cancel) until our own ACK arrives.
-        if (ackRoomId != null) {
-          final ackCode = ackRoomId.startsWith('room_')
-              ? ackRoomId.substring(5)
-              : ackRoomId;
-          if (ackCode.toUpperCase() != _eventCode.toUpperCase()) return;
-        }
+        // Every host build puts roomId in the ACK, so one without it is not
+        // ours — before, a missing roomId skipped this check entirely.
+        if (ackRoomId == null) return;
+        final ackCode =
+            ackRoomId.startsWith('room_') ? ackRoomId.substring(5) : ackRoomId;
+        if (ackCode.toUpperCase() != _eventCode.toUpperCase()) return;
 
         // This ACK is for us — stop listening and proceed.
         _joinAckSubscription?.cancel();
-        _joinTimeoutTimer?.cancel();
+        _stopJoinTimers();
 
         Analytics.groupJoinSuccess();
         // Report transport mode from client side: NAN when peerId is present, UDP otherwise.
@@ -221,7 +245,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         );
       } else if (packet.type == PacketType.joinReject) {
         _joinAckSubscription?.cancel();
-        _joinTimeoutTimer?.cancel();
+        _stopJoinTimers();
         if (!mounted) return;
         setState(() => _isConnecting = false);
         HapticFeedback.heavyImpact();
@@ -266,17 +290,38 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       }
     });
 
-    if (widget.room != null) {
-      groupController.joinRoom(widget.room!, pin: pin);
-    } else {
-      groupController.joinByCode(
+    // The request or its ACK can be lost on the radio; resend the same join
+    // at 6 s and 15 s while still waiting.
+    void sendJoin() {
+      if (!_joinLimiter.tryAttempt(
         _eventCode,
-        pin: pin,
-        method: widget.isQrScan ? 'qr' : 'code',
+        DateTime.now().millisecondsSinceEpoch,
+      )) {
+        return;
+      }
+      if (widget.room != null) {
+        groupController.joinRoom(widget.room!, pin: pin);
+      } else {
+        groupController.joinByCode(
+          _eventCode,
+          pin: pin,
+          method: widget.isQrScan ? 'qr' : 'code',
+        );
+      }
+    }
+
+    _stopJoinTimers();
+    sendJoin();
+    for (final atMs in joinResendAtMs.skip(1)) {
+      _joinResendTimers.add(
+        Timer(Duration(milliseconds: atMs), () {
+          if (mounted && _isConnecting) sendJoin();
+        }),
       );
     }
 
     _joinTimeoutTimer = Timer(const Duration(seconds: 30), () {
+      _stopJoinTimers();
       _joinAckSubscription?.cancel();
       unawaited(
         SupabaseService.sendJoinAttempt(
@@ -329,7 +374,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                 quiet: true,
                 onTap: () {
                   _joinAckSubscription?.cancel();
-                  _joinTimeoutTimer?.cancel();
+                  _stopJoinTimers();
                   if (mounted) setState(() => _isConnecting = false);
                 },
               ),

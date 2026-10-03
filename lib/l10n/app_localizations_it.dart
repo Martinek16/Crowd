@@ -906,30 +906,32 @@ class AppLocalizationsIt extends AppLocalizations {
   String get startupUpdateAction => 'Ho aggiornato, continua';
 
   @override
-  String get onboardingSlide1Title => 'Il suono,\nvisto.';
+  String get onboardingSlide1Title => 'Il tuo telefono,\nuna luce.';
 
   @override
-  String get onboardingSlide1Tagline => 'La musica, trasformata in luce.';
+  String get onboardingSlide1Tagline =>
+      'Alzalo. Sente la musica e si accende a tempo.';
 
   @override
-  String get onboardingSlide2Title => 'Sente\nil ritmo.';
+  String get onboardingSlide2Title => 'Tanti telefoni,\nuno show.';
 
   @override
-  String get onboardingSlide2Tagline => 'Dal vivo. Sul dispositivo.';
+  String get onboardingSlide2Tagline =>
+      'Avvia uno show e i telefoni vicini si uniscono. Wi-Fi attivo, niente internet.';
 
   @override
   String get onboardingSlide3Title => 'Pronto.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Ascoltiamo. Niente lascia il tuo telefono.';
+      'Crowd usa il microfono solo per sentire il ritmo. Il suono non viene mai registrato né inviato.';
 
   @override
   String get onboardingPhotoAck =>
       'Luci intense e lampeggianti. Per me va bene.';
 
   @override
-  String get onboardingGrantMic => 'Concedi accesso al microfono';
+  String get onboardingGrantMic => 'Consenti microfono';
 
   @override
   String get privacyResetTitle => 'Reimpostare l\'apprendimento audio?';
@@ -1110,13 +1112,16 @@ class AppLocalizationsIt extends AppLocalizations {
       'Configura nome e impostazioni ospiti';
 
   @override
-  String get settingsCustomColors => 'Colori personalizzati';
+  String get settingsCustomColors => 'Palette personalizzata';
 
   @override
   String get settingsColor1 => 'Colore 1';
 
   @override
   String get settingsColor2 => 'Colore 2';
+
+  @override
+  String get settingsSwapColors => 'Scambia colori';
 
   @override
   String get settingsColorsMustDiffer =>
@@ -1676,7 +1681,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get feedbackContactHint => 'Email (facoltativa, se vuoi una risposta)';
 
   @override
-  String get homeHeadline => 'Il tuo telefono è lo spettacolo.';
+  String get homeHeadline => 'Un battito.\nTutte le luci.';
 
   @override
   String get homeNearbyFind => 'Trova show vicini';
@@ -1921,4 +1926,85 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Consenti attività in background';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max collegati';
+  }
+
+  @override
+  String get netConnectionTitle => 'Connessione';
+
+  @override
+  String get netTierChecking => 'Verifica…';
+
+  @override
+  String get netTierExcellent => 'Ottima';
+
+  @override
+  String get netTierGood => 'Buona';
+
+  @override
+  String get netTierPoor => 'Debole';
+
+  @override
+  String get netTierOffline => 'Nessuna connessione';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Fino a $max ospiti';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Sei su una rete Wi-Fi. I telefoni sulla stessa rete si collegano tramite essa. Alcune Wi-Fi per ospiti lo bloccano.';
+
+  @override
+  String get netGoodBody =>
+      'Wi-Fi attivo, nessuna rete necessaria. I primi telefoni hanno un link diretto veloce, gli altri uno più lento. Solo Android, vicini.';
+
+  @override
+  String get netPoorBody =>
+      'Wi-Fi attivo, nessuna rete necessaria. I telefoni parlano direttamente con il tuo, ma lentamente. Solo pochi Android, vicini.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Niente Wi-Fi né link diretto: la maggior parte dei telefoni non raggiunge il tuo. Lo show funziona comunque su questo telefono.';
+
+  @override
+  String get netImproveTitle => 'Come migliorarla';
+
+  @override
+  String get netTipsExcellent =>
+      'Chiedi agli ospiti di usare la stessa Wi-Fi.\nRestate vicini al router.';
+
+  @override
+  String get netTipsLink =>
+      'Collegati a una Wi-Fi con gli ospiti, anche senza internet. Così diventa Ottima.\nTieni i telefoni vicini al tuo.\nConsenti “Dispositivi nelle vicinanze” a Crowd.';
+
+  @override
+  String get netTipsOffline =>
+      'Attiva il Wi-Fi, non serve collegarsi a una rete.\nOppure collegati a una Wi-Fi con gli ospiti.';
+
+  @override
+  String get netHeadChecking => 'Verifica connessione…';
+
+  @override
+  String get netHeadExcellent => 'Connessione ottima';
+
+  @override
+  String get netHeadGood => 'Connessione buona';
+
+  @override
+  String get netHeadPoor => 'Connessione debole';
+
+  @override
+  String get netHeadOffline => 'Nessuna connessione';
+
+  @override
+  String get onboardingSoundTitle => 'Regoliamo\nil suono?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio.';
 }

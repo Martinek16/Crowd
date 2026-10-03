@@ -22,12 +22,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.wifi.WifiManager
-import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -39,6 +34,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /// BLE GATT server + LocalOnlyHotspot for Android host.
 /// Enables iOS clients to discover hotspot credentials via BLE
@@ -72,13 +69,14 @@ class BlePlugin : FlutterPlugin {
     // A single scanner prevents duplicate GATT connections when both scan active.
     private var unifiedScanner: BluetoothLeScanner? = null
     private var unifiedScanCallback: ScanCallback? = null
-    private val unifiedGattClients = mutableMapOf<String, BluetoothGatt>()
+    // Written from GATT callbacks (binder thread), iterated on main in
+    // stopUnifiedScanner — a plain map can throw ConcurrentModificationException.
+    private val unifiedGattClients = ConcurrentHashMap<String, BluetoothGatt>()
     private val scannedDevices = mutableSetOf<String>()
     private var hotspotScanActive = false
     private var iosHostScanActive = false
 
-    // Android WiFi join (API 29+: WifiNetworkSpecifier; API <29: deprecated WifiManager)
-    private var joinNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    // Android WiFi join (API <29 only: deprecated WifiManager)
     private var legacyNetId: Int = -1  // WifiManager.addNetwork id; removed in cleanup
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -147,8 +145,14 @@ class BlePlugin : FlutterPlugin {
         hotspotReservation?.close()
         hotspotReservation = null
 
+        // LocalOnlyHotspotCallback can call onFailed after onStarted (e.g. the
+        // hotspot is torn down for tethering); a second reply crashes Flutter.
+        val replied = AtomicBoolean(false)
+        var mine: WifiManager.LocalOnlyHotspotReservation? = null
         wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
             override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                if (replied.getAndSet(true)) { reservation.close(); return }
+                mine = reservation
                 hotspotReservation = reservation
                 val cfg = reservation.wifiConfiguration
                 val ssid = cfg?.SSID?.trim('"') ?: "CrowdHotspot"
@@ -158,6 +162,11 @@ class BlePlugin : FlutterPlugin {
             }
             override fun onFailed(reason: Int) {
                 Log.e(TAG, "LocalOnlyHotspot failed: $reason")
+                // Only forget our own reservation: a late failure of an old
+                // callback must not orphan a newer hotspot that stopHotspot()
+                // would then never close.
+                if (mine != null && hotspotReservation === mine) hotspotReservation = null
+                if (replied.getAndSet(true)) return
                 mainHandler.post { result.error("HOTSPOT_FAILED", "reason=$reason", null) }
             }
         }, mainHandler)
@@ -336,7 +345,13 @@ class BlePlugin : FlutterPlugin {
                 if (!scannedDevices.add(device.address)) return
                 val ctx = context ?: return
                 Log.d(TAG, "Crowd device candidate: ${device.address}")
-                device.connectGatt(ctx, false, unifiedGattCallback)
+                // Scan callback, not a method handler: a SecurityException here
+                // (BLUETOOTH_CONNECT denied — only SCAN is checked) would crash.
+                try {
+                    device.connectGatt(ctx, false, unifiedGattCallback)
+                } catch (e: Exception) {
+                    Log.w(TAG, "connectGatt failed: ${e.message}")
+                }
             }
             override fun onScanFailed(errorCode: Int) {
                 Log.e(TAG, "Unified BLE scan failed: $errorCode")
@@ -433,45 +448,20 @@ class BlePlugin : FlutterPlugin {
     }
 
     // ─── Android WiFi join ───────────────────────────────────────────────────
-    // API 29+: WifiNetworkSpecifier — triggers an OS network picker dialog.
+    // API 29+: always false. The WifiNetworkSpecifier path never worked in a
+    // release (requestNetwork threw without CHANGE_NETWORK_STATE); now that the
+    // permission exists for the NAN data path it must not silently come alive
+    // (OS picker dialog + process-wide network binding). Issue 12.
     // API <29: deprecated WifiManager.addNetwork (no dialog, WPA2 PSK).
 
     private fun joinNetwork(ssid: String, passphrase: String, result: MethodChannel.Result) {
         val ctx = context ?: run { result.success(false); return }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            joinNetworkApi29(ctx, ssid, passphrase, result)
+            result.success(false)
         } else {
             @Suppress("DEPRECATION")
             joinNetworkLegacy(ctx, ssid, passphrase, result)
         }
-    }
-
-    @Suppress("NewApi")
-    private fun joinNetworkApi29(
-        ctx: Context, ssid: String, passphrase: String, result: MethodChannel.Result
-    ) {
-        val specifier = WifiNetworkSpecifier.Builder()
-            .setSsid(ssid)
-            .setWpa2Passphrase(passphrase)
-            .build()
-        val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .setNetworkSpecifier(specifier)
-            .build()
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        joinNetworkCallback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
-
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                cm.bindProcessToNetwork(network)
-                mainHandler.post { result.success(true) }
-            }
-            override fun onUnavailable() {
-                mainHandler.post { result.success(false) }
-            }
-        }
-        joinNetworkCallback = callback
-        cm.requestNetwork(request, callback, mainHandler, 15_000)
     }
 
     @Suppress("DEPRECATION")
@@ -497,11 +487,6 @@ class BlePlugin : FlutterPlugin {
         stopHotspot()
         stopUnifiedScanner()
         val ctx = context
-        if (ctx != null && joinNetworkCallback != null) {
-            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            joinNetworkCallback?.let { try { cm?.unregisterNetworkCallback(it) } catch (_: Exception) {} }
-            joinNetworkCallback = null
-        }
         // Remove stored legacy network profile so credentials don't persist on device.
         if (legacyNetId != -1) {
             val wifi = ctx?.getSystemService(Context.WIFI_SERVICE) as? WifiManager

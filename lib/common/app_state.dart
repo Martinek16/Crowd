@@ -30,25 +30,23 @@ class AppStateData {
 /// StateNotifier that manages app-wide state (settings, group mode).
 class AppStateNotifier extends StateNotifier<AppStateData> {
   AppStateNotifier()
-      : super(AppStateData(
+    : super(
+        AppStateData(
           settings: VisualizerSettings(
             // Teal + orange: the default a new install opens on. Mono is the
             // last tile in the grid and never the one already selected.
             palette: ColorPalette.nature,
             style: EffectStyle.basic,
           ),
-        ));
+        ),
+      );
 
   void setPalette(ColorPalette palette) {
-    state = state.copyWith(
-      settings: state.settings.copyWith(palette: palette),
-    );
+    state = state.copyWith(settings: state.settings.copyWith(palette: palette));
   }
 
   void setStyle(EffectStyle style) {
-    state = state.copyWith(
-      settings: state.settings.copyWith(style: style),
-    );
+    state = state.copyWith(settings: state.settings.copyWith(style: style));
   }
 
   void setCustomColors(Color color1, Color color2, Color color3) {

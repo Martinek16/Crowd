@@ -56,6 +56,14 @@ class SwapScheduler {
     return (delta / _swapMs).floor();
   }
 
+  /// Whether a follower that last acted on swap index [seed] should act on
+  /// [idx]. Forward steps always act. A ONE-step drop is clock jitter right at
+  /// a boundary (offset floor snapping, anchor rounding) — hold, or the colour
+  /// would toggle back and forth. A drop of two or more is a new timeline (host
+  /// restart, re-anchor without an epoch bump, wall-clock step) — adopt it, or
+  /// the follower freezes until the old high-water index is reached again.
+  static bool shouldAct(int idx, int seed) => idx > seed || idx < seed - 1;
+
   /// Deterministic palette index for the swap landing at [hostMs]. All devices
   /// derive the same value from (seed, swapIndex) → no per-swap colour packet.
   int paletteIndexForSwapAt(int hostMs, {int paletteCount = 1 << 30}) {

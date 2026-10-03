@@ -348,6 +348,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     final nearby = _nearbyCopy(l10n);
+    final lit = heroLitColor(
+      resolveColors(ref.watch(appStateProvider).settings),
+      t.heroBg,
+    );
 
     // Past ~1.6 the fixed tile heights cannot hold two lines without clipping.
     final scaler = media.textScaler.clamp(
@@ -408,7 +412,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 height: m.hero,
                 child: HomeHero(
                   headline: l10n.homeHeadline,
-                  background: const HeroBackground(),
+                  background: HeroBackground(color: lit),
+                  // The slogan's second line takes the phones' colour, unless
+                  // it would drop under the 3:1 large text needs (Opulence:
+                  // both colours are deep) — then it stays cream.
+                  accent: contrastRatio(lit, t.heroBg) >= 3 ? lit : null,
                 ),
               ),
               CustomScrollView(

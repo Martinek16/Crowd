@@ -18,11 +18,13 @@ import '../../platform/channels/ble_channel.dart';
 import '../../domain/models/wifi_aware_state.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
+import 'guest_roster.dart';
 
 /// A guest who is waiting for host approval to join.
 class PendingApproval {
   final String id;
   final BinaryPacket packet;
+
   /// Human-readable label — source IP or NAN peer ID.
   final String displayName;
   final DateTime arrivedAt;
@@ -55,9 +57,11 @@ class GroupRepository {
   final StreamController<BinaryPacket> _mergedController =
       StreamController.broadcast();
 
-  StreamSubscription<BinaryPacket>? _packetSubscription;  // host UDP join handling
+  StreamSubscription<BinaryPacket>?
+  _packetSubscription; // host UDP join handling
   StreamSubscription<BinaryPacket>? _udpMergeSubscription; // UDP → merged
-  StreamSubscription<BinaryPacket>? _announceRxSubscription; // client: UDP roomAnnounce → discovered room
+  StreamSubscription<BinaryPacket>?
+  _announceRxSubscription; // client: UDP roomAnnounce → discovered room
   StreamSubscription<Map<dynamic, dynamic>>? _nanDataSubscription;
   StreamSubscription<WifiAwareState>? _wifiAwareSubscription;
   StreamSubscription<BleHotspotInfo>? _bleSubscription;
@@ -70,15 +74,15 @@ class GroupRepository {
   /// config enables two-way clock sync for this app version. Set by
   /// VisualizerScreen after the config fetch (same flag gates client pings).
   bool timeSyncPongEnabled = false;
-  int _memberCount = 1;
   bool _showStarted = false; // true once visualization (live phase) is running
-  int _currentPhase = 0; // authoritative show phase: 0=waiting,1=live,2=ended,3=paused
+  int _currentPhase =
+      0; // authoritative show phase: 0=waiting,1=live,2=ended,3=paused
 
   // Known UDP client addresses (for unicast sync)
   final List<InternetAddress> _clientAddresses = [];
 
   // NAN state (updated from WifiAwareState stream)
-  String? _nanPeerIpv6;               // client: host's NAN IPv6
+  String? _nanPeerIpv6; // client: host's NAN IPv6
   List<String> _nanClientIpv6List = []; // host: client NAN IPv6 addresses
 
   // NAN attach/recovery tracking. _nanAvailable mirrors the radio being usable
@@ -99,6 +103,19 @@ class GroupRepository {
 
   // Sprint 1: NAN-joined peer IDs for message fallback (clients without data path)
   final Set<String> _nanJoinedPeerIds = {};
+  // Peers with a live NAN data path (native state). Joined peers outside this
+  // set get sync over NAN messages.
+  Set<String> _nanLinkedPeerIds = {};
+
+  // issue-12 B arm `nan_data_path_enabled`: request a per-peer NAN data path
+  // (host on accept, guest on JOIN_ACK). Read once per startHosting /
+  // startDiscovery so a session never changes transport halfway.
+  final bool Function() _nanDataPathEnabled;
+
+  /// The flag as it reads now — what the next session would use. The host's
+  /// Setup page reads it to say which link tier a show without Wi-Fi gets.
+  bool get nanDataPathEnabled => _nanDataPathEnabled();
+  bool _nanDataPath = false;
   int _lastNanMsgSyncMs = 0;
   static const int _nanMsgSyncIntervalMs = 200; // 5 Hz max for NAN messages
 
@@ -114,8 +131,9 @@ class GroupRepository {
   static const int _unicastRotateThreshold = 12;
   int _unicastRotation = 0;
 
-  // Member count stream — emits whenever _memberCount changes
-  final StreamController<int> _memberCountController = StreamController<int>.broadcast();
+  // Member count stream — emits whenever memberCount changes
+  final StreamController<int> _memberCountController =
+      StreamController<int>.broadcast();
 
   // iOS pre-dialog: emits SSID just before NEHotspotConfiguration dialog appears.
   // UI should show an informational message so the system dialog doesn't surprise the user.
@@ -134,21 +152,9 @@ class GroupRepository {
       StreamController<List<PendingApproval>>.broadcast();
   int _approvalIdCounter = 0;
 
-  // Rate limiting for join requests: source → list of timestamps
-  final Map<String, List<DateTime>> _joinAttempts = {};
-  static const int _maxJoinAttempts = 5;
-  static const Duration _joinRateWindow = Duration(seconds: 60);
-
-  // Accepted client sources — prevents _memberCount inflating on rapid reconnects.
-  // Cleared on stop() so a new session starts fresh.
-  final Set<String> _acceptedSources = {};
-
-  // NAN data path establishment timeout (client mode).
-  // If the data path doesn't establish within 10s, clear the request flag so
-  // the client retries on the next JOIN_ACK. _hostNanPeerId is kept — NAN
-  // messages still work without a data path (heartbeats, low-rate sync).
-  Timer? _nanDataPathTimer;
-  bool _nanDataPathRequested = false;
+  // Join rate limit, accepted/known guests, last-seen and pruning (45 s).
+  final JoinRateLimiter _joinLimiter = JoinRateLimiter();
+  final GuestRoster _roster = GuestRoster();
 
   // Approval queue expiry timer — runs every 60 s while hosting.
   // Pending approvals older than 5 minutes are auto-rejected so the queue
@@ -156,14 +162,8 @@ class GroupRepository {
   Timer? _approvalExpiryTimer;
   static const Duration _approvalTimeout = Duration(minutes: 5);
 
-  // Client heartbeat / last-seen tracking (host mode).
-  // Records the last time a packet (join or heartbeat) was received from each
-  // accepted source. Clients that go dark for > _clientTimeout are pruned from
-  // the member count so the display stays accurate after silent disconnects
-  // (WiFi drop, battery saver, screen-off with audio focus lost, etc.).
-  final Map<String, DateTime> _clientLastSeen = {};
+  // Prune check for guests that went dark (see [GuestRoster.pruneAfterMs]).
   Timer? _clientTimeoutTimer;
-  static const Duration _clientTimeout = Duration(seconds: 45);
   static const Duration _clientTimeoutCheckInterval = Duration(seconds: 30);
 
   // Presence beacon timer (host mode). Broadcasts a roomAnnounce packet over UDP
@@ -183,10 +183,35 @@ class GroupRepository {
 
   static const int _nanPort = 4445;
 
+  Timer? _nanRoomRefreshTimer;
+  static const Duration _nanRoomRefreshEvery = Duration(seconds: 3);
+
   final BasicShowLink basicLink = BasicShowLink();
   Timer? _basicTimer;
   String? _basicHostAddress;
-  GroupRepository(this._transport, this._wifiAware, this._ble);
+  GroupRepository(
+    this._transport,
+    this._wifiAware,
+    this._ble, {
+    bool Function()? nanDataPathEnabled,
+  }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false);
+
+  /// Remote-config flag value -> on/off. Numeric or numeric string, on at
+  /// >= 0.5; missing, null or anything else is off.
+  static bool parseFlag(Object? value) {
+    final v = value is num
+        ? value.toDouble()
+        : value is String
+        ? double.tryParse(value.trim())
+        : null;
+    return v != null && v >= 0.5;
+  }
+
+  static int _nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+  /// Guest key: the NAN peer id when the packet came over NAN (message or
+  /// data path), else the UDP source IP.
+  static String? _sourceOf(BinaryPacket p) => p.nanPeerId ?? p.sourceAddress;
 
   void configureBasic(Map<String, dynamic> cfg) => basicLink.configure(cfg);
 
@@ -199,27 +224,45 @@ class GroupRepository {
 
   void observeBasic(AnalyzedAudio a) {
     if (_hostSession == null || !basicLink.enabled) return;
-    basicLink.show.observe(a, SessionClock.nowMs,
-        captureAgeMs: (DateTime.now().millisecondsSinceEpoch - a.raw.timestamp).clamp(0, 500));
+    basicLink.show.observe(
+      a,
+      SessionClock.nowMs,
+      captureAgeMs: (DateTime.now().millisecondsSinceEpoch - a.raw.timestamp)
+          .clamp(0, 500),
+    );
   }
 
   void _startBasicTimer() {
     _basicTimer?.cancel();
     _basicTimer = Timer.periodic(const Duration(milliseconds: 40), (_) {
-      basicLink.expectedPeers = (_memberCount - 1).clamp(0, 10000);
+      basicLink.expectedPeers = (memberCount - 1).clamp(0, 10000);
       final bytes = basicLink.poll(SessionClock.nowMs);
-      if (bytes != null) sendSyncPacket(BinaryPacket(type: PacketType.basicShow, payload: bytes));
+      if (bytes != null) {
+        sendSyncPacket(
+          BinaryPacket(type: PacketType.basicShow, payload: bytes),
+        );
+      }
     });
   }
 
   void _mergePacket(BinaryPacket packet) {
     if (packet.type == PacketType.basicShow) {
       final source = packet.nanPeerId ?? packet.sourceAddress;
-      final allowed = source != null && (_hostSession != null
-          ? _acceptedSources.contains(source) || _clientAddresses.any((a) => a.address == source) || _nanClientIpv6List.contains(source)
-          : source == _basicHostAddress || source == _nanPeerIpv6 || source == _hostNanPeerId);
+      final allowed =
+          source != null &&
+          (_hostSession != null
+              ? _roster.isAccepted(source) ||
+                    _clientAddresses.any((a) => a.address == source) ||
+                    _nanClientIpv6List.contains(source)
+              : source == _basicHostAddress ||
+                    source == _nanPeerIpv6 ||
+                    source == _hostNanPeerId);
       if (!allowed) return;
-      final reply = basicLink.receive(packet.payload, source, SessionClock.nowMs);
+      final reply = basicLink.receive(
+        packet.payload,
+        source,
+        SessionClock.nowMs,
+      );
       if (reply != null) _replyBasic(packet, reply);
     }
     _mergedController.add(packet);
@@ -228,12 +271,21 @@ class GroupRepository {
   void _replyBasic(BinaryPacket request, Uint8List payload) {
     final packet = BinaryPacket(type: PacketType.basicShow, payload: payload);
     final addr = request.sourceAddress;
-    if (request.nanPeerId != null) {
+    // Data-path packets carry a peer id too: answer on the path they came on.
+    if (addr != null && addr.contains(':')) {
+      _wifiAware.sendNanDataNoWait(
+        packet.toBytes(),
+        addr,
+        request.sourcePort ?? _nanPort,
+      );
+    } else if (request.nanPeerId != null) {
       _wifiAware.sendNanMessageNoWait(request.nanPeerId!, packet.toBytes());
-    } else if (addr != null && addr.contains(':')) {
-      _wifiAware.sendNanDataNoWait(packet.toBytes(), addr, request.sourcePort ?? _nanPort);
     } else if (addr != null) {
-      _transport.send(packet, InternetAddress(addr), request.sourcePort ?? 4444);
+      _transport.send(
+        packet,
+        InternetAddress(addr),
+        request.sourcePort ?? 4444,
+      );
     }
   }
 
@@ -254,24 +306,27 @@ class GroupRepository {
 
   /// iOS: emits hotspot SSID just before the NEHotspotConfiguration system dialog
   /// appears. Listen to show an in-app message so the dialog doesn't surprise users.
-  Stream<String> get bleHotspotJoinPending => _hotspotJoinPendingController.stream;
+  Stream<String> get bleHotspotJoinPending =>
+      _hotspotJoinPendingController.stream;
 
   /// Non-fatal network warnings for the UI (e.g. "turn Wi-Fi on for sync without
   /// a router"). Emitted when a transport silently fails so the user gets told.
   Stream<String> get networkWarnings => _networkWarningController.stream;
 
   /// Pre-built UDP client addresses for sync delivery (UDP unicast).
-  List<InternetAddress> get clientAddresses => List.unmodifiable(_clientAddresses);
+  List<InternetAddress> get clientAddresses =>
+      List.unmodifiable(_clientAddresses);
 
   /// NAN client IPv6 addresses for sync delivery (NAN UDP).
-  List<String> get nanClientIpv6Addresses => List.unmodifiable(_nanClientIpv6List);
+  List<String> get nanClientIpv6Addresses =>
+      List.unmodifiable(_nanClientIpv6List);
 
   /// Client: the host's NAN data-path IPv6 (null until the path is up).
   String? get hostNanIpv6 => _nanPeerIpv6;
 
   bool get isNanReady => _nanClientIpv6List.isNotEmpty || _nanPeerIpv6 != null;
 
-  int get memberCount => _memberCount;
+  int get memberCount => _roster.memberCount;
 
   /// Mark whether the live visualization has started (host only).
   /// Used to enforce the allowLateJoin setting.
@@ -297,6 +352,8 @@ class GroupRepository {
   // ─── Discovery (client) ───────────────────────────────────────────────────
 
   Future<void> startDiscovery() async {
+    await _awaitPendingStop();
+    _nanDataPath = _nanDataPathEnabled();
     // Start UDP transport for join/ack and fallback sync
     if (!_transport.isRunning) await _transport.startClient();
 
@@ -316,13 +373,29 @@ class GroupRepository {
 
     // Track NAN state changes for IP address updates
     await _wifiAwareSubscription?.cancel();
-    _wifiAwareSubscription =
-        _wifiAware.stateChanges.listen(_onWifiAwareStateChange);
+    _wifiAwareSubscription = _wifiAware.stateChanges.listen(
+      _onWifiAwareStateChange,
+    );
 
     // Wi-Fi Aware service discovery (extracted so the radio-state listener can
     // re-run it when Wi-Fi comes back on mid-session).
     _clientDiscovering = true;
     await _startClientNan();
+
+    // NAN rooms arrive only when the native state changes, and a passive
+    // subscriber hears a host once — so a live NAN room never refreshed its
+    // lastSeen and the room TTL dropped it. Re-stamp the peers the native side
+    // still holds. (API 34+ removes a lost host natively; below that a host
+    // that left stays listed until discovery restarts.)
+    _nanRoomRefreshTimer?.cancel();
+    _nanRoomRefreshTimer = Timer.periodic(_nanRoomRefreshEvery, (_) async {
+      if (!_nanAvailable || _hostSession != null) return;
+      final snapshot = await _wifiAware.getSnapshot();
+      if (!_clientDiscovering) return;
+      for (final peer in snapshot.peers) {
+        _handleWifiAwarePeer(peer);
+      }
+    });
 
     // All platforms: BLE scan for Android-hosted hotspots (offline cross-platform).
     // iOS uses CBCentralManager; Android uses BluetoothLeScanner.
@@ -343,7 +416,9 @@ class GroupRepository {
   // ─── Hosting (host) ───────────────────────────────────────────────────────
 
   Future<void> startHosting(GroupSession session) async {
+    await _awaitPendingStop();
     _hostSession = session;
+    _nanDataPath = _nanDataPathEnabled();
     basicLink.start(session.roomId, isHost: true, nowMs: SessionClock.nowMs);
     _startBasicTimer();
     // Immediate-live events are live from the moment hosting begins, so the
@@ -352,8 +427,8 @@ class GroupRepository {
     // host starts the show (setShowStarted/sendShowPhase from the dashboard).
     _showStarted = session.liveOnStart;
     _currentPhase = session.liveOnStart ? 1 : 0;
-    _memberCount = 1;
-    _memberCountController.add(_memberCount);
+    _roster.reset();
+    _memberCountController.add(memberCount);
 
     if (_transport.isRunning) await _transport.stop();
     await _transport.startHost(4444);
@@ -372,8 +447,9 @@ class GroupRepository {
 
     // Track NAN client IPs
     await _wifiAwareSubscription?.cancel();
-    _wifiAwareSubscription =
-        _wifiAware.stateChanges.listen(_onWifiAwareStateChange);
+    _wifiAwareSubscription = _wifiAware.stateChanges.listen(
+      _onWifiAwareStateChange,
+    );
 
     // Approval queue expiry — auto-reject pending requests older than 5 minutes.
     _approvalExpiryTimer?.cancel();
@@ -401,10 +477,9 @@ class GroupRepository {
     // clients.
     _hostHeartbeatTimer?.cancel();
     _hostHeartbeatTimer = Timer.periodic(_hostHeartbeatInterval, (_) {
-      sendSyncPacket(BinaryPacket(
-        type: PacketType.heartbeat,
-        payload: Uint8List(0),
-      ));
+      sendSyncPacket(
+        BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
+      );
     });
 
     // Publish via Wi-Fi Aware (auto-starts NAN host responder on Android).
@@ -439,8 +514,10 @@ class GroupRepository {
     _nanStarting = true;
     try {
       if (!await _wifiAware.isSupported()) {
-        AppLogger.w('GroupRepo',
-            'Wi-Fi Aware NOT supported — relying on UDP/mDNS/BLE only');
+        AppLogger.w(
+          'GroupRepo',
+          'Wi-Fi Aware NOT supported — relying on UDP/mDNS/BLE only',
+        );
         return;
       }
       final started = await _wifiAware.start();
@@ -450,8 +527,9 @@ class GroupRepository {
       }
       _nanAvailable = true;
       _nanWarningEmitted = false;
-      final subscribed =
-          await _wifiAware.subscribe(serviceName: 'crowd_lightshow');
+      final subscribed = await _wifiAware.subscribe(
+        serviceName: 'crowd_lightshow',
+      );
       AppLogger.i('GroupRepo', 'NAN discovery: subscribe=$subscribed');
     } catch (e) {
       AppLogger.w('GroupRepo', 'Wi-Fi Aware unavailable: $e');
@@ -478,18 +556,25 @@ class GroupRepository {
       }
       _nanAvailable = true;
       _nanWarningEmitted = false;
-      final serviceInfo = jsonEncode({
-        'roomId': session.roomId,
-        'name': session.eventName,
-        'isLocked': session.isLocked,
-        'isPublic': session.isPublic,
-        if (session.maxGuests != null) 'maxGuests': session.maxGuests,
-        // Six hex characters that draw this phone's avatar. Not an identifier:
-        // see [DeviceAvatar]. Additive on the wire — a guest on an older build
-        // ignores the key.
-        if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
-        'members': _memberCount,
-      });
+      final serviceInfo = utf8.decode(
+        _fitNanPayload(
+          {
+            'roomId': session.roomId,
+            'name': session.eventName,
+            'isLocked': session.isLocked,
+            'isPublic': session.isPublic,
+            if (session.maxGuests != null) 'maxGuests': session.maxGuests,
+            // Six hex characters that draw this phone's avatar. Not an identifier:
+            // see [DeviceAvatar]. Additive on the wire — a guest on an older build
+            // ignores the key.
+            if (DeviceAvatar.cachedSeed != null)
+              'avatar': DeviceAvatar.cachedSeed,
+            'members': memberCount,
+          },
+          'name',
+          headerBytes: 0,
+        ),
+      );
       await _wifiAware.publish(
         serviceName: 'crowd_lightshow',
         serviceInfo: serviceInfo,
@@ -509,7 +594,8 @@ class GroupRepository {
   /// message — they simply rely on UDP/BLE and we stay silent about NAN.
   Future<void> _warnIfNanRadioOff() async {
     if (_nanWarningEmitted) return;
-    if (!await _wifiAware.isSupported()) return; // no NAN hardware → say nothing
+    // No NAN hardware → say nothing.
+    if (!await _wifiAware.isSupported()) return;
     final available = await _wifiAware.isAvailable();
     if (available) return; // attach failed for another reason — not radio-off
     _nanWarningEmitted = true;
@@ -538,7 +624,7 @@ class GroupRepository {
       'isPublic': session.isPublic,
       if (session.maxGuests != null) 'maxGuests': session.maxGuests,
       if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
-      'members': _memberCount,
+      'members': memberCount,
     });
     final packet = BinaryPacket(
       type: PacketType.roomAnnounce,
@@ -557,7 +643,8 @@ class GroupRepository {
     if (hostIp == null || hostIp.isEmpty) return;
     AppLogger.i('GroupRepo', 'UDP roomAnnounce received from $hostIp');
     try {
-      final data = jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
+      final data =
+          jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
       final roomId = data['roomId'] as String? ?? '';
       if (roomId.isEmpty) return;
       final room = DiscoveredRoom(
@@ -570,17 +657,24 @@ class GroupRepository {
         isNanPeer: false, // LAN peer — join via UDP unicast/broadcast, not NAN
         lastSeen: DateTime.now(),
         txtData: {
-          if (data['maxGuests'] != null) 'capacity': data['maxGuests'].toString(),
+          if (data['maxGuests'] != null)
+            'capacity': data['maxGuests'].toString(),
           if (data['members'] != null) 'members': data['members'].toString(),
           if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
         },
       );
       if (!_discoveryController.isClosed) {
         _discoveryController.add(room);
-        AppLogger.i('GroupRepo', 'Room discovered via UDP: ${room.name} @ $hostIp');
+        AppLogger.i(
+          'GroupRepo',
+          'Room discovered via UDP: ${room.name} @ $hostIp',
+        );
       }
     } catch (e) {
-      AppLogger.w('GroupRepo', 'Failed to parse UDP roomAnnounce from $hostIp: $e');
+      AppLogger.w(
+        'GroupRepo',
+        'Failed to parse UDP roomAnnounce from $hostIp: $e',
+      );
     }
   }
 
@@ -594,11 +688,16 @@ class GroupRepository {
     // no hotspot is needed. The hotspot is the offline ("without Wi-Fi") path that
     // lets cross-platform/iOS clients join when there is no shared network.
     if (await ConnectivityChecker.hasWifiNetwork()) {
-      AppLogger.i('GroupRepo',
-          'Host already on Wi-Fi — skipping LocalOnlyHotspot (peers join via UDP/NAN)');
+      AppLogger.i(
+        'GroupRepo',
+        'Host already on Wi-Fi — skipping LocalOnlyHotspot (peers join via UDP/NAN)',
+      );
       return;
     }
-    AppLogger.i('GroupRepo', 'No Wi-Fi — starting LocalOnlyHotspot + BLE advertising');
+    AppLogger.i(
+      'GroupRepo',
+      'No Wi-Fi — starting LocalOnlyHotspot + BLE advertising',
+    );
     final hotspot = await _ble.startHotspot();
     if (hotspot == null) {
       AppLogger.w('GroupRepo', 'LocalOnlyHotspot unavailable');
@@ -617,7 +716,10 @@ class GroupRepository {
       passphrase: passphrase,
       roomId: session.roomId,
     );
-    AppLogger.i('GroupRepo', 'BLE advertising hotspot for room ${session.roomId}');
+    AppLogger.i(
+      'GroupRepo',
+      'BLE advertising hotspot for room ${session.roomId}',
+    );
     Analytics.groupNetworkMode(mode: 'hotspot');
   }
 
@@ -637,12 +739,17 @@ class GroupRepository {
   // Sprint 6: Android client — iOS host found via BLE.
   // Create a LocalOnlyHotspot and advertise it via BLE so the iOS host can join.
   Future<void> _onIosHostFound(BleIosHostInfo info) async {
-    AppLogger.i('GroupRepo',
-        'iOS Crowd host found via BLE: ${info.name} room=${info.roomId}');
+    AppLogger.i(
+      'GroupRepo',
+      'iOS Crowd host found via BLE: ${info.name} room=${info.roomId}',
+    );
 
     final hotspot = await _ble.startHotspot();
     if (hotspot == null) {
-      AppLogger.w('GroupRepo', 'LocalOnlyHotspot unavailable for iOS host relay');
+      AppLogger.w(
+        'GroupRepo',
+        'LocalOnlyHotspot unavailable for iOS host relay',
+      );
       return;
     }
     final ssid = hotspot['ssid']!;
@@ -655,8 +762,10 @@ class GroupRepository {
       passphrase: passphrase,
       roomId: info.roomId,
     );
-    AppLogger.i('GroupRepo',
-        'BLE advertising hotspot for iOS host room ${info.roomId}');
+    AppLogger.i(
+      'GroupRepo',
+      'BLE advertising hotspot for iOS host room ${info.roomId}',
+    );
 
     // Start UDP transport on the new hotspot network.
     if (!_transport.isRunning) await _transport.startClient();
@@ -688,7 +797,10 @@ class GroupRepository {
         AppLogger.i('GroupRepo', 'Wi-Fi Aware available again — re-publishing');
         unawaited(_startHostNan(_hostSession!));
       } else if (_clientDiscovering) {
-        AppLogger.i('GroupRepo', 'Wi-Fi Aware available again — re-subscribing');
+        AppLogger.i(
+          'GroupRepo',
+          'Wi-Fi Aware available again — re-subscribing',
+        );
         unawaited(_startClientNan());
       }
     } else if (!state.isAvailable && _nanAvailable) {
@@ -701,6 +813,7 @@ class GroupRepository {
 
     // Update NAN client list (host mode)
     _nanClientIpv6List = List<String>.from(state.nanClientIpv6List);
+    _nanLinkedPeerIds = state.nanLinkedPeerIds.toSet();
 
     // Also emit any newly discovered rooms from Wi-Fi Aware peer list
     for (final peer in state.peers) {
@@ -715,7 +828,7 @@ class GroupRepository {
       final room = DiscoveredRoom(
         roomId: data['roomId'] as String? ?? '',
         name: data['name'] as String? ?? 'Unknown Room',
-        hostAddress: peer.id,  // NAN peer ID — used for sendNanMessage
+        hostAddress: peer.id, // NAN peer ID — used for sendNanMessage
         port: 4444,
         isLocked: data['isLocked'] as bool? ?? false,
         isListable: data['isPublic'] as bool? ?? true,
@@ -724,7 +837,8 @@ class GroupRepository {
         // active long-running NAN room.
         lastSeen: DateTime.now(),
         txtData: {
-          if (data['maxGuests'] != null) 'capacity': data['maxGuests'].toString(),
+          if (data['maxGuests'] != null)
+            'capacity': data['maxGuests'].toString(),
           if (data['members'] != null) 'members': data['members'].toString(),
           if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
         },
@@ -751,7 +865,13 @@ class GroupRepository {
     final bytes = _extractBytes(event['bytes']);
     if (bytes == null) return;
 
-    final address = event['address'] as String?;
+    // NAN messages arrive with address "" (no IP). Left as "", every
+    // `sourceAddress ?? nanPeerId` key collapsed to the same "" — all NAN guests
+    // shared one rate limit, one member slot, one heartbeat clock.
+    final rawAddress = event['address'] as String?;
+    final address = (rawAddress == null || rawAddress.isEmpty)
+        ? null
+        : rawAddress;
     final port = event['port'] as int?;
     final nanPeerId = event['peerId'] as String?;
 
@@ -782,34 +902,42 @@ class GroupRepository {
       _onHostPacket(packet);
     }
 
-    // Client: after receiving JOIN_ACK via NAN message, establish NAN data path.
-    // Both sides must request the NAN network specifier for the data path to form.
+    // Client: JOIN_ACK over NAN. Keep the host's peer id (heartbeats, message
+    // fallback, rejoin) and, with the data-path arm on, ask for the link on
+    // EVERY ack — native ignores the request while a link exists, so a lost
+    // or failed request is retried by the next ack (resend / rejoin).
     if (_hostSession == null && packet.type == PacketType.joinAck) {
       final peerId = packet.nanPeerId;
-      if (peerId != null && !_nanDataPathRequested) {
-        _nanDataPathRequested = true;
+      if (peerId != null) {
         _hostNanPeerId = peerId;
-        _wifiAware.connect(peerId: peerId);
-        AppLogger.d('GroupRepo', 'Client requesting NAN data path to host $peerId');
-        // Timeout: if data path doesn't establish within 10s, allow a retry on
-        // the next JOIN_ACK. _hostNanPeerId is kept so NAN messages (heartbeat,
-        // sync fallback, rejoin) keep working without a data path.
-        _nanDataPathTimer?.cancel();
-        _nanDataPathTimer = Timer(const Duration(seconds: 10), () {
-          if (_nanPeerIpv6 == null) {
-            AppLogger.w('GroupRepo',
-                'NAN data path timeout after 10 s — will retry on next JOIN_ACK, continuing via NAN messages/UDP');
-            _nanDataPathRequested = false;
-          }
-        });
+        final roomId = _nanDataPath ? _ackRoomId(packet.payload) : null;
+        if (roomId != null) {
+          unawaited(_wifiAware.connect(peerId: peerId, roomId: roomId));
+          AppLogger.d(
+            'GroupRepo',
+            'Client requesting NAN data path to host $peerId',
+          );
+        }
       }
+    }
+  }
+
+  static String? _ackRoomId(Uint8List payload) {
+    try {
+      final id = (jsonDecode(utf8.decode(payload)) as Map)['roomId'];
+      return id is String && id.isNotEmpty ? id : null;
+    } catch (_) {
+      return null;
     }
   }
 
   // BLE: client found Android-hosted hotspot — join network, then emit room.
   // iOS: NEHotspotConfiguration dialog. Android: WifiNetworkSpecifier picker (API 29+).
   Future<void> _onBleHotspot(BleHotspotInfo info) async {
-    AppLogger.i('GroupRepo', 'BLE hotspot found: ${info.ssid} room=${info.roomId}');
+    AppLogger.i(
+      'GroupRepo',
+      'BLE hotspot found: ${info.ssid} room=${info.roomId}',
+    );
 
     // iOS: notify UI before the system dialog so the user isn't surprised.
     if (Platform.isIOS && !_hotspotJoinPendingController.isClosed) {
@@ -836,7 +964,7 @@ class GroupRepository {
     final room = DiscoveredRoom(
       roomId: info.roomId,
       name: 'Nearby Group',
-      hostAddress: '',   // use broadcast — host is on same hotspot network
+      hostAddress: '', // use broadcast — host is on same hotspot network
       port: 4444,
       isLocked: false,
       isListable: true,
@@ -854,7 +982,8 @@ class GroupRepository {
   void _handleMdnsRoom(Map<dynamic, dynamic> event) {
     final hostIp = event['hostIp'] as String? ?? '';
     final serviceInfo = event['serviceInfo'] as String?;
-    final serviceName = event['serviceName'] as String?; // Android NSD service instance name
+    final serviceName =
+        event['serviceName'] as String?; // Android NSD service instance name
 
     // Primary path: serviceInfo TXT record present — full room data available.
     if (serviceInfo != null && serviceInfo.isNotEmpty) {
@@ -870,14 +999,18 @@ class GroupRepository {
           isNanPeer: false, // mDNS peer — join via UDP, not NAN message
           lastSeen: DateTime.now(),
           txtData: {
-            if (data['maxGuests'] != null) 'capacity': data['maxGuests'].toString(),
+            if (data['maxGuests'] != null)
+              'capacity': data['maxGuests'].toString(),
             if (data['members'] != null) 'members': data['members'].toString(),
             if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
           _discoveryController.add(room);
-          AppLogger.d('GroupRepo', 'mDNS room discovered: ${room.name} @ $hostIp');
+          AppLogger.d(
+            'GroupRepo',
+            'mDNS room discovered: ${room.name} @ $hostIp',
+          );
         }
       } catch (e) {
         AppLogger.e('GroupRepo', 'Failed to parse mDNS room', e);
@@ -901,7 +1034,10 @@ class GroupRepository {
       isNanPeer: false,
       lastSeen: DateTime.now(),
     );
-    AppLogger.d('GroupRepo', 'mDNS fallback room (no TXT record): $fallbackId @ $hostIp');
+    AppLogger.d(
+      'GroupRepo',
+      'mDNS fallback room (no TXT record): $fallbackId @ $hostIp',
+    );
     _discoveryController.add(room);
   }
 
@@ -917,10 +1053,21 @@ class GroupRepository {
     if (packet.type == PacketType.joinRequest) {
       _handleJoinRequest(packet);
     } else if (packet.type == PacketType.heartbeat) {
-      // Client is alive — update last-seen so timeout timer won't prune them.
-      final source = packet.sourceAddress ?? packet.nanPeerId;
-      if (source != null && _acceptedSources.contains(source)) {
-        _clientLastSeen[source] = DateTime.now();
+      // Client is alive — refresh last-seen. A guest pruned during a radio
+      // gap is taken back here: it already joined this session.
+      final source = _sourceOf(packet);
+      if (source != null &&
+          _roster.heartbeat(
+            source,
+            _nowMs(),
+            maxGuests: _hostSession?.maxGuests,
+          )) {
+        _linkGuest(packet);
+        _memberCountController.add(memberCount);
+        AppLogger.i(
+          'GroupRepo',
+          'Client $source back after a timeout. Members: $memberCount',
+        );
       }
     } else if (packet.type == PacketType.timeSyncPing) {
       _handleTimeSyncPing(packet);
@@ -946,29 +1093,20 @@ class GroupRepository {
       ),
     );
     final addr = packet.sourceAddress;
-    if (packet.nanPeerId != null) {
-      _wifiAware.sendNanMessageNoWait(packet.nanPeerId!, pong.toBytes());
-    } else if (addr != null && addr.contains(':')) {
-      // IPv6 source ⇒ ping came over the NAN data path — the plain UDP socket
-      // can't route link-local IPv6, so reply through the NAN socket.
+    if (addr != null && addr.contains(':')) {
+      // IPv6 source ⇒ ping came over the NAN data path (which also carries a
+      // peer id) — the plain UDP socket can't route link-local IPv6, so reply
+      // through the NAN socket.
       _wifiAware.sendNanDataNoWait(
-          pong.toBytes(), addr, packet.sourcePort ?? _nanPort);
+        pong.toBytes(),
+        addr,
+        packet.sourcePort ?? _nanPort,
+      );
+    } else if (packet.nanPeerId != null) {
+      _wifiAware.sendNanMessageNoWait(packet.nanPeerId!, pong.toBytes());
     } else if (addr != null && addr.isNotEmpty) {
       _transport.send(pong, InternetAddress(addr), packet.sourcePort ?? 4444);
     }
-  }
-
-  bool _isRateLimited(String source) {
-    final now = DateTime.now();
-    final attempts = _joinAttempts[source];
-    if (attempts == null) return false;
-    attempts.removeWhere((t) => now.difference(t) > _joinRateWindow);
-    if (attempts.isEmpty) { _joinAttempts.remove(source); return false; }
-    return attempts.length >= _maxJoinAttempts;
-  }
-
-  void _recordJoinAttempt(String source) {
-    _joinAttempts.putIfAbsent(source, () => []).add(DateTime.now());
   }
 
   /// Host-side mirror of the joiner's join_attempts telemetry. Fire-and-forget:
@@ -981,19 +1119,22 @@ class GroupRepository {
     var m = method;
     if (m == null) {
       try {
-        final d = jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
+        final d =
+            jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
         m = d['method'] as String? ?? 'code';
       } catch (_) {
         m = 'code';
       }
     }
-    unawaited(SupabaseService.sendJoinAttempt(
-      eventCode: session.eventCode,
-      method: m,
-      result: reason,
-      transport: packet.nanPeerId != null ? 'nan' : 'udp',
-      side: 'host',
-    ));
+    unawaited(
+      SupabaseService.sendJoinAttempt(
+        eventCode: session.eventCode,
+        method: m,
+        result: reason,
+        transport: packet.nanPeerId != null ? 'nan' : 'udp',
+        side: 'host',
+      ),
+    );
   }
 
   void _handleJoinRequest(BinaryPacket packet) {
@@ -1006,23 +1147,27 @@ class GroupRepository {
 
       // Rate-limit by source IP (preferred) or NAN peer ID.
       // Reject immediately if neither is present — we cannot identify the sender.
-      final source = packet.sourceAddress ?? packet.nanPeerId;
+      final source = _sourceOf(packet);
       if (source == null) {
         AppLogger.w('GroupRepo', 'Join rejected: no identifiable source');
         return;
       }
 
-      if (_isRateLimited(source)) {
+      if (!_joinLimiter.tryAttempt(source, _nowMs())) {
         AppLogger.d('GroupRepo', 'Join rejected: rate limited ($source)');
         return;
       }
-      _recordJoinAttempt(source);
+      // A guest accepted earlier this session (auto-rejoin mid-show, or after
+      // a prune) already passed QR-only, late-join and approval once.
+      final known = _roster.isKnown(source);
 
       final pin = data['pin'] as String?;
       final eventCode = data['eventCode'] as String?;
       final method = data['method'] as String? ?? 'code';
 
-      if (eventCode != null && eventCode != session.eventCode) {
+      // Every client build sends eventCode; a join without one is not from
+      // Crowd and was accepted before (null skipped the check).
+      if (eventCode == null || eventCode != session.eventCode) {
         AppLogger.w('GroupRepo', 'Join rejected: wrong event code');
         Analytics.groupJoinRejected(reason: 'wrong_code');
         _logHostReject(packet, 'wrong_code', method: method);
@@ -1032,11 +1177,10 @@ class GroupRepository {
       // QR-only restriction: reject joins when allowCodeJoin == false unless the
       // packet genuinely arrived via NAN (nanPeerId != null) or used 'qr' method.
       // Checking nanPeerId ensures 'method=nearby' spoofed over UDP is rejected.
-      // Previously-accepted sources (reconnects) bypass this — they already
-      // proved they had the QR code (or were approved) in their first join.
+      // Known sources (reconnects) bypass this — they already proved they
+      // had the QR code (or were approved) in their first join.
       final isNanPeer = packet.nanPeerId != null;
-      if (!session.allowCodeJoin && !isNanPeer && method != 'qr' &&
-          !_acceptedSources.contains(source)) {
+      if (!session.allowCodeJoin && !isNanPeer && method != 'qr' && !known) {
         AppLogger.w('GroupRepo', 'Join rejected: QR-only mode ($source)');
         Analytics.groupJoinRejected(reason: 'qr_only');
         _logHostReject(packet, 'qr_only', method: method);
@@ -1050,14 +1194,21 @@ class GroupRepository {
         _sendJoinReject(packet, 0x01);
         return;
       }
-      if (session.maxGuests != null && _acceptedSources.length >= session.maxGuests!) {
-        AppLogger.w('GroupRepo', 'Join rejected: event full (${_acceptedSources.length}/${session.maxGuests})');
+      // A guest that is still counted takes no new slot, so its rejoin is
+      // never "full".
+      if (session.maxGuests != null &&
+          !_roster.isAccepted(source) &&
+          _roster.acceptedCount >= session.maxGuests!) {
+        AppLogger.w(
+          'GroupRepo',
+          'Join rejected: event full (${_roster.acceptedCount}/${session.maxGuests})',
+        );
         Analytics.groupJoinRejected(reason: 'full');
         _logHostReject(packet, 'full', method: method);
         _sendJoinReject(packet, 0x03);
         return;
       }
-      if (!session.allowLateJoin && _showStarted) {
+      if (!session.allowLateJoin && _showStarted && !known) {
         AppLogger.w('GroupRepo', 'Join rejected: late join not allowed');
         Analytics.groupJoinRejected(reason: 'late_join');
         _logHostReject(packet, 'late_join', method: method);
@@ -1066,16 +1217,21 @@ class GroupRepository {
       }
 
       // Host-approval gate: queue new clients and wait for host action.
-      // Already-accepted sources (rejoins) bypass the queue so reconnects work.
-      if (session.requireApproval && !_acceptedSources.contains(source)) {
-        final alreadyQueued = _pendingApprovals.any((a) =>
-            (a.packet.sourceAddress != null &&
-                a.packet.sourceAddress == packet.sourceAddress) ||
-            (a.packet.nanPeerId != null &&
-                a.packet.nanPeerId == packet.nanPeerId));
+      // Known sources (rejoins) bypass the queue so reconnects work.
+      if (session.requireApproval && !known) {
+        final alreadyQueued = _pendingApprovals.any(
+          (a) =>
+              (a.packet.sourceAddress != null &&
+                  a.packet.sourceAddress == packet.sourceAddress) ||
+              (a.packet.nanPeerId != null &&
+                  a.packet.nanPeerId == packet.nanPeerId),
+        );
         if (!alreadyQueued) {
           if (_pendingApprovals.length >= 50) {
-            AppLogger.w('GroupRepo', 'Approval queue full (50), rejecting $source');
+            AppLogger.w(
+              'GroupRepo',
+              'Approval queue full (50), rejecting $source',
+            );
             _logHostReject(packet, 'full', method: method);
             _sendJoinReject(packet, 0x03);
             return;
@@ -1093,21 +1249,14 @@ class GroupRepository {
         return; // Hold — don't send ACK until host approves
       }
 
-      // Only increment member count for genuinely new clients (not rejoins).
-      // Rate-limiting key doubles as a dedup key since it's stable per client.
-      final isNewClient = _acceptedSources.add(source);
-      if (isNewClient) {
-        _memberCount++;
-        _memberCountController.add(_memberCount);
-      }
-      // Record initial last-seen time so the client doesn't get immediately pruned.
-      _clientLastSeen[source] = DateTime.now();
-      _registerClientAddress(packet.sourceAddress);
-      // Sprint 1: track NAN peer for message fallback when data path limit is reached
-      if (packet.nanPeerId != null) {
-        _nanJoinedPeerIds.add(packet.nanPeerId!);
-      }
-      AppLogger.i('GroupRepo', 'Client ${isNewClient ? "joined" : "re-joined"}. Members: $_memberCount');
+      // Only genuinely new clients raise the member count (not rejoins).
+      final isNewClient = _roster.accept(source, _nowMs());
+      if (isNewClient) _memberCountController.add(memberCount);
+      _linkGuest(packet);
+      AppLogger.i(
+        'GroupRepo',
+        'Client ${isNewClient ? "joined" : "re-joined"}. Members: $memberCount',
+      );
 
       final ackData = {
         'status': 'accepted',
@@ -1120,8 +1269,7 @@ class GroupRepository {
         if (session.scheduledStartMs != null)
           'scheduledStartMs': session.scheduledStartMs,
       };
-      final ackPayload =
-          Uint8List.fromList(utf8.encode(jsonEncode(ackData)));
+      final ackPayload = _fitNanPayload(ackData, 'eventName');
       final ackPacket = BinaryPacket(
         type: PacketType.joinAck,
         payload: ackPayload,
@@ -1130,8 +1278,7 @@ class GroupRepository {
       // Route ACK back via same channel the request arrived on
       if (packet.nanPeerId != null) {
         // NAN message ACK (no router needed)
-        _wifiAware.sendNanMessageNoWait(
-            packet.nanPeerId!, ackPacket.toBytes());
+        _wifiAware.sendNanMessageNoWait(packet.nanPeerId!, ackPacket.toBytes());
         AppLogger.d('GroupRepo', 'Sent NAN ACK to peer ${packet.nanPeerId}');
       } else {
         // UDP ACK: unicast to the requester AND broadcast as a fallback.
@@ -1144,10 +1291,12 @@ class GroupRepository {
         final clientPort = packet.sourcePort ?? 4444;
         if (clientAddress != null && clientAddress.isNotEmpty) {
           _transport.send(
-              ackPacket, InternetAddress(clientAddress), clientPort);
+            ackPacket,
+            InternetAddress(clientAddress),
+            clientPort,
+          );
         }
-        _transport.send(
-            ackPacket, InternetAddress('255.255.255.255'), 4444);
+        _transport.send(ackPacket, InternetAddress('255.255.255.255'), 4444);
       }
     } catch (e) {
       AppLogger.e('GroupRepo', 'Failed to parse join request', e);
@@ -1166,19 +1315,11 @@ class GroupRepository {
     final session = _hostSession;
     if (session == null) return;
 
-    final source = approval.packet.sourceAddress ??
-        approval.packet.nanPeerId ??
-        'unknown';
-    final isNewClient = _acceptedSources.add(source);
-    if (isNewClient) {
-      _memberCount++;
-      _memberCountController.add(_memberCount);
+    final source = _sourceOf(approval.packet) ?? 'unknown';
+    if (_roster.accept(source, _nowMs())) {
+      _memberCountController.add(memberCount);
     }
-    _clientLastSeen[source] = DateTime.now();
-    _registerClientAddress(approval.packet.sourceAddress);
-    if (approval.packet.nanPeerId != null) {
-      _nanJoinedPeerIds.add(approval.packet.nanPeerId!);
-    }
+    _linkGuest(approval.packet);
 
     final ackData = {
       'status': 'accepted',
@@ -1191,12 +1332,17 @@ class GroupRepository {
       if (session.scheduledStartMs != null)
         'scheduledStartMs': session.scheduledStartMs,
     };
-    final ackPayload = Uint8List.fromList(utf8.encode(jsonEncode(ackData)));
-    final ackPacket = BinaryPacket(type: PacketType.joinAck, payload: ackPayload);
+    final ackPayload = _fitNanPayload(ackData, 'eventName');
+    final ackPacket = BinaryPacket(
+      type: PacketType.joinAck,
+      payload: ackPayload,
+    );
 
     if (approval.packet.nanPeerId != null) {
       _wifiAware.sendNanMessageNoWait(
-          approval.packet.nanPeerId!, ackPacket.toBytes());
+        approval.packet.nanPeerId!,
+        ackPacket.toBytes(),
+      );
     } else {
       // Unicast + broadcast fallback (see _handleJoinRequest for rationale).
       final addr = approval.packet.sourceAddress;
@@ -1206,8 +1352,10 @@ class GroupRepository {
       }
       _transport.send(ackPacket, InternetAddress('255.255.255.255'), 4444);
     }
-    AppLogger.i('GroupRepo',
-        'Approved guest $approvalId. Members: $_memberCount');
+    AppLogger.i(
+      'GroupRepo',
+      'Approved guest $approvalId. Members: $memberCount',
+    );
   }
 
   /// Reject a pending guest by approval ID. Sends JOIN_REJECT and removes them.
@@ -1225,40 +1373,58 @@ class GroupRepository {
   /// Called every 60 s by [_approvalExpiryTimer] while hosting.
   void _expireOldApprovals() {
     final cutoff = DateTime.now().subtract(_approvalTimeout);
-    final expired = _pendingApprovals.where((a) => a.arrivedAt.isBefore(cutoff)).toList();
+    final expired = _pendingApprovals
+        .where((a) => a.arrivedAt.isBefore(cutoff))
+        .toList();
     if (expired.isEmpty) return;
     for (final a in expired) {
       _pendingApprovals.remove(a);
       _logHostReject(a.packet, 'timeout');
       _sendJoinReject(a.packet, 0x06); // 0x06 = timed out
-      AppLogger.i('GroupRepo', 'Approval request from ${a.displayName} expired after 5 min');
+      AppLogger.i(
+        'GroupRepo',
+        'Approval request from ${a.displayName} expired after 5 min',
+      );
     }
     _pendingApprovalController.add(List.unmodifiable(_pendingApprovals));
   }
 
-  /// Prune clients that have not sent a heartbeat for [_clientTimeout].
-  /// Called every [_clientTimeoutCheckInterval] by [_clientTimeoutTimer].
-  /// Decrements [_memberCount] for each stale client and removes them from
-  /// [_acceptedSources] so a reconnect attempt is handled as a fresh join.
+  /// Routes for an accepted guest — call BEFORE its JOIN_ACK goes out, so
+  /// with the data-path arm on the host's responder request is already in
+  /// place when the guest answers the ACK with its own (method-channel calls
+  /// reach native in order).
+  void _linkGuest(BinaryPacket packet) {
+    final peerId = packet.nanPeerId;
+    if (peerId == null) {
+      _registerClientAddress(packet.sourceAddress);
+      return;
+    }
+    // Sprint 1: track NAN peer for message fallback (no data path).
+    _nanJoinedPeerIds.add(peerId);
+    final session = _hostSession;
+    if (_nanDataPath && session != null) {
+      unawaited(_wifiAware.connect(peerId: peerId, roomId: session.roomId));
+    }
+  }
+
+  /// Drop guests silent for [GuestRoster.pruneAfterMs] and stop sending to
+  /// them. Called every [_clientTimeoutCheckInterval]. They stay known: a
+  /// heartbeat or rejoin brings them back without the join checks.
   void _pruneStaleClients() {
-    final cutoff = DateTime.now().subtract(_clientTimeout);
-    final stale = _clientLastSeen.entries
-        .where((e) => e.value.isBefore(cutoff))
-        .map((e) => e.key)
-        .toList();
+    final stale = _roster.prune(_nowMs());
     if (stale.isEmpty) return;
     for (final source in stale) {
-      _clientLastSeen.remove(source);
-      // Also clean up address lists so the host stops sending sync ticks to
-      // dead devices. Source string matches both IP addresses and NAN peer IDs.
+      // Source string matches both IP addresses and NAN peer IDs.
       _clientAddresses.removeWhere((a) => a.address == source);
-      _nanJoinedPeerIds.remove(source);
-      if (_acceptedSources.remove(source)) {
-        _memberCount = (_memberCount - 1).clamp(1, 9999);
-        AppLogger.w('GroupRepo', 'Client $source timed out — members: $_memberCount');
+      if (_nanJoinedPeerIds.remove(source) && _nanDataPath) {
+        unawaited(_wifiAware.disconnect(peerId: source));
       }
+      AppLogger.w(
+        'GroupRepo',
+        'Client $source timed out — members: $memberCount',
+      );
     }
-    _memberCountController.add(_memberCount);
+    _memberCountController.add(memberCount);
   }
 
   /// Send a join rejection back to the requester with a reason code.
@@ -1269,7 +1435,10 @@ class GroupRepository {
       payload: Uint8List.fromList([reasonCode]),
     );
     if (request.nanPeerId != null) {
-      _wifiAware.sendNanMessageNoWait(request.nanPeerId!, rejectPacket.toBytes());
+      _wifiAware.sendNanMessageNoWait(
+        request.nanPeerId!,
+        rejectPacket.toBytes(),
+      );
     } else {
       final addr = request.sourceAddress;
       final port = request.sourcePort ?? 4444;
@@ -1296,17 +1465,26 @@ class GroupRepository {
     };
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
-    final joinPacket = BinaryPacket(type: PacketType.joinRequest, payload: payload);
+    final joinPacket = BinaryPacket(
+      type: PacketType.joinRequest,
+      payload: payload,
+    );
 
     if (room.isNanPeer && room.hostAddress.isNotEmpty) {
       // NAN peer: use NAN message (no router needed)
       _wifiAware.sendNanMessageNoWait(room.hostAddress, joinPacket.toBytes());
-      AppLogger.d('GroupRepo', 'Sent JOIN via NAN message to ${room.hostAddress}');
+      AppLogger.d(
+        'GroupRepo',
+        'Sent JOIN via NAN message to ${room.hostAddress}',
+      );
     } else if (!room.isNanPeer && room.hostAddress.isNotEmpty) {
       // Sprint 5: mDNS peer with real IP — use UDP unicast (Android discovering iOS host)
       try {
         _transport.send(joinPacket, InternetAddress(room.hostAddress), 4444);
-        AppLogger.d('GroupRepo', 'Sent JOIN via UDP unicast to ${room.hostAddress}');
+        AppLogger.d(
+          'GroupRepo',
+          'Sent JOIN via UDP unicast to ${room.hostAddress}',
+        );
       } catch (_) {}
     }
 
@@ -1318,14 +1496,18 @@ class GroupRepository {
   /// Send join request by event code only (QR / manual entry).
   /// Uses UDP broadcast — requires shared LAN.
   /// [method]: 'qr' = scanned QR code, 'code' = manually typed code.
-  void sendJoinRequestByCode(String eventCode,
-      {String? pin, String method = 'code'}) {
+  void sendJoinRequestByCode(
+    String eventCode, {
+    String? pin,
+    String method = 'code',
+  }) {
     final joinData = <String, String>{'eventCode': eventCode, 'method': method};
     if (pin != null) joinData['pin'] = pin;
-    final payload =
-        Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
-    final joinPacket =
-        BinaryPacket(type: PacketType.joinRequest, payload: payload);
+    final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
+    final joinPacket = BinaryPacket(
+      type: PacketType.joinRequest,
+      payload: payload,
+    );
     _transport.send(joinPacket, InternetAddress('255.255.255.255'), 4444);
     AppLogger.d('GroupRepo', 'Sent JOIN by code: $eventCode');
   }
@@ -1343,7 +1525,9 @@ class GroupRepository {
     // When running as a client (no host session, no known clients), route to the
     // host directly.  On NAN-only links the host's NAN IPv6 must be used because
     // UDP broadcast can't traverse a NAN data path (no router present).
-    if (_hostSession == null && _clientAddresses.isEmpty && _nanClientIpv6List.isEmpty) {
+    if (_hostSession == null &&
+        _clientAddresses.isEmpty &&
+        _nanClientIpv6List.isEmpty) {
       if (packet.type == PacketType.heartbeat && _hostNanPeerId != null) {
         // Heartbeats must carry our NAN peer ID: the host keys last-seen by the
         // source accepted at join time (peer ID) and cannot map a data-path
@@ -1366,11 +1550,10 @@ class GroupRepository {
 
     // ── Host → clients path ───────────────────────────────────────────────────
 
-    // 1. NAN UDP — fastest, no router needed (Android 10+ clients with data path)
+    // 1. NAN UDP — fastest, no router needed (Android 10+ clients with data
+    // path). One platform call; native fans out over every live link.
     final nanClients = _nanClientIpv6List;
-    for (final ip in nanClients) {
-      _wifiAware.sendNanDataNoWait(bytes, ip, _nanPort);
-    }
+    if (nanClients.isNotEmpty) _wifiAware.sendNanDataAllNoWait(bytes, _nanPort);
 
     // 2. UDP — unicast to known clients PLUS a broadcast fallback.
     // Many APs silently drop client-to-client unicast even when broadcast
@@ -1390,7 +1573,10 @@ class GroupRepository {
       final quarter = (udpClients.length + 3) >> 2;
       for (var i = 0; i < quarter; i++) {
         _transport.sendBytes(
-            bytes, udpClients[(_unicastRotation + i) % udpClients.length], 4444);
+          bytes,
+          udpClients[(_unicastRotation + i) % udpClients.length],
+          4444,
+        );
       }
       _unicastRotation = (_unicastRotation + quarter) % udpClients.length;
     } else {
@@ -1403,24 +1589,35 @@ class GroupRepository {
       _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
     }
 
-    // 3. Sprint 1: NAN message fallback for clients beyond the hardware data-path limit.
-    // NAN data path supports ~4–8 simultaneous connections per device. Clients that joined
-    // via NAN message but couldn't establish a data path still get sync via NAN messages.
-    // Rate-limited to 5 Hz (200 ms) to stay within the NAN message rate limit (~255/sec).
-    if (_nanJoinedPeerIds.isNotEmpty &&
-        _nanJoinedPeerIds.length > _nanClientIpv6List.length) {
+    // 3. Sprint 1: NAN message fallback for joined peers without a data path
+    // (beyond the ~4–8 links a chip holds, data-path arm off, or link not up
+    // yet). Peers in [_nanLinkedPeerIds] already got the packet in step 1.
+    // Rate-limited to stay within the NAN message rate limit (~255/sec).
+    final unlinked = _nanJoinedPeerIds.difference(_nanLinkedPeerIds);
+    if (unlinked.isNotEmpty) {
       final now = DateTime.now().millisecondsSinceEpoch;
       // Adaptive interval: total NAN messages/sec must stay under ~255.
       // At 200 ms base and N peers we send N*5 msg/s — fine up to ~50 peers,
       // but scale the interval beyond 12 to keep headroom for join/heartbeat.
-      final overflow = _nanJoinedPeerIds.length;
+      final overflow = unlinked.length;
       final intervalMs = overflow > 12
           ? (overflow * 25).clamp(_nanMsgSyncIntervalMs, 2000)
           : _nanMsgSyncIntervalMs;
-      if (packet.type == PacketType.basicShow || now - _lastNanMsgSyncMs >= intervalMs) {
-        _lastNanMsgSyncMs = now;
-        for (final peerId in _nanJoinedPeerIds) {
-          _wifiAware.sendNanMessageNoWait(peerId, bytes);
+      // Only the high-rate grid tick is thinned. Control packets (showPhase,
+      // settings, heartbeat, audience commands, basicShow) are rare and some
+      // are never re-sent, so they always go out — before, they shared the
+      // tick's 200 ms gate and reached message-only guests ~1 time in 6, and
+      // a lost showPhase left a guest stuck in waiting/paused.
+      final isTick = packet.type == PacketType.syncTick;
+      if (!isTick || now - _lastNanMsgSyncMs >= intervalMs) {
+        if (isTick) _lastNanMsgSyncMs = now;
+        if (bytes.length <= nanMessageMaxBytes) {
+          _wifiAware.sendNanMessageManyNoWait(unlinked.toList(), bytes);
+        } else {
+          AppLogger.w(
+            'GroupRepo',
+            'NAN message skipped: ${packet.type} is ${bytes.length} B > $nanMessageMaxBytes B',
+          );
         }
       }
     }
@@ -1428,10 +1625,43 @@ class GroupRepository {
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
+  /// Smallest NAN follow-up message / service-specific-info every chip must
+  /// accept (Wi-Fi Aware spec minimum; Android exposes the real value through
+  /// Characteristics.getMaxServiceSpecificInfoLength). Larger sends are dropped
+  /// by the framework with only a log line, so the guest silently misses them.
+  static const int nanMessageMaxBytes = 255;
+
+  /// JSON-encodes [data] so that, with a [headerBytes] packet header, it fits a
+  /// NAN message: the free-text field [shrinkKey] (an event name, up to 40
+  /// characters of any script) is shortened until it does. Everything else in
+  /// these maps is short and fixed. Used for packets that also travel over UDP,
+  /// which has no such limit — the trim only matters for long non-Latin names.
+  static Uint8List _fitNanPayload(
+    Map<String, dynamic> data,
+    String shrinkKey, {
+    int headerBytes = 7,
+  }) {
+    var out = Uint8List.fromList(utf8.encode(jsonEncode(data)));
+    final name = data[shrinkKey];
+    if (name is! String) return out;
+    var runes = name.runes.toList();
+    while (out.length + headerBytes > nanMessageMaxBytes && runes.isNotEmpty) {
+      runes = runes.sublist(0, runes.length - 1);
+      out = Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({...data, shrinkKey: String.fromCharCodes(runes)}),
+        ),
+      );
+    }
+    return out;
+  }
+
   void _registerClientAddress(String? address) {
     if (address == null || address.isEmpty) return;
     if (_clientAddresses.any((a) => a.address == address)) return;
-    try { _clientAddresses.add(InternetAddress(address)); } catch (_) {}
+    try {
+      _clientAddresses.add(InternetAddress(address));
+    } catch (_) {}
   }
 
   // ─── Host transport restart (after app resume) ───────────────────────────
@@ -1452,16 +1682,16 @@ class GroupRepository {
     _approvalExpiryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
       _expireOldApprovals();
     });
-    _clientTimeoutTimer ??=
-        Timer.periodic(_clientTimeoutCheckInterval, (_) { _pruneStaleClients(); });
+    _clientTimeoutTimer ??= Timer.periodic(_clientTimeoutCheckInterval, (_) {
+      _pruneStaleClients();
+    });
     _announceTimer ??= Timer.periodic(_announceInterval, (_) {
       _broadcastRoomAnnounce();
     });
     _hostHeartbeatTimer ??= Timer.periodic(_hostHeartbeatInterval, (_) {
-      sendSyncPacket(BinaryPacket(
-        type: PacketType.heartbeat,
-        payload: Uint8List(0),
-      ));
+      sendSyncPacket(
+        BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
+      );
     });
     AppLogger.d('GroupRepo', 'Host UDP transport restarted after resume');
   }
@@ -1492,7 +1722,10 @@ class GroupRepository {
     final joinData = <String, String>{'eventCode': eventCode};
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
-    final joinPacket = BinaryPacket(type: PacketType.joinRequest, payload: payload);
+    final joinPacket = BinaryPacket(
+      type: PacketType.joinRequest,
+      payload: payload,
+    );
     // Broadcast — we don't have the host IP in client VisualizerScreen
     _transport.send(joinPacket, InternetAddress('255.255.255.255'), 4444);
     // Also try via NAN message to previously known host peer
@@ -1504,8 +1737,32 @@ class GroupRepository {
 
   // ─── Lifecycle ────────────────────────────────────────────────────────────
 
-  Future<void> stop() async {
-    _basicTimer?.cancel(); _basicTimer = null; basicLink.reset();
+  // In-flight stop(). Screens call stop() from dispose() without awaiting it, so
+  // re-entering group mode quickly let the old stop() cancel the NEW session's
+  // subscriptions and detach its NAN session halfway through start.
+  Future<void>? _pendingStop;
+
+  Future<void> _awaitPendingStop() async {
+    final pending = _pendingStop;
+    if (pending == null) return;
+    // A failed teardown must not fail the next start; it only has to be over.
+    try {
+      await pending;
+    } catch (_) {}
+  }
+
+  Future<void> stop() {
+    final run = _stop();
+    _pendingStop = run;
+    return run.whenComplete(() {
+      if (identical(_pendingStop, run)) _pendingStop = null;
+    });
+  }
+
+  Future<void> _stop() async {
+    _basicTimer?.cancel();
+    _basicTimer = null;
+    basicLink.reset();
     _basicHostAddress = null;
     // If we're the host, tell guests the session is truly ending BEFORE we tear
     // down the transport. This is the single authoritative "Show ended" signal:
@@ -1533,37 +1790,39 @@ class GroupRepository {
     _wifiAwareSubscription = null;
     _bleSubscription = null;
     _bleIosHostSubscription = null;
-    _nanDataPathTimer?.cancel();
-    _nanDataPathTimer = null;
+    _nanRoomRefreshTimer?.cancel();
+    _nanRoomRefreshTimer = null;
     _approvalExpiryTimer?.cancel();
     _approvalExpiryTimer = null;
     _clientTimeoutTimer?.cancel();
     _clientTimeoutTimer = null;
     _announceTimer?.cancel();
     _announceTimer = null;
-    _clientLastSeen.clear();
+    _roster.reset();
+    _joinLimiter.reset();
     _hostSession = null;
-    _memberCount = 1;
     _showStarted = false;
     _currentPhase = 0;
     _clientAddresses.clear();
     _nanClientIpv6List = [];
     _nanPeerIpv6 = null;
     _hostNanPeerId = null;
-    _nanDataPathRequested = false;
+    _nanDataPath = false;
+    _nanLinkedPeerIds = {};
     _nanAvailable = false;
     _clientDiscovering = false;
     _nanWarningEmitted = false;
     _nanStarting = false;
     _nanJoinedPeerIds.clear();
-    _acceptedSources.clear();
     _lastNanMsgSyncMs = 0;
     _pendingApprovals.clear();
     if (!_pendingApprovalController.isClosed) {
       _pendingApprovalController.add(const []);
     }
 
-    try { await _wifiAware.stop(); } catch (_) {}
+    try {
+      await _wifiAware.stop();
+    } catch (_) {}
     // Stop BLE hotspot scanning on all platforms
     await _ble.stopScanning();
     if (Platform.isAndroid) {
@@ -1577,7 +1836,7 @@ class GroupRepository {
   }
 
   void dispose() {
-    _nanDataPathTimer?.cancel();
+    _nanRoomRefreshTimer?.cancel();
     _approvalExpiryTimer?.cancel();
     _clientTimeoutTimer?.cancel();
     _announceTimer?.cancel();

@@ -28,6 +28,7 @@ class CrowdTile extends StatelessWidget {
     this.onTap,
     this.radius = CrowdTokens.r12,
     this.padding = CrowdTokens.s16,
+    this.background,
   });
 
   final Color color;
@@ -41,9 +42,13 @@ class CrowdTile extends StatelessWidget {
 
   final double radius;
 
+  /// Painted edge to edge under [child], clipped to the tile's corners.
+  final Widget? background;
+
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
+    final background = this.background;
 
     return Semantics(
       button: true,
@@ -81,8 +86,17 @@ class CrowdTile extends StatelessWidget {
               color: color,
               borderRadius: BorderRadius.circular(radius),
             ),
-            padding: EdgeInsets.all(padding),
-            child: child,
+            clipBehavior: background == null ? Clip.none : Clip.antiAlias,
+            padding: background == null ? EdgeInsets.all(padding) : null,
+            child: background == null
+                ? child
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      background,
+                      Padding(padding: EdgeInsets.all(padding), child: child),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -90,7 +104,8 @@ class CrowdTile extends StatelessWidget {
   }
 }
 
-/// The primary tile. Title bottom-left, play glyph bottom-right.
+/// The primary tile. Title bottom-left, play glyph bottom-right, and a beat
+/// rippling out of the play glyph behind both.
 class StartTile extends StatelessWidget {
   const StartTile({
     super.key,
@@ -113,6 +128,7 @@ class StartTile extends StatelessWidget {
       height: height,
       semanticLabel: title,
       onTap: onTap,
+      background: const CustomPaint(painter: _RipplePainter(_playSize)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -129,24 +145,70 @@ class StartTile extends StatelessWidget {
                 ),
                 // No gap: the two line heights already separate them, and the
                 // subtitle has to read as part of the title, not as its own row.
+                // Full ink: at 0.85 alpha the 13 pt subtitle fell to 3.3:1 on
+                // the red; at full ink it is 4.0:1.
                 Text(
                   meta,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color: t.onAccentStart.withValues(alpha: 0.85),
-                  ),
+                  style: CrowdTokens.tileMeta.copyWith(color: t.onAccentStart),
                 ),
               ],
             ),
           ),
           // A disc, not a bare triangle: at 42 dp the triangle read as a
           // decoration; a filled play button reads as the thing to press.
-          Icon(Icons.play_circle_rounded, size: 56, color: t.onAccentStart),
+          Icon(
+            Icons.play_circle_rounded,
+            size: _playSize,
+            color: t.onAccentStart,
+          ),
         ],
       ),
     );
   }
+
+  static const double _playSize = 56;
+}
+
+/// Start's backdrop: rings around the play disc, each a shade darker than the
+/// one outside it, so the card reads as a beat going out from the button.
+///
+/// Still, like the rest of Home (owner, 2026-09-29). The rings only darken the
+/// red, never lighten it: the cream copy over them keeps at least the 4:1 it
+/// has on the flat fill.
+///
+/// The centre is the play disc's, which [CrowdTile] puts [CrowdTokens.s16] in
+/// from the bottom-right corner.
+class _RipplePainter extends CustomPainter {
+  const _RipplePainter(this.disc);
+
+  /// The play disc's diameter.
+  final double disc;
+
+  /// Radii as multiples of the disc's radius: the gaps widen outward, the way
+  /// a wavefront spreads, and the last ring reaches the far corner of a
+  /// 390 dp card.
+  static const List<double> _rings = [1.5, 2.3, 3.4, 4.9, 7.0, 10.0, 14.0];
+
+  /// Shade each ring adds over the one outside it.
+  static const double _step = 0.055;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = disc / 2;
+    final centre = Offset(
+      size.width - CrowdTokens.s16 - r,
+      size.height - CrowdTokens.s16 - r,
+    );
+    final paint = Paint()..color = const Color.fromRGBO(0, 0, 0, _step);
+    for (final k in _rings.reversed) {
+      canvas.drawCircle(centre, r * k, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RipplePainter old) => old.disc != disc;
 }
 
 /// Half-width tile whose copy depends on what discovery currently knows.
@@ -215,9 +277,7 @@ class NearbyTile extends StatelessWidget {
               meta,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileMeta.copyWith(
-                color: fg.withValues(alpha: 0.85),
-              ),
+              style: CrowdTokens.tileMeta.copyWith(color: fg),
             ),
           ],
         ),

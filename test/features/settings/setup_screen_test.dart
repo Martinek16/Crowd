@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crowd/app/di.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:crowd/common/models.dart';
@@ -17,6 +19,78 @@ void main() {
     // unlocks — which must be higher, or the egg changes nothing.
     expect(hostMaxGuests, 20);
     expect(celebrationMaxGuests, greaterThan(hostMaxGuests));
+  });
+
+  group('link tiers', () {
+    test('Wi-Fi wins whatever Wi-Fi Aware says', () {
+      for (final nan in [true, false]) {
+        for (final dp in [true, false]) {
+          expect(
+            linkTier(onWifi: true, nanAvailable: nan, nanDataPath: dp),
+            LinkTier.excellent,
+          );
+        }
+      }
+    });
+
+    test('without Wi-Fi the data path flag splits good from poor', () {
+      expect(
+        linkTier(onWifi: false, nanAvailable: true, nanDataPath: true),
+        LinkTier.good,
+      );
+      expect(
+        linkTier(onWifi: false, nanAvailable: true, nanDataPath: false),
+        LinkTier.poor,
+      );
+      // The flag means nothing with the radio off.
+      expect(
+        linkTier(onWifi: false, nanAvailable: false, nanDataPath: true),
+        LinkTier.offline,
+      );
+    });
+
+    test('ceilings fall with the tier and never pass the host cap', () {
+      final excellent = tierMaxGuests(LinkTier.excellent);
+      final good = tierMaxGuests(LinkTier.good);
+      final poor = tierMaxGuests(LinkTier.poor);
+      expect(excellent, hostMaxGuests);
+      expect(good, lessThan(excellent));
+      expect(poor, lessThan(good));
+      // Offline still hosts a LocalOnlyHotspot an iOS guest can join, so it
+      // must not lock the room at zero.
+      expect(tierMaxGuests(LinkTier.offline), greaterThan(0));
+      // Probing must not cap a room below what Wi-Fi would carry.
+      expect(tierMaxGuests(LinkTier.checking), hostMaxGuests);
+    });
+
+    test('the kill switch puts every tier back on the host cap', () {
+      for (final tier in LinkTier.values) {
+        expect(tierMaxGuests(tier, capsOn: false), hostMaxGuests);
+      }
+    });
+
+    test('link_tier_caps: absent is ON, the kill switch is 0', () {
+      expect(linkTierCapsOn(null), isTrue);
+      expect(linkTierCapsOn(1), isTrue);
+      expect(linkTierCapsOn(true), isTrue);
+      expect(linkTierCapsOn(0), isFalse);
+      expect(linkTierCapsOn('0'), isFalse);
+      expect(linkTierCapsOn(false), isFalse);
+    });
+
+    test('cached remote config: a missing key is null, not off', () async {
+      // `link_tier_caps` defaults ON, so "absent" and "0" must differ.
+      SharedPreferences.setMockInitialValues({
+        'remote_config_cache': '{"link_tier_caps": 0}',
+      });
+      var prefs = await SharedPreferences.getInstance();
+      expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 0);
+      expect(cachedRemoteConfigValue(prefs, 'nan_data_path_enabled'), isNull);
+
+      SharedPreferences.setMockInitialValues({'remote_config_cache': 'nope{'});
+      prefs = await SharedPreferences.getInstance();
+      expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), isNull);
+    });
   });
 
   group('codes', () {
@@ -49,6 +123,7 @@ void main() {
       ColorPalette.prestige, // Electric
       ColorPalette.tenderness, // Berry
       ColorPalette.coral, // Coral
+      ColorPalette.lagoon, // Lagoon
       ColorPalette.monochrome, // Mono
     ];
 
@@ -72,6 +147,10 @@ void main() {
       expect(paletteColors[ColorPalette.coral], [
         const Color(0xFF2E3A8C),
         const Color(0xFFF0806A),
+      ]);
+      expect(paletteColors[ColorPalette.lagoon], [
+        const Color(0xFF1F8A70),
+        const Color(0xFFEE9AB6),
       ]);
       expect(paletteColors[ColorPalette.monochrome], [
         const Color(0xFF1C1B19),
@@ -119,9 +198,10 @@ void main() {
         expect(grid, isNot(contains(retired)));
         expect(paletteColors[retired], isNotNull);
       }
-      // Coral was appended, never inserted: every index an older guest
-      // already knows still means the palette it meant.
-      expect(ColorPalette.values.last, ColorPalette.coral);
+      // Coral and Lagoon were appended, never inserted: every index an older
+      // guest already knows still means the palette it meant.
+      expect(ColorPalette.values.last, ColorPalette.lagoon);
+      expect(ColorPalette.coral.index, ColorPalette.lagoon.index - 1);
       expect(ColorPalette.aurora.index, ColorPalette.coral.index - 1);
     });
 
@@ -187,9 +267,9 @@ void main() {
     });
 
     testWidgets('every effect plays its scene when selected', (tester) async {
-      // The selected card draws three phones with the effect clipped into
-      // each screen (Flash: from the back). Walk each one through a beat and
-      // a half so every branch of the scene painter actually paints.
+      // The selected card draws a crowd holding up phones with the effect
+      // clipped into each screen (Flash: from the back). Walk each one through
+      // a beat and a half so every branch of the scene painter actually paints.
       for (final style in EffectStyle.values) {
         await tester.pumpWidget(
           harness(

@@ -7,8 +7,13 @@ import 'package:crowd/l10n/app_localizations.dart';
 /// The first-launch slides guard the photosensitivity ack. These try to get
 /// past it without ticking the box.
 void main() {
-  Future<({bool Function() done})> open(WidgetTester tester) async {
+  Future<({bool Function() done, int Function() micAsks})> open(
+    WidgetTester tester, {
+    bool soundStep = false,
+    bool micGranted = true,
+  }) async {
     var finished = false;
+    var micAsks = 0;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -20,7 +25,14 @@ void main() {
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async {
-              await OnboardingSheet.show(context);
+              await OnboardingSheet.show(
+                context,
+                soundStep: soundStep,
+                askMic: (_) async {
+                  micAsks++;
+                  return micGranted;
+                },
+              );
               finished = true;
             },
             child: const Text('open'),
@@ -30,7 +42,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    return (done: () => finished);
+    return (done: () => finished, micAsks: () => micAsks);
   }
 
   testWidgets('back does not leave the slides', (tester) async {
@@ -51,7 +63,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Last slide, box unticked: the button does nothing.
-    await tester.tap(find.text('Grant mic access'));
+    await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
     expect(find.byType(OnboardingSheet), findsOneWidget);
 
@@ -64,9 +76,43 @@ void main() {
 
     await tester.tap(find.text('Bright flashing lights. I’m okay with that.'));
     await tester.pump();
-    await tester.tap(find.text('Grant mic access'));
+    await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
     expect(find.byType(OnboardingSheet), findsNothing);
+    expect(r.done(), isTrue);
+    expect(r.micAsks(), 1);
+  });
+
+  Future<void> toMicAndAllow(WidgetTester tester) async {
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bright flashing lights. I’m okay with that.'));
+    await tester.pump();
+    await tester.tap(find.text('Allow microphone'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('with the sound step, the mic leads to it and Skip leaves', (
+    tester,
+  ) async {
+    final r = await open(tester, soundStep: true);
+    await toMicAndAllow(tester);
+
+    // The sound step is an offer: Measure and Skip, and Skip finishes.
+    expect(find.text('Measure'), findsOneWidget);
+    expect(r.done(), isFalse);
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(r.done(), isTrue);
+  });
+
+  testWidgets('a denied mic skips the sound step', (tester) async {
+    final r = await open(tester, soundStep: true, micGranted: false);
+    await toMicAndAllow(tester);
+    // Measuring needs the mic: nothing to offer, so the slides end.
+    expect(find.text('Measure'), findsNothing);
     expect(r.done(), isTrue);
   });
 }

@@ -904,30 +904,32 @@ class AppLocalizationsDe extends AppLocalizations {
   String get startupUpdateAction => 'Ich habe aktualisiert, weiter';
 
   @override
-  String get onboardingSlide1Title => 'Klang,\nsichtbar.';
+  String get onboardingSlide1Title => 'Dein Handy,\nein Licht.';
 
   @override
-  String get onboardingSlide1Tagline => 'Musik, zu Licht gemacht.';
+  String get onboardingSlide1Tagline =>
+      'Halt es hoch. Es hört die Musik und leuchtet im Takt.';
 
   @override
-  String get onboardingSlide2Title => 'Spürt\nden Beat.';
+  String get onboardingSlide2Title => 'Viele Handys,\neine Show.';
 
   @override
-  String get onboardingSlide2Tagline => 'Live. Auf dem Gerät.';
+  String get onboardingSlide2Tagline =>
+      'Starte eine Show, Handys in der Nähe machen mit. WLAN an, kein Internet nötig.';
 
   @override
   String get onboardingSlide3Title => 'Bereit.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Wir hören zu. Nichts verlässt dein Telefon.';
+      'Crowd nutzt das Mikrofon nur, um den Takt zu hören. Ton wird nie aufgenommen oder gesendet.';
 
   @override
   String get onboardingPhotoAck =>
       'Helle, blinkende Lichter. Damit bin ich einverstanden.';
 
   @override
-  String get onboardingGrantMic => 'Mikrofonzugriff erlauben';
+  String get onboardingGrantMic => 'Mikrofon erlauben';
 
   @override
   String get privacyResetTitle => 'Audio-Lernen zurücksetzen?';
@@ -1109,13 +1111,16 @@ class AppLocalizationsDe extends AppLocalizations {
       'Name und Gästeeinstellungen konfigurieren';
 
   @override
-  String get settingsCustomColors => 'Eigene Farben';
+  String get settingsCustomColors => 'Eigene Palette';
 
   @override
   String get settingsColor1 => 'Farbe 1';
 
   @override
   String get settingsColor2 => 'Farbe 2';
+
+  @override
+  String get settingsSwapColors => 'Farben tauschen';
 
   @override
   String get settingsColorsMustDiffer =>
@@ -1672,7 +1677,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'E-Mail (optional, falls du eine Antwort willst)';
 
   @override
-  String get homeHeadline => 'Dein Handy ist die Lichtshow.';
+  String get homeHeadline => 'Ein Beat.\nAlle Lichter.';
 
   @override
   String get homeNearbyFind => 'Shows in der Nähe finden';
@@ -1919,4 +1924,85 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Hintergrundaktivität erlauben';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max dabei';
+  }
+
+  @override
+  String get netConnectionTitle => 'Verbindung';
+
+  @override
+  String get netTierChecking => 'Wird geprüft …';
+
+  @override
+  String get netTierExcellent => 'Sehr gut';
+
+  @override
+  String get netTierGood => 'Gut';
+
+  @override
+  String get netTierPoor => 'Schwach';
+
+  @override
+  String get netTierOffline => 'Keine Verbindung';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Bis zu $max Gäste';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Du bist in einem WLAN. Handys im selben Netz treten darüber bei. Manche Gäste-WLANs blockieren das.';
+
+  @override
+  String get netGoodBody =>
+      'WLAN ist an, kein Netz nötig. Die ersten Handys bekommen eine schnelle Direktverbindung, die übrigen eine langsamere. Nur Android-Handys, in der Nähe.';
+
+  @override
+  String get netPoorBody =>
+      'WLAN ist an, kein Netz nötig. Handys sprechen direkt mit deinem, aber langsam. Nur wenige Android-Handys, in der Nähe.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Kein WLAN und keine Direktverbindung, die meisten Handys erreichen deins nicht. Die Show läuft trotzdem auf diesem Handy.';
+
+  @override
+  String get netImproveTitle => 'So wird es besser';
+
+  @override
+  String get netTipsExcellent =>
+      'Gäste ins selbe WLAN holen.\nIn der Nähe des Routers bleiben.';
+
+  @override
+  String get netTipsLink =>
+      'Geh mit deinen Gästen ins selbe WLAN — auch ohne Internet. Dann ist sie sehr gut.\nHandys nah an deinem halten.\nCrowd „Geräte in der Nähe“ erlauben.';
+
+  @override
+  String get netTipsOffline =>
+      'WLAN einschalten — du musst keinem Netz beitreten.\nOder mit den Gästen ins selbe WLAN gehen.';
+
+  @override
+  String get netHeadChecking => 'Verbindung wird geprüft …';
+
+  @override
+  String get netHeadExcellent => 'Sehr gute Verbindung';
+
+  @override
+  String get netHeadGood => 'Gute Verbindung';
+
+  @override
+  String get netHeadPoor => 'Schwache Verbindung';
+
+  @override
+  String get netHeadOffline => 'Keine Verbindung';
+
+  @override
+  String get onboardingSoundTitle => 'Ton\neinrichten?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Dein Handy spielt ein paar Klicks und misst seine Verzögerung, damit das Licht den Takt trifft. Ein paar Sekunden, an einem ruhigen Ort.';
 }

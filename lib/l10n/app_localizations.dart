@@ -1765,25 +1765,25 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSlide1Title.
   ///
   /// In en, this message translates to:
-  /// **'Sound,\nseen.'**
+  /// **'Your phone,\na light.'**
   String get onboardingSlide1Title;
 
   /// No description provided for @onboardingSlide1Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Music, turned to light.'**
+  /// **'Hold it up. It hears the music and lights up on the beat.'**
   String get onboardingSlide1Tagline;
 
   /// No description provided for @onboardingSlide2Title.
   ///
   /// In en, this message translates to:
-  /// **'Feels\nthe beat.'**
+  /// **'Many phones,\none show.'**
   String get onboardingSlide2Title;
 
   /// No description provided for @onboardingSlide2Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Live. On-device.'**
+  /// **'Start a show and phones nearby join in. Wi-Fi on, no internet needed.'**
   String get onboardingSlide2Tagline;
 
   /// No description provided for @onboardingSlide3Title.
@@ -1795,7 +1795,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSlide3Tagline.
   ///
   /// In en, this message translates to:
-  /// **'We listen. Nothing leaves your phone.'**
+  /// **'Crowd uses the mic only to hear the beat. Sound is never recorded or sent.'**
   String get onboardingSlide3Tagline;
 
   /// No description provided for @onboardingPhotoAck.
@@ -1807,7 +1807,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingGrantMic.
   ///
   /// In en, this message translates to:
-  /// **'Grant mic access'**
+  /// **'Allow microphone'**
   String get onboardingGrantMic;
 
   /// No description provided for @privacyResetTitle.
@@ -2137,7 +2137,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCustomColors.
   ///
   /// In en, this message translates to:
-  /// **'Custom colors'**
+  /// **'Custom palette'**
   String get settingsCustomColors;
 
   /// No description provided for @settingsColor1.
@@ -2151,6 +2151,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Color 2'**
   String get settingsColor2;
+
+  /// No description provided for @settingsSwapColors.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap colors'**
+  String get settingsSwapColors;
 
   /// No description provided for @settingsColorsMustDiffer.
   ///
@@ -3151,7 +3157,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeHeadline.
   ///
   /// In en, this message translates to:
-  /// **'Your phone is the light show.'**
+  /// **'One beat.\nEvery light.'**
   String get homeHeadline;
 
   /// No description provided for @homeNearbyFind.
@@ -3579,6 +3585,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow background activity'**
   String get batteryAllow;
+
+  /// No description provided for @groupPhonesJoinedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}/{max} joined'**
+  String groupPhonesJoinedOf(int count, int max);
+
+  /// No description provided for @netConnectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get netConnectionTitle;
+
+  /// No description provided for @netTierChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get netTierChecking;
+
+  /// No description provided for @netTierExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Excellent'**
+  String get netTierExcellent;
+
+  /// No description provided for @netTierGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good'**
+  String get netTierGood;
+
+  /// No description provided for @netTierPoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak'**
+  String get netTierPoor;
+
+  /// No description provided for @netTierOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection'**
+  String get netTierOffline;
+
+  /// No description provided for @netTierCapacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to {max} guests'**
+  String netTierCapacity(int max);
+
+  /// No description provided for @netExcellentBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You are on a Wi-Fi network. Phones on the same network join through it. Some guest Wi-Fis block this.'**
+  String get netExcellentBody;
+
+  /// No description provided for @netGoodBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi is on, no network needed. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.'**
+  String get netGoodBody;
+
+  /// No description provided for @netPoorBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi is on, no network needed. Phones talk to yours directly, but slowly. Only a few Android phones, close by.'**
+  String get netPoorBody;
+
+  /// No description provided for @netOfflineBody2.
+  ///
+  /// In en, this message translates to:
+  /// **'No Wi-Fi and no direct link, so most phones cannot reach yours. The show still runs on this phone.'**
+  String get netOfflineBody2;
+
+  /// No description provided for @netImproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Make it better'**
+  String get netImproveTitle;
+
+  /// No description provided for @netTipsExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask guests to join the same Wi-Fi.\nStay close to the router.'**
+  String get netTipsExcellent;
+
+  /// No description provided for @netTipsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.'**
+  String get netTipsLink;
+
+  /// No description provided for @netTipsOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Wi-Fi — you don’t have to join a network.\nOr join a Wi-Fi with your guests.'**
+  String get netTipsOffline;
+
+  /// No description provided for @netHeadChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking connection…'**
+  String get netHeadChecking;
+
+  /// No description provided for @netHeadExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Excellent connection'**
+  String get netHeadExcellent;
+
+  /// No description provided for @netHeadGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good connection'**
+  String get netHeadGood;
+
+  /// No description provided for @netHeadPoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak connection'**
+  String get netHeadPoor;
+
+  /// No description provided for @netHeadOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection'**
+  String get netHeadOffline;
+
+  /// No description provided for @onboardingSoundTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up\nsound?'**
+  String get onboardingSoundTitle;
+
+  /// No description provided for @onboardingSoundTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone plays a few clicks and measures its own delay, so the lights hit the beat. A few seconds, somewhere quiet.'**
+  String get onboardingSoundTagline;
 }
 
 class _AppLocalizationsDelegate

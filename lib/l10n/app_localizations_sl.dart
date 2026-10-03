@@ -900,29 +900,31 @@ class AppLocalizationsSl extends AppLocalizations {
   String get startupUpdateAction => 'Posodobil sem, nadaljuj';
 
   @override
-  String get onboardingSlide1Title => 'Zvok,\nviden.';
+  String get onboardingSlide1Title => 'Telefon\npostane luč.';
 
   @override
-  String get onboardingSlide1Tagline => 'Glasba, spremenjena v svetlobo.';
+  String get onboardingSlide1Tagline =>
+      'Dvigni ga. Sliši glasbo in zasveti v ritmu.';
 
   @override
-  String get onboardingSlide2Title => 'Čuti\nritem.';
+  String get onboardingSlide2Title => 'Več telefonov,\nen show.';
 
   @override
-  String get onboardingSlide2Tagline => 'V živo. Na napravi.';
+  String get onboardingSlide2Tagline =>
+      'Začni show in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
 
   @override
   String get onboardingSlide3Title => 'Pripravljeno.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Mi poslušamo. Nič ne zapusti tvojega telefona.';
+      'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
 
   @override
   String get onboardingPhotoAck => 'Svetle utripajoče luči. S tem se strinjam.';
 
   @override
-  String get onboardingGrantMic => 'Dovoli dostop do mikrofona';
+  String get onboardingGrantMic => 'Dovoli mikrofon';
 
   @override
   String get privacyResetTitle => 'Ponastavi učenje zvoka?';
@@ -1101,13 +1103,16 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsConfigureNameGuest => 'Nastavi ime in nastavitve gostov';
 
   @override
-  String get settingsCustomColors => 'Barve po meri';
+  String get settingsCustomColors => 'Paleta po meri';
 
   @override
   String get settingsColor1 => 'Barva 1';
 
   @override
   String get settingsColor2 => 'Barva 2';
+
+  @override
+  String get settingsSwapColors => 'Zamenjaj barvi';
 
   @override
   String get settingsColorsMustDiffer => 'Izberi dve dovolj različni barvi';
@@ -1654,7 +1659,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get feedbackContactHint => 'E-pošta (neobvezno, če želiš odgovor)';
 
   @override
-  String get homeHeadline => 'Tvoj telefon je svetlobna predstava.';
+  String get homeHeadline => 'En utrip.\nVse luči.';
 
   @override
   String get homeNearbyFind => 'Poišči šove v bližini';
@@ -1899,4 +1904,85 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Dovoli delovanje v ozadju';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max pridruženih';
+  }
+
+  @override
+  String get netConnectionTitle => 'Povezava';
+
+  @override
+  String get netTierChecking => 'Preverjam …';
+
+  @override
+  String get netTierExcellent => 'Odlično';
+
+  @override
+  String get netTierGood => 'Dobro';
+
+  @override
+  String get netTierPoor => 'Šibko';
+
+  @override
+  String get netTierOffline => 'Ni povezave';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Do $max gostov';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Si v Wi-Fi omrežju. Telefoni v istem omrežju se pridružijo prek njega. Nekatera omrežja za goste to blokirajo.';
+
+  @override
+  String get netGoodBody =>
+      'Wi-Fi je vklopljen, omrežje ni potrebno. Prvih nekaj telefonov dobi hitro neposredno povezavo, ostali počasnejšo. Samo telefoni Android, v bližini.';
+
+  @override
+  String get netPoorBody =>
+      'Wi-Fi je vklopljen, omrežje ni potrebno. Telefoni se s tvojim pogovarjajo neposredno, a počasi. Le nekaj telefonov Android, v bližini.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Ni Wi-Fi omrežja ne neposredne povezave, zato večina telefonov tvojega ne doseže. Show na tem telefonu še vedno deluje.';
+
+  @override
+  String get netImproveTitle => 'Kako izboljšati';
+
+  @override
+  String get netTipsExcellent =>
+      'Gostje naj se povežejo v isto Wi-Fi omrežje.\nOstanite blizu usmerjevalnika.';
+
+  @override
+  String get netTipsLink =>
+      'Poveži se v Wi-Fi skupaj z gosti — deluje tudi brez interneta. Tako bo povezava odlična.\nTelefoni naj bodo blizu tvojega.\nCrowdu dovoli »Naprave v bližini«.';
+
+  @override
+  String get netTipsOffline =>
+      'Vklopi Wi-Fi — v omrežje se ni treba povezati.\nAli se poveži v Wi-Fi skupaj z gosti.';
+
+  @override
+  String get netHeadChecking => 'Preverjam povezavo …';
+
+  @override
+  String get netHeadExcellent => 'Odlična povezava';
+
+  @override
+  String get netHeadGood => 'Dobra povezava';
+
+  @override
+  String get netHeadPoor => 'Šibka povezava';
+
+  @override
+  String get netHeadOffline => 'Ni povezave';
+
+  @override
+  String get onboardingSoundTitle => 'Nastavimo\nzvok?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini.';
 }

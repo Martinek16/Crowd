@@ -4,8 +4,9 @@ import 'package:crowd/features/visualizer/visual_state_machine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Small executable model of the render-ticker branch. The source-contract
-/// assertions below pin the model to the production ordering: swapChanged is
-/// sampled before grid ticks, then idle is chosen, then the interval guard runs.
+/// assertions below pin the model to the production ordering: grid ticks run,
+/// then swapChanged is sampled, then idle is chosen, then the interval guard
+/// runs.
 class _TickerProbe {
   _TickerProbe({required this.intervalUs});
 
@@ -23,9 +24,11 @@ class _TickerProbe {
     bool brandActive = false,
     bool gridFlipInsideTick = false,
   }) {
-    // This snapshot deliberately precedes the grid flip, as in production.
-    final swapChanged = showingA != lastPaintedShowingA;
+    // The grid flip lands first and the snapshot sees it, as in production
+    // (issue-12: read after the grid ticks, so a flip on this vsync is not
+    // held back by the idle throttle).
     if (gridFlipInsideTick) showingA = !showingA;
+    final swapChanged = showingA != lastPaintedShowingA;
 
     var idle = !(swapChanged || beatFlash) && (silent || basic);
     if (brandActive) idle = false;
@@ -57,12 +60,12 @@ void main() {
       ),
     );
     expect(
-      source.indexOf('final swapChanged ='),
-      lessThan(source.indexOf('_handleHostGridTick(eff);')),
+      source.indexOf('_handleHostGridTick(eff);'),
+      lessThan(source.indexOf('final swapChanged =')),
     );
     expect(
-      source.indexOf('final swapChanged ='),
-      lessThan(source.indexOf('_handleClientGridTick(eff);')),
+      source.indexOf('_handleClientGridTick(eff);'),
+      lessThan(source.indexOf('final swapChanged =')),
     );
     expect(
       source,
@@ -105,7 +108,9 @@ void main() {
     expect(probe.paints, <int>[250005, 266672]);
   });
 
-  test('grid swap inside ticker waits exactly one additional vsync', () {
+  test('grid swap inside ticker paints on the same vsync', () {
+    // It used to wait one extra vsync: swapChanged was sampled before the
+    // grid flip, so the flip fell into the idle throttle for a frame.
     final probe = _TickerProbe(intervalUs: intervalUs)
       ..tick(250005, silent: false, basic: true);
     probe.tick(
@@ -114,10 +119,7 @@ void main() {
       basic: true,
       gridFlipInsideTick: true,
     );
-    expect(probe.paints, <int>[250005]);
-
-    probe.tick(283339, silent: false, basic: true);
-    expect(probe.paints, <int>[250005, 283339]);
+    expect(probe.paints, <int>[250005, 266672]);
   });
 
   test('beat flash and hidden brand bypass the idle interval', () {
@@ -136,7 +138,7 @@ void main() {
 /// ── 0.1b — the animation time base ────────────────────────────────────────
 ///
 /// The colour swap is NOT quantised by the idle gate (measured above: one
-/// vsync, two for a grid-driven flip). The animation clock was.
+/// vsync, grid-driven or not). The animation clock was.
 ///
 /// Until 2026-09-13 [VisualizerPainter] was handed `_frameTimeMs`, the TICKER
 /// delta (~16.67 ms), stamped above the throttle `return` and therefore the same

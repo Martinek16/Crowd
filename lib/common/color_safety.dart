@@ -112,8 +112,9 @@ class ColorSafety {
     final double headroom = 1.0 - hsv.value;
     final double byValue = a < headroom ? a : headroom;
     final double rest = a - byValue;
-    final Color boosted =
-        byValue > 0.0 ? hsv.withValue(hsv.value + byValue).toColor() : c;
+    final Color boosted = byValue > 0.0
+        ? hsv.withValue(hsv.value + byValue).toColor()
+        : c;
     if (rest <= 0.0) return boosted;
     return Color.lerp(boosted, const Color(0xFFFFFFFF), rest)!;
   }
@@ -129,7 +130,7 @@ class ColorSafety {
     if (clampAmount <= 0.0 && saturationCap >= 1.0) return colors;
     return [
       for (final c in colors)
-        toSafeGamut(c, clampAmount: clampAmount, saturationCap: saturationCap)
+        toSafeGamut(c, clampAmount: clampAmount, saturationCap: saturationCap),
     ];
   }
 
@@ -140,14 +141,13 @@ class ColorSafety {
     final HSVColor hsv = HSVColor.fromColor(c);
     final double cap = _effectiveCap(hsv.hue, baseCap);
     // If a custom cap is below the knee, degrade to a hard cap at [cap].
-    final double knee =
-        softKneeSaturation < cap ? softKneeSaturation : cap;
+    final double knee = softKneeSaturation < cap ? softKneeSaturation : cap;
     final double s = hsv.saturation;
     if (s <= knee) return c;
 
     final double sOut = knee + (cap - knee) * (s - knee) / (1.0 - knee);
-    final double vOut =
-        (hsv.value * (1.0 - valueCompensation * (s - sOut))).clamp(0.0, 1.0);
+    final double vOut = (hsv.value * (1.0 - valueCompensation * (s - sOut)))
+        .clamp(0.0, 1.0);
     return hsv.withSaturation(sOut).withValue(vOut).toColor();
   }
 

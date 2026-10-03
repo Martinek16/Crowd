@@ -128,11 +128,16 @@ class WifiAwareChannel {
     }
   }
 
-  /// Connect to a discovered peer to establish a data path.
-  Future<bool> connect({required String peerId}) async {
+  /// Request a NAN data path to [peerId] (one per peer; the PSK is derived
+  /// from [roomId] on both sides). Resolves true when the request was issued,
+  /// or a link to that peer already exists. False below API 29, when no data
+  /// path is free, or on error. The link itself shows up later in
+  /// [WifiAwareState.nanLinkedPeerIds].
+  Future<bool> connect({required String peerId, required String roomId}) async {
     try {
       final result = await _methodChannel.invokeMethod<bool>('connect', {
         'peerId': peerId,
+        'roomId': roomId,
       }).timeout(const Duration(seconds: 10));
       return result ?? false;
     } on PlatformException {
@@ -142,10 +147,10 @@ class WifiAwareChannel {
     }
   }
 
-  /// Disconnect from the current peer.
-  Future<void> disconnect() async {
+  /// Tear down the data path to [peerId], or every data path when null.
+  Future<void> disconnect({String? peerId}) async {
     try {
-      await _methodChannel.invokeMethod('disconnect');
+      await _methodChannel.invokeMethod('disconnect', {'peerId': ?peerId});
     } on PlatformException {
       // Ignore
     }
@@ -174,21 +179,29 @@ class WifiAwareChannel {
     });
   }
 
+  /// Send the same bytes over every live NAN data path (host fan-out: one
+  /// platform call per tick instead of one per guest).
+  void sendNanDataAllNoWait(Uint8List bytes, int port) {
+    _methodChannel.invokeMethod<void>('sendNanDataAll', {
+      'bytes': bytes,
+      'port': port,
+    });
+  }
+
+  /// Send the same NAN message to each of [peerIds] in one platform call.
+  void sendNanMessageManyNoWait(List<String> peerIds, Uint8List bytes) {
+    _methodChannel.invokeMethod<void>('sendNanMessageMany', {
+      'peerIds': peerIds,
+      'bytes': bytes,
+    });
+  }
+
   /// Send a NAN message to a peer identified by NAN peer ID.
   /// NAN messages work immediately after service discovery — no data path needed.
   /// Fire-and-forget — does not await the platform response.
   void sendNanMessageNoWait(String peerId, Uint8List bytes) {
     _methodChannel.invokeMethod<void>('sendNanMessage', {
       'peerId': peerId,
-      'bytes': bytes,
-    });
-  }
-
-  /// Sprint 1: Send NAN message to ALL known NAN peers.
-  /// Fallback for clients without data path when NAN hardware limit (~4–8) is reached.
-  /// Fire-and-forget — does not await the platform response.
-  void sendNanMessageToAllNoWait(Uint8List bytes) {
-    _methodChannel.invokeMethod<void>('sendNanMessageToAll', {
       'bytes': bytes,
     });
   }

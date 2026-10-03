@@ -39,9 +39,19 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 9. **Prefer editing existing files.** Reports go in chat (Slovenian), not into new
    .md files. Exceptions, all maintained: `docs/` CHANGELOG, DSP_CONFIG, DSP_MODULES,
    ab_flags, ARCHITECTURE, FLAGS_AUDIT, SPEC; `work/issue-<n>.md` per change;
-   `work/CLEANUP.md`; `.claude/AI_DEV_SYSTEM.md` (the dev system itself).
+   `work/CLEANUP.md`; `.claude/AI_DEV_SYSTEM.md` (the dev system itself); `GEMINI.md`
+   (a pointer to this file for Antigravity — rules live only here).
 10. **Don't re-derive telemetry stats here.** Deep session analysis belongs in the
     webapp or on a cheaper model.
+11. **Chat naming** (owner, 2026-10-01): the first line of the first reply in a session is
+    its title — `[TAG] two to four words`, e.g. `[NET] Group connect fix`. Tags, by the
+    owner's three session groups in the VS Code sidebar:
+    - **APP** — `UI` screens, effects, l10n · `NET` group mode, sync, BLE/NAN ·
+      `NAT` Android/iOS native, hardware/OEM
+    - **AUD** — `DSP` audio pipeline, beat, colour · `EVL` eval, corpus, tests ·
+      `TEL` telemetry, field A/B
+    - **OPS** — `OPS` dev system, config, release · `ARC` architecture · `DOC` docs ·
+      `REV` reviews
 
 ---
 

@@ -39,6 +39,56 @@ real-track references, `bench.sh`.
 phone-trace replay 46.22 → 46.66, no track −2.
 **Revert:** `bl_snap_hold_freq` = 0.
 **Outcome:** still measuring (device A/B `ab_shf` queued).
+### 2026-10-02 — "Your show" page: Lagoon palette, custom-colour sheet, audience preview, one-switch guests card (issue-14)
+**What:**
+- Palette `lagoon` (emerald + pink) appended to the enum. It fills the empty seventh cell in the
+  Setup grid and is added to the org dashboard's preset list, where it replaces the retired
+  Aurora.
+- The custom tile shows the matte hues until colours are set.
+- The custom-colour sheet:
+  - one two-half preview whose halves are the colour slots, with a swap button between them;
+  - a visible hue handle;
+  - the accent Apply button.
+- The selected effect preview shows a crowd of raised phones (`AudienceScenePainter`). The
+  Flash still now shows an iPhone Pro camera bump.
+- The Flash note now sits on the dimmed palette grid, so the page no longer reflows.
+- The guests card holds only the Public switch. Brightness-follows-music stays on Home's
+  settings page. Guest effects are off, and the session sends `allowGuestEffects=false`.
+- In light mode the filled show card uses `surface` with a hairline border.
+
+- The guests card no longer shows "Starting…".
+- The signal glyph is a Wi-Fi-bars icon with a tier dot at the card's right edge. It breathes
+  while the link is probed or the room is coming up.
+- **Link tiers.** The host probes `hasWifiNetwork`, Wi-Fi Aware `isAvailable` and
+  `nan_data_path_enabled` and picks a `LinkTier`:
+
+  | tier | colour | condition | guest cap |
+  |---|---|---|---|
+  | excellent | green | on Wi-Fi | 20 |
+  | good | yellow | no Wi-Fi, NAN on, data path flag on | 12 |
+  | poor | orange | no Wi-Fi, NAN messages only | 8 |
+  | offline | red | no Wi-Fi, no NAN | 8 |
+
+  The Celebration egg still gives 50. The cap goes into the session's `maxGuests`, which
+  `GroupRepository` enforces per join (reject 0x03). The card shows "joined/cap" using the
+  enforced number. If the tier changes while hosting, Start re-hosts at the new cap.
+- In the offline tier (no Wi-Fi network, no Wi-Fi Aware) the Public switch cannot be turned on.
+  Tapping it opens the Connection sheet. A running room is not stopped.
+- The "Connection" sheet shows the tier, its cap, one sentence and short "make it better"
+  tips.
+- This brings back a per-link cap, which was deleted on 2026-09-28 (`ConnectionTier`) when the
+  cap became a flat 20.
+
+**Why:** owner review of the page, 2026-10-02 (tiers, colours and the "1/10" count were the
+owner's spec).
+**Flag / key:** `link_tier_caps` in the cached remote config. Default ON when absent; `0` puts
+every tier back on 20 while the display keeps the tier. No other runtime change.
+**A/B expectation:** on Android hosts without Wi-Fi, guests 9+ (poor) or 13+ (good) get "full".
+The 8 and 12 are reasoned, not measured: re-measure on a field test with 8+ phones.
+**Revert:** caps only: `update public.remote_config set value='0'::jsonb where key='link_tier_caps'`
+(table `remote_config`, not `dsp_config`; migration `supabase/remote_config_link_tier_caps_migration.sql`
+applied 2026-10-02). Otherwise by hunk (see `work/issue-14.md`). `lagoon` stays in the enum once shipped.
+**Outcome:** awaiting the owner's look on the phone.
 
 ### 2026-10-01 — 1.6.7+103: current UI on the latest audio/colour pipeline
 

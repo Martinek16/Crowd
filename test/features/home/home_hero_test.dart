@@ -58,7 +58,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      _hero(size: const Size(390, 844), background: const HeroBackground()),
+      _hero(
+        size: const Size(390, 844),
+        background: const HeroBackground(color: Colors.red),
+      ),
     );
 
     expect(find.byType(HeroBackground), findsOneWidget);
@@ -66,5 +69,59 @@ void main() {
     // tester with a pending frame and this would time out.
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a shrunk headline keeps the tracking in proportion', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_hero(size: const Size(300, 640)));
+    final style = tester.widget<Text>(find.textContaining('light show')).style!;
+    const full = CrowdTokens.display;
+    expect(style.fontSize, lessThan(full.fontSize!));
+    expect(
+      style.letterSpacing! / style.fontSize!,
+      closeTo(full.letterSpacing! / full.fontSize!, 1e-9),
+    );
+  });
+
+  test('the phones light in the palette colour that stands off the room', () {
+    const room = Color(0xFF1C1B19);
+    // Mono: the first colour is the room itself.
+    expect(
+      heroLitColor(const [Color(0xFF1C1B19), Color(0xFFF2F0EA)], room),
+      const Color(0xFFF2F0EA),
+    );
+    expect(
+      heroLitColor(const [Color(0xFF00E5FF), Color(0xFF2E3A8C)], room),
+      const Color(0xFF00E5FF),
+    );
+  });
+
+  testWidgets('only the second line of the slogan takes the accent', (
+    tester,
+  ) async {
+    const accent = Color(0xFFF26838);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SizedBox(
+          width: 390,
+          height: 360,
+          child: HomeHero(
+            headline: 'One beat.\nEvery light.',
+            accent: accent,
+          ),
+        ),
+      ),
+    );
+    final text = tester.widget<Text>(find.textContaining('Every light.'));
+    final lines = text.textSpan! as TextSpan;
+    final [first, second] = lines.children!.cast<TextSpan>();
+    expect(first.text, 'One beat.\n');
+    expect(first.style, isNull);
+    expect(second.text, 'Every light.');
+    expect(second.style!.color, accent);
   });
 }

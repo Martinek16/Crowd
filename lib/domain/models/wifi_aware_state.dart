@@ -119,6 +119,10 @@ class WifiAwareState extends Equatable {
   /// True once the native NAN socket / NWConnection is ready for data.
   final bool nanReady;
 
+  /// Host and client: NAN peer ids with a live data path. A build whose native
+  /// side does not send the key reports none.
+  final List<String> nanLinkedPeerIds;
+
   const WifiAwareState({
     this.isSupported = false,
     this.isAvailable = false,
@@ -132,6 +136,7 @@ class WifiAwareState extends Equatable {
     this.nanPeerIpv6,
     this.nanClientIpv6List = const [],
     this.nanReady = false,
+    this.nanLinkedPeerIds = const [],
   });
 
   factory WifiAwareState.fromMap(Map<dynamic, dynamic> map) {
@@ -161,6 +166,10 @@ class WifiAwareState extends Equatable {
       nanPeerIpv6: map['nanPeerIpv6'] as String?,
       nanClientIpv6List: nanClients,
       nanReady: (map['nanReady'] as bool?) ?? false,
+      nanLinkedPeerIds: (map['nanLinkedPeerIds'] as List<dynamic>?)
+              ?.whereType<String>()
+              .toList() ??
+          const [],
     );
   }
 
@@ -190,6 +199,7 @@ class WifiAwareState extends Equatable {
     String? nanPeerIpv6,
     List<String>? nanClientIpv6List,
     bool? nanReady,
+    List<String>? nanLinkedPeerIds,
   }) {
     return WifiAwareState(
       isSupported: isSupported ?? this.isSupported,
@@ -204,6 +214,7 @@ class WifiAwareState extends Equatable {
       nanPeerIpv6: nanPeerIpv6 ?? this.nanPeerIpv6,
       nanClientIpv6List: nanClientIpv6List ?? this.nanClientIpv6List,
       nanReady: nanReady ?? this.nanReady,
+      nanLinkedPeerIds: nanLinkedPeerIds ?? this.nanLinkedPeerIds,
     );
   }
 
@@ -221,6 +232,7 @@ class WifiAwareState extends Equatable {
         nanPeerIpv6,
         nanClientIpv6List,
         nanReady,
+        nanLinkedPeerIds,
       ];
 
   @override

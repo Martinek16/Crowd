@@ -8,10 +8,7 @@ InputDecoration appInputDecoration({
 }) {
   return InputDecoration(
     hintText: hintText,
-    hintStyle: const TextStyle(
-      color: AppColors.textHint,
-      fontSize: 14,
-    ),
+    hintStyle: const TextStyle(color: AppColors.textHint, fontSize: 14),
     filled: true,
     fillColor: Colors.white,
     border: OutlineInputBorder(

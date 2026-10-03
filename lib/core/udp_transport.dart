@@ -268,7 +268,13 @@ class UdpTransport {
                 final address = addrCache.putIfAbsent(
                     addrStr, () => InternetAddress(addrStr));
                 final port = message['port'] as int;
-                socket.send(bytes, address, port);
+                // A failed send (no IPv4 route for the broadcast, peer gone) is
+                // not a broken socket. Reporting it as an error tore the isolate
+                // down and rebuilt it every 2 s for as long as hosting ran
+                // offline, dropping inbound joins each time.
+                try {
+                  socket.send(bytes, address, port);
+                } on SocketException catch (_) {}
               }
               break;
 

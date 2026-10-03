@@ -903,30 +903,32 @@ class AppLocalizationsPt extends AppLocalizations {
   String get startupUpdateAction => 'Atualizei, continuar';
 
   @override
-  String get onboardingSlide1Title => 'Som,\nvisto.';
+  String get onboardingSlide1Title => 'O teu telemóvel,\numa luz.';
 
   @override
-  String get onboardingSlide1Tagline => 'Música, transformada em luz.';
+  String get onboardingSlide1Tagline =>
+      'Levanta-o. Ouve a música e acende ao ritmo.';
 
   @override
-  String get onboardingSlide2Title => 'Sente\no ritmo.';
+  String get onboardingSlide2Title => 'Muitos telemóveis,\num espetáculo.';
 
   @override
-  String get onboardingSlide2Tagline => 'Ao vivo. No dispositivo.';
+  String get onboardingSlide2Tagline =>
+      'Começa um espetáculo e os telemóveis por perto juntam-se. Wi-Fi ligado, sem internet.';
 
   @override
   String get onboardingSlide3Title => 'Pronto.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Nós escutamos. Nada sai do seu telefone.';
+      'O Crowd usa o microfone só para ouvir o ritmo. O som nunca é gravado nem enviado.';
 
   @override
   String get onboardingPhotoAck =>
       'Luzes piscantes intensas. Estou de acordo com isso.';
 
   @override
-  String get onboardingGrantMic => 'Conceder acesso ao microfone';
+  String get onboardingGrantMic => 'Permitir microfone';
 
   @override
   String get privacyResetTitle => 'Redefinir aprendizado de áudio?';
@@ -1106,13 +1108,16 @@ class AppLocalizationsPt extends AppLocalizations {
       'Configurar nome e configurações de convidados';
 
   @override
-  String get settingsCustomColors => 'Cores personalizadas';
+  String get settingsCustomColors => 'Paleta personalizada';
 
   @override
   String get settingsColor1 => 'Cor 1';
 
   @override
   String get settingsColor2 => 'Cor 2';
+
+  @override
+  String get settingsSwapColors => 'Trocar cores';
 
   @override
   String get settingsColorsMustDiffer =>
@@ -1667,7 +1672,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get feedbackContactHint => 'E-mail (opcional, se quiseres resposta)';
 
   @override
-  String get homeHeadline => 'O teu telemóvel é o espetáculo.';
+  String get homeHeadline => 'Uma batida.\nTodas as luzes.';
 
   @override
   String get homeNearbyFind => 'Encontrar shows por perto';
@@ -1912,4 +1917,85 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Permitir atividade em segundo plano';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max ligados';
+  }
+
+  @override
+  String get netConnectionTitle => 'Ligação';
+
+  @override
+  String get netTierChecking => 'A verificar…';
+
+  @override
+  String get netTierExcellent => 'Excelente';
+
+  @override
+  String get netTierGood => 'Boa';
+
+  @override
+  String get netTierPoor => 'Fraca';
+
+  @override
+  String get netTierOffline => 'Sem ligação';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Até $max convidados';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Estás numa rede Wi-Fi. Os telemóveis na mesma rede ligam-se por ela. Algumas redes de convidados bloqueiam isto.';
+
+  @override
+  String get netGoodBody =>
+      'Wi-Fi ligado, sem rede. Os primeiros telemóveis têm uma ligação direta rápida, os restantes uma mais lenta. Só Android, por perto.';
+
+  @override
+  String get netPoorBody =>
+      'Wi-Fi ligado, sem rede. Os telemóveis falam diretamente com o teu, mas devagar. Só alguns Android, por perto.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Sem Wi-Fi nem ligação direta, a maioria dos telemóveis não chega ao teu. O espetáculo continua neste telemóvel.';
+
+  @override
+  String get netImproveTitle => 'Como melhorar';
+
+  @override
+  String get netTipsExcellent =>
+      'Pede aos convidados para usarem a mesma Wi-Fi.\nFiquem perto do router.';
+
+  @override
+  String get netTipsLink =>
+      'Liga-te a uma Wi-Fi com os convidados, mesmo sem internet. Assim fica Excelente.\nMantém os telemóveis perto do teu.\nPermite “Dispositivos próximos” ao Crowd.';
+
+  @override
+  String get netTipsOffline =>
+      'Liga o Wi-Fi; não precisas de te ligar a uma rede.\nOu liga-te a uma Wi-Fi com os convidados.';
+
+  @override
+  String get netHeadChecking => 'A verificar ligação…';
+
+  @override
+  String get netHeadExcellent => 'Ligação excelente';
+
+  @override
+  String get netHeadGood => 'Ligação boa';
+
+  @override
+  String get netHeadPoor => 'Ligação fraca';
+
+  @override
+  String get netHeadOffline => 'Sem ligação';
+
+  @override
+  String get onboardingSoundTitle => 'Ajustar\no som?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'O telemóvel toca alguns cliques e mede o seu atraso, para as luzes acertarem no ritmo. Alguns segundos, em silêncio.';
 }

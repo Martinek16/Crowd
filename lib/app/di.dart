@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:ui' show Locale;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,6 +92,20 @@ final deviceStateChannelProvider = Provider((ref) => DeviceStateChannel());
 // Wi-Fi Aware Channel
 final wifiAwareChannelProvider = Provider((ref) => WifiAwareChannel());
 
+/// One key from the remote config the startup screen cached, or null when the
+/// cache is empty, unreadable or does not carry it. For flags read outside the
+/// DSP fan-out (group mode, the host's Setup page).
+Object? cachedRemoteConfigValue(SharedPreferences prefs, String key) {
+  try {
+    final raw = prefs.getString('remote_config_cache') ?? '';
+    if (raw.isEmpty) return null;
+    final cfg = jsonDecode(raw);
+    return cfg is Map ? cfg[key] : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // BLE Channel (hotspot discovery + LocalOnlyHotspot)
 final bleChannelProvider = Provider((ref) => BleChannel());
 
@@ -99,6 +115,16 @@ final groupRepositoryProvider = Provider((ref) {
     ref.watch(udpTransportProvider),
     ref.watch(wifiAwareChannelProvider),
     ref.watch(bleChannelProvider),
+    // issue-12 B arm, default off. The startup screen caches the
+    // remote_config table as JSON. iOS has no NAN data path (stub plugin).
+    nanDataPathEnabled: () =>
+        Platform.isAndroid &&
+        GroupRepository.parseFlag(
+          cachedRemoteConfigValue(
+            ref.read(sharedPreferencesProvider),
+            'nan_data_path_enabled',
+          ),
+        ),
   );
   ref.onDispose(() async {
     await repo.stop();

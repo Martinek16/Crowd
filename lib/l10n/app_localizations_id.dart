@@ -900,30 +900,32 @@ class AppLocalizationsId extends AppLocalizations {
   String get startupUpdateAction => 'Sudah diperbarui, lanjutkan';
 
   @override
-  String get onboardingSlide1Title => 'Suara,\nterlihat.';
+  String get onboardingSlide1Title => 'Ponselmu,\njadi lampu.';
 
   @override
-  String get onboardingSlide1Tagline => 'Musik, diubah menjadi cahaya.';
+  String get onboardingSlide1Tagline =>
+      'Angkat ponselmu. Ia mendengar musik dan menyala mengikuti ketukan.';
 
   @override
-  String get onboardingSlide2Title => 'Merasakan\nirama.';
+  String get onboardingSlide2Title => 'Banyak ponsel,\nsatu pertunjukan.';
 
   @override
-  String get onboardingSlide2Tagline => 'Live. Di perangkat.';
+  String get onboardingSlide2Tagline =>
+      'Mulai pertunjukan dan ponsel di sekitar ikut bergabung. Wi-Fi menyala, tanpa internet.';
 
   @override
   String get onboardingSlide3Title => 'Siap.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Kami mendengarkan. Tidak ada yang keluar dari ponselmu.';
+      'Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.';
 
   @override
   String get onboardingPhotoAck =>
       'Lampu berkedip terang. Saya tidak keberatan dengan itu.';
 
   @override
-  String get onboardingGrantMic => 'Berikan akses mikrofon';
+  String get onboardingGrantMic => 'Izinkan mikrofon';
 
   @override
   String get privacyResetTitle => 'Atur ulang pembelajaran audio?';
@@ -1102,13 +1104,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsConfigureNameGuest => 'Atur nama dan pengaturan tamu';
 
   @override
-  String get settingsCustomColors => 'Warna kustom';
+  String get settingsCustomColors => 'Palet kustom';
 
   @override
   String get settingsColor1 => 'Warna 1';
 
   @override
   String get settingsColor2 => 'Warna 2';
+
+  @override
+  String get settingsSwapColors => 'Tukar warna';
 
   @override
   String get settingsColorsMustDiffer => 'Pilih dua warna yang jelas berbeda';
@@ -1657,7 +1662,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
 
   @override
-  String get homeHeadline => 'Ponselmu adalah pertunjukan cahaya.';
+  String get homeHeadline => 'Satu irama.\nSemua cahaya.';
 
   @override
   String get homeNearbyFind => 'Cari show di sekitar';
@@ -1902,4 +1907,85 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get batteryAllow => 'Izinkan aktivitas latar belakang';
+
+  @override
+  String groupPhonesJoinedOf(int count, int max) {
+    return '$count/$max bergabung';
+  }
+
+  @override
+  String get netConnectionTitle => 'Koneksi';
+
+  @override
+  String get netTierChecking => 'Memeriksa…';
+
+  @override
+  String get netTierExcellent => 'Sangat baik';
+
+  @override
+  String get netTierGood => 'Baik';
+
+  @override
+  String get netTierPoor => 'Lemah';
+
+  @override
+  String get netTierOffline => 'Tidak ada koneksi';
+
+  @override
+  String netTierCapacity(int max) {
+    return 'Hingga $max tamu';
+  }
+
+  @override
+  String get netExcellentBody =>
+      'Kamu di jaringan Wi-Fi. Ponsel di jaringan yang sama bergabung lewat situ. Beberapa Wi-Fi tamu memblokirnya.';
+
+  @override
+  String get netGoodBody =>
+      'Wi-Fi menyala, tanpa jaringan. Beberapa ponsel pertama dapat tautan langsung cepat, sisanya lebih lambat. Hanya ponsel Android, di dekatmu.';
+
+  @override
+  String get netPoorBody =>
+      'Wi-Fi menyala, tanpa jaringan. Ponsel berbicara langsung dengan ponselmu, tapi lambat. Hanya beberapa ponsel Android, di dekatmu.';
+
+  @override
+  String get netOfflineBody2 =>
+      'Tanpa Wi-Fi dan tautan langsung, sebagian besar ponsel tidak bisa menjangkau ponselmu. Pertunjukan tetap jalan di ponsel ini.';
+
+  @override
+  String get netImproveTitle => 'Cara memperbaiki';
+
+  @override
+  String get netTipsExcellent =>
+      'Minta tamu bergabung ke Wi-Fi yang sama.\nTetap dekat dengan router.';
+
+  @override
+  String get netTipsLink =>
+      'Gabung ke Wi-Fi bersama tamu — tetap jalan tanpa internet. Jadinya Sangat baik.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
+
+  @override
+  String get netTipsOffline =>
+      'Nyalakan Wi-Fi — tidak perlu bergabung ke jaringan.\nAtau gabung ke Wi-Fi bersama tamu.';
+
+  @override
+  String get netHeadChecking => 'Memeriksa koneksi…';
+
+  @override
+  String get netHeadExcellent => 'Koneksi sangat baik';
+
+  @override
+  String get netHeadGood => 'Koneksi baik';
+
+  @override
+  String get netHeadPoor => 'Koneksi lemah';
+
+  @override
+  String get netHeadOffline => 'Tidak ada koneksi';
+
+  @override
+  String get onboardingSoundTitle => 'Atur\nsuara?';
+
+  @override
+  String get onboardingSoundTagline =>
+      'Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.';
 }

@@ -20,11 +20,21 @@ import 'core/supabase_service.dart';
 // platform, and the runZonedGuarded handler below) share the same flag.
 bool _reportingError = false;
 
+// Errors already reported this process. An exception thrown inside a build()
+// repeats on every rebuild (tens per second); without this each repeat was a
+// separate crash_reports insert and analytics event.
+final Set<String> _reportedErrors = {};
+const int _maxCrashReports = 20;
+
 void _reportCrash(String screen, Object error, StackTrace? stack) {
   if (_reportingError) return;
+  final errorMsg = error.toString();
+  if (_reportedErrors.length >= _maxCrashReports ||
+      !_reportedErrors.add(errorMsg)) {
+    return;
+  }
   _reportingError = true;
   try {
-    final errorMsg = error.toString();
     BetaTelemetryService.markCrash(); // forces heavy telemetry tier for the session
     Analytics.appCrashed(screen: screen, errorMessage: errorMsg);
     SupabaseService.sendCrashReport(
