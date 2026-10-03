@@ -33,7 +33,9 @@ PKG=com.crowd.lightshow
 ACTIVITY="$PKG/.MainActivity"
 DEVDIR="/sdcard/Android/data/$PKG/files"
 SPEAKER_ID=${PROBE_SPEAKER:-'{0.0.0.00000000}.{C67DF9CC-AECC-47FF-8D34-DD5B39D00616}'}
-SPEAKER_VOL="${PROBE_VOL:-0.60}"
+SPEAKER_VOL="${PROBE_VOL:-0.40}"
+# Owner, 2026-10-03: the speaker is never set above 50 % (too loud in the room).
+SPEAKER_VOL=$(awk -v v="$SPEAKER_VOL" 'BEGIN { print (v > 0.5 ? 0.5 : v) }')
 OUT=${OUT:-eval/device}
 # CORPUS=eval/device_corpus/<cond>: rendered clips (tools/device/matrix.py render).
 CORPUS=${CORPUS:-corpus}

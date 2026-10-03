@@ -50,12 +50,13 @@ WINDOWS = [
     ("synth_mus_jump_100_140", 20, 80),                # tempo jump, exact truth
 ]
 # condition -> (audio variant, speaker, volume)
+# Volumes never above 0.50 (owner, 2026-10-03: too loud in the room); device_test clamps too.
 CONDS = {
-    "near": ("dry", JBL, 0.60),
-    "loud": ("dry", JBL, 1.00),
-    "quiet": ("quiet", JBL, 0.60),   # -18 dB
-    "far": ("far", JBL, 0.60),       # hall reverb, -10 dB
-    "crowd": ("crowd", JBL, 0.60),   # babble at SNR 0 dB
+    "near": ("dry", JBL, 0.35),
+    "loud": ("dry", JBL, 0.50),
+    "quiet": ("quiet", JBL, 0.35),   # -18 dB
+    "far": ("far", JBL, 0.35),       # hall reverb, -10 dB
+    "crowd": ("crowd", JBL, 0.35),   # babble at SNR 0 dB
     "small": ("dry", REALTEK, 1.00),
 }
 # "small" (laptop speaker) is out: the phone does not hear it on this desk (smoke 2026-10-03,
