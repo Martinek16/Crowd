@@ -36,6 +36,10 @@ across worktrees of the repo.
 | adversarial-reviewer | no | every Level 2+ change; `VERDICT: PASS / CHANGES_REQUIRED` |
 | security-robustness-reviewer | no | network input, permissions, storage, config parsing, deps, secrets |
 | performance-engineer | no | per-frame / per-packet / painter paths, jank, battery |
+| hardware-oem-specialist | yes | OEM quirks, audio/display hardware latency, battery/throttling |
+| telemetry-analyst | no | fleet telemetry, session logs, clock spread, dropouts, A/B analysis |
+| eval-benchmark-specialist | no | offline corpus evaluation gate (make eval), regressions, ground truth |
+| field-test-director | no | physical multi-device test protocols, slow-mo 240 fps sync verification |
 | product-consistency-reviewer (sonnet) | no | user-visible behaviour, new knobs, SPEC conflicts — sparingly |
 | documentation-maintainer (sonnet) | docs | behaviour/config/protocol/structure changed; never SPEC.md |
 
