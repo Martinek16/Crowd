@@ -58,7 +58,9 @@ CONDS = {
     "crowd": ("crowd", JBL, 0.60),   # babble at SNR 0 dB
     "small": ("dry", REALTEK, 1.00),
 }
-OTHERS = ["loud", "quiet", "far", "crowd", "small"]
+# "small" (laptop speaker) is out: the phone does not hear it on this desk (smoke 2026-10-03,
+# NO AUDIO) and the JBL powers off while it idles.
+OTHERS = ["loud", "quiet", "far", "crowd"]
 BABBLE = [("real_speech_new_may_day", (0, 37, 81)), ("synth_speech_n3", (0, 11, 23))]
 
 
