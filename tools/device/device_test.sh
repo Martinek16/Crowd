@@ -70,7 +70,7 @@ saved_audio=""
 cleanup() {
   rm -rf "$LOCK"
   [ -n "$saved_audio" ] && audio set "${saved_audio%%|*}" "$(cut -d'|' -f2 <<<"$saved_audio")" >/dev/null 2>&1 || true
-  adb shell rm -f "$DEVDIR/probe_on" >/dev/null 2>&1 || true
+  adb shell rm -f "$DEVDIR/probe_on" "$DEVDIR/trace_on" >/dev/null 2>&1 || true
   adb shell svc power stayon false >/dev/null 2>&1 || true
   adb shell rm -f /sdcard/probe_ui.xml >/dev/null 2>&1 || true
 }
@@ -123,6 +123,10 @@ start_show() {
   { printf 'showlog_enabled=1\nshowlog_keep_local=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}"
     tr ',' '\n' <<<"${EXTRA_CFG:-}"; } \
     | adb shell "cat > $DEVDIR/probe_on"
+  # TRACE=1: also record the native feature trace (lib/core/field_trace.dart) of
+  # the phone's mic, so a corpus track's truth can be matched to what the phone heard.
+  if [ "${TRACE:-}" = 1 ]; then adb shell "touch $DEVDIR/trace_on"; else adb shell rm -f "$DEVDIR/trace_on"; fi
+  traces_before=$(adb shell ls "$DEVDIR" | tr -d '\r' | grep -E '^trace_[0-9]+\.jsonl$' || true)
   adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
   adb shell am start -n "$ACTIVITY" >/dev/null
@@ -175,6 +179,14 @@ PY
     rm -rf "$OUT/$name.parts" && mkdir -p "$OUT/$name.parts"
     adb pull "$DEVDIR/show_logs/$sess/." "$OUT/$name.parts" >/dev/null
     echo "$sess" > "$OUT/$name.prefix"
+    if [ "${TRACE:-}" = 1 ]; then
+      rm -f "$OUT/$name.trace.jsonl"
+      for f in $(comm -13 <(sort <<<"$traces_before") <(adb shell ls "$DEVDIR" | tr -d '\r' | grep -E '^trace_[0-9]+\.jsonl$' | sort) | sort -t_ -k2 -n); do
+        adb pull "$DEVDIR/$f" "$OUT/$name.$f" >/dev/null && cat "$OUT/$name.$f" >> "$OUT/$name.trace.jsonl" && rm -f "$OUT/$name.$f"
+        adb shell rm -f "$DEVDIR/$f"
+      done
+      echo "   trace: $(wc -l < "$OUT/$name.trace.jsonl" 2>/dev/null || echo 0) frames"
+    fi
     "$PY" - "$OUT/$name.parts" "$OUT/$name.log.jsonl" <<'PY' || exit 3
 import gzip, sys
 from pathlib import Path
