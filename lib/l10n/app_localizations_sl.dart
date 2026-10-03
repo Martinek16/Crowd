@@ -1773,6 +1773,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get aboutContact => 'Kontakt';
 
   @override
+  String get aboutEmail => 'E-mail';
+
+  @override
   String get aboutEmailCopied => 'E-poštni naslov kopiran';
 
   @override

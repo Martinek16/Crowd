@@ -508,7 +508,7 @@ plus `isTablet` (≥600) and `isSmallPhone` (<360). The app is portrait-locked.
 `arrow_back_ios_new_rounded`, `qr_code_2_rounded`, `flashlight_on_rounded`,
 `mic_off_rounded`, `volume_off_rounded`, `wifi_off_rounded`,
 `sensors_rounded`, `swipe_rounded`, `touch_app_rounded`, etc. One bundled
-image asset only: `assets/icons/transparent/android_launcher_round_96x96.png`
+image asset only: `assets/icons/crowd_mark_1024.png`
 (inlaid in the invite QR).
 
 **Animation vocabulary:**

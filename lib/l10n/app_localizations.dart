@@ -3376,6 +3376,12 @@ abstract class AppLocalizations {
   /// **'Contact'**
   String get aboutContact;
 
+  /// Detail on the About contact row, in place of the address itself.
+  ///
+  /// In en, this message translates to:
+  /// **'E-mail'**
+  String get aboutEmail;
+
   /// No description provided for @aboutEmailCopied.
   ///
   /// In en, this message translates to:
