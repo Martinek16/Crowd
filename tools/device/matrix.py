@@ -175,7 +175,8 @@ def run(args):
             continue
         print(f"[{n + 1}/{len(plan)}] {t} {name}", flush=True)
         env = dict(os.environ, TRACKS=t, CORPUS=f"eval/device_corpus/{variant}", OUT=str(out.relative_to(ROOT)).replace("\\", "/"),
-                   PROBE_SPEAKER=spk, PROBE_VOL=str(vol), EXTRA_CFG=arm or os.environ.get("EXTRA_CFG", ""))
+                   PROBE_SPEAKER=spk, PROBE_VOL=str(vol), TRACE="1",
+                   EXTRA_CFG=arm or os.environ.get("EXTRA_CFG", ""))
         r = subprocess.run([bash, "tools/device/device_test.sh"], cwd=ROOT, env=env)
         if r.returncode in (2, 3, 4):
             # 2 = no phone / no speaker endpoint, 3 = the phone heard nothing,
