@@ -73,6 +73,23 @@ pulse parts; "hard" = piano, guitar, waltz, orchestral, ballad, rubato.
 - **Phase:** sawtooth and slow slides (above); straight_to_the_light offline sits in anti-phase
   (−0.39 beat), edm_detection −90 ms constant.
 
+## Device baseline, 2026-10-03 (APK c21e04a = live config, no fixes), `eval/device_matrix/base`
+
+34 valid runs, 6 tracks × (near_a, loud, quiet, far, crowd, near_b), 60 s clips, JBL.
+- **T1 (on time) is the main failure on the phone:** swap_in_eighth_share 0.02–0.77, mostly
+  0.05–0.4 (target ≥ 0.8); swap_offset from −183 to +224 ms. The SAME track in the SAME room
+  differs run to run: straight near_a 0.035 (+176 ms, off-beat) vs near_b 0.41 (−3 ms);
+  edm_detection on_beat 0.52 vs 0.17. The phase lock lands on a random phase.
+- **T5 start-up:** first stable swap mostly never (None) or 7–57 s; 2 cells ≤ 2 s.
+- **T3 never-freeze: met everywhere** (max colour hold 0.6–3.6 s).
+- **T2 tempo:** straight / edm_detection 0.90–0.94; songwriter 0, entertainer 0–0.7.
+- `wd` fires in pulse on most cells (1 per clip).
+- **T7 per room** (Δ score vs near mean): quiet +3.7, crowd −5.2, far −7.0, loud −8.0 median;
+  but the near repeat itself differs by median 5.4, max 23.2 — rooms are inside the run-to-run
+  noise; the phase randomness dominates. Flagged: loud entertainer −22, songwriter −20, crowd
+  songwriter −19, far straight −13 (unconfirmed).
+- Laptop speaker (`small`) dropped: the phone does not hear it, and the JBL powers off meanwhile.
+
 ## Conditions matrix (device)
 
 `tools/device/matrix.py` (field-test-director protocol): 11 × 60 s windows (10 real + jump),
