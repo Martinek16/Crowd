@@ -147,7 +147,7 @@ def render(_args):
         print(f"rendered {track} [{a}-{b}] pulse rms {20 * np.log10(p_rms + 1e-12):.1f} dBFS")
 
 
-def cells(plan, tracks, conds, arm_b):
+def cells(plan, tracks, conds, arm_b, arm_a=""):
     if plan == "baseline":
         for i, (t, _, _) in enumerate(tracks):
             rot = conds[i % len(conds):] + conds[:i % len(conds)]
@@ -161,7 +161,7 @@ def cells(plan, tracks, conds, arm_b):
             for j, c in enumerate(conds):
                 order = "ABBA" if (i + j) % 2 == 0 else "BAAB"
                 for k, arm in enumerate(order):
-                    yield (t, c, f"{k}", arm_b if arm == "B" else "")
+                    yield (t, c, f"{k}", arm_b if arm == "B" else arm_a)
 
 
 def run(args):
@@ -172,13 +172,13 @@ def run(args):
     conds = args.conds.split(",") if args.conds else (OTHERS if args.plan == "baseline" else ["near"])
     base = OUT / args.batch
     base.mkdir(parents=True, exist_ok=True)
-    plan = list(cells(args.plan, tracks, conds, args.arm_b))
+    plan = list(cells(args.plan, tracks, conds, args.arm_b, args.arm_a))
     (base / "plan.json").write_text(json.dumps({"plan": args.plan, "arm_b": args.arm_b, "speaker": JBL,
                                                 "conds": CONDS, "cells": plan}, indent=1))
     bash = os.environ.get("BASH", "bash")
     for n, (t, c, tag, arm) in enumerate(plan):
         variant, spk, vol = CONDS[c]
-        name = f"{n:03d}_{c}{'_' + tag if tag else ''}{'_B' if arm else ''}"
+        name = f"{n:03d}_{c}{'_' + tag if tag else ''}{'_B' if arm and arm == args.arm_b else ''}"
         out = base / t / name
         sc = out / f"{t}.score.json"
         if sc.exists() and json.loads(sc.read_text()).get("valid"):
@@ -287,6 +287,7 @@ def main():
     r.add_argument("--tracks", default="", help="1-based WINDOWS indexes, e.g. 1,3,9 (collect: corpus names)")
     r.add_argument("--conds", default="")
     r.add_argument("--arm-b", default="", help="k=v,... for the B arm (plan ab)")
+    r.add_argument("--arm-a", default="", help="k=v,... for the A arm (plan ab), e.g. the previous lever")
     p = sub.add_parser("report")
     p.add_argument("--batch", required=True)
     rs = sub.add_parser("rescore")
