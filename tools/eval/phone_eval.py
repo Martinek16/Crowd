@@ -32,7 +32,8 @@ from score_device import marker_lag  # noqa: E402
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir", type=Path, required=True, help="folder with <track>.trace.jsonl")
+    ap.add_argument("--dir", type=Path, help="folder with <track>.trace.jsonl")
+    ap.add_argument("--matrix", default="", help="a device matrix batch: every cell's trace (eval/device_matrix/<batch>)")
     ap.add_argument("--corpus", type=Path, default=ROOT / "corpus")
     ap.add_argument("--marker-at", choices=["end", "start"], default="end")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -43,16 +44,27 @@ def main():
         k, v = kv.split("=", 1)
         cfg[k] = json.loads(v)
     out = ROOT / "eval/phone" / a.name
-    tracks = []
-    for src in sorted(a.dir.glob("*.trace.jsonl")):
-        name = src.name.split(".")[0]
-        if not (a.corpus / name / "reference.json").exists():
+    tracks, refdir = [], {}
+    if a.matrix:
+        sys.path.insert(0, str(ROOT / "tools/device"))
+        from matrix import CONDS, RENDER  # noqa: E402
+        a.marker_at = "end"
+        srcs = []
+        for src in sorted((ROOT / "eval/device_matrix" / a.matrix).glob("*/*/*.trace.jsonl")):
+            cell = src.parent.name
+            refdir_ = RENDER / CONDS[cell.split("_", 1)[1].split("_")[0]][0] / src.name.split(".")[0]
+            srcs.append((f"{src.name.split('.')[0]}__{cell}", src, refdir_))
+    else:
+        srcs = [(s.name.split(".")[0], s, a.corpus / s.name.split(".")[0]) for s in sorted(a.dir.glob("*.trace.jsonl"))]
+    for name, src, rd in srcs:
+        if not (rd / "reference.json").exists():
             continue
-        tr = ROOT / "eval/phone/traces" / a.dir.name / f"{name}.jsonl"
+        tr = ROOT / "eval/phone/traces" / (a.matrix or a.dir.name) / f"{name}.jsonl"
         normalise(src, tr)
+        refdir[name] = rd
         tracks.append({"name": name, "trace": str(tr), "out": str(out / name)})
     if not tracks:
-        raise SystemExit(f"no traces with a reference in {a.dir}")
+        raise SystemExit("no traces with a reference")
     harness = ROOT / "tools/jvm-harness/build/install/jvm-harness/bin" / ("jvm-harness.bat" if IS_WIN else "jvm-harness")
     job = {"config": cfg, "harness": str(harness), "cfg_delay_ms": 700, "runs": 1, "clock": "audio", "tracks": tracks}
     out.mkdir(parents=True, exist_ok=True)
@@ -65,12 +77,12 @@ def main():
     res = {}
     for t in tracks:
         events = metrics.load_events(Path(t["out"]) / "events.run1.jsonl")
-        ref = json.loads((a.corpus / t["name"] / "reference.json").read_text())
+        ref = json.loads((refdir[t["name"]] / "reference.json").read_text())
         start = marker_lag(events, last=a.marker_at == "end")
         if start is None:
-            print(f"  {t['name']:36s} marker not found")
+            print(f"  {t['name'][:48]:48s} marker not found")
             continue
-        dur = sf.info(a.corpus / t["name"] / "audio.wav").duration
+        dur = sf.info(refdir[t["name"]] / "audio.wav").duration
         lag = start - dur if a.marker_at == "end" else start + sync.MARKER_S
         shifted = [{**e, "t": int(round(e["t"] - lag * 1000))} for e in events
                    if 0 <= e["t"] / 1000.0 - lag <= ref["duration_s"]]

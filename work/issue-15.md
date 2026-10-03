@@ -90,6 +90,19 @@ pulse parts; "hard" = piano, guitar, waltz, orchestral, ballad, rubato.
   songwriter −19, far straight −13 (unconfirmed).
 - Laptop speaker (`small`) dropped: the phone does not hear it, and the JBL powers off meanwhile.
 
+### Phone-trace replay of the 34 device clips (`phone_eval --matrix base`)
+
+| arm | score | swaps within ±⅛ beat (mean) | clips ≥ 0.6 |
+|---|---|---|---|
+| live | 48.16 | 0.236 | 2/34 |
+| bl_snap_hold_freq=1 | 48.53 | 0.245 | 2/34 |
+| bc_confirm_window_frac=0.25 | 47.99 | 0.222 | 2/34 |
+| both | 47.89 | 0.218 | 2/34 |
+
+0.25 is what a random phase gives: on phone input the `bl` grid is not phase-locked at all,
+while offline WAV runs of the same tracks are concentrated. The phase source on phone audio is
+the problem to solve (T1); the snap fix is real but small.
+
 ## Conditions matrix (device)
 
 `tools/device/matrix.py` (field-test-director protocol): 11 × 60 s windows (10 real + jump),
