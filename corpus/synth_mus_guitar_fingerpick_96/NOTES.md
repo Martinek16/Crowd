@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Fingerpicked steel-string guitar, 96 BPM, straight 8ths (thumb on the beats slightly louder, alternating bass), Am-F-C-G two bars each, notes ring over. No percussion: no_pulse (an arpeggio is not a pulse, as in gen_songs). Tests the 'just guitar' case: 192 note onsets/min must not become 192 swaps/min.

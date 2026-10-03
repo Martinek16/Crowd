@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). 3/4 waltz at 90 BPM: piano oom-pah-pah (bass on 1, chord on 2 and 3) + a melody, light kit (soft kick on 1, brush on 2 and 3). Pulse. Downbeats every 3 beats. Note: SPEC R1 forbids a stride of 3, so one swap per bar counts as illegal here; legal is every beat or every 2nd.

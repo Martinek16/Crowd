@@ -43,6 +43,15 @@ for item in dart_defines; do
     echo "WARNING: $item is missing here too — the new worktree will not build" >&2
   fi
 done
+# The Gradle wrapper and the SDK path are gitignored too; without them the eval's
+# jvm-harness build fails ("gradlew.bat is not recognized", 2026-10-03).
+for item in android/gradlew android/gradlew.bat android/gradle/wrapper/gradle-wrapper.jar             android/local.properties; do
+  if [ -e "$item" ]; then
+    mkdir -p "$path/$(dirname "$item")" && cp "$item" "$path/$item" && echo "copied $item"
+  else
+    echo "note: $item is missing here — eval's jvm-harness will not build" >&2
+  fi
+done
 
 echo
 echo "worktree ready: $path ($branch)"

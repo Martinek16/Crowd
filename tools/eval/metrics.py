@@ -82,6 +82,23 @@ def compute(events, ref, scoring, deterministic: bool):
     on = [(ts, e, nearest(beats, ts) <= tol) for ts, e in in_pulse]
     m["pulse_swaps"] = len(on)
     m["on_beat_share"] = (sum(1 for *_, ok in on if ok) / len(on)) if on else None
+    # Late or early (goal T1b, reported only): signed seen-time offset of each pulse
+    # swap to its nearest reference beat, + = late. The median alone is
+    # meaningless when the offsets are spread over the beat (a random grid has a
+    # median near 0), so the share within ±1/8 beat goes with it.
+    offs, conc = [], []
+    for ts, _ in in_pulse:
+        i = int(np.searchsorted(beats, ts))
+        near = [b for b in beats[max(0, i - 1):i + 1]]
+        if len(beats) < 2 or not near:
+            continue
+        b = min(near, key=lambda x: abs(x - ts))
+        j = int(np.clip(np.searchsorted(beats, b), 1, len(beats) - 1))
+        period = beats[j] - beats[j - 1]
+        offs.append(ts - b)
+        conc.append(abs(ts - b) <= period / 8)
+    m["swap_offset_ms"] = round(float(np.median(offs)) * 1000, 1) if offs else None
+    m["swap_in_eighth_share"] = round(sum(conc) / len(conc), 3) if conc else None
     strides = {"1": 0, "2": 0, "3": 0, "4": 0, "other": 0}
     for (t0, e0, ok0), (t1, e1, ok1) in zip(on, on[1:]):
         if not (ok0 and ok1) or seg_at(segs, t0) is not seg_at(segs, t1):
@@ -130,6 +147,39 @@ def compute(events, ref, scoring, deterministic: bool):
     r = m["dyn_rate"] or {}
     m["dyn_ratio"] = round(r["drop"] / r["breakdown"], 2) if r.get("drop") and r.get("breakdown") else None
     m["pulse_max_hold_s"] = round(max(holds), 2) if holds else None
+
+    # ── Owner's first rule (2026-10-02): "no change if nothing happened" ─────
+    # Reported only. Tracks with an exact `events` list (gen_music.py: every
+    # note, chord, strum and drum hit) say whether a swap had a musical event
+    # behind it: one between 300 ms before and 80 ms after the SEEN swap (an
+    # onset-driven swap lands ~100-250 ms after its event, a grid swap on it).
+    # `eventless_chance` is the same share for random times, so a share near
+    # it means the swaps ignore the music.
+    ev = ref.get("events")
+    if ev:
+        eva = np.array(sorted(ev), float)
+        dur = max(ref.get("duration_s") or 0.0, eva[-1] + 1.0)
+
+        def has_event(ts):
+            i = np.searchsorted(eva, ts - 0.30)
+            return i < len(eva) and eva[i] <= ts + 0.08
+
+        grid_t = np.arange(0.0, dur, 0.01)
+        chance = float(np.mean([not has_event(t) for t in grid_t]))
+        def stats(sel):
+            n = len(sel)
+            el = sum(1 for ts in sel if not has_event(ts))
+            return n, el
+        n, el = stats([ts for ts, _ in seen])
+        m["eventless_swaps"] = el
+        m["eventless_share"] = round(el / n, 3) if n else None
+        m["eventless_chance"] = round(chance, 3)
+        np_ts = [ts for ts, _ in seen if (s := seg_at(segs, ts)) and s["label"] == "no_pulse"]
+        np_ev = sum(1 for t in eva if (s := seg_at(segs, t)) and s["label"] == "no_pulse")
+        n, el = stats(np_ts)
+        m["np_swaps"] = n
+        m["np_eventless_swaps"] = el
+        m["np_swaps_per_event"] = round(n / np_ev, 3) if np_ev else None
 
     # ── R1/R6 in no_pulse: "change slower on tempo, or not at all" ───────────
     # Allowed: swaps on the app's own grid, >= 4 of its beats apart. Violations:

@@ -56,7 +56,7 @@ def main():
     if r.returncode != 0:
         raise SystemExit(r.stdout[-2000:] + r.stderr[-2000:])
 
-    out, shift = {}, sync.MARKER_S * 1000
+    out, shift = {}, 0.0  # played.wav = track, then the marker (since 2026-10-03)
     for s, n in zip(scores, names):
         dev = json.loads(s.read_text())
         ref = json.loads((ROOT / "corpus" / n / "reference.json").read_text())

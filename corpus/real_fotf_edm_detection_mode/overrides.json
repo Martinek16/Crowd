@@ -1,0 +1,20 @@
+{
+ "segments": [
+  [
+   66.0,
+   70.0,
+   "no_pulse"
+  ],
+  [
+   70.0,
+   98.0,
+   "pulse"
+  ],
+  [
+   98.0,
+   100.0,
+   "no_pulse"
+  ]
+ ],
+ "notes": "kick stops 66.0-70.0 s (kick band -31 dB vs -11) and 98.0-100.0 s; 70-84 s has the full kick at 129 BPM (kick-band ACF 0.55) - not a breakdown"
+}

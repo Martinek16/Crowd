@@ -1,0 +1,15 @@
+{
+ "segments": [
+  [
+   0.0,
+   28.75,
+   "pulse"
+  ],
+  [
+   28.75,
+   150.0,
+   "no_pulse"
+  ]
+ ],
+ "notes": "POLICY B: piano ostinato 0-28.75 s at 130 BPM (clarity 0.4-0.6); speech from ~29 s, clarity 0.03-0.2"
+}

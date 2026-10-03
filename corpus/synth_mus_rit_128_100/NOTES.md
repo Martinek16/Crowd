@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Drums (rock beat) + bass on quarters + pad. 8 bars at 128, ritardando 128 -> 100 BPM linearly per beat over 16 bars, then 12 bars at 100. Pulse throughout.

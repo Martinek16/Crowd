@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Live band accelerando: strummed acoustic guitar (down-up 8ths) + light kit (kick 1 and 3, brush/snare 2 and 4, soft 8th hats). 2 bars at 90, then +30 BPM linearly per beat over 32 bars (~0.94 BPM per bar), 4 bars at 120. Pulse throughout. Tests how far the grid follows a slow tempo change.

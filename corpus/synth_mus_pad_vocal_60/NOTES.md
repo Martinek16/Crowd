@@ -1,0 +1,1 @@
+Synthetic, `tools/corpus/gen_music.py` (deterministic). Sustained pad (chord change every 8 s, 0.9 s swell) + a slow sung line (formant voice, notes of 2-4 beats at 60 BPM, rests between phrases): an event only every 2-4 s. no_pulse. Almost nothing happens; the show should stand or change very slowly on the 60 grid.

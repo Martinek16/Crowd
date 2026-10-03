@@ -834,6 +834,161 @@ void main() {
     });
   });
 
+  group('bl_snap_hold_freq (a snap is a phase step, not period evidence)', () {
+    // Closed loop, work/issue-16.md: a perfect phase source on a 128 BPM song,
+    // BarCadence told 129.28 BPM (+1 % period error, the integral has to
+    // carry it). 60 s steady, then the source steps +[stepMs] with a snap
+    // (a re-entry from coast / a heard-hit snap) and steps back 4 s later
+    // with another snap. Returns every fire time and the instant of the
+    // second snap.
+    const trueBpm = 128.0;
+    const beatMs = 60000.0 / trueBpm;
+    const lead = 40.0;
+
+    ({List<double> fires, double backMs}) snapLoop(
+      BarCadence c, {
+      double stepMs = 200,
+      bool snaps = true,
+    }) {
+      var offset = 0.0;
+      var stepAt = -1.0;
+      var backAt = -1.0;
+      final fires = <double>[];
+      for (var t = 0.0; t < 160000; t += 16.0) {
+        if (stepAt < 0 && t >= 60000) {
+          offset = stepMs;
+          if (snaps) c.snapNextObservation();
+          stepAt = t;
+        }
+        if (backAt < 0 && stepAt > 0 && t >= stepAt + 4000) {
+          offset = 0;
+          if (snaps) c.snapNextObservation();
+          backAt = t;
+        }
+        var ph = ((t - offset) / beatMs) % 1.0;
+        if (ph < 0) ph += 1.0;
+        if (c.onFrame(nowMs: t, phase: ph, bpm: trueBpm * 1.01, leadMs: lead)) {
+          fires.add(t);
+        }
+      }
+      return (fires: fires, backMs: backAt);
+    }
+
+    /// Worst |fire error| (ms, against one lead before a true beat) over
+    /// beats [from, to) after [backMs].
+    double worstAfter(
+      List<double> fires,
+      double backMs, {
+      int from = 8,
+      int to = 60,
+    }) {
+      var worst = 0.0;
+      for (final f in fires) {
+        final k = (f - backMs) / beatMs;
+        if (k < from || k >= to) continue;
+        var e = (f + lead) % beatMs;
+        if (e > beatMs / 2) e -= beatMs;
+        worst = max(worst, e.abs());
+      }
+      return worst;
+    }
+
+    test('steady flywheel, +1 % period error, +200 ms snap and back: '
+        'on stays on the beat, off documents the windup', () {
+      final off = BarCadence()..steadyGain = true;
+      final on = BarCadence()
+        ..steadyGain = true
+        ..applyRemoteConfig({'bl_snap_hold_freq': 1});
+      final a = snapLoop(off);
+      final b = snapLoop(on);
+      final worstOff = worstAfter(a.fires, a.backMs);
+      final worstOn = worstAfter(b.fires, b.backMs);
+      // Measured when written: off 141.75 ms, on 13.25 ms.
+      expect(worstOn, lessThan(40), reason: 'on $worstOn ms');
+      expect(worstOff, greaterThan(100), reason: 'off $worstOff ms (the bug)');
+      // Before the first snap the two are the same loop.
+      expect(
+        [
+          for (final f in b.fires)
+            if (f < 60000) f,
+        ],
+        [
+          for (final f in a.fires)
+            if (f < 60000) f,
+        ],
+      );
+    });
+
+    test('the integral still learns the period from normal observations', () {
+      // No snaps at all: the +1 % error must still be absorbed, the same
+      // way with the flag on as off (bit-identical).
+      final off = BarCadence()..steadyGain = true;
+      final on = BarCadence()
+        ..steadyGain = true
+        ..snapHoldFreq = true;
+      final a = snapLoop(off, snaps: false);
+      final b = snapLoop(on, snaps: false);
+      expect(b.fires, a.fires);
+      // Long after the unsnapped +200 ms step the period error is carried by
+      // the integral: an uncarried +1 % would sit ~115 ms off (slip 4.6 ms
+      // per beat / steady gain 0.04); 16 ms frames quantise by up to ±8.
+      expect(worstAfter(b.fires, b.backMs, from: 150, to: 180), lessThan(25));
+    });
+
+    test('snap at steady weight 0: regression guard, both ways settle the same', () {
+      // Without the steady gain the old update on a snap is only
+      // freqGain · e (r = 1), so skipping it changes little.
+      final off = BarCadence();
+      final on = BarCadence()..snapHoldFreq = true;
+      final a = snapLoop(off);
+      final b = snapLoop(on);
+      expect(off.steadyWeight, 0.0);
+      final wa = worstAfter(a.fires, a.backMs);
+      final wb = worstAfter(b.fires, b.backMs);
+      expect(wa, lessThan(40), reason: 'off $wa ms');
+      expect(wb, lessThan(40), reason: 'on $wb ms');
+      expect((wa - wb).abs(), lessThan(15), reason: 'off $wa, on $wb');
+    });
+
+    test('flag absent and flag 0: bit-identical outputs', () {
+      final absent = BarCadence()..steadyGain = true;
+      final zero = BarCadence()
+        ..steadyGain = true
+        ..applyRemoteConfig({'bl_snap_hold_freq': 0});
+      final a = snapLoop(absent);
+      final b = snapLoop(zero);
+      expect(b.fires, a.fires);
+      expect(
+        zero.flywheelPhase(160000, lead),
+        absent.flywheelPhase(160000, lead),
+      );
+    });
+
+    test('remote config: numeric enable at 0.5, NaN and absent ignored', () {
+      final c = BarCadence();
+      expect(c.snapHoldFreq, isFalse);
+      c.applyRemoteConfig({'bl_snap_hold_freq': 0.49});
+      expect(c.snapHoldFreq, isFalse);
+      c.applyRemoteConfig({'bl_snap_hold_freq': 0.5});
+      expect(c.snapHoldFreq, isTrue);
+      c.applyRemoteConfig({'bl_snap_hold_freq': double.nan});
+      expect(c.snapHoldFreq, isTrue);
+      c.applyRemoteConfig(const {});
+      expect(c.snapHoldFreq, isTrue);
+      c.applyRemoteConfig({'bl_snap_hold_freq': 1e9});
+      expect(c.snapHoldFreq, isTrue);
+      c.applyRemoteConfig({'bl_snap_hold_freq': -3});
+      expect(c.snapHoldFreq, isFalse);
+      // A hand-written bool or string is ignored and does not stop the keys
+      // after it from being applied.
+      c.applyRemoteConfig({'bl_snap_hold_freq': true, 'bl_steady_phase_gain': 0.1});
+      expect(c.snapHoldFreq, isFalse);
+      expect(c.steadyPhaseGain, 0.1);
+      c.applyRemoteConfig({'bl_snap_hold_freq': '1'});
+      expect(c.snapHoldFreq, isFalse);
+    });
+  });
+
   group('strideWhy (telemetry: which rule chose the stride)', () {
     test('133 BPM steady: every second beat, picked inside the dead band', () {
       // 2b6e9cd5: native bank and bex both at 133-134, stride 2 in 95 % of

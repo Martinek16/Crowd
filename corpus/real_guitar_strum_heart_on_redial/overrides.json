@@ -1,0 +1,15 @@
+{
+ "segments": [
+  [
+   13.25,
+   17.25,
+   "no_pulse"
+  ],
+  [
+   104.75,
+   107.25,
+   "pulse"
+  ]
+ ],
+ "notes": "PROVISIONAL - strummed sections 26.75-53.75 and 95.25-135.75 have a regular noisy HF pattern (ACF 0.43-0.48, flatness 0.13-0.22: strum scrape or shaker, not verified by ear); two flickers removed. If the strum has no chuck/shaker, policy A says no_pulse 0-150"
+}
