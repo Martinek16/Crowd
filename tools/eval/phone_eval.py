@@ -66,7 +66,7 @@ def main():
     for t in tracks:
         events = metrics.load_events(Path(t["out"]) / "events.run1.jsonl")
         ref = json.loads((a.corpus / t["name"] / "reference.json").read_text())
-        start = marker_lag(events)
+        start = marker_lag(events, last=a.marker_at == "end")
         if start is None:
             print(f"  {t['name']:36s} marker not found")
             continue

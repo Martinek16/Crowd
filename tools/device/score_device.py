@@ -57,7 +57,7 @@ def envelope_log(events):
     return np.interp(grid, t, v)
 
 
-def marker_lag(events):
+def marker_lag(events, last=False):
     """Phone time of the marker's first click: the first run of five tick peaks
     whose gaps match CLICKS_S within ±40 ms, the first ≥ 6× the quiet before it,
     the rest ≥ 0.3× the first (100 ms tick rows catch a click's peak unevenly:
@@ -65,7 +65,9 @@ def marker_lag(events):
     pk = [(e["pk"] / 1000.0, e["rms"]) for e in events
           if e["why"] == "tick" and e.get("pk") is not None and e.get("rms") is not None]
     gaps = np.diff(sync.CLICKS_S)
-    for i in range(len(pk)):
+    # last=True (marker after the track): music can fake a click run, the real
+    # marker is the last one in the log.
+    for i in (range(len(pk) - 1, -1, -1) if last else range(len(pk))):
         t0, v0 = pk[i]
         quiet = [v for t, v in pk[max(0, i - 15):i] if t < t0 - 0.5]
         if not quiet or v0 < 6 * (np.median(quiet) + 1e-4):
@@ -118,7 +120,7 @@ def main():
     if a.no_marker:
         lag, corr = best_lag(envelope_log(events), envelope_file(a.track / "audio.wav", False))
     else:
-        start = marker_lag(events)
+        start = marker_lag(events, last=a.marker_at == "end")
         if start is None:
             raise SystemExit("sync marker not found in the log — was it played, and loud enough?")
         # The marker follows the track; logs made before 2026-10-03 have it first.

@@ -187,6 +187,37 @@ def run(args):
             print(f"   cell failed (exit {r.returncode}), continuing", flush=True)
 
 
+def rescore(args):
+    """Re-score every cell from its pulled log (new references, scorer fixes). The
+    validity rules are device_test.sh's, plus: the marker must lie after the start."""
+    py = sys.executable
+    for log in sorted((OUT / args.batch).glob("*/*/*.log.jsonl")):
+        track = log.name.split(".")[0]
+        cond = log.parent.name.split("_", 1)[1].split("_")[0]
+        corpus = RENDER / CONDS[cond][0] / track
+        sc = log.with_name(f"{track}.score.json")
+        r = subprocess.run([py, "tools/device/score_device.py", "--log", str(log), "--track", str(corpus),
+                            "--json", str(sc)], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"{log.parent.name} {track}: scoring failed: {r.stderr.strip()[-200:]}")
+            continue
+        d = json.loads(sc.read_text())
+        rows_ = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
+        ticks = [x for x in rows_ if x.get("why") == "tick"]
+        first_loud = next((x["t"] for x in ticks if (x.get("rms") or 0) > 0.005), None)
+        dur = sf.info(corpus / "audio.wav").duration
+        why = []
+        if first_loud is None or first_loud < 1000:
+            why.append(f"sound already playing when the show started (first loud tick {first_loud} ms)")
+        if max(x["t"] for x in rows_) < d["lag_s"] * 1000 + dur * 1000 - 1500:
+            why.append("log ends before the track")
+        if d["lag_s"] < 0:
+            why.append(f"marker before the show start (lag {d['lag_s']} s)")
+        d["valid"], d["invalid_why"] = not why, why
+        sc.write_text(json.dumps(d, indent=1))
+        print(f"{log.parent.parent.name[:24]:24s} {log.parent.name:14s} {d['score']:6.2f} {'valid' if not why else why}")
+
+
 def rows(batch):
     for sc in sorted((OUT / batch).glob("*/*/*.score.json")):
         d = json.loads(sc.read_text())
@@ -248,9 +279,11 @@ def main():
     r.add_argument("--arm-b", default="", help="k=v,... for the B arm (plan ab)")
     p = sub.add_parser("report")
     p.add_argument("--batch", required=True)
+    rs = sub.add_parser("rescore")
+    rs.add_argument("--batch", required=True)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    {"render": render, "run": run, "report": report}[a.cmd](a)
+    {"render": render, "run": run, "report": report, "rescore": rescore}[a.cmd](a)
 
 
 if __name__ == "__main__":
