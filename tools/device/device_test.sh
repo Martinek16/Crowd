@@ -35,6 +35,8 @@ DEVDIR="/sdcard/Android/data/$PKG/files"
 SPEAKER_ID=${PROBE_SPEAKER:-'{0.0.0.00000000}.{C67DF9CC-AECC-47FF-8D34-DD5B39D00616}'}
 SPEAKER_VOL="${PROBE_VOL:-0.60}"
 OUT=${OUT:-eval/device}
+# CORPUS=eval/device_corpus/<cond>: rendered clips (tools/device/matrix.py render).
+CORPUS=${CORPUS:-corpus}
 if [ -x tools/corpus/.venv/Scripts/python.exe ]; then PY=tools/corpus/.venv/Scripts/python.exe; else PY=tools/corpus/.venv/bin/python; fi
 
 if ! command -v adb >/dev/null; then
@@ -75,7 +77,16 @@ cleanup() {
   adb shell rm -f /sdcard/probe_ui.xml >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-[ "$SPEAKER_ID" = default ] || audio set "$SPEAKER_ID" "$SPEAKER_VOL" >/dev/null
+if [ "$SPEAKER_ID" != default ]; then
+  audio set "$SPEAKER_ID" "$SPEAKER_VOL" >/dev/null
+  # A sleeping Bluetooth speaker is no endpoint: the set leaves the old default in
+  # place and the run measures a silent room (same check as run_probe.sh).
+  now_audio=$(audio get | tr -d '\r' | tr 'A-Z' 'a-z')
+  case "$now_audio" in
+    "$(tr 'A-Z' 'a-z' <<<"$SPEAKER_ID")"*) ;;
+    *) echo "speaker did not become the default endpoint (now $now_audio)"; exit 2 ;;
+  esac
+fi
 echo "speaker: $(audio get 2>/dev/null || echo unknown) (wanted ${SPEAKER_ID} @ ${SPEAKER_VOL})"
 adb shell svc power stayon true >/dev/null
 
@@ -97,7 +108,7 @@ tap_label() {
 
 mkdir -p "$OUT"
 tracks=()
-for d in corpus/*/; do
+for d in "$CORPUS"/*/; do
   name=$(basename "$d")
   if [ -n "${TRACKS:-}" ] && [[ ",$TRACKS," != *",$name,"* ]]; then continue; fi
   [ -f "$d/audio.wav" ] && [ -f "$d/reference.json" ] && tracks+=("$name")
@@ -120,7 +131,13 @@ start_show() {
   # A fresh install has no external files dir until the app first asks for it.
   adb shell mkdir -p "$DEVDIR" >/dev/null 2>&1 || true
   # EXTRA_CFG="calm_enabled=1,k=v": an arm for this run only (probe marker).
+  # Pins before EXTRA_CFG (the last line of a key wins): DspLearner nudges these
+  # per device after every session >= 40 s and the live row does not carry them,
+  # so without the Dart defaults pinned a long batch drifts on its own; ab_split=0
+  # keeps the per-session A/B split out of a measurement.
   { printf 'showlog_enabled=1\nshowlog_keep_local=1\nse_audio_clock=%s\n' "${AUDIO_CLOCK:-0}"
+    printf '%s\n' ab_split=0 native_osf_beat_thresh=0.55 se_strong_osf=0.78 se_strong_conf=0.55 \
+      se_strong_sub_bass=0.30 native_bass_veto_min=0.13 native_refractory_pct=0.60 ps_system_latency_ms=40
     tr ',' '\n' <<<"${EXTRA_CFG:-}"; } \
     | adb shell "cat > $DEVDIR/probe_on"
   # TRACE=1: also record the native feature trace (lib/core/field_trace.dart) of
@@ -147,11 +164,11 @@ start_show() {
 for name in "${tracks[@]}"; do
   echo "== $name ($MODEL)"
   played="$OUT/$name.played.wav"
-  "$PY" - "$name" "$played" <<'PY'
+  "$PY" - "$name" "$played" "$CORPUS" <<'PY'
 import sys, soundfile as sf
 sys.path.insert(0, "tools/device")
 import marker
-y, sr = sf.read(f"corpus/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=True)
+y, sr = sf.read(f"{sys.argv[3]}/{sys.argv[1]}/audio.wav", dtype="float32", always_2d=True)
 sf.write(sys.argv[2], marker.played(y.mean(axis=1), sr), sr, subtype="PCM_16")
 PY
   # A measurement counts only when the show was provably listening before the
@@ -163,7 +180,9 @@ PY
     start_show || { echo "   show did not start (attempt $attempt)"; continue; }
     sleep 2
     echo "   playing marker + track …"
-    audio play "$played" >/dev/null
+    # A hung PlaySync (seen on the Realtek endpoint) must not stall the batch.
+    timeout 600 powershell -ExecutionPolicy Bypass -File tools/audio_win.ps1 play "$played" >/dev/null \
+      || { echo "   playback failed or hung (attempt $attempt)"; continue; }
     sleep 2
     # BACK ends the show the normal way: the app writes the last part and uploads.
     adb shell input keyevent KEYCODE_BACK
@@ -205,9 +224,9 @@ if rms and sorted(rms)[int(len(rms) * 0.9)] < 0.002:
     print("   NO AUDIO at the phone (raw rms p90 < 0.002) - speaker off or muted? stopping.")
     sys.exit(3)
 PY
-    "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "corpus/$name" \
+    "$PY" tools/device/score_device.py --log "$OUT/$name.log.jsonl" --track "$CORPUS/$name" \
       --json "$OUT/$name.score.json" >/dev/null || { echo "   SCORING FAILED (attempt $attempt)"; continue; }
-    if "$PY" - "$OUT/$name.log.jsonl" "$OUT/$name.score.json" "corpus/$name/audio.wav" <<'PY'
+    if "$PY" - "$OUT/$name.log.jsonl" "$OUT/$name.score.json" "$CORPUS/$name/audio.wav" <<'PY'
 import json, sys, soundfile as sf
 rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
 sc = json.load(open(sys.argv[2]))

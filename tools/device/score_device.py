@@ -155,6 +155,24 @@ def main():
            "disp_raster_p95_ms": end.get("disp_raster_p95_ms"), "refresh_hz": hz,
            "score": score, "status": "PASS" if all(gates.values()) else "FAIL", "gates": gates,
            "components": comp, "metrics": m}
+    # Per-condition bookkeeping (issue-15 matrix): the level the phone heard, the
+    # forced swaps in pulse (the `_rmsGate`-closed signature is `wd` ~4.5 s apart)
+    # and which build/config ran, so runs of different rooms or days compare.
+    def db(v):
+        return round(20 * np.log10(max(v, 1e-6)), 1)
+    clicks = sorted((e["rms"] for e in events if e["why"] == "tick" and e.get("rms") is not None
+                     and lag - sync.MARKER_S - 0.5 <= e["t"] / 1000.0 < lag), reverse=True)[:5]
+    track_rms = [e["rms"] for e in shifted if e["why"] == "tick" and e.get("rms") is not None]
+    out["level"] = {"marker_db": db(float(np.median(clicks))) if clicks else None,
+                    **({f"p{q}_db": db(float(np.percentile(track_rms, q))) for q in (10, 50, 95, 99)}
+                       if track_rms else {})}
+    forced = scoring["thresholds"]["no_pulse_forced_paths"]
+    out["forced_pulse"] = {p: sum(1 for e in shifted if e["why"] == f"swap:{p}"
+                                  and (metrics.seg_at(ref["segments"], e["t"] / 1000.0) or {}).get("label") == "pulse")
+                           for p in forced}
+    out["cfg_hash"] = next((e.get("h") for e in events if e["why"] == "cfg"), None)
+    out["build"] = {k: v for k, v in next((e for e in events if e["why"] == "header"), {}).items()
+                    if k in ("app_version", "build", "sha", "model")}
     if fallback:
         out["display_from"] = "model median (tools/eval/device_latency.json): no swaps to measure in this log"
     if age is None:
