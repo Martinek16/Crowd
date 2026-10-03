@@ -73,7 +73,9 @@ cleanup() {
   rm -rf "$LOCK"
   [ -n "$saved_audio" ] && audio set "${saved_audio%%|*}" "$(cut -d'|' -f2 <<<"$saved_audio")" >/dev/null 2>&1 || true
   adb shell rm -f "$DEVDIR/probe_on" "$DEVDIR/trace_on" >/dev/null 2>&1 || true
-  adb shell svc power stayon false >/dev/null 2>&1 || true
+  # Back to "stay on while on USB" (the bench default), never false: false let
+  # the phone sleep between batches (owner, 2026-10-03).
+  adb shell svc power stayon usb >/dev/null 2>&1 || true
   adb shell rm -f /sdcard/probe_ui.xml >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -181,8 +183,18 @@ PY
     sleep 2
     echo "   playing marker + track …"
     # A hung PlaySync (seen on the Realtek endpoint) must not stall the batch.
+    t_play=$SECONDS
     timeout 600 powershell -ExecutionPolicy Bypass -File tools/audio_win.ps1 play "$played" >/dev/null \
       || { echo "   playback failed or hung (attempt $attempt)"; continue; }
+    # PlaySync returns early, with no error, when the Bluetooth speaker drops out
+    # mid-file (2026-10-03: the JBL powered off 8 s into a 66 s file). Retrying
+    # into a missing speaker is pointless: stop, the caller waits for it.
+    want=$("$PY" -c "import soundfile as sf, sys; print(int(sf.info(sys.argv[1]).duration))" "$played")
+    if [ $((SECONDS - t_play)) -lt $((want - 3)) ]; then
+      echo "   SPEAKER DROPPED: played $((SECONDS - t_play)) s of $want s"
+      adb shell input keyevent KEYCODE_BACK
+      exit 4
+    fi
     sleep 2
     # BACK ends the show the normal way: the app writes the last part and uploads.
     adb shell input keyevent KEYCODE_BACK

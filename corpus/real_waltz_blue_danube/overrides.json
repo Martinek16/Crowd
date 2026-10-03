@@ -1,0 +1,25 @@
+{
+ "segments": [
+  [
+   0.0,
+   25.0,
+   "no_pulse"
+  ],
+  [
+   25.0,
+   66.75,
+   "pulse"
+  ],
+  [
+   66.75,
+   100.0,
+   "no_pulse"
+  ],
+  [
+   100.0,
+   150.0,
+   "pulse"
+  ]
+ ],
+ "notes": "POLICY B: waltz strains where beat_this is stable (187-231 BPM, 6 downbeats/5 s); 67-100 s transition/intro (beat_this IBIs 47-600 BPM)"
+}

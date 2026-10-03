@@ -177,8 +177,11 @@ def run(args):
         env = dict(os.environ, TRACKS=t, CORPUS=f"eval/device_corpus/{variant}", OUT=str(out.relative_to(ROOT)).replace("\\", "/"),
                    PROBE_SPEAKER=spk, PROBE_VOL=str(vol), EXTRA_CFG=arm or os.environ.get("EXTRA_CFG", ""))
         r = subprocess.run([bash, "tools/device/device_test.sh"], cwd=ROOT, env=env)
-        if r.returncode == 3:
-            raise SystemExit("phone heard nothing - stopping the batch")
+        if r.returncode in (2, 3, 4):
+            # 2 = no phone / no speaker endpoint, 3 = the phone heard nothing,
+            # 4 = the speaker dropped mid-file: every later cell would fail too.
+            print(f"   stopping the batch (exit {r.returncode}); rerun resumes here", flush=True)
+            raise SystemExit(r.returncode)
         if r.returncode != 0:
             print(f"   cell failed (exit {r.returncode}), continuing", flush=True)
 

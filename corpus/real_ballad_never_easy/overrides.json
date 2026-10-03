@@ -1,0 +1,25 @@
+{
+ "segments": [
+  [
+   0.0,
+   7.25,
+   "no_pulse"
+  ],
+  [
+   7.25,
+   21.75,
+   "pulse"
+  ],
+  [
+   21.75,
+   35.0,
+   "no_pulse"
+  ],
+  [
+   35.0,
+   150.0,
+   "pulse"
+  ]
+ ],
+ "notes": "PROVISIONAL - listen to 7-22 s and 22-35 s. 22-35 s: all onset clarities <= 0.28; from 35 s the 8th-note HF pattern (ACF 0.3-0.5) and from 55 s a steady kick band at 94 BPM; the 2-6 s flickers at 38.75, 41.25, 78.25, 135.25 removed"
+}

@@ -1,0 +1,15 @@
+{
+ "segments": [
+  [
+   0.0,
+   43.5,
+   "no_pulse"
+  ],
+  [
+   43.5,
+   150.0,
+   "pulse"
+  ]
+ ],
+ "notes": "guitar/vocal intro has no unpitched percussion (HF flatness 0.06); kick enters at 43.5 s (kick band -45 -> -12 dB) and stays"
+}
