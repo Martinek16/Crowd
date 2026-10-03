@@ -1681,7 +1681,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get feedbackContactHint => 'Email (facoltativa, se vuoi una risposta)';
 
   @override
-  String get homeHeadline => 'Mille luci.\nUn battito.';
+  String get homeHeadline => 'Un battito.\nTutte le luci.';
 
   @override
   String get homeNearbyFind => 'Trova show vicini';

@@ -1672,7 +1672,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get feedbackContactHint => 'E-mail (opcional, se quiseres resposta)';
 
   @override
-  String get homeHeadline => 'Mil luzes.\nUma batida.';
+  String get homeHeadline => 'Uma batida.\nTodas as luzes.';
 
   @override
   String get homeNearbyFind => 'Encontrar shows por perto';

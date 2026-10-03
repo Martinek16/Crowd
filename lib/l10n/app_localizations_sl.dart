@@ -1659,7 +1659,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get feedbackContactHint => 'E-pošta (neobvezno, če želiš odgovor)';
 
   @override
-  String get homeHeadline => 'Tisoč luči.\nEn utrip.';
+  String get homeHeadline => 'En utrip.\nVse luči.';
 
   @override
   String get homeNearbyFind => 'Poišči šove v bližini';

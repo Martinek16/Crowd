@@ -11,11 +11,22 @@ import '../../../common/crowd_tokens.dart';
 /// [background] is a slot, not a decoration: the looping video that ships later
 /// goes in there and everything above it already assumes a dark backdrop, so no
 /// colour work is needed at that point.
+///
+/// [headline] is the slogan, two short sentences split by a `\n` in each
+/// locale's copy: the break is written, not left to the greedy wrap, which put
+/// "the" alone at the end of a line. [accent] colours the second line — the
+/// colour the phones above it are lit in — and null leaves it in [onHero].
 class HomeHero extends StatelessWidget {
-  const HomeHero({super.key, required this.headline, this.background});
+  const HomeHero({
+    super.key,
+    required this.headline,
+    this.background,
+    this.accent,
+  });
 
   final String headline;
   final Widget? background;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +58,7 @@ class HomeHero extends StatelessWidget {
                   child: _FitHeadline(
                     text: headline,
                     style: CrowdTokens.display.copyWith(color: t.onHero),
+                    accent: accent,
                   ),
                 ),
               ),
@@ -69,10 +81,13 @@ class HomeHero extends StatelessWidget {
 /// most a dozen steps between [CrowdTokens.display] and [minSize], and it runs
 /// once per layout.
 class _FitHeadline extends StatelessWidget {
-  const _FitHeadline({required this.text, required this.style});
+  const _FitHeadline({required this.text, required this.style, this.accent});
 
   final String text;
   final TextStyle style;
+
+  /// Colour of everything after the first line break.
+  final Color? accent;
 
   /// What the copy was written for. A headline that still does not fit at
   /// [minSize] is allowed one more line rather than a smaller size.
@@ -92,11 +107,11 @@ class _FitHeadline extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         var size = style.fontSize ?? CrowdTokens.display.fontSize!;
-        while (size > minSize && !_fits(text, style, size, width, scaler)) {
+        while (size > minSize && !_fits(size, width, scaler)) {
           size = math.max(minSize, size - _step);
         }
-        return Text(
-          text,
+        return Text.rich(
+          _span(),
           maxLines: maxLines + 1,
           overflow: TextOverflow.ellipsis,
           style: _at(style, size),
@@ -117,15 +132,26 @@ class _FitHeadline extends StatelessWidget {
     );
   }
 
-  bool _fits(
-    String text,
-    TextStyle style,
-    double size,
-    double width,
-    TextScaler scaler,
-  ) {
+  /// The copy, its second line in [accent]. Unstyled otherwise: the size and
+  /// the base colour come from the enclosing style.
+  TextSpan _span() {
+    final accent = this.accent;
+    final i = text.indexOf('\n');
+    if (accent == null || i < 0) return TextSpan(text: text);
+    return TextSpan(
+      children: [
+        TextSpan(text: text.substring(0, i + 1)),
+        TextSpan(
+          text: text.substring(i + 1),
+          style: TextStyle(color: accent),
+        ),
+      ],
+    );
+  }
+
+  bool _fits(double size, double width, TextScaler scaler) {
     final painter = TextPainter(
-      text: TextSpan(text: text, style: _at(style, size)),
+      text: TextSpan(style: _at(style, size), children: [_span()]),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: maxLines,

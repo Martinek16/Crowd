@@ -1662,7 +1662,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
 
   @override
-  String get homeHeadline => 'Seribu cahaya.\nSatu irama.';
+  String get homeHeadline => 'Satu irama.\nSemua cahaya.';
 
   @override
   String get homeNearbyFind => 'Cari show di sekitar';

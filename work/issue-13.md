@@ -29,9 +29,20 @@ Follow us was green right under the green Nearby card.
 - `hero_background.dart`: Setup's `CrowdScenePainter` (three phones, user's palette c1), still.
 - `setup_cards.dart`: `CrowdScenePainter` / `BasicCutPainter` made public for reuse.
 
+## Slogan (owner, 2026-10-02: "something more original, the app's slogan")
+
+- `homeHeadline` in all 9 locales: two short sentences split by a line break — EN "One beat. /
+  Every light.", SL "En utrip. / Vse luči." The beat first, then what it reaches. "Every", not
+  "a thousand" (owner: it has to be true — a show is as many phones as are in the room). The two
+  periods are two beats and echo the wordmark's "Crowd.".
+- The break is written per locale; the greedy wrap had left "the" alone at a line end.
+- Second line in the colour the hero's phones are lit in (`heroLitColor`), cream when that colour
+  is under 3:1 on the hero (Opulence).
+- Seen on the phone in EN and SL (Nature palette, dark).
+
 ## Not done
 
-- Copy (headline, card title/subtitle) — owner's next step.
+- Start card title/subtitle copy unchanged.
 - Light-mode hero stays warm near-black #1C1B19; navy there too is an open owner choice.
 
 ## Revert

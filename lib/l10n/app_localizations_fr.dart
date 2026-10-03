@@ -1682,7 +1682,7 @@ class AppLocalizationsFr extends AppLocalizations {
       'E-mail (facultatif, si tu veux une réponse)';
 
   @override
-  String get homeHeadline => 'Mille lumières.\nUn battement.';
+  String get homeHeadline => 'Un battement.\nToutes les lumières.';
 
   @override
   String get homeNearbyFind => 'Trouver des shows à proximité';

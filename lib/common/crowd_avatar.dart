@@ -53,8 +53,7 @@ class CrowdAvatar extends StatelessWidget {
   ];
 
   /// The colour a seed draws in.
-  static Color inkFor(String seed) =>
-      inks[_hash(seed) % inks.length];
+  static Color inkFor(String seed) => inks[_hash(seed) % inks.length];
 
   static int _hash(String seed) {
     var h = 0x811c9dc5;

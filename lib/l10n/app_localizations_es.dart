@@ -1679,7 +1679,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get feedbackContactHint => 'Correo (opcional, si quieres respuesta)';
 
   @override
-  String get homeHeadline => 'Mil luces.\nUn latido.';
+  String get homeHeadline => 'Un latido.\nTodas las luces.';
 
   @override
   String get homeNearbyFind => 'Buscar shows cerca';

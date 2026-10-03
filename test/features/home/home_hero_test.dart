@@ -60,7 +60,7 @@ void main() {
     await tester.pumpWidget(
       _hero(
         size: const Size(390, 844),
-        background: const HeroBackground(c1: Colors.red, c2: Colors.blue),
+        background: const HeroBackground(color: Colors.red),
       ),
     );
 
@@ -90,9 +90,38 @@ void main() {
   test('the phones light in the palette colour that stands off the room', () {
     const room = Color(0xFF1C1B19);
     // Mono: the first colour is the room itself.
-    const mono = HeroBackground(c1: Color(0xFF1C1B19), c2: Color(0xFFF2F0EA));
-    expect(mono.screenColor(room), const Color(0xFFF2F0EA));
-    const bright = HeroBackground(c1: Color(0xFF00E5FF), c2: Color(0xFF2E3A8C));
-    expect(bright.screenColor(room), const Color(0xFF00E5FF));
+    expect(
+      heroLitColor(const [Color(0xFF1C1B19), Color(0xFFF2F0EA)], room),
+      const Color(0xFFF2F0EA),
+    );
+    expect(
+      heroLitColor(const [Color(0xFF00E5FF), Color(0xFF2E3A8C)], room),
+      const Color(0xFF00E5FF),
+    );
+  });
+
+  testWidgets('only the second line of the slogan takes the accent', (
+    tester,
+  ) async {
+    const accent = Color(0xFFF26838);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SizedBox(
+          width: 390,
+          height: 360,
+          child: HomeHero(
+            headline: 'One beat.\nEvery light.',
+            accent: accent,
+          ),
+        ),
+      ),
+    );
+    final text = tester.widget<Text>(find.textContaining('Every light.'));
+    final lines = text.textSpan! as TextSpan;
+    final [first, second] = lines.children!.cast<TextSpan>();
+    expect(first.text, 'One beat.\n');
+    expect(first.style, isNull);
+    expect(second.text, 'Every light.');
+    expect(second.style!.color, accent);
   });
 }

@@ -1663,7 +1663,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get feedbackContactHint => 'E-pošta (neobavezno, ako želiš odgovor)';
 
   @override
-  String get homeHeadline => 'Tisuću svjetala.\nJedan puls.';
+  String get homeHeadline => 'Jedan puls.\nSva svjetla.';
 
   @override
   String get homeNearbyFind => 'Nađi nastupe u blizini';

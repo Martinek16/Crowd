@@ -3157,7 +3157,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeHeadline.
   ///
   /// In en, this message translates to:
-  /// **'A thousand lights.\nOne beat.'**
+  /// **'One beat.\nEvery light.'**
   String get homeHeadline;
 
   /// No description provided for @homeNearbyFind.

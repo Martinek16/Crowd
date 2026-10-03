@@ -13,11 +13,10 @@ import '../../settings/setup_cards.dart'
 /// headline over it claims exactly that. The painter is Setup's
 /// [CrowdScenePainter], so the two pages draw phones the same way.
 ///
-/// [c1]/[c2] are the user's palette, so the hero changes when they pick other
-/// colours. All three phones show one colour — all of them on the same beat is
-/// the point, and two colours across three phones read as out of sync. It is
-/// whichever of the two stands further off the room: Mono's first colour is
-/// the hero's own near-black, and lit in it the phones went blank.
+/// [color] is one of the user's palette colours (see [heroLitColor]), so the
+/// hero changes when they pick others. All three phones show it — all of them
+/// on the same beat is the point, and two colours across three phones read as
+/// out of sync.
 ///
 /// A widget of its own rather than a decoration inside [HomeHero], because it
 /// is the slot the looping video takes later: everything above it already
@@ -26,32 +25,18 @@ import '../../settings/setup_cards.dart'
 /// Still, not animated (owner, 2026-09-29): Home carries no decorative motion.
 /// A still layer is also painted once and cached by the [RepaintBoundary].
 class HeroBackground extends StatelessWidget {
-  const HeroBackground({super.key, required this.c1, required this.c2});
+  const HeroBackground({super.key, required this.color});
 
-  final Color c1;
-  final Color c2;
+  final Color color;
 
   /// Where the scene sits, as fractions of the slab's height: under the
   /// wordmark row and clear of the two-line headline at the bottom.
   static const double top = 0.12;
   static const double height = 0.55;
 
-  /// The palette colour with the higher contrast against [room].
-  @visibleForTesting
-  Color screenColor(Color room) {
-    double ratio(Color c) {
-      final a = c.computeLuminance() + 0.05;
-      final b = room.computeLuminance() + 0.05;
-      return a > b ? a / b : b / a;
-    }
-
-    return ratio(c1) >= ratio(c2) ? c1 : c2;
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    final lit = screenColor(t.heroBg);
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, box) => Stack(
@@ -66,14 +51,14 @@ class HeroBackground extends StatelessWidget {
               child: CustomPaint(
                 painter: CrowdScenePainter(
                   style: EffectStyle.basic,
-                  c1: lit,
-                  c2: lit,
+                  c1: color,
+                  c2: color,
                   room: t.heroBg,
                   light: t.onHero,
                   // Early in the first beat: the screens show c1 and the
                   // spill into the room is at full strength.
                   t: 0.1,
-                  screen: BasicCutPainter(lit, lit, 0.1),
+                  screen: BasicCutPainter(color, color, 0.1),
                 ),
               ),
             ),
@@ -95,3 +80,17 @@ class HeroBackground extends StatelessWidget {
     );
   }
 }
+
+/// WCAG contrast ratio of [a] against [b], 1…21.
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance() + 0.05;
+  final lb = b.computeLuminance() + 0.05;
+  return la > lb ? la / lb : lb / la;
+}
+
+/// The palette colour the hero's phones are lit in: the one that stands
+/// furthest off [room]. Mono's first colour is the hero's own near-black, and
+/// lit in it the phones went blank.
+Color heroLitColor(List<Color> palette, Color room) => palette.reduce(
+  (a, b) => contrastRatio(a, room) >= contrastRatio(b, room) ? a : b,
+);
