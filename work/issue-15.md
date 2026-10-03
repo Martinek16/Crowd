@@ -121,6 +121,19 @@ the problem to solve (T1); the snap fix is real but small.
   conf_min 6 / 4.5 0.241 / 0.229, antiphase guard unchanged). Needs a resolver for φ vs φ+½ beat
   (design in progress). More phone traces with exact truth: batch `collect1` (53 synth tracks).
 
+### Three causes of off-beat swaps on the phone (DSP prototype, 2026-10-03 night)
+
+1. **Wrong side:** `nb` puts its beat on the "and" 50 % (matrix) / 68 % (devP) of the time; `bass`
+   64 % on the beat. A whitened sum of rises in bands 1–4 (sub band + hats excluded) is on the beat
+   80–85 %. Prototype resolver "v5" (re-sides nb/osf by 0 or ½ beat, votes + hold, flip = snap):
+   offline 63.65 → 63.78, no track −2; phone in⅛ 0.260 → 0.277 (matrix), 0.306 → 0.399 (devP);
+   0 flips on random onsets. Architect review pending before implementation.
+2. **Lead:** AdaptiveFireLead settles ~90 ms, so swaps are SEEN ~50 ms early (measured against the
+   reference beat, not goff). Fixed 40 ms: collect1 0.645 → 0.85, but offline 7 tracks −2 and devP
+   worse — needs its own issue.
+3. **Tempo:** only 12 of 42 real clips have tempo_strict ≥ 0.8 — on the rest the phase cannot be right
+   (songwriter 132 vs 66.7, entertainer 184 vs 91). Issue-10 territory.
+
 ## Conditions matrix (device)
 
 `tools/device/matrix.py` (field-test-director protocol): 11 × 60 s windows (10 real + jump),
