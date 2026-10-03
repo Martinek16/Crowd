@@ -7,7 +7,6 @@ Built by the janitor agent (Phase 6). Nothing here is deleted before the archivi
 
 | item | evidence | action |
 |---|---|---|
-| `C:\Crowd\crowd` worktree (branch `feat/lighting-phase3-prep`, 1.6.7+87) | stale; the app line is `crowd_merge` (+102) | ASK |
 | `supabase/20260928_bph_v2.sql`, `supabase/20260926_nb_v2.sql` | files exist, never applied to prod (`bph_*`, `nat_salience_*` are not columns) — FLAGS_AUDIT finding 3 | ASK — owner: do not apply |
 | `se_min_gap_ms` (live 550) | read by nothing; only echoed into telemetry (`visualizer_screen.dart:1307`) — FLAGS_AUDIT finding 1 | ASK |
 | in-canvas pulse branch: `se_pulse_gain` (live 0), `se_hold_pulse`, `pulse_cap`, `se_pulse_saturate`, `se_pulse_warmup_floor`, `_commitUnifiedPulse` | paints nothing at gain 0 — FLAGS_AUDIT finding 5, SPEC G6 | ASK |
@@ -24,11 +23,21 @@ Built by the janitor agent (Phase 6). Nothing here is deleted before the archivi
 | local branches `feat/lighting-phase0-diagnostics`, `-phase1-analysis`, `-phase2-safety`, `-swap-regularity` | fully contained in `infra/eval-system`; tags `archive/2026-10-01/<branch>` on GitHub |
 | worktree `C:\Crowd\crowd_night` (1.5 GB, clean) | branch `feat/lighting-night` is on GitHub and contained in `infra/eval-system`; the branch itself is kept |
 
+## Done 2026-10-03 (issue-15, after tag `archive/pre-cleanup-2026-10-03` on GitHub)
+
+| item | why |
+|---|---|
+| organizer stack, `GroupModeScreen`, `room_search` + 3 tests | unreachable since the UI redesign; owner: delete |
+| `tools/step2_eval.py`, `tally.py`, `probe_table.sh`, `true_beat.py` | owner OK |
+| other unreferenced tools/scripts, stray wav + session JSON, icon exports, `constants.dart` | zero references; list in `work/issue-15.md` |
+| `node_modules/` | untracked (committed by accident in 3876e1f), now in `.gitignore` |
+| `.claude/worktrees/reverent-wescoff` | already gone; `silly-jemison-3b4fc6` holds only `.claude-flow` metrics (no `.git`) — delete by hand |
+
 ## Still open (owner)
 
 | item | evidence | action |
 |---|---|---|
-| `tools/step2_eval.py`, `tools/tally.py`, `tools/probe_table.sh`, `tools/true_beat.py` | unreferenced ad-hoc readers of `tools/results/*`; `make eval` measures the same against the true beat | DELETE (owner OK) |
 | `tools/results/` (1.1 GB, gitignored) | probe/golden outputs of 2026-09-22…28, read only by the four scripts above | DELETE (owner OK — local data, not in git) |
-| `.claude/worktrees/reverent-wescoff`, `silly-jemison-3b4fc6` | March/April; 13 and 11 uncommitted files | ASK — uncommitted work would be lost |
 | `feat/bc-phase-levers` | 1 commit not in `infra/eval-system` (pre-lock kick weight, half-beat guard, dark); tag `archive/2026-10-01/feat/bc-phase-levers` | ASK |
+| `_AudienceOverlay` + interaction receive path, ~218 `orgDash*` ARB keys × 9 | sender deleted in issue-15; files carry uncommitted work on `fix/group-connect` | DELETE after that lands |
+| worktrees `C:/Crowd/crowd_dyn`, `crowd_ramp` (`feat/dynamics`, `feat/tempo-ramp`: 2 commits not in main each), `crowd-home-palette` (15 dirty files) | CLAUDE.md says one tree | ASK |

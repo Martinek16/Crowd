@@ -35,7 +35,7 @@ navigator observer, so every route change is an analytics screen event.
 | 3 | `features/home/home_screen.dart` | `HomeScreen` | App root. Two CTAs + options link. | StartupScreen (replace) | Start → Setup; Join Group → Group Mode; system back = exit app |
 | 4 | `features/settings/settings_screen.dart` | `SettingsScreen` | "Setup" — effect, palette, host toggle. The only pre-show config for solo/host. | Home "Start the Show" | back arrow → Home; "Start Light Show" → Visualizer |
 | 5 | `features/settings/group_settings_screen.dart` | `GroupSettingsScreen` | "Group Setup" — event name/icon, capacity, privacy, PIN, invite QR. | Setup → "Configure name and guest settings" (no animation) | back arrow; "Done" → re-start hosting, pop |
-| 6 | `features/group_mode/group_mode_screen.dart` | `GroupModeScreen` | "Join Group" — live-room discovery list, optional search/QR row. Home design tokens. | Home "Join Group" | back arrow; room tap → Event Info |
+| 6 | `features/group_mode/group_mode_screen.dart` | `GroupModeScreen` | **Deleted 2026-10-03 (issue-15)** — was unreachable. "Join Group" — live-room discovery list, optional search/QR row. Home design tokens. | Home "Join Group" | back arrow; room tap → Event Info |
 | 7 | `features/group_mode/qr_scanner_screen.dart` | `QRScannerScreen` | Camera QR scan, validates `…/join/{CODE}` and waits for the room to appear in discovery. | Group Mode → "…" row → QR button | back; success pops with code; non-Crowd QR → `pushReplacement` Invalid QR |
 | 8 | `features/group_mode/invalid_qr_screen.dart` | `InvalidQrScreen` | "Invalid QR code" dead end. | QR scanner (replace) | "Go back" / back arrow → Group Mode |
 | 9 | `features/group_mode/event_info_screen.dart` | `EventInfoScreen` | Guest pre-join detail + Connect + PIN. | Group Mode (card, typed code, or scanned code) | back / "Cancel"; on JOIN_ACK → Visualizer (client) |
@@ -58,6 +58,9 @@ navigator observer, so every route change is an analytics screen event.
 | Force-update `AlertDialog` | StartupScreen | cached remote config says `force_update` or version < `min_app_version` |
 
 ### 1.3 Two dead branches
+
+> 2026-10-03 (issue-15): the organizer files below, `GroupModeScreen` and `room_search.dart`
+> were deleted. `_AudienceOverlay` and the `orgDash*` strings are still in the tree.
 
 - **Organizer path.** `HomeScreen._orgEntryEnabled = false` (hard-coded
   constant). The 10-tap-on-logo gesture returns immediately, so
@@ -109,7 +112,7 @@ launch
 
 ```
 HomeScreen
- └ "Join Group" → GroupModeScreen
+ └ "Join Group" → GroupModeScreen   (deleted 2026-10-03, issue-15)
       ├ NAN/BLE (+ location on Android ≤12) permissions requested on entry
       ├ discovery starts, multicast lock held
       ├ list of live rooms  (pull to refresh)
@@ -508,8 +511,8 @@ plus `isTablet` (≥600) and `isSmallPhone` (<360). The app is portrait-locked.
 `arrow_back_ios_new_rounded`, `qr_code_2_rounded`, `flashlight_on_rounded`,
 `mic_off_rounded`, `volume_off_rounded`, `wifi_off_rounded`,
 `sensors_rounded`, `swipe_rounded`, `touch_app_rounded`, etc. One bundled
-image asset only: `assets/icons/transparent/android_launcher_round_96x96.png`
-(inlaid in the invite QR).
+image asset only: `assets/icons/transparent/android_launcher_round_192x192.png`
+(`home_pages.dart`; the 96 px QR inlay went with the org dash, issue-15).
 
 **Animation vocabulary:**
 

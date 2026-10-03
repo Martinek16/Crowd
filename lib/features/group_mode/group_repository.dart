@@ -49,7 +49,7 @@ class GroupRepository {
   final WifiAwareChannel _wifiAware;
   final BleChannel _ble;
 
-  // Discovery stream (for group_mode_screen)
+  // Discovery stream (rooms found nearby)
   final StreamController<DiscoveredRoom> _discoveryController =
       StreamController.broadcast();
 

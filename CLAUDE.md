@@ -108,7 +108,7 @@ Telemetry dashboard lives in `C:\Crowd\webapp` (Next.js, internal only).
 ```
 lib/audio/        ~50 pure-Dart DSP modules, unit-tested in test/audio (1:1 file map)
 lib/core/         telemetry, Supabase + outbox, dsp_params.dart registry, wire protocol
-lib/features/     visualizer (runtime UI + effects + timing), group_mode, org_event,
+lib/features/     visualizer (runtime UI + effects + timing), group_mode,
                   home, settings, startup
 lib/platform/     WiFi Aware / BLE / device-state channels, torch
 lib/l10n/         9 locales via ARB

@@ -137,5 +137,5 @@ mid-session config refresh. The audio analyzer itself is one per process
 and learned state into the next show; since issue-3 `AudioReactiveController.beginShow()` (called
 in `VisualizerScreen.initState`) gives each show a new `AudioAnalyzer` when `show_fresh_analyzer`
 is on, and `bpm_range_*` are per detector (were static). Still process-wide: `DspParams`, the
-`clar*` globals, AbSplit, native config, and the org dash (no `beginShow`, v1 config only). Dark flag `se_audio_clock` hands the effect the frame's
+`clar*` globals, AbSplit, native config. Dark flag `se_audio_clock` hands the effect the frame's
 timestamp instead (SPEC G10).

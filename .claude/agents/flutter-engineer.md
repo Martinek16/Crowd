@@ -1,6 +1,6 @@
 ---
 name: flutter-engineer
-description: Primary Crowd implementer for Dart/Flutter code — lib/features (visualizer effects, group_mode UI, home, settings, org_event), lib/core (telemetry, outbox, show_log, dsp_params), lib/app providers, l10n, rendering and lifecycle. Use for Level 1-4 implementation once the target files are known. For DSP algorithm work in lib/audio prefer audio-dsp-engineer; for Kotlin/Swift use android-engineer / ios-engineer.
+description: Primary Crowd implementer for Dart/Flutter code — lib/features (visualizer effects, group_mode UI, home, settings), lib/core (telemetry, outbox, show_log, dsp_params), lib/app providers, l10n, rendering and lifecycle. Use for Level 1-4 implementation once the target files are known. For DSP algorithm work in lib/audio prefer audio-dsp-engineer; for Kotlin/Swift use android-engineer / ios-engineer.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: inherit
 color: green
