@@ -19,7 +19,7 @@ pulse parts; "hard" = piano, guitar, waltz, orchestral, ballad, rubato.
 | id | what the owner sees | metric (tools/eval/metrics.py) | target |
 |---|---|---|---|
 | T1 | on time, not late, not early | `on_beat` in pulse | clear ≥ 80, hard ≥ 60 (device) |
-| T1b | | `grid_lag_ms` (signed, the grid against the beat) | \|median over tracks\| ≤ 30 ms on the device |
+| T1b | | `swap_offset_ms` (signed median, seen swap − nearest beat, + = late) with `swap_in_eighth_share` | \|median\| ≤ 30 ms and ≥ 0.8 within ±⅛ beat, device |
 | T2 | follows the real tempo | `tempo` strict ±4 % | clear ≥ 90, hard: octave-tolerant ≥ 80 |
 | T3 | never freezes while music plays | `pulse_max_hold_s` | ≤ 5 s on every pulse track |
 | T4 | calm when there is no beat | `calm` gate (no forced swap, on grid, ≥ 4 beats) | 0 FAIL on tracks whose reference is checked |
@@ -41,10 +41,63 @@ pulse parts; "hard" = piano, guitar, waltz, orchestral, ballad, rubato.
    repetitions each, the same conditions. Adversarial review before it counts as done.
 5. A lever that does not move its goal on the device is reverted, not tuned again.
 
+## Decisions on the measurement (2026-10-03, before any DSP change)
+
+- **T1b metric.** `grid_lag_ms` is measured on `beat` rows, which on real music are spread evenly
+  over the beat phase (21/22/25/21/11 % in five bins on straight_to_the_light): the median is ~0
+  by symmetry, a random grid passes. T1b now reads the SWAPS the viewer sees:
+  `swap_offset_ms` + `swap_in_eighth_share` (metrics.py, reported only, not in the score).
+- **Reference policy B for real tracks** (eval-benchmark audit): pulse = a regular beat-level
+  pulse is audible (SPEC R1 "a regular pulse is audible"), harmonic or percussive. So a stride
+  piano (Entertainer), a waltz strain and a piano ostinato are pulse; rubato Chopin, fingerpick
+  drift, speech, ambient are no_pulse. 11 of 13 real tracks got overrides.json (beats too on
+  Mountain King: beat_this halved the level at 119 s while the music accelerates). Policy A
+  (percussion only) would leave almost nothing "hard" to measure. Owner may overrule.
+  To listen: ballad 7–35 s, heart_on_redial strum parts (marked provisional).
+- **Sync marker after the track.** Five clicks before the track locked the clock at 122–210 BPM,
+  conf 0.85, before t = 0, so device start-up measured a re-acquisition from a wrong tempo, not a
+  cold start. `marker.played` now appends it; `score_device --marker-at start` rescoring old logs.
+- **Known open metric gap:** `blh` (`bl_heard` hit) commits with `forced: true` but is not in
+  `no_pulse_forced_paths` — left as is (scoring.json is owner-confirmed), reported here.
+
+## Findings that rank the weak points
+
+- **NO PULSE:** 90–93 % of no_pulse violations are ordinary BarCadence (`bl`) swaps at stride 1–2
+  with the clock locked at conf 0.85 even on an ambient pad. `calm_enabled` is off live
+  (killed 2026-10-01 on the phone: NO PULSE ~90 % on clear beats). Offline with it on:
+  ossuary 215 → 2, speech 198 → 4, ballad 45 → 1. The open question is the detector on the phone.
+- **Start-up:** (a) cold: the clock stays `searching` 23.7 s on edm_detection with bpm 128.0 ±0.2,
+  conf ~0.7, `fs` swapping on its timer; 3:2 aliases (175/179 for 120/118) at the start;
+  (b) after no_pulse the clock is already `locked` 0.85 on a wrong tempo from non-percussive
+  material, so `bl` swaps at once but off the beat.
+- **Phase:** sawtooth and slow slides (above); straight_to_the_light offline sits in anti-phase
+  (−0.39 beat), edm_detection −90 ms constant.
+
 ## Conditions matrix (device)
 
-To be fixed by the field-test protocol below (volume × distance × background noise).
+`tools/device/matrix.py` (field-test-director protocol): 11 × 60 s windows (10 real + jump),
+rooms rendered digitally — near (dry, JBL 0.60), loud (JBL 1.00), quiet (−18 dB), far (hall
+RT60 1.8 s, −10 dB), crowd (babble SNR 0 dB), small (laptop speaker 1.00). Baseline order per
+track: near_a, the five others rotated, near_b. T7 per cell = score − mean(near_a, near_b); flag at
+Δ ≤ −10 or a FAIL that both near runs pass. device_test pins the DspLearner keys + ab_split=0.
 
 ## Baseline
 
-(pending)
+### Offline, 2026-10-03, branch HEAD 889190f, live config, `eval/base_all` (1 run per track)
+
+Total 62.92, FAIL 73/78, deterministic on all.
+
+| group | n | score | calm gate FAIL | startup gate FAIL | tempo | on_beat | beat_f | latency | holds > 5 s | grid_lag median |
+|---|---|---|---|---|---|---|---|---|---|---|
+| real_* | 13 | 48.7 | 13 | 11 | 54.4 | 43.0 | 41.4 | 10.6 | 0/12 | −48 ms |
+| synth (signals) | 27 | 70.9 | 9 | 23 | 81.5 | 67.9 | 77.3 | 9.8 | 0/25 | +8 ms |
+| synth_mus_* | 14 | 65.0 | 7 | 3 | 96.1 | 78.4 | 63.6 | 37.9 | 0/8 | +19 ms |
+| synth_song_* | 24 | 60.4 | 23 | 19 | 77.6 | 62.4 | 55.2 | 22.5 | 5/24 (max 6.6 s) | +9 ms |
+
+- Calm violations (all tracks): under_4_beats:bl 2146, under_4_beats:blh 118, forced:fs 65,
+  off_grid:blh 50, forced:wd 34, forced:wk 1. BarCadence keeps its beat stride in no_pulse.
+- Start-up: first pulse segment, first stable swap median 6.7 s (50 of 63 over 5 s); 27 segments
+  never stable. On b3 the swaps run from 1.7 s at the right rate, but 75–107 ms late until ~5 s.
+- Phase on real music: straight_to_the_light sits +40…+60 ms late for 115 s, then locks on the
+  off-beat (±210–245 ms) for the last 30 s; edm_detection_mode slides +177 → −54 ms over 60 s
+  (wrong period, weak pull). Synthetic b1: steady sawtooth −13…−34 ms.

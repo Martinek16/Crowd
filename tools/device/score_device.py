@@ -109,6 +109,8 @@ def main():
     ap.add_argument("--track", type=Path, required=True)
     ap.add_argument("--json", type=Path)
     ap.add_argument("--no-marker", action="store_true", help="the track was played without the sync marker")
+    ap.add_argument("--marker-at", choices=["end", "start"], default="end",
+                    help="where the marker was played: after the track (default) or before it (old logs)")
     a = ap.parse_args()
     scoring = json.loads((ROOT / "tools/eval/scoring.json").read_text())
     events = metrics.load_events(a.log)
@@ -119,7 +121,10 @@ def main():
         start = marker_lag(events)
         if start is None:
             raise SystemExit("sync marker not found in the log — was it played, and loud enough?")
-        lag, corr = start + sync.MARKER_S, 1.0  # track t = 0 is where the marker ends
+        # The marker follows the track; logs made before 2026-10-03 have it first.
+        dur_file = sf.info(a.track / "audio.wav").duration
+        lag = start - dur_file if a.marker_at == "end" else start + sync.MARKER_S
+        corr = 1.0
     dur = ref["duration_s"]
     shifted = []
     for e in events:
@@ -160,8 +165,9 @@ def main():
     # and which build/config ran, so runs of different rooms or days compare.
     def db(v):
         return round(20 * np.log10(max(v, 1e-6)), 1)
-    clicks = sorted((e["rms"] for e in events if e["why"] == "tick" and e.get("rms") is not None
-                     and lag - sync.MARKER_S - 0.5 <= e["t"] / 1000.0 < lag), reverse=True)[:5]
+    clicks = [] if a.no_marker else sorted(
+        (e["rms"] for e in events if e["why"] == "tick" and e.get("rms") is not None
+         and start <= e["t"] / 1000.0 < start + sync.MARKER_S), reverse=True)[:5]
     track_rms = [e["rms"] for e in shifted if e["why"] == "tick" and e.get("rms") is not None]
     out["level"] = {"marker_db": db(float(np.median(clicks))) if clicks else None,
                     **({f"p{q}_db": db(float(np.percentile(track_rms, q))) for q in (10, 50, 95, 99)}

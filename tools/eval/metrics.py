@@ -82,6 +82,23 @@ def compute(events, ref, scoring, deterministic: bool):
     on = [(ts, e, nearest(beats, ts) <= tol) for ts, e in in_pulse]
     m["pulse_swaps"] = len(on)
     m["on_beat_share"] = (sum(1 for *_, ok in on if ok) / len(on)) if on else None
+    # Late or early (goal T1b, reported only): signed seen-time offset of each pulse
+    # swap to its nearest reference beat, + = late. The median alone is
+    # meaningless when the offsets are spread over the beat (a random grid has a
+    # median near 0), so the share within ±1/8 beat goes with it.
+    offs, conc = [], []
+    for ts, _ in in_pulse:
+        i = int(np.searchsorted(beats, ts))
+        near = [b for b in beats[max(0, i - 1):i + 1]]
+        if len(beats) < 2 or not near:
+            continue
+        b = min(near, key=lambda x: abs(x - ts))
+        j = int(np.clip(np.searchsorted(beats, b), 1, len(beats) - 1))
+        period = beats[j] - beats[j - 1]
+        offs.append(ts - b)
+        conc.append(abs(ts - b) <= period / 8)
+    m["swap_offset_ms"] = round(float(np.median(offs)) * 1000, 1) if offs else None
+    m["swap_in_eighth_share"] = round(sum(conc) / len(conc), 3) if conc else None
     strides = {"1": 0, "2": 0, "3": 0, "4": 0, "other": 0}
     for (t0, e0, ok0), (t1, e1, ok1) in zip(on, on[1:]):
         if not (ok0 and ok1) or seg_at(segs, t0) is not seg_at(segs, t1):
