@@ -17,6 +17,7 @@ import '../../audio/color_metronome.dart';
 import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
+import '../../audio/phase_resolver.dart';
 import '../../audio/phase_source_selector.dart';
 import '../../audio/density_heard.dart';
 import '../../audio/pulse_state.dart';
@@ -1621,15 +1622,16 @@ class SwapEffect extends VisualizerEffect {
         bpm: a.bpm,
         energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
     _opBass.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
+    if (_phaseRes.enabled) {
+      _phaseRes.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
+    }
   }
   // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
   final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
-  // bl_pl_antiphase: the any-onset trackers (nb, osf) peak wherever most
-  // onsets land, which on d1 / t4 was the "and"; test their phase against the
-  // kick rise the way bc_antiphase tests the PLL's, continuously.
-  final AntiphaseGuard _apLive = AntiphaseGuard()..rolling = true;
-  String _apLiveSrc = '';
-  bool _apLiveOn = false;
+  // bl_pr: the any-onset leaders (nb, osf) sit on the "and" half the time on
+  // phone audio; PhaseResolver picks their side from the broadband attack.
+  // The PLL side stays _antiphase's (bc_antiphase).
+  final PhaseResolver _phaseRes = PhaseResolver();
   // bl_heard: no heard onset, no BarCadence swap.
   final HeardGate _heard = HeardGate();
   bool _heardOnset = false;
@@ -2028,10 +2030,7 @@ class SwapEffect extends VisualizerEffect {
     _antiphase.applyRemoteConfig(cfg);
     // Ratio from bc_antiphase_ratio; ON/OFF only from its own key — the
     // guard's own parser reads bc_antiphase, which is 1 on the live row.
-    _apLive.applyRemoteConfig(cfg);
-    final apl = (cfg['bl_pl_antiphase'] as num?)?.toDouble();
-    if (apl != null) _apLiveOn = apl >= 0.5;
-    _apLive.enabled = _apLiveOn;
+    _phaseRes.applyRemoteConfig(cfg);
     _heard.applyRemoteConfig(cfg);
     _density.applyRemoteConfig(cfg);
     _pulseState.applyRemoteConfig(cfg);
@@ -2347,7 +2346,7 @@ class SwapEffect extends VisualizerEffect {
         cb('antiphase_flip', {
           'r': double.parse(_antiphase.lastRatio.toStringAsFixed(2)),
           'v': _antiphase.lastVotes,
-          'why': _antiphase.lastWasRolling ? 'rolling' : _apWhy,
+          'why': _apWhy,
         });
       }
     }
@@ -3182,19 +3181,16 @@ class SwapEffect extends VisualizerEffect {
         var gridPhase = liveTracker != null
             ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
             : (onsetSteer ? _onsetPhase.phase : pllPhase);
-        if (_apLive.enabled && (liveSrc == 'nb' || liveSrc == 'osf')) {
-          if (liveSrc != _apLiveSrc) {
-            _apLive.reset();
-            _apLiveSrc = liveSrc;
+        if (_phaseRes.enabled && live) {
+          _phaseRes.noteLeader(liveSrc, a.bpm);
+          if (PhaseResolver.applies(liveSrc)) {
+            gridPhase = _phaseRes.resolve(
+                nowMs: nowMs.toDouble(), bpm: a.bpm, leaderPhase: gridPhase);
           }
-          gridPhase = _apLive.onFrame(
-            phase: gridPhase,
-            bpm: a.bpm,
-            energy: bands.length >= 2 ? bands[0] + bands[1] : 0.0,
-          );
-        } else if (_apLiveSrc.isNotEmpty) {
-          _apLive.reset();
-          _apLiveSrc = '';
+          // A side change is a pure phase step: never period evidence.
+          if (_phaseRes.takeFlipped()) {
+            _barCadence.snapNextObservation(phaseOnly: true);
+          }
         }
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride =
@@ -3304,10 +3300,10 @@ class SwapEffect extends VisualizerEffect {
           _opOsf.reset();
           _opNatBeat.reset();
           _opBass.reset();
+          _phaseRes.reset();
         }
+        _phaseRes.clearSide();
         _phaseSel.reset();
-        _apLive.reset();
-        _apLiveSrc = '';
         _onsetWasTrusted = false;
       } else {
         _barCadence.pause();

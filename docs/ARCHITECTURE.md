@@ -33,7 +33,7 @@ Group mode replaces the local decision on clients: the host's swap state is appl
 | grid | `beat_clock` (+ `transient_guard`, `grid_phase_bias`, `accent_profile`) | bpm, PLL phase, onsets → clock state locked/drifting/searching, `msToNextBeat`, beat-in-bar | `bc_` `tg_` `ms_` `ap_` |
 | side analysis | `pulse_detector`, `musical_section`, `clarity_estimator`, `pipeline_watchdog`, `visual_boredom_detector` | bands, energy → pulses, section (drop/break), clarity, gridTrust | `pd_` `ms_` `clar_` |
 | "is a beat heard" | **`pulse_state`** (`calm_*`, dark: PULSE / NO PULSE from band-rise periodicity; in NO PULSE only BarCadence stride-4 grid swaps, forced paths held, dimmer), `beat_presence`, `evidence_gate`, `heard_gate`, `density_heard`, `pulse_periodicity`, `features/visualizer/acoustic_evidence` | OSF edges / band rises → pulse state, presence per bar, heard onset, silence | `evidence_gate`/`eg_*`, `bl_heard*`, `bl_density_heard`/`bl_dh_*` (v2 only), `ae_` |
-| colour timing | `unified_beat_chain` (FIRE/COAST/RESET), `color_metronome`, **`bar_cadence`**, `phase_source_selector`, `onset_phase_tracker`, `antiphase_guard`, `textural_novelty`, `regime_hysteresis`, `adaptive_fire_lead` | grid + evidence → "swap now" | `se_*` `cm_*` `bl_*` `bc_antiphase*` `tx_` `rgm_` `afl_` |
+| colour timing | `unified_beat_chain` (FIRE/COAST/RESET), `color_metronome`, **`bar_cadence`**, `phase_source_selector`, `onset_phase_tracker`, `phase_resolver`, `antiphase_guard`, `textural_novelty`, `regime_hysteresis`, `adaptive_fire_lead` | grid + evidence → "swap now" | `se_*` `cm_*` `bl_*` (incl. `bl_pr*`) `bc_antiphase*` `tx_` `rgm_` `afl_` |
 | look | `section_level` (contrast/crossfade, off), `features/visualizer/visual_state_machine` (pulse), `flash_limiter` (off), `brightness_env`, `brightness_steps` (off) | swap events, intensity → pixels, panel brightness | `sl_` `brt_*` `fl_` `se_pulse_*` |
 | telemetry only | `swap_hearing_probe`, `swap_quality_monitor`, `grid_offset_probe`, `onset_peak_goff`, `grid_shadow` (+ `grid_engine`, draws nothing), `beat_drift_monitor` | → session logs | `swq_` `ugoff_` `opg_` `grid_shadow` `bdm_` |
 
@@ -77,7 +77,9 @@ the frame. Live (1.6.7 + v2):
 9. **BarCadence** (`cm_bar_lock = 1`) — in scope = clock not searching, confidence ≥
    `cm_min_conf` (0.5), not silent. Phase source (`bl_phase_live = 1`): the first confident
    onset tracker (bass > bands 0+1 > OSF > native beats), else the PLL while it is live, else a
-   free flywheel. Anti-phase test on (re)lock (`bc_antiphase`). The flywheel fires once per
+   free flywheel. While nb / OSF leads, `phase_resolver` (`bl_pr`, dark) may move it half a
+   beat onto the broadband attack (whitened bands 1–4); a side change snaps phase-only.
+   Anti-phase test on (re)lock for the PLL path (`bc_antiphase`). The flywheel fires once per
    beat; **stride** 1 below 120 BPM, 2 above 140, dead band keeps. `bl_heard` must allow the
    edge. → swap `bl`. Out of scope it **coasts** on the last tempo for up to 8 s (`bl_coast_ms`).
 10. Otherwise ColorMetronome stride + phase-guard park → `cm`/`cmp`/`cg`; otherwise the chain's

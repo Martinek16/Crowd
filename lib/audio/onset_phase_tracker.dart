@@ -87,6 +87,21 @@ class OnsetPhaseTracker {
     return p;
   }
 
+  /// Histogram mass around ψ position [x] (0–1, wraps): linear interpolation
+  /// plus the half-weighted neighbours one bin either side (±1/16 beat).
+  /// PhaseResolver compares two such masses half a beat apart.
+  double massAt(double x) {
+    double at(double y) {
+      var p = (y % 1.0) * bins;
+      if (p < 0) p += bins;
+      final i0 = p.floor() % bins;
+      final f = p - p.floor();
+      return _h[i0] * (1 - f) + _h[(i0 + 1) % bins] * f;
+    }
+
+    return at(x) + 0.5 * (at(x - 1 / bins) + at(x + 1 / bins));
+  }
+
   void reset() {
     _h.fillRange(0, bins, 0);
     _psi = 0;

@@ -849,6 +849,7 @@ void main() {
       BarCadence c, {
       double stepMs = 200,
       bool snaps = true,
+      bool phaseOnly = false,
     }) {
       var offset = 0.0;
       var stepAt = -1.0;
@@ -857,12 +858,12 @@ void main() {
       for (var t = 0.0; t < 160000; t += 16.0) {
         if (stepAt < 0 && t >= 60000) {
           offset = stepMs;
-          if (snaps) c.snapNextObservation();
+          if (snaps) c.snapNextObservation(phaseOnly: phaseOnly);
           stepAt = t;
         }
         if (backAt < 0 && stepAt > 0 && t >= stepAt + 4000) {
           offset = 0;
-          if (snaps) c.snapNextObservation();
+          if (snaps) c.snapNextObservation(phaseOnly: phaseOnly);
           backAt = t;
         }
         var ph = ((t - offset) / beatMs) % 1.0;
@@ -917,6 +918,49 @@ void main() {
             if (f < 60000) f,
         ],
       );
+    });
+
+    test('phaseOnly snap holds the integral with bl_snap_hold_freq off', () {
+      // PhaseResolver (bl_pr) flips must never wind the period, whatever the
+      // row says about bl_snap_hold_freq.
+      final flagOn = BarCadence()
+        ..steadyGain = true
+        ..snapHoldFreq = true;
+      final phaseOnly = BarCadence()..steadyGain = true;
+      final a = snapLoop(flagOn);
+      final b = snapLoop(phaseOnly, phaseOnly: true);
+      expect(phaseOnly.snapHoldFreq, isFalse);
+      expect(b.fires, a.fires, reason: 'same rule, two ways to ask for it');
+      expect(worstAfter(b.fires, b.backMs), lessThan(40));
+    });
+
+    test('a phaseOnly request does not outlive its observation', () {
+      // Phase source on a true 120 BPM grid; two +100 ms steps, the first
+      // with a phase-only snap, the second with a plain one. Only the plain
+      // one may move the integral.
+      final c = BarCadence();
+      const bMs = 500.0;
+      var offset = 0.0;
+      void run(double from, double to) {
+        for (var t = from; t < to; t += 16.0) {
+          var ph = ((t - offset) / bMs) % 1.0;
+          if (ph < 0) ph += 1.0;
+          c.onFrame(nowMs: t, phase: ph, bpm: 120, leadMs: lead);
+        }
+      }
+
+      run(0, 20000);
+      final adj0 = c.periodAdjMs;
+      c.snapNextObservation(phaseOnly: true);
+      offset = 100;
+      run(20000, 24000);
+      final adj1 = c.periodAdjMs;
+      c.snapNextObservation();
+      offset = 200;
+      run(24000, 28000);
+      final adj2 = c.periodAdjMs;
+      expect((adj1 - adj0).abs(), lessThan(0.05), reason: '$adj0 -> $adj1');
+      expect((adj2 - adj1).abs(), greaterThan(0.3), reason: '$adj1 -> $adj2');
     });
 
     test('the integral still learns the period from normal observations', () {

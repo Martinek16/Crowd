@@ -123,51 +123,10 @@ void main() {
     expect(g.offset, 0);
   });
 
-  group('bc_antiphase_rolling', () {
-    test('locked on the "and" with nothing to re-arm: flips after 16 beats',
-        () {
-      final g = AntiphaseGuard()
-        ..enabled = true
-        ..rolling = true;
-      // Never armed — a hard cut that keeps the lock.
-      feed(g, gridOffset: 0.5, energyAt: (tp, _) => kick(tp), beats: 10);
-      expect(g.offset, 0, reason: 'one window is not enough');
-      final err = feed(g, gridOffset: 0.5, energyAt: (tp, _) => kick(tp),
-          beats: 12);
-      expect(g.offset, 0.5);
-      expect(g.lastWasRolling, isTrue);
-      expect(g.lastVotes, greaterThanOrEqualTo(6));
-      expect(err.abs(), lessThan(0.02));
-    });
-
-    test('off: never flips without an arm', () {
-      final g = AntiphaseGuard()..enabled = true;
-      feed(g, gridOffset: 0.5, energyAt: (tp, _) => kick(tp), beats: 40);
-      expect(g.offset, 0);
-    });
-
-    test('house (kick + off-beat bass) on the beat: never flips', () {
-      final g = AntiphaseGuard()
-        ..enabled = true
-        ..rolling = true;
-      feed(g, gridOffset: 0, energyAt: (tp, _) => kick(tp) + bass(tp),
-          beats: 80);
-      expect(g.flips, 0);
-    });
-
-    test('speech-like random onsets over 80 beats: no flip', () {
-      final r = Random(11);
-      final bursts = <int, double>{};
-      final g = AntiphaseGuard()
-        ..enabled = true
-        ..rolling = true;
-      feed(g, gridOffset: 0, beats: 80, energyAt: (tp, beat) {
-        final at = bursts.putIfAbsent(beat, () => r.nextDouble());
-        final d = tp - at;
-        return d >= 0 && d < 0.2 ? exp(-d * 500 / 40) * r.nextDouble() : 0.0;
-      });
-      expect(g.flips, 0);
-    });
+  test('never flips without an arm', () {
+    final g = AntiphaseGuard()..enabled = true;
+    feed(g, gridOffset: 0.5, energyAt: (tp, _) => kick(tp), beats: 40);
+    expect(g.offset, 0);
   });
 
   test('config is clamped', () {
@@ -175,10 +134,8 @@ void main() {
       ..applyRemoteConfig({
         'bc_antiphase': 1,
         'bc_antiphase_ratio': 9,
-        'bc_antiphase_rolling': 1,
       });
     expect(g.enabled, isTrue);
-    expect(g.rolling, isTrue);
     expect(g.ratio, 3.0);
     g.applyRemoteConfig({'bc_antiphase_ratio': 0});
     expect(g.ratio, 1.05);

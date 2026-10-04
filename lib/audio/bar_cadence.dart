@@ -228,7 +228,13 @@ class BarCadence {
 
   /// The next observed grid crossing is taken whole (gain 1): the phase
   /// source just became trustworthy after a stretch of coasting on a guess.
-  void snapNextObservation() => _snapNext = true;
+  /// [phaseOnly]: that observation leaves [_periodAdjMs] alone whatever
+  /// [snapHoldFreq] says — a side flip (`bl_pr`, PhaseResolver) is a pure
+  /// phase step and must never wind the period integral (work/issue-16.md).
+  void snapNextObservation({bool phaseOnly = false}) {
+    _snapNext = true;
+    _snapPhaseOnly = _snapPhaseOnly || phaseOnly;
+  }
 
   /// Pure test for the gate above. [pllBpm] native, [arbiterBpm] published.
   /// False = the two tempi disagree and the ratio is not an octave.
@@ -279,6 +285,7 @@ class BarCadence {
   int _count = 0;
   bool _coasting = false;
   bool _snapNext = false;
+  bool _snapPhaseOnly = false;
   int _acqLeft = 0;
   int _jumpCount = 0;
   double _jumpFirstBpm = 0;
@@ -380,6 +387,10 @@ class BarCadence {
   /// Smoothed tempo the stride is chosen from.
   double get anchorBpm => _anchorBpm;
 
+  /// The period integral (ms added to the anchor period). Read-only, for
+  /// tests that assert a phase-only snap leaves it alone.
+  double get periodAdjMs => _periodAdjMs;
+
   /// Clear all evidence. Called by the owner on a state regression.
   void reset() {
     _anchorBpm = 0;
@@ -403,6 +414,7 @@ class BarCadence {
     _count = 0;
     _coasting = false;
     _snapNext = false;
+    _snapPhaseOnly = false;
     _acqLeft = 0;
     _jumpCount = 0;
     _bigErr = 0;
@@ -517,6 +529,7 @@ class BarCadence {
         _reseed(bpm);
         _nextMs = nowMs + (1.0 - q) * beatMs;
         _snapNext = false;
+        _snapPhaseOnly = false;
         return false;
       }
       // Same tempo: keep the flywheel; the phase error below decides whether
@@ -582,10 +595,13 @@ class BarCadence {
                 ? gridGainWithKicks
                 : _phaseGainNow + (steadyPhaseGain - _phaseGainNow) * sw);
       final snapped = _snapNext;
+      final phaseOnly = _snapPhaseOnly;
       _snapNext = false;
+      _snapPhaseOnly = false;
       _move(g * e, period);
       // bl_snap_hold_freq: a snap is a phase step, not period evidence.
-      if (!kicksSteer && !(snapped && snapHoldFreq)) {
+      // A phase-only snap (PhaseResolver flip) is one regardless of config.
+      if (!kicksSteer && !(snapped && (snapHoldFreq || phaseOnly))) {
         // ∝ gain²: the same damping at the heavier phase gain.
         final r = phaseGain > 0 && sw > 0 ? g / phaseGain : 1.0;
         _periodAdjMs = (_periodAdjMs + freqGain * r * r * e).clamp(
