@@ -63,5 +63,9 @@ Report: `eval/reports/ab_shf.md`. A = live config, B = live + `bl_snap_hold_freq
 B ≥ A on all four tracks, no cell below A; beyond the A–A spread only on edm_running (+9.0).
 Runbook rule (target moves in ≥ 2/3 of cells beyond the spread) is NOT met — the lever is a bug fix
 (the snap wound the period integral ×44), not a tuning lever, and it costs nothing on the device.
-Verdict: keep as a bug fix (dark until the owner's OK), stays in the A arm of later levers. Phase is
+Paired replay of the SAME 16 phone traces (`phone_eval.py --matrix ab_shf`, off vs on): 53.77 →
+53.76, 5 traces change by < 0.5 point, in⅛ 0.208 → 0.207. The +9.0 on edm_running above was
+run-to-run noise. Verdict: NEUTRAL on the device — no visible effect either way; keep dark as a
+correctness fix (the snap no longer winds the integral) only if the owner wants it, otherwise it
+is a candidate for removal (CLAUDE.md eval rule 2). Phase is
 still the problem on the device: `lag` is −100 … −200 ms in both arms (issue-17/18).
