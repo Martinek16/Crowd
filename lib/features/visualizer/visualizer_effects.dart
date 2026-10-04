@@ -530,7 +530,7 @@ class SwapEffect extends VisualizerEffect {
           : null) ??
       // bl_dh_rate: a weak heard pulse slows the colour to every bar / two
       // bars on the same tempo grid (null = the tempo rule).
-      _density.strideFor(_bpm);
+      _density.strideFor();
 
   /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
   /// beats decides the cadence, not the flywheel.
@@ -565,12 +565,15 @@ class SwapEffect extends VisualizerEffect {
   DynRate _prevDyn = DynRate.normal;
 
   bool _calmBlocks(int nowMs, String path) {
-    if (!_calmNow) return false;
-    // sl_dyn QUIET is a quiet part of MUSIC (CLAUDE.md rule 7): the watchdog
+    // bl_dh_rate below the tempo level holds the off-grid paths like the calm
+    // path does: a slower rate with random swaps on top is not slower.
+    if (!_calmNow && !_dhSlow) return false;
+    // sl_dyn QUIET and bl_dh_rate are MUSIC (CLAUDE.md rule 7): the watchdog
     // and the textural max-hold stay the never-freeze net — BarCadence may be
     // out of scope or past its coast exactly when the drums leave. Only
-    // PulseState's NO PULSE (calm_enabled) holds them.
-    if (!_pulseState.calm && (path == 'wd' || path == 'txm')) return false;
+    // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
+    final pulseHolds = _pulseState.calm && !_density.rateEnabled;
+    if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
     // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
@@ -1544,6 +1547,7 @@ class SwapEffect extends VisualizerEffect {
     }
     if (a.dartBpm > 0) {
       _barCadence.sectionStride = sectionStrideEnabled;
+      _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
       _barCadence.strideOverride = sectionStrideOverride;
       if (_barCadence.onFrame(
         nowMs: nowMs.toDouble(),
@@ -2659,7 +2663,7 @@ class SwapEffect extends VisualizerEffect {
       final l = _density.shadowLevel;
       onDensity?.call(_density.clarity, _density.bestLagMs,
           l == null ? null : const [1, 2, 4, 8][l.index]);
-      if (_density.takeChanged()) {
+      if (_density.takeChanged() && _density.rateEnabled) {
         onBarEvent?.call('dh_rate', {
           'l': l?.name ?? 'none',
           'on': _density.rateEnabled,
@@ -3222,6 +3226,7 @@ class SwapEffect extends VisualizerEffect {
         }
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride = sectionStrideEnabled;
+        _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
         _barCadence.strideOverride = sectionStrideOverride;
         final pllTrusted = live
             ? liveSrc != PhaseSourceSelector.none
@@ -3299,8 +3304,9 @@ class SwapEffect extends VisualizerEffect {
         if (coastEdge) {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
+          // bl_dh_rate keeps bl_heard here: a coasting grid in a room gone
+          // silent gets nothing.
           final heard = _calmNow ||
-              _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {

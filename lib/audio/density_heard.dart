@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'pulse_periodicity.dart';
 
 /// The colour RATE from how much pulse is heard right now (`bl_dh_rate`,
@@ -34,7 +36,9 @@ import 'pulse_periodicity.dart';
 ///    fast way back after a break, and only reach this level) — or [c8] ≥ [lo];
 ///  * [DhLevel.bar] (every bar) below that, [DhLevel.twoBars] once [c8] < [lo2].
 /// A step to a slower level waits [holdMs] since the last change (one pattern
-/// per part); a step back up needs the faster answer for [upMs] in a row.
+/// per part) and [releaseMs] since the evidence for the faster one. A step back
+/// up needs the RAW answer of this measurement (no release latch) to stay
+/// faster for [upMs] in a row — one 0.5 s spike of a 2 s window is no beat.
 ///
 /// Calibrated on the phone traces (`tools/eval/dh_calibrate.py`, simulated
 /// rule): share of pulse time at tempo / bar / two bars 0.81 / 0.11 / 0.09,
@@ -75,9 +79,8 @@ class DensityHeard {
   double upMs = 4000;
 
   /// `bl_dh_rate_cap_ms`: a slow level's gap never exceeds this (under the
-  /// 4.5 s watchdog); `bl_dh_rate_max_stride`: 4 (SPEC R1: 1, 2, 4) or 8.
+  /// 4.5 s watchdog). BarCadence applies it against its own anchor tempo.
   double capMs = 4000;
-  int maxStride = 4;
 
   static const double _hopMs = 500;
   static const int _n8 = 800;
@@ -121,22 +124,22 @@ class DensityHeard {
     return c;
   }
 
-  /// The stride [level] asks for at [bpm]: null = the tempo rule. A bar is
-  /// 4 beats, two bars 8 (only with [maxStride] 8) — each only while its gap
-  /// fits in [capMs], else the next shorter.
-  int? strideFor(double bpm) {
+  /// The stride [level] asks for: null = the tempo rule; [DhLevel.half] at
+  /// least every 2nd beat (the tempo rule's stride 2 is the same, its every
+  /// beat halves); [DhLevel.bar] and [DhLevel.twoBars] every bar (SPEC R1:
+  /// 1, 2, 4 — two bars is a telemetry level; an 8-beat arm measured nothing).
+  /// BarCadence halves it while the gap at its anchor tempo exceeds [capMs].
+  int? strideFor() {
     final l = level;
     if (l == null || l == DhLevel.tempo) return null;
-    // At least every 2nd beat: the tempo rule's stride 2 is the same, its
-    // every beat (under bl_slow_bpm) halves.
-    if (l == DhLevel.half) return 2;
-    final beatMs = 60000 / (bpm.isFinite && bpm > 0 ? bpm : 120.0);
-    final want = l == DhLevel.twoBars && maxStride >= 8 ? 8 : 4;
-    for (final s in [want, 4, 2]) {
-      if (s <= want && s * beatMs <= capMs) return s;
-    }
-    return 1;
+    return l == DhLevel.half ? 2 : 4;
   }
+
+  DhLevel _answer({required bool strong, required bool evidence}) => strong
+      ? DhLevel.tempo
+      : (evidence || _c8 >= lo
+          ? DhLevel.half
+          : (_c8 < min(lo2, lo) ? DhLevel.twoBars : DhLevel.bar));
 
   /// Feed every frame with the native OSF. True when a new measurement was
   /// taken on this frame.
@@ -161,13 +164,16 @@ class DensityHeard {
       // The first full window starts at the tempo rate, as the tempo rule did.
       _lastStrongMs = nowMs;
     }
-    final want = nowMs - _lastStrongMs < releaseMs
-        ? DhLevel.tempo
-        : (nowMs - _lastEvidenceMs < releaseMs || _c8 >= lo
-            ? DhLevel.half
-            : (_c8 < lo2 ? DhLevel.twoBars : DhLevel.bar));
+    // Latched: what the last [releaseMs] of evidence allows (steps down).
+    final want = _answer(
+        strong: nowMs - _lastStrongMs < releaseMs,
+        evidence: nowMs - _lastEvidenceMs < releaseMs);
+    // Raw: this measurement alone (steps up).
+    final raw = _answer(
+        strong: _c8 >= hi,
+        evidence: _c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2);
     final cur = _level;
-    if (cur != null && want.index < cur.index) {
+    if (cur != null && raw.index < cur.index) {
       if (_upSinceMs < 0) _upSinceMs = nowMs;
     } else {
       _upSinceMs = -1;
@@ -178,8 +184,8 @@ class DensityHeard {
       // every beat for its first ~33 s otherwise).
       _level = want;
       _changed = true;
-    } else if (want.index < cur.index) {
-      if (nowMs - _upSinceMs >= upMs) _set(want, nowMs);
+    } else if (raw.index < cur.index) {
+      if (nowMs - _upSinceMs >= upMs) _set(raw, nowMs);
     } else if (want.index > cur.index) {
       if (nowMs - _lastChangeMs >= holdMs) _set(want, nowMs);
     }
@@ -230,14 +236,12 @@ class DensityHeard {
     final l1 = n('bl_dh_rate_lo');
     if (l1 != null) lo = l1.clamp(0.0, 0.8);
     final l2 = n('bl_dh_rate_lo2');
-    if (l2 != null) lo2 = l2.clamp(0.0, lo);
+    if (l2 != null) lo2 = l2.clamp(0.0, 0.8); // used as min(lo2, lo)
     final h = n('bl_dh_rate_hold_ms');
     if (h != null) holdMs = h.clamp(4000.0, 60000.0);
     final u = n('bl_dh_rate_up_ms');
     if (u != null) upMs = u.clamp(0.0, 20000.0);
     final cap = n('bl_dh_rate_cap_ms');
     if (cap != null) capMs = cap.clamp(2000.0, 4400.0);
-    final ms = n('bl_dh_rate_max_stride');
-    if (ms != null) maxStride = ms >= 6 ? 8 : 4;
   }
 }

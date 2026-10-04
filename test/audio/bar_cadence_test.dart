@@ -1174,6 +1174,25 @@ void main() {
     });
   });
 
+  test('overrideCapMs: an override stride halves while its gap at the anchor exceeds the cap', () {
+    for (final (bpm, want) in [(120.0, 4), (50.0, 2), (28.0, 1)]) {
+      final c = BarCadence()
+        ..sectionStride = true
+        ..strideOverride = 4
+        ..overrideCapMs = 4000;
+      _run(c, bpm: bpm);
+      expect(c.stride, want, reason: '$bpm BPM');
+      final g = _gapsInBeats(_run(c, bpm: bpm), bpm);
+      expect(g.every((x) => x * 60000 / bpm <= 4000 + 1), isTrue,
+          reason: '$bpm BPM gaps $g');
+    }
+    final off = BarCadence()
+      ..sectionStride = true
+      ..strideOverride = 4;
+    _run(off, bpm: 50);
+    expect(off.stride, 4, reason: 'cap 0 = off: the override stands');
+  });
+
   test('calm: stride 4 at 120 BPM, stride 2 when 4 beats exceed 4.5 s (45 BPM)', () {
     final fast = BarCadence()..calm = true;
     final g1 = _gapsInBeats(_run(fast, bpm: 120), 120);

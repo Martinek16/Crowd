@@ -206,6 +206,11 @@ class BarCadence {
   bool sectionStride = false;
   int? strideOverride;
 
+  /// `bl_dh_rate_cap_ms` (0 = off): an override stride is halved while its
+  /// gap at the ANCHOR tempo exceeds this — the caller's tempo can be a frame
+  /// old, an octave off, or mid-jump (work/issue-18.md review).
+  double overrideCapMs = 0;
+
   /// `calm_enabled` (PulseState, 2026-09-30): no pulse is heard. The flywheel
   /// keeps the tempo it has and swaps every 4th beat, switching where a bar
   /// opens — "in calm parts change slower on tempo" (owner). Leaving calm
@@ -767,7 +772,12 @@ class BarCadence {
         _candidate = 0;
         _candidateSinceMs = -1;
       }
-      final target = strideOverride ?? _tempoStride;
+      var target = strideOverride ?? _tempoStride;
+      if (strideOverride != null && overrideCapMs > 0 && _anchorBpm > 0) {
+        while (target > 1 && target * 60000 / _anchorBpm > overrideCapMs) {
+          target ~/= 2;
+        }
+      }
       final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
       if (_stride == 0) {
         _stride = target;

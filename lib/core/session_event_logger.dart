@@ -1457,7 +1457,7 @@ class SessionEventLogger {
       if (_brtVals.isNotEmpty) ..._pcts('brt', _brtVals),
       if (_bpVals.isNotEmpty) ..._pcts('bp', _bpVals),
       // clar_10/50/90 pulse clarity; dh {stride: n} the density it chose
-      // ('0' = hold, 'n' = no full window yet).
+      // (bl_dh_rate shadow level since 2026-10-04: '1' tempo, '2' half, '4' bar, '8' two bars, 'n' = no full window yet; before that v2 strides, '0' = hold).
       if (_clarVals.isNotEmpty) ..._pcts('clar', _clarVals),
       if (_dh.isNotEmpty) 'dh': Map<String, int>.from(_dh),
       // Effective native direct-onset gate (2026-07-12).

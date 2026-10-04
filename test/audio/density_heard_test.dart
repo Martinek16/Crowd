@@ -62,7 +62,7 @@ void main() {
     final m = feed(d, 12, kick(500));
     expect(m, isNotEmpty);
     expect(d.level, isNull);
-    expect(d.strideFor(120), isNull);
+    expect(d.strideFor(), isNull);
     expect(d.shadowLevel, DhLevel.tempo);
   });
 
@@ -70,7 +70,7 @@ void main() {
     final d = on();
     final m = feed(d, 180, kick(500));
     expect(m.every((x) => x.$2 == DhLevel.tempo), isTrue);
-    expect(d.strideFor(120), isNull, reason: 'null = the tempo rule');
+    expect(d.strideFor(), isNull, reason: 'null = the tempo rule');
   });
 
   test('random onsets: mostly a bar or two, never a hold, few changes', () {
@@ -113,9 +113,17 @@ void main() {
     final d = on();
     final k = kick(500, gain: 0.5);
     final noise = randomOnsets(6, 9);
-    feed(d, 120, (t) => k(t) + noise(t));
+    final m = feed(d, 120, (t) => k(t) + noise(t));
     expect(d.c8, inInclusiveRange(d.lo2, d.hi),
         reason: 'the fixture must sit between the levels: c8 ${d.c8}');
+    final late = m.where((x) => x.$1 > 60000).map((x) => x.$2).toList();
+    final half = late.where((l) => l == DhLevel.half).length / late.length;
+    final tempo = late.where((l) => l == DhLevel.tempo).length / late.length;
+    // The fixture wanders around lo; what matters: mostly not the tempo rate
+    // and the in-between level is used.
+    expect(half, greaterThanOrEqualTo(0.3), reason: 'half share $half');
+    expect(tempo, lessThan(0.5), reason: 'tempo share $tempo');
+    expect(d.strideFor(), anyOf(2, 4));
   });
 
   test('the beat comes back: tempo rate again within 8 s', () {
@@ -129,7 +137,7 @@ void main() {
         reason: 'back at the tempo rate after ${(at - 90000) / 1000} s');
   });
 
-  test('strideFor: a bar, two bars, and the cap keeps every gap under 4 s', () {
+  test('strideFor: half 2, bar and two bars 4 (the cap is BarCadence\'s)', () {
     final d = on();
     var t = 0.0;
     while (d.level == null || d.level == DhLevel.tempo) {
@@ -138,27 +146,43 @@ void main() {
       expect(t, lessThan(300000));
     }
     for (final bpm in [50.0, 60.0, 85.0, 100.0, 128.0, 175.0]) {
-      final s = d.strideFor(bpm)!;
-      expect(s * 60000 / bpm, lessThanOrEqualTo(d.capMs),
-          reason: 'stride $s at $bpm BPM');
-      expect([1, 2, 4], contains(s), reason: 'SPEC R1 by default');
+      final s = d.strideFor()!;
+      expect([2, 4], contains(s), reason: 'SPEC R1: $s at $bpm BPM');
     }
-    final two = DensityHeard()
-      ..applyRemoteConfig({'bl_dh_rate': 1, 'bl_dh_rate_max_stride': 8});
+    final two = on();
     for (var u = 0.0; two.level != DhLevel.twoBars; u += 1000) {
       feed(two, 1, (_) => 0.0, fromMs: u); // nothing heard: clarity 0
       expect(u, lessThan(300000));
     }
-    expect(two.strideFor(128), 8, reason: '8 beats at 128 = 3.75 s');
-    expect(two.strideFor(100), 4, reason: '8 beats at 100 = 4.8 s > cap');
-    expect(two.strideFor(50), 2, reason: '4 beats at 50 = 4.8 s > cap');
+    expect(two.strideFor(), 4, reason: 'two bars is a telemetry level');
   });
 
-  test('a stall (frames stop, then resume) never leaves a hold', () {
+  test('a stall (frames stop, then resume): a slower level, never a hold', () {
     final d = on();
     feed(d, 30, kick(500));
-    feed(d, 30, kick(500), fromMs: 40000); // 10 s gap
-    expect(d.strideFor(120) ?? 1, greaterThan(0));
+    final after = feed(d, 30, kick(500), fromMs: 40000); // 10 s gap
+    for (final (_, l) in after) {
+      expect(l, isNotNull);
+    }
+    expect([null, 2, 4], contains(d.strideFor()));
+  });
+
+  test('one 0.5 s spike does not bring a faster level back', () {
+    final d = on();
+    final noise = randomOnsets(4, 11);
+    feed(d, 60, noise);
+    final before = d.level;
+    expect(before, isNot(DhLevel.tempo));
+    // A regular burst inside the noise, too short for the 8 s window.
+    final burst = kick(250);
+    final m = feed(d, 30,
+        (t) => noise(t) + (t >= 60000 && t < 61000 ? burst(t) : 0.0),
+        fromMs: 60000);
+    // Slower is allowed (the noise decides), faster is not.
+    for (final (t, l) in m) {
+      expect(l!.index, greaterThanOrEqualTo(before!.index),
+          reason: 'a 1 s burst brought $l back at $t ms');
+    }
   });
 
   test('reset clears the level and the evidence', () {
@@ -183,7 +207,7 @@ void main() {
     expect(d.holdMs, 4000);
     expect(d.capMs, 4400);
     expect(d.lo, 0.30);
-    expect(d.lo2, 0.30, reason: 'lo2 never above lo');
+    expect(d.lo2, 0.8, reason: 'stored clamped; used as min(lo2, lo)');
     d.applyRemoteConfig({'bl_dh_rate': 0.4});
     expect(d.rateEnabled, isFalse);
     d.applyRemoteConfig({'bl_dh_rate': 0.5});
