@@ -42,6 +42,8 @@ check() {
 }
 
 loop() {
+  # eval/bench.env (untracked): per-session overrides, e.g. export MATRIX_VOL_SCALE=2.3 PROBE_VOL_MAX=1.0
+  [ -f eval/bench.env ] && . eval/bench.env
   local last=0 state="" line b rc
   while true; do
     if jbl_ok; then now=on; else now=off; fi
