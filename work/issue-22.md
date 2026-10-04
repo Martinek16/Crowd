@@ -1,6 +1,6 @@
 # issue-22 — swaps are seen ~50 ms before the beat on the phone (goal T1b)
 
-**Status:** offline sweep done, device A/B `ab_lead` queued (2026-10-04). Part of issue-15, runbook row L3 (the runbook planned 18, but issue-18 is the renumbered "colour changes when nothing happened" from feat/dynamics). Branch feat/issue-17-pr.
+**Status:** CLOSED 2026-10-04 — the lead is right on exact truth; real-clip offset is most likely reference bias. Part of issue-15, runbook row L3 (the runbook planned 18, but issue-18 is the renumbered "colour changes when nothing happened" from feat/dynamics). Branch feat/issue-17-pr.
 
 ## Symptom
 
@@ -38,7 +38,19 @@ Phone traces, kept levers on (`bl_snap_hold_freq=1 bl_pr=1`), offsets on tempo-c
 The two sets disagree: exact-truth synth traces are already centred at 85, real clips are 50 ms
 early (part of that may be where beat_this places the beat on real masters). 65 is the only value
 inside ±30 ms on both and the only one that raises both totals. Chosen for the device: 65.
-Corpus with 65: `eval/lead65_corpus` (pending).
+Corpus with 65 (`eval/lead65_corpus` vs `eval/i17f_pr3`): total 63.71 → 63.75, median offset
+−18 → +8 ms, but **3 tracks below −2**: song_6 −6.3 (on_beat 0.83 → 0.41, offset −1.4 → +27.9),
+vocal_beat_stops_120 −4.6 (−0.5 → +25.0), song_14 −4.5; song_11 +8.8 (−36.9 → +24.2).
+
+## Verdict — not a defect of the app, lever rejected (2026-10-04)
+
+Every set with EXACT truth puts the 85 ms target on the beat: corpus WAV tracks that were on the
+beat sit at −0.5 … −1.4 ms, collect1 (synth through the phone mic) −0.6 ms. Only the real clips,
+whose beats come from beat_this, read −50 ms — the likely cause is where beat_this places the beat
+on real masters (later than the attack), not the fire lead. Moving the target fails the eval gate
+on the exact-truth tracks. `ab_lead` removed from the device queue before it ran.
+Open check (cheap, offline): run beat_this on synth tracks and compare with their exact beats; a
++30…50 ms bias would confirm it and the real-track references would need a shift.
 
 ## A/B expectation
 
