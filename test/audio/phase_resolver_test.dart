@@ -273,8 +273,11 @@ void main() {
     }
     expect(r.k, 2);
     const fast = bpm * 1.05;
+    r.takeFlipped();
     step(r, t, houseFrame(t, fast), 'nb', onAnd(t, 60000 / fast), tempo: fast);
     expect(r.k, 0);
+    expect(r.takeFlipped(), isTrue,
+        reason: 'same leader, side dropped: the caller must snap phase-only');
     // +2 % does not.
     final r2 = make();
     for (t = 0.0; t < 40 * beatMs; t += 20) {

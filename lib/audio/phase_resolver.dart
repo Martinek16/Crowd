@@ -147,13 +147,19 @@ class PhaseResolver {
         bpm > 0 &&
         _refBpm > 0 &&
         (bpm / _refBpm - 1).abs() > 0.03;
-    if (leader != _leader || tempoMoved) {
-      _leader = leader;
-      // Back to the leader's own beat WITHOUT a snap request: a switch
+    if (leader != _leader) {
+      // Back to the new leader's own beat WITHOUT a snap request: a switch
       // between trackers is the selector's snap policy (it snaps only on
       // entering a tracker from pll/free), not evidence of a side change.
       _k = 0;
       _flipped = false;
+    } else if (tempoMoved) {
+      // Same leader, side dropped by us: a pure ½-beat phase step, so the
+      // caller snaps phase-only (never period evidence, issue-16).
+      _setSide(0);
+    }
+    if (leader != _leader || tempoMoved) {
+      _leader = leader;
       _cand = -1;
       _candBeats = 0;
       _votes.clear();
