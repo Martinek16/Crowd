@@ -36,8 +36,11 @@ Kill switch: `grid_sync_enabled`.
 - Android SDF ↔ iOS Bonjour are **NOT** cross-compatible.
 - Client must call `connect(peerId)` after JOIN_ACK.
 - UDP isolate dies on app pause → restart on resume.
-- No `WAKE_LOCK` in the Android manifest: the WifiLock step of `acquireMulticastLock` throws.
-  Check this before blaming sync math for group lag.
+- `WAKE_LOCK` is in the manifest since issue-23 (before, the WifiLock step of
+  `acquireMulticastLock` threw and no lock was held). Wi-Fi locks (LOW_LATENCY + HIGH_PERF) are for
+  a group SHOW only (`NetworkLockService.acquire(show: true)`), behind `net_wifi_locks_enabled`
+  (default 0), and `MainActivity` drops them in onPause. Home/discovery holds the multicast lock
+  only. Check the lock state in `sync_ctx` before blaming sync math for group lag.
 
 ## Change procedure
 

@@ -1689,6 +1689,9 @@ class SessionEventLogger {
     required int gridAgeMs,
     required int syncTicks,
     required bool effSwap,
+    String? clockSource,
+    int? clockErrMs,
+    double? beatConf,
   }) {
     if (!isStarted) return;
     _log({
@@ -1701,6 +1704,30 @@ class SessionEventLogger {
       'age': gridAgeMs,
       'ticks': syncTicks,
       'eff': effSwap ? 1 : 0,
+      // issue-23 (sync_tel_enabled): src 'ts2' | 'ow'; err = ts2 rtt/2, -1
+      // for one-way (its bias is the unseen min one-way delay); bconf = the
+      // host's beat confidence.
+      'src': ?clockSource,
+      'err': ?clockErrMs,
+      if (beatConf != null) 'bconf': double.parse(beatConf.toStringAsFixed(2)),
+    });
+  }
+
+  /// issue-23 (sync_tel_enabled): group sync context — role, Wi-Fi Aware
+  /// support, Wi-Fi locks held, click tone. Model and OS are already on the
+  /// app_sessions row. Logged at session start and when it changes.
+  void logSyncContext(Map<String, Object?> ctx) {
+    if (!isStarted) return;
+    _log({'e': 'sync_ctx', ...ctx});
+  }
+
+  /// issue-23: the [SyncTelemetry] session summary. Written past the event
+  /// cap like session_end — a long show must not lose its only summary.
+  void logSyncSummary(Map<String, dynamic> summary) {
+    if (_startMs == null) return;
+    _events.add({
+      ...summary,
+      't': DateTime.now().millisecondsSinceEpoch - _startMs!,
     });
   }
 

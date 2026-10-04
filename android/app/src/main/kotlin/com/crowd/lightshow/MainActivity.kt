@@ -15,9 +15,14 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity: FlutterActivity() {
     private val PLATFORM_CHANNEL = "com.crowd.lightshow/platform"
     private var multicastLock: WifiManager.MulticastLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private var lowLatencyLock: WifiManager.WifiLock? = null
+    private var highPerfLock: WifiManager.WifiLock? = null
+    /** What Dart asked for; held only while resumed (see onPause/onResume). */
+    private var wifiLocksWanted = false
+    private var resumed = false
 
     private var deviceStatePlugin: DeviceStatePlugin? = null
+    private var clickPlayer: BeatClickPlayer? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -37,12 +42,42 @@ class MainActivity: FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PLATFORM_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "acquireMulticastLock" -> {
-                    acquireMulticastLock()
-                    result.success(true)
+                    val wifiLocks = call.argument<Boolean>("wifiLocks") ?: false
+                    result.success(acquireMulticastLock(wifiLocks))
+                }
+                "setWifiLocks" -> {
+                    // Only while the multicast lock is held (a group screen is open).
+                    if (multicastLock?.isHeld == true) {
+                        wifiLocksWanted = call.argument<Boolean>("enabled") ?: false
+                        setWifiLocks(wifiLocksWanted && resumed)
+                    }
+                    result.success(lockState())
                 }
                 "releaseMulticastLock" -> {
                     releaseMulticastLock()
                     result.success(true)
+                }
+                // Sync-quality click (issue-23, debug flag sync_click_enabled).
+                "clickStart" -> {
+                    clickPlayer?.stop()
+                    val hz = (call.argument<Int>("toneHz") ?: 2000).coerceIn(200, 8000)
+                    clickPlayer = BeatClickPlayer(hz)
+                    result.success(clickPlayer?.start() == true)
+                }
+                "clickAt" -> {
+                    val at = call.argument<Number>("atMs")?.toLong()
+                    if (at != null) clickPlayer?.clickAt(at)
+                    result.success(null)
+                }
+                "clickStop" -> {
+                    val p = clickPlayer
+                    p?.stop()
+                    clickPlayer = null
+                    result.success(mapOf(
+                        "played" to (p?.played ?: 0),
+                        "late" to (p?.late ?: 0),
+                        "dead" to (p?.dead ?: false),
+                    ))
                 }
                 "setTorch" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
@@ -139,51 +174,109 @@ class MainActivity: FlutterActivity() {
             )
         }
 
-    private fun acquireMulticastLock() {
+    private fun acquireMulticastLock(wifiLocks: Boolean): Map<String, Boolean> {
         val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        if (multicastLock == null) {
-            multicastLock = wifiManager.createMulticastLock("CrowdMulticastLock")
-            multicastLock?.setReferenceCounted(true)
-        }
-        multicastLock?.acquire()
-
-        // A MulticastLock only lets the radio RECEIVE broadcast/multicast frames;
-        // it does not stop Wi-Fi power-save. In power-save the AP buffers
-        // broadcast frames and delivers them only at the DTIM beacon (~100-300+ ms),
-        // which makes group sync ticks (UDP broadcast) lag by up to half a second.
-        // A high-performance / low-latency WifiLock keeps the radio awake so frames
-        // arrive promptly. Released together with the multicast lock.
-        if (wifiLock == null) {
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                @Suppress("DEPRECATION")
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        try {
+            if (multicastLock == null) {
+                multicastLock = wifiManager.createMulticastLock("CrowdMulticastLock")
+                    .apply { setReferenceCounted(false) }
             }
-            wifiLock = wifiManager.createWifiLock(mode, "CrowdWifiLock")
-            wifiLock?.setReferenceCounted(true)
+            multicastLock?.acquire()
+        } catch (e: Exception) {
+            Log.w("Crowd", "MulticastLock failed: ${e.javaClass.simpleName} ${e.message}")
         }
-        wifiLock?.acquire()
-        Log.d("Crowd", "Group network locks acquired (multicast=${multicastLock?.isHeld}, wifi=${wifiLock?.isHeld})")
+        wifiLocksWanted = wifiLocks
+        setWifiLocks(wifiLocks && resumed)
+        return lockState()
     }
 
+    /**
+     * A MulticastLock only lets the radio RECEIVE broadcast/multicast frames; it
+     * does not stop Wi-Fi power-save, where the AP buffers frames until the DTIM
+     * beacon (~100-300+ ms) and group sync lags. Two Wi-Fi locks keep the radio
+     * awake: LOW_LATENCY (API 29+) only takes effect while the app is in the
+     * foreground with the screen on, so HIGH_PERF is held too as the fallback.
+     * Each is acquired on its own — one failing never blocks the other.
+     * Gated by the remote flag `net_wifi_locks_enabled` (Dart side), and held
+     * only while the activity is resumed: HIGH_PERF would otherwise keep the
+     * radio out of power-save in the background with nothing to receive.
+     */
+    private fun setWifiLocks(enabled: Boolean) {
+        if (!enabled) {
+            releaseWifiLocks()
+            return
+        }
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            lowLatencyLock = holdWifiLock(wifiManager, lowLatencyLock,
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "CrowdWifiLockLowLatency")
+        }
+        @Suppress("DEPRECATION")
+        highPerfLock = holdWifiLock(wifiManager, highPerfLock,
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CrowdWifiLockHighPerf")
+    }
+
+    private fun holdWifiLock(
+        wifiManager: WifiManager,
+        existing: WifiManager.WifiLock?,
+        mode: Int,
+        tag: String,
+    ): WifiManager.WifiLock? = try {
+        val lock = existing ?: wifiManager.createWifiLock(mode, tag)
+            .apply { setReferenceCounted(false) }
+        if (!lock.isHeld) lock.acquire()
+        lock
+    } catch (e: Exception) {
+        Log.w("Crowd", "$tag failed: ${e.javaClass.simpleName} ${e.message}")
+        existing
+    }
+
+    private fun releaseWifiLocks() {
+        for (lock in listOf(lowLatencyLock, highPerfLock)) {
+            try { lock?.let { if (it.isHeld) it.release() } } catch (e: Exception) {
+                Log.w("Crowd", "WifiLock release failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun lockState(): Map<String, Boolean> = mapOf(
+        "multicast" to (multicastLock?.isHeld == true),
+        "lowLatency" to (lowLatencyLock?.isHeld == true),
+        "highPerf" to (highPerfLock?.isHeld == true),
+    ).also { Log.i("Crowd", "Group network locks: $it") }
+
     private fun releaseMulticastLock() {
-        multicastLock?.let { if (it.isHeld) it.release() }
-        wifiLock?.let { if (it.isHeld) it.release() }
-        Log.d("Crowd", "Group network locks released (multicast=${multicastLock?.isHeld}, wifi=${wifiLock?.isHeld})")
+        wifiLocksWanted = false
+        try { multicastLock?.let { if (it.isHeld) it.release() } } catch (e: Exception) {
+            Log.w("Crowd", "MulticastLock release failed: ${e.javaClass.simpleName}")
+        }
+        releaseWifiLocks()
+        lockState()
     }
     
     override fun onResume() {
         super.onResume()
+        resumed = true
         deviceStatePlugin?.setForeground(true)
+        if (wifiLocksWanted && multicastLock?.isHeld == true) {
+            setWifiLocks(true)
+            lockState()
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         deviceStatePlugin?.setForeground(false)
+        releaseWifiLocks()
     }
 
     override fun onDestroy() {
+        clickPlayer?.stop()
+        clickPlayer = null
+        // The engine may outlive this activity without Dart's dispose running;
+        // do not leave the locks to the finalizer.
+        releaseMulticastLock()
         super.onDestroy()
     }
 }

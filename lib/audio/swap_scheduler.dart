@@ -56,6 +56,14 @@ class SwapScheduler {
     return (delta / _swapMs).floor();
   }
 
+  /// Index of the BEAT interval containing [hostMs] — [currentSwapIndex] at
+  /// stride 1. The sync-quality click and per-beat telemetry run on every beat
+  /// of the shared grid, not only on swaps.
+  int currentBeatIndex(int hostMs) {
+    final delta = hostMs - _anchorHostMs;
+    return (delta / _beatMs).floor();
+  }
+
   /// Whether a follower that last acted on swap index [seed] should act on
   /// [idx]. Forward steps always act. A ONE-step drop is clock jitter right at
   /// a boundary (offset floor snapping, anchor rounding) — hold, or the colour

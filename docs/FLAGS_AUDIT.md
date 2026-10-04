@@ -971,6 +971,9 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `nat_salience_lock` | Dart default off | T | beat_clock |
 | `nat_salience_min` | Dart default value | T | beat_clock |
 | `ng_floor_rms` | Dart default value (0.020) |  | analyzed_noise_gate, visualizer_screen |
+| `net_wifi_locks_enabled` | Dart default off; row 10 = 0 (issue-23) |  | network_lock_service |
+| `sync_tel_enabled` | Dart default off; row 10 = 0 (issue-23) |  | sync_telemetry |
+| `sync_click_enabled` | Dart default off; row 10 = 0 (issue-23) |  | sync_telemetry, beat_click_service |
 | `se_silent_adaptive` | Dart default off |  | visualizer_effects |
 | `show_fresh_analyzer` | Dart default off |  | audio_analyzer, audio_reactive_controller |
 | `sl_dyn` (+ `sl_dyn_*`) | Dart default off |  | section_level |

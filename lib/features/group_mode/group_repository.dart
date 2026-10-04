@@ -1452,11 +1452,33 @@ class GroupRepository {
 
   // ─── Client: join request send ────────────────────────────────────────────
 
+  /// Wall-clock ms of the first join request of the current attempt (the
+  /// user's tap, give or take). Retries within 60 s belong to the same
+  /// attempt. The visualizer takes it once, at the first synced beat, for the
+  /// join-to-sync time (issue-23); the next request starts a new attempt.
+  int? consumeJoinRequestedAtMs() {
+    final v = _joinRequestedAtMs;
+    _joinRequestedAtMs = null;
+    return v;
+  }
+
+  int? _joinRequestedAtMs;
+  int _lastJoinRequestMs = 0;
+
+  void _noteJoinRequest() {
+    final now = _nowMs();
+    if (_joinRequestedAtMs == null || now - _lastJoinRequestMs > 60000) {
+      _joinRequestedAtMs = now;
+    }
+    _lastJoinRequestMs = now;
+  }
+
   /// Send join request. Routes based on how the room was discovered:
   /// - NAN peer (isNanPeer=true): NAN message (no router) + UDP broadcast fallback.
   /// - mDNS peer (isNanPeer=false, has IP): UDP unicast + UDP broadcast fallback.
   /// - mDNS peer (isNanPeer=false, no IP): UDP broadcast only (iOS WiFi discovery).
   void sendJoinRequest(DiscoveredRoom room, {String? pin}) {
+    _noteJoinRequest();
     final joinData = <String, String>{
       'eventCode': room.roomId.startsWith('room_')
           ? room.roomId.substring(5)
@@ -1501,6 +1523,7 @@ class GroupRepository {
     String? pin,
     String method = 'code',
   }) {
+    _noteJoinRequest();
     final joinData = <String, String>{'eventCode': eventCode, 'method': method};
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
