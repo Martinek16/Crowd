@@ -62,8 +62,10 @@ Paired replay of the SAME 32 phone traces through Dart (`phone_eval.py --matrix 
 `bl_pr=1`, no run-to-run noise): total 52.27 → 51.21, in⅛ 0.228 → 0.181. The resolver changed 5
 traces: 1 up (edm_detection near_1 0.08 → 0.39), 4 down — straight near_1 0.68 → 0.05, near_3
 0.69 → 0.00, edm_detection near_3 0.43 → 0.06. It moved leaders that were ON the beat onto the
-"and". At 0.35 speaker volume (matrix `base`, devreal_P) it helped; at 0.80 it hurts — the band 1–4
-attack is not a level-independent beat marker through this speaker and mic.
+"and". On the 2026-10-03 recordings (matrix `base`, devreal_P) it helped; on these it hurts. These
+were recorded at 0.80 volume AND under a blanket the owner put over the phone and the JBL (owner,
+2026-10-04 evening): highs/b1 on the same near track −1…−2 dB on 10-03, −6…−10 dB in ab_pr, so the
+band 1–4 balance it relies on had shifted. Either way it is not robust to the room.
 
 Verdict (runbook: no T1 move on the device = revert, not retune): rejected. The score gain was the
 run-to-run noise. Phase on the device is still at chance in both arms (in⅛ ≈ 0.2, chance 0.25) — the

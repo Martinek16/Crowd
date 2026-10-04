@@ -73,6 +73,12 @@ ab_shf: device +3.2 mean, paired 53.77 → 53.76 (neutral). ab_pr: device +3.7 m
 52.27 → 51.21 and in⅛ 0.228 → 0.181 (rejected). The device run is still needed: it records the
 traces at the room/volume in question.
 
+**Room drift on 2026-10-04.** The owner put a blanket over the phone and the JBL (noise outside
+the room). Same near track, trace band balance: hi(b4+b5)/b1 −1…−2 dB (10-03 base), −3…−4 dB
+(10-04 15:30–16:10), −6…−10 dB after 18:00; level unchanged (raw rms p90 ~0.16 at 0.80 volume).
+Today's device batches are a "muffled" room, not `near`: A vs B inside a batch holds, comparisons
+with the 10-03 baseline do not. Check `hi/b1` of the first cell before trusting a new batch.
+
 **Rules that keep it cheap:** preflight before every start; the whole plan sits in
 `eval/matrix_queue.txt`; nobody watches cells live — one report per batch; offline numbers come
 from `tools/eval/phone_eval.py` on recorded traces (`--matrix base`, `--matrix collect1`,
