@@ -133,7 +133,9 @@ void main() {
     final back = feed(d, 20, kick(500), fromMs: 90000);
     final at = back.firstWhere((x) => x.$2 == DhLevel.tempo,
         orElse: () => (1e12, null)).$1;
-    expect(at - 90000, lessThanOrEqualTo(8000),
+    // Both short windows light at once: up after upMs (4 s) + ~2 s of fill,
+    // not after the 8 s window catches up.
+    expect(at - 90000, lessThanOrEqualTo(6500),
         reason: 'back at the tempo rate after ${(at - 90000) / 1000} s');
   });
 

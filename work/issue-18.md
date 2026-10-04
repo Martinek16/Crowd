@@ -191,3 +191,9 @@ upMs latch, cap on the wrong tempo, no wiring test, docs) → fixed; round 2 PAS
 d4f3b9f). Owner to confirm: with the flag on, the watchdog / txm may fire in PulseState NO PULSE
 (PulseState stands aside; CLAUDE.md rule 7). Not for the live row until the owner accepts the four
 regressions or they are fixed; device A/B + by-eye test next.
+
+**Drum entry (2026-10-05 night):** both short windows at once (c3 and c2 ≥ 0.45) now count as strong —
+drums coming back light them while the 8 s window still spans the break (song_6: c3/c2 0.53/0.66 at the
+entry, c8 0.07 for 7 s more). Corpus 64.11 → 64.14, song_6 no longer below −2; still below −2: songwriter
+−11.2, waltz −10.2, song_14 −5.6 (phase / octave, not the rate). Phone: collect no_pulse 38.8, pulse 55.4,
+no hold > 5 s in music. Not re-reviewed (3-line change, tests green). Phone: 1.6.7+112.

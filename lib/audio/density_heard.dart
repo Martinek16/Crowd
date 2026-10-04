@@ -29,8 +29,9 @@ import 'pulse_periodicity.dart';
 /// RULE — a graded rate, not a switch. The phone's clarity is high for a drum
 /// pulse (EDM 0.57–0.66), middling for a played pulse (stride piano 0.37,
 /// a nocturne's accompaniment 0.28) and low for speech (0.10):
-///  * [DhLevel.tempo] (BarCadence's tempo rule) while [c8] ≥ [hi] was seen
-///    within [releaseMs];
+///  * [DhLevel.tempo] (BarCadence's tempo rule) while [c8] ≥ [hi] — or both
+///    short windows at once ([c3] and [c2] ≥ [evC3], drums coming back) — was
+///    seen within [releaseMs];
 ///  * [DhLevel.half] (at least every 2nd beat) while weaker evidence was —
 ///    [c8] ≥ [evC8], [c3] ≥ [evC3] or [c2] ≥ [evC2] (the short windows are the
 ///    fast way back after a break, and only reach this level) — or [c8] ≥ [lo];
@@ -162,7 +163,11 @@ class DensityHeard {
     if (_lastEvidenceMs < 0 || _c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2) {
       _lastEvidenceMs = nowMs;
     }
-    if (_lastStrongMs < 0 || _c8 >= hi) {
+    // Strong: the 8 s window, or BOTH short windows at once — drums coming
+    // back light 2 s and 3 s together while the 8 s window still spans the
+    // break (song_6: c3/c2 0.53/0.66 at the entry, c8 0.07 for 7 s more).
+    final strongNow = _c8 >= hi || (_c3 >= evC3 && _c2 >= evC3);
+    if (_lastStrongMs < 0 || strongNow) {
       // The first full window starts at the tempo rate, as the tempo rule did.
       _lastStrongMs = nowMs;
     }
@@ -172,7 +177,7 @@ class DensityHeard {
         evidence: nowMs - _lastEvidenceMs < releaseMs);
     // Raw: this measurement alone (steps up).
     final raw = _answer(
-        strong: _c8 >= hi,
+        strong: strongNow,
         evidence: _c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2);
     final cur = _level;
     for (var i = 0; i < 4; i++) {
