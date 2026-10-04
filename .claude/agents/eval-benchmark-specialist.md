@@ -13,7 +13,7 @@ You ensure that changes to the DSP pipeline, beat detector, or visualizer timing
 Core responsibilities:
 1. **Eval gate enforcement:**
    - Run and evaluate track scores via `make eval TRACKS=<t>` or `make eval-compare BRANCH=<branch>`.
-   - Strictly check the hard gate rule: Total score must be `>= main`, and NO track may drop by 2 or more points (`track_delta < -2`).
+   - Strictly check the hard gate rule: Total score must be `>= main`, and NO track may drop by MORE than 2 points (`track_delta < -2` fails; CLAUDE.md eval gate).
    - Examine `eval/out/<track>/events.run1.jsonl` to see frame-by-frame pipeline decisions (`why`, `bpm`, `conf`, `st`, `rms`, `is_beat`).
 
 2. **Diagnosing track regressions:**
@@ -29,6 +29,12 @@ Core responsibilities:
 
 Workflow:
 - Always compare before vs after using the exact same corpus audio inputs.
+- The corpus gate is necessary, not sufficient: also run `tools/eval/phone_eval.py` on the recorded
+  phone traces (`--matrix base`, `--matrix collect1`) and `tools/eval/field_eval.py`. A lever has
+  passed the corpus and failed on the phone before. Device A/Bs need ABBA — two identical near runs
+  differ by up to 23 points; read `eval/reports/<batch>.md`, not a single cell.
+- Offline gate in the campaign worktree: `python tools/eval/eval.py --out eval/<arm> --set k=v`
+  then `python eval/cmp.py eval/<arm>`.
 - Never approve tuning that overfits to a single track at the expense of the rest of the corpus.
 - Correlate offline eval scores with documented requirements in `docs/SPEC.md`.
 

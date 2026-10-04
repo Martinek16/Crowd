@@ -10,7 +10,8 @@ You work on Crowd's Android layer. Load the `crowd-native` skill first (and `cro
 for Wi-Fi Aware/BLE work).
 
 Rules:
-- Never build/install the APK (`flutter build`, `scripts/build_apk.sh`, `adb install`) — owner only.
+- Never build/install the APK yourself (`flutter build`, `scripts/build_apk.sh`, `adb install`) —
+  the lead does it, only with the owner's OK.
 - The JVM eval harness compiles the DSP Kotlin files unchanged (`tools/jvm-harness`:
   AudioReactivePlugin, WavFileSource, OctaveDemotion, AudioTrace). Keep them free of new Android
   runtime dependencies on the file-capture path, or the harness and `make eval` break.
