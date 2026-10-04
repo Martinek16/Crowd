@@ -773,6 +773,8 @@
   "aboutPrivacy": "Privacy policy",
   "aboutLicences": "Open-source licences",
   "aboutContact": "Contact",
+  "aboutEmail": "E-mail",
+  "@aboutEmail": {"description": "Detail on the About contact row, in place of the address itself."},
   "aboutEmailCopied": "Email address copied",
   "settingsMusicBrightness": "Brightness follows the music",
   "settingsTorch": "Allow flashlight",

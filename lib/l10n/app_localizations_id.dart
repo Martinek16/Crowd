@@ -1776,6 +1776,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get aboutContact => 'Kontak';
 
   @override
+  String get aboutEmail => 'Email';
+
+  @override
   String get aboutEmailCopied => 'Alamat email disalin';
 
   @override

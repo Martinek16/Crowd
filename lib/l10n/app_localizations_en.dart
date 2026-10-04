@@ -1761,6 +1761,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutContact => 'Contact';
 
   @override
+  String get aboutEmail => 'E-mail';
+
+  @override
   String get aboutEmailCopied => 'Email address copied';
 
   @override

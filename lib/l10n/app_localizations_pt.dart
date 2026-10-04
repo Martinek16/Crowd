@@ -1787,6 +1787,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get aboutContact => 'Contacto';
 
   @override
+  String get aboutEmail => 'E-mail';
+
+  @override
   String get aboutEmailCopied => 'Endereço de email copiado';
 
   @override
