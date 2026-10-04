@@ -17,7 +17,7 @@ Focus areas:
    - Evaluate whether timing regressions stem from network transport (packet loss) or local render frame drops.
 
 2. **Session stability & failure modes:**
-   - Inspect `SessionEventLogger` and `ShowLog` records for error markers (`follower_stale`, `heartbeat_timeout`, `udp_socket_error`, `nan_disconnect`).
+   - Inspect `SessionEventLogger` and `ShowLog` records for the markers the code really emits (`host_gone`, `heartbeat_timeout`, `nan_udp`, `ble_peripheral` — grep `lib/features/group_mode` before naming any other; never invent one).
    - Identify disconnect patterns: abrupt dropouts (app killed / backgrounded) vs gradual drift (radio throttling / battery saver).
    - Trace join funnel dropoffs from `SupabaseService.sendJoinAttempt` (`side`, `method`, `result: wrong_pin | qr_only | full | late_join | timeout`).
 
@@ -26,7 +26,19 @@ Focus areas:
    - Compare control vs treatment cohorts from `AbSplit` sessions to determine if experimental flags improve synchronization without regressions.
 
 Approach:
-- Always trace from raw event payloads (`ShowLogPart`, `session_reports` JSON) rather than high-level summaries.
+- Always trace from raw event payloads rather than high-level summaries. Real tables: `app_sessions`
+  (`report` jsonb: beat / lock / audio_input / findings / score; `beat_sample` every 10 s),
+  `beta_dsp_log`, `beta_beat_events`, `show_logs` (ShowLogPart), `join_attempts`, `dsp_config` (v2 params).
+  Device-bench runs live locally in `eval/device_matrix/<batch>/` and `eval/reports/<batch>.md`;
+  show logs from the phone via `tools/device/fetch_showlog.py`.
+- Query traps (each cost a wrong analysis once): look sessions up by `session_id`, not `id`;
+  timestamps are UTC, report Europe/Ljubljana; filter `ended_at is not null`; `beta_dsp_log` arrays
+  before 2026-07-26 are truncated; check `jsonb_array_length` of `beta_beat_events` before judging
+  detection; the APK's reported `app_version` picks the config row, not pubspec.
+- Metric traps: normalise swaps per BEAT, never per minute; between-session sd of
+  `swap_interval_cv` is 0.025 — unpaired deltas below it are noise; never quote raw `swap_burst`,
+  `swaps.uc` (parked commits carry it — use `swap_bar`/`swap_bar_pg`) or `osf_avg` (contrast, not level);
+  `goff` follows `avg_thresh`, not the grid; `avg_rms` is post-AutoGain — `avg_gain` is the room level.
 - Differentiate between a single anomalous device (damaged mic, aggressive battery saver) and a systematic fleet regression.
 - Check telemetry payload size and schema compatibility to ensure old app versions do not crash on new event fields.
 
