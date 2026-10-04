@@ -173,11 +173,19 @@ void main() {
     feed(d, 60, noise);
     final before = d.level;
     expect(before, isNot(DhLevel.tempo));
-    // A regular burst inside the noise, too short for the 8 s window.
+    // A regular 2.5 s burst inside the noise: long enough to light the short
+    // windows, shorter than upMs.
     final burst = kick(250);
-    final m = feed(d, 30,
-        (t) => noise(t) + (t >= 60000 && t < 61000 ? burst(t) : 0.0),
-        fromMs: 60000);
+    var crossed = false;
+    final m = <(double, DhLevel?)>[];
+    for (var t = 60000.0; t < 90000; t += 20) {
+      final osf = noise(t) + (t >= 60000 && t < 62500 ? burst(t) : 0.0);
+      if (d.onFrame(nowMs: t, osf: osf)) {
+        m.add((t, d.shadowLevel));
+        if (d.c2 >= d.evC2 || d.c3 >= d.evC3 || d.c8 >= d.evC8) crossed = true;
+      }
+    }
+    expect(crossed, isTrue, reason: 'the burst must reach the evidence once');
     // Slower is allowed (the noise decides), faster is not.
     for (final (t, l) in m) {
       expect(l!.index, greaterThanOrEqualTo(before!.index),

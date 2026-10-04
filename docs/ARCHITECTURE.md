@@ -85,7 +85,7 @@ the frame. Live (1.6.7 + v2):
    (precedence evidence_gate ?? sl_dyn DROP ?? density; half = 2, bar / twoBars = 4); BarCadence halves an override
    stride while its gap at the anchor tempo exceeds `overrideCapMs` (`bl_dh_rate_cap_ms`, 3.5 s). `densityStride` and
    the v2 hold are gone. While `bl_dh_rate` is on, PulseState calm stands aside, below the tempo level the off-grid
-   paths are held (wd/txm stay), grid edges count as heard and `blh` hits need ≥ 4 beats since the last colour
+   paths are held (wd/txm stay), grid edges count as heard and `blh` hits (only while the grid does not lead) need ≥ 4 beats since the last colour
    change. `bl_heard` must allow the
    edge. → swap `bl`. Out of scope it **coasts** on the last tempo for up to 8 s (`bl_coast_ms`).
 10. Otherwise ColorMetronome stride + phase-guard park → `cm`/`cmp`/`cg`; otherwise the chain's

@@ -774,7 +774,13 @@ class BarCadence {
       }
       var target = strideOverride ?? _tempoStride;
       if (strideOverride != null && overrideCapMs > 0 && _anchorBpm > 0) {
-        while (target > 1 && target * 60000 / _anchorBpm > overrideCapMs) {
+        // Hysteresis: a stride longer than the one in force must fit in 90 %
+        // of the cap, so an anchor wobbling at the edge does not flip 4 <-> 2.
+        while (target > 1 &&
+            target * 60000 / _anchorBpm >
+                (target > _stride && _stride > 0
+                    ? 0.9 * overrideCapMs
+                    : overrideCapMs)) {
           target ~/= 2;
         }
       }

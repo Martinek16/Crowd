@@ -2901,10 +2901,13 @@ class SwapEffect extends VisualizerEffect {
     // pause) may still change the colour — "change when something happens" —
     // but not closer than 4 beats to the last change (piano_s1: without the
     // hits the watchdog filled the gaps, 8 forced swaps).
+    // While the grid leads at a slower level the hit would be held anyway
+    // (_calmBlocks): it must not snap the grid or end the frame either.
     if ((!_dhSlow ||
-            _lastColorSwapMs <= 0 ||
-            nowMs - _lastColorSwapMs >=
-                4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)) &&
+            (!barCadenceLeads(nowMs) &&
+                (_lastColorSwapMs <= 0 ||
+                    nowMs - _lastColorSwapMs >=
+                        4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)))) &&
         _heard.takeHit(
             nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();

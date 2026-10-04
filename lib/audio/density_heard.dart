@@ -97,7 +97,9 @@ class DensityHeard {
   double _lastEvidenceMs = -1;
   double _lastStrongMs = -1;
   double _lastChangeMs = -1e12;
-  double _upSinceMs = -1;
+  // Per level: since when the raw answer has been at that level or faster,
+  // without a break (-1 = not now).
+  final List<double> _fasterSince = List<double>.filled(4, -1);
   DhLevel? _level;
   bool _changed = false;
 
@@ -173,10 +175,12 @@ class DensityHeard {
         strong: _c8 >= hi,
         evidence: _c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2);
     final cur = _level;
-    if (cur != null && raw.index < cur.index) {
-      if (_upSinceMs < 0) _upSinceMs = nowMs;
-    } else {
-      _upSinceMs = -1;
+    for (var i = 0; i < 4; i++) {
+      if (raw.index <= i) {
+        if (_fasterSince[i] < 0) _fasterSince[i] = nowMs;
+      } else {
+        _fasterSince[i] = -1;
+      }
     }
     if (cur == null) {
       // The first answer is a start, not a change: a calm track may slow down
@@ -185,7 +189,14 @@ class DensityHeard {
       _level = want;
       _changed = true;
     } else if (raw.index < cur.index) {
-      if (nowMs - _upSinceMs >= upMs) _set(raw, nowMs);
+      // Up to the fastest level the raw answer has supported for the whole
+      // of the last [upMs] — a last-sample spike counts for nothing.
+      for (var i = 0; i < cur.index; i++) {
+        if (_fasterSince[i] >= 0 && nowMs - _fasterSince[i] >= upMs) {
+          _set(DhLevel.values[i], nowMs);
+          break;
+        }
+      }
     } else if (want.index > cur.index) {
       if (nowMs - _lastChangeMs >= holdMs) _set(want, nowMs);
     }
@@ -210,7 +221,7 @@ class DensityHeard {
     _lastEvidenceMs = -1;
     _lastStrongMs = -1;
     _lastChangeMs = -1e12;
-    _upSinceMs = -1;
+    _fasterSince.fillRange(0, 4, -1);
     _level = null;
     _changed = false;
   }

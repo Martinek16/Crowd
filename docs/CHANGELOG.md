@@ -31,7 +31,7 @@ Never committed, by choice: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal), 
 ### 2026-10-04 — `bl_dh_rate`: colour rate follows how much pulse is heard (DensityHeard v3, dark); v2 `bl_density_heard` retired
 **What:** DensityHeard sets a rate level tempo / half / bar / twoBars from pulse clarity (8 / 3 / 2 s); it
 reaches BarCadence only via `SwapEffect.sectionStrideOverride` (half = stride 2, bar / twoBars = 4; twoBars is
-telemetry only), capped by `overrideCapMs` (gap at the anchor tempo ≤ 4 s). While on: PulseState calm stands
+telemetry only), capped by `overrideCapMs` (gap at the anchor tempo ≤ 3.5 s). While on: PulseState calm stands
 aside, off-grid paths held below the tempo level (wd/txm stay), grid edges count as heard, `blh` only ≥ 4 beats
 after the last colour change. Deleted: v2 hold, `densityStride`, `bl_density_heard`, `bl_dh_fresh`,
 `bl_dh_hold`, `bl_dh_hold_bp` (keys wire to nothing). `dh` telemetry now carries the level 1/2/4/8.
