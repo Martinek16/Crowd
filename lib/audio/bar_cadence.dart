@@ -206,25 +206,12 @@ class BarCadence {
   bool sectionStride = false;
   int? strideOverride;
 
-  /// `bl_density_heard` (2026-09-29): the stride the HEARD pulse asks for
-  /// ([DensityHeard.stride]): 1, 2, 4, or 0 = hold (no swap, the pattern
-  /// keeps counting). Null = off, the tempo rule. Takes precedence over
-  /// [strideOverride]. Changes land where a bar opens, except the rise to
-  /// every beat, which is immediate. [capBpm] stays a ceiling: above it every
-  /// beat becomes every second (back under `cap − capBand`).
-  int? densityStride;
-
   /// `calm_enabled` (PulseState, 2026-09-30): no pulse is heard. The flywheel
   /// keeps the tempo it has and swaps every 4th beat, switching where a bar
   /// opens — "in calm parts change slower on tempo" (owner). Leaving calm
   /// restarts the stride from the tempo rule at once, re-aligned to the bar.
   bool calm = false;
   bool _wasCalm = false;
-  bool _hold = false;
-  bool _capHeld = false;
-
-  /// The density rule is holding the colour.
-  bool get holding => _hold;
 
   /// The next observed grid crossing is taken whole (gain 1): the phase
   /// source just became trustworthy after a stretch of coasting on a guess.
@@ -350,7 +337,6 @@ class BarCadence {
     _candidateSinceMs = -1;
     _offBeats = 0;
     _jumpCount = 0;
-    _hold = false;
     _startAcquisition();
   }
 
@@ -359,7 +345,7 @@ class BarCadence {
 
   /// Every flywheel beat so far (grid, free run and coast) and the instant of
   /// the last one: its fire target plus the lead it was fired with, i.e.
-  /// where the beat itself is expected to be heard. For `bl_density_heard`.
+  /// where the beat itself is expected to be heard.
   int get beats => _beats;
   double get lastBeatMs => _lastBeatMs;
   int _beats = 0;
@@ -419,8 +405,6 @@ class BarCadence {
     _jumpCount = 0;
     _bigErr = 0;
     _strideWhy = '';
-    _hold = false;
-    _capHeld = false;
   }
 
   /// Run on the last tempo with no grid (`bl_coast_ms`). Returns true when
@@ -439,7 +423,7 @@ class BarCadence {
     _noteBeat(_nextMs);
     _count++;
     _advancePast(nowMs, _period(_anchorBpm));
-    return !_hold && _count % _stride == 0;
+    return _count % _stride == 0;
   }
 
   /// Next beat strictly after [nowMs], in whole periods — the phase survives
@@ -748,13 +732,10 @@ class BarCadence {
     var restart = false;
     if (_wasCalm && !calm) {
       _stride = 0; // pulse is back: the stride the music asks for, now
-      _hold = false;
     }
     _wasCalm = calm;
-    if (densityStride == null) _hold = false;
     if (calm) {
       _strideWhy = 'calm';
-      _hold = false;
       final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
       // Never-freeze: 4 beats only while they fit in 4.5 s (a slow song in
       // a quiet part goes every 2nd beat instead).
@@ -764,24 +745,6 @@ class BarCadence {
         restart = true;
       } else if (_stride != calmStride && (_count + 1) % max(bpb, 4) == 0) {
         _stride = calmStride;
-      }
-    } else if (densityStride != null) {
-      final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
-      _capHeld = _anchorBpm > capBpm ||
-          (_capHeld && _anchorBpm >= capBpm - capBand);
-      final d = densityStride!;
-      final want = d == 1 && _capHeld ? 2 : d;
-      _strideWhy = 'dh$want';
-      final cur = _hold ? 0 : _stride;
-      if (_stride == 0) {
-        _hold = want == 0;
-        _stride = want == 0 ? bpb : want;
-        restart = true;
-      } else if (want != cur && (want == 1 || (_count + 1) % bpb == 0)) {
-        // The upcoming beat opens a bar (or the pulse is back: every beat
-        // needs no alignment).
-        _hold = want == 0;
-        if (want != 0) _stride = want;
       }
     } else if (sectionStride) {
       // sl_stride: the tempo rule keeps its own stride (with its hold); the
@@ -845,7 +808,7 @@ class BarCadence {
     } else {
       _count++;
     }
-    return !_hold && _count % _stride == 0;
+    return _count % _stride == 0;
   }
 
   /// The tempo rule: every beat below [slowBpm], every 2nd above [fastBpm],

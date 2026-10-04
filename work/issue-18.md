@@ -118,3 +118,39 @@ slowly — strong pulse: the tempo stride; weaker: every bar; none: every 2 bars
 ~4 s — on the music's tempo grid, with a hold of several bars between rate changes so a section
 keeps one pattern. A wrong guess then costs "calmer but still on the tempo", never a freeze or a
 flicker. Level 3: software-architect first.
+
+## `bl_dh_rate` — DensityHeard v3 (2026-10-04, WIP, dark, NOT reviewed)
+
+Design: software-architect GO-WITH-CHANGES — no new module; DensityHeard owns a rate LEVEL (tempo /
+bar / two bars), BarCadence keeps the only stride owner, the level enters through
+`sectionStrideOverride`; never a hold (gap capped at 4 s); slower step after 24 s since the last
+change, faster step after 4 s of continuous evidence; `blh` hits off and grid edges always heard
+below the tempo level; PulseState stands aside while it is on. v2 (`bl_density_heard` hold,
+BarCadence `densityStride`) deleted — it froze the field 19–45 s.
+
+Calibration on phone clarity (`tools/eval/dh_calibrate.py`, 14 528 half-second samples, c8 AUC
+0.83): defaults ev 0.30 / 0.45 / 0.60, lo 0.24, lo2 0.15, hold 24 s, up 4 s, release 8 s →
+simulated pulse 76 % at tempo, no_pulse 35 % at tempo / 53 % two bars, 2.2 level changes/min.
+
+Phone replay, 13 full real tracks (`phone_eval.py --matrix collect_real_l`, base = live +
+`bl_slow_bpm` 100 / `bl_fast_bpm` 110; flag-off output byte-identical to before, 47.30):
+
+| arm | pulse swaps/min / steady | no_pulse swaps/min / steady | holds > 5 s |
+|---|---|---|---|
+| off | 77.3 / 0.75 | 69.9 / 0.63 | 0 |
+| `bl_dh_rate` 1 | 66.9 / 0.69 | 51.3 / 0.51 | 0 |
+| + strict (ev .32/.50/.65, lo .28/.18) | 63.7 / 0.69 | 48.0 / 0.49 | 0 |
+| + max stride 8 | 66.6 / 0.70 | 50.6 / 0.52 | 0 |
+| ablation (on, level forced tempo) | identical to off | | |
+
+Per track: speech 74 → 31/min, ambient 69 → 48, fingerpick 73 → 51, Chopin 57 → 54; clear EDM
+and the Entertainer unchanged. Gate (architect): no_pulse ≤ 40/min — NOT met; steady ≥ 0.75 —
+NOT met (the level moving between 2- and 4-beat gaps inside a section lowers it); pulse ≥ 0.85 ×
+off — met; no hold > 5 s — met.
+
+Why not met: c8 alone (AUC 0.83) leaves no_pulse at the tempo rate ~35 % of the time, and on
+ambient / rubato the clock reads fast tempi (stride 2 = 60+/min). Next, in order: (1) does the
+clock's tempo on no_pulse material explain the residual rate (ambient 48/min at a "bar" stride
+means ~190 BPM)? (2) a second witness for "no beat" — b5 rise periodicity / OSF comb (AUC 0.76 /
+0.80, partly independent) — measured on the same windows before any code; (3) only then retune.
+Not merged, no device run, no adversarial review yet.

@@ -135,8 +135,15 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   effect.onBlSwap = (ps, why, lead) =>
       log.marker('blsw', {'ps': ps, 'sw': why, 'lead': double.parse(lead.toStringAsFixed(1))});
   effect.onBarEvent = (e, f) {
-    if (e.startsWith('calm') || e == 'dyn') log.marker(e, f);
+    if (e.startsWith('calm') || e == 'dyn' || e == 'dh_rate') log.marker(e, f);
   };
+  // Heard-pulse clarity every 0.5 s (rows the metrics ignore): calibrates
+  // DensityHeard on phone traces (work/issue-18.md).
+  effect.onDensity = (c8, lag, stride) => log.marker('dh', {
+        'c8': double.parse(c8.toStringAsFixed(3)),
+        'c3': double.parse(effect.densityHeard.c3.toStringAsFixed(3)),
+        'c2': double.parse(effect.densityHeard.c2.toStringAsFixed(3)),
+      });
 
   // VisualizerScreen._noiseFloorRms: the screen gates every analysed frame
   // with it before the effect sees it; `ng_floor_rms` moves it with the config.

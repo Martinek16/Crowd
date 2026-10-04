@@ -519,13 +519,18 @@ class SwapEffect extends VisualizerEffect {
   /// BarCadence's tempo rule. Always null while `evidence_gate` is off. Group
   /// host: the shared grid's stride follows it too.
   bool get sectionStrideEnabled =>
-      _evidenceGate.enabled || _sectionLevel.dynEnabled;
+      _evidenceGate.enabled ||
+      _sectionLevel.dynEnabled ||
+      _density.rateEnabled;
   int? get sectionStrideOverride =>
       _evidenceGate.strideOverride ??
       // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
       (_sectionLevel.dynRate == DynRate.drop
           ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
-          : null);
+          : null) ??
+      // bl_dh_rate: a weak heard pulse slows the colour to every bar / two
+      // bars on the same tempo grid (null = the tempo rule).
+      _density.strideFor(_bpm);
 
   /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
   /// beats decides the cadence, not the flywheel.
@@ -545,8 +550,17 @@ class SwapEffect extends VisualizerEffect {
   bool get _dynQuiet => _sectionLevel.dynRate == DynRate.quiet;
 
   /// The calm path is on: PulseState's NO PULSE (`calm_enabled`) or `sl_dyn`
-  /// QUIET.
-  bool get _calmNow => _pulseState.calm || _dynQuiet;
+  /// QUIET. `bl_dh_rate` owns the rate when it is on, so PulseState stands
+  /// aside then (one owner of the calm stride, work/issue-18.md).
+  bool get _calmNow =>
+      (_pulseState.calm && !_density.rateEnabled) || _dynQuiet;
+
+  /// `bl_dh_rate` below the tempo level: the grid edge itself is the swap —
+  /// no heard-onset hits on top, no edge blocked for want of an onset.
+  bool get _dhSlow {
+    final l = _density.level;
+    return l != null && l != DhLevel.tempo;
+  }
   bool _prevCalmNow = false;
   DynRate _prevDyn = DynRate.normal;
 
@@ -595,15 +609,18 @@ class SwapEffect extends VisualizerEffect {
   /// Telemetry only: every BarCadence flywheel beat, at the instant the beat
   /// itself is expected (fire target + lead), and every frame with a heard
   /// onset (native OSF edge, native isBeat edge, BeatPresence regular edge)
-  /// with the raw OSF value — the inputs of `bl_density_heard`.
+  /// with the raw OSF value.
   void Function(double beatMs)? onBarBeat;
   void Function(bool osfEdge, bool nbEdge, bool regular, double osf)?
       onHeardOnset;
 
   /// Every pulse-clarity measurement (~2 per second): the clarity, the lag it
-  /// peaked at (ms) and the stride it asks for (null before a full window) —
-  /// the shadow answer while `bl_density_heard` is off.
+  /// peaked at (ms) and the `bl_dh_rate` shadow level as a stride (1 tempo,
+  /// 4 bar, 8 two bars; null before a full window), flag on or off.
   void Function(double clarity, double lagMs, int? stride)? onDensity;
+
+  /// The heard-pulse meter (read-only: eval harness, telemetry).
+  DensityHeard get densityHeard => _density;
   int _barBeats = 0;
 
   void _barBeatCheck() {
@@ -1526,8 +1543,7 @@ class SwapEffect extends VisualizerEffect {
       return false;
     }
     if (a.dartBpm > 0) {
-      _barCadence.sectionStride =
-            _evidenceGate.enabled || _sectionLevel.dynEnabled;
+      _barCadence.sectionStride = sectionStrideEnabled;
       _barCadence.strideOverride = sectionStrideOverride;
       if (_barCadence.onFrame(
         nowMs: nowMs.toDouble(),
@@ -1639,8 +1655,8 @@ class SwapEffect extends VisualizerEffect {
   bool _prevNatBeat = false;
   double _heardBrt = 1.0;
 
-  // bl_density_heard: how often BarCadence swaps follows the heard pulse.
-  // The clarity is measured always (telemetry); the stride only with the flag.
+  // bl_dh_rate: how often BarCadence swaps follows the heard pulse. The
+  // clarity and the shadow level are measured always (telemetry).
   final DensityHeard _density = DensityHeard();
   bool _onsetWasTrusted = false;
   final KickEdge _kickEdge = KickEdge();
@@ -2637,13 +2653,20 @@ class SwapEffect extends VisualizerEffect {
     }
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
     if (_density.onFrame(
-        nowMs: nowMs.toDouble(),
-        osf: a.raw.nativeOsf ?? a.gatedOsf,
-        presence: _beatPresence.presence)) {
-      onDensity?.call(
-          _density.clarity, _density.bestLagMs, _density.shadowStride);
+        nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
+      // Telemetry stride slot carries the shadow level: 1 tempo, 4 bar,
+      // 8 two bars, null before the first full window.
+      final l = _density.shadowLevel;
+      onDensity?.call(_density.clarity, _density.bestLagMs,
+          l == null ? null : const [1, 4, 8][l.index]);
+      if (_density.takeChanged()) {
+        onBarEvent?.call('dh_rate', {
+          'l': l?.name ?? 'none',
+          'on': _density.rateEnabled,
+          'c8': double.parse(_density.c8.toStringAsFixed(2)),
+        });
+      }
     }
-    _barCadence.densityStride = _density.stride;
     _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
     _barCadence.calm = _calmNow;
     if (_pulseState.takeChanged()) {
@@ -2719,8 +2742,6 @@ class SwapEffect extends VisualizerEffect {
         // bl_heard: the rescue lands on a heard onset or not at all — music
         // keeps never-freeze, a silent room gets nothing.
         !(_heard.enabled && !_heardOnset) &&
-        // bl_density_heard: no pulse heard — the colour holds on purpose.
-        !_density.holds &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -2870,9 +2891,9 @@ class SwapEffect extends VisualizerEffect {
     // beat-less paths below return before BarCadence (spliced
     // s1_chords_silent: half the chords missed when this sat further down).
     // The grid takes the next crossing whole.
-    // bl_density_heard hold: the colour stands still — a hit after a pause
-    // too (a piano note is not a beat coming back; the pulse measure is).
-    if (!_density.holds &&
+    // bl_dh_rate below the tempo level: a note after a pause is not a beat
+    // coming back (the pulse measure is) — no hit swaps on top of the grid.
+    if (!_dhSlow &&
         _heard.takeHit(
             nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();
@@ -3200,8 +3221,7 @@ class SwapEffect extends VisualizerEffect {
           }
         }
         final pllOk = _srcAgree(a, nowMs);
-        _barCadence.sectionStride =
-            _evidenceGate.enabled || _sectionLevel.dynEnabled;
+        _barCadence.sectionStride = sectionStrideEnabled;
         _barCadence.strideOverride = sectionStrideOverride;
         final pllTrusted = live
             ? liveSrc != PhaseSourceSelector.none
@@ -3237,6 +3257,7 @@ class SwapEffect extends VisualizerEffect {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           final heard = _calmNow ||
+              _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3279,6 +3300,7 @@ class SwapEffect extends VisualizerEffect {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           final heard = _calmNow ||
+              _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
