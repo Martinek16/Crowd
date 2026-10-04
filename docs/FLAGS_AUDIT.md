@@ -34,7 +34,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 |---|---|---|
 | **T** | Tempo publication. Up to 12 stages overwrite the same `effectiveBpm` in sequence in `AudioAnalyzer.analyze` (source arbiter + native octave guard → BEX takeover → half-tempo fold → dwell + floor guard → octave release → bank veto → bp_tempo_hold → tc_consensus), plus toa/hb_fold inside BeatDetector. With `bex_tempo_src = 1` the arbiter's answer is overwritten as soon as BEX was stable once, so `aa_bpm_src_hyst_*` / `noct_*` only decide the first seconds of a session. | 61 |
 | **C** | Colour cadence of the pre-BarCadence stack (UnifiedBeatChain colour stride, ColorMetronome stride, phase-guard park, parity, fold, anchor). With `cm_bar_lock = 1` BarCadence returns early whenever the clock is in scope or coasting; these rules only run when it is not. `swap_hearing_probe.dart` header: path `bl` = 99.6 % of swaps on 2b6e9cd5 / 858272d3. | 60 |
-| **P** | "Is a pulse heard?" — at least six detectors answer it independently: evidence_gate, bl_heard, bl_density_heard, the chain's weak/sustained/forced grace, the beat-less regime (regime hysteresis + textural novelty), AcousticEvidence silence, the RMS gate. | 27 |
+| **P** | "Is a pulse heard?" — at least six detectors answer it independently: evidence_gate, bl_heard, bl_density_heard (retired; `bl_dh_rate` since 2026-10-04), the chain's weak/sustained/forced grace, the beat-less regime (regime hysteresis + textural novelty), AcousticEvidence silence, the RMS gate. | 27 |
 | **B** | Brightness. Panel brightness has three writers (legacy energy LPF + drop boost, `brt_stepped`, `brt_env`), multiplied by the evidence-gate and bl_heard dims; the in-canvas white pulse (`se_pulse_gain`, `se_hold_pulse`, `pulse_cap`, `se_pulse_saturate`) is a fourth, and is at gain 0 live. | 17 |
 | **F** | Which phase BarCadence follows: native PLL, onset phase tracker, phase-source selector, two anti-phase testers, unified clock. | 7 |
 | **L** | Alignment against `goff`: adaptive fire lead, lead target, pre-schedule, latency calibration, shared group lead, grid phase bias, ugoff probe, onset-peak goff. (Earlier field analysis: goff tracks `avg_thresh`, r = −0.707, so these may be steering on a detector-threshold artefact.) | 27 |
@@ -915,14 +915,21 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `basic_show_enabled` | Dart default off |  | basic_show |
 | `basic_target_ms` | Dart default value |  | basic_show |
 | `bc_confirm_window_frac` | Dart default value |  | beat_clock |
-| `bl_density_heard` | Dart default off | P | density_heard |
+| `bl_density_heard` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_ev` | Dart default value | P | density_heard |
 | `bl_dh_ev2` | Dart default value | P | density_heard |
 | `bl_dh_ev3` | Dart default value | P | density_heard |
-| `bl_dh_fresh` | Dart default value | P | density_heard |
-| `bl_dh_hold` | Dart default value | P | density_heard |
-| `bl_dh_hold_bp` | Dart default value | P | density_heard |
+| `bl_dh_fresh` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
+| `bl_dh_hold` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
+| `bl_dh_hold_bp` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_release_ms` | Dart default value | P | density_heard |
+| `bl_dh_rate` | Dart default off (v3, dark) | P | density_heard |
+| `bl_dh_rate_cap_ms` | Dart default value | P | density_heard |
+| `bl_dh_rate_hi` | Dart default value | P | density_heard |
+| `bl_dh_rate_hold_ms` | Dart default value | P | density_heard |
+| `bl_dh_rate_lo` | Dart default value | P | density_heard |
+| `bl_dh_rate_lo2` | Dart default value | P | density_heard |
+| `bl_dh_rate_up_ms` | Dart default value | P | density_heard |
 | `bl_heard` | ON via dsp_config v2 | P | heard_gate |
 | `bl_heard_beats` | Dart default value | P | heard_gate |
 | `bl_heard_dim` | Dart default value | B | heard_gate |

@@ -566,8 +566,10 @@ class SwapEffect extends VisualizerEffect {
 
   bool _calmBlocks(int nowMs, String path) {
     // bl_dh_rate below the tempo level holds the off-grid paths like the calm
-    // path does: a slower rate with random swaps on top is not slower.
-    if (!_calmNow && !_dhSlow) return false;
+    // path does — but only while the grid leads: a slower rate with random
+    // swaps on top is not slower, and with no grid running those paths are
+    // the show (holding them left 5–5.5 s holds to the watchdog).
+    if (!_calmNow && !(_dhSlow && barCadenceLeads(nowMs))) return false;
     // sl_dyn QUIET and bl_dh_rate are MUSIC (CLAUDE.md rule 7): the watchdog
     // and the textural max-hold stay the never-freeze net — BarCadence may be
     // out of scope or past its coast exactly when the drums leave. Only
@@ -2895,9 +2897,14 @@ class SwapEffect extends VisualizerEffect {
     // beat-less paths below return before BarCadence (spliced
     // s1_chords_silent: half the chords missed when this sat further down).
     // The grid takes the next crossing whole.
-    // bl_dh_rate below the tempo level: a note after a pause is not a beat
-    // coming back (the pulse measure is) — no hit swaps on top of the grid.
-    if (!_dhSlow &&
+    // bl_dh_rate below the tempo level: a heard hit (a chord, a note after a
+    // pause) may still change the colour — "change when something happens" —
+    // but not closer than 4 beats to the last change (piano_s1: without the
+    // hits the watchdog filled the gaps, 8 forced swaps).
+    if ((!_dhSlow ||
+            _lastColorSwapMs <= 0 ||
+            nowMs - _lastColorSwapMs >=
+                4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)) &&
         _heard.takeHit(
             nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();

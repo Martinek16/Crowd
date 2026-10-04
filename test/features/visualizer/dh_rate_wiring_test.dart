@@ -1,6 +1,6 @@
 // bl_dh_rate through SwapEffect (work/issue-18.md, review of a68af90..4c0eec2):
 // a heard pulse that is weak slows the colour onto every bar of the same grid,
-// with no heard-onset hits on top and no hold; a strong pulse keeps the tempo
+// heard hits never closer than 4 beats, and no hold; a strong pulse keeps the tempo
 // rule; the flag off changes nothing.
 import 'dart:math';
 
@@ -42,7 +42,7 @@ final _settings = VisualizerSettings(
   final why = <String>[];
   var now = 0;
   eff.onSwapPath = (p) => swaps.add((now, p));
-  eff.onBlSwap = (_, w, __) => why.add(w);
+  eff.onBlSwap = (_, w, _) => why.add(w);
   final r = Random(3);
   final hits = <double>[];
   for (var h = 0.0; h < seconds * 1000;) {
@@ -113,15 +113,20 @@ int _longestGap(List<(int, String)> swaps, int fromMs, int endMs) {
 }
 
 void main() {
-  test('weak pulse: fewer swaps on the grid, no heard-onset hits, no hold', () {
+  test('weak pulse: fewer swaps on the grid, hits >= 4 beats apart, no hold', () {
     final (on, whyOn) = _play(rate: true, kicks: false);
     final (off, _) = _play(rate: false, kicks: false);
     final lateOn = on.where((x) => x.$1 >= 40000).toList();
     final lateOff = off.where((x) => x.$1 >= 40000).toList();
     expect(lateOn.length, lessThan(lateOff.length * 0.8),
         reason: 'on ${lateOn.length} vs off ${lateOff.length} swaps after 40 s');
-    expect(lateOn.where((x) => x.$2 == 'blh'), isEmpty,
-        reason: 'heard-onset hits below the tempo level');
+    // Heard hits may still change the colour, never closer than 4 beats.
+    for (var i = 1; i < lateOn.length; i++) {
+      if (lateOn[i].$2 == 'blh') {
+        expect(lateOn[i].$1 - lateOn[i - 1].$1, greaterThanOrEqualTo(2000 - 20),
+            reason: 'blh ${lateOn[i - 1].$1} -> ${lateOn[i].$1}');
+      }
+    }
     expect(whyOn, contains('ovr'), reason: 'the level reached BarCadence');
     expect(_longestGap(on, 40000, 120000), lessThanOrEqualTo(4500),
         reason: 'never a hold');

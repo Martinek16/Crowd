@@ -80,7 +80,7 @@ class DensityHeard {
 
   /// `bl_dh_rate_cap_ms`: a slow level's gap never exceeds this (under the
   /// 4.5 s watchdog). BarCadence applies it against its own anchor tempo.
-  double capMs = 4000;
+  double capMs = 3500;
 
   static const double _hopMs = 500;
   static const int _n8 = 800;
