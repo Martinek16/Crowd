@@ -81,3 +81,40 @@ and 260 /min on speech. No event detector checked so far separates them.
 ## Root cause
 
 (open — needs phone-mic labelled data, see above)
+
+## Phone evidence (2026-10-04, 13 full real tracks recorded through the phone at 0.80, muffled room)
+
+Tool: `tools/eval/behaviour.py <replay>` — per reference section: swaps/min, swaps per beat,
+`steady` (share of swap gaps that repeat the section's most common gap), pattern changes/min,
+calm share, longest hold. Replays: `phone_eval.py --matrix collect_real_l --name <arm> --set ...`.
+
+| arm (live config + …) | pulse: swaps/min, per beat, steady, changes/min | no_pulse: swaps/min, steady | holds > 5 s |
+|---|---|---|---|
+| live | 99.7, 0.90, 0.76, 11.7 | 86.0, 0.61 | 0 |
+| `bl_slow_bpm` 100 / `bl_fast_bpm` 110 | 77.3, 0.72, 0.75, 11.8 | 69.9, 0.63 | 0 |
+| + `sl_dyn` 1 | byte-identical to the row above — never enters QUIET/DROP on phone audio | | |
+| + `calm_enabled` 1 (defaults) | 25.4, 0.22 — calm 90 % of PULSE time | 22.6 (calm 97 %) | 0 |
+| + calm lo .20 / hi .28 | 55.6 (calm 36 %) | 45.8 (calm 52 %) | 0 |
+| + calm lo .15 / hi .22 | 69.7 (calm 9 %) | 63.0 (calm 14 %) | 0 |
+| + `evidence_gate` 1 | 41.3, 0.39 | 30.4 | 7 (max 8.3 s) |
+| + `bl_density_heard` 1 | 91.4 | 59.4 | 11 (max 35.7 s) |
+| + `bl_stride_per_song` 1 | 99.7 (no effect) | 84.1 | 0 |
+
+- 94 % of swaps are BarCadence grid swaps (`bl`), in pulse AND no_pulse: the clock locks on
+  ambient, rubato piano and speech and the grid swaps every 1–2 beats. `blh` adds ~6 %.
+- Level cannot mark a quiet part on the phone: the source breakdown of edm_running is −3…−4 dB,
+  the phone hears −1 dB (raw rms 0.149 → 0.13); the songwriter's drumless intro is as loud as
+  the drums. That is why `sl_dyn` never fires.
+- Which captured signal separates pulse / no_pulse sections (`tools/eval/pulse_features.py`, AUC,
+  6 s windows, 34+12 / 230+36 / 173+123 windows in collect_real_l / base / devreal_P): OSF comb
+  (4-tooth periodicity) 0.80, b5 rise autocorrelation 0.76 (0.95 on today's), onset/OSF
+  autocorrelation 0.75–0.76, native tempo conf / bank conf / salience 0.66–0.68. 12 s windows do
+  not raise it (0.79). No single signal is good enough for a binary beat / no-beat switch on the
+  phone: ~20 % of windows go the wrong way, which is exactly how `calm`, `evidence_gate` and
+  `bl_density_heard` failed in the field.
+
+Direction (not built yet): no binary switch. Let the evidence set the RATE continuously and
+slowly — strong pulse: the tempo stride; weaker: every bar; none: every 2 bars, never slower than
+~4 s — on the music's tempo grid, with a hold of several bars between rate changes so a section
+keeps one pattern. A wrong guess then costs "calmer but still on the tempo", never a freeze or a
+flicker. Level 3: software-architect first.
