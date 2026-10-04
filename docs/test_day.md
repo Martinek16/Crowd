@@ -62,10 +62,10 @@ Flags go into `dsp_config` row 8 `params` (the owner writes them). Base params:
 | R0 `off` | — | baseline on +97 |
 | R1 `a` | `"bl_phase_live": 1` | live phase source (step 1) |
 | R2 `ah` | `"bl_phase_live": 1, "bl_heard": 1` | + no heard onset, no swap (step 2) |
-| R3 `aha` (optional) | `+ "bl_pl_antiphase": 1` | + anti-phase check on nb / osf |
+| R3 `ahr` (optional) | `+ "bl_pr": 1` | + PhaseResolver side check on nb / osf (issue-17; `bl_pl_antiphase` is retired) |
 
 Before each run: set params → restart the app → check `remote_cfg` in the first session
-event shows the flags (`bpl`, `bhd`, `bplap`) → play the whole playlist → stop the show →
+event shows the flags (`bpl`, `bhd`, `bpr`) → play the whole playlist → stop the show →
 `tools/run_field_trace.sh <date>_<run>`.
 
 ## Scoring

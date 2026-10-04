@@ -209,7 +209,8 @@ void main() {
       step(r, t, houseFrame(t, bpm), 'bass', onBeat(t));
     }
     expect(r.k, 0, reason: 'a kick tracker leads: no side applied');
-    expect(r.takeFlipped(), isTrue, reason: 'the reset is a phase step');
+    expect(r.takeFlipped(), isFalse,
+        reason: 'a leader switch is the selector snap policy, not a flip');
     // nb comes back, now on the beat itself.
     for (final end = t + 40 * beatMs; t < end; t += 20) {
       final p = step(r, t, houseFrame(t, bpm), 'nb', onBeat(t));
@@ -217,6 +218,51 @@ void main() {
     }
     expect(r.k, 0);
     expect(r.flips, flipsBefore);
+  });
+
+  test('nb on the "and" (k=2) hands over to osf on the beat: no snap, no lurch',
+      () {
+    final r = make();
+    var t = 0.0;
+    for (; t < 40 * beatMs; t += 20) {
+      step(r, t, houseFrame(t, bpm), 'nb', onAnd(t));
+    }
+    expect(r.k, 2);
+    r.takeFlipped();
+    final flipsBefore = r.flips;
+    for (final end = t + 40 * beatMs; t < end; t += 20) {
+      final p = step(r, t, houseFrame(t, bpm), 'osf', onBeat(t));
+      expect(r.takeFlipped(), isFalse,
+          reason: 'no phase-only snap request at ${t / beatMs} beats');
+      expect(circ(p - onBeat(t)).abs(), lessThan(1e-9),
+          reason: 'osf already on the kick keeps its own beat');
+    }
+    expect(r.flips, flipsBefore);
+  });
+
+  test('a gap in resolve() calls does not count as hold time', () {
+    // Where the side flips without a gap.
+    final ref = make();
+    var tFlip = -1.0;
+    for (var t = 0.0; t < 64 * beatMs && tFlip < 0; t += 20) {
+      step(ref, t, houseFrame(t, bpm), 'nb', onAnd(t));
+      if (ref.k == 2) tFlip = t;
+    }
+    expect(tFlip, greaterThan(0));
+    // Same input, but resolve() pauses 3 s (BarCadence out of scope) two
+    // beats before that flip, while the bands keep coming.
+    final r = make();
+    final gapFrom = tFlip - 2 * beatMs;
+    var t = 0.0;
+    for (; t < gapFrom; t += 20) {
+      step(r, t, houseFrame(t, bpm), 'nb', onAnd(t));
+    }
+    expect(r.k, 0);
+    for (final end = t + 3000; t < end; t += 20) {
+      r.onBands(nowMs: t, bpm: bpm, bands: houseFrame(t, bpm));
+    }
+    step(r, t, houseFrame(t, bpm), 'nb', onAnd(t));
+    expect(r.k, 0, reason: 'the 3 s gap must not complete the 4-beat hold');
   });
 
   test('tempo +5 % puts the side back to 0 at once', () {

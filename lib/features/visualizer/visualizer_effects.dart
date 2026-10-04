@@ -1586,6 +1586,7 @@ class SwapEffect extends VisualizerEffect {
   bool _apFromCoast = false;
   String _apWhy = 'enter';
   int _apFlips = 0;
+  int _prFlips = 0; // bl_pr: PhaseResolver.flips already reported
   // Coast / re-adaptation telemetry.
   bool _barCoasting = false;
   int _barCoastStartMs = -1;
@@ -2348,6 +2349,12 @@ class SwapEffect extends VisualizerEffect {
           'v': _antiphase.lastVotes,
           'why': _apWhy,
         });
+      }
+    }
+    if (_phaseRes.flips != _prFlips) {
+      _prFlips = _phaseRes.flips;
+      if (cb != null) {
+        cb('pr_flip', {'k': _phaseRes.k, 'n': _prFlips, 'src': _phaseRes.leader});
       }
     }
   }

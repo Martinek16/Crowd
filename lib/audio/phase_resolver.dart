@@ -107,6 +107,9 @@ class PhaseResolver {
   /// Side flips earned on evidence (not the resets to 0).
   int flips = 0;
 
+  /// The leader the side was learnt for (telemetry).
+  String get leader => _leader;
+
   /// 0 = the leader's own beat, 2 = half a beat later.
   int get k => _k;
 
@@ -146,7 +149,11 @@ class PhaseResolver {
         (bpm / _refBpm - 1).abs() > 0.03;
     if (leader != _leader || tempoMoved) {
       _leader = leader;
-      _setSide(0);
+      // Back to the leader's own beat WITHOUT a snap request: a switch
+      // between trackers is the selector's snap policy (it snaps only on
+      // entering a tracker from pll/free), not evidence of a side change.
+      _k = 0;
+      _flipped = false;
       _cand = -1;
       _candBeats = 0;
       _votes.clear();
@@ -175,7 +182,7 @@ class PhaseResolver {
     final beatMs = bpm > 0 && bpm.isFinite ? 60000.0 / bpm : 500.0;
     final db = _prevResMs < 0 || !nowMs.isFinite
         ? 0.0
-        : (nowMs - _prevResMs).clamp(0.0, 2000.0) / beatMs;
+        : (nowMs - _prevResMs).clamp(0.0, 200.0) / beatMs; // a gap is no hold
     if (nowMs.isFinite) _prevResMs = nowMs;
 
     // Per-beat votes: attack within ±1/16 beat of each side, closed at
