@@ -175,3 +175,19 @@ ballad 86 → 49; strum 87 → 45; waltz 96 → 33; mountain_king 91 → 58; spe
 69 → 32; fingerpick 73 → 45; Chopin 57 → 54. The architect's pulse gate (≥ 0.85 × off) is
 missed on collect (0.77) BY DESIGN: the calmer "pulse" sections are drumless (ballad, strum, waltz,
 orchestra) — the owner's "follow the music's tempo, calmer without a beat". Owner to judge by eye.
+
+### Final state of the night (2026-10-04/05, d4f3b9f, review PASS round 2)
+
+Corpus (78 tracks, base = live + `bl_slow_bpm` 100 / `bl_fast_bpm` 110): flag off 63.24 = identical
+to the pre-change run on every track (max diff 0.0); flag on **64.11** (+0.87). Gains: room isolated
+chords +31.9, Chopin +16.6, fingerpick +13.7, ambient +13.7, ballad_72 +12.7. **Eval gate NOT met —
+four tracks below −2:** songwriter −11.4 (latency metric: 4 on-beat swaps in a row never come at
+stride 2/4 with its on_beat 0.19 — the phase defect, not the rate), waltz −10.2 (the app reads the
+wrong octave: a "bar" at the app's tempo is ~10 true beats), song_14 −5.5, song_6 −2.2 (latency on
+the drum entry). Phone replay: collect no_pulse 69.9 → 38.5 swaps/min, pulse 77.3 → 52.6, pattern
+changes 11.8 → 6.2/min, no hold > 5 s in music (speech 5.5 s); devreal_P no_pulse 75.8 → 42.3, its 3
+holds > 5 s are identical with the flag off. Review history: round 1 CHANGES_REQUIRED (4 major:
+upMs latch, cap on the wrong tempo, no wiring test, docs) → fixed; round 2 PASS (minors fixed in
+d4f3b9f). Owner to confirm: with the flag on, the watchdog / txm may fire in PulseState NO PULSE
+(PulseState stands aside; CLAUDE.md rule 7). Not for the live row until the owner accepts the four
+regressions or they are fixed; device A/B + by-eye test next.
