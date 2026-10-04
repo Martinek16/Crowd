@@ -1,7 +1,7 @@
 # issue-17 — on phone audio the grid sits on the "and" (SPEC R1 on-beat, goal T1)
 
-**Status:** implemented (ec573f8), adversarial review PASS after 3 rounds, offline gate passed,
-device A/B `ab_pr` running on 1.6.7+110 (2026-10-04). Dark flag `bl_pr`. Part of issue-15.
+**Status:** REJECTED on the device 2026-10-04 — stays dark (`bl_pr` = 0), never enable. Implemented
+(ec573f8), review PASS after 3 rounds, offline gate passed, device A/B `ab_pr` failed (below). Part of issue-15.
 
 ## Symptom
 
@@ -51,3 +51,20 @@ phase-only snap and would wind the period integral; round 3 PASS.
 
 `swap_in_eighth_share` up on clear-beat phone material where nb/osf lead; no change where bass leads
 (collect1 synth identical). Device A/B decides; no T1 move = revert, not retune. Revert: `bl_pr` = 0.
+
+## Device A/B `ab_pr` (2026-10-04, 1.6.7+110, JBL at 0.80, near + crowd, ABBA, 4 tracks × 2 rooms)
+
+Report `eval/reports/ab_pr.md`. Score B − A: edm_running +5.0 / +6.4, edm_detection −0.4 / +2.5,
+straight +7.7 / −2.7, entertainer +11.2 / 0.0 — but the A1–A2 spread reaches 31 points and the
+target metric (on_beat in the report) went DOWN in 6 of 8 cells (straight near 0.38 → 0.14).
+
+Paired replay of the SAME 32 phone traces through Dart (`phone_eval.py --matrix ab_pr`, off vs
+`bl_pr=1`, no run-to-run noise): total 52.27 → 51.21, in⅛ 0.228 → 0.181. The resolver changed 5
+traces: 1 up (edm_detection near_1 0.08 → 0.39), 4 down — straight near_1 0.68 → 0.05, near_3
+0.69 → 0.00, edm_detection near_3 0.43 → 0.06. It moved leaders that were ON the beat onto the
+"and". At 0.35 speaker volume (matrix `base`, devreal_P) it helped; at 0.80 it hurts — the band 1–4
+attack is not a level-independent beat marker through this speaker and mic.
+
+Verdict (runbook: no T1 move on the device = revert, not retune): rejected. The score gain was the
+run-to-run noise. Phase on the device is still at chance in both arms (in⅛ ≈ 0.2, chance 0.25) — the
+dominant open defect of T1.
