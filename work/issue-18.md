@@ -154,3 +154,24 @@ clock's tempo on no_pulse material explain the residual rate (ambient 48/min at 
 means ~190 BPM)? (2) a second witness for "no beat" — b5 rise periodicity / OSF comb (AUC 0.76 /
 0.80, partly independent) — measured on the same windows before any code; (3) only then retune.
 Not merged, no device run, no adversarial review yet.
+
+### Graded rate (2026-10-05 night, commit after a68af90)
+
+Findings that changed the design: (1) the first answer stamped a "change", so every calm track
+swapped on every beat for its first ~33 s — fixed (the start is not a change); (2) a second
+witness (b5 rise periodicity, OSF comb) and an evidence-persistence rule do NOT lower no_pulse
+tempo time (collect 0.48 → 0.42 at best): the residual is a REAL played pulse (Chopin's
+accompaniment c8 p50 0.28, fingerpick 0.17–0.25), not noise. So the rate is graded by strength:
+tempo while c8 ≥ `bl_dh_rate_hi` 0.45 (drums: EDM 0.57–0.66), HALF (≥ every 2nd beat) on weaker
+evidence or c8 ≥ `lo` 0.30, bar below, two bars under `lo2` 0.15.
+
+| set (base = live + bl_slow/fast 100/110) | pulse swaps/min off → on | no_pulse off → on | pattern changes/min | holds > 5 s |
+|---|---|---|---|---|
+| collect_real_l (13, 10-04) | 77.3 → 59.7 | 69.9 → 44.2 | 11.8 → 7.6 | 0 → 0 |
+| devreal_P (13, 10-01) | 73.1 → 66.1 | 75.8 → 48.3 | 11.2 → 6.8 | 3 → 3 (pre-existing, same) |
+
+Per section (collect): EDM fotf/straight identical; edm_running 71 → 63; Entertainer 91 → 83;
+ballad 86 → 49; strum 87 → 45; waltz 96 → 33; mountain_king 91 → 58; speech 75 → 27; ambient
+69 → 32; fingerpick 73 → 45; Chopin 57 → 54. The architect's pulse gate (≥ 0.85 × off) is
+missed on collect (0.77) BY DESIGN: the calmer "pulse" sections are drumless (ballad, strum, waltz,
+orchestra) — the owner's "follow the music's tempo, calmer without a beat". Owner to judge by eye.

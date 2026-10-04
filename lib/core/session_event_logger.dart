@@ -434,7 +434,7 @@ class SessionEventLogger {
   // Beat presence per bar (0 = no regular kick, 1 = every beat).
   final List<double> _bpVals = <double>[];
   // DensityHeard: pulse clarity (~2 per second) and the `bl_dh_rate` shadow
-  // level as a stride (1 tempo, 4 bar, 8 two bars), flag on or off.
+  // level as a stride (1 tempo, 2 half, 4 bar, 8 two bars), flag on or off.
   final List<double> _clarVals = <double>[];
   final Map<String, int> _dh = <String, int>{};
   // Effective native direct-onset gate (2026-07-12): avg of the ~1 Hz

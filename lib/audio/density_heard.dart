@@ -24,14 +24,17 @@ import 'pulse_periodicity.dart';
 /// the evidence sets the RATE, on the tempo grid, never a hold: a wrong guess
 /// costs "calmer but still on the tempo", never a freeze and never a flicker.
 ///
-/// RULE. Evidence of a beat: [c8] ≥ [evC8], [c3] ≥ [evC3] or [c2] ≥ [evC2]
-/// (the short windows are the fast way back). While evidence was seen within
-/// [releaseMs], or while [c8] ≥ [lo]: [DhLevel.tempo] — BarCadence's tempo
-/// rule. Otherwise [DhLevel.bar] (every bar), and [DhLevel.twoBars] once
-/// [c8] < [lo2]. A step
-/// to a slower level waits [holdMs] since the last change (one pattern per
-/// part); a step back up needs the faster answer for [upMs] in a row (a
-/// clarity that touches a threshold for a second is no beat coming back).
+/// RULE — a graded rate, not a switch. The phone's clarity is high for a drum
+/// pulse (EDM 0.57–0.66), middling for a played pulse (stride piano 0.37,
+/// a nocturne's accompaniment 0.28) and low for speech (0.10):
+///  * [DhLevel.tempo] (BarCadence's tempo rule) while [c8] ≥ [hi] was seen
+///    within [releaseMs];
+///  * [DhLevel.half] (at least every 2nd beat) while weaker evidence was —
+///    [c8] ≥ [evC8], [c3] ≥ [evC3] or [c2] ≥ [evC2] (the short windows are the
+///    fast way back after a break, and only reach this level) — or [c8] ≥ [lo];
+///  * [DhLevel.bar] (every bar) below that, [DhLevel.twoBars] once [c8] < [lo2].
+/// A step to a slower level waits [holdMs] since the last change (one pattern
+/// per part); a step back up needs the faster answer for [upMs] in a row.
 ///
 /// Calibrated on the phone traces (`tools/eval/dh_calibrate.py`, simulated
 /// rule): share of pulse time at tempo / bar / two bars 0.81 / 0.11 / 0.09,
@@ -43,11 +46,14 @@ import 'pulse_periodicity.dart';
 /// beat at 128 BPM). That key now wires to nothing.
 ///
 /// Pure Dart, injected time.
-enum DhLevel { tempo, bar, twoBars }
+enum DhLevel { tempo, half, bar, twoBars }
 
 class DensityHeard {
   /// `bl_dh_rate`.
   bool rateEnabled = false;
+
+  /// `bl_dh_rate_hi`: the 8 s clarity of a strong (drum) pulse — the tempo rate.
+  double hi = 0.45;
 
   /// `bl_dh_ev` / `bl_dh_ev3` / `bl_dh_ev2`: clarity that counts as a beat
   /// heard, over 8 s / 3 s / 2 s.
@@ -60,7 +66,7 @@ class DensityHeard {
 
   /// `bl_dh_rate_lo` / `bl_dh_rate_lo2`: under these 8 s clarities (and no
   /// fresh evidence), every bar / every two bars.
-  double lo = 0.24;
+  double lo = 0.30;
   double lo2 = 0.15;
 
   /// `bl_dh_rate_hold_ms`: the least time since the last level change before
@@ -86,6 +92,7 @@ class DensityHeard {
   double _c2 = 0;
   double _bestLagMs = 0;
   double _lastEvidenceMs = -1;
+  double _lastStrongMs = -1;
   double _lastChangeMs = -1e12;
   double _upSinceMs = -1;
   DhLevel? _level;
@@ -120,6 +127,9 @@ class DensityHeard {
   int? strideFor(double bpm) {
     final l = level;
     if (l == null || l == DhLevel.tempo) return null;
+    // At least every 2nd beat: the tempo rule's stride 2 is the same, its
+    // every beat (under bl_slow_bpm) halves.
+    if (l == DhLevel.half) return 2;
     final beatMs = 60000 / (bpm.isFinite && bpm > 0 ? bpm : 120.0);
     final want = l == DhLevel.twoBars && maxStride >= 8 ? 8 : 4;
     for (final s in [want, 4, 2]) {
@@ -145,12 +155,17 @@ class DensityHeard {
     _c3 = _pulse.measure(_n3).$1;
     _c2 = _pulse.measure(_n2).$1;
     if (_lastEvidenceMs < 0 || _c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2) {
-      // The first full window starts at the tempo rate, as the tempo rule did.
       _lastEvidenceMs = nowMs;
     }
-    final want = nowMs - _lastEvidenceMs < releaseMs || _c8 >= lo
+    if (_lastStrongMs < 0 || _c8 >= hi) {
+      // The first full window starts at the tempo rate, as the tempo rule did.
+      _lastStrongMs = nowMs;
+    }
+    final want = nowMs - _lastStrongMs < releaseMs
         ? DhLevel.tempo
-        : (_c8 < lo2 ? DhLevel.twoBars : DhLevel.bar);
+        : (nowMs - _lastEvidenceMs < releaseMs || _c8 >= lo
+            ? DhLevel.half
+            : (_c8 < lo2 ? DhLevel.twoBars : DhLevel.bar));
     final cur = _level;
     if (cur != null && want.index < cur.index) {
       if (_upSinceMs < 0) _upSinceMs = nowMs;
@@ -158,7 +173,11 @@ class DensityHeard {
       _upSinceMs = -1;
     }
     if (cur == null) {
-      _set(want, nowMs);
+      // The first answer is a start, not a change: a calm track may slow down
+      // as soon as the release runs out, not one hold later (it swapped on
+      // every beat for its first ~33 s otherwise).
+      _level = want;
+      _changed = true;
     } else if (want.index < cur.index) {
       if (nowMs - _upSinceMs >= upMs) _set(want, nowMs);
     } else if (want.index > cur.index) {
@@ -183,6 +202,7 @@ class DensityHeard {
     _c2 = 0;
     _bestLagMs = 0;
     _lastEvidenceMs = -1;
+    _lastStrongMs = -1;
     _lastChangeMs = -1e12;
     _upSinceMs = -1;
     _level = null;
@@ -205,6 +225,8 @@ class DensityHeard {
     if (e2 != null) evC2 = e2.clamp(0.1, 2.0);
     final rel = n('bl_dh_release_ms');
     if (rel != null) releaseMs = rel.clamp(1000.0, 30000.0);
+    final hh = n('bl_dh_rate_hi');
+    if (hh != null) hi = hh.clamp(0.1, 1.0);
     final l1 = n('bl_dh_rate_lo');
     if (l1 != null) lo = l1.clamp(0.0, 0.8);
     final l2 = n('bl_dh_rate_lo2');

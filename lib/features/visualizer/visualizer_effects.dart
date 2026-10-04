@@ -616,7 +616,7 @@ class SwapEffect extends VisualizerEffect {
 
   /// Every pulse-clarity measurement (~2 per second): the clarity, the lag it
   /// peaked at (ms) and the `bl_dh_rate` shadow level as a stride (1 tempo,
-  /// 4 bar, 8 two bars; null before a full window), flag on or off.
+  /// 2 half, 4 bar, 8 two bars; null before a full window), flag on or off.
   void Function(double clarity, double lagMs, int? stride)? onDensity;
 
   /// The heard-pulse meter (read-only: eval harness, telemetry).
@@ -2654,11 +2654,11 @@ class SwapEffect extends VisualizerEffect {
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
     if (_density.onFrame(
         nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
-      // Telemetry stride slot carries the shadow level: 1 tempo, 4 bar,
-      // 8 two bars, null before the first full window.
+      // Telemetry stride slot carries the shadow level: 1 tempo, 2 half,
+      // 4 bar, 8 two bars, null before the first full window.
       final l = _density.shadowLevel;
       onDensity?.call(_density.clarity, _density.bestLagMs,
-          l == null ? null : const [1, 4, 8][l.index]);
+          l == null ? null : const [1, 2, 4, 8][l.index]);
       if (_density.takeChanged()) {
         onBarEvent?.call('dh_rate', {
           'l': l?.name ?? 'none',

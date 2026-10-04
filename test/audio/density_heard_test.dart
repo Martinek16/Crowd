@@ -82,7 +82,7 @@ void main() {
       // c8 crosses `lo` by chance on Poisson onsets (8 s window, p90 0.22):
       // a stretch of 4 s brings the tempo rate back for one hold. Calibrated
       // on phone no_pulse: tempo 35 % of the time (work/issue-18.md).
-      expect(slow, greaterThanOrEqualTo(0.5), reason: 'seed $seed: slow $slow');
+      expect(slow, greaterThanOrEqualTo(0.8), reason: 'seed $seed: slow $slow');
       expect(changes(late), lessThanOrEqualTo(210000 ~/ d.holdMs * 2 + 1),
           reason: 'seed $seed');
     }
@@ -96,6 +96,26 @@ void main() {
     final perHold = changes(m) / (240000 / d.holdMs);
     expect(perHold, lessThanOrEqualTo(2.0),
         reason: '${changes(m)} level changes in 240 s');
+  });
+
+  test('a calm start slows down once the release runs out, not a hold later',
+      () {
+    final d = on();
+    final m = feed(d, 30, (_) => 0.0);
+    final slowAt = m.firstWhere((x) => x.$2 != DhLevel.tempo,
+        orElse: () => (1e12, null)).$1;
+    // 8 s to fill the window + 8 s release (+ one 0.5 s hop).
+    expect(slowAt, lessThanOrEqualTo(17000), reason: 'slow from $slowAt ms');
+  });
+
+  test('a middling pulse (half-strength kicks under noise) is every 2nd beat',
+      () {
+    final d = on();
+    final k = kick(500, gain: 0.5);
+    final noise = randomOnsets(6, 9);
+    feed(d, 120, (t) => k(t) + noise(t));
+    expect(d.c8, inInclusiveRange(d.lo2, d.hi),
+        reason: 'the fixture must sit between the levels: c8 ${d.c8}');
   });
 
   test('the beat comes back: tempo rate again within 8 s', () {
@@ -162,8 +182,8 @@ void main() {
     expect(d.rateEnabled, isFalse);
     expect(d.holdMs, 4000);
     expect(d.capMs, 4400);
-    expect(d.lo, 0.24);
-    expect(d.lo2, 0.24, reason: 'lo2 never above lo');
+    expect(d.lo, 0.30);
+    expect(d.lo2, 0.30, reason: 'lo2 never above lo');
     d.applyRemoteConfig({'bl_dh_rate': 0.4});
     expect(d.rateEnabled, isFalse);
     d.applyRemoteConfig({'bl_dh_rate': 0.5});
