@@ -192,6 +192,11 @@ def run(args):
                    PROBE_SPEAKER=spk, PROBE_VOL=str(vol), TRACE="1",
                    EXTRA_CFG=arm or os.environ.get("EXTRA_CFG", ""))
         r = subprocess.run([bash, "tools/device/device_test.sh"], cwd=ROOT, env=env)
+        if r.returncode == 3 and c == "quiet":
+            # The JBL Flip 6 gates a very low input (entertainer at -18 dB: phone rms 0.0004, 2026-10-05)
+            # while louder cells play fine: a silent quiet cell is a lost cell, not a dead speaker.
+            print("   quiet cell silent at the phone (speaker gate), skipped", flush=True)
+            continue
         if r.returncode in (2, 3, 4):
             # 2 = no phone / no speaker endpoint, 3 = the phone heard nothing,
             # 4 = the speaker dropped mid-file: every later cell would fail too.

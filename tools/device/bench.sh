@@ -71,7 +71,7 @@ loop() {
       fi
       last=$(date +%s)
     elif [ "$now" = on ] && [ $(( $(date +%s) - last )) -ge 60 ]; then
-      # The JBL powers off after a few idle minutes: a 1 s, -38 dBFS noise keeps it awake.
+      # The JBL powers off after a few idle minutes: a 1 s, -24 dBFS noise keeps it awake.
       saved=$(audio get | tr -d '\r')
       audio set "$JBL_ID" 0.30 >/dev/null && audio play eval/keepalive.wav >/dev/null
       audio set "${saved%%|*}" "$(cut -d'|' -f2 <<<"$saved")" >/dev/null
@@ -86,7 +86,7 @@ case "${1:-}" in
   start)
     check || { echo "preflight failed — not started"; exit 1; }
     mkdir -p eval/reports
-    [ -f eval/keepalive.wav ] || "$PY" -c "import numpy as np,soundfile as sf;r=np.random.default_rng(0);y=r.standard_normal(48000);y*=10**(-38/20)/np.sqrt(np.mean(y**2));sf.write('eval/keepalive.wav',y.astype('float32'),48000,subtype='PCM_16')"
+    [ -f eval/keepalive.wav ] || "$PY" -c "import numpy as np,soundfile as sf;r=np.random.default_rng(0);y=r.standard_normal(48000);y*=10**(-24/20)/np.sqrt(np.mean(y**2));sf.write('eval/keepalive.wav',y.astype('float32'),48000,subtype='PCM_16')"
     adb shell settings put system screen_off_timeout 1800000
     root=$(pwd -W 2>/dev/null || pwd)
     powershell -NoProfile -Command "Start-Process -FilePath 'C:\Program Files\Git\bin\bash.exe' -ArgumentList '-c \"cd ''$root'' && bash tools/device/bench.sh loop >> $LOG 2>&1\"' -WindowStyle Hidden"
