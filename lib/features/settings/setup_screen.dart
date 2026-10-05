@@ -473,7 +473,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       if (!retiredPalettes.contains(now)) return;
       ref
           .read(appStateProvider.notifier)
-          .setPalette(migrateRetiredPalette(now));
+          // Only a synced palette gets here (a stored one is migrated on
+          // load), and the host's palette is not the user's pick.
+          .setPalette(migrateRetiredPalette(now), persist: false);
     });
   }
 
