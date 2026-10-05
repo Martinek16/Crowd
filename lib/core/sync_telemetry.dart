@@ -9,9 +9,13 @@ import '../audio/swap_scheduler.dart';
 /// Flags (numeric, on at >= 0.5, both default OFF):
 ///   sync_tel_enabled   — per-beat host times, unsynced time by reason,
 ///                        sync channel counts, join-to-sync time, clock
-///                        source/error in grid_diag.
+///                        source/error in grid_diag, per-channel receive
+///                        statistics of the host's sync ticks.
 ///   sync_click_enabled — every grid beat plays a short tone (debug only:
-///                        audible, never on a real show).
+///                        audible). Only on the devices listed in
+///                        `sync_click_devices` (device ids, list or comma
+///                        string; an entry of 8+ characters matches as a
+///                        prefix). No list, no click.
 ///
 /// A "beat" is a beat boundary of the SHARED grid (the same SwapScheduler the
 /// colour swap reads), crossed on the render ticker — so it carries the same
@@ -20,9 +24,21 @@ import '../audio/swap_scheduler.dart';
 /// Its error is what the click test measures.
 class SyncTelemetry {
   bool telemetryEnabled = false;
-  bool clickEnabled = false;
+  bool _clickFlag = false;
+  Set<String> _clickDevices = const {};
+  String? _deviceId;
+
+  /// This phone plays the click: flag on AND its id is in the list.
+  bool get clickEnabled => _clickFlag && _listed(_deviceId);
 
   bool get active => telemetryEnabled || clickEnabled;
+
+  /// The click flag is on but this device is not in the list — say so in the
+  /// log, with the id to add.
+  bool get clickFlagButUnlisted => _clickFlag && !_listed(_deviceId);
+
+  /// Set once the device id has loaded (async); [clickEnabled] follows.
+  set deviceId(String? id) => _deviceId = id;
 
   /// Every phone plays its click this long after the beat crossing. The same
   /// constant on every phone, so it cancels in phone-to-phone differences; it
@@ -54,7 +70,30 @@ class SyncTelemetry {
     }
 
     telemetryEnabled = on('sync_tel_enabled');
-    clickEnabled = on('sync_click_enabled');
+    _clickFlag = on('sync_click_enabled');
+    _clickDevices = parseDeviceList(cfg['sync_click_devices']);
+  }
+
+  /// `sync_click_devices`: a JSON list or a comma-separated string of ids.
+  /// Anything else (number, map, null) is an empty list.
+  static Set<String> parseDeviceList(Object? v) {
+    final Iterable<Object?> raw = v is List
+        ? v
+        : v is String
+        ? v.split(',')
+        : const [];
+    return {
+      for (final e in raw)
+        if (e is String && e.trim().isNotEmpty) e.trim().toLowerCase(),
+    };
+  }
+
+  bool _listed(String? id) {
+    if (id == null || id.isEmpty) return false;
+    final me = id.toLowerCase();
+    return _clickDevices.any(
+      (d) => d == me || (d.length >= 8 && me.startsWith(d)),
+    );
   }
 
   // ── beat crossing ─────────────────────────────────────────────────────────
@@ -68,6 +107,8 @@ class SyncTelemetry {
   int _showMs = 0;
   int _lastFrameMs = 0;
   final Map<String, int> _ticksByChannel = {};
+  final Map<String, SyncRxStats> _rx = {};
+  String? _ageClock;
   int? _joinToSyncMs;
   bool _synced = false;
   int _clicks = 0;
@@ -86,6 +127,8 @@ class SyncTelemetry {
     _showMs = 0;
     _lastFrameMs = 0;
     _ticksByChannel.clear();
+    _rx.clear();
+    _ageClock = null;
     _joinToSyncMs = null;
     _synced = false;
     _clicks = 0;
@@ -136,6 +179,24 @@ class SyncTelemetry {
     _ticksByChannel[channel] = (_ticksByChannel[channel] ?? 0) + 1;
   }
 
+  /// EVERY copy of a host sync tick as it arrives, before the cross-channel
+  /// dedupe: [recvMs] local wall clock, [seq] the packet sequence number,
+  /// [ageMs] = host-clock estimate at receipt − the host's send time from the
+  /// packet (null while the clock is not ready), taken on [ageClock] ('ts2' or
+  /// 'ow'). The summary's `age_clock` is 'mixed' when the clock changed.
+  void noteRx(
+    String channel, {
+    required int recvMs,
+    required int seq,
+    int? ageMs,
+    String? ageClock,
+  }) {
+    (_rx[channel] ??= SyncRxStats()).add(recvMs: recvMs, seq: seq, ageMs: ageMs);
+    if (ageMs != null && ageClock != null && _ageClock != ageClock) {
+      _ageClock = _ageClock == null ? ageClock : 'mixed';
+    }
+  }
+
   static String channelOf({String? sourceAddress, String? nanPeerId}) {
     if (sourceAddress != null && sourceAddress.contains(':')) return 'nd';
     if (nanPeerId != null) return 'nm';
@@ -165,17 +226,23 @@ class SyncTelemetry {
   }
 
   /// Session-end summary event. Beat host times are delta-coded from `b0`.
-  Map<String, dynamic> summary({int? toneHz}) {
+  /// [txTicks]: the host's sent sync ticks per channel (host sessions only).
+  Map<String, dynamic> summary({int? toneHz, Map<String, int>? txTicks}) {
     final deltas = <int>[];
     for (var i = 1; i < _beatHostMs.length; i++) {
       deltas.add(_beatHostMs[i] - _beatHostMs[i - 1]);
     }
     return {
       'e': 'sync_sum',
-      'v': 1,
+      'v': 2,
       'show_ms': _showMs,
       'unsync': Map<String, int>.from(_unsyncMs),
       'ch': Map<String, int>.from(_ticksByChannel),
+      if (_rx.isNotEmpty)
+        'rx': {for (final e in _rx.entries) e.key: e.value.summary()},
+      'age_clock': ?_ageClock,
+      if (txTicks != null && txTicks.isNotEmpty)
+        'tx': Map<String, int>.from(txTicks),
       'beats_n': _beats,
       if (_beatHostMs.isNotEmpty) 'b0': _beatHostMs.first,
       if (deltas.isNotEmpty) 'bd': deltas,
@@ -188,5 +255,101 @@ class SyncTelemetry {
           'hz': ?toneHz,
         },
     };
+  }
+}
+
+/// Receive statistics of one channel's sync ticks (issue-23 M1): spacing
+/// between arrivals, age at arrival, and loss by sequence number.
+///
+/// Bursts show twice: in `gap` (p50 near 0 while p95/max sit at the burst
+/// period) and in `gap_hist`, whose buckets are wide enough to read a
+/// ~500 ms burst cycle at a glance: `burst` is the share of gaps < 10 ms.
+/// `loss` counts sequence numbers missing between the first and the highest
+/// seen; on 'nm' the host sends only every ~6th tick (5 Hz), so its loss is
+/// read against the host's `tx.nm`, not from this field.
+class SyncRxStats {
+  /// Upper bounds (ms) of [gap_hist] buckets; the last bucket is open.
+  static const List<int> gapBucketsMs = [10, 50, 150, 300, 450, 600];
+
+  /// ~30 min at 30 Hz; later arrivals are counted, not stored.
+  static const int maxSamples = 60000;
+
+  int n = 0;
+  int dup = 0;
+  int? _lastRecvMs;
+
+  /// Last 128 sequence numbers seen, by `seq & 127`: a second copy of a
+  /// recent tick on the same channel (UDP unicast AND broadcast, the
+  /// broadcast held back to the DTIM beacon) is a dup, not a sample.
+  final List<int> _seen = List<int>.filled(128, -1);
+  final List<int> _gaps = [];
+  final List<int> _ages = [];
+  final List<int> _hist = List.filled(gapBucketsMs.length + 1, 0);
+
+  // Sequence accounting, per segment (a host restart starts a new one).
+  int _segFirst = -1;
+  int _segMax = -1;
+  int _expectedClosed = 0;
+  int _received = 0;
+
+  void add({required int recvMs, required int seq, int? ageMs}) {
+    // A host restart (sequence far back) opens a new segment and forgets
+    // the old window, so its first ticks are not taken for dups.
+    final newSegment = _segMax < 0 || seq < _segMax - 64;
+    if (newSegment) {
+      _seen.fillRange(0, _seen.length, -1);
+    } else if (_seen[seq & 127] == seq) {
+      dup++;
+      return;
+    }
+    _seen[seq & 127] = seq;
+    n++;
+    final last = _lastRecvMs;
+    if (last != null) {
+      final gap = (recvMs - last).clamp(0, 1 << 30);
+      if (_gaps.length < maxSamples) _gaps.add(gap);
+      var b = 0;
+      while (b < gapBucketsMs.length && gap >= gapBucketsMs[b]) {
+        b++;
+      }
+      _hist[b]++;
+    }
+    _lastRecvMs = recvMs;
+    if (ageMs != null && _ages.length < maxSamples) _ages.add(ageMs);
+    if (newSegment) {
+      if (_segMax >= 0) _expectedClosed += _segMax - _segFirst + 1;
+      _segFirst = seq;
+      _segMax = seq;
+    } else if (seq > _segMax) {
+      _segMax = seq;
+    }
+    _received++;
+  }
+
+  int get expected =>
+      _expectedClosed + (_segMax >= 0 ? _segMax - _segFirst + 1 : 0);
+
+  Map<String, dynamic> summary() {
+    final exp = expected;
+    return {
+      'n': n,
+      if (dup > 0) 'dup': dup,
+      'gap': _pcts(_gaps),
+      'gap_hist': List<int>.from(_hist),
+      if (_gaps.isNotEmpty)
+        'burst': _round3(_gaps.where((g) => g < 10).length / _gaps.length),
+      if (_ages.isNotEmpty) 'age': _pcts(_ages),
+      if (exp > 0) 'loss': _round3(((exp - _received) / exp).clamp(0.0, 1.0)),
+    };
+  }
+
+  static double _round3(num v) => (v * 1000).round() / 1000;
+
+  /// Nearest-rank p50/p95 and max; empty input → empty map.
+  static Map<String, int> _pcts(List<int> v) {
+    if (v.isEmpty) return const {};
+    final s = List<int>.from(v)..sort();
+    int rank(double q) => s[((q * s.length).ceil() - 1).clamp(0, s.length - 1)];
+    return {'p50': rank(0.50), 'p95': rank(0.95), 'max': s.last};
   }
 }
