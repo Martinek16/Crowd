@@ -262,7 +262,7 @@ reverberant / babble rooms; the octave veto pushed it up. Every gain was a pull 
 +15…+19). One retune: `bank_veto_down` keeps only ratio 2 (published = 2 × bank).
 
 On the other sets down-only equals oct within 0.1 (base 47.88, crl 47.82, c1 65.55, devP 48.36, ab_rate 50.28;
-drop_halftime c1 −3.3 and entertainer near_b −9.6 phase lottery stay). Corpus vs the same base (t19o_off_base):
+entertainer near_b −9.6 (phase lottery) and drop_halftime c1 −3.3 (halftime ½ risk: a REAL tempo loss, bank at 70 under a right 140, kept by design — ratio 2 is the pull-down) stay). Corpus vs the same base (t19o_off_base):
 63.24 → 64.28, no track < −2; with `bl_dh_rate` 65.17, songwriter −11.2 and waltz −10.2 remain (not tempo-veto
 cases). field_eval unchanged. verify OK (analyze 0, 1511 tests). **Arm for the device A/B: `bank_veto=1
 bank_veto_oct=1 bank_veto_down=1`.**

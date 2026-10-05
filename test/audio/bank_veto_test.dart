@@ -208,15 +208,16 @@ void main() {
       }
     });
 
-    test('down without bank_veto_oct is ignored (full ratio set)', () {
-      final v = _on()..applyRemoteConfig({'bank_veto_down': 1});
-      expect(v.downOnly, isTrue);
-      expect(_feed(v, 64, (_) => 128), 128);
-      expect(
-        _feed(_on()..applyRemoteConfig({'bank_veto_down': 1}), 192, (_) => 128),
-        128,
-      );
-    });
+    test(
+      'down without bank_veto_oct is still down-only (never the full set)',
+      () {
+        BankVeto alone() => _on()..applyRemoteConfig({'bank_veto_down': 1});
+        expect(alone().downOnly, isTrue);
+        expect(_feed(alone(), 64, (_) => 128), isNull, reason: 'no push up');
+        expect(_feed(alone(), 192, (_) => 128), isNull, reason: 'no 3:2');
+        expect(_feed(alone(), 256, (_) => 128), 128);
+      },
+    );
 
     test('key parsing: threshold 0.5, NULL, missing', () {
       BankVeto v(Object? x) => _on()..applyRemoteConfig({'bank_veto_down': x});

@@ -33,7 +33,8 @@ class BankVeto {
   /// 63.24 → 64.30 with no track below −2 (full veto: straight −7.5).
   bool octaveOnly = false;
 
-  /// `bank_veto_down` (issue-19, with `bank_veto_oct`): accept ×2 only — the
+  /// `bank_veto_down` (issue-19, on its own or with `bank_veto_oct`): accept ×2
+  /// only — never the full ratio set, whatever `bank_veto_oct` says. The
   /// bank may pull the published tempo DOWN an octave, never up. On the
   /// 66 loud-room base_n traces (2026-10-05) every gain of the octave veto was
   /// a pull down (Entertainer 184 → 92, +15…+19) and every loss a push up in
@@ -79,7 +80,7 @@ class BankVeto {
     if (!enabled || !bankV2 || !(publishedBpm > 0)) return null;
     if (nowMs - _sinceMs < stableMs || bankConf < minConf) return null;
     final r = publishedBpm / bankBpm;
-    final ratios = octaveOnly ? (downOnly ? _down : _octaves) : _ratios;
+    final ratios = downOnly ? _down : (octaveOnly ? _octaves : _ratios);
     final harmonic = ratios.any((m) => (r / m - 1).abs() <= _ratioTol);
     if (!harmonic) return null;
     _vetoes++;
