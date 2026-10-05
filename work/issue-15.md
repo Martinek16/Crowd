@@ -57,7 +57,7 @@ queue `ab_<k>` → the phone runs it unattended while lever k+1 is worked offlin
 | L2 | 17 | PhaseResolver (`bl_pr`) — REJECTED 2026-10-04 on the device (paired in⅛ 0.228 → 0.181) | in⅛ up on matrix + devP, ≥ 63.65, no track −2 | `ab_pr` (A = L1, B = L1+pr), near+crowd, 32 runs, ~1 h | 1.5 h / ~250k |
 | L3 | 22 | REJECTED 2026-10-04 (target 65 fails the gate on exact truth; real-clip −50 ms open) — fire lead: swaps seen ~50 ms early (lead vs reference beat, not goff) | \|swap_offset\| down on collect1 + matrix, no track −2 | `ab_lead` 32 runs, ~1 h | 2–3 h / ~350k |
 | L4 | 19 | tempo on real non-EDM (octave, 3:2, held; issue-10) | tempo strict up on matrix + devP | `ab_tempo` 32 runs, ~1 h | 3 h / ~400k |
-| L5 | 20 | start-up T5 (fast start phase, tracker warm-up, searching gate) | first-stable ≤ 5 s share up on collect1 + matrix | `ab_t5` 32 runs, ~1 h | 3 h / ~400k |
+| L5 | 20 | start-up T5 — NO LEVER 2026-10-05: two stages in series (cold tempo, then phone phase at chance = T1); `tc_period_min_clar` 0.3 / `bl_op_warm` / both: ≤ 5 s 15 → 14 / 15 / 16 of 131 | first-stable ≤ 5 s share up on collect1 + matrix | `ab_t5` 32 runs, ~1 h | 3 h / ~400k |
 | L6 | 21 | NO PULSE T4 (detector calibrated on phone traces) | calm violations down, NO PULSE on clear beat ≤ 10 % (field_eval) | `ab_t4` 32 runs, ~1 h | 3 h / ~400k |
 | F | 15 | all passed levers on vs live, full matrix | — | `final` baseline plan, 66 runs, ~2 h | — |
 
