@@ -1523,6 +1523,25 @@ class AppLocalizationsEs extends AppLocalizations {
   String get visHostOffline => 'Se desconectaron o salieron del alcance.';
 
   @override
+  String get visNoAudio => 'No se detecta audio';
+
+  @override
+  String get visNoAudioBlocked =>
+      'El micrófono está bloqueado. Actívalo en Ajustes.';
+
+  @override
+  String get visNoAudioPermission => 'Se necesita permiso para el micrófono.';
+
+  @override
+  String get visNoAudioMicBusy => 'Otra app está usando el micrófono.';
+
+  @override
+  String get visNoAudioPlayMusic => 'Pon música cerca o acércate al altavoz.';
+
+  @override
+  String get visNoAudioTapHide => 'Toca para ocultarlo durante este show';
+
+  @override
   String get visRaffleWinner => 'Ganador';
 
   @override

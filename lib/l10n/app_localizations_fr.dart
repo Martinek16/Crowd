@@ -1524,6 +1524,26 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visHostOffline => 'Ils sont hors ligne ou hors de portée.';
 
   @override
+  String get visNoAudio => 'Aucun son détecté';
+
+  @override
+  String get visNoAudioBlocked =>
+      'Le micro est bloqué. Active-le dans les Réglages.';
+
+  @override
+  String get visNoAudioPermission => 'L\'autorisation du micro est nécessaire.';
+
+  @override
+  String get visNoAudioMicBusy => 'Une autre app utilise le micro.';
+
+  @override
+  String get visNoAudioPlayMusic =>
+      'Lance de la musique à proximité ou rapproche-toi de l\'enceinte.';
+
+  @override
+  String get visNoAudioTapHide => 'Tape pour masquer pendant ce show';
+
+  @override
   String get visRaffleWinner => 'Gagnant';
 
   @override

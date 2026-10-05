@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:crowd/l10n/app_localizations.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 /// Root cause of why the visualizer is not receiving live audio.
@@ -11,7 +12,7 @@ enum AudioStatusKind {
 }
 
 /// Minimal full-screen dimmed overlay shown when the visualizer is not
-/// reacting to sound. Always reads "No audio detected" with a short reason
+/// reacting to sound. Always reads [AppLocalizations.visNoAudio] with a short reason
 /// underneath explaining the diagnosed root cause.
 ///
 /// Matches the legacy silence-overlay UX (slight dim, centred white text)
@@ -30,18 +31,18 @@ class AudioStatusBanner extends StatelessWidget {
 
   bool get _visible => status != AudioStatusKind.ok;
 
-  String _reason() {
+  String _reason(AppLocalizations l10n) {
     switch (status) {
       case AudioStatusKind.ok:
         return '';
       case AudioStatusKind.permissionPermanentlyDenied:
-        return 'Microphone is blocked. Enable it in Settings.';
+        return l10n.visNoAudioBlocked;
       case AudioStatusKind.permissionDenied:
-        return 'Microphone permission is needed.';
+        return l10n.visNoAudioPermission;
       case AudioStatusKind.backendFailed:
-        return 'Microphone is being used by another app.';
+        return l10n.visNoAudioMicBusy;
       case AudioStatusKind.silent:
-        return 'Play music nearby or move closer to the speaker.';
+        return l10n.visNoAudioPlayMusic;
     }
   }
 
@@ -67,6 +68,7 @@ class AudioStatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 350),
@@ -86,9 +88,9 @@ class AudioStatusBanner extends StatelessWidget {
                     color: Colors.white38,
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'No audio detected',
-                    style: TextStyle(
+                  Text(
+                    l10n.visNoAudio,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -98,7 +100,7 @@ class AudioStatusBanner extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 32),
                     child: Text(
-                      _reason(),
+                      _reason(l10n),
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Colors.white70,
@@ -107,9 +109,9 @@ class AudioStatusBanner extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  const Text(
-                    'Tap to hide for this session',
-                    style: TextStyle(
+                  Text(
+                    l10n.visNoAudioTapHide,
+                    style: const TextStyle(
                       color: Colors.white24,
                       fontSize: 12,
                     ),

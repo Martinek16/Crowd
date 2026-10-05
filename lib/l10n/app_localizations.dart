@@ -2872,6 +2872,42 @@ abstract class AppLocalizations {
   /// **'They went offline or moved out of range.'**
   String get visHostOffline;
 
+  /// No description provided for @visNoAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'No audio detected'**
+  String get visNoAudio;
+
+  /// No description provided for @visNoAudioBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone is blocked. Enable it in Settings.'**
+  String get visNoAudioBlocked;
+
+  /// No description provided for @visNoAudioPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone permission is needed.'**
+  String get visNoAudioPermission;
+
+  /// No description provided for @visNoAudioMicBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone is being used by another app.'**
+  String get visNoAudioMicBusy;
+
+  /// No description provided for @visNoAudioPlayMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Play music nearby or move closer to the speaker.'**
+  String get visNoAudioPlayMusic;
+
+  /// No description provided for @visNoAudioTapHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to hide for this session'**
+  String get visNoAudioTapHide;
+
   /// No description provided for @visRaffleWinner.
   ///
   /// In en, this message translates to:

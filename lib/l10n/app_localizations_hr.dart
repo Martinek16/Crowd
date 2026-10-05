@@ -1509,6 +1509,26 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visHostOffline => 'Izvan mreže su ili izvan dometa.';
 
   @override
+  String get visNoAudio => 'Nema zvuka';
+
+  @override
+  String get visNoAudioBlocked =>
+      'Mikrofon je blokiran. Uključi ga u Postavkama.';
+
+  @override
+  String get visNoAudioPermission => 'Potrebno je dopuštenje za mikrofon.';
+
+  @override
+  String get visNoAudioMicBusy => 'Mikrofon koristi druga aplikacija.';
+
+  @override
+  String get visNoAudioPlayMusic =>
+      'Pusti glazbu u blizini ili se približi zvučniku.';
+
+  @override
+  String get visNoAudioTapHide => 'Dodirni za skrivanje do kraja showa';
+
+  @override
   String get visRaffleWinner => 'Pobjednik';
 
   @override

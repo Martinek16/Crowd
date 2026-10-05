@@ -150,7 +150,8 @@ class VisualizerSettings {
     } else {
       palette = ColorPalette.values.firstWhere(
         (p) => p.name == rawPalette,
-        orElse: () => ColorPalette.prestige,
+        // A name this build does not know: the default palette.
+        orElse: () => ColorPalette.nature,
       );
     }
     return VisualizerSettings(

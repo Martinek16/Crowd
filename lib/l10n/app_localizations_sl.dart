@@ -1504,6 +1504,26 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visHostOffline => 'Niso povezani ali so se oddaljili.';
 
   @override
+  String get visNoAudio => 'Ni zvoka';
+
+  @override
+  String get visNoAudioBlocked =>
+      'Mikrofon je blokiran. Vklopi ga v Nastavitvah.';
+
+  @override
+  String get visNoAudioPermission => 'Potrebno je dovoljenje za mikrofon.';
+
+  @override
+  String get visNoAudioMicBusy => 'Mikrofon uporablja druga aplikacija.';
+
+  @override
+  String get visNoAudioPlayMusic =>
+      'Predvajaj glasbo v bližini ali se približaj zvočniku.';
+
+  @override
+  String get visNoAudioTapHide => 'Tapni, da skriješ do konca šova';
+
+  @override
   String get visRaffleWinner => 'Zmagovalec';
 
   @override

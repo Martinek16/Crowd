@@ -40,7 +40,7 @@ final deviceCheckerProvider = Provider<DeviceChecker>((ref) {
 final appStateProvider = StateNotifierProvider<AppStateNotifier, AppStateData>((
   ref,
 ) {
-  return AppStateNotifier();
+  return AppStateNotifier(ref.watch(sharedPreferencesProvider));
 });
 
 // The language the user picked in Settings, or null to follow the phone.

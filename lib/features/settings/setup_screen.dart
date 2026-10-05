@@ -449,9 +449,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// (owner: the black-and-green pair read as a dead screen) and Coral took its
   /// place. All three survive in `paletteColors` because the org dashboard
   /// still offers them and the group wire sends the palette as an index; a
-  /// host who is somehow still on one — the palette is not persisted, so only
-  /// a synced or preset show can be — is moved to Fire & Ice by
-  /// [_migrateRetiredPalette] rather than shown a grid with nothing selected.
+  /// host who is somehow still on one — a stored pick is migrated when it is
+  /// loaded, so only a synced or preset show can be — is moved to Fire & Ice
+  /// by [_migrateRetiredPalette] rather than shown a grid with nothing
+  /// selected.
   static const _paletteOrder = [
     ColorPalette.nature, // Fire & Ice — teal + orange, the default
     ColorPalette.opulence, // Barça — blue + garnet

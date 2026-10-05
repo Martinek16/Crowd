@@ -1506,6 +1506,25 @@ class AppLocalizationsId extends AppLocalizations {
   String get visHostOffline => 'Mereka offline atau di luar jangkauan.';
 
   @override
+  String get visNoAudio => 'Tidak ada suara terdeteksi';
+
+  @override
+  String get visNoAudioBlocked => 'Mikrofon diblokir. Aktifkan di Pengaturan.';
+
+  @override
+  String get visNoAudioPermission => 'Izin mikrofon diperlukan.';
+
+  @override
+  String get visNoAudioMicBusy => 'Aplikasi lain sedang memakai mikrofon.';
+
+  @override
+  String get visNoAudioPlayMusic =>
+      'Putar musik di dekat sini atau mendekatlah ke speaker.';
+
+  @override
+  String get visNoAudioTapHide => 'Ketuk untuk menyembunyikan selama show ini';
+
+  @override
   String get visRaffleWinner => 'Pemenang';
 
   @override
