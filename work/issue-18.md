@@ -197,3 +197,7 @@ drums coming back light them while the 8 s window still spans the break (song_6:
 entry, c8 0.07 for 7 s more). Corpus 64.11 → 64.14, song_6 no longer below −2; still below −2: songwriter
 −11.2, waltz −10.2, song_14 −5.6 (phase / octave, not the rate). Phone: collect no_pulse 38.8, pulse 55.4,
 no hold > 5 s in music. Not re-reviewed (3-line change, tests green). Phone: 1.6.7+112.
+
+**Owner decision (2026-10-05):** with `bl_dh_rate` on, the watchdog / txm firing in PulseState NO PULSE
+is ACCEPTED (asked directly against CLAUDE.md rule 7: "Dovoljeno, pusti"). Not a blocker for this flag.
+Device A/B `ab_rate` (28 runs, near) started 2026-10-05 on 1.6.7+112.
