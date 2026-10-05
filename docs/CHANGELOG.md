@@ -36,7 +36,7 @@ losses all 3:2 / 4:3 adoptions. Paired replay: devP real tempo 42.8 → 56.2, c1
 back at base; corpus 63.24 → 64.30, no track < −2. work/issue-19.md.
 **Flag / key:** `bank_veto_oct` (0/1, Dart default 0), arm = `bank_veto=1 bank_veto_oct=1`, needs `nb_v2` (Android).
 `dsp_config.params`, no migration. Arrival = `remote_cfg.bkvo`.
-**A/B expectation:** `bk_r1` up on piano / ballad material, `bank_veto` events only on octaves, `bpm_jump` not up.
+**A/B expectation:** `bk_r1` up on piano / ballad material, `bank_veto` events only on octaves (the event logs the bpm AFTER the veto — read the ratio from `bk_r2`/`bk_rh` vs `bk_r32`/`bk_r43` in `beat_sample` around it), `bpm_jump` not up.
 **Revert:** `bank_veto_oct` = 0.
 **Outcome:** device A/B pending.
 
