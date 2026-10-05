@@ -48,7 +48,7 @@ def per_track(events, ref):
     anyok = anyoct = 0
     src = Counter()
     why = Counter()
-    trace = []  # t, ref, pub, bex, ioi, bank, nat, per, perc, bexst, bph, tc
+    trace = []  # t, ref, pub, bex, ioi, bank, nat, per, perc, bexst, bph, tc, perl (raw lag ms)
     who = Counter()  # sel_one rows: which detector was the right one
     refs = []
     for e in events:
@@ -64,7 +64,7 @@ def per_track(events, ref):
         rb = 60.0 / ibi
         refs.append(rb)
         trace.append([round(ts, 1), round(rb, 1)] + [e.get(d) for d in ("pub", "bex", "ioi", "bank", "nat", "per")]
-                     + [e.get("perc"), int(bool(e.get("bexst"))), int(bool(e.get("bph"))), e.get("tc")])
+                     + [e.get("perc"), int(bool(e.get("bexst"))), int(bool(e.get("bph"))), e.get("tc"), e.get("perl")])
         n += 1
         for d in DETS:
             c = ratio_class(e.get(d), rb)

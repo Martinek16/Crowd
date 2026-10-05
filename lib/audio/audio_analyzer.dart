@@ -818,8 +818,12 @@ class AudioAnalyzer {
   final PulsePeriodicity _period = PulsePeriodicity(400);
   double _periodNextMs = -1;
   double _periodBpm = 0;
+  double _periodLagMs = 0;
   double _periodClarity = 0;
   double get periodBpm => _periodBpm;
+
+  /// The periodicity's best lag before the 90–180 fold (ms; 0 = none).
+  double get periodLagMs => _periodLagMs;
   double get periodClarity => _periodClarity;
 
   /// `bp_tempo_hold`: no new tempo while the drums are out. Its own beat
@@ -1464,6 +1468,7 @@ class AudioAnalyzer {
         _periodNextMs = now + 500;
         final (c, lag) = _period.measure(_period.capacity);
         _periodClarity = c;
+        _periodLagMs = lag;
         _periodBpm = PulsePeriodicity.foldedBpm(lag);
       }
     }
@@ -2307,6 +2312,7 @@ class AudioAnalyzer {
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;
+    _periodLagMs = 0;
     _periodClarity = 0;
     _beatClock.reset();
     _degradation.reset();

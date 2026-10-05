@@ -199,6 +199,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
         'tc': analyzer.consensusOverrides,
         'per': r1(analyzer.periodBpm),
         'perc': r2(analyzer.periodClarity),
+        'perl': r1(analyzer.periodLagMs),
       });
     }
     // VisualizerScreen: brightness first, then the effect, same frame.
