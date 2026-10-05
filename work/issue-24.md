@@ -35,6 +35,36 @@ For each case — Wi-Fi locks OFF and ON (`net_wifi_locks_enabled` 0 / 1) — fr
   as a prefix): `sync_click_enabled` now clicks ONLY on these devices. No list → no click.
 - `tools/sync_clicks.py --json` (per-beat spreads kept) and `--table` (the M1 table, runs pooled).
 
+## Pre-check with ONE phone + laptop (before M1)
+
+One phone cannot connect to itself (it never discovers its own NAN room; one role per app;
+host and guest share UDP port 4444). What one phone CAN prove is the host side end to end, so
+M1 does not stall on a broken click, lock or log line. The guest side (join, reception, clock)
+is covered offline by `test/features/group_mode/sync_loopback_test.dart`: host and guest
+`GroupRepository` on a simulated NAN link — join, 5 Hz thinning (231 ms at 30 Hz ticks),
+jitter, loss (`1 − rx/tx`), ~524 ms bursts, a guest clock 5 s ahead.
+
+Phone A (SM-G780G, `f61da038-0500-4786-b878-b0d78839144c`) supports Wi-Fi Aware (checked
+2026-10-05).
+
+1. Install `main` (build ≥ 1.6.7+115 — the phone has +113 from another session's DSP campaign;
+   only when that campaign is done).
+2. I set `sync_tel_enabled=1`, `sync_click_enabled=1`, `sync_click_devices=[f61da038…]`,
+   `net_wifi_locks_enabled=1` ("predtest").
+3. Music on the speaker; start a GROUP show as host (no guest needed). The host's grid follows
+   the music, so the click starts once the beat is found.
+4. Logcat (`adb logcat -s flutter`, plus the native line):
+   - `Group network locks: {multicast=true, lowLatency=true, highPerf=true}`
+   - `NAN host service published`
+   - `sync click ON, tone <Hz> Hz, device f61da038…`
+5. Laptop: record 60 s, then
+   `tools/corpus/.venv/Scripts/python.exe tools/sync_clicks.py pre.wav --phones 1 --json pre.json`
+   → clicks on every beat (`MISSING` 0), interval vs beat period p95 ≈ one render frame
+   (8–17 ms) or less, BPM ≈ the track.
+6. Stop the show. I check the session: `sync_ctx.locks = "mc+ll+hp"`, `sync_sum.click.late` 0,
+   `sync_sum.tx.udp` > 0 (no guest: broadcast only), `tx.nm` 0.
+7. "predtest izklopi" → click and locks back to 0.
+
 ## Runbook
 
 ### 0. Once, before the first run

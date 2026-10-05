@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crowd/audio/grid_descriptor.dart';
 import 'package:crowd/audio/swap_scheduler.dart';
+import 'package:crowd/core/binary_protocol.dart';
 import 'package:crowd/core/sync_telemetry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -352,6 +355,41 @@ void main() {
       final s = SyncRxStats()..add(recvMs: 0, seq: 0);
       expect(s.summary().containsKey('age'), isFalse);
     });
+  });
+
+  test('noteSyncTick: a tick without the grid descriptor (old host) has no '
+      'age even with a ready clock, and is still counted', () {
+    final t = _on();
+    final short = Uint8List(
+      GridDescriptor.syncTickOffset + GridDescriptor.byteLength - 1,
+    );
+    final full = Uint8List(
+      GridDescriptor.syncTickOffset + GridDescriptor.byteLengthV2,
+    );
+    const GridDescriptor(
+      hostTimeMs: 1000,
+      anchorHostMs: 1000,
+      swapStride: 1,
+      paletteSeed: 0,
+      epoch: 1,
+    ).writeInto(full, GridDescriptor.syncTickOffset);
+    double clock(num local) => local.toDouble();
+    t
+      ..noteSyncTick(
+        BinaryPacket(type: PacketType.syncTick, sequence: 1, payload: short),
+        recvMs: 1010,
+        hostClock: clock,
+        ageClock: 'ow',
+      )
+      ..noteSyncTick(
+        BinaryPacket(type: PacketType.syncTick, sequence: 2, payload: full),
+        recvMs: 1040,
+        hostClock: clock,
+        ageClock: 'ow',
+      );
+    final udp = (t.summary()['rx'] as Map)['udp'] as Map;
+    expect(udp['n'], 2);
+    expect(udp['age'], {'p50': 40, 'p95': 40, 'max': 40});
   });
 
   test('summary carries rx per channel, host tx and the age clock', () {

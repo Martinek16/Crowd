@@ -26,6 +26,21 @@ import 'beat_clock.dart';
 class GridDescriptor {
   static const int byteLength = 20;
 
+  /// Where the descriptor sits in a syncTick payload (v0x05, bytes 77..97):
+  /// the visualizer writes it there and parses it from there.
+  static const int syncTickOffset = 77;
+
+  /// The host's send time from a syncTick payload, or null when the payload
+  /// predates the descriptor (too short).
+  static int? hostTimeInSyncTick(Uint8List payload) {
+    if (payload.length < syncTickOffset + byteLength) return null;
+    return ByteData.sublistView(
+      payload,
+      syncTickOffset,
+      syncTickOffset + 8,
+    ).getUint64(0, Endian.little);
+  }
+
   /// Length including the shared fire-lead tail (2026-07-27).
   static const int byteLengthV2 = 22;
 
