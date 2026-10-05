@@ -217,7 +217,8 @@ EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
 - Effects: `paint(canvas, size, features, deltaTimeMs)`; time-based smoothing
   `exp(-k * dt)`, never a fixed lerp.
 - Colour: sRGB forced (no wide gamut); `ColorSafety` clamp at the painter seam.
-- Logging: `AppLogger.d/i/w/e('Tag', 'msg')` — never `print()`. Production = warning.
+- Logging: `AppLogger.d/i/w/e('Tag', 'msg')` — never `print()`. Production = warning
+  (`ProductionFilter`; release logcat: `adb logcat -s flutter`). Debug/info only in debug builds.
 - All user-facing text through `lib/l10n/app_*.arb` — no hardcoded UI strings.
 
 ---

@@ -3,6 +3,10 @@ import 'package:logger/logger.dart';
 
 class AppLogger {
   static final Logger _logger = Logger(
+    // ProductionFilter honours `level` in every build mode. Without it the
+    // package default (DevelopmentFilter) drops EVERY record outside debug
+    // mode, so release APKs logged nothing, not even warnings.
+    filter: ProductionFilter(),
     // Debug/info only in debug builds, warnings+errors always
     level: kDebugMode ? Level.debug : Level.warning,
     printer: PrettyPrinter(

@@ -3759,10 +3759,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (_isDisposed) return;
     if (_syncTel.clickFlagButUnlisted) {
       // The id to put into sync_click_devices for this phone.
-      // debugPrint, not AppLogger: the field runbook (issue-24) reads these
-      // two lines from logcat on RELEASE builds, where AppLogger prints
-      // nothing (logger's default DevelopmentFilter).
-      debugPrint('[Visualizer] sync click: device $_deviceId not listed');
+      // Warning level: the field runbook (issue-24) reads these two lines
+      // from logcat on release builds.
+      AppLogger.w('Visualizer', 'sync click: device $_deviceId not listed');
     }
     if (_syncTel.clickEnabled && !_beatClick.running) {
       final hz = SyncTelemetry.toneHzFor(await DeviceAvatar.seed());
@@ -3776,7 +3775,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
       if (started) {
         _clickToneHz = hz;
-        debugPrint('[Visualizer] sync click ON, tone $hz Hz, device $_deviceId');
+        AppLogger.w('Visualizer', 'sync click ON, tone $hz Hz, device $_deviceId');
       }
     } else if (!_syncTel.clickEnabled && _beatClick.running) {
       await _stopBeatClick();
