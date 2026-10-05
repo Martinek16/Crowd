@@ -35,6 +35,11 @@ class AppStateData {
 /// The user's own picks — palette, effect, custom colours — survive a restart:
 /// they are read from [prefs] once here and written back by [setPalette],
 /// [setStyle] and [setCustomColors]. Group mode is not stored.
+///
+/// A guest's show follows the host, and the host's picks are not the guest's:
+/// that path passes `persist: false`. Each write also stores only the field it
+/// sets, on top of what is stored, so host values still held in memory after a
+/// guest session never reach the stored pick.
 class AppStateNotifier extends StateNotifier<AppStateData> {
   AppStateNotifier([this._prefs])
     : super(AppStateData(settings: loadShowSettings(_prefs)));
@@ -73,30 +78,37 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
     }
   }
 
-  void _save() => unawaited(
-    _prefs?.setString(showSettingsKey, jsonEncode(state.settings.toJson())),
-  );
+  void _save(VisualizerSettings Function(VisualizerSettings stored) change) {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final next = change(loadShowSettings(prefs));
+    unawaited(prefs.setString(showSettingsKey, jsonEncode(next.toJson())));
+  }
 
-  void setPalette(ColorPalette palette) {
+  void setPalette(ColorPalette palette, {bool persist = true}) {
     state = state.copyWith(settings: state.settings.copyWith(palette: palette));
-    _save();
+    if (persist) _save((s) => s.copyWith(palette: palette));
   }
 
-  void setStyle(EffectStyle style) {
+  void setStyle(EffectStyle style, {bool persist = true}) {
     state = state.copyWith(settings: state.settings.copyWith(style: style));
-    _save();
+    if (persist) _save((s) => s.copyWith(style: style));
   }
 
-  void setCustomColors(Color color1, Color color2, Color color3) {
-    state = state.copyWith(
-      settings: state.settings.copyWith(
-        palette: ColorPalette.custom,
-        customColor1: color1,
-        customColor2: color2,
-        customColor3: color3,
-      ),
+  void setCustomColors(
+    Color color1,
+    Color color2,
+    Color color3, {
+    bool persist = true,
+  }) {
+    VisualizerSettings custom(VisualizerSettings s) => s.copyWith(
+      palette: ColorPalette.custom,
+      customColor1: color1,
+      customColor2: color2,
+      customColor3: color3,
     );
-    _save();
+    state = state.copyWith(settings: custom(state.settings));
+    if (persist) _save(custom);
   }
 
   void setGroupEnabled(bool enabled) {

@@ -29,12 +29,18 @@ as it is for now).
 - `di.dart`: the provider passes `sharedPreferencesProvider`.
 - `models.dart`: `VisualizerSettings.fromJson` maps an unknown palette name to the default
   (`nature`) instead of `prestige`. It had no other caller.
-- A swipe during the show calls `setStyle`, so the effect a user swiped to is the one the next
-  launch opens on.
+- A swipe during a solo or host show calls `setStyle`, so the effect a user swiped to is the one
+  the next launch opens on.
+- Guest: the host's `settingsSync` (every change + every 5 s) and a guest's swipe call the
+  setters with `persist: false` (`visualizer_screen.dart` `_applyHostSettings`,
+  `_handleHorizontalSwipe`). Each write stores only the field it sets, on top of what is stored,
+  so host values still in memory after a guest session never reach the stored pick. Found by the
+  adversarial review of the first commit (it stored the host's palette, and a white-on-white
+  Custom, on every resync).
 
 ## Tests
 
-- `test/common/app_state_test.dart`: round trip, custom colours kept when leaving Custom, group
+- `test/common/app_state_test.dart`: round trip, guest session never stored, custom colours kept when leaving Custom, group
   mode not stored, retired palette, incomplete Custom, unknown name, six malformed values, a
   non-string value under the key.
 - `test/features/visualizer/audio_status_banner_test.dart`: every locale × every status shows its

@@ -1528,7 +1528,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get visNoAudioBlocked =>
-      'Le micro est bloqué. Active-le dans les Réglages.';
+      'Le micro est bloqué. Active-le dans les Paramètres.';
 
   @override
   String get visNoAudioPermission => 'L\'autorisation du micro est nécessaire.';
@@ -1541,7 +1541,7 @@ class AppLocalizationsFr extends AppLocalizations {
       'Lance de la musique à proximité ou rapproche-toi de l\'enceinte.';
 
   @override
-  String get visNoAudioTapHide => 'Tape pour masquer pendant ce show';
+  String get visNoAudioTapHide => 'Touche pour masquer pendant ce show';
 
   @override
   String get visRaffleWinner => 'Gagnant';

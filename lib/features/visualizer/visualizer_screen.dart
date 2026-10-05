@@ -3682,19 +3682,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (amp >= 3 && amp <= 10) _brandAmplitude = amp / 100.0;
     }
 
+    // The host's picks drive this show but are not the guest's own: nothing
+    // here is stored (issue-26).
     final notifier = ref.read(appStateProvider.notifier);
     if (palette == ColorPalette.custom) {
       notifier.setCustomColors(
         Color(c1 != 0 ? c1 : 0xFFFFFFFF),
         Color(c2 != 0 ? c2 : 0xFFFFFFFF),
         Color(c3 != 0 ? c3 : 0xFFFFFFFF),
+        persist: false,
       );
     } else {
-      notifier.setPalette(palette);
+      notifier.setPalette(palette, persist: false);
     }
     // Follow host's style only if guest effects are locked (not allowed)
     if (!_guestEffectsAllowed) {
-      notifier.setStyle(style);
+      notifier.setStyle(style, persist: false);
     }
   }
 
@@ -4691,7 +4694,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     final nextStyle = swipeable[nextIndex];
     HapticFeedback.selectionClick();
-    ref.read(appStateProvider.notifier).setStyle(nextStyle);
+    // A guest's swipe lasts for this show only (issue-26).
+    ref
+        .read(appStateProvider.notifier)
+        .setStyle(nextStyle, persist: widget.role != VisualizerRole.client);
     _updateActiveEffect(nextStyle);
   }
 

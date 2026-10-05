@@ -56,6 +56,44 @@ void main() {
     expect(state.settings.palette, ColorPalette.coral);
   });
 
+  test('a guest session never reaches the stored pick', () async {
+    final prefs = await _prefs();
+    final n = AppStateNotifier(prefs)
+      ..setStyle(EffectStyle.pulse)
+      ..setCustomColors(
+        const Color(0xFF112233),
+        const Color(0xFF445566),
+        const Color(0xFF778899),
+      )
+      ..setPalette(ColorPalette.lagoon);
+
+    // The host's settingsSync, including the white fallback for a missing
+    // custom colour, and a guest swipe.
+    n
+      ..setCustomColors(
+        const Color(0xFFFFFFFF),
+        const Color(0xFFFFFFFF),
+        const Color(0xFFFFFFFF),
+        persist: false,
+      )
+      ..setPalette(ColorPalette.monochrome, persist: false)
+      ..setStyle(EffectStyle.flow, persist: false);
+    expect(n.state.settings.palette, ColorPalette.monochrome);
+
+    var stored = AppStateNotifier(prefs).state.settings;
+    expect(stored.palette, ColorPalette.lagoon);
+    expect(stored.style, EffectStyle.pulse);
+    expect(stored.customColor1, const Color(0xFF112233));
+
+    // After the guest session the host's palette is still in memory; the
+    // user's own effect pick stores the effect and nothing of the host's.
+    n.setStyle(EffectStyle.basic);
+    stored = AppStateNotifier(prefs).state.settings;
+    expect(stored.palette, ColorPalette.lagoon);
+    expect(stored.style, EffectStyle.basic);
+    expect(stored.customColor2, const Color(0xFF445566));
+  });
+
   test('a retired palette loads as Fire & Ice', () async {
     for (final retired in retiredPalettes) {
       final n = await _withStored(
