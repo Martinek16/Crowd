@@ -82,7 +82,7 @@ work/issue-18.md.
 **Revert:** `bl_dh_rate` = 0.
 **Outcome:** not yet measured on a device; corpus eval pending.
 
-### 2026-10-05 — 1.6.7+107 (not built yet): release builds log warnings and errors again
+### 2026-10-05 — 1.6.7+114 (first build with it): release builds log warnings and errors again
 **What:** `AppLogger` gets `ProductionFilter`. The logger package's default `DevelopmentFilter`
 dropped every record outside debug mode, so release APKs logged nothing — not even warnings —
 although `level` was set to warning. Now release logs warning and above (logcat tag `flutter`),
@@ -92,7 +92,7 @@ debug builds keep debug and above. The two sync-click lines go back from `debugP
 **Flag / key:** none (bug fix, owner 2026-10-05). **A/B expectation:** none.
 **Revert:** `git revert <commit>`. **Outcome:** —
 
-### 2026-10-05 — 1.6.7+107 (not built yet): sync reception statistics + click device list, M1 prep (issue-24)
+### 2026-10-05 — 1.6.7+114 (first build with it): sync reception statistics + click device list, M1 prep (issue-24)
 **What:** with `sync_tel_enabled`, a guest's `sync_sum.rx.<nm|nd|udp>` reports every copy of every
 host sync tick: arrival gap p50/p95/max + histogram + burst share, age at arrival (host send time
 in the tick vs the host-clock estimate), loss by sequence number; the host's `sync_sum.tx` counts
@@ -106,7 +106,7 @@ debug tone must never reach every phone through one config value.
 **Revert:** `sync_tel_enabled=0`; `git revert <merge>`.
 **Outcome:** — (no field data)
 
-### 2026-10-05 — 1.6.7+107 (not built yet): group sync measurement tools, spec step M0 (issue-23)
+### 2026-10-05 — 1.6.7+114 (first build with it): group sync measurement tools, spec step M0 (issue-23)
 **What:** WAKE_LOCK added to the manifest (the APK had none, so `WifiLock.acquire()` threw and no Wi-Fi
 lock was ever held). Three dark flags: Wi-Fi locks (LOW_LATENCY + HIGH_PERF) for a group show only,
 sync telemetry (`sync_ctx`, `sync_sum`, `grid_diag` + `src`/`err`/`bconf`), and a debug click on every
