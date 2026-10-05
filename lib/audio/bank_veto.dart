@@ -33,10 +33,19 @@ class BankVeto {
   /// 63.24 → 64.30 with no track below −2 (full veto: straight −7.5).
   bool octaveOnly = false;
 
+  /// `bank_veto_down` (issue-19, with `bank_veto_oct`): accept ×2 only — the
+  /// bank may pull the published tempo DOWN an octave, never up. On the
+  /// 66 loud-room base_n traces (2026-10-05) every gain of the octave veto was
+  /// a pull down (Entertainer 184 → 92, +15…+19) and every loss a push up in
+  /// a far / crowd cell, where the bank sat on ×2 of a right published tempo
+  /// (songwriter 66.7 → 133: −14.2 / −10.0, strum far −22.7).
+  bool downOnly = false;
+
   static const double _stableTol = 0.015;
   static const double _ratioTol = 0.04;
   static const List<double> _ratios = [2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75];
   static const List<double> _octaves = [2, 0.5];
+  static const List<double> _down = [2];
 
   double _ref = 0;
   double _sinceMs = -1;
@@ -70,9 +79,8 @@ class BankVeto {
     if (!enabled || !bankV2 || !(publishedBpm > 0)) return null;
     if (nowMs - _sinceMs < stableMs || bankConf < minConf) return null;
     final r = publishedBpm / bankBpm;
-    final harmonic = (octaveOnly ? _octaves : _ratios).any(
-      (m) => (r / m - 1).abs() <= _ratioTol,
-    );
+    final ratios = octaveOnly ? (downOnly ? _down : _octaves) : _ratios;
+    final harmonic = ratios.any((m) => (r / m - 1).abs() <= _ratioTol);
     if (!harmonic) return null;
     _vetoes++;
     return _ref;
@@ -87,6 +95,8 @@ class BankVeto {
     if (c != null) minConf = c.clamp(0.0, 1.0);
     final o = (cfg['bank_veto_oct'] as num?)?.toDouble();
     if (o != null) octaveOnly = o >= 0.5;
+    final d = (cfg['bank_veto_down'] as num?)?.toDouble();
+    if (d != null) downOnly = d >= 0.5;
     final s = (cfg['bank_veto_stable_ms'] as num?)?.toDouble();
     if (s != null) stableMs = s.clamp(2000.0, 30000.0);
   }

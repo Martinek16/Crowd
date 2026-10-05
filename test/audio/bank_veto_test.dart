@@ -178,4 +178,54 @@ void main() {
       );
     });
   });
+
+  group('bank_veto_down (issue-19): the bank may only pull down an octave', () {
+    BankVeto down() =>
+        _on()..applyRemoteConfig({'bank_veto_oct': 1, 'bank_veto_down': 1});
+
+    test('published x2 of the bank is pulled down', () {
+      // Entertainer: BEX on the eighths, bank on the beat.
+      expect(_feed(down(), 187.4, (_) => 93.7), 93.7);
+      expect(_feed(down(), 128 * 2 * 1.039, (_) => 128), 128);
+      expect(_feed(down(), 128 * 2 * 1.041, (_) => 128), isNull);
+    });
+
+    test('a right published tempo is never pushed up to the bank', () {
+      // songwriter far / crowd: published 66.7 right, bank on 133.4.
+      final v = down();
+      expect(_feed(v, 66.7, (_) => 133.4, conf: 1.0, toMs: 60000), isNull);
+      expect(v.vetoes, 0);
+      expect(_feed(down(), 64, (_) => 128), isNull);
+    });
+
+    test('no 3:2 / 4:3 aliases either', () {
+      for (final pub in [192.0, 85.3, 170.7, 96.0]) {
+        expect(
+          _feed(down(), pub, (_) => 128, toMs: 60000),
+          isNull,
+          reason: 'published $pub',
+        );
+      }
+    });
+
+    test('down without bank_veto_oct is ignored (full ratio set)', () {
+      final v = _on()..applyRemoteConfig({'bank_veto_down': 1});
+      expect(v.downOnly, isTrue);
+      expect(_feed(v, 64, (_) => 128), 128);
+      expect(
+        _feed(_on()..applyRemoteConfig({'bank_veto_down': 1}), 192, (_) => 128),
+        128,
+      );
+    });
+
+    test('key parsing: threshold 0.5, NULL, missing', () {
+      BankVeto v(Object? x) => _on()..applyRemoteConfig({'bank_veto_down': x});
+      expect(BankVeto().downOnly, isFalse, reason: 'Dart default off');
+      expect(v(0.49).downOnly, isFalse);
+      expect(v(0.5).downOnly, isTrue);
+      expect(v(null).downOnly, isFalse);
+      final w = down()..applyRemoteConfig({'bank_veto_down': null});
+      expect(w.downOnly, isTrue, reason: 'NULL leaves the value alone');
+    });
+  });
 }

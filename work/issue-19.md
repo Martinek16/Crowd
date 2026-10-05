@@ -245,3 +245,24 @@ track (score and tempo_strict; all 5 phone sets + corpus + field).
 Android nb_v2 only, iOS unaffected). Not a T2 fix: base-matrix real strict 46.8; mountain_king / waltz /
 songwriter / crowd cells untouched. **Expect in the A/B:** `bk_r1` up on piano / ballad, `bank_veto` events
 only on ×2 / ½, `bpm_jump` not up. **Revert:** `bank_veto_oct` = 0 (or `bank_veto` = 0).
+
+## Fresh device traces: `bank_veto_down` (2026-10-05 afternoon)
+
+The `base_n` batch (66 cells, 11 windows × 6 rooms, loud session MATRIX_VOL_SCALE 2.3, 1.6.7+113 flag absent)
+gave the first INDEPENDENT phone traces after the lever was built. Paired replay there:
+
+| arm (base = live + bl_slow/fast 100/110) | score | real tempo strict | cells < −2 |
+|---|---|---|---|
+| base | 45.98 | 44.3 % | — |
+| `bank_veto_oct` | 46.14 | 45.4 % | 3: strum far −22.7, songwriter far −14.2, songwriter crowd −10.0 |
+| `bank_veto_oct` + `bank_veto_down` | 46.84 | 48.4 % | 0 |
+
+The three losses: the published tempo was RIGHT (songwriter 66.7, strict 0.36–0.64) and the bank sat on ×2 in the
+reverberant / babble rooms; the octave veto pushed it up. Every gain was a pull down (Entertainer 184 → 92,
++15…+19). One retune: `bank_veto_down` keeps only ratio 2 (published = 2 × bank).
+
+On the other sets down-only equals oct within 0.1 (base 47.88, crl 47.82, c1 65.55, devP 48.36, ab_rate 50.28;
+drop_halftime c1 −3.3 and entertainer near_b −9.6 phase lottery stay). Corpus vs the same base (t19o_off_base):
+63.24 → 64.28, no track < −2; with `bl_dh_rate` 65.17, songwriter −11.2 and waltz −10.2 remain (not tempo-veto
+cases). field_eval unchanged. verify OK (analyze 0, 1511 tests). **Arm for the device A/B: `bank_veto=1
+bank_veto_oct=1 bank_veto_down=1`.**
