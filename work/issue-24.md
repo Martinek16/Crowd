@@ -39,8 +39,19 @@ For each case — Wi-Fi locks OFF and ON (`net_wifi_locks_enabled` 0 / 1) — fr
 
 ### 0. Once, before the first run
 
-1. Build the APK from `main` (after `feat/sync-m1-prep` is merged) and install it on both
-   phones with `adb install -r` (keeps app data, so the device id stays).
+0. **Both phones must support Wi-Fi Aware (NAN). If either does not, M1 is not run** — without
+   NAN two phones with no network have no sync link, and the numbers would describe a
+   different setup. Check each phone (USB debugging on):
+   ```
+   adb devices                                  # the serial of each phone
+   adb -s <serial> shell pm list features | grep wifi.aware
+   ```
+   Supported: the line `feature:android.hardware.wifi.aware`. No line: not supported → stop and
+   tell me. Second check once the config is on (step 2): in the first trial group show both
+   phones' `sync_ctx.nan` must be 1, and logcat must not show
+   `Wi-Fi Aware NOT supported` (`adb -s <serial> logcat -s flutter | grep "Wi-Fi Aware"`).
+1. Build the APK from `main` and install it on both phones with `adb install -r` (keeps app
+   data, so the device id stays).
 2. On each phone start any show for a few seconds (solo is enough), then stop it. Tell me
    ("M1 id-ji") and I read both device ids from `app_sessions` (model + time) and set:
    `sync_tel_enabled=1`, `sync_click_enabled=1`, `sync_click_devices=[<id A>, <id B>]`,
@@ -66,8 +77,8 @@ For each case — Wi-Fi locks OFF and ON (`net_wifi_locks_enabled` 0 / 1) — fr
 ### 2. One run (≈ 2 min)
 
 1. Host: start a group show. Guest: join it from the room list. Write down the clock time.
-2. Wait until both phones click steadily (≈ 20 s). Each phone logs its tone (release builds
-   too — it is a `debugPrint`, AppLogger prints nothing in release):
+2. Wait until both phones click steadily (≈ 20 s). Each phone logs its tone (warning level,
+   visible in release builds since the logger fix of 2026-10-05):
    `adb logcat -s flutter | grep "sync click ON"`. The same tone on both → change the avatar
    on one. (The tone is also in `sync_ctx.tone` / `sync_sum.click.hz` after the session.)
 3. Record 70 s → `m1_off_<n>.wav` (locks off) or `m1_on_<n>.wav` (locks on).
