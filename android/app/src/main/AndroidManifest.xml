@@ -13,6 +13,10 @@
         android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-permission
         android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <!-- WifiManager.WifiLock.acquire() needs it; without it the group
+         low-latency / high-perf Wi-Fi locks threw and were never held. -->
+    <uses-permission
+        android:name="android.permission.WAKE_LOCK"/>
     <uses-permission
         android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission

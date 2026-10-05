@@ -114,6 +114,18 @@ With `showlog_enabled` the screen also records every visual event (`ShowLog`: sw
 their path, 10 Hz brightness + rms ticks, grid beats) and uploads it in gzipped parts.
 `remote_config` (key/value, read at startup) is a third channel and is empty.
 
+### Group sync measurement (issue-23, M0 — all dark, config 0)
+
+`SyncTelemetry` (`lib/core/sync_telemetry.dart`, pure) detects beat crossings of the shared grid
+per frame and feeds `sync_ctx` / `sync_sum` / `grid_diag` fields in `SessionEventLogger`
+(flag `sync_tel_enabled`). With `sync_click_enabled`, `BeatClickService` sends each beat's host
+time to the native `BeatClickPlayer.kt`, which places a tone by `AudioTrack.getTimestamp`; the
+laptop recording is read by `tools/sync_clicks.py` (per-beat phone-to-phone differences).
+Lock ownership: `NetworkLockService` is refcounted; Home/discovery `acquire()` = multicast lock,
+the non-solo visualizer `acquire(show: true)` adds the Wi-Fi locks (`net_wifi_locks_enabled`);
+`MainActivity` drops the Wi-Fi locks in onPause, retakes them in onResume, releases all in onDestroy.
+Details: work/issue-23.md.
+
 ## 7. Offline eval (`make eval`, tools/eval/README.md)
 
 `corpus/<track>/audio.wav` → `tools/jvm-harness` (the unchanged `AudioReactivePlugin.kt` on

@@ -41,6 +41,7 @@ import '../../core/device/device_checker.dart';
 import '../../common/app_state.dart' show AppStateData;
 import '../../platform/torch_service.dart';
 import '../../platform/network_lock_service.dart';
+import '../../platform/beat_click_service.dart';
 import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
@@ -71,6 +72,8 @@ import '../../core/beta_telemetry_service.dart';
 import '../../core/device_param_store.dart';
 import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
+import '../../core/sync_telemetry.dart';
+import '../../core/device/device_avatar.dart';
 import '../../core/session_report.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -347,6 +350,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // the same offset measurement as SwapEffect's goff but for ALL effects, so
   // timing quality is visible for flow/pulse/flash too. Purely additive.
   final GridOffsetProbe _gridOffsetProbe = GridOffsetProbe();
+
+  // Group sync quality, spec M0 (issue-23): per-beat host times, unsynced
+  // time by reason, channel counts, join-to-sync, and the debug beat click.
+  // Dark: `sync_tel_enabled`, `sync_click_enabled`.
+  final SyncTelemetry _syncTel = SyncTelemetry();
+  final BeatClickService _beatClick = BeatClickService();
+  int? _clickToneHz;
+  bool? _wifiAwareSupported;
+  String? _lastSyncCtx;
 
   /// Effective host-clock source: two-way when ready, one-way otherwise.
   bool get _hostClockReady => _timeSync.ready || _clockSync.ready;
@@ -904,6 +916,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           eff is SwapEffect) {
         _handleHostGridTick(eff);
       }
+      if (_syncTel.active && widget.role != VisualizerRole.solo) {
+        _syncBeatTick();
+      }
       // Host stall heartbeat: the normal sync broadcast lives in the frame-driven
       // _onAnalyzedData, so if the native audio plugin stops delivering frames
       // the host stops broadcasting and every client's grid goes stale within
@@ -1086,6 +1101,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       palette: _lastLoggedPalette,
       role: widget.role.name,
     );
+    _syncTel.reset();
+    // sync_ctx comes from _applySyncFlags, after the show's lock answer.
+    _lastSyncCtx = null;
     // Route beta-telemetry edge detections (thermal, low-power) into the
     // event timeline so every session records exact transition timestamps —
     // agregat thermal_peak alone can't tell when the throttle actually kicked in.
@@ -1165,7 +1183,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // Keep Wi-Fi awake + receiving broadcast so group sync ticks arrive
       // promptly. Without the low-latency lock, power-save buffers broadcast
       // frames until the DTIM beacon, lagging colour changes by up to ~0.5 s.
-      NetworkLockService.acquire();
+      NetworkLockService.acquire(show: true);
     }
     if (widget.role == VisualizerRole.host) {
       Analytics.groupSyncStarted();
@@ -1331,6 +1349,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
+    // issue-23 (spec M0). Both parse their own keys — DspParams' count never
+    // shows them, so log them.
+    final locksApplied = NetworkLockService.applyRemoteConfig(cfg);
+    _syncTel.applyRemoteConfig(cfg);
+    AppLogger.i(
+      'Visualizer',
+      'sync_tel_enabled=${_syncTel.telemetryEnabled} '
+          'sync_click_enabled=${_syncTel.clickEnabled}',
+    );
+    // After the native lock answer, so sync_ctx reports the locks held.
+    unawaited(locksApplied.then((_) => _applySyncFlags()));
     _showLogKeepLocal = cfgBool(cfg, 'showlog_keep_local') ?? _showLogKeepLocal;
     _noiseFloorRms = noiseFloorFromConfig(cfg, _noiseFloorRms);
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
@@ -1599,6 +1628,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         gridAgeMs: gridAgeMs,
         syncTicks: _syncTickCount,
         effSwap: _currentEffect is SwapEffect,
+        clockSource: _syncTel.telemetryEnabled
+            ? (_timeSync.ready ? 'ts2' : 'ow')
+            : null,
+        clockErrMs: _syncTel.telemetryEnabled
+            ? (_timeSync.ready ? (_timeSync.rttMs / 2).round() : -1)
+            : null,
+        beatConf: _syncTel.telemetryEnabled
+            ? _lastAnalyzed?.bpmConfidence
+            : null,
       );
     });
   }
@@ -2359,6 +2397,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // + up to 5 min of dsp windows) is lost. Guarded by remote_config so we can
       // switch it off from the fleet if it turns out to be too chatty.
       _flushOnPause();
+      // issue-23: no click (and no idle audio track) while backgrounded.
+      unawaited(_stopBeatClick());
       // Freeze the render ticker while backgrounded — no point driving the
       // CustomPainter when the surface is not visible. Restarted on resume.
       if (_renderTicker.isActive) _renderTicker.stop();
@@ -2392,6 +2432,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _renderTicker.start();
       }
       _setupBrightness();
+      unawaited(_applySyncFlags());
       // Android may reset the display mode when the surface is recreated on
       // resume — re-request high-refresh so the brand's complementary pair keeps
       // rendering at full rate.
@@ -2491,6 +2532,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showLog?.marker('end', _displayStats());
     unawaited(_flushShowLog(ended: true));
     _showLog = null;
+    // Only when it runs: an await here would move finish() out of this
+    // method's synchronous head (dispose() relies on that, see below).
+    if (_beatClick.running) await _stopBeatClick();
+    if (_syncTel.active &&
+        widget.role != VisualizerRole.solo &&
+        _sessionEventLogger.isStarted) {
+      _sessionEventLogger.logSyncSummary(
+        _syncTel.summary(toneHz: _clickToneHz),
+      );
+    }
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
         : null;
@@ -2647,8 +2698,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _activeColorsNotifier.dispose();
     // Ensure torch is off when leaving
     TorchService.off();
-    // Release the group Wi-Fi locks (no-op when never acquired / solo mode).
-    NetworkLockService.release();
+    // Release the group Wi-Fi locks — only what initState took: a solo
+    // release would drop the reference the Home discovery screen holds.
+    if (widget.role != VisualizerRole.solo) {
+      NetworkLockService.release(show: true);
+    }
     // Restore notification/ring volumes (safety net)
     _deviceStateChannel.unmuteForVisualizer();
     // Restore brightness (safety net — _exitVisualizer should handle this)
@@ -3359,6 +3413,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         }
       }
       _lastReceivedSequence = seq;
+      if (_syncTel.telemetryEnabled) {
+        _syncTel.noteTick(
+          SyncTelemetry.channelOf(
+            sourceAddress: packet.sourceAddress,
+            nanPeerId: packet.nanPeerId,
+          ),
+        );
+      }
 
       // Parse sync payload: audio features + host beat data
       final analyzed = _parseSyncPayload(packet.payload);
@@ -3673,6 +3735,106 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// The connection-lost overlay: lost and nothing left to coast on.
   bool get _showLossOverlay => _isConnectionLost && !_coastingThroughLoss;
+
+  /// issue-23: start/stop the debug click to match `sync_click_enabled`, then
+  /// log the sync context. Group roles only.
+  Future<void> _applySyncFlags() async {
+    if (widget.role == VisualizerRole.solo || _isDisposed) return;
+    _wifiAwareSupported ??=
+        (await DeviceChecker.loadCachedProfile()).wifiAwareSupported;
+    if (_syncTel.clickEnabled && !_beatClick.running) {
+      final hz = SyncTelemetry.toneHzFor(await DeviceAvatar.seed());
+      if (_isDisposed) return;
+      final started = await _beatClick.start(hz);
+      // The session may have closed while the player was starting; its
+      // stop() then saw nothing running.
+      if (_isDisposed || _sessionClosed) {
+        await _stopBeatClick();
+        return;
+      }
+      if (started) {
+        _clickToneHz = hz;
+        AppLogger.w('Visualizer', 'sync click ON, tone $hz Hz');
+      }
+    } else if (!_syncTel.clickEnabled && _beatClick.running) {
+      await _stopBeatClick();
+    }
+    _logSyncContext();
+  }
+
+  Future<void> _stopBeatClick() async {
+    final clicks = await _beatClick.stop();
+    if (clicks != null) {
+      _syncTel.clicksPlayed(
+        played: clicks.played,
+        late: clicks.late,
+        dead: clicks.dead,
+      );
+    }
+  }
+
+  void _logSyncContext() {
+    if (!_syncTel.telemetryEnabled || widget.role == VisualizerRole.solo) {
+      return;
+    }
+    final ctx = <String, Object?>{
+      'role': widget.role.name,
+      if (_wifiAwareSupported != null) 'nan': _wifiAwareSupported! ? 1 : 0,
+      'locks': NetworkLockService.heldLocks,
+      'tone': ?_clickToneHz,
+    };
+    // Config refreshes call this again: log only what changed.
+    final key = ctx.toString();
+    if (key == _lastSyncCtx || !_sessionEventLogger.isStarted) return;
+    _lastSyncCtx = key;
+    _sessionEventLogger.logSyncContext(ctx);
+  }
+
+  /// Why the display is not following a fresh shared grid this frame, or null
+  /// when it is. The unsynced-time telemetry of issue-23.
+  String? _syncUnsyncReason() {
+    final eff = _currentEffect;
+    if (widget.role == VisualizerRole.host) {
+      if (!_gridSyncEnabled) return 'off';
+      if (eff is! SwapEffect) return 'eff';
+      if (_groupRepo.basicLink.active || eff.basicActive) return 'basic';
+      if (!_hostGridReady) return 'no_grid';
+      return null;
+    }
+    if (_showLossOverlay) return 'lost';
+    if (!_gridSyncEnabled) return 'off';
+    if (eff is! SwapEffect) return 'eff';
+    if (_groupRepo.basicLink.active || eff.basicActive) return 'basic';
+    if (!_gridMeasurable) return 'no_grid';
+    if (!_gridFresh) return 'coast';
+    return null;
+  }
+
+  /// Per frame (group roles, issue-23 flags on): count unsynced time, detect
+  /// a beat boundary of the shared grid, and on it record the beat's host
+  /// time and queue the click [SyncTelemetry.clickDelayMs] later.
+  void _syncBeatTick() {
+    final localMs = DateTime.now().millisecondsSinceEpoch;
+    _syncTel.frame(localMs, _syncUnsyncReason());
+    final isHost = widget.role == VisualizerRole.host;
+    final scheduler = isHost ? _hostSwapScheduler : _clientSwapScheduler;
+    if (!(isHost ? _hostGridReady : _gridMeasurable) || !scheduler.ready) {
+      return;
+    }
+    final hostMs = isHost ? localMs : _hostClockTime(localMs).round();
+    final crossed = _syncTel.beatAt(
+      hostMs: hostMs,
+      beatIndex: scheduler.currentBeatIndex(hostMs),
+      epoch: scheduler.epoch,
+    );
+    if (!crossed) return;
+    if (!isHost && _gridActive && _gridFresh) {
+      _syncTel.firstSynced(localMs, _groupRepo.consumeJoinRequestedAtMs());
+    }
+    if (_syncTel.clickEnabled) {
+      _beatClick.clickAt(localMs + SyncTelemetry.clickDelayMs);
+    }
+  }
 
   /// Per-frame client grid handler. Detects shared swap-boundary crossings on
   /// the host clock, advances the A/B colour parity, logs the crossing for the

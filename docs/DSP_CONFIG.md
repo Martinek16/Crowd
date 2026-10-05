@@ -286,6 +286,17 @@ All self-parsed, no column: set them in `dsp_config.params`. Logged in `remote_c
 | `se_silent_adaptive` | 0 | 1 | SwapEffect "silent" = the adaptive rms gate shut instead of raw rms < 0.004 (work/issue-7.md) |
 | `show_fresh_analyzer` | 0 | 1 | each visualizer show starts on a new `AudioAnalyzer`; read on the OUTGOING analyzer, so it acts from the show after the row that set it. Logged `sfa` (this show fresh) and `sfa_cfg` (work/issue-3.md) |
 
+### `net_wifi_locks_enabled`, `sync_tel_enabled`, `sync_click_enabled` — group sync measurement (issue-23, M0)
+
+Self-parsed, no column, in row 10 as 0. Numeric, >= 0.5 = on, no other range. Not in the registry,
+so `remote_cfg n` does not show them; the visualizer logs their values when the config is applied.
+
+| key | default | owner | what / telemetry |
+|---|---|---|---|
+| `net_wifi_locks_enabled` | 0 | `lib/platform/network_lock_service.dart` (+ `MainActivity.kt`) | LOW_LATENCY (API 29+) + HIGH_PERF Wi-Fi locks during a group show only (`acquire(show: true)`); Home/discovery gets the multicast lock only; dropped while paused. Lock state goes into `sync_ctx` |
+| `sync_tel_enabled` | 0 | `lib/core/sync_telemetry.dart` | `sync_ctx` event (on change), `grid_diag` + `src`/`err`/`bconf`, `sync_sum` at session end (per-beat host times, unsynced ms by reason, first-copy ticks per channel, `join_sync_ms`) |
+| `sync_click_enabled` | 0 | `lib/platform/beat_click_service.dart`, `BeatClickPlayer.kt` | 25 ms tone 300 ms after each shared-grid beat, tone per phone; audible, debug only; analysed with `tools/sync_clicks.py` |
+
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 
 Parsed by the module's own `applyRemoteConfig`, **not** through the `DspParams` registry — so
