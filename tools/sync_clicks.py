@@ -34,7 +34,10 @@
 #
 # Needs numpy + scipy: tools/corpus/.venv/Scripts/python.exe has both.
 import argparse
+import json
+import os
 import sys
+import tempfile
 
 import numpy as np
 from scipy.io import wavfile
@@ -195,7 +198,8 @@ def analyse(x, sr, tones=None, ref=None, phones=None, pair_ms=150.0, csv=None, o
             + f"  -> {'PASS' if ok else 'FAIL'} (target p95 <= {TARGET_P95_MS:.0f}, "
             f"max <= {TARGET_MAX_MS:.0f}, none missing, every phone heard)")
         result["spread"] = {"n": len(spread), "missing": missing_beats, "p50": pctl(spread, 50),
-                            "p95": pctl(spread, 95), "max": float(spread.max()), "pass": bool(ok)}
+                            "p95": pctl(spread, 95), "max": float(spread.max()), "pass": bool(ok),
+                            "values": [round(float(v), 2) for v in spread]}
     else:
         out(f"no beat with every phone within {pair_ms:.0f} ms -> FAIL")
         result["spread"] = {"n": 0, "missing": missing_beats, "pass": False}
@@ -277,6 +281,7 @@ def selftest():
         assert abs(res["pairs"][f]["median"] - np.median(true_d)) < 1.0
         assert abs(res["pairs"][f]["max"] - np.abs(true_d).max()) < 1.0
     assert res["spread"]["missing"] == 0
+    first = res
     # 2. Two phones 5 ms apart, the second 200 ms late on every 5th beat:
     #    those beats are MISSING and the test fails, though the rest is tight.
     sr, x, truth = synth(seconds=30, phones=((3400, 0.0), (4650, 5.0)),
@@ -286,6 +291,16 @@ def selftest():
     print("\n".join(lines))
     assert res["spread"]["missing"] >= 10 and not res["spread"]["pass"], res["spread"]
     assert res["spread"]["p95"] < 20.0  # the tight beats alone would pass
+    # --json / --table: pooling two runs keeps every beat and every miss.
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for i, r in enumerate((first, res)):
+            paths.append(os.path.join(d, f"r{i}.json"))
+            with open(paths[-1], "w") as fh:
+                json.dump(r, fh, default=float)
+        pooled = table([("case", paths)], out=lambda _: None)["case"]
+    assert pooled["n"] == first["spread"]["n"] + res["spread"]["n"]
+    assert pooled["missing"] == res["spread"]["missing"] and not pooled["pass"]
     # 3. Three phones expected, two heard: FAIL even though the two agree.
     sr, x, truth = synth(seconds=30, phones=((3400, 0.0), (4650, 3.0)))
     res = analyse(x, sr, phones=3, out=lambda _: None)
@@ -293,9 +308,39 @@ def selftest():
     print("selftest OK")
 
 
+def table(groups, out=print):
+    """M1 table from --json results: one row per run, then the runs of each
+    case pooled (all beats together). groups = [(label, [json paths])]."""
+    out("| case | run | beats | missing | p50 ms | p95 ms | max ms | verdict |")
+    out("|---|---|---|---|---|---|---|---|")
+    pooled = {}
+    for label, paths in groups:
+        vals, missing = [], 0
+        for path in paths:
+            with open(path) as fh:
+                s = json.load(fh).get("spread", {})
+            v = s.get("values", [])
+            vals += v
+            missing += s.get("missing", 0)
+            out(f"| {label} | {path} | {s.get('n', 0)} | {s.get('missing', 0)} | "
+                f"{pctl(v, 50):.1f} | {pctl(v, 95):.1f} | {max(v, default=float('nan')):.1f} | "
+                f"{'PASS' if s.get('pass') else 'FAIL'} |")
+        ok = (missing == 0 and bool(vals) and pctl(vals, 95) <= TARGET_P95_MS
+              and max(vals) <= TARGET_MAX_MS)
+        out(f"| **{label}** | all {len(paths)} | {len(vals)} | {missing} | {pctl(vals, 50):.1f} | "
+            f"{pctl(vals, 95):.1f} | {max(vals, default=float('nan')):.1f} | "
+            f"**{'PASS' if ok else 'FAIL'}** |")
+        pooled[label] = {"n": len(vals), "missing": missing, "p50": pctl(vals, 50),
+                         "p95": pctl(vals, 95), "max": max(vals, default=float("nan")), "pass": ok}
+    return pooled
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("wav", nargs="?")
+    ap.add_argument("--json", help="also write the result (with per-beat spreads) here")
+    ap.add_argument("--table", nargs="+", metavar="LABEL=a.json,b.json",
+                    help="print the M1 table from earlier --json results")
     ap.add_argument("--ref", type=int, help="reference tone (e.g. the host's)")
     ap.add_argument("--phones", type=int, help="phones in the test (warns on a tone collision)")
     ap.add_argument("--tones", help="comma list to search instead of the full table")
@@ -306,11 +351,22 @@ def main():
     if a.selftest:
         selftest()
         return
+    if a.table:
+        groups = []
+        for g in a.table:
+            label, _, paths = g.partition("=")
+            groups.append((label, [p for p in paths.split(",") if p]))
+        table(groups)
+        return
     if not a.wav:
-        ap.error("wav file required (or --selftest)")
+        ap.error("wav file required (or --selftest / --table)")
     sr, x = load(a.wav)
     tones = [int(t) for t in a.tones.split(",")] if a.tones else None
     res = analyse(x, sr, tones=tones, ref=a.ref, phones=a.phones, pair_ms=a.pair_ms, csv=a.csv)
+    if a.json and res:
+        res["wav"] = a.wav
+        with open(a.json, "w") as fh:
+            json.dump(res, fh, default=float)
     sys.exit(0 if res and res.get("spread", {}).get("pass") else 1)
 
 

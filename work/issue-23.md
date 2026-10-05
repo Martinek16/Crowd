@@ -120,6 +120,11 @@ Revert either by hunk if unwanted.
 Live row id 10 (`dsp_config` v2, JSONB params, written by SQL; no migration, one-table rule) now
 carries `net_wifi_locks_enabled=0`, `sync_tel_enabled=0`, `sync_click_enabled=0`.
 
+## Follow-up
+
+M1 prep (receive statistics, `sync_click_devices`, `--json/--table`) and the M1 runbook:
+work/issue-24.md. Merged to main 2026-10-05 with the owner's OK, including the unflagged fixes.
+
 ## Revert
 
 ```

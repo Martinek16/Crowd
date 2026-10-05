@@ -1537,6 +1537,20 @@ class GroupRepository {
 
   // ─── Host: sync packet routing ────────────────────────────────────────────
 
+  /// Host: sync ticks sent per channel since [resetTxTicks] — 'nd' NAN data
+  /// path (one native fan-out), 'udp' (unicast and/or broadcast), 'nm' NAN
+  /// message (thinned to ~5 Hz). A guest's received count over the host's
+  /// sent count is that channel's loss (issue-23 M1); a guest cannot tell a
+  /// thinned NAN tick from a lost one by sequence number.
+  Map<String, int> get txTicks => Map.unmodifiable(_txTicks);
+  final Map<String, int> _txTicks = {};
+  void resetTxTicks() => _txTicks.clear();
+  void _countTx(BinaryPacket p, String channel) {
+    if (p.type == PacketType.syncTick) {
+      _txTicks[channel] = (_txTicks[channel] ?? 0) + 1;
+    }
+  }
+
   /// Send a packet — works in both directions:
   ///   host → clients : sync ticks, settings, show phase
   ///   client → host  : heartbeat (via _nanPeerIpv6 / broadcast)
@@ -1576,7 +1590,10 @@ class GroupRepository {
     // 1. NAN UDP — fastest, no router needed (Android 10+ clients with data
     // path). One platform call; native fans out over every live link.
     final nanClients = _nanClientIpv6List;
-    if (nanClients.isNotEmpty) _wifiAware.sendNanDataAllNoWait(bytes, _nanPort);
+    if (nanClients.isNotEmpty) {
+      _wifiAware.sendNanDataAllNoWait(bytes, _nanPort);
+      _countTx(packet, 'nd');
+    }
 
     // 2. UDP — unicast to known clients PLUS a broadcast fallback.
     // Many APs silently drop client-to-client unicast even when broadcast
@@ -1610,6 +1627,7 @@ class GroupRepository {
     if (udpClients.isNotEmpty ||
         (nanClients.isEmpty && _nanJoinedPeerIds.isEmpty)) {
       _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
+      _countTx(packet, 'udp');
     }
 
     // 3. Sprint 1: NAN message fallback for joined peers without a data path
@@ -1636,6 +1654,7 @@ class GroupRepository {
         if (isTick) _lastNanMsgSyncMs = now;
         if (bytes.length <= nanMessageMaxBytes) {
           _wifiAware.sendNanMessageManyNoWait(unlinked.toList(), bytes);
+          _countTx(packet, 'nm');
         } else {
           AppLogger.w(
             'GroupRepo',

@@ -7,7 +7,7 @@ import 'dart:math';
 import 'dart:ui' show FramePhase;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+    show debugPrint, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -358,6 +358,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   final BeatClickService _beatClick = BeatClickService();
   int? _clickToneHz;
   bool? _wifiAwareSupported;
+  String? _deviceId;
   String? _lastSyncCtx;
 
   /// Effective host-clock source: two-way when ready, one-way otherwise.
@@ -1102,6 +1103,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       role: widget.role.name,
     );
     _syncTel.reset();
+    _groupRepo.resetTxTicks();
     // sync_ctx comes from _applySyncFlags, after the show's lock answer.
     _lastSyncCtx = null;
     // Route beta-telemetry edge detections (thermal, low-power) into the
@@ -2539,7 +2541,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role != VisualizerRole.solo &&
         _sessionEventLogger.isStarted) {
       _sessionEventLogger.logSyncSummary(
-        _syncTel.summary(toneHz: _clickToneHz),
+        _syncTel.summary(
+          toneHz: _clickToneHz,
+          txTicks: widget.role == VisualizerRole.host
+              ? _groupRepo.txTicks
+              : null,
+        ),
       );
     }
     final sessionEvents = _sessionEventLogger.isStarted
@@ -3386,6 +3393,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (packet.type == PacketType.syncTick) {
       _resetHeartbeatTimeout();
       _syncTickCount++; // diagnostic: proves the client is receiving the grid feed
+      if (_syncTel.telemetryEnabled && widget.role == VisualizerRole.client) {
+        _noteSyncRx(packet);
+      }
 
       // Multi-channel dedupe + stale-drop. The host delivers every tick over
       // up to three channels at once (NAN UDP + unicast + broadcast fallback),
@@ -3742,6 +3752,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (widget.role == VisualizerRole.solo || _isDisposed) return;
     _wifiAwareSupported ??=
         (await DeviceChecker.loadCachedProfile()).wifiAwareSupported;
+    if (_deviceId == null) {
+      _deviceId = await SupabaseService.getDeviceId();
+      _syncTel.deviceId = _deviceId;
+    }
+    if (_isDisposed) return;
+    if (_syncTel.clickFlagButUnlisted) {
+      // The id to put into sync_click_devices for this phone.
+      // debugPrint, not AppLogger: the field runbook (issue-24) reads these
+      // two lines from logcat on RELEASE builds, where AppLogger prints
+      // nothing (logger's default DevelopmentFilter).
+      debugPrint('[Visualizer] sync click: device $_deviceId not listed');
+    }
     if (_syncTel.clickEnabled && !_beatClick.running) {
       final hz = SyncTelemetry.toneHzFor(await DeviceAvatar.seed());
       if (_isDisposed) return;
@@ -3754,7 +3776,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
       if (started) {
         _clickToneHz = hz;
-        AppLogger.w('Visualizer', 'sync click ON, tone $hz Hz');
+        debugPrint('[Visualizer] sync click ON, tone $hz Hz, device $_deviceId');
       }
     } else if (!_syncTel.clickEnabled && _beatClick.running) {
       await _stopBeatClick();
@@ -3788,6 +3810,39 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (key == _lastSyncCtx || !_sessionEventLogger.isStarted) return;
     _lastSyncCtx = key;
     _sessionEventLogger.logSyncContext(ctx);
+  }
+
+  /// Byte offset of the grid descriptor in a syncTick payload: written there
+  /// by [_buildSyncPayload] (v0x05, bytes 77..97) and found there by
+  /// [_parseSyncPayload]; its first 8 bytes are the host's send time.
+  static const int _syncGridOffset = 77;
+
+  /// issue-23 M1: one host sync tick arrived (any copy, any channel). The age
+  /// is on this phone's host-clock estimate: with the one-way clock it is the
+  /// delay ABOVE the window's fastest packet, with ts2 the real one-way delay.
+  void _noteSyncRx(BinaryPacket packet) {
+    final recvMs = DateTime.now().millisecondsSinceEpoch;
+    final p = packet.payload;
+    int? ageMs;
+    if (_hostClockReady &&
+        p.length >= _syncGridOffset + GridDescriptor.byteLength) {
+      final hostSendMs = ByteData.sublistView(
+        p,
+        _syncGridOffset,
+        _syncGridOffset + 8,
+      ).getUint64(0, Endian.little);
+      ageMs = (_hostClockTime(recvMs) - hostSendMs).round();
+    }
+    _syncTel.noteRx(
+      SyncTelemetry.channelOf(
+        sourceAddress: packet.sourceAddress,
+        nanPeerId: packet.nanPeerId,
+      ),
+      recvMs: recvMs,
+      seq: packet.sequence,
+      ageMs: ageMs,
+      ageClock: _timeSync.ready ? 'ts2' : 'ow',
+    );
   }
 
   /// Why the display is not following a fresh shared grid this frame, or null
@@ -4042,8 +4097,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       hostLeadMs: eff is SwapEffect
           ? eff.sharedFireLeadMs.round()
           : GridDescriptor.kLeadUnavailable,
-    ).writeInto(_syncPayloadBuf, 77);
-    _syncPayloadBuf[77 + GridDescriptor.byteLengthV2] = eff is SwapEffect
+    ).writeInto(_syncPayloadBuf, _syncGridOffset);
+    _syncPayloadBuf[_syncGridOffset + GridDescriptor.byteLengthV2] =
+        eff is SwapEffect
         ? eff.sectionLevelWire
         : 0;
 

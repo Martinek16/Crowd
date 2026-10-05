@@ -120,7 +120,10 @@ their path, 10 Hz brightness + rms ticks, grid beats) and uploads it in gzipped 
 per frame and feeds `sync_ctx` / `sync_sum` / `grid_diag` fields in `SessionEventLogger`
 (flag `sync_tel_enabled`). With `sync_click_enabled`, `BeatClickService` sends each beat's host
 time to the native `BeatClickPlayer.kt`, which places a tone by `AudioTrack.getTimestamp`; the
-laptop recording is read by `tools/sync_clicks.py` (per-beat phone-to-phone differences).
+laptop recording is read by `tools/sync_clicks.py` (per-beat phone-to-phone differences); only
+devices listed in `sync_click_devices` click. A guest's `_onUdpPacket` feeds every copy of every
+host sync tick (before the cross-channel dedupe) to `SyncRxStats` per channel; the host counts
+ticks sent per channel in `GroupRepository.txTicks` (issue-24).
 Lock ownership: `NetworkLockService` is refcounted; Home/discovery `acquire()` = multicast lock,
 the non-solo visualizer `acquire(show: true)` adds the Wi-Fi locks (`net_wifi_locks_enabled`);
 `MainActivity` drops the Wi-Fi locks in onPause, retakes them in onResume, releases all in onDestroy.

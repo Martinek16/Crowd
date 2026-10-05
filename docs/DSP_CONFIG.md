@@ -294,8 +294,9 @@ so `remote_cfg n` does not show them; the visualizer logs their values when the 
 | key | default | owner | what / telemetry |
 |---|---|---|---|
 | `net_wifi_locks_enabled` | 0 | `lib/platform/network_lock_service.dart` (+ `MainActivity.kt`) | LOW_LATENCY (API 29+) + HIGH_PERF Wi-Fi locks during a group show only (`acquire(show: true)`); Home/discovery gets the multicast lock only; dropped while paused. Lock state goes into `sync_ctx` |
-| `sync_tel_enabled` | 0 | `lib/core/sync_telemetry.dart` | `sync_ctx` event (on change), `grid_diag` + `src`/`err`/`bconf`, `sync_sum` at session end (per-beat host times, unsynced ms by reason, first-copy ticks per channel, `join_sync_ms`) |
-| `sync_click_enabled` | 0 | `lib/platform/beat_click_service.dart`, `BeatClickPlayer.kt` | 25 ms tone 300 ms after each shared-grid beat, tone per phone; audible, debug only; analysed with `tools/sync_clicks.py` |
+| `sync_tel_enabled` | 0 | `lib/core/sync_telemetry.dart` | `sync_ctx` event (on change), `grid_diag` + `src`/`err`/`bconf`, `sync_sum` at session end (per-beat host times, unsynced ms by reason, first-copy ticks per channel, `join_sync_ms`; guest `rx.<channel>` arrival gap/age/loss of every tick copy, host `tx` ticks sent per channel — issue-24) |
+| `sync_click_enabled` | 0 | `lib/platform/beat_click_service.dart`, `BeatClickPlayer.kt` | 25 ms tone 300 ms after each shared-grid beat, tone per phone; audible, debug only; analysed with `tools/sync_clicks.py`. Only on devices in `sync_click_devices` |
+| `sync_click_devices` | `[]` | `lib/core/sync_telemetry.dart` | Device ids (`app_sessions.device_id`) that may click: JSON list or comma string, case-insensitive, an entry of 8+ characters matches as a prefix. Empty / missing / other type = no device clicks (issue-24) |
 
 ### `fl_*` — photosensitivity limiter (`flash_limiter.dart`)
 
