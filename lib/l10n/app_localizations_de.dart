@@ -1540,6 +1540,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visNoAudioTapHide => 'Tippe, um es für diese Show auszublenden';
 
   @override
+  String get visNoAudioTapRetry => 'Tippe, um es erneut zu versuchen';
+
+  @override
+  String get visNoAudioTapAllow => 'Tippe, um das Mikrofon zu erlauben';
+
+  @override
+  String get visNoAudioTapSettings => 'Tippe, um die Einstellungen zu öffnen';
+
+  @override
   String get visRaffleWinner => 'Gewinner';
 
   @override

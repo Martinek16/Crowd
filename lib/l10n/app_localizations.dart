@@ -2908,6 +2908,24 @@ abstract class AppLocalizations {
   /// **'Tap to hide for this session'**
   String get visNoAudioTapHide;
 
+  /// No description provided for @visNoAudioTapRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to try again'**
+  String get visNoAudioTapRetry;
+
+  /// No description provided for @visNoAudioTapAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to allow the microphone'**
+  String get visNoAudioTapAllow;
+
+  /// No description provided for @visNoAudioTapSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to open Settings'**
+  String get visNoAudioTapSettings;
+
   /// No description provided for @visRaffleWinner.
   ///
   /// In en, this message translates to:

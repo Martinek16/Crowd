@@ -1513,6 +1513,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visNoAudioTapHide => 'Tap to hide for this session';
 
   @override
+  String get visNoAudioTapRetry => 'Tap to try again';
+
+  @override
+  String get visNoAudioTapAllow => 'Tap to allow the microphone';
+
+  @override
+  String get visNoAudioTapSettings => 'Tap to open Settings';
+
+  @override
   String get visRaffleWinner => 'Winner';
 
   @override

@@ -16,18 +16,32 @@ void main() {
   ) async {
     for (final locale in AppLocalizations.supportedLocales) {
       final l10n = lookupAppLocalizations(locale);
-      final reasons = {
-        AudioStatusKind.permissionPermanentlyDenied: l10n.visNoAudioBlocked,
-        AudioStatusKind.permissionDenied: l10n.visNoAudioPermission,
-        AudioStatusKind.backendFailed: l10n.visNoAudioMicBusy,
-        AudioStatusKind.silent: l10n.visNoAudioPlayMusic,
+      // Reason, and the hint naming what a tap on that status does.
+      final copy = {
+        AudioStatusKind.permissionPermanentlyDenied: (
+          l10n.visNoAudioBlocked,
+          l10n.visNoAudioTapSettings,
+        ),
+        AudioStatusKind.permissionDenied: (
+          l10n.visNoAudioPermission,
+          l10n.visNoAudioTapAllow,
+        ),
+        AudioStatusKind.backendFailed: (
+          l10n.visNoAudioMicBusy,
+          l10n.visNoAudioTapRetry,
+        ),
+        AudioStatusKind.silent: (
+          l10n.visNoAudioPlayMusic,
+          l10n.visNoAudioTapHide,
+        ),
       };
-      for (final MapEntry(key: status, value: reason) in reasons.entries) {
+      for (final MapEntry(key: status, value: (reason, hint))
+          in copy.entries) {
         await tester.pumpWidget(_app(locale, status));
         await tester.pumpAndSettle();
         expect(find.text(l10n.visNoAudio), findsOneWidget);
         expect(find.text(reason), findsOneWidget, reason: '$locale $status');
-        expect(find.text(l10n.visNoAudioTapHide), findsOneWidget);
+        expect(find.text(hint), findsOneWidget, reason: '$locale $status');
       }
     }
   });

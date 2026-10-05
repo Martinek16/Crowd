@@ -46,6 +46,21 @@ class AudioStatusBanner extends StatelessWidget {
     }
   }
 
+  /// What a tap does, in the words of [_handleTap].
+  String _tapHint(AppLocalizations l10n) {
+    switch (status) {
+      case AudioStatusKind.permissionPermanentlyDenied:
+        return l10n.visNoAudioTapSettings;
+      case AudioStatusKind.permissionDenied:
+        return l10n.visNoAudioTapAllow;
+      case AudioStatusKind.backendFailed:
+        return l10n.visNoAudioTapRetry;
+      case AudioStatusKind.silent:
+      case AudioStatusKind.ok:
+        return l10n.visNoAudioTapHide;
+    }
+  }
+
   Future<void> _handleTap() async {
     switch (status) {
       case AudioStatusKind.permissionPermanentlyDenied:
@@ -110,9 +125,9 @@ class AudioStatusBanner extends StatelessWidget {
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    l10n.visNoAudioTapHide,
+                    _tapHint(l10n),
                     style: const TextStyle(
-                      color: Colors.white24,
+                      color: Colors.white54,
                       fontSize: 12,
                     ),
                   ),

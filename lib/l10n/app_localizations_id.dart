@@ -1525,6 +1525,15 @@ class AppLocalizationsId extends AppLocalizations {
   String get visNoAudioTapHide => 'Ketuk untuk menyembunyikan selama show ini';
 
   @override
+  String get visNoAudioTapRetry => 'Ketuk untuk mencoba lagi';
+
+  @override
+  String get visNoAudioTapAllow => 'Ketuk untuk mengizinkan mikrofon';
+
+  @override
+  String get visNoAudioTapSettings => 'Ketuk untuk membuka Pengaturan';
+
+  @override
   String get visRaffleWinner => 'Pemenang';
 
   @override

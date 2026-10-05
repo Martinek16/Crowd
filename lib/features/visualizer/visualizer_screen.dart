@@ -4678,8 +4678,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     HapticFeedback.heavyImpact();
   }
 
+  /// A guest follows the host's effect unless the host allows guest effects:
+  /// a swipe would otherwise switch it for at most one 5 s settings resync and
+  /// then snap back.
+  bool get _canSwipeEffect =>
+      widget.role != VisualizerRole.client || _guestEffectsAllowed;
+
   /// Swipe left/right → cycle through non-Flash effect styles.
   void _handleHorizontalSwipe(DragEndDetails details) {
+    if (!_canSwipeEffect) return;
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 200) return;
 
@@ -5076,7 +5083,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                       context,
                                     ).visHostOffline,
                               style: const TextStyle(
-                                color: Colors.white38,
+                                color: Colors.white54,
                                 fontSize: 14,
                               ),
                             ),
@@ -5104,7 +5111,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                     child: Text(
                                       AppLocalizations.of(context).actionExit,
                                       style: const TextStyle(
-                                        color: Colors.white38,
+                                        color: Colors.white54,
                                         fontSize: 14,
                                       ),
                                     ),
@@ -5224,29 +5231,31 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.swipe_rounded,
-                              size: 15,
-                              color: Colors.white60,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              AppLocalizations.of(context).visSwipeToChange,
-                              style: const TextStyle(
+                            if (_canSwipeEffect) ...[
+                              const Icon(
+                                Icons.swipe_rounded,
+                                size: 15,
                                 color: Colors.white60,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: 0.1,
                               ),
-                            ),
-                            Container(
-                              width: 1,
-                              height: 13,
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 12,
+                              const SizedBox(width: 6),
+                              Text(
+                                AppLocalizations.of(context).visSwipeToChange,
+                                style: const TextStyle(
+                                  color: Colors.white60,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.1,
+                                ),
                               ),
-                              color: Colors.white24,
-                            ),
+                              Container(
+                                width: 1,
+                                height: 13,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                color: Colors.white24,
+                              ),
+                            ],
                             const Icon(
                               Icons.touch_app_rounded,
                               size: 15,
@@ -5397,21 +5406,12 @@ class _HostCountBadge extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            '$count',
+            AppLocalizations.of(context).homeNearbyPhones(count),
             style: TextStyle(
               color: textColor,
               fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(width: 3),
-          Text(
-            count == 1 ? 'phone' : 'phones',
-            style: TextStyle(
-              color: textColor,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
             ),
           ),
         ],
@@ -5598,6 +5598,11 @@ class _SignalMeter extends StatelessWidget {
 // the show has ended (phase=2). Fades out when the show goes live (phase=1).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Secondary copy on the guest phase screens' #060606: 6.0:1, over the 4.5:1
+/// small text needs. The #555 and #666 it replaces read at 2.7 and 3.5:1; #777
+/// passed and moved too, so the screen keeps one secondary grey.
+const _phaseTextDim = Color(0xFF8C8C8C);
+
 class _GuestPhaseOverlay extends StatefulWidget {
   final int phase; // 0=waiting, 2=ended, 3=paused (host adjusting)
   final String eventName;
@@ -5689,7 +5694,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
               child: Text(
                 AppLocalizations.of(context).visPaused,
                 style: const TextStyle(
-                  color: Color(0xFF666666),
+                  color: _phaseTextDim,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
@@ -5749,7 +5754,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
               const SizedBox(height: 6),
               Text(
                 AppLocalizations.of(context).visUntilShowStarts,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF777777)),
+                style: const TextStyle(fontSize: 12, color: _phaseTextDim),
               ),
             ] else if (isPaused) ...[
               Text(
@@ -5763,14 +5768,14 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
               const SizedBox(height: 4),
               Text(
                 AppLocalizations.of(context).visHostAdjusting,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF555555)),
+                style: const TextStyle(fontSize: 12, color: _phaseTextDim),
               ),
             ] else
               Text(
                 isEnded
                     ? AppLocalizations.of(context).visShowEnded
                     : AppLocalizations.of(context).visStartingSoon,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF555555)),
+                style: const TextStyle(fontSize: 13, color: _phaseTextDim),
               ),
             const Spacer(),
             if (isEnded)
@@ -5781,7 +5786,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                   child: Text(
                     AppLocalizations.of(context).actionExit,
                     style: const TextStyle(
-                      color: Color(0xFF555555),
+                      color: _phaseTextDim,
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
                     ),

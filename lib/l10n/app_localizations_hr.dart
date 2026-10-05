@@ -1529,6 +1529,15 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visNoAudioTapHide => 'Dodirni za skrivanje do kraja showa';
 
   @override
+  String get visNoAudioTapRetry => 'Dodirni za ponovni pokušaj';
+
+  @override
+  String get visNoAudioTapAllow => 'Dodirni da dopustiš mikrofon';
+
+  @override
+  String get visNoAudioTapSettings => 'Dodirni da otvoriš Postavke';
+
+  @override
   String get visRaffleWinner => 'Pobjednik';
 
   @override

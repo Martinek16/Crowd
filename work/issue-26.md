@@ -44,12 +44,25 @@ as it is for now).
   mode not stored, retired palette, incomplete Custom, unknown name, six malformed values, a
   non-string value under the key.
 - `test/features/visualizer/audio_status_banner_test.dart`: every locale × every status shows its
-  own copy.
+  own reason and tap hint.
 
-## Not done
+## Second batch (owner 2026-10-06: "the rest, do what you think is best")
 
-- The banner always says "Tap to hide for this session", but for a denied or blocked mic the tap
-  asks for the permission or opens Settings. Pre-existing; the copy should follow the action.
+- Banner tap hint follows `_handleTap`: blocked → "Tap to open Settings", denied → "Tap to allow
+  the microphone", mic busy → "Tap to try again", silent → "Tap to hide for this session"
+  (3 new keys, 9 locales). Hint brightened white24 → white54.
+- Guest swipe: `_handleHorizontalSwipe` returns when the role is client and the host has not
+  allowed guest effects. Before, the swipe switched the effect locally and the next settings
+  resync (≤ 5 s) switched it back. The hint pill hides its "Swipe to change" half for such a
+  guest (the intro overlay already did).
+- Host count badge: "phone"/"phones" literals → `homeNearbyPhones(count)`.
+- Guest phase screens on #060606: #555/#666/#777 → `_phaseTextDim` #8C8C8C (6.0:1).
+  Connection-lost secondary lines white38 → white54.
+- `docs/UI_INVENTORY.md` marked stale.
+
+Left out on purpose: the long-press debug overlay (owner: keep), dead `GroupModeScreen` / org
+stack (owner: keep), `FlashLimiter` field state (`fl_enabled = 0`, a show-behaviour decision that
+needs eval + A/B, not a UI fix), moving every visualizer font size to `context.sp`.
 
 ## Revert
 

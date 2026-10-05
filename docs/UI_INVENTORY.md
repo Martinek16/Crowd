@@ -1,5 +1,10 @@
 # UI Inventory — Crowd 1.6.7+81
 
+> **Stale (2026-10-06).** Written before the 2026-10 redesign. `SettingsScreen`,
+> `GroupSettingsScreen` and the Options sheet are gone (now `SetupScreen` and Home's pages),
+> Home finds rooms itself (`NearbyTile` / `NearbyPage`; `GroupModeScreen` is no longer
+> pushed). Read the code, not this file, for anything current.
+
 Factual, read-only inventory of the shipped UI as of commit `dd9c50c`
 (branch `feat/lighting-phase3-prep`). No code was changed to produce it.
 

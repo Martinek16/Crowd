@@ -1544,6 +1544,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visNoAudioTapHide => 'Tocca per nasconderlo durante questo show';
 
   @override
+  String get visNoAudioTapRetry => 'Tocca per riprovare';
+
+  @override
+  String get visNoAudioTapAllow => 'Tocca per consentire il microfono';
+
+  @override
+  String get visNoAudioTapSettings => 'Tocca per aprire le Impostazioni';
+
+  @override
   String get visRaffleWinner => 'Vincitore';
 
   @override
