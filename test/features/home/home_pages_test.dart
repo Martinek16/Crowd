@@ -315,11 +315,11 @@ void main() {
         await tester.pumpWidget(about(scale));
         await tester.pumpAndSettle();
 
-        expect(find.text('Crowd'), findsOneWidget);
+        expect(find.text('Crowd.'), findsOneWidget);
         expect(find.text('Privacy policy'), findsOneWidget);
         expect(find.text('Terms of use'), findsOneWidget);
         expect(find.text('Open-source licences'), findsOneWidget);
-        expect(find.text(AboutPage.contactEmail), findsOneWidget);
+        expect(find.text('E-mail'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

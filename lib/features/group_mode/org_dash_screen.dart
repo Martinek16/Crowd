@@ -5417,7 +5417,7 @@ class _ShareSheet extends StatelessWidget {
                   ),
                   image: PrettyQrDecorationImage(
                     image: AssetImage(
-                      'assets/icons/transparent/android_launcher_round_96x96.png',
+                      'assets/icons/crowd_mark_1024.png',
                     ),
                   ),
                 ),

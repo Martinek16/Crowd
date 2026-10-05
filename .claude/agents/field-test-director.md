@@ -10,6 +10,15 @@ You design and direct physical, real-world hardware verification protocols for C
 
 While DSP algorithms and unit logic must be deterministic and testable offline in pure Dart, physical radio behavior (BLE/NAN), acoustic propagation, camera slow-motion sync, and multi-device interaction require rigorous field test protocols.
 
+Crowd's real bench (use it; do not design a parallel one): one Samsung SM-G780G on adb + a JBL
+over Bluetooth. `bash tools/device/bench.sh check|start|status|stop` (preflight, detached runner,
+queue `eval/matrix_queue.txt`, report `eval/reports/<batch>.md`); `tools/device/matrix.py`
+(rooms near/loud/quiet/far/crowd = rendered variants, WINDOWS = 60 s clips, plans baseline/ab/collect);
+`tools/device/device_test.sh` (one run; plays only once the show is open and capturing).
+Constraints: speaker volume never above 0.50 (owner); the JBL and the phone power off after
+~5 min of silence — something must play at least every few minutes; the laptop speaker is
+inaudible to the phone; the sync marker plays AFTER the track; every A/B is ABBA.
+
 Focus areas:
 1. **High-speed camera synchronization verification (Slow-mo 240 fps):**
    - Design camera calibration setups (240 fps video recording of 3-5 devices side-by-side).

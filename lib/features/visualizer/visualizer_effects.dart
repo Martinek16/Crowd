@@ -17,6 +17,7 @@ import '../../audio/color_metronome.dart';
 import '../../audio/bar_cadence.dart';
 import '../../audio/antiphase_guard.dart';
 import '../../audio/onset_phase_tracker.dart';
+import '../../audio/phase_resolver.dart';
 import '../../audio/phase_source_selector.dart';
 import '../../audio/density_heard.dart';
 import '../../audio/pulse_state.dart';
@@ -518,13 +519,18 @@ class SwapEffect extends VisualizerEffect {
   /// BarCadence's tempo rule. Always null while `evidence_gate` is off. Group
   /// host: the shared grid's stride follows it too.
   bool get sectionStrideEnabled =>
-      _evidenceGate.enabled || _sectionLevel.dynEnabled;
+      _evidenceGate.enabled ||
+      _sectionLevel.dynEnabled ||
+      _density.rateEnabled;
   int? get sectionStrideOverride =>
       _evidenceGate.strideOverride ??
       // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
       (_sectionLevel.dynRate == DynRate.drop
           ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
-          : null);
+          : null) ??
+      // bl_dh_rate: a weak heard pulse slows the colour to every bar / two
+      // bars on the same tempo grid (null = the tempo rule).
+      _density.strideFor();
 
   /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
   /// beats decides the cadence, not the flywheel.
@@ -544,18 +550,32 @@ class SwapEffect extends VisualizerEffect {
   bool get _dynQuiet => _sectionLevel.dynRate == DynRate.quiet;
 
   /// The calm path is on: PulseState's NO PULSE (`calm_enabled`) or `sl_dyn`
-  /// QUIET.
-  bool get _calmNow => _pulseState.calm || _dynQuiet;
+  /// QUIET. `bl_dh_rate` owns the rate when it is on, so PulseState stands
+  /// aside then (one owner of the calm stride, work/issue-18.md).
+  bool get _calmNow =>
+      (_pulseState.calm && !_density.rateEnabled) || _dynQuiet;
+
+  /// `bl_dh_rate` below the tempo level: the grid edge itself is the swap —
+  /// no heard-onset hits on top, no edge blocked for want of an onset.
+  bool get _dhSlow {
+    final l = _density.level;
+    return l != null && l != DhLevel.tempo;
+  }
   bool _prevCalmNow = false;
   DynRate _prevDyn = DynRate.normal;
 
   bool _calmBlocks(int nowMs, String path) {
-    if (!_calmNow) return false;
-    // sl_dyn QUIET is a quiet part of MUSIC (CLAUDE.md rule 7): the watchdog
+    // bl_dh_rate below the tempo level holds the off-grid paths like the calm
+    // path does — but only while the grid leads: a slower rate with random
+    // swaps on top is not slower, and with no grid running those paths are
+    // the show (holding them left 5–5.5 s holds to the watchdog).
+    if (!_calmNow && !(_dhSlow && barCadenceLeads(nowMs))) return false;
+    // sl_dyn QUIET and bl_dh_rate are MUSIC (CLAUDE.md rule 7): the watchdog
     // and the textural max-hold stay the never-freeze net — BarCadence may be
     // out of scope or past its coast exactly when the drums leave. Only
-    // PulseState's NO PULSE (calm_enabled) holds them.
-    if (!_pulseState.calm && (path == 'wd' || path == 'txm')) return false;
+    // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
+    final pulseHolds = _pulseState.calm && !_density.rateEnabled;
+    if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
     // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
@@ -594,15 +614,18 @@ class SwapEffect extends VisualizerEffect {
   /// Telemetry only: every BarCadence flywheel beat, at the instant the beat
   /// itself is expected (fire target + lead), and every frame with a heard
   /// onset (native OSF edge, native isBeat edge, BeatPresence regular edge)
-  /// with the raw OSF value — the inputs of `bl_density_heard`.
+  /// with the raw OSF value.
   void Function(double beatMs)? onBarBeat;
   void Function(bool osfEdge, bool nbEdge, bool regular, double osf)?
       onHeardOnset;
 
   /// Every pulse-clarity measurement (~2 per second): the clarity, the lag it
-  /// peaked at (ms) and the stride it asks for (null before a full window) —
-  /// the shadow answer while `bl_density_heard` is off.
+  /// peaked at (ms) and the `bl_dh_rate` shadow level as a stride (1 tempo,
+  /// 2 half, 4 bar, 8 two bars; null before a full window), flag on or off.
   void Function(double clarity, double lagMs, int? stride)? onDensity;
+
+  /// The heard-pulse meter (read-only: eval harness, telemetry).
+  DensityHeard get densityHeard => _density;
   int _barBeats = 0;
 
   void _barBeatCheck() {
@@ -1525,8 +1548,8 @@ class SwapEffect extends VisualizerEffect {
       return false;
     }
     if (a.dartBpm > 0) {
-      _barCadence.sectionStride =
-            _evidenceGate.enabled || _sectionLevel.dynEnabled;
+      _barCadence.sectionStride = sectionStrideEnabled;
+      _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
       _barCadence.strideOverride = sectionStrideOverride;
       if (_barCadence.onFrame(
         nowMs: nowMs.toDouble(),
@@ -1585,6 +1608,7 @@ class SwapEffect extends VisualizerEffect {
   bool _apFromCoast = false;
   String _apWhy = 'enter';
   int _apFlips = 0;
+  int _prFlips = 0; // bl_pr: PhaseResolver.flips already reported
   // Coast / re-adaptation telemetry.
   bool _barCoasting = false;
   int _barCoastStartMs = -1;
@@ -1621,23 +1645,24 @@ class SwapEffect extends VisualizerEffect {
         bpm: a.bpm,
         energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
     _opBass.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
+    if (_phaseRes.enabled) {
+      _phaseRes.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
+    }
   }
   // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
   final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
-  // bl_pl_antiphase: the any-onset trackers (nb, osf) peak wherever most
-  // onsets land, which on d1 / t4 was the "and"; test their phase against the
-  // kick rise the way bc_antiphase tests the PLL's, continuously.
-  final AntiphaseGuard _apLive = AntiphaseGuard()..rolling = true;
-  String _apLiveSrc = '';
-  bool _apLiveOn = false;
+  // bl_pr: the any-onset leaders (nb, osf) sit on the "and" half the time on
+  // phone audio; PhaseResolver picks their side from the broadband attack.
+  // The PLL side stays _antiphase's (bc_antiphase).
+  final PhaseResolver _phaseRes = PhaseResolver();
   // bl_heard: no heard onset, no BarCadence swap.
   final HeardGate _heard = HeardGate();
   bool _heardOnset = false;
   bool _prevNatBeat = false;
   double _heardBrt = 1.0;
 
-  // bl_density_heard: how often BarCadence swaps follows the heard pulse.
-  // The clarity is measured always (telemetry); the stride only with the flag.
+  // bl_dh_rate: how often BarCadence swaps follows the heard pulse. The
+  // clarity and the shadow level are measured always (telemetry).
   final DensityHeard _density = DensityHeard();
   bool _onsetWasTrusted = false;
   final KickEdge _kickEdge = KickEdge();
@@ -2028,10 +2053,7 @@ class SwapEffect extends VisualizerEffect {
     _antiphase.applyRemoteConfig(cfg);
     // Ratio from bc_antiphase_ratio; ON/OFF only from its own key — the
     // guard's own parser reads bc_antiphase, which is 1 on the live row.
-    _apLive.applyRemoteConfig(cfg);
-    final apl = (cfg['bl_pl_antiphase'] as num?)?.toDouble();
-    if (apl != null) _apLiveOn = apl >= 0.5;
-    _apLive.enabled = _apLiveOn;
+    _phaseRes.applyRemoteConfig(cfg);
     _heard.applyRemoteConfig(cfg);
     _density.applyRemoteConfig(cfg);
     _pulseState.applyRemoteConfig(cfg);
@@ -2347,8 +2369,14 @@ class SwapEffect extends VisualizerEffect {
         cb('antiphase_flip', {
           'r': double.parse(_antiphase.lastRatio.toStringAsFixed(2)),
           'v': _antiphase.lastVotes,
-          'why': _antiphase.lastWasRolling ? 'rolling' : _apWhy,
+          'why': _apWhy,
         });
+      }
+    }
+    if (_phaseRes.flips != _prFlips) {
+      _prFlips = _phaseRes.flips;
+      if (cb != null) {
+        cb('pr_flip', {'k': _phaseRes.k, 'n': _prFlips, 'src': _phaseRes.leader});
       }
     }
   }
@@ -2631,13 +2659,20 @@ class SwapEffect extends VisualizerEffect {
     }
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
     if (_density.onFrame(
-        nowMs: nowMs.toDouble(),
-        osf: a.raw.nativeOsf ?? a.gatedOsf,
-        presence: _beatPresence.presence)) {
-      onDensity?.call(
-          _density.clarity, _density.bestLagMs, _density.shadowStride);
+        nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
+      // Telemetry stride slot carries the shadow level: 1 tempo, 2 half,
+      // 4 bar, 8 two bars, null before the first full window.
+      final l = _density.shadowLevel;
+      onDensity?.call(_density.clarity, _density.bestLagMs,
+          l == null ? null : const [1, 2, 4, 8][l.index]);
+      if (_density.takeChanged() && _density.rateEnabled) {
+        onBarEvent?.call('dh_rate', {
+          'l': l?.name ?? 'none',
+          'on': _density.rateEnabled,
+          'c8': double.parse(_density.c8.toStringAsFixed(2)),
+        });
+      }
     }
-    _barCadence.densityStride = _density.stride;
     _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
     _barCadence.calm = _calmNow;
     if (_pulseState.takeChanged()) {
@@ -2713,8 +2748,6 @@ class SwapEffect extends VisualizerEffect {
         // bl_heard: the rescue lands on a heard onset or not at all — music
         // keeps never-freeze, a silent room gets nothing.
         !(_heard.enabled && !_heardOnset) &&
-        // bl_density_heard: no pulse heard — the colour holds on purpose.
-        !_density.holds &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
@@ -2864,9 +2897,17 @@ class SwapEffect extends VisualizerEffect {
     // beat-less paths below return before BarCadence (spliced
     // s1_chords_silent: half the chords missed when this sat further down).
     // The grid takes the next crossing whole.
-    // bl_density_heard hold: the colour stands still — a hit after a pause
-    // too (a piano note is not a beat coming back; the pulse measure is).
-    if (!_density.holds &&
+    // bl_dh_rate below the tempo level: a heard hit (a chord, a note after a
+    // pause) may still change the colour — "change when something happens" —
+    // but not closer than 4 beats to the last change (piano_s1: without the
+    // hits the watchdog filled the gaps, 8 forced swaps).
+    // While the grid leads at a slower level the hit would be held anyway
+    // (_calmBlocks): it must not snap the grid or end the frame either.
+    if ((!_dhSlow ||
+            (!barCadenceLeads(nowMs) &&
+                (_lastColorSwapMs <= 0 ||
+                    nowMs - _lastColorSwapMs >=
+                        4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)))) &&
         _heard.takeHit(
             nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();
@@ -3182,23 +3223,20 @@ class SwapEffect extends VisualizerEffect {
         var gridPhase = liveTracker != null
             ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
             : (onsetSteer ? _onsetPhase.phase : pllPhase);
-        if (_apLive.enabled && (liveSrc == 'nb' || liveSrc == 'osf')) {
-          if (liveSrc != _apLiveSrc) {
-            _apLive.reset();
-            _apLiveSrc = liveSrc;
+        if (_phaseRes.enabled && live) {
+          _phaseRes.noteLeader(liveSrc, a.bpm);
+          if (PhaseResolver.applies(liveSrc)) {
+            gridPhase = _phaseRes.resolve(
+                nowMs: nowMs.toDouble(), bpm: a.bpm, leaderPhase: gridPhase);
           }
-          gridPhase = _apLive.onFrame(
-            phase: gridPhase,
-            bpm: a.bpm,
-            energy: bands.length >= 2 ? bands[0] + bands[1] : 0.0,
-          );
-        } else if (_apLiveSrc.isNotEmpty) {
-          _apLive.reset();
-          _apLiveSrc = '';
+          // A side change is a pure phase step: never period evidence.
+          if (_phaseRes.takeFlipped()) {
+            _barCadence.snapNextObservation(phaseOnly: true);
+          }
         }
         final pllOk = _srcAgree(a, nowMs);
-        _barCadence.sectionStride =
-            _evidenceGate.enabled || _sectionLevel.dynEnabled;
+        _barCadence.sectionStride = sectionStrideEnabled;
+        _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
         _barCadence.strideOverride = sectionStrideOverride;
         final pllTrusted = live
             ? liveSrc != PhaseSourceSelector.none
@@ -3234,6 +3272,7 @@ class SwapEffect extends VisualizerEffect {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           final heard = _calmNow ||
+              _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3275,6 +3314,8 @@ class SwapEffect extends VisualizerEffect {
         if (coastEdge) {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
+          // bl_dh_rate keeps bl_heard here: a coasting grid in a room gone
+          // silent gets nothing.
           final heard = _calmNow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
@@ -3304,10 +3345,10 @@ class SwapEffect extends VisualizerEffect {
           _opOsf.reset();
           _opNatBeat.reset();
           _opBass.reset();
+          _phaseRes.reset();
         }
+        _phaseRes.clearSide();
         _phaseSel.reset();
-        _apLive.reset();
-        _apLiveSrc = '';
         _onsetWasTrusted = false;
       } else {
         _barCadence.pause();

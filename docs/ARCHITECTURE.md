@@ -32,8 +32,8 @@ Group mode replaces the local decision on clients: the host's swap state is appl
 | tempo publication | inside `audio_analyzer` + `native_octave_guard`, `half_tempo_guard`, `tempo_dwell`, `tempo_floor_guard`, `octave_release`, `bank_veto`, `bp_tempo_hold`, `tempo_consensus` | candidates → one `bpm` (see §3) | `aa_*` `noct_` `htg_` `tdw_` `tfg_` `bank_veto*` `bp_*` `tc_*` (v2) |
 | grid | `beat_clock` (+ `transient_guard`, `grid_phase_bias`, `accent_profile`) | bpm, PLL phase, onsets → clock state locked/drifting/searching, `msToNextBeat`, beat-in-bar | `bc_` `tg_` `ms_` `ap_` |
 | side analysis | `pulse_detector`, `musical_section`, `clarity_estimator`, `pipeline_watchdog`, `visual_boredom_detector` | bands, energy → pulses, section (drop/break), clarity, gridTrust | `pd_` `ms_` `clar_` |
-| "is a beat heard" | **`pulse_state`** (`calm_*`, dark: PULSE / NO PULSE from band-rise periodicity; in NO PULSE only BarCadence stride-4 grid swaps, forced paths held, dimmer), `beat_presence`, `evidence_gate`, `heard_gate`, `density_heard`, `pulse_periodicity`, `features/visualizer/acoustic_evidence` | OSF edges / band rises → pulse state, presence per bar, heard onset, silence | `evidence_gate`/`eg_*`, `bl_heard*`, `bl_density_heard`/`bl_dh_*` (v2 only), `ae_` |
-| colour timing | `unified_beat_chain` (FIRE/COAST/RESET), `color_metronome`, **`bar_cadence`**, `phase_source_selector`, `onset_phase_tracker`, `antiphase_guard`, `textural_novelty`, `regime_hysteresis`, `adaptive_fire_lead` | grid + evidence → "swap now" | `se_*` `cm_*` `bl_*` `bc_antiphase*` `tx_` `rgm_` `afl_` |
+| "is a beat heard" | **`pulse_state`** (`calm_*`, dark: PULSE / NO PULSE from band-rise periodicity; in NO PULSE only BarCadence stride-4 grid swaps, forced paths held, dimmer; stands aside while `bl_dh_rate` is on), `beat_presence`, `evidence_gate`, `heard_gate`, `density_heard`, `pulse_periodicity`, `features/visualizer/acoustic_evidence` | OSF edges / band rises → pulse state, presence per bar, heard onset, silence | `evidence_gate`/`eg_*`, `bl_heard*`, `bl_dh_rate`/`bl_dh_*` (v3; `bl_density_heard` retired), `ae_` |
+| colour timing | `unified_beat_chain` (FIRE/COAST/RESET), `color_metronome`, **`bar_cadence`**, `phase_source_selector`, `onset_phase_tracker`, `phase_resolver`, `antiphase_guard`, `textural_novelty`, `regime_hysteresis`, `adaptive_fire_lead` | grid + evidence → "swap now" | `se_*` `cm_*` `bl_*` (incl. `bl_pr*`) `bc_antiphase*` `tx_` `rgm_` `afl_` |
 | look | `section_level` (contrast/crossfade, off), `features/visualizer/visual_state_machine` (pulse), `flash_limiter` (off), `brightness_env`, `brightness_steps` (off) | swap events, intensity → pixels, panel brightness | `sl_` `brt_*` `fl_` `se_pulse_*` |
 | telemetry only | `swap_hearing_probe`, `swap_quality_monitor`, `grid_offset_probe`, `onset_peak_goff`, `grid_shadow` (+ `grid_engine`, draws nothing), `beat_drift_monitor` | → session logs | `swq_` `ugoff_` `opg_` `grid_shadow` `bdm_` |
 
@@ -77,8 +77,16 @@ the frame. Live (1.6.7 + v2):
 9. **BarCadence** (`cm_bar_lock = 1`) — in scope = clock not searching, confidence ≥
    `cm_min_conf` (0.5), not silent. Phase source (`bl_phase_live = 1`): the first confident
    onset tracker (bass > bands 0+1 > OSF > native beats), else the PLL while it is live, else a
-   free flywheel. Anti-phase test on (re)lock (`bc_antiphase`). The flywheel fires once per
-   beat; **stride** 1 below 120 BPM, 2 above 140, dead band keeps. `bl_heard` must allow the
+   free flywheel. While nb / OSF leads, `phase_resolver` (`bl_pr`, dark) may move it half a
+   beat onto the broadband attack (whitened bands 1–4); a side change snaps phase-only.
+   Anti-phase test on (re)lock for the PLL path (`bc_antiphase`). The flywheel fires once per
+   beat; **stride** 1 below 120 BPM, 2 above 140, dead band keeps. **BarCadence is the only stride owner:** `density_heard` (`bl_dh_rate`, dark) sets a rate level
+   (tempo / half / bar / twoBars) that enters only through `SwapEffect.sectionStrideOverride`
+   (precedence evidence_gate ?? sl_dyn DROP ?? density; half = 2, bar / twoBars = 4); BarCadence halves an override
+   stride while its gap at the anchor tempo exceeds `overrideCapMs` (`bl_dh_rate_cap_ms`, 3.5 s). `densityStride` and
+   the v2 hold are gone. While `bl_dh_rate` is on, PulseState calm stands aside, below the tempo level the off-grid
+   paths are held (wd/txm stay), grid edges count as heard and `blh` hits (only while the grid does not lead) need ≥ 4 beats since the last colour
+   change. `bl_heard` must allow the
    edge. → swap `bl`. Out of scope it **coasts** on the last tempo for up to 8 s (`bl_coast_ms`).
 10. Otherwise ColorMetronome stride + phase-guard park → `cm`/`cmp`/`cg`; otherwise the chain's
     FIRE with stride/fold/min-gap/phase guard → `uc`/`ucm`. Per `swap_hearing_probe.dart`,

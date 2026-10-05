@@ -48,3 +48,24 @@ edm_detection +4.0, song_6 +3.6. Closed-loop test: worst |error| 8–60 beats af
 
 Telemetry/show log: fewer long phase slides after a source change; `swap_in_eighth_share` up on
 tracks with snaps. Revert: `bl_snap_hold_freq` = 0.
+
+## Device A/B (`ab_shf`, 2026-10-04, APK 1.6.7+109, SM-G780G + JBL, near, ABBA, 4 tracks × 4 runs)
+
+Report: `eval/reports/ab_shf.md`. A = live config, B = live + `bl_snap_hold_freq=1`.
+
+| track | A score | B score | Δ | A1–A2 spread | on_beat A → B | tempo A → B |
+|---|---|---|---|---|---|---|
+| edm_running_breakdown | 31.9 | 40.8 | +9.0 | 3.5 | 0.20 → 0.25 | 0.26 → 0.29 |
+| fotf_edm_detection_mode | 51.5 | 53.9 | +2.4 | 7.5 | 0.15 → 0.29 | 0.93 → 0.92 |
+| fotf_straight_to_the_light | 66.7 | 67.8 | +1.1 | 2.4 | 0.09 → 0.11 | 0.93 → 0.93 |
+| piano_entertainer | 61.9 | 62.2 | +0.3 | 2.9 | 0.37 → 0.48 | 0.66 → 0.58 |
+
+B ≥ A on all four tracks, no cell below A; beyond the A–A spread only on edm_running (+9.0).
+Runbook rule (target moves in ≥ 2/3 of cells beyond the spread) is NOT met — the lever is a bug fix
+(the snap wound the period integral ×44), not a tuning lever, and it costs nothing on the device.
+Paired replay of the SAME 16 phone traces (`phone_eval.py --matrix ab_shf`, off vs on): 53.77 →
+53.76, 5 traces change by < 0.5 point, in⅛ 0.208 → 0.207. The +9.0 on edm_running above was
+run-to-run noise. Verdict: NEUTRAL on the device — no visible effect either way; keep dark as a
+correctness fix (the snap no longer winds the integral) only if the owner wants it, otherwise it
+is a candidate for removal (CLAUDE.md eval rule 2). Phase is
+still the problem on the device: `lag` is −100 … −200 ms in both arms (issue-17/18).

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/eval"))
 sys.path.insert(0, str(ROOT / "tools/device"))
 import metrics  # noqa: E402
+import tempo_sources  # noqa: E402
 import marker as sync  # noqa: E402
 from eval import java_env, default_config, IS_WIN  # noqa: E402
 from field_eval import normalise  # noqa: E402
@@ -38,6 +39,7 @@ def main():
     ap.add_argument("--marker-at", choices=["end", "start"], default="end")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--name", default="base")
+    ap.add_argument("--tempo-log", action="store_true", help="log every tempo detector once a second (e: tmp rows)")
     a = ap.parse_args()
     cfg = json.loads(default_config().read_text())["merged"]
     for kv in a.set:
@@ -68,7 +70,8 @@ def main():
     if not tracks:
         raise SystemExit("no traces with a reference")
     harness = ROOT / "tools/jvm-harness/build/install/jvm-harness/bin" / ("jvm-harness.bat" if IS_WIN else "jvm-harness")
-    job = {"config": cfg, "harness": str(harness), "cfg_delay_ms": 700, "runs": 1, "clock": "audio", "tracks": tracks}
+    job = {"config": cfg, "harness": str(harness), "cfg_delay_ms": 700, "runs": 1, "clock": "audio", "tracks": tracks,
+           "tempo_log": a.tempo_log}
     out.mkdir(parents=True, exist_ok=True)
     (out / "job.json").write_text(json.dumps(job), encoding="utf-8")
     r = subprocess.run(["flutter", "test", "tools/eval/run_eval.dart"], cwd=ROOT, shell=IS_WIN,
@@ -76,7 +79,7 @@ def main():
     if r.returncode != 0:
         raise SystemExit(r.stdout[-2000:] + r.stderr[-2000:])
     scoring = json.loads((ROOT / "tools/eval/scoring.json").read_text())
-    res = {}
+    res, tempo = {}, {}
     for t in tracks:
         events = metrics.load_events(Path(t["out"]) / "events.run1.jsonl")
         ref = json.loads((refdir[t["name"]] / "reference.json").read_text())
@@ -89,6 +92,8 @@ def main():
         shifted = [{**e, "t": int(round(e["t"] - lag * 1000))} for e in events
                    if 0 <= e["t"] / 1000.0 - lag <= ref["duration_s"]]
         m = metrics.compute(shifted, ref, scoring, deterministic=True)
+        if a.tempo_log:
+            tempo[t["name"]] = tempo_sources.per_track(shifted, ref)
         comp, score = metrics.score(m, scoring)
         g = metrics.gates(m, scoring)
         g.pop("deterministic", None)
@@ -101,6 +106,8 @@ def main():
     if res:
         print(f"TOTAL {np.mean([x['score'] for x in res.values()]):.2f}  "
               f"FAIL {sum(x['status'] == 'FAIL' for x in res.values())}/{len(res)}  -> {out / 'score.json'}")
+    if a.tempo_log:
+        (out / "tempo.json").write_text(json.dumps(tempo, indent=1), encoding="utf-8")
     (out / "score.json").write_text(json.dumps({"set": a.set, "dir": str(a.dir), "tracks": res}, indent=1),
                                     encoding="utf-8")
 

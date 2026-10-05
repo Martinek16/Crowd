@@ -61,6 +61,10 @@ CONDS = {
 }
 # "small" (laptop speaker) is out: the phone does not hear it on this desk (smoke 2026-10-03,
 # NO AUDIO) and the JBL powers off while it idles.
+# MATRIX_VOL_SCALE scales every room's speaker volume (loud sessions the owner allows; with
+# PROBE_VOL_MAX for device_test's cap). Batches with different scales are not comparable.
+VOL_SCALE = float(os.environ.get("MATRIX_VOL_SCALE", "1"))
+CONDS = {c: (v, s, round(min(1.0, vol * VOL_SCALE), 3)) for c, (v, s, vol) in CONDS.items()}
 OTHERS = ["loud", "quiet", "far", "crowd"]
 BABBLE = [("real_speech_new_may_day", (0, 37, 81)), ("synth_speech_n3", (0, 11, 23))]
 
@@ -188,6 +192,11 @@ def run(args):
                    PROBE_SPEAKER=spk, PROBE_VOL=str(vol), TRACE="1",
                    EXTRA_CFG=arm or os.environ.get("EXTRA_CFG", ""))
         r = subprocess.run([bash, "tools/device/device_test.sh"], cwd=ROOT, env=env)
+        if r.returncode == 3 and c == "quiet":
+            # The JBL Flip 6 gates a very low input (entertainer at -18 dB: phone rms 0.0004, 2026-10-05)
+            # while louder cells play fine: a silent quiet cell is a lost cell, not a dead speaker.
+            print("   quiet cell silent at the phone (speaker gate), skipped", flush=True)
+            continue
         if r.returncode in (2, 3, 4):
             # 2 = no phone / no speaker endpoint, 3 = the phone heard nothing,
             # 4 = the speaker dropped mid-file: every later cell would fail too.

@@ -22,8 +22,8 @@ A NULL column means the Dart default in the reading module applies. For boolean 
 | **ACTIVE** | code reads it and the live config sets it, or it is a flag that is effectively ON | 180 |
 | **DEFAULT** | code reads it, live config leaves it NULL → the Dart default runs | 240 |
 | **DISABLED** | flag, effectively OFF now, but ON in some earlier row (a retired arm) or a pulled kill switch | 4 |
-| **NEVER-ENABLED** | flag, Dart default OFF, never ≥ 0.5 in any of the 24 rows nor in v2 | 24 |
-| **DEAD** | no code in lib/, android/, ios/ reads the value | 53 |
+| **NEVER-ENABLED** | flag, Dart default OFF, never ≥ 0.5 in any of the 24 rows nor in v2 | 23 |
+| **DEAD** | no code in lib/, android/, ios/ reads the value | 54 |
 | **META** | row bookkeeping (`app_version`, `first_seen_at`, `notes`) | 3 |
 
 Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off (they are read, but by a module that does not run), and **319** columns that are NULL in all 24 rows.
@@ -34,7 +34,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 |---|---|---|
 | **T** | Tempo publication. Up to 12 stages overwrite the same `effectiveBpm` in sequence in `AudioAnalyzer.analyze` (source arbiter + native octave guard → BEX takeover → half-tempo fold → dwell + floor guard → octave release → bank veto → bp_tempo_hold → tc_consensus), plus toa/hb_fold inside BeatDetector. With `bex_tempo_src = 1` the arbiter's answer is overwritten as soon as BEX was stable once, so `aa_bpm_src_hyst_*` / `noct_*` only decide the first seconds of a session. | 61 |
 | **C** | Colour cadence of the pre-BarCadence stack (UnifiedBeatChain colour stride, ColorMetronome stride, phase-guard park, parity, fold, anchor). With `cm_bar_lock = 1` BarCadence returns early whenever the clock is in scope or coasting; these rules only run when it is not. `swap_hearing_probe.dart` header: path `bl` = 99.6 % of swaps on 2b6e9cd5 / 858272d3. | 60 |
-| **P** | "Is a pulse heard?" — at least six detectors answer it independently: evidence_gate, bl_heard, bl_density_heard, the chain's weak/sustained/forced grace, the beat-less regime (regime hysteresis + textural novelty), AcousticEvidence silence, the RMS gate. | 27 |
+| **P** | "Is a pulse heard?" — at least six detectors answer it independently: evidence_gate, bl_heard, bl_density_heard (retired; `bl_dh_rate` since 2026-10-04), the chain's weak/sustained/forced grace, the beat-less regime (regime hysteresis + textural novelty), AcousticEvidence silence, the RMS gate. | 27 |
 | **B** | Brightness. Panel brightness has three writers (legacy energy LPF + drop boost, `brt_stepped`, `brt_env`), multiplied by the evidence-gate and bl_heard dims; the in-canvas white pulse (`se_pulse_gain`, `se_hold_pulse`, `pulse_cap`, `se_pulse_saturate`) is a fourth, and is at gain 0 live. | 17 |
 | **F** | Which phase BarCadence follows: native PLL, onset phase tracker, phase-source selector, two anti-phase testers, unified clock. | 7 |
 | **L** | Alignment against `goff`: adaptive fire lead, lead target, pre-schedule, latency calibration, shared group lead, grid phase bias, ugoff probe, onset-peak goff. (Earlier field analysis: goff tracks `avg_thresh`, r = −0.707, so these may be steering on a detector-threshold artefact.) | 27 |
@@ -45,8 +45,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 
 1. **`se_min_gap_ms = 550` is set live and read by nothing.** The only reference is the telemetry echo `'mgp': cfgNum('se_min_gap_ms')` (`visualizer_screen.dart:1307`). Anyone reading the row believes a 550 ms colour floor is in force.
 2. **The live config is split across two tables.** Four behaviour flags that are ON for 1.6.7 (`bl_heard`, `bl_phase_live`, `tc_consensus`, `tc_period`) exist only in `dsp_config.params`; `dsp_version_config` has no column for them. A `select` on the version row does not show what runs. A third channel, `remote_config` (key/value, read at startup), is empty (0 rows, owner-verified with service access). A fourth, the beat-probe marker file, is debug-only.
-3. **57 keys are read by code but have no column** (table at the end). They can only be switched through `dsp_config` v2. `supabase/20260928_bph_v2.sql` and `supabase/20260926_nb_v2.sql` exist as files, but `bph_*` and `nat_salience_*` are not columns in prod — the migrations were not applied (or were applied to v2 only). Owner, 2026-09-30: do **not** apply them; they are cleanup candidates.
-4. **53 columns are dead**: 32 have no reference anywhere, 20 are registered in `DspParams` whose value no module reads (e.g. `se_groove_*`, `se_flywheel_*`, `vs_*`, `ps_max_ms`), 1 is echo-only (`se_min_gap_ms`). `grid_enabled` is set to 0 on all 24 rows and nothing reads it.
+3. **77 keys are read by code but have no column** (table at the end). They can only be switched through `dsp_config` v2. `supabase/20260928_bph_v2.sql` and `supabase/20260926_nb_v2.sql` exist as files, but `bph_*` and `nat_salience_*` are not columns in prod — the migrations were not applied (or were applied to v2 only). Owner, 2026-09-30: do **not** apply them; they are cleanup candidates.
+4. **54 columns are dead**: 33 have no reference anywhere (`bc_antiphase_rolling` since issue-17, 2026-10-03), 20 are registered in `DspParams` whose value no module reads (e.g. `se_groove_*`, `se_flywheel_*`, `vs_*`, `ps_max_ms`), 1 is echo-only (`se_min_gap_ms`). `grid_enabled` is set to 0 on all 24 rows and nothing reads it.
 5. **`se_pulse_gain = 0` on the live row** makes the whole in-canvas beat-pulse path invisible — `_commitUnifiedPulse`, `se_hold_pulse`, `pulse_cap`, `se_pulse_saturate`, `se_pulse_warmup_floor` all still run and log, but paint nothing. Janitor candidate together with `se_min_gap_ms` (owner, 2026-09-30); not deleted yet.
 6. **`se_phase_guard_enabled` has an A/B split** (`ab_split`, NULL live) that can overwrite the row value per session (`visualizer_screen.dart:1171`). With `ab_split` NULL the row value (1) runs.
 7. **319 columns are NULL on every one of the 24 rows** — they have never carried a value; their only effect is the Dart default.
@@ -178,7 +178,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bc_accent_stable_bars` | DEFAULT |  |  | beat_clock | Dart default |
 | `bc_antiphase` | ACTIVE | 1 | F | antiphase_guard | on (set) |
 | `bc_antiphase_ratio` | DEFAULT |  | F | antiphase_guard | Dart default |
-| `bc_antiphase_rolling` | NEVER-ENABLED |  | F | antiphase_guard | off |
+| `bc_antiphase_rolling` | DEAD |  | F |  | no reference in lib/, android/, ios/ (rolling mode removed 2026-10-03, issue-17) |
 | `bc_bias_ema_alpha` | DEFAULT |  | L | grid_phase_bias | Dart default |
 | `bc_bias_enabled` | ACTIVE | 1 | L | grid_phase_bias | on (set) |
 | `bc_bias_gain` | DEFAULT |  | L | grid_phase_bias | Dart default |
@@ -915,23 +915,34 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `basic_show_enabled` | Dart default off |  | basic_show |
 | `basic_target_ms` | Dart default value |  | basic_show |
 | `bc_confirm_window_frac` | Dart default value |  | beat_clock |
-| `bl_density_heard` | Dart default off | P | density_heard |
+| `bank_veto_oct` | Dart default off (issue-19, dark) | T | bank_veto |
+| `bank_veto_down` | Dart default off (issue-19, dark; ×2 only, independent of bank_veto_oct) | T | bank_veto |
+| `bl_density_heard` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_ev` | Dart default value | P | density_heard |
 | `bl_dh_ev2` | Dart default value | P | density_heard |
 | `bl_dh_ev3` | Dart default value | P | density_heard |
-| `bl_dh_fresh` | Dart default value | P | density_heard |
-| `bl_dh_hold` | Dart default value | P | density_heard |
-| `bl_dh_hold_bp` | Dart default value | P | density_heard |
+| `bl_dh_fresh` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
+| `bl_dh_hold` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
+| `bl_dh_hold_bp` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_release_ms` | Dart default value | P | density_heard |
+| `bl_dh_rate` | Dart default off (v3, dark) | P | density_heard |
+| `bl_dh_rate_cap_ms` | Dart default value | P | density_heard |
+| `bl_dh_rate_hi` | Dart default value | P | density_heard |
+| `bl_dh_rate_hold_ms` | Dart default value | P | density_heard |
+| `bl_dh_rate_lo` | Dart default value | P | density_heard |
+| `bl_dh_rate_lo2` | Dart default value | P | density_heard |
+| `bl_dh_rate_up_ms` | Dart default value | P | density_heard |
 | `bl_heard` | ON via dsp_config v2 | P | heard_gate |
 | `bl_heard_beats` | Dart default value | P | heard_gate |
 | `bl_heard_dim` | Dart default value | B | heard_gate |
 | `bl_op_warm` | Dart default off |  | visualizer_effects |
 | `bl_phase_live` | ON via dsp_config v2 | F | phase_source_selector |
-| `bl_pl_antiphase` | Dart default off | F | visualizer_effects |
 | `bl_pl_conf_min` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_conf` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_tol` | Dart default value | F | phase_source_selector |
+| `bl_pr` | Dart default off | F | phase_resolver |
+| `bl_pr_hold_beats` | Dart default value | F | phase_resolver |
+| `bl_pr_ratio` | Dart default value | F | phase_resolver |
 | `bl_snap_hold_freq` | Dart default off |  | bar_cadence |
 | `bl_stride_cap` | Dart default off |  | bar_cadence |
 | `bl_stride_cap_bpm` | Dart default value |  | bar_cadence |

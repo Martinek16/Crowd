@@ -21,6 +21,7 @@ import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import '../../../core/supabase_service.dart';
+import '../../startup/startup_screen.dart' show CrowdMarkPainter;
 import 'feedback_sheet.dart';
 import 'home_tiles.dart';
 
@@ -1074,18 +1075,14 @@ class AboutPage extends StatelessWidget {
         Center(
           child: Column(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(CrowdTokens.r16),
-                child: Image.asset(
-                  'assets/icons/transparent/android_launcher_round_192x192.png',
-                  width: 72,
-                  height: 72,
-                ),
+              const CustomPaint(
+                size: Size(96, 96 * CrowdMarkPainter.aspect),
+                painter: CrowdMarkPainter(),
               ),
               const SizedBox(height: CrowdTokens.s12),
               Text(
-                'Crowd',
-                style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                'Crowd.',
+                style: CrowdTokens.wordmark.copyWith(color: t.text),
               ),
               const SizedBox(height: CrowdTokens.s4),
               Text(
@@ -1122,7 +1119,7 @@ class AboutPage extends StatelessWidget {
             _SettingRow(
               icon: Icons.mail_outline_rounded,
               label: l10n.aboutContact,
-              detail: contactEmail,
+              detail: l10n.aboutEmail,
               onChanged: (_) => unawaited(_mail(context)),
             ),
           ],

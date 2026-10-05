@@ -433,8 +433,8 @@ class SessionEventLogger {
   final List<double> _brtVals = <double>[];
   // Beat presence per bar (0 = no regular kick, 1 = every beat).
   final List<double> _bpVals = <double>[];
-  // bl_density_heard (2026-09-29): pulse clarity (~2 per second) and the
-  // stride it asked for — the shadow answer while the flag is off.
+  // DensityHeard: pulse clarity (~2 per second) and the `bl_dh_rate` shadow
+  // level as a stride (1 tempo, 2 half, 4 bar, 8 two bars), flag on or off.
   final List<double> _clarVals = <double>[];
   final Map<String, int> _dh = <String, int>{};
   // Effective native direct-onset gate (2026-07-12): avg of the ~1 Hz
@@ -1457,7 +1457,7 @@ class SessionEventLogger {
       if (_brtVals.isNotEmpty) ..._pcts('brt', _brtVals),
       if (_bpVals.isNotEmpty) ..._pcts('bp', _bpVals),
       // clar_10/50/90 pulse clarity; dh {stride: n} the density it chose
-      // ('0' = hold, 'n' = no full window yet).
+      // (bl_dh_rate shadow level since 2026-10-04: '1' tempo, '2' half, '4' bar, '8' two bars, 'n' = no full window yet; before that v2 strides, '0' = hold).
       if (_clarVals.isNotEmpty) ..._pcts('clar', _clarVals),
       if (_dh.isNotEmpty) 'dh': Map<String, int>.from(_dh),
       // Effective native direct-onset gate (2026-07-12).

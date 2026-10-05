@@ -1501,7 +1501,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'blsp': cfgNum('bl_stride_per_song'),
         'bcap': cfgNum('bc_antiphase'),
         'bcsp': cfgNum('bc_same_tempo_prior'),
-        'bcar': cfgNum('bc_antiphase_rolling'),
         'blsc': cfgNum('bl_src_consistency'),
         'blop': cfgNum('bl_onset_phase'),
         'bxor': cfgNum('bex_oct_release'),
@@ -1516,6 +1515,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'bshf': cfgNum('bl_snap_hold_freq'),
         'bre': cfgNum('brt_env'),
         'bkv': cfgNum('bank_veto'),
+        // Parsed inside BankVeto, so `n` cannot show it arrived.
+        'bkvo': cfgNum('bank_veto_oct'),
+        'bkvd': cfgNum('bank_veto_down'),
         'bph': cfgNum('bp_tempo_hold'),
         // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
         'bph2': cfgNum('bph_v2'),
@@ -1524,9 +1526,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'bpha': cfgNum('bph_alias_release'),
         'bscap': cfgNum('bl_stride_cap'),
         'bhd': cfgNum('bl_heard'),
-        'bplap': cfgNum('bl_pl_antiphase'),
+        // Parsed inside PhaseResolver, so `n` cannot show it arrived.
+        'bpr': cfgNum('bl_pr'),
         // Parsed inside DensityHeard, so `n` cannot show it arrived.
-        'bdh': cfgNum('bl_density_heard'),
+        'bdhr': cfgNum('bl_dh_rate'),
         // Parsed inside TempoConsensus, so `n` cannot show it arrived.
         'tcc': cfgNum('tc_consensus'),
         'tcp': cfgNum('tc_period'),

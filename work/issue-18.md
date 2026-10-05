@@ -81,3 +81,142 @@ and 260 /min on speech. No event detector checked so far separates them.
 ## Root cause
 
 (open — needs phone-mic labelled data, see above)
+
+## Phone evidence (2026-10-04, 13 full real tracks recorded through the phone at 0.80, muffled room)
+
+Tool: `tools/eval/behaviour.py <replay>` — per reference section: swaps/min, swaps per beat,
+`steady` (share of swap gaps that repeat the section's most common gap), pattern changes/min,
+calm share, longest hold. Replays: `phone_eval.py --matrix collect_real_l --name <arm> --set ...`.
+
+| arm (live config + …) | pulse: swaps/min, per beat, steady, changes/min | no_pulse: swaps/min, steady | holds > 5 s |
+|---|---|---|---|
+| live | 99.7, 0.90, 0.76, 11.7 | 86.0, 0.61 | 0 |
+| `bl_slow_bpm` 100 / `bl_fast_bpm` 110 | 77.3, 0.72, 0.75, 11.8 | 69.9, 0.63 | 0 |
+| + `sl_dyn` 1 | byte-identical to the row above — never enters QUIET/DROP on phone audio | | |
+| + `calm_enabled` 1 (defaults) | 25.4, 0.22 — calm 90 % of PULSE time | 22.6 (calm 97 %) | 0 |
+| + calm lo .20 / hi .28 | 55.6 (calm 36 %) | 45.8 (calm 52 %) | 0 |
+| + calm lo .15 / hi .22 | 69.7 (calm 9 %) | 63.0 (calm 14 %) | 0 |
+| + `evidence_gate` 1 | 41.3, 0.39 | 30.4 | 7 (max 8.3 s) |
+| + `bl_density_heard` 1 | 91.4 | 59.4 | 11 (max 35.7 s) |
+| + `bl_stride_per_song` 1 | 99.7 (no effect) | 84.1 | 0 |
+
+- 94 % of swaps are BarCadence grid swaps (`bl`), in pulse AND no_pulse: the clock locks on
+  ambient, rubato piano and speech and the grid swaps every 1–2 beats. `blh` adds ~6 %.
+- Level cannot mark a quiet part on the phone: the source breakdown of edm_running is −3…−4 dB,
+  the phone hears −1 dB (raw rms 0.149 → 0.13); the songwriter's drumless intro is as loud as
+  the drums. That is why `sl_dyn` never fires.
+- Which captured signal separates pulse / no_pulse sections (`tools/eval/pulse_features.py`, AUC,
+  6 s windows, 34+12 / 230+36 / 173+123 windows in collect_real_l / base / devreal_P): OSF comb
+  (4-tooth periodicity) 0.80, b5 rise autocorrelation 0.76 (0.95 on today's), onset/OSF
+  autocorrelation 0.75–0.76, native tempo conf / bank conf / salience 0.66–0.68. 12 s windows do
+  not raise it (0.79). No single signal is good enough for a binary beat / no-beat switch on the
+  phone: ~20 % of windows go the wrong way, which is exactly how `calm`, `evidence_gate` and
+  `bl_density_heard` failed in the field.
+
+Direction (not built yet): no binary switch. Let the evidence set the RATE continuously and
+slowly — strong pulse: the tempo stride; weaker: every bar; none: every 2 bars, never slower than
+~4 s — on the music's tempo grid, with a hold of several bars between rate changes so a section
+keeps one pattern. A wrong guess then costs "calmer but still on the tempo", never a freeze or a
+flicker. Level 3: software-architect first.
+
+## `bl_dh_rate` — DensityHeard v3 (2026-10-04, WIP, dark, NOT reviewed)
+
+Design: software-architect GO-WITH-CHANGES — no new module; DensityHeard owns a rate LEVEL (tempo /
+bar / two bars), BarCadence keeps the only stride owner, the level enters through
+`sectionStrideOverride`; never a hold (gap capped at 4 s); slower step after 24 s since the last
+change, faster step after 4 s of continuous evidence; `blh` hits off and grid edges always heard
+below the tempo level; PulseState stands aside while it is on. v2 (`bl_density_heard` hold,
+BarCadence `densityStride`) deleted — it froze the field 19–45 s.
+
+Calibration on phone clarity (`tools/eval/dh_calibrate.py`, 14 528 half-second samples, c8 AUC
+0.83): defaults ev 0.30 / 0.45 / 0.60, lo 0.24, lo2 0.15, hold 24 s, up 4 s, release 8 s →
+simulated pulse 76 % at tempo, no_pulse 35 % at tempo / 53 % two bars, 2.2 level changes/min.
+
+Phone replay, 13 full real tracks (`phone_eval.py --matrix collect_real_l`, base = live +
+`bl_slow_bpm` 100 / `bl_fast_bpm` 110; flag-off output byte-identical to before, 47.30):
+
+| arm | pulse swaps/min / steady | no_pulse swaps/min / steady | holds > 5 s |
+|---|---|---|---|
+| off | 77.3 / 0.75 | 69.9 / 0.63 | 0 |
+| `bl_dh_rate` 1 | 66.9 / 0.69 | 51.3 / 0.51 | 0 |
+| + strict (ev .32/.50/.65, lo .28/.18) | 63.7 / 0.69 | 48.0 / 0.49 | 0 |
+| + max stride 8 | 66.6 / 0.70 | 50.6 / 0.52 | 0 |
+| ablation (on, level forced tempo) | identical to off | | |
+
+Per track: speech 74 → 31/min, ambient 69 → 48, fingerpick 73 → 51, Chopin 57 → 54; clear EDM
+and the Entertainer unchanged. Gate (architect): no_pulse ≤ 40/min — NOT met; steady ≥ 0.75 —
+NOT met (the level moving between 2- and 4-beat gaps inside a section lowers it); pulse ≥ 0.85 ×
+off — met; no hold > 5 s — met.
+
+Why not met: c8 alone (AUC 0.83) leaves no_pulse at the tempo rate ~35 % of the time, and on
+ambient / rubato the clock reads fast tempi (stride 2 = 60+/min). Next, in order: (1) does the
+clock's tempo on no_pulse material explain the residual rate (ambient 48/min at a "bar" stride
+means ~190 BPM)? (2) a second witness for "no beat" — b5 rise periodicity / OSF comb (AUC 0.76 /
+0.80, partly independent) — measured on the same windows before any code; (3) only then retune.
+Not merged, no device run, no adversarial review yet.
+
+### Graded rate (2026-10-05 night, commit after a68af90)
+
+Findings that changed the design: (1) the first answer stamped a "change", so every calm track
+swapped on every beat for its first ~33 s — fixed (the start is not a change); (2) a second
+witness (b5 rise periodicity, OSF comb) and an evidence-persistence rule do NOT lower no_pulse
+tempo time (collect 0.48 → 0.42 at best): the residual is a REAL played pulse (Chopin's
+accompaniment c8 p50 0.28, fingerpick 0.17–0.25), not noise. So the rate is graded by strength:
+tempo while c8 ≥ `bl_dh_rate_hi` 0.45 (drums: EDM 0.57–0.66), HALF (≥ every 2nd beat) on weaker
+evidence or c8 ≥ `lo` 0.30, bar below, two bars under `lo2` 0.15.
+
+| set (base = live + bl_slow/fast 100/110) | pulse swaps/min off → on | no_pulse off → on | pattern changes/min | holds > 5 s |
+|---|---|---|---|---|
+| collect_real_l (13, 10-04) | 77.3 → 59.7 | 69.9 → 44.2 | 11.8 → 7.6 | 0 → 0 |
+| devreal_P (13, 10-01) | 73.1 → 66.1 | 75.8 → 48.3 | 11.2 → 6.8 | 3 → 3 (pre-existing, same) |
+
+Per section (collect): EDM fotf/straight identical; edm_running 71 → 63; Entertainer 91 → 83;
+ballad 86 → 49; strum 87 → 45; waltz 96 → 33; mountain_king 91 → 58; speech 75 → 27; ambient
+69 → 32; fingerpick 73 → 45; Chopin 57 → 54. The architect's pulse gate (≥ 0.85 × off) is
+missed on collect (0.77) BY DESIGN: the calmer "pulse" sections are drumless (ballad, strum, waltz,
+orchestra) — the owner's "follow the music's tempo, calmer without a beat". Owner to judge by eye.
+
+### Final state of the night (2026-10-04/05, d4f3b9f, review PASS round 2)
+
+Corpus (78 tracks, base = live + `bl_slow_bpm` 100 / `bl_fast_bpm` 110): flag off 63.24 = identical
+to the pre-change run on every track (max diff 0.0); flag on **64.11** (+0.87). Gains: room isolated
+chords +31.9, Chopin +16.6, fingerpick +13.7, ambient +13.7, ballad_72 +12.7. **Eval gate NOT met —
+four tracks below −2:** songwriter −11.4 (latency metric: 4 on-beat swaps in a row never come at
+stride 2/4 with its on_beat 0.19 — the phase defect, not the rate), waltz −10.2 (the app reads the
+wrong octave: a "bar" at the app's tempo is ~10 true beats), song_14 −5.5, song_6 −2.2 (latency on
+the drum entry). Phone replay: collect no_pulse 69.9 → 38.5 swaps/min, pulse 77.3 → 52.6, pattern
+changes 11.8 → 6.2/min, no hold > 5 s in music (speech 5.5 s); devreal_P no_pulse 75.8 → 42.3, its 3
+holds > 5 s are identical with the flag off. Review history: round 1 CHANGES_REQUIRED (4 major:
+upMs latch, cap on the wrong tempo, no wiring test, docs) → fixed; round 2 PASS (minors fixed in
+d4f3b9f). Owner to confirm: with the flag on, the watchdog / txm may fire in PulseState NO PULSE
+(PulseState stands aside; CLAUDE.md rule 7). Not for the live row until the owner accepts the four
+regressions or they are fixed; device A/B + by-eye test next.
+
+**Drum entry (2026-10-05 night):** both short windows at once (c3 and c2 ≥ 0.45) now count as strong —
+drums coming back light them while the 8 s window still spans the break (song_6: c3/c2 0.53/0.66 at the
+entry, c8 0.07 for 7 s more). Corpus 64.11 → 64.14, song_6 no longer below −2; still below −2: songwriter
+−11.2, waltz −10.2, song_14 −5.6 (phase / octave, not the rate). Phone: collect no_pulse 38.8, pulse 55.4,
+no hold > 5 s in music. Not re-reviewed (3-line change, tests green). Phone: 1.6.7+112.
+
+**Owner decision (2026-10-05):** with `bl_dh_rate` on, the watchdog / txm firing in PulseState NO PULSE
+is ACCEPTED (asked directly against CLAUDE.md rule 7: "Dovoljeno, pusti"). Not a blocker for this flag.
+Device A/B `ab_rate` (28 runs, near) started 2026-10-05 on 1.6.7+112.
+
+### Device A/B `ab_rate` (2026-10-05, 1.6.7+112, near, 7 tracks × ABBA = 28 runs) — paired replay decides
+
+Device score (noise, for the record): near repeat |a−b| median 2.1, max 12.0. Note: marker level −44 dB on most
+cells (−22 dB on 10-04) — the marker was faint, but all runs aligned (valid 1).
+
+Paired replay of the SAME 28 traces, A = live + bl_slow/fast 100/110, B = A + `bl_dh_rate=1`
+(`phone_eval --matrix ab_rate`, eval/phone/abr_off, abr_on): total 49.67 → 51.09.
+- no_pulse swaps −46 % (behaviour.py ALL no_pulse 29.0 → 15.8/min; the clip is 60 s inside a 148 s
+  reference section, so absolute /min is diluted — compare off vs on only); speech np_viol 54–88 → 8–13.
+- edm_running_breakdown +18…+21 on 3 of 4 cells (its breakdown: no_pulse violations 25 → 0).
+- **entertainer −13.7 / −11.1 on 2 of 4 cells** (−2.2, −0.7 on the others): pulse swaps 77 → 48, on_beat
+  0.30 → 0.17, legal_stride_share 1.0 → None. The app reads the Entertainer at ×2 (issue-19); the
+  graded "half" rate on a ×2 grid lands on the wrong half of the beat. Same defect as the corpus
+  regressions (songwriter, waltz, song_14): tempo/octave, not the rate.
+- straight_to_the_light, strum, ambient unchanged within ±1 (strum +0.8…+3.8).
+
+**Verdict:** does what it was built for (no_pulse −46 %, no new hold > 5 s); not for the live row while
+the ×2 tempo defect exists — re-run this paired replay after the issue-19 lever. Stays dark.
