@@ -335,17 +335,17 @@ void main() {
 
     test('restart re-using numbers seen at the start is not a dup', () {
       final s = SyncRxStats();
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 80; i++) {
         s.add(recvMs: i * 33, seq: i); // a short first host session
       }
-      for (var i = 0; i < 100; i++) {
-        s.add(recvMs: 400 + i * 33, seq: 1000 + i);
-      }
       for (var i = 0; i < 10; i++) {
-        s.add(recvMs: 5000 + i * 33, seq: i); // host restarted
+        // Host restarted: 0 < 79 - 64 opens a new segment while slots 0..9
+        // still hold 0..9 from the first session.
+        s.add(recvMs: 5000 + i * 33, seq: i);
       }
-      expect(s.summary()['n'], 120);
+      expect(s.summary()['n'], 90);
       expect(s.summary().containsKey('dup'), isFalse);
+      expect(s.summary()['loss'], 0.0);
     });
 
     test('ages are optional (clock not ready yet)', () {
