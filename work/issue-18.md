@@ -201,3 +201,22 @@ no hold > 5 s in music. Not re-reviewed (3-line change, tests green). Phone: 1.6
 **Owner decision (2026-10-05):** with `bl_dh_rate` on, the watchdog / txm firing in PulseState NO PULSE
 is ACCEPTED (asked directly against CLAUDE.md rule 7: "Dovoljeno, pusti"). Not a blocker for this flag.
 Device A/B `ab_rate` (28 runs, near) started 2026-10-05 on 1.6.7+112.
+
+### Device A/B `ab_rate` (2026-10-05, 1.6.7+112, near, 7 tracks × ABBA = 28 runs) — paired replay decides
+
+Device score (noise, for the record): near repeat |a−b| median 2.1, max 12.0. Note: marker level −44 dB on most
+cells (−22 dB on 10-04) — the marker was faint, but all runs aligned (valid 1).
+
+Paired replay of the SAME 28 traces, A = live + bl_slow/fast 100/110, B = A + `bl_dh_rate=1`
+(`phone_eval --matrix ab_rate`, eval/phone/abr_off, abr_on): total 49.67 → 51.09.
+- no_pulse swaps −46 % (behaviour.py ALL no_pulse 29.0 → 15.8/min; the clip is 60 s inside a 148 s
+  reference section, so absolute /min is diluted — compare off vs on only); speech np_viol 54–88 → 8–13.
+- edm_running_breakdown +18…+21 on 3 of 4 cells (its breakdown: no_pulse violations 25 → 0).
+- **entertainer −13.7 / −11.1 on 2 of 4 cells** (−2.2, −0.7 on the others): pulse swaps 77 → 48, on_beat
+  0.30 → 0.17, legal_stride_share 1.0 → None. The app reads the Entertainer at ×2 (issue-19); the
+  graded "half" rate on a ×2 grid lands on the wrong half of the beat. Same defect as the corpus
+  regressions (songwriter, waltz, song_14): tempo/octave, not the rate.
+- straight_to_the_light, strum, ambient unchanged within ±1 (strum +0.8…+3.8).
+
+**Verdict:** does what it was built for (no_pulse −46 %, no new hold > 5 s); not for the live row while
+the ×2 tempo defect exists — re-run this paired replay after the issue-19 lever. Stays dark.
