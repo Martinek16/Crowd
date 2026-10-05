@@ -82,6 +82,19 @@ work/issue-18.md.
 **Revert:** `bl_dh_rate` = 0.
 **Outcome:** not yet measured on a device; corpus eval pending.
 
+### 2026-10-05 — 1.6.7+114 (first build with it): offline host↔guest sync simulation, one-phone click check (issue-24)
+**What:** `test/features/group_mode/sync_loopback_test.dart` runs a host and a guest `GroupRepository`
+on a simulated NAN link (join, ACK, 5 Hz thinning, jitter, loss, ~524 ms bursts, guest clock
+offset) through the guest's real receive statistics. For it: `GroupRepository` takes an
+injectable clock (default wall clock, now also used by the NAN-message thinning), the syncTick
+descriptor offset lives in `GridDescriptor.syncTickOffset` (writer and parser), and the
+visualizer's receive hook is `SyncTelemetry.noteSyncTick`. `tools/sync_clicks.py --phones 1`
+checks one phone: every beat clicked, no extra clicks, interval scatter p95 ≤ 20 ms.
+**Why:** owner 2026-10-05: test what one phone and the laptop can test while the second phone
+is not available. Found: at 30 Hz ticks NAN messages go every 231 ms (every 7th tick), not 200.
+**Flag / key:** none. No live behaviour change (byte-identical payload, same default clock).
+**A/B expectation:** none. **Revert:** `git revert <commit>`. **Outcome:** —
+
 ### 2026-10-05 — 1.6.7+114 (first build with it): release builds log warnings and errors again
 **What:** `AppLogger` gets `ProductionFilter`. The logger package's default `DevelopmentFilter`
 dropped every record outside debug mode, so release APKs logged nothing — not even warnings —

@@ -3,6 +3,7 @@
 #
 #   python tools/sync_clicks.py rec.wav                 # all tones found
 #   python tools/sync_clicks.py rec.wav --phones 2 --ref 2900 --csv beats.csv
+#   python tools/sync_clicks.py rec.wav --phones 1         # one phone: every beat, how even
 #   python tools/sync_clicks.py --selftest
 #
 # With `sync_click_enabled` = 1 every phone in a group show plays a 25 ms tone
@@ -53,6 +54,9 @@ MIN_GAP_MS = 120
 TONAL_RATIO = 4.0
 MIN_PEAK_FRACTION = 0.3
 TARGET_P95_MS, TARGET_MAX_MS = 20.0, 40.0  # spec section 1
+# One phone: interval vs beat period. One render frame (8-17 ms) is the
+# expected scatter; more means the click or the beat crossing swings.
+SINGLE_P95_MS = 20.0
 
 
 def load(path):
@@ -126,6 +130,38 @@ def pctl(v, q):
     return float(np.percentile(v, q)) if len(v) else float("nan")
 
 
+def single_phone(clicks, tone, out=print):
+    """One phone (pre-M1 check): is the click on every beat, and how even?
+    Intervals are compared with their running median (the beat period, which
+    follows tempo changes). An interval near 2x / 3x the period = 1 / 2
+    missing beats; one far shorter than the period = an extra click. The deviation includes the render frame the beat was seen
+    on (one frame = 8-17 ms at 120-60 Hz), so it is the same quantisation the
+    display has, not only the audio path."""
+    ioi = np.diff(clicks) * 1000
+    if len(ioi) < 8:
+        out("too few clicks for one phone")
+        return {"tone": tone, "n": len(clicks), "pass": False}
+    k = 9
+    med = np.array([np.median(ioi[max(0, i - k):i + k + 1]) for i in range(len(ioi))])
+    steps = np.rint(ioi / med).astype(int)
+    missing = int(np.sum(np.clip(steps - 1, 0, None)))
+    extra = int(np.sum(steps == 0))
+    one = steps == 1
+    dev = np.abs(ioi[one] - med[one])
+    dmax = float(dev.max()) if len(dev) else float("nan")
+    bpm = 60000.0 / float(np.median(med))
+    ok = (missing == 0 and extra == 0 and len(dev) > 0
+          and pctl(dev, 95) <= SINGLE_P95_MS)
+    out(f"one phone, tone {tone} Hz: {len(clicks)} clicks, ~{bpm:.1f} BPM | interval vs "
+        f"beat period p50 {pctl(dev, 50):.1f}  p95 {pctl(dev, 95):.1f}  max {dmax:.1f} ms"
+        + (f" | MISSING {missing} beats" if missing else "")
+        + (f" | EXTRA {extra} clicks" if extra else "")
+        + f"  -> {'OK' if ok else 'CHECK'} (p95 <= {SINGLE_P95_MS:.0f}, none missing/extra)")
+    return {"tone": tone, "n": len(clicks), "bpm": bpm, "missing": missing,
+            "extra": extra, "p50": pctl(dev, 50), "p95": pctl(dev, 95), "max": dmax,
+            "pass": ok}
+
+
 def analyse(x, sr, tones=None, ref=None, phones=None, pair_ms=150.0, csv=None, out=print):
     tones = [f for f in (tones or TONES_HZ) if f + GUARD_HZ + GUARD_HALF_BW_HZ < sr / 2]
     clicks = {f: find_clicks(x, sr, f) for f in tones}
@@ -143,6 +179,9 @@ def analyse(x, sr, tones=None, ref=None, phones=None, pair_ms=150.0, csv=None, o
     if phones and len(found) > phones:
         out(f"WARNING: {len(found)} tones for {phones} phones - something else in "
             "the room plays one of the tones; pass --tones.")
+    if phones == 1 and found:
+        f = ref if ref in found else max(found, key=lambda k: len(found[k]))
+        return {"single": single_phone(found[f], f, out)}
     if len(found) < 2:
         out("need at least two phones' clicks")
         return None
@@ -214,11 +253,13 @@ def analyse(x, sr, tones=None, ref=None, phones=None, pair_ms=150.0, csv=None, o
 
 def synth(sr=48000, seconds=60, bpm=120, seed=1,
           phones=((2900, 0.0), (4150, 7.0), (5150, -12.0)),
-          distort=None, late_every=0, late_ms=0.0):
+          distort=None, late_every=0, late_ms=0.0, skip_every=0, extra_every=0):
     """Recording of phones clicking with known offsets (ms) + 2 ms jitter, over
     noise, a kick drum and snares on the clicks. `distort` = tone whose speaker
     adds a 2nd (-14 dB) and 3rd (-20 dB) harmonic. The last phone is `late_ms`
-    late on every `late_every`-th beat. Returns (sr, x, truth[tone] = onsets s)."""
+    late on every `late_every`-th beat and silent on every `skip_every`-th,
+    with an extra click 150 ms after every `extra_every`-th beat.
+    Returns (sr, x, truth[tone] = onsets s)."""
     rng = np.random.default_rng(seed)
     n = sr * seconds
     x = 0.02 * rng.standard_normal(n)
@@ -244,12 +285,20 @@ def synth(sr=48000, seconds=60, bpm=120, seed=1,
             wave = wave + 0.2 * np.sin(2 * np.pi * 2 * f * k) + 0.1 * np.sin(2 * np.pi * 3 * f * k)
         ts = []
         for q, b in enumerate(np.arange(1.0, seconds - 1.0, beat)):
-            late = late_ms if (late_every and p == len(phones) - 1 and q % late_every == 0) else 0.0
+            last = p == len(phones) - 1
+            if skip_every and last and q % skip_every == skip_every - 1:
+                continue
+            late = late_ms if (late_every and last and q % late_every == 0) else 0.0
             t = b + (off_ms + late + rng.normal(0, 2.0)) / 1000
             i = int(round(t * sr))
             if i + m < n:
                 x[i : i + m] += 0.25 * wave * env
                 ts.append(i / sr)
+            if extra_every and last and q % extra_every == extra_every - 1:
+                j = i + int(0.150 * sr)
+                if j + m < n:
+                    x[j : j + m] += 0.25 * wave * env
+                    ts.append(j / sr)
         truth[f] = np.array(ts)
     return sr, x / np.max(np.abs(x)), truth
 
@@ -305,6 +354,18 @@ def selftest():
     sr, x, truth = synth(seconds=30, phones=((3400, 0.0), (4650, 3.0)))
     res = analyse(x, sr, phones=3, out=lambda _: None)
     assert not res["spread"]["pass"], res["spread"]
+    # 4. One phone (pre-M1 check): steady clicks pass; a silent beat every
+    #    10th is counted as missing.
+    sr, x, truth = synth(seconds=30, phones=((2900, 0.0),))
+    one = analyse(x, sr, phones=1, out=lambda _: None)["single"]
+    assert one["pass"] and one["missing"] == 0 and one["p95"] < 8.0, one
+    assert abs(one["bpm"] - 120.0) < 1.0, one
+    sr, x, truth = synth(seconds=30, phones=((2900, 0.0),), skip_every=10)
+    one = analyse(x, sr, phones=1, out=lambda _: None)["single"]
+    assert not one["pass"] and one["missing"] == 5, one
+    sr, x, truth = synth(seconds=30, phones=((2900, 0.0),), extra_every=10)
+    one = analyse(x, sr, phones=1, out=lambda _: None)["single"]
+    assert not one["pass"] and one["extra"] == 5, one
     print("selftest OK")
 
 
@@ -367,7 +428,8 @@ def main():
         res["wav"] = a.wav
         with open(a.json, "w") as fh:
             json.dump(res, fh, default=float)
-    sys.exit(0 if res and res.get("spread", {}).get("pass") else 1)
+    verdict = (res or {}).get("single") or (res or {}).get("spread") or {}
+    sys.exit(0 if verdict.get("pass") else 1)
 
 
 if __name__ == "__main__":

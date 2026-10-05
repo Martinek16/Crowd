@@ -189,12 +189,19 @@ class GroupRepository {
   final BasicShowLink basicLink = BasicShowLink();
   Timer? _basicTimer;
   String? _basicHostAddress;
+  /// [nowMs]: wall clock for join limits, rosters and the NAN-message tick
+  /// thinning; injected by tests that run host and guest on simulated time.
   GroupRepository(
     this._transport,
     this._wifiAware,
     this._ble, {
     bool Function()? nanDataPathEnabled,
-  }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false);
+    int Function()? nowMs,
+  }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false),
+       _clock = nowMs ?? _wallMs;
+
+  final int Function() _clock;
+  static int _wallMs() => DateTime.now().millisecondsSinceEpoch;
 
   /// Remote-config flag value -> on/off. Numeric or numeric string, on at
   /// >= 0.5; missing, null or anything else is off.
@@ -207,7 +214,7 @@ class GroupRepository {
     return v != null && v >= 0.5;
   }
 
-  static int _nowMs() => DateTime.now().millisecondsSinceEpoch;
+  int _nowMs() => _clock();
 
   /// Guest key: the NAN peer id when the packet came over NAN (message or
   /// data path), else the UDP source IP.
@@ -1636,7 +1643,7 @@ class GroupRepository {
     // Rate-limited to stay within the NAN message rate limit (~255/sec).
     final unlinked = _nanJoinedPeerIds.difference(_nanLinkedPeerIds);
     if (unlinked.isNotEmpty) {
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = _nowMs();
       // Adaptive interval: total NAN messages/sec must stay under ~255.
       // At 200 ms base and N peers we send N*5 msg/s — fine up to ~50 peers,
       // but scale the interval beyond 12 to keep headroom for join/heartbeat.

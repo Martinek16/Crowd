@@ -3814,38 +3814,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _sessionEventLogger.logSyncContext(ctx);
   }
 
-  /// Byte offset of the grid descriptor in a syncTick payload: written there
-  /// by [_buildSyncPayload] (v0x05, bytes 77..97) and found there by
-  /// [_parseSyncPayload]; its first 8 bytes are the host's send time.
-  static const int _syncGridOffset = 77;
-
-  /// issue-23 M1: one host sync tick arrived (any copy, any channel). The age
-  /// is on this phone's host-clock estimate: with the one-way clock it is the
-  /// delay ABOVE the window's fastest packet, with ts2 the real one-way delay.
-  void _noteSyncRx(BinaryPacket packet) {
-    final recvMs = DateTime.now().millisecondsSinceEpoch;
-    final p = packet.payload;
-    int? ageMs;
-    if (_hostClockReady &&
-        p.length >= _syncGridOffset + GridDescriptor.byteLength) {
-      final hostSendMs = ByteData.sublistView(
-        p,
-        _syncGridOffset,
-        _syncGridOffset + 8,
-      ).getUint64(0, Endian.little);
-      ageMs = (_hostClockTime(recvMs) - hostSendMs).round();
-    }
-    _syncTel.noteRx(
-      SyncTelemetry.channelOf(
-        sourceAddress: packet.sourceAddress,
-        nanPeerId: packet.nanPeerId,
-      ),
-      recvMs: recvMs,
-      seq: packet.sequence,
-      ageMs: ageMs,
-      ageClock: _timeSync.ready ? 'ts2' : 'ow',
-    );
-  }
+  /// issue-24: one host sync tick arrived (any copy, any channel).
+  void _noteSyncRx(BinaryPacket packet) => _syncTel.noteSyncTick(
+    packet,
+    recvMs: DateTime.now().millisecondsSinceEpoch,
+    hostClock: _hostClockReady ? _hostClockTime : null,
+    ageClock: _timeSync.ready ? 'ts2' : 'ow',
+  );
 
   /// Why the display is not following a fresh shared grid this frame, or null
   /// when it is. The unsynced-time telemetry of issue-23.
@@ -4099,8 +4074,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       hostLeadMs: eff is SwapEffect
           ? eff.sharedFireLeadMs.round()
           : GridDescriptor.kLeadUnavailable,
-    ).writeInto(_syncPayloadBuf, _syncGridOffset);
-    _syncPayloadBuf[_syncGridOffset + GridDescriptor.byteLengthV2] =
+    ).writeInto(_syncPayloadBuf, GridDescriptor.syncTickOffset);
+    _syncPayloadBuf[GridDescriptor.syncTickOffset +
+            GridDescriptor.byteLengthV2] =
         eff is SwapEffect
         ? eff.sectionLevelWire
         : 0;
@@ -4180,7 +4156,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // v0x05: shared swap-grid descriptor (length-guarded tail). Feed it
         // into the client scheduler so a future render switch can flip on the
         // shared host clock instead of on packet arrival.
-        final gridIdx = brightnessIdx + 1;
+        // Same offset the builder writes at (brightnessIdx + 1 = 77 for
+        // every payload long enough to carry a descriptor).
+        const gridIdx = GridDescriptor.syncTickOffset;
         if (bpm > 0 && payload.length >= gridIdx + GridDescriptor.byteLength) {
           // Take the v0x06 lead tail when the host sent it; a pre-v0x06 host
           // simply yields a 20-byte view and hostLeadMs == null.

@@ -1,4 +1,6 @@
+import '../audio/grid_descriptor.dart';
 import '../audio/swap_scheduler.dart';
+import 'binary_protocol.dart';
 
 /// Group sync quality, step M0 (work/crowd-sync-kakovost-spec.md, issue-23):
 /// what each phone reports so the click test (`tools/sync_clicks.py`) can be
@@ -195,6 +197,31 @@ class SyncTelemetry {
     if (ageMs != null && ageClock != null && _ageClock != ageClock) {
       _ageClock = _ageClock == null ? ageClock : 'mixed';
     }
+  }
+
+  /// A guest received [packet], a host syncTick (any copy, any channel). The
+  /// age is on [hostClock] (null while the clock is not ready): on the one-way
+  /// clock that is the delay ABOVE the window's fastest packet, on ts2 the
+  /// real one-way delay.
+  void noteSyncTick(
+    BinaryPacket packet, {
+    required int recvMs,
+    double Function(num localMs)? hostClock,
+    String? ageClock,
+  }) {
+    final hostSendMs = GridDescriptor.hostTimeInSyncTick(packet.payload);
+    noteRx(
+      channelOf(
+        sourceAddress: packet.sourceAddress,
+        nanPeerId: packet.nanPeerId,
+      ),
+      recvMs: recvMs,
+      seq: packet.sequence,
+      ageMs: hostClock != null && hostSendMs != null
+          ? (hostClock(recvMs) - hostSendMs).round()
+          : null,
+      ageClock: ageClock,
+    );
   }
 
   static String channelOf({String? sourceAddress, String? nanPeerId}) {
