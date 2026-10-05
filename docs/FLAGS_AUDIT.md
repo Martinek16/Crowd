@@ -915,6 +915,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `basic_show_enabled` | Dart default off |  | basic_show |
 | `basic_target_ms` | Dart default value |  | basic_show |
 | `bc_confirm_window_frac` | Dart default value |  | beat_clock |
+| `bank_veto_oct` | Dart default off (issue-19, dark) | T | bank_veto |
 | `bl_density_heard` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_ev` | Dart default value | P | density_heard |
 | `bl_dh_ev2` | Dart default value | P | density_heard |

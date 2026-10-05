@@ -24,9 +24,19 @@ class BankVeto {
   double minConf = 0.0;
   double stableMs = 8000;
 
+  /// `bank_veto_oct` (issue-19): accept ×2 / ½ only, never 3:2 / 2:3 / 4:3 /
+  /// 3:4 — every loss of the full veto on phone clips was a non-octave
+  /// adoption of a bank alias (edm_detection crowd 3:4, strum far 3:2,
+  /// songwriter far 4:3), every win an octave (Entertainer, ballad: BEX on the
+  /// eighths). Paired phone replay, tempo ±4 % on real devreal_P tracks
+  /// 42.8 → 56.2 (full veto 55.8), every full-veto loser back at base; corpus
+  /// 63.24 → 64.30 with no track below −2 (full veto: straight −7.5).
+  bool octaveOnly = false;
+
   static const double _stableTol = 0.015;
   static const double _ratioTol = 0.04;
   static const List<double> _ratios = [2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75];
+  static const List<double> _octaves = [2, 0.5];
 
   double _ref = 0;
   double _sinceMs = -1;
@@ -60,7 +70,9 @@ class BankVeto {
     if (!enabled || !bankV2 || !(publishedBpm > 0)) return null;
     if (nowMs - _sinceMs < stableMs || bankConf < minConf) return null;
     final r = publishedBpm / bankBpm;
-    final harmonic = _ratios.any((m) => (r / m - 1).abs() <= _ratioTol);
+    final harmonic = (octaveOnly ? _octaves : _ratios).any(
+      (m) => (r / m - 1).abs() <= _ratioTol,
+    );
     if (!harmonic) return null;
     _vetoes++;
     return _ref;
@@ -73,6 +85,8 @@ class BankVeto {
     if (v2 != null) bankV2 = v2 >= 0.5;
     final c = (cfg['bank_veto_min_conf'] as num?)?.toDouble();
     if (c != null) minConf = c.clamp(0.0, 1.0);
+    final o = (cfg['bank_veto_oct'] as num?)?.toDouble();
+    if (o != null) octaveOnly = o >= 0.5;
     final s = (cfg['bank_veto_stable_ms'] as num?)?.toDouble();
     if (s != null) stableMs = s.clamp(2000.0, 30000.0);
   }

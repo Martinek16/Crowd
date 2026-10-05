@@ -81,4 +81,101 @@ void main() {
     expect(v.minConf, 1.0);
     expect(v.stableMs, 2000);
   });
+
+  group('bank_veto_oct (issue-19): octaves only', () {
+    BankVeto oct() => _on()..applyRemoteConfig({'bank_veto_oct': 1});
+
+    test('x2 and 1/2 still hand the tempo to the bank', () {
+      expect(_feed(oct(), 256, (_) => 128), 128);
+      expect(_feed(oct(), 64, (_) => 128), 128);
+      // Entertainer: BEX on the eighths, bank on the beat.
+      expect(_feed(oct(), 187.4, (_) => 93.7), 93.7);
+      // Edges of the ±4 % ratio tolerance.
+      expect(_feed(oct(), 128 * 2 * 1.039, (_) => 128), 128);
+      expect(_feed(oct(), 128 * 2 * 1.041, (_) => 128), isNull);
+    });
+
+    test('3:2, 2:3, 4:3, 3:4 aliases are never adopted', () {
+      // edm_detection crowd (3:4), strum far (3:2), songwriter far (4:3).
+      for (final pub in [192.0, 85.3, 170.7, 96.0]) {
+        final v = oct();
+        expect(
+          _feed(v, pub, (_) => 128, toMs: 60000),
+          isNull,
+          reason: 'published $pub',
+        );
+        expect(v.vetoes, 0);
+      }
+    });
+
+    test('3:2 inside the ratio tolerance, with a high-confidence bank', () {
+      for (final f in [0.97, 1.0, 1.03]) {
+        expect(_feed(oct(), 192 * f, (_) => 128, conf: 1.0), isNull);
+      }
+    });
+
+    test('flag off keeps the full ratio set (3:2 adopted)', () {
+      expect(_feed(_on(), 192, (_) => 128), 128);
+      final v = oct()..applyRemoteConfig({'bank_veto_oct': 0});
+      expect(_feed(v, 192, (_) => 128), 128);
+    });
+
+    test('octaves-only alone does nothing without bank_veto / nb_v2', () {
+      expect(
+        _feed(
+          BankVeto()..applyRemoteConfig({'bank_veto_oct': 1, 'nb_v2': 1}),
+          256,
+          (_) => 128,
+        ),
+        isNull,
+      );
+      expect(
+        _feed(
+          BankVeto()..applyRemoteConfig({'bank_veto_oct': 1, 'bank_veto': 1}),
+          256,
+          (_) => 128,
+        ),
+        isNull,
+      );
+    });
+
+    test('key parsing: threshold 0.5, out-of-range values, NULL, missing', () {
+      BankVeto v(Object? x) => _on()..applyRemoteConfig({'bank_veto_oct': x});
+      expect(BankVeto().octaveOnly, isFalse, reason: 'Dart default off');
+      expect(v(0.49).octaveOnly, isFalse);
+      expect(v(0.5).octaveOnly, isTrue);
+      expect(v(1e9).octaveOnly, isTrue);
+      expect(v(-5).octaveOnly, isFalse);
+      expect(v(null).octaveOnly, isFalse, reason: 'NULL is not on');
+      expect(_on().octaveOnly, isFalse, reason: 'missing key');
+      // A later config without the key or with NULL leaves the value alone.
+      final w = oct()
+        ..applyRemoteConfig({'bank_veto': 1})
+        ..applyRemoteConfig({'bank_veto_oct': null});
+      expect(w.octaveOnly, isTrue);
+    });
+
+    test('reset() clears the stability evidence, not the flag', () {
+      final v = oct();
+      _feed(v, 256, (_) => 128, toMs: 7000);
+      v.reset();
+      expect(v.octaveOnly, isTrue);
+      // Stability restarts at 7000: no veto before 15000.
+      expect(_feed(v, 256, (_) => 128, fromMs: 7000, toMs: 14900), isNull);
+      expect(_feed(v, 256, (_) => 128, fromMs: 14900, toMs: 16000), 128);
+    });
+
+    test('bank wandering between octave-related values never vetoes', () {
+      // 64 <-> 128 every 3 s: each step breaks the 1.5 % stability.
+      expect(
+        _feed(
+          oct(),
+          256,
+          (t) => (t ~/ 3000).isEven ? 128.0 : 64.0,
+          toMs: 30000,
+        ),
+        isNull,
+      );
+    });
+  });
 }

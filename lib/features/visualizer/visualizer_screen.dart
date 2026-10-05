@@ -1484,6 +1484,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'bshf': cfgNum('bl_snap_hold_freq'),
         'bre': cfgNum('brt_env'),
         'bkv': cfgNum('bank_veto'),
+        // Parsed inside BankVeto, so `n` cannot show it arrived.
+        'bkvo': cfgNum('bank_veto_oct'),
         'bph': cfgNum('bp_tempo_hold'),
         // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
         'bph2': cfgNum('bph_v2'),

@@ -1,6 +1,7 @@
 # issue-19 — published tempo wrong on real non-EDM music: octave, accelerando, slow songs (SPEC R2, campaign L4)
 
-**Status:** diagnosed 2026-10-05, no DSP change. Lever proposed below for the architect; not built.
+**Status:** lever L4 built 2026-10-05 (`bank_veto_oct`, dark, Dart default 0) and measured by paired replay: passes the
+offline eval gate and the issue-19 falsification criteria; phone-cell regressions listed under Results. Device A/B pending (1.6.7+113).
 Branch `feat/issue-17-pr` (worktree `C:\Crowd\crowd_test`, 1.6.7+112). Follows issue-10 (octave / held
 tempo on generated songs) and issue-9 (ramp lag). Goal T2 (issue-15): strict ±4 % on clear beat ≥ 90,
 hard tracks octave-tolerant ≥ 80.
@@ -152,7 +153,7 @@ wrong values (amplifier), and **phase lottery**: any change in WHEN a tempo is p
 phase / stride-2 parity, so the "no track −2" gate trips on `on_beat` while tempo is equal or better
 (3/3 pclar03 regressions, 2 of 8 veto regressions). Every tempo lever will meet this.
 
-## Proposed lever — octave-only bank veto (untested)
+## Proposed lever — octave-only bank veto (built 2026-10-05, see Implementation / Results)
 
 `bank_veto.dart` exists (dark, Android nb_v2 only). Add one clamped key, e.g. `bank_veto_oct` (0/1,
 Dart default 0): when on, `_ratios` = {2, ½} only — the v2 bank, steady ±1.5 % for 8 s, overrules a
@@ -186,5 +187,61 @@ devP 13 → 53, straight far 38 → 87; songwriter near_b 52 → 28. Fails the o
 song_23 −26.3 by phase); `tc_fast_clar` 0.45 already cost run1 Believer 98 → 89 (ab_flags). Not proposed
 alone; it complements the veto on root cause 1 (ballad, where the bank is not steady) and 4 (straight far).
 
-**Revert:** nothing changed in the DSP. Tools: `phone_eval.py --tempo-log`, `tempo_sources.py`, and the
+**Revert (diagnosis round):** nothing changed in the DSP. Tools: `phone_eval.py --tempo-log`, `tempo_sources.py`, and the
 `tempo_log` job key in `run_eval.dart` (off unless asked).
+
+## Implementation (2026-10-05)
+
+`lib/audio/bank_veto.dart`: new `octaveOnly` (key `bank_veto_oct`, numeric, >= 0.5 => on, Dart default off; NULL /
+missing leaves the value alone); when on, the accepted ratios are `[2, 0.5]` instead of all six. Flag off => the
+same code path as before. `reset()` unchanged (clears stability evidence, not config). Arrival is logged as
+`remote_cfg.bkvo` (`visualizer_screen.dart`) because a module-parsed key never moves `remote_cfg n`.
+Tests: `test/audio/bank_veto_test.dart` +8 (3:2 / 2:3 / 4:3 / 3:4 never adopted, also at bank conf 1.0 and ±3 %;
+×2 / ½ and the ±4 % edge adopted; flag off keeps 3:2; needs `bank_veto` + `nb_v2`; key threshold / NULL /
+missing / out-of-range; reset keeps the flag and restarts the 8 s; an octave-wandering bank never vetoes).
+
+## Results (paired replay, 2026-10-05)
+
+Base = live 1.6.7 + `bl_slow_bpm=100 bl_fast_bpm=110`; oct = base + `bank_veto=1 bank_veto_oct=1`; veto = base +
+`bank_veto=1`; dhr = base + `bl_dh_rate=1`. Cells: score / `tempo_strict` mean % (count >= 0.8). Raw:
+`eval/phone/t19o_*`, `eval/t19o_off_*`, `eval/field/t19o_*`; script `eval/run_t19o.sh`.
+
+**Flag absent = bit-identical:** t19o_base equals t19_base / abr_off / t19_off_base / field t19_base on every
+track (score and tempo_strict; all 5 phone sets + corpus + field).
+
+| arm | base (42 real + 6 syn) | crl (10 real) | devP (10 real) | c1 (47 syn) | ab_rate (16 real w/ tempo) | corpus total (real / syn strict) | field holds > 5 s |
+|---|---|---|---|---|---|---|---|
+| base | 46.85 / 42.2 (12) | 47.30 / 46.5 | 45.89 / 42.8 | 64.65 / 75.8 (30) | 49.67 / 66.6 | 63.24 (53.1 / 81.9) | 0 |
+| **oct** | **47.88 / 46.8 (13)** | **47.91 / 49.6** | **48.36 / 56.2** | **65.60 / 79.4 (34)** | **50.28 / 68.8** | **64.30 (60.9 / 87.7)**, no track < −2 | 0 |
+| veto (full) | 47.21 / 43.1 | 45.74 / 45.0 | 48.25 / 55.8 | 65.53 / 79.6 (34) | 50.17 / 68.4 | 63.57 (60.9 / 85.9), 8 tracks < −2 | — |
+| dhr | — | — | — | — | 51.09 / 66.6 | 64.14, 3 tracks < −2 | — |
+| dhr + oct | — | — | — | — | 52.20 / 68.8 | 65.19, 2 tracks < −2 | — |
+
+- **Falsification (issue-19): not falsified.** Every clip that lost under the full veto is exactly at base under
+  oct: edm_detection crowd 0.90 (veto 0.27), strum far 0.53 (0.00), strum crowd 0.12 (0.00), mountain_king far
+  0.08 (0.00), songwriter far 0.79 (0.00), songwriter crl 0.19 (0.03), ballad crl 0.49 (veto 0.21, base 0.45).
+  devP real tempo +13.4 (>= +8): entertainer 0.04 → 0.79, ballad 0.14 → 0.74.
+- **Corpus gate (owner rule): passes.** 63.24 → 64.30, regress > 2: 0. Wins all ×2 → ×1: entertainer +16.6
+  (0.16 → 0.74), x2 +12.8, x3 +11.8, song_11 +11.1, x1 +9.3, song_23 +7.1, ballad_72 +5.6, song_14 +5.2
+  (0.03 → 0.71). The full veto's 2:3 losses (song_1/15/21/7) and its phase-lottery losses (straight −7.5,
+  song_9 −2.4) are gone. Worst: drop_halftime_140 −1.1 (0.76 → 0.73, the known ½ risk).
+- **Phone-cell regressions > 2 under oct (reported separately, NOT counted as passing):**
+  - phase lottery (tempo equal or better, on_beat falls): entertainer `029_near_b` −9.6 (strict 0.74 → 0.82,
+    on_beat 0.13 → 0.01); mus_jump `064_quiet` −2.1 (0.82 → 0.82, on_beat 0.88 → 0.82).
+  - real tempo loss: drop_halftime_140 `c1/001_near` −3.3 (strict 0.72 → 0.63), the bank sits at ½ of 140 as
+    predicted; offline the same track is −1.1.
+- **With `bl_dh_rate` (issue-18):** ab_rate entertainer cell 008 −13.7 → +2.9 vs base (dhr → dhr+oct +16.6),
+  009 −2.1 → +11.1. **Cell 010 is NOT fixed: −11.1 → −10.1.** Its tempo was already 0.75 at base (0.79 under
+  oct); on_beat 0.13 → 0.05 is the rate landing on the wrong half, not the octave. Corpus: song_14 −5.6 → +5.3
+  (fixed); **songwriter −11.2 and waltz −10.2 stay** (4:3 / no detector; the octave fix cannot reach them), so
+  `bl_dh_rate` still fails the corpus gate with oct on.
+- Field (`field_eval`, 2def / 63f / c32): identical except c32 swaps/min 76.8 → 77.1, rate changes 0.86 → 0.58;
+  NO PULSE share 0, holds > 5 s 0 in both arms. 2026-09-28 run1 / run2 traces (`../crowd/tools/results`):
+  published bpm differs in 3 of 3189 s (run1 at 337 s, 187.5 → 94.0); there is no truth file for those traces
+  here, so their tempo is **untested**.
+
+**Verdict:** the lever holds. It keeps the full veto's octave wins (devP +13.4, c1 +3.6, corpus strict real
++7.8 / synth +5.8) and drops every non-octave loss. Candidate for a device A/B (`bank_veto=1 bank_veto_oct=1`,
+Android nb_v2 only, iOS unaffected). Not a T2 fix: base-matrix real strict 46.8; mountain_king / waltz /
+songwriter / crowd cells untouched. **Expect in the A/B:** `bk_r1` up on piano / ballad, `bank_veto` events
+only on ×2 / ½, `bpm_jump` not up. **Revert:** `bank_veto_oct` = 0 (or `bank_veto` = 0).
