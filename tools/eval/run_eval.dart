@@ -48,6 +48,7 @@ void main() {
     final runs = (job['runs'] as num?)?.toInt() ?? 2;
     final clock = job['clock'] as String? ?? 'audio';
     final seed = (job['seed'] as num?)?.toInt() ?? 1;
+    final tempoLog = job['tempo_log'] == true;
 
     for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
       final out = Directory(t['out'] as String)..createSync(recursive: true);
@@ -73,7 +74,7 @@ void main() {
         // Seed per run: in `wall` mode two runs see different jitter, which is
         // the point — it shows what the phone's DateTime.now() does to R7.
         final events = _replay(File(tracePath), cfg, cfgDelayMs,
-            clock: clock, rng: Random(seed * 1000 + run));
+            clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog);
         File('${out.path}/events.run$run.jsonl').writeAsStringSync(events);
         stdout.writeln('${t['name']} run $run: ${out.path}');
       }
@@ -99,7 +100,7 @@ Map<String, dynamic> _nativeConfig(Map<String, dynamic> cfg) {
 /// frame (platform channel + UI thread; a model, not a measurement — Phase 3's
 /// device log replaces it), never earlier than the previous frame.
 String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
-    {required String clock, required Random rng}) {
+    {required String clock, required Random rng, bool tempoLog = false}) {
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
   // Since issue-3 the bpm_range_* bounds are per detector, so a new analyzer
@@ -151,6 +152,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   var lastNow = -1;
   var cfgApplied = false;
   var nextBrtMs = 0;
+  var nextTmpMs = 0;
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();
     if (text.isEmpty) continue;
@@ -173,6 +175,32 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     // Row fields (rms especially) from the UN-gated frame, as on the phone.
     log.frame(t, raw);
     final a = applyAnalyzedNoiseGate(raw, noiseFloor);
+    // job `tempo_log` (phone_eval --tempo-log): every tempo detector once a
+    // second, published vs candidates (rows the metrics ignore; issue-19).
+    if (tempoLog && t >= nextTmpMs) {
+      nextTmpMs = t + 1000;
+      double r1(double? v) => double.parse((v ?? 0).toStringAsFixed(1));
+      double r2(double? v) => double.parse((v ?? 0).toStringAsFixed(2));
+      log.marker('tmp', {
+        'pub': r1(raw.bpm),
+        'nat': r1(raw.raw.nativeTempoBpm),
+        'natc': r2(raw.raw.nativeTempoConf),
+        'pll': r1(raw.raw.nativePllBpm),
+        'bank': r1(raw.raw.nativeBankBpm),
+        'bankc': r2(raw.raw.nativeBankConf),
+        'ioi': r1(raw.dartBpm),
+        'ioic': r2(analyzer.dartBpmConfidence),
+        'bex': r1(analyzer.bexBpm),
+        'bexs': r2(analyzer.bexScore),
+        'bexst': analyzer.bexStable,
+        'srcBex': analyzer.bexIsTempoSource,
+        'srcN': analyzer.bpmSourceIsNative,
+        'bph': analyzer.bpHolding,
+        'tc': analyzer.consensusOverrides,
+        'per': r1(analyzer.periodBpm),
+        'perc': r2(analyzer.periodClarity),
+      });
+    }
     // VisualizerScreen: brightness first, then the effect, same frame.
     if (t >= nextBrtMs) {
       log.tick(brt.step(t, effect));

@@ -1,0 +1,190 @@
+# issue-19 — published tempo wrong on real non-EDM music: octave, accelerando, slow songs (SPEC R2, campaign L4)
+
+**Status:** diagnosed 2026-10-05, no DSP change. Lever proposed below for the architect; not built.
+Branch `feat/issue-17-pr` (worktree `C:\Crowd\crowd_test`, 1.6.7+112). Follows issue-10 (octave / held
+tempo on generated songs) and issue-9 (ramp lag). Goal T2 (issue-15): strict ±4 % on clear beat ≥ 90,
+hard tracks octave-tolerant ≥ 80.
+
+## Owner symptom
+
+"On the music's tempo, calm without a beat, few changes, consistent." The phone shows the wrong tempo
+on non-EDM music: only 12 of 42 real phone clips have `tempo_strict` ≥ 0.8 (`eval/reports/collect_real_l.md`,
+`ab_dyn_l.md`). The phase (T1) cannot be right while the tempo is wrong.
+
+## Method
+
+All numbers are paired replays of recorded phone traces (no speaker, no phone) with base config =
+live 1.6.7 + `bl_slow_bpm=100`, `bl_fast_bpm=110`:
+
+- `tools/eval/phone_eval.py --tempo-log` (new): `run_eval.dart` logs every tempo detector once a second
+  (`tmp` rows, ignored by metrics.py) and `tools/eval/tempo_sources.py` (new) writes `tempo.json`:
+  per detector the share within ±4 % of the local reference beat (pulse segments only, same truth
+  as `tempo_strict`), the ratio class of each reading (1, 2, ½, 3:2, 2:3, 4:3, 3:4, other) and per
+  wrong second WHY: a consensus-eligible pair at the truth (selection), one detector right
+  (selection), only an octave right, nobody right (detection).
+  `python tools/eval/tempo_sources.py eval/phone/t19_<arm>[_crl|_c1|_dP]` prints the table.
+- Sets: `--matrix base` (42 real + 6 synth phone clips, 66 cells), `--matrix collect_real_l`
+  (`_crl`, 10 real with pulse), `--matrix collect1` (`_c1`, 47 synth, exact truth),
+  `--dir ../crowd_dyn/eval/devreal_P --marker-at start` (`_dP`, 10 full real tracks).
+- Raw: `eval/phone/t19_*` (16 arms × 4 sets), offline corpus `eval/t19_off_{base,pclar03,veto}`,
+  field `eval/field/t19_{base,pclar03}.txt`.
+
+**Correction to the brief:** `tc_consensus` and `tc_period` are NOT dark — they are 1 in the live
+1.6.7 config (`tools/eval/config/1.6.7.json`, docs/FLAGS_AUDIT.md row id 8); ab_flags / DSP_MODULES
+still say "dark" (doc drift). Turning them off costs real tempo 42.2 → 34.4 (base matrix) and synth
+75.8 → 65.5, so the consensus is already the main selection mechanism.
+
+## Evidence
+
+### Who is right, per second (base arm)
+
+| set | pub | BEX live | Dart IOI | bank | native | OSF period | PLL | any one right | any octave right | BEX is source |
+|---|---|---|---|---|---|---|---|---|---|---|
+| real (62 clips) | 42.9 | 31.9 | 29.7 | 39.8 | 37.6 | **53.2** | 9.9 | 69.3 | 83.0 | 68 % |
+| synth c1 (47) | 75.7 | 64.1 | 68.2 | 82.2 | 78.6 | **85.4** | 40.2 | 94.0 | 95.7 | 86 % |
+
+On the phone the OSF periodicity (`per`, `pulse_periodicity.dart`) is the most accurate single detector,
+BEX — the published source — is the second worst. Real seconds: 44.9 % right, 55.1 % wrong. Of the
+wrong ones: 49.8 % had one detector right (`per` in 785 of them, bank 437, native 384, BEX 372, IOI
+124), 6.7 % a consensus pair at the truth blocked by the BEX-alias guard, 1.3 % a pair not yet
+confirmed — 58 % SELECTION; 21.3 % nobody right and 21.0 % only an octave right — 42 % DETECTION.
+
+`per` clarity separates right from wrong on phone audio: right p25/50/75 = 0.33/0.46/0.60, wrong
+0.13/0.22/0.34. The voter gate `tc_period_min_clar` 0.5 admits 43 % of the right readings (and 8 % of
+the wrong); 0.3 would admit 79 % (and 33 %). 0.5 was set on corpus/field traces, not on phone clips.
+
+### Failing tracks (full devreal_P tracks; synth on collect1) — strict % and dominant ratio
+
+| track | truth | pub | BEX live | IOI | bank | per | any / octave | verdict |
+|---|---|---|---|---|---|---|---|---|
+| songwriter_slow_lane | 65.9 | 0 (×2 100 %) | 50 (×1) | 0 (×2) | 0 (4:3) | 0 (×2) | 50 / 100 | range: only BEX can read < 80; tfg/dwell hold 132 |
+| piano_entertainer | 93.7 | 4 (×2 81 %) | 3 (×2) | 17 (×2) | **94** | **74** | 96 / 97 | **selection**: bank + per right, BEX + IOI on the 8ths |
+| waltz_blue_danube | 214.3 | 1 (other) | 0 | 3 | 1 | 1 | 6 / 46 | detection: nobody reads 214, 107 or 71 |
+| orch_mountain_king_accel | 100→197 | 11 (other) | 18 | 5 | 13 | **55** | 67 / 90 | detection lag + held BEX (214.6 for 58 s, 41.5 in the climax) |
+| guitar_strum_heart_on | 90.9 | 67 | 64 | 85 | 48 | 54 | 100 / 100 | mostly start-up; crowd/near_b cells: nobody / held |
+| ballad_never_easy | 93.7 | 13 (×2 86 %) | 25 (×2) | 0 (×2 99 %) | **64** | **78** | 91 / 100 | **selection**: BEX held 187, per clarity < 0.5 |
+| edm_running_breakdown | 120 | 77 | 23 | 68 | 76 | 89 | 97 / 97 | start-up + cold-start 200 held by bp_tempo_hold (near_b 33 s) |
+| synth_song_14 | 92→124 | 67 | 43 (×2) | 82 | 93 | 82 | 94 / 94 | **selection**: 4 detectors at 92 vs BEX 184, alias guard |
+| synth_song_23 | 70 | 0 (×2 89 %) | 1 (×2) | 0 | 47 | 0 (×2) | 48 / 96 | range: per folds 90–180, IOI ≥ 80; only bank has 70 |
+| synth_gs_x2_104_eighths | 104 | 11 (×2 85 %) | 1 (×2) | 97 | 99 | 98 | 99 / 100 | **selection**: 3 vs 1, alias guard |
+
+- Entertainer: bank 92 and per 90.9 (clarity ≥ 0.5 about half the time) form a consensus pair at the
+  truth for the whole track; it is published only in the seconds when BEX was not stable in the last
+  2 s (`tempo_consensus.dart` `bexRecent && _alias(c, _bexLast)` → null). BEX re-stabilises at 184
+  every few seconds, so the guard wins. Ballad: BEX alternates 94 ↔ 187, the published value is the
+  last stable 187 (§6.5 "hold, never fall back"), IOI sits at 186 (8ths, under its 192 cap), per is
+  right but mostly below clarity 0.5 — no pair.
+- synth_song_14 on the PHONE does not "stay at 184 after the jump" (issue-10, offline): it flips
+  92 ↔ 184 before 73 s and follows 124 from ~78–82 s. The 3:2-hold symptom did not reproduce here.
+- Start-up: on 42 of 45 failing real clips ≥ 8 of the first 10 s are wrong (base clips are 34–60 s of pulse,
+  so start-up alone costs ~17–29 points there). That is L5 (issue-20), not this lever: e.g.
+  running loud is wrong 10/10 in the first 10 s and 2/24 after.
+- `bp_tempo_hold` holds a wrong value in 53 % (base) / 28 % (crl) / 66 % (dP) of its hold seconds —
+  it amplifies whatever was published (running near_b: a cold-start 200 BPM held 33 s), it is not a cause.
+
+### Existing keys as arms (paired, `tempo_strict` mean on real clips; count ≥ 0.8 in brackets)
+
+| arm | --set | real base (42) | real crl (10) | real devP (10) | synth c1 (47) | phone score base/crl/dP/c1 |
+|---|---|---|---|---|---|---|
+| base | — | 42.2 (12) | 46.5 (2) | 42.8 (2) | 75.8 (30) | 46.85/47.30/45.89/64.65 |
+| tcoff | `tc_consensus=0 tc_period=0` | 34.4 (8) | 45.4 (2) | 38.1 (2) | 65.5 (22) | 45.33/46.94/44.51/61.79 |
+| tpoff | `tc_period=0` | 38.5 (11) | 43.0 (2) | 37.3 (2) | 71.1 (25) | 45.68/47.52/44.34/63.30 |
+| pclar03 | `tc_period_min_clar=0.3 tc_fast_clar=0.3` | **48.2 (13)** | **52.7 (2)** | **48.4 (3)** | 76.1 (30) | 48.33/47.37/45.68/64.42 |
+| pmin03 | `tc_period_min_clar=0.3` | 46.5 (12) | 51.4 (2) | 46.3 (3) | 76.1 (30) | 47.66/47.14/46.58/64.36 |
+| pclar04 | `tc_period_min_clar=0.4 tc_fast_clar=0.4` | 45.8 (12) | 49.4 (2) | 45.4 (3) | 76.0 (30) | 47.25/46.78/45.63/64.56 |
+| agree2 | `tc_agree_ms=2000` | 43.3 (12) | 41.8 (2) | 43.5 (2) | 75.4 (29) | 46.59/45.36/45.77/64.60 |
+| veto | `bank_veto=1` | 43.1 (12) | 45.0 (2) | **55.8 (2)** | **79.6 (34)** | 47.21/45.74/48.25/65.53 |
+| veto16 | `bank_veto=1 bank_veto_stable_ms=16000` | 43.2 (12) | 46.4 (2) | 51.9 (2) | 79.0 (34) | 46.91/46.56/47.71/65.40 |
+| vetoc03 | `bank_veto=1 bank_veto_min_conf=0.3` | 42.2 (12) | 46.5 (2) | 42.8 (2) | 78.7 (33) | 46.85/47.30/45.89/65.41 |
+| bph0 | `bp_tempo_hold=0` | 45.0 (12) | 44.7 (2) | 43.0 (2) | 75.8 (30) | 47.00/47.06/46.16/64.43 |
+| bphv2 | `bph_v2=1 bph_alias_release=1` | 44.5 (12) | 44.7 (2) | 40.8 (2) | 75.7 (30) | 46.88/46.96/45.46/64.63 |
+| tfg0 | `tfg_enabled=0` | 44.7 (11) | 45.8 (2) | 48.7 (3) | 74.8 (29) | 47.21/45.51/47.05/64.71 |
+| dwell0 | `aa_tempo_dwell_enabled=0` | 46.1 (13) | 45.6 (2) | 51.9 (2) | 72.9 (26) | 47.88/44.91/48.34/64.38 |
+| sig08 | `bex_sigma=0.8` | 39.9 (12) | 46.4 (2) | 42.9 (2) | 77.5 (31) | 46.03/46.91/45.55/65.01 |
+| sig055 | `bex_sigma=0.55` | 38.7 (12) | 47.8 (2) | 47.8 (2) | 82.7 (37) | 46.48/46.89/46.59/66.18 |
+
+No existing key reaches T2: clear-beat strict on the base matrix 68.7 (pclar03 74.5), hard
+octave-tolerant 39.1 (best 41.8, bph0) — the hard gap is mountain_king and the crowd/far cells, which
+are detection, not octave. `bank_veto_min_conf` 0.3 does nothing on real clips (the phone bank conf is
+below 0.3); a stronger BEX prior (`bex_sigma` 0.55) helps synth octave cases and hurts real ones.
+
+**bank_veto (all ratios), what moved.** Wins are all ×2 → ×1: entertainer cells 5/0/10/73 →
+57/67/75/82, dP 4 → 77, crl 30 → 42; ballad dP 13 → 70; x2_104 11 → 93, x3 57 → 94, t5 61 → 89,
+song_14 67 → 82 (one 4:3 → 1 win: running far 6 → 63). Losses are all 3:2 / 4:3 adoptions of a bank
+alias: edm_detection crowd 89 → 26 (published 3:4), strum far 53 → 0 and crowd 14 → 0 (3:2),
+songwriter far 80 → 0 and crl 19 → 2 (4:3), ballad crl 43 → 20 (4:3). Offline corpus
+(`eval/t19_off_veto`): total 63.24 → 63.57, tempo strict 77.6 → 82.2; wins entertainer 16 → 74,
+ballad 66 → 87, song_14 3 → 71, x2 44 → 91, song_23 0 → 31 (all ×2 → ×1); every tempo loss is a 2:3
+adoption — song_1 100 → 62, song_15 60 → 36, song_21 87 → 70, song_5 88 → 78, song_7 76 → 65,
+strum (+10 % 3:2), waltz (2:3 15 → 25 %).
+
+**pclar03, offline gate fails — by phase, not tempo.** Corpus total 63.24 → 63.08; regressions
+synth_song_23 −26.3, straight_to_the_light −5.4, s2_drums_enter −2.1. In all three tempo is equal or
+better (song_23 reaches its same 140 at 5.9 s instead of 7.5 s; straight skips a 182.7 excursion;
+s2 reaches 124.5 2 s earlier) and `on_beat` collapses: 72.9 → 2.1, 73.3 → 43.3, 84.8 → 66.7. The same
+under full bank_veto: straight −7.5 and song_9 −2.4 with identical tempo classes. Field
+(`field_eval`, 3 traces): no holds either way, on_grid 0.943/0.977/0.959 → 0.946/0.979/0.960.
+
+## Root cause (ranked by real clips affected, seconds after the first 10 s)
+
+1. **Octave-up held against bank + periodicity — SELECTION** (entertainer ×5 clips, ballad ×2;
+   synth x2, x3, t5, song_14). BEX and the Dart IOI lock to the eighth-note level (184–208)
+   on piano / ballad / busy-eighths material; the native v2 bank and the OSF periodicity sit on the
+   true beat for most of the track. Two gates keep the right pair out: the periodicity votes only from
+   clarity 0.5 (phone p50 when right: 0.46), and `TempoConsensus` refuses any answer that is an alias
+   of a BEX stable in the last 2 s (`tempo_consensus.dart`, `_aliases` incl. ×2 / ½). Nothing else in
+   the chain prefers bank + per over BEX + IOI on an octave tie.
+2. **Accelerando — DETECTION + held BEX** (mountain_king ×8 clips). Truth runs 100 → 197; every
+   estimator averages over seconds (issue-9) and BEX's last stable value is held through the climax
+   (41.5 BPM at 113–131 s, 214.6 for the first 58 s). `per` is best (55 %) but rarely clear.
+3. **Truth below 90 BPM — RANGE** (songwriter ×7 clips, synth_song_23). The periodicity folds to
+   90–180 and the IOI clamps at `bpm_range_min` 80, so only BEX (songwriter, ~50 % of seconds) or the
+   bank (song_23, 47 %) can say 66–70; the published 132/140 is an octave (octave-tolerant 64–100 %).
+   `tfg_enabled=0` / `aa_tempo_dwell_enabled=0` move songwriter 19 → 33 / 35 but regressed drum tracks
+   before (tempo-consensus memory). Not a T2 "hard" track; strict only.
+4. **Low SNR cells — DETECTION** (running crowd/far, strum crowd/near_b, entertainer far/crowd,
+   straight far/crowd: ~8 clips). Mostly nobody right; straight far is an exception: bank 120 for 30 s
+   while BEX never becomes stable and the IOI (99.6) is published — pclar03 fixes it (38 → 87).
+5. **Fast triple meter — DETECTION** (waltz ×2 clips): no detector finds 214, 107 or 71.
+
+Cross-cutting: start-up (first 10 s wrong on 42/45 failing clips → L5), `bp_tempo_hold` republishing
+wrong values (amplifier), and **phase lottery**: any change in WHEN a tempo is published re-anchors the
+phase / stride-2 parity, so the "no track −2" gate trips on `on_beat` while tempo is equal or better
+(3/3 pclar03 regressions, 2 of 8 veto regressions). Every tempo lever will meet this.
+
+## Proposed lever — octave-only bank veto (untested)
+
+`bank_veto.dart` exists (dark, Android nb_v2 only). Add one clamped key, e.g. `bank_veto_oct` (0/1,
+Dart default 0): when on, `_ratios` = {2, ½} only — the v2 bank, steady ±1.5 % for 8 s, overrules a
+published tempo that is exactly an octave of it. Arm: `bank_veto=1 bank_veto_oct=1`.
+
+- **Hypothesis:** the full veto's wins are ×2 → ×1 and its losses 3:2 / 4:3; dropping the non-octave
+  ratios keeps the wins and removes the losses. **Falsified if**, on the phone sets, any clip that lost
+  under `bank_veto=1` (edm_detection crowd, strum far/crowd, songwriter far/crl, ballad crl) loses
+  > 2 strict points under the octave-only arm, or if real devP tempo strict does not rise ≥ +8 over base.
+- **Should move:** entertainer (all near/loud/quiet cells, crl, dP), ballad dP, synth x2 / x3 / t5 /
+  song_14 / song_23 (offline 0 → ~31), offline song_11, x1. Expected devP real ~55 (measured
+  full veto 55.8), base matrix ≥ 43, synth ~79; offline the 2:3 losses (song_1/5/7/15/21) should vanish.
+- **Will not move:** mountain_king, waltz, songwriter (bank on 4:3 there), crowd/far detection, start-up;
+  the two non-octave wins of the full veto are lost on purpose (running far 6 → 63 was 4:3 → 1,
+  song_18 50 → 76 was mostly 3:4 → 1).
+- **Known risk:** halftime material where the bank sits at ½ of a 140 truth (synth_drop_halftime_140
+  72 → 63 under the full veto, ratio 2 — octave-only keeps this loss); iOS has no v2 bank (no effect);
+  the phase lottery above will still trip "no track −2" offline (straight −7.5, song_9 −2.4 under the
+  full veto with unchanged tempo) — the architect should decide whether the gate for tempo levers reads
+  `tempo_strict` per track plus `on_beat` on tracks whose tempo changed, or whether the phase re-anchor
+  after a published tempo change must be fixed first.
+- **Untested:** the octave-only arm itself (no `--set` key restricts the ratios); a 1 Hz counterfactual
+  on the base rows gave devP 42.6 → 54.7, crl 46.6 → 50.0, c1 75.7 → 77.9, but it ignores the
+  consensus that runs after the veto and mispredicted synth_mus_jump by −40 to −60 where the measured
+  veto changed nothing — use the measured arm, not the counterfactual. Also untested: the 2026-09-28
+  run1/run2 field truth traces (Believer, Highway, Modjo) — required before config-on.
+
+Measured alternative (config only, no code): `tc_period_min_clar=0.3 tc_fast_clar=0.3` — real tempo
++6.0 / +6.2 / +5.6 (base / crl / devP), synth +0.3, entertainer base cells 5/0/10 → 67/67/22, ballad
+devP 13 → 53, straight far 38 → 87; songwriter near_b 52 → 28. Fails the offline gate (63.24 → 63.08,
+song_23 −26.3 by phase); `tc_fast_clar` 0.45 already cost run1 Believer 98 → 89 (ab_flags). Not proposed
+alone; it complements the veto on root cause 1 (ballad, where the bank is not steady) and 4 (straight far).
+
+**Revert:** nothing changed in the DSP. Tools: `phone_eval.py --tempo-log`, `tempo_sources.py`, and the
+`tempo_log` job key in `run_eval.dart` (off unless asked).
