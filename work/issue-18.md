@@ -301,3 +301,12 @@ stride metric's coincidence on a 2.14× tempo — it needs the waltz's tempo (is
 `bl_dh_rate` stays dark. A/B expectation if run: `blh` swaps back in `half` stretches on slow songs read ×2; no_pulse
 swaps/min −45…−55 % as before; far-room clips of drumless music swap ~half as often. **Revert:** `bl_dh_rate` = 0;
 code: `_dhSlow` back to `level != null && level != DhLevel.tempo`.
+
+**Fresh held-out set `ab_dhr` (device batch of 2026-10-06, 24 near cells, 6 tracks; replayed after the code was
+fixed, nothing tuned on it).** Base → arm → F1: score 46.67 → 44.84 → 44.98; np_viol 882 → 407 → 417; clear-beat
+swaps/min 64.4 → 61.3 → 62.0; clear-beat on_beat .207 → **.179** → .208, in-⅛ .173 → **.143** → .173. The plain
+arm lowers on-beat on clear drums here (straight 001: on_beat .59 → .28); F1 restores both to the baseline. Still
+< −2 with F1: songwriter near_2 / near_3 −12.9 / −13.6 and near_1 −4.0 (swaps 56–64 → 22–39, tempo 0 at the app's
+reading, so the stride component loses its 1–2 pairs and drops out), edm_detection near_2 −9.6 (stride from one
+pair to none, swaps 64 → 62). **The songwriter fix is a corpus fix; on the phone songwriter still loses** where the
+app's tempo is not the ×2 that F1 needs. Raw: `eval/phone/t18_{base,dhr,f1}_abd`.
