@@ -310,3 +310,20 @@ arm lowers on-beat on clear drums here (straight 001: on_beat .59 → .28); F1 r
 reading, so the stride component loses its 1–2 pairs and drops out), edm_detection near_2 −9.6 (stride from one
 pair to none, swaps 64 → 62). **The songwriter fix is a corpus fix; on the phone songwriter still loses** where the
 app's tempo is not the ×2 that F1 needs. Raw: `eval/phone/t18_{base,dhr,f1}_abd`.
+
+### Review of F1 (2026-10-06): PASS, with a correction to the evidence
+
+Adversarial review PASS (no blocker, no major in code); every number recomputed from the raw score.json files.
+- **F1 is in-sample.** It was designed on songwriter's corpus trace. On held-out data it is NOT a confirmed gain:
+  all four ab_dhr songwriter cells F1 == arm; base_n songwriter_023 F1 −13.3 vs arm. The ab_dhr "F1 restores
+  clear-beat on_beat" comes from one cell (straight_to_the_light_001: arm .28, F1 .59 = base); edm_detection_007
+  F1 −3.5 vs arm (on_beat .49 → .35). F1 vs arm held-out: base_n −0.36, devreal_P −0.64, ab_oct +0.65,
+  ab_oct_rooms −0.11, ab_dhr +0.14 — neutral. Read ab_dhr as a passed no-harm check, not a confirmation.
+- Known limits (minor, not fixed): `_dhSlow` compares DensityHeard's nominal stride, not the stride in force
+  (with `bl_dh_rate_cap_ms` near its 2000 floor, `evidence_gate` or the `sl_dyn` DROP stride the same songwriter
+  mechanism can return); `_tempoStride` freezes while `BarCadence.calm` is set (`sl_dyn` QUIET + `bl_dh_rate`).
+
+**Status of `bl_dh_rate` for promotion:** fails the eval gate on waltz (−10.2, wrong tempo 140/100 vs 214, a
+stride-metric artefact — not fixed on purpose) and loses −6.6 in far / crowd (ab_oct_rooms). Wins: NO PULSE
+violations about halved everywhere (ab_dhr 882 → 417, base_n 1879 → 435). Promotion needs the owner's decision
+on the gate (rule 1) — it cannot pass it as is.
