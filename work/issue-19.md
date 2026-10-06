@@ -266,3 +266,35 @@ entertainer near_b −9.6 (phase lottery) and drop_halftime c1 −3.3 (halftime 
 63.24 → 64.28, no track < −2; with `bl_dh_rate` 65.17, songwriter −11.2 and waltz −10.2 remain (not tempo-veto
 cases). field_eval unchanged. verify OK (analyze 0, 1511 tests). **Arm for the device A/B: `bank_veto=1
 bank_veto_oct=1 bank_veto_down=1`.**
+
+## Device A/B `ab_oct` (2026-10-06, 1.6.7+115, near, 8 windows × ABBA = 32 runs)
+
+A = live + `bl_slow_bpm=100 bl_fast_bpm=110`, B = A + `bank_veto=1 bank_veto_oct=1 bank_veto_down=1`.
+Report `eval/reports/ab_oct.md`; near repeat |a−b| median 11.3, max 26.8 — device deltas unreadable, decided on
+the paired replay of the batch's own traces (`eval/phone/abo_off`, `abo_on`):
+
+- total 53.17 → 53.52; 32 cells, 2 up > 0.5, 0 down (worst −0.10); tempo_strict mean 0.586 → 0.600, 3 up, 0 down.
+- The lever acts only on entertainer (the ×2 case), all three valid cells: 017 0.72 → 0.81 (+4.8),
+  018 0.68 → 0.81 (+0.4), 019 0.37 → 0.61 (+6.0). Every other cell is bit-identical or within 0.1.
+- Untouched, as predicted: mountain_king strict 0.00–0.09, songwriter 0.11–0.24 (not octave cases).
+- Tool note: entertainer `016_near_0` is scored valid with phone p50 −120 dB (the JBL went silent during the
+  track after a heard marker) — an empty cell, not a result.
+
+**Verdict (near): keep.** Narrow and safe: it moves only the octave case and costs nothing elsewhere. Risk check
+queued: `ab_oct_rooms` (songwriter, entertainer, strum, mountain_king × far, crowd) — the rooms where
+oct-only lost before `bank_veto_down`.
+
+## Device A/B `ab_oct_rooms` (2026-10-06, far + crowd, songwriter / entertainer / strum / mountain_king, 32 runs)
+
+All 32 valid (mountain_king `028_crowd_0` silent at the phone, p50 −120 dB — empty cell). Paired replay
+(`eval/phone/abor_off`, `abor_on`): **bit-identical**, 35.25 → 35.25, 0 cells moved — the veto never fires there.
+No loss in the rooms where oct-only lost before `bank_veto_down`.
+
+Why it cannot help there (bank / PLL median per cell, trace): the far room puts the bank on a 3:2 alias, not ×2 —
+entertainer (ref 93.7) near 92 ×4, far **138 ×4**, crowd 92/92/122/80; strum (ref 90.9) far 148–154, crowd
+102–130; songwriter (ref 66.7) 88–148 anywhere. `bank_veto_down` accepts ratio 2 only, by design. `pllBpm` sits
+at ~130 in every cell of both batches (stale PLL, known). Real tempo strict in these rooms: 0.054 mean.
+
+**Final verdict L4: KEEP** (`bank_veto=1 bank_veto_oct=1 bank_veto_down=1`): helps the ×2 case on near, neutral in
+far / crowd, no cell down on any set. Next for T2 is the far-room 3:2 alias (new lever, not this one).
+Promotion = owner's field test by eye, then config, Android nb_v2 only. **Revert:** `bank_veto_oct` = 0.
