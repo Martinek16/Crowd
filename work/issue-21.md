@@ -1,6 +1,6 @@
 # issue-21 — NO PULSE on the phone (T4), part of issue-15, runbook L6
 
-**Status:** DIAGNOSIS DONE 2026-10-06, no code changed, no config changed. Result: **no lever meets
+**Status:** DIAGNOSIS DONE 2026-10-06. Cold-start lever (DensityHeard first window, branch feat/issue-21-dh-cold) FALSIFIED by its pre-registered criteria, narrowly (base_n np_viol 435 → 177 > 150; clear swaps 0.896×; on_beat −0.011…−0.013; T5) — stays dark, not for config. Result: **no lever meets
 T4 and T8 together on phone data.** The best existing knob is `bl_dh_rate` (dark), a graded rate,
 not a NO PULSE state. Main HEAD a742aa7 (1.6.7+115), live config `tools/eval/config/1.6.7.json`.
 Scripts and raw numbers: `eval/t21_signals/` (signals.py, field_signals.py, analyze.py, sim.py,
