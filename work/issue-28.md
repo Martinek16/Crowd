@@ -1,0 +1,137 @@
+# issue-28 — T1 "phase lottery": right tempo, swaps at a different phase every run (SPEC R1, goal T1/T1b)
+
+**Status:** diagnosed 2026-10-06, **no lever** — the one candidate (existing knob `bl_pl_conf_min` = 2.0) failed its pre-registered
+held-out test and the corpus gate. Offline only (no phone, speaker, adb, build); no code changed. Worktree `C:\Crowd\crowd_test`,
+main a742aa7 (1.6.7+115). Follows issue-15 (Findings), 16, 17 (rejected), 22 (rejected), 27 (rejected).
+
+## Symptom
+
+Clear-beat tracks with the published tempo right swap at a random phase that differs per run of the same
+track in the same room: base_n edm_detection tempo_strict 0.86–0.92 in all 6 rooms, on_beat 0.01–0.36;
+straight near_a 0.82 but loud 0.06; ab_oct near repeats straight 0.02–0.15, edm_detection 0.02–0.88.
+
+## Method
+
+Baseline = live 1.6.7 + `bl_slow_bpm=100 bl_fast_bpm=110 bank_veto=1 bank_veto_oct=1 bank_veto_down=1` (L4).
+Replays: `eval/phone/t27_base_{ab_oct,base,base_n,c1}` (L4, from issue-27), new `eval/phone/t28_base_abd`
+(ab_dhr, L4), `t28_base_abdr` (ab_dhr_rooms, L4), `t28_live_bn` (base_n, live = the device's config).
+Per stage, phase of each event vs the reference beat (circular mean in ms, R = vector strength, pulse only,
+t ≥ 15 s): native PLL wrap and native isBeat (trace), published grid (`beat` rows), BarCadence flywheel
+(`gbeat`), committed `swap:bl` (+38 ms seen), and the BarCadence phase source of each swap (`blsw.ps`).
+Acoustic check: the circular mean of band rises (b0…b5, bassRaw, OSF) in the trace.
+
+Alignment: besides the end marker (`score_device.marker_lag`, what `metrics` uses) two independent music
+alignments — trace RMS-onset vs the played file (5 ms grid, xcorr) and trace-to-trace (10 onset features vs
+an anchor run). Scripts were scratch (not committed); their per-cell outputs (music-aligned lag per set) are in `eval/t28_align/` (untracked); the numbers below are reproducible from the replays.
+
+## Evidence
+
+### 1. The end-marker alignment has a per-run error of 0 … −130 ms (measurement, not DSP)
+
+edm_detection, 22 cells (ab_oct, ab_dhr, ab_dhr_rooms, base_n): music lag − marker lag = −126 … +18 ms, in two
+clusters (≈ +10 and ≈ −90…−125). The two music alignments agree within ±6 ms on every cell; the first and second
+half of each run agree within ±5 ms (a step between track and marker, not a drift). After music alignment the
+acoustic picture is identical run to run (b0 rise +52…+63 ms, b1 −87…−107 ms, near/loud). Same on
+straight (trace-to-trace, 22 cells: +33 … −115 ms). collect1 (synth, 2026-10-03/04): +0…+20 ms on every
+cell with a clean xcorr; base (10-03) +10…+22 except the last two runs (−69, −80); ab_shf +20…+22; ab_pr 0 / −88 /
+−122. Sign: the marker arrives LATER than the music predicts, so swaps read early by |d|. Probable source
+(not testable offline): the playback chain (JBL / A2DP) adds latency during the 2 s of silence before the clicks.
+
+Effect: per cell up to 0.28 beat at 128 BPM; e.g. base_n straight near_a "on_beat 0.82" sits at +89…+100 ms
+against the music (in⅛ 0.03); ab_oct edm 007 0.25 → 0.0. In aggregate it does not explain T1 or the T1b −50 ms
+(real tempo-correct base: median offset −36 → −24 ms, in⅛ 0.254 → 0.221; base_n −60 → −63, 0.284 → 0.253).
+Paired replays share the alignment, so paired deltas stay readable; absolute per-cell device on_beat does not.
+
+### 2. Native PLL = published grid: consistent run to run, but on the wrong phase
+
+`beat` rows coincide with the native PLL wrap on every cell (`beatPhase` IS the native phase). Where it is
+locked (R ≥ 0.85) it is the same every run: edm_detection −146…−187 ms (13 dry cells, ≈ −0.35 beat), straight
+−218…−240 ms (≈ −0.45 beat, anti-phase). Not random — consistently wrong. BarCadence does not follow it while a
+tracker leads (`bl_phase_live` = 1).
+
+### 3. BarCadence phase source = the per-run randomness
+
+`gbeat` (flywheel) phase per run, music-aligned, edm_detection near: −173, −66, −102, −56 (ab_oct), −210, −210,
+−135, +76 (ab_dhr); straight quiet: +29, +99, +126, +162. Per source (PhaseSourceSelector leader of each swap):
+
+| source | edm_detection (per cell) | tempo-correct cells: base / base_n / collect1 median, IQR | in⅛ |
+|---|---|---|---|
+| `bass` | −18…−91 ms (quiet rooms) | −24 / −46 / −22 ms, IQR ≤ 40 ms | 0.72 / 0.60 / 0.68 |
+| `osf` | −47…−114 ms, R 0.7–0.99 | −100 / −86 / never leads | 0.09 / 0.35 / — |
+| `nb` | +107…+218 or −225, R 0.2–0.9 | +104 (IQR −7…+197) / −111 (−157…+67) / never leads | 0.27 / 0.14 / — |
+| `hit` (bl_heard snap) | ≈ 0 | +20 / +23 / +38 | ~1.0, few swaps |
+
+Which source leads differs per run (edm ab_oct: osf+nb, osf, osf+nb, osf+nb; quiet rooms: bass). Straight: `nb`
+leads ~all swaps in every run, at +92…+160 ms in 11 of 16 dry runs, −22…−78 in 3, ±215–248 in 3. So the
+lottery is (a) which tracker crosses `bl_pl_conf_min` first, (b) `nb`'s side, which is not stable (isBeat
+onsets through the phone on the beat or the "and"), (c) `osf` sitting a constant ~−90 ms early.
+
+### 4. Replay reproduces the device
+
+78 same-config cells (L4 on build 115; live on base_n): in⅛ device 0.240 vs replay 0.254, r = 0.85, median
+|Δ| 0.033, 6 cells > 0.2 (e.g. ab_dhr_rooms edm quiet_3 0.70 vs 0.31, straight quiet_2 0.13 vs 0.61). Clear-beat
+cells (35): 0.200 vs 0.202, r = 0.76. The randomness is in the captured trace (and the scoring alignment), and
+Dart turns small trace differences into a different leader / side.
+
+## Pre-registration (written before any held-out run)
+
+Only existing knobs (no code): K1 `bl_pl_bias_osf_ms` = +80 (osf is a constant ~−90 ms on real tempo-correct
+cells, never leads on collect1); K2 `bl_pl_conf_min` = 2.0 / 2.5 (bass, first in the order and the only
+source on the beat, leads more often). Tuning sets: `--matrix base`, `--matrix collect1`, corpus.
+Held-out: `base_n`, `ab_dhr`, `ab_dhr_rooms` (paired replay vs L4).
+
+Killed if any of: held-out in⅛ mean (metrics, marker-aligned) not up by ≥ +0.02 on the union, or down on
+any one of the three sets; music-aligned in⅛ (edm_detection + straight cells) not up; tempo_strict mean
+down by > 0.005 on any set; collect1 in⅛ down by > 0.01; corpus total < base or any track −2.
+No retuning after the held-out run: a fail is a reject.
+
+## Results
+
+### Tuning sets (paired replay vs L4; `eval/phone/t28_{k1,k2a,k2b}_{base,c1}` vs `t27_base_{base,c1}`)
+
+| arm | base: score / in⅛ (clear) / tempo / cells < −2 | collect1: score / in⅛ / cells < −2 |
+|---|---|---|
+| K1 `bl_pl_bias_osf_ms=80` | 47.88 → 48.22 / 0.290 → 0.305 (0.173 → 0.214) / = / 1 | 65.55 → 65.55 / 0.555 → 0.554 / 0 |
+| **K2a `bl_pl_conf_min=2.0`** | 47.88 → **49.58** / 0.290 → **0.383** (0.173 → **0.346**) / = / 4 | 65.55 → 65.41 / 0.555 → 0.551 / 2 |
+| K2b `bl_pl_conf_min=2.5` | 47.88 → 48.58 / 0.290 → 0.331 (0.173 → 0.225) / = / 4 | 65.55 → 65.57 / 0.555 → 0.557 / 1 |
+
+K2a mechanism, as predicted: `bass` leads instead of `nb` / `osf` (base: bass-led swaps 394 → 1838, nb 2602 → 1906,
+free 1511 → 661); straight near_a / loud / quiet in⅛ 0.14 / 0.20 / 0.07 → 0.76 / 0.68 / 0.76, edm near_a / far /
+crowd 0.23 / 0.05 / 0.48 → 0.57 / 0.51 / 0.86. Losers: edm_running quiet −10.3, entertainer loud −10.7,
+songwriter far −3.5, edm near_b −3.1; collect1 song_24 −8.2, song_7 −2.5. K1 reaches 3 cells (osf rarely leads).
+Chosen for the held-out run: **K2a only** (one lever); K1 / K2b not carried forward.
+
+### Held-out (pre-registered criteria; `eval/phone/t28_k2a_{bn,abd,abdr,rep}` vs L4 `t27_base_base_n`, `t28_base_{abd,abdr,rep}`)
+
+| set | score | in⅛ all cells (metrics, marker) | fotf tempo-correct cells: marker → music-aligned in⅛ | tempo | cells < −2 |
+|---|---|---|---|---|---|
+| base_n (66) | 46.84 → 46.08 | 0.249 → **0.245** | 0.223 → 0.119 / 0.189 → 0.413 | = | 9 |
+| ab_dhr (24) | 46.67 → 46.70 | 0.214 → 0.231 | 0.171 → 0.211 / 0.193 → 0.387 | = | 4 |
+| ab_dhr_rooms (48) | 48.64 → 49.29 | 0.252 → 0.327 | 0.277 → 0.398 / 0.251 → 0.533 | = | 5 |
+| rep_phase (24, extra, recorded after the pre-registration) | 52.15 → 53.91 | 0.206 → 0.294 | 0.193 → 0.296 / 0.140 → 0.448 | = | 6 |
+| corpus (78, `eval/t28_off_k2a` vs `t27_off_base`) | 64.28 → 64.38 | 0.598 → 0.607 | — | — | **4**: song_7 −11.6, song_15 −7.1, song_6 −6.8 (in⅛ 0.81 → 0.28), song_21 −2.1 |
+
+**Verdict: K2a rejected** — in⅛ down on base_n (pre-registered kill) and 4 corpus tracks below −2 (eval gate).
+Not retuned. Note for whoever picks this up: on the clear-beat cells the music-aligned in⅛ rises on every set
+(+0.19 … +0.31) while the marker-aligned metric falls on base_n, because base_n's end markers are 88–123 ms
+late on 5 of its 9 fotf cells (§1). A re-test is only fair after the scorer's alignment is fixed, as a new
+pre-registration — and the corpus losses (bass leading at low confidence on synth songs) stand regardless.
+
+### rep_phase (identical config, 24 runs, 2026-10-06 20:14–20:57)
+
+Confirms §1–3 with nothing else changed: end-marker error −112 … +8 ms on edm_detection (3 of 8 runs ≈ −35 …
+−112), acoustics identical run to run after music alignment (edm b0 +49…+59 ms); native grid edm −144…−203 ms,
+straight ±231…247 (anti-phase); BarCadence leaders: edm `osf` −95…−107 ms in 6 of 8 runs, `nb` +55…+183 / −185;
+straight `nb` in 8 of 8 runs at +90…+227 ms (late by ~⅓ beat). Device `gbeat` = replay within ~45 ms on 13 of 16
+fotf cells.
+
+## Next (not done here)
+
+1. Scorer: align device logs by the music (trace-onset vs file / trace-to-trace xcorr, both agree ±6 ms), keep
+   the marker as a coarse check. Changes every historical device on_beat, so it is the lead's / owner's call.
+   Check the bench for the marker step (silence before the clicks; PC load during playback).
+2. DSP: the phase of `nb` and `osf` leaders on phone audio is the T1 defect (osf a constant ~−90 ms; nb late or on
+   the "and" per run). issue-17 (side resolver) and this issue (let bass lead) both failed the gates; the next
+   attempt should start from why `bass` confidence stays < 3 on real phone traces while its phase is right.
+
+**Revert:** nothing to revert (no code, no config).
