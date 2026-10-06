@@ -237,6 +237,7 @@ counted time.
 | devreal_P (13) | 49.25 → 55.61 [48.36] | 273 → 205 [1038] | 62.9 → 62.6 (0.995) [63.7] | .182 → .180 | .160 → .158 | 1 → 1 of 10 (24.7 → 20.8 s) |
 | ab_oct (32) | 55.43 → 56.18 [53.52] | 105 → 27 [276] | 63.4 → 58.5 (0.92) [66.3] | .212 → **.199** | .187 → **.176** | 3 → 4 of 32 |
 | ab_oct_rooms (32) | 28.51 → 29.65 [35.25] | 231 → 54 [386] | — | — | — | 1 → **0** of 32 |
+| ab_dhr_rooms (48, device batch 2026-10-06 crowd/quiet, replayed after the verdict above was written) | 48.41 → 64.99 [48.64] | 418 → 112 [1808] | 64.8 → 61.8 (0.955) [69.9] | .294 → .289 | .249 → .246 | 1 → **0** of 24 |
 | field (3 traces) | — | — | swaps/min 65.2/60.2/59.2 → 65.1/60.1/59.2 | on_grid .961/.981/.971 → .960/.982/.971 | holds > 5 s 0 → 0 | — |
 
 Flag off: corpus with L4 only = `eval/t18_base` on every track (64.28, max |diff| 0.0); with `bl_dh_rate` off only
@@ -247,7 +248,10 @@ the telemetry shadow level (`onDensity` stride slot) differs.
 2. base_n clear-beat swaps 0.896 × the arm (< 0.9);
 3. clear-beat on_beat / in-⅛ −0.011…−0.013 on ab_oct and ab_dhr (held out) and −0.012 / −0.011 on the corpus
    (tune; one track); the drops sit in 1–3 edm_running_breakdown / edm_detection cells per set;
-4. T5 worse on matrix base (2 → 0 of 48, tune) and ab_oct_rooms (1 → 0 of 32); better on ab_oct (3 → 4).
+4. T5 worse on matrix base (2 → 0 of 48, tune), ab_oct_rooms (1 → 0 of 32) and ab_dhr_rooms (1 → 0 of 24); better
+   on ab_oct (3 → 4).
+ab_dhr_rooms (the freshest held-out set) passes 1–3 (np_viol −73 %, clear swaps 0.955 ×, on_beat / in-⅛ −0.005 /
+−0.003); worst cells songwriter quiet_3_B −13.5, crowd_2_B −3.5 (the issue-18 songwriter mechanism).
 
 What it does do: no_pulse violations −59…−79 % against the F1 arm on every held-out phone set, phone scores +0.7…+8.7
 (the calm component), field identical. The cost is one mechanism — a pulse whose first window reads middling starts
