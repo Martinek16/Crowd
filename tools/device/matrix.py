@@ -232,6 +232,9 @@ def rescore(args):
             why.append("log ends before the track")
         if d["lag_s"] < 0:
             why.append(f"marker before the show start (lag {d['lag_s']} s)")
+        p50 = (d.get("level") or {}).get("p50_db")
+        if p50 is not None and p50 < -50:
+            why.append(f"track silent at the phone (p50 {p50} dB)")
         d["valid"], d["invalid_why"] = not why, why
         sc.write_text(json.dumps(d, indent=1))
         print(f"{log.parent.parent.name[:24]:24s} {log.parent.name:14s} {d['score']:6.2f} {'valid' if not why else why}")

@@ -258,6 +258,10 @@ if end < lag_ms + dur * 1000 - 1500:
     why.append(f"log ends at {end/1000:.1f} s, track ends at {lag_ms/1000 + dur:.1f} s")
 if sc["align_corr"] < 0.5:
     why.append(f"weak marker alignment {sc['align_corr']}")
+# The speaker can go silent after the marker (JBL, 2026-10-05/06: p50 -120 dB on a "valid" cell).
+p50 = (sc.get("level") or {}).get("p50_db")
+if p50 is not None and p50 < -50:
+    why.append(f"track silent at the phone (p50 {p50} dB)")
 sc["valid"] = not why
 sc["invalid_why"] = why
 json.dump(sc, open(sys.argv[2], "w"), indent=1)
