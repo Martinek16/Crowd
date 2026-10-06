@@ -1,6 +1,6 @@
 # issue-27 — published tempo on a 3:2 alias in the FAR (reverberant) room (SPEC R2, T2 / T7)
 
-**Status:** lever built 2026-10-06, dark (`bfg_enabled`, Dart default 0). Offline only — no phone, no speaker.
+**Status:** REJECTED 2026-10-06 after adversarial review — stays dark (`bfg_enabled` = 0), never enable. Previous status: lever built 2026-10-06, dark (`bfg_enabled`, Dart default 0). Offline only — no phone, no speaker.
 Branch `feat/issue-27-far-32` off main a742aa7 (worktree `C:\Crowd\crowd_test`). Follows issue-19 (L4 =
 `bank_veto` + `bank_veto_oct` + `bank_veto_down`, the new baseline) and issue-25 (slow octave: falsified, not repeated).
 
@@ -121,3 +121,23 @@ v2 bank (no effect).
 
 **Revert:** `bfg_enabled` = 0 (or absent). Code revert: drop `lib/audio/bank_fifth_guard.dart` and its call in
 `audio_analyzer.dart`.
+
+## Review and verdict (2026-10-06): REJECTED
+
+Adversarial review: CHANGES_REQUIRED (2 blockers, 3 majors); the lead rejects the lever instead of fixing it.
+- **Fitted in sample.** The "bank alone" condition was added after v1 lost on the corpus (synth_song_4 −4.2,
+  x3_96 −4.0); the rule was built and scored on the same 5 Entertainer far cells (one track, one rendered room).
+  No held-out set.
+- **Worse to look at.** The score rises only through the tempo component; the fixed cells swap at the right rate
+  but off the beat: 008 offset 37 → 160 ms, in⅛ 0.279 → 0.203; base_n 027 in⅛ 0.265 → 0.057, offset 13 → 256.5 ms
+  (≈ 0.39 beat at 92 BPM). Rule "judge by visuals": a near-anti-phase grid at the right tempo is not a win.
+- **Fires outside the target:** mountain_king `031_crowd_3` (accelerando) on_beat 0.35 → 0.24.
+- Existing knobs reach almost the same aor score without new code (`bp_tempo_hold=0` 35.91,
+  `tc_period_min_clar=0.15` 35.88 vs 35.96) — their regressions elsewhere were not measured; and this is the
+  third post-hoc bank override (bank_veto → tc_consensus → bfg).
+- Open code findings, not fixed because the lever is dropped: `_periodBpm` freezes when `tc_consensus`/`tc_period`
+  turn off mid-session; ping-pong with full-ratio `bank_veto`; `reset()` not on drifting → searching.
+
+**Conclusion for T2 in the far room:** the 3:2 is made in the native v2 bank by reverb (dry render 92, far render
+148/144 in the JVM harness). A Dart override after the fact fixes the number and breaks the phase. If it is taken
+up again, start at the native bank's salience under reverb, measured on held-out far recordings.
