@@ -1879,7 +1879,7 @@ class AppLocalizationsHr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count telefona',
-      one: '1 telefon',
+      one: '$count telefon',
     );
     return '$_temp0';
   }

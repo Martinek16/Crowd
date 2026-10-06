@@ -35,7 +35,7 @@ effects can no longer swipe the effect (it snapped back on the next 5 s resync),
 pill no longer offers the swipe to them. `AudioStatusBanner` copy is in all 9 locales and its
 tap hint names what the tap does (try again / allow microphone / open Settings / hide). Host
 count badge: localised "phones". Guest phase screens: secondary grey #8C8C8C (was #555/#666/#777,
-2.7–5.0:1 on #060606).
+2.7–4.5:1 on #060606).
 **Why:** UI review 2026-10-06: every launch reset the user's picks; the banner was English only
 and said "tap to hide" where a tap asks for a permission or opens Settings.
 **Flag / key:** none — stored UI preference, copy and contrast; the guest swipe was a bug.

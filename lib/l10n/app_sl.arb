@@ -599,7 +599,7 @@
   "audioTimingNone": "Ni izmerjeno",
   "latencyCalChecking": "Pripravljam telefon …",
   "latencyCalReady": "Zvočnik, glasnost in prostor so preverjeni.",
-  "homeNearbyPhones": "{count, plural, =1{1 telefon} =2{2 telefona} other{{count} telefonov}}",
+  "homeNearbyPhones": "{count, plural, one{{count} telefon} two{{count} telefona} few{{count} telefoni} other{{count} telefonov}}",
   "audioLearningLastDaysAgo": "pred {count}d",
   "audioStatusLearned": "{count} šovov naučenih",
   "audioTimingMs": "{ms} ms",

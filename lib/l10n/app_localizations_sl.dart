@@ -1875,8 +1875,9 @@ class AppLocalizationsSl extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count telefonov',
-      two: '2 telefona',
-      one: '1 telefon',
+      few: '$count telefoni',
+      two: '$count telefona',
+      one: '$count telefon',
     );
     return '$_temp0';
   }

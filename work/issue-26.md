@@ -59,6 +59,8 @@ as it is for now).
 - Guest phase screens on #060606: #555/#666/#777 → `_phaseTextDim` #8C8C8C (6.0:1).
   Connection-lost secondary lines white38 → white54.
 - `docs/UI_INVENTORY.md` marked stale.
+- `homeNearbyPhones` sl/hr use the language's plural categories (sl had "3 telefonov", now
+  "3 telefoni"; hr "21 telefon"). Used by Home's nearby card and the host badge.
 
 Left out on purpose: the long-press debug overlay (owner: keep), dead `GroupModeScreen` / org
 stack (owner: keep), `FlashLimiter` field state (`fl_enabled = 0`, a show-behaviour decision that

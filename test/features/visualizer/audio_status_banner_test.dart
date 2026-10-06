@@ -46,6 +46,28 @@ void main() {
     }
   });
 
+  test('phone counts use the Slovenian and Croatian plural forms', () {
+    final sl = lookupAppLocalizations(const Locale('sl'));
+    final hr = lookupAppLocalizations(const Locale('hr'));
+    expect(
+      [1, 2, 3, 4, 5, 101, 102, 103].map(sl.homeNearbyPhones),
+      [
+        '1 telefon',
+        '2 telefona',
+        '3 telefoni',
+        '4 telefoni',
+        '5 telefonov',
+        '101 telefon',
+        '102 telefona',
+        '103 telefoni',
+      ],
+    );
+    expect(
+      [1, 3, 11, 21].map(hr.homeNearbyPhones),
+      ['1 telefon', '3 telefona', '11 telefona', '21 telefon'],
+    );
+  });
+
   testWidgets('Slovenian is not the English copy', (tester) async {
     await tester.pumpWidget(_app(const Locale('sl'), AudioStatusKind.silent));
     await tester.pumpAndSettle();

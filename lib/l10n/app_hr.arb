@@ -598,7 +598,7 @@
   "audioTimingNone": "Nije izmjereno",
   "latencyCalChecking": "Pripremam telefon…",
   "latencyCalReady": "Zvučnik, glasnoća i prostorija su provjereni.",
-  "homeNearbyPhones": "{count, plural, =1{1 telefon} other{{count} telefona}}",
+  "homeNearbyPhones": "{count, plural, one{{count} telefon} other{{count} telefona}}",
   "audioLearningLastDaysAgo": "prije {count} d",
   "audioStatusLearned": "{count} nastupa naučeno",
   "audioTimingMs": "{ms} ms",
