@@ -84,7 +84,8 @@ the frame. Live (1.6.7 + v2):
    (tempo / half / bar / twoBars) that enters only through `SwapEffect.sectionStrideOverride`
    (precedence evidence_gate ?? sl_dyn DROP ?? density; half = 2, bar / twoBars = 4); BarCadence halves an override
    stride while its gap at the anchor tempo exceeds `overrideCapMs` (`bl_dh_rate_cap_ms`, 3.5 s). `densityStride` and
-   the v2 hold are gone. While `bl_dh_rate` is on, PulseState calm stands aside, below the tempo level the off-grid
+   the v2 hold are gone. While `bl_dh_rate` is on, PulseState calm stands aside, while the level's stride is longer than
+   the tempo rule's own (`BarCadence.tempoStride`; `half` at a `fast` tempo is not slower) the off-grid
    paths are held (wd/txm stay), grid edges count as heard and `blh` hits (only while the grid does not lead) need ≥ 4 beats since the last colour
    change. `bl_heard` must allow the
    edge. → swap `bl`. Out of scope it **coasts** on the last tempo for up to 8 s (`bl_coast_ms`).

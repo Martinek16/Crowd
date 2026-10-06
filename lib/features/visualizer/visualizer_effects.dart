@@ -557,9 +557,14 @@ class SwapEffect extends VisualizerEffect {
 
   /// `bl_dh_rate` below the tempo level: the grid edge itself is the swap —
   /// no heard-onset hits on top, no edge blocked for want of an onset.
+  /// Only while the level is really slower than the tempo rule: `half` on a
+  /// grid the tempo rule already runs at every 2nd beat (`fast`, the ×2
+  /// readings of slow songs) changes nothing, so the onset paths stay as at
+  /// the tempo level (corpus songwriter: the hits on the drum entry were the
+  /// first stable run, work/issue-18.md 2026-10-06).
   bool get _dhSlow {
-    final l = _density.level;
-    return l != null && l != DhLevel.tempo;
+    final st = _density.strideFor();
+    return st != null && st > _barCadence.tempoStride;
   }
   bool _prevCalmNow = false;
   DynRate _prevDyn = DynRate.normal;
@@ -626,6 +631,9 @@ class SwapEffect extends VisualizerEffect {
 
   /// The heard-pulse meter (read-only: eval harness, telemetry).
   DensityHeard get densityHeard => _density;
+
+  /// BarCadence's tempo-rule stride under a section override (tests).
+  int get barCadenceTempoStride => _barCadence.tempoStride;
   int _barBeats = 0;
 
   void _barBeatCheck() {

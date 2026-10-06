@@ -348,6 +348,10 @@ class BarCadence {
   /// Beats between colour swaps; 0 until the first beat was seen.
   int get stride => _stride;
 
+  /// The tempo rule's own stride while [sectionStride] is on (what it would
+  /// run without [strideOverride]); 0 before the first beat or when off.
+  int get tempoStride => _tempoStride;
+
   /// Every flywheel beat so far (grid, free run and coast) and the instant of
   /// the last one: its fire target plus the lead it was fired with, i.e.
   /// where the beat itself is expected to be heard.

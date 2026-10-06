@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/density_heard.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 
@@ -24,6 +25,9 @@ final _settings = VisualizerSettings(
   required bool? rate,
   required bool kicks,
   double seconds = 120,
+  double bpm = 120,
+  Map<String, dynamic> extra = const {},
+  void Function(SwapEffect eff)? atEnd,
 }) {
   final eff = SwapEffect()
     ..applyRemoteConfig({
@@ -37,6 +41,7 @@ final _settings = VisualizerSettings(
       'bl_phase_live': 1.0,
       'se_watchdog_max_hold_ms': 4500.0,
       if (rate != null) 'bl_dh_rate': rate ? 1.0 : 0.0,
+      ...extra,
     });
   final swaps = <(int, String)>[];
   final why = <String>[];
@@ -49,7 +54,7 @@ final _settings = VisualizerSettings(
     h += -log(1 - r.nextDouble()) / 4 * 1000;
     hits.add(h);
   }
-  const beatMs = 500.0;
+  final beatMs = 60000.0 / bpm;
   const frameMs = 1000.0 / 60.0;
   var t = 0.0;
   var nextBeat = 0.0;
@@ -82,7 +87,7 @@ final _settings = VisualizerSettings(
         normalizedEnv: 0.5,
         normalizedOnset: hit ? 0.9 : 0.0,
         normalizedRms: 0.5,
-        bpm: 120,
+        bpm: bpm,
         bpmConfidence: 0.85,
         beatPhase: (t % beatMs) / beatMs,
         isBeat: onBeat,
@@ -100,6 +105,7 @@ final _settings = VisualizerSettings(
     );
     t += frameMs;
   }
+  atEnd?.call(eff);
   return (swaps, why);
 }
 
@@ -145,5 +151,55 @@ void main() {
     final (off, _) = _play(rate: false, kicks: false, seconds: 60);
     final (none, _) = _play(rate: null, kicks: false, seconds: 60);
     expect(off, none);
+  });
+
+  // 2026-10-06 (corpus songwriter, ×2 reading of a 66.7 BPM song): `half` on a
+  // grid the tempo rule already runs at every 2nd beat is not slower, so the
+  // heard-onset hits stay as at the tempo level. `bl_dh_rate_lo` 0 pins the
+  // level at `half` on a weak pulse.
+  List<int> blhGaps(List<(int, String)> s) => [
+        for (var i = 1; i < s.length; i++)
+          if (s[i].$2 == 'blh' && s[i].$1 >= 40000) s[i].$1 - s[i - 1].$1,
+      ];
+
+  test('half at 132 BPM (tempo rule every 2nd beat): heard hits as at tempo',
+      () {
+    DhLevel? level;
+    int? tempoStride;
+    final (on, _) = _play(
+        rate: true,
+        kicks: false,
+        bpm: 132,
+        extra: {'bl_dh_rate_lo': 0.0},
+        atEnd: (e) {
+          level = e.densityHeard.level;
+          tempoStride = e.barCadenceTempoStride;
+        });
+    expect(level, DhLevel.half);
+    expect(tempoStride, 2);
+    final gaps = blhGaps(on);
+    final beat = 60000 / 132;
+    expect(gaps.where((g) => g < 4 * beat - 20), isNotEmpty,
+        reason: 'hits are not held to 4 beats at a level that is not slower');
+    expect(_longestGap(on, 40000, 120000), lessThanOrEqualTo(4500));
+  });
+
+  test('half at 90 BPM (tempo rule every beat) is slower: hits >= 4 beats', () {
+    DhLevel? level;
+    final (on, _) = _play(
+        rate: true,
+        kicks: false,
+        bpm: 90,
+        extra: {'bl_dh_rate_lo': 0.0},
+        atEnd: (e) => level = e.densityHeard.level);
+    final (off, _) = _play(rate: false, kicks: false, bpm: 90);
+    expect(level, DhLevel.half);
+    final beat = 60000 / 90;
+    for (final g in blhGaps(on)) {
+      expect(g, greaterThanOrEqualTo(4 * beat - 20));
+    }
+    expect(on.where((x) => x.$1 >= 40000).length,
+        lessThan(off.where((x) => x.$1 >= 40000).length));
+    expect(_longestGap(on, 40000, 120000), lessThanOrEqualTo(4500));
   });
 }

@@ -220,3 +220,84 @@ Paired replay of the SAME 28 traces, A = live + bl_slow/fast 100/110, B = A + `b
 
 **Verdict:** does what it was built for (no_pulse −46 %, no new hold > 5 s); not for the live row while
 the ×2 tempo defect exists — re-run this paired replay after the issue-19 lever. Stays dark.
+
+### Follow-up 2026-10-06: why `bl_dh_rate` loses songwriter and waltz (branch `feat/issue-18-dhr-losses`)
+
+Offline only. Base = live 1.6.7 + `bl_slow_bpm=100 bl_fast_bpm=110 bank_veto=1 bank_veto_oct=1 bank_veto_down=1`
+(L4), arm = base + `bl_dh_rate=1`. Corpus (78, HEAD a742aa7): `eval/t18_base` 64.28 → `eval/t18_dhr` 65.17; below −2
+only songwriter −11.2 and waltz −10.2 (song_14 / song_6 no longer, L4 fixed them). Scripts: `eval/t18_diag/`.
+
+**Diagnosis per stage (corpus traces, `eval/t18_diag/diag.py`, `swaps.py`, `win.py`):**
+
+- **songwriter −11.2 = latency −100 (−10.0 pts) + on_beat −8 (−1.2). Not the rate, not the cold start.** Tempo is
+  ×2 in both arms (app 132.2 vs truth 66.7, tempo 0), stride 100 in both. The intro (no_pulse, 0–43.5 s) drops the
+  level to `half` at 31.8 s; the drums enter at 43.5 s but read WEAK on the 0.3–1 s autocorrelation for ~7 s
+  (c8 0.15–0.28, c3 0.12–0.47), so `half` holds to 57.4 s. `half` is stride 2 — the SAME stride the tempo rule gives at
+  132 BPM (`fast`), so the rate is unchanged (every true beat in both arms). What changes is `_dhSlow`
+  (`visualizer_effects.dart:560`): below the tempo level the `blh` heard-onset hits are suppressed while the grid
+  leads (`:2900`). In the base the four swaps that make the first stable run are `blh` hits on the drums
+  (43.75–46.49 s, phase 0.04–0.05, latency 0.03 s) over a grid sliding 0.23 → 0.42 beat late; in the arm every swap
+  is a grid edge, one per true beat, +45…+117 ms late (phase 0.03–0.13; in-⅛ 0.91 vs 0.55 in 40–50 s) — four in a
+  row inside ±70 ms only at 51.7 s → latency 8.2 s → component 0. Whole track in-⅛ 0.352 → 0.362 (not worse).
+- **waltz −10.2 = stride −76.9 (−11.5 pts), on_beat +9.1. The rate itself, on a wrong non-octave tempo.** Truth
+  214.3 (quarters); the app reads 140 (25–67 s, 3:2) and 100 (100–150 s, 2.14×) — tempo 0.23 in both arms (issue-19:
+  detection, no detector reads 214/107/71). DensityHeard reads the drumless orchestra as weak (c8 p50 0.14–0.17,
+  phone 0.12, issue-21) → `bar`/`twoBars` = 4 app beats = 6.0 / 8.6 true beats → every counted pair `other`
+  (0/9 legal). The base's 77 is a coincidence of the wrong tempo: 1 app beat = 2.14 true beats, counted as stride 2
+  (20/26). No rate slower than one app beat can be legal on this grid. Not the cold start (the loss is in 25–150 s).
+- Issue-21's cold-start fix (first window not strong) is a different mechanism (first 18 s) — not pursued here.
+
+**Plan written before any change (falsifiers, held-out set).**
+- Tune set: corpus + phone `base` + `collect1`. Held out (no constant chosen on them): phone `base_n`, `devreal_P`,
+  `ab_oct`, `ab_oct_rooms`, field_eval.
+- F1 (songwriter): `half` must not be "slow" while its stride equals the tempo rule's stride already in force
+  (BarCadence `fast` → 2): then the level changes nothing and the onset paths stay as at `tempo`. Falsified if
+  (a) corpus songwriter latency stays 0 or the corpus has any track < −2 vs base other than waltz, or (b) on the
+  held-out phone sets F1 gives back more than 25 % of the arm's no_pulse violation cut (base_n arm cut measured
+  below), or clear-beat on_beat / in-⅛ falls below the arm by > 0.01, or field holds > 5 s rise.
+- Waltz: no rate lever is attempted (any lever that makes 4 app beats legal here is fitted to the stride metric's
+  coincidence — the issue-27 failure mode). Falsifier of "it is the tempo, not DensityHeard": if a held-out phone
+  waltz cell with a correct app tempo loses stride under the arm.
+
+**Result (paired replays, same traces; `eval/t18_*`, `eval/phone/t18_{base,dhr,f1}_*`, `eval/field/t18_*`).**
+
+Corpus (tune set, 78): base 64.28 → arm 65.17 → **F1 65.26**. F1 vs base: one track < −2, waltz −10.2 (unchanged);
+songwriter −11.2 → 0.0 (latency back to 0.03 s). F1 vs arm: songwriter +11.2, worst synth_vocal_beat_stops_120 −2.1
+(latency 1 run), ballad_72 −1.5. no_pulse violations/track 27.2 → 12.96 (arm) → 12.90 (F1). on_beat 0.641 → 0.643,
+in-⅛ 0.598 → 0.601, tempo identical.
+
+Phone (score mean; np_viol; clear-beat swaps/min; clear-beat on_beat / in-⅛) — base → arm → F1:
+
+| set | score | np_viol | clear sw/min | clear on_beat | clear in-⅛ |
+|---|---|---|---|---|---|
+| base (tune, 66) | 47.88 → 48.22 → 48.25 | 1775 → 561 → 563 | 67.7 → 60.9 → 61.1 | .225 → .239 → .233 | .173 → .192 → .189 |
+| collect1 (tune, 53) | 65.55 → 65.80 → 65.78 | 750 → 483 → 468 | 66.2 → 65.0 → 65.1 | .589 → .586 → .590 | .536 → .534 → .537 |
+| **base_n (held out, 66)** | 46.84 → 47.69 → 47.33 | 1879 → 435 → 435 | 62.6 → 57.0 → 57.2 | .261 → .276 → .276 | .228 → .237 → .239 |
+| **devreal_P (held out, 13)** | 48.36 → 49.88 → 49.25 | 1038 → 276 → 273 | 63.7 → 62.6 → 62.9 | .183 → .178 → .182 | .161 → .156 → .160 |
+| **ab_oct (held out, 32)** | 53.52 → 54.78 → 55.43 | 276 → 105 → 105 | 66.3 → 63.2 → 63.4 | .220 → .210 → .212 | .193 → .184 → .187 |
+| **ab_oct_rooms (held out, 32)** | 35.25 → 28.61 → 28.51 | 386 → 231 → 231 | — (no clear-beat cell) | — | — |
+
+Field (held out, 3 traces, music 26/40/28 min): holds > 5 s 0 / 0 / 0 in all three arms; swaps/min base 79.9 / 80.6 /
+77.1 → arm 65.7 / 59.7 / 59.6 → F1 65.2 / 60.2 / 59.2; on_grid .943/.977/.960 → .977/.989/.976 → .961/.981/.971;
+NO PULSE share 0 (PulseState stands aside).
+
+- **F1 falsifier: not falsified.** Corpus songwriter latency back, no new track < −2; held-out np_viol give-back 0 %
+  (435 = 435, 273 vs 276, 105 = 105); clear-beat on_beat / in-⅛ within ±0.004 of the arm (none below by > 0.01);
+  field holds unchanged (0). Per-cell F1 vs arm on held out: base_n −0.36 (songwriter 023 −13.3: stride share from
+  2 → 0 pairs; jump_100_140 crowd −9.1: one stride-3 pair), devreal_P −0.64 (mountain_king latency 2.4 → 5.7 s =
+  back to base; songwriter on_beat .15 → .29, in-⅛ .22 → .39, latency 58 → 25 s), ab_oct +0.65. Small-sample
+  stride / latency components dominate these swings; no aggregate moved.
+- **Waltz falsifier: not falsified.** devreal_P waltz (full track, held out): base 27.9, arm 26.7, F1 25.3; stride
+  33 → 27 → 17 from 3–11 pairs, tempo 1.5 % in every arm — the corpus −10.2 does not reproduce on the phone at that
+  size; the cause is the tempo (issue-19 detection), not DensityHeard.
+- **The arm costs ab_oct_rooms −6.6** (far / crowd rooms, 20 cells < −2: strum, songwriter, Entertainer,
+  mountain_king). Mechanism, from the cells: the calmer rate leaves 0–2 on-beat consecutive pairs on these wrong-tempo
+  clips (tempo strict 0–0.12), so the 15-point stride component drops out (base had it at 100 from 1–8 pairs) or
+  latency goes to 0. np_viol there 386 → 231. Not fixed by F1 (−0.11). A real limit of a rate lever on wrong tempi.
+
+**Verdict.** F1 fixes the songwriter loss (its cause was `_dhSlow`, not the rate) and is kept on the branch (dark,
+inside `bl_dh_rate`). **The corpus gate still fails on waltz −10.2**; no rate lever can fix it without fitting the
+stride metric's coincidence on a 2.14× tempo — it needs the waltz's tempo (issue-19), or the owner's acceptance.
+`bl_dh_rate` stays dark. A/B expectation if run: `blh` swaps back in `half` stretches on slow songs read ×2; no_pulse
+swaps/min −45…−55 % as before; far-room clips of drumless music swap ~half as often. **Revert:** `bl_dh_rate` = 0;
+code: `_dhSlow` back to `level != null && level != DhLevel.tempo`.
