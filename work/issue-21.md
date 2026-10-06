@@ -191,3 +191,76 @@ bank_veto_down=1 bl_dh_rate=1` (L4 + `bl_dh_rate` + F1, the "arm" below); also r
 Tune set (constants may be chosen here): corpus (`eval.py`), phone `--matrix base`, `--matrix collect1`.
 Held out (looked at once, at the end, nothing chosen on them): base_n, ab_dhr, devreal_P, ab_oct_rooms,
 field_eval, and ab_dhr_rooms (device batch running now).
+
+**Mechanism (trace, matrix base `real_ambient_ossuary5__054_near_a`, F1 arm, `eval/phone/t18_f1_b`).** `dh` t=8161
+`c8 0.012 c3 0.10 c2 0.17` → `dh_rate l tempo` (the forced-strong first window, `density_heard.dart` `if
+(_lastStrongMs < 0 || strongNow)`); the clock is locked at 200 → 144.6 BPM and `swap:bl` lands every 0.6–0.9 s
+(8.7, 9.3, 9.7, 10.2, 10.9, 12.1, 13.0, 13.8, 14.7, 15.5 s) until t=16291 `dh_rate l twoBars` (release ran out).
+The forced evidence stamp (`_lastEvidenceMs < 0 ||`) would have held `half` (stride 2 = still a violation) for the
+same 8 s. Timing: the phone replays carry 4.4–5.2 s of recording before the clip, so the first full window lands at
+clip 2.9–3.7 s and spans the pre-roll. Violations by clip time (`eval/t21c/summ.py` `np_0_8_18`), F1 arm: base
+253 / 188 / 122 in [0, 8) / [8, 18) / rest.
+
+**Lever A (built): the first full window is judged on what it heard** — no forced strong, no forced evidence; the
+-1 sentinels can no longer read as "recent" (`_lastStrongMs >= 0 &&`, needed once `bl_dh_release_ms` > the first
+window time). Inside `bl_dh_rate`, no new key. The other half of the proposal (level from c3/c2 before the 8 s
+window fills) was NOT built: in these replays that span is the pre-roll (clip −2…3 s), the no_pulse grace is 2 s,
+and a slow level set on pre-roll silence would make a clear beat at clip 0 wait `upMs` — T5 cost for ≤ 1 s of
+counted time.
+
+**Tune set** (corpus, matrix base, collect1; base = L4 → F1 arm → arm + lever):
+
+| set | score | np_viol | clear sw/min | clear on_beat | clear in-⅛ | T5 first seg ≤ 5 s (median) |
+|---|---|---|---|---|---|---|
+| base (66) | 47.88 → 48.25 → **55.86** | 1775 → 563 → **207** | 67.7 → 61.1 → 57.2 | .225 → .233 → .237 | .173 → .189 → .181 | 3 → 2 → **0** of 48 |
+| collect1 (53) | 65.55 → 65.78 → **69.33** | 750 → 468 → 385 | 66.2 → 65.1 → 64.6 | .589 → .590 → .588 | .536 → .537 → .534 | — → 8 → 8 of 47 (10.32 → 10.49 s) |
+| corpus (78) | 64.28 → 65.26 → **67.09** | 2123 → 1006 → 825 | — | .669 → .667 → **.655** | .619 → .616 → **.605** | — |
+
+- Corpus vs F1: synth_song_6 −6.6 (on_beat −44: no_pulse intro 0–15.5 s now at `bar`; drums enter, c3/c2 strong
+  at 18.4 s, tempo after `upMs` at 22.5 s; the grid returns ~110 ms early and needs ~10 s to converge, F1 had stayed
+  at tempo throughout), ballad_72 −3.2 (stride component appears with 14 pulse swaps, 0 legal pairs). vs L4: waltz
+  −9.5 (known, issue-18), song_6 −6.6. The corpus clear-beat on_beat drop is song_6 alone (−0.0102 of −0.012).
+- base T5: the two cells that lose are synth_mus_jump_100_140 near_b (3.6 → 8.4 s) and crowd (4.8 → 5.9 s): the
+  first window reads c8 0.33 (it spans the pre-roll) → `half`; c8 crosses 0.45 at 12.2 s, tempo at 15.7 s (`upMs`);
+  meanwhile stride-2 swaps on a drifting clock come 1.1–1.6 s apart and break the stable run.
+- Variants tried on the tune set and dropped: **A2** (first window strong when it has evidence): base T5 1 of 48,
+  collect1 median 11.99 s, corpus 66.89 (song_6 unchanged); **A + `bl_dh_rate_up_ms` 2000**: np_viol base 220 / c1
+  430, corpus Chopin −16.6, ballad_72 −9.2; **G** (no `upMs` for one window after the first answer): base np_viol
+  294, T5 base 0, song_6 −6.8. None improves A on the criteria.
+
+**Held out, looked at once** (F1 arm → lever; L4 in brackets):
+
+| set | score | np_viol | clear sw/min (× arm) | clear on_beat | clear in-⅛ | T5 ≤ 5 s |
+|---|---|---|---|---|---|---|
+| base_n (66) | 47.33 → 54.55 [46.84] | 435 → **177** [1879] | 57.2 → 51.2 (**0.896**) [62.6] | .276 → .278 | .239 → .244 | 1 → 1 of 48 (never 36 → 38) |
+| ab_dhr (24) | 44.98 → 53.71 [46.67] | 417 → 145 [882] | 62.0 → 56.0 (0.904) [64.4] | .208 → **.197** | .173 → **.162** | 0 → 0 of 12 |
+| devreal_P (13) | 49.25 → 55.61 [48.36] | 273 → 205 [1038] | 62.9 → 62.6 (0.995) [63.7] | .182 → .180 | .160 → .158 | 1 → 1 of 10 (24.7 → 20.8 s) |
+| ab_oct (32) | 55.43 → 56.18 [53.52] | 105 → 27 [276] | 63.4 → 58.5 (0.92) [66.3] | .212 → **.199** | .187 → **.176** | 3 → 4 of 32 |
+| ab_oct_rooms (32) | 28.51 → 29.65 [35.25] | 231 → 54 [386] | — | — | — | 1 → **0** of 32 |
+| field (3 traces) | — | — | swaps/min 65.2/60.2/59.2 → 65.1/60.1/59.2 | on_grid .961/.981/.971 → .960/.982/.971 | holds > 5 s 0 → 0 | — |
+
+Flag off: corpus with L4 only = `eval/t18_base` on every track (64.28, max |diff| 0.0); with `bl_dh_rate` off only
+the telemetry shadow level (`onDensity` stride slot) differs.
+
+**Verdict: FALSIFIED by its own pre-registered criteria — narrowly, on every one:**
+1. base_n np_viol 177 > 150 (−59 %, not −65 %);
+2. base_n clear-beat swaps 0.896 × the arm (< 0.9);
+3. clear-beat on_beat / in-⅛ −0.011…−0.013 on ab_oct and ab_dhr (held out) and −0.012 / −0.011 on the corpus
+   (tune; one track); the drops sit in 1–3 edm_running_breakdown / edm_detection cells per set;
+4. T5 worse on matrix base (2 → 0 of 48, tune) and ab_oct_rooms (1 → 0 of 32); better on ab_oct (3 → 4).
+
+What it does do: no_pulse violations −59…−79 % against the F1 arm on every held-out phone set, phone scores +0.7…+8.7
+(the calm component), field identical. The cost is one mechanism — a pulse whose first window reads middling starts
+at `half` and waits `upMs` for the tempo rate (and a slow level keeps the onset paths off, so the grid's phase is not
+pulled in; issue-18 F1's songwriter mechanism) — not noise. Stays on the branch, dark inside `bl_dh_rate` (itself
+not promotable: waltz gate, issue-18). Not for the live row; the owner decides whether these criteria are relaxed.
+
+**A/B expectation (only if the owner overrides):** arm B = L4 + `bl_dh_rate=1` on this branch: `dh_rate` rows at the
+first window show `bar` / `twoBars` on calm music instead of `tempo`; swaps/min in the first ~20 s of calm music
+−40…−60 %; drum music whose first window is middling starts at every 2nd beat for ~4–8 s. Long sessions: no change
+(field identical).
+
+**Revert:** code — restore the two forced first-window stamps in `DensityHeard.onFrame`
+(`_lastEvidenceMs < 0 ||`, `_lastStrongMs < 0 ||`) and drop the `>= 0 &&` guards; config — `bl_dh_rate` = 0.
+Raw: `eval/phone/t21c_{a,a2,aup2,g}_*`, corpus `eval/t21c_{a,a2,aup2,g,off}`, field `eval/field/t21c_a.txt`,
+scripts `eval/t21c/` (summ.py with clip-time bins, corpus_clear.py, onbeat_t.py, run_tune.sh, run_held.sh).

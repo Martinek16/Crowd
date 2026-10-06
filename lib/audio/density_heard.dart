@@ -46,6 +46,17 @@ import 'pulse_periodicity.dart';
 /// no_pulse 0.38 / 0.28 / 0.33, ~3 level changes per minute. The v2 thresholds
 /// (0.26 / 0.40 / 0.50) left no_pulse at the tempo rate 48 % of the time.
 ///
+/// COLD START (2026-10-06, work/issue-21.md). Before the first full 8 s
+/// window the level is null (the tempo rule); the first window is judged on
+/// what it heard. It used to count as strong, so every calm clip kept the
+/// tempo rate for a further [releaseMs]. Paired phone replays (live + L4 +
+/// this flag): no_pulse violations base_n 435 → 177, matrix base 563 → 207,
+/// ab_dhr 417 → 145; cost: a pulse whose first window reads middling (its
+/// 8 s still spans the time before the music) starts at [DhLevel.half] and
+/// needs [upMs] to reach the tempo rate (jump_100_140 first stable swap
+/// 3.6 → 8.4 s), clear-beat on_beat −0.01 on ab_oct / ab_dhr / corpus.
+/// Falsified by its own pre-registered criteria (narrowly) — see the issue.
+///
 /// Replaces v2 (`bl_density_heard`: every beat / every bar / HOLD): its hold
 /// froze real music 19–45 s in the field and it overrode the tempo rule (every
 /// beat at 128 BPM). That key now wires to nothing.
@@ -160,21 +171,22 @@ class DensityHeard {
     _bestLagMs = lag8;
     _c3 = _pulse.measure(_n3).$1;
     _c2 = _pulse.measure(_n2).$1;
-    if (_lastEvidenceMs < 0 || _c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2) {
-      _lastEvidenceMs = nowMs;
-    }
+    // The first full window is judged on what it heard, like every later
+    // one: it used to count as strong AND as evidence, so a calm track kept
+    // the tempo rate for a further [releaseMs] — 0.5–1 s gaps on a clock
+    // already locked on a wrong tempo (ossuary 200 BPM). 85–87 % of the
+    // no_pulse violations left under `bl_dh_rate` on 60 s phone clips were
+    // in their first 18 s (work/issue-21.md).
+    if (_c8 >= evC8 || _c3 >= evC3 || _c2 >= evC2) _lastEvidenceMs = nowMs;
     // Strong: the 8 s window, or BOTH short windows at once — drums coming
     // back light 2 s and 3 s together while the 8 s window still spans the
     // break (song_6: c3/c2 0.53/0.66 at the entry, c8 0.07 for 7 s more).
     final strongNow = _c8 >= hi || (_c3 >= evC3 && _c2 >= evC3);
-    if (_lastStrongMs < 0 || strongNow) {
-      // The first full window starts at the tempo rate, as the tempo rule did.
-      _lastStrongMs = nowMs;
-    }
+    if (strongNow) _lastStrongMs = nowMs;
     // Latched: what the last [releaseMs] of evidence allows (steps down).
     final want = _answer(
-        strong: nowMs - _lastStrongMs < releaseMs,
-        evidence: nowMs - _lastEvidenceMs < releaseMs);
+        strong: _lastStrongMs >= 0 && nowMs - _lastStrongMs < releaseMs,
+        evidence: _lastEvidenceMs >= 0 && nowMs - _lastEvidenceMs < releaseMs);
     // Raw: this measurement alone (steps up).
     final raw = _answer(
         strong: strongNow,

@@ -108,6 +108,35 @@ void main() {
     expect(slowAt, lessThanOrEqualTo(17000), reason: 'slow from $slowAt ms');
   });
 
+  // Cold start (work/issue-21.md): the first full window used to count as
+  // strong, so every calm clip swapped at the tempo rate for 8 + 8 s.
+  test('cold start: the first full window is judged, not assumed strong', () {
+    for (final seed in [1, 2, 3]) {
+      for (final rel in [8000.0, 30000.0]) {
+        for (final t0 in [0.0, 1.7e12]) {
+          final d = on()..applyRemoteConfig({'bl_dh_release_ms': rel});
+          final m = feed(d, 9, randomOnsets(4, seed), fromMs: t0);
+          expect(m.first.$2, isNot(DhLevel.tempo),
+              reason: 'seed $seed release $rel t0 $t0: first answer '
+                  '${m.first.$2} (c8 ${d.c8})');
+          expect(d.strideFor(), 4, reason: 'every bar from the first window');
+        }
+      }
+    }
+    final silent = on();
+    final s = feed(silent, 9, (_) => 0.0);
+    expect(s.first.$2, DhLevel.twoBars);
+  });
+
+  test('cold start: a kick from the start is at the tempo rate at once', () {
+    for (final beat in [400.0, 500.0, 750.0]) {
+      final d = on();
+      final m = feed(d, 30, kick(beat));
+      expect(m.every((x) => x.$2 == DhLevel.tempo), isTrue,
+          reason: 'beat $beat ms: ${m.map((x) => x.$2).toSet()}');
+    }
+  });
+
   test('a middling pulse (half-strength kicks under noise) is every 2nd beat',
       () {
     final d = on();
