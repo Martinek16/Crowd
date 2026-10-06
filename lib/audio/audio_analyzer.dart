@@ -21,6 +21,7 @@ import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
+import 'bank_fifth_guard.dart';
 import 'bank_veto.dart';
 import 'beat_presence.dart';
 import 'bp_tempo_hold.dart';
@@ -813,6 +814,11 @@ class AudioAnalyzer {
   final TempoConsensus _consensus = TempoConsensus();
   int get consensusOverrides => _consensus.overrides;
 
+  /// `bfg_enabled`: the periodicity takes the published tempo off a 3:2 bank
+  /// alias (issue-27).
+  final BankFifthGuard _bankFifth = BankFifthGuard();
+  int get bankFifthOverrides => _bankFifth.overrides;
+
   /// `tc_period`: the OSF pulse periodicity over 4 s, measured every 500 ms
   /// only while it votes.
   final PulsePeriodicity _period = PulsePeriodicity(400);
@@ -1487,6 +1493,22 @@ class AudioAnalyzer {
       effectiveBpm = agreed;
       if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
       _dwell.adopt(agreed);
+    }
+
+    // bfg_enabled (issue-27): after the consensus, so a bank alias published by
+    // any stage above is caught. Reads the periodicity, never feeds it.
+    final fifth = _bankFifth.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      publishedBpm: effectiveBpm,
+      bankBpm: features.nativeBankBpm ?? 0.0,
+      periodBpm: _periodBpm,
+      ioiBpm: _beatDetector.bpm,
+      bexBpm: _bexResult?.bpm ?? 0.0,
+    );
+    if (fifth != null) {
+      effectiveBpm = fifth;
+      if (_bexHeldBpm > 0) _bexHeldBpm = fifth;
+      _dwell.adopt(fifth);
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
@@ -2278,6 +2300,7 @@ class AudioAnalyzer {
     _bex.applyRemoteConfig(cfg);
     _octRelease.applyRemoteConfig(cfg);
     _bankVeto.applyRemoteConfig(cfg);
+    _bankFifth.applyRemoteConfig(cfg);
     _consensus.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
@@ -2309,6 +2332,7 @@ class AudioAnalyzer {
     _bpPresence.reset();
     _bpHold.reset();
     _consensus.reset();
+    _bankFifth.reset();
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;

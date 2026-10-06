@@ -1518,6 +1518,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // Parsed inside BankVeto, so `n` cannot show it arrived.
         'bkvo': cfgNum('bank_veto_oct'),
         'bkvd': cfgNum('bank_veto_down'),
+        // Parsed inside BankFifthGuard (issue-27).
+        'bfg': cfgNum('bfg_enabled'),
         'bph': cfgNum('bp_tempo_hold'),
         // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
         'bph2': cfgNum('bph_v2'),

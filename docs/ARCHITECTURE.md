@@ -29,7 +29,7 @@ Group mode replaces the local decision on clients: the host's swap state is appl
 | capture | `AudioReactivePlugin.kt/.swift` | PCM → bands, rms, OSF, bank tempo+conf, PLL phase/isBeat/pllBpm, bankBpm, stale bit | `native_*`, `nb_v2*`, `pll_*` |
 | level | `auto_gain`, `venue_calibrator`, `noise_floor_gate`, `device_threshold_normalizer`, `degradation_index` | rms, OSF → gain, noise floor, gating mask, per-device thresholds, distance index | `ag_` `vcal_` `aa_ng_*` `dtn_` `dgi_` `nsb_` `sat_` |
 | tempo candidates | `beat_detector` (Dart IOI histogram), native bank, `beat_explanation` (BEX: which period explains the attacks) | onsets → three independent BPM estimates | `bd_` `bpm_*` `thresh_base` `hb_fold_` `toa_` `bex_` |
-| tempo publication | inside `audio_analyzer` + `native_octave_guard`, `half_tempo_guard`, `tempo_dwell`, `tempo_floor_guard`, `octave_release`, `bank_veto`, `bp_tempo_hold`, `tempo_consensus` | candidates → one `bpm` (see §3) | `aa_*` `noct_` `htg_` `tdw_` `tfg_` `bank_veto*` `bp_*` `tc_*` (v2) |
+| tempo publication | inside `audio_analyzer` + `native_octave_guard`, `half_tempo_guard`, `tempo_dwell`, `tempo_floor_guard`, `octave_release`, `bank_veto`, `bp_tempo_hold`, `tempo_consensus`, `bank_fifth_guard` | candidates → one `bpm` (see §3) | `aa_*` `noct_` `htg_` `tdw_` `tfg_` `bank_veto*` `bp_*` `tc_*` `bfg_*` (v2) |
 | grid | `beat_clock` (+ `transient_guard`, `grid_phase_bias`, `accent_profile`) | bpm, PLL phase, onsets → clock state locked/drifting/searching, `msToNextBeat`, beat-in-bar | `bc_` `tg_` `ms_` `ap_` |
 | side analysis | `pulse_detector`, `musical_section`, `clarity_estimator`, `pipeline_watchdog`, `visual_boredom_detector` | bands, energy → pulses, section (drop/break), clarity, gridTrust | `pd_` `ms_` `clar_` |
 | "is a beat heard" | **`pulse_state`** (`calm_*`, dark: PULSE / NO PULSE from band-rise periodicity; in NO PULSE only BarCadence stride-4 grid swaps, forced paths held, dimmer; stands aside while `bl_dh_rate` is on), `beat_presence`, `evidence_gate`, `heard_gate`, `density_heard`, `pulse_periodicity`, `features/visualizer/acoustic_evidence` | OSF edges / band rises → pulse state, presence per bar, heard onset, silence | `evidence_gate`/`eg_*`, `bl_heard*`, `bl_dh_rate`/`bl_dh_*` (v3; `bl_density_heard` retired), `ae_` |
@@ -50,7 +50,8 @@ the previous one:
 3. Half-tempo fold (`htg`), 4. dwell + floor guard (`tdw`, `tfg`), 5. octave release
    (`bex_oct_release`), 6. bank veto (off), 7. **`bp_tempo_hold`** — freezes the tempo while
    BeatPresence says the drums are out, 8. **`tc_consensus`** (+`tc_period`, v2) — two
-   agreeing detectors outvote the published value.
+   agreeing detectors outvote the published value, 9. **`bfg_enabled`** (dark, issue-27) — a
+   published tempo equal to a bank sitting on 3:2 of the OSF periodicity is replaced by bank × 2/3.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase
