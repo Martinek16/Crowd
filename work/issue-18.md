@@ -221,7 +221,6 @@ Paired replay of the SAME 28 traces, A = live + bl_slow/fast 100/110, B = A + `b
 **Verdict:** does what it was built for (no_pulse −46 %, no new hold > 5 s); not for the live row while
 the ×2 tempo defect exists — re-run this paired replay after the issue-19 lever. Stays dark.
 
-<<<<<<< Updated upstream
 ## Release / hold retune for the owner's breakdown symptom (pre-registered 2026-10-07, before any run)
 
 Owner's eye test 2026-10-06 (live config): after clear drums, in the calm part / vocals before a drop, the
@@ -266,7 +265,6 @@ no-pulse 1.01–1.15 × dh default); T1/T2 worse on no-pulse. Held-out, swaps/mi
 collect_bd (< 0.95). Lowering the thresholds lifts the breakdowns with the drums — the c8 overlap issue-29 measured.
 The `bl_dh_rate` defaults stay the best arm: no-pulse swaps/min about halved (≈ 80 → 42), clear-beat pulse rate
 0.84–0.93 × L4-only, in⅛ unchanged.
-=======
 ## `bl_dh_rate_hi` only, live stride thresholds (pre-registered 2026-10-07 16:xx, before any run)
 
 Owner eye test: "every 2nd beat on the main beat is annoying". With LIVE thresholds (120/140) `bl_dh_rate` still
@@ -285,4 +283,3 @@ promo_ab2 (14 of 20 cells, JBL battery died) running_breakdown clear **62 → 30
 (running_breakdown drum c8 0.16–0.31), so it halves their beat — the owner's "every 2nd beat on the main beat".
 Every threshold moves drums and calm parts together (overlap measured by issue-29). Next needs a better drum
 detector, i.e. native work (issue-28 kick band: b0 late from a 2048-pt FFT every 2nd frame).
->>>>>>> Stashed changes
