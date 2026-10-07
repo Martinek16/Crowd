@@ -238,8 +238,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     /// makes a gain step one spike, not a train. Own state: nb_v2 untouched.
     /// Step A on phone traces (work/issue-31.md): on-beat −39 ms median with a
     /// 15 ms repeat spread on rep_phase; NOT a drum-presence witness (within-
-    /// track AUC 0.38 vs OSF clarity 0.83). Dart reads it only behind
-    /// `bl_ps_kick` (dark).
+    /// track AUC 0.38 vs OSF clarity 0.83). TRACE-ONLY: no Dart reader — the
+    /// `bl_ps_kick` phase consumer failed the corpus gate (edm_running −2.17)
+    /// and was removed; FieldTrace records the raw map, so phone traces carry it.
     // 2 × the bin sum = the `bassRaw` scale (mean of 2 bins × 4) at which Step A
     // measured g = 1; only the low end of ln(1 + g·E) depends on it.
     private val KICK_GAIN = 2f

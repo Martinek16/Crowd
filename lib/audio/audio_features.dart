@@ -86,11 +86,6 @@ class AudioFeatures {
   /// heuristic.
   final bool? nativeTempoStale;
 
-  /// Native kick onset 0–1 (issue-31): rise of ln(1 + g·E) over the 40–250 Hz
-  /// bins of the main FFT, every hop, peak-held over the feature interval.
-  /// Null on builds before it and on iOS — consumers then behave as before.
-  final double? nativeKick;
-
   const AudioFeatures({
     required this.env,
     required this.onset,
@@ -111,7 +106,6 @@ class AudioFeatures {
     this.nativeBankBpm,
     this.nativeBankConf,
     this.nativeTempoStale,
-    this.nativeKick,
   });
 
   factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
@@ -135,7 +129,6 @@ class AudioFeatures {
       nativeBankBpm: (map['bankBpm'] as num?)?.toDouble(),
       nativeBankConf: (map['bankConf'] as num?)?.toDouble(),
       nativeTempoStale: map['nativeTempoStale'] as bool?,
-      nativeKick: (map['kick'] as num?)?.toDouble(),
     );
   }
 

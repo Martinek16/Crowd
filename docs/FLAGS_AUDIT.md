@@ -940,7 +940,6 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bl_pl_conf_min` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_conf` | Dart default value | F | phase_source_selector |
 | `bl_pl_pll_tol` | Dart default value | F | phase_source_selector |
-| `bl_ps_kick` | Dart default off | F | phase_source_selector |
 | `bl_pr` | Dart default off | F | phase_resolver |
 | `bl_pr_hold_beats` | Dart default value | F | phase_resolver |
 | `bl_pr_ratio` | Dart default value | F | phase_resolver |

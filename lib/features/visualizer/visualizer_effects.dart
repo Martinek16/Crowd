@@ -1626,9 +1626,6 @@ class SwapEffect extends VisualizerEffect {
   final OnsetPhaseTracker _opOsf = OnsetPhaseTracker()..useRise = false;
   final OnsetPhaseTracker _opNatBeat = OnsetPhaseTracker()..useRise = false;
   final OnsetPhaseTracker _opBass = OnsetPhaseTracker();
-  // bl_ps_kick (issue-31): the native kick onset, already a rise. Takes the
-  // b01 slot only while the flag is on and the frame carries a kick.
-  final OnsetPhaseTracker _opKick = OnsetPhaseTracker()..useRise = false;
 
   /// `bl_op_warm` (2026-09-30, dark): feed the phase trackers from the first
   /// frame with a tempo, not only once BarCadence is in scope. Measured
@@ -1648,8 +1645,6 @@ class SwapEffect extends VisualizerEffect {
         bpm: a.bpm,
         energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
     _opBass.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
-    final kick = a.raw.nativeKick;
-    if (kick != null) _opKick.onFrame(nowMs: tNow, bpm: a.bpm, energy: kick);
     if (_phaseRes.enabled) {
       _phaseRes.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
     }
@@ -3180,8 +3175,6 @@ class SwapEffect extends VisualizerEffect {
         // native PLL only while it is live; otherwise nobody (free flywheel).
         // Off: the +77 path below, untouched.
         final live = _phaseSel.enabled;
-        final b01 =
-            _phaseSel.kickFeeds(a.raw.nativeKick) ? _opKick : _onsetPhase;
         final liveSrc = live
             ? _phaseSel.select(
                 nowMs: nowMs.toDouble(),
@@ -3194,7 +3187,7 @@ class SwapEffect extends VisualizerEffect {
                 nativeConf: a.raw.nativeTempoConf ?? 0.0,
                 conf: {
                   'nb': _opNatBeat.confidence,
-                  'b01': b01.confidence,
+                  'b01': _onsetPhase.confidence,
                   'osf': _opOsf.confidence,
                   'bass': _opBass.confidence,
                 },
@@ -3222,7 +3215,7 @@ class SwapEffect extends VisualizerEffect {
         // phase through the anti-phase test), never a free run.
         final liveTracker = switch (liveSrc) {
           'nb' => _opNatBeat,
-          'b01' => b01,
+          'b01' => _onsetPhase,
           'osf' => _opOsf,
           'bass' => _opBass,
           _ => null,
@@ -3352,7 +3345,6 @@ class SwapEffect extends VisualizerEffect {
           _opOsf.reset();
           _opNatBeat.reset();
           _opBass.reset();
-          _opKick.reset();
           _phaseRes.reset();
         }
         _phaseRes.clearSide();

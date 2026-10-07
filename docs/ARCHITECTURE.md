@@ -8,7 +8,8 @@ whether it does anything, is in [FLAGS_AUDIT.md](FLAGS_AUDIT.md).
 
 ```
 mic ─► native plugin (Kotlin / Swift)          DSP every 10.7 ms hop (48 kHz); features to Dart ~every 21 ms
-        FFT → 6 bands, rms, flux, centroid, OSF (onset strength), kick onset (40–250 Hz rise, Android),
+        FFT → 6 bands, rms, flux, centroid, OSF (onset strength), kick onset (40–250 Hz rise, Android;
+        trace-only, no Dart reader — issue-31),
         resonator bank (tempo) → PLL (beat phase, isBeat)
      ─► AudioAnalyzer.analyze()  (Dart)          → AnalyzedAudio: bpm, phase, clock state, onsets …
      ─► VisualizerScreen: applyAnalyzedNoiseGate(rms floor 0.020) on every frame
@@ -76,8 +77,7 @@ the frame. Live (1.6.7 + v2):
    the white pulse, which is at gain 0 live.
 9. **BarCadence** (`cm_bar_lock = 1`) — in scope = clock not searching, confidence ≥
    `cm_min_conf` (0.5), not silent. Phase source (`bl_phase_live = 1`): the first confident
-   onset tracker (bass > bands 0+1 > OSF > native beats; `bl_ps_kick`, dark: the native kick onset
-   takes the bands-0+1 slot), else the PLL while it is live, else a
+   onset tracker (bass > bands 0+1 > OSF > native beats), else the PLL while it is live, else a
    free flywheel. While nb / OSF leads, `phase_resolver` (`bl_pr`, dark) may move it half a
    beat onto the broadband attack (whitened bands 1–4); a side change snaps phase-only.
    Anti-phase test on (re)lock for the PLL path (`bc_antiphase`). The flywheel fires once per

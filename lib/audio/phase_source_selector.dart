@@ -68,20 +68,6 @@ class PhaseSourceSelector {
   /// witness any more.
   static const double nbCleanConf = 0.45;
 
-  /// `bl_ps_kick` (issue-31, dark): the `b01` slot is fed by the native kick
-  /// onset (`AudioFeatures.nativeKick`, rise of the 40–250 Hz bins every hop)
-  /// instead of the rise of bands 0+1. bands[0] comes from the 2048-pt ring,
-  /// refreshed every 3rd hop and point-sampled: +98 ms late on the corpus,
-  /// +164 ms on phone straight (issue-28). Step A (phone traces, bassRaw rise
-  /// as the proxy): rep_phase offset −39 ms median, repeat spread 15 ms
-  /// (b0 +102 ms); a 16-bin histogram on it is confident (≥ 3) on 4.6 % of
-  /// rep_phase pulse frames vs 0 % for b01 — mainly phone straight `loud`.
-  /// Only where a frame carries a kick: null (iOS, older builds) = b01.
-  bool kick = false;
-
-  /// True when this frame's `b01` slot is the kick tracker.
-  bool kickFeeds(double? nativeKick) => kick && nativeKick != null;
-
   /// `bl_pl_bias_<src>_ms`, clamped ±150.
   final Map<String, double> biasMs = {
     'bass': 13,
@@ -211,8 +197,6 @@ class PhaseSourceSelector {
     if (cm != null) confMin = cm.clamp(1.5, 8.0);
     final pc = (cfg['bl_pl_pll_conf'] as num?)?.toDouble();
     if (pc != null) pllConfMin = pc.clamp(0.0, 1.0);
-    final k = (cfg['bl_ps_kick'] as num?)?.toDouble();
-    if (k != null) kick = k >= 0.5;
     final pt = (cfg['bl_pl_pll_tol'] as num?)?.toDouble();
     if (pt != null) pllTol = pt.clamp(0.01, 0.2);
     for (final k in trackers) {
