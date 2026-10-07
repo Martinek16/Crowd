@@ -221,6 +221,7 @@ Paired replay of the SAME 28 traces, A = live + bl_slow/fast 100/110, B = A + `b
 **Verdict:** does what it was built for (no_pulse −46 %, no new hold > 5 s); not for the live row while
 the ×2 tempo defect exists — re-run this paired replay after the issue-19 lever. Stays dark.
 
+<<<<<<< Updated upstream
 ## Release / hold retune for the owner's breakdown symptom (pre-registered 2026-10-07, before any run)
 
 Owner's eye test 2026-10-06 (live config): after clear drums, in the calm part / vocals before a drop, the
@@ -265,3 +266,23 @@ no-pulse 1.01–1.15 × dh default); T1/T2 worse on no-pulse. Held-out, swaps/mi
 collect_bd (< 0.95). Lowering the thresholds lifts the breakdowns with the drums — the c8 overlap issue-29 measured.
 The `bl_dh_rate` defaults stay the best arm: no-pulse swaps/min about halved (≈ 80 → 42), clear-beat pulse rate
 0.84–0.93 × L4-only, in⅛ unchanged.
+=======
+## `bl_dh_rate_hi` only, live stride thresholds (pre-registered 2026-10-07 16:xx, before any run)
+
+Owner eye test: "every 2nd beat on the main beat is annoying". With LIVE thresholds (120/140) `bl_dh_rate` still
+cuts edm_detection on ab_dhr 479 → 290 swaps (DH levels half/bar), drum c8 on the phone 0.24–0.40 < hi 0.45.
+Arm H30: L4 + `bl_dh_rate=1` + `bl_dh_rate_hi=0.30` (lo / lo2 / ev unchanged). Tune: base, collect_real_l.
+Held out: ab_dhr, collect_bd, rep_phase, base_n. **Keep only if** on held-out: clear-beat pulse swaps/min ≥ 0.90 ×
+live, AND no-pulse swaps/min ≤ 1.10 × the default-dh arm, AND clear in⅛ not down > 0.01 vs live.
+
+**Result (2026-10-07): H30 REJECTED** (held-out ab_dhr clear 0.87 × live, no-pulse 1.12 ×; collect_bd 0.83 ×, 1.16 ×,
+in⅛ −0.033; rep_phase and base_n pass). Promotion batches (device 2026-10-07, live vs L4 + `bl_dh_rate`, paired):
+promo_ab (edm_detection + running_breakdown, 10 cells) no-pulse 147 → 95, clear 110 → 82 (H30 98), in⅛ .202 → .183;
+promo_ab2 (14 of 20 cells, JBL battery died) running_breakdown clear **62 → 30** (0.47 ×, H30 identical), no-pulse
+91 → 42. Corpus vs live: L4 alone 63.28 → 64.33, 0 regressions (gate PASS); L4 + `bl_dh_rate` 64.59 with songwriter
+−11.2 and waltz −10.2 (gate FAIL). field_eval L4 + dh: 0 holds, swaps/min 110 → 78.
+**Verdict:** L4 is ready for the fleet. `bl_dh_rate` is not: on the phone some clear drum tracks read as weak
+(running_breakdown drum c8 0.16–0.31), so it halves their beat — the owner's "every 2nd beat on the main beat".
+Every threshold moves drums and calm parts together (overlap measured by issue-29). Next needs a better drum
+detector, i.e. native work (issue-28 kick band: b0 late from a 2048-pt FFT every 2nd frame).
+>>>>>>> Stashed changes
