@@ -172,6 +172,14 @@ void main() {
       expect(f.spectralCentroid, isNull);
       expect(f.spectralFlux, isNull);
       expect(f.bands, List.filled(6, 0.0));
+      expect(f.nativeKick, isNull, reason: 'no kick key = older build / iOS');
+    });
+
+    test('native kick (issue-31): int or double, kickAgeMs ignored', () {
+      expect(AudioFeatures.fromMap({'kick': 0.42, 'kickAgeMs': 11}).nativeKick,
+          0.42);
+      expect(AudioFeatures.fromMap({'kick': 1}).nativeKick, 1.0);
+      expect(AudioFeatures.fromMap({'kick': null}).nativeKick, isNull);
     });
   });
 

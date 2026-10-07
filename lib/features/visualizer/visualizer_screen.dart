@@ -1530,6 +1530,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'bpr': cfgNum('bl_pr'),
         // Parsed inside DensityHeard, so `n` cannot show it arrived.
         'bdhr': cfgNum('bl_dh_rate'),
+        // Parsed inside PhaseSourceSelector (issue-31).
+        'bpsk': cfgNum('bl_ps_kick'),
         // Parsed inside TempoConsensus, so `n` cannot show it arrived.
         'tcc': cfgNum('tc_consensus'),
         'tcp': cfgNum('tc_period'),

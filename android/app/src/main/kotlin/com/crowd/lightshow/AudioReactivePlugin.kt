@@ -227,6 +227,27 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var featureOnsetPeak = 0f
     private var nativeOsf = 0f
 
+    /// issue-31 — kick onset, published as `kick` / `kickAgeMs`. E = the main
+    /// 512-pt FFT's bins over 40–250 Hz (bins 1–2 at 48 and 44.1 kHz, the same
+    /// bins `bassRaw` averages), every hop; kick = rise of ln(1 + KICK_GAIN·E)
+    /// over the previous hop, divided by its running max (0.998/hop, frozen in
+    /// silence), peak-held over the feature interval like featureOsfPeak.
+    /// Latency one 10.7 ms window + up to one hop, constant — bands[0] (the
+    /// 2048-pt ring, refreshed every 3rd hop, point-sampled) lags 20–75 ms,
+    /// variable (issue-28: +98 ms corpus, +164 ms phone straight). The log
+    /// makes a gain step one spike, not a train. Own state: nb_v2 untouched.
+    /// Step A on phone traces (work/issue-31.md): on-beat −39 ms median with a
+    /// 15 ms repeat spread on rep_phase; NOT a drum-presence witness (within-
+    /// track AUC 0.38 vs OSF clarity 0.83). Dart reads it only behind
+    /// `bl_ps_kick` (dark).
+    // 2 × the bin sum = the `bassRaw` scale (mean of 2 bins × 4) at which Step A
+    // measured g = 1; only the low end of ln(1 + g·E) depends on it.
+    private val KICK_GAIN = 2f
+    private var kickPrevLog = 0f
+    private var kickMax = 1e-6f
+    private var featureKickPeak = 0f
+    private var featureKickAtMs = 0L
+
     // Winner-vs-bank-mean of the tempo resonators, published every feature frame.
     private var nativeSalience = 0f
 
@@ -931,6 +952,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         pendingBeatCount = 0
         featureOsfPeak = 0f
         featureOnsetPeak = 0f
+        kickPrevLog = 0f
+        kickMax = 1e-6f
+        featureKickPeak = 0f
+        featureKickAtMs = 0L
         //    Buffers. The scalars that INDEX them were reset and the arrays
         //    themselves were not, which is the same mistake one level down.
         //    Most are re-seeded before use by an `*Initialized` flag or a fill
@@ -1165,6 +1190,25 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             bankIn = (1f - nbV2KickMix) * gatedOsf + nbV2KickMix * kick
         }
 
+        // issue-31: kick onset (see kickPrevLog). Own state, every hop.
+        run {
+            var e = 0f
+            val lo = max(1, (40f / binHz).toInt())
+            val hi = min(halfN - 1, (250f / binHz).toInt())
+            for (bin in lo..hi) e += magnitudes[bin]
+            val lv = ln(1f + KICK_GAIN * e)
+            val rise = max(0f, lv - kickPrevLog)
+            kickPrevLog = lv
+            if (!isSilent) {
+                kickMax = max(kickMax * 0.998f, max(rise, 1e-6f))
+                val k = (rise / kickMax).coerceIn(0f, 1f)
+                if (k > featureKickPeak) {
+                    featureKickPeak = k
+                    featureKickAtMs = nowMs
+                }
+            }
+        }
+
         // Feed the adaptive-threshold distribution (music frames only) and
         // recompute every ~16 buffers (~0.17s) once ~1s of data exists.
         // pll_kick_phase: the threshold judges the kick-mixed signal the PLL
@@ -1224,12 +1268,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 nativeSalience,
                 lastBassRaw,
                 if (staleEnabled) nativeTempoStale else null,
+                featureKickPeak,
+                if (featureKickPeak > 0f) now - featureKickAtMs else 0L,
             )
             lastFeatureTime = now
             nativeIsBeat = false
             pendingBeatCount = 0
             featureOsfPeak = 0f
             featureOnsetPeak = 0f
+            featureKickPeak = 0f
         }
 
         // Telemetry
@@ -1477,6 +1524,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Null while native_stale_enabled is off → key absent semantics on the
         // Dart side (arbiter falls back to its local freshness heuristic).
         tempoStale: Boolean? = null,
+        // issue-31: peak-held kick onset 0–1 and how long before `t` (on the
+        // internal clock) the peak hop was.
+        kick: Float = 0f,
+        kickAgeMs: Long = 0L,
     ) {
         val event = mapOf(
             "type" to "features",
@@ -1503,6 +1554,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             // v1 or v2 whichever runs); nativeTempoBpm is the smoothed output.
             "bankBpm" to bankBpm,
             "bankConf" to bankConf,
+            "kick" to kick,
+            "kickAgeMs" to kickAgeMs,
         )
         val sink = fileSink
         if (sink != null) {

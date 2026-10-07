@@ -201,6 +201,21 @@ void main() {
 
     test('off by default', () {
       expect(PhaseSourceSelector().enabled, isFalse);
+      expect(PhaseSourceSelector().kick, isFalse);
+    });
+
+    test('bl_ps_kick: numeric >= 0.5, and only a frame with a kick', () {
+      final s = PhaseSourceSelector();
+      expect(s.kickFeeds(0.7), isFalse, reason: 'dark by default');
+      s.applyRemoteConfig({'bl_ps_kick': 0.49});
+      expect(s.kickFeeds(0.7), isFalse);
+      s.applyRemoteConfig({'bl_ps_kick': 0.5});
+      expect(s.kickFeeds(0.0), isTrue, reason: 'a silent hop is still a kick frame');
+      expect(s.kickFeeds(null), isFalse, reason: 'iOS / older builds: b01 as before');
+      s.applyRemoteConfig({'bl_phase_live': 0});
+      expect(s.kick, isTrue, reason: 'other keys leave it alone');
+      s.applyRemoteConfig({'bl_ps_kick': 0});
+      expect(s.kickFeeds(0.7), isFalse);
     });
   });
 }

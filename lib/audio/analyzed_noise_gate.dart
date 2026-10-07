@@ -48,6 +48,7 @@ AnalyzedAudio applyAnalyzedNoiseGate(AnalyzedAudio a, double floor) {
       nativeOsf: a.raw.nativeOsf != null ? a.raw.nativeOsf! * gate : null,
       nativeBassRaw: a.raw.nativeBassRaw,
       nativeTempoStale: a.raw.nativeTempoStale,
+      nativeKick: a.raw.nativeKick != null ? a.raw.nativeKick! * gate : null,
     );
     return a.copyWith(
       raw: gatedRaw,
