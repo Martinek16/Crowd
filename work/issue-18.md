@@ -220,3 +220,48 @@ Paired replay of the SAME 28 traces, A = live + bl_slow/fast 100/110, B = A + `b
 
 **Verdict:** does what it was built for (no_pulse −46 %, no new hold > 5 s); not for the live row while
 the ×2 tempo defect exists — re-run this paired replay after the issue-19 lever. Stays dark.
+
+## Release / hold retune for the owner's breakdown symptom (pre-registered 2026-10-07, before any run)
+
+Owner's eye test 2026-10-06 (live config): after clear drums, in the calm part / vocals before a drop, the
+colour "changes on everything". Probe: kicks ~30 → 0–8 per 5 s, swaps stay 1.0 per beat. Replay of all
+held-out phone sets: live+L4 no-pulse 80.6 swaps/min vs pulse 77.6 (no correlation); + `bl_dh_rate` 47.3
+vs 58.9. Suspects: `bl_dh_release_ms` 8000 (tempo rate 8 s after the last evidence) and
+`bl_dh_rate_hold_ms` 24000 (no step down within 24 s of the last level change) — a breakdown is 8–30 s.
+
+Arms (config only, APK 1.6.7+115, no F1): base = L4 + `bl_dh_rate=1`; R2H8, R4H12, R2H24, R8H8
+(release ms / hold ms). Tune on `--matrix base` + collect1 + corpus only. Held out: base_n, ab_dhr_rooms,
+rep_phase.
+**Kill an arm if, on the held-out sets vs base:** no-pulse swaps/min fall < 20 %, OR pulse swaps/min on
+clear-beat tracks (straight, edm_detection, running_breakdown) fall below 0.9 ×, OR their
+swap_in_eighth_share falls > 0.01, OR holds > 5 s appear in field_eval, OR a corpus track drops > 2 vs base
+(waltz/songwriter already known).
+
+**Result (2026-10-07): REJECTED by its own criterion.** Tune: release 2000 drives it, hold does not (base 48.22 →
+R2H8 51.60 / R2H24 51.71 / R4H12 48.32 / R8H8 48.12; c1 65.80 → 66.92 best). Held-out, R2H24 vs base
+(`eval/phone/ho_{base,r2}_*`): no-pulse swaps/min base_n 41.5 → 35.1 (−15 %), ab_dhr_rooms 40.1 → 33.7 (−16 %),
+rep_phase −2 %, collect_bd −7 % — all under the −20 % bar; clear pulse swaps 0.91–0.97×; score base_n
++4.6, ab_dhr_rooms +9.6, rep_phase −1.1, collect_bd −2.5. Why it cannot work: on the phone running_breakdown
+(collect_bd, full track) `bl_dh_rate` sits at `bar` in the drum part AND the breakdown (c8 0.16–0.31 vs 0.08–0.17),
+~5 swaps per 10 s throughout — c8 has no within-song contrast there. Next: issue-29 (relative signal).
+
+## Threshold recalibration of `bl_dh_rate` (pre-registered 2026-10-07, before any run)
+
+issue-29 (falsified relative signal) found the cause of "drums and breakdown both at `bar`": inside
+running_breakdown plain c8 does separate (within-track AUC 0.93 / 0.78), but the phone's drum part sits at
+c8 p50 0.24–0.25, under `bl_dh_rate_lo` 0.30 and far under `hi` 0.45 (calibrated when EDM read 0.57–0.66).
+Arms (config only): T1 hi .30 lo .20 lo2 .10 ev .20; T2 hi .25 lo .18 lo2 .10 ev .18; T3 hi .35 lo .22 lo2 .12 ev .22.
+Tune on `--matrix base`, collect1, collect_real_l. Held out: base_n, ab_dhr_rooms, rep_phase, collect_bd, ab_dhr_bd.
+**Keep an arm only if, on the held-out sets:** clear-beat (straight, edm_detection, running_breakdown) pulse
+swaps/min ≥ 0.95 × L4-only (the drums get their rate back), AND no-pulse swaps/min ≤ 1.10 × L4+`bl_dh_rate`
+default, AND clear in⅛ not down > 0.01 vs L4+`bl_dh_rate` default, AND no corpus track −2 vs it, AND no holds > 5 s
+in field_eval.
+
+**Result (2026-10-07): REJECTED.** Tune (base / collect1 / collect_real_l): T3 closest (clear pulse 0.94–0.99 × L4-only,
+no-pulse 1.01–1.15 × dh default); T1/T2 worse on no-pulse. Held-out, swaps/min no-pulse · clear-pulse · clear in⅛
+(L4-only → dh default → T3): base_n 84.9·60.0·.228 → 41.5·54.5·.237 → 42.1·55.1·.238; ab_dhr_rooms 76.2·67.2·.251 →
+40.1·62.2·.250 → 40.4·65.4·.247; rep_phase 83.7·63.3·.206 → 41.9·59.8·.203 → 41.9·59.9·.204; collect_bd 90.0·64.6·.243 →
+44.4·54.5·.228 → **57.4**·60.0·.232. Fails: collect_bd no-pulse 1.29 × (> 1.10), clear pulse 0.92–0.93 × on base_n and
+collect_bd (< 0.95). Lowering the thresholds lifts the breakdowns with the drums — the c8 overlap issue-29 measured.
+The `bl_dh_rate` defaults stay the best arm: no-pulse swaps/min about halved (≈ 80 → 42), clear-beat pulse rate
+0.84–0.93 × L4-only, in⅛ unchanged.
