@@ -248,3 +248,45 @@ alignment (§1) still makes absolute per-cell in⅛ on base_n noisy; the paired 
 could change which cells read as wins.
 
 **Revert:** nothing live; the lever never left the branch.
+
+## Follow-up 2026-10-07 (b): the kick band as a position reference — precondition FAILS, no lever (branch `feat/issue-28-kick-anchor`)
+
+**Hypothesis (from the lead):** the kick band (bands[0] alone) is on the beat on phone audio AND on the sidechain
+synth songs, so "prefer the tracker within ⅛ beat of the b0 phase, else today's rule" picks the right leader.
+**Precondition checked first, falsifier written before the run:** b0's onset peak within ±⅛ beat of the reference
+on straight / edm_detection (phone base matrix) AND on song_7 / 15 / 22 / 6 / 21 (corpus WAV); otherwise stop.
+
+**Method.** A diagnostic `OnsetPhaseTracker(bandMode = 1)` (rise of bands[0] only) fed and reset with the other four
+and added to the `pst` snapshot as `kick` (4 lines in `visualizer_effects.dart`, NOT committed — reverted after the
+run; re-add to reproduce). Replays with `EVAL_PHASE_LOG=1`, L4 baseline: `eval/phone/t28k_pst_base` (47.88 = baseline),
+`eval/phone/t28k_pst_c1` (65.55 =), `eval/t28k_pst_corpus` (64.28 =). Script `eval/t28k_kickpos.py` (untracked):
+per pst row in a pulse segment, t ≥ 15 s, published tempo within 4 % of the reference, conf ≥ 1.5, each tracker's
+onset peak (t − phase·beat) folded onto the nearest reference beat; phone cells music-aligned where
+`eval/t28_align/envlag_*.json` is ok. `kick − bass` is same-frame and alignment-free.
+
+**Result — b0 is late everywhere, and by a different amount on straight:**
+
+| group | b0 onset peak vs reference beat | b0 − bass (cells where bass is on the beat) |
+|---|---|---|
+| corpus WAV, all tracks (58) | +98 ms median (p10 +69, p90 +114); in⅛ > 0.5 on 10 % of tracks | +64 ms (43…76) |
+| corpus song_7 / 15 / 22 / 6 / 21 | +105 / +98 / +124 / +112 / +103 ms (in⅛ 0.00–0.11) | — / — / — / +73 / +63 |
+| collect1 (phone, synth, 34) | +107 ms (73…136) | +69 ms (52…77) |
+| phone real edm_detection (6) | +51…+62 ms, far +96 (in⅛ frames 0.00–0.86) | +43…+54 ms |
+| phone real straight (6) | +129…+230 ms, median +164 (in⅛ 0.00 on all 6) | +124…+194 ms |
+
+So b0 is not on the beat in either group (falsifier hit). Most of it is a structural lag (bands[0] is 20–60 Hz from
+the separate 2048-pt ring FFT, refreshed every second frame — `AudioReactivePlugin.kt:413, 1050, 1104`), which a
+constant bias of ~65–100 ms would absorb on the corpus and edm_detection. It does not rescue the idea: on phone
+straight — the main T1 target — b0 sits a further ~70–130 ms later than on its own WAV (+164 vs +89 ms; b0 − bass
++124…+194 vs +43), i.e. what the phone hears in 20–60 Hz there is the late sub-bass tail, not the kick attack (the
+JBL reproduces little below 60 Hz). With the corpus-calibrated bias (≈ 64 ms vs bass) neither `bass` (+60…+130 ms
+off) nor `nb` (+150…+175) falls within ⅛ beat (62 ms) of the kick reference on straight, so the rule would fall
+back to today's leader there and gain nothing; widening the tolerance enough to take bass on straight also admits
+`osf` / `nb` on the "and" at 174 BPM (½ beat = 172 ms). Also on the WAV of song_7 every tracker except b0 sits at
+−0.38…−0.41 beat in tempo-correct frames, so "agree with b0" would select nobody there either.
+
+**Verdict:** no lever, no code, no config. A b0 reference would need the bands[0] path changed natively (shorter
+window / every frame) and a check that the phone's 20–60 Hz carries the kick at all on straight — that is native work
+and a new trace collection, not a Dart lever. The `pst` diagnostic on this branch is unchanged.
+
+**Revert:** nothing (documentation only).
