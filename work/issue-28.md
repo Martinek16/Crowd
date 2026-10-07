@@ -204,3 +204,47 @@ replay off vs on. Clear-beat cells = every cell of `real_fotf_edm_detection_mode
 `metrics`) rises < 0.05; any corpus track −2 or corpus total < base (eval/t28l_<arm> vs eval/t28l_pst_corpus, the
 flag-off run of the same code); `tempo_strict` mean falls on any set; `field_eval.py` shows a hold > 5 s.
 A fail is a reject, not a retune.
+
+### Results (pre-registered criteria; paired replay, same code, flag off vs on, L4 baseline)
+
+Code: `PhaseSourceSelector._nbVetoed` + `bl_pl_agree` / `_conf` / `_tol`, 15 tests in
+`test/audio/phase_source_selector_test.dart` (commit 3034bb1, all green). Flag off reproduces every baseline exactly
+(base 47.88, base_n 46.84, ab_dhr 46.67, ab_dhr_rooms 48.64, rep_phase 52.15, collect1 65.55, corpus 64.28).
+
+**Tuning** (`eval/phone/t28l_off_base`, `t28l_pst_c1`, `eval/t28l_pst_corpus` vs `t28l_ag15_*` / `t28l_ag20_*`):
+
+| `bl_pl_agree_conf` | base score / in⅛ all / in⅛ clear (12) / cells < −2 | collect1 score / in⅛ | corpus score / in⅛ / tracks < −2 |
+|---|---|---|---|
+| 1.5 | 47.88 → 49.12 / +0.071 / **+0.184** / 7 (entertainer crowd −13.6, songwriter −12.9) | 65.55 → 65.46 / −0.002 | 64.28 → 64.51 / +0.002 / **1: song_6 −6.6** (in⅛ −0.54) |
+| **2.0** | 47.88 → 49.30 / +0.063 / **+0.153** / 2 (orch −2.9, −2.6) | 65.55 → 65.56 / +0.000 | 64.28 → 64.37 / +0.010 / **0** (worst song_7 −1.7) |
+
+1.5 fails the corpus gate (song_6 — the dynamics again, the instantaneous counterfactual showed no loss), so
+by the pre-registered rule **2.0** goes to the held-out run. tempo_strict unchanged everywhere.
+
+**Held out** (`eval/phone/t28l_off_<set>` vs `t28l_ag20_<set>`):
+
+| set | score | in⅛ all | in⅛ clear-beat (cells) | tempo | cells < −2 |
+|---|---|---|---|---|---|
+| base_n | 46.84 → 46.98 | −0.003 | +0.021 (11) | = | 1 |
+| rep_phase | 52.15 → 52.17 | +0.018 | +0.022 (16) | = | 5 (edm_detection loud_1 −10.2) |
+| ab_dhr | 46.67 → 46.72 | −0.013 | +0.011 (8) | = | 2 |
+| ab_dhr_rooms | 48.64 → 49.01 | +0.052 | +0.049 (16) | = | 4 |
+| collect_bd | 47.89 → 46.99 | −0.016 | −0.053 (2) | = | 2 |
+| **union clear-beat** | | | **0.205 → +0.025** (53 cells: 24 up, 16 down) | | |
+
+**Verdict: `bl_pl_agree` REJECTED** — held-out clear-beat in⅛ +0.025 < the pre-registered +0.05. Not retuned;
+field_eval not run (already killed). The veto works as built but reaches too little: on the held-out clear-beat
+cells nb-led swaps fall only 668 → 517 (rep_phase), 511 → 453 (base_n), 755 → 542 (ab_dhr_rooms); the rest stay
+with nb because bass is under 2.0 or osf sits on the "and" with nb (the exception that keeps song_7 / 15 / 22
+also keeps phone straight on the "and" — §Q3). The tuning-set gain (+0.153 clear on `base`) did not transfer to
+the same tracks recorded on other days. Lever code removed again from the branch (revert commit); the `pst`
+diagnostic stays.
+
+**For whoever picks this up:** (1) no logged per-frame statistic separates "bass on the 'and'" (synthetic
+sidechain bass) from "nb / osf on the 'and'" (phone hats) — conf, side ratio, and the 2-of-3 vote all fail one
+of the two (§Q3); the next lever needs a new signal (e.g. where the bass sits relative to the KICK band b0 only,
+or a beat-position prior from bar structure), not another rule over these four trackers. (2) The marker
+alignment (§1) still makes absolute per-cell in⅛ on base_n noisy; the paired delta is fair, but a scorer fix
+could change which cells read as wins.
+
+**Revert:** nothing live; the lever never left the branch.

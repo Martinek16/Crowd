@@ -3214,16 +3214,6 @@ class SwapEffect extends VisualizerEffect {
                   'osf': _opOsf.confidence,
                   'bass': _opBass.confidence,
                 },
-                // bl_pl_agree: where each tracker puts the beat.
-                phase: _phaseSel.agree
-                    ? {
-                        'nb': _phaseSel.corrected(
-                            'nb', _opNatBeat.phase, a.bpm),
-                        'osf': _phaseSel.corrected('osf', _opOsf.phase, a.bpm),
-                        'bass':
-                            _phaseSel.corrected('bass', _opBass.phase, a.bpm),
-                      }
-                    : null,
               )
             : '';
         if (live && _phaseSel.takeEntered()) {
