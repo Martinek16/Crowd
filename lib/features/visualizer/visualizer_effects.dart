@@ -1649,6 +1649,29 @@ class SwapEffect extends VisualizerEffect {
       _phaseRes.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
     }
   }
+  /// Eval diagnostics (tools/eval/run_eval.dart, `EVAL_PHASE_LOG=1`): each
+  /// onset tracker's confidence, phase (0 = its onset peak) and side ratio
+  /// (mass at the peak / mass half a beat away), and the selector's leader.
+  Map<String, Object> phaseTrackerSnapshot() {
+    double r(double v) => double.parse(v.toStringAsFixed(3));
+    return {
+      'src': _phaseSel.source,
+      for (final e in {
+        'bass': _opBass,
+        'b01': _onsetPhase,
+        'osf': _opOsf,
+        'nb': _opNatBeat,
+      }.entries) ...{
+        'c_${e.key}': r(e.value.confidence),
+        'p_${e.key}': r(e.value.phase),
+        's_${e.key}': r(min(
+            99.0,
+            e.value.massAt(e.value.peak) /
+                (e.value.massAt(e.value.peak + 0.5) + 1e-9))),
+      },
+    };
+  }
+
   // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
   final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
   // bl_pr: the any-onset leaders (nb, osf) sit on the "and" half the time on
@@ -3191,6 +3214,16 @@ class SwapEffect extends VisualizerEffect {
                   'osf': _opOsf.confidence,
                   'bass': _opBass.confidence,
                 },
+                // bl_pl_agree: where each tracker puts the beat.
+                phase: _phaseSel.agree
+                    ? {
+                        'nb': _phaseSel.corrected(
+                            'nb', _opNatBeat.phase, a.bpm),
+                        'osf': _phaseSel.corrected('osf', _opOsf.phase, a.bpm),
+                        'bass':
+                            _phaseSel.corrected('bass', _opBass.phase, a.bpm),
+                      }
+                    : null,
               )
             : '';
         if (live && _phaseSel.takeEntered()) {

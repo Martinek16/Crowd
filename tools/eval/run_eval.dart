@@ -31,6 +31,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// Native feature rate the phone asks for (QualityProfile.balanced/high).
 const int _featureHz = 60;
 
+final bool _phaseLog = Platform.environment['EVAL_PHASE_LOG'] == '1';
+
 void main() {
   // Some telemetry singletons touch platform services; without a binding they
   // only log a warning, but the warning buries the real output.
@@ -153,6 +155,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   var cfgApplied = false;
   var nextBrtMs = 0;
   var nextTmpMs = 0;
+  var nextPstMs = 0;
   for (final line in trace.readAsLinesSync()) {
     final text = line.trim();
     if (text.isEmpty) continue;
@@ -200,6 +203,15 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
         'per': r1(analyzer.periodBpm),
         'perc': r2(analyzer.periodClarity),
         'perl': r1(analyzer.periodLagMs),
+      });
+    }
+    // EVAL_PHASE_LOG=1: the phase trackers BarCadence's leader is chosen from,
+    // 10 Hz (rows the metrics ignore; work/issue-28.md).
+    if (_phaseLog && t >= nextPstMs) {
+      nextPstMs = t + 100;
+      log.marker('pst', {
+        ...effect.phaseTrackerSnapshot(),
+        'ntc': double.parse((raw.raw.nativeTempoConf ?? 0).toStringAsFixed(3)),
       });
     }
     // VisualizerScreen: brightness first, then the effect, same frame.

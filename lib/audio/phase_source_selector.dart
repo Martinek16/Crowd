@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Which phase drives BarCadence (`bl_phase_live`, 2026-09-28). Dark: off.
 ///
 /// WHY. Field +94 (d85b01ad, af825476): the native PLL is FROZEN for the whole
@@ -44,6 +46,23 @@
 /// where it sat on the beat (t2 / t3 / t5 / x1 / x2: −8…+8). `osf` led 11
 /// swaps and `b01` none — too few to measure, so 0.
 ///
+/// AGREE (`bl_pl_agree`, issue-28, dark). Confidence is peak / mean: how
+/// CONCENTRATED a tracker's onsets are, not where they sit. `nb` is fed
+/// one-frame isBeat impulses, so it is concentrated by construction (device
+/// matrix `base`, tempo-correct cells: nb conf p50 3.4–10.9, bass 1.6–2.6) and
+/// leads through the order whenever bass stays under [confMin] — on phone
+/// audio almost always. Where it leads it sits on the "and" or late: straight
+/// +198…+216 ms from bass on 4 of 6 cells, in⅛ 0.05–0.39 at every confidence;
+/// bass on the same frames 0.65–0.82 (replay `t28l_pst_base`, 2026-10-07).
+/// With [agree] a would-be `nb` leader is vetoed while bass (conf ≥
+/// [agreeConf]) puts the beat more than [agreeTol] beat elsewhere — then bass
+/// leads, through the same 2-beat hysteresis. Exception: `osf` (conf ≥
+/// [agreeConf]) backs nb and not bass. That is the synthetic sidechain bass
+/// (gen_songs.py: louder off-beat 8th, one kick per bar): bass on the "and",
+/// osf and nb on the beat (collect1 song_15 / 22 / 7, corpus song_7). Without
+/// the exception those lose 0.11–0.21 in⅛; with it nothing measured loses
+/// > 0.1 (counterfactual on base / collect1 / corpus rows).
+///
 /// Pure Dart, injected time.
 class PhaseSourceSelector {
   static const String pll = 'pll';
@@ -76,6 +95,15 @@ class PhaseSourceSelector {
     'nb': 0,
   };
 
+  /// `bl_pl_agree`: nb may not lead against bass unless osf backs it.
+  bool agree = false;
+
+  /// `bl_pl_agree_conf`, clamped 1–4: bass (and a backing osf) need this.
+  double agreeConf = 1.5;
+
+  /// `bl_pl_agree_tol`, clamped 0.05–0.25 beat: phases closer than this agree.
+  double agreeTol = 0.125;
+
   String _src = pll;
   double _prevMs = -1;
   double _lowBeats = 0;
@@ -107,23 +135,31 @@ class PhaseSourceSelector {
   }
 
   /// One frame. [conf] maps tracker name → confidence; [nativeConf] is the
-  /// native tempo confidence, which decides whether `nb` is clean.
+  /// native tempo confidence, which decides whether `nb` is clean. [phase]
+  /// maps tracker name → bias-corrected phase (0–1); only [agree] reads it.
   String select({
     required double nowMs,
     required double bpm,
     required bool pllOk,
     required Map<String, double> conf,
     double nativeConf = 0,
+    Map<String, double>? phase,
   }) {
     final beatMs = bpm > 0 && bpm.isFinite ? 60000.0 / bpm : 500.0;
     final db =
         _prevMs < 0 ? 0.0 : (nowMs - _prevMs).clamp(0.0, 2000.0) / beatMs;
     _prevMs = nowMs;
     final nbClean = nativeConf <= nbCleanConf;
-    double c(String k) {
-      if (k == 'nb' && !nbClean) return 0;
+    double raw(String k) {
       final v = conf[k] ?? 0.0;
       return v.isFinite ? v : 0;
+    }
+
+    final veto = agree && nbClean && phase != null && _nbVetoed(raw, phase);
+    double c(String k) {
+      if (k == 'nb' && (!nbClean || veto)) return 0;
+      if (k == 'bass' && veto) return max(raw(k), confMin);
+      return raw(k);
     }
 
     String? best;
@@ -164,6 +200,33 @@ class PhaseSourceSelector {
     return _src;
   }
 
+  /// [agree]: nb could lead (no higher-ranked tracker is confident, nb is
+  /// near [confMin]) while bass puts the beat elsewhere and osf does not back
+  /// nb. Unknown or non-finite phases veto nothing.
+  bool _nbVetoed(double Function(String) raw, Map<String, double> phase) {
+    if (raw('nb') < confMin - 0.5) return false;
+    for (final k in trackers) {
+      if (k == 'nb') break;
+      if (raw(k) >= confMin) return false;
+    }
+    if (raw('bass') < agreeConf) return false;
+    final pn = phase['nb'], pb = phase['bass'];
+    if (pn == null || pb == null || !pn.isFinite || !pb.isFinite) return false;
+    double dist(double a, double b) {
+      final d = (a - b) % 1.0;
+      return min(d, 1.0 - d);
+    }
+
+    if (dist(pn, pb) <= agreeTol) return false;
+    final po = phase['osf'];
+    final osfBacksNb = raw('osf') >= agreeConf &&
+        po != null &&
+        po.isFinite &&
+        dist(po, pn) <= agreeTol &&
+        dist(po, pb) > agreeTol;
+    return !osfBacksNb;
+  }
+
   void _setSrc(String s) {
     if (s == _src) return;
     _src = s;
@@ -199,6 +262,12 @@ class PhaseSourceSelector {
     if (pc != null) pllConfMin = pc.clamp(0.0, 1.0);
     final pt = (cfg['bl_pl_pll_tol'] as num?)?.toDouble();
     if (pt != null) pllTol = pt.clamp(0.01, 0.2);
+    final ag = (cfg['bl_pl_agree'] as num?)?.toDouble();
+    if (ag != null) agree = ag >= 0.5;
+    final ac = (cfg['bl_pl_agree_conf'] as num?)?.toDouble();
+    if (ac != null) agreeConf = ac.clamp(1.0, 4.0);
+    final at = (cfg['bl_pl_agree_tol'] as num?)?.toDouble();
+    if (at != null) agreeTol = at.clamp(0.05, 0.25);
     for (final k in trackers) {
       final b = (cfg['bl_pl_bias_${k}_ms'] as num?)?.toDouble();
       if (b != null) biasMs[k] = b.clamp(-150.0, 150.0);
