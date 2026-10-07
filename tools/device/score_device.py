@@ -105,11 +105,114 @@ def best_lag(log_env, file_env, max_lag_s=90):
     return (i + frac) * STEP, float(s[i])
 
 
+# Music alignment (issue-28). `marker_lag` is off by 0 ... -230 ms on some runs: going
+# backwards it can accept a run of click TAILS (the decay frames 100-120 ms after
+# each click, 0.003-0.02 rms, still >= 6x the silence) as the five clicks. It stays
+# as is (history), and the phase metrics are also computed on a lag found by
+# cross-correlation: the trace's per-frame rms onsets against the file's rms onsets
+# sampled at exactly the same frame times, within +-SEARCH of the marker's lag.
+# Music first; the same xcorr on the five clicks guards it (music can lock half a
+# beat off: straight_to_the_light, base_n 001_loud, +186 ms at corr 0.29), then the
+# clicks, then the marker.
+SEARCH_S = 0.25
+MUSIC_MIN_CORR = 0.2     # ambient, speech in a crowd, rubato piano stay below
+MUSIC_MIN_RATIO = 1.5    # peak / best lag > 60 ms away (half-beat alias)
+MUSIC_SPLIT_S = 0.02     # the two halves of the run must agree
+CLICKS_MIN_CORR = 0.5    # measured 0.6-1.0 when the marker was heard
+CLICKS_SPLIT_S = 0.04
+AGREE_S = 0.05           # music vs clicks (measured within ~15 ms when both hold)
+FRAME_S = 512 / 48000    # the phone's rms frame (fftSize); a row's t is its END
+
+
+def load_trace_rms(path: Path, t0_ms: float):
+    t, v = [], []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if '"features"' in line:
+            r = json.loads(line)
+            t.append((r["t"] - t0_ms) / 1000.0)
+            v.append(r["rms"])
+    return np.array(t), np.array(v)
+
+
+def _onsets(x):
+    x = np.log(x + 0.1 * np.median(x) + 1e-7)
+    return np.maximum(0.0, np.diff(x, axis=-1))
+
+
+def _pearson(a, B):
+    a = (a - a.mean()) / (a.std() or 1)
+    B = B - B.mean(axis=1, keepdims=True)
+    sd = B.std(axis=1, keepdims=True)
+    return (B / np.where(sd > 0, sd, 1)) @ a / len(a)
+
+
+def xcorr_lag(tt, tv, y, sr, lag0, lo, hi):
+    """Lag (phone s - file s) lining the trace's rms onsets up with the file's
+    over file time [lo, hi], 1 ms steps within +-SEARCH_S of lag0, parabola-refined.
+    Returns (lag, corr, split_s, ratio) or None: split = |first half - second
+    half|, ratio = peak / best corr more than 60 ms from it."""
+    win = int(round(FRAME_S * sr))
+    c = np.concatenate([[0.0], np.cumsum(y.astype(np.float64) ** 2)])
+    lags = lag0 + np.arange(-SEARCH_S, SEARCH_S + 1e-9, 0.001)
+    m = SEARCH_S + 0.05
+    sel = (tt >= lag0 + lo + m) & (tt <= lag0 + hi - m)
+    if sel.sum() < 100:
+        return None
+    s = np.clip(np.round((tt[sel][None, :] - lags[:, None]) * sr).astype(int) - win, 0, len(y) - win)
+    A = _onsets(np.sqrt(np.maximum(0.0, c[s + win] - c[s]) / win))
+    T = _onsets(tv[sel])
+    h = len(T) // 2
+
+    def peak(r):
+        i = int(np.argmax(r))
+        f = 0.0
+        if 0 < i < len(r) - 1:
+            den = r[i - 1] - 2 * r[i] + r[i + 1]
+            f = 0.5 * (r[i - 1] - r[i + 1]) / den if den else 0.0
+        return float(lags[0] + (i + f) * 0.001), float(r[i])
+
+    r = _pearson(T, A)
+    lag, corr = peak(r)
+    far = np.abs(lags - lag) > 0.06
+    second = max(float(r[far].max()), 1e-3)
+    split = abs(peak(_pearson(T[:h], A[:, :h]))[0] - peak(_pearson(T[h:], A[:, h:]))[0])
+    return lag, corr, split, corr / second
+
+
+def align(tt, tv, y, sr, lag0, marker_end=True):
+    """(lag, source, corr, diag) for the phase metrics: music, else clicks, else lag0."""
+    dur = len(y) / sr
+    mus = xcorr_lag(tt, tv, y, sr, lag0, 0.0, dur)
+    clk = xcorr_lag(tt, tv, sync.played(y, sr), sr, lag0, dur - 0.5, dur + sync.MARKER_S + 0.5)         if marker_end else None
+    mus_ok = bool(mus and mus[1] >= MUSIC_MIN_CORR and mus[3] >= MUSIC_MIN_RATIO and mus[2] <= MUSIC_SPLIT_S)
+    clk_ok = bool(clk and clk[1] >= CLICKS_MIN_CORR and clk[2] <= CLICKS_SPLIT_S)
+    if mus_ok and clk_ok and abs(mus[0] - clk[0]) > AGREE_S:
+        mus_ok = False
+    diag = {k: None if v is None else {"lag_s": round(v[0], 4), "corr": round(v[1], 3),
+                                       "split_ms": round(v[2] * 1000), "ratio": round(min(v[3], 99), 2), "ok": ok}
+            for k, v, ok in (("music", mus, mus_ok), ("clicks", clk, clk_ok))}
+    if mus_ok:
+        return mus[0], "music", mus[1], diag
+    if clk_ok:
+        return clk[0], "clicks", clk[1], diag
+    return lag0, "marker", None, diag
+
+
+def shift(events, lag, dur):
+    out = []
+    for e in events:
+        tf = e["t"] / 1000.0 - lag
+        if 0 <= tf <= dur:
+            out.append({**e, "t": int(round(tf * 1000))})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", type=Path, required=True)
     ap.add_argument("--track", type=Path, required=True)
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--trace", type=Path, help="feature trace (default: <track>.trace.jsonl next to the log)")
     ap.add_argument("--no-marker", action="store_true", help="the track was played without the sync marker")
     ap.add_argument("--marker-at", choices=["end", "start"], default="end",
                     help="where the marker was played: after the track (default) or before it (old logs)")
@@ -128,11 +231,7 @@ def main():
         lag = start - dur_file if a.marker_at == "end" else start + sync.MARKER_S
         corr = 1.0
     dur = ref["duration_s"]
-    shifted = []
-    for e in events:
-        tf = e["t"] / 1000.0 - lag
-        if 0 <= tf <= dur:
-            shifted.append({**e, "t": int(round(tf * 1000))})
+    shifted = shift(events, lag, dur)
     # On the device the decision already happened after capture; what remains
     # is measured by the phone itself (end row), plus scan-out and the panel.
     end = next((e for e in reversed(events) if e["why"] == "end"), {})
@@ -156,7 +255,23 @@ def main():
     comp, score = metrics.score(m, dev)
     gates = metrics.gates(m, dev)
     gates.pop("deterministic", None)
-    out = {"track": a.track.name, "lag_s": round(lag, 3), "align_corr": round(corr, 3),
+    # issue-28: the phase metrics again on the music-aligned lag, next to the
+    # marker-aligned ones (the score stays on the marker: history comparable).
+    trace = a.trace or a.log.with_name(a.log.name.replace(".log.jsonl", ".trace.jsonl"))
+    t0 = next((e.get("t0") for e in events if e["why"] == "header"), None)
+    music = {"lag_music_s": None, "lag_music_corr": None, "lag_music_from": None}
+    if trace.exists() and t0 is not None:
+        tt, tv = load_trace_rms(trace, t0)
+        y, sr = sf.read(str(a.track / "audio.wav"), dtype="float32", always_2d=True)
+        lag_m, src, corr_m, diag = align(tt, tv, y.mean(axis=1), sr, lag,
+                                         marker_end=not a.no_marker and a.marker_at == "end")
+        mm = metrics.compute(shift(events, lag_m, dur), ref, dev, deterministic=True)
+        for k in ("on_beat_share", "swap_offset_ms", "swap_in_eighth_share"):
+            m[f"{k}_music"] = mm[k]
+        music = {"lag_music_s": round(lag_m, 4), "lag_music_corr": None if corr_m is None else round(corr_m, 3),
+                 "lag_music_from": src, "lag_music_minus_marker_ms": round((lag_m - lag) * 1000, 1),
+                 "align_check": diag}
+    out = {"track": a.track.name, "lag_s": round(lag, 3), "align_corr": round(corr, 3), **music,
            "display_ms": round(display_ms, 1), "disp_raster_p50_ms": raster,
            "frame_age_p50_ms": age,
            "disp_raster_p95_ms": end.get("disp_raster_p95_ms"), "refresh_hz": hz,

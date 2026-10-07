@@ -215,6 +215,9 @@ def rescore(args):
         cond = log.parent.name.split("_", 1)[1].split("_")[0]
         corpus = (ROOT / "corpus" / track) if (OUT / args.batch / "plan.json").exists() and             json.loads((OUT / args.batch / "plan.json").read_text()).get("plan") == "collect" else RENDER / CONDS[cond][0] / track
         sc = log.with_name(f"{track}.score.json")
+        if args.out:  # leave the batch's own scores untouched
+            sc = ROOT / args.out / args.batch / log.parent.parent.name / log.parent.name / sc.name
+            sc.parent.mkdir(parents=True, exist_ok=True)
         r = subprocess.run([py, "tools/device/score_device.py", "--log", str(log), "--track", str(corpus),
                             "--json", str(sc)], cwd=ROOT, capture_output=True, text=True)
         if r.returncode != 0:
@@ -301,6 +304,7 @@ def main():
     p.add_argument("--batch", required=True)
     rs = sub.add_parser("rescore")
     rs.add_argument("--batch", required=True)
+    rs.add_argument("--out", default="", help="write the scores under <out>/<batch>/ instead of in place, e.g. eval/t30_align")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     {"render": render, "run": run, "report": report, "rescore": rescore}[a.cmd](a)
