@@ -569,6 +569,11 @@
   "ugoff_enabled": 1,
   "vcal_recal_enabled": 1,
   "vcal_recal_max_step": 0.005,
-  "vcal_recal_min_silence_ms": 2000
+  "vcal_recal_min_silence_ms": 2000,
+  "calm_enabled": 1,
+  "bl_op_warm": 1,
+  "bc_confirm_window_frac": 0.25,
+  "calm_start": 1,
+  "vocal_filter_enabled": 1
  }
 }

@@ -529,37 +529,37 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSlide1Title.
   ///
   /// In en, this message translates to:
-  /// **'Your phone,\na light.'**
+  /// **'Feel the Music,\nSee the Light.'**
   String get onboardingSlide1Title;
 
   /// No description provided for @onboardingSlide1Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Hold it up. It hears the music and lights up on the beat.'**
+  /// **'Your phone listens to the beat and transforms into a vibrant, synchronized light show.'**
   String get onboardingSlide1Tagline;
 
   /// No description provided for @onboardingSlide2Title.
   ///
   /// In en, this message translates to:
-  /// **'Many phones,\none show.'**
+  /// **'Sync with\nthe Crowd.'**
   String get onboardingSlide2Title;
 
   /// No description provided for @onboardingSlide2Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Start a show and phones nearby join in. Wi-Fi on, no internet needed.'**
+  /// **'Connect with friends instantly. No internet needed—just pure synchronized energy.'**
   String get onboardingSlide2Tagline;
 
   /// No description provided for @onboardingSlide3Title.
   ///
   /// In en, this message translates to:
-  /// **'Ready.'**
+  /// **'Let\'s go.'**
   String get onboardingSlide3Title;
 
   /// No description provided for @onboardingSlide3Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Crowd uses the mic only to hear the beat. Sound is never recorded or sent.'**
+  /// **'We only use your microphone to detect the beat. We never record or share your audio.'**
   String get onboardingSlide3Tagline;
 
   /// No description provided for @onboardingPhotoAck.

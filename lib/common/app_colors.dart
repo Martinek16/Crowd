@@ -5,25 +5,24 @@ class AppColors {
   AppColors._();
 
   // ── Brand ─────────────────────────────────────────────────────────────────
-  /// Primary brand color — teal #0F7C85. Single source of truth; use instead of
-  /// hardcoding anywhere in the codebase.
-  static const Color brand = Color(0xFF0F7C85);
+  /// Primary brand color — vibrant purple #8B5CF6. Single source of truth.
+  static const Color brand = Color(0xFF8B5CF6);
 
   /// Aurora accent — warm amber, used sparingly in gradient animations only.
-  static const Color amber = Color(0xFFFF9F1C);
+  static const Color amber = Color(0xFFF59E0B);
 
-  /// Alias for brand teal — primary CTAs and interactive accents.
-  static const Color accent = brand;
+  /// Alias for brand accent — primary CTAs and interactive accents (magenta).
+  static const Color accent = Color(0xFFD946EF);
 
-  // ── Start button / hero gradient (ink → deep teal → brand → mist) ─────────
+  // ── Start button / hero gradient ─────────
   /// Ink — darkest brand tone, used for hero title and key labels.
-  static const Color brandDark = Color(0xFF0A2A2E);
-  static const Color brandDeep = Color(0xFF0A5D66);
-  static const Color brandMid = Color(0xFF0F7C85);
-  static const Color brandLight = Color(0xFFB5D9DC); // Mist
+  static const Color brandDark = Color(0xFF2E1065);
+  static const Color brandDeep = Color(0xFF4C1D95);
+  static const Color brandMid = Color(0xFF7C3AED);
+  static const Color brandLight = Color(0xFFDDD6FE); // Mist
 
   // ── Subtle brand-tinted muted text (e.g. home subtitle) ───────────────────
-  static const Color brandMuted = Color(0xFF5F8589);
+  static const Color brandMuted = Color(0xFF8B5CF6);
 
   // ── Surface / Background ──────────────────────────────────────────────────
   static const Color surface = Color(0xFFF2EDE3); // Cream/Canvas

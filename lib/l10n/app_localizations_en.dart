@@ -232,25 +232,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get startupUpdateAction => 'I updated, continue';
 
   @override
-  String get onboardingSlide1Title => 'Your phone,\na light.';
+  String get onboardingSlide1Title => 'Feel the Music,\nSee the Light.';
 
   @override
   String get onboardingSlide1Tagline =>
-      'Hold it up. It hears the music and lights up on the beat.';
+      'Your phone listens to the beat and transforms into a vibrant, synchronized light show.';
 
   @override
-  String get onboardingSlide2Title => 'Many phones,\none show.';
+  String get onboardingSlide2Title => 'Sync with\nthe Crowd.';
 
   @override
   String get onboardingSlide2Tagline =>
-      'Start a show and phones nearby join in. Wi-Fi on, no internet needed.';
+      'Connect with friends instantly. No internet needed—just pure synchronized energy.';
 
   @override
-  String get onboardingSlide3Title => 'Ready.';
+  String get onboardingSlide3Title => 'Let\'s go.';
 
   @override
   String get onboardingSlide3Tagline =>
-      'Crowd uses the mic only to hear the beat. Sound is never recorded or sent.';
+      'We only use your microphone to detect the beat. We never record or share your audio.';
 
   @override
   String get onboardingPhotoAck =>

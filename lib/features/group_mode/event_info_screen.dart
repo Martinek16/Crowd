@@ -41,6 +41,15 @@ class EventInfoScreen extends ConsumerStatefulWidget {
 }
 
 class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (!_isLocked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _connect();
+      });
+    }
+  }
   final _pinController = TextEditingController();
   bool _isConnecting = false;
   bool _pinError = false;

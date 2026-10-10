@@ -573,6 +573,8 @@ class AudioAnalyzer {
   bool _timeBased = false;
   int _beatSerial = 0, _canonicalLastBeatMs = -10000;
   int _timeFrameMs = -1;
+  List<double>? _prevBands;
+  bool _vocalFilterEnabled = false;
 
   final BeatDetector _beatDetector = BeatDetector();
   final AutoGain _autoGain = AutoGain();
@@ -1067,7 +1069,7 @@ class AudioAnalyzer {
       }
     }
 
-    final double onsetForDetector;
+    double onsetForDetector;
     if (features.nativeOsf != null) {
       // Native OSF is already mel-weighted and normalized; apply gating mask only.
       onsetForDetector = (features.nativeOsf! * gatingMask).clamp(0.0, 1.0);
@@ -1078,6 +1080,23 @@ class AudioAnalyzer {
           : 0.0;
       onsetForDetector =
           ((agResult.normalizedOnset + subBassBoost) * gatingMask).clamp(0.0, 1.0);
+    }
+    
+    // Ignore singing when searching for pulse (vocal/percussive separation).
+    // If the onset is driven by a melody/vocal, it only excites 1-2 bands.
+    // Suppress the onset if it's not a broadband attack.
+    if (features.bands.length >= 3) {
+      int rising = 0;
+      final double riseThreshold = 0.15;
+      if (_prevBands != null && _prevBands!.length == features.bands.length) {
+        for (var i = 0; i < features.bands.length; i++) {
+          if (features.bands[i] - _prevBands![i] > riseThreshold) rising++;
+        }
+      }
+      _prevBands = List.of(features.bands);
+      if (_vocalFilterEnabled && rising < 2 && onsetForDetector > 0.0) {
+        onsetForDetector *= 0.1; // heavily suppress non-broadband onsets
+      }
     }
     // Silence hysteresis: enter silent below 0.15, exit only at ≥0.20.
     // Without the dead band, a single loud frame (crowd shout, clap) during
@@ -2244,6 +2263,9 @@ class AudioAnalyzer {
     if (nfAbsMin != null) _nfAbsMin = nfAbsMin.clamp(0.0005, 0.005);
     final railedGuard = (cfg['aa_railed_ioi_guard'] as num?)?.toDouble();
     if (railedGuard != null) _railedIoiGuard = railedGuard >= 0.5;
+    final vf = (cfg['vocal_filter_enabled'] as num?)?.toDouble();
+    if (vf != null) _vocalFilterEnabled = vf >= 0.5;
+
     // Saturation countermeasure 2026-07-27 (dark-launched, default OFF).
     final satEnabled = (cfg['sat_enabled'] as num?)?.toDouble();
     if (satEnabled != null) _satEnabled = satEnabled >= 0.5;

@@ -102,7 +102,7 @@ class PulseState {
     _prev = List<double>.of(bands);
     // A rise in a single band is a note, not an attack: it adds nothing, so a
     // melody alone leaves the signal flat instead of randomly periodic.
-    _p.onFrame(nowMs: nowMs, osf: n >= 2 && bands.isNotEmpty ? n / bands.length : 0);
+    _p.onFrame(nowMs: nowMs, osf: n >= broadBands && bands.isNotEmpty ? n / bands.length : 0);
 
     if (n >= broadBands) {
       _attacks.add(nowMs);

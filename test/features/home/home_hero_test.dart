@@ -60,6 +60,7 @@ void main() {
     await tester.pumpWidget(
       _hero(
         size: const Size(390, 844),
+        disableAnimations: true,
         background: const HeroBackground(color: Colors.red),
       ),
     );
