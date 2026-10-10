@@ -574,7 +574,7 @@ class AudioAnalyzer {
   int _beatSerial = 0, _canonicalLastBeatMs = -10000;
   int _timeFrameMs = -1;
   List<double>? _prevBands;
-  bool _vocalFilterEnabled = false;
+  bool _vocalFilterEnabled = true;
 
   final BeatDetector _beatDetector = BeatDetector();
   final AutoGain _autoGain = AutoGain();

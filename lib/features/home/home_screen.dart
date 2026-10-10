@@ -405,6 +405,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           resizeToAvoidBottomInset: false,
           body: Stack(
             children: [
+              // The backdrop (gradient now, looping video later) is one
+              // full-screen layer behind everything: status bar, wordmark,
+              // headline, and whatever the sheet uncovers as it moves.
+              Positioned.fill(
+                child: RepaintBoundary(child: HeroBackground(color: lit)),
+              ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -412,7 +418,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 height: m.hero,
                 child: HomeHero(
                   headline: l10n.homeHeadline,
-                  background: HeroBackground(color: lit),
                   // The slogan's second line takes the phones' colour, unless
                   // it would drop under the 3:1 large text needs (Opulence:
                   // both colours are deep) — then it stays cream.

@@ -33,7 +33,9 @@ class HomeHero extends StatelessWidget {
     final t = CrowdTokens.of(context);
     return ClipRect(
       child: ColoredBox(
-        color: t.heroBg,
+        // No backdrop of its own: transparent, so the full-screen layer Home
+        // puts behind it shows through under the headline.
+        color: background == null ? Colors.transparent : t.heroBg,
         child: Stack(
           fit: StackFit.expand,
           children: [

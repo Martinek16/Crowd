@@ -168,6 +168,7 @@ class BeatClock {
   int _softPassageMissBonus = 3;
   // Locked onset correction scale when native PLL does not agree (snare vs kick grid).
   double _lockedCorrDisagreeScale = 0.38;
+  double _phaseAnchor = 0.0;
   // Confirmation window, as a fraction of the beat period. 0 = off: the onset
   // branch at :683 is evaluated on the single ~21 ms frame the phase crossing
   // lands in, while `onsetStrength` (gatedOsf) is a one-frame impulse that is
@@ -293,6 +294,7 @@ class BeatClock {
     _softPassageConfirmDelta = (cfg['bc_soft_confirm_delta'] as num?)?.toDouble() ?? _softPassageConfirmDelta;
     _softPassageMissBonus = (cfg['bc_soft_miss_bonus'] as num?)?.toInt() ?? _softPassageMissBonus;
     _lockedCorrDisagreeScale = (cfg['bc_locked_corr_disagree'] as num?)?.toDouble() ?? _lockedCorrDisagreeScale;
+    _phaseAnchor = (cfg['bc_phase_anchor'] as num?)?.toDouble() ?? _phaseAnchor;
     final cwf = (cfg['bc_confirm_window_frac'] as num?)?.toDouble();
     if (cwf != null) _confirmWindowFrac = cwf <= 0 ? 0.0 : cwf.clamp(0.02, 0.35);
     final nsl = (cfg['nat_salience_lock'] as num?)?.toDouble();

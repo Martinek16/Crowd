@@ -41,50 +41,50 @@ class _HeroBackgroundState extends State<HeroBackground>
       _ctrl.repeat();
     }
     
-    return LayoutBuilder(
-      builder: (context, box) => AnimatedBuilder(
-        animation: _ctrl,
-        builder: (context, _) {
-          final angle = _ctrl.value * 2 * math.pi;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: t.heroBg),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: box.maxHeight * 0.12,
-                height: box.maxHeight * 0.55,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment(math.cos(angle), math.sin(angle)),
-                      end: Alignment(-math.cos(angle), -math.sin(angle)),
-                      colors: [
-                        widget.color.withValues(alpha: 0.9),
-                        t.heroBg,
-                        widget.color.withValues(alpha: 0.4),
-                        t.heroBg,
-                      ],
-                      stops: const [0.0, 0.4, 0.7, 1.0],
-                    ),
-                  ),
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final angle = _ctrl.value * 2 * math.pi;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // Full bleed: the backdrop covers everything it is given — status
+            // bar, wordmark, headline and the space behind the sheet — so the
+            // looping video that replaces it later is one full-screen layer.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment(math.cos(angle), math.sin(angle)),
+                  end: Alignment(-math.cos(angle), -math.sin(angle)),
+                  colors: [
+                    widget.color.withValues(alpha: 0.9),
+                    t.heroBg,
+                    widget.color.withValues(alpha: 0.45),
+                    t.heroBg,
+                  ],
+                  stops: const [0.0, 0.4, 0.7, 1.0],
                 ),
               ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [t.heroBg.withValues(alpha: 0), t.heroBg],
-                    stops: const [0.5, 0.8],
-                  ),
+            ),
+            // Legibility scrim only, not a fade-out: light under the status
+            // bar icons, deeper where the headline sits.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    t.heroBg.withValues(alpha: 0.35),
+                    t.heroBg.withValues(alpha: 0),
+                    t.heroBg.withValues(alpha: 0.55),
+                  ],
+                  stops: const [0.0, 0.25, 1.0],
                 ),
               ),
-            ],
-          );
-        },
-      ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
