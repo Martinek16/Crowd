@@ -67,6 +67,12 @@ android/key.properties
 !.claude/AI_DEV_SYSTEM.md
 .claude/hooks/__pycache__/
 
+# Antigravity: dev config tracked; local state ignored
+.agents/*
+!.agents/skills.json
+!.agents/hooks.json
+
+
 # tooling / generated artifacts
 .claude-flow/
 .swarm/

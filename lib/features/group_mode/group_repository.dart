@@ -606,10 +606,7 @@ class GroupRepository {
     final available = await _wifiAware.isAvailable();
     if (available) return; // attach failed for another reason — not radio-off
     _nanWarningEmitted = true;
-    _emitNetworkWarning(
-      'Vklopi Wi-Fi za sinhronizacijo brez routerja '
-      '(Wi-Fi je lahko brez povezave na omrežje).',
-    );
+    _emitNetworkWarning('eventErrNanWifiOff');
   }
 
   void _emitNetworkWarning(String message) {
@@ -708,10 +705,7 @@ class GroupRepository {
     final hotspot = await _ble.startHotspot();
     if (hotspot == null) {
       AppLogger.w('GroupRepo', 'LocalOnlyHotspot unavailable');
-      _emitNetworkWarning(
-        'Brez Wi-Fi omrežja ne morem ustvariti gostiteljske točke za goste. '
-        'Vklopi Wi-Fi (brez povezave na router) in zaženi znova.',
-      );
+      _emitNetworkWarning('eventErrHotspotUnavailable');
       return;
     }
     final ssid = hotspot['ssid']!;

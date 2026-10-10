@@ -118,7 +118,8 @@ def check_settings():
                 payload = {"session_id": "healthcheck-selftest", "stop_hook_active": True,
                            "tool_name": "Bash", "tool_input": {"command": "echo"}}
                 env = dict(os.environ, CLAUDE_PROJECT_DIR=str(ROOT))
-                r = subprocess.run(["bash", "-c", cmd], input=json.dumps(payload), capture_output=True,
+                bash_bin = shutil.which("bash") or (r"C:\Program Files\Git\bin\bash.exe" if Path(r"C:\Program Files\Git\bin\bash.exe").exists() else "bash")
+                r = subprocess.run([bash_bin, "-c", cmd], input=json.dumps(payload), capture_output=True,
                                    text=True, cwd=ROOT, env=env, timeout=60)
                 ok = r.returncode == 0
                 out("PASS" if ok else "FAIL", f"hook {event}: `{cmd[:70]}` exit {r.returncode}"

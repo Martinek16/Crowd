@@ -99,9 +99,15 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
     final repo = ref.read(groupRepositoryProvider);
     _networkWarningSub = repo.networkWarnings.listen((message) {
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final locMsg = message == 'eventErrNanWifiOff' 
+          ? l10n.eventErrNanWifiOff 
+          : message == 'eventErrHotspotUnavailable' 
+              ? l10n.eventErrHotspotUnavailable 
+              : message;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: Text(locMsg),
           duration: const Duration(seconds: 6),
           backgroundColor: CrowdTokens.of(context).error,
         ),

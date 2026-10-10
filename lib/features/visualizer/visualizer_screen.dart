@@ -758,14 +758,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   int? _liveHoldingEffect;
 
   // ── Audience interaction overlay ──────────────────────────────────────────
-  Map<String, dynamic>? _audienceOverlay;
-  Timer? _overlayTimer;
 
   /// Poll: option index → vote count (for live result display)
-  Map<int, int> _guestPollVotes = {};
 
   /// Whether the guest has already voted in the current poll
-  bool _hasVoted = false;
 
   // ── Group status (host: connected count; client: signal quality) ──────────
   /// Host: cached connected client count (polls every 2 s).
@@ -2699,7 +2695,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
     _cfgRefreshTimer?.cancel();
-    _overlayTimer?.cancel();
     _sessionMaxTimer?.cancel();
     _sessionWarnTimer?.cancel();
     _repaintNotifier.dispose();
@@ -3495,9 +3490,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           }
         });
       }
-    } else if (packet.type == PacketType.audienceCmd &&
-        widget.role == VisualizerRole.client) {
-      _handleAudienceCmd(packet.payload);
     }
   }
 
@@ -3522,87 +3514,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
-  void _handleAudienceCmd(Uint8List payload) {
-    try {
-      final map =
-          dart_convert.jsonDecode(dart_convert.utf8.decode(payload))
-              as Map<String, dynamic>;
-      final t = map['t'] as String?;
-      if (t == 'pollResult') {
-        // Live vote update — only update counts, no overlay change
-        final raw = map['counts'] as Map<String, dynamic>?;
-        if (raw != null && mounted) {
-          setState(() {
-            _guestPollVotes = raw.map(
-              (k, v) => MapEntry(int.tryParse(k) ?? 0, v is int ? v : 0),
-            );
-          });
-        }
-        return;
-      }
-      // The overlay's build casts these fields; a wrong type from the network
-      // threw inside build and left an error box on screen (dur:0 = forever).
-      if (!_audienceCmdWellFormed(map)) return;
-      _overlayTimer?.cancel();
-      final dur = ((map['dur'] as int?) ?? 10).clamp(0, 3600);
-      setState(() {
-        _audienceOverlay = map;
-        if (t == 'poll') {
-          _guestPollVotes = {};
-          _hasVoted = false;
-        }
-      });
-      if (dur > 0) {
-        _overlayTimer = Timer(Duration(seconds: dur), () {
-          if (mounted) setState(() => _audienceOverlay = null);
-        });
-      }
-    } catch (_) {}
-  }
 
   /// Every field [_AudienceOverlay] reads has the type it casts to.
-  static bool _audienceCmdWellFormed(Map<String, dynamic> m) {
-    bool optString(String k) => m[k] == null || m[k] is String;
-    final t = m['t'];
-    if (t is! String || (m['dur'] != null && m['dur'] is! int)) return false;
-    switch (t) {
-      case 'raffle':
-        return (m['winner'] == null || m['winner'] is int) &&
-            optString('label');
-      case 'msg':
-        return optString('title') && optString('body');
-      case 'poll':
-        final opts = m['opts'];
-        return optString('id') &&
-            optString('q') &&
-            (opts == null ||
-                (opts is List && opts.length <= 16 && opts.every((e) => e is String)));
-      default:
-        return true;
-    }
-  }
 
-  void _sendPollVote(String pollId, int optIdx) {
-    if (_hasVoted) return;
-    setState(() {
-      _hasVoted = true;
-    });
-    final session = widget.session;
-    if (session == null) return;
-    try {
-      final bytes = dart_convert.utf8.encode(
-        dart_convert.jsonEncode({'t': 'vote', 'id': pollId, 'opt': optIdx}),
-      );
-      ref
-          .read(groupRepositoryProvider)
-          .sendSyncPacket(
-            BinaryPacket(
-              type: PacketType.audienceCmd,
-              payload: Uint8List.fromList(bytes),
-            ),
-          );
-    } catch (_) {}
-  }
 
   /// Smooth incoming sync features to reduce network jitter.
   /// Onset and peak are kept sharp (transients), while envelope,
@@ -5278,19 +5192,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   ),
                 ),
 
-              // Audience interaction overlay (client only)
-              if (_audienceOverlay != null &&
-                  widget.role == VisualizerRole.client)
-                _AudienceOverlay(
-                  data: _audienceOverlay!,
-                  pollVotes: _guestPollVotes,
-                  hasVoted: _hasVoted,
-                  onVote: _sendPollVote,
-                  onDismiss: () {
-                    _overlayTimer?.cancel();
-                    setState(() => _audienceOverlay = null);
-                  },
-                ),
 
               // Debug overlay — toggle with long press
               if (_debugOverlayVisible)
@@ -5804,240 +5705,3 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
 // Audience interaction overlay (guest side)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _AudienceOverlay extends StatelessWidget {
-  final Map<String, dynamic> data;
-  final Map<int, int> pollVotes;
-  final bool hasVoted;
-  final void Function(String pollId, int optIdx) onVote;
-  final VoidCallback onDismiss;
-
-  const _AudienceOverlay({
-    required this.data,
-    required this.pollVotes,
-    required this.hasVoted,
-    required this.onVote,
-    required this.onDismiss,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const accent = Color(0xFF0F7C85);
-    final t = data['t'] as String? ?? '';
-    final totalVotes = pollVotes.values.fold(0, (a, b) => a + b);
-
-    Widget card(Widget child) => Positioned(
-      left: 20,
-      right: 20,
-      bottom: MediaQuery.of(context).padding.bottom + 24,
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFF111111).withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          padding: const EdgeInsets.all(18),
-          child: child,
-        ),
-      ),
-    );
-
-    if (t == 'raffle') {
-      final winner = data['winner'] as int?;
-      final label =
-          data['label'] as String? ??
-          AppLocalizations.of(context).visRaffleWinner;
-      return card(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '🎰  $label',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.white70,
-                letterSpacing: 0.4,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (winner != null)
-              Text(
-                '#$winner',
-                style: const TextStyle(
-                  fontSize: 52,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                ),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              AppLocalizations.of(context).visIsWinner,
-              style: const TextStyle(fontSize: 13, color: Colors.white60),
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: onDismiss,
-              child: Text(
-                AppLocalizations.of(context).actionDismiss,
-                style: const TextStyle(fontSize: 12, color: Colors.white38),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (t == 'msg') {
-      final title = data['title'] as String?;
-      final body = data['body'] as String? ?? '';
-      return card(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (title != null && title.isNotEmpty) ...[
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 6),
-            ],
-            Text(
-              body,
-              style: const TextStyle(
-                fontSize: 14,
-                color: Colors.white70,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: onDismiss,
-              child: Text(
-                AppLocalizations.of(context).actionDismiss,
-                style: const TextStyle(fontSize: 12, color: Colors.white38),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (t == 'poll') {
-      final pollId = data['id'] as String? ?? '';
-      final q = data['q'] as String? ?? '';
-      final opts =
-          (data['opts'] as List<dynamic>?)?.map((e) => e as String).toList() ??
-          [];
-      return card(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '📊  $q',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 12),
-            ...opts.asMap().entries.map((e) {
-              final idx = e.key;
-              final opt = e.value;
-              final votes = pollVotes[idx] ?? 0;
-              final frac = hasVoted && totalVotes > 0
-                  ? votes / totalVotes
-                  : 0.0;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: GestureDetector(
-                  onTap: hasVoted ? null : () => onVote(pollId, idx),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    decoration: BoxDecoration(
-                      color: hasVoted
-                          ? Colors.white.withValues(alpha: 0.06)
-                          : accent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: hasVoted
-                            ? Colors.white12
-                            : accent.withValues(alpha: 0.5),
-                      ),
-                    ),
-                    clipBehavior: Clip.hardEdge,
-                    child: Stack(
-                      children: [
-                        if (hasVoted && frac > 0)
-                          Positioned.fill(
-                            child: FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: frac,
-                              child: Container(
-                                color: accent.withValues(alpha: 0.25),
-                              ),
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  opt,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                              if (hasVoted)
-                                Text(
-                                  '$votes',
-                                  // ignore: prefer_const_constructors
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: accent,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
-            if (hasVoted)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: GestureDetector(
-                  onTap: onDismiss,
-                  child: Text(
-                    AppLocalizations.of(context).actionDismiss,
-                    style: const TextStyle(fontSize: 12, color: Colors.white38),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
-
-    return const SizedBox.shrink();
-  }
-}

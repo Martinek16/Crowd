@@ -1,0 +1,11 @@
+{
+  "crowd-verify": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python .claude/hooks/verify.py",
+        "timeout": 300
+      }
+    ]
+  }
+}

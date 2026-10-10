@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -52,6 +53,10 @@ def add(level, msg):
 
 
 def sh(cmd, cwd=ROOT, env=None):
+    if WIN and isinstance(cmd, list) and cmd and cmd[0] == "bash" and not shutil.which("bash"):
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        if git_bash.exists():
+            cmd = [str(git_bash), *cmd[1:]]
     r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", shell=WIN and isinstance(cmd, str))
     return r.returncode, (r.stdout or "") + (r.stderr or "")
