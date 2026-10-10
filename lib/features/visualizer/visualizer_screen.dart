@@ -4586,9 +4586,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Long press → toggle debug overlay, and stamp a `mark` event so a verbal
   /// report ("it drifted after a while") can be aligned with the 10 s windows.
+  /// In a store build ([kDebugOverlayAllowed] false) only the mark is logged,
+  /// silently: an accidental long press must not change what the user sees.
   void _handleLongPress() {
-    setState(() => _debugOverlayVisible = !_debugOverlayVisible);
     _sessionEventLogger.logMark();
+    if (!kDebugOverlayAllowed) return;
+    setState(() => _debugOverlayVisible = !_debugOverlayVisible);
     HapticFeedback.heavyImpact();
   }
 

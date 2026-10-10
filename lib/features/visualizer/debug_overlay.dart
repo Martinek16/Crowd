@@ -1,5 +1,20 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import '../../audio/audio_analyzer.dart';
+
+/// Whether a long press during a show may open [DebugOverlay].
+///
+/// A store user holds the phone up for minutes; a long press there is an
+/// accident, and a black monospace panel over the light show is the result.
+/// Defaults to [kDebugMode] so the panel never ships in a store build, and is
+/// forced on for a field-test APK with
+/// `bash scripts/build_apk.sh --dart-define=crowd_debug_overlay=true` — the
+/// A/B block label the owner reads before each block lives in this panel.
+/// The long-press `mark` telemetry event is logged either way.
+const bool kDebugOverlayAllowed = bool.fromEnvironment(
+  'crowd_debug_overlay',
+  defaultValue: kDebugMode,
+);
 
 /// Debug overlay widget for the visualizer screen.
 /// Shows live audio analysis values in a compact, semi-transparent panel.

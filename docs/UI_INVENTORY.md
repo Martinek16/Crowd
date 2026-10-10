@@ -560,7 +560,7 @@ defines:
 
 | Surface | Trigger | Gating |
 |---|---|---|
-| `DebugOverlay` | **long-press anywhere during a show** | **none — ships in release builds** |
+| `DebugOverlay` | **long-press anywhere during a show** | `kDebugOverlayAllowed` — debug builds, or `--dart-define=crowd_debug_overlay=true` (field-test APK); store builds log only the `mark` (2026-10-10) |
 | A/B block label inside it | same | none; it is the first line and renders before any audio arrives |
 | "Build not identified — telemetry is OFF" strip | missing `GIT_SHA` | none |
 | "MISBUILD: no backend credentials…" banner | Supabase not initialised | none |
