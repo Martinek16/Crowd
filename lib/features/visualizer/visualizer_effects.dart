@@ -1089,6 +1089,9 @@ class SwapEffect extends VisualizerEffect {
   double _onsetRefreshFrac = 0;
   // Let a deliberate chain hold suppress the watchdog rescue. se_wd_respect_hold.
   bool _wdRespectHold = false;
+  // Hold colour through musical gaps, breakdown pauses, or pre-drop silence. se_wd_gap_hold.
+  bool _wdGapHold = false;
+  double _wdGapMaxHoldMs = 25000.0;
   // Feed the chain a REAL spectral onset (gated-onset rising edge) instead of
   // `a.isBeat`. se_live_onset_real. `a.isBeat` is a native-PLL / flywheel tick
   // gated on tempo confidence or clarity — both stay high through a held note,
@@ -1395,6 +1398,9 @@ class SwapEffect extends VisualizerEffect {
   /// launch is inert.
   @visibleForTesting
   bool get debugLagSkipParked => _pgLagSkipParked;
+
+  @visibleForTesting
+  bool get debugWdGapHold => _wdGapHold;
 
   @visibleForTesting
   double get debugMinLeadMs => _adaptiveLead.minLeadMs;
@@ -2222,6 +2228,10 @@ class SwapEffect extends VisualizerEffect {
     }
     final wdHold = (cfg['se_wd_respect_hold'] as num?)?.toDouble();
     if (wdHold != null) _wdRespectHold = wdHold >= 0.5;
+    final wdGapHold = (cfg['se_wd_gap_hold'] as num?)?.toDouble();
+    if (wdGapHold != null) _wdGapHold = wdGapHold >= 0.5;
+    final wdGapMax = (cfg['se_wd_gap_max_hold_ms'] as num?)?.toDouble();
+    if (wdGapMax != null) _wdGapMaxHoldMs = wdGapMax.clamp(10000.0, 60000.0);
     final liveOnsetReal = (cfg['se_live_onset_real'] as num?)?.toDouble();
     if (liveOnsetReal != null) _liveOnsetReal = liveOnsetReal >= 0.5;
     final onGridEvidence = (cfg['se_ongrid_evidence'] as num?)?.toDouble();
@@ -2743,7 +2753,14 @@ class SwapEffect extends VisualizerEffect {
     // swapped at t = 0 before fast_start / cm_bar_lock could decide.
     if (_firstFrameMs < 0) _firstFrameMs = nowMs;
     if (!_cfgApplied && nowMs - _firstFrameMs < 2000) return;
-    final deliberateHold = _wdRespectHold && _unifiedChain.weakDrought;
+    final gapOrSilenceHold = _wdGapHold &&
+        _lastColorSwapMs > 0 &&
+        (nowMs - _lastColorSwapMs < _wdGapMaxHoldMs) &&
+        ((_heard.enabled && _heard.inGap) ||
+            silentFrame ||
+            a.musicalSection == MusicalSection.breakSection);
+    final deliberateHold =
+        (_wdRespectHold && _unifiedChain.weakDrought) || gapOrSilenceHold;
     final fsHold = _fsHolding(nowMs);
     // No start-up swap while BarCadence already leads: its first tick is the
     // first colour change (cfbc0eb9, +85: the clock was in scope at 0.65 s
