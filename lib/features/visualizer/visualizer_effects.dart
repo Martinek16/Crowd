@@ -2903,11 +2903,10 @@ class SwapEffect extends VisualizerEffect {
     // hits the watchdog filled the gaps, 8 forced swaps).
     // While the grid leads at a slower level the hit would be held anyway
     // (_calmBlocks): it must not snap the grid or end the frame either.
-    if ((!_dhSlow ||
-            (!barCadenceLeads(nowMs) &&
-                (_lastColorSwapMs <= 0 ||
-                    nowMs - _lastColorSwapMs >=
-                        4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)))) &&
+    if (!barCadenceLeads(nowMs) &&
+        (_lastColorSwapMs <= 0 ||
+            nowMs - _lastColorSwapMs >=
+                4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)) &&
         _heard.takeHit(
             nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
       _barCadence.snapNextObservation();
