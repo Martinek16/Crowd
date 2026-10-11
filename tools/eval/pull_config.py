@@ -42,9 +42,7 @@ def main():
         sys.exit("usage: pull_config.py <app_version>")
     key = json.loads((ROOT / "dart_defines/prod.json").read_text())["SUPABASE_KEY"]
     rows = get(f"dsp_version_config?app_version=eq.{version}&select=*", key)
-    if not rows:
-        sys.exit(f"no dsp_version_config row for {version}")
-    row = {k: v for k, v in rows[0].items() if v is not None and k not in ("notes", "first_seen_at")}
+    row = {k: v for k, v in rows[0].items() if v is not None and k not in ("notes", "first_seen_at")} if rows else {}
 
     v2_rows = sorted(get("dsp_config?select=*", key), key=lambda r: -r["id"])
     chosen, skipped = None, []

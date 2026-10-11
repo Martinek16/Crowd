@@ -47,4 +47,26 @@ void main() {
     // 200 BPM = 300 ms per beat → 200 ms is already most of a beat.
     expect(blocks(1271, 1000, bpm: 200), isFalse);
   });
+
+  test('maxMs caps the refractory window for micro-gap double-beat debounce', () {
+    // 120 BPM, frac 0.9 = 450 ms window, but maxMs = 140 ms caps it
+    expect(
+        beatRefractoryBlocks(
+            frac: 0.9,
+            nowMs: 1100,
+            lastEventMs: 1000,
+            locked: true,
+            bpm: 120,
+            maxMs: 140.0),
+        isTrue); // 100 ms <= 140 ms -> merged
+    expect(
+        beatRefractoryBlocks(
+            frac: 0.9,
+            nowMs: 1200,
+            lastEventMs: 1000,
+            locked: true,
+            bpm: 120,
+            maxMs: 140.0),
+        isFalse); // 200 ms > 140 ms -> not blocked
+  });
 }

@@ -44,6 +44,11 @@ class PulseState {
   /// Shortest mean attack spacing that counts as a pulse (an eighth at
   /// ~150 BPM is 200 ms).
   double fastMinMs = 200;
+
+  /// `calm_fast_bass` (dark-launched, default false): whether fast return
+  /// attacks require low-end (bands 0 or 1) rise so guitar strums without kicks
+  /// cannot trigger fast return.
+  bool fastRequireBass = false;
   double _calmSinceMs = -1e9;
   double _nowMs = 0;
 
@@ -93,10 +98,14 @@ class PulseState {
     if (!enabled) return;
     _nowMs = nowMs;
     var n = 0;
+    var bassRise = false;
     final prev = _prev;
     if (prev != null && prev.length == bands.length) {
       for (var i = 0; i < bands.length; i++) {
-        if (bands[i] - prev[i] > rise) n++;
+        if (bands[i] - prev[i] > rise) {
+          n++;
+          if (i <= 1) bassRise = true;
+        }
       }
     }
     _prev = List<double>.of(bands);
@@ -104,7 +113,7 @@ class PulseState {
     // melody alone leaves the signal flat instead of randomly periodic.
     _p.onFrame(nowMs: nowMs, osf: n >= broadBands && bands.isNotEmpty ? n / bands.length : 0);
 
-    if (n >= broadBands) {
+    if (n >= broadBands && (!fastRequireBass || bassRise)) {
       _attacks.add(nowMs);
       while (_attacks.isNotEmpty && nowMs - _attacks.first > 4000) {
         _attacks.removeAt(0);
@@ -199,5 +208,7 @@ class PulseState {
     fastBeats = (d('calm_fast_beats') ?? fastBeats.toDouble()).clamp(2.0, 4.0).round();
     fastRefractoryMs = (d('calm_fast_refractory_ms') ?? fastRefractoryMs).clamp(0.0, 10000.0);
     fastMinMs = (d('calm_fast_min_ms') ?? fastMinMs).clamp(120.0, 600.0);
+    final fb = d('calm_fast_bass');
+    if (fb != null) fastRequireBass = fb >= 0.5;
   }
 }

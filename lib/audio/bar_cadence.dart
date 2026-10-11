@@ -739,7 +739,7 @@ class BarCadence {
     }
     var restart = false;
     if (_wasCalm && !calm) {
-      _stride = 0; // pulse is back: the stride the music asks for, now
+      _stride = _tempoStride > 0 ? _tempoStride : 0;
     }
     _wasCalm = calm;
     if (calm) {

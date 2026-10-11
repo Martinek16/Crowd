@@ -370,9 +370,12 @@ bool beatRefractoryBlocks({
   required int lastEventMs,
   required bool locked,
   required double bpm,
+  double? maxMs,
 }) {
   if (frac <= 0 || lastEventMs == 0 || !locked || bpm <= 0) return false;
-  return nowMs - lastEventMs < (60000.0 / bpm) * frac;
+  final window = (60000.0 / bpm) * frac;
+  final effective = maxMs != null && maxMs > 0 ? min(window, maxMs) : window;
+  return nowMs - lastEventMs < effective;
 }
 
 /// Pure decision for committing a parked phase-guard swap: true when the
@@ -576,6 +579,9 @@ class SwapEffect extends VisualizerEffect {
     // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
     final pulseHolds = _pulseState.calm && !_density.rateEnabled;
     if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
+    // When BarCadence is not leading (lost grid or coast expired), watchdog and
+    // textural max-hold must rescue to guarantee the never-freeze mandate.
+    if ((path == 'wd' || path == 'txm') && !barCadenceLeads(nowMs)) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
     // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
@@ -1724,6 +1730,7 @@ class SwapEffect extends VisualizerEffect {
   /// inert unless the grid is locked — without a trusted beat length there is
   /// nothing to take a fraction of. 0 = off.
   double _beatRefractoryFrac = 0.0;
+  double? _beatRefractoryMaxMs;
   int _lastVisualEventMs = 0;
 
   /// se_grid_commit. The metronome owns the RATE, the grid owns the INSTANT:
@@ -2139,6 +2146,10 @@ class SwapEffect extends VisualizerEffect {
     if (beatRefractory != null) {
       _beatRefractoryFrac = beatRefractory.clamp(0.0, 1.0);
     }
+    final refMax = (cfg['se_beat_refractory_max_ms'] as num?)?.toDouble();
+    if (refMax != null) {
+      _beatRefractoryMaxMs = refMax > 0 ? refMax.clamp(50.0, 500.0) : null;
+    }
     final gridCommit = (cfg['se_grid_commit'] as num?)?.toDouble();
     if (gridCommit != null) _gridCommit = gridCommit >= 0.5;
     final onsetDomain = (cfg['se_onset_domain_fix'] as num?)?.toDouble();
@@ -2518,6 +2529,7 @@ class SwapEffect extends VisualizerEffect {
         lastEventMs: _lastVisualEventMs,
         locked: a.beatClockState == BeatConfidence.locked,
         bpm: a.bpm,
+        maxMs: _beatRefractoryMaxMs,
       );
 
   /// Commit a colour swap from the textural-novelty path. Identical bookkeeping
