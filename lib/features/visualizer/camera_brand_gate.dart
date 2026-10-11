@@ -17,6 +17,7 @@ bool canRunHiddenBrand({
   required double measuredHz,
   required double dpr,
   required RuntimeState runtime,
+  double? lastFrameMs,
 }) {
   if (panelHz < 90.0) return false; // panel must support high refresh
   if (measuredHz < 85.0) return false; // must actually be achieving it
@@ -24,6 +25,7 @@ bool canRunHiddenBrand({
   if (runtime.shouldReduceQuality) return false; // battery <15% / lowPower / thermal
   if (runtime.isLowPowerMode) return false;
   if (runtime.batteryLevel < 0.20) return false;
+  if (lastFrameMs != null && lastFrameMs > 16.7) return false; // frame-drop safety guard
   return true;
 }
 

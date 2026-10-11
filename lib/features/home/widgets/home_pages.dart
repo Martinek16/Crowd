@@ -1315,17 +1315,19 @@ class AudioPage extends StatefulWidget {
   State<AudioPage> createState() => _AudioPageState();
 }
 
-/// Everything measured about this phone's audio, as one label/value table.
-///
-/// It replaced two side-by-side tiles plus a repeated "measured delay" line:
-/// the same millisecond figure was on the page twice and the numbers that make
-/// it trustworthy (how tight the clicks agreed, how long ago it was taken) were
-/// debug-only. One table, one place per fact.
+/// One row of [_AudioFacts]: what it is, the verdict in a word or two, and an
+/// optional line under the label saying what the verdict means or what to do.
+typedef AudioFact = ({String label, String value, String? hint});
+
+/// Everything a user needs to know about this phone's audio, as plain-word
+/// rows. Numbers (milliseconds, the 0-100 score, config keys) live under
+/// "Advanced": a store user asks "is it working, and what do I do if not",
+/// not "what is the spread in ms".
 class _AudioFacts extends StatelessWidget {
   const _AudioFacts(this.rows, {super.key});
 
-  /// Label / value pairs, in reading order.
-  final List<(String, String)> rows;
+  /// Rows, in reading order.
+  final List<AudioFact> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -1346,16 +1348,31 @@ class _AudioFacts extends StatelessWidget {
                 vertical: CrowdTokens.s12,
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(
-                      row.$1,
-                      style: CrowdTokens.body.copyWith(color: t.textMuted),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          row.label,
+                          style: CrowdTokens.body.copyWith(color: t.text),
+                        ),
+                        if (row.hint != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            row.hint!,
+                            style: CrowdTokens.footnote.copyWith(
+                              color: t.textMuted,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   const SizedBox(width: CrowdTokens.s12),
                   Text(
-                    row.$2,
+                    row.value,
                     textAlign: TextAlign.right,
                     style: CrowdTokens.body.copyWith(
                       color: t.text,
@@ -1611,40 +1628,46 @@ class _AudioPageState extends State<AudioPage> {
     );
   }
 
-  /// The table's rows: one per subject, not one per number. The correction and
-  /// its accuracy belong to the same measurement, and the learning's shows and
-  /// tweaks to the same profile, so each pair shares a line — five rows of one
-  /// figure each said no more and read like a spec sheet.
-  List<(String, String)> _facts(AppLocalizations l10n) {
+  /// The summary, in the order a user asks: did the lights follow the music,
+  /// do they land on the beat, and is the app adapting to this phone. Every
+  /// row is always there, saying in words when there is nothing yet — an empty
+  /// or half-height table reads as a page that failed to load. Numbers are in
+  /// "Advanced" ([_detailBody]).
+  List<AudioFact> _facts(AppLocalizations l10n) {
     final saved = _calSaved;
+    final score = _lockScore;
     return [
       (
-        l10n.latencyCalTitle,
-        saved == null
-            ? l10n.audioTimingNone
-            : saved.spreadMs < 0
-            ? l10n.audioTimingMs(saved.offsetMs.round())
-            : '${l10n.audioTimingMs(saved.offsetMs.round())}'
-                  '  ${l10n.audioFactAccuracyMs(saved.spreadMs.round())}',
+        label: l10n.audioFactLock,
+        // No invented "0" before a show was scored: that would read as a
+        // verdict on this phone rather than "nothing measured yet".
+        value: score < 0
+            ? l10n.audioLockNone
+            : score >= 75
+            ? l10n.audioLockGood
+            : score >= 50
+            ? l10n.audioLockFair
+            : l10n.audioLockWeak,
+        hint: score < 0
+            ? l10n.audioLockHintNone
+            : score < 50
+            ? l10n.audioLockHintWeak
+            : null,
       ),
       (
-        l10n.audioLearningTitle,
-        _hasLearned
+        label: l10n.latencyCalTitle,
+        value: saved == null ? l10n.audioTimingNone : l10n.audioTimingDone,
+        hint: saved == null
+            ? l10n.audioTimingHintNone
+            : l10n.audioTimingHintDone,
+      ),
+      (
+        label: l10n.audioLearningTitle,
+        value: _hasLearned
             ? l10n.audioStatusLearned(_learnedSessions)
             : l10n.audioStatusNone,
+        hint: l10n.audioLearningHint,
       ),
-      // Only once a session has been scored: an invented "0" would read as a
-      // verdict on this phone rather than as "nothing measured yet".
-      if (_lockScore >= 0)
-        (
-          l10n.audioFactLock,
-          '${_lockScore >= 75
-                  ? l10n.audioLockGood
-                  : _lockScore >= 50
-                  ? l10n.audioLockFair
-                  : l10n.audioLockWeak}'
-              '  ${_lockScore.round()}/100',
-        ),
     ];
   }
 
@@ -1736,6 +1759,16 @@ class _AudioPageState extends State<AudioPage> {
     final hal = s?.halLatencyMs ?? saved?.halMs ?? -1;
     final median = s?.medianMs ?? saved?.medianMs ?? -1;
     final rows = <(String, String)>[
+      if (saved != null)
+        (
+          l10n.audioDetailCorrection,
+          saved.spreadMs < 0
+              ? l10n.audioTimingMs(saved.offsetMs.round())
+              : '${l10n.audioTimingMs(saved.offsetMs.round())} '
+                    '${l10n.audioFactAccuracyMs(saved.spreadMs.round())}',
+        ),
+      if (_lockScore >= 0)
+        (l10n.audioDetailScore, '${_lockScore.round()}/100'),
       if (played > 0) (l10n.audioDetailTones, '$kept / $played'),
       if (noise != 0)
         (

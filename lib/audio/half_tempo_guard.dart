@@ -43,6 +43,7 @@ class HalfTempoGuard {
   // Session 88adf487 sat 74 % of 561 windows at 77–91 BPM with locked 0.80–1.00
   // — a folded 154–182 — and the half-rate effect cadence reads as "static".
   bool _enabled = false;
+  bool _allowDrifting = false;
 
   double _minBpm = 160.0; // htg_min_bpm — only high-band grids are suspects
   double _strongFrac = 0.65; // htg_strong — supported parity floor
@@ -105,6 +106,8 @@ class HalfTempoGuard {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['htg_enabled'] as num?)?.toDouble();
     if (en != null) _enabled = en >= 0.5;
+    final ad = (cfg['htg_allow_drifting'] as num?)?.toDouble();
+    if (ad != null) _allowDrifting = ad >= 0.5;
     _minBpm =
         ((cfg['htg_min_bpm'] as num?)?.toDouble() ?? _minBpm).clamp(120.0, 220.0);
     _strongFrac =
@@ -152,6 +155,7 @@ class HalfTempoGuard {
     required double bpm,
     required double rawSourceBpm,
     required bool locked,
+    bool drifting = false,
     required double phase,
     required double gatedOnset,
   }) {
@@ -166,7 +170,8 @@ class HalfTempoGuard {
     }
     _prevGatedOnset = gatedOnset;
 
-    if (!locked || bpm <= 0) {
+    final canJudge = locked || (_allowDrifting && drifting);
+    if (!canJudge || bpm <= 0) {
       // No trustworthy grid to judge — drop evidence; release any fold (the
       // relock will re-evaluate from scratch).
       if (_active) _release();

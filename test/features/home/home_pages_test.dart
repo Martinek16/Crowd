@@ -220,26 +220,28 @@ void main() {
       expect(find.textContaining('full audio check'), findsOneWidget);
     });
 
-    // The table is the page's only place for a measured fact. Before anything is
-    // measured it must still have all its rows, saying so in words — an empty
-    // or half-height table reads as a page that failed to load.
+    // The table is the page's only place for a user-facing verdict. Before
+    // anything is measured it must still have all three rows, saying so in
+    // words — an empty or half-height table reads as a page that failed to load.
     testWidgets('the facts table names every missing fact', (tester) async {
       await tester.pumpWidget(_audioPageHarness());
       await tester.pumpAndSettle();
+      expect(find.text('No show yet'), findsOneWidget);
       expect(find.text('Not measured'), findsOneWidget);
-      expect(find.text('No tuning yet'), findsOneWidget);
-      // Two rows, two subjects — and the delay figure appears in the table and
-      // nowhere else on the page.
-      expect(find.byType(Divider), findsOneWidget);
+      expect(find.text('Not yet'), findsOneWidget);
+      // Three rows, three subjects — and the delay figure appears under
+      // Advanced, not on the summary.
+      expect(find.byType(Divider), findsNWidgets(2));
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 
-    testWidgets('reports both statuses before anything has been measured', (
+    testWidgets('reports all three statuses before anything has been measured', (
       tester,
     ) async {
       await tester.pumpWidget(_audioPageHarness());
       await tester.pumpAndSettle();
-      expect(find.text('No tuning yet'), findsOneWidget);
+      expect(find.text('No show yet'), findsOneWidget);
+      expect(find.text('Not yet'), findsOneWidget);
       expect(find.text('Not measured'), findsOneWidget);
     });
 

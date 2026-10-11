@@ -38,12 +38,16 @@ class _Sim {
   double phase = 0;
   int crossings = 0;
   double _dueOnsetAtMs = -1;
+  bool locked;
+  bool drifting;
 
   _Sim(this.g, this.gridBpm,
       {this.onsetEveryNCrossings = 2,
       this.onsetsFollowFold = true,
       this.onsetDelayMs = 0,
       this.offParityOnset = 0,
+      this.locked = true,
+      this.drifting = false,
       double? rawSourceBpm})
       : rawSourceBpm = rawSourceBpm ?? gridBpm;
 
@@ -79,7 +83,8 @@ class _Sim {
         nowMs: t,
         bpm: bpm,
         rawSourceBpm: rawSourceBpm,
-        locked: true,
+        locked: locked,
+        drifting: drifting,
         phase: phase,
         gatedOnset: onset,
       );
@@ -224,6 +229,19 @@ void main() {
       g.reset();
       expect(g.active, isFalse);
       expect(g.foldFactor, 1.0);
+    });
+
+    test('htg_allow_drifting allows folding while drifting when opted in', () {
+      final g = fastGuard();
+      final simOff = _Sim(g, 190, onsetEveryNCrossings: 2, locked: false, drifting: true);
+      simOff.run(15000);
+      expect(g.active, isFalse, reason: 'default OFF must ignore drifting');
+
+      g.applyRemoteConfig({'htg_allow_drifting': 1.0});
+      final simOn = _Sim(g, 190, onsetEveryNCrossings: 2, locked: false, drifting: true);
+      simOn.run(15000);
+      expect(g.active, isTrue, reason: 'opted in must fold asymmetric grid while drifting');
+      expect(g.foldFactor, 0.5);
     });
   });
 

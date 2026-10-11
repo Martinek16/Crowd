@@ -28,7 +28,7 @@ class BrandPainter extends CustomPainter {
   /// fails to capture. Default 0.06.
   final double amplitude;
 
-  /// Brand text (default 'CROWD').
+  /// Brand text (default 'CROWD.').
   final String text;
 
   /// When true the brand is drawn fully opaque (white) for on-device testing of
@@ -38,7 +38,7 @@ class BrandPainter extends CustomPainter {
   const BrandPainter({
     required this.parity,
     required this.amplitude,
-    this.text = 'CROWD',
+    this.text = 'CROWD.',
     this.debugVisible = false,
   });
 
@@ -122,9 +122,10 @@ class _BrandMaskCache {
           text: text,
           style: TextStyle(
             color: const Color(0xFFFFFFFF),
+            fontFamily: 'Geist',
             fontSize: fontSize,
             fontWeight: FontWeight.w900,
-            letterSpacing: fontSize * 0.08,
+            letterSpacing: -fontSize * 0.04,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -133,13 +134,13 @@ class _BrandMaskCache {
       return tp;
     }
 
-    // Large, single-word, bold block scaled to ~90% of screen width — large
-    // high-contrast blocks are far more reliably detected by cameras.
-    var fontSize = size.height * 0.30;
+    // Single-word block styled matching Home's Geist wordmark, scaled to ~78% of
+    // screen width for optical balance and camera detection.
+    var fontSize = size.height * 0.25;
     var tp = layout(fontSize);
     if (tp.width > 0) {
-      final scale = (size.width * 0.90) / tp.width;
-      fontSize = (fontSize * scale).clamp(8.0, size.height * 0.8);
+      final scale = (size.width * 0.78) / tp.width;
+      fontSize = (fontSize * scale).clamp(8.0, size.height * 0.75);
       tp = layout(fontSize);
     }
     final dx = (size.width - tp.width) / 2;

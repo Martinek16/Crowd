@@ -1062,6 +1062,20 @@ void main() {
       expect(fast.strideWhy, 'fast');
     });
 
+    test('very slow BPM uses stride 2 when verySlowBpm is configured', () {
+      final c = BarCadence()
+        ..applyRemoteConfig({'bl_very_slow_bpm': 85.0});
+      _run(c, bpm: 70, seconds: 10);
+      expect(c.stride, 2);
+      expect(c.strideWhy, 'veryslow');
+
+      final withCap = BarCadence()
+        ..applyRemoteConfig({'bl_stride_cap': 1.0, 'bl_very_slow_bpm': 85.0});
+      _run(withCap, bpm: 70, seconds: 10);
+      expect(withCap.stride, 2);
+      expect(withCap.strideWhy, 'veryslow');
+    });
+
     test('an override names itself; per-song names itself', () {
       final c = BarCadence()
         ..sectionStride = true

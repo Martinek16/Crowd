@@ -58,6 +58,24 @@ void main() {
       );
     });
 
+    test('fails when lastFrameMs exceeds 16.7 ms (frame drop)', () {
+      expect(
+        canRunHiddenBrand(
+          panelHz: 120, measuredHz: 115, dpr: 3.0, runtime: runtime(), lastFrameMs: 20.0,
+        ),
+        isFalse,
+      );
+    });
+
+    test('passes when lastFrameMs is within 16.7 ms boundary', () {
+      expect(
+        canRunHiddenBrand(
+          panelHz: 120, measuredHz: 115, dpr: 3.0, runtime: runtime(), lastFrameMs: 11.1,
+        ),
+        isTrue,
+      );
+    });
+
     test('fails when measuredHz is one epsilon under 85', () {
       expect(
         canRunHiddenBrand(

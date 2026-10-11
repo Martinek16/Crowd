@@ -175,6 +175,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   double _brandAmplitude = 0.06;
   // Remote kill-switch (default ON); cleared by remote config / host sync.
   bool _brandEnabledRemote = true;
+  // Remote burst-mode toggle (default OFF); when true, brand renders in short bursts on drops.
+  bool _brandBurstEnabledRemote = false;
+  double _brandBurstRemainingMs = 0.0;
   // Panel capability (Hz) from the cached DeviceProfile; 0 until loaded.
   double _brandPanelHz = 0.0;
   // devicePixelRatio, read in build() (MediaQuery); 0 until first build.
@@ -977,6 +980,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ? ((nowUs - _lastRepaintUs) / 1000.0).clamp(0.0, _maxPaintDeltaMs)
           : _frameTimeMs;
       _lastRepaintUs = nowUs;
+      if (_brandBurstRemainingMs > 0) {
+        _brandBurstRemainingMs =
+            (_brandBurstRemainingMs - _paintDeltaMs).clamp(0.0, 1000.0);
+      }
+      if (swapChanged && _brandBurstEnabledRemote) {
+        _brandBurstRemainingMs = 250.0;
+        _recomputeBrandActive();
+      }
       // Flip parity in lockstep with the repaint so the brand overlay alternates
       // exactly once per painted frame (parity desync = visible flicker).
       if (_brandActive) _brandParity = !_brandParity;
@@ -1377,6 +1388,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // feature can be disabled or tuned fleet-wide without an app release.
     final brandFlag = cfg['brand_enabled'];
     if (brandFlag is num) _brandEnabledRemote = brandFlag >= 0.5;
+    final brandBurstFlag = cfg['brand_burst_enabled'];
+    if (brandBurstFlag is num) _brandBurstEnabledRemote = brandBurstFlag >= 0.5;
     final brandAmp = cfg['brand_amplitude'];
     if (brandAmp is num) {
       _brandAmplitude = brandAmp.toDouble().clamp(0.03, 0.10);
@@ -1733,8 +1746,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       return;
     }
     final runtime = _brandRuntime;
+    final burstOk = !_brandBurstEnabledRemote || _brandBurstRemainingMs > 0;
     _brandActive =
         _brandEnabledRemote &&
+        burstOk &&
         !_isSilent &&
         _devicePixelRatio > 0 &&
         runtime != null &&
@@ -1743,6 +1758,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           measuredHz: measuredFpsFromFrameTimes(_frameTimesMs),
           dpr: _devicePixelRatio,
           runtime: runtime,
+          lastFrameMs: _paintDeltaMs,
         );
   }
 

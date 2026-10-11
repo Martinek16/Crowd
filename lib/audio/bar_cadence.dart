@@ -38,6 +38,9 @@ class BarCadence {
   /// Below this smoothed tempo: every beat. Owner: "first beat, no waiting".
   double slowBpm = 120;
 
+  /// Below this: genuinely slow tracks (e.g. < 90). Swap every 2nd beat so it doesn't feel too busy. 0 = off.
+  double verySlowBpm = 0;
+
   /// Above this: every second beat. "If too fast, every second; never third."
   double fastBpm = 140;
 
@@ -827,16 +830,22 @@ class BarCadence {
     return _count % _stride == 0;
   }
 
-  /// The tempo rule: every beat below [slowBpm], every 2nd above [fastBpm],
+  /// The tempo rule: every beat below [slowBpm] (or every 2nd if under [verySlowBpm]), every 2nd above [fastBpm],
   /// [cur] kept in the dead band (or per song with [stridePerSong]).
   int _tempoWant(int cur) => strideCap
       ? (_anchorBpm > capBpm
             ? 2
-            : (cur == 2 && _anchorBpm >= capBpm - capBand ? 2 : 1))
+            : (cur == 2 && _anchorBpm >= capBpm - capBand
+                ? 2
+                : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)))
       : stridePerSong
-      ? (cur > 0 ? cur : (_anchorBpm < strideSplit ? 1 : 2))
+      ? (cur > 0
+            ? cur
+            : (_anchorBpm < strideSplit
+                ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)
+                : 2))
       : _anchorBpm < slowBpm
-      ? 1
+      ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)
       : _anchorBpm > fastBpm
       ? 2
       : (cur > 0 ? cur : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
@@ -847,11 +856,13 @@ class BarCadence {
             ? 'cap2'
             : (cur == 2 && _anchorBpm >= capBpm - capBand
                   ? 'capband'
-                  : 'cap1'))
+                  : (verySlowBpm > 0 && _anchorBpm < verySlowBpm
+                      ? 'veryslow'
+                      : 'cap1')))
       : stridePerSong
       ? 'song'
       : _anchorBpm < slowBpm
-      ? 'slow'
+      ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 'veryslow' : 'slow')
       : _anchorBpm > fastBpm
       ? 'fast'
       : (cur > 0 ? 'band' : 'band0');
@@ -867,6 +878,8 @@ class BarCadence {
     if (shf != null && shf.isFinite) snapHoldFreq = shf >= 0.5;
     final spg = (cfg['bl_steady_phase_gain'] as num?)?.toDouble();
     if (spg != null) steadyPhaseGain = spg.clamp(0.01, 0.15);
+    final verySlow = (cfg['bl_very_slow_bpm'] as num?)?.toDouble();
+    if (verySlow != null) verySlowBpm = verySlow.clamp(40.0, 120.0);
     final slow = (cfg['bl_slow_bpm'] as num?)?.toDouble();
     if (slow != null) slowBpm = slow.clamp(60.0, 200.0);
     final fast = (cfg['bl_fast_bpm'] as num?)?.toDouble();

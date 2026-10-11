@@ -971,6 +971,36 @@ class AppLocalizationsHr extends AppLocalizations {
   String get audioDetailMeasured => 'Stvarno izmjereno';
 
   @override
+  String get audioLockNone => 'No show yet';
+
+  @override
+  String get audioLockHintNone => 'Shows how your last show went.';
+
+  @override
+  String get audioLockHintWeak =>
+      'Move closer to the speaker or turn the music up.';
+
+  @override
+  String get audioTimingDone => 'Corrected';
+
+  @override
+  String get audioTimingHintNone => 'Tap Measure if the lights feel late.';
+
+  @override
+  String get audioTimingHintDone =>
+      'The lights are shifted to land on the beat.';
+
+  @override
+  String get audioLearningHint =>
+      'Crowd adjusts itself a little after every show.';
+
+  @override
+  String get audioDetailCorrection => 'Delay correction';
+
+  @override
+  String get audioDetailScore => 'Beat score, last show';
+
+  @override
   String get audioDetailQuiet => 'dovoljno tiho';
 
   @override

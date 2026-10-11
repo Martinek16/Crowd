@@ -574,6 +574,8 @@
   "bl_op_warm": 1,
   "bc_confirm_window_frac": 0.25,
   "calm_start": 1,
-  "vocal_filter_enabled": 1
+  "vocal_filter_enabled": 1,
+  "calm_hi": 0.60,
+  "bl_very_slow_bpm": 85
  }
 }

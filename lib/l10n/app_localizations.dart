@@ -589,7 +589,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioLearningTitle.
   ///
   /// In en, this message translates to:
-  /// **'Audio learning'**
+  /// **'Tuned to this phone'**
   String get audioLearningTitle;
 
   /// No description provided for @audioLearningWhatTitle.
@@ -655,7 +655,7 @@ abstract class AppLocalizations {
   /// No description provided for @latencyCalTitle.
   ///
   /// In en, this message translates to:
-  /// **'Speaker timing'**
+  /// **'Speaker delay'**
   String get latencyCalTitle;
 
   /// No description provided for @latencyCalCta.
@@ -1831,25 +1831,25 @@ abstract class AppLocalizations {
   /// No description provided for @audioFactLock.
   ///
   /// In en, this message translates to:
-  /// **'Beat lock last show'**
+  /// **'Lights on the beat'**
   String get audioFactLock;
 
   /// No description provided for @audioLockGood.
   ///
   /// In en, this message translates to:
-  /// **'good'**
+  /// **'Great'**
   String get audioLockGood;
 
   /// No description provided for @audioLockFair.
   ///
   /// In en, this message translates to:
-  /// **'fair'**
+  /// **'OK'**
   String get audioLockFair;
 
   /// No description provided for @audioLockWeak.
   ///
   /// In en, this message translates to:
-  /// **'weak'**
+  /// **'Unsteady'**
   String get audioLockWeak;
 
   /// No description provided for @audioFactsDetail.
@@ -1881,6 +1881,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Actually measured'**
   String get audioDetailMeasured;
+
+  /// No description provided for @audioLockNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No show yet'**
+  String get audioLockNone;
+
+  /// No description provided for @audioLockHintNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows how your last show went.'**
+  String get audioLockHintNone;
+
+  /// No description provided for @audioLockHintWeak.
+  ///
+  /// In en, this message translates to:
+  /// **'Move closer to the speaker or turn the music up.'**
+  String get audioLockHintWeak;
+
+  /// No description provided for @audioTimingDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Corrected'**
+  String get audioTimingDone;
+
+  /// No description provided for @audioTimingHintNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Measure if the lights feel late.'**
+  String get audioTimingHintNone;
+
+  /// No description provided for @audioTimingHintDone.
+  ///
+  /// In en, this message translates to:
+  /// **'The lights are shifted to land on the beat.'**
+  String get audioTimingHintDone;
+
+  /// No description provided for @audioLearningHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd adjusts itself a little after every show.'**
+  String get audioLearningHint;
+
+  /// No description provided for @audioDetailCorrection.
+  ///
+  /// In en, this message translates to:
+  /// **'Delay correction'**
+  String get audioDetailCorrection;
+
+  /// No description provided for @audioDetailScore.
+  ///
+  /// In en, this message translates to:
+  /// **'Beat score, last show'**
+  String get audioDetailScore;
 
   /// No description provided for @audioDetailQuiet.
   ///
@@ -2299,13 +2353,13 @@ abstract class AppLocalizations {
   /// No description provided for @audioIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd learns how your phone picks up the beat so the lights can follow it more closely.'**
+  /// **'Crowd tunes itself to your phone. Here you can see how well the lights kept to the music, and fix it if they feel late.'**
   String get audioIntro;
 
   /// No description provided for @audioStatusNone.
   ///
   /// In en, this message translates to:
-  /// **'No tuning yet'**
+  /// **'Not yet'**
   String get audioStatusNone;
 
   /// No description provided for @audioTimingNone.
@@ -2341,7 +2395,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioStatusLearned.
   ///
   /// In en, this message translates to:
-  /// **'{count} shows learned'**
+  /// **'After {count} shows'**
   String audioStatusLearned(int count);
 
   /// No description provided for @audioTimingMs.

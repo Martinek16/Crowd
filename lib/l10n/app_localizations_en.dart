@@ -266,7 +266,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get privacyResetDone => 'Audio learning reset to defaults.';
 
   @override
-  String get audioLearningTitle => 'Audio learning';
+  String get audioLearningTitle => 'Tuned to this phone';
 
   @override
   String get audioLearningWhatTitle => 'What it is';
@@ -303,7 +303,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioLearningCancel => 'Cancel';
 
   @override
-  String get latencyCalTitle => 'Speaker timing';
+  String get latencyCalTitle => 'Speaker delay';
 
   @override
   String get latencyCalCta => 'Measure';
@@ -938,16 +938,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get audioFactLock => 'Beat lock last show';
+  String get audioFactLock => 'Lights on the beat';
 
   @override
-  String get audioLockGood => 'good';
+  String get audioLockGood => 'Great';
 
   @override
-  String get audioLockFair => 'fair';
+  String get audioLockFair => 'OK';
 
   @override
-  String get audioLockWeak => 'weak';
+  String get audioLockWeak => 'Unsteady';
 
   @override
   String get audioFactsDetail => 'Measurement details';
@@ -963,6 +963,36 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioDetailMeasured => 'Actually measured';
+
+  @override
+  String get audioLockNone => 'No show yet';
+
+  @override
+  String get audioLockHintNone => 'Shows how your last show went.';
+
+  @override
+  String get audioLockHintWeak =>
+      'Move closer to the speaker or turn the music up.';
+
+  @override
+  String get audioTimingDone => 'Corrected';
+
+  @override
+  String get audioTimingHintNone => 'Tap Measure if the lights feel late.';
+
+  @override
+  String get audioTimingHintDone =>
+      'The lights are shifted to land on the beat.';
+
+  @override
+  String get audioLearningHint =>
+      'Crowd adjusts itself a little after every show.';
+
+  @override
+  String get audioDetailCorrection => 'Delay correction';
+
+  @override
+  String get audioDetailScore => 'Beat score, last show';
 
   @override
   String get audioDetailQuiet => 'quiet enough';
@@ -1180,10 +1210,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd learns how your phone picks up the beat so the lights can follow it more closely.';
+      'Crowd tunes itself to your phone. Here you can see how well the lights kept to the music, and fix it if they feel late.';
 
   @override
-  String get audioStatusNone => 'No tuning yet';
+  String get audioStatusNone => 'Not yet';
 
   @override
   String get audioTimingNone => 'Not measured';
@@ -1212,7 +1242,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String audioStatusLearned(int count) {
-    return '$count shows learned';
+    return 'After $count shows';
   }
 
   @override

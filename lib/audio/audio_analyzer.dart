@@ -2021,6 +2021,7 @@ class AudioAnalyzer {
       bpm: effectiveBpm,
       rawSourceBpm: rawSourceBpmForHtg,
       locked: _beatClock.confidence == BeatConfidence.locked,
+      drifting: _beatClock.confidence == BeatConfidence.drifting,
       phase: _beatClock.phase,
       gatedOnset: (agResult.normalizedOnset * gatingMask).clamp(0.0, 1.0),
     );
