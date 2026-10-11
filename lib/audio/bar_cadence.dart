@@ -39,7 +39,7 @@ class BarCadence {
   double slowBpm = 120;
 
   /// Below this: genuinely slow tracks (e.g. < 90). Swap every 2nd beat so it doesn't feel too busy. 0 = off.
-  double verySlowBpm = 0;
+  double verySlowBpm = 85;
 
   /// Above this: every second beat. "If too fast, every second; never third."
   double fastBpm = 140;

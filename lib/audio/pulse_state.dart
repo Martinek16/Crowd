@@ -29,7 +29,7 @@ import 'pulse_periodicity.dart';
 class PulseState {
   bool enabled = false;
   double lo = 0.35;
-  double hi = 0.50;
+  double hi = 0.60;
   double holdMs = 500;
   double windowMs = 3000;
   double rise = 0.15;
