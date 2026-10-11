@@ -266,7 +266,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get privacyResetDone => 'Učenje zvuka vraćeno na zadane postavke.';
 
   @override
-  String get audioLearningTitle => 'Učenje zvuka';
+  String get audioLearningTitle => 'Prilagođeno telefonu';
 
   @override
   String get audioLearningWhatTitle => 'Što je to';
@@ -303,7 +303,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get audioLearningCancel => 'Odustani';
 
   @override
-  String get latencyCalTitle => 'Usklađivanje zvučnika';
+  String get latencyCalTitle => 'Kašnjenje zvučnika';
 
   @override
   String get latencyCalCta => 'Izmjeri';
@@ -944,16 +944,16 @@ class AppLocalizationsHr extends AppLocalizations {
   }
 
   @override
-  String get audioFactLock => 'Praćenje ritma (zadnji nastup)';
+  String get audioFactLock => 'Svjetla u ritmu';
 
   @override
-  String get audioLockGood => 'dobro';
+  String get audioLockGood => 'Odlično';
 
   @override
-  String get audioLockFair => 'u redu';
+  String get audioLockFair => 'U redu';
 
   @override
-  String get audioLockWeak => 'slabo';
+  String get audioLockWeak => 'Nestabilno';
 
   @override
   String get audioFactsDetail => 'Detalji mjerenja';
@@ -971,34 +971,32 @@ class AppLocalizationsHr extends AppLocalizations {
   String get audioDetailMeasured => 'Stvarno izmjereno';
 
   @override
-  String get audioLockNone => 'No show yet';
+  String get audioLockNone => 'Još nema šova';
 
   @override
-  String get audioLockHintNone => 'Shows how your last show went.';
+  String get audioLockHintNone => 'Pokazuje kako je prošao zadnji šov.';
 
   @override
-  String get audioLockHintWeak =>
-      'Move closer to the speaker or turn the music up.';
+  String get audioLockHintWeak => 'Približi se zvučniku ili pojačaj glazbu.';
 
   @override
-  String get audioTimingDone => 'Corrected';
+  String get audioTimingDone => 'Ispravljeno';
 
   @override
-  String get audioTimingHintNone => 'Tap Measure if the lights feel late.';
+  String get audioTimingHintNone => 'Dodirni Izmjeri ako svjetla kasne.';
 
   @override
   String get audioTimingHintDone =>
-      'The lights are shifted to land on the beat.';
+      'Svjetla su pomaknuta da padnu točno na ritam.';
 
   @override
-  String get audioLearningHint =>
-      'Crowd adjusts itself a little after every show.';
+  String get audioLearningHint => 'Crowd se malo prilagodi nakon svakog šova.';
 
   @override
-  String get audioDetailCorrection => 'Delay correction';
+  String get audioDetailCorrection => 'Ispravak kašnjenja';
 
   @override
-  String get audioDetailScore => 'Beat score, last show';
+  String get audioDetailScore => 'Ocjena ritma, zadnji šov';
 
   @override
   String get audioDetailQuiet => 'dovoljno tiho';
@@ -1217,10 +1215,10 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd uči kako tvoj telefon čuje ritam, da svjetla bolje prate glazbu.';
+      'Crowd se sam prilagođava tvom telefonu. Ovdje vidiš koliko su dobro svjetla pratila glazbu i možeš ih popraviti ako kasne.';
 
   @override
-  String get audioStatusNone => 'Još nema usklađivanja';
+  String get audioStatusNone => 'Još ne';
 
   @override
   String get audioTimingNone => 'Nije izmjereno';
@@ -1249,7 +1247,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String audioStatusLearned(int count) {
-    return '$count nastupa naučeno';
+    return 'Nakon $count šova';
   }
 
   @override

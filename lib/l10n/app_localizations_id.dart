@@ -268,7 +268,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Pembelajaran audio diatur ulang ke pengaturan default.';
 
   @override
-  String get audioLearningTitle => 'Pembelajaran audio';
+  String get audioLearningTitle => 'Disesuaikan ke ponsel ini';
 
   @override
   String get audioLearningWhatTitle => 'Apa ini';
@@ -305,7 +305,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioLearningCancel => 'Batal';
 
   @override
-  String get latencyCalTitle => 'Penyelarasan speaker';
+  String get latencyCalTitle => 'Jeda speaker';
 
   @override
   String get latencyCalCta => 'Ukur';
@@ -946,16 +946,16 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get audioFactLock => 'Kuncian beat (show terakhir)';
+  String get audioFactLock => 'Lampu sesuai ketukan';
 
   @override
-  String get audioLockGood => 'bagus';
+  String get audioLockGood => 'Bagus';
 
   @override
-  String get audioLockFair => 'cukup';
+  String get audioLockFair => 'Cukup';
 
   @override
-  String get audioLockWeak => 'lemah';
+  String get audioLockWeak => 'Kurang stabil';
 
   @override
   String get audioFactsDetail => 'Rincian pengukuran';
@@ -973,34 +973,34 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioDetailMeasured => 'Terukur sebenarnya';
 
   @override
-  String get audioLockNone => 'No show yet';
+  String get audioLockNone => 'Belum ada show';
 
   @override
-  String get audioLockHintNone => 'Shows how your last show went.';
+  String get audioLockHintNone => 'Menampilkan hasil show terakhirmu.';
 
   @override
   String get audioLockHintWeak =>
-      'Move closer to the speaker or turn the music up.';
+      'Mendekatlah ke speaker atau besarkan musiknya.';
 
   @override
-  String get audioTimingDone => 'Corrected';
+  String get audioTimingDone => 'Dikoreksi';
 
   @override
-  String get audioTimingHintNone => 'Tap Measure if the lights feel late.';
+  String get audioTimingHintNone => 'Ketuk Ukur jika lampu terasa terlambat.';
 
   @override
   String get audioTimingHintDone =>
-      'The lights are shifted to land on the beat.';
+      'Lampu digeser agar tepat jatuh pada ketukan.';
 
   @override
   String get audioLearningHint =>
-      'Crowd adjusts itself a little after every show.';
+      'Crowd menyesuaikan diri sedikit setelah setiap show.';
 
   @override
-  String get audioDetailCorrection => 'Delay correction';
+  String get audioDetailCorrection => 'Koreksi jeda';
 
   @override
-  String get audioDetailScore => 'Beat score, last show';
+  String get audioDetailScore => 'Skor ketukan, show terakhir';
 
   @override
   String get audioDetailQuiet => 'cukup sepi';
@@ -1222,10 +1222,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd mempelajari cara ponselmu menangkap beat agar lampu mengikutinya lebih rapat.';
+      'Crowd menyesuaikan diri dengan ponselmu. Di sini kamu bisa melihat seberapa pas lampu mengikuti musik, dan memperbaikinya jika terasa terlambat.';
 
   @override
-  String get audioStatusNone => 'Belum ada penyetelan';
+  String get audioStatusNone => 'Belum';
 
   @override
   String get audioTimingNone => 'Belum diukur';
@@ -1253,7 +1253,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String audioStatusLearned(int count) {
-    return '$count show dipelajari';
+    return 'Setelah $count show';
   }
 
   @override

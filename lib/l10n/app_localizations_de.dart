@@ -268,7 +268,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Audio-Lernen auf Standardwerte zurückgesetzt.';
 
   @override
-  String get audioLearningTitle => 'Audio-Lernen';
+  String get audioLearningTitle => 'Auf dieses Handy abgestimmt';
 
   @override
   String get audioLearningWhatTitle => 'Was es ist';
@@ -305,7 +305,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get audioLearningCancel => 'Abbrechen';
 
   @override
-  String get latencyCalTitle => 'Lautsprecher-Timing';
+  String get latencyCalTitle => 'Lautsprecher-Verzögerung';
 
   @override
   String get latencyCalCta => 'Messen';
@@ -958,16 +958,16 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get audioFactLock => 'Beat-Treffer letzte Show';
+  String get audioFactLock => 'Licht im Takt';
 
   @override
-  String get audioLockGood => 'gut';
+  String get audioLockGood => 'Super';
 
   @override
-  String get audioLockFair => 'okay';
+  String get audioLockFair => 'OK';
 
   @override
-  String get audioLockWeak => 'schwach';
+  String get audioLockWeak => 'Unruhig';
 
   @override
   String get audioFactsDetail => 'Messdetails';
@@ -985,34 +985,35 @@ class AppLocalizationsDe extends AppLocalizations {
   String get audioDetailMeasured => 'Tatsächlich gemessen';
 
   @override
-  String get audioLockNone => 'No show yet';
+  String get audioLockNone => 'Noch keine Show';
 
   @override
-  String get audioLockHintNone => 'Shows how your last show went.';
+  String get audioLockHintNone => 'Zeigt, wie deine letzte Show lief.';
 
   @override
   String get audioLockHintWeak =>
-      'Move closer to the speaker or turn the music up.';
+      'Geh näher zum Lautsprecher oder mach die Musik lauter.';
 
   @override
-  String get audioTimingDone => 'Corrected';
+  String get audioTimingDone => 'Korrigiert';
 
   @override
-  String get audioTimingHintNone => 'Tap Measure if the lights feel late.';
+  String get audioTimingHintNone =>
+      'Tippe auf Messen, falls das Licht zu spät kommt.';
 
   @override
   String get audioTimingHintDone =>
-      'The lights are shifted to land on the beat.';
+      'Das Licht ist verschoben, damit es genau auf den Takt fällt.';
 
   @override
   String get audioLearningHint =>
-      'Crowd adjusts itself a little after every show.';
+      'Crowd passt sich nach jeder Show ein wenig an.';
 
   @override
-  String get audioDetailCorrection => 'Delay correction';
+  String get audioDetailCorrection => 'Verzögerungskorrektur';
 
   @override
-  String get audioDetailScore => 'Beat score, last show';
+  String get audioDetailScore => 'Taktwert, letzte Show';
 
   @override
   String get audioDetailQuiet => 'leise genug';
@@ -1234,10 +1235,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd lernt, wie dein Handy den Beat hört, damit die Lichter ihm genauer folgen.';
+      'Crowd stellt sich selbst auf dein Handy ein. Hier siehst du, wie gut das Licht zur Musik gepasst hat, und kannst es korrigieren, falls es nachhängt.';
 
   @override
-  String get audioStatusNone => 'Noch keine Abstimmung';
+  String get audioStatusNone => 'Noch nicht';
 
   @override
   String get audioTimingNone => 'Nicht gemessen';
@@ -1267,7 +1268,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String audioStatusLearned(int count) {
-    return '$count Shows gelernt';
+    return 'Nach $count Shows';
   }
 
   @override
