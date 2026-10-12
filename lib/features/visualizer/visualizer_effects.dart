@@ -2766,6 +2766,7 @@ class SwapEffect extends VisualizerEffect {
         (nowMs - _lastColorSwapMs < _wdGapMaxHoldMs) &&
         ((_heard.enabled && _heard.inGap) ||
             silentFrame ||
+            (_pulseState.calm && !_density.rateEnabled) ||
             a.musicalSection == MusicalSection.breakSection);
     final deliberateHold =
         (_wdRespectHold && _unifiedChain.weakDrought) || gapOrSilenceHold;
