@@ -2714,8 +2714,8 @@ class SwapEffect extends VisualizerEffect {
       onBarEvent?.call('dyn', {'r': dyn.name});
       _prevDyn = dyn;
     }
-    // Back from calm (either source): take the next observed crossing whole.
-    if (_prevCalmNow && !_calmNow) _barCadence.snapNextObservation();
+    // Back from calm (either source): take the next observed crossing whole (phaseOnly to keep period integral steady).
+    if (_prevCalmNow && !_calmNow) _barCadence.snapNextObservation(phaseOnly: true);
     _prevCalmNow = _calmNow;
     _heardBrt = _heard.brightnessScale(nowMs: nowMs.toDouble(), bpm: a.bpm);
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
