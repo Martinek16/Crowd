@@ -2697,6 +2697,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _silenceDetector.dispose();
     // Restore the default display mode (high-refresh was scoped to this screen).
     FlutterDisplayMode.setLowRefreshRate().catchError((_) {});
+    if (_timingsHooked) {
+      SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
+      _timingsHooked = false;
+    }
     _renderTicker.dispose();
     _heartbeatSendTimer?.cancel();
     _heartbeatTimeoutTimer?.cancel();

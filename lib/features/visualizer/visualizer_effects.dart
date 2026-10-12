@@ -1993,12 +1993,18 @@ class SwapEffect extends VisualizerEffect {
     // visualizer_screen also calls it style-independently, and re-applying the
     // same cfg is idempotent.
     applyBeatTriggerRemoteConfig(cfg);
-    _clarQuietSnr    = (cfg['clar_quiet_snr']      as num?)?.toDouble() ?? _clarQuietSnr;
-    _clarLoudSnr     = (cfg['clar_loud_snr']       as num?)?.toDouble() ?? _clarLoudSnr;
-    _strideBandMinMs       = (cfg['se_stride_band_min_ms']    as num?)?.toDouble() ?? _strideBandMinMs;
+    _clarQuietSnr = ((cfg['clar_quiet_snr'] as num?)?.toDouble() ?? _clarQuietSnr)
+        .clamp(0.0, 1.0);
+    _clarLoudSnr = ((cfg['clar_loud_snr'] as num?)?.toDouble() ?? _clarLoudSnr)
+        .clamp(0.0, 1.0);
+    _strideBandMinMs =
+        ((cfg['se_stride_band_min_ms'] as num?)?.toDouble() ?? _strideBandMinMs)
+            .clamp(200.0, 1000.0);
     final startupBand = (cfg['se_startup_band'] as num?)?.toDouble();
     if (startupBand != null) _startupBandEnabled = startupBand >= 0.5;
-    _strideHystMs          = (cfg['se_stride_hyst_ms']        as num?)?.toDouble() ?? _strideHystMs;
+    _strideHystMs =
+        ((cfg['se_stride_hyst_ms'] as num?)?.toDouble() ?? _strideHystMs)
+            .clamp(0.0, 500.0);
     // Quick-wins 2026-06-22 — perceptual min-gap + freeze-escape clarity gate.
     // Cadence fix 2026-06-22 — grid-quantised (beat-relative) min-gap.
     _gridQuantMinMs =
@@ -2299,7 +2305,9 @@ class SwapEffect extends VisualizerEffect {
       _rmsGate.riseTauMs = rmsGateRiseTau.clamp(2000.0, 60000.0);
     }
     _freezeEscapeClarityMin =
-        (cfg['se_freeze_escape_clarity_min'] as num?)?.toDouble() ?? _freezeEscapeClarityMin;
+        ((cfg['se_freeze_escape_clarity_min'] as num?)?.toDouble() ??
+                _freezeEscapeClarityMin)
+            .clamp(0.0, 1.0);
     _signalMemory.applyRemoteConfig(cfg);
     _cadence.applyRemoteConfig(cfg);
     _evidence.applyRemoteConfig(cfg);
@@ -3614,10 +3622,6 @@ class SwapEffect extends VisualizerEffect {
               frame.mix < 0.5 ? a : b, frame.pulse),
           'grp');
       return;
-    }
-    // Track render frame time for FPS-aware gap damping in onAnalyzedAudio.
-    // Clamp: ignore app-backgrounded stalls (>200ms) and first-frame zero.
-    if (deltaTimeMs > 0 && deltaTimeMs < 200) {
     }
     // Per-beat brightness pulse: every chain FIRE triggers the VSM; rendering
     // its intensity here is what makes pulse-without-colour-swap visible at
