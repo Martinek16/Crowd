@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crowd/app/di.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
+import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 
 /// A sub-page as [CrowdSubpage] lays it out, on a small phone.
@@ -324,6 +327,51 @@ void main() {
         expect(find.text('E-mail'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
+    }
+  });
+
+  group('SettingsPage', () {
+    for (final scale in [1.0, 1.6]) {
+      testWidgets(
+        'renders basic settings groups, About link and BetaTile card at $scale',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final prefs = await SharedPreferences.getInstance();
+
+          tester.view.physicalSize = const Size(360, 640);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+              child: MaterialApp(
+                locale: const Locale('en'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: const Size(360, 640),
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: const SettingsPage(),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Brightness follows the music'), findsOneWidget);
+          expect(find.text('Allow flashlight'), findsOneWidget);
+          expect(find.text('Language'), findsOneWidget);
+          expect(find.text('Dark mode'), findsOneWidget);
+          expect(find.text('About'), findsOneWidget);
+          expect(find.text('Permissions'), findsNothing);
+          expect(find.byType(BetaTile), findsOneWidget);
+          expect(find.text('Help make Crowd better'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   });
 }

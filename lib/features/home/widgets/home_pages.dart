@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
@@ -337,8 +336,8 @@ class SubpageGroup extends StatelessWidget {
       if (i > 0) {
         rows.add(
           Padding(
-            padding: const EdgeInsets.only(left: CrowdTokens.s16),
-            child: Container(height: 1, color: t.text.withValues(alpha: 0.08)),
+            padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s16),
+            child: Container(height: 1, color: t.text.withValues(alpha: 0.07)),
           ),
         );
       }
@@ -347,11 +346,8 @@ class SubpageGroup extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        // Close to the canvas rather than white: these groups organise the
-        // Audio page without becoming cards that compete with its actions.
-        color: Color.lerp(t.bg, t.surface, 0.5),
-        border: Border.all(color: t.optionCard),
-        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+        color: t.cardFill,
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -874,7 +870,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ],
         ),
         const SizedBox(height: CrowdTokens.s12),
-        // General: how the app speaks, looks and reaches you.
+        // General: how the app speaks, looks and what it is.
         SubpageGroup(
           children: [
             _SettingRow(
@@ -895,18 +891,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ref.read(darkModeProvider.notifier).state = v;
               },
             ),
-            _SettingRow(
-              icon: Icons.tune_outlined,
-              label: l10n.settingsPermissions,
-              onChanged: (_) => openAppSettings(),
-            ),
-          ],
-        ),
-        const SizedBox(height: CrowdTokens.s12),
-        // The app itself: what it is, its legal pages, licences,
-        // contact and the version — a row like the others.
-        SubpageGroup(
-          children: [
             _SettingRow(
               icon: Icons.info_outline,
               label: l10n.settingsAbout,
@@ -1011,7 +995,7 @@ class _SettingRow extends StatelessWidget {
                 CrowdToggle(
                   value: on,
                   foreground: t.text,
-                  knob: Color.lerp(t.bg, t.surface, 0.5)!,
+                  knob: t.cardFill,
                 )
               else ...[
                 // Expanded and end-aligned, one line: the detail sits against
@@ -1329,34 +1313,63 @@ class _AudioFacts extends StatelessWidget {
   /// Rows, in reading order.
   final List<AudioFact> rows;
 
+  static const _icons = [
+    Icons.bolt_rounded,
+    Icons.graphic_eq_rounded,
+    Icons.auto_awesome_outlined,
+  ];
+
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Color.lerp(t.bg, t.surface, 0.5),
-        border: Border.all(color: t.optionCard),
-        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+        color: t.cardFill,
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
       ),
       child: Column(
         children: [
           for (final (i, row) in rows.indexed) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, color: t.optionCard),
+            if (i > 0)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: CrowdTokens.s16,
+                endIndent: CrowdTokens.s16,
+                color: t.text.withValues(alpha: 0.07),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s12,
+                horizontal: CrowdTokens.s16,
                 vertical: CrowdTokens.s12,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: t.tileAudio.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                    ),
+                    child: Icon(
+                      _icons[i < _icons.length ? i : 0],
+                      size: 20,
+                      color: t.text,
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           row.label,
-                          style: CrowdTokens.body.copyWith(color: t.text),
+                          style: CrowdTokens.body.copyWith(
+                            color: t.text,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                         if (row.hint != null) ...[
                           const SizedBox(height: 2),
@@ -1371,12 +1384,22 @@ class _AudioFacts extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: CrowdTokens.s12),
-                  Text(
-                    row.value,
-                    textAlign: TextAlign.right,
-                    style: CrowdTokens.body.copyWith(
-                      color: t.text,
-                      fontWeight: FontWeight.w600,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CrowdTokens.s8,
+                      vertical: CrowdTokens.s4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: t.bg.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                    ),
+                    child: Text(
+                      row.value,
+                      textAlign: TextAlign.right,
+                      style: CrowdTokens.tileMeta.copyWith(
+                        color: t.text,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],
@@ -1577,12 +1600,6 @@ class _AudioPageState extends State<AudioPage> {
     return CrowdSubpage(
       title: l10n.homeTileAudio,
       intro: l10n.audioIntro,
-      // One action at the bottom. Measuring is the only thing anyone comes here
-      // to do; resetting the learning is rare, destructive and now lives under
-      // "Advanced" beside the sentence that explains it.
-      // Both actions sit at the bottom, where a button is looked for: the rare
-      // destructive one on the left, the one this page exists for on the right.
-      // Neither spans the page, so neither reads as "continue".
       bottomActions: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1607,7 +1624,7 @@ class _AudioPageState extends State<AudioPage> {
                   icon: Icons.graphic_eq_rounded,
                   busy: _calRunning,
                   onTap: _runCalibration,
-                  fillColor: t.optionCard,
+                  fillColor: t.tileAudio,
                 ),
               ),
             ],
@@ -1617,12 +1634,21 @@ class _AudioPageState extends State<AudioPage> {
       children: [
         _AudioFacts(_facts(l10n), key: const Key('audio-summary')),
         const SizedBox(height: CrowdTokens.s12),
-        SubpageExpandable(
-          label: l10n.audioAdvanced,
-          // One paragraph only: the tuned-settings list now lives in this
-          // section and the page must not start scrolling.
-          body: [l10n.audioWhatMeasure],
-          child: Column(children: _advancedBody(l10n)),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: CrowdTokens.s16,
+            vertical: CrowdTokens.s4,
+          ),
+          decoration: BoxDecoration(
+            color: t.cardFill,
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          ),
+          child: SubpageExpandable(
+            label: l10n.audioAdvanced,
+            body: [l10n.audioWhatMeasure],
+            child: Column(children: _advancedBody(l10n)),
+          ),
         ),
       ],
     );
