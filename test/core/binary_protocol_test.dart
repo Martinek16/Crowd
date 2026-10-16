@@ -124,7 +124,7 @@ void main() {
       expect(bytes[6], 0x01); // hi
     });
 
-    test('sourceAddress and nanPeerId are passed through fromBytes', () {
+    test('sourceAddress, nanPeerId and receivedAtMs are passed through fromBytes', () {
       final packet = BinaryPacket(
         type: PacketType.joinAck,
         sequence: 1,
@@ -136,10 +136,15 @@ void main() {
         sourceAddress: '192.168.1.5',
         sourcePort: 4444,
         nanPeerId: 'peer-abc',
+        receivedAtMs: 1700000012345,
       );
       expect(restored!.sourceAddress, '192.168.1.5');
       expect(restored.sourcePort, 4444);
       expect(restored.nanPeerId, 'peer-abc');
+      expect(restored.receivedAtMs, 1700000012345);
+
+      final withoutRx = BinaryPacket.fromBytes(bytes);
+      expect(withoutRx!.receivedAtMs, isNull);
     });
   });
 

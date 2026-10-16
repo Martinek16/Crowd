@@ -147,6 +147,7 @@ class UdpTransport {
                bytes,
                sourceAddress: message['address'] as String?,
                sourcePort: message['port'] as int?,
+               receivedAtMs: (message['rxMs'] as num?)?.toInt(),
              );
              if (packet != null) {
                _packetController.add(packet);
@@ -218,6 +219,7 @@ class UdpTransport {
                         'bytes': datagram.data,
                         'address': datagram.address.address,
                         'port': datagram.port,
+                        'rxMs': DateTime.now().millisecondsSinceEpoch,
                       });
                     }
                   }
@@ -247,6 +249,7 @@ class UdpTransport {
                         'bytes': datagram.data,
                         'address': datagram.address.address,
                         'port': datagram.port,
+                        'rxMs': DateTime.now().millisecondsSinceEpoch,
                       });
                     }
                   }

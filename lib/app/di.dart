@@ -92,18 +92,19 @@ final deviceStateChannelProvider = Provider((ref) => DeviceStateChannel());
 // Wi-Fi Aware Channel
 final wifiAwareChannelProvider = Provider((ref) => WifiAwareChannel());
 
-/// One key from the remote config the startup screen cached, or null when the
-/// cache is empty, unreadable or does not carry it. For flags read outside the
-/// DSP fan-out (group mode, the host's Setup page).
+/// One key from the remote config the startup/visualizer cached, or null when
+/// the cache is empty, unreadable or does not carry it. Checks the v2 LKG cache
+/// (`dsp_config_lkg_v1`) first and falls back to `'remote_config_cache'`.
 Object? cachedRemoteConfigValue(SharedPreferences prefs, String key) {
-  try {
-    final raw = prefs.getString('remote_config_cache') ?? '';
-    if (raw.isEmpty) return null;
-    final cfg = jsonDecode(raw);
-    return cfg is Map ? cfg[key] : null;
-  } catch (_) {
-    return null;
+  for (final cacheKey in const ['dsp_config_lkg_v1', 'remote_config_cache']) {
+    try {
+      final raw = prefs.getString(cacheKey) ?? '';
+      if (raw.isEmpty) continue;
+      final cfg = jsonDecode(raw);
+      if (cfg is Map && cfg.containsKey(key)) return cfg[key];
+    } catch (_) {}
   }
+  return null;
 }
 
 // BLE Channel (hotspot discovery + LocalOnlyHotspot)
@@ -125,6 +126,12 @@ final groupRepositoryProvider = Provider((ref) {
             'nan_data_path_enabled',
           ),
         ),
+    netLowLatencyEnabled: () => GroupRepository.parseFlag(
+      cachedRemoteConfigValue(
+        ref.read(sharedPreferencesProvider),
+        'net_low_latency_enabled',
+      ),
+    ),
   );
   ref.onDispose(() async {
     await repo.stop();

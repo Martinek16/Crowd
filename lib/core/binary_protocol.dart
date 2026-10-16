@@ -52,6 +52,10 @@ class BinaryPacket {
   /// Used to route the ACK back via NAN message to the correct peer.
   final String? nanPeerId;
 
+  /// Wall-clock receive timestamp (`millisecondsSinceEpoch`) captured at the
+  /// socket / native callback boundary before Isolate or EventChannel delivery.
+  final int? receivedAtMs;
+
   BinaryPacket({
     required this.type,
     this.sequence = 0,
@@ -59,6 +63,7 @@ class BinaryPacket {
     this.sourceAddress,
     this.sourcePort,
     this.nanPeerId,
+    this.receivedAtMs,
   });
 
   /// Serializes packet to bytes: [Type:1][Seq:4][Length:2][Payload:N]
@@ -78,7 +83,13 @@ class BinaryPacket {
   }
 
   /// Parses packet from bytes. Returns null if invalid or incomplete.
-  static BinaryPacket? fromBytes(Uint8List bytes, {String? sourceAddress, int? sourcePort, String? nanPeerId}) {
+  static BinaryPacket? fromBytes(
+    Uint8List bytes, {
+    String? sourceAddress,
+    int? sourcePort,
+    String? nanPeerId,
+    int? receivedAtMs,
+  }) {
     if (bytes.length < 7) return null; // Header size
 
     final view = ByteData.sublistView(bytes);
@@ -98,6 +109,7 @@ class BinaryPacket {
       sourceAddress: sourceAddress,
       sourcePort: sourcePort,
       nanPeerId: nanPeerId,
+      receivedAtMs: receivedAtMs,
     );
   }
 }

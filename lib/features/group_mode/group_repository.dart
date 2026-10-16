@@ -189,6 +189,21 @@ class GroupRepository {
   final BasicShowLink basicLink = BasicShowLink();
   Timer? _basicTimer;
   String? _basicHostAddress;
+
+  // issue-29: dark-launch flag `net_low_latency_enabled` (default OFF).
+  // Gates: (1) client->host UDP unicast + broadcast fallback, (2) socket-level
+  // `receivedAtMs` timestamp consumption in TimeSync/ClockSync, and (3) API 33+
+  // NAN Instant Communication Mode during publish/subscribe.
+  final bool Function() _netLowLatencyEnabled;
+  bool _netLowLatency = false;
+  bool get netLowLatency => _netLowLatency;
+
+  // Client: known host IPv4 address for direct UDP unicast (populated from
+  // startBasicClient, sendJoinRequest, updateHostAddress, or room-verified
+  // UDP joinAck).
+  InternetAddress? _hostUdpAddress;
+  String? _expectedEventCode;
+
   /// [nowMs]: wall clock for join limits, rosters and the NAN-message tick
   /// thinning; injected by tests that run host and guest on simulated time.
   GroupRepository(
@@ -196,8 +211,10 @@ class GroupRepository {
     this._wifiAware,
     this._ble, {
     bool Function()? nanDataPathEnabled,
+    bool Function()? netLowLatencyEnabled,
     int Function()? nowMs,
   }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false),
+       _netLowLatencyEnabled = netLowLatencyEnabled ?? (() => false),
        _clock = nowMs ?? _wallMs;
 
   final int Function() _clock;
@@ -220,9 +237,41 @@ class GroupRepository {
   /// data path), else the UDP source IP.
   static String? _sourceOf(BinaryPacket p) => p.nanPeerId ?? p.sourceAddress;
 
-  void configureBasic(Map<String, dynamic> cfg) => basicLink.configure(cfg);
+  void configureBasic(Map<String, dynamic> cfg) {
+    if (cfg.containsKey('net_low_latency_enabled')) {
+      _netLowLatency = parseFlag(cfg['net_low_latency_enabled']);
+    }
+    basicLink.configure(cfg);
+  }
+
+  /// Client: record the host's IPv4 address when learned from join/rejoin or
+  /// the first syncTick so client->host UDP packets can use unicast + broadcast.
+  void updateHostAddress(String? raw) {
+    if (raw == null || raw.isEmpty) return;
+    final parsed = InternetAddress.tryParse(raw);
+    if (parsed != null && parsed.type == InternetAddressType.IPv4) {
+      _hostUdpAddress = parsed;
+    }
+  }
+
+  bool _ackMatchesExpectedRoom(Uint8List payload) {
+    final ackRoom = _ackRoomId(payload);
+    if (ackRoom == null) return false;
+    final expected = _expectedEventCode;
+    if (expected == null || expected.isEmpty) return false;
+    final normAck = (ackRoom.startsWith('room_') ? ackRoom.substring(5) : ackRoom)
+        .toUpperCase();
+    final normExp =
+        (expected.startsWith('room_') ? expected.substring(5) : expected)
+            .toUpperCase();
+    return normAck == normExp;
+  }
 
   void startBasicClient(GroupSession session) {
+    _expectedEventCode = session.eventCode.isNotEmpty
+        ? session.eventCode
+        : session.roomId;
+    updateHostAddress(session.hostAddress);
     if (basicLink.room == session.roomId && !basicLink.host) return;
     _basicHostAddress = session.hostAddress;
     basicLink.start(session.roomId, isHost: false, nowMs: SessionClock.nowMs);
@@ -253,6 +302,12 @@ class GroupRepository {
   }
 
   void _mergePacket(BinaryPacket packet) {
+    if (_hostSession == null &&
+        packet.type == PacketType.joinAck &&
+        packet.nanPeerId == null &&
+        _ackMatchesExpectedRoom(packet.payload)) {
+      updateHostAddress(packet.sourceAddress);
+    }
     if (packet.type == PacketType.basicShow) {
       final source = packet.nanPeerId ?? packet.sourceAddress;
       final allowed =
@@ -361,6 +416,7 @@ class GroupRepository {
   Future<void> startDiscovery() async {
     await _awaitPendingStop();
     _nanDataPath = _nanDataPathEnabled();
+    _netLowLatency = _netLowLatencyEnabled();
     // Start UDP transport for join/ack and fallback sync
     if (!_transport.isRunning) await _transport.startClient();
 
@@ -426,6 +482,7 @@ class GroupRepository {
     await _awaitPendingStop();
     _hostSession = session;
     _nanDataPath = _nanDataPathEnabled();
+    _netLowLatency = _netLowLatencyEnabled();
     basicLink.start(session.roomId, isHost: true, nowMs: SessionClock.nowMs);
     _startBasicTimer();
     // Immediate-live events are live from the moment hosting begins, so the
@@ -536,6 +593,7 @@ class GroupRepository {
       _nanWarningEmitted = false;
       final subscribed = await _wifiAware.subscribe(
         serviceName: 'crowd_lightshow',
+        instantMode: _netLowLatency,
       );
       AppLogger.i('GroupRepo', 'NAN discovery: subscribe=$subscribed');
     } catch (e) {
@@ -585,6 +643,7 @@ class GroupRepository {
       await _wifiAware.publish(
         serviceName: 'crowd_lightshow',
         serviceInfo: serviceInfo,
+        instantMode: _netLowLatency,
       );
       AppLogger.i('GroupRepo', 'NAN host service published');
       Analytics.groupNetworkMode(mode: 'nan_udp');
@@ -875,6 +934,7 @@ class GroupRepository {
         : rawAddress;
     final port = event['port'] as int?;
     final nanPeerId = event['peerId'] as String?;
+    final rxMs = (event['rxMs'] as num?)?.toInt();
 
     // Parse as BinaryPacket (same wire format as UDP)
     final packet = BinaryPacket.fromBytes(
@@ -882,6 +942,7 @@ class GroupRepository {
       sourceAddress: address,
       sourcePort: port,
       nanPeerId: nanPeerId,
+      receivedAtMs: rxMs,
     );
     if (packet == null) return;
 
@@ -1081,16 +1142,18 @@ class GroupRepository {
   /// Reply goes back over the channel the ping arrived on; no broadcast — a
   /// pong is meaningful only to the prober (it echoes the prober's t0).
   void _handleTimeSyncPing(BinaryPacket packet) {
-    final hostRxMs = DateTime.now().millisecondsSinceEpoch;
+    final nowMs = _nowMs();
+    final hostRxMs = (_netLowLatency ? packet.receivedAtMs : null) ?? nowMs;
     if (!timeSyncPongEnabled || _hostSession == null) return;
     final clientTxMs = TimeSync.parsePing(packet.payload);
     if (clientTxMs == null) return;
+    final hostTxMs = _nowMs();
     final pong = BinaryPacket(
       type: PacketType.timeSyncPong,
       payload: TimeSync.buildPong(
         clientTxMs: clientTxMs,
-        hostRxMs: hostRxMs,
-        hostTxMs: DateTime.now().millisecondsSinceEpoch,
+        hostRxMs: hostRxMs <= hostTxMs ? hostRxMs : hostTxMs,
+        hostTxMs: hostTxMs,
       ),
     );
     final addr = packet.sourceAddress;
@@ -1480,10 +1543,12 @@ class GroupRepository {
   /// - mDNS peer (isNanPeer=false, no IP): UDP broadcast only (iOS WiFi discovery).
   void sendJoinRequest(DiscoveredRoom room, {String? pin}) {
     _noteJoinRequest();
+    final eventCode = room.roomId.startsWith('room_')
+        ? room.roomId.substring(5)
+        : room.roomId;
+    _expectedEventCode = eventCode;
     final joinData = <String, String>{
-      'eventCode': room.roomId.startsWith('room_')
-          ? room.roomId.substring(5)
-          : room.roomId,
+      'eventCode': eventCode,
       'method': 'nearby', // NAN/discovered — always allowed by allowCodeJoin
     };
     if (pin != null) joinData['pin'] = pin;
@@ -1501,7 +1566,8 @@ class GroupRepository {
         'Sent JOIN via NAN message to ${room.hostAddress}',
       );
     } else if (!room.isNanPeer && room.hostAddress.isNotEmpty) {
-      // Sprint 5: mDNS peer with real IP — use UDP unicast (Android discovering iOS host)
+      // Sprint 5: mDNS/UDP peer with real IP — use UDP unicast
+      updateHostAddress(room.hostAddress);
       try {
         _transport.send(joinPacket, InternetAddress(room.hostAddress), 4444);
         AppLogger.d(
@@ -1525,6 +1591,7 @@ class GroupRepository {
     String method = 'code',
   }) {
     _noteJoinRequest();
+    _expectedEventCode = eventCode;
     final joinData = <String, String>{'eventCode': eventCode, 'method': method};
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
@@ -1580,7 +1647,13 @@ class GroupRepository {
         // NAN discovered but data path not yet up — use NAN message as fallback.
         _wifiAware.sendNanMessageNoWait(_hostNanPeerId!, bytes);
       } else {
-        // No NAN — broadcast (requires shared WiFi / LAN).
+        // No NAN — when net_low_latency_enabled is on and the host's IPv4 is
+        // known, send unicast first so TimeSync avoids 802.11 broadcast DTIM
+        // buffering, plus broadcast fallback so APs with client isolation still
+        // deliver heartbeats and pings.
+        if (_netLowLatency && _hostUdpAddress != null) {
+          _transport.sendBytes(bytes, _hostUdpAddress!, 4444);
+        }
         _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
       }
       return;
@@ -1762,6 +1835,7 @@ class GroupRepository {
   /// Used by the "Reconnect" button when the host comes back after going offline.
   /// The host will respond with JOIN_ACK, which clears the connection-lost state.
   void sendRejoinRequest(String eventCode, {String? pin}) {
+    _expectedEventCode = eventCode;
     final joinData = <String, String>{'eventCode': eventCode};
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
@@ -1769,7 +1843,10 @@ class GroupRepository {
       type: PacketType.joinRequest,
       payload: payload,
     );
-    // Broadcast — we don't have the host IP in client VisualizerScreen
+    if (_netLowLatency && _hostUdpAddress != null) {
+      _transport.send(joinPacket, _hostUdpAddress!, 4444);
+    }
+    // Broadcast fallback
     _transport.send(joinPacket, InternetAddress('255.255.255.255'), 4444);
     // Also try via NAN message to previously known host peer
     if (_hostNanPeerId != null) {
@@ -1807,6 +1884,8 @@ class GroupRepository {
     _basicTimer = null;
     basicLink.reset();
     _basicHostAddress = null;
+    _hostUdpAddress = null;
+    _expectedEventCode = null;
     // If we're the host, tell guests the session is truly ending BEFORE we tear
     // down the transport. This is the single authoritative "Show ended" signal:
     // leaving the visualizer back to setup sends showPhase(3) (paused) instead,
@@ -1851,6 +1930,7 @@ class GroupRepository {
     _nanPeerIpv6 = null;
     _hostNanPeerId = null;
     _nanDataPath = false;
+    _netLowLatency = false;
     _nanLinkedPeerIds = {};
     _nanAvailable = false;
     _clientDiscovering = false;

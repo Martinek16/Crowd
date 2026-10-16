@@ -120,7 +120,7 @@ then: `DspParams.applyMap` (central registry; also the `DspLearner` per-device o
 native keys go to the plugin via `setConfig`. `cfg_refresh_min` can re-fetch mid-show.
 With `showlog_enabled` the screen also records every visual event (`ShowLog`: swaps with
 their path, 10 Hz brightness + rms ticks, grid beats) and uploads it in gzipped parts.
-`remote_config` (key/value, read at startup) is a third channel and is empty.
+`remote_config` (key/value, read at startup) is a third channel and is empty; `cachedRemoteConfigValue` (`lib/app/di.dart`) reads `'dsp_config_lkg_v1'` first and falls back to `'remote_config_cache'`.
 
 ### Group sync measurement (issue-23, M0 — all dark, config 0)
 
@@ -132,10 +132,16 @@ laptop recording is read by `tools/sync_clicks.py` (per-beat phone-to-phone diff
 devices listed in `sync_click_devices` click. A guest's `_onUdpPacket` feeds every copy of every
 host sync tick (before the cross-channel dedupe) to `SyncRxStats` per channel; the host counts
 ticks sent per channel in `GroupRepository.txTicks` (issue-24).
+With `net_low_latency_enabled` (issue-29, default 0): (1) incoming UDP/NAN packets stamp
+`BinaryPacket.receivedAtMs` at the socket/callback boundary (`UdpTransport` isolate,
+`WifiAwarePlugin.kt`, `WifiAwareStub.swift`) and `TimeSync`/`ClockSync`/`SyncTelemetry` consume
+that stamp instead of main-thread `DateTime.now()`, (2) client-to-host UDP (`timeSyncPing`,
+`heartbeat`, `basicShow`, rejoin) sends unicast to the known host IPv4 alongside the broadcast
+fallback, and (3) Android 13+ (API 33) enables NAN Instant Communication Mode on `publish`/`subscribe`.
 Lock ownership: `NetworkLockService` is refcounted; Home/discovery `acquire()` = multicast lock,
 the non-solo visualizer `acquire(show: true)` adds the Wi-Fi locks (`net_wifi_locks_enabled`);
 `MainActivity` drops the Wi-Fi locks in onPause, retakes them in onResume, releases all in onDestroy.
-Details: work/issue-23.md.
+Details: work/issue-23.md, work/issue-29.md.
 
 ## 7. Offline eval (`make eval`, tools/eval/README.md)
 

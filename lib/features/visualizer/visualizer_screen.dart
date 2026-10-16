@@ -799,9 +799,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _guestEffectsAllowed = widget.session?.allowGuestEffects ?? false;
     _guestPhase = widget.session?.initialGuestPhase ?? 0;
     _allowedHostAddress = widget.session?.hostAddress;
-    if (widget.role == VisualizerRole.client && widget.session != null) {
-      _groupRepo.startBasicClient(widget.session!);
-    }
     // Cache provider references before any async work
     _audioController = ref.read(audioControllerProvider);
     // A new show (issue-3): before anything touches the analyzer — the audio
@@ -811,6 +808,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _udpTransport = ref.read(udpTransportProvider);
     _groupRepo = ref.read(groupRepositoryProvider);
     _deviceStateChannel = ref.read(deviceStateChannelProvider);
+    if (widget.role == VisualizerRole.client && widget.session != null) {
+      _groupRepo.startBasicClient(widget.session!);
+    }
     // Cache app state as a plain field so dispose() and async callbacks
     // can read it without going through ref (which may already be disposed).
     _appState = ref.read(appStateProvider);
@@ -1558,11 +1558,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // P2 — the BeatClock confirmation window. bc_* is parsed inside
         // BeatClock, so `n` cannot show it arrived.
         'cwf': cfgNum('bc_confirm_window_frac'),
+        'nll': cfgNum('net_low_latency_enabled'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
     _audioController.analyzer.applyRemoteConfig(cfg);
     _groupRepo.configureBasic(cfg);
+    AppLogger.i(
+      'Visualizer',
+      'net_low_latency_enabled=${_groupRepo.netLowLatency}',
+    );
     _applyQualityIconConfig(cfg);
     // Same ae_* thresholds as SwapEffect's gate instance, so the reported
     // presence matches what the swap gate would have reported.
@@ -3405,6 +3410,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           src != null &&
           packet.type == PacketType.syncTick) {
         _allowedHostAddress = src;
+        _groupRepo.updateHostAddress(src);
       }
     }
 
@@ -3451,7 +3457,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
 
       // Parse sync payload: audio features + host beat data
-      final analyzed = _parseSyncPayload(packet.payload);
+      final analyzed = _parseSyncPayload(
+        packet.payload,
+        receivedAtMs: packet.receivedAtMs,
+      );
       if (analyzed != null) {
         _onAnalyzedData(analyzed);
       }
@@ -3461,7 +3470,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role == VisualizerRole.client) {
       // ts2: stamp t3 immediately — every ms of handler delay would inflate
       // the measured rtt and skew the offset. Source already allowlisted above.
-      final localRecvMs = DateTime.now().millisecondsSinceEpoch;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final localRecvMs =
+          (_groupRepo.netLowLatency ? packet.receivedAtMs : null) ?? nowMs;
       final pong = TimeSync.parsePong(packet.payload);
       if (pong != null) {
         _timeSync.addPongSample(
@@ -3493,6 +3504,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // seed and sequence tracking belong to the old host too.
         _resetHostTimeline();
         _allowedHostAddress = rejoinSrc;
+        _groupRepo.updateHostAddress(rejoinSrc);
       }
       _resetHeartbeatTimeout();
     } else if (packet.type == PacketType.showPhase &&
@@ -3752,12 +3764,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   /// issue-24: one host sync tick arrived (any copy, any channel).
-  void _noteSyncRx(BinaryPacket packet) => _syncTel.noteSyncTick(
-    packet,
-    recvMs: DateTime.now().millisecondsSinceEpoch,
-    hostClock: _hostClockReady ? _hostClockTime : null,
-    ageClock: _timeSync.ready ? 'ts2' : 'ow',
-  );
+  void _noteSyncRx(BinaryPacket packet) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final recvMs =
+        (_groupRepo.netLowLatency ? packet.receivedAtMs : null) ?? nowMs;
+    _syncTel.noteSyncTick(
+      packet,
+      recvMs: recvMs,
+      hostClock: _hostClockReady ? _hostClockTime : null,
+      ageClock: _timeSync.ready ? 'ts2' : 'ow',
+    );
+  }
 
   /// Why the display is not following a fresh shared grid this frame, or null
   /// when it is. The unsynced-time telemetry of issue-23.
@@ -4023,7 +4040,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Parse sync payload from host. Returns AnalyzedAudio with host's beat data.
   /// Falls back to local analysis if payload is old format (no beat data).
-  AnalyzedAudio? _parseSyncPayload(Uint8List payload) {
+  AnalyzedAudio? _parseSyncPayload(Uint8List payload, {int? receivedAtMs}) {
     if (payload.length < 44) return null;
 
     final features = AudioFeatures.fromRawBytes(payload);
@@ -4107,7 +4124,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             Uint8List.sublistView(payload, gridIdx, gridEnd),
           );
           if (grid != null) {
-            final localRecvMs = DateTime.now().millisecondsSinceEpoch;
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            final localRecvMs =
+                (_groupRepo.netLowLatency ? receivedAtMs : null) ?? nowMs;
             // One-way clock sync: every syncTick already carries the host's send
             // time, so derive the offset from the stream we already receive
             // reliably — no fragile ping/pong round-trip, no extra traffic.
@@ -4119,7 +4138,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               epoch: grid.epoch,
               paletteSeed: grid.paletteSeed,
             );
-            _lastGridUpdateMs = localRecvMs;
+            _lastGridUpdateMs = nowMs;
             // Group fire-lead coherence (gs_shared_lead_enabled): hand the
             // host's lead to our SwapEffect, which adopts it within ±maxDev of
             // its own and freezes its local loop. Null (old host / non-Swap

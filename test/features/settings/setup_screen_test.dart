@@ -78,7 +78,7 @@ void main() {
       expect(linkTierCapsOn(false), isFalse);
     });
 
-    test('cached remote config: a missing key is null, not off', () async {
+    test('cached remote config: a missing key is null, not off, and v2 LKG wins', () async {
       // `link_tier_caps` defaults ON, so "absent" and "0" must differ.
       SharedPreferences.setMockInitialValues({
         'remote_config_cache': '{"link_tier_caps": 0}',
@@ -86,6 +86,17 @@ void main() {
       var prefs = await SharedPreferences.getInstance();
       expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 0);
       expect(cachedRemoteConfigValue(prefs, 'nan_data_path_enabled'), isNull);
+
+      // v2 LKG (`dsp_config_lkg_v1`) takes precedence over legacy cache,
+      // while keys only in legacy cache still fall back cleanly.
+      SharedPreferences.setMockInitialValues({
+        'dsp_config_lkg_v1': '{"net_low_latency_enabled": 1, "link_tier_caps": 1}',
+        'remote_config_cache': '{"link_tier_caps": 0, "legacy_only": 42}',
+      });
+      prefs = await SharedPreferences.getInstance();
+      expect(cachedRemoteConfigValue(prefs, 'net_low_latency_enabled'), 1);
+      expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 1);
+      expect(cachedRemoteConfigValue(prefs, 'legacy_only'), 42);
 
       SharedPreferences.setMockInitialValues({'remote_config_cache': 'nope{'});
       prefs = await SharedPreferences.getInstance();

@@ -13,11 +13,13 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.ScanResult
 import android.net.wifi.aware.*
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
@@ -188,11 +190,13 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             "publish" -> {
                 val serviceName = call.argument<String>("serviceName") ?: ""
                 val serviceInfo = call.argument<String>("serviceInfo")
-                publish(serviceName, serviceInfo, result)
+                val instantMode = call.argument<Boolean>("instantMode") ?: false
+                publish(serviceName, serviceInfo, instantMode, result)
             }
             "subscribe" -> {
                 val serviceName = call.argument<String>("serviceName") ?: ""
-                subscribe(serviceName, result)
+                val instantMode = call.argument<Boolean>("instantMode") ?: false
+                subscribe(serviceName, instantMode, result)
             }
             "connect" -> {
                 val peerId = call.argument<String>("peerId") ?: ""
@@ -314,7 +318,12 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     // ─── Publish (host) ───────────────────────────────────────────────────────
 
-    private fun publish(serviceName: String, serviceInfo: String?, result: MethodChannel.Result) {
+    private fun publish(
+        serviceName: String,
+        serviceInfo: String?,
+        instantMode: Boolean,
+        result: MethodChannel.Result,
+    ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { result.success(false); return }
         val session = wifiAwareSession ?: run { lastError = "sessionFailed"; emitState(); result.success(false); return }
 
@@ -322,6 +331,11 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             .setServiceName(serviceName)
             .setPublishType(PublishConfig.PUBLISH_TYPE_UNSOLICITED)
         if (serviceInfo != null) configBuilder.setServiceSpecificInfo(serviceInfo.toByteArray())
+        if (instantMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                configBuilder.setInstantCommunicationModeEnabled(true, ScanResult.WIFI_BAND_24_GHZ)
+            } catch (_: Exception) {}
+        }
 
         // A second publish (re-publish on Wi-Fi recovery) must replace the first,
         // not run beside it: two live sessions advertise the room twice and leak
@@ -381,14 +395,23 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     // ─── Subscribe (client) ───────────────────────────────────────────────────
 
-    private fun subscribe(serviceName: String, result: MethodChannel.Result) {
+    private fun subscribe(
+        serviceName: String,
+        instantMode: Boolean,
+        result: MethodChannel.Result,
+    ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { result.success(false); return }
         val session = wifiAwareSession ?: run { lastError = "sessionFailed"; emitState(); result.success(false); return }
 
-        val config = SubscribeConfig.Builder()
+        val configBuilder = SubscribeConfig.Builder()
             .setServiceName(serviceName)
             .setSubscribeType(SubscribeConfig.SUBSCRIBE_TYPE_PASSIVE)
-            .build()
+        if (instantMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                configBuilder.setInstantCommunicationModeEnabled(true, ScanResult.WIFI_BAND_24_GHZ)
+            } catch (_: Exception) {}
+        }
+        val config = configBuilder.build()
 
         // Same replace-not-duplicate rule as publish(), links included.
         closeAllLinks()
@@ -453,6 +476,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     }
 
     private fun forwardNanMessage(peerHandle: PeerHandle, message: ByteArray) {
+        val rxMs = System.currentTimeMillis()
         val peerId = peerHandle.hashCode().toString()
         // A PASSIVE subscriber is never "discovered" by the publisher, so the
         // host first learns a client's handle here. Without it every reply
@@ -465,6 +489,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 "peerId" to peerId,
                 "address" to "",
                 "port" to 0,
+                "rxMs" to rxMs,
             ))
         }
     }
@@ -581,6 +606,15 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             socket = DatagramSocket(null)
             socket.reuseAddress = true
             socket.soTimeout = 2000
+            try {
+                // IPTOS_LOWDELAY (0x10) | DSCP Expedited Forwarding (0xB8 / 46 << 2):
+                // Maps socket packets to 802.11e WMM AC_VO (Voice queue) on Wi-Fi chipsets.
+                socket.trafficClass = 0xB8
+                socket.receiveBufferSize = 65536
+                socket.sendBufferSize = 65536
+            } catch (e: Exception) {
+                Log.w("WifiAware", "failed to set socket QoS options: ${e.message}")
+            }
             socket.bind(InetSocketAddress(NAN_PORT))
             network.bindSocket(socket)
         } catch (e: Exception) {
@@ -593,11 +627,15 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         link.socket = s
 
         Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
+            } catch (_: Exception) {}
             val buf = ByteArray(4096)
             while (!s.isClosed) {
                 try {
                     val pkt = DatagramPacket(buf, buf.size)
                     s.receive(pkt)
+                    val rxMs = System.currentTimeMillis()
                     val data = buf.copyOf(pkt.length)
                     val src = pkt.address?.hostAddress?.substringBefore('%') ?: ""
                     val srcPort = pkt.port
@@ -612,6 +650,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                             "address" to src,
                             "port" to srcPort,
                             "peerId" to from,
+                            "rxMs" to rxMs,
                         ))
                     }
                 } catch (_: java.net.SocketTimeoutException) {
@@ -667,7 +706,10 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         // main thread, which is also where Flutter's Choreographer callback
         // sits, so every blocking sendto() here delays vsync delivery to the
         // Flutter UI thread. The Dart side is fire-and-forget.
-        val h = nanSendHandler ?: HandlerThread("crowd-nan-send").let { t ->
+        val h = nanSendHandler ?: HandlerThread(
+            "crowd-nan-send",
+            Process.THREAD_PRIORITY_MORE_FAVORABLE,
+        ).let { t ->
             t.start()
             nanSendThread = t
             Handler(t.looper).also { nanSendHandler = it }

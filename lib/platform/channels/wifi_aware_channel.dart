@@ -100,11 +100,13 @@ class WifiAwareChannel {
   Future<bool> publish({
     required String serviceName,
     String? serviceInfo,
+    bool instantMode = false,
   }) async {
     try {
       final result = await _methodChannel.invokeMethod<bool>('publish', {
         'serviceName': serviceName,
         'serviceInfo': serviceInfo,
+        'instantMode': instantMode,
       }).timeout(const Duration(seconds: 5));
       return result ?? false;
     } on PlatformException {
@@ -115,10 +117,14 @@ class WifiAwareChannel {
   }
 
   /// Subscribe to discover services published by other devices.
-  Future<bool> subscribe({required String serviceName}) async {
+  Future<bool> subscribe({
+    required String serviceName,
+    bool instantMode = false,
+  }) async {
     try {
       final result = await _methodChannel.invokeMethod<bool>('subscribe', {
         'serviceName': serviceName,
+        'instantMode': instantMode,
       }).timeout(const Duration(seconds: 5));
       return result ?? false;
     } on PlatformException {

@@ -88,8 +88,13 @@ class _Nan extends Fake implements WifiAwareChannel {
   final _data = StreamController<Map<dynamic, dynamic>>.broadcast(sync: true);
   final _state = StreamController<WifiAwareState>.broadcast(sync: true);
 
-  void deliver(String from, Uint8List bytes) =>
-      _data.add({'bytes': bytes, 'address': '', 'port': 0, 'peerId': from});
+  void deliver(String from, Uint8List bytes, {int? rxMs}) => _data.add({
+    'bytes': bytes,
+    'address': '',
+    'port': 0,
+    'peerId': from,
+    'rxMs': ?rxMs,
+  });
 
   @override
   Stream<Map<dynamic, dynamic>> get nanDataStream => _data.stream;
@@ -104,10 +109,16 @@ class _Nan extends Fake implements WifiAwareChannel {
   @override
   Future<void> stop() async {}
   @override
-  Future<bool> publish({required String serviceName, String? serviceInfo}) async =>
-      true;
+  Future<bool> publish({
+    required String serviceName,
+    String? serviceInfo,
+    bool instantMode = false,
+  }) async => true;
   @override
-  Future<bool> subscribe({required String serviceName}) async => true;
+  Future<bool> subscribe({
+    required String serviceName,
+    bool instantMode = false,
+  }) async => true;
   @override
   Future<WifiAwareState> getSnapshot() async =>
       const WifiAwareState(isSupported: true, isAvailable: true);
@@ -326,6 +337,45 @@ void main() {
     // Constant latency, no jitter: every age is 0 once the clock is ready,
     // although the guest's wall clock is 5 s ahead and the link takes 40 ms.
     expect(run.nm['age'], {'p50': 0, 'p95': 0, 'max': 0});
+    await run.stop();
+  });
+
+  test('NAN rxMs socket timestamp removes UI event-loop jitter when netLowLatency is ON', () async {
+    final clock = _Clock();
+    final link = _Link(clock, latencyMs: 10);
+    final run = _Run(link);
+    await run.start();
+    run.guest.configureBasic({'net_low_latency_enabled': 1});
+
+    BinaryPacket? lastTick;
+    run.guest.packets.listen((p) {
+      if (p.type == PacketType.syncTick) lastTick = p;
+    });
+
+    final payload = Uint8List(
+      GridDescriptor.syncTickOffset + GridDescriptor.byteLengthV2,
+    );
+    GridDescriptor(
+      hostTimeMs: clock.now,
+      anchorHostMs: clock.now,
+      swapStride: 1,
+      paletteSeed: 0,
+      epoch: 1,
+    ).writeInto(payload, GridDescriptor.syncTickOffset);
+
+    // Deliver a NAN message with a socket receive timestamp (rxMs = clock.now + 10),
+    // while the main isolate clock advances by an extra 25 ms before processing.
+    final socketRxMs = clock.now + _guestOffsetMs + 10;
+    clock.now += 35;
+    link.nodes['G']!.deliver(
+      'H',
+      BinaryPacket(type: PacketType.syncTick, sequence: 99, payload: payload).toBytes(),
+      rxMs: socketRxMs,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(lastTick, isNotNull);
+    expect(lastTick!.receivedAtMs, socketRxMs);
     await run.stop();
   });
 }

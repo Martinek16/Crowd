@@ -411,6 +411,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         conn.receiveMessage { [weak self, weak conn] data, _, isComplete, error in
             guard let self, let conn else { return }
             if let data, !data.isEmpty {
+                let rxMs = Int(Date().timeIntervalSince1970 * 1000)
                 let remoteDesc = conn.endpoint.debugDescription
                 DispatchQueue.main.async {
                     self.dataEventSink?([
@@ -418,6 +419,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                         "bytes": FlutterStandardTypedData(bytes: data),
                         "address": remoteDesc,
                         "port": 4445,
+                        "rxMs": rxMs,
                     ])
                 }
             }
