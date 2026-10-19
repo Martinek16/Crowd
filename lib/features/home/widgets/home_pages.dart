@@ -980,24 +980,33 @@ class _SettingRow extends StatelessWidget {
               },
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s16),
+          padding: const EdgeInsets.symmetric(
+            horizontal: CrowdTokens.s16,
+            vertical: CrowdTokens.s8,
+          ),
           child: Row(
             children: [
-              Icon(icon, size: 24, color: t.text),
+              Icon(icon, size: 22, color: t.text),
               const SizedBox(width: CrowdTokens.s12),
               Expanded(
                 child: Text(
                   label,
-                  style: CrowdTokens.body.copyWith(color: t.text),
+                  style: CrowdTokens.body.copyWith(
+                    color: t.text,
+                    fontSize: 14,
+                    height: 19 / 14,
+                  ),
                 ),
               ),
-              if (value case final on?)
+              if (value case final on?) ...[
+                const SizedBox(width: CrowdTokens.s16),
                 CrowdToggle(
                   value: on,
                   foreground: t.text,
                   knob: t.cardFill,
-                )
-              else ...[
+                ),
+              ] else ...[
+                const SizedBox(width: CrowdTokens.s12),
                 // Expanded and end-aligned, one line: the detail sits against
                 // the chevron (a Flexible slot starts mid-row), and a long one
                 // (an e-mail address, a language name at a large text scale)
@@ -1009,7 +1018,11 @@ class _SettingRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
-                      style: CrowdTokens.body.copyWith(color: t.textMuted),
+                      style: CrowdTokens.body.copyWith(
+                        color: t.textMuted,
+                        fontSize: 14,
+                        height: 19 / 14,
+                      ),
                     ),
                   ),
                 Icon(Icons.chevron_right_rounded, size: 22, color: t.textMuted),

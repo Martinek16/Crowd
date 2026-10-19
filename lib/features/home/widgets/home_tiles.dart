@@ -653,8 +653,20 @@ class BetaTile extends StatelessWidget {
   /// is left over; 0 leaves the card sized to its copy, as it is at rest.
   final double minHeight;
 
+  static bool _isPrivacyItem(IconData icon) =>
+      icon == Icons.mic_off_outlined || icon == Icons.lock_outline_rounded;
+
   @override
   Widget build(BuildContext context) {
+    final regularInfo = [
+      for (final item in info)
+        if (!_isPrivacyItem(item.$1)) item,
+    ];
+    final privacyInfo = [
+      for (final item in info)
+        if (_isPrivacyItem(item.$1)) item,
+    ];
+
     return Semantics(
       toggled: value,
       button: true,
@@ -664,97 +676,237 @@ class BetaTile extends StatelessWidget {
           HapticFeedback.selectionClick();
           onChanged(!value);
         },
-        child: Container(
+        child: AnimatedContainer(
+          duration: CrowdTokens.fast,
+          curve: CrowdTokens.standard,
           width: double.infinity,
           constraints: BoxConstraints(minHeight: minHeight),
-          padding: const EdgeInsets.all(CrowdTokens.s12),
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            border: Border.all(
+              color: foreground.withValues(alpha: value ? 0.22 : 0.09),
+            ),
           ),
-          // Centred rather than top-aligned: on the expanded sheet the card is
-          // two units tall whatever its copy is, and a toggle row pinned to the
-          // top of that with the bullets trailing off reads as a card that
-          // failed to fill itself.
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          child: CustomPaint(
+            painter: _BetaGlowPainter(
+              color: foreground.withValues(alpha: value ? 0.06 : 0.025),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(CrowdTokens.s16),
+              // Centred rather than top-aligned: on the expanded sheet the card
+              // is two units tall whatever its copy is, and a toggle row pinned
+              // to the top of that with the bullets trailing off reads as a
+              // card that failed to fill itself.
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: CrowdTokens.tileLabel.copyWith(
-                          color: foreground,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: CrowdTokens.gap),
-                    CrowdToggle(
-                      value: value,
-                      foreground: foreground,
-                      knob: color,
-                    ),
-                  ],
-                ),
-                if (body case final text?)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      top: CrowdTokens.s8,
-                      bottom: CrowdTokens.s8,
-                    ),
-                    child: Text(
-                      text,
-                      style: CrowdTokens.tileMeta.copyWith(
-                        color: foreground.withValues(alpha: 0.9),
-                        height: 20 / 13,
-                      ),
-                    ),
-                  ),
-                // One line per kind of data: the card's job is disclosure, and a
-                // list is read at a glance where a sentence has to be parsed.
-                for (final (icon, line) in info)
-                  Padding(
-                    padding: const EdgeInsets.only(top: CrowdTokens.s4),
-                    child: Row(
-                      // Centred, not top-aligned: every line is one line of
-                      // copy, and a 14 dp glyph hung off the text's ascent
-                      // reads as sitting above its own line.
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                    Row(
                       children: [
-                        Icon(
-                          icon,
-                          size: 16,
-                          color: foreground.withValues(alpha: 0.8),
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: foreground.withValues(
+                              alpha: value ? 0.16 : 0.10,
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              CrowdTokens.r8,
+                            ),
+                          ),
+                          child: Icon(
+                            value
+                                ? Icons.auto_awesome_rounded
+                                : Icons.auto_awesome_outlined,
+                            size: 19,
+                            color: foreground,
+                          ),
                         ),
-                        const SizedBox(width: CrowdTokens.s8),
+                        const SizedBox(width: CrowdTokens.s12),
                         Expanded(
                           child: Text(
-                            line,
-                            style: CrowdTokens.tileMeta.copyWith(
-                              color: foreground.withValues(alpha: 0.85),
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: CrowdTokens.optionLabel.copyWith(
+                              color: foreground,
                             ),
                           ),
                         ),
+                        const SizedBox(width: CrowdTokens.s16),
+                        CrowdToggle(
+                          value: value,
+                          foreground: foreground,
+                          knob: color,
+                        ),
                       ],
                     ),
-                  ),
-                if (footer case final f?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: CrowdTokens.s12),
-                    child: f,
-                  ),
-              ],
+                    if (body case final text?)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          top: CrowdTokens.s12,
+                          bottom: CrowdTokens.s4,
+                        ),
+                        child: Text(
+                          text,
+                          style: CrowdTokens.tileMeta.copyWith(
+                            color: foreground.withValues(alpha: 0.9),
+                            height: 19 / 13,
+                          ),
+                        ),
+                      ),
+                    if (regularInfo.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: CrowdTokens.s8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CrowdTokens.s12,
+                            vertical: CrowdTokens.s8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: foreground.withValues(alpha: 0.07),
+                            borderRadius: BorderRadius.circular(
+                              CrowdTokens.r8,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final (i, (icon, line))
+                                  in regularInfo.indexed)
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    top: i == 0 ? 0 : CrowdTokens.s8,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        width: 24,
+                                        height: 24,
+                                        decoration: BoxDecoration(
+                                          color: foreground.withValues(
+                                            alpha: 0.10,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          icon,
+                                          size: 14,
+                                          color: foreground.withValues(
+                                            alpha: 0.9,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: CrowdTokens.s8),
+                                      Expanded(
+                                        child: Text(
+                                          line,
+                                                                                    style: CrowdTokens.tileMeta.copyWith(
+                                            color: foreground.withValues(
+                                              alpha: 0.88,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    for (final (icon, line) in privacyInfo)
+                      Padding(
+                        padding: const EdgeInsets.only(top: CrowdTokens.s8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CrowdTokens.s12,
+                            vertical: CrowdTokens.s8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: foreground.withValues(alpha: 0.13),
+                            borderRadius: BorderRadius.circular(
+                              CrowdTokens.r8,
+                            ),
+                            border: Border.all(
+                              color: foreground.withValues(alpha: 0.18),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: foreground.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Icon(
+                                  icon,
+                                  size: 14,
+                                  color: foreground,
+                                ),
+                              ),
+                              const SizedBox(width: CrowdTokens.s8),
+                              Expanded(
+                                child: Text(
+                                  line,
+                                  style: CrowdTokens.tileMeta.copyWith(
+                                    color: foreground,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (footer case final f?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: CrowdTokens.s12),
+                        child: f,
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Subtle concentric rings radiating from the top-right toggle corner of
+/// [BetaTile], giving the card visual depth without hurting text contrast.
+class _BetaGlowPainter extends CustomPainter {
+  const _BetaGlowPainter({required this.color});
+
+  final Color color;
+
+  static const List<double> _radii = [44, 78, 120];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = Offset(size.width - 36, 32);
+    final paint = Paint()..color = color;
+    for (final r in _radii.reversed) {
+      canvas.drawCircle(centre, r, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BetaGlowPainter old) => old.color != color;
 }
 
 /// A toggle's state, drawn from the two colours of whatever holds it.

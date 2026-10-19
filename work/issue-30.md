@@ -11,13 +11,13 @@
 ## Changes
 1. **Soft `r12` card surfaces (`lib/features/home/widgets/home_pages.dart`)**:
    - Updated `SubpageGroup` to use `t.cardFill` and `CrowdTokens.r12` without hard outer borders, matching `ShowCard` on `SetupScreen`.
-   - Updated `_SettingRow` toggle knob to `t.cardFill`.
-2. **`SettingsPage` & `AboutPage` structure (`lib/features/home/widgets/home_pages.dart`)**:
+   - Updated `_SettingRow` toggle knob to `t.cardFill`, reduced row text size to `14px` (`height: 19/14`), and added `CrowdTokens.s16` horizontal clearance before `CrowdToggle` so long labels (e.g. `Brightness follows the music` / `Svetlost sledi glasbi`) never touch the switch.
+2. **`SettingsPage`, `BetaTile` & `AboutPage` structure (`lib/features/home/widgets/home_pages.dart`, `lib/features/home/widgets/home_tiles.dart`)**:
    - Kept the top Show group (`Brightness follows the music`, `Allow flashlight`) and General group (`Language`, `Dark mode`, `About`), removing the redundant `Permissions` row and single-row `About` box.
-   - Preserved the full `BetaTile` card at the bottom of `SettingsPage` explaining the Beta programme, what it collects, never collecting audio/personal data, the opt-in switch, and `Delete my data`.
+   - Redesigned `BetaTile` (`Help make Crowd better` / `Pomagaj izboljšati Crowd`) to be visually engaging rather than a monotonous text slab: added a `36×36` rounded `r8` header icon badge (`Icons.auto_awesome_rounded`), a subtle concentric corner wave (`_BetaGlowPainter`) and state-aware border (`AnimatedContainer`), grouped the telemetry disclosure rows inside a soft inset card with `24×24` icon badges, and separated the privacy guarantee (`Never your sound, name or location`) into a distinct highlighted trust pill with a border and `w600` typography.
    - Preserved `AboutPage` (`HomePage.about`) with the `CrowdMarkPainter` icon, `Crowd.` wordmark, version, tagline, and legal/contact links (`Privacy policy`, `Terms of use`, `Open-source licences`, `Contact`).
 3. **`AudioPage` card polish & full `Advanced` breakdown (`lib/features/home/widgets/home_pages.dart`)**:
    - Styled `_AudioFacts` (`Key('audio-summary')`) with `t.cardFill`, `CrowdTokens.r12`, soft lilac icon badges (`t.tileAudio.withValues(alpha: 0.45)`), status pills, and helpful hints across all 3 rows (`Beat tracking`, `Speaker delay`, `Tuned to this phone`).
    - Wrapped `SubpageExpandable(label: l10n.audioAdvanced, ...)` in a soft `t.cardFill` card (`CrowdTokens.r12`), keeping all measurement details (`_detailBody`) and tuned DSP parameters (`_tweakBody` — `SETTINGS TUNED`) accessible to the user, and both bottom buttons (`Reset audio data` + `Measure` in `t.tileAudio`).
-4. **Tests (`test/features/home/home_pages_test.dart`)**:
-   - Added `SettingsPage` widget tests at `1.0x` and `1.6x` text scales alongside `AudioPage` and `AboutPage` tests.
+4. **Tests (`test/features/home/home_pages_test.dart`, `test/features/home/home_tiles_test.dart`)**:
+   - Verified `SettingsPage` and `BetaTile` across `1.0x`–`2.0x` text scales and `360×640`–`430×932` screen sizes without overflow.
