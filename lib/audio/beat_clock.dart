@@ -181,6 +181,8 @@ class BeatClock {
   // Time of the miss that a late onset is still allowed to convert, or < 0 when
   // there is none pending.
   double _pendingMissMs = -1.0;
+  bool _pendingMissDecremented = false;
+  int _priorHitsBeforeMiss = 0;
 
   // ── nat_salience_lock (dark, default off) ───────────────────────────────
   // Lock is currently reachable on material that has no beat in it: replayed
@@ -737,17 +739,33 @@ class BeatClock {
     if (strongOnset) _lastStrongOnsetMs = nowMs.toDouble();
     final windowMs = _confirmWindowFrac > 0 ? periodMs * _confirmWindowFrac : 0.0;
     // Late half of the window: a strong onset arriving after the crossing turns
-    // the miss that crossing recorded back into a confirmation.
-    if (windowMs > 0 &&
+    // the provisional miss that crossing recorded back into a confirmation
+    // (restoring any leaky-counter decrement so the net change for the beat is
+    // +1 instead of -1 + 1 = 0).
+    if (!phaseCrossed &&
+        windowMs > 0 &&
         strongOnset &&
         _pendingMissMs >= 0 &&
         nowMs - _pendingMissMs <= windowMs) {
       _pendingMissMs = -1.0;
       _missesTotal--;
       if (_missedBeats > 0) _missedBeats--;
+      final tempoCorroborated = ((nativeBpm == null || nativeBpm <= 0) ||
+              ((nativeBpmConf ?? 0.0) >= _consensusMinConf &&
+                  (nativeBpm - _bpm).abs() <= _consensusDisagreeBpm)) &&
+          onsetStrength > _octaveJumpMinConf &&
+          (spectralKickWeight > 0.45 || _confirmsByNative > 0);
+      if (_pendingMissDecremented && tempoCorroborated) {
+        _confirmedBeats++;
+      }
+      _pendingMissDecremented = false;
+      if (_priorBpm > 0 && tempoCorroborated) {
+        _priorHits = _priorHitsBeforeMiss + 1;
+      }
       _confirmsTotal++;
       _confirmsByOnset++;
       _confirmedBeats++;
+      if (tempoCorroborated) _lastStrongOnsetMs = -1e9;
     }
 
     if (phaseCrossed) {
@@ -765,7 +783,12 @@ class BeatClock {
         _confirmedBeats++;
         _missedBeats = 0;
         _pendingMissMs = -1.0;
+        _pendingMissDecremented = false;
+        if (windowMs > 0 && (nativeBpm == null || nativeBpm <= 0)) {
+          _lastStrongOnsetMs = -1e9;
+        }
       } else {
+        _priorHitsBeforeMiss = _priorHits;
         _priorHits = 0;
         _missesTotal++;
         _missedBeats++;
@@ -775,7 +798,12 @@ class BeatClock {
         // consecutive (≈17 s at 135 BPM); this brings it to ~21 beats (≈9 s).
         // False-lock protection is maintained: random 50% noise has zero net
         // gain per beat, so it never accumulates to the confirm threshold.
-        if (_confirmedBeats > 0) _confirmedBeats--;
+        if (_confirmedBeats > 0) {
+          _confirmedBeats--;
+          _pendingMissDecremented = true;
+        } else {
+          _pendingMissDecremented = false;
+        }
       }
     } else if (nativeIsBeat) {
       // Native fired between crossings (phase slightly off) — still a confirmation.
@@ -808,6 +836,9 @@ class BeatClock {
           _confidence = BeatConfidence.drifting;
           _missedBeats = 0;
           _confirmedBeats = 0;
+          _pendingMissMs = -1.0;
+          _pendingMissDecremented = false;
+          _priorHitsBeforeMiss = 0;
         }
         break;
       case BeatConfidence.drifting:
@@ -820,12 +851,18 @@ class BeatClock {
           _confidence = BeatConfidence.locked;
           _missedBeats = 0;
           _confirmedBeats = 0;
+          _pendingMissMs = -1.0;
+          _pendingMissDecremented = false;
+          _priorHitsBeforeMiss = 0;
         } else if (_missedBeats >= missSearching) {
           _priorBpm = _bpm;
           _priorHits = 0;
           _confidence = BeatConfidence.searching;
           _missedBeats = 0;
           _confirmedBeats = 0;
+          _pendingMissMs = -1.0;
+          _pendingMissDecremented = false;
+          _priorHitsBeforeMiss = 0;
           // Lost the beat — reset bar alignment so a fresh lock starts
           // the next bar at beat 0 rather than carrying an old offset.
           _beatInBar = 0;
@@ -856,6 +893,9 @@ class BeatClock {
           _confidence = BeatConfidence.drifting;
           _missedBeats = 0;
           _confirmedBeats = 0;
+          _pendingMissMs = -1.0;
+          _pendingMissDecremented = false;
+          _priorHitsBeforeMiss = 0;
           _syntheticBeatsInSearching = 0;
         }
         break;
@@ -877,6 +917,9 @@ class BeatClock {
     _confidence = BeatConfidence.locked;
     _missedBeats = 0;
     _confirmedBeats = 0;
+    _pendingMissMs = -1.0;
+    _pendingMissDecremented = false;
+    _priorHitsBeforeMiss = 0;
     _syntheticBeatsInSearching = 0;
     _priorBpm = 0;
     _priorHits = 0;
@@ -961,6 +1004,8 @@ class BeatClock {
     _prevPhase = 0.0;
     _lastStrongOnsetMs = -1e9;
     _pendingMissMs = -1.0;
+    _pendingMissDecremented = false;
+    _priorHitsBeforeMiss = 0;
     _beatInBar = 0;
     _barIndex = 0;
     _lastBeatFired = false;

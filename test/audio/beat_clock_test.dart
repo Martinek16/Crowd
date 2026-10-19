@@ -580,4 +580,219 @@ void main() {
       expect(phaseDrift, lessThan(0.05));
     });
   });
+
+  group('bc_confirm_window_frac', () {
+    test('flag off (0.0) is bit-identical to default clock', () {
+      final a = BeatClock();
+      final b = BeatClock()
+        ..applyRemoteConfig({'bc_confirm_window_frac': 0.0});
+      for (var i = 0; i < 300; i++) {
+        final now = i * 20;
+        final onset = (i % 25 == 2) ? 0.9 : 0.05;
+        final nat = i % 25 == 20;
+        a.update(
+          dtMs: 20,
+          onsetStrength: onset,
+          nativeIsBeat: nat,
+          ioiBpm: 120,
+          ioisConf: 0.8,
+          nowMs: now,
+        );
+        b.update(
+          dtMs: 20,
+          onsetStrength: onset,
+          nativeIsBeat: nat,
+          ioiBpm: 120,
+          ioisConf: 0.8,
+          nowMs: now,
+        );
+        expect(b.confidence, a.confidence, reason: 'frame $i confidence');
+        expect(b.phase, a.phase, reason: 'frame $i phase');
+        expect(b.bpm, a.bpm, reason: 'frame $i bpm');
+        expect(b.confirmsTotal, a.confirmsTotal, reason: 'frame $i total');
+        expect(b.missesTotal, a.missesTotal, reason: 'frame $i missesTotal');
+      }
+    });
+
+    test(
+        'late strongOnset 1-2 frames after phaseCrossed restores leaky decrement and locks',
+        () {
+      // Reproduces synth_gs_d3_124_contrast (0-30s): the grid wraps at phase 0,
+      // and the gated onset arrives 1-2 frames (40 ms) after the wrap.
+      // Without the window fix, beat 1 reaches confirmedBeats=1, beat 2 wraps
+      // first (1 -> 0) and the late onset only adds +1 (0 -> 1), trapping the
+      // clock at confirmedBeats=1 forever.
+      BeatClock runLateOnsets(double windowFrac) {
+        final clock = BeatClock()
+          ..applyRemoteConfig({
+            'bc_confirm_window_frac': windowFrac,
+            'bc_corr_searching': 0.0,
+            'bc_corr_drifting': 0.0,
+            'bc_corr_locked': 0.0,
+          });
+        const dt = 20.0;
+        var prevCrossed = false;
+        for (var i = 0; i <= 250; i++) {
+          final before = clock.phase;
+          // Fire strongOnset 1 frame AFTER a phase wrap.
+          final onset = prevCrossed ? 0.90 : 0.05;
+          clock.update(
+            dtMs: dt,
+            onsetStrength: onset,
+            nativeIsBeat: false,
+            ioiBpm: 120,
+            ioisConf: 0.85,
+            nowMs: (i * dt).round(),
+          );
+          prevCrossed = before >= 0.90 && clock.phase < 0.15;
+        }
+        return clock;
+      }
+
+      final legacy = runLateOnsets(0.0);
+      expect(legacy.confidence, BeatConfidence.searching,
+          reason: 'with window off, 1-frame-late onsets never confirm');
+
+      final fixed = runLateOnsets(0.25);
+      expect(fixed.confidence, BeatConfidence.locked,
+          reason: 'late onset within windowMs must restore -1 and add +1');
+      expect(fixed.missesTotal, 0,
+          reason: 'every provisional miss converted within windowMs');
+      expect(fixed.confirmsTotal, 10);
+    });
+
+    test(
+        'late strongOnset does not restore leaky decrement when nativeBpm disagrees or has low confidence',
+        () {
+      // Reproduces synth_ballad_72: during early warmup nativeBpm is at a
+      // harmonic/double (194 BPM, conf 0.15) while the clock sits at 120 BPM.
+      // A late onset still cancels the miss penalty, but must not restore the
+      // leaky decrement to promote prematurely onto a half-beat offset.
+      final clock = BeatClock()
+        ..applyRemoteConfig({
+          'bc_confirm_window_frac': 0.25,
+          'bc_corr_searching': 0.0,
+          'bc_corr_drifting': 0.0,
+          'bc_corr_locked': 0.0,
+        });
+      const dt = 20.0;
+      var prevCrossed = false;
+      for (var i = 0; i <= 250; i++) {
+        final before = clock.phase;
+        final onset = prevCrossed ? 0.90 : 0.05;
+        clock.update(
+          dtMs: dt,
+          onsetStrength: onset,
+          nativeIsBeat: false,
+          ioiBpm: 120,
+          ioisConf: 0.85,
+          nativeBpm: 194,
+          nativeBpmConf: 0.15,
+          nowMs: (i * dt).round(),
+        );
+        prevCrossed = before >= 0.90 && clock.phase < 0.15;
+      }
+      expect(clock.confidence, BeatConfidence.searching,
+          reason: 'disagreeing/low-conf nativeBpm must block leaky restore');
+    });
+
+    test(
+        'clap-floor spectralKickWeight (0.45) without prior native beat confirmation does not restore leaky decrement',
+        () {
+      // Reproduces synth_gs_d1_128_builddrop vs synth_gs_d3_124_contrast:
+      // when spectralKickWeight is at the clap/hat floor (0.45) and the native
+      // PLL has never confirmed a beat (confirmsByNative == 0), late onsets do
+      // not restore the leaky decrement, whereas kick-backed (weight > 0.45) or
+      // native-seeded clocks restore it and lock.
+      BeatClock runLate({
+        required double kickWeight,
+        required bool seedNativeBeat,
+      }) {
+        final clock = BeatClock()
+          ..applyRemoteConfig({
+            'bc_confirm_window_frac': 0.25,
+            'bc_corr_searching': 0.0,
+            'bc_corr_drifting': 0.0,
+            'bc_corr_locked': 0.0,
+          });
+        const dt = 20.0;
+        var prevCrossed = false;
+        for (var i = 0; i <= 250; i++) {
+          final before = clock.phase;
+          final onset = prevCrossed ? 0.90 : 0.05;
+          clock.update(
+            dtMs: dt,
+            onsetStrength: onset,
+            nativeIsBeat: seedNativeBeat && i == 10,
+            ioiBpm: 120,
+            ioisConf: 0.85,
+            nativeBpm: 120,
+            nativeBpmConf: 0.80,
+            spectralKickWeight: kickWeight,
+            nowMs: (i * dt).round(),
+          );
+          prevCrossed = before >= 0.90 && clock.phase < 0.15;
+        }
+        return clock;
+      }
+
+      final clapFloorUnseeded = runLate(kickWeight: 0.45, seedNativeBeat: false);
+      expect(clapFloorUnseeded.confidence, BeatConfidence.searching);
+
+      final kickBacked = runLate(kickWeight: 0.55, seedNativeBeat: false);
+      expect(kickBacked.confidence, BeatConfidence.locked);
+
+      final nativeSeeded = runLate(kickWeight: 0.45, seedNativeBeat: true);
+      expect(nativeSeeded.confidence, BeatConfidence.locked);
+    });
+
+    test('a single onset cannot confirm two crossings and reset() clears latches', () {
+      final clock = BeatClock()
+        ..applyRemoteConfig({
+          'bc_confirm_window_frac': 0.35,
+          'bc_corr_searching': 0.0,
+        });
+      const dt = 20.0;
+      // Advance to just before first crossing (frame 24 -> phase 0.96) with one onset.
+      for (var i = 0; i < 24; i++) {
+        clock.update(
+          dtMs: dt,
+          onsetStrength: i == 23 ? 0.90 : 0.05,
+          nativeIsBeat: false,
+          ioiBpm: 120,
+          ioisConf: 0.85,
+          nowMs: (i * dt).round(),
+        );
+      }
+      // Frame 24 wraps (0.96 -> 0.00) and consumes that onset.
+      clock.update(
+        dtMs: dt,
+        onsetStrength: 0.05,
+        nativeIsBeat: false,
+        ioiBpm: 120,
+        ioisConf: 0.85,
+        nowMs: 24 * 20,
+      );
+      expect(clock.confirmsTotal, 1);
+
+      // Force an immediate second wrap via nativePhaseHint without a new onset:
+      // even if within windowMs in wall time, the consumed onset must not confirm again.
+      for (var i = 25; i < 50; i++) {
+        clock.update(
+          dtMs: 4, // fast time so 25 steps = 100 ms (< windowMs = 175 ms)
+          onsetStrength: 0.05,
+          nativePhaseHint: (i == 48) ? 0.95 : ((i == 49) ? 0.02 : null),
+          nativeIsBeat: false,
+          ioiBpm: 120,
+          ioisConf: 0.85,
+          nowMs: 480 + (i - 24) * 4,
+        );
+      }
+      expect(clock.confirmsTotal, 1,
+          reason: 'consumed onset must not confirm a second crossing');
+
+      clock.reset();
+      expect(clock.confidence, BeatConfidence.searching);
+    });
+  });
 }
