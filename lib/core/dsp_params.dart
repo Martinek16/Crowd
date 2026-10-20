@@ -640,6 +640,24 @@ abstract final class DspParams {
         'Min Dart IOI confidence to corroborate octave release when BEX is unstable (0=disabled).',
   );
 
+  static final blStrideCap = DspParam(
+    'bl_stride_cap',
+    defaultValue: 1.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Every beat up to bl_stride_cap_bpm, every second above (0=disabled, fallback to slow/fast dead band).',
+  );
+
+  static final blStrideCapBpm = DspParam(
+    'bl_stride_cap_bpm',
+    defaultValue: 170.0,
+    min: 100.0,
+    max: 220.0,
+    description:
+        'Ceiling tempo in BPM for swapping on every beat under bl_stride_cap.',
+  );
+
   // Beat-alignment windows (±ms) for isOnBeatPulse
   static final aaPulseWinHi = DspParam(
     'aa_pulse_win_hi',
@@ -1884,6 +1902,8 @@ abstract final class DspParams {
     dropRefractoryMs,
     // Shared-Grid Photosensitivity & Steer
     gsFlipFloorEnabled, hgsEnabled,
+    // Stride Cadence Cap
+    blStrideCap, blStrideCapBpm,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

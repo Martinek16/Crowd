@@ -1544,7 +1544,7 @@ class SwapEffect extends VisualizerEffect {
   /// While it is in charge, the metronome tick, the chain's colour and the
   /// phase-guard park are all bypassed; the chain still pulses the brightness.
   /// Dark launch OFF.
-  final BarCadence _barCadence = BarCadence();
+  final BarCadence _barCadence = BarCadence()..strideCap = true;
 
   // ── fast_start (2026-09-26, dark) ────────────────────────────────────────
   // Offline start-up (live 1.6.7 config): the Dart IOI tempo is there after
@@ -2095,6 +2095,12 @@ class SwapEffect extends VisualizerEffect {
     // Metronomic colour cadence 2026-08-16. Enable: cm_enabled=1.0.
     _metronome.applyRemoteConfig(cfg);
     _barCadence.applyRemoteConfig(cfg);
+    final strideCapOverride = (cfg['bl_stride_cap'] as num?)?.toDouble();
+    if (strideCapOverride != null) {
+      _barCadence.strideCap = strideCapOverride >= 0.5;
+    } else {
+      _barCadence.strideCap = true;
+    }
     final fs = (cfg['fast_start'] as num?)?.toDouble();
     if (fs != null) _fastStart = fs >= 0.5;
     _antiphase.applyRemoteConfig(cfg);
