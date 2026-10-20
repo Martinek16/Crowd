@@ -901,6 +901,9 @@ class AudioAnalyzer {
   bool _bexHeldFresh = false;
   int _bexHeldFrames = 0;
   int _bexFrames = 0;
+  double _bexHoldMaxMs = 0.0;
+  int _bexUnstableElapsedMs = 0;
+  int _lastBexTimestamp = -1;
 
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
   int get tempoDwellHoldFrames => _dwell.holdFrames;
@@ -1085,7 +1088,7 @@ class AudioAnalyzer {
     if (bexNow - _bexLastDecisionMs >= 250) {
       _bexLastDecisionMs = bexNow;
       final r = _bex.best(bexNow * 1000);
-      if (r != null) _bexResult = r;
+      _bexResult = r;
       if (_bexFirstStableMs < 0 && (r?.stable ?? false)) {
         _bexFirstStableMs = _bexSessionStartMs < 0 ? 0 : bexNow - _bexSessionStartMs;
       }
@@ -1358,6 +1361,26 @@ class AudioAnalyzer {
     // never becomes stable again, the held tempo is stale until it does. On
     // every material measured so far it becomes stable within 2.75-4.5 s, and
     // `bex_hold` is in the telemetry so a drift toward held-forever is seen.
+    // Soft-passage signal (breakdown / falling energy). Computed here so the
+    // BEX hold timeout and floor-collapse guard below can consult it; also reused
+    // for the isBeat fallback logic further down. Inputs (_smoothEnergy, section
+    // state) do not change again this frame — section detector updates at frame end.
+    final softPassage = _sectionDetector.state == MusicalSection.breakSection ||
+        _sectionDetector.isEnergyFalling ||
+        (_smoothEnergy < 0.17 &&
+            _sectionDetector.state != MusicalSection.buildup &&
+            _sectionDetector.state != MusicalSection.drop);
+    final altActive = features.rms >= 0.004 &&
+        ((_beatDetector.bpmConfidence >= 0.45 && !_beatDetector.isRailed) ||
+            ((features.nativeBankConf ?? 0.0) >= 0.25));
+    final pauseBexHoldTimer =
+        features.rms < 0.004 || (softPassage && !altActive);
+
+    final dtMs = (_lastBexTimestamp > 0 && features.timestamp > _lastBexTimestamp)
+        ? (features.timestamp - _lastBexTimestamp).clamp(0, 200)
+        : 20;
+    _lastBexTimestamp = features.timestamp;
+
     _bexFrames++;
     final bexTake = _bexResult;
     if (_bexTempoSrc) {
@@ -1366,8 +1389,16 @@ class AudioAnalyzer {
         // Its own score is the honest confidence: it decided the answer.
         _bexHeldConf = bexTake.score.clamp(0.0, 1.0);
         _bexHeldFresh = true;
+        _bexUnstableElapsedMs = 0;
       } else {
         _bexHeldFresh = false;
+        if (!pauseBexHoldTimer) {
+          _bexUnstableElapsedMs += dtMs;
+        }
+        if (_bexHoldMaxMs > 0 && _bexUnstableElapsedMs >= _bexHoldMaxMs) {
+          _bexHeldBpm = 0.0;
+          _bexHeldConf = 0.0;
+        }
       }
       if (_bexHeldBpm > 0) {
         effectiveBpm = _bexHeldBpm;
@@ -1380,6 +1411,7 @@ class AudioAnalyzer {
       }
     } else {
       _bexWasSource = false;
+      _bexUnstableElapsedMs = 0;
     }
 
     // ── Half-tempo guard fold (2026-07-18) ───────────────────────────────────
@@ -1392,16 +1424,6 @@ class AudioAnalyzer {
     if (htgFold != 1.0 && effectiveBpm > 0) {
       effectiveBpm = effectiveBpm * htgFold;
     }
-
-    // Soft-passage signal (breakdown / falling energy). Computed here so the
-    // floor-collapse guard below can consult it; also reused for the isBeat
-    // fallback logic further down. Inputs (_smoothEnergy, section state) do not
-    // change again this frame — the section detector updates at frame end.
-    final softPassage = _sectionDetector.state == MusicalSection.breakSection ||
-        _sectionDetector.isEnergyFalling ||
-        (_smoothEnergy < 0.17 &&
-            _sectionDetector.state != MusicalSection.buildup &&
-            _sectionDetector.state != MusicalSection.drop);
 
     // ── Tempo dwell guard (2026-07-10) ────────────────────────────────────────
     // Fleet analysis v1.2.4 (15 sessions, 746 bpm_jumps over 608 min): only 8%
@@ -1440,6 +1462,7 @@ class AudioAnalyzer {
           softPassage: softPassage,
           nowMs: features.timestamp.toDouble(),
         ),
+        clarity: _clarity.clarity,
       );
     } else {
       _dwell.reset();
@@ -1451,6 +1474,9 @@ class AudioAnalyzer {
       heldBpm: effectiveBpm,
       bexLiveBpm: _bexResult?.bpm ?? 0.0,
       ioiBpm: _beatDetector.bpm,
+      ioiConf: _beatDetector.bpmConfidence,
+      ioiRailed: _beatDetector.isRailed,
+      nativeBankBpm: features.nativeBankBpm ?? 0.0,
     );
     if (octRel != null) {
       effectiveBpm = octRel;
@@ -2373,6 +2399,10 @@ class AudioAnalyzer {
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
+    final bexHoldMax = (cfg['bex_hold_max_ms'] as num?)?.toDouble();
+    if (bexHoldMax != null) {
+      _bexHoldMaxMs = bexHoldMax <= 0.0 ? 0.0 : bexHoldMax.clamp(0.0, 60000.0);
+    }
     _nativeOctaveGuard.applyRemoteConfig(cfg);
     _tempoFloorGuard.applyRemoteConfig(cfg);
     _venueCalibrator.applyRemoteConfig(cfg);
@@ -2440,5 +2470,7 @@ class AudioAnalyzer {
     _prevSoftPassage = false;
     _watchdog.reset();
     _boredom.reset();
+    _bexUnstableElapsedMs = 0;
+    _lastBexTimestamp = -1;
   }
 }

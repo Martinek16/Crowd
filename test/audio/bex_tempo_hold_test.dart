@@ -67,4 +67,108 @@ void main() {
         reason: 'with the hold: ${on.jumps} jumps');
     expect(on.share, greaterThan(0.9), reason: 'source share ${on.share}');
   });
+
+  group('Issue 36 — BEX hold expiry (bex_hold_max_ms)', () {
+    test('bex_hold_max_ms yields back to live arbiter after staleness timeout', () {
+      final a = AudioAnalyzer();
+      a.applyRemoteConfig(<String, dynamic>{
+        'bex_enabled': 1,
+        'bex_tempo_src': 1,
+        'bex_hold_max_ms': 5000, // 5 seconds
+      });
+
+      // 1. Establish stable BEX at 128 BPM for 8 seconds
+      var nextBeatUs = 0;
+      for (var tMs = 0; tMs < 8000; tMs += 21) {
+        final tUs = tMs * 1000;
+        final isBeat = tUs >= nextBeatUs;
+        if (isBeat) nextBeatUs += 468750;
+
+        a.analyze(AudioFeatures(
+          env: 0.5,
+          onset: isBeat ? 0.95 : 0.05,
+          bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+          rms: 0.25,
+          peak: 0.6,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 128.0,
+          nativeTempoConf: 0.85,
+          nativeOsf: isBeat ? 0.95 : 0.05,
+        ));
+      }
+      expect(a.bexIsTempoSource, isTrue);
+
+      // 2. Music transitions: random attacks where BEX has no stable take (score drops, BEX unstable)
+      // Live native says 170 BPM at conf 0.50
+      final rng = Random(42);
+      for (var tMs = 8000; tMs <= 25000; tMs += 21) {
+        final hasAttack = rng.nextDouble() < 0.2; // random attacks ~10 Hz
+        a.analyze(AudioFeatures(
+          env: 0.5,
+          onset: hasAttack ? 0.90 : 0.05,
+          bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+          rms: 0.20,
+          peak: 0.5,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 170.0,
+          nativeTempoConf: 0.50,
+          nativeBankBpm: 170.0,
+          nativeBankConf: 0.60,
+          nativeOsf: hasAttack ? 0.90 : 0.05,
+        ));
+      }
+      expect(a.bexIsTempoSource, isFalse);
+    });
+
+    test('breakdown / silence pauses the staleness timer', () {
+      final a = AudioAnalyzer();
+      a.applyRemoteConfig(<String, dynamic>{
+        'bex_enabled': 1,
+        'bex_tempo_src': 1,
+        'bex_hold_max_ms': 5000, // 5 seconds
+      });
+
+      // 1. Establish stable BEX at 128 BPM
+      var nextBeatUs = 0;
+      for (var tMs = 0; tMs < 8000; tMs += 21) {
+        final tUs = tMs * 1000;
+        final isBeat = tUs >= nextBeatUs;
+        if (isBeat) nextBeatUs += 468750;
+
+        a.analyze(AudioFeatures(
+          env: 0.5,
+          onset: isBeat ? 0.95 : 0.05,
+          bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+          rms: 0.25,
+          peak: 0.6,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 128.0,
+          nativeTempoConf: 0.85,
+          nativeOsf: isBeat ? 0.95 : 0.05,
+        ));
+      }
+      expect(a.bexIsTempoSource, isTrue);
+
+      // 2. Quiet breakdown for 10 seconds (rms < 0.004, no alt detectors)
+      for (var tMs = 8000; tMs < 18000; tMs += 21) {
+        a.analyze(AudioFeatures(
+          env: 0.01,
+          onset: 0.0,
+          bands: const <double>[0.01, 0.01, 0.01, 0.01, 0.0, 0.0],
+          rms: 0.002,
+          peak: 0.01,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 0.0,
+          nativeTempoConf: 0.0,
+          nativeOsf: 0.0,
+        ));
+      }
+      // Breakdown paused the timer, so hold is NOT dropped!
+      expect(a.bexIsTempoSource, isTrue);
+    });
+  });
 }

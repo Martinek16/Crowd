@@ -459,4 +459,88 @@ void main() {
       expect(off.releaseMs, 0);
     });
   });
+
+  group('Issue 36 — independent support and low clarity guards', () {
+    test('tdw_support_sources_only: candidate does not back itself when support diverges', () {
+      final d = TempoDwell()
+        ..releaseMs = 20000
+        ..supportSourcesOnly = true;
+
+      // Until t < 20000, no release
+      for (var t = 0; t < 20000; t += _frameMs) {
+        d.decide(
+          candidateBpm: 128,
+          conf: 0.2,
+          nowMs: t,
+          floorGuardHolds: false,
+          support: <double>[180, 180, 180],
+        );
+      }
+      expect(d.releases, 0);
+
+      // At t = 20000, 20s have elapsed without support -> release fires
+      d.decide(
+        candidateBpm: 128,
+        conf: 0.2,
+        nowMs: 20000,
+        floorGuardHolds: false,
+        support: <double>[180, 180, 180],
+      );
+      expect(d.releases, 1);
+      expect(d.committedBpm, 0.0);
+    });
+
+    test('tdw_support_sources_only: floorGuardHolds prevents Leg D release even after timeout', () {
+      final d = TempoDwell()
+        ..releaseMs = 20000
+        ..supportSourcesOnly = true;
+
+      // 30 seconds of quiet breakdown where floorGuardHolds is true
+      for (var t = 0; t < 30000; t += _frameMs) {
+        d.decide(
+          candidateBpm: 128,
+          conf: 0.2,
+          nowMs: t,
+          floorGuardHolds: true,
+          support: <double>[0, 0, 0],
+        );
+      }
+      expect(d.releases, 0);
+      expect(d.committedBpm, 128);
+    });
+
+    test('tdw_low_clar_mult: scales dwell time when clarity < 0.40', () {
+      final d = TempoDwell()..lowClarMult = 2.0;
+
+      // Bootstrap 128
+      d.decide(candidateBpm: 128, conf: 0.2, nowMs: 0, floorGuardHolds: false);
+
+      // Candidate 75 is a non-alias change (>25% shift: (128-75)/128 = 41.4%)
+      // Plain dwell is 2500 ms. At low clarity (< 0.40) and mult = 2.0, dwell is 5000 ms.
+      var committedAtMs = -1;
+      for (var t = _frameMs; t <= 6000; t += _frameMs) {
+        final out = d.decide(
+          candidateBpm: 75,
+          conf: 0.2,
+          nowMs: t,
+          floorGuardHolds: false,
+          clarity: 0.30,
+        );
+        if (out == 75 && committedAtMs == -1) {
+          committedAtMs = t;
+        }
+      }
+      expect(committedAtMs, greaterThanOrEqualTo(5000));
+    });
+
+    test('remote config parses tdw_support_sources_only and tdw_low_clar_mult', () {
+      final d = TempoDwell()
+        ..applyRemoteConfig(<String, dynamic>{
+          'tdw_support_sources_only': 1,
+          'tdw_low_clar_mult': 2.5,
+        });
+      expect(d.supportSourcesOnly, isTrue);
+      expect(d.lowClarMult, 2.5);
+    });
+  });
 }

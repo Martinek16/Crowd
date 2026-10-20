@@ -70,9 +70,98 @@ void main() {
 
   test('config clamped', () {
     final r = OctaveRelease()
-      ..applyRemoteConfig({'bex_oct_release': 1, 'bex_oct_beats': 99});
+      ..applyRemoteConfig({
+        'bex_oct_release': 1,
+        'bex_oct_beats': 99,
+        'bex_oct_ioi_conf': 0.99,
+      });
     expect(r.enabled, isTrue);
     expect(r.beats, 32);
+    expect(r.ioiConfThresh, 0.90);
+
+    final r2 = OctaveRelease()
+      ..applyRemoteConfig({'bex_oct_ioi_conf': 0.2});
+    expect(r2.ioiConfThresh, 0.45);
+  });
+
+  group('Issue 36 — IOI corroboration on unstable BEX', () {
+    test('off by default: unstable BEX does not release even with high IOI confidence', () {
+      final r = OctaveRelease()..enabled = true; // ioiConfThresh is 0.0 by default
+      double? out;
+      for (var t = 0.0; t < 10000; t += 20) {
+        out ??= r.onFrame(
+          nowMs: t,
+          heldBpm: 90,
+          bexLiveBpm: 60, // unstable / wandering
+          ioiBpm: 180, // confident 2x
+          ioiConf: 0.85,
+        );
+      }
+      expect(out, isNull);
+    });
+
+    test('railed IOI is rejected', () {
+      final r = OctaveRelease()
+        ..enabled = true
+        ..ioiConfThresh = 0.60;
+      double? out;
+      for (var t = 0.0; t < 10000; t += 20) {
+        out ??= r.onFrame(
+          nowMs: t,
+          heldBpm: 90,
+          bexLiveBpm: 60,
+          ioiBpm: 180,
+          ioiConf: 0.85,
+          ioiRailed: true, // railed!
+        );
+      }
+      expect(out, isNull);
+    });
+
+    test('corroborated by Native Bank: releases after standard beats', () {
+      final r = OctaveRelease()
+        ..enabled = true
+        ..beats = 8
+        ..ioiConfThresh = 0.60;
+      double? out;
+      var at = -1.0;
+      for (var t = 0.0; t < 10000 && out == null; t += 20) {
+        out = r.onFrame(
+          nowMs: t,
+          heldBpm: 90,
+          bexLiveBpm: 60,
+          ioiBpm: 180,
+          ioiConf: 0.85,
+          nativeBankBpm: 182, // corroborates within 4%
+        );
+        if (out != null) at = t;
+      }
+      expect(out, 180);
+      expect(at, closeTo(8 * 60000 / 180, 30));
+    });
+
+    test('uncorroborated IOI: requires extended beats (>= 16 beats)', () {
+      final r = OctaveRelease()
+        ..enabled = true
+        ..beats = 8
+        ..ioiConfThresh = 0.60;
+      double? out;
+      var at = -1.0;
+      for (var t = 0.0; t < 10000 && out == null; t += 20) {
+        out = r.onFrame(
+          nowMs: t,
+          heldBpm: 90,
+          bexLiveBpm: 60,
+          ioiBpm: 180,
+          ioiConf: 0.85,
+          nativeBankBpm: 0, // no native corroboration
+        );
+        if (out != null) at = t;
+      }
+      expect(out, 180);
+      // 16 beats at 180 BPM = 16 * 60000 / 180 = 5333 ms
+      expect(at, closeTo(16 * 60000 / 180, 30));
+    });
   });
 
   test('TempoDwell.adopt makes the value the committed one at once', () {

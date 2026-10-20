@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Releases a held tempo that the live evidence says is an octave off
 /// (`bex_oct_release`, 2026-09-26). Dark: off by default.
 ///
@@ -24,6 +26,10 @@ class OctaveRelease {
   /// `bex_oct_beats`: agreement length, in beats of the candidate tempo.
   double beats = 8;
 
+  /// `bex_oct_ioi_conf`: min IOI confidence required for standalone octave release
+  /// when BEX is unstable (0 = disabled).
+  double ioiConfThresh = 0.0;
+
   static const double agreeTol = 0.04;
   static const double octaveTol = 0.06;
 
@@ -45,28 +51,52 @@ class OctaveRelease {
     required double heldBpm,
     required double bexLiveBpm,
     required double ioiBpm,
+    double ioiConf = 0.0,
+    bool ioiRailed = false,
+    double nativeBankBpm = 0.0,
   }) {
-    if (!enabled) return null;
-    final ok = heldBpm > 0 &&
-        bexLiveBpm > 0 &&
+    if (!enabled || heldBpm <= 0) return null;
+
+    final standardMatch = bexLiveBpm > 0 &&
         ioiBpm > 0 &&
         (bexLiveBpm / ioiBpm - 1).abs() <= agreeTol &&
         _isOctave(bexLiveBpm / heldBpm);
-    if (!ok) {
+
+    final ioiMatch = !standardMatch &&
+        ioiConfThresh > 0 &&
+        ioiConf >= ioiConfThresh &&
+        !ioiRailed &&
+        ioiBpm > 0 &&
+        _isOctave(ioiBpm / heldBpm);
+
+    if (!standardMatch && !ioiMatch) {
       reset();
       return null;
     }
+
+    final double candBpm;
+    final double beatsNeeded;
+    if (standardMatch) {
+      candBpm = bexLiveBpm;
+      beatsNeeded = beats;
+    } else {
+      candBpm = ioiBpm;
+      final corroborated = nativeBankBpm > 0 &&
+          (nativeBankBpm / ioiBpm - 1).abs() <= agreeTol;
+      beatsNeeded = corroborated ? beats : max(beats * 2, 16.0);
+    }
+
     // The candidate may drift a little inside the agreement band; a jump
     // restarts the count.
-    if (_sinceMs < 0 || (bexLiveBpm / _candidate - 1).abs() > agreeTol) {
+    if (_sinceMs < 0 || (candBpm / _candidate - 1).abs() > agreeTol) {
       _sinceMs = nowMs;
-      _candidate = bexLiveBpm;
+      _candidate = candBpm;
       return null;
     }
-    if (nowMs - _sinceMs < beats * 60000.0 / bexLiveBpm) return null;
+    if (nowMs - _sinceMs < beatsNeeded * 60000.0 / candBpm) return null;
     _releases++;
     reset();
-    return bexLiveBpm;
+    return candBpm;
   }
 
   static bool _isOctave(double r) =>
@@ -77,5 +107,9 @@ class OctaveRelease {
     if (on != null) enabled = on >= 0.5;
     final b = (cfg['bex_oct_beats'] as num?)?.toDouble();
     if (b != null) beats = b.clamp(4.0, 32.0);
+    final conf = (cfg['bex_oct_ioi_conf'] as num?)?.toDouble();
+    if (conf != null) {
+      ioiConfThresh = conf <= 0.0 ? 0.0 : conf.clamp(0.45, 0.90);
+    }
   }
 }

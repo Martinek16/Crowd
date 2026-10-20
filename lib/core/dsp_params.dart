@@ -604,6 +604,42 @@ abstract final class DspParams {
         '0 = pass-through.',
   );
 
+  static final bexHoldMaxMs = DspParam(
+    'bex_hold_max_ms',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 60000.0,
+    description:
+        'Max ms to hold stale BEX tempo before yielding to live arbiter (0=disabled).',
+  );
+
+  static final tdwSupportSourcesOnly = DspParam(
+    'tdw_support_sources_only',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'TempoDwell Leg D evaluates support strictly against independent sources (0=disabled).',
+  );
+
+  static final tdwLowClarMult = DspParam(
+    'tdw_low_clar_mult',
+    defaultValue: 1.0,
+    min: 1.0,
+    max: 4.0,
+    description:
+        'Dwell time multiplier when clarity < 0.40 to prevent premature jumps on dense material.',
+  );
+
+  static final bexOctIoiConf = DspParam(
+    'bex_oct_ioi_conf',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Min Dart IOI confidence to corroborate octave release when BEX is unstable (0=disabled).',
+  );
+
   // Beat-alignment windows (±ms) for isOnBeatPulse
   static final aaPulseWinHi = DspParam(
     'aa_pulse_win_hi',
@@ -1816,6 +1852,7 @@ abstract final class DspParams {
     aaNoiseGateKnee, aaNoiseGateSlope, aaSubBassBoost,
     aaEnergyAttack, aaEnergyRelease,
     aaBeatConfMin, aaPhaseIntConfMin, aaBpmSrcHystEnabled, aaTempoDwellEnabled,
+    bexHoldMaxMs, tdwSupportSourcesOnly, tdwLowClarMult, bexOctIoiConf,
     aaPulseWinHi, aaPulseWinMid, aaPulseWinLo,
     aaBeatIntensityFloor, aaBeatIntensityFallbackFloor,
     aaBeatIntensityHalflifeMs, aaPeakReleasePerSec,

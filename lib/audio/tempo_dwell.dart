@@ -134,6 +134,14 @@ class TempoDwell {
   /// before the guard stops defending it. 0 = off, which is today.
   int releaseMs = 0;
 
+  /// Leg D option: when true, support for committed tempo is judged STRICTLY
+  /// against independent sources (`support`), without candidate self-backing.
+  bool supportSourcesOnly = false;
+
+  /// Multiplier applied to dwell times when clarity < 0.40.
+  /// Prevents premature tempo flips during dense, low-clarity musical sections.
+  double lowClarMult = 1.0;
+
   double _committedBpm = 0.0;
   bool _committedEarned = false;
   double _pendingBpm = 0.0;
@@ -189,6 +197,7 @@ class TempoDwell {
     required int nowMs,
     required bool floorGuardHolds,
     List<double> support = const <double>[],
+    double clarity = 1.0,
   }) {
     if (!enabled || candidateBpm <= 0) return candidateBpm;
     _confEma += (conf - _confEma) * 0.05;
@@ -202,13 +211,19 @@ class TempoDwell {
       return candidateBpm;
     }
 
-    // Leg D. The candidate counts as backing too: a value the fused output
-    // agrees with is not abandoned for lack of a second opinion.
-    final backed = [candidateBpm, ...support].any((v) =>
+    // Leg D: check if committed tempo is still supported.
+    // When supportSourcesOnly is true, only independent support sources count;
+    // otherwise the candidate itself also counts as backing.
+    final backedList =
+        supportSourcesOnly ? support : [candidateBpm, ...support];
+    final backed = backedList.any((v) =>
         v > 0 && (v - _committedBpm).abs() / _committedBpm < kSupportTol);
-    if (backed) _lastSupportMs = nowMs;
+    if (backed || floorGuardHolds) _lastSupportMs = nowMs;
     if (_lastSupportMs < 0) _lastSupportMs = nowMs;
-    if (releaseMs > 0 && !backed && nowMs - _lastSupportMs >= releaseMs) {
+    if (releaseMs > 0 &&
+        !backed &&
+        !floorGuardHolds &&
+        nowMs - _lastSupportMs >= releaseMs) {
       // Nobody has said this tempo for `releaseMs`. Stop defending it: clear
       // the commitment so the next frame bootstraps, exactly as at the start of
       // a session. NOT "commit the candidate" — that would hand the show to
@@ -240,19 +255,22 @@ class TempoDwell {
       return _committedBpm;
     }
 
+    final mult = (clarity < 0.40 && lowClarMult > 1.0) ? lowClarMult : 1.0;
     // Leg B: a committed value that never earned its place cannot claim the
     // long dwell against a challenger.
     final protectedCommit = !earnedOnly || _committedEarned;
     return accumulate
-        ? _decideAccumulating(candidateBpm, nowMs, protectedCommit)
+        ? _decideAccumulating(candidateBpm, nowMs, protectedCommit, mult)
         : _decideUnbroken(candidateBpm, nowMs,
-            _dwellFor(candidateBpm, protectedCommit));
+            _dwellFor(candidateBpm, protectedCommit, mult));
   }
 
-  int _dwellFor(double bpm, bool protectedCommit) =>
-      (aliasFor(bpm / _committedBpm) != null && protectedCommit)
-          ? kAliasDwellMs
-          : kPlainDwellMs;
+  int _dwellFor(double bpm, bool protectedCommit, [double mult = 1.0]) {
+    final base = (aliasFor(bpm / _committedBpm) != null && protectedCommit)
+        ? kAliasDwellMs
+        : kPlainDwellMs;
+    return mult > 1.0 ? (base * mult).round() : base;
+  }
 
   /// The shipped rule: an unbroken run inside +/-8 % of one pending value.
   double _decideUnbroken(double candidateBpm, int nowMs, int dwellMs) {
@@ -280,7 +298,8 @@ class TempoDwell {
   /// newest sample: the newest sample is exactly the jittery thing the window
   /// exists to see past.
   double _decideAccumulating(
-      double candidateBpm, int nowMs, bool protectedCommit) {
+      double candidateBpm, int nowMs, bool protectedCommit,
+      [double mult = 1.0]) {
     _window.add((nowMs, candidateBpm));
     // Pruned with the LONGEST window the rule can ask for, because which window
     // applies is not known until the median is read — and the median is what
@@ -288,7 +307,9 @@ class TempoDwell {
     // instantaneous candidate instead let a single wobbling frame shorten it,
     // so material that wobbled MORE committed SOONER. That is backwards, and it
     // was in the first version of this method.
-    while (_window.length > 1 && nowMs - _window[1].$1 > kAliasDwellMs) {
+    final maxDwell =
+        mult > 1.0 ? (kAliasDwellMs * mult).round() : kAliasDwellMs;
+    while (_window.length > 1 && nowMs - _window[1].$1 > maxDwell) {
       _window.removeAt(0);
     }
     if (_window.length < 3) {
@@ -297,7 +318,7 @@ class TempoDwell {
     }
     final bpms = <double>[for (final s in _window) s.$2]..sort();
     final med = bpms[bpms.length ~/ 2];
-    final dwellMs = _dwellFor(med, protectedCommit);
+    final dwellMs = _dwellFor(med, protectedCommit, mult);
     final span = nowMs - _window.first.$1;
     if (span < dwellMs) {
       _holdFrames++;
@@ -359,6 +380,8 @@ class TempoDwell {
     'tdw_earned_only',
     'tdw_accumulate',
     'tdw_release_ms',
+    'tdw_support_sources_only',
+    'tdw_low_clar_mult',
   ];
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -379,6 +402,10 @@ class TempoDwell {
     if (earned != null) earnedOnly = earned >= 0.5;
     final acc = (cfg['tdw_accumulate'] as num?)?.toDouble();
     if (acc != null) accumulate = acc >= 0.5;
+    final sso = (cfg['tdw_support_sources_only'] as num?)?.toDouble();
+    if (sso != null) supportSourcesOnly = sso >= 0.5;
+    final lcm = (cfg['tdw_low_clar_mult'] as num?)?.toDouble();
+    if (lcm != null) lowClarMult = lcm.clamp(1.0, 4.0);
   }
 
   /// The smallest relative separation between adjacent alias targets, from the
