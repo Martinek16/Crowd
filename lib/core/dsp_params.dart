@@ -658,6 +658,42 @@ abstract final class DspParams {
         'Ceiling tempo in BPM for swapping on every beat under bl_stride_cap.',
   );
 
+  static final seFireLeadMs = DspParam(
+    'se_fire_lead_ms',
+    defaultValue: 40.0,
+    min: 0.0,
+    max: 120.0,
+    description:
+        'Fallback base fire anticipation lead in ms for SwapEffect before closed loop converges.',
+  );
+
+  static final seLeadTargetEarlyMs = DspParam(
+    'se_lead_target_early_ms',
+    defaultValue: 90.0,
+    min: 40.0,
+    max: 140.0,
+    description:
+        'Target fire-before-onset anticipation distance (ms) for AdaptiveFireLead.',
+  );
+
+  static final aflLagMaxMs = DspParam(
+    'afl_lag_max_ms',
+    defaultValue: 25.0,
+    min: 0.0,
+    max: 120.0,
+    description:
+        'Ceiling on commit-lag correction (ms) in AdaptiveFireLead.',
+  );
+
+  static final blPlBiasBassMs = DspParam(
+    'bl_pl_bias_bass_ms',
+    defaultValue: 13.0,
+    min: -150.0,
+    max: 150.0,
+    description:
+        'Phase offset for bass kick tracker in PhaseSourceSelector (+ shifts swap later).',
+  );
+
   // Beat-alignment windows (±ms) for isOnBeatPulse
   static final aaPulseWinHi = DspParam(
     'aa_pulse_win_hi',
@@ -1902,8 +1938,9 @@ abstract final class DspParams {
     dropRefractoryMs,
     // Shared-Grid Photosensitivity & Steer
     gsFlipFloorEnabled, hgsEnabled,
-    // Stride Cadence Cap
+    // Stride Cadence Cap & Fire Lead Anticipation
     blStrideCap, blStrideCapBpm,
+    seFireLeadMs, seLeadTargetEarlyMs, aflLagMaxMs, blPlBiasBassMs,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

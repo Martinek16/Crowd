@@ -3323,6 +3323,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _currentStyle != EffectStyle.flash &&
         _currentStyle != EffectStyle.basic &&
         _currentStyle != EffectStyle.flow &&
+        _currentStyle != EffectStyle.pulse &&
         _beatFlashIntensity < preBeat * 0.10) {
       _beatFlashIntensity = preBeat * 0.10;
     }
@@ -3341,9 +3342,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           freezeUpward: gated.beatClockState == BeatConfidence.searching,
         );
       }
-      // OSF gate + visual flash: skip for SwapEffect (pure color swap, no overlay).
+      // OSF gate + visual flash: skip for basic (pure swap), flow, and pulse (own native bloom).
       if (_currentStyle != EffectStyle.basic &&
           _currentStyle != EffectStyle.flow &&
+          _currentStyle != EffectStyle.pulse &&
           osf >= _adaptiveThresh.current) {
         final confMult = gated.bpmConfidence < 0.3
             ? 0.50
@@ -4970,7 +4972,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   builder: (context, _, child) {
                     if (_beatFlashIntensity <= 0.001 ||
                         _currentStyle == EffectStyle.flash ||
-                        _currentStyle == EffectStyle.flow) {
+                        _currentStyle == EffectStyle.flow ||
+                        _currentStyle == EffectStyle.pulse) {
                       return const SizedBox.shrink();
                     }
                     return IgnorePointer(

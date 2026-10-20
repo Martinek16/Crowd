@@ -437,7 +437,7 @@ class CrowdScenePainter extends CustomPainter {
     final bloom = (1 - _beat / 0.35).clamp(0.0, 1.0);
     return switch (style) {
       EffectStyle.basic => (t < 0.5 ? c1 : c2, 0.34),
-      EffectStyle.pulse => (Color.lerp(c1, c2, bloom)!, 0.24 + 0.18 * bloom),
+      EffectStyle.pulse => (_luminousShade(c2, 0.60), 0.24 + 0.18 * bloom),
       EffectStyle.flow => (Color.lerp(c1, c2, 0.5)!, 0.28),
       EffectStyle.flash => (light, 0.55 * _torch),
     };
@@ -750,6 +750,17 @@ class BasicCutPainter extends CustomPainter {
 ///
 /// The three static discs this replaces were a target, not a pulse: nothing in
 /// the real effect sits still.
+/// Luminous shade of [color] for pulse highlights and rings.
+/// Locks hue and boosts value/saturation so highlights stay rich and punchy
+/// in the true palette color rather than washing out into white or pastel.
+Color _luminousShade(Color color, double factor) {
+  final hsv = HSVColor.fromColor(color);
+  final clampedFactor = factor.clamp(0.0, 1.0);
+  final newV = (hsv.value + (1.0 - hsv.value) * clampedFactor).clamp(0.0, 1.0);
+  final newS = (hsv.saturation * (1.0 + clampedFactor * 0.15)).clamp(0.0, 1.0);
+  return hsv.withValue(newV).withSaturation(newS).toColor();
+}
+
 class _PulseRingsPainter extends CustomPainter {
   const _PulseRingsPainter(this.c1, this.c2, this.t);
 
@@ -764,8 +775,14 @@ class _PulseRingsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The background is the palette's first colour, exactly as PulseEffectV2 has it.
-    canvas.drawRect(Offset.zero & size, Paint()..color = c1);
+    // The bloom at the source: brightest as each ring is born, radiating outward into the ring.
+    final sinceSpawn = (t % (1 / _rings)) * _rings;
+    final bloom = (1 - sinceSpawn / 0.35).clamp(0.0, 1.0);
+
+    // The background is the palette's first colour, gently breathing on beat like PulseEffectV2.
+    final breathe = 0.06 * bloom;
+    final bgColor = breathe > 0.005 ? _luminousShade(c1, breathe * 2.5) : c1;
+    canvas.drawRect(Offset.zero & size, Paint()..color = bgColor);
 
     final centre = Offset(size.width / 2, size.height / 2);
     final exit =
@@ -794,8 +811,8 @@ class _PulseRingsPainter extends CustomPainter {
       final peakStop = (r / outer).clamp(0.0, 1.0);
       final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
 
-      final peakColor = Color.lerp(c2, Colors.white, 0.32)!;
-      final shoulderAlpha = (alpha * 0.85).clamp(0.0, 1.0);
+      final peakColor = _luminousShade(c2, 0.70);
+      final shoulderAlpha = (alpha * 0.90).clamp(0.0, 1.0);
 
       canvas.drawCircle(
         centre,
@@ -822,18 +839,15 @@ class _PulseRingsPainter extends CustomPainter {
       );
     }
 
-    // The bloom at the source: brightest as each ring is born, radiating outward into the ring.
-    final sinceSpawn = (t % (1 / _rings)) * _rings;
-    final bloom = (1 - sinceSpawn / 0.35).clamp(0.0, 1.0);
     if (bloom > 0.01) {
       final br = size.shortestSide * (0.08 + 0.14 * bloom);
-      final flashWhite = Color.lerp(c2, Colors.white, bloom * 0.45)!;
+      final flashColor = _luminousShade(c2, bloom * 0.70);
       canvas.drawCircle(
         centre,
         br,
         Paint()
           ..shader = ui.Gradient.radial(centre, br, [
-            flashWhite.withValues(alpha: 0.90 * bloom),
+            flashColor.withValues(alpha: 0.95 * bloom),
             c2.withValues(alpha: 0.0),
           ]),
       );

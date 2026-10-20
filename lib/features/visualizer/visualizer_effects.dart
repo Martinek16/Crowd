@@ -3970,6 +3970,17 @@ class PulseEffectV2 extends VisualizerEffect {
     }
   }
 
+  /// Luminous shade of [color] for pulse highlights and rings.
+  /// Locks hue and boosts value/saturation so highlights stay rich and punchy
+  /// in the true palette color rather than washing out into white or pastel.
+  static Color _luminousShade(Color color, double factor) {
+    final hsv = HSVColor.fromColor(color);
+    final clampedFactor = factor.clamp(0.0, 1.0);
+    final newV = (hsv.value + (1.0 - hsv.value) * clampedFactor).clamp(0.0, 1.0);
+    final newS = (hsv.saturation * (1.0 + clampedFactor * 0.15)).clamp(0.0, 1.0);
+    return hsv.withValue(newV).withSaturation(newS).toColor();
+  }
+
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
@@ -3978,9 +3989,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
     // Background — colour A, breathing with the sub-bass. The smoothed bass
     // level lifts the background luminance gently with the groove instead of sitting dead.
+    // Lifts the true color without mixing with white so deep hues (e.g. blue) stay rich.
     final breathe = (_subBass * 0.08).clamp(0.0, 0.08);
     _bgPaint.color =
-        breathe > 0.005 ? Color.lerp(a, const Color(0xFFFFFFFF), breathe)! : a;
+        breathe > 0.005 ? _luminousShade(a, breathe * 2.5) : a;
     c.drawRect(Offset.zero & s, _bgPaint);
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -3991,11 +4003,12 @@ class PulseEffectV2 extends VisualizerEffect {
     final bandUnit = s.shortestSide * 0.11 * _thickness;
 
     // Center bloom on beat — luminous radial glow radiating into the expanding ring.
+    // Blooms in a radiant shade of [b] (e.g. vibrant red) rather than washing out with white.
     if (_impactFlash > 0.01) {
       final fr = s.shortestSide * (0.08 + 0.14 * _impactFlash);
-      final flashAlpha = (_impactFlash * 0.90).clamp(0.0, 1.0);
-      final flashWhite = Color.lerp(b, Colors.white, _impactFlash * 0.45)!;
-      _flashColors[0] = flashWhite.withValues(alpha: flashAlpha);
+      final flashAlpha = (_impactFlash * 0.95).clamp(0.0, 1.0);
+      final flashColor = _luminousShade(b, (_impactFlash * 0.70).clamp(0.0, 0.90));
+      _flashColors[0] = flashColor.withValues(alpha: flashAlpha);
       _flashColors[1] = b.withValues(alpha: 0.0);
       _flashPaint.shader = ui.Gradient.radial(center, fr, _flashColors);
       c.drawCircle(center, fr, _flashPaint);
@@ -4020,8 +4033,8 @@ class PulseEffectV2 extends VisualizerEffect {
       final fadeIn = (ageMs / 60.0).clamp(0.0, 1.0);
       final fadeW = 0.18 + (1.0 - wave.strength) * 0.22;
       final fadeOut = ((1.0 - progress) / fadeW).clamp(0.0, 1.0);
-      // Brightness spans a legible hierarchy: soft ripple ~0.45, hard kick ~0.94, downbeat 1.0
-      final peakA = wave.accent ? 1.0 : (0.42 + wave.strength * 0.52);
+      // Brightness spans a legible hierarchy: soft ripple ~0.65, hard kick ~0.95, downbeat 1.0.
+      final peakA = wave.accent ? 1.0 : (0.65 + wave.strength * 0.35);
       final alpha = (fadeIn * fadeOut * peakA).clamp(0.0, 1.0);
       if (alpha < 0.01) return false;
 
@@ -4032,16 +4045,17 @@ class PulseEffectV2 extends VisualizerEffect {
 
       // 5-stop luminous ring: feathered outer aura -> solid color shoulder ->
       // radiant highlighted peak core -> solid shoulder -> feathered inner aura.
-      // Replaces the razor-thin 3-stop ramp with an impactful, organic luminous wave.
+      // Retains pure palette hue [b] across the entire wave: peak uses a luminous
+      // saturated shade rather than white lerp, eliminating pale/washed-out rings.
       final outer = r + half;
       final innerStop = ((r - half) / outer).clamp(0.0, 1.0);
       final coreInnerStop = ((r - coreHalf) / outer).clamp(0.0, 1.0);
       final peakStop = (r / outer).clamp(0.0, 1.0);
       final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
 
-      final whiteMix = wave.accent ? 0.45 : (0.12 + wave.strength * 0.28);
-      final peakColor = Color.lerp(b, Colors.white, whiteMix)!;
-      final shoulderAlpha = (alpha * 0.85).clamp(0.0, 1.0);
+      final tintFactor = wave.accent ? 0.85 : (0.35 + wave.strength * 0.45);
+      final peakColor = _luminousShade(b, tintFactor);
+      final shoulderAlpha = (alpha * 0.90).clamp(0.0, 1.0);
 
       _ringColors[0] = b.withValues(alpha: 0.0);
       _ringColors[1] = b.withValues(alpha: shoulderAlpha);
