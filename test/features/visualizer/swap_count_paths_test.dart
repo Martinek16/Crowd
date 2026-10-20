@@ -55,6 +55,30 @@ void main() {
       }
       expect(BetaTelemetryService.winSwapCount, 64);
     });
+
+    test('gs_flip_floor_enabled defers rapid flips under 334ms until tickHostSwap', () {
+      final eff = SwapEffect();
+      eff.applyRemoteConfig({'gs_flip_floor_enabled': 1.0});
+
+      // Initial flip at 1000ms
+      eff.applyHostSwap(false, nowMs: 1000);
+      expect(eff.isShowingA, isFalse);
+      expect(BetaTelemetryService.winSwapCount, 1);
+
+      // Rapid flip at 1050ms (gap 50ms < 334ms) -> deferred
+      eff.applyHostSwap(true, nowMs: 1050);
+      expect(eff.isShowingA, isFalse, reason: 'deferred by 334ms floor');
+      expect(BetaTelemetryService.winSwapCount, 1);
+
+      // tick before floor
+      eff.tickHostSwap(1200);
+      expect(eff.isShowingA, isFalse);
+
+      // tick after floor (1334ms) -> releases deferred flip!
+      eff.tickHostSwap(1334);
+      expect(eff.isShowingA, isTrue);
+      expect(BetaTelemetryService.winSwapCount, 2);
+    });
   });
 
   test('reset() restores colour A without counting a swap', () {

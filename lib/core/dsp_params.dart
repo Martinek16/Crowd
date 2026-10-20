@@ -1771,6 +1771,26 @@ abstract final class DspParams {
     description: 'Refractory lockout period in ms after a drop snap.',
   );
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // Shared-Grid Photosensitivity & Steer
+  // ═══════════════════════════════════════════════════════════════════════
+
+  static final gsFlipFloorEnabled = DspParam(
+    'gs_flip_floor_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Enforce photosensitivity floor (≥334ms) on shared-grid flips.',
+  );
+
+  static final hgsEnabled = DspParam(
+    'hgs_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Host grid steer: continuous retempo and phase slew without boundary jumps.',
+  );
+
   static final List<DspParam> registry = [
     // BeatDetector
     threshBase, bpmDecayDefault, phaseSnapWin, phaseCorrection, bpmMaxMissed,
@@ -1825,6 +1845,8 @@ abstract final class DspParams {
     // DropRecoveryController
     dropRecEnabled, dropCalmMs, dropSubThresh, dropRmsThresh,
     dropRefractoryMs,
+    // Shared-Grid Photosensitivity & Steer
+    gsFlipFloorEnabled, hgsEnabled,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

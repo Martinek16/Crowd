@@ -1,3 +1,4 @@
+import '../../audio/grid_flip_floor.dart';
 import '../../audio/basic_show.dart';
 import '../../audio/session_clock.dart';
 import 'dart:async';
@@ -691,9 +692,35 @@ class SwapEffect extends VisualizerEffect {
   /// Mirror the host's current A/B colour. Called on each sync tick in
   /// follower mode. The render loop detects the [isShowingA] change and
   /// repaints on the next frame, so no explicit invalidate is needed.
-  void applyHostSwap(bool showingA) {
-    _showing = showingA;
+  ///
+  /// With [nowMs] and `gs_flip_floor_enabled` on, the change passes the
+  /// shared-grid photosensitivity floor ([GridFlipFloor]): a flip inside 334 ms
+  /// of the previous one waits (call [tickHostSwap] every frame) instead of
+  /// strobing. Without [nowMs], or with the flag off, it writes straight
+  /// through exactly as before.
+  void applyHostSwap(bool showingA, {int? nowMs}) {
+    if (nowMs == null || !gridFlipFloor.enabled) {
+      final was = _showingA;
+      _showing = showingA;
+      if (nowMs != null) {
+        gridFlipFloor.offer(target: showingA, current: was, nowMs: nowMs);
+      }
+      return;
+    }
+    final v = gridFlipFloor.offer(
+        target: showingA, current: _showingA, nowMs: nowMs);
+    if (v != null) _showing = v;
   }
+
+  /// Per-frame release of a flip [applyHostSwap] had to hold back.
+  void tickHostSwap(int nowMs) {
+    if (!gridFlipFloor.enabled) return;
+    final v = gridFlipFloor.tick(current: _showingA, nowMs: nowMs);
+    if (v != null) _showing = v;
+  }
+
+  /// Shared-grid flip floor (`gs_flip_floor_enabled`, dark).
+  final GridFlipFloor gridFlipFloor = GridFlipFloor();
 
 
 
@@ -1972,6 +1999,7 @@ class SwapEffect extends VisualizerEffect {
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    gridFlipFloor.applyRemoteConfig(cfg);
     basicShow.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _evidenceGate.applyRemoteConfig(cfg);
@@ -3647,6 +3675,7 @@ class SwapEffect extends VisualizerEffect {
 
   @override
   void reset() {
+    gridFlipFloor.reset();
     basicShow.reset(); groupBasicShow = null; groupBasicTime = null;
     _showingA = true;
     _sectionLevel.reset();

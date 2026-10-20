@@ -38,6 +38,7 @@ Legend for the **default** column:
 | `pulse_detector.dart` | `pd_` | always | Three-stage detection: per-band energy difference, histogram of the dominant interval, tempo-phase gate. |
 | `unified_beat_chain.dart` | — | always | A single FIRE / COAST / RESET chain instead of eight overlapping paths to a colour swap. |
 | `adaptive_fire_lead.dart` | — | always | Closed loop: `lead = targetTotalEarlyMs + emaGoff`, clamped. Compensates the audio→visual lag. |
+| `grid_flip_floor.dart` | `gs_flip_floor_enabled` | dark (OFF) | Hard 334 ms photosensitivity floor for shared-grid flips (`applyHostSwap`). Defers valid targets, cancels rapid intra-floor A→B→A flapping. |
 
 ## Adaptation to sound and device — always running
 

@@ -973,6 +973,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           eff is SwapEffect) {
         _handleClientGridTick(eff);
       }
+      if (eff is SwapEffect) {
+        eff.tickHostSwap(DateTime.now().millisecondsSinceEpoch);
+      }
       // Read AFTER the grid ticks above: a grid flip applied on this vsync must
       // count as a change, or the idle throttle (basic style / silence) holds
       // it back up to _idleRepaintIntervalUs and the phone paints late.
@@ -3272,7 +3275,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         !_gridActive) {
       final eff = _currentEffect;
       if (eff is SwapEffect) {
-        eff.applyHostSwap(_syncHostShowingA!);
+        eff.applyHostSwap(_syncHostShowingA!, nowMs: nowMs);
         _showLog?.colourIs(eff.isShowingA ? 0 : 1, 'swap:host');
       }
     }
@@ -3880,7 +3883,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         swapIndex: idx,
       );
     }
-    if (_gridSyncEnabled && !eff.basicActive) eff.applyHostSwap(showingA);
+    if (_gridSyncEnabled && !eff.basicActive) {
+      eff.applyHostSwap(showingA, nowMs: localMs);
+    }
   }
 
   /// True once the host has a usable grid (bpm locked + anchored). Mirrors the
@@ -3962,7 +3967,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       epoch: _hostGridSteer.epoch,
       swapIndex: idx,
     );
-    if (_gridSyncEnabled && !eff.basicActive) eff.applyHostSwap(showingA);
+    if (_gridSyncEnabled && !eff.basicActive) {
+      eff.applyHostSwap(showingA, nowMs: nowMs);
+    }
   }
 
   /// Build sync payload into the pre-allocated 61-byte buffer.
