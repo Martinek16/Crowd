@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +25,7 @@ import '../group_mode/discovered_room.dart';
 import '../group_mode/event_info_screen.dart';
 import '../group_mode/qr_scanner_screen.dart';
 import '../settings/setup_screen.dart';
+import '../startup/startup_screen.dart';
 import 'home_nearby_controller.dart';
 import 'widgets/hero_background.dart';
 import 'widgets/home_hero.dart';
@@ -72,13 +74,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _maybeShowBetaPrompt();
+      FlutterNativeSplash.remove();
+      if (!mounted) return;
+
+      // Force-update check first (from cached config, zero-wait)
+      final cachedConfig = await StartupCoordinator.readCachedConfig();
+      if (mounted && StartupCoordinator.isUpdateRequired(cachedConfig)) {
+        await StartupCoordinator.showForceUpdateDialog(
+          context,
+          StartupCoordinator.updateMessage(context, cachedConfig),
+        );
+        return;
+      }
+
+      // First-launch onboarding
+      if (mounted) {
+        await StartupCoordinator.maybeShowOnboarding(context);
+      }
+
+      // Beta opt-in prompt
+      if (mounted) {
+        await _maybeShowBetaPrompt();
+      }
+
       // Asked here, once per Home, instead of on a tap: the nearby card must
       // search without being touched. Not on every rescan or resume — a denial
       // would otherwise bring the dialog back every 20 s. After a denial the
       // card's tap is the way back to the dialog.
-      await PermissionsService.ensureNanBle();
-      if (mounted) await _startDiscovery();
+      if (mounted) {
+        await PermissionsService.ensureNanBle();
+        if (mounted) await _startDiscovery();
+      }
+
+      // Background profiling and remote config refresh (non-blocking)
+      StartupCoordinator.runBackgroundTasks();
     });
   }
 
@@ -501,38 +530,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           ),
                         );
                       },
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          CrowdTokens.gutter,
-                          CrowdTokens.gutter,
-                          CrowdTokens.gutter,
-                          CrowdTokens.gestureBottomReserve(
-                            media.viewPadding.bottom,
-                          ),
-                        ),
-                        // Two things on the sheet are read off the hand-off,
-                        // and only two: the primary card's height and the fold
-                        // under the primary row. Every other card keeps its
-                        // resting height the whole way up — see `m.expanded` for
-                        // why one card resizing reads better than four.
-                        child: AnimatedBuilder(
-                          animation: _scrollController,
-                          builder: (context, _) {
-                            // Reduce motion: the two states, nothing between.
-                            final p = media.disableAnimations
-                                ? (handoff() >= 0.5 ? 1.0 : 0.0)
-                                : handoff();
-                            final e = m.expanded;
-                            double to(double rest, double open) =>
-                                rest + (open - rest) * p;
-                            // The secondary half of the sheet is under the
-                            // fold at rest and has no business fading in with
-                            // the first millimetre of the drag. Squared rather
-                            // than a ramp with a start: it is invisible for the
-                            // first third of the hand-off either way, and a
-                            // fade with no threshold has nothing to pop at.
-                            final reveal = p * p;
-                            return Column(
+                      child: AnimatedBuilder(
+                        animation: _scrollController,
+                        builder: (context, _) {
+                          // Reduce motion: the two states, nothing between.
+                          final p = media.disableAnimations
+                              ? (handoff() >= 0.5 ? 1.0 : 0.0)
+                              : handoff();
+                          final e = m.expanded;
+                          double to(double rest, double open) =>
+                              rest + (open - rest) * p;
+                          final topPadding = to(CrowdTokens.gutter, e.topGap);
+                          final bottomPadding = to(
+                            CrowdTokens.gestureBottomReserve(
+                              media.viewPadding.bottom,
+                            ),
+                            e.bottomReserve,
+                          );
+                          // The secondary half of the sheet is under the
+                          // fold at rest and has no business fading in with
+                          // the first millimetre of the drag. Squared rather
+                          // than a ramp with a start: it is invisible for the
+                          // first third of the hand-off either way, and a
+                          // fade with no threshold has nothing to pop at.
+                          final reveal = p * p;
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              CrowdTokens.gutter,
+                              topPadding,
+                              CrowdTokens.gutter,
+                              bottomPadding,
+                            ),
+                            child: Column(
                               children: [
                                 if (!SupabaseService.isInitialized)
                                   _MisbuildBanner(
@@ -687,9 +716,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                   ),
                                 ),
                               ],
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -759,10 +788,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           ),
                           child: Align(
                             alignment: Alignment.topLeft,
-                            child: Text(
-                              'Crowd.',
-                              style: CrowdTokens.wordmark.copyWith(
-                                color: Color.lerp(t.onHero, t.text, progress)!,
+                            child: Text.rich(
+                              TextSpan(
+                                style: CrowdTokens.wordmark.copyWith(
+                                  color: Color.lerp(
+                                    t.onHero,
+                                    t.text,
+                                    progress,
+                                  )!,
+                                ),
+                                children: [
+                                  const TextSpan(text: 'Crowd'),
+                                  TextSpan(
+                                    text: '.',
+                                    style: TextStyle(
+                                      color: t.accentStart,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -803,7 +846,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     double row,
     double option,
     double beta,
+    double topGap,
     double sectionGap,
+    double bottomReserve,
     bool fills,
   })
   expanded,
@@ -835,36 +880,17 @@ homeMetrics({
   // Whatever the cards do not take goes to the hero, never to the fold: slack in
   // the fold is a band of empty canvas between the primary row and the bottom
   // edge, and at rest that reads as a clipped screen rather than as a folded one.
-  final hero = (screen.height - (primary + reserve)).clamp(
-    220.0,
-    screen.height * 0.55,
-  );
+  final hero = math.max(220.0, screen.height - (primary + reserve));
   final fold = math.max(CrowdTokens.s4, screen.height - hero - primary);
 
   // ── The sheet once it has risen to the top ──────────────────────────────
   //
   // Up there the sheet is the whole screen under the wordmark row, and the
-  // slack the hero used to hold has to go somewhere. It goes into the seam
-  // between the two primary cards and the three secondary ones — and into
-  // nothing else. No card resizes at all.
-  //
-  // Both of the other two places it has been are worse, and each was tried:
-  //  - above the first card, as a band under the wordmark — a hole at the top
-  //    of the sheet;
-  //  - into the primary card, so it grows on the way up — the card then
-  //    inflates downward while the finger drags upward, and everything under
-  //    it rises at about half the speed of the gesture. That lag is what reads
-  //    as "the cards move down a bit".
-  // In the seam it is invisible at rest (it is under the fold) and every card
-  // travels at exactly the speed of the finger, less the small share the
-  // wordmark's band takes.
-  //
-  // What is left for the seam is the window minus everything else in the
-  // column: the top inset, the cards, their gaps and the system inset. The
-  // build stamp lives on the Settings page, so the lower row ends the sheet.
+  // slack goes into the breathing room under the wordmark row so CROWD. never
+  // overlaps the top card.
   final window = screen.height - topInset - CrowdTokens.wordmarkBand;
   final showcase = 2 * row + homeGap;
-  final slack =
+  final rawSlack =
       window -
       (CrowdTokens.gutter +
           start +
@@ -875,10 +901,46 @@ homeMetrics({
           homeGap +
           row +
           reserve);
-  // On a short or large-text phone the column is already taller than the
-  // window: there is no seam to open and the sheet scrolls instead. The scroll
-  // view is already there, it simply gets something to do.
-  final fills = slack >= 0;
+
+  double expTopGap = CrowdTokens.gutter;
+  double expSection = expSectionGap;
+  double expReserve = reserve;
+
+  if (rawSlack >= 0) {
+    // When there is surplus space under the wordmark, top gap gets subtle
+    // breathing room (capped so it never creates an oversized void), while the
+    // remaining slack distributes into the section seam above the showcase.
+    final extraTop = math.min(CrowdTokens.s8, rawSlack * 0.25);
+    expTopGap = CrowdTokens.gutter + extraTop;
+    expSection = expSectionGap + (rawSlack - extraTop);
+  } else {
+    final deficit = -rawSlack;
+    // Absorb first from topGap down to homeGap (6 pt, matching card gaps)
+    final topTake = math.min(deficit, CrowdTokens.gutter - homeGap);
+    expTopGap = CrowdTokens.gutter - topTake;
+    // Absorb remaining deficit from bottom reserve down to homeGap (6 pt)
+    final remaining = deficit - topTake;
+    final reserveTake = math.min(remaining, math.max(0.0, reserve - homeGap));
+    expReserve = reserve - reserveTake;
+  }
+
+  // On standard modern phones, absorption brings the column to exactly the
+  // window height so maxScrollExtent == snap and the expanded sheet locks
+  // without loose floating scroll. On very short screens or large text scales,
+  // copy outgrows the window and the sheet scrolls past it.
+  final fills =
+      (rawSlack >= 0) ||
+      (window >=
+          (expTopGap +
+              start +
+              homeGap +
+              row +
+              expSection +
+              showcase +
+              homeGap +
+              row +
+              expReserve -
+              0.01));
 
   return (
     hero: hero,
@@ -901,10 +963,9 @@ homeMetrics({
       // reads as one 3-wide grid with the showcase as its 2x2 block.
       option: row,
       beta: row,
-      // The seam carries the slack on top of its own width, so the two blocks
-      // it separates stay as far apart as they were designed to be even on a
-      // window with nothing to give.
-      sectionGap: expSectionGap + math.max(0.0, slack),
+      topGap: expTopGap,
+      sectionGap: expSection,
+      bottomReserve: expReserve,
       fills: fills,
     ),
   );
@@ -914,11 +975,8 @@ homeMetrics({
 /// the setup and group screens keep: Home's grid reads as one block.
 const double homeGap = 6;
 
-/// The one gap on the expanded sheet that is not [homeGap]: it splits
-/// the three cards that start or join a show from the ones that only configure.
-/// Twice [homeGap] and narrower than a card, so it reads as a seam rather than
-/// as a hole.
-const double expSectionGap = CrowdTokens.s12;
+/// The gap between the primary row and the carousel matches all other gaps on Home.
+const double expSectionGap = homeGap;
 
 /// Lines of disclosure on the beta card. Each one names something the app does
 /// or does not do with what leaves the phone.

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('a page grows out of the card that opened it and back into it', (
+  testWidgets('a page glides in with smooth rise, scale and fade, and reverses on pop', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -14,67 +14,104 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Stack(
-            children: [
-              Positioned(
-                left: 20,
-                top: 600,
-                width: 120,
-                height: 80,
-                child: Builder(
-                  key: card,
-                  builder: (context) => GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      appRoute(
-                        const Scaffold(body: Text('page')),
-                        from: context,
-                      ),
-                    ),
-                    child: const ColoredBox(color: Colors.red),
+          body: Center(
+            child: Builder(
+              key: card,
+              builder: (context) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.push(
+                  context,
+                  appRoute(
+                    const Scaffold(body: Text('page')),
+                    from: context,
                   ),
                 ),
+                child: const SizedBox(width: 100, height: 50),
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
 
-    Rect clip() => tester
-        .widget<ClipRRect>(
-          find.ancestor(
-            of: find.text('page', skipOffstage: false),
-            matching: find.byType(ClipRRect, skipOffstage: false),
-          ),
-        )
-        .clipper!
-        .getClip(Size.zero)
-        .outerRect;
-
     await tester.tap(find.byKey(card));
-    // The first frame after a push is the Navigator's offstage frame, built on
-    // a completed animation; the transition starts on the next.
+    // Navigator's initial push frame
     await tester.pump();
     await tester.pump();
-    // First visible frame: exactly the card.
-    expect(clip(), const Rect.fromLTWH(20, 600, 120, 80));
 
+    // Check transition widgets are present
+    final fadeFinder = find.ancestor(
+      of: find.text('page', skipOffstage: false),
+      matching: find.byType(FadeTransition, skipOffstage: false),
+    );
+    final slideFinder = find.ancestor(
+      of: find.text('page', skipOffstage: false),
+      matching: find.byType(SlideTransition, skipOffstage: false),
+    );
+    final scaleFinder = find.ancestor(
+      of: find.text('page', skipOffstage: false),
+      matching: find.byType(ScaleTransition, skipOffstage: false),
+    );
+
+    expect(fadeFinder, findsOneWidget);
+    expect(slideFinder, findsOneWidget);
+    expect(scaleFinder, findsOneWidget);
+
+    // Mid-transition: partial opacity, rising offset, micro-scale
     await tester.pump(const Duration(milliseconds: 100));
-    final mid = clip();
-    expect(mid.contains(const Offset(80, 640)), isTrue);
-    expect(mid.width, greaterThan(120));
-    expect(mid.width, lessThan(400));
+    final fadeMid = tester.widget<FadeTransition>(fadeFinder);
+    final slideMid = tester.widget<SlideTransition>(slideFinder);
+    final scaleMid = tester.widget<ScaleTransition>(scaleFinder);
 
+    expect(fadeMid.opacity.value, greaterThan(0.0));
+    expect(fadeMid.opacity.value, lessThan(1.0));
+    expect(slideMid.position.value.dy, greaterThan(0.0));
+    expect(scaleMid.scale.value, greaterThan(0.97));
+    expect(scaleMid.scale.value, lessThan(1.0));
+
+    // Settled: full opacity, exact zero offset, 1.0 scale
     await tester.pumpAndSettle();
-    expect(clip(), const Rect.fromLTWH(0, 0, 400, 800));
+    final fadeDone = tester.widget<FadeTransition>(fadeFinder);
+    final slideDone = tester.widget<SlideTransition>(slideFinder);
+    final scaleDone = tester.widget<ScaleTransition>(scaleFinder);
 
-    // Back folds it into the same card.
+    expect(fadeDone.opacity.value, 1.0);
+    expect(slideDone.position.value, Offset.zero);
+    expect(scaleDone.scale.value, 1.0);
+
+    // Pop reverses smoothly
     tester.state<NavigatorState>(find.byType(Navigator)).pop();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 299));
-    final closing = clip();
-    expect(closing.width, lessThan(200));
-    expect(closing.center.dy, greaterThan(560));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('page'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('page'), findsNothing);
+  });
+
+  testWidgets('disableAnimations renders immediately without motion', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.push(
+                context,
+                appRoute(const Scaffold(body: Text('instant-page'))),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('instant-page'), findsOneWidget);
   });
 }

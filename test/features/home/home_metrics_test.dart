@@ -36,16 +36,13 @@ void main() {
             final rowBottom =
                 m.hero + CrowdTokens.gutter + m.start + homeGap + m.row;
 
-            // The gesture pill sits one 4 pt step inside the system inset. The
-            // remaining reserve leaves the same 8 pt gap used between cards.
+            // The cards clear the bottom navigation bar/icons by one gutter.
             expect(
               size.height - rowBottom,
               greaterThanOrEqualTo(CrowdTokens.gap - 0.01),
               reason: 'the primary row must never touch the bottom edge',
             );
-            final desiredReserve = inset - CrowdTokens.s4 > CrowdTokens.gap
-                ? inset - CrowdTokens.s4
-                : CrowdTokens.gap;
+            final desiredReserve = CrowdTokens.gestureBottomReserve(inset);
             final roomBelowMinHero =
                 size.height -
                 220 -
@@ -88,7 +85,7 @@ void main() {
             // bottom edge.
             final e = m.expanded;
             final expandedSheet =
-                CrowdTokens.gutter +
+                e.topGap +
                 e.start +
                 homeGap +
                 e.row +
@@ -96,7 +93,7 @@ void main() {
                 (2 * e.row + homeGap) +
                 homeGap +
                 e.option +
-                CrowdTokens.gestureBottomReserve(inset);
+                e.bottomReserve;
             final window = size.height - top - CrowdTokens.wordmarkBand;
             if (e.fills) {
               expect(

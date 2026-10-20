@@ -125,6 +125,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get actionDismiss => 'Tutup';
 
   @override
+  String get actionCopy => 'Salin';
+
+  @override
   String get micAccessNeeded => 'Perlu akses mikrofon';
 
   @override
@@ -807,6 +810,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Ketuk 3× untuk keluar';
+
+  @override
+  String get visHoldToExit => 'Tahan untuk keluar';
 
   @override
   String get visBeatSyncQuestion => 'Seberapa baik sinkronisasi iramanya?';

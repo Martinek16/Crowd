@@ -3757,6 +3757,19 @@ class PulseEffectV2 extends VisualizerEffect {
   // left over from an outlined ring and read as if the band were an outline.
   final _ringPaint = Paint()..style = PaintingStyle.fill;
   final _flashPaint = Paint();
+  // Reusable lists for radial gradients to eliminate per-frame heap allocations.
+  final List<Color> _flashColors = [
+    const Color(0x00000000),
+    const Color(0x00000000),
+  ];
+  final List<Color> _ringColors = [
+    const Color(0x00000000),
+    const Color(0x00000000),
+    const Color(0x00000000),
+    const Color(0x00000000),
+    const Color(0x00000000),
+  ];
+  final List<double> _ringStops = [0.0, 0.25, 0.5, 0.75, 1.0];
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─
   // Each knob has a distinct, visible effect on the ring shape:
@@ -3929,11 +3942,8 @@ class PulseEffectV2 extends VisualizerEffect {
     _impactFlash *= _expDecay(_impactDecayK, dt);
 
     // Background — colour A, breathing with the sub-bass. The smoothed bass
-    // level (full 0–1 dynamics since band normalization) lifts the background
-    // luminance by up to ~6%, so the whole screen surges gently with the
-    // groove instead of sitting dead between rings. Continuous modulation of
-    // a smoothed signal — no discrete flashes, photosensitivity-safe.
-    final breathe = (_subBass * 0.06).clamp(0.0, 0.06);
+    // level lifts the background luminance gently with the groove instead of sitting dead.
+    final breathe = (_subBass * 0.08).clamp(0.0, 0.08);
     _bgPaint.color =
         breathe > 0.005 ? Color.lerp(a, const Color(0xFFFFFFFF), breathe)! : a;
     c.drawRect(Offset.zero & s, _bgPaint);
@@ -3941,17 +3951,18 @@ class PulseEffectV2 extends VisualizerEffect {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final center = Offset(s.width * 0.5, s.height * 0.5);
 
-    // Base soft-band size in px; each wave scales this by its own captured
-    // bandScale (tempo + spectrum + accent), and the thickness knob.
-    final bandUnit = s.shortestSide * 0.06 * _thickness;
+    // Base soft-band size in px; substantially widened so rings have real physical
+    // presence and glowing body rather than looking like thin spray dots.
+    final bandUnit = s.shortestSide * 0.11 * _thickness;
 
-    // Center bloom on beat — soft radial glow with no hard edge.
+    // Center bloom on beat — luminous radial glow radiating into the expanding ring.
     if (_impactFlash > 0.01) {
-      final fr = s.shortestSide * (0.06 + 0.06 * _impactFlash);
-      _flashPaint.shader = ui.Gradient.radial(center, fr, [
-        b.withValues(alpha: (_impactFlash * 0.85).clamp(0.0, 1.0)),
-        b.withValues(alpha: 0.0),
-      ]);
+      final fr = s.shortestSide * (0.08 + 0.14 * _impactFlash);
+      final flashAlpha = (_impactFlash * 0.90).clamp(0.0, 1.0);
+      final flashWhite = Color.lerp(b, Colors.white, _impactFlash * 0.45)!;
+      _flashColors[0] = flashWhite.withValues(alpha: flashAlpha);
+      _flashColors[1] = b.withValues(alpha: 0.0);
+      _flashPaint.shader = ui.Gradient.radial(center, fr, _flashColors);
       c.drawCircle(center, fr, _flashPaint);
     }
 
@@ -3966,55 +3977,58 @@ class PulseEffectV2 extends VisualizerEffect {
 
       // Per-ring motion: strong hits expand at constant velocity straight past
       // the edge (never stall); weak hits decelerate (ease-out) and stop at
-      // their shorter travelFrac — a ripple running out of energy. The long
-      // dissolve below makes the stop read as intentional physics, not a
-      // stutter.
-      // Head start: the ring is born at 6% of the exit radius, not at r=0 —
-      // together with the time-based fade-in below it is visible on the very
-      // frame of the beat instead of growing out of an invisible point.
+      // their shorter travelFrac — a ripple running out of energy.
       final eased = 1.0 - pow(1.0 - progress, wave.ease).toDouble();
       final r = exitR * (0.06 + eased * (wave.travelFrac - 0.06));
 
-      // Time-based fade-in: full brightness within 60 ms of the beat,
-      // independent of ring lifetime. (Progress-based fade-in scaled with
-      // lifetime — up to ~290 ms to full visibility on slow songs, which read
-      // as the ring arriving late after the beat.) Fade-out window scales
-      // with strength: strong full-travel waves stay crisp until the last 18%
-      // (they exit the screen anyway); weak ripples dissolve gradually over
-      // their final ~40% so their mid-screen stop is a soft vanish.
+      // Time-based fade-in: full brightness within 60 ms of the beat.
       final fadeIn = (ageMs / 60.0).clamp(0.0, 1.0);
       final fadeW = 0.18 + (1.0 - wave.strength) * 0.22;
       final fadeOut = ((1.0 - progress) / fadeW).clamp(0.0, 1.0);
-      // Brightness spans a wide range so ring hierarchy is legible at a
-      // glance: soft ripple ~0.35, hard kick ~0.90, downbeat accent 0.95.
-      final peakA = wave.accent ? 0.95 : (0.35 + wave.strength * 0.55);
+      // Brightness spans a legible hierarchy: soft ripple ~0.45, hard kick ~0.94, downbeat 1.0
+      final peakA = wave.accent ? 1.0 : (0.42 + wave.strength * 0.52);
       final alpha = (fadeIn * fadeOut * peakA).clamp(0.0, 1.0);
       if (alpha < 0.01) return false;
 
-      // Half-width grows slightly as the wave expands (the shockwave broadens
-      // as it travels out) — a more dynamic look than a fixed band.
-      final half = (bandUnit * wave.bandScale * (0.8 + progress * 0.5))
-          .clamp(bandUnit * 0.4, s.shortestSide * 0.24);
+      // Band width grows as the wave expands.
+      final half = (bandUnit * wave.bandScale * (0.85 + progress * 0.50))
+          .clamp(bandUnit * 0.5, s.shortestSide * 0.32);
+      final coreHalf = half * 0.38;
 
-      // Clean symmetric band: soft edge on both sides of the peak radius,
-      // no trailing comet tail (the long inward glow read as smearing).
-      // Alpha ramps 0 → peak → 0 over ±half, so the ring stays borderless
-      // but compact — a simple, modern shape.
+      // 5-stop luminous ring: feathered outer aura -> solid color shoulder ->
+      // radiant highlighted peak core -> solid shoulder -> feathered inner aura.
+      // Replaces the razor-thin 3-stop ramp with an impactful, organic luminous wave.
       final outer = r + half;
       final innerStop = ((r - half) / outer).clamp(0.0, 1.0);
+      final coreInnerStop = ((r - coreHalf) / outer).clamp(0.0, 1.0);
       final peakStop = (r / outer).clamp(0.0, 1.0);
+      final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
+
+      final whiteMix = wave.accent ? 0.45 : (0.12 + wave.strength * 0.28);
+      final peakColor = Color.lerp(b, Colors.white, whiteMix)!;
+      final shoulderAlpha = (alpha * 0.85).clamp(0.0, 1.0);
+
+      _ringColors[0] = b.withValues(alpha: 0.0);
+      _ringColors[1] = b.withValues(alpha: shoulderAlpha);
+      _ringColors[2] = peakColor.withValues(alpha: alpha);
+      _ringColors[3] = b.withValues(alpha: shoulderAlpha);
+      _ringColors[4] = b.withValues(alpha: 0.0);
+
+      _ringStops[0] = innerStop;
+      _ringStops[1] = coreInnerStop;
+      _ringStops[2] = peakStop;
+      _ringStops[3] = coreOuterStop;
+      _ringStops[4] = 1.0;
+
       _ringPaint
         ..style = PaintingStyle.fill
         ..maskFilter = null
-        ..shader = ui.Gradient.radial(center, outer, [
-          b.withValues(alpha: 0.0),
-          b.withValues(alpha: alpha),
-          b.withValues(alpha: 0.0),
-        ], [
-          innerStop,
-          peakStop,
-          1.0,
-        ]);
+        ..shader = ui.Gradient.radial(
+          center,
+          outer,
+          _ringColors,
+          _ringStops,
+        );
       c.drawCircle(center, outer, _ringPaint);
 
       return false;
@@ -4077,8 +4091,13 @@ class BarsEffect extends VisualizerEffect {
   bool _swapArmed = true;
   // ── Music dynamics ────────────────────────────────────────────
   double _energy = 0.0;      // slow-smoothed music level → base brightness
+  double _fastEnergy = 0.0;  // dynamic audio-envelope tracker
+  double _bass = 0.0;        // smoothed bass band for wave depth
+  double _beatPulse = 0.0;   // transient luminous pop on beat onsets
   double _bpm = 0.0;         // free-run tide rate when grid is available
   double _dropPunch = 0.0;   // drop slam (brightness + white tint)
+  // ── Tunable parameters (remote config) ─────────────────────────
+  double _speed = 1.0;
   // ── User influence (small, additive) ──────────────────────────
   // Swing: -1 (left) … +1 (right) nudges the colour blend toward A/B.
   double _swing = 0.0;
@@ -4105,8 +4124,22 @@ class BarsEffect extends VisualizerEffect {
 
   final _bgPaint   = Paint()..color = const Color(0xFF000000);
   final _fillPaint = Paint();
+  final _bandPaint = Paint();
+
+  // Reusable gradient lists to eliminate per-frame allocations.
+  final List<Color> _bandColors = [
+    const Color(0x00000000),
+    const Color(0x00000000),
+    const Color(0x00000000),
+  ];
+  final List<double> _bandStops = [0.0, 0.5, 1.0];
 
   BarsEffect();
+
+  /// Apply tuned parameters from remote config.
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _speed = (cfg['fe_speed'] as num?)?.toDouble() ?? _speed;
+  }
 
   @override
   void onActivated() => _initSensor();
@@ -4159,6 +4192,8 @@ class BarsEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) {
       _energy += (0.0 - _energy) * 0.02; // fade to dim in silence
+      _fastEnergy += (0.0 - _fastEnergy) * 0.04;
+      _bass += (0.0 - _bass) * 0.04;
       _gridLocked = false;
       // Drop the tempo too. Keeping it meant the tide went on sweeping at the
       // BPM of whatever stopped playing, for as long as the room stayed quiet
@@ -4167,22 +4202,30 @@ class BarsEffect extends VisualizerEffect {
       _bpm = 0.0;
       return;
     }
-    // Base brightness tracks the music level VERY slowly (τ ≈ 2.5 s at
-    // ~20 Hz) — it follows the song's loudness arc, never individual beats.
+    // Base brightness follows the song's loudness arc.
     final level = a.normalizedEnv * 0.6 + a.normalizedRms * 0.4;
     _energy += (level - _energy) * 0.02;
+    _fastEnergy += (level - _fastEnergy) * 0.14;
+
+    if (a.raw.bands.isNotEmpty) {
+      _bass += (a.raw.bands[0] - _bass) * 0.12;
+    }
+
+    if (a.isBeat) {
+      final intensity = a.beatIntensity > 0 ? a.beatIntensity : (a.normalizedOnset * 0.85);
+      if (intensity > _beatPulse) {
+        _beatPulse = intensity.clamp(0.0, 1.0);
+      }
+    }
+
     _bpm = a.bpmConfidence > 0.25 ? a.bpm : 0.0;
 
     // Bar-grid anchor: position inside the current bar.
     if (a.bpmConfidence >= 0.25 &&
         a.beatClockState != BeatConfidence.searching &&
         a.beatsPerBar > 0) {
-      // ONE bar. The old two-bar cycle multiplied in `barIndex % 2`, and
-      // barIndex counts from the first beat after this phone locked — an
-      // arbitrary origin that differs per device, so the parity bit it
-      // contributed was a coin flip that put two phones in opposite halves of
-      // the tide. Position inside the bar is the only part of the grid two
-      // phones can agree on.
+      // ONE bar. Position inside the bar is the only part of the grid two
+      // phones can agree on without networking.
       _cycleBeats = a.beatsPerBar.toDouble();
       _targetPhase = ((a.beatInBar + a.beatPhase) / _cycleBeats) % 1.0;
       _gridLocked = true;
@@ -4205,7 +4248,7 @@ class BarsEffect extends VisualizerEffect {
     // (one full A→B→A every ~12 s) so the screen is never frozen.
     final rate =
         _bpm > 0 ? (_bpm / 60.0) / _cycleBeats : 1.0 / 12.0;
-    _cyclePhase = (_cyclePhase + dt * rate) % 1.0;
+    _cyclePhase = (_cyclePhase + dt * rate * _speed) % 1.0;
     if (_gridLocked) {
       var diff = _targetPhase - _cyclePhase;
       diff -= diff.roundToDouble(); // wrap to -0.5..0.5
@@ -4213,11 +4256,7 @@ class BarsEffect extends VisualizerEffect {
     }
 
     // Flow's visual-delivery event: the moment the screen arrives at colour B,
-    // once per bar. It used to fire on every `beatTrigger`, which counted
-    // beats — Flow shows nothing discrete on a beat, so `swap_count` was
-    // reporting activity the screen never delivered and the webapp scored the
-    // effect on it. Phase 0.5 is where the cosine blend reaches pure B, i.e.
-    // the one instant per cycle a viewer could point at.
+    // once per bar.
     if (_swapArmed && _prevCyclePhase < 0.5 && _cyclePhase >= 0.5) {
       _swapArmed = false;
       BetaTelemetryService.onColorSwap();
@@ -4229,9 +4268,9 @@ class BarsEffect extends VisualizerEffect {
     // Smoothed envelopes.
     _swingSmooth += (_swing - _swingSmooth) * (1.0 - _expDecay(8.0, dt));
     _dropPunch *= _expDecay(3.0, dt);
+    _beatPulse *= _expDecay(6.5, dt);
 
-    // Colour: cosine blend A→B→A over the cycle, plus the user's small
-    // nudge — waving left leans the colour toward A, right toward B.
+    // Base background tone — cosine blend A→B→A plus accelerometer nudge.
     final t = (0.5 - 0.5 * cos(2.0 * pi * _cyclePhase) +
             _swingSmooth * 0.18)
         .clamp(0.0, 1.0);
@@ -4240,22 +4279,65 @@ class BarsEffect extends VisualizerEffect {
       col = Color.lerp(col, Colors.white, _dropPunch * 0.45)!;
     }
 
-    // Brightness flows the same slow way as the colours: a gentle wave tied
-    // to the tide cycle (brightest on pure A / pure B, a touch dimmer at the
-    // blend, ±0.05 over ~4 s) on top of a very slow loudness follow. No
-    // beat-rate changes at all — only a drop punches visibly.
-    final glowWave = 0.5 + 0.5 * cos(4.0 * pi * _cyclePhase);
-    final alpha = (0.58 +
-            _energy * 0.20 +
-            glowWave * 0.05 +
-            _vigor * 0.06 +
-            _dropPunch * 0.20)
-        .clamp(0.0, 1.0);
-
-    // Solid dark base — dim at rest also saves OLED power.
+    // Solid dark base for contrast and OLED power saving.
     c.drawRect(Offset.zero & s, _bgPaint);
-    _fillPaint.color = col.withValues(alpha: alpha);
+
+    // Ambient background wash that softly breathes with music energy.
+    final ambientAlpha = (0.32 +
+            _energy * 0.20 +
+            _beatPulse * 0.12 +
+            _vigor * 0.06 +
+            _dropPunch * 0.22)
+        .clamp(0.12, 0.85);
+    _fillPaint.color = col.withValues(alpha: ambientAlpha);
     c.drawRect(Offset.zero & s, _fillPaint);
+
+    // Dynamic flowing wave bands: three undulating luminous ribbons glide down
+    // the screen in harmonic sync with the bar grid. The ribbons pulse with beat
+    // hits and tilt when the user sways the phone, creating an active, living liquid flow.
+    final bandSpan = s.height * (0.36 + _bass * 0.16);
+    final totalTravel = s.height + bandSpan;
+    final tiltX = _swingSmooth * s.width * 0.35;
+
+    for (var i = 0; i < 3; i++) {
+      final bandProgress = (_cyclePhase + i / 3.0) % 1.0;
+      final centerY = bandProgress * totalTravel - (bandSpan * 0.5);
+      final topY = centerY - bandSpan * 0.5;
+      final bottomY = centerY + bandSpan * 0.5;
+
+      // Skip band if completely out of bounds.
+      if (bottomY <= 0 || topY >= s.height) continue;
+
+      // Bands alternate between Color B and Color A with luminous highlights on beat.
+      final isBandB = (i % 2 == 1);
+      final bandBaseColor = isBandB ? colorB : colorA;
+      final whiteSurge = (_dropPunch * 0.55 + _beatPulse * 0.30).clamp(0.0, 1.0);
+      final bandHighlight = whiteSurge > 0.01
+          ? Color.lerp(bandBaseColor, Colors.white, whiteSurge)!
+          : bandBaseColor;
+
+      final bandAlpha = (0.28 +
+              _fastEnergy * 0.28 +
+              _beatPulse * 0.24 +
+              _dropPunch * 0.35)
+          .clamp(0.12, 0.92);
+
+      _bandColors[0] = bandBaseColor.withValues(alpha: 0.0);
+      _bandColors[1] = bandHighlight.withValues(alpha: bandAlpha);
+      _bandColors[2] = bandBaseColor.withValues(alpha: 0.0);
+
+      _bandPaint.shader = ui.Gradient.linear(
+        Offset(s.width * 0.5 - tiltX, topY),
+        Offset(s.width * 0.5 + tiltX, bottomY),
+        _bandColors,
+        _bandStops,
+      );
+
+      c.drawRect(
+        Rect.fromLTRB(0, max(0.0, topY), s.width, min(s.height, bottomY)),
+        _bandPaint,
+      );
+    }
   }
 
   @override
@@ -4273,8 +4355,12 @@ class BarsEffect extends VisualizerEffect {
     _prevCyclePhase = 0.0;
     _swapArmed   = true;
     _energy      = 0.0;
+    _fastEnergy  = 0.0;
+    _bass        = 0.0;
+    _beatPulse   = 0.0;
     _bpm         = 0.0;
     _dropPunch   = 0.0;
+    _speed       = 1.0;
     _swing       = 0.0;
     _swingSmooth = 0.0;
     _vigor       = 0.0;

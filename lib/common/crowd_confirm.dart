@@ -78,9 +78,8 @@ class _ConfirmSheet extends StatelessWidget {
             const SizedBox(height: CrowdTokens.s12),
             Text(body, style: CrowdTokens.body.copyWith(color: t.textMuted)),
             const SizedBox(height: CrowdTokens.s24),
-            // One row: cancel left on a third of it, confirm right on the
-            // other two. The sheet is dismissible by swipe and barrier tap, so
-            // the escape does not need the wider half.
+            // Equal-width buttons (1:1) with matching 52 dp height and r12
+            // corners so every confirmation sheet looks balanced and aligned.
             Row(
               children: [
                 Expanded(
@@ -88,12 +87,12 @@ class _ConfirmSheet extends StatelessWidget {
                     label: cancelLabel,
                     fill: t.optionCard,
                     foreground: t.text,
+                    borderColor: t.text.withValues(alpha: 0.14),
                     onPressed: () => Navigator.pop(context, false),
                   ),
                 ),
-                const SizedBox(width: CrowdTokens.s8),
+                const SizedBox(width: CrowdTokens.s12),
                 Expanded(
-                  flex: 2,
                   child: _Button(
                     label: confirmLabel,
                     fill: confirmFill,
@@ -116,28 +115,43 @@ class _Button extends StatelessWidget {
     required this.fill,
     required this.foreground,
     required this.onPressed,
+    this.borderColor,
   });
 
   final String label;
   final Color fill;
   final Color foreground;
   final VoidCallback onPressed;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: fill,
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        side: borderColor != null
+            ? BorderSide(color: borderColor!)
+            : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
         child: Container(
-          height: 56,
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
           alignment: Alignment.center,
           child: Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: CrowdTokens.tileLabel.copyWith(color: foreground),
+            style: CrowdTokens.tileLabel.copyWith(
+              color: foreground,
+              fontSize: 15,
+              height: 20 / 15,
+            ),
           ),
         ),
       ),

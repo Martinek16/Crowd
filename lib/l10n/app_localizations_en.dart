@@ -124,6 +124,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionDismiss => 'Dismiss';
 
   @override
+  String get actionCopy => 'Copy';
+
+  @override
   String get micAccessNeeded => 'Microphone access needed';
 
   @override
@@ -800,6 +803,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visTapToExit => 'Tap 3× to exit';
 
   @override
+  String get visHoldToExit => 'Hold to exit';
+
+  @override
   String get visBeatSyncQuestion => 'How well did the beat sync?';
 
   @override
@@ -1002,7 +1008,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioWhatMeasure =>
-      'Measure plays a few test tones and times how long the microphone takes to hear them. That delay is subtracted, so the lights land on the beat.';
+      'Measure plays a few test tones to fix speaker delay.';
 
   @override
   String get audioWhatReset =>
@@ -1210,7 +1216,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd tunes itself to your phone. Here you can see how well the lights kept to the music, and fix it if they feel late.';
+      'Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.';
 
   @override
   String get audioStatusNone => 'Not yet';

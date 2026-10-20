@@ -105,7 +105,7 @@ Widget _harness({required Size size, required double scale}) {
                 LayoutBuilder(
                   builder: (context, c) {
                     final side =
-                        (c.maxWidth - 3 * CrowdTokens.gap) /
+                        (c.maxWidth - 3 * 6.0) /
                         EffectStyle.values.length;
                     return SizedBox(
                       height: side + 18 + CrowdTokens.s4,
@@ -114,7 +114,7 @@ Widget _harness({required Size size, required double scale}) {
                         children: [
                           for (final style in EffectStyle.values) ...[
                             if (style != EffectStyle.values.first)
-                              const SizedBox(width: CrowdTokens.gap),
+                              const SizedBox(width: 6.0),
                             Expanded(
                               child: EffectCard(
                                 effectStyle: style,
@@ -167,7 +167,7 @@ void main() {
       final content = tester.getSize(find.byKey(const ValueKey('content')));
       // Everything under the content: the pinned 52 dp action, its gap, and a
       // system inset generous enough for a three-button bar.
-      const bottomBar = 52 + CrowdTokens.s16 + CrowdTokens.s4;
+      const bottomBar = 52 + CrowdTokens.s16 + CrowdTokens.s16;
       const inset = 48.0;
       expect(
         content.height + bottomBar + inset,

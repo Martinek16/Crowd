@@ -7,7 +7,7 @@ import 'di.dart';
 import '../common/app_colors.dart';
 import '../common/crowd_tokens.dart';
 import '../core/supabase_service.dart';
-import '../features/startup/startup_screen.dart';
+import '../features/home/home_screen.dart';
 
 class CrowdApp extends ConsumerStatefulWidget {
   const CrowdApp({super.key});
@@ -330,7 +330,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         child: child ?? const SizedBox.shrink(),
       ),
       navigatorObservers: [PosthogObserver()],
-      home: const StartupScreen(),
+      home: const HomeScreen(),
     );
   }
 }

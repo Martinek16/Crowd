@@ -275,84 +275,53 @@ class _EffectCardState extends State<EffectCard>
   Color get _c2 =>
       widget.colors.length > 1 ? widget.colors[1] : widget.colors.first;
 
-  /// Where each still is frozen: a frame from the middle of the effect doing
-  /// its thing, not its first frame. At 0 Pulse was a bare bloom with no ring.
+  /// Where each still is frozen for unselected cards: an iconic, clear snapshot.
+  /// Pulse frozen at 0.38 reveals beautiful full concentric waves and glowing core.
   static const _stillT = {
     EffectStyle.basic: 0.0,
-    EffectStyle.pulse: 0.12,
-    EffectStyle.flow: 0.15,
-    EffectStyle.flash: 0.02,
+    EffectStyle.pulse: 0.38,
+    EffectStyle.flow: 0.25,
+    EffectStyle.flash: 0.04,
   };
 
-  /// The effect's own screen at loop position [t] — the still, and what the
-  /// scene draws on each phone.
+  /// The effect's own screen at loop position [t].
   CustomPainter _screen(double t, Color canvas) {
     final tokens = CrowdTokens.of(context);
     return switch (widget.effectStyle) {
-      // The whole screen is one colour and it cuts to the next one on the
-      // beat — that is all Basic is, so the preview is the screen, not a
-      // stage with a bloom over it. The bloom read as a different effect.
       EffectStyle.basic => BasicCutPainter(_c1, _c2, t),
       EffectStyle.pulse => _PulseRingsPainter(_c1, _c2, t),
       EffectStyle.flow => _FlowWavesPainter(_c1, _c2, canvas, t),
-      // The torch is white light whatever the palette is, so this still is
-      // the one the colours above it never reach: a phone seen from the
-      // front with its lamp firing in the dark.
       EffectStyle.flash => _FlashCornerPainter(tokens.heroBg, tokens.onHero, t),
     };
   }
 
-  /// Unselected: a still of the effect mid-action. Selected: the scene — the
-  /// effect running on phones held up across a crowd in a dark room at show
-  /// tempo, which is the picture a host actually has to imagine.
+  /// Clean, focused phone preview for both unselected (clean iconic still)
+  /// and selected (smooth, alive loop of the true visualizer on the phone screen).
   Widget _preview() {
-    final radius = BorderRadius.circular(CrowdTokens.s8);
-    final tokens = CrowdTokens.of(context);
     final still = _stillT[widget.effectStyle]!;
     if (!widget.isSelected) {
-      return ClipRRect(
-        borderRadius: radius,
-        child: CustomPaint(
-          painter: _screen(still, _canvas(context)),
-          child: const SizedBox.expand(),
-        ),
+      return CustomPaint(
+        painter: _screen(still, _canvas(context)),
+        child: const SizedBox.expand(),
       );
     }
-    return ClipRRect(
-      borderRadius: radius,
-      child: AnimatedBuilder(
-        animation: _loop,
-        builder: (context, _) {
-          final t = _motionOff ? still / 2 : _loop.value;
-          // The phones' screens run two beats per painter loop, so one
-          // controller loop is four beats.
-          final beatT = (t * 2) % 1.0;
-          return CustomPaint(
-            painter: AudienceScenePainter(
-              style: widget.effectStyle,
-              c1: _c1,
-              c2: _c2,
-              room: tokens.heroBg,
-              light: tokens.onHero,
-              t: beatT,
-              screen: widget.effectStyle == EffectStyle.flash
-                  ? null
-                  : _screen(
-                      // Flow drifts on the whole loop: at beat speed the
-                      // ribbons raced instead of flowing.
-                      // Pulse too: its three rings each cross the screen
-                      // over the whole loop.
-                      widget.effectStyle == EffectStyle.flow ||
-                              widget.effectStyle == EffectStyle.pulse
-                          ? t
-                          : beatT,
-                      Color.lerp(tokens.heroBg, _c1, 0.25)!,
-                    ),
-            ),
-            child: const SizedBox.expand(),
-          );
-        },
-      ),
+
+    // Selected: Alive, pure full-screen loop without crowd silhouette smoke clutter.
+    // The user sees exactly how the chosen effect animates on their phone.
+    return AnimatedBuilder(
+      animation: _loop,
+      builder: (context, _) {
+        final t = _motionOff ? still : _loop.value;
+        final beatT = (t * 2) % 1.0;
+        final effectT = (widget.effectStyle == EffectStyle.flow ||
+                widget.effectStyle == EffectStyle.pulse)
+            ? t
+            : beatT;
+        return CustomPaint(
+          painter: _screen(effectT, _canvas(context)),
+          child: const SizedBox.expand(),
+        );
+      },
     );
   }
 
@@ -360,6 +329,7 @@ class _EffectCardState extends State<EffectCard>
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final selected = widget.isSelected;
+    final borderWidth = selected ? 2.5 : 1.0;
     return GestureDetector(
       onTapDown: (_) => setState(() => _scale = 0.94),
       onTapUp: (_) {
@@ -371,10 +341,6 @@ class _EffectCardState extends State<EffectCard>
         scale: _scale,
         duration: CrowdTokens.fast,
         curve: CrowdTokens.standard,
-        // No card around the card: the preview is the control, and the frame
-        // it used to sit in was a second rounded rectangle repeating the one
-        // inside it. Selection is the ring on the preview plus the weight of
-        // the name under it.
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -383,14 +349,18 @@ class _EffectCardState extends State<EffectCard>
                 duration: CrowdTokens.medium,
                 curve: CrowdTokens.standard,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
                   border: Border.all(
-                    color: selected ? t.text : Colors.transparent,
-                    width: 2,
+                    color: selected ? t.text : t.text.withValues(alpha: 0.12),
+                    width: borderWidth,
                   ),
                 ),
-                padding: const EdgeInsets.all(2),
-                child: _preview(),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    (CrowdTokens.r12 - borderWidth).clamp(0.0, 12.0),
+                  ),
+                  child: _preview(),
+                ),
               ),
             ),
             const SizedBox(height: CrowdTokens.s4),
@@ -787,22 +757,22 @@ class _PulseRingsPainter extends CustomPainter {
   final Color c2;
 
   /// Loop position, 0…1. Three rings a loop, a third apart, each crossing the
-  /// whole frame over the whole loop — three on screen at once, the finer
-  /// pattern the owner asked for (2026-10-02; it was two).
+  /// whole frame over the whole loop — three on screen at once.
   final double t;
 
   static const int _rings = 3;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The background is the palette's first colour, exactly as the effect has
-    // it — the card fill is nowhere in this preview.
+    // The background is the palette's first colour, exactly as PulseEffectV2 has it.
     canvas.drawRect(Offset.zero & size, Paint()..color = c1);
 
     final centre = Offset(size.width / 2, size.height / 2);
     final exit =
         sqrt(size.width * size.width + size.height * size.height) / 2 * 1.12;
-    final band = size.shortestSide * 0.07;
+    // Substantially widened so rings have real physical presence and glowing body
+    // matching the updated PulseEffectV2.
+    final band = size.shortestSide * 0.11;
 
     for (var i = 0; i < _rings; i++) {
       final age = (t - i / _rings) % 1.0;
@@ -810,12 +780,23 @@ class _PulseRingsPainter extends CustomPainter {
       // Ease-out, like a wavefront losing energy rather than a linear sweep.
       final eased = 1 - pow(1 - progress, 2).toDouble();
       final r = exit * (0.06 + eased * 0.94);
-      final alpha =
-          ((age / 0.06).clamp(0.0, 1.0) * (1 - progress).clamp(0.0, 1.0) * 0.9)
-              .clamp(0.0, 1.0);
+      final fadeIn = (age / 0.06).clamp(0.0, 1.0);
+      final fadeOut = ((1.0 - progress) / 0.35).clamp(0.0, 1.0);
+      final alpha = (fadeIn * fadeOut * 0.95).clamp(0.0, 1.0);
       if (alpha < 0.01) continue;
 
-      final outer = r + band;
+      final half = band * (0.85 + progress * 0.50);
+      final coreHalf = half * 0.38;
+      final outer = r + half;
+
+      final innerStop = ((r - half) / outer).clamp(0.0, 1.0);
+      final coreInnerStop = ((r - coreHalf) / outer).clamp(0.0, 1.0);
+      final peakStop = (r / outer).clamp(0.0, 1.0);
+      final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
+
+      final peakColor = Color.lerp(c2, Colors.white, 0.32)!;
+      final shoulderAlpha = (alpha * 0.85).clamp(0.0, 1.0);
+
       canvas.drawCircle(
         centre,
         outer,
@@ -824,32 +805,36 @@ class _PulseRingsPainter extends CustomPainter {
             centre,
             outer,
             [
-              c2.withValues(alpha: 0),
-              c2.withValues(alpha: alpha),
-              c2.withValues(alpha: 0),
+              c2.withValues(alpha: 0.0),
+              c2.withValues(alpha: shoulderAlpha),
+              peakColor.withValues(alpha: alpha),
+              c2.withValues(alpha: shoulderAlpha),
+              c2.withValues(alpha: 0.0),
             ],
             [
-              ((r - band) / outer).clamp(0.0, 1.0),
-              (r / outer).clamp(0.0, 1.0),
+              innerStop,
+              coreInnerStop,
+              peakStop,
+              coreOuterStop,
               1.0,
             ],
           ),
       );
     }
 
-    // The bloom at the source: brightest as each ring is born, gone well
-    // before the next one.
+    // The bloom at the source: brightest as each ring is born, radiating outward into the ring.
     final sinceSpawn = (t % (1 / _rings)) * _rings;
     final bloom = (1 - sinceSpawn / 0.35).clamp(0.0, 1.0);
     if (bloom > 0.01) {
-      final br = size.shortestSide * (0.06 + 0.08 * bloom);
+      final br = size.shortestSide * (0.08 + 0.14 * bloom);
+      final flashWhite = Color.lerp(c2, Colors.white, bloom * 0.45)!;
       canvas.drawCircle(
         centre,
         br,
         Paint()
           ..shader = ui.Gradient.radial(centre, br, [
-            c2.withValues(alpha: 0.85 * bloom),
-            c2.withValues(alpha: 0),
+            flashWhite.withValues(alpha: 0.90 * bloom),
+            c2.withValues(alpha: 0.0),
           ]),
       );
     }
@@ -860,8 +845,9 @@ class _PulseRingsPainter extends CustomPainter {
       old.c1 != c1 || old.c2 != c2 || old.t != t;
 }
 
-/// Flow: bands that travel. Three sine ribbons crossing the frame, each a step
-/// further through the palette, over the page's own card fill.
+/// Flow: living liquid flow matching the updated BarsEffect.
+/// Solid dark base, ambient underglow, and three luminous undulating wave ribbons
+/// gliding harmoniously down the screen in phase with the bar.
 class _FlowWavesPainter extends CustomPainter {
   const _FlowWavesPainter(this.c1, this.c2, this.canvasColor, this.t);
 
@@ -869,43 +855,61 @@ class _FlowWavesPainter extends CustomPainter {
   final Color c2;
   final Color canvasColor;
 
-  /// Loop position, 0…1. The ribbons drift one full wavelength over it, so the
-  /// loop closes seamlessly.
+  /// Loop position, 0…1. The ribbons drift seamlessly across one bar cycle.
   final double t;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    canvas.drawRect(Offset.zero & size, Paint()..color = canvasColor);
+    // Solid dark base for contrast and depth
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF000000));
 
-    final mid = Color.lerp(c1, c2, 0.5)!;
-    // Back to front: the lowest ribbon is the nearest and the most saturated.
-    const bands = [(0.30, 0.0), (0.52, 0.9), (0.74, 1.8)];
-    final colors = [c2, mid, c1];
-    final drift = t * 2 * pi;
+    // Ambient background wash that softly breathes with the tide
+    final tideBlend = (0.5 - 0.5 * cos(2.0 * pi * t)).clamp(0.0, 1.0);
+    final baseColor = Color.lerp(c1, c2, tideBlend)!;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = baseColor.withValues(alpha: 0.32),
+    );
 
-    for (var i = 0; i < bands.length; i++) {
-      final (centre, phase) = bands[i];
-      final amp = h * 0.10;
-      final thickness = h * 0.20;
-      final path = Path();
-      for (var x = 0.0; x <= w; x += 2) {
-        final y = h * centre + sin(x / w * 3.6 + phase + drift) * amp;
-        if (x == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = thickness
-          ..strokeCap = StrokeCap.round
-          ..color = colors[i].withValues(alpha: 0.9)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, thickness * 0.22),
+    // Dynamic flowing wave bands: three undulating luminous ribbons glide down
+    // the screen in harmonic sync with the bar cycle.
+    final bandSpan = size.height * 0.36;
+    final totalTravel = size.height + bandSpan;
+
+    for (var i = 0; i < 3; i++) {
+      final bandProgress = (t + i / 3.0) % 1.0;
+      final centerY = bandProgress * totalTravel - (bandSpan * 0.5);
+      final topY = centerY - bandSpan * 0.5;
+      final bottomY = centerY + bandSpan * 0.5;
+
+      if (bottomY <= 0 || topY >= size.height) continue;
+
+      // Bands alternate between Color B and Color A with luminous highlights
+      final isBandB = (i % 2 == 1);
+      final bandBaseColor = isBandB ? c2 : c1;
+
+      // Subtle beat surge during the loop cycle
+      final beatInBand = (1.0 - (bandProgress % 0.33) / 0.33).clamp(0.0, 1.0);
+      final whiteSurge = 0.28 * beatInBand;
+      final bandHighlight = whiteSurge > 0.01
+          ? Color.lerp(bandBaseColor, Colors.white, whiteSurge)!
+          : bandBaseColor;
+
+      final bandPaint = Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(size.width * 0.5, topY),
+          Offset(size.width * 0.5, bottomY),
+          [
+            bandBaseColor.withValues(alpha: 0.0),
+            bandHighlight.withValues(alpha: 0.65),
+            bandBaseColor.withValues(alpha: 0.0),
+          ],
+          const [0.0, 0.5, 1.0],
+        );
+
+      canvas.drawRect(
+        Rect.fromLTRB(0, max(0.0, topY), size.width, min(size.height, bottomY)),
+        bandPaint,
       );
     }
   }

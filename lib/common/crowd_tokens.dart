@@ -136,13 +136,13 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     optionCard: Color(0xFFD9D1B8),
     optionBeta: Color(0xFFD9D1B8),
     error: Color(0xFFAC5045),
-    // Dark text 7.4:1 or better on every one, and each 1.5:1 or more off the
-    // canvas so its edge reads without a border (owner palette, 2026-09-29).
-    tileFollow: Color(0xFFDE9A84), // salmon
-    tileWebsite: Color(0xFF9FB6CE), // dusty blue
-    tileAudio: Color(0xFFBFAAD8), // lilac
-    tileFeedback: Color(0xFFE8B45C), // mustard
-    tileSettings: Color(0xFFAEC283), // sage
+    // Secondary actions share a unified, calm sand surface so the lower
+    // grid reads as one cohesive minimalist block under dark ink.
+    tileFollow: Color(0xFFD9D1B8),
+    tileWebsite: Color(0xFFD9D1B8),
+    tileAudio: Color(0xFFD9D1B8),
+    tileFeedback: Color(0xFFD9D1B8),
+    tileSettings: Color(0xFFD9D1B8),
   );
 
   /// Dark palette: deep navy, never black (owner, 2026-10-02) — the same
@@ -150,9 +150,9 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// warm accents where a warm near-black flattened them.
   ///
   /// Crowd is used in dark rooms, so nothing large is light: the five lower
-  /// cards are deep tones under cream copy. The three primary accents are the
-  /// light palette's own. The canvas sits a step under [heroBg] so the sheet's
-  /// rounded top still separates from the hero above it.
+  /// cards share the calm navy card tone under cream copy. The three primary
+  /// accents are the light palette's own. The canvas sits a step under [heroBg]
+  /// so the sheet's rounded top still separates from the hero above it.
   static const CrowdTokens dark = CrowdTokens(
     bg: Color(0xFF111A24),
     surface: Color(0xFF1A2532),
@@ -172,11 +172,13 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     // Lifted from the light error so destructive copy still reads on the
     // navy canvas.
     error: Color(0xFFE07A64),
-    tileFollow: Color(0xFF3A3F6E),
-    tileWebsite: Color(0xFF5A422D),
-    tileAudio: Color(0xFF294E50),
-    tileFeedback: Color(0xFF623C31),
-    tileSettings: Color(0xFF532F3B),
+    // Secondary actions share the calm navy card surface so the lower
+    // grid reads as one cohesive minimalist block under cream ink.
+    tileFollow: Color(0xFF273A4E),
+    tileWebsite: Color(0xFF273A4E),
+    tileAudio: Color(0xFF273A4E),
+    tileFeedback: Color(0xFF273A4E),
+    tileSettings: Color(0xFF273A4E),
   );
 
   // ── Spacing (8pt grid) ────────────────────────────────────────────────────
@@ -199,7 +201,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// therefore cannot be a constant.
   static const double gap = s8;
 
-  /// Optical clearance above Android's gesture pill.
+  /// Optical clearance above Android's gesture pill or navigation icons.
   ///
   /// The pill starts one 4 pt step inside the reported system inset, so this
   /// leaves the same visible gap used between cards. The floor also gives a
@@ -218,7 +220,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// Doubles as the distance the sheet travels while the wordmark crosses from
   /// [CrowdTokens.onHero] to [CrowdTokens.text] — with the status-bar inset on
   /// top, that is still a long enough ramp for the colour not to snap.
-  static const double wordmarkBand = s8 + 44;
+  static const double wordmarkBand = s8 + 52;
 
   // ── Radii ─────────────────────────────────────────────────────────────────
   // Tight on purpose (owner, 2026-09-29): crisp edges read sharper than soft
@@ -264,10 +266,10 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// hold the top of the screen on its own.
   static const TextStyle wordmark = TextStyle(
     fontFamily: _family,
-    fontSize: 42,
-    height: 44 / 42,
+    fontSize: 50,
+    height: 52 / 50,
     fontWeight: FontWeight.w700,
-    letterSpacing: -1.6,
+    letterSpacing: -2.0,
   );
 
   /// A sub-page's own title. Well under [wordmark]: the pages are Home's

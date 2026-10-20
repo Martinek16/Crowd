@@ -1,104 +1,44 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
-import 'dart:io' show Platform;
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import '../../common/app_router.dart';
+import '../../app/di.dart';
 import '../../common/crowd_tokens.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
-import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
 import '../home/home_screen.dart';
 import '../home/widgets/home_pages.dart';
 import 'onboarding_sheet.dart';
 
-/// Startup screen — first-launch device profiling and analytics.
-/// Mic permission is requested by the visualizer when it's actually needed.
-class StartupScreen extends ConsumerStatefulWidget {
-  const StartupScreen({super.key});
+/// Central coordinator for startup checks (force-update, onboarding, profiling).
+/// Home calls these directly so cold start displays the main screen immediately
+/// without an intermediate splash screen.
+abstract final class StartupCoordinator {
+  static const configCacheKey = 'remote_config_cache';
+  static const configCacheAgeKey = 'remote_config_cache_age';
 
-  @override
-  ConsumerState<StartupScreen> createState() => _StartupScreenState();
-}
-
-class _StartupScreenState extends ConsumerState<StartupScreen> {
-  static const _configCacheKey = 'remote_config_cache';
-  static const _configCacheAgeKey = 'remote_config_cache_age';
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      FlutterNativeSplash.remove();
-    });
-    _runStartup();
-  }
-
-  Future<void> _runStartup() async {
-    // First-launch onboarding first so the mic prompt lands in the context
-    // the final slide just set up. Camera + NAN/BLE permissions are deferred
-    // to the moment they're actually needed (QR scanner / Group Mode entry).
-    await _maybeShowOnboarding();
-    await PermissionsService.ensureMic();
-
-    // Device profiling (first launch only)
-    final profileDone = await DeviceChecker.isProfileComplete();
-    final DeviceProfile profile;
-    if (!profileDone) {
-      profile = await DeviceChecker.fullDeviceProfile();
-    } else {
-      profile = await DeviceChecker.loadCachedProfile();
-    }
-
-    // Quick runtime check
-    final runtime = await DeviceChecker.quickCheck();
-
-    // Log device analysis to console
-    _logDeviceInfo(profile, runtime);
-
-    // Force-update gate uses the LAST CACHED config so a cold start is never
-    // blocked on the network (the live fetch has a 5 s timeout that otherwise
-    // froze launch on slow/no connection). A previously-seen force_update still
-    // applies offline. Fresh config is fetched in the background below to
-    // refresh the cache for the next launch.
-    final cached = await _readCachedConfig();
-    if (mounted && _isUpdateRequired(cached)) {
-      await _showForceUpdateDialog(_updateMessage(cached));
-      return; // stay on startup screen — user must update
-    }
-
-    // Splash was removed on this screen's first frame (initState).
-    if (mounted) {
-      unawaited(
-        Navigator.of(context).pushReplacement(appRoute(const HomeScreen())),
-      );
-    }
-
-    // Background refresh — updates the cache without ever blocking the UI.
-    unawaited(_refreshRemoteConfig());
-  }
-
-  bool _isUpdateRequired(Map<String, dynamic> config) {
+  static bool isUpdateRequired(Map<String, dynamic> config) {
     final forceUpdate = config['force_update'] == true;
     final minVersion = config['min_app_version']?.toString() ?? '0.0.0';
     final tooOld = SupabaseService.isVersionBelow(AppInfo.version, minVersion);
     return forceUpdate || tooOld;
   }
 
-  String _updateMessage(Map<String, dynamic> config) =>
+  static String updateMessage(BuildContext context, Map<String, dynamic> config) =>
       config['force_update_message']?.toString() ??
       AppLocalizations.of(context).startupUpdateBody;
 
   /// Read the cached remote config (no network). Returns {} if none stored.
-  Future<Map<String, dynamic>> _readCachedConfig() async {
+  static Future<Map<String, dynamic>> readCachedConfig() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_configCacheKey) ?? '';
+      final raw = prefs.getString(configCacheKey) ?? '';
       if (raw.isEmpty) return {};
       return json.decode(raw) as Map<String, dynamic>;
     } catch (_) {
@@ -108,14 +48,14 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
 
   /// Fetch fresh remote config and persist it for the next launch. Never blocks
   /// navigation; runs fire-and-forget after Home is shown.
-  Future<void> _refreshRemoteConfig() async {
+  static Future<void> refreshRemoteConfig() async {
     try {
       final config = await SupabaseService.fetchRemoteConfig();
       if (config.isEmpty) return;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_configCacheKey, json.encode(config));
+      await prefs.setString(configCacheKey, json.encode(config));
       await prefs.setInt(
-        _configCacheAgeKey,
+        configCacheAgeKey,
         DateTime.now().millisecondsSinceEpoch,
       );
     } catch (_) {
@@ -124,27 +64,19 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
   }
 
   /// Show the one-time onboarding on first launch.
-  Future<void> _maybeShowOnboarding() async {
-    if (!mounted) return;
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('onboarding_done') ?? false) return;
-    if (!mounted) return;
-    await OnboardingSheet.show(context);
-    // Marked only once the last slide is passed: set before it, an app killed
-    // mid-onboarding never showed the photosensitivity ack again.
-    await prefs.setBool('onboarding_done', true);
+  static Future<void> maybeShowOnboarding(BuildContext context) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('onboarding_done') ?? false) return;
+      if (!context.mounted) return;
+      await OnboardingSheet.show(context);
+      await prefs.setBool('onboarding_done', true);
+    } catch (_) {}
   }
 
   /// The update gate, in the app's own sheet rather than a Material dialog.
-  ///
-  /// It cannot be dismissed — not by the barrier, a swipe, or Android back:
-  /// a dismissed gate left the user on an empty Startup screen with no way
-  /// forward. The one button refreshes the config from the network before it
-  /// checks again. The gate reads the cached config, and the cache used to be
-  /// refreshed only after Home opened — which the gate prevents — so a
-  /// `force_update` switched off server-side stayed on for that user forever.
-  Future<void> _showForceUpdateDialog(String message) async {
-    if (!mounted) return;
+  static Future<void> showForceUpdateDialog(BuildContext context, String message) async {
+    if (!context.mounted) return;
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     await showModalBottomSheet<void>(
@@ -190,11 +122,32 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
         ),
       ),
     );
-    await _refreshRemoteConfig();
-    if (mounted) unawaited(_runStartup());
+    await refreshRemoteConfig();
   }
 
-  void _logDeviceInfo(DeviceProfile profile, RuntimeState runtime) {
+  /// Non-blocking device profiling and remote-config refresh.
+  static void runBackgroundTasks() {
+    unawaited(() async {
+      try {
+        final profileDone = await DeviceChecker.isProfileComplete();
+        final DeviceProfile profile;
+        if (!profileDone) {
+          profile = await DeviceChecker.fullDeviceProfile();
+        } else {
+          profile = await DeviceChecker.loadCachedProfile();
+        }
+
+        final runtime = await DeviceChecker.quickCheck();
+        logDeviceInfo(profile, runtime);
+      } catch (_) {}
+
+      try {
+        await refreshRemoteConfig();
+      } catch (_) {}
+    }());
+  }
+
+  static void logDeviceInfo(DeviceProfile profile, RuntimeState runtime) {
     final buf = StringBuffer()
       ..writeln('╔══════════════════════════════════════════╗')
       ..writeln('║          CROWD — DEVICE ANALYSIS         ║')
@@ -244,62 +197,187 @@ class _StartupScreenState extends ConsumerState<StartupScreen> {
       ..writeln('╚══════════════════════════════════════════╝');
     dev.log(buf.toString(), name: 'Crowd');
   }
+}
+
+/// Minimalist animated startup screen — shows dynamic light pulse waves
+/// while initial cached data is checked, then smoothly crossfades to Home.
+class StartupScreen extends ConsumerStatefulWidget {
+  const StartupScreen({super.key});
+
+  @override
+  ConsumerState<StartupScreen> createState() => _StartupScreenState();
+}
+
+class _StartupScreenState extends ConsumerState<StartupScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+  final Stopwatch _stopwatch = Stopwatch();
+
+  /// Floor duration for the light pulse wave so the visual transition is
+  /// fluid and never an abrupt flash, while keeping cold boot snappy.
+  static const Duration _minAnimationDuration = Duration(milliseconds: 500);
+
+  @override
+  void initState() {
+    super.initState();
+    _stopwatch.start();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FlutterNativeSplash.remove();
+    });
+
+    _runStartup();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runStartup() async {
+    // 1. Force update check (instant from local cached config)
+    final cached = await StartupCoordinator.readCachedConfig();
+    if (mounted && StartupCoordinator.isUpdateRequired(cached)) {
+      await StartupCoordinator.showForceUpdateDialog(
+        context,
+        StartupCoordinator.updateMessage(context, cached),
+      );
+      return;
+    }
+
+    // 2. Onboarding check on first launch
+    if (mounted) {
+      await StartupCoordinator.maybeShowOnboarding(context);
+    }
+
+    // 3. Fire-and-forget background tasks (device profiling & remote config)
+    StartupCoordinator.runBackgroundTasks();
+
+    // 4. Ensure the pulse wave gracefully expands rather than cutting off mid-frame
+    final elapsed = _stopwatch.elapsed;
+    if (elapsed < _minAnimationDuration) {
+      await Future<void>.delayed(_minAnimationDuration - elapsed);
+    }
+
+    // 5. Smoothly dissolve into HomeScreen
+    if (mounted) {
+      unawaited(
+        Navigator.of(context).pushReplacement(
+          PageRouteBuilder<void>(
+            pageBuilder: (context, animation, secondaryAnimation) =>
+                const HomeScreen(),
+            transitionDuration: const Duration(milliseconds: 300),
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) {
+              return FadeTransition(
+                opacity: CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutCubic,
+                ),
+                child: child,
+              );
+            },
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Not a dead frame: the native splash is removed on the first frame, so this
-    // screen is what onboarding, the mic prompt and device profiling sit on. It
-    // continues the splash rather than interrupting it — the same sand canvas,
-    // the same mark at the same size and place, and the wordmark on the inset
-    // Home pins it at. Deliberately still and not held: it stays exactly as
-    // long as the startup work, so a warm start goes straight to Home.
-    //
-    // Always the light palette: the native splash cannot know the in-app dark
-    // switch, so a dark canvas here flashed from sand to near-black on the
-    // first frame. Home fades in over it and brings the dark palette with it.
-    const t = CrowdTokens.light;
+    final tokens = ref.watch(darkModeProvider)
+        ? CrowdTokens.dark
+        : CrowdTokens.light;
+
     return Scaffold(
-      backgroundColor: t.bg,
-      body: Stack(
-        children: [
-          Center(
-            child: CustomPaint(
-              size: Size(
-                _splashMarkWidth,
-                _splashMarkWidth * CrowdMarkPainter.aspect,
+      backgroundColor: tokens.bg,
+      body: Center(
+        child: AnimatedBuilder(
+          animation: _pulseController,
+          builder: (context, _) {
+            return CustomPaint(
+              size: const Size(280, 280),
+              painter: LightPulsePainter(
+                progress: _pulseController.value,
+                tokens: tokens,
               ),
-              painter: const CrowdMarkPainter(),
-            ),
-          ),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CrowdTokens.gutter,
-                CrowdTokens.s8,
-                CrowdTokens.gutter,
-                0,
-              ),
-              child: Text(
-                'Crowd.',
-                style: CrowdTokens.wordmark.copyWith(color: t.text),
-              ),
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-/// The width the native splash draws the mark at, so the first Flutter frame
-/// sits exactly on it. Android 12+ draws the circle-safe android12 image in a
-/// 288 dp icon box (mark = 69 % of 799/1024 of it); iOS and older Android draw
-/// the 1024 px image as 4x, 256 dp/pt wide. Android < 12 therefore shows the
-/// mark ~45 dp smaller than its splash did — ponytail: no API level here on the
-/// first frame, read `DeviceChecker` apiLevel if the jump on old phones ever
-/// matters.
-final double _splashMarkWidth = Platform.isAndroid ? 155 : 200;
+/// Minimalist light pulse animation: concentric luminous waves expanding
+/// outward like soundwaves and light pulses into a crowd.
+class LightPulsePainter extends CustomPainter {
+  final double progress;
+  final CrowdTokens tokens;
+
+  const LightPulsePainter({
+    required this.progress,
+    required this.tokens,
+  });
+
+  static const _ringColors = [
+    Color(0xFF4C875A), // Emerald green (Join accent)
+    Color(0xFFC4472F), // Coral red (Start accent)
+    Color(0xFFC06F1E), // Amber (QR accent)
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxRadius = size.width * 0.46;
+    const minRadius = 14.0;
+
+    // Draw concentric ripples
+    for (var i = 0; i < _ringColors.length; i++) {
+      final ringProgress = (progress + (i / _ringColors.length)) % 1.0;
+      final curved = Curves.easeOutCubic.transform(ringProgress);
+      final radius = minRadius + (maxRadius - minRadius) * curved;
+
+      // Soft envelope: fades in quickly, then gently fades out towards edges
+      final opacity = math.sin(ringProgress * math.pi).clamp(0.0, 1.0);
+      final color = _ringColors[i].withValues(alpha: opacity * 0.65);
+      final strokeWidth = 2.4 * (1.0 - ringProgress * 0.4);
+
+      final paint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth;
+
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    // Central pulsing glow orb
+    final coreScale = 0.88 + 0.12 * math.sin(progress * 2 * math.pi);
+    final coreRadius = minRadius * coreScale;
+
+    // Outer subtle glow around nucleus
+    final glowPaint = Paint()
+      ..color = (tokens.isDark ? tokens.accentStart : tokens.heroBg)
+          .withValues(alpha: 0.16 + 0.10 * coreScale)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    canvas.drawCircle(center, coreRadius * 1.5, glowPaint);
+
+    // Core nucleus
+    final corePaint = Paint()
+      ..color = tokens.accentStart.withValues(alpha: 0.85)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, coreRadius, corePaint);
+  }
+
+  @override
+  bool shouldRepaint(LightPulsePainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.tokens != tokens;
+}
 
 /// The splash mark — three figures, green in front, orange at the back. Drawn
 /// rather than loaded: an `Image.asset` decodes asynchronously, so the first

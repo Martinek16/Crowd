@@ -334,6 +334,12 @@ abstract class AppLocalizations {
   /// **'Dismiss'**
   String get actionDismiss;
 
+  /// No description provided for @actionCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get actionCopy;
+
   /// No description provided for @micAccessNeeded.
   ///
   /// In en, this message translates to:
@@ -1576,6 +1582,12 @@ abstract class AppLocalizations {
   /// **'Tap 3× to exit'**
   String get visTapToExit;
 
+  /// No description provided for @visHoldToExit.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold to exit'**
+  String get visHoldToExit;
+
   /// No description provided for @visBeatSyncQuestion.
   ///
   /// In en, this message translates to:
@@ -1951,7 +1963,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioWhatMeasure.
   ///
   /// In en, this message translates to:
-  /// **'Measure plays a few test tones and times how long the microphone takes to hear them. That delay is subtracted, so the lights land on the beat.'**
+  /// **'Measure plays a few test tones to fix speaker delay.'**
   String get audioWhatMeasure;
 
   /// No description provided for @audioWhatReset.
@@ -2353,7 +2365,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd tunes itself to your phone. Here you can see how well the lights kept to the music, and fix it if they feel late.'**
+  /// **'Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.'**
   String get audioIntro;
 
   /// No description provided for @audioStatusNone.

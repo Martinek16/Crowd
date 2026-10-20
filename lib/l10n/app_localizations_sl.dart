@@ -125,6 +125,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get actionDismiss => 'Zapri';
 
   @override
+  String get actionCopy => 'Kopiraj';
+
+  @override
   String get micAccessNeeded => 'Potreben je dostop do mikrofona';
 
   @override
@@ -808,6 +811,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visTapToExit => 'Tapni 3× za izhod';
 
   @override
+  String get visHoldToExit => 'Pridrži za izhod';
+
+  @override
   String get visBeatSyncQuestion => 'Kako dobro se je ujemal ritem?';
 
   @override
@@ -1007,7 +1013,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get audioWhatMeasure =>
-      'Izmeri predvaja nekaj testnih tonov in izmeri, kdaj jih mikrofon sliši. Ta zamik se odšteje, da luči padejo na ritem.';
+      'Izmeri predvaja nekaj testnih tonov in odpravi zamik zvočnika.';
 
   @override
   String get audioWhatReset =>
@@ -1216,7 +1222,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd se sam prilagodi tvojemu telefonu. Tukaj vidiš, kako dobro so luči sledile glasbi, in jih popraviš, če zamujajo.';
+      'Crowd se sam prilagodi telefonu. Preveri usklajenost luči ali izmeri zamik, če zamujajo.';
 
   @override
   String get audioStatusNone => 'Še ne';

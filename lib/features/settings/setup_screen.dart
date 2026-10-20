@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
@@ -202,6 +201,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   int _lastTapMs = 0;
   bool _showConfetti = false;
   int _confettiRun = 0;
+  bool _isPublic = false;
 
   @override
   void initState() {
@@ -219,6 +219,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ref.read(pendingGroupSessionProvider);
     _eventCode = existing?.eventCode ?? generateJoinCode();
     _showName = existing?.eventName ?? GroupSession.generateEventName();
+    _isPublic = existing?.isPublic ?? false;
     if (existing?.eventName == 'CELEBRATION') {
       _goldUnlocked = true;
       _eventColor = _gold;
@@ -234,7 +235,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Analytics.setupViewed();
+      if (mounted) {
+        Analytics.setupViewed();
+        _startHosting();
+      }
     });
   }
 
@@ -284,6 +288,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (_qrOpen) {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
     }
+    if (!_isStarting) {
+      unawaited(_stopHosting());
+    }
     super.dispose();
   }
 
@@ -322,16 +329,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     } catch (_) {}
   }
 
-  /// A fresh code and name for a new event — every time the toggle goes on, so
-  /// a guest list never carries over from the last party.
-  Future<void> _refreshCode() async {
-    setState(() {
-      _eventCode = generateJoinCode();
-      _showName = GroupSession.generateEventName();
-    });
-    await _persistCode();
-  }
-
   // ── Hosting ───────────────────────────────────────────────────────────────
 
   GroupSession _session() => GroupSession(
@@ -341,7 +338,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     eventName: _showName.trim().isEmpty
         ? 'Party $_eventCode'
         : _showName.trim(),
-    isPublic: true,
+    isPublic: _isPublic,
     // Guests always follow the host (2026-10-02); the field stays on the wire
     // for older builds, which read false as exactly that.
     allowGuestEffects: false,
@@ -356,9 +353,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   );
 
   Future<void> _startHosting() async {
+    ref.read(appStateProvider.notifier).setGroupEnabled(true);
+    ref.read(appStateProvider.notifier).setGroupRole(VisualizerRole.host);
     await PermissionsService.ensureGroup();
-    final micGranted = await _ensureMic();
-    if (!micGranted || !mounted) return;
+    if (!mounted) return;
     final session = _session();
     ref.read(pendingGroupSessionProvider.notifier).state = session;
     _configDirty = false;
@@ -370,17 +368,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     await ref.read(groupControllerProvider.notifier).stop();
   }
 
-  Future<void> _setGroupEnabled(bool enabled) async {
-    final notifier = ref.read(appStateProvider.notifier);
-    notifier.setGroupEnabled(enabled);
-    if (enabled) {
-      notifier.setGroupRole(VisualizerRole.host);
-      await _refreshCode();
-      if (!mounted) return;
-      await _startHosting();
-    } else {
-      await _stopHosting();
-    }
+  Future<void> _setPublic(bool isPublic) async {
+    _editConfig(() {
+      _isPublic = isPublic;
+    });
+    final session = _session();
+    ref.read(pendingGroupSessionProvider.notifier).state = session;
+    await ref.read(groupControllerProvider.notifier).startHosting(session);
   }
 
   /// Marks the live config stale. Every group field funnels through this, so a
@@ -487,9 +481,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     _migrateRetiredPalette(settings.palette);
 
     final groupState = ref.watch(groupControllerProvider);
-    final sharing = appState.groupEnabled;
-    final online =
-        sharing &&
+        final online =
         groupState.hostingStartedAt != null &&
         groupState.status == GroupConnectionStatus.connected &&
         groupState.session != null;
@@ -503,7 +495,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           // Start sits lower than a page-level action: it is the last thing
           // before the gesture bar and nothing follows it.
           bottomActionGap: CrowdTokens.s4,
-          bottomAction: _bottomBar(sharing: sharing, joined: joined),
+          bottomAction: _bottomBar(joined: joined),
           children: [
             // Colour first, effect second: the effect previews are drawn in
             // the palette, so choosing the palette afterwards changes four
@@ -516,7 +508,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             _effectRow(settings),
             const SizedBox(height: CrowdTokens.s16),
             SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
-            _sharingBlock(sharing: sharing, online: online, joined: joined),
+            _sharingBlock(online: online, joined: joined),
           ],
         ),
         // The unlock burst, over the whole page and past its own pointer region.
@@ -735,7 +727,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// (2026-09-30), which is folded into the one Public switch; the brightness
   /// and guest-effects rows (2026-10-02).
   Widget _sharingBlock({
-    required bool sharing,
     required bool online,
     required int joined,
   }) {
@@ -759,17 +750,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         // The pencil, and the sheet behind it. Not while the Celebration egg is
         // lit: that name is the egg, not a choice.
         onRename: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
-        // Under the name, always: how many are in, or that nobody is. Off, the
-        // card is about this phone, so it says so.
-        // Public: how many are in out of how many the link carries — the
-        // running session's own ceiling once it is up, so the number is the
-        // one the repository enforces (owner, 2026-10-02).
-        phonesLabel: sharing
-            // Offline: nobody can find this phone, so no ceiling to show.
-            ? (_tier == LinkTier.offline
-                  ? l10n.groupPhonesJoined(joined)
-                  : l10n.groupPhonesJoinedOf(joined, _shownCap))
-            : l10n.groupOnlyYourPhone,
+        phonesLabel: _tier == LinkTier.offline
+            ? l10n.groupPhonesJoined(joined)
+            : l10n.groupPhonesJoinedOf(joined, _shownCap),
         // The Celebration egg moved off the signal corner onto the avatar
         // (2026-09-28): the signal now opens the network sheet, and sixteen
         // deliberate taps cannot share a target with a modal.
@@ -778,7 +761,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         // Back in the corner it was in (owner, 2026-09-28): a glyph on the
         // card's own top line, not a row taking 52 dp under the control. It
         // still opens the network sheet, which is where the explanation went.
-        trailing: _signalGlyph(online: online, sharing: sharing),
+        trailing: _signalGlyph(online: online),
         // Under a hairline: the block above is the show, this is what the host
         // can change about it. One card, a header and its settings — not a
         // card and a second card under it.
@@ -790,48 +773,26 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               thickness: 1,
               color: t.text.withValues(alpha: 0.08),
             ),
-            // The one switch that decides whether anybody else is in the show
-            // at all — first and, for now, alone (owner, 2026-10-02). Public
-            // means phones nearby see the room and can join; off, it is only
-            // this phone.
-            //
-            // What left the card on 2026-10-02: "Brightness follows the
-            // music" is this phone's own setting (Home's settings page holds
-            // it) and settingsSync does not carry it, so on a guest card it
-            // promised something the guests never got; "Guest effects" let a
-            // guest drift from the host, and every guest is meant to look
-            // like the host. The session still sends allowGuestEffects=false,
-            // which older guests already read as "follow the host".
-            //
-            // No link at all (offline): the switch cannot be turned on — a
-            // room nobody can reach is not a mode (owner, 2026-10-02). The
-            // tap opens the Connection sheet instead, which says how to get
-            // a link. A room already running is never switched off by this.
             _SettingRow(
               label: l10n.groupPublicLabel,
-              sub: sharing
+              sub: _isPublic
                   ? l10n.groupPublicOnSub
                   : _tier == LinkTier.offline
                   ? l10n.netHeadOffline
-                  : l10n.groupOnlyYourPhone,
+                  : l10n.groupPrivateDescOn,
               trailing: Opacity(
-                opacity: !sharing && _tier == LinkTier.offline ? 0.35 : 1,
+                opacity: !_isPublic && _tier == LinkTier.offline ? 0.35 : 1,
                 child: CrowdToggle(
-                  value: sharing,
-                  foreground: _goldUnlocked && sharing ? _gold : t.text,
+                  value: _isPublic,
+                  foreground: _goldUnlocked && _isPublic ? _gold : t.text,
                   knob: t.surface,
                 ),
               ),
-              onTap: () => !sharing && _tier == LinkTier.offline
+              onTap: () => !_isPublic && _tier == LinkTier.offline
                   ? unawaited(_showNetworkSheet())
-                  : unawaited(_setGroupEnabled(!sharing)),
+                  : unawaited(_setPublic(!_isPublic)),
             ),
-            // The network is said once, in the corner glyph that opens the
-            // sheet. Only what the glyph cannot carry stays here: the beacon
-            // failed. The "Starting…" line went on 2026-10-02 (owner): the
-            // card shows the room the moment the switch goes on, and the
-            // greyed glyph already says the beacon is still coming up.
-            if (sharing && _roomError != null)
+            if (_roomError != null)
               Padding(
                 padding: const EdgeInsets.only(top: CrowdTokens.s8),
                 child: Text(
@@ -899,13 +860,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// tier reaches. Breathing means the
   /// link is still being probed or the room is still coming up. The sheet
   /// behind it says what the tier means and how to raise it.
-  Widget _signalGlyph({required bool online, required bool sharing}) {
+  Widget _signalGlyph({required bool online}) {
     final l10n = AppLocalizations.of(context);
     final (lit, color, name) = _tierFace(_tier);
     return _SignalBadge(
       lit: lit,
       color: color,
-      busy: _tier == LinkTier.checking || (sharing && !online),
+      busy: _tier == LinkTier.checking || !online,
       label: '${l10n.netConnectionTitle}: $name',
       onTap: () => unawaited(_showNetworkSheet()),
     );
@@ -1099,88 +1060,35 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   /// The pinned action, and — while sharing is on — the way into the invite
   /// sheet beside it.
-  Widget _bottomBar({required bool sharing, required int joined}) {
+  Widget _bottomBar({required int joined}) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final start = SubpageButton(
       label: l10n.actionStartShow,
       busy: _isStarting,
-      // The same terracotta as Home's Start card: the two are the same button,
-      // one screen apart.
       fillColor: _goldUnlocked ? _gold : t.accentStart,
       onFillColor: _goldUnlocked ? t.text : t.onAccentStart,
       onTap: _start,
     );
 
-    // Start never moves, it only gives up room: the QR tile opens from the
-    // left edge of the bar and Start's left edge follows it, which is one
-    // motion instead of the cross-fade's two — that faded a whole 52 dp bar
-    // out and another in, and the label visibly doubled mid-way.
-    //
-    // The tile keeps its own 1/5 width behind the clip while the slot grows,
-    // so the glyph never squashes; it fades and settles in from 0.85 on the
-    // same curve the slot uses.
-    // Measured off the window, not with a LayoutBuilder: this bar is the
-    // subpage's pinned action, laid out inside a Positioned in a Stack, and a
-    // LayoutBuilder there re-entered its own layout —
-    // `'!_debugDoingThisLayout': is not true`. The slot is arithmetic anyway:
-    // the page pins the bar 16 dp from each edge.
     final barWidth = MediaQuery.sizeOf(context).width - 2 * CrowdTokens.s16;
-    final slot = (barWidth - CrowdTokens.gap) / 5 + CrowdTokens.gap;
+    final slot = (barWidth - CrowdTokens.gap) / 5;
 
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: sharing ? 1 : 0),
-      duration: CrowdTokens.medium,
-      curve: CrowdTokens.enter,
-      // The bar's own height, stated: it hangs in a `Positioned` with no
-      // bottom-up constraint, and the OverflowBox inside sizes itself to the
-      // biggest height it is allowed — which, unstated, is infinity. That is
-      // the "RenderFlex was given an infinite size" the device logged.
-      builder: (context, v, child) => SizedBox(
-        height: _barHeight,
-        child: Row(
-          children: [
-            // Never taken out of the tree, only clipped to nothing: the tile
-            // carries a Tooltip, and a Tooltip whose element is deactivated
-            // while its overlay still has dependents trips the framework's
-            // `_dependents.isEmpty` assertion. Width 0 is the "not there"
-            // state, and IgnorePointer is what makes it untappable.
-            SizedBox(
-              width: slot * v,
-              child: ClipRect(
-                child: OverflowBox(
-                  alignment: Alignment.centerLeft,
-                  minWidth: slot,
-                  maxWidth: slot,
-                  // Stated for the same reason the bar's height is: an
-                  // OverflowBox takes the biggest size it is allowed.
-                  minHeight: _barHeight,
-                  maxHeight: _barHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: CrowdTokens.gap),
-                    child: IgnorePointer(
-                      ignoring: v < 0.5,
-                      child: Opacity(
-                        opacity: v.clamp(0.0, 1.0),
-                        child: Transform.scale(
-                          scale: 0.85 + 0.15 * v,
-                          child: child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+    return SizedBox(
+      height: _barHeight,
+      child: Row(
+        children: [
+          SizedBox(
+            width: slot,
+            height: _barHeight,
+            child: _InviteButton(
+              label: l10n.groupInvite,
+              onTap: () => unawaited(_showInviteSheet()),
             ),
-            Expanded(child: start),
-          ],
-        ),
-      ),
-      // Built once: the tile does not depend on the animation's value, only on
-      // the slot it is being revealed through.
-      child: _InviteButton(
-        label: l10n.groupInvite,
-        onTap: () => unawaited(_showInviteSheet()),
+          ),
+          const SizedBox(width: CrowdTokens.gap),
+          Expanded(child: start),
+        ],
       ),
     );
   }
@@ -1246,7 +1154,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Future<void> _showInviteSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final name = _showName.trim();
 
     setState(() => _qrOpen = true);
     try {
@@ -1261,83 +1168,146 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
+          top: Radius.circular(24),
         ),
       ),
       builder: (ctx) => SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(CrowdTokens.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                l10n.settingsInviteGuests,
-                style: CrowdTokens.tileTitle.copyWith(color: t.text),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CrowdTokens.gutter,
+                CrowdTokens.s16,
+                CrowdTokens.gutter,
+                CrowdTokens.s12,
               ),
-              Text(
-                l10n.groupInviteFriendsDesc,
-                style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
-              ),
-              const SizedBox(height: CrowdTokens.s16),
-              // The block is as wide as the sheet allows: it is scanned from
-              // across a room, and every millimetre counts there.
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final side = constraints.maxWidth.clamp(0.0, 320.0);
-                  return GestureDetector(
-                    onTap: () => _shareInvite(ctx, name),
-                    child: Container(
-                      width: side,
-                      padding: const EdgeInsets.all(CrowdTokens.s16),
-                      decoration: BoxDecoration(
-                        color: t.bg,
-                        borderRadius: BorderRadius.circular(CrowdTokens.r16),
-                      ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.settingsInviteGuests,
+                      style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                    ),
+                  ),
+                  Semantics(
+                    button: true,
+                    label: MaterialLocalizations.of(context).closeButtonTooltip,
+                    child: InkResponse(
+                      onTap: () => Navigator.pop(ctx),
+                      radius: CrowdTokens.minTarget / 2,
                       child: SizedBox(
-                        height: side - 2 * CrowdTokens.s16,
-                        child: PrettyQrView.data(
-                          data: _joinUrl,
-                          errorCorrectLevel: QrErrorCorrectLevel.H,
-                          // No logo in the middle: the centre image costs
-                          // error-correction budget and the code is scanned
-                          // across a room, where every module counts.
-                          decoration: PrettyQrDecoration(
-                            shape: PrettyQrSmoothSymbol(
-                              color: _goldUnlocked ? _gold : t.text,
-                              roundFactor: 0.5,
-                            ),
+                        width: CrowdTokens.minTarget,
+                        height: CrowdTokens.minTarget,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 24,
+                            color: t.text,
                           ),
                         ),
                       ),
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: CrowdTokens.s12),
-              GestureDetector(
-                onTap: _copyCode,
-                child: Text(
-                  _eventCode,
-                  // Full ink, not muted: this is the thing a guest reads off
-                  // the screen when the camera will not cooperate.
-                  style: CrowdTokens.tileTitle.copyWith(
-                    color: _goldUnlocked ? _gold : t.text,
-                    letterSpacing: 4,
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: CrowdTokens.s16),
-              // The share was a tap on the QR and nothing said so.
-              SubpageButton(
-                label: l10n.actionShare,
-                icon: Icons.ios_share_rounded,
-                fillColor: t.accentStart,
-                onFillColor: t.onAccentStart,
-                onTap: () => _shareInvite(ctx, name),
+            ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final side = (constraints.maxWidth - 2 * CrowdTokens.gutter)
+                    .clamp(0.0, 280.0);
+                return Container(
+                  width: side,
+                  height: side,
+                  padding: const EdgeInsets.all(CrowdTokens.s12),
+                  decoration: BoxDecoration(
+                    color: t.cardFill,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: PrettyQrView.data(
+                    data: _joinUrl,
+                    errorCorrectLevel: QrErrorCorrectLevel.H,
+                    decoration: PrettyQrDecoration(
+                      background: t.cardFill,
+                      shape: PrettyQrSmoothSymbol(
+                        color: _goldUnlocked ? _gold : t.text,
+                        roundFactor: 0.6,
+                      ),
+                      image: const PrettyQrDecorationImage(
+                        image: AssetImage('assets/icons/crowd_mark_1024.png'),
+                        position: PrettyQrDecorationImagePosition.embedded,
+                        scale: 0.22,
+                        padding: EdgeInsets.all(4),
+                        clipper: PrettyQrCircleClipper(),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: CrowdTokens.s16),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: CrowdTokens.s24,
+                vertical: CrowdTokens.s12,
               ),
-            ],
-          ),
+              decoration: BoxDecoration(
+                color: t.cardFill,
+                borderRadius: BorderRadius.circular(CrowdTokens.r16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _eventCode,
+                    style: CrowdTokens.tileTitle.copyWith(
+                      color: _goldUnlocked ? _gold : t.text,
+                      letterSpacing: 4,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s16),
+                  InkWell(
+                    onTap: _copyCode,
+                    borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CrowdTokens.s12,
+                        vertical: CrowdTokens.s8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (_goldUnlocked ? _gold : t.accentStart)
+                            .withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.copy_rounded,
+                            size: 16,
+                            color: _goldUnlocked ? _gold : t.accentStart,
+                          ),
+                          const SizedBox(width: CrowdTokens.s4),
+                          Text(
+                            l10n.actionCopy,
+                            style: CrowdTokens.tileMeta.copyWith(
+                              color: _goldUnlocked ? _gold : t.accentStart,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: CrowdTokens.s24),
+          ],
         ),
       ),
     );
@@ -1346,18 +1316,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       await ScreenBrightness().resetApplicationScreenBrightness();
     } catch (_) {}
     if (mounted) setState(() => _qrOpen = false);
-  }
-
-  /// Close the sheet, then hand the link to the system share sheet.
-  void _shareInvite(BuildContext sheetContext, String name) {
-    final l10n = AppLocalizations.of(context);
-    Navigator.pop(sheetContext);
-    SharePlus.instance.share(
-      ShareParams(
-        text: '${l10n.shareBody}\n$_joinUrl',
-        subject: name.isEmpty ? l10n.shareSubject : name,
-      ),
-    );
   }
 }
 

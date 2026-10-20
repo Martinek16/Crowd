@@ -45,9 +45,9 @@ Widget _harness({
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   CrowdTokens.gutter,
+                  e.topGap,
                   CrowdTokens.gutter,
-                  CrowdTokens.gutter,
-                  CrowdTokens.gestureBottomReserve(navBarInset),
+                  e.bottomReserve,
                 ),
                 child: Column(
                   children: [

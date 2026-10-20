@@ -125,6 +125,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionDismiss => 'Fechar';
 
   @override
+  String get actionCopy => 'Copiar';
+
+  @override
   String get micAccessNeeded => 'É necessário acesso ao microfone';
 
   @override
@@ -814,6 +817,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Toque 3× para sair';
+
+  @override
+  String get visHoldToExit => 'Segure para sair';
 
   @override
   String get visBeatSyncQuestion => 'Quão bem o ritmo sincronizou?';

@@ -124,6 +124,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get actionDismiss => 'Schließen';
 
   @override
+  String get actionCopy => 'Kopieren';
+
+  @override
   String get micAccessNeeded => 'Mikrofonzugriff erforderlich';
 
   @override
@@ -816,6 +819,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get visTapToExit => '3× tippen zum Beenden';
+
+  @override
+  String get visHoldToExit => 'Gedrückt halten zum Beenden';
 
   @override
   String get visBeatSyncQuestion => 'Wie gut war die Beat-Synchronisation?';

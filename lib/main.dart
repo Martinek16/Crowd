@@ -156,8 +156,8 @@ Future<void> _bootstrap() async {
   // mode on exit.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  // Load app version info (used in analytics and UI)
-  await AppInfo.init();
+  // Load app version info concurrently with SharedPreferences
+  final appInfoFuture = AppInfo.init();
 
   // Initialize SharedPreferences before app starts
   final prefs = await SharedPreferences.getInstance();
@@ -169,18 +169,20 @@ Future<void> _bootstrap() async {
     await prefs.remove('analytics_first_open_done');
   }
 
-  // This phone's avatar seed, so a beacon built later can read it without
-  // awaiting. The UUID behind it is created here on first launch.
-  await DeviceAvatar.seed();
-
-  // Load per-device learned DSP overrides and register the post-session
-  // learner. Must run before the first visualizer session so overrides are
-  // already applied when native audio starts.
-  await DeviceParamStore.load();
+  // Register post-session learner
   BetaTelemetryService.onSessionEnd = DspLearner.consume;
 
-  // Initialize Supabase (crash reports, feedback, remote config, beta testers)
-  await SupabaseService.init();
+  // Run independent early bootstrap tasks concurrently:
+  // - appInfoFuture: PackageInfo platform query
+  // - DeviceAvatar.seed(): generates/loads anonymous device seed
+  // - DeviceParamStore.load(): loads learned DSP overrides
+  // - SupabaseService.init(): client configuration & local outbox
+  await Future.wait([
+    appInfoFuture,
+    DeviceAvatar.seed(),
+    DeviceParamStore.load(),
+    SupabaseService.init(),
+  ]);
   AppLogger.i('Startup', 'Supabase ready: ${SupabaseService.isInitialized} | '
       'analyticsOptIn will be: ${prefs.getBool('analytics_opt_in') ?? false}');
 

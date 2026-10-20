@@ -169,10 +169,14 @@ class CrowdSubpage extends StatelessWidget {
                       // first real content should be.
                       CrowdPageHeader(title: title),
                       if (intro != null) ...[
-                        const SizedBox(height: CrowdTokens.s8),
+                        const SizedBox(height: CrowdTokens.s4),
                         Text(
                           intro!,
-                          style: CrowdTokens.body.copyWith(color: t.textMuted),
+                          style: CrowdTokens.body.copyWith(
+                            color: t.textMuted,
+                            fontSize: 13.5,
+                            height: 19 / 13.5,
+                          ),
                         ),
                       ],
                       SizedBox(height: contentGap),
@@ -469,7 +473,7 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _open = !_open),
             child: SizedBox(
-              height: 44,
+              height: 40,
               child: Row(
                 children: [
                   Expanded(
@@ -504,10 +508,14 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
               children: [
                 for (final paragraph in widget.body)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: CrowdTokens.s12),
+                    padding: const EdgeInsets.only(bottom: CrowdTokens.s4),
                     child: Text(
                       paragraph,
-                      style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
+                      style: CrowdTokens.tileMeta.copyWith(
+                        color: t.textMuted,
+                        fontSize: 12.5,
+                        height: 17 / 12.5,
+                      ),
                     ),
                   ),
                 if (widget.child != null) widget.child!,
@@ -626,53 +634,65 @@ class SubpageButton extends StatelessWidget {
     final fill = fillColor ?? ink;
     final foreground = onFillColor ?? (fillColor == null ? t.bg : t.text);
     final disabled = busy || onTap == null;
+    final labelColor = filled ? foreground : ink;
     final child = busy
         ? SizedBox(
             width: 18,
             height: 18,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: filled ? foreground : ink,
+              color: labelColor,
             ),
           )
-        : Text(
-            label,
-            // Half-width buttons carry labels like "Reset audio learning", so
-            // the label wraps instead of being clipped.
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
-            style: CrowdTokens.tileLabel.copyWith(
-              color: filled ? foreground : ink,
-            ),
+        : Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: labelColor),
+                const SizedBox(width: CrowdTokens.s8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: CrowdTokens.tileLabel.copyWith(
+                    color: labelColor,
+                    fontSize: 15,
+                    height: 20 / 15,
+                  ),
+                ),
+              ),
+            ],
           );
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r8),
+      borderRadius: BorderRadius.circular(CrowdTokens.r12),
     );
+    const buttonPadding = EdgeInsets.symmetric(horizontal: CrowdTokens.s12);
     return SizedBox(
       width: double.infinity,
-      height: filled ? 52 : CrowdTokens.minTarget,
+      height: 52,
       child: filled
           ? FilledButton(
               onPressed: disabled ? null : onTap,
               style: FilledButton.styleFrom(
                 backgroundColor: fill,
-                // Disabled is the same button at 40 % — a greyed-out fill would
-                // introduce a third ink the page does not otherwise have.
                 disabledBackgroundColor: fill.withValues(alpha: 0.4),
                 disabledForegroundColor: foreground.withValues(alpha: 0.4),
+                padding: buttonPadding,
                 shape: shape,
               ),
               child: child,
             )
-          : OutlinedButton.icon(
+          : OutlinedButton(
               onPressed: disabled ? null : onTap,
-              icon: icon == null ? null : Icon(icon, size: 18, color: ink),
-              label: child,
               style: OutlinedButton.styleFrom(
-                side: BorderSide(color: fill.withValues(alpha: 0.9)),
+                side: BorderSide(color: fill.withValues(alpha: 0.85)),
+                padding: buttonPadding,
                 shape: shape,
               ),
+              child: child,
             ),
     );
   }
@@ -1077,9 +1097,17 @@ class AboutPage extends StatelessWidget {
                 painter: CrowdMarkPainter(),
               ),
               const SizedBox(height: CrowdTokens.s12),
-              Text(
-                'Crowd.',
-                style: CrowdTokens.wordmark.copyWith(color: t.text),
+              Text.rich(
+                TextSpan(
+                  style: CrowdTokens.wordmark.copyWith(color: t.text),
+                  children: [
+                    const TextSpan(text: 'Crowd'),
+                    TextSpan(
+                      text: '.',
+                      style: TextStyle(color: t.accentStart),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: CrowdTokens.s4),
               Text(
@@ -1327,9 +1355,9 @@ class _AudioFacts extends StatelessWidget {
   final List<AudioFact> rows;
 
   static const _icons = [
-    Icons.bolt_rounded,
+    Icons.flare_rounded,
     Icons.graphic_eq_rounded,
-    Icons.auto_awesome_outlined,
+    Icons.tune_rounded,
   ];
 
   @override
@@ -1357,62 +1385,73 @@ class _AudioFacts extends StatelessWidget {
                 vertical: CrowdTokens.s12,
               ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: t.tileAudio.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                    ),
-                    child: Icon(
-                      _icons[i < _icons.length ? i : 0],
-                      size: 20,
-                      color: t.text,
-                    ),
+                  Icon(
+                    _icons[i < _icons.length ? i : 0],
+                    size: 25,
+                    color: t.text,
                   ),
                   const SizedBox(width: CrowdTokens.s12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          row.label,
-                          style: CrowdTokens.body.copyWith(
-                            color: t.text,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                row.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CrowdTokens.body.copyWith(
+                                  color: t.text,
+                                  fontSize: 14,
+                                  height: 19 / 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: CrowdTokens.s8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.bg.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(
+                                  CrowdTokens.r8,
+                                ),
+                                border: Border.all(
+                                  color: t.text.withValues(alpha: 0.10),
+                                ),
+                              ),
+                              child: Text(
+                                row.value,
+                                maxLines: 1,
+                                textAlign: TextAlign.right,
+                                style: CrowdTokens.footnote.copyWith(
+                                  color: t.text,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         if (row.hint != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
                             row.hint!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: CrowdTokens.footnote.copyWith(
                               color: t.textMuted,
+                              height: 16 / 12,
                             ),
                           ),
                         ],
                       ],
-                    ),
-                  ),
-                  const SizedBox(width: CrowdTokens.s12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: CrowdTokens.s8,
-                      vertical: CrowdTokens.s4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.bg.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                    ),
-                    child: Text(
-                      row.value,
-                      textAlign: TextAlign.right,
-                      style: CrowdTokens.tileMeta.copyWith(
-                        color: t.text,
-                        fontWeight: FontWeight.w600,
-                      ),
                     ),
                   ),
                 ],
@@ -1461,9 +1500,6 @@ class _AudioPageState extends State<AudioPage> {
   /// into [_calError], where the new per-cause mapping turned a whole report
   /// into the generic "measurement failed" sentence.
   String? _sweepReport;
-
-  /// Progress line of the §17.1 sweep (debug builds only), null when idle.
-  String? _sweepStatus;
 
   @override
   void initState() {
@@ -1569,41 +1605,22 @@ class _AudioPageState extends State<AudioPage> {
     }
   }
 
-  /// A multi-minute internal audio diagnostic for developers. It is not part
-  /// of the user flow and only appears in debug builds.
-  Future<void> _runSweep() async {
-    final micOk = await PermissionsService.ensureMic(
-      context: mounted ? context : null,
+  /// Opens a confirmation and live-progress sheet for the multi-minute §17.1
+  /// audio diagnostic (debug builds only).
+  Future<void> _openSweepSheet() async {
+    final report = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: CrowdTokens.of(context).surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
+      ),
+      builder: (_) => const _AudioSweepSheet(),
     );
-    if (!micOk || !mounted) return;
-    setState(() {
-      _calRunning = true;
-      _calStats = null;
-      _calError = null;
-      _calErrorDetail = null;
-      _sweepReport = null;
-      _sweepStatus = 'starting';
-    });
-    try {
-      final report = await LatencySweep.run(
-        onProgress: (s) {
-          if (mounted) setState(() => _sweepStatus = s);
-        },
-      );
-      AppLogger.i('LatencySweep', '\n$report');
-      if (!mounted) return;
-      setState(() => _sweepReport = report);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _sweepReport = 'sweep failed: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _calRunning = false;
-          _sweepStatus = null;
-        });
-      }
-    }
+    if (!mounted || report == null) return;
+    setState(() => _sweepReport = report);
   }
 
   @override
@@ -1613,6 +1630,8 @@ class _AudioPageState extends State<AudioPage> {
     return CrowdSubpage(
       title: l10n.homeTileAudio,
       intro: l10n.audioIntro,
+      contentGap: CrowdTokens.s12,
+      bottomActionGap: CrowdTokens.s12,
       bottomActions: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1621,8 +1640,6 @@ class _AudioPageState extends State<AudioPage> {
             children: [
               Expanded(
                 child: SubpageButton(
-                  // No icon: a destructive action needs no decoration, and the
-                  // label alone fits the half-width button in every locale.
                   label: l10n.audioLearningResetCta,
                   filled: false,
                   tone: t.error,
@@ -1630,14 +1647,13 @@ class _AudioPageState extends State<AudioPage> {
                   onTap: _resetting ? null : _confirmReset,
                 ),
               ),
-              const SizedBox(width: CrowdTokens.s8),
+              const SizedBox(width: CrowdTokens.s12),
               Expanded(
                 child: SubpageButton(
                   label: l10n.latencyCalCta,
                   icon: Icons.graphic_eq_rounded,
                   busy: _calRunning,
                   onTap: _runCalibration,
-                  fillColor: t.tileAudio,
                 ),
               ),
             ],
@@ -1660,7 +1676,10 @@ class _AudioPageState extends State<AudioPage> {
           child: SubpageExpandable(
             label: l10n.audioAdvanced,
             body: [l10n.audioWhatMeasure],
-            child: Column(children: _advancedBody(l10n)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _advancedBody(l10n),
+            ),
           ),
         ),
       ],
@@ -1687,11 +1706,9 @@ class _AudioPageState extends State<AudioPage> {
             : score >= 50
             ? l10n.audioLockFair
             : l10n.audioLockWeak,
-        hint: score < 0
-            ? l10n.audioLockHintNone
-            : score < 50
+        hint: score >= 0 && score < 50
             ? l10n.audioLockHintWeak
-            : null,
+            : l10n.audioLockHintNone,
       ),
       (
         label: l10n.latencyCalTitle,
@@ -1725,9 +1742,7 @@ class _AudioPageState extends State<AudioPage> {
     final Color colour;
     if (_calRunning) {
       icon = null;
-      text = widget.showDevTools && _sweepStatus != null
-          ? 'Audio check: $_sweepStatus'
-          : l10n.latencyCalRunning;
+      text = l10n.latencyCalRunning;
       colour = t.textMuted;
     } else if (_calError != null) {
       icon = Icons.error_outline_rounded;
@@ -1826,30 +1841,53 @@ class _AudioPageState extends State<AudioPage> {
       fontWeight: FontWeight.w600,
     );
     return [
-      Text(
-        // All caps with tracking: a heading inside an already expanded section
-        // must not read as another sentence.
-        l10n.audioFactsDetail.toUpperCase(),
-        style: label.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w600),
+      Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: CrowdTokens.s12,
+          vertical: CrowdTokens.s8,
+        ),
+        decoration: BoxDecoration(
+          color: t.bg.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(CrowdTokens.r8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.audioFactsDetail.toUpperCase(),
+              style: label.copyWith(
+                letterSpacing: 0.8,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: CrowdTokens.s4),
+            for (final (k, v) in rows)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        k,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: label,
+                      ),
+                    ),
+                    const SizedBox(width: CrowdTokens.s8),
+                    Text(v, style: value),
+                  ],
+                ),
+              ),
+            if (widget.showDevTools && s != null)
+              Padding(
+                padding: const EdgeInsets.only(top: CrowdTokens.s4),
+                child: Text(s.debug, style: label),
+              ),
+          ],
+        ),
       ),
-      const SizedBox(height: CrowdTokens.s4),
-      for (final (k, v) in rows)
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Row(
-            children: [
-              Expanded(child: Text(k, style: label)),
-              const SizedBox(width: CrowdTokens.s8),
-              Text(v, style: value),
-            ],
-          ),
-        ),
-      if (widget.showDevTools && s != null)
-        Padding(
-          padding: const EdgeInsets.only(top: CrowdTokens.s4),
-          child: Text(s.debug, style: label),
-        ),
-      const SizedBox(height: CrowdTokens.s12),
+      const SizedBox(height: CrowdTokens.s8),
     ];
   }
 
@@ -1874,23 +1912,48 @@ class _AudioPageState extends State<AudioPage> {
     );
     final keys = _learnedTweaks.keys.toList()..sort();
     return [
-      Text(
-        l10n.audioFactTweaksN(_learnedTweaks.length).toUpperCase(),
-        style: label.copyWith(letterSpacing: 0.8, fontWeight: FontWeight.w600),
-      ),
-      const SizedBox(height: CrowdTokens.s4),
-      for (final k in keys)
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Row(
-            children: [
-              Expanded(child: Text(k, style: label)),
-              const SizedBox(width: CrowdTokens.s8),
-              Text(_fmt(_learnedTweaks[k]!), style: value),
-            ],
-          ),
+      Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: CrowdTokens.s12,
+          vertical: CrowdTokens.s8,
         ),
-      const SizedBox(height: CrowdTokens.s12),
+        decoration: BoxDecoration(
+          color: t.bg.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(CrowdTokens.r8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.audioFactTweaksN(_learnedTweaks.length).toUpperCase(),
+              style: label.copyWith(
+                letterSpacing: 0.8,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: CrowdTokens.s4),
+            for (final k in keys)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        k,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: label,
+                      ),
+                    ),
+                    const SizedBox(width: CrowdTokens.s8),
+                    Text(_fmt(_learnedTweaks[k]!), style: value),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: CrowdTokens.s8),
     ];
   }
 
@@ -1908,20 +1971,28 @@ class _AudioPageState extends State<AudioPage> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SubpageButton(
-              // Unlocalised: this whole block only exists in debug builds. The
-              // label says what it does, not which section of the spec it came
-              // from — "§17.1 sweep" meant nothing to anyone holding the phone.
-              label: 'Run full audio check',
-              icon: Icons.science_outlined,
-              filled: false,
-              onTap: _calRunning ? null : _runSweep,
-            ),
-            const SizedBox(height: CrowdTokens.s4),
-            Text(
-              'Tests the whole audio path · about 6 minutes',
-              textAlign: TextAlign.center,
-              style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+            SizedBox(
+              height: 38,
+              child: OutlinedButton.icon(
+                onPressed: _calRunning ? null : _openSweepSheet,
+                icon: Icon(Icons.science_outlined, size: 16, color: t.text),
+                label: Text(
+                  'Run full audio check',
+                  style: CrowdTokens.footnote.copyWith(
+                    color: t.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CrowdTokens.s12,
+                  ),
+                  side: BorderSide(color: t.text.withValues(alpha: 0.25)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                  ),
+                ),
+              ),
             ),
             if (_sweepReport != null)
               Padding(
@@ -1934,5 +2005,322 @@ class _AudioPageState extends State<AudioPage> {
           ],
         ),
     ];
+  }
+}
+
+/// Bottom sheet for the §17.1 full audio check (debug builds only).
+///
+/// Matches the visual language of [CrowdConfirm]: explains in plain language
+/// what the check does before starting, and displays live step-by-step progress
+/// inside the sheet once started.
+class _AudioSweepSheet extends StatefulWidget {
+  const _AudioSweepSheet();
+
+  @override
+  State<_AudioSweepSheet> createState() => _AudioSweepSheetState();
+}
+
+class _AudioSweepSheetState extends State<_AudioSweepSheet> {
+  bool _running = false;
+  int _stepCount = 0;
+  String _rawStep = '';
+  String? _report;
+
+  static const int _totalSteps = 27;
+
+  Future<void> _start() async {
+    final micOk = await PermissionsService.ensureMic(
+      context: mounted ? context : null,
+    );
+    if (!micOk || !mounted) return;
+    setState(() {
+      _running = true;
+      _stepCount = 0;
+      _rawStep = 'starting';
+      _report = null;
+    });
+    try {
+      final report = await LatencySweep.run(
+        onProgress: (s) {
+          if (!mounted) return;
+          setState(() {
+            _stepCount++;
+            _rawStep = s;
+          });
+        },
+      );
+      AppLogger.i('LatencySweep', '\n$report');
+      if (!mounted) return;
+      setState(() => _report = report);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _report = 'sweep failed: $e');
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  (String, String) _phaseDescription(bool isSl) {
+    if (_rawStep.startsWith('A0')) {
+      return isSl
+          ? (
+              '1. del od 3 · Osnovni zamik',
+              'Telefon predvaja kratke tone in meri osnovni zamik med zvočnikom in mikrofonom.',
+            )
+          : (
+              'Phase 1 of 3 · Baseline delay',
+              'Playing test tones to measure baseline delay between speaker and microphone.',
+            );
+    }
+    if (_rawStep.startsWith('S0')) {
+      return isSl
+          ? (
+              '2. del od 3 · Natančnost zaznavanja',
+              'Preverjanje, ali mikrofon natančno zazna umetno dodane zamike.',
+            )
+          : (
+              'Phase 2 of 3 · Tracking accuracy',
+              'Verifying that synthetic delay shifts are measured accurately.',
+            );
+    }
+    if (_rawStep.startsWith('S1')) {
+      return isSl
+          ? (
+              '3. del od 3 · Zvočni medpomnilniki',
+              'Preizkušanje različnih velikosti medpomnilnikov in oblik zapisa zvoka.',
+            )
+          : (
+              'Phase 3 of 3 · Audio buffers',
+              'Testing different buffer sizes and audio sample formats.',
+            );
+    }
+    return isSl
+        ? ('Priprava preizkusa…', 'Preverjanje mikrofona in zvočnika.')
+        : ('Preparing check…', 'Checking microphone and speaker.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
+    final isSl = Localizations.localeOf(context).languageCode == 'sl';
+
+    final String title;
+    if (_report != null) {
+      title = isSl ? 'Preizkus zvoka končan' : 'Audio check complete';
+    } else if (_running) {
+      title = isSl ? 'Preizkus zvoka poteka…' : 'Running audio check…';
+    } else {
+      title = isSl ? 'Celoten preizkus zvoka' : 'Full audio check';
+    }
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(CrowdTokens.s24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: CrowdTokens.tileTitle.copyWith(color: t.text)),
+            const SizedBox(height: CrowdTokens.s12),
+            if (!_running && _report == null) ...[
+              Text(
+                isSl
+                    ? 'Telefon bo predvajal več zaporedij testnih tonov in preveril celotno zvočno pot:'
+                    : 'Your phone will play several sequences of test tones to verify the entire audio path:',
+                style: CrowdTokens.body.copyWith(
+                  color: t.textMuted,
+                  fontSize: 14,
+                  height: 20 / 14,
+                ),
+              ),
+              const SizedBox(height: CrowdTokens.s12),
+              Container(
+                padding: const EdgeInsets.all(CrowdTokens.s12),
+                decoration: BoxDecoration(
+                  color: t.cardFill,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                  border: Border.all(color: t.text.withValues(alpha: 0.08)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, line) in (isSl
+                            ? [
+                                '1. Osnovni zamik zvočnika in mikrofona',
+                                '2. Natančnost zaznavanja zamika',
+                                '3. Stabilnost zvočnih medpomnilnikov',
+                              ]
+                            : [
+                                '1. Baseline speaker and microphone delay',
+                                '2. Delay detection accuracy',
+                                '3. Audio buffer stability',
+                              ])
+                        .indexed)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: i == 0 ? 0 : CrowdTokens.s8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline_rounded,
+                              size: 18,
+                              color: t.text,
+                            ),
+                            const SizedBox(width: CrowdTokens.s8),
+                            Expanded(
+                              child: Text(
+                                line,
+                                style: CrowdTokens.tileMeta.copyWith(
+                                  color: t.text,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: CrowdTokens.s12),
+              Text(
+                isSl
+                    ? 'Med preizkusom naj bo telefon v tihem prostoru (traja približno 6 minut).'
+                    : 'Keep the phone in a quiet room during the check (takes about 6 minutes).',
+                style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+              ),
+              const SizedBox(height: CrowdTokens.s24),
+              Row(
+                children: [
+                  Expanded(
+                    child: SubpageButton(
+                      label: l10n.actionCancel,
+                      filled: false,
+                      onTap: () => Navigator.pop(context),
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s12),
+                  Expanded(
+                    child: SubpageButton(
+                      label: isSl ? 'Začni' : 'Start',
+                      fillColor: t.accentStart,
+                      onFillColor: t.onAccentStart,
+                      onTap: _start,
+                    ),
+                  ),
+                ],
+              ),
+            ] else if (_running) ...[
+              Builder(
+                builder: (_) {
+                  final (phaseTitle, phaseBody) = _phaseDescription(isSl);
+                  final progress = (_stepCount / _totalSteps).clamp(0.04, 1.0);
+                  return Container(
+                    padding: const EdgeInsets.all(CrowdTokens.s16),
+                    decoration: BoxDecoration(
+                      color: t.cardFill,
+                      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                      border: Border.all(color: t.text.withValues(alpha: 0.08)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: t.accentStart,
+                              ),
+                            ),
+                            const SizedBox(width: CrowdTokens.s12),
+                            Expanded(
+                              child: Text(
+                                phaseTitle,
+                                style: CrowdTokens.body.copyWith(
+                                  color: t.text,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '$_stepCount / $_totalSteps',
+                              style: CrowdTokens.footnote.copyWith(
+                                color: t.textMuted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: CrowdTokens.s8),
+                        Text(
+                          phaseBody,
+                          style: CrowdTokens.tileMeta.copyWith(
+                            color: t.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: CrowdTokens.s12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 6,
+                            backgroundColor: t.bg.withValues(alpha: 0.6),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              t.accentStart,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: CrowdTokens.s8),
+                        Text(
+                          _rawStep,
+                          style: CrowdTokens.footnote.copyWith(
+                            color: t.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: CrowdTokens.s24),
+              SubpageButton(
+                label: l10n.actionCancel,
+                filled: false,
+                onTap: () => Navigator.pop(context),
+              ),
+            ] else if (_report != null) ...[
+              Container(
+                constraints: const BoxConstraints(maxHeight: 240),
+                padding: const EdgeInsets.all(CrowdTokens.s12),
+                decoration: BoxDecoration(
+                  color: t.cardFill,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                  border: Border.all(color: t.text.withValues(alpha: 0.08)),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    _report!,
+                    style: CrowdTokens.footnote.copyWith(color: t.text),
+                  ),
+                ),
+              ),
+              const SizedBox(height: CrowdTokens.s24),
+              SubpageButton(
+                label: l10n.actionDone,
+                fillColor: t.accentStart,
+                onFillColor: t.onAccentStart,
+                onTap: () => Navigator.pop(context, _report),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

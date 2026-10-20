@@ -56,6 +56,7 @@ import 'audio_status_banner.dart';
 import 'visualizer_intro_overlay.dart';
 import 'battery_optimization_prompt.dart';
 import 'debug_overlay.dart';
+import 'hold_to_exit_indicator.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
 import '../../l10n/app_localizations.dart';
@@ -222,6 +223,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // Triple-tap state for the exit gesture
   int _tapCount = 0;
   Timer? _tapTimer;
+
+  // ── Concert Guard (Edge Palm Rejection) & Hold-to-Exit ─────────────────────
+  bool _edgeGuardEnabled = true;
+  double _edgeGuardWidth = 24.0;
+  bool _holdToExitEnabled = false;
+  final Set<int> _ignoredPointerIds = <int>{};
+  int? _activeHoldPointerId;
+  bool _dragStartedOnEdge = false;
+  int _pointerDownMs = 0;
+  Offset _pointerDownPos = Offset.zero;
+  bool _holdActive = false;
+  double _holdProgress = 0.0;
+  Timer? _holdStartTimer;
+  Timer? _holdProgressTimer;
+
 
   // ── Sound-quality coaching icon (dark-launched via clar_icon_*) ────────────
   // Shows a mic icon with a 3-tier fill (good/mid/bad) alongside the tap dots.
@@ -1358,6 +1374,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
+    _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
+    _holdToExitEnabled = cfgBool(cfg, 'ui_hold_exit') ?? _holdToExitEnabled;
+    final egw = cfgDouble(cfg, 'ui_edge_guard_width');
+    if (egw != null) _edgeGuardWidth = egw.clamp(8.0, 48.0);
     // issue-23 (spec M0). Both parse their own keys — DspParams' count never
     // shows them, so log them.
     final locksApplied = NetworkLockService.applyRemoteConfig(cfg);
@@ -1579,6 +1599,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     for (final effect in _effectCache.values) {
       if (effect is SwapEffect) effect.applyRemoteConfig(cfg);
       if (effect is PulseEffectV2) effect.applyRemoteConfig(cfg);
+      if (effect is BarsEffect) effect.applyRemoteConfig(cfg);
       if (effect is FlashEffect) effect.applyRemoteConfig(cfg);
     }
     _scheduleConfigRefresh(cfg);
@@ -2411,6 +2432,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
+      _cancelHold();
       Analytics.appBackgrounded(wasInGroup: widget.role != VisualizerRole.solo);
       TorchService.off();
       // Fire-and-forget checkpoint before the OS potentially kills us: swipe-away
@@ -2716,6 +2738,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _autoRejoinTimer?.cancel();
     _audioWatchdog?.cancel();
     _tapTimer?.cancel();
+    _holdStartTimer?.cancel();
+    _holdProgressTimer?.cancel();
     _statusBadgeTimer?.cancel();
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
@@ -4510,7 +4534,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           if (_remoteConfig != null) pulse.applyRemoteConfig(_remoteConfig!);
           return pulse;
         case EffectStyle.flow:
-          return BarsEffect();
+          final flow = BarsEffect();
+          if (_remoteConfig != null) flow.applyRemoteConfig(_remoteConfig!);
+          return flow;
         case EffectStyle.flash:
           final flash = FlashEffect();
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
@@ -4581,37 +4607,116 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
+  void _onPointerDown(PointerDownEvent e) {
+    final pos = e.position;
+    final size = MediaQuery.sizeOf(context);
+    final isEdge = pos.dx < _edgeGuardWidth ||
+        pos.dx > size.width - _edgeGuardWidth ||
+        pos.dy < _edgeGuardWidth ||
+        pos.dy > size.height - _edgeGuardWidth;
+
+    if (_edgeGuardEnabled && isEdge) {
+      _ignoredPointerIds.add(e.pointer);
+      _dragStartedOnEdge = true;
+      return;
+    }
+
+    // Only allow one primary pointer to drive hold-to-exit at a time.
+    if (_activeHoldPointerId != null) return;
+
+    _activeHoldPointerId = e.pointer;
+    _dragStartedOnEdge = false;
+    _pointerDownMs = DateTime.now().millisecondsSinceEpoch;
+    _pointerDownPos = pos;
+
+    // Holding does nothing — visualizer stays pure.
+    if (!_holdToExitEnabled) return;
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    if (_ignoredPointerIds.contains(e.pointer)) return;
+    if (_activeHoldPointerId == e.pointer) {
+      if ((e.position - _pointerDownPos).distance > 22.0) {
+        _cancelHold();
+      }
+    }
+  }
+
+  void _onPointerUp(PointerUpEvent e) {
+    if (_ignoredPointerIds.remove(e.pointer)) {
+      return;
+    }
+    if (_activeHoldPointerId != e.pointer) return;
+
+    final wasHolding = _holdActive;
+    _cancelHold();
+
+    // Short tap without movement -> process tap (triple tap / sound quality / badge)
+    if (!wasHolding && (e.position - _pointerDownPos).distance < 22.0) {
+      final elapsed = DateTime.now().millisecondsSinceEpoch - _pointerDownMs;
+      if (elapsed < 350) {
+        _handleTap();
+      }
+    }
+  }
+
+  void _onPointerCancel(PointerCancelEvent e) {
+    _ignoredPointerIds.remove(e.pointer);
+    if (_activeHoldPointerId == e.pointer) {
+      _cancelHold();
+    }
+  }
+
+  void _cancelHold() {
+    _activeHoldPointerId = null;
+    _holdStartTimer?.cancel();
+    _holdStartTimer = null;
+    _holdProgressTimer?.cancel();
+    _holdProgressTimer = null;
+    if (_holdActive) {
+      if (mounted && !_isDisposed) {
+        setState(() {
+          _holdActive = false;
+          _holdProgress = 0.0;
+        });
+      } else {
+        _holdActive = false;
+        _holdProgress = 0.0;
+      }
+    }
+  }
+
   /// Triple tap → exit visualizer and permanently dismiss the hint.
   void _handleTap() {
     _tapCount++;
-    // A fresh tap sequence (0→1) re-samples the current sound quality; further
-    // taps in the same window keep the snapshot frozen so it never reshuffles
-    // while the user is tapping toward the exit gesture.
-    if (_qIconEnabled && _tapCount == 1) {
+    // Single tap reveals the mic signal quality snapshot and device/status badge for 4s
+    if (_qIconEnabled) {
       _qTier = soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad);
     }
-    // Update visual dot indicator
+
+    // Always reveal status badge (connected phone count on host, signal on client)
+    _statusBadgeTimer?.cancel();
+    _statusBadgeTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && !_isDisposed) {
+        setState(() => _statusBadgeVisible = false);
+      }
+    });
+
     if (mounted && !_isDisposed) {
-      setState(() => _tapVisualCount = _tapCount);
+      setState(() {
+        _tapVisualCount = _tapCount;
+        _statusBadgeVisible = true;
+      });
     }
+
     HapticFeedback.selectionClick();
     _tapTimer?.cancel();
-    _tapTimer = Timer(const Duration(milliseconds: 550), () {
+    _tapTimer = Timer(const Duration(milliseconds: 450), () {
       _tapCount = 0;
       _qTier = null;
       if (mounted && !_isDisposed) setState(() => _tapVisualCount = 0);
     });
-    // Double-tap (in group mode) reveals the device-count / signal badge, then
-    // auto-hides after 4 s so it doesn't linger over the show.
-    if (_tapCount == 2 && widget.role != VisualizerRole.solo) {
-      _statusBadgeTimer?.cancel();
-      _statusBadgeTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted && !_isDisposed) {
-          setState(() => _statusBadgeVisible = false);
-        }
-      });
-      if (mounted && !_isDisposed) setState(() => _statusBadgeVisible = true);
-    }
+
     if (_tapCount >= 3) {
       _tapCount = 0;
       _qTier = null;
@@ -4640,9 +4745,25 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool get _canSwipeEffect =>
       widget.role != VisualizerRole.client || _guestEffectsAllowed;
 
+  void _onHorizontalDragStart(DragStartDetails details) {
+    if (!_edgeGuardEnabled) {
+      _dragStartedOnEdge = false;
+      return;
+    }
+    final pos = details.globalPosition;
+    final size = MediaQuery.sizeOf(context);
+    final isEdge = pos.dx < _edgeGuardWidth ||
+        pos.dx > size.width - _edgeGuardWidth ||
+        pos.dy < _edgeGuardWidth ||
+        pos.dy > size.height - _edgeGuardWidth;
+    _dragStartedOnEdge = isEdge;
+  }
+
   /// Swipe left/right → cycle through non-Flash effect styles.
   void _handleHorizontalSwipe(DragEndDetails details) {
-    if (!_canSwipeEffect) return;
+    final edgeSwipe = _dragStartedOnEdge;
+    _dragStartedOnEdge = false;
+    if (edgeSwipe || !_canSwipeEffect) return;
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 200) return;
 
@@ -4684,6 +4805,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// re-entrancy. The session close runs fire-and-forget so the pop is never
   /// blocked on a Supabase upload.
   Future<void> _exitVisualizer() async {
+    _cancelHold();
     if (_exiting) return;
     _exiting = true;
     // The host leaving the visualizer returns to the group setup screen — the
@@ -4796,11 +4918,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           body: Stack(
             children: [
               RepaintBoundary(
-                child: GestureDetector(
-                  onTap: _handleTap,
-                  onLongPress: _handleLongPress,
-                  onHorizontalDragEnd: _handleHorizontalSwipe,
-                  child: ValueListenableBuilder<bool>(
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _onPointerDown,
+                  onPointerMove: _onPointerMove,
+                  onPointerUp: _onPointerUp,
+                  onPointerCancel: _onPointerCancel,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onLongPress: _handleLongPress,
+                    onHorizontalDragStart: _onHorizontalDragStart,
+                    onHorizontalDragEnd: _handleHorizontalSwipe,
+                    onHorizontalDragCancel: () => _dragStartedOnEdge = false,
+                    child: ValueListenableBuilder<bool>(
                     valueListenable: _repaintNotifier,
                     builder: (context, _, child) {
                       return CustomPaint(
@@ -4817,6 +4947,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                       );
                     },
                   ),
+                ),
                 ),
               ),
               // Beat flash overlay — radial white burst on every confirmed beat.
@@ -4866,11 +4997,34 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   },
                 ),
               ),
+              // Concert Edge Guard: absorbs palm-resting touches on left and right edges
+              if (_edgeGuardEnabled) ...[
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: _edgeGuardWidth,
+                  child: const AbsorbPointer(),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: _edgeGuardWidth,
+                  child: const AbsorbPointer(),
+                ),
+              ],
+              if (_holdToExitEnabled)
+                HoldToExitIndicator(
+                  progress: _holdProgress,
+                  visible: _holdActive,
+                  label: AppLocalizations.of(context).visHoldToExit,
+                ),
               // Sound-quality icon (dark-launched) — top-centre, alongside the
               // tap dots, on ALL roles. Shows the frozen 3-tier snapshot from
               // the current tap sequence: green = good, amber = marginal,
               // red = bad ("too quiet / no beat — move closer or turn it up").
-              if (_qIconEnabled && _qTier != null && _tapVisualCount > 0)
+              if (_qIconEnabled && _qTier != null && (_tapVisualCount > 0 || _statusBadgeVisible))
                 Positioned(
                   top: topInset + 8,
                   left: 0,
@@ -4884,7 +5038,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               // quality icon is OFF. 3 green = strong, 2 amber = usable, 1 red =
               // marginal, empty = no signal. No text — minimalist coaching only.
               if (!_qIconEnabled &&
-                  _tapVisualCount > 0 &&
+                  (_tapVisualCount > 0 || _statusBadgeVisible) &&
                   widget.role != VisualizerRole.client &&
                   !audioController.isUsingFallback)
                 Positioned(
@@ -5212,14 +5366,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                 color: Colors.white24,
                               ),
                             ],
-                            const Icon(
-                              Icons.touch_app_rounded,
+                            Icon(
+                              _holdToExitEnabled
+                                  ? Icons.power_settings_new_rounded
+                                  : Icons.touch_app_rounded,
                               size: 15,
                               color: Colors.white38,
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              AppLocalizations.of(context).visTapToExit,
+                              _holdToExitEnabled
+                                  ? AppLocalizations.of(context).visHoldToExit
+                                  : AppLocalizations.of(context).visTapToExit,
                               style: const TextStyle(
                                 color: Colors.white38,
                                 fontSize: 12,

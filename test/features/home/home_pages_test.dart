@@ -293,6 +293,68 @@ void main() {
       expect(find.textContaining('SETTINGS TUNED'), findsOneWidget);
       expect(find.text('native_osf_beat_thresh'), findsOneWidget);
     });
+
+    for (final (locale, advLabel) in [('en', 'Advanced'), ('sl', 'Napredno')]) {
+      testWidgets(
+        'fits without scrolling when $advLabel is expanded ($locale)',
+        (tester) async {
+          tester.view.physicalSize = const Size(360, 640);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              locale: Locale(locale),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const AudioPage(showDevTools: false),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(_scrollExtent(tester), 0);
+
+          await tester.tap(find.text(advLabel));
+          await tester.pumpAndSettle();
+          expect(_scrollExtent(tester), 0);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'opens Full audio check confirmation sheet when Run full audio check is tapped',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AudioPage(showDevTools: true),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Advanced'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Run full audio check'), findsOneWidget);
+        expect(find.textContaining('about 6 minutes'), findsNothing);
+
+        await tester.tap(find.text('Run full audio check'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Full audio check'), findsOneWidget);
+        expect(
+          find.textContaining('1. Baseline speaker and microphone delay'),
+          findsOneWidget,
+        );
+        expect(find.text('Start'), findsOneWidget);
+        expect(find.text('Cancel'), findsOneWidget);
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.text('Full audio check'), findsNothing);
+      },
+    );
   });
 
   group('AboutPage', () {
@@ -373,5 +435,47 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'analytics_opt_in': true});
+        final prefs = await SharedPreferences.getInstance();
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              analyticsOptInProvider.overrideWith((ref) => true),
+            ],
+            child: const MaterialApp(
+              locale: Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: SettingsPage(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tapping the card title or body text must NOT open the confirmation sheet.
+        await tester.tap(find.text('Help make Crowd better'));
+        await tester.pumpAndSettle();
+        expect(find.text('Stop sharing?'), findsNothing);
+
+        // Tapping specifically on the BetaTile switch opens the confirmation sheet.
+        final betaToggle = find.descendant(
+          of: find.byType(BetaTile),
+          matching: find.byType(CrowdToggle),
+        );
+        await tester.tap(betaToggle);
+        await tester.pumpAndSettle();
+        expect(find.text('Stop sharing?'), findsOneWidget);
+      },
+    );
   });
 }

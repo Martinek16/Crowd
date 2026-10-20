@@ -186,9 +186,17 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                   CrowdTokens.gutter,
                   0,
                 ),
-                child: Text(
-                  'Crowd.',
-                  style: CrowdTokens.wordmark.copyWith(color: t.text),
+                child: Text.rich(
+                  TextSpan(
+                    style: CrowdTokens.wordmark.copyWith(color: t.text),
+                    children: [
+                      const TextSpan(text: 'Crowd'),
+                      TextSpan(
+                        text: '.',
+                        style: TextStyle(color: t.accentStart),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Expanded(

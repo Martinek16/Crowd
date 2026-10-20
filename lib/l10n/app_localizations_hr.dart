@@ -125,6 +125,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionDismiss => 'Zatvori';
 
   @override
+  String get actionCopy => 'Kopiraj';
+
+  @override
   String get micAccessNeeded => 'Potreban je pristup mikrofonu';
 
   @override
@@ -805,6 +808,9 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Dodirni 3× za izlaz';
+
+  @override
+  String get visHoldToExit => 'Drži za izlaz';
 
   @override
   String get visBeatSyncQuestion => 'Koliko je dobro ritam bio sinkroniziran?';
