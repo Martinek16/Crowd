@@ -258,7 +258,7 @@ class JoinButton extends StatelessWidget {
           disabledBackgroundColor: fill.withValues(alpha: 0.4),
           disabledForegroundColor: ink.withValues(alpha: 0.4),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CrowdTokens.r8),
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
           ),
         ),
         child: busy

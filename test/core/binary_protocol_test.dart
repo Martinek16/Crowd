@@ -12,6 +12,8 @@ void main() {
       expect(PacketType.fromId(0x20), PacketType.syncTick);
       expect(PacketType.fromId(0x21), PacketType.settingsSync);
       expect(PacketType.fromId(0x22), PacketType.showPhase);
+      expect(PacketType.fromId(0x25), PacketType.scheduledCue);
+      expect(PacketType.fromId(0x26), PacketType.cueAbort);
       expect(PacketType.fromId(0x30), PacketType.heartbeat);
       expect(PacketType.fromId(0x40), PacketType.audienceCmd);
       expect(PacketType.fromId(0x50), PacketType.roomAnnounce);

@@ -64,53 +64,71 @@ class GroupSession {
   bool get isHost => role == VisualizerRole.host;
   bool get isClient => role == VisualizerRole.client;
 
-  /// Generates a room name that reads like a real event (e.g. "Rooftop Party",
-  /// "Friday Session"). A vibe word + event type. Vibe words are timeless and
-  /// fit any kind of gathering — no occasion-specific words (Holiday, Birthday,
-  /// Carnival…). Day/time prefixes are taken from the *actual* current moment
-  /// (real weekday or daypart), never random.
+  /// Generates a contextual, intelligent event name tailored to time, day,
+  /// holidays, seasons, and concert vibes (e.g. "Midnight Rave", "Neon Lights",
+  /// "Friday Beats", "New Year Countdown").
   static String generateEventName() {
     final random = Random();
     final now = DateTime.now();
+    final h = now.hour;
+    final m = now.month;
+    final d = now.day;
+    final weekday = now.weekday; // 1 = Mon, 5 = Fri, 6 = Sat, 7 = Sun
 
-    // Timeless place/aesthetic words — plausible for any kind of gathering.
-    const vibes = [
-      'Rooftop', 'Neon', 'Garden', 'Backyard', 'Downtown', 'Pool', 'Street',
-      'Block', 'House', 'Disco', 'Tropical', 'Velvet', 'Golden', 'Electric',
-      'Cosmic', 'Moonlit', 'Starlit', 'Secret', 'Warehouse', 'Open Air',
-      'Riverside', 'Skyline', 'Glow', 'Wild', 'Aurora', 'Lakeside',
-      'City Lights', 'Underground', 'Vintage', 'Retro', 'Beach', 'Sunset',
-    ];
+    // 1. Holiday & Seasonal Themes
+    if (m == 12) {
+      if (d >= 28) {
+        const nyVibes = ['New Year', 'Midnight', 'Countdown', 'Grand', 'Electric', 'Golden'];
+        const nyEvents = ['Countdown', 'Eve Bash', 'Rave', 'Glow', 'Celebration', 'Party'];
+        return '${nyVibes[random.nextInt(nyVibes.length)]} ${nyEvents[random.nextInt(nyEvents.length)]}';
+      }
+      const decVibes = ['Holiday', 'Winter', 'Frosty', 'Festive', 'Velvet', 'Midnight', 'Aurora'];
+      const decEvents = ['Lights', 'Party', 'Bash', 'Glow', 'Night', 'Session'];
+      return '${decVibes[random.nextInt(decVibes.length)]} ${decEvents[random.nextInt(decEvents.length)]}';
+    } else if (m == 10 && d >= 25) {
+      const spkVibes = ['Spooky', 'Haunted', 'Midnight', 'Shadow', 'Dark', 'Electric'];
+      const spkEvents = ['Rave', 'Night', 'Bash', 'Frenzy', 'Glow'];
+      return '${spkVibes[random.nextInt(spkVibes.length)]} ${spkEvents[random.nextInt(spkEvents.length)]}';
+    } else if (m >= 6 && m <= 8) {
+      // Summer festivals & open-air
+      const summerVibes = ['Summer', 'Sunset', 'Beach', 'Tropical', 'Poolside', 'Open Air', 'Golden Hour', 'Solstice'];
+      const summerEvents = ['Rave', 'Jam', 'Session', 'Vibes', 'Party', 'Festival', 'Beats'];
+      if (random.nextBool()) {
+        return '${summerVibes[random.nextInt(summerVibes.length)]} ${summerEvents[random.nextInt(summerEvents.length)]}';
+      }
+    }
 
-    // Real, current time word — actual weekday or daypart (never random).
-    const weekdays = [
-      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
-      'Friday', 'Saturday', 'Sunday',
-    ];
-    final int h = now.hour;
-    final String daypart = h < 5
-        ? 'Midnight'
-        : h < 12
-            ? 'Morning'
-            : h < 17
-                ? 'Afternoon'
-                : h < 21
-                    ? 'Evening'
-                    : 'After Dark';
-    final String timeVibe =
-        random.nextBool() ? weekdays[now.weekday - 1] : daypart;
+    // 2. Day-part & Time Context (Concert/Party oriented)
+    final List<String> contextualVibes;
+    final List<String> contextualEvents;
 
-    // Event types — what's actually happening (kept generic).
-    const events = [
-      'Party', 'Rave', 'Bash', 'Night', 'Session', 'Vibes', 'Jam', 'Show',
-      'Gathering', 'Groove', 'Social', 'Hangout', 'Set', 'Mixer', 'Meetup',
-      'Lights', 'Live', 'Beat', 'Dance', 'Frenzy', 'Reunion',
-    ];
+    if (h >= 22 || h < 4) {
+      // Late night / Peak party hours
+      contextualVibes = [
+        'Midnight', 'After Dark', 'Neon', 'Electric', 'Warehouse', 'Underground',
+        'Cosmic', 'Bassline', 'Velvet', 'Moonlit', 'Starlit', 'Secret', 'Dark',
+      ];
+      contextualEvents = ['Rave', 'Session', 'Frenzy', 'Beat', 'Night', 'Groove', 'Lights', 'Party'];
+    } else if (h >= 17) {
+      // Evening / Warmup / Prime concert time
+      contextualVibes = [
+        'Sunset', 'Golden', 'Rooftop', 'Downtown', 'City Lights', 'Glow',
+        'Neon', 'Skyline', 'Riverside', 'Electric',
+        if (weekday == 5) 'Friday',
+        if (weekday == 6) 'Saturday',
+      ];
+      contextualEvents = ['Party', 'Set', 'Session', 'Beats', 'Show', 'Jam', 'Bash', 'Night'];
+    } else {
+      // Daytime / Afternoon gatherings (never awkward morning names)
+      contextualVibes = [
+        'Open Air', 'Garden', 'Backyard', 'Poolside', 'Lakeside', 'Sunlit',
+        'Tropical', 'Retro', 'Vintage', 'Chill', 'Acoustic',
+      ];
+      contextualEvents = ['Social', 'Jam', 'Gathering', 'Vibes', 'Hangout', 'Session', 'Mixer'];
+    }
 
-    // ~40% of the time use the real current day/daypart; else a timeless vibe.
-    final String vibe =
-        random.nextInt(5) < 2 ? timeVibe : vibes[random.nextInt(vibes.length)];
-
-    return '$vibe ${events[random.nextInt(events.length)]}';
+    final vibe = contextualVibes[random.nextInt(contextualVibes.length)];
+    final event = contextualEvents[random.nextInt(contextualEvents.length)];
+    return '$vibe $event';
   }
 }
