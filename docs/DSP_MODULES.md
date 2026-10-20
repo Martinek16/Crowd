@@ -168,6 +168,17 @@ appended on flush and ends up shifted.
 
 ---
 
+## Sector 3 — Festival Robustness (Issue 34, Dark-launched)
+
+| module | key | default | what it does |
+|---|---|---|---|
+| `acoustic_clipping_reconstructor.dart` | `acr_enabled`, `acr_*` | dark (OFF) | High SPL (110+ dB) & mic clipping: detects waveform squaring via crest factor ceiling $\le 1.18$ and peak saturation $\ge 0.98$. Expands low-frequency sub-bass flux into synthetic onset impulses so downstream beat tracking never starves during loudest festival moments. |
+| `muffled_mic_compensator.dart` | `mmc_enabled`, `mmc_*` | dark (OFF) | Palm over mic or phone in pocket: detects acoustic low-pass filtering via spectral tilt $\le 0.08$ and centroid $\le 0.22$. Dynamically boosts sub-bass onset weighting ($2.2\times$) and relaxes noise gate ($0.30$) to prevent false silence. |
+| `vocal_scream_gate.dart` | `vsg_enabled`, `vsg_*` | dark (OFF) | Crowd cheering & screams during breakdowns: detects mid-band vocal formant concentration (300–2500 Hz, `midRatio > 0.65`) in absence of sub-bass (< 0.12). Suppresses false vocal onsets ($0.15\times$) from perturbing IOI histogram and PLL phase. |
+| `drop_recovery.dart` | `drop_rec_enabled`, `drop_rec_*` | dark (OFF) | Breakdown-to-drop transition: detects $\ge 1200$ ms calm/breakdown followed by massive sub-bass surge ($\Delta \text{sub} \ge 0.45$, $\Delta \text{rms} \ge 0.35$). Instantly snaps grid phase to 0.0 on the first drop beat with 2000 ms refractory lockout. |
+
+---
+
 ## How the layers build on one another
 
 Order matters; each layer assumes the one below it works.

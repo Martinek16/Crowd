@@ -794,5 +794,39 @@ void main() {
       clock.reset();
       expect(clock.confidence, BeatConfidence.searching);
     });
+
+    test('snapToPhase forces instantaneous alignment and fires beat on update', () {
+      final clock = BeatClock();
+      // Establish 120 BPM
+      for (int i = 0; i < 20; i++) {
+        clock.update(
+          dtMs: 20.0,
+          onsetStrength: 0.1,
+          ioiBpm: 120.0,
+          ioisConf: 0.8,
+          nowMs: 1000 + i * 20,
+        );
+      }
+
+      // Midway through a cycle (phase != 0)
+      expect(clock.phase, greaterThan(0.2));
+
+      // Instant snap to 0.0 (e.g. drop recovery)
+      clock.snapToPhase(0.0);
+      expect(clock.phase, 0.0);
+
+      // The next update step must fire a beat and advance bar counter
+      final beatFired = clock.update(
+        dtMs: 20.0,
+        onsetStrength: 0.9,
+        ioiBpm: 120.0,
+        ioisConf: 0.8,
+        nowMs: 1420,
+      );
+
+      expect(beatFired, isTrue, reason: 'Pending snap beat must fire on the next update');
+      expect(clock.didBeatFire, isTrue);
+      expect(clock.didBeatFire, isTrue);
+    });
   });
 }

@@ -1563,6 +1563,214 @@ abstract final class DspParams {
         'at least two regular onsets count — no evidence means hold.',
   );
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // AcousticClippingReconstructor (Sector 3 — Festival Robustness)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  static final acrEnabled = DspParam(
+    'acr_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Enable acoustic clipping and dynamic onset reconstruction.',
+  );
+
+  static final acrClipThresh = DspParam(
+    'acr_clip_thresh',
+    defaultValue: 0.98,
+    min: 0.80,
+    max: 1.0,
+    description: 'Peak amplitude threshold above which clipping is suspected.',
+  );
+
+  static final acrCrestMin = DspParam(
+    'acr_crest_min',
+    defaultValue: 1.18,
+    min: 1.0,
+    max: 2.0,
+    description: 'Crest factor ceiling below which waveform squaring is declared.',
+  );
+
+  static final acrExpansionGain = DspParam(
+    'acr_expansion_gain',
+    defaultValue: 1.8,
+    min: 1.0,
+    max: 4.0,
+    description: 'Gain applied to low-frequency flux to expand reconstructed onsets.',
+  );
+
+  static final acrDecayAlpha = DspParam(
+    'acr_decay_alpha',
+    defaultValue: 0.15,
+    min: 0.01,
+    max: 0.5,
+    description: 'Exponential decay alpha for reconstructed envelope dynamics.',
+  );
+
+  static final acrSustainFrames = DspParam(
+    'acr_sustain_frames',
+    defaultValue: 3.0,
+    min: 1.0,
+    max: 20.0,
+    description: 'Consecutive frames meeting clipping criteria before declaring active state.',
+  );
+
+  static final acrSubWeight = DspParam(
+    'acr_sub_weight',
+    defaultValue: 0.70,
+    min: 0.0,
+    max: 1.0,
+    description: 'Weight of sub-bass band in flux calculation.',
+  );
+
+  static final acrBassWeight = DspParam(
+    'acr_bass_weight',
+    defaultValue: 0.30,
+    min: 0.0,
+    max: 1.0,
+    description: 'Weight of bass band in flux calculation.',
+  );
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // MuffledMicCompensator (Sector 3 — Festival Robustness)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  static final mmcEnabled = DspParam(
+    'mmc_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Enable muffled mic detection and sub-bass dynamic boost.',
+  );
+
+  static final mmcCentroidThresh = DspParam(
+    'mmc_centroid_thresh',
+    defaultValue: 0.22,
+    min: 0.05,
+    max: 0.40,
+    description: 'Centroid ceiling below which high-frequency loss is suspected.',
+  );
+
+  static final mmcTiltThresh = DspParam(
+    'mmc_tilt_thresh',
+    defaultValue: 0.08,
+    min: 0.01,
+    max: 0.30,
+    description: 'Spectral tilt ceiling: (treble + highMid) / (subBass + bass).',
+  );
+
+  static final mmcSubBoost = DspParam(
+    'mmc_sub_boost',
+    defaultValue: 2.2,
+    min: 1.0,
+    max: 4.0,
+    description: 'Maximum dynamic gain applied to sub-bass energy during occlusion.',
+  );
+
+  static final mmcMinBass = DspParam(
+    'mmc_min_bass',
+    defaultValue: 0.05,
+    min: 0.01,
+    max: 0.30,
+    description: 'Minimum bass energy required to confirm music presence.',
+  );
+
+  static final mmcSustainFrames = DspParam(
+    'mmc_sustain_frames',
+    defaultValue: 3.0,
+    min: 1.0,
+    max: 20.0,
+    description: 'Consecutive frames required to confirm muffled microphone state.',
+  );
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // VocalScreamGate (Sector 3 — Festival Robustness)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  static final vsgEnabled = DspParam(
+    'vsg_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Enable crowd scream and vocal formant gating during breakdowns.',
+  );
+
+  static final vsgMidRatioThresh = DspParam(
+    'vsg_mid_ratio_thresh',
+    defaultValue: 0.65,
+    min: 0.40,
+    max: 0.90,
+    description: 'Mid vocal formant energy ratio threshold to trigger scream gate.',
+  );
+
+  static final vsgSubBassMax = DspParam(
+    'vsg_sub_bass_max',
+    defaultValue: 0.12,
+    min: 0.01,
+    max: 0.30,
+    description: 'Sub-bass ceiling below which mid-band spikes are treated as vocal/screams.',
+  );
+
+  static final vsgSuppressionFactor = DspParam(
+    'vsg_suppression_factor',
+    defaultValue: 0.15,
+    min: 0.0,
+    max: 0.50,
+    description: 'Attenuation factor applied to onsets during crowd vocal scream events.',
+  );
+
+  static final vsgSustainFrames = DspParam(
+    'vsg_sustain_frames',
+    defaultValue: 2.0,
+    min: 1.0,
+    max: 20.0,
+    description: 'Consecutive frames required to trigger vocal scream suppression.',
+  );
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // DropRecoveryController (Sector 3 — Festival Robustness)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  static final dropRecEnabled = DspParam(
+    'drop_rec_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description: 'Enable instantaneous phase snap on breakdown-to-drop transition.',
+  );
+
+  static final dropCalmMs = DspParam(
+    'drop_calm_ms',
+    defaultValue: 1200.0,
+    min: 500.0,
+    max: 5000.0,
+    description: 'Calm or breakdown duration required before qualifying for drop snap.',
+  );
+
+  static final dropSubThresh = DspParam(
+    'drop_sub_thresh',
+    defaultValue: 0.45,
+    min: 0.20,
+    max: 0.80,
+    description: 'Sub-bass energy surge threshold to trigger drop snap.',
+  );
+
+  static final dropRmsThresh = DspParam(
+    'drop_rms_thresh',
+    defaultValue: 0.35,
+    min: 0.10,
+    max: 0.80,
+    description: 'RMS envelope surge threshold to trigger drop snap.',
+  );
+
+  static final dropRefractoryMs = DspParam(
+    'drop_refractory_ms',
+    defaultValue: 2000.0,
+    min: 1000.0,
+    max: 5000.0,
+    description: 'Refractory lockout period in ms after a drop snap.',
+  );
+
   static final List<DspParam> registry = [
     // BeatDetector
     threshBase, bpmDecayDefault, phaseSnapWin, phaseCorrection, bpmMaxMissed,
@@ -1605,6 +1813,18 @@ abstract final class DspParams {
     egFillBeats,
     // BpTempoHold v2
     bphMaxBars, bphMissBars,
+    // AcousticClippingReconstructor
+    acrEnabled, acrClipThresh, acrCrestMin, acrExpansionGain,
+    acrDecayAlpha, acrSustainFrames, acrSubWeight, acrBassWeight,
+    // MuffledMicCompensator
+    mmcEnabled, mmcCentroidThresh, mmcTiltThresh, mmcSubBoost,
+    mmcMinBass, mmcSustainFrames,
+    // VocalScreamGate
+    vsgEnabled, vsgMidRatioThresh, vsgSubBassMax, vsgSuppressionFactor,
+    vsgSustainFrames,
+    // DropRecoveryController
+    dropRecEnabled, dropCalmMs, dropSubThresh, dropRmsThresh,
+    dropRefractoryMs,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

@@ -30,6 +30,10 @@ import 'noise_floor_gate.dart';
 import 'pulse_detector.dart';
 import 'tempo_floor_guard.dart';
 import 'venue_calibrator.dart';
+import 'acoustic_clipping_reconstructor.dart';
+import 'muffled_mic_compensator.dart';
+import 'vocal_scream_gate.dart';
+import 'drop_recovery.dart';
 
 export 'beat_clock.dart' show BeatConfidence;
 export 'musical_section.dart' show MusicalSection;
@@ -600,6 +604,15 @@ class AudioAnalyzer {
   final VisualBoredomDetector _boredom = VisualBoredomDetector();
   final ClarityEstimator _clarity = ClarityEstimator();
   final DeviceThresholdNormalizer _deviceThresholds = DeviceThresholdNormalizer();
+  final AcousticClippingReconstructor _clippingReconstructor = AcousticClippingReconstructor();
+  final MuffledMicCompensator _muffledMic = MuffledMicCompensator();
+  final VocalScreamGate _vocalScreamGate = VocalScreamGate();
+  final DropRecoveryController _dropRecovery = DropRecoveryController();
+
+  AcousticClippingReconstructor get clippingReconstructor => _clippingReconstructor;
+  MuffledMicCompensator get muffledMic => _muffledMic;
+  VocalScreamGate get vocalScreamGate => _vocalScreamGate;
+  DropRecoveryController get dropRecovery => _dropRecovery;
 
   /// Visual rotators must call this whenever they actually swap the visual
   /// so the boredom detector's stale-state timers reset.
@@ -1040,7 +1053,16 @@ class AudioAnalyzer {
         ? min(baseNf, max(_nfTracker.floor * _nfFloorMult, nfAbsMinEff))
         : baseNf;
     final snr = features.rms / (nf + 0.001);
-    final gatingMask = ((snr - _ngKnee) / _ngSlope).clamp(0.0, 1.0);
+    final rawGatingMask = ((snr - _ngKnee) / _ngSlope).clamp(0.0, 1.0);
+
+    // Muffled mic evaluation (occlusion / pocket detection)
+    final rawOrFallbackCentroid = features.spectralCentroid ?? _computeSpectralCentroidFallback(features.bands);
+    final mmcRes = _muffledMic.process(
+      bands: features.bands,
+      spectralCentroid: rawOrFallbackCentroid,
+      nowMs: features.timestamp.toDouble(),
+    );
+    final gatingMask = max(rawGatingMask, mmcRes.noiseGateRelaxation);
 
     // 2. Beat detection — use native mel-weighted OSF when available (more accurate
     // than spectral flux: bass/kick weighted 4×, pink-noise treble decay, running-max
@@ -1074,13 +1096,32 @@ class AudioAnalyzer {
       // Native OSF is already mel-weighted and normalized; apply gating mask only.
       onsetForDetector = (features.nativeOsf! * gatingMask).clamp(0.0, 1.0);
     } else {
-      // Fallback: reinforce onset with sub-bass energy (bands[0]).
-      final subBassBoost = features.bands.isNotEmpty
-          ? (features.bands[0] * _subBassBoost).clamp(0.0, 0.5)
-          : 0.0;
+      // Fallback: reinforce onset with sub-bass energy (bands[0] or effectiveSubBass).
+      final effectiveSubBass = _muffledMic.enabled ? mmcRes.effectiveSubBass : (features.bands.isNotEmpty ? features.bands[0] : 0.0);
+      final subBassBoost = (effectiveSubBass * _subBassBoost).clamp(0.0, 0.5);
       onsetForDetector =
           ((agResult.normalizedOnset + subBassBoost) * gatingMask).clamp(0.0, 1.0);
     }
+
+    // Acoustic Clipping Reconstructor (extreme SPL / saturated mic)
+    final acrRes = _clippingReconstructor.process(
+      rms: features.rms,
+      peak: features.peak,
+      env: agResult.normalizedEnv,
+      onset: onsetForDetector,
+      bands: features.bands,
+      nowMs: features.timestamp.toDouble(),
+    );
+    onsetForDetector = acrRes.onset;
+    final double effectiveEnv = acrRes.env;
+
+    // Crowd Vocal & Scream Gate (breakdowns / cheering rejection)
+    final vsgRes = _vocalScreamGate.process(
+      bands: features.bands,
+      onset: onsetForDetector,
+      nowMs: features.timestamp.toDouble(),
+    );
+    onsetForDetector = vsgRes.suppressedOnset;
     
     // Ignore singing when searching for pulse (vocal/percussive separation).
     // If the onset is driven by a melody/vocal, it only excites 1-2 bands.
@@ -1109,7 +1150,7 @@ class AudioAnalyzer {
     }
     _beatDetector.process(
       onsetForDetector,
-      agResult.normalizedEnv,
+      effectiveEnv,
       features.timestamp,
       nativeBpmHint: features.nativeTempoBpm,
       nativeConfHint: features.nativeTempoConf,
@@ -1609,10 +1650,33 @@ class AudioAnalyzer {
         ? -0.05  // drop: slightly more sensitive on strong beats
         : 0.0;
 
+    final bool isCalmOrBreak = _silentState || softPassage ||
+        _sectionDetector.state == MusicalSection.breakSection;
+    final subBassVal = features.bands.isNotEmpty ? features.bands[0] : 0.0;
+    final dropRes = _dropRecovery.process(
+      subBass: subBassVal,
+      rms: features.rms,
+      isCalmOrBreakdown: isCalmOrBreak,
+      nowMs: features.timestamp.toDouble(),
+    );
+    if (dropRes.triggered) {
+      _beatClock.snapToPhase(0.0);
+    }
+
+    final double? effectiveNativeOsf = features.nativeOsf != null
+        ? ((_clippingReconstructor.enabled && acrRes.isClipping
+                ? acrRes.onset
+                : features.nativeOsf!) *
+            (_vocalScreamGate.enabled && vsgRes.isScream
+                ? vsgRes.suppressionFactor
+                : 1.0))
+            .clamp(0.0, 1.0)
+        : null;
+
     _beatClock.update(
       dtMs: deltaMs.clamp(1.0, 80.0),
       authoritativeBpm: _unifiedClock ? effectiveBpm : null,
-      onsetStrength: _unifiedClock ? onsetForDetector : (features.nativeOsf ?? onsetForDetector),
+      onsetStrength: _unifiedClock ? onsetForDetector : (effectiveNativeOsf ?? onsetForDetector),
       // Half-tempo fold: while folded the native PLL runs at 2× our grid, so
       // its phase advances twice per beat and its beat edges land on both the
       // true and the phantom beats — both hints must be muted or they steer
@@ -1777,6 +1841,10 @@ class AudioAnalyzer {
     if (_unifiedClock) {
       effectiveIsBeat = !_silentState && _beatClock.didBeatFire &&
           features.timestamp - _canonicalLastBeatMs >= 0.65 * 60000 / effectiveBpm;
+    }
+    if (dropRes.triggered) {
+      effectivePhase = 0.0;
+      effectiveIsBeat = true;
     }
     if (effectiveIsBeat) {
       _canonicalLastBeatMs = features.timestamp;
@@ -2313,6 +2381,10 @@ class AudioAnalyzer {
     _beatClock.applyRemoteConfig(cfg);
     _pulseDetector.applyRemoteConfig(cfg);
     _autoGain.applyRemoteConfig(cfg);
+    _clippingReconstructor.applyRemoteConfig(cfg);
+    _muffledMic.applyRemoteConfig(cfg);
+    _vocalScreamGate.applyRemoteConfig(cfg);
+    _dropRecovery.applyRemoteConfig(cfg);
   }
 
   void _applyCalibration(CalibrationSettings s) {
@@ -2326,6 +2398,10 @@ class AudioAnalyzer {
     _beatSerial = 0; _canonicalLastBeatMs = -10000; _timeFrameMs = -1;
     _beatDetector.reset();
     _autoGain.reset();
+    _clippingReconstructor.reset();
+    _muffledMic.reset();
+    _vocalScreamGate.reset();
+    _dropRecovery.reset();
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();

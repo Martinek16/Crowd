@@ -443,6 +443,17 @@ class BeatClock {
   /// searching-state firings can be correlated with missed-onset tracks.
   int get syntheticBeatsInSearching => _syntheticBeatsInSearching;
 
+  bool _pendingSnapBeat = false;
+
+  /// Forces instantaneous phase snap (e.g. from DropRecoveryController).
+  void snapToPhase([double targetPhase = 0.0]) {
+    _phase = targetPhase.clamp(0.0, 1.0);
+    if (_phase >= 1.0) _phase = 0.0;
+    if (targetPhase == 0.0) {
+      _pendingSnapBeat = true;
+    }
+  }
+
   /// Update the flywheel clock. Call once per audio analysis frame.
   ///
   /// Returns `true` if a beat fired this frame.
@@ -683,7 +694,8 @@ class BeatClock {
     final refractory = (periodMs * _refractoryPct).clamp(280.0, 900.0);
     final msSinceLast = nowMs - _lastBeatMs;
     final refractoryOk = msSinceLast > refractory;
-    final phaseCrossed = _prevPhase >= 0.90 && _phase < 0.15;
+    final phaseCrossed = _pendingSnapBeat || (_prevPhase >= 0.90 && _phase < 0.15);
+    _pendingSnapBeat = false;
 
     bool beatFired = false;
     if (refractoryOk && (phaseCrossed || nativeIsBeat)) {
@@ -989,6 +1001,7 @@ class BeatClock {
 
   /// Reset all state (call when audio restarts).
   void reset() {
+    _pendingSnapBeat = false;
     _confidence = BeatConfidence.searching;
     _priorBpm = 0;
     _priorHits = 0;

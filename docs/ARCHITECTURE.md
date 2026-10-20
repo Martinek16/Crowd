@@ -18,7 +18,7 @@ mic ─► native plugin (Kotlin / Swift)          DSP every 10.7 ms hop (48 kHz
 ```
 
 Group mode replaces the local decision on clients: the host's swap state is applied
-(`followerMode`), timed by `ClockSync` + `SwapScheduler` + `GridDescriptor`.
+(`followerMode`), timed by `ClockSync` + `SwapScheduler` + `GridDescriptor` + `ScheduledCueEngine` (Binary Protocol v2).
 
 ## 2. Modules
 
@@ -27,10 +27,10 @@ Group mode replaces the local decision on clients: the host's swap state is appl
 | stage | module (lib/audio unless noted) | in → out | keys |
 |---|---|---|---|
 | capture | `AudioReactivePlugin.kt/.swift` | PCM → bands, rms, OSF, bank tempo+conf, PLL phase/isBeat/pllBpm, bankBpm, stale bit | `native_*`, `nb_v2*`, `pll_*` |
-| level | `auto_gain`, `venue_calibrator`, `noise_floor_gate`, `device_threshold_normalizer`, `degradation_index` | rms, OSF → gain, noise floor, gating mask, per-device thresholds, distance index | `ag_` `vcal_` `aa_ng_*` `dtn_` `dgi_` `nsb_` `sat_` |
+| level | `auto_gain`, `venue_calibrator`, `noise_floor_gate`, `device_threshold_normalizer`, `degradation_index`, `acoustic_clipping_reconstructor`, `muffled_mic_compensator`, `vocal_scream_gate` | rms, OSF → gain, noise floor, gating mask, per-device thresholds, distance index, reconstructed dynamics, scream attenuation | `ag_` `vcal_` `aa_ng_*` `dtn_` `dgi_` `nsb_` `sat_` `acr_*` `mmc_*` `vsg_*` |
 | tempo candidates | `beat_detector` (Dart IOI histogram), native bank, `beat_explanation` (BEX: which period explains the attacks) | onsets → three independent BPM estimates | `bd_` `bpm_*` `thresh_base` `hb_fold_` `toa_` `bex_` |
 | tempo publication | inside `audio_analyzer` + `native_octave_guard`, `half_tempo_guard`, `tempo_dwell`, `tempo_floor_guard`, `octave_release`, `bank_veto`, `bp_tempo_hold`, `tempo_consensus` | candidates → one `bpm` (see §3) | `aa_*` `noct_` `htg_` `tdw_` `tfg_` `bank_veto*` `bp_*` `tc_*` (v2) |
-| grid | `beat_clock` (+ `transient_guard`, `grid_phase_bias`, `accent_profile`) | bpm, PLL phase, onsets → clock state locked/drifting/searching, `msToNextBeat`, beat-in-bar | `bc_` `tg_` `ms_` `ap_` |
+| grid | `beat_clock` (+ `transient_guard`, `grid_phase_bias`, `accent_profile`), `drop_recovery` | bpm, PLL phase, onsets → clock state locked/drifting/searching, `msToNextBeat`, beat-in-bar, instantaneous drop phase snap | `bc_` `tg_` `ms_` `ap_` `drop_rec_*` |
 | side analysis | `pulse_detector`, `musical_section`, `clarity_estimator`, `pipeline_watchdog`, `visual_boredom_detector` | bands, energy → pulses, section (drop/break), clarity, gridTrust | `pd_` `ms_` `clar_` |
 | "is a beat heard" | **`pulse_state`** (`calm_*`, dark: PULSE / NO PULSE from band-rise periodicity; in NO PULSE only BarCadence stride-4 grid swaps, forced paths held, dimmer; stands aside while `bl_dh_rate` is on), `beat_presence`, `evidence_gate`, `heard_gate`, `density_heard`, `pulse_periodicity`, `features/visualizer/acoustic_evidence` | OSF edges / band rises → pulse state, presence per bar, heard onset, silence | `evidence_gate`/`eg_*`, `bl_heard*`, `bl_dh_rate`/`bl_dh_*` (v3; `bl_density_heard` retired), `ae_` |
 | colour timing | `unified_beat_chain` (FIRE/COAST/RESET), `color_metronome`, **`bar_cadence`**, `phase_source_selector`, `onset_phase_tracker`, `phase_resolver`, `antiphase_guard`, `textural_novelty`, `regime_hysteresis`, `adaptive_fire_lead` | grid + evidence → "swap now" | `se_*` `cm_*` `bl_*` (incl. `bl_pr*`) `bc_antiphase*` `tx_` `rgm_` `afl_` |
