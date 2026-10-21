@@ -687,6 +687,9 @@ class SwapEffect extends VisualizerEffect {
   /// swaps this effect draws a constant fill, so nothing else changes.
   bool get isShowingA => _showingA;
 
+  /// True when the current audio frame or recent history indicates silence.
+  bool get isSilent => _evidence.isSilent || _silentFrame;
+
   /// Group client follower mode. When true the local swap decision gauntlet
   /// (cadence, main-beat gate, gap floors, VSM …) is bypassed entirely and the
   /// shown colour is driven only by the host's authoritative swap state via
@@ -705,6 +708,9 @@ class SwapEffect extends VisualizerEffect {
   /// strobing. Without [nowMs], or with the flag off, it writes straight
   /// through exactly as before.
   void applyHostSwap(bool showingA, {int? nowMs}) {
+    if (_evidence.isSilent || _silentFrame) {
+      return;
+    }
     if (nowMs == null || !gridFlipFloor.enabled) {
       final was = _showingA;
       _showing = showingA;
@@ -834,6 +840,15 @@ class SwapEffect extends VisualizerEffect {
       }
     }
     _prevSwapMsForSpacing = nowMs;
+  }
+
+  /// Musical-stride calculation for the shared grid, respecting [strideCap].
+  int gridStride(double bpm, int current) {
+    if (_barCadence.strideCap && bpm > 0 && bpm <= _barCadence.capBpm) {
+      if (_calmNow) return 2;
+      return 1;
+    }
+    return strideForBpm(bpm, current);
   }
 
   /// Pure musical-stride calc for the shared grid (host steering). Same band /

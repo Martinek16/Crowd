@@ -220,4 +220,76 @@ void main() {
     expect(paths.contains('wd'), isTrue,
         reason: 'Hard Rule 7 mandate: watchdog must rescue show during music drought');
   });
+
+  test('gridStride respects strideCap up to capBpm', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'bl_stride_cap': 1,
+      });
+
+    // Up to 170 BPM, gridStride returns 1 when active
+    expect(eff.gridStride(120.0, 1), equals(1));
+    expect(eff.gridStride(128.0, 1), equals(1));
+    expect(eff.gridStride(140.0, 1), equals(1));
+    expect(eff.gridStride(160.0, 1), equals(1));
+
+    // Above 170 BPM, folds to stride 2 for photosensitivity
+    expect(eff.gridStride(180.0, 1), equals(2));
+  });
+
+  test('applyHostSwap blocks swaps during silence', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'bl_stride_cap': 1,
+      });
+
+    expect(eff.isShowingA, isTrue);
+
+    // 1. In silence (rms = 0.0), isSilent is true
+    eff.onAnalyzedAudio(
+      const AnalyzedAudio(
+        raw: AudioFeatures(
+          env: 0.0,
+          onset: 0.0,
+          bands: [0.0, 0.0, 0.0, 0.0],
+          rms: 0.0,
+          peak: 0.0,
+          timestamp: 1000,
+        ),
+        normalizedEnv: 0.0,
+        normalizedOnset: 0.0,
+        normalizedRms: 0.0,
+        bpm: 0.0,
+        bpmConfidence: 0.0,
+        beatPhase: 0.0,
+        isBeat: false,
+        spectralCentroid: 0.0,
+        energyLevel: 0.0,
+        energyProfile: EnergyProfile.calm,
+        gainFactor: 1.0,
+        beatClockState: BeatConfidence.searching,
+        beatInBar: 0,
+        beatsPerBar: 4,
+      ),
+      1000,
+      _settings,
+    );
+
+    expect(eff.isSilent, isTrue);
+    final stateBefore = eff.isShowingA;
+
+    // Calling applyHostSwap during silence must NOT flip the screen
+    eff.applyHostSwap(!stateBefore, nowMs: 1000);
+    expect(eff.isShowingA, equals(stateBefore),
+        reason: 'applyHostSwap must not flip during silence');
+
+    // 2. When active audio returns (rms = 0.1)
+    eff.onAnalyzedAudio(_frame(2000, bpm: 120.0, kick: true), 2000, _settings);
+    expect(eff.isSilent, isFalse);
+
+    // applyHostSwap should now flip normally
+    eff.applyHostSwap(!stateBefore, nowMs: 2000);
+    expect(eff.isShowingA, equals(!stateBefore),
+        reason: 'applyHostSwap should flip when active');
+  });
 }

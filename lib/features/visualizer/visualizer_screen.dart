@@ -3908,15 +3908,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// the epoch and re-anchors so every follower's swap index resets together.
   void _steerHostGrid(AnalyzedAudio analyzed, int nowMs) {
     final bpm = analyzed.bpm;
-    // NaN/inf would reach SwapScheduler and throw in floor() every frame.
-    if (!(bpm > 0) || !bpm.isFinite) return;
+    final isSearching = analyzed.beatClockState == BeatConfidence.searching;
+    final isSilent = _isSilent || analyzed.raw.rms < 0.005;
+
+    // Reset host grid when clock has no lock or audio is silent.
+    // Prevents running an open-loop flywheel in silence.
+    if (isSearching || isSilent || !(bpm > 0) || !bpm.isFinite) {
+      if (_hostGridReady) {
+        _hostSwapScheduler.reset();
+        _hostGridSteer.reset();
+        _hostGridSeedIndex = 0;
+      }
+      return;
+    }
     final eff = _currentEffect;
     // sl_stride: the section level's stride (1/2/4) overrides the tempo band.
     final slStride = eff is SwapEffect ? eff.sectionStrideOverride : null;
     final stride =
         slStride ??
         (eff is SwapEffect
-            ? eff.strideForBpm(bpm, _hostGridSteer.stride)
+            ? eff.gridStride(bpm, _hostGridSteer.stride)
             : _hostGridSteer.stride);
     // Anchors land on the next PREDICTED beat (msToNextBeat), which also hands
     // every follower ~one beat of scheduling lead ≫ network latency.
@@ -3951,6 +3962,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// when the kill switch is on — flips the SwapEffect so the host shows the
   /// same colour at the same host-clock instant as every client.
   void _handleHostGridTick(SwapEffect eff) {
+    if (_isSilent || eff.isSilent || !_hostGridReady || !_gridActiveHost) {
+      return;
+    }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final idx = _hostSwapScheduler.currentSwapIndex(nowMs);
     // Same rule as the client: hold on a one-step drop (anchor rounding at a
