@@ -585,6 +585,12 @@ class SwapEffect extends VisualizerEffect {
     if ((path == 'wd' || path == 'txm') && !barCadenceLeads(nowMs)) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
+    if (_evidence.isSilent || _silentFrame) return true;
+    final beatMs = _bpm > 0 ? 60000.0 / _bpm : 500.0;
+    final calmWindowMs = (_barCadence.stride > 0 ? _barCadence.stride : 4) * beatMs;
+    if (_heard.enabled && _heard.quietMs(nowMs.toDouble()) > calmWindowMs) {
+      return true;
+    }
     // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
     final st = _barCadence.stride > 0 ? _barCadence.stride : 4;
     return nowMs - _lastColorSwapMs < (st - 0.25) * 60000.0 / _bpm;
@@ -1341,6 +1347,7 @@ class SwapEffect extends VisualizerEffect {
   /// level depends on each phone's microphone; the adaptive gate follows the
   /// room's own floor (work/issue-7.md).
   bool _silentAdaptive = false;
+  bool _silentFrame = false;
   // How far the fill is lerped toward white at pulse peak (VSM intensity 1.0).
   // Remote-tunable via se_pulse_gain; 0.0 disables the whitening entirely.
   //
@@ -2469,6 +2476,13 @@ class SwapEffect extends VisualizerEffect {
   /// True when the colour actually changed.
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
+    if ((_evidence.isSilent || _silentFrame) &&
+        path != 'wd' &&
+        path != 'blh' &&
+        path != 'wk') {
+      _logBlock('sil');
+      return false;
+    }
     if (_calmBlocks(nowMs, path ?? (forced ? 'ucm' : 'uc'))) {
       _logBlock('calm');
       return false;
@@ -2676,6 +2690,7 @@ class SwapEffect extends VisualizerEffect {
         : null;
     final silentFrame =
         earlyGateOpen != null ? !earlyGateOpen : a.raw.rms < 0.004;
+    _silentFrame = silentFrame;
     if (_beatPresence.onFrame(
       nowMs: nowMs.toDouble(),
       osf: a.raw.nativeOsf ?? a.gatedOsf,
@@ -3342,7 +3357,17 @@ class SwapEffect extends VisualizerEffect {
           // colour floor still applies.
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
-          final heard = _calmNow ||
+          // Silence (silentFrame or isSilent) or an onset drought > 1 calm bar
+          // must never allow swaps.
+          final beatMs = a.bpm > 0 && a.bpm.isFinite ? 60000.0 / a.bpm : 500.0;
+          final calmWindowMs =
+              (_barCadence.stride > 0 ? _barCadence.stride : 4) * beatMs;
+          final calmHeard = _calmNow &&
+              !_evidence.isSilent &&
+              !silentFrame &&
+              (!_heard.enabled ||
+                  _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
+          final heard = calmHeard ||
               _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
@@ -3387,7 +3412,15 @@ class SwapEffect extends VisualizerEffect {
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           // bl_dh_rate keeps bl_heard here: a coasting grid in a room gone
           // silent gets nothing.
-          final heard = _calmNow ||
+          final beatMs = a.bpm > 0 && a.bpm.isFinite ? 60000.0 / a.bpm : 500.0;
+          final calmWindowMs =
+              (_barCadence.stride > 0 ? _barCadence.stride : 4) * beatMs;
+          final calmHeard = _calmNow &&
+              !_evidence.isSilent &&
+              !silentFrame &&
+              (!_heard.enabled ||
+                  _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
+          final heard = calmHeard ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3726,6 +3759,7 @@ class SwapEffect extends VisualizerEffect {
     // essentially any sound. At 0.25 it requires osf > 0.40, which matches
     // what the absolute strongOsfThresh (0.78) is designed to guard against.
     _wasSilent = false;
+    _silentFrame = false;
     _prevBeatClockState = BeatConfidence.searching;
     _vsm.reset();
     _signalMemory.reset();
