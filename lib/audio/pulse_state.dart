@@ -49,6 +49,11 @@ class PulseState {
   /// attacks require low-end (bands 0 or 1) rise so guitar strums without kicks
   /// cannot trigger fast return.
   bool fastRequireBass = false;
+
+  /// `calm_require_bass` (dark-launched, default false): whether all broadband
+  /// attacks feeding [PulsePeriodicity] require low-end (bands 0 or 1) rise so
+  /// strumming steel-string acoustic guitars without kicks stays in NO PULSE.
+  bool requireBass = false;
   double _calmSinceMs = -1e9;
   double _nowMs = 0;
 
@@ -111,9 +116,12 @@ class PulseState {
     _prev = List<double>.of(bands);
     // A rise in a single band is a note, not an attack: it adds nothing, so a
     // melody alone leaves the signal flat instead of randomly periodic.
-    _p.onFrame(nowMs: nowMs, osf: n >= broadBands && bands.isNotEmpty ? n / bands.length : 0);
+    // When requireBass is enabled, broadband attacks also require low-end (bands 0/1)
+    // rise so acoustic guitar strums (bands 2..5) without percussion do not trigger pulse.
+    final isAttack = n >= broadBands && (!requireBass || bassRise);
+    _p.onFrame(nowMs: nowMs, osf: isAttack && bands.isNotEmpty ? n / bands.length : 0);
 
-    if (n >= broadBands && (!fastRequireBass || bassRise)) {
+    if (isAttack && (!fastRequireBass || bassRise)) {
       _attacks.add(nowMs);
       while (_attacks.isNotEmpty && nowMs - _attacks.first > 4000) {
         _attacks.removeAt(0);
@@ -210,5 +218,7 @@ class PulseState {
     fastMinMs = (d('calm_fast_min_ms') ?? fastMinMs).clamp(120.0, 600.0);
     final fb = d('calm_fast_bass');
     if (fb != null) fastRequireBass = fb >= 0.5;
+    final rb = d('calm_require_bass');
+    if (rb != null) requireBass = rb >= 0.5;
   }
 }

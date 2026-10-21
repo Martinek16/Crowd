@@ -28,6 +28,7 @@ AnalyzedAudio _frame(int t, {required double bpm, required bool kick}) {
     normalizedEnv: 0.5,
     normalizedOnset: kick ? 1.0 : 0.0,
     normalizedRms: 0.5,
+    gatedOnset: kick ? 1.0 : 0.0,
     bpm: bpm,
     bpmConfidence: 0.95,
     beatPhase: (t / beatMs) % 1.0,
@@ -291,5 +292,79 @@ void main() {
     eff.applyHostSwap(!stateBefore, nowMs: 2000);
     expect(eff.isShowingA, equals(!stateBefore),
         reason: 'applyHostSwap should flip when active');
+  });
+
+  test('gridStride widens when OnsetDensityCadence is enabled with dense attacks', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'bl_stride_cap': 1,
+        'bl_stride_cap_bpm': 170.0,
+        'se_density_cadence': 1,
+      });
+
+    // Baseline: at 128 BPM without dense onsets, stride is 1
+    expect(eff.gridStride(128.0, 1), equals(1));
+
+    // Simulate dense 16th-note strumming (4 onsets per beat) over 4 seconds
+    const bpm = 120.0;
+    for (int t = 0; t <= 4000; t += 20) {
+      // 16th notes: every 125 ms
+      final bool onset = (t % 125) < 20;
+      eff.onAnalyzedAudio(_frame(t, bpm: bpm, kick: onset), t, _settings);
+    }
+
+    // High note density should widen stride beyond 1
+    expect(eff.gridStride(bpm, 1), greaterThanOrEqualTo(2),
+        reason: 'Dense 16th notes must widen gridStride to 2 or 4');
+  });
+
+  test('isDropEdge triggers immediate swap on the drop beat', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'bl_heard': 1,
+        'bl_stride_cap': 1,
+      });
+
+    final swaps = <int>[];
+    eff.onRotation = (t) => swaps.add(t);
+
+    // Steady breakdown from 1000 to 2980 ms (soft breakdown without kick)
+    for (int t = 1000; t < 3000; t += 20) {
+      eff.onAnalyzedAudio(_frame(t, bpm: 128.0, kick: false), t, _settings);
+    }
+
+    // Drop arrives at t = 3000 with isDropEdge = true
+    const dropAudio = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.9, 0.85, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 3000,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 128.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 0,
+      beatsPerBar: 4,
+    );
+
+    eff.onAnalyzedAudio(dropAudio, 3000, _settings);
+    expect(swaps.contains(3000), isTrue,
+        reason: 'isDropEdge must immediately trigger a swap on the drop beat');
   });
 }

@@ -685,6 +685,78 @@ abstract final class DspParams {
         'Ceiling on commit-lag correction (ms) in AdaptiveFireLead.',
   );
 
+  static final aflLagEnabled = DspParam(
+    'afl_lag_enabled',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Enable commit-lag feedforward addition in AdaptiveFireLead.',
+  );
+
+  static final seDensityCadence = DspParam(
+    'se_density_cadence',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Enable note-density driven colour stride adaptation (OnsetDensityCadence).',
+  );
+
+  static final seDensityAlpha = DspParam(
+    'se_density_alpha',
+    defaultValue: 0.15,
+    min: 0.01,
+    max: 1.0,
+    description:
+        'EMA weight per measured beat span for OnsetDensityCadence.',
+  );
+
+  static final seDensityHysteresis = DspParam(
+    'se_density_hysteresis',
+    defaultValue: 0.35,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Deadband around stride levels in onsets-per-beat for OnsetDensityCadence.',
+  );
+
+  static final seDensityMinDwellMs = DspParam(
+    'se_density_min_dwell_ms',
+    defaultValue: 3000.0,
+    min: 500.0,
+    max: 10000.0,
+    description:
+        'Minimum hold time for a stride level in OnsetDensityCadence.',
+  );
+
+  static final calmRequireBass = DspParam(
+    'calm_require_bass',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Require low-end (bands 0/1) rise for PulseState attacks, keeping acoustic guitars in NO PULSE.',
+  );
+
+  static final calmFastBass = DspParam(
+    'calm_fast_bass',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Require low-end (bands 0/1) rise for PulseState fast-return attacks.',
+  );
+
+  static final hgsFireLeadMs = DspParam(
+    'hgs_fire_lead_ms',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 200.0,
+    description:
+        'Fire lead anticipation (ms) subtracted in HostGridSteer to eliminate display lag.',
+  );
+
   static final blPlBiasBassMs = DspParam(
     'bl_pl_bias_bass_ms',
     defaultValue: 13.0,
@@ -1940,7 +2012,9 @@ abstract final class DspParams {
     gsFlipFloorEnabled, hgsEnabled,
     // Stride Cadence Cap & Fire Lead Anticipation
     blStrideCap, blStrideCapBpm,
-    seFireLeadMs, seLeadTargetEarlyMs, aflLagMaxMs, blPlBiasBassMs,
+    seFireLeadMs, seLeadTargetEarlyMs, aflLagMaxMs, aflLagEnabled,
+    seDensityCadence, seDensityAlpha, seDensityHysteresis, seDensityMinDwellMs,
+    calmRequireBass, calmFastBass, hgsFireLeadMs, blPlBiasBassMs,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1

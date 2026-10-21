@@ -55,6 +55,7 @@ class HostGridSteer {
 
   bool _enabled = false;
   double _maxStepMs = 6.0;
+  double _fireLeadMs = 0.0;
 
   int _anchorMs = 0; // published (wire) anchor; 0 = not seeded
   double _anchorExact = 0.0;
@@ -82,6 +83,10 @@ class HostGridSteer {
     if (step is num && step.isFinite) {
       _maxStepMs = step.toDouble().clamp(0.0, 20.0);
     }
+    final fl = cfg['hgs_fire_lead_ms'];
+    if (fl is num && fl.isFinite) {
+      _fireLeadMs = fl.toDouble().clamp(0.0, 200.0);
+    }
   }
 
   /// Feed one analysis frame. [stride] is the already-resolved beats per swap
@@ -100,7 +105,8 @@ class HostGridSteer {
     required bool sectionStride,
   }) {
     if (!(bpm > 0) || !bpm.isFinite || stride < 1) return false;
-    final lead = msToNextBeat.isFinite ? msToNextBeat.clamp(0.0, 5000.0) : 0.0;
+    final targetLead = msToNextBeat - _fireLeadMs;
+    final lead = targetLead.isFinite ? targetLead.clamp(0.0, 5000.0) : 0.0;
     final beatAnchor = nowMs + lead.round();
 
     if (!_enabled) {

@@ -574,11 +574,23 @@ class SwapEffect extends VisualizerEffect {
     // swaps on top is not slower, and with no grid running those paths are
     // the show (holding them left 5–5.5 s holds to the watchdog).
     if (!_calmNow && !(_dhSlow && barCadenceLeads(nowMs))) return false;
+
+    // Under CLAUDE.md Hard Rule 7 (never-freeze mandate): during non-silent music,
+    // if no swap has occurred for >= watchdogMaxHoldMs, watchdog and textural
+    // max-hold MUST rescue rather than allowing an indefinite freeze.
+    final musicActive = !(_evidence.isSilent || _silentFrame);
+    if ((path == 'wd' || path == 'txm') && musicActive) {
+      if (_lastColorSwapMs > 0 && nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs) {
+        return false;
+      }
+    }
+
     // sl_dyn QUIET and bl_dh_rate are MUSIC (CLAUDE.md rule 7): the watchdog
     // and the textural max-hold stay the never-freeze net — BarCadence may be
     // out of scope or past its coast exactly when the drums leave. Only
     // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
     final pulseHolds = _pulseState.calm && !_density.rateEnabled;
+    if (path == 'blh' || path == 'wk') return false;
     if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
     // When BarCadence is not leading (lost grid or coast expired), watchdog and
     // textural max-hold must rescue to guarantee the never-freeze mandate.
@@ -587,13 +599,19 @@ class SwapEffect extends VisualizerEffect {
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
     if (_evidence.isSilent || _silentFrame) return true;
     final beatMs = _bpm > 0 ? 60000.0 / _bpm : 500.0;
-    final calmWindowMs = (_barCadence.stride > 0 ? _barCadence.stride : 4) * beatMs;
-    if (_heard.enabled && _heard.quietMs(nowMs.toDouble()) > calmWindowMs) {
-      return true;
-    }
-    // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
     final st = _barCadence.stride > 0 ? _barCadence.stride : 4;
-    return nowMs - _lastColorSwapMs < (st - 0.25) * 60000.0 / _bpm;
+
+    // In CONFIDENT PULSE (not pulseHolds), HeardGate can hold off swaps during
+    // on-beat droughts. In NO PULSE (pulseHolds), SPEC R1 explicitly allows
+    // swaps on the app's own grid at least 4 beats apart.
+    if (!pulseHolds && _heard.enabled) {
+      final calmWindowMs = st * beatMs;
+      if (_heard.quietMs(nowMs.toDouble()) > calmWindowMs) {
+        return true;
+      }
+    }
+    // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM, >= 4 in calm).
+    return nowMs - _lastColorSwapMs < (st - 0.25) * beatMs;
   }
   EgState get egState => _evidenceGate.state;
 
@@ -842,8 +860,13 @@ class SwapEffect extends VisualizerEffect {
     _prevSwapMsForSpacing = nowMs;
   }
 
-  /// Musical-stride calculation for the shared grid, respecting [strideCap].
+  /// Musical-stride calculation for the shared grid, respecting [strideCap]
+  /// and note density (OnsetDensityCadence).
   int gridStride(double bpm, int current) {
+    if (_densityCadence.enabled && _densityCadence.stride > 1) {
+      if (_calmNow && _densityCadence.stride < 2) return 2;
+      return _densityCadence.stride;
+    }
     if (_barCadence.strideCap && bpm > 0 && bpm <= _barCadence.capBpm) {
       if (_calmNow) return 2;
       return 1;
@@ -1744,6 +1767,7 @@ class SwapEffect extends VisualizerEffect {
 
   /// Previous frame's gated onset — rising-edge detector for [onGridOffset].
   double _prevGatedOnset = 0.0;
+  double _prevHeardBandE = 0.0;
 
   /// Colour stride from measured note density (se_density_cadence, dark launch
   /// OFF ⇒ stride 1). Dense material (a piano running sixteenths) widens the
@@ -2741,11 +2765,15 @@ class SwapEffect extends VisualizerEffect {
     )) {
       onSwapHeard?.call(h);
     }
-    // bl_heard's onset: a native OSF edge (BeatPresence's) or a native isBeat
-    // edge — the two witnesses measured for it.
+    // bl_heard's onset: a native OSF edge (BeatPresence's), a native isBeat
+    // edge, or a confirmed low-band kick rise / drop impact edge.
     final natBeat = a.raw.nativeIsBeat ?? false;
     final nbEdge = natBeat && !_prevNatBeat;
-    _heardOnset = _beatPresence.onsetEdge || nbEdge;
+    final bandE = bands.length >= 2 ? bands[0] + bands[1] : 0.0;
+    final kickRise = bandE - _prevHeardBandE;
+    _prevHeardBandE = bandE;
+    final kickOnset = kickRise >= 0.15;
+    _heardOnset = _beatPresence.onsetEdge || nbEdge || kickOnset || a.isDropEdge;
     _prevNatBeat = natBeat;
     if (_heardOnset || _beatPresence.regularEdge) {
       onHeardOnset?.call(_beatPresence.onsetEdge, nbEdge,
@@ -2780,6 +2808,7 @@ class SwapEffect extends VisualizerEffect {
     }
     // Back from calm (either source): take the next observed crossing whole (phaseOnly to keep period integral steady).
     if (_prevCalmNow && !_calmNow) _barCadence.snapNextObservation(phaseOnly: true);
+    if (a.isDropEdge) _barCadence.snapNextObservation(phaseOnly: false);
     _prevCalmNow = _calmNow;
     _heardBrt = _heard.brightnessScale(nowMs: nowMs.toDouble(), bpm: a.bpm);
     // A and B behave identically (both "carry on"), so an A<->B flip is not an
@@ -2831,8 +2860,10 @@ class SwapEffect extends VisualizerEffect {
         (silentFrame ||
             _evidence.isSilent ||
             a.musicalSection == MusicalSection.breakSection);
+    final musicActive = !silentFrame && !_evidence.isSilent;
     final deliberateHold =
-        (_wdRespectHold && _unifiedChain.weakDrought) || gapOrSilenceHold;
+        ((_wdRespectHold && _unifiedChain.weakDrought) || gapOrSilenceHold) &&
+        (!musicActive || _lastColorSwapMs <= 0 || nowMs - _lastColorSwapMs < _watchdogMaxHoldMs * 2);
     final fsHold = _fsHolding(nowMs);
     // No start-up swap while BarCadence already leads: its first tick is the
     // first colour change (cfbc0eb9, +85: the clock was in scope at 0.65 s
@@ -3004,13 +3035,15 @@ class SwapEffect extends VisualizerEffect {
     // hits the watchdog filled the gaps, 8 forced swaps).
     // While the grid leads at a slower level the hit would be held anyway
     // (_calmBlocks): it must not snap the grid or end the frame either.
-    if (!barCadenceLeads(nowMs) &&
-        (_lastColorSwapMs <= 0 ||
+    if ((!barCadenceLeads(nowMs) || a.isDropEdge) &&
+        (a.isDropEdge ||
+            _lastColorSwapMs <= 0 ||
             nowMs - _lastColorSwapMs >=
                 4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)) &&
-        _heard.takeHit(
-            nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm)) {
-      _barCadence.snapNextObservation();
+        (a.isDropEdge ||
+            _heard.takeHit(
+                nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm))) {
+      _barCadence.snapNextObservation(phaseOnly: false);
       // `blh`: a swap on a heard onset, not on the grid — its own tag, so the
       // calm gate and the telemetry can tell it from a BarCadence edge.
       if (_commitUnifiedSwap(nowMs, a, forced: true, path: 'blh')) {
@@ -3337,7 +3370,13 @@ class SwapEffect extends VisualizerEffect {
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride = sectionStrideEnabled;
         _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
-        _barCadence.strideOverride = sectionStrideOverride;
+        int? effStrideOverride = sectionStrideOverride;
+        if (_densityCadence.enabled && _densityCadence.stride > 1) {
+          if (effStrideOverride == null || _densityCadence.stride > effStrideOverride) {
+            effStrideOverride = _densityCadence.stride;
+          }
+        }
+        _barCadence.strideOverride = effStrideOverride;
         final pllTrusted = live
             ? liveSrc != PhaseSourceSelector.none
             : onsetSteer || !_barCadence.srcConsistency || pllOk;
@@ -3751,6 +3790,7 @@ class SwapEffect extends VisualizerEffect {
     _lastVisualEventMs = 0;
     _beatsSinceColorSwap = 0;
     _prevGatedOnset = 0.0;
+    _prevHeardBandE = 0.0;
     _densityCadence.reset();
     _peakGoff.reset();
     _adaptiveLead.reset();

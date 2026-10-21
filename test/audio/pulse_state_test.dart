@@ -109,4 +109,28 @@ void main() {
     expect(s.broadBands, 6);
     expect(s.fastMinMs, 120);
   });
+
+  test('calm_require_bass: acoustic guitar strumming without bass stays in NO PULSE', () {
+    final s = PulseState()
+      ..applyRemoteConfig({'calm_enabled': 1, 'calm_require_bass': 1, 'calm_broad_bands': 2});
+
+    // Simulate 16th-note steel-string acoustic guitar strumming (bands 2..5 jumping rhythmically)
+    double t = 0;
+    while (t < 5000) {
+      final b = List<double>.filled(6, 0.05);
+      // Strum every 172 ms (16th notes at ~87 BPM)
+      if ((t % 172) < 21) {
+        b[2] = 0.7; // Low Mid
+        b[3] = 0.8; // Mid
+        b[4] = 0.7; // High Mid
+        b[5] = 0.6; // High
+        // Notice bands 0 and 1 are 0.05 (no bass/kick!)
+      }
+      s.onFrame(nowMs: t, bands: b, bpm: 174);
+      t += 21;
+    }
+
+    // Because there is no low-end (bands 0/1) rise, requireBass prevents pulse declaration
+    expect(s.calm, isTrue, reason: 'Acoustic guitar strumming without bass must stay in NO PULSE');
+  });
 }
