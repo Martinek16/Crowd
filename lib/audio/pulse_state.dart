@@ -34,7 +34,7 @@ class PulseState {
   double windowMs = 3000;
   double rise = 0.15;
   double fastTol = 0.08;
-  int broadBands = 3;
+  int broadBands = 2;
   int fastBeats = 3;
 
   /// No fast return this soon after the clarity called NO PULSE: the attacks

@@ -2813,9 +2813,8 @@ class SwapEffect extends VisualizerEffect {
     final gapOrSilenceHold = _wdGapHold &&
         _lastColorSwapMs > 0 &&
         (nowMs - _lastColorSwapMs < _wdGapMaxHoldMs) &&
-        ((_heard.enabled && _heard.inGap) ||
-            silentFrame ||
-            (_pulseState.calm && !_density.rateEnabled) ||
+        (silentFrame ||
+            _evidence.isSilent ||
             a.musicalSection == MusicalSection.breakSection);
     final deliberateHold =
         (_wdRespectHold && _unifiedChain.weakDrought) || gapOrSilenceHold;
@@ -2832,9 +2831,9 @@ class SwapEffect extends VisualizerEffect {
         !startHold &&
         // evidence_gate D: a rescue swap in a silent room IS the artefact.
         !_evidenceGate.colourFrozen &&
-        // bl_heard: the rescue lands on a heard onset or not at all — music
-        // keeps never-freeze, a silent room gets nothing.
-        !(_heard.enabled && !_heardOnset) &&
+        // bl_heard: the rescue lands on a heard onset or not at all in silence —
+        // music keeps never-freeze.
+        !(_heard.enabled && !_heardOnset && (silentFrame || _evidence.isSilent)) &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
                 nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {

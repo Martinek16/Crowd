@@ -129,4 +129,95 @@ void main() {
     expect(swaps.length, inInclusiveRange(9, 13),
         reason: 'bl_stride_cap: 0 must restore legacy stride 2 for 135 BPM, got ${swaps.length}');
   });
+
+  test('SwapEffect with strideCap: true and calm_enabled: 1 maintains stride 1 during active beats', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'cm_drifting': 1,
+        'pulse_cap': 1,
+        'fast_start': 1,
+        'calm_enabled': 1,
+        'bl_stride_cap': 1,
+      });
+
+    final swaps = <int>[];
+    eff.onRotation = (t) => swaps.add(t);
+
+    const bpm = 128.0;
+    const beatMs = 60000.0 / bpm; // ~468.75 ms
+    const frameMs = 20;
+
+    // Run for 10 seconds (~21 beats) with 2-band kick
+    for (int t = 0; t < 10000; t += frameMs) {
+      final kick = (t % beatMs.round()) < frameMs;
+      eff.onAnalyzedAudio(_frame(t, bpm: bpm, kick: kick), t, _settings);
+    }
+
+    expect(swaps.length, greaterThanOrEqualTo(18),
+        reason: 'strideCap: 1 must maintain stride 1 (~20 swaps) even with calm_enabled: 1, got ${swaps.length}');
+  });
+
+  test('never-freeze: watchdog rescues color during music drought when bl_heard is enabled', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'cm_drifting': 1,
+        'bl_heard': 1,
+        'se_wd_gap_hold': 1,
+        'se_watchdog_max_hold_ms': 4500.0,
+      });
+
+    final paths = <String>[];
+    eff.onSwapPath = paths.add;
+
+    const bpm = 120.0;
+    const frameMs = 20;
+
+    // 1. Play active beats for 2 seconds
+    for (int t = 0; t < 2000; t += frameMs) {
+      final kick = (t % 500) < frameMs;
+      eff.onAnalyzedAudio(_frame(t, bpm: bpm, kick: kick), t, _settings);
+    }
+    paths.clear();
+
+    // 2. Music continues (rms = 0.08, not silent!) but onsets drop out for 6 seconds (t = 2000 -> 8000)
+    for (int t = 2000; t <= 8000; t += frameMs) {
+      // Audio is music (rms 0.08), not silent, but no sharp kick onset
+      eff.onAnalyzedAudio(
+        AnalyzedAudio(
+          raw: AudioFeatures(
+            env: 0.3,
+            onset: 0.0,
+            bands: const [0.08, 0.08, 0.08, 0.08],
+            rms: 0.08,
+            peak: 0.3,
+            timestamp: t,
+          ),
+          normalizedEnv: 0.3,
+          normalizedOnset: 0.0,
+          normalizedRms: 0.3,
+          bpm: bpm,
+          bpmConfidence: 0.85,
+          beatPhase: (t / 500.0) % 1.0,
+          isBeat: false,
+          spectralCentroid: 0.5,
+          energyLevel: 0.3,
+          energyProfile: EnergyProfile.moderate,
+          gainFactor: 1.0,
+          beatClockState: BeatConfidence.locked,
+          beatInBar: (t ~/ 500) % 4,
+          beatsPerBar: 4,
+        ),
+        t,
+        _settings,
+      );
+    }
+
+    // Watchdog MUST fire rescue swap after 4.5 seconds to prevent permanent freeze during music
+    expect(paths.contains('wd'), isTrue,
+        reason: 'Hard Rule 7 mandate: watchdog must rescue show during music drought');
+  });
 }
