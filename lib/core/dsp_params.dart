@@ -694,6 +694,33 @@ abstract final class DspParams {
         'Enable commit-lag feedforward addition in AdaptiveFireLead.',
   );
 
+  static final aflSlowAlpha = DspParam(
+    'afl_slow_alpha',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 0.04,
+    description:
+        'Long-run lead smoothing alpha in AdaptiveFireLead (0 = off, ~0.005 recommended).',
+  );
+
+  static final aflWindowFrac = DspParam(
+    'afl_window_frac',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 0.5,
+    description:
+        'Beat-relative goff sample acceptance window in AdaptiveFireLead (0 = inert, ~0.25 recommended).',
+  );
+
+  static final aflMinLeadMs = DspParam(
+    'afl_min_lead_ms',
+    defaultValue: -80.0,
+    min: -80.0,
+    max: 60.0,
+    description:
+        'Floor under adaptive lead (ms) in AdaptiveFireLead (~50.0 to prevent display lag).',
+  );
+
   static final seDensityCadence = DspParam(
     'se_density_cadence',
     defaultValue: 0.0,
@@ -2013,6 +2040,7 @@ abstract final class DspParams {
     // Stride Cadence Cap & Fire Lead Anticipation
     blStrideCap, blStrideCapBpm,
     seFireLeadMs, seLeadTargetEarlyMs, aflLagMaxMs, aflLagEnabled,
+    aflSlowAlpha, aflWindowFrac, aflMinLeadMs,
     seDensityCadence, seDensityAlpha, seDensityHysteresis, seDensityMinDwellMs,
     calmRequireBass, calmFastBass, hgsFireLeadMs, blPlBiasBassMs,
     // VisualizerScreen
