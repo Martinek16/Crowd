@@ -367,4 +367,62 @@ void main() {
     expect(swaps.contains(3000), isTrue,
         reason: 'isDropEdge must immediately trigger a swap on the drop beat');
   });
+
+  test('SwapEffect with bl_symmetry_guard prevents rapid bounce back after drop hit', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'cm_min_conf': 0.5,
+        'bl_stride_cap': 1,
+        'bl_symmetry_guard': 1,
+      });
+
+    final swaps = <int>[];
+    eff.onRotation = (ms) => swaps.add(ms);
+
+    // Steady breakdown from 1000 to 2980 ms (soft breakdown without kick)
+    for (int t = 1000; t < 3000; t += 20) {
+      eff.onAnalyzedAudio(_frame(t, bpm: 120.0, kick: false), t, _settings);
+    }
+
+    // Drop hits at t = 3000
+    const dropAudio = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.9, 0.85, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 3000,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 120.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 0,
+      beatsPerBar: 4,
+    );
+
+    eff.onAnalyzedAudio(dropAudio, 3000, _settings);
+    expect(swaps.contains(3000), isTrue, reason: 'Drop must swap');
+
+    // Over the next 400ms (up to t = 3400ms, period = 500ms), no bounce back should occur
+    final swapCountAtDrop = swaps.length;
+    for (int t = 3020; t < 3400; t += 20) {
+      eff.onAnalyzedAudio(_frame(t, bpm: 120, kick: false), t, _settings);
+    }
+    expect(swaps.length, equals(swapCountAtDrop),
+        reason: 'Symmetry guard must prevent sub-beat bounce back');
+  });
 }

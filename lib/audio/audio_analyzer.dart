@@ -564,6 +564,8 @@ bool dwellBypassesDwell({
 /// [AudioFeatures].
 class AudioAnalyzer {
   bool _unifiedClock = false;
+  bool _dropBandCombo = false;
+  bool get dropBandCombo => _dropBandCombo;
 
   /// `show_fresh_analyzer` (issue-3, dark): the NEXT show starts on a new
   /// analyzer (compiled defaults, no learned state) instead of this one.
@@ -1709,9 +1711,11 @@ class AudioAnalyzer {
 
     final bool isCalmOrBreak = _silentState || softPassage ||
         _sectionDetector.state == MusicalSection.breakSection;
-    final subBassVal = features.bands.isNotEmpty ? features.bands[0] : 0.0;
+    final dropSubBass = (_dropBandCombo && features.bands.length > 1)
+        ? max(features.bands[0], (features.bands[0] + features.bands[1]) * 0.7)
+        : (features.bands.isNotEmpty ? features.bands[0] : 0.0);
     final dropRes = _dropRecovery.process(
-      subBass: subBassVal,
+      subBass: dropSubBass,
       rms: features.rms,
       isCalmOrBreakdown: isCalmOrBreak,
       nowMs: features.timestamp.toDouble(),
@@ -2134,9 +2138,9 @@ class AudioAnalyzer {
     }
 
     _sectionDetector.process(energyLevel: _smoothEnergy, rawRms: features.rms,
-        subBass: features.bands.isEmpty ? 0 : features.bands[0],
+        subBass: dropSubBass,
         barIndex: _beatClock.barIndex, nowMs: features.timestamp);
-    final isDrop = _sectionDetector.consumeDropEdge();
+    final isDrop = _sectionDetector.consumeDropEdge() || dropRes.triggered;
 
     // Half-tempo guard evidence step: judged on the FINAL fused values of this
     // frame (folded bpm, flywheel phase, gated onset). The decision feeds the
@@ -2325,6 +2329,8 @@ class AudioAnalyzer {
   /// also fanned out to child DSP components (BeatClock, PulseDetector,
   /// AutoGain) and registered in [DspParams] so learners can nudge them.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final dbc = (cfg['drop_band_combo'] as num?)?.toDouble();
+    if (dbc != null) _dropBandCombo = dbc >= 0.5;
     final fresh = cfgDouble(cfg, 'show_fresh_analyzer');
     if (fresh != null) _freshPerShow = fresh >= 0.5;
     _unifiedClock = (cfg['aa_unified_clock'] as num? ?? 0) >= 0.5;
@@ -2467,6 +2473,7 @@ class AudioAnalyzer {
     _muffledMic.reset();
     _vocalScreamGate.reset();
     _dropRecovery.reset();
+    _dropBandCombo = false;
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();

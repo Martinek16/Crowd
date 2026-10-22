@@ -231,6 +231,32 @@ class BarCadence {
     _snapPhaseOnly = _snapPhaseOnly || phaseOnly;
   }
 
+  /// `bl_symmetry_guard` (Issue 45): when true, an external swap (e.g. drop hit or watchdog)
+  /// pushes the next scheduled beat by at least 1 beat interval so that Color 2
+  /// is not immediately swapped back on a sub-beat fraction.
+  bool symmetryGuard = false;
+
+  /// Called when an external swap (e.g. drop hit 'blh', wake 'wk', or watchdog 'wd')
+  /// flips the display colour outside of BarCadence's normal scheduled crossing.
+  ///
+  /// Prevents the rapid sub-beat flicker: if the next scheduled beat crossing [_nextMs]
+  /// is closer than one beat period (or stride interval), it is pushed forward so
+  /// the new colour gets its full, equal display duration (50/50 duty cycle).
+  void noteExternalSwap(double nowMs, {double? bpm}) {
+    if (!symmetryGuard) return;
+    final effectiveBpm = (bpm != null && bpm > 0 && bpm.isFinite)
+        ? bpm
+        : (_anchorBpm > 0 ? _anchorBpm : 120.0);
+    final period = 60000.0 / effectiveBpm;
+    final lead = _leadMs > 0 ? _leadMs : 0.0;
+
+    final minNextMs = nowMs + period * 0.85 - lead;
+    if (_nextMs < minNextMs) {
+      _nextMs = nowMs + period - lead;
+    }
+    _count = 0;
+  }
+
   /// Pure test for the gate above. [pllBpm] native, [arbiterBpm] published.
   /// False = the two tempi disagree and the ratio is not an octave.
   static bool tempiAgree(double pllBpm, double arbiterBpm, double tol) {
@@ -923,6 +949,8 @@ class BarCadence {
     if (capB != null) capBpm = capB.clamp(100.0, 220.0);
     final kw = (cfg['bl_kick_window'] as num?)?.toDouble();
     if (kw != null) kickWindow = kw.clamp(0.05, 0.25);
+    final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
+    if (sgGuard != null) symmetryGuard = sgGuard >= 0.5;
   }
 }
 

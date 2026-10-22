@@ -191,6 +191,46 @@ void main() {
 
       expect(dropFrame.beatPhase, 0.0, reason: 'Drop hit must snap beatPhase to 0.0');
       expect(dropFrame.isBeat, isTrue, reason: 'Drop hit must trigger isBeat on impact frame');
+      expect(dropFrame.isDropEdge, isTrue, reason: 'Drop hit must set isDropEdge = true');
+    });
+
+    test('drop_band_combo allows drop detection when band[0] is attenuated (mobile phone microphone)', () {
+      final analyzer = AudioAnalyzer();
+      analyzer.applyRemoteConfig({
+        'drop_rec_enabled': 1,
+        'drop_band_combo': 1,
+        'drop_calm_ms': 800.0,
+        'drop_sub_thresh': 0.45,
+        'drop_rms_thresh': 0.35,
+      });
+
+      int t = 1000;
+      // 1.2s calm breakdown with attenuated sub-bass (typical phone mic)
+      for (int i = 0; i < 60; i++) {
+        analyzer.analyze(AudioFeatures(
+          rms: 0.04,
+          peak: 0.08,
+          env: 0.04,
+          onset: 0.01,
+          bands: [0.01, 0.03, 0.01, 0.01, 0.01, 0.01],
+          timestamp: t,
+        ));
+        t += 20;
+      }
+
+      // Massive drop hits with low band 0 (0.05) but high band 1 kick (0.80)
+      final dropFrame = analyzer.analyze(AudioFeatures(
+        rms: 0.70,
+        peak: 0.90,
+        env: 0.75,
+        onset: 0.85,
+        bands: [0.05, 0.80, 0.30, 0.20, 0.10, 0.10],
+        timestamp: t,
+      ));
+
+      expect(dropFrame.isDropEdge, isTrue,
+          reason: 'drop_band_combo must catch mobile drop from kick in band 1');
+      expect(dropFrame.beatPhase, 0.0);
     });
   });
 }

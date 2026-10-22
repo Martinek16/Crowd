@@ -1222,4 +1222,28 @@ void main() {
       expect(g * 60 / 45, lessThanOrEqualTo(4.5));
     }
   });
+
+  test('bl_symmetry_guard pushes nextMs on external swap, preventing sub-beat bounce back', () {
+    final c = BarCadence();
+    c.applyRemoteConfig({'bl_symmetry_guard': 1});
+    expect(c.symmetryGuard, isTrue);
+
+    // Run until locked/running at 120 BPM (500ms period)
+    for (var t = 0.0; t < 2000.0; t += 20.0) {
+      c.onFrame(nowMs: t, phase: (t / 500.0) % 1.0, bpm: 120, leadMs: 0.0);
+    }
+    expect(c.running, isTrue);
+
+    // External swap arrives at t = 2100 ms (an arbitrary mid-beat instant)
+    c.noteExternalSwap(2100.0, bpm: 120);
+
+    // Over the next 400 ms (up to t = 2500 ms, within 0.85 period), no BarCadence edge should fire
+    bool edgeFired = false;
+    for (var t = 2100.0; t < 2500.0; t += 20.0) {
+      if (c.onFrame(nowMs: t, phase: (t / 500.0) % 1.0, bpm: 120, leadMs: 0.0)) {
+        edgeFired = true;
+      }
+    }
+    expect(edgeFired, isFalse, reason: 'External swap must be protected against sub-beat bounce back');
+  });
 }

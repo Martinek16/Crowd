@@ -947,6 +947,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bl_snap_hold_freq` | Dart default off |  | bar_cadence |
 | `bl_stride_cap` | Dart default off |  | bar_cadence |
 | `bl_stride_cap_bpm` | Dart default value |  | bar_cadence |
+| `bl_symmetry_guard` | Dart default off |  | bar_cadence, visualizer_effects |
+| `drop_band_combo` | Dart default off |  | audio_analyzer |
 | `bph_alias_release` | Dart default off | T | bp_tempo_hold |
 | `bph_max_bars` | Dart default value | T | bp_tempo_hold |
 | `bph_miss_bars` | Dart default value | T | bp_tempo_hold |

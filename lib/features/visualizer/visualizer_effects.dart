@@ -2545,6 +2545,9 @@ class SwapEffect extends VisualizerEffect {
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
     _showing = !_showingA;
+    if (path != 'bl') {
+      _barCadence.noteExternalSwap(nowMs.toDouble(), bpm: a.bpm);
+    }
     onRotation?.call(nowMs);
     _vsm.trigger(1.0);
     _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
@@ -2661,6 +2664,7 @@ class SwapEffect extends VisualizerEffect {
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
     _showing = !_showingA;
+    _barCadence.noteExternalSwap(nowMs.toDouble(), bpm: a.bpm);
     onRotation?.call(nowMs);
     _vsm.trigger(1.0);
     _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
@@ -2691,6 +2695,7 @@ class SwapEffect extends VisualizerEffect {
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
     _showing = !_showingA;
+    _barCadence.noteExternalSwap(nowMs.toDouble(), bpm: a.bpm);
     onRotation?.call(nowMs);
     _vsm.trigger(0.6);
     _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
@@ -3035,8 +3040,11 @@ class SwapEffect extends VisualizerEffect {
     // hits the watchdog filled the gaps, 8 forced swaps).
     // While the grid leads at a slower level the hit would be held anyway
     // (_calmBlocks): it must not snap the grid or end the frame either.
-    if ((!barCadenceLeads(nowMs) || a.isDropEdge) &&
+    final bool isBreakPause = _barCadence.symmetryGuard &&
+        _heard.quietMs(nowMs.toDouble()) >= 1000.0;
+    if ((!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
         (a.isDropEdge ||
+            isBreakPause ||
             _lastColorSwapMs <= 0 ||
             nowMs - _lastColorSwapMs >=
                 4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)) &&
@@ -3420,7 +3428,14 @@ class SwapEffect extends VisualizerEffect {
               !silentFrame &&
               (!_heard.enabled ||
                   _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
+          final strideHeard = _barCadence.symmetryGuard &&
+              !_evidence.isSilent &&
+              !silentFrame &&
+              _barCadence.stride >= 2 &&
+              (!_heard.enabled ||
+                  _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
           final heard = calmHeard ||
+              strideHeard ||
               _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');

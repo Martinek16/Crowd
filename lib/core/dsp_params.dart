@@ -829,6 +829,24 @@ abstract final class DspParams {
         'Phase offset for bass kick tracker in PhaseSourceSelector (+ shifts swap later).',
   );
 
+  static final dropBandCombo = DspParam(
+    'drop_band_combo',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Fuse band 0 and band 1 (kick fundamental) for drop detection on mobile microphones.',
+  );
+
+  static final blSymmetryGuard = DspParam(
+    'bl_symmetry_guard',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Push BarCadence nextMs by at least 1 beat after an external swap, eliminating asymmetric sub-beat bounce back.',
+  );
+
   // Beat-alignment windows (±ms) for isOnBeatPulse
   static final aaPulseWinHi = DspParam(
     'aa_pulse_win_hi',
@@ -2080,6 +2098,7 @@ abstract final class DspParams {
     aflSlowAlpha, aflWindowFrac, aflMinLeadMs,
     seDensityCadence, seDensityAlpha, seDensityHysteresis, seDensityMinDwellMs,
     calmRequireBass, calmFastBass, hgsFireLeadMs, blPlBiasBassMs,
+    dropBandCombo, blSymmetryGuard,
     // VisualizerScreen
     vsNoiseGateCutoff, vsPreBeatPhase, vsBeatFlashDecayK, vsAdaptiveBeatBase,
     // P1
