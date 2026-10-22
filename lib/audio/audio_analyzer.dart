@@ -902,7 +902,10 @@ class AudioAnalyzer {
   int _bexHeldFrames = 0;
   int _bexFrames = 0;
   double _bexHoldMaxMs = 0.0;
+  double _silenceFlushMs = 0.0;
   int _bexUnstableElapsedMs = 0;
+  int _silenceElapsedMs = 0;
+  int get silenceElapsedMs => _silenceElapsedMs;
   int _lastBexTimestamp = -1;
 
   /// Telemetry: cumulative frames where the dwell guard held the committed BPM.
@@ -1370,21 +1373,49 @@ class AudioAnalyzer {
         (_smoothEnergy < 0.17 &&
             _sectionDetector.state != MusicalSection.buildup &&
             _sectionDetector.state != MusicalSection.drop);
+    final isQuietOrSilent = features.rms < 0.004 || _silentState;
     final altActive = features.rms >= 0.004 &&
         ((_beatDetector.bpmConfidence >= 0.45 && !_beatDetector.isRailed) ||
             ((features.nativeBankConf ?? 0.0) >= 0.25));
     final pauseBexHoldTimer =
-        features.rms < 0.004 || (softPassage && !altActive);
+        (isQuietOrSilent && (_silenceFlushMs <= 0 || _silenceElapsedMs < _silenceFlushMs)) ||
+        (softPassage && !altActive);
 
     final dtMs = (_lastBexTimestamp > 0 && features.timestamp > _lastBexTimestamp)
         ? (features.timestamp - _lastBexTimestamp).clamp(0, 200)
         : 20;
     _lastBexTimestamp = features.timestamp;
 
+    if (isQuietOrSilent) {
+      _silenceElapsedMs += dtMs;
+    } else {
+      _silenceElapsedMs = 0;
+    }
+
+    // Track transition flush: when silence exceeds the threshold (and not in an
+    // in-song soft passage / breakdown, unless silence is very long >= 5000ms),
+    // clear stale BEX fitting history, held BPM, and Dwell state.
+    // Note: in prolonged silence (track gap), energy falling and low energy
+    // are naturally true, but a track break has zero attacks/onsets for >= 1.5s.
+    final trackGapFlush = _silenceFlushMs > 0 &&
+        _silenceElapsedMs >= _silenceFlushMs &&
+        (_sectionDetector.state != MusicalSection.breakSection || _silenceElapsedMs >= 5000);
+    if (trackGapFlush) {
+      _bex.reset();
+      _bexResult = null;
+      _bexHeldBpm = 0.0;
+      _bexHeldConf = 0.0;
+      _bexUnstableElapsedMs = 0;
+      _bexLastDecisionMs = bexNow;
+      if (_tempoDwellEnabled) {
+        _dwell.reset();
+      }
+    }
+
     _bexFrames++;
     final bexTake = _bexResult;
     if (_bexTempoSrc) {
-      if (bexTake != null && bexTake.stable && bexTake.bpm > 0) {
+      if (!trackGapFlush && bexTake != null && bexTake.stable && bexTake.bpm > 0) {
         _bexHeldBpm = bexTake.bpm;
         // Its own score is the honest confidence: it decided the answer.
         _bexHeldConf = bexTake.score.clamp(0.0, 1.0);
@@ -1438,7 +1469,7 @@ class AudioAnalyzer {
     // change (conf ≥ 0.45, above both native trust gates) passes immediately.
     // Small changes (<25%) track freely so DJ pitch-bends stay live, and an
     // A→B→A flap resolves back to A without ever emitting B.
-    if (_tempoDwellEnabled && effectiveBpm > 0) {
+    if (_tempoDwellEnabled && effectiveBpm > 0 && !trackGapFlush) {
       // The guard itself lives in `TempoDwell` (pure, offline-testable). The
       // three legs of the ecdfe899 fault — overlapping alias bands, a committed
       // value protected without ever having earned it, and evidence that reset
@@ -2403,6 +2434,10 @@ class AudioAnalyzer {
     if (bexHoldMax != null) {
       _bexHoldMaxMs = bexHoldMax <= 0.0 ? 0.0 : bexHoldMax.clamp(0.0, 60000.0);
     }
+    final silFlush = (cfg['aa_silence_flush_ms'] as num?)?.toDouble();
+    if (silFlush != null) {
+      _silenceFlushMs = silFlush <= 0.0 ? 0.0 : silFlush.clamp(0.0, 30000.0);
+    }
     _nativeOctaveGuard.applyRemoteConfig(cfg);
     _tempoFloorGuard.applyRemoteConfig(cfg);
     _venueCalibrator.applyRemoteConfig(cfg);
@@ -2471,6 +2506,7 @@ class AudioAnalyzer {
     _watchdog.reset();
     _boredom.reset();
     _bexUnstableElapsedMs = 0;
+    _silenceElapsedMs = 0;
     _lastBexTimestamp = -1;
   }
 }

@@ -170,5 +170,58 @@ void main() {
       // Breakdown paused the timer, so hold is NOT dropped!
       expect(a.bexIsTempoSource, isTrue);
     });
+
+    test('Issue 44 — track-gap silence flushes stale BEX and Dwell', () {
+      final a = AudioAnalyzer();
+      a.applyRemoteConfig(<String, dynamic>{
+        'bex_enabled': 1,
+        'bex_tempo_src': 1,
+        'bex_hold_max_ms': 3000,
+        'aa_silence_flush_ms': 1500,
+        'aa_tempo_dwell_enabled': 1,
+      });
+
+      // 1. Establish stable BEX at 91.3 BPM
+      var nextBeatUs = 0;
+      for (var tMs = 0; tMs < 8000; tMs += 21) {
+        final tUs = tMs * 1000;
+        final isBeat = tUs >= nextBeatUs;
+        if (isBeat) nextBeatUs += (60000000 / 91.3).round();
+
+        a.analyze(AudioFeatures(
+          env: 0.5,
+          onset: isBeat ? 0.95 : 0.05,
+          bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+          rms: 0.25,
+          peak: 0.6,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 91.3,
+          nativeTempoConf: 0.85,
+          nativeOsf: isBeat ? 0.95 : 0.05,
+        ));
+      }
+      expect(a.bexIsTempoSource, isTrue);
+      expect(a.bexBpm, closeTo(91.3, 1.5));
+
+      // 2. Track gap silence for 2 seconds (rms < 0.004)
+      for (var tMs = 8000; tMs < 10000; tMs += 21) {
+        a.analyze(AudioFeatures(
+          env: 0.001,
+          onset: 0.0,
+          bands: const <double>[0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+          rms: 0.001,
+          peak: 0.001,
+          timestamp: tMs,
+          spectralCentroid: 0.1,
+          nativeTempoBpm: 0.0,
+          nativeTempoConf: 0.0,
+          nativeOsf: 0.0,
+        ));
+      }
+
+      // After > 1500ms silence flush, BEX held tempo and dwell must be cleanly flushed
+      expect(a.bexIsTempoSource, isFalse);
+    });
   });
 }

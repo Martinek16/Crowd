@@ -658,6 +658,42 @@ abstract final class DspParams {
         'Ceiling tempo in BPM for swapping on every beat under bl_stride_cap.',
   );
 
+  static final blJumpPct = DspParam(
+    'bl_jump_pct',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 20.0,
+    description:
+        'Threshold percentage for instant BarCadence tempo jump on new song (0 = off, ~6.0 recommended).',
+  );
+
+  static final blJumpBeats = DspParam(
+    'bl_jump_beats',
+    defaultValue: 3.0,
+    min: 1.0,
+    max: 8.0,
+    description:
+        'Number of consistent beats before BarCadence reseeds to new jumped tempo.',
+  );
+
+  static final blJumpMinConf = DspParam(
+    'bl_jump_min_conf',
+    defaultValue: 0.8,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Minimum confidence required for instant BarCadence tempo jump.',
+  );
+
+  static final aaSilenceFlushMs = DspParam(
+    'aa_silence_flush_ms',
+    defaultValue: 0.0,
+    min: 0.0,
+    max: 10000.0,
+    description:
+        'Silence duration in ms before flushing BEX and Dwell tempo across song transitions (0 = off, ~1500ms recommended).',
+  );
+
   static final seFireLeadMs = DspParam(
     'se_fire_lead_ms',
     defaultValue: 40.0,
@@ -2038,7 +2074,8 @@ abstract final class DspParams {
     // Shared-Grid Photosensitivity & Steer
     gsFlipFloorEnabled, hgsEnabled,
     // Stride Cadence Cap & Fire Lead Anticipation
-    blStrideCap, blStrideCapBpm,
+    blStrideCap, blStrideCapBpm, blJumpPct, blJumpBeats, blJumpMinConf,
+    aaSilenceFlushMs,
     seFireLeadMs, seLeadTargetEarlyMs, aflLagMaxMs, aflLagEnabled,
     aflSlowAlpha, aflWindowFrac, aflMinLeadMs,
     seDensityCadence, seDensityAlpha, seDensityHysteresis, seDensityMinDwellMs,
