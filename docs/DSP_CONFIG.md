@@ -418,6 +418,15 @@ The columns have been in production since 2026-07-26 (all NULL).
 If you add a similar key that is read bypassing the registry, add it **manually** to `bootstrap.sql` —
 the generator will not see it.
 
+### `drop_band_combo`, `bl_symmetry_guard` — drop recovery and color symmetry (Issue 45)
+
+Configured in `dsp_config.params`. Clamped numeric flags (`>= 0.5` = on, range 0.0..1.0). Registered in `DspParams`.
+
+| key | default | proposed B arm | what / telemetry |
+|---|---|---|---|
+| `drop_band_combo` | 0.0 | 1.0 | Fuses band 0 (20–60 Hz) and band 1 (60–250 Hz kick fundamental) in `AudioAnalyzer` for `MusicalSectionDetector` and `DropRecoveryController`. Overcomes severe mobile microphone low-frequency attenuation (< 80 Hz) so post-breakdown drop impacts fire reliably. |
+| `bl_symmetry_guard` | 0.0 | 1.0 | In `BarCadence`, pushes `_nextMs` forward by $\ge 0.85 \times \text{period} - \text{lead}$ and resets stride counter on any external swap (`blh`, `wk`, `wd`). Eliminates rapid sub-beat bounce back to Color 1 and guarantees 50/50 display symmetry. |
+
 ### Microphone meter calibration
 
 The thresholds in `_SignalMeter` and the defaults in `soundQuality()` are calibrated on the **measured**

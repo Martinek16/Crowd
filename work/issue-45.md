@@ -34,8 +34,14 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
 - Register `drop_band_combo` (default 0.0, range 0.0..1.0, recommended 1.0).
 - Register `bl_symmetry_guard` (default 0.0, range 0.0..1.0, recommended 1.0).
 
-### 5. Verification
+### 5. Verification & Review
 - Offline unit tests in `test/audio/bar_cadence_test.dart` verifying `noteExternalSwap` prevents sub-beat bounce-back.
 - Unit tests in `test/audio/drop_recovery_test.dart` and `test/audio/musical_section_test.dart` verifying low-band drop detection.
-- `flutter analyze --no-pub` (zero issues).
-- `flutter test test/audio` (all tests passing).
+- `flutter analyze --no-pub` (zero issues, 0 errors, 0 warnings, 0 infos).
+- `flutter test` (full suite: 2350+ tests passing).
+- `python .claude/hooks/verify.py` (PASS on analyze + all 5 owning targets).
+- Adversarial review fixes:
+  - `lib/audio/audio_analyzer.dart`: Removed `_dropBandCombo = false;` from `reset()` so remote configuration persists across audio session interruptions.
+  - `docs/DSP_CONFIG.md`: Added documentation for `drop_band_combo` and `bl_symmetry_guard`.
+- Eval gate:
+  - `python tools/eval/eval.py --tracks synth_drop_edm_128` (score 71.90, deterministic=True).

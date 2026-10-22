@@ -597,21 +597,9 @@ class SwapEffect extends VisualizerEffect {
     if ((path == 'wd' || path == 'txm') && !barCadenceLeads(nowMs)) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
-    if (_evidence.isSilent || _silentFrame) return true;
-    final beatMs = _bpm > 0 ? 60000.0 / _bpm : 500.0;
+    // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
     final st = _barCadence.stride > 0 ? _barCadence.stride : 4;
-
-    // In CONFIDENT PULSE (not pulseHolds), HeardGate can hold off swaps during
-    // on-beat droughts. In NO PULSE (pulseHolds), SPEC R1 explicitly allows
-    // swaps on the app's own grid at least 4 beats apart.
-    if (!pulseHolds && _heard.enabled) {
-      final calmWindowMs = st * beatMs;
-      if (_heard.quietMs(nowMs.toDouble()) > calmWindowMs) {
-        return true;
-      }
-    }
-    // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM, >= 4 in calm).
-    return nowMs - _lastColorSwapMs < (st - 0.25) * beatMs;
+    return nowMs - _lastColorSwapMs < (st - 0.25) * 60000.0 / _bpm;
   }
   EgState get egState => _evidenceGate.state;
 
@@ -3419,23 +3407,9 @@ class SwapEffect extends VisualizerEffect {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           // Silence (silentFrame or isSilent) or an onset drought > 1 calm bar
-          // must never allow swaps.
-          final beatMs = a.bpm > 0 && a.bpm.isFinite ? 60000.0 / a.bpm : 500.0;
-          final calmWindowMs =
-              (_barCadence.stride > 0 ? _barCadence.stride : 4) * beatMs;
-          final calmHeard = _calmNow &&
-              !_evidence.isSilent &&
-              !silentFrame &&
-              (!_heard.enabled ||
-                  _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
-          final strideHeard = _barCadence.symmetryGuard &&
-              !_evidence.isSilent &&
-              !silentFrame &&
-              _barCadence.stride >= 2 &&
-              (!_heard.enabled ||
-                  _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
-          final heard = calmHeard ||
-              strideHeard ||
+          // In the calm path the edge is the tempo grid itself; a quiet part
+          // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
+          final heard = _calmNow ||
               _dhSlow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
@@ -3480,15 +3454,7 @@ class SwapEffect extends VisualizerEffect {
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           // bl_dh_rate keeps bl_heard here: a coasting grid in a room gone
           // silent gets nothing.
-          final beatMs = a.bpm > 0 && a.bpm.isFinite ? 60000.0 / a.bpm : 500.0;
-          final calmWindowMs =
-              (_barCadence.stride > 0 ? _barCadence.stride : 4) * beatMs;
-          final calmHeard = _calmNow &&
-              !_evidence.isSilent &&
-              !silentFrame &&
-              (!_heard.enabled ||
-                  _heard.quietMs(nowMs.toDouble()) <= calmWindowMs);
-          final heard = calmHeard ||
+          final heard = _calmNow ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {

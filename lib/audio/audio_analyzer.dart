@@ -1093,7 +1093,7 @@ class AudioAnalyzer {
     if (bexNow - _bexLastDecisionMs >= 250) {
       _bexLastDecisionMs = bexNow;
       final r = _bex.best(bexNow * 1000);
-      _bexResult = r;
+      if (r != null) _bexResult = r;
       if (_bexFirstStableMs < 0 && (r?.stable ?? false)) {
         _bexFirstStableMs = _bexSessionStartMs < 0 ? 0 : bexNow - _bexSessionStartMs;
       }
@@ -2473,7 +2473,6 @@ class AudioAnalyzer {
     _muffledMic.reset();
     _vocalScreamGate.reset();
     _dropRecovery.reset();
-    _dropBandCombo = false;
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();
