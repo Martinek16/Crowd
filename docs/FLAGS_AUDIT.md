@@ -450,7 +450,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `grid_reanchor_cooldown_ms` | DEAD | 10000 | G |  | no reference in lib/, android/, ios/ |
 | `grid_rupture_signals` | DEAD | 2 | G |  | no reference in lib/, android/, ios/ |
 | `grid_shadow` | ACTIVE | 1 | G | grid_shadow | on (set) |
-| `grid_sync_enabled` | ACTIVE |  |  | visualizer_screen | on (Dart default) |
+| `grid_sync_enabled` | DISABLED | 0 |  | visualizer_screen | off (Dart default + remote 0) |
 | `grid_tempo_slew_bpm_s` | DEAD | 2 | G |  | no reference in lib/, android/, ios/ |
 
 ### `gs_*` (2)

@@ -130,4 +130,17 @@ void main() {
     expect(g.quietMs(100), double.infinity);
     expect(g.inGap, isFalse);
   });
+
+  test('gapBeforeMs preserves quiet duration on the onset frame itself', () {
+    final g = on();
+    g.onFrame(nowMs: 1000, onset: true);
+    expect(g.gapBeforeMs, double.infinity);
+    expect(g.quietMs(1000), 0);
+
+    // 1500 ms of quiet, then an onset at t = 2500 ms.
+    g.onFrame(nowMs: 2500, onset: true);
+    // quietMs(2500) is already 0 on the onset frame, while gapBeforeMs is 1500.
+    expect(g.quietMs(2500), 0);
+    expect(g.gapBeforeMs, 1500);
+  });
 }

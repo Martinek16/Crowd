@@ -72,6 +72,9 @@ class HeardGate {
   double quietMs(double nowMs) =>
       _lastOnsetMs < 0 ? double.infinity : nowMs - _lastOnsetMs;
 
+  /// Quiet duration (ms) immediately preceding the most recent heard onset.
+  double get gapBeforeMs => _gapBeforeMs;
+
   /// Every frame, before any decision.
   void onFrame({required double nowMs, required bool onset}) {
     if (!onset) return;

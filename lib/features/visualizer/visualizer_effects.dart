@@ -2717,9 +2717,10 @@ class SwapEffect extends VisualizerEffect {
     // returns below, which would otherwise leave it stale (shut for a whole
     // group session; shut on the first hit after a > 1.5 s gap). Flag off:
     // updated further down exactly as before.
-    final bool? earlyGateOpen = _silentAdaptive && _rmsGateEnabled
-        ? _rmsGate.update(a.raw.rms, nowMs.toDouble())
-        : null;
+    final bool? earlyGateOpen =
+        (_silentAdaptive || followerMode) && _rmsGateEnabled
+            ? _rmsGate.update(a.raw.rms, nowMs.toDouble())
+            : null;
     final silentFrame =
         earlyGateOpen != null ? !earlyGateOpen : a.raw.rms < 0.004;
     _silentFrame = silentFrame;
@@ -2825,7 +2826,16 @@ class SwapEffect extends VisualizerEffect {
     // Follower mode (group client): the colour is driven solely by the host's
     // swap state via applyHostSwap(). Running the local decision gauntlet here
     // would make the client swap on its own timing and desync from the host.
-    if (followerMode) return;
+    // Still update AcousticEvidence so eff.isSilent never freezes on the
+    // pre-follower state (which would permanently block applyHostSwap).
+    if (followerMode) {
+      final dtMsFollower = (_lastAudioTimestampMs > 0)
+          ? (a.raw.timestamp - _lastAudioTimestampMs).clamp(1, 200).toDouble()
+          : 25.0;
+      _lastAudioTimestampMs = a.raw.timestamp;
+      _evidence.update(a, nowMs, dtMsFollower);
+      return;
+    }
 
     // ── Global never-freeze watchdog ─────────────────────────────────────────
     // Absolute guarantee across ALL regimes (incl. true silence and startup):
@@ -3029,7 +3039,8 @@ class SwapEffect extends VisualizerEffect {
     // While the grid leads at a slower level the hit would be held anyway
     // (_calmBlocks): it must not snap the grid or end the frame either.
     final bool isBreakPause = _barCadence.symmetryGuard &&
-        _heard.quietMs(nowMs.toDouble()) >= 1000.0;
+        _heardOnset &&
+        _heard.gapBeforeMs >= 1000.0;
     if ((!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
         (a.isDropEdge ||
             isBreakPause ||

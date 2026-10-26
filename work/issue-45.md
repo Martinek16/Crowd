@@ -45,3 +45,13 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
   - `docs/DSP_CONFIG.md`: Added documentation for `drop_band_combo` and `bl_symmetry_guard`.
 - Eval gate:
   - `python tools/eval/eval.py --tracks synth_drop_edm_128` (score 71.90, deterministic=True).
+
+### 6. Field-Test Follow-up: Host/Follower Silence Deadlock & `HeardGate.gapBeforeMs`
+- **Root cause of device freeze (`eval/wonder_probe.jsonl`, `eval/wonder2.jsonl`):**
+  1. `SetupScreen.initState` unconditionally launches `VisualizerScreen(role: VisualizerRole.host)`. Because `_gridSyncEnabled` defaulted to `true` in `visualizer_screen.dart` (and `grid_sync_enabled` was omitted from `dsp_config` row 10), `_gridActiveHost` set `eff.followerMode = true` as soon as `BeatClock` left `searching`, completely bypassing `BarCadence` (`if (followerMode) return;` at line 2828 of `visualizer_effects.dart`).
+  2. When a session started in a quiet room before lock, `AcousticEvidence.update()` set `eff._evidence.isSilent = true`. Once music started and `BeatClock` left `searching`, `eff.followerMode` became `true` on that frame, causing `SwapEffect.onAnalyzedAudio` to return at line 2828 *before* `_evidence.update()` at line 3018. This permanently froze `eff.isSilent` at `true`, blocking both `_handleHostGridTick` and `applyHostSwap` for the entire song.
+  3. On `HeardGate`, `onFrame` at line 2775 zeroed `quietMs(nowMs)` on any frame with `_heardOnset == true`, making `_heard.quietMs(nowMs) >= 1000.0` at line 3032 unreachable on onset frames; fixed by exposing `HeardGate.gapBeforeMs` and checking `_heardOnset && _heard.gapBeforeMs >= 1000.0`.
+- **Fixes:**
+  - `lib/features/visualizer/visualizer_effects.dart`: Update `_rmsGate` and `_evidence.update(a, nowMs, dtMsFollower)` before `if (followerMode) return;` so `eff.isSilent` never deadlocks in follower mode; check `_heardOnset && _heard.gapBeforeMs >= 1000.0` for `isBreakPause`.
+  - `lib/audio/heard_gate.dart`: Expose `gapBeforeMs` getter.
+  - `lib/features/visualizer/visualizer_screen.dart`: Default `_gridSyncEnabled = false` so host/solo sessions always run `BarCadence` unless `grid_sync_enabled >= 0.5` is set via remote config.

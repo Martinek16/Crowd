@@ -145,5 +145,55 @@ void main() {
       expect(swapsInCoast, equals(0),
           reason: 'Coasting flywheel in silence must NOT fire phantom swaps');
     });
+
+    test('followerMode updates AcousticEvidence so isSilent never deadlocks after quiet start', () {
+      final eff = SwapEffect()..applyRemoteConfig({'se_rms_gate_enabled': 0});
+      const bpm = 128.0;
+      const frameMs = 20;
+
+      // 1. Quiet room before lock (rms 0.008 passes rms floor 0.005, but
+      // energyLevel 0.002 < silenceThresh 0.02 -> _evidence.isSilent becomes true).
+      for (int t = 200; t < 800; t += frameMs) {
+        final quietFrame = AnalyzedAudio(
+          raw: AudioFeatures(
+            env: 0.005,
+            onset: 0.0,
+            bands: const [0.002, 0.002, 0.002, 0.002],
+            rms: 0.008,
+            peak: 0.01,
+            timestamp: t,
+          ),
+          normalizedEnv: 0.01,
+          normalizedOnset: 0.0,
+          normalizedRms: 0.01,
+          bpm: 0,
+          bpmConfidence: 0.0,
+          beatPhase: 0.0,
+          isBeat: false,
+          spectralCentroid: 0.2,
+          energyLevel: 0.002,
+          energyProfile: EnergyProfile.calm,
+          gainFactor: 1.0,
+          beatClockState: BeatConfidence.searching,
+        );
+        eff.onAnalyzedAudio(quietFrame, t, _settings);
+      }
+      expect(eff.isSilent, isTrue,
+          reason: 'Quiet room must enter AcousticEvidence.isSilent');
+
+      // 2. Music starts and followerMode engages on the same frame.
+      eff.followerMode = true;
+      for (int t = 800; t < 1800; t += frameMs) {
+        eff.onAnalyzedAudio(_frame(t, bpm: bpm, kick: t % 500 == 0), t, _settings);
+      }
+
+      // AcousticEvidence must have updated while in followerMode and exited silence.
+      expect(eff.isSilent, isFalse,
+          reason: 'eff.isSilent must not stay frozen at true in followerMode');
+      final before = eff.isShowingA;
+      eff.applyHostSwap(!before, nowMs: 1800);
+      expect(eff.isShowingA, !before,
+          reason: 'applyHostSwap must flip colour once music is playing');
+    });
   });
 }

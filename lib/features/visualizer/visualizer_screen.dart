@@ -416,13 +416,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // when grid-follow is enabled (reactive-stack gating).
   final SwapScheduler _clientSwapScheduler = SwapScheduler();
 
-  // SP2 kill switch (remote-config `grid_sync_enabled`). Defaults ON: the host
-  // steers the shared beat grid and every device flips its SwapEffect off the
-  // same timeline. The reactive packet-arrival mirror stays wired as a fallback
-  // for the window before the clock/grid is ready (and whenever the grid goes
-  // stale). Remote config can still force this OFF by publishing
-  // grid_sync_enabled < 0.5 for the version.
-  bool _gridSyncEnabled = true;
+  // SP2 kill switch (remote-config `grid_sync_enabled`). Defaults OFF so
+  // host/solo sessions run the BarCadence engine offline and during startup
+  // before remote config arrives; remote config can enable shared-grid
+  // steering by publishing grid_sync_enabled >= 0.5.
+  bool _gridSyncEnabled = false;
   // Host clock of the most recent grid update parsed from a syncTick. Used to
   // detect a stale grid (host stopped sending) and fall back to the reactive
   // mirror so a frozen schedule never strands the client on one effect.
