@@ -1714,9 +1714,12 @@ class AudioAnalyzer {
     final dropSubBass = (_dropBandCombo && features.bands.length > 1)
         ? max(features.bands[0], (features.bands[0] + features.bands[1]) * 0.7)
         : (features.bands.isNotEmpty ? features.bands[0] : 0.0);
+    final dropRms = _dropBandCombo
+        ? max(features.rms, agResult.normalizedEnv)
+        : features.rms;
     final dropRes = _dropRecovery.process(
       subBass: dropSubBass,
-      rms: features.rms,
+      rms: dropRms,
       isCalmOrBreakdown: isCalmOrBreak,
       nowMs: features.timestamp.toDouble(),
     );

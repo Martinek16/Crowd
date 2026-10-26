@@ -255,6 +255,7 @@ class BarCadence {
       _nextMs = nowMs + period - lead;
     }
     _count = 0;
+    _externalAnchor = true;
   }
 
   /// Pure test for the gate above. [pllBpm] native, [arbiterBpm] published.
@@ -304,6 +305,7 @@ class BarCadence {
   double _frameMs = 0;
   int _offBeats = 0;
   int _count = 0;
+  bool _externalAnchor = false;
   bool _coasting = false;
   bool _snapNext = false;
   bool _snapPhaseOnly = false;
@@ -364,6 +366,7 @@ class BarCadence {
     _periodAdjMs = 0;
     _stride = 0;
     _tempoStride = 0;
+    _externalAnchor = false;
     _steadyBeats = 0;
     _steadyRef = 0;
     _steadyBigErr = 0;
@@ -432,6 +435,7 @@ class BarCadence {
     _frameMs = 0;
     _offBeats = 0;
     _count = 0;
+    _externalAnchor = false;
     _coasting = false;
     _snapNext = false;
     _snapPhaseOnly = false;
@@ -847,10 +851,21 @@ class BarCadence {
       // index, so stride 2 swaps on beats 1 and 3 of a 4/4 bar. Before the
       // edge (phase > 0.5, the usual lead case) that is the NEXT beat; with
       // no lead the edge has already passed and it is the current one.
-      final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
-      final upcoming = phase > 0.5 ? beatInBar + 1 : beatInBar;
-      _count = beatInBar >= 0 ? upcoming % bpb : 0;
+      // When symmetryGuard is on and an external swap (blh/wk) just anchored
+      // beat 0, this first flywheel beat is 1 beat AFTER that swap (_count = 1),
+      // so stride 2 skips the off-beat and swaps on the next main beat.
+      if (symmetryGuard && _externalAnchor) {
+        _externalAnchor = false;
+        _count = 1;
+      } else if (symmetryGuard) {
+        _count = 0;
+      } else {
+        final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+        final upcoming = phase > 0.5 ? beatInBar + 1 : beatInBar;
+        _count = beatInBar >= 0 ? upcoming % bpb : 0;
+      }
     } else {
+      _externalAnchor = false;
       _count++;
     }
     return _count % _stride == 0;
@@ -861,9 +876,11 @@ class BarCadence {
   int _tempoWant(int cur) => strideCap
       ? (_anchorBpm > capBpm
             ? 2
-            : (cur == 2 && _anchorBpm >= capBpm - capBand
-                ? 2
-                : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)))
+            : (stridePerSong && cur > 0
+                ? cur
+                : (cur == 2 && _anchorBpm >= capBpm - capBand
+                    ? 2
+                    : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1))))
       : stridePerSong
       ? (cur > 0
             ? cur

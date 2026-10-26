@@ -1603,6 +1603,9 @@ class SwapEffect extends VisualizerEffect {
       _fsHanded = true;
       return false;
     }
+    if (_barCadence.symmetryGuard && _lastColorSwapMs <= 0 && _heardOnset) {
+      return false;
+    }
     final state = a.beatClockState;
     // No `_evidence.isSilent` here: the evidence is updated further down
     // the frame, which a fast-start frame never reaches — a silent start
@@ -1756,6 +1759,7 @@ class SwapEffect extends VisualizerEffect {
   /// Previous frame's gated onset — rising-edge detector for [onGridOffset].
   double _prevGatedOnset = 0.0;
   double _prevHeardBandE = 0.0;
+  int _lastKickOnsetMs = -1;
 
   /// Colour stride from measured note density (se_density_cadence, dark launch
   /// OFF ⇒ stride 1). Dense material (a piano running sixteenths) widens the
@@ -2766,8 +2770,17 @@ class SwapEffect extends VisualizerEffect {
     final bandE = bands.length >= 2 ? bands[0] + bands[1] : 0.0;
     final kickRise = bandE - _prevHeardBandE;
     _prevHeardBandE = bandE;
-    final kickOnset = kickRise >= 0.15;
-    _heardOnset = _beatPresence.onsetEdge || nbEdge || kickOnset || a.isDropEdge;
+    final kickOnset =
+        (!_barCadence.symmetryGuard || !silentFrame) && kickRise >= 0.15;
+    final double kickGapMs = _lastKickOnsetMs < 0
+        ? double.infinity
+        : (nowMs - _lastKickOnsetMs).toDouble();
+    if (kickOnset) _lastKickOnsetMs = nowMs;
+    final liveNbEdge = nbEdge &&
+        (!_barCadence.symmetryGuard ||
+            (!silentFrame && (a.raw.nativeOsf ?? a.gatedOsf) >= 0.30));
+    _heardOnset =
+        _beatPresence.onsetEdge || liveNbEdge || kickOnset || a.isDropEdge;
     _prevNatBeat = natBeat;
     if (_heardOnset || _beatPresence.regularEdge) {
       onHeardOnset?.call(_beatPresence.onsetEdge, nbEdge,
@@ -2898,7 +2911,17 @@ class SwapEffect extends VisualizerEffect {
     // (never-freeze invariant). se_rms_gate_enabled=0 → legacy threshold.
     final rmsGateOpen =
         earlyGateOpen ?? _rmsGate.update(a.raw.rms, nowMs.toDouble());
-    if (_rmsGateEnabled ? !rmsGateOpen : a.raw.rms < 0.005) return;
+    if (_rmsGateEnabled ? !rmsGateOpen : a.raw.rms < 0.005) {
+      if (_barCadence.symmetryGuard) {
+        final dtMsSilent = (_lastAudioTimestampMs > 0)
+            ? (a.raw.timestamp - _lastAudioTimestampMs).clamp(1, 200).toDouble()
+            : 25.0;
+        _lastAudioTimestampMs = a.raw.timestamp;
+        _evidence.update(a, nowMs, dtMsSilent);
+        if (_evidence.isSilent) _wasSilent = true;
+      }
+      return;
+    }
 
     _bpm = a.bpm;
     _bpmConfidence = a.bpmConfidence;
@@ -3038,16 +3061,20 @@ class SwapEffect extends VisualizerEffect {
     // hits the watchdog filled the gaps, 8 forced swaps).
     // While the grid leads at a slower level the hit would be held anyway
     // (_calmBlocks): it must not snap the grid or end the frame either.
+    final double minDroughtMs =
+        4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0);
+    final bool hasSwapDrought =
+        _lastColorSwapMs <= 0 || nowMs - _lastColorSwapMs >= minDroughtMs;
+    final bool isDrumlessBreakHit = _barCadence.symmetryGuard &&
+        kickOnset &&
+        kickGapMs >= 1500.0 &&
+        hasSwapDrought;
     final bool isBreakPause = _barCadence.symmetryGuard &&
-        _heardOnset &&
-        _heard.gapBeforeMs >= 1000.0;
+        ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
     if ((!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
+        (a.isDropEdge || isBreakPause || hasSwapDrought) &&
         (a.isDropEdge ||
-            isBreakPause ||
-            _lastColorSwapMs <= 0 ||
-            nowMs - _lastColorSwapMs >=
-                4 * 60000.0 / (a.bpm > 0 ? a.bpm : 120.0)) &&
-        (a.isDropEdge ||
+            isDrumlessBreakHit ||
             _heard.takeHit(
                 nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm))) {
       _barCadence.snapNextObservation(phaseOnly: false);
@@ -3783,6 +3810,7 @@ class SwapEffect extends VisualizerEffect {
     _beatsSinceColorSwap = 0;
     _prevGatedOnset = 0.0;
     _prevHeardBandE = 0.0;
+    _lastKickOnsetMs = -1;
     _densityCadence.reset();
     _peakGoff.reset();
     _adaptiveLead.reset();

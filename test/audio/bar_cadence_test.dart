@@ -1246,4 +1246,36 @@ void main() {
     }
     expect(edgeFired, isFalse, reason: 'External swap must be protected against sub-beat bounce back');
   });
+
+  test('bl_symmetry_guard + stridePerSong keeps stride 2 on main beats after external swap', () {
+    final c = BarCadence()
+      ..applyRemoteConfig({
+        'bl_symmetry_guard': 1,
+        'bl_stride_cap': 1,
+        'bl_stride_cap_bpm': 148,
+        'bl_stride_per_song': 1,
+      });
+    const bpm = 175.0;
+    const period = 60000.0 / bpm;
+
+    // External swap (blh) anchors Main Beat 0 at t = 0 before BarCadence's first beat
+    c.noteExternalSwap(0.0, bpm: bpm);
+    final swaps = <double>[];
+    for (var t = 0.0; t < 2500.0; t += 10.0) {
+      if (c.onFrame(
+        nowMs: t,
+        phase: (t / period) % 1.0,
+        bpm: bpm,
+        leadMs: 0.0,
+        beatInBar: 0,
+      )) {
+        swaps.add(t);
+      }
+    }
+    expect(c.stride, 2);
+    // Tick 1 (~343 ms, the off-beat) must be skipped; Tick 2 (~686 ms, Main Beat 2) must swap.
+    expect(swaps, isNotEmpty);
+    expect(swaps.first, greaterThan(period * 1.5),
+        reason: 'Must skip the first off-beat tick after external swap and land on Main Beat 2');
+  });
 }
