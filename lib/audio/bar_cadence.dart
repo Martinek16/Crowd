@@ -724,6 +724,62 @@ class BarCadence {
     int beatsPerBar,
   ) {
     if (_acqLeft > 0) _acqLeft--;
+    // Seamless 1x <-> 2x octave transition when symmetryGuard + strideCap are active:
+    // If BeatClock flips by 2x (e.g. 89 -> 178 BPM) or 0.5x (178 -> 89 BPM),
+    // the visual swap period (stride * beatMs) is unchanged (~674 ms). Switching
+    // anchorBpm and stride together on the main swap beat preserves exact visual
+    // phase without waiting jumpBeats or causing a 1.5-beat reseed hitch.
+    if (symmetryGuard &&
+        strideCap &&
+        !calm &&
+        !sectionStride &&
+        _anchorBpm > 0 &&
+        _stride > 0) {
+      final isOctaveDouble = _stride == 1 &&
+          bpm > capBpm &&
+          (bpm / (_anchorBpm * 2.0) - 1.0).abs() <= 0.06;
+      final isOctaveHalf = _stride == 2 &&
+          bpm < capBpm - capBand &&
+          (bpm / (_anchorBpm * 0.5) - 1.0).abs() <= 0.06;
+      if (isOctaveDouble) {
+        _anchorBpm = bpm;
+        _periodAdjMs *= 0.5;
+        _stride = 2;
+        _tempoStride = 2;
+        _strideWhy = 'cap2';
+        _count = 0;
+        _jumpCount = 0;
+        _offBeats = 0;
+        _candidate = 0;
+        _candidateSinceMs = -1;
+        _externalAnchor = false;
+        return true;
+      }
+      if (isOctaveHalf) {
+        if ((_count + 1) % 2 != 0) {
+          // Currently on the in-between off-beat (half a visual period after the
+          // last swap): skip this off-beat and let the next half-beat land on
+          // the main swap beat before halving anchorBpm.
+          _jumpCount = 0;
+          _offBeats = 0;
+          _externalAnchor = false;
+          _count++;
+          return false;
+        }
+        _anchorBpm = bpm;
+        _periodAdjMs *= 2.0;
+        _stride = 1;
+        _tempoStride = 1;
+        _strideWhy = 'cap1';
+        _count = 0;
+        _jumpCount = 0;
+        _offBeats = 0;
+        _candidate = 0;
+        _candidateSinceMs = -1;
+        _externalAnchor = false;
+        return true;
+      }
+    }
     if (jumpPct > 0) {
       if (_jumpOk &&
           _anchorBpm > 0 &&
@@ -732,8 +788,17 @@ class BarCadence {
             _jumpCount > 0 && (bpm / _jumpFirstBpm - 1).abs() <= 0.01;
         if (!steady) _jumpFirstBpm = bpm;
         _jumpCount = steady ? _jumpCount + 1 : 1;
+        _offBeats = 0;
       } else {
         _jumpCount = 0;
+        if (symmetryGuard &&
+            !_jumpOk &&
+            _anchorBpm > 0 &&
+            (bpm / _anchorBpm - 1).abs() > _snapFrac) {
+          _offBeats++;
+        } else {
+          _offBeats = 0;
+        }
       }
       if (_jumpCount >= jumpBeats) {
         _reseed(bpm);
@@ -754,6 +819,7 @@ class BarCadence {
       _periodAdjMs = 0;
       _stride = 0;
       _tempoStride = 0;
+      _externalAnchor = false;
       _steadyBeats = 0;
       _steadyRef = 0;
       _candidate = 0;
@@ -762,7 +828,8 @@ class BarCadence {
     // While a jump is being counted the anchor holds still: gliding toward
     // the new tempo shrinks the very deviation being counted (124 -> 128 fell
     // under 3 % after two beats and never re-seeded).
-    if (!(jumpPct > 0 && _jumpCount > 0)) {
+    if (!(jumpPct > 0 && _jumpCount > 0) &&
+        !(symmetryGuard && _offBeats > 0)) {
       _anchorBpm = _anchorBpm <= 0
           ? bpm
           : _anchorBpm + _tempoAlphaNow * (bpm - _anchorBpm);
@@ -876,11 +943,9 @@ class BarCadence {
   int _tempoWant(int cur) => strideCap
       ? (_anchorBpm > capBpm
             ? 2
-            : (stridePerSong && cur > 0
-                ? cur
-                : (cur == 2 && _anchorBpm >= capBpm - capBand
-                    ? 2
-                    : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1))))
+            : (cur == 2 && _anchorBpm >= capBpm - capBand
+                  ? 2
+                  : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)))
       : stridePerSong
       ? (cur > 0
             ? cur

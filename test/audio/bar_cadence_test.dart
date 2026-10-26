@@ -1278,4 +1278,78 @@ void main() {
     expect(swaps.first, greaterThan(period * 1.5),
         reason: 'Must skip the first off-beat tick after external swap and land on Main Beat 2');
   });
+
+  test('bl_symmetry_guard + strideCap transitions 1x <-> 2x octave without phase hitch', () {
+    final c = BarCadence()
+      ..applyRemoteConfig({
+        'bl_symmetry_guard': 1,
+        'bl_stride_cap': 1,
+        'bl_stride_cap_bpm': 155,
+        'bl_stride_cap_band': 15,
+        'bl_jump_pct': 6.0,
+        'bl_jump_beats': 6.0,
+        'bl_jump_min_conf': 0.60,
+      });
+    final swaps = <double>[];
+    // 0..4000ms at 89 BPM (stride 1, ~674ms), 4000..8000ms at 178 BPM (stride 2, ~674ms),
+    // 8000..12000ms back to 89 BPM (stride 1, ~674ms).
+    for (var t = 0.0; t < 12000.0; t += 10.0) {
+      final bpm = (t >= 4000.0 && t < 8000.0) ? 178.0 : 89.0;
+      final period = 60000.0 / bpm;
+      if (c.onFrame(
+        nowMs: t,
+        phase: (t / period) % 1.0,
+        bpm: bpm,
+        leadMs: 0.0,
+        jumpAllowed: true,
+      )) {
+        swaps.add(t);
+      }
+      if (t == 4500.0) {
+        expect(c.stride, 2);
+      }
+    }
+    expect(c.stride, 1);
+    for (var i = 1; i < swaps.length; i++) {
+      final dt = swaps[i] - swaps[i - 1];
+      expect(dt, closeTo(674.0, 45.0),
+          reason: 'Octave transition must keep ~674ms cadence without 337ms or 1011ms hitch (at i=$i, dt=$dt)');
+    }
+  });
+
+  test('bl_symmetry_guard reseeds stride 2 -> 1 when tempo drops to 120 BPM below jumpMinConf', () {
+    final c = BarCadence()
+      ..applyRemoteConfig({
+        'bl_symmetry_guard': 1,
+        'bl_stride_cap': 1,
+        'bl_stride_cap_bpm': 155,
+        'bl_stride_cap_band': 15,
+        'bl_jump_pct': 6.0,
+        'bl_jump_beats': 6.0,
+        'bl_jump_min_conf': 0.75,
+      });
+    // Start at 172 BPM (stride 2)
+    for (var t = 0.0; t < 3000.0; t += 10.0) {
+      c.onFrame(
+        nowMs: t,
+        phase: (t / (60000.0 / 172.0)) % 1.0,
+        bpm: 172.0,
+        leadMs: 0.0,
+        jumpAllowed: true,
+      );
+    }
+    expect(c.stride, 2);
+    // Drop to 120 BPM with jumpAllowed = false (conf < jumpMinConf 0.75)
+    for (var t = 3000.0; t < 7000.0; t += 10.0) {
+      c.onFrame(
+        nowMs: t,
+        phase: (t / 500.0) % 1.0,
+        bpm: 120.0,
+        leadMs: 0.0,
+        jumpAllowed: false,
+      );
+    }
+    expect(c.stride, 1,
+        reason: 'Must not stay trapped in stride 2 at 120 BPM when conf < jumpMinConf');
+  });
 }
