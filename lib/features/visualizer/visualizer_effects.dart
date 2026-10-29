@@ -1192,6 +1192,11 @@ class SwapEffect extends VisualizerEffect {
   // se_lead_auto_enabled=0 turns it back off remotely.
   bool _leadAutoEnabled = true;
   final AdaptiveFireLead _adaptiveLead = AdaptiveFireLead();
+  // Quiet-level fire lead boost to cancel shallow-onset acoustic lag.
+  bool _quietLeadBoostEnabled = true;
+  double _quietLeadBoostMs = 25.0;
+  double _quietRmsThresh = 0.18;
+  double _lastAudioRms = 0.0;
   // Loopback self-calibration (2026-07-07): measured UNREPORTED input latency
   // for this device (loopback median − HAL estimate). The goff closed loop is
   // blind to this error — late timestamps shift grid and onsets together — so
@@ -1249,8 +1254,14 @@ class SwapEffect extends VisualizerEffect {
   /// is what the host publishes and what the +/-[_sharedLeadMaxDevMs] guard
   /// judges. It always reports the LOCAL loop's lead, so a host can never echo
   /// a client's adopted value back into the group.
-  double get sharedFireLeadMs =>
-      _leadAutoEnabled ? _adaptiveLead.effectiveLead(_fireLeadMs) : _fireLeadMs;
+  double get sharedFireLeadMs {
+    var lead = _leadAutoEnabled ? _adaptiveLead.effectiveLead(_fireLeadMs) : _fireLeadMs;
+    if (_quietLeadBoostEnabled && _lastAudioRms > 0 && _lastAudioRms < _quietRmsThresh) {
+      final quietFrac = (1.0 - (_lastAudioRms / _quietRmsThresh)).clamp(0.0, 1.0);
+      lead += quietFrac * _quietLeadBoostMs;
+    }
+    return lead;
+  }
 
   /// The part of the lead that belongs to THIS DEVICE (ms).
   ///
@@ -2331,8 +2342,14 @@ class SwapEffect extends VisualizerEffect {
     // -80 so the build is inert; see AdaptiveFireLead.minLeadMs for the trade.
     final aflMinLead = (cfg['afl_min_lead_ms'] as num?)?.toDouble();
     if (aflMinLead != null) {
-      _adaptiveLead.minLeadMs = aflMinLead.clamp(-80.0, 60.0);
+      _adaptiveLead.minLeadMs = aflMinLead.clamp(-80.0, 120.0);
     }
+    final qlb = (cfg['afl_quiet_boost'] as num?)?.toDouble();
+    if (qlb != null) _quietLeadBoostEnabled = qlb >= 0.5;
+    final qlbMs = (cfg['afl_quiet_boost_ms'] as num?)?.toDouble();
+    if (qlbMs != null) _quietLeadBoostMs = qlbMs.clamp(0.0, 60.0);
+    final qlbThresh = (cfg['afl_quiet_rms_thresh'] as num?)?.toDouble();
+    if (qlbThresh != null) _quietRmsThresh = qlbThresh.clamp(0.05, 0.40);
     final aflSlow = (cfg['afl_slow_alpha'] as num?)?.toDouble();
     if (aflSlow != null) _adaptiveLead.slowAlpha = aflSlow.clamp(0.0, 0.04);
     final colorFold = (cfg['se_color_fold_min_ms'] as num?)?.toDouble();
@@ -2727,6 +2744,7 @@ class SwapEffect extends VisualizerEffect {
             : null;
     final silentFrame =
         earlyGateOpen != null ? !earlyGateOpen : a.raw.rms < 0.004;
+    _lastAudioRms = a.raw.rms;
     _silentFrame = silentFrame;
     if (_beatPresence.onFrame(
       nowMs: nowMs.toDouble(),
@@ -3814,6 +3832,7 @@ class SwapEffect extends VisualizerEffect {
     _densityCadence.reset();
     _peakGoff.reset();
     _adaptiveLead.reset();
+    _lastAudioRms = 0.0;
     _hostFireLeadMs = null;
     _lastEnergyPulseMs = 0;
     _prevBeatlessOnset = 0.0;

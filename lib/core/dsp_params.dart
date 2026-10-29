@@ -752,9 +752,36 @@ abstract final class DspParams {
     'afl_min_lead_ms',
     defaultValue: -80.0,
     min: -80.0,
+    max: 120.0,
+    description:
+        'Floor under adaptive lead (ms) in AdaptiveFireLead (~75.0 to prevent display lag).',
+  );
+
+  static final aflQuietBoost = DspParam(
+    'afl_quiet_boost',
+    defaultValue: 1.0,
+    min: 0.0,
+    max: 1.0,
+    description:
+        'Enable quiet-level fire lead compensation (1 = on, 0 = off).',
+  );
+
+  static final aflQuietBoostMs = DspParam(
+    'afl_quiet_boost_ms',
+    defaultValue: 25.0,
+    min: 0.0,
     max: 60.0,
     description:
-        'Floor under adaptive lead (ms) in AdaptiveFireLead (~50.0 to prevent display lag).',
+        'Maximum lead boost (ms) added during low-RMS audio.',
+  );
+
+  static final aflQuietRmsThresh = DspParam(
+    'afl_quiet_rms_thresh',
+    defaultValue: 0.18,
+    min: 0.05,
+    max: 0.40,
+    description:
+        'RMS threshold below which quiet lead compensation scales up.',
   );
 
   static final seDensityCadence = DspParam(
@@ -2096,6 +2123,7 @@ abstract final class DspParams {
     aaSilenceFlushMs,
     seFireLeadMs, seLeadTargetEarlyMs, aflLagMaxMs, aflLagEnabled,
     aflSlowAlpha, aflWindowFrac, aflMinLeadMs,
+    aflQuietBoost, aflQuietBoostMs, aflQuietRmsThresh,
     seDensityCadence, seDensityAlpha, seDensityHysteresis, seDensityMinDwellMs,
     calmRequireBass, calmFastBass, hgsFireLeadMs, blPlBiasBassMs,
     dropBandCombo, blSymmetryGuard,

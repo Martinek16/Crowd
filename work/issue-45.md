@@ -94,3 +94,13 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
   - `lib/features/visualizer/visualizer_screen.dart`: Guard frame-level `_sessionEventLogger.logBpmJump` with `!_isSilent && analyzed.bpmConfidence >= 0.60`.
   - `test/core/session_report_test.dart`: Added unit test coverage for silent windows, acoustic pauses, and octave shifts. All 22 tests pass.
   - `C:\Crowd\webapp\lib\fleetReport.ts`: Added support for `d.from` and `d.to` formatting (`120 → 155 BPM`). All 108 vitest tests pass.
+
+### 11. Quiet Audio Fire Lead Compensation & Lead Floor Uncap
+- **Findings from Field Test (`v1.6.9+122` Cohort, Session `f64bb635`, 1197s / 20 min):**
+  - Score jumped to 85–92, lock ratio 91.4–96.4% EXCELLENT, 0 freeze escapes, 1923 swaps, 0.0% frame drops.
+  - User reported: when music gets quiet, visual color swaps lag behind the beat ("zamuja na zamike ko je bolj potiho").
+  - Root cause: Shallow rising slopes of low-RMS acoustic onsets crossed detection threshold late, resulting in `goff` measuring -80ms to -109ms. `AdaptiveFireLead` interpreted this as early grid and reduced `lead` from 109ms down to 60.5ms (the hard clamp in `visualizer_effects.dart: aflMinLead.clamp(-80.0, 60.0)`). This cut 48.5ms of lead anticipation right when shallow onsets needed more anticipation, making swaps fire perceptibly late.
+- **Fixes:**
+  - `lib/core/dsp_params.dart`: Raised `afl_min_lead_ms` max from 60.0 to 120.0 (defaultValue: -80.0, range -80.0..120.0). Registered `afl_quiet_boost` (default 1.0, 0..1), `afl_quiet_boost_ms` (default 25.0, 0..60.0), `afl_quiet_rms_thresh` (default 0.18, 0.05..0.40).
+  - `lib/features/visualizer/visualizer_effects.dart`: Raised `afl_min_lead_ms` clamp ceiling to 120.0. Added dynamic quiet lead boost in `sharedFireLeadMs`: scales up to +`_quietLeadBoostMs` when `_lastAudioRms < _quietRmsThresh`. Tracked `_lastAudioRms = a.raw.rms` per frame.
+  - `test/features/visualizer/quiet_lead_boost_test.dart`: Added unit tests verifying dynamic quiet scaling, unscaled loud audio, and kill-switch behavior. All tests pass.
