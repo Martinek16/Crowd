@@ -157,6 +157,39 @@ void main() {
       final found = ofType(findings(snapshots), 'bpm_jump');
       expect(found, hasLength(1));
       expect(found.first['t_s'], 2.0);
+      expect(found.first['sev'], 'high');
+    });
+
+    test('bpm_jump across silent window is ignored', () {
+      final snapshots = [
+        snap(bpm: 120.0),
+        snap(bpm: 185.0, silentPct: 0.85), // jump during silence
+        for (int i = 0; i < 28; i++) snap(bpm: 185.0),
+      ];
+      final found = ofType(findings(snapshots), 'bpm_jump');
+      expect(found, isEmpty);
+    });
+
+    test('bpm_jump across quiet/acoustic pause (rms_db < -35) is ignored', () {
+      final snapshots = [
+        snap(bpm: 120.0),
+        {...snap(bpm: 185.0), 'rms_db': -42.0}, // jump during quiet pause
+        for (int i = 0; i < 28; i++) snap(bpm: 185.0),
+      ];
+      final found = ofType(findings(snapshots), 'bpm_jump');
+      expect(found, isEmpty);
+    });
+
+    test('bpm_jump with octave multiple (2x) is classified as low severity', () {
+      final snapshots = [
+        snap(bpm: 75.0),
+        snap(bpm: 150.0), // 2x octave shift
+        for (int i = 0; i < 28; i++) snap(bpm: 150.0),
+      ];
+      final found = ofType(findings(snapshots), 'bpm_jump');
+      expect(found, hasLength(1));
+      expect(found.first['sev'], 'low');
+      expect(found.first['cause'], contains('octave transition'));
     });
   });
 

@@ -435,17 +435,32 @@ class SessionReport {
 
     // BPM jump: ≥25% change between consecutive snapshots' bpm.
     for (var i = 1; i < snapshots.length; i++) {
+      // Ignore BPM jumps when either snapshot was silent or in an acoustic pause.
+      if (_d(snapshots[i - 1], 'silent_pct') > 0.50 ||
+          _d(snapshots[i], 'silent_pct') > 0.50) {
+        continue;
+      }
+      if (_d(snapshots[i - 1], 'rms_db') < -35.0 ||
+          _d(snapshots[i], 'rms_db') < -35.0) {
+        continue;
+      }
       final prev = _d(snapshots[i - 1], 'bpm');
       final curr = _d(snapshots[i], 'bpm');
       if (prev < 40 || curr < 40) continue;
       final rel = (curr - prev).abs() / prev;
       if (rel < 0.25) continue;
+
+      final ratio = curr / prev;
+      final isOctave = (ratio - 2.0).abs() < 0.10 || (ratio - 0.5).abs() < 0.05;
+
       out.add({
         't_s':   (i * 2).toDouble(),
         'dur_s': 2.0,
         'type':  'bpm_jump',
-        'sev':   rel > 0.5 ? 'high' : 'mid',
-        'cause': 'BPM changed ≥25% between consecutive windows',
+        'sev':   isOctave ? 'low' : (rel > 0.5 ? 'high' : 'mid'),
+        'cause': isOctave
+            ? 'BPM octave transition (1x ↔ 2x)'
+            : 'BPM changed ≥25% between consecutive windows',
         'data':  {'from': _r1(prev), 'to': _r1(curr)},
       });
     }

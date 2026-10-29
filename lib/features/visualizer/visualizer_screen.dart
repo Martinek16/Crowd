@@ -3095,8 +3095,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _lastPriorLocks = priorLocks;
     }
 
-    // BPM jump detection — log when BPM changes >15% in one frame (harmonic snap).
-    if (_lastLoggedBpm > 0 && analyzed.bpm > 0) {
+    // BPM jump detection — log when BPM changes >15% during active audio with confident tempo.
+    if (_lastLoggedBpm > 0 &&
+        analyzed.bpm > 0 &&
+        !_isSilent &&
+        analyzed.bpmConfidence >= 0.60) {
       final ratio = (analyzed.bpm - _lastLoggedBpm).abs() / _lastLoggedBpm;
       if (ratio > 0.15) {
         _sessionEventLogger.logBpmJump(
@@ -3106,7 +3109,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         );
       }
     }
-    if (analyzed.bpm > 0) _lastLoggedBpm = analyzed.bpm;
+    if (analyzed.bpm > 0 && !_isSilent) _lastLoggedBpm = analyzed.bpm;
 
     // Venue calibration — log once when the 5-second ambient scan completes.
     if (!_venueCalibrationLogged) {

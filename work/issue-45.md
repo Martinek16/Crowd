@@ -82,3 +82,15 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
   - Keep `calm_enabled: 0.0` to eliminate forced 4-beat stride stalls (`calmStride = 4`) during low-energy passages.
   - Disable density-driven stride inflation (`se_density_cadence: 0.0`) and disable wall-clock metronome divisions (`cm_stride_two: 1.0`, `cm_target_ms: 0.0`).
   - Bumped version to `1.6.9+121` for fresh fleet tracking cohort.
+
+### 10. Fleet Diagnostic Follow-up: Silence & Octave False BPM Jump Guards
+- **Findings from Fleet Telemetry (`v1.6.9+121` Cohort, 3 sessions, 54 min):**
+  - Lock ratio (98–99%), 0 freeze escapes, 0% frame drops, and 6450+ swaps proved visual pipeline stability.
+  - Subsystem marked FAILING due to 16–23 `bpm_jump` findings per session.
+  - Root cause: `SessionReport` scanner checked raw snapshot BPM deltas unconditionally, triggering false `high`/`mid` alarms during silence (`silent_pct > 0.50`), acoustic pauses (`rms_db < -35`), and natural harmonic octave transitions (75 ↔ 150 BPM).
+  - Similarly, `visualizer_screen.dart` logged `bpm_jump` on every frame unconditionally.
+- **Fixes:**
+  - `lib/core/session_report.dart`: Suppress `bpm_jump` findings when either adjacent snapshot is in silence (`silent_pct > 0.50`) or acoustic pause (`rms_db < -35.0`). Classify harmonic octave transitions (2x or 0.5x ratio) as `sev: 'low'` with cause `'BPM octave transition (1x ↔ 2x)'` so they do not fault the subsystem.
+  - `lib/features/visualizer/visualizer_screen.dart`: Guard frame-level `_sessionEventLogger.logBpmJump` with `!_isSilent && analyzed.bpmConfidence >= 0.60`.
+  - `test/core/session_report_test.dart`: Added unit test coverage for silent windows, acoustic pauses, and octave shifts. All 22 tests pass.
+  - `C:\Crowd\webapp\lib\fleetReport.ts`: Added support for `d.from` and `d.to` formatting (`120 → 155 BPM`). All 108 vitest tests pass.
