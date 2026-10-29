@@ -71,4 +71,14 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
   1. **Trapped `stride = 2` at `120 BPM` (`27.3s – 331.7s`):** When `stridePerSong` overrode `strideCap`'s hysteresis band and `jumpPct > 0` suppressed `_offBeats` while `conf < jumpMinConf` (`0.55 < 0.75`), a tempo change from `172 BPM` to `120 BPM` during `drifting` glided `_anchorBpm` down without reseeding, keeping `stride = 2` for 5 minutes at `120 BPM`. Fixed by restoring `strideCap`'s hysteresis band `[capBpm - capBand, capBpm]` in `_tempoWant` and counting `_offBeats` when `symmetryGuard && !_jumpOk && (bpm / _anchorBpm - 1).abs() > _snapFrac`.
   2. **Harmonic `148.8 BPM` excursions during `120 BPM` tracks (`558s – 576s`, `728s – 776s`):** Raised `bl_stride_cap_bpm = 155`, `bl_stride_cap_band = 15`, and `bl_jump_beats = 6.0` in `probe_on` so `148.8 BPM` stays in the `[140, 155]` hysteresis deadband and never flips `stride = 1 -> 2` mid-song.
   3. **Octave flips (`89.4 BPM` stride 1 ↔ `174.0 BPM` stride 2):** Added seamless `1x <-> 2x` octave transition in `BarCadence._onBeat` when `symmetryGuard && strideCap` are active, preserving the visual swap period (`stride * beatMs`) and phase across `2x` and `0.5x` detector flips without a 1.5-beat reseed hitch.
-- **Version bump:** Bumped `pubspec.yaml` to `1.6.9+119` for clean telemetry separation in the web app.
+- **Version bump:** Bumped `pubspec.yaml` to `1.6.9+121` for clean telemetry separation in the web app.
+
+### 9. Field-Test Follow-up: Enforce 1-Beat Cadence & Stride Cap Tuning
+- **Fleet Diagnostic Analysis (`v1.6.9+119` Cohort, 6 sessions, 2.7h):**
+  - High BPM jump count on SM-G780G (83% of sessions) due to octave harmonics (80 <-> 160 BPM).
+  - Telemetry and user report showed cadence falling back to stride 4 or stride 2 under certain ambient conditions (`calm_enabled`, `OnsetDensityCadence`, or `cm_target_ms: 1100`).
+- **Remediation Plan:**
+  - Enforce `strideCap` (`bl_stride_cap: 1.0`, `bl_stride_cap_bpm: 170.0`) so the visualizer commits to stride 1 on every primary musical beat across typical song tempos (< 170 BPM).
+  - Keep `calm_enabled: 0.0` to eliminate forced 4-beat stride stalls (`calmStride = 4`) during low-energy passages.
+  - Disable density-driven stride inflation (`se_density_cadence: 0.0`) and disable wall-clock metronome divisions (`cm_stride_two: 1.0`, `cm_target_ms: 0.0`).
+  - Bumped version to `1.6.9+121` for fresh fleet tracking cohort.
