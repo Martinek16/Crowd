@@ -1193,7 +1193,8 @@ class SwapEffect extends VisualizerEffect {
   bool _leadAutoEnabled = true;
   final AdaptiveFireLead _adaptiveLead = AdaptiveFireLead();
   // Quiet-level fire lead boost to cancel shallow-onset acoustic lag.
-  bool _quietLeadBoostEnabled = true;
+  // Dark-launch OFF (enabled remotely via afl_quiet_boost=1).
+  bool _quietLeadBoostEnabled = false;
   double _quietLeadBoostMs = 25.0;
   double _quietRmsThresh = 0.18;
   double _lastAudioRms = 0.0;
@@ -1588,7 +1589,8 @@ class SwapEffect extends VisualizerEffect {
   /// While it is in charge, the metronome tick, the chain's colour and the
   /// phase-guard park are all bypassed; the chain still pulses the brightness.
   /// Dark launch OFF.
-  final BarCadence _barCadence = BarCadence()..strideCap = true;
+  final BarCadence _barCadence =
+      BarCadence()..strideCap = true..symmetryGuard = true;
 
   // ── fast_start (2026-09-26, dark) ────────────────────────────────────────
   // Offline start-up (live 1.6.7 config): the Dart IOI tempo is there after
@@ -1612,9 +1614,6 @@ class SwapEffect extends VisualizerEffect {
   bool _fastStartFrame(AnalyzedAudio a, int nowMs) {
     if (!(_barLock && _metronome.enabled)) {
       _fsHanded = true;
-      return false;
-    }
-    if (_barCadence.symmetryGuard && _lastColorSwapMs <= 0 && _heardOnset) {
       return false;
     }
     final state = a.beatClockState;
@@ -2144,6 +2143,20 @@ class SwapEffect extends VisualizerEffect {
     // Metronomic colour cadence 2026-08-16. Enable: cm_enabled=1.0.
     _metronome.applyRemoteConfig(cfg);
     _barCadence.applyRemoteConfig(cfg);
+    final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
+    if (sgGuard != null) {
+      _barCadence.symmetryGuard = sgGuard >= 0.5;
+    } else {
+      _barCadence.symmetryGuard = true;
+    }
+    final slowBpmOverride = (cfg['bl_slow_bpm'] as num?)?.toDouble();
+    if (slowBpmOverride != null) {
+      _barCadence.slowBpm = slowBpmOverride.clamp(60.0, 200.0);
+    }
+    final fastBpmOverride = (cfg['bl_fast_bpm'] as num?)?.toDouble();
+    if (fastBpmOverride != null) {
+      _barCadence.fastBpm = fastBpmOverride.clamp(60.0, 220.0);
+    }
     final strideCapOverride = (cfg['bl_stride_cap'] as num?)?.toDouble();
     if (strideCapOverride != null) {
       _barCadence.strideCap = strideCapOverride >= 0.5;
@@ -2549,6 +2562,20 @@ class SwapEffect extends VisualizerEffect {
     if (_absoluteFloorBlocks(nowMs)) {
       _logBlock('abs');
       return false;
+    }
+    // Beat-relative color refractory (Issue 45): prevents two color swaps
+    // within the same beat interval (e.g. onset hit 'blh' followed by flywheel edge 'bl',
+    // or vice-versa within 350 ms on a 600 ms beat).
+    if (_barLock && _barCadence.symmetryGuard && _lastColorSwapMs > 0 && a.bpm > 0) {
+      final beatPeriodMs = 60000.0 / a.bpm;
+      final minColorGap = max(
+        _absoluteMinSwapGapMs.toDouble(),
+        beatPeriodMs * 0.70,
+      );
+      if ((nowMs - _lastColorSwapMs) < minColorGap) {
+        _logBlock('sg');
+        return false;
+      }
     }
     _lastVisualEventMs = nowMs;
     _lastColorSwapMs = nowMs;
@@ -3084,10 +3111,14 @@ class SwapEffect extends VisualizerEffect {
     final bool hasSwapDrought =
         _lastColorSwapMs <= 0 || nowMs - _lastColorSwapMs >= minDroughtMs;
     final bool isDrumlessBreakHit = _barCadence.symmetryGuard &&
+        _lastKickOnsetMs > 0 &&
         kickOnset &&
         kickGapMs >= 1500.0 &&
+        _lastColorSwapMs > 0 &&
         hasSwapDrought;
     final bool isBreakPause = _barCadence.symmetryGuard &&
+        _lastColorSwapMs > 0 &&
+        hasSwapDrought &&
         ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
     if ((!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
         (a.isDropEdge || isBreakPause || hasSwapDrought) &&

@@ -117,3 +117,20 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
   - `test/core/supabase_service_events_test.dart`: Added unit tests for `capEvents` (bounds checking, downsampling preservation, empty lists). All tests pass.
   - Bumped version to `1.6.9+124`.
 
+### 13. Same-Beat Double Flip Prevention & Musical Stride 2 Cadence (1.6.9+125)
+- **Findings from Live Acoustic & Instrumental Testing (Sessions `36357ada`, `4e50dc69`, `a5bea59b`):**
+  - User feedback:
+    1. Screen was swapping too fast and hyperactive (88–104 swaps/min, `gap_p50 = 501 ms` = a swap every half second).
+    2. Slower music (<120 BPM) was paradoxically swapping faster than fast music (>140 BPM).
+    3. The screen sometimes flipped twice on the exact same instrument beat ("za isti beat instrumenta dvakrat obrne").
+  - Root cause analysis:
+    1. In `VisualizerEffects.applyRemoteConfig`, `_barCadence.strideCap` was forced to `true` by default when `bl_stride_cap` was omitted. With `capBpm = 170`, every tempo under 170 BPM was forced to Stride 1 (swapping on every single beat, 100–120 swaps/min).
+    2. In `_commitUnifiedSwap`, both `blh` (onset hit) and `bl` (BarCadence grid edge) passed `forced: true`. This completely bypassed `_visualRefractoryBlocks`, leaving only the 334 ms photosensitivity floor (`_absoluteFloorBlocks`). At 80–120 BPM (where 1 beat is 500–750 ms), an onset hit at t=0 followed by a flywheel edge at t=350 ms both committed, flipping the screen twice within 350 ms on the exact same note.
+    3. `_barCadence.symmetryGuard` was false by default, so `noteExternalSwap` never pushed the flywheel's next crossing forward.
+- **Fixes:**
+  - `lib/features/visualizer/visualizer_effects.dart`:
+    - In `_commitUnifiedSwap`: Added beat-relative refractory floor `minColorGap = max(_absoluteMinSwapGapMs, beatPeriodMs * 0.70)` when `symmetryGuard` is active. Blocks any collision closer than 70% of a beat, eliminating the double-flip on the same beat.
+    - In `applyRemoteConfig`: Enabled `symmetryGuard = true` by default (controllable via `bl_symmetry_guard`). Default `strideCap = false` (controllable via `bl_stride_cap`). Set default `slowBpm = 85.0` and `fastBpm = 105.0` so typical tempos (100–160 BPM) use Stride 2 (every second beat, ~50–60 swaps/min, 1.0–1.2s per color), creating a calm, musical, and non-distracting visual show.
+  - `test/features/visualizer/swap_stride_cap_test.dart`: Updated baseline tests and added unit test verifying double-flip suppression within 70% beat interval. All 12 tests pass.
+  - Bumped version to `1.6.9+125`.
+

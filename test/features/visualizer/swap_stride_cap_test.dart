@@ -425,4 +425,86 @@ void main() {
     expect(swaps.length, equals(swapCountAtDrop),
         reason: 'Symmetry guard must prevent sub-beat bounce back');
   });
+
+  test('SwapEffect suppresses second swap within 70% beat interval (no double flip on same beat)', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'cm_min_conf': 0.5,
+        'bl_symmetry_guard': 1,
+      });
+
+    final swaps = <int>[];
+    eff.onRotation = (ms) => swaps.add(ms);
+
+    // Warm up engine at 100 BPM (beatMs = 600 ms, minColorGap = 420 ms)
+    for (int t = 1000; t < 2000; t += 20) {
+      eff.onAnalyzedAudio(_frame(t, bpm: 100.0, kick: false), t, _settings);
+    }
+
+    // Hit 1 at t = 2000 ms
+    const hit1 = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.8, 0.8, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 2000,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 100.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 0,
+      beatsPerBar: 4,
+    );
+    eff.onAnalyzedAudio(hit1, 2000, _settings);
+    expect(swaps.contains(2000), isTrue, reason: 'First hit must swap at 2000 ms');
+
+    // A secondary hit / grid edge arrives at t = 2350 ms (350 ms later, > 334 ms absolute floor,
+    // but < 420 ms beat-relative 70% floor at 100 BPM).
+    const hit2 = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.8, 0.8, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 2350,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 100.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 0,
+      beatsPerBar: 4,
+    );
+    eff.onAnalyzedAudio(hit2, 2350, _settings);
+
+    // Must be suppressed!
+    expect(swaps.contains(2350), isFalse,
+        reason: 'Second swap at 350 ms on a 600 ms beat must be suppressed to prevent double-flip');
+  });
 }

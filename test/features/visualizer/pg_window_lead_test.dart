@@ -242,7 +242,7 @@ void main() {
         ..applyRemoteConfig(<String, dynamic>{'afl_min_lead_ms': 20.0});
       expect(eff.debugMinLeadMs, 20.0);
       eff.applyRemoteConfig(<String, dynamic>{'afl_min_lead_ms': 999.0});
-      expect(eff.debugMinLeadMs, 60.0);
+      expect(eff.debugMinLeadMs, 120.0);
       eff.applyRemoteConfig(<String, dynamic>{'afl_min_lead_ms': -999.0});
       expect(eff.debugMinLeadMs, -80.0);
     });
