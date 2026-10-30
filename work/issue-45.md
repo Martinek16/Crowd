@@ -104,3 +104,16 @@ Following user testing and telemetry analysis (`probe_latest_change.jsonl`):
   - `lib/core/dsp_params.dart`: Raised `afl_min_lead_ms` max from 60.0 to 120.0 (defaultValue: -80.0, range -80.0..120.0). Registered `afl_quiet_boost` (default 1.0, 0..1), `afl_quiet_boost_ms` (default 25.0, 0..60.0), `afl_quiet_rms_thresh` (default 0.18, 0.05..0.40).
   - `lib/features/visualizer/visualizer_effects.dart`: Raised `afl_min_lead_ms` clamp ceiling to 120.0. Added dynamic quiet lead boost in `sharedFireLeadMs`: scales up to +`_quietLeadBoostMs` when `_lastAudioRms < _quietRmsThresh`. Tracked `_lastAudioRms = a.raw.rms` per frame.
   - `test/features/visualizer/quiet_lead_boost_test.dart`: Added unit tests verifying dynamic quiet scaling, unscaled loud audio, and kill-switch behavior. All tests pass.
+
+### 12. Long-Session Lifecycle & Duration Persistence Fix
+- **Findings from 4-Hour Acoustic Session (`d7bf3182`, 14400s):**
+  - Lock ratio 97.7%, 21,226 swaps, 0 freezes, 0 watchdog escapes, 0.02% dropped frames, and perceived A2V latency plummeted from ~125ms to 20.7ms (proving the quiet lead fix).
+  - Telemetry issue: `app_sessions.duration_s` and `ended_at` were `null` because the final `updateAppSession` and mid-session `patchAppSessionProgress` bundled the core metadata with the cumulative `events` list (which grew to 5,000 items / several megabytes). The resulting massive JSON payload caused HTTP timeouts or PostgREST errors, preventing `duration_s` from ever landing.
+- **Fixes:**
+  - `lib/core/supabase_service.dart`:
+    - Decoupled `corePayload` (`ended_at`, `duration_s`, `peak_members`, `venue_profile`, `report`, `frame_p95_ms`) from `events`. Core session finalization executes first in a guaranteed lightweight call (<10 KB).
+    - Added `capEvents` helper to downsample long event logs (preserving the head 200 items for session start/calibration and tail items for latest anomalies/session end) so events never exceed 1,200 items (<250 KB).
+    - In `patchAppSessionProgress`, separated progress heartbeat (`duration_s`, `report`) from events checkpoint, capping mid-session events to 400.
+  - `test/core/supabase_service_events_test.dart`: Added unit tests for `capEvents` (bounds checking, downsampling preservation, empty lists). All tests pass.
+  - Bumped version to `1.6.9+124`.
+

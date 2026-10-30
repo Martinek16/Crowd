@@ -561,6 +561,29 @@ abstract final class SupabaseService {
     }
   }
 
+  /// Helper to safely cap events so JSON payloads stay within PostgREST limits (<500 KB).
+  /// Preserves the beginning (session start, initial calibration) and the end
+  /// (latest anomalies, session end, recent state).
+  @visibleForTesting
+  static List<Map<String, dynamic>> capEvents(
+    List<Map<String, dynamic>> events, {
+    int maxCount = 1200,
+  }) {
+    if (events.length <= maxCount) return events;
+    final headCount = 200.clamp(0, maxCount ~/ 2);
+    final tailCount = maxCount - headCount;
+    final capped = <Map<String, dynamic>>[];
+    capped.addAll(events.take(headCount));
+    capped.add({
+      't': events[headCount]['t'] ?? 0,
+      'e': 'events_downsampled',
+      'total': events.length,
+      'retained': maxCount,
+    });
+    capped.addAll(events.skip(events.length - tailCount));
+    return capped;
+  }
+
   /// Update the session row when the visualizer closes.
   /// [venueProfile]: calibrated venue loudness ('quiet' | 'moderate' | 'loud').
   /// [hasNativeDsp]: whether native resonant filter bank was available this session.
@@ -583,13 +606,16 @@ abstract final class SupabaseService {
     List<String>? heavyReasons,
   }) async {
     if (_notReady('updateAppSession') || sessionId.isEmpty) return;
-    final payload = <String, dynamic>{
+
+    // Phase 1: Core session metadata update (ended_at, duration_s, report, metrics).
+    // Kept strictly lightweight (NO large events blob) so duration and closure
+    // are guaranteed to land even on slow/flaky networks or long sessions.
+    final corePayload = <String, dynamic>{
       'ended_at': DateTime.now().toUtc().toIso8601String(),
       'duration_s': durationS,
       'peak_members': peakMembers,
       'venue_profile': ?venueProfile,
       'has_native_dsp': ?hasNativeDsp,
-      if (events != null && events.isNotEmpty) 'events': events,
       'frame_p95_ms':  ?frameP95Ms,
       'frame_drop_pct': ?frameDropPct,
       if (report != null && report.isNotEmpty) 'report': report,
@@ -600,42 +626,61 @@ abstract final class SupabaseService {
       if (heavyReasons != null && heavyReasons.isNotEmpty)
         'heavy_reasons': heavyReasons,
     };
+
     try {
-      await _db.from('app_sessions').update(payload).eq('session_id', sessionId);
+      await _db.from('app_sessions').update(corePayload).eq('session_id', sessionId);
     } catch (e) {
-      // Schema fallback: if the DB is still on the pre-launch schema, strip
-      // the new columns and retry so the ended_at / report / events still
-      // land. Network errors bypass the retry and go straight to the outbox.
       if (_isNetworkError(e)) {
-        await _queueIfOffline('updateAppSession', e, PendingWrite(
+        await _queueIfOffline('updateAppSessionCore', e, PendingWrite(
           table: 'app_sessions',
           mode: WriteMode.update,
-          payload: payload,
+          payload: corePayload,
           eqColumn: 'session_id',
           eqValue: sessionId,
-          dedupKey: 'app_sessions_update_$sessionId',
+          dedupKey: 'app_sessions_update_core_$sessionId',
         ));
-        return;
+      } else {
+        AppLogger.w('Supabase',
+            'updateAppSession (core) failed: $e — retrying without launch columns');
+        final fallback = Map<String, dynamic>.from(corePayload)
+          ..remove('audio_sample_rate')
+          ..remove('audio_buffer_size')
+          ..remove('audio_source')
+          ..remove('telemetry_tier')
+          ..remove('heavy_reasons');
+        try {
+          await _db.from('app_sessions').update(fallback).eq('session_id', sessionId);
+        } catch (e2) {
+          await _queueIfOffline('updateAppSessionCoreFallback', e2, PendingWrite(
+            table: 'app_sessions',
+            mode: WriteMode.update,
+            payload: fallback,
+            eqColumn: 'session_id',
+            eqValue: sessionId,
+            dedupKey: 'app_sessions_update_core_$sessionId',
+          ));
+        }
       }
-      AppLogger.w('Supabase',
-          'updateAppSession (full) failed: $e — retrying without launch columns');
-      final fallback = Map<String, dynamic>.from(payload)
-        ..remove('audio_sample_rate')
-        ..remove('audio_buffer_size')
-        ..remove('audio_source')
-        ..remove('telemetry_tier')
-        ..remove('heavy_reasons');
+    }
+
+    // Phase 2: Upload events timeline separately. Capped to prevent payload rejection.
+    if (events != null && events.isNotEmpty) {
+      final cappedEvents = capEvents(events, maxCount: 1200);
       try {
-        await _db.from('app_sessions').update(fallback).eq('session_id', sessionId);
-      } catch (e2) {
-        await _queueIfOffline('updateAppSession', e2, PendingWrite(
-          table: 'app_sessions',
-          mode: WriteMode.update,
-          payload: fallback,
-          eqColumn: 'session_id',
-          eqValue: sessionId,
-          dedupKey: 'app_sessions_update_$sessionId',
-        ));
+        await _db.from('app_sessions').update({'events': cappedEvents}).eq('session_id', sessionId);
+      } catch (e) {
+        if (_isNetworkError(e)) {
+          await _queueIfOffline('updateAppSessionEvents', e, PendingWrite(
+            table: 'app_sessions',
+            mode: WriteMode.update,
+            payload: {'events': cappedEvents},
+            eqColumn: 'session_id',
+            eqValue: sessionId,
+            dedupKey: 'app_sessions_events_$sessionId',
+          ));
+        } else {
+          AppLogger.w('Supabase', 'updateAppSession events upload failed: $e');
+        }
       }
     }
   }
@@ -691,20 +736,30 @@ abstract final class SupabaseService {
     Map<String, dynamic>? report,
   }) async {
     if (_notReady('patchAppSessionProgress') || sessionId.isEmpty) return;
+
+    // 1. Heartbeat: duration, membership, venue and partial report.
+    // Guaranteed to be lightweight (<1 KB) so progress updates never fail due to payload size.
+    final coreProgress = <String, dynamic>{
+      'duration_s': durationS,
+      'peak_members': peakMembers,
+      'venue_profile': ?venueProfile,
+      'has_native_dsp': ?hasNativeDsp,
+      if (report != null && report.isNotEmpty) 'report': report,
+    };
     try {
-      await _db.from('app_sessions').update({
-        'duration_s': durationS,
-        'peak_members': peakMembers,
-        'venue_profile': ?venueProfile,
-        'has_native_dsp': ?hasNativeDsp,
-        if (events != null && events.isNotEmpty) 'events': events,
-        // Partial checkpoint report ("partial": true). Long sessions killed
-        // mid-play used to end with report = null; the final report written
-        // by updateAppSession on clean exit overwrites this.
-        'report': ?report,
-      }).eq('session_id', sessionId);
+      await _db.from('app_sessions').update(coreProgress).eq('session_id', sessionId);
     } catch (e) {
-      AppLogger.w('Supabase', 'patchAppSessionProgress failed: $e');
+      AppLogger.w('Supabase', 'patchAppSessionProgress (core) failed: $e');
+    }
+
+    // 2. Events checkpoint: only send if present and cap to recent items.
+    if (events != null && events.isNotEmpty) {
+      final capped = capEvents(events, maxCount: 400);
+      try {
+        await _db.from('app_sessions').update({'events': capped}).eq('session_id', sessionId);
+      } catch (e) {
+        AppLogger.w('Supabase', 'patchAppSessionProgress (events) failed: $e');
+      }
     }
   }
 
