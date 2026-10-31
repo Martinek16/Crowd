@@ -1352,4 +1352,37 @@ void main() {
     expect(c.stride, 1,
         reason: 'Must not stay trapped in stride 2 at 120 BPM when conf < jumpMinConf');
   });
+
+  test('bl_symmetry_guard preserves beatInBar bar alignment on restart without external anchor', () {
+    final c = BarCadence()
+      ..applyRemoteConfig({
+        'bl_symmetry_guard': 1,
+        'bl_stride_cap': 1,
+        'bl_stride_cap_bpm': 148,
+      });
+    const bpm = 180.0;
+    const period = 60000.0 / bpm; // ~333.3 ms
+
+    // First beat arriving is Beat 1 (odd beat).
+    // With stride 2, Beat 1 must NOT swap; it must align to even beats (0, 2),
+    // so the first swap must occur when Beat 2 arrives at ~666 ms.
+    final swaps = <double>[];
+    for (var t = 0.0; t < 2000.0; t += 10.0) {
+      final beatNum = (t / period).floor();
+      final beatInBar = beatNum % 4; // Beat 0 during [0, 333ms), next is Beat 1
+      if (c.onFrame(
+        nowMs: t,
+        phase: (t / period) % 1.0,
+        bpm: bpm,
+        leadMs: 0.0,
+        beatInBar: beatInBar,
+      )) {
+        swaps.add(t);
+      }
+    }
+    expect(c.stride, 2);
+    expect(swaps, isNotEmpty);
+    expect(swaps.first, greaterThan(period * 1.5),
+        reason: 'Must not swap on off-beat (Beat 1); must align stride 2 to even beats (Beat 2 at ~666ms)');
+  });
 }

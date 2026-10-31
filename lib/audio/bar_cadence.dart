@@ -924,8 +924,6 @@ class BarCadence {
       if (symmetryGuard && _externalAnchor) {
         _externalAnchor = false;
         _count = 1;
-      } else if (symmetryGuard) {
-        _count = 0;
       } else {
         final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
         final upcoming = phase > 0.5 ? beatInBar + 1 : beatInBar;
