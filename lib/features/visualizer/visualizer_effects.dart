@@ -2582,14 +2582,18 @@ class SwapEffect extends VisualizerEffect {
       _logBlock('abs');
       return false;
     }
-    // Beat-relative color refractory (Issue 45): prevents two color swaps
+    // Beat-relative color refractory (Issue 45 / Issue 47): prevents two color swaps
     // within the same beat interval (e.g. onset hit 'blh' followed by flywheel edge 'bl',
     // or vice-versa within 350 ms on a 600 ms beat).
-    if (_barLock && _barCadence.symmetryGuard && _lastColorSwapMs > 0 && a.bpm > 0) {
+    // When stride >= 2, consecutive-beat swaps (< 1.35 * beatPeriodMs) are strictly blocked
+    // to prevent unwanted stuttering double swaps on every second beat.
+    final isSpecialSwap = a.isDropEdge || path == 'wd' || path == 'wk';
+    if (_barLock && _barCadence.symmetryGuard && _lastColorSwapMs > 0 && a.bpm > 0 && !isSpecialSwap) {
       final beatPeriodMs = 60000.0 / a.bpm;
+      final strideMult = (_barCadence.stride >= 2) ? 1.35 : 0.70;
       final minColorGap = max(
         _absoluteMinSwapGapMs.toDouble(),
-        beatPeriodMs * 0.70,
+        beatPeriodMs * strideMult,
       );
       if ((nowMs - _lastColorSwapMs) < minColorGap) {
         _logBlock('sg');
