@@ -1503,5 +1503,88 @@ void main() {
       expect(c.stride, 1);
       expect(c.strideWhy, 'ovr');
     });
+
+    test('bl_accent_cadence (Issue 47): defaults to false, min contrast 1.35', () {
+      final c = BarCadence();
+      expect(c.accentCadence, isFalse);
+      expect(c.minAccentContrast, closeTo(1.35, 1e-6));
+    });
+
+    test('bl_accent_cadence (Issue 47): remote config parses numeric flags and clamps contrast', () {
+      final c = BarCadence();
+      c.applyRemoteConfig({
+        'bl_accent_cadence': 1.0,
+        'bl_accent_min_contrast': 1.8,
+      });
+      expect(c.accentCadence, isTrue);
+      expect(c.minAccentContrast, closeTo(1.8, 1e-6));
+
+      // Clamps
+      c.applyRemoteConfig({'bl_accent_min_contrast': 0.5});
+      expect(c.minAccentContrast, closeTo(1.1, 1e-6));
+      c.applyRemoteConfig({'bl_accent_min_contrast': 5.0});
+      expect(c.minAccentContrast, closeTo(3.0, 1e-6));
+    });
+
+    test('bl_accent_cadence (Issue 47): 3-beat rhythm (2 intermediate beats) selects stride 3 and swaps on beat 0', () {
+      final c = BarCadence()..accentCadence = true;
+      const bpm = 120.0;
+      const period = 500.0; // 500 ms / beat
+      final swapsOnBeat = <int>[];
+
+      // Simulate 12 beats of 3/4 waltz (cycle = 3, contrast = 1.75)
+      for (var beat = 0; beat < 12; beat++) {
+        final phaseInCycle = beat % 3;
+        final beatStartTime = beat * period;
+        var swapped = false;
+        for (var dt = 0.0; dt < period; dt += 10.0) {
+          final t = beatStartTime + dt;
+          final ph = dt / period;
+          if (c.onFrame(
+            nowMs: t,
+            phase: ph,
+            bpm: bpm,
+            leadMs: 0.0,
+            accentCycle: 3,
+            accentPhase: phaseInCycle,
+            accentContrast: 1.75,
+          )) {
+            swapped = true;
+          }
+        }
+        if (swapped) swapsOnBeat.add(beat);
+      }
+
+      expect(c.stride, 3);
+      expect(c.strideWhy, 'accent3');
+      // After initial flywheel seeding, swaps land on beats 3, 6, 9, 12 — exactly 3 beats apart (2 intermediate beats)!
+      expect(swapsOnBeat, [3, 6, 9]);
+      for (var i = 1; i < swapsOnBeat.length; i++) {
+        expect(swapsOnBeat[i] - swapsOnBeat[i - 1], 3,
+            reason: 'Every swap must be exactly 3 beats apart (2 intermediate beats)');
+      }
+    });
+
+    test('bl_accent_cadence (Issue 47): low contrast falls back to tempo rule', () {
+      final c = BarCadence()..accentCadence = true;
+      const bpm = 100.0; // slow tempo -> stride 1 normally
+      const period = 600.0;
+
+      for (var t = 0.0; t < 2500.0; t += 10.0) {
+        c.onFrame(
+          nowMs: t,
+          phase: (t / period) % 1.0,
+          bpm: bpm,
+          leadMs: 0.0,
+          accentCycle: 3,
+          accentPhase: ((t / period).floor()) % 3,
+          accentContrast: 1.10, // below 1.35 min contrast!
+        );
+      }
+
+      // Contrast below threshold: does NOT adopt stride 3, falls back to normal tempo rule
+      expect(c.stride, 1);
+      expect(c.strideWhy, isNot('accent3'));
+    });
   });
 }

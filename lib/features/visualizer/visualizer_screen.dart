@@ -2000,10 +2000,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final (floor, ceiling) = _brightnessRange();
 
     if (_isSilent) {
-      // True silence: dim below the normal floor (~8 % of cap). The floor
-      // exists so quiet PASSAGES stay clearly visible; when nothing is
-      // playing at all a dimmer screen reads as intentional rest, not a bug.
-      final silentTarget = 0.08 * _maxBrightness;
+      // True silence: dim below the normal floor, but never below the absolute
+      // panel visibility floor (0.16 of cap, min 0.12) to avoid OLED display
+      // appearing completely powered off in dark/monochrome palettes (Issue 47).
+      final silentTarget = max(0.16 * _maxBrightness, 0.12);
       _smoothBrightness += (silentTarget - _smoothBrightness) * 0.05;
       _writeBrightness(_smoothBrightness);
       return;

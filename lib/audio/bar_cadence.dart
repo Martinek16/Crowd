@@ -150,6 +150,14 @@ class BarCadence {
   bool preferStride2 = false;
   double preferStride2MinBpm = 75.0;
 
+  /// `bl_accent_cadence` (Issue 47): use AccentProfile cycle (N in {2, 3, 4, 6})
+  /// and phase to steer cadence stride and commit alignment when accent contrast
+  /// is confident.
+  bool accentCadence = false;
+
+  /// Contrast threshold required to trust AccentProfile cycle (default 1.35).
+  double minAccentContrast = 1.35;
+
   /// `bl_src_consistency` / `bl_src_tol`: the phase BarCadence follows is the
   /// native PLL's, the tempo is the arbiter's. When the two disagree by more
   /// than [srcTol] and not by an octave (2:1 / 1:2 ±3 %), the PLL is running
@@ -499,6 +507,9 @@ class BarCadence {
     int beatsPerBar = 4,
     bool jumpAllowed = true,
     bool pllTrusted = true,
+    int accentCycle = 0,
+    int accentPhase = -1,
+    double accentContrast = 0.0,
   }) {
     _jumpOk = jumpAllowed;
     _leadMs = leadMs.isFinite ? leadMs : 0.0;
@@ -567,7 +578,16 @@ class BarCadence {
     if (_nextMs < 0) {
       if (observed) {
         _noteBeat(nowMs);
-        final swap = _onBeat(nowMs, bpm, phase, beatInBar, beatsPerBar);
+        final swap = _onBeat(
+          nowMs,
+          bpm,
+          phase,
+          beatInBar,
+          beatsPerBar,
+          accentCycle: accentCycle,
+          accentPhase: accentPhase,
+          accentContrast: accentContrast,
+        );
         _nextMs = nowMs + 60000.0 / _anchorBpm;
         return swap;
       }
@@ -641,7 +661,16 @@ class BarCadence {
     // Fire on the frame nearest the target, not the first one after it.
     if (nowMs + _frameMs / 2 < _nextMs) return false;
     _noteBeat(_nextMs);
-    final swap = _onBeat(nowMs, bpm, phase, beatInBar, beatsPerBar);
+    final swap = _onBeat(
+      nowMs,
+      bpm,
+      phase,
+      beatInBar,
+      beatsPerBar,
+      accentCycle: accentCycle,
+      accentPhase: accentPhase,
+      accentContrast: accentContrast,
+    );
     // A stall longer than a beat (frame gap) must not fire a catch-up burst.
     // With coasting on, whole periods keep the phase through the gap; off, the
     // +76 behaviour (restart one period from now) is kept bit for bit.
@@ -727,8 +756,11 @@ class BarCadence {
     double bpm,
     double phase,
     int beatInBar,
-    int beatsPerBar,
-  ) {
+    int beatsPerBar, {
+    int accentCycle = 0,
+    int accentPhase = -1,
+    double accentContrast = 0.0,
+  }) {
     if (_acqLeft > 0) _acqLeft--;
     // Seamless 1x <-> 2x octave transition when symmetryGuard + strideCap are active:
     // If BeatClock flips by 2x (e.g. 89 -> 178 BPM) or 0.5x (178 -> 89 BPM),
@@ -861,8 +893,18 @@ class BarCadence {
       // sl_stride: the tempo rule keeps its own stride (with its hold); the
       // section level may override it; either way the stride in force only
       // changes where the next beat opens a bar, so every gap is 1, 2 or 4.
-      final want = _tempoWant(_tempoStride);
-      _strideWhy = strideOverride != null ? 'ovr' : _tempoWhy(_tempoStride);
+      final want = _tempoWant(
+        _tempoStride,
+        accentCycle: accentCycle,
+        accentContrast: accentContrast,
+      );
+      _strideWhy = strideOverride != null
+          ? 'ovr'
+          : _tempoWhy(
+              _tempoStride,
+              accentCycle: accentCycle,
+              accentContrast: accentContrast,
+            );
       if (_tempoStride == 0 || want == _tempoStride) {
         _tempoStride = want;
         _candidate = 0;
@@ -900,8 +942,16 @@ class BarCadence {
         _stride = target;
       }
     } else {
-      final want = _tempoWant(_stride);
-      _strideWhy = _tempoWhy(_stride);
+      final want = _tempoWant(
+        _stride,
+        accentCycle: accentCycle,
+        accentContrast: accentContrast,
+      );
+      _strideWhy = _tempoWhy(
+        _stride,
+        accentCycle: accentCycle,
+        accentContrast: accentContrast,
+      );
       if (_stride == 0) {
         _stride = want;
         restart = true;
@@ -930,6 +980,11 @@ class BarCadence {
       if (symmetryGuard && _externalAnchor) {
         _externalAnchor = false;
         _count = 1;
+      } else if (accentCadence &&
+          accentCycle >= 2 &&
+          accentPhase >= 0 &&
+          accentContrast >= minAccentContrast) {
+        _count = accentPhase;
       } else {
         final bpb = beatsPerBar > 0 ? beatsPerBar : 4;
         final upcoming = phase > 0.5 ? beatInBar + 1 : beatInBar;
@@ -938,13 +993,30 @@ class BarCadence {
     } else {
       _externalAnchor = false;
       _count++;
+      if (accentCadence &&
+          accentCycle >= 2 &&
+          accentPhase == 0 &&
+          accentContrast >= minAccentContrast &&
+          _count % _stride != 0) {
+        _count = 0;
+      }
     }
     return _count % _stride == 0;
   }
 
   /// The tempo rule: every beat below [slowBpm] (or every 2nd if under [verySlowBpm]), every 2nd above [fastBpm],
   /// [cur] kept in the dead band (or per song with [stridePerSong]).
-  int _tempoWant(int cur) {
+  int _tempoWant(
+    int cur, {
+    int accentCycle = 0,
+    double accentContrast = 0.0,
+  }) {
+    if (accentCadence &&
+        accentCycle >= 2 &&
+        accentCycle <= 6 &&
+        accentContrast >= minAccentContrast) {
+      return accentCycle;
+    }
     if (preferStride2) {
       if (verySlowBpm > 0 && _anchorBpm < verySlowBpm) return 2;
       if (_anchorBpm < preferStride2MinBpm) return 1;
@@ -972,7 +1044,17 @@ class BarCadence {
   }
 
   /// Which branch of [_tempoWant] answered, for [strideWhy].
-  String _tempoWhy(int cur) {
+  String _tempoWhy(
+    int cur, {
+    int accentCycle = 0,
+    double accentContrast = 0.0,
+  }) {
+    if (accentCadence &&
+        accentCycle >= 2 &&
+        accentCycle <= 6 &&
+        accentContrast >= minAccentContrast) {
+      return 'accent$accentCycle';
+    }
     if (preferStride2) {
       if (verySlowBpm > 0 && _anchorBpm < verySlowBpm) return 'veryslow';
       if (_anchorBpm < preferStride2MinBpm) return 'slow';
@@ -1059,6 +1141,10 @@ class BarCadence {
     if (p2 != null) preferStride2 = p2 >= 0.5;
     final p2Min = (cfg['bl_prefer_stride_2_min_bpm'] as num?)?.toDouble();
     if (p2Min != null) preferStride2MinBpm = p2Min.clamp(40.0, 120.0);
+    final ac = (cfg['bl_accent_cadence'] as num?)?.toDouble();
+    if (ac != null) accentCadence = ac >= 0.5;
+    final acMin = (cfg['bl_accent_min_contrast'] as num?)?.toDouble();
+    if (acMin != null) minAccentContrast = acMin.clamp(1.1, 3.0);
   }
 }
 

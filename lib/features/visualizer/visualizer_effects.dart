@@ -226,7 +226,11 @@ bool commitWindowHit(double phase, double prox, double? proxLate) =>
 /// A first version still allowed one per beat at stride 1 and left golden
 /// house at 1.7 events/beat — the pulse lands a few ms before the swap of the
 /// same beat. Pure; kept as a function so the rule has one home.
-bool pulseCapAllows({required bool enabled}) => !enabled;
+/// Issue 47: when [saturate] is true (se_pulse_saturate = 1), the mid-beat
+/// reaction breathes via chroma-preserving saturation rather than white flash,
+/// so intermediate beats remain visually active without strobing.
+bool pulseCapAllows({required bool enabled, bool saturate = false}) =>
+    !enabled || saturate;
 
 bool pgGuardScope({
   required BeatConfidence state,
@@ -2490,7 +2494,7 @@ class SwapEffect extends VisualizerEffect {
   }
 
   bool _barPulseOk() {
-    final ok = pulseCapAllows(enabled: _pulseCap);
+    final ok = pulseCapAllows(enabled: _pulseCap, saturate: _pulseSaturate);
     if (!ok) _logBlock('pc');
     return ok;
   }
@@ -3490,6 +3494,9 @@ class SwapEffect extends VisualizerEffect {
           beatInBar: a.beatInBar,
           beatsPerBar: a.beatsPerBar,
           jumpAllowed: a.bpmConfidence >= _barCadence.jumpMinConf,
+          accentCycle: a.accentCycle,
+          accentPhase: a.accentPhase,
+          accentContrast: a.accentContrast,
         );
         _noteCadence(_barCadence.stride);
         _barBeatCheck();
