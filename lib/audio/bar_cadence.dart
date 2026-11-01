@@ -144,6 +144,12 @@ class BarCadence {
   double capBpm = 170;
   static const double capBand = 8;
 
+  /// `bl_prefer_stride_2` (2026-11-01, issue-47): Prefer stride 2 across standard
+  /// music tempos (>= [preferStride2MinBpm], default 75 BPM). Eliminates 120-170
+  /// swaps/minute strobe flicker in typical pop, rock, and EDM tracks.
+  bool preferStride2 = false;
+  double preferStride2MinBpm = 75.0;
+
   /// `bl_src_consistency` / `bl_src_tol`: the phase BarCadence follows is the
   /// native PLL's, the tempo is the arbiter's. When the two disagree by more
   /// than [srcTol] and not by an octave (2:1 / 1:2 ±3 %), the PLL is running
@@ -938,40 +944,58 @@ class BarCadence {
 
   /// The tempo rule: every beat below [slowBpm] (or every 2nd if under [verySlowBpm]), every 2nd above [fastBpm],
   /// [cur] kept in the dead band (or per song with [stridePerSong]).
-  int _tempoWant(int cur) => strideCap
-      ? (_anchorBpm > capBpm
+  int _tempoWant(int cur) {
+    if (preferStride2) {
+      if (verySlowBpm > 0 && _anchorBpm < verySlowBpm) return 2;
+      if (_anchorBpm < preferStride2MinBpm) return 1;
+      return 2;
+    }
+    return strideCap
+        ? (_anchorBpm > capBpm
             ? 2
             : (cur == 2 && _anchorBpm >= capBpm - capBand
-                  ? 2
-                  : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)))
-      : stridePerSong
-      ? (cur > 0
-            ? cur
-            : (_anchorBpm < strideSplit
+                ? 2
+                : (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)))
+        : stridePerSong
+            ? (cur > 0
+                ? cur
+                : (_anchorBpm < strideSplit
+                    ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)
+                    : 2))
+            : _anchorBpm < slowBpm
                 ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)
-                : 2))
-      : _anchorBpm < slowBpm
-      ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 2 : 1)
-      : _anchorBpm > fastBpm
-      ? 2
-      : (cur > 0 ? cur : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
+                : _anchorBpm > fastBpm
+                    ? 2
+                    : (cur > 0
+                        ? cur
+                        : (_anchorBpm < (slowBpm + fastBpm) / 2 ? 1 : 2));
+  }
 
   /// Which branch of [_tempoWant] answered, for [strideWhy].
-  String _tempoWhy(int cur) => strideCap
-      ? (_anchorBpm > capBpm
+  String _tempoWhy(int cur) {
+    if (preferStride2) {
+      if (verySlowBpm > 0 && _anchorBpm < verySlowBpm) return 'veryslow';
+      if (_anchorBpm < preferStride2MinBpm) return 'slow';
+      return 'pref2';
+    }
+    return strideCap
+        ? (_anchorBpm > capBpm
             ? 'cap2'
             : (cur == 2 && _anchorBpm >= capBpm - capBand
-                  ? 'capband'
-                  : (verySlowBpm > 0 && _anchorBpm < verySlowBpm
-                      ? 'veryslow'
-                      : 'cap1')))
-      : stridePerSong
-      ? 'song'
-      : _anchorBpm < slowBpm
-      ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm ? 'veryslow' : 'slow')
-      : _anchorBpm > fastBpm
-      ? 'fast'
-      : (cur > 0 ? 'band' : 'band0');
+                ? 'capband'
+                : (verySlowBpm > 0 && _anchorBpm < verySlowBpm
+                    ? 'veryslow'
+                    : 'cap1')))
+        : stridePerSong
+            ? 'song'
+            : _anchorBpm < slowBpm
+                ? (verySlowBpm > 0 && _anchorBpm < verySlowBpm
+                    ? 'veryslow'
+                    : 'slow')
+                : _anchorBpm > fastBpm
+                    ? 'fast'
+                    : (cur > 0 ? 'band' : 'band0');
+  }
 
   /// Remote keys `bl_*`, each clamped.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -1031,6 +1055,10 @@ class BarCadence {
     if (kw != null) kickWindow = kw.clamp(0.05, 0.25);
     final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
     if (sgGuard != null) symmetryGuard = sgGuard >= 0.5;
+    final p2 = (cfg['bl_prefer_stride_2'] as num?)?.toDouble();
+    if (p2 != null) preferStride2 = p2 >= 0.5;
+    final p2Min = (cfg['bl_prefer_stride_2_min_bpm'] as num?)?.toDouble();
+    if (p2Min != null) preferStride2MinBpm = p2Min.clamp(40.0, 120.0);
   }
 }
 

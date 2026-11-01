@@ -1752,6 +1752,15 @@ class SwapEffect extends VisualizerEffect {
   bool _onsetWasTrusted = false;
   final KickEdge _kickEdge = KickEdge();
   bool _barLock = false;
+  /// `bl_heard_grid_lock` (issue-47): when true, forbids blh forced swaps
+  /// while BarCadence actively leads the grid in CONFIDENT PULSE.
+  bool _blhGridLock = false;
+
+  @visibleForTesting
+  bool get debugBlhGridLock => _blhGridLock;
+
+  @visibleForTesting
+  BarCadence get debugBarCadence => _barCadence;
   // A drop rarely lands on the tick frame, so it is latched until the next one
   // and spent there — an out-of-pattern swap still on the grid.
   bool _cmDropPending = false;
@@ -2162,6 +2171,12 @@ class SwapEffect extends VisualizerEffect {
       _barCadence.strideCap = strideCapOverride >= 0.5;
     } else {
       _barCadence.strideCap = true;
+    }
+    final blhLock = (cfg['bl_heard_grid_lock'] as num?)?.toDouble();
+    if (blhLock != null) _blhGridLock = blhLock >= 0.5;
+    final prefStride2 = (cfg['bl_prefer_stride_2'] as num?)?.toDouble();
+    if (prefStride2 != null) {
+      _barCadence.preferStride2 = prefStride2 >= 0.5;
     }
     final fs = (cfg['fast_start'] as num?)?.toDouble();
     if (fs != null) _fastStart = fs >= 0.5;
@@ -3120,7 +3135,10 @@ class SwapEffect extends VisualizerEffect {
         _lastColorSwapMs > 0 &&
         hasSwapDrought &&
         ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
-    if ((!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
+    final bool allowBlh =
+        !_blhGridLock || !barCadenceLeads(nowMs) || a.isDropEdge;
+    if (allowBlh &&
+        (!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
         (a.isDropEdge || isBreakPause || hasSwapDrought) &&
         (a.isDropEdge ||
             isDrumlessBreakHit ||

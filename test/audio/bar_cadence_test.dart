@@ -1385,4 +1385,123 @@ void main() {
     expect(swaps.first, greaterThan(period * 1.5),
         reason: 'Must not swap on off-beat (Beat 1); must align stride 2 to even beats (Beat 2 at ~666ms)');
   });
+
+  group('bl_prefer_stride_2 (Issue 47)', () {
+    test('defaults to false and 75 min BPM', () {
+      final c = BarCadence();
+      expect(c.preferStride2, isFalse);
+      expect(c.preferStride2MinBpm, 75.0);
+    });
+
+    test('remote config parses numeric flag and clamps min BPM', () {
+      final c = BarCadence()
+        ..applyRemoteConfig({
+          'bl_prefer_stride_2': 1.0,
+          'bl_prefer_stride_2_min_bpm': 70.0,
+        });
+      expect(c.preferStride2, isTrue);
+      expect(c.preferStride2MinBpm, 70.0);
+
+      // Clamp testing
+      c.applyRemoteConfig({
+        'bl_prefer_stride_2': 0,
+        'bl_prefer_stride_2_min_bpm': 10.0, // below min 40
+      });
+      expect(c.preferStride2, isFalse);
+      expect(c.preferStride2MinBpm, 40.0);
+
+      c.applyRemoteConfig({
+        'bl_prefer_stride_2_min_bpm': 200.0, // above max 120
+      });
+      expect(c.preferStride2MinBpm, 120.0);
+    });
+
+    test('80, 100, 120, 140, 160 BPM all select stride 2 with strideWhy pref2', () {
+      for (final bpm in [80.0, 100.0, 120.0, 140.0, 160.0]) {
+        final c = BarCadence()..preferStride2 = true;
+        final period = 60000.0 / bpm;
+        for (var t = 0.0; t < 2000.0; t += 10.0) {
+          c.onFrame(
+            nowMs: t,
+            phase: (t / period) % 1.0,
+            bpm: bpm,
+            leadMs: 0.0,
+          );
+        }
+        expect(c.stride, 2, reason: 'At $bpm BPM stride must be 2');
+        expect(c.strideWhy, 'pref2', reason: 'At $bpm BPM strideWhy must be pref2');
+      }
+    });
+
+    test('tempo below preferStride2MinBpm returns stride 1 with strideWhy slow', () {
+      final c = BarCadence()..preferStride2 = true;
+      const bpm = 60.0; // below default 75.0
+      const period = 60000.0 / bpm;
+      for (var t = 0.0; t < 2500.0; t += 10.0) {
+        c.onFrame(
+          nowMs: t,
+          phase: (t / period) % 1.0,
+          bpm: bpm,
+          leadMs: 0.0,
+        );
+      }
+      expect(c.stride, 1);
+      expect(c.strideWhy, 'slow');
+    });
+
+    test('very slow tempo with verySlowBpm configured returns stride 2 with strideWhy veryslow', () {
+      final c = BarCadence()
+        ..preferStride2 = true
+        ..verySlowBpm = 50.0;
+      const bpm = 45.0; // below verySlowBpm
+      const period = 60000.0 / bpm;
+      for (var t = 0.0; t < 3000.0; t += 10.0) {
+        c.onFrame(
+          nowMs: t,
+          phase: (t / period) % 1.0,
+          bpm: bpm,
+          leadMs: 0.0,
+        );
+      }
+      expect(c.stride, 2);
+      expect(c.strideWhy, 'veryslow');
+    });
+
+    test('calm mode overrides preferStride2 to stride 4', () {
+      final c = BarCadence()
+        ..preferStride2 = true
+        ..calm = true;
+      const bpm = 120.0;
+      const period = 60000.0 / bpm;
+      for (var t = 0.0; t < 2500.0; t += 10.0) {
+        c.onFrame(
+          nowMs: t,
+          phase: (t / period) % 1.0,
+          bpm: bpm,
+          leadMs: 0.0,
+        );
+      }
+      expect(c.stride, 4);
+      expect(c.strideWhy, 'calm');
+    });
+
+    test('strideOverride takes precedence over preferStride2', () {
+      final c = BarCadence()
+        ..preferStride2 = true
+        ..sectionStride = true
+        ..strideOverride = 1;
+      const bpm = 120.0;
+      const period = 60000.0 / bpm;
+      for (var t = 0.0; t < 2000.0; t += 10.0) {
+        c.onFrame(
+          nowMs: t,
+          phase: (t / period) % 1.0,
+          bpm: bpm,
+          leadMs: 0.0,
+        );
+      }
+      expect(c.stride, 1);
+      expect(c.strideWhy, 'ovr');
+    });
+  });
 }
