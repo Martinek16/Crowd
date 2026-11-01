@@ -83,45 +83,37 @@ void main() {
         'se_pulse_saturate': 1.0,
         'se_pulse_gain': 0.20,
         'cm_bar_lock': 1.0,
+        'cm_enabled': 1.0,
         'bl_heard': 0.0,
       });
 
-      // 1. First beat: main beat (accentPhase = 0, isBeat = true)
-      eff.onAnalyzedAudio(
-        makeFrame(
-          nowMs: 1000,
-          bpm: 120,
-          phase: 0.0,
-          isBeat: true,
-          rms: 0.08,
-          onset: 0.5,
-          accentCycle: 3,
-          accentPhase: 0,
-        ),
-        1000,
-        settings,
-      );
-
-      // 2. Second beat: intermediate mid-beat (accentPhase = 1, phase = 0.5)
-      // At stride 2/3, BarCadence edge is false.
-      eff.onAnalyzedAudio(
-        makeFrame(
-          nowMs: 1500,
-          bpm: 120,
-          phase: 0.5,
-          isBeat: true,
-          rms: 0.08,
-          onset: 0.4,
-          accentCycle: 3,
-          accentPhase: 1,
-        ),
-        1500,
-        settings,
-      );
+      const beatMs = 500.0;
+      for (var rel = 0; rel < 4000; rel += 20) {
+        final now = 1000 + rel;
+        final beats = rel / beatMs;
+        final kick = rel % beatMs < 60;
+        final beatIdx = beats.floor();
+        eff.onAnalyzedAudio(
+          makeFrame(
+            nowMs: now,
+            bpm: 120,
+            phase: (beats + 0.1) % 1.0,
+            isBeat: kick,
+            rms: kick ? 0.12 : 0.02,
+            onset: kick ? 0.6 : 0.0,
+            accentCycle: 3,
+            accentPhase: beatIdx % 3,
+          ),
+          now,
+          settings,
+        );
+      }
 
       // Saturated breathing pulse must NOT be blocked with 'pc'!
       expect(blockedReasons.contains('pc'), isFalse,
           reason: 'pc must NOT block saturated breathing pulse on mid-beats');
+      expect(pulseCount, greaterThanOrEqualTo(1),
+          reason: 'intermediate mid-beat must trigger breathing pulse');
     });
   });
 }

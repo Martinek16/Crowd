@@ -1586,5 +1586,47 @@ void main() {
       expect(c.stride, 1);
       expect(c.strideWhy, isNot('accent3'));
     });
+
+    test('bl_accent_cadence (Issue 47): calm mode preserves calmStride 4 and never gets hijacked', () {
+      final c = BarCadence()
+        ..accentCadence = true
+        ..calm = true;
+      const bpm = 120.0;
+      const period = 500.0;
+
+      final swapsOnBeat = <int>[];
+      var beatIndex = 0;
+      var lastPhase = 0.0;
+
+      for (var t = 0.0; t < 12000.0; t += 10.0) {
+        final ph = (t / period) % 1.0;
+        if (ph < lastPhase) {
+          beatIndex++;
+        }
+        lastPhase = ph;
+
+        final isSwap = c.onFrame(
+          nowMs: t,
+          phase: ph,
+          bpm: bpm,
+          leadMs: 0.0,
+          accentCycle: 3,
+          accentPhase: beatIndex % 3,
+          accentContrast: 1.80,
+        );
+
+        if (isSwap && ph < 0.1 && (swapsOnBeat.isEmpty || swapsOnBeat.last != beatIndex)) {
+          swapsOnBeat.add(beatIndex);
+        }
+      }
+
+      // Calm mode must strictly enforce calmStride (4) and never 3!
+      expect(c.stride, 4);
+      expect(c.strideWhy, 'calm');
+      for (var i = 1; i < swapsOnBeat.length; i++) {
+        expect(swapsOnBeat[i] - swapsOnBeat[i - 1], 4,
+            reason: 'calm mode swaps must strictly stay 4 beats apart');
+      }
+    });
   });
 }

@@ -981,6 +981,8 @@ class BarCadence {
         _externalAnchor = false;
         _count = 1;
       } else if (accentCadence &&
+          !calm &&
+          _stride == accentCycle &&
           accentCycle >= 2 &&
           accentPhase >= 0 &&
           accentContrast >= minAccentContrast) {
@@ -994,6 +996,8 @@ class BarCadence {
       _externalAnchor = false;
       _count++;
       if (accentCadence &&
+          !calm &&
+          _stride == accentCycle &&
           accentCycle >= 2 &&
           accentPhase == 0 &&
           accentContrast >= minAccentContrast &&
