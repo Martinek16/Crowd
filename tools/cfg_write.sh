@@ -81,10 +81,10 @@ case "${1:-show}" in
     [ $# -gt 0 ] || { echo "usage: cfg_write.sh set key=value [key=value ...]" >&2; exit 1; }
     ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
     api "$URL/rest/v1/dsp_config?select=id,min_app_version,active,rollout_pct,schema_version,params&order=id.desc" \
-      > /tmp/cfg_rows.json
+      > scratch/cfg_rows.json
     # The row the app picks for pubspec's version (DspConfigV2.selectParams), its
     # params merged with the given keys, written back whole.
-    python - "$ver" "$@" < /tmp/cfg_rows.json > /tmp/cfg_body.json <<'PY'
+    python - "$ver" "$@" < scratch/cfg_rows.json > scratch/cfg_body.json <<'PY'
 import json, sys
 ver, pairs = sys.argv[1], sys.argv[2:]
 sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.split('+')[0].split('.')]
@@ -99,13 +99,13 @@ for kv in pairs:
     p[k] = json.loads(v)
 print(json.dumps({'id': row['id'], 'body': {'params': p}}))
 PY
-    id=$(python -c 'import json;print(json.load(open("/tmp/cfg_body.json"))["id"])')
-    python -c 'import json;print(json.dumps(json.load(open("/tmp/cfg_body.json"))["body"]))' > /tmp/cfg_patch.json
+    id=$(python -c 'import json;print(json.load(open("scratch/cfg_body.json"))["id"])')
+    python -c 'import json;print(json.dumps(json.load(open("scratch/cfg_body.json"))["body"]))' > scratch/cfg_patch.json
     api -X PATCH "$URL/rest/v1/dsp_config?id=eq.$id" \
       -H "Content-Type: application/json" -H "Prefer: return=representation" \
-      --data-binary @/tmp/cfg_patch.json \
+      --data-binary @scratch/cfg_patch.json \
       | python -c 'import sys,json;r=json.load(sys.stdin);print("updated dsp_config row",r[0]["id"]) if isinstance(r,list) and r else print("FAILED:",json.dumps(r))'
-    rm -f /tmp/cfg_rows.json /tmp/cfg_body.json /tmp/cfg_patch.json
+    rm -f scratch/cfg_rows.json scratch/cfg_body.json scratch/cfg_patch.json
     ;;
   v2)
     id=${2:?usage: cfg_write.sh v2 <row id> <params json>}
