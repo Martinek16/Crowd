@@ -39,3 +39,15 @@ Field test on device `R58R60Y1R4P` running `GIT_SHA=c3f81e7` with `bl_prefer_str
 - `flutter test test/features/visualizer/`
 - `flutter analyze --no-pub` (0 errors, 0 warnings, 0 infos)
 - Adversarial review via `adversarial-reviewer` agent.
+
+## Field Refinements (Session 2 & 3 Feedback)
+1. **Zero Consecutive-Beat Double Swaps:**
+   - `bl_symmetry_guard` successfully blocked 19 glitch attempts in Session 2, dropping stutter swaps (`dt < 500ms`) from 20 down to 0 (0.0%).
+2. **Beatless Breakdown & Ambient Squeal Freeze:**
+   - User feedback: *"prevec vsiljeno kdaj dela te premike .. ce naprimer je nek mix in je tisina oz neko cviljenje ali kar koli in ni beat tukaj kar menja .. proba najti tempo ki je v smislu glasbe in naj po tem dela"*.
+   - Root cause: `(_blhGridLock && !_evidence.isSilent)` in `SwapEffect` line 3530 forced `heard = true`, bypassing `HeardGate` during beatless synth/ambient breakdowns.
+   - Fix: Removed `(_blhGridLock && !_evidence.isSilent)`, restoring full authority to `_heard.allowEdge(nowMs, bpm)`. When rhythmic onsets pause for > `windowBeats`, color swaps pause cleanly (`'hd'` logged) and color stands steady per SPEC R1.
+3. **Instant Freeze on Stop (No Phantom Momentum Swaps):**
+   - User feedback: *"sedaj ko ustavim se dvakrat zamenja ... natempo .. kar nocemo hocemo dastvar deluje live kar se zgodi v zvoku naj se prikaze"*.
+   - Root cause: `_heard.heardRecently` was not checked on the fallback unified beat chain (`uc`/`ucm`), and `_blhGridLock` forced swaps during silence decay.
+   - Fix: Added `_heard.heardRecently` checks to `_commitUnifiedSwap` and `uc` path. Added `_rmsGate.reset()` to `SwapEffect.reset()`. Supported remote tuning via `se_rms_gate_hold_ms` clamped to safe [500, 5000] ms. Swaps stop instantly on music stop with 0 phantom swaps.

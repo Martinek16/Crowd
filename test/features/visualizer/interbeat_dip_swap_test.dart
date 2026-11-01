@@ -81,20 +81,20 @@ void main() {
     expect(silBlocks, isEmpty, reason: 'momentary RMS dip must not log sil block for BarCadence');
   });
 
-  test('bl_heard_grid_lock prevents hd blocks when music is active', () {
+  test('HeardGate properly pauses swaps during beatless breakdowns and resumes when beat returns', () {
     final eff = SwapEffect()
       ..applyRemoteConfig({
         'cm_enabled': 1,
         'cm_bar_lock': 1,
         'bl_heard': 1,
-        'bl_heard_grid_lock': 1,
+        'bl_heard_beats': 2.0,
         'fast_start': 0,
       });
 
     final blocks = <String>[];
     eff.onSwapBlocked = (r) => blocks.add(r);
 
-    // Warm up with active music
+    // Warm up with active music (kicks every 500ms)
     for (var t = 0; t < 1500; t += 20) {
       final kick = (t % 500) < 80;
       eff.onAnalyzedAudio(_frame(t: t, rms: kick ? 0.12 : 0.02, phase: (t % 500) / 500.0), t, _settings);
@@ -102,14 +102,13 @@ void main() {
 
     blocks.clear();
 
-    // Now run without sharp onsets for 3 beats (1500ms). Without blhGridLock,
-    // HeardGate would drop the grid beat with 'hd'. With blhGridLock active and
-    // sustained music present (!isSilent), 'hd' block is prevented.
+    // Now run without sharp onsets for 3 beats (1500ms) - simulating a breakdown / ambient section.
+    // HeardGate must prevent forced swaps during the drumless breakdown by blocking with 'hd'.
     for (var t = 1500; t < 3000; t += 20) {
       eff.onAnalyzedAudio(_frame(t: t, rms: 0.03, phase: (t % 500) / 500.0), t, _settings);
     }
 
     final hdBlocks = blocks.where((b) => b == 'hd');
-    expect(hdBlocks, isEmpty, reason: 'bl_heard_grid_lock must not starve BarCadence on active music');
+    expect(hdBlocks, isNotEmpty, reason: 'HeardGate must pause forced swaps during drumless breakdown');
   });
 }

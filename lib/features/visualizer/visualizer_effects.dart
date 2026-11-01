@@ -2425,6 +2425,8 @@ class SwapEffect extends VisualizerEffect {
     if (rmsGateRiseTau != null) {
       _rmsGate.riseTauMs = rmsGateRiseTau.clamp(2000.0, 60000.0);
     }
+    final rmsGateHold = (cfg['se_rms_gate_hold_ms'] as num?)?.toDouble();
+    if (rmsGateHold != null) _rmsGate.holdMs = rmsGateHold.clamp(500.0, 5000.0);
     _freezeEscapeClarityMin =
         ((cfg['se_freeze_escape_clarity_min'] as num?)?.toDouble() ??
                 _freezeEscapeClarityMin)
@@ -2563,6 +2565,17 @@ class SwapEffect extends VisualizerEffect {
       _logBlock('sil');
       return false;
     }
+    if (_heard.enabled &&
+        path != 'wd' &&
+        path != 'blh' &&
+        path != 'wk' &&
+        path != 'bl' &&
+        !_calmNow &&
+        !_dhSlow &&
+        !_heard.heardRecently(nowMs: nowMs.toDouble(), bpm: a.bpm)) {
+      _logBlock('hd');
+      return false;
+    }
     if (_calmBlocks(nowMs, path ?? (forced ? 'ucm' : 'uc'))) {
       _logBlock('calm');
       return false;
@@ -2587,7 +2600,7 @@ class SwapEffect extends VisualizerEffect {
     // or vice-versa within 350 ms on a 600 ms beat).
     // When stride >= 2, consecutive-beat swaps (< 1.35 * beatPeriodMs) are strictly blocked
     // to prevent unwanted stuttering double swaps on every second beat.
-    final isSpecialSwap = a.isDropEdge || path == 'wd' || path == 'wk';
+    final isSpecialSwap = path == 'wd' || path == 'wk';
     if (_barLock && _barCadence.symmetryGuard && _lastColorSwapMs > 0 && a.bpm > 0 && !isSpecialSwap) {
       final beatPeriodMs = 60000.0 / a.bpm;
       final strideMult = (_barCadence.stride >= 2) ? 1.35 : 0.70;
@@ -3527,7 +3540,6 @@ class SwapEffect extends VisualizerEffect {
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           final heard = _calmNow ||
               _dhSlow ||
-              (_blhGridLock && !_evidence.isSilent) ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3750,7 +3762,11 @@ class SwapEffect extends VisualizerEffect {
       // on the colour only. False routes this FIRE into the `else` below —
       // the withheld-colour branch that already exists — so the brightness
       // still pulses on every beat and nothing new is added to the gauntlet.
-      if (strideOk && gapOk && ucColourAllowed(a.beatClockState)) {
+      if (strideOk &&
+          gapOk &&
+          ucColourAllowed(a.beatClockState) &&
+          (!_heard.enabled ||
+              _heard.heardRecently(nowMs: nowMs.toDouble(), bpm: a.bpm))) {
         // ucm→pulse demotion (se_ucm_pulse_only, dark launch OFF): a FIRE
         // that is only grid-forced (weak live evidence, would log 'ucm')
         // pulses the brightness but holds the colour — "raje nič kot
@@ -3918,6 +3934,7 @@ class SwapEffect extends VisualizerEffect {
     _wasSilent = false;
     _silentFrame = false;
     _prevBeatClockState = BeatConfidence.searching;
+    _rmsGate.reset();
     _vsm.reset();
     _signalMemory.reset();
     _cadence.reset();

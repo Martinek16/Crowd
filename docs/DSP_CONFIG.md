@@ -190,7 +190,7 @@ Colour swap (SwapEffect / UnifiedBeatChain):
 - `se_weak_grace_beats=6`, `se_lead_target_early_ms=90`, `se_grid_quant_min_ms=600`,
   `se_min_gap_ms=550`, `se_color_min_gap_frac=0.9`, `se_color_fold_min_ms=700`,
   `se_color_anchor_downbeat=1`, `se_color_anchor_fold_ms=380`, `se_sustained_grace=3`,
-  `se_ucm_pulse_only=1`, `ugoff_enabled=1`
+  `se_ucm_pulse_only=1`, `ugoff_enabled=1`, `se_rms_gate_hold_ms=1000` (500–5000 ms)
 - `se_phase_guard_enabled=0`, `se_phase_guard_prox=0.15`
 - `se_watchdog_max_hold_ms=4500`, `se_wd_respect_hold=1`
 - `se_pulse_gain=0.3`, `se_pulse_saturate=0`, `se_pulse_warmup_floor=0.4`,
