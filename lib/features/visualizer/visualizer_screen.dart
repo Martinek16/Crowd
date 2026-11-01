@@ -4988,7 +4988,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     if (_beatFlashIntensity <= 0.001 ||
                         _currentStyle == EffectStyle.flash ||
                         _currentStyle == EffectStyle.flow ||
-                        _currentStyle == EffectStyle.pulse) {
+                        _currentStyle == EffectStyle.pulse ||
+                        _currentStyle == EffectStyle.basic) {
                       return const SizedBox.shrink();
                     }
                     return IgnorePointer(

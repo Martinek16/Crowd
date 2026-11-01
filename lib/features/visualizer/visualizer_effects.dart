@@ -3523,6 +3523,7 @@ class SwapEffect extends VisualizerEffect {
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           final heard = _calmNow ||
               _dhSlow ||
+              (_blhGridLock && !_evidence.isSilent) ||
               _heard.allowEdge(nowMs: nowMs.toDouble(), bpm: a.bpm);
           if (!heard) _logBlock('hd');
           if (heard && _commitUnifiedSwap(nowMs, a, forced: true, path: 'bl')) {
@@ -3822,6 +3823,9 @@ class SwapEffect extends VisualizerEffect {
   /// only thing worth asserting on.
   @visibleForTesting
   Color get debugFillColour => _fillPaint.color;
+
+  @visibleForTesting
+  void debugForceSwap() => _showingA = !_showingA;
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
