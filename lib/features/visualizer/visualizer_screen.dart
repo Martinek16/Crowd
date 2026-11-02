@@ -113,9 +113,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // on the order of hundreds of ms. Saves dozens of unnecessary rebuilds/s.
   final ValueNotifier<int> _slowTicker = ValueNotifier(0);
   Timer? _slowTickerTimer;
-  // Auto-close after >60 s of continuous silence (battery + clean session end).
+  // Auto-close after >30 s of continuous silence (battery + clean session end).
   Timer? _silenceAutoCloseTimer;
-  static const Duration _silenceAutoCloseAfter = Duration(seconds: 60);
+  static const Duration _silenceAutoCloseAfter = Duration(seconds: 30);
 
   // Mid-session auto-close. SilenceDetector stops reporting once it has heard
   // audio even once, by design — it drives the startup overlay, which must not
@@ -124,7 +124,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // until the phone is picked up. This watches the analyzer's own hysteretic
   // silence state instead, and needs no timer: the audio callback is the clock.
   int? _quietSinceMs;
-  static const int _idleAutoCloseMs = 3 * 60 * 1000;
+  static const int _idleAutoCloseMs = 30 * 1000;
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
@@ -1037,10 +1037,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         setState(() => _isSilent = isSilent);
         if (isSilent) {
           _sessionEventLogger.logSilenceStart();
-          // Arm auto-close: if silence persists for >60 s, close the session.
-          // Solo only — group/client sessions are tied to the host and should
+          // Arm auto-close: if silence persists for >30 s, close the session.
+          // Solo and host: group client sessions are tied to the host and should
           // not self-terminate just because the local mic went quiet.
-          if (widget.role == VisualizerRole.solo) {
+          if (widget.role != VisualizerRole.client) {
             _silenceAutoCloseTimer?.cancel();
             _silenceAutoCloseTimer = Timer(_silenceAutoCloseAfter, () {
               if (!mounted || _isDisposed) return;
@@ -3165,16 +3165,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Process silence detection
     _silenceDetector.process(analyzed.raw);
 
-    // Solo only: a group client's audio is the host's business, not the local
-    // mic's, so it must never self-terminate on local quiet.
-    if (widget.role == VisualizerRole.solo) {
+    // Solo and host: a group client's audio is the host's business, not the local
+    // mic's, so client must never self-terminate on local quiet. Host and solo
+    // rely on their mic and should terminate once the show/music ends.
+    if (widget.role != VisualizerRole.client) {
       // The SNR gate alone is not enough to end a session on: it has been seen
       // pinned shut at ~1 m in a quiet venue while music was playing (see the
       // noise-floor bound in audio_analyzer.dart). A locked grid is the veto —
       // if the beat clock still holds lock, something is audible whatever the
-      // gate says. Three minutes is far longer than any lock survives silence.
-      if (analyzer.isSilent &&
-          analyzed.beatClockState != BeatConfidence.locked) {
+      // gate says. 30 seconds of quiet after music stops triggers auto-exit.
+      final isQuiet = (analyzer.isSilent || analyzed.raw.rms < 0.005) &&
+          analyzed.beatClockState != BeatConfidence.locked;
+      if (isQuiet) {
         _quietSinceMs ??= nowMs;
         if (nowMs - _quietSinceMs! >= _idleAutoCloseMs && !_exiting) {
           _sessionEventLogger.logSilenceAutoClose();

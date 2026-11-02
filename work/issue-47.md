@@ -68,3 +68,14 @@ Field test on device `R58R60Y1R4P` running `GIT_SHA=c3f81e7` with `bl_prefer_str
      - `lib/core/session_report.dart` & `webapp/lib/analysis.ts`: Introduced `effectiveLock = (lockedPct + 0.5 * driftingPct).clamp(0.0, 1.0)` in score calculation, quality thresholds, and penalty caps.
      - `lib/audio/audio_analyzer.dart`: When `htgFold != 1.0`, allow native ticks near the true downbeat (`phase < 0.22 || phase > 0.78`) to confirm the beat (`nativeIsBeat = true`), rejecting only phantom ticks at phase ~0.5.
      - Unit tests added in `test/core/session_report_test.dart` and verified against webapp test suite.
+6. **Silence Auto-Close Timeout (30s & Host Support):**
+   - User feedback: *"zakaj se se session ne ugasne ko je minuta tisine .. in to prestavimo na 30 sec ... sepravi da sessni kar ne stojijo ..."*
+   - Root cause:
+     - The original 60s `_silenceAutoCloseTimer` in `_VisualizerScreenState` was hooked to `SilenceDetector.silenceStream`, which permanently disables processing (`_hasEverDetectedAudio = true`) after the first audio frame at startup, rendering the 60s timer dead mid-session.
+     - The mid-session `_idleAutoCloseMs` check in `onAudioFeatures` was hardcoded to 3 minutes (180s), not 60s, and reset to null on any ambient noise.
+     - Both checks strictly checked `widget.role == VisualizerRole.solo`, completely excluding `VisualizerRole.host` from auto-closing on silence.
+   - Fix:
+     - Set `_idleAutoCloseMs = 30 * 1000` (30s) and `_silenceAutoCloseAfter = Duration(seconds: 30)`.
+     - Extended checks to `widget.role != VisualizerRole.client` so hosts also auto-close and write `ended_at` to Supabase.
+     - Added `analyzed.raw.rms < 0.005` to the silence condition to prevent minor ambient noise-floor jitter from resetting the timeout.
+
