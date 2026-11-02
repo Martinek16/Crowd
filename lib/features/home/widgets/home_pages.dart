@@ -352,6 +352,9 @@ class SubpageGroup extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.cardFill,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        border: t.isDark
+            ? null
+            : Border.all(color: t.text.withValues(alpha: 0.08)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -932,7 +935,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             (Icons.smartphone_outlined, l10n.settingsBetaGetPhone),
             (Icons.mic_off_outlined, l10n.settingsBetaNever),
           ],
-          color: t.tileSettings,
+          color: t.cardFill,
           foreground: t.text,
           value: optIn,
           onChanged: _setOptIn,
@@ -1367,6 +1370,9 @@ class _AudioFacts extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.cardFill,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        border: t.isDark
+            ? null
+            : Border.all(color: t.text.withValues(alpha: 0.08)),
       ),
       child: Column(
         children: [

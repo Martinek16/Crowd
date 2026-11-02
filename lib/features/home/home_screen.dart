@@ -1066,7 +1066,7 @@ class _MisbuildBanner extends StatelessWidget {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: CrowdTokens.tileMeta.copyWith(color: Colors.white),
+        style: CrowdTokens.tileMeta.copyWith(color: t.onHero),
       ),
     );
   }

@@ -667,6 +667,7 @@ class BetaTile extends StatelessWidget {
         if (_isPrivacyItem(item.$1)) item,
     ];
 
+    final t = CrowdTokens.of(context);
     return AnimatedContainer(
       duration: CrowdTokens.fast,
       curve: CrowdTokens.standard,
@@ -676,6 +677,9 @@ class BetaTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        border: t.isDark
+            ? null
+            : Border.all(color: t.text.withValues(alpha: 0.08)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(CrowdTokens.s16),

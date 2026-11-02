@@ -222,7 +222,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.brand,
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.surfaceAlt,
             elevation: 0,
             textStyle: const TextStyle(
               fontFamily: 'Roboto',
@@ -300,7 +300,9 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         switchTheme: SwitchThemeData(
           thumbColor: WidgetStateProperty.resolveWith(
             (states) =>
-                states.contains(WidgetState.selected) ? Colors.white : null,
+                states.contains(WidgetState.selected)
+                    ? AppColors.surfaceAlt
+                    : null,
           ),
           trackColor: WidgetStateProperty.resolveWith(
             (states) =>

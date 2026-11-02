@@ -10,7 +10,7 @@ InputDecoration appInputDecoration({
     hintText: hintText,
     hintStyle: const TextStyle(color: AppColors.textHint, fontSize: 14),
     filled: true,
-    fillColor: Colors.white,
+    fillColor: AppColors.surfaceAlt,
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadius.large),
       borderSide: const BorderSide(color: AppColors.border, width: 1),

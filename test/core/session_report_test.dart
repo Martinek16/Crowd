@@ -324,4 +324,39 @@ void main() {
       expect(DspParams.srOsfGateRelK.value, 0.0);
     });
   });
+
+  group('effective lock credit for drifting', () {
+    test('drifting state receives 0.5 effective lock credit in lock quality and score', () {
+      // 100% drifting, 0% locked
+      final driftingReport = SessionReport.compute(
+        snapshots: [
+          for (int i = 0; i < 10; i++)
+            {
+              'searching_pct': 0.0,
+              'freeze_pct': 0.0,
+              'silent_pct': 0.0,
+              'bpm': 120.0,
+              'bpm_conf': 0.8,
+              'locked_pct': 0.0,
+              'drifting_pct': 1.0,
+              'swap_count': 2,
+              'rms': 0.1,
+              'rms_db': -20.0,
+              'energy': 0.5,
+            },
+        ],
+        beatEvents: const [],
+        durationS: 20,
+        appVersion: '1.6.10',
+        role: 'solo',
+      );
+
+      final lock = driftingReport.data['lock'] as Map<String, dynamic>;
+      expect(lock['locked_pct'], 0.0);
+      expect(lock['drifting_pct'], 1.0);
+      expect(lock['effective_lock_pct'], 0.5);
+      expect(lock['quality'], 'FAIR', reason: '0.5 effective lock is >= 0.30 FAIR');
+      expect((driftingReport.data['score'] as int) > 0, isTrue);
+    });
+  });
 }

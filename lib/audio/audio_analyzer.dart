@@ -1743,12 +1743,15 @@ class AudioAnalyzer {
       onsetStrength: _unifiedClock ? onsetForDetector : (effectiveNativeOsf ?? onsetForDetector),
       // Half-tempo fold: while folded the native PLL runs at 2× our grid, so
       // its phase advances twice per beat and its beat edges land on both the
-      // true and the phantom beats — both hints must be muted or they steer
-      // the flywheel straight back to the doubled grid. Onset-based phase
-      // correction (real kicks) then owns the phase, which is exactly the
-      // evidence the fold was built on.
+      // true and the phantom beats. Its phase steer must remain muted so it
+      // cannot steer the flywheel back to 2x. But a native beat tick near the
+      // true downbeat (phase < 0.22 or > 0.78) confirms the structural beat,
+      // allowing BeatClock to lock instead of starving in drifting.
       nativePhaseHint: htgFold == 1.0 ? features.nativeBeatPhase : null,
-      nativeIsBeat: htgFold == 1.0 ? (features.nativeIsBeat ?? false) : false,
+      nativeIsBeat: htgFold == 1.0
+          ? (features.nativeIsBeat ?? false)
+          : ((features.nativeIsBeat ?? false) &&
+              (_beatClock.phase < 0.22 || _beatClock.phase > 0.78)),
       ioiBpm: _beatDetector.bpm * htgFold,
       // A histogram pinned at its own clamp is not evidence — feeding it here
       // put the flywheel in a tug-of-war (native steering toward 110 while the
@@ -1868,7 +1871,11 @@ class AudioAnalyzer {
     //   4. Legacy BeatDetector.isBeat — last resort for very early frames.
     bool effectiveIsBeat;
     if (features.nativeIsBeat != null) {
-      final bool nativeTick = features.nativeIsBeat!;
+      final bool rawNativeTick = features.nativeIsBeat!;
+      final bool nativeTick = htgFold == 1.0
+          ? rawNativeTick
+          : (rawNativeTick &&
+              (_beatClock.phase < 0.22 || _beatClock.phase > 0.78));
       // Gate the raw native tick on LIVE evidence, not the flywheel lock state.
       // A coasting PLL keeps unifiedConf high through a beat-less passage, so
       // unifiedConf cannot tell a real beat from coast-through-silence — only

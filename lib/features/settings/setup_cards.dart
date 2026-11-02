@@ -1297,7 +1297,9 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
 
   /// Dark or light ink, whichever reads on [color].
   static Color _inkOn(Color color) =>
-      color.computeLuminance() > 0.35 ? Colors.black : Colors.white;
+      color.computeLuminance() > 0.35
+          ? const Color(0xFF1C1B19)
+          : const Color(0xFFEFE9D3);
 
   void _swap() {
     HapticFeedback.selectionClick();
@@ -1501,10 +1503,13 @@ class _HueBarState extends State<_HueBar> {
                       decoration: BoxDecoration(
                         color: widget.selectedColor,
                         shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 3),
+                        border: Border.all(
+                          color: const Color(0xFFEFE9D3),
+                          width: 3,
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.3),
+                            color: const Color(0xFF1C1B19).withValues(alpha: 0.25),
                             blurRadius: 4,
                           ),
                         ],
