@@ -51,3 +51,12 @@ Field test on device `R58R60Y1R4P` running `GIT_SHA=c3f81e7` with `bl_prefer_str
    - User feedback: *"sedaj ko ustavim se dvakrat zamenja ... natempo .. kar nocemo hocemo dastvar deluje live kar se zgodi v zvoku naj se prikaze"*.
    - Root cause: `_heard.heardRecently` was not checked on the fallback unified beat chain (`uc`/`ucm`), and `_blhGridLock` forced swaps during silence decay.
    - Fix: Added `_heard.heardRecently` checks to `_commitUnifiedSwap` and `uc` path. Added `_rmsGate.reset()` to `SwapEffect.reset()`. Supported remote tuning via `se_rms_gate_hold_ms` clamped to safe [500, 5000] ms. Swaps stop instantly on music stop with 0 phantom swaps.
+4. **Bass Retention Through Verse Pauses & Tempo Octave Lock (Eminem - Not Afraid):**
+   - User feedback: *"deluje kar dokaj ok sem gledal .. kdaj se zatakne in nedeluej npr imas eminem not afraid kjer imamo dva beata en v ozadju kjer nek deeep in je tak da menja najn ampak ker umes preneha .. na ta tempo ali kaj in je potem tako da mo ta bobni ki so visji in tako naprej potem menja ko slisi tega dep .. potem pa ko ga ne potem na te bobne in potem skoz menja ..."*
+   - Root cause 1: `PhaseSourceSelector` demoted away from `bass` tracker after just 2 beats (`_lowBeats >= 2` = 1.3s at 89 BPM). In hip-hop/pop where 808 sub-bass rests for 1-2 bars during verses, it constantly ping-ponged to `osf` (snare/clap off-beat phase), then challenged back 2 beats later.
+   - Root cause 2: Switching between active trackers in `SwapEffect` did not trigger phase snapping (`takeEntered()` only fired on entry from non-tracker).
+   - Root cause 3: Native PLL oscillated between 89 BPM and 180 BPM doubled octave (`htg_allow_drifting` was 0, so `HalfTempoGuard` could not evaluate while `BeatClock` sat in `drifting` state due to `nat_salience_lock`).
+   - Fix:
+     - Added `bl_pl_bass_demote_beats` (default 2.0, configurable/clamped 2.0–16.0, tuned to 6.0 in probe): `bass` / `b01` retains grid leadership through 1–2 bar verse bass dropouts without demoting to `osf`.
+     - Added `takeTrackerSwitched()` in `PhaseSourceSelector` and wired in `SwapEffect`: when `bl_pl_tracker_snap=1`, switches between active trackers call `_barCadence.snapNextObservation(phaseOnly: true)`, avoiding mid-beat phase stumbles without winding the period integral.
+     - Configured `htg_allow_drifting=1`, `htg_min_bpm=140.0`, `htg_hold_ms=3000.0`, `htg_onset_min=0.35`, `nat_salience_min=1.40`, and `bc_confirm_drifting=2`: `HalfTempoGuard` folds doubled 180 BPM tempo back to 90 BPM base tempo in drifting state.

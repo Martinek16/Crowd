@@ -117,6 +117,55 @@ void main() {
       expect(r.last, 'bass');
       expect(s.takeEntered(), isFalse,
           reason: 'tracker to tracker is not an entry: no snap');
+      expect(s.takeTrackerSwitched(), isTrue,
+          reason: 'tracker to tracker triggers phase-only snap flag');
+      expect(s.takeTrackerSwitched(), isFalse, reason: 'one-shot');
+    });
+
+    test('bassDemoteBeats keeps bass leadership through brief 4-beat dropout', () {
+      final s = PhaseSourceSelector()..bassDemoteBeats = 6.0;
+      // Establish bass as leader
+      run(s, beats: 2, conf: (_) => {'bass': 4.0, 'osf': 3.5});
+      expect(s.source, 'bass');
+      s.takeEntered();
+
+      // Bass confidence drops below confMin - 0.5 for 4 beats (e.g. 1-bar pause in hip-hop)
+      // osf remains confident (3.5)
+      final r = run(s, beats: 4, startMs: 1000,
+          conf: (_) => {'bass': 1.0, 'osf': 3.5});
+      expect(r.last, 'bass',
+          reason: 'bass retains leadership through 4 beats because bassDemoteBeats = 6.0');
+
+      // Now continue past 6 beats under floor: it should finally demote to osf
+      final r2 = run(s, beats: 3, startMs: 3000,
+          conf: (_) => {'bass': 1.0, 'osf': 3.5});
+      expect(r2.last, 'osf',
+          reason: 'after >6 beats of quiet bass, demotes to best confident tracker');
+    });
+
+    test('demoteBeats configurable on non-kick tracker (nb)', () {
+      final s = PhaseSourceSelector()..demoteBeats = 4.0;
+      run(s, beats: 2, conf: (_) => {'nb': 4.0});
+      expect(s.source, 'nb');
+
+      // Drop under floor for 3 beats (with default 2 it would demote; with 4 it holds)
+      final r = run(s, beats: 3, startMs: 1000, conf: (_) => {'nb': 1.0});
+      expect(r.last, 'nb', reason: 'holds on because demoteBeats = 4.0');
+
+      // After 5 beats total under floor, demotes
+      final r2 = run(s, beats: 2, startMs: 2500, conf: (_) => {'nb': 1.0});
+      expect(r2.last, PhaseSourceSelector.none);
+    });
+
+    test('challengeBeats configurable allows faster takeover (1 beat)', () {
+      final s = PhaseSourceSelector()..challengeBeats = 1.0;
+      run(s, beats: 2, conf: (_) => {'nb': 4.0});
+      expect(s.source, 'nb');
+
+      // Bass challenger enters: with challengeBeats = 1.0, takes over after 1 beat
+      final r = run(s, beats: 1.5, startMs: 1000,
+          conf: (_) => {'nb': 4.0, 'bass': 5.0});
+      expect(r.last, 'bass', reason: 'takes over after 1 beat');
     });
 
     test('a challenger confident only every other beat never takes over', () {
@@ -182,21 +231,53 @@ void main() {
 
   group('remote config', () {
     test('keys are clamped', () {
-      final s = PhaseSourceSelector()
+      final sMax = PhaseSourceSelector()
         ..applyRemoteConfig({
           'bl_phase_live': 1,
           'bl_pl_conf_min': 50,
-          'bl_pl_pll_conf': -1,
+          'bl_pl_pll_conf': 9,
           'bl_pl_pll_tol': 9,
+          'bl_pl_demote_beats': 99,
+          'bl_pl_bass_demote_beats': 99,
+          'bl_pl_challenge_beats': 99,
+          'bl_pl_tracker_snap': 1,
           'bl_pl_bias_nb_ms': 999,
           'bl_pl_bias_bass_ms': -999,
         });
-      expect(s.enabled, isTrue);
-      expect(s.confMin, 8.0);
-      expect(s.pllConfMin, 0.0);
-      expect(s.pllTol, 0.2);
-      expect(s.biasMs['nb'], 150);
-      expect(s.biasMs['bass'], -150);
+      expect(sMax.enabled, isTrue);
+      expect(sMax.confMin, 8.0);
+      expect(sMax.pllConfMin, 1.0);
+      expect(sMax.pllTol, 0.2);
+      expect(sMax.demoteBeats, 16.0);
+      expect(sMax.bassDemoteBeats, 16.0);
+      expect(sMax.challengeBeats, 8.0);
+      expect(sMax.trackerSnapEnabled, isTrue);
+      expect(sMax.biasMs['nb'], 150);
+      expect(sMax.biasMs['bass'], -150);
+
+      final sMin = PhaseSourceSelector()
+        ..applyRemoteConfig({
+          'bl_phase_live': 0,
+          'bl_pl_conf_min': -10,
+          'bl_pl_pll_conf': -1,
+          'bl_pl_pll_tol': -1,
+          'bl_pl_demote_beats': -5,
+          'bl_pl_bass_demote_beats': -5,
+          'bl_pl_challenge_beats': -5,
+          'bl_pl_tracker_snap': 0,
+          'bl_pl_bias_nb_ms': -999,
+          'bl_pl_bias_bass_ms': 999,
+        });
+      expect(sMin.enabled, isFalse);
+      expect(sMin.confMin, 1.5);
+      expect(sMin.pllConfMin, 0.0);
+      expect(sMin.pllTol, 0.01);
+      expect(sMin.demoteBeats, 2.0);
+      expect(sMin.bassDemoteBeats, 2.0);
+      expect(sMin.challengeBeats, 1.0);
+      expect(sMin.trackerSnapEnabled, isFalse);
+      expect(sMin.biasMs['nb'], -150);
+      expect(sMin.biasMs['bass'], 150);
     });
 
     test('off by default', () {

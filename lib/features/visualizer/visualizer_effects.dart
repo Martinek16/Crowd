@@ -3448,8 +3448,12 @@ class SwapEffect extends VisualizerEffect {
                 },
               )
             : '';
-        if (live && _phaseSel.takeEntered()) {
+        final entered = _phaseSel.takeEntered();
+        final trackerSwitched = _phaseSel.takeTrackerSwitched();
+        if (live && entered) {
           _barCadence.snapNextObservation();
+        } else if (live && _phaseSel.trackerSnapEnabled && trackerSwitched) {
+          _barCadence.snapNextObservation(phaseOnly: true);
         }
         final onsetSteer =
             !live && _onsetPhase.enabled && _onsetPhase.steering;

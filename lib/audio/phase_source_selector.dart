@@ -63,6 +63,23 @@ class PhaseSourceSelector {
   /// `bl_pl_pll_tol`: PLL tempo vs published tempo, relative.
   double pllTol = 0.03;
 
+  /// `bl_pl_demote_beats`: beats under confMin - 0.5 before demoting away from
+  /// the active leader (2.0 default).
+  double demoteBeats = 2.0;
+
+  /// `bl_pl_bass_demote_beats`: extra demote retention specifically for kick
+  /// trackers ('bass', 'b01') so brief 1-2 bar rests in hip-hop/pop do not
+  /// immediately demote to any-onset trackers ('osf', 'nb'). Clamped 2.0–16.0.
+  double bassDemoteBeats = 2.0;
+
+  /// `bl_pl_challenge_beats`: beats a higher-ranked tracker must sustain
+  /// confidence before taking over the lead.
+  double challengeBeats = 2.0;
+
+  /// `bl_pl_tracker_snap`: whether switching between active trackers snaps
+  /// BarCadence phase-only.
+  bool trackerSnapEnabled = false;
+
   /// Native tempo confidence above which native isBeat carries PLL-wrap beats
   /// (AudioReactivePlugin `nativeTempoConf > 0.45f`), so `nb` is not an onset
   /// witness any more.
@@ -82,6 +99,7 @@ class PhaseSourceSelector {
   String? _challenger;
   double _challengeBeats = 0;
   bool _entered = false;
+  bool _trackerSwitched = false;
 
   /// The source chosen on the last [select].
   String get source => _src;
@@ -92,6 +110,14 @@ class PhaseSourceSelector {
     final e = _entered;
     _entered = false;
     return e;
+  }
+
+  /// True once after [select] switched from one active tracker to another
+  /// (e.g. 'bass' to 'osf' or 'osf' to 'bass').
+  bool takeTrackerSwitched() {
+    final ts = _trackerSwitched;
+    _trackerSwitched = false;
+    return ts;
   }
 
   /// Is the native PLL live? [pllBpm] ≤ 0 or non-finite = unknown, which is
@@ -146,20 +172,27 @@ class PhaseSourceSelector {
             _challenger = best;
             _challengeBeats = 0;
           }
-          if (_challengeBeats >= 2) _setSrc(best);
+          if (_challengeBeats >= challengeBeats) _setSrc(best);
         } else {
           _challenger = null;
           _challengeBeats = 0;
         }
       } else {
         _lowBeats += db;
-        if (_lowBeats >= 2) _setSrc(best ?? (pllOk ? pll : none));
+        final thresh = (_src == 'bass' || _src == 'b01')
+            ? bassDemoteBeats
+            : demoteBeats;
+        if (_lowBeats >= thresh) _setSrc(best ?? (pllOk ? pll : none));
       }
     } else {
       _setSrc(best ?? (pllOk ? pll : none));
     }
-    if (_src != prev && trackers.contains(_src) && !trackers.contains(prev)) {
-      _entered = true;
+    if (_src != prev) {
+      if (trackers.contains(_src) && !trackers.contains(prev)) {
+        _entered = true;
+      } else if (trackers.contains(_src) && trackers.contains(prev)) {
+        _trackerSwitched = true;
+      }
     }
     return _src;
   }
@@ -188,6 +221,7 @@ class PhaseSourceSelector {
     _challenger = null;
     _challengeBeats = 0;
     _entered = false;
+    _trackerSwitched = false;
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -199,6 +233,14 @@ class PhaseSourceSelector {
     if (pc != null) pllConfMin = pc.clamp(0.0, 1.0);
     final pt = (cfg['bl_pl_pll_tol'] as num?)?.toDouble();
     if (pt != null) pllTol = pt.clamp(0.01, 0.2);
+    final db = (cfg['bl_pl_demote_beats'] as num?)?.toDouble();
+    if (db != null) demoteBeats = db.clamp(2.0, 16.0);
+    final bdb = (cfg['bl_pl_bass_demote_beats'] as num?)?.toDouble();
+    if (bdb != null) bassDemoteBeats = bdb.clamp(2.0, 16.0);
+    final cb = (cfg['bl_pl_challenge_beats'] as num?)?.toDouble();
+    if (cb != null) challengeBeats = cb.clamp(1.0, 8.0);
+    final ts = (cfg['bl_pl_tracker_snap'] as num?)?.toDouble();
+    if (ts != null) trackerSnapEnabled = ts >= 0.5;
     for (final k in trackers) {
       final b = (cfg['bl_pl_bias_${k}_ms'] as num?)?.toDouble();
       if (b != null) biasMs[k] = b.clamp(-150.0, 150.0);
