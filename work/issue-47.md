@@ -78,4 +78,24 @@ Field test on device `R58R60Y1R4P` running `GIT_SHA=c3f81e7` with `bl_prefer_str
      - Set `_idleAutoCloseMs = 30 * 1000` (30s) and `_silenceAutoCloseAfter = Duration(seconds: 30)`.
      - Extended checks to `widget.role != VisualizerRole.client` so hosts also auto-close and write `ended_at` to Supabase.
      - Added `analyzed.raw.rms < 0.005` to the silence condition to prevent minor ambient noise-floor jitter from resetting the timeout.
+     - Verified in field test `061aa9b1`: session cleanly auto-closed after 54s silence at 1035s total runtime.
+
+7. **Fleet Audit Diagnostics & Remote Config Live Deployment (5 Sessions, 4.9h Playtime):**
+   - Fleet metrics: Fleet Score 8.3/10 (p50: 8.3, p90: 8.7), frame p95 = 8.4 ms, frame drops = 0.0%, 0 watchdog escapes, SuperFlux pass ratio = 90.2%, cadence fraction = 95%.
+   - Root cause of #1 BPM jumps (80% prevalence):
+     - Within-track octave/hemiola ping-ponging (e.g. `114.4 <-> 173.3` at 1.5x ratio; `80.9 <-> 160` and `99.5 <-> 196.7` at 2.0x ratio) due to high `htg_min_bpm: 160` and long `htg_hold_ms: 6000` with `htg_allow_drifting` disabled.
+     - Track transitions in playlists (e.g. `150 -> 83.5 BPM`) legitimately registering ≥25% delta.
+   - Root cause of #2 Lock loss (80% prevalence):
+     - 95%+ driven by prolonged inter-track silence or unattended device sitting in quiet room (e.g. 1756s phantom lock loss in `8b8a2d7e`). Resolved by 30s auto-close in build 128.
+   - Production Config Deployed (`dsp_config` row 10, verified 196 keys):
+     - `se_pulse_gain`: `0.20` (unblocks visual mid-beat breathing gain)
+     - `se_pulse_saturate`: `1` (chroma-preserving saturation boost, no white flash)
+     - `pulse_cap`: `0` (permits non-edge intermediate pulses)
+     - `htg_allow_drifting`: `1` (folds doubled octave during drifting state)
+     - `htg_min_bpm`: `140.0` (catches 70-85 BPM doubled tempos)
+     - `htg_hold_ms`: `3000.0` (resolves octave error in 3s instead of 6s)
+     - `bc_confirm_drifting`: `2` (faster promotion from drifting to locked)
+     - `bl_pl_tracker_snap`: `1` (instant phase snap on tracker handover)
+     - `bl_pl_bass_demote_beats`: `6.0` (808 sub-bass retention through verse gaps)
+
 
