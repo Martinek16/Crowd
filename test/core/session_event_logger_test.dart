@@ -205,6 +205,29 @@ void main() {
       expect(gridGapFrac(const [], 500), 0.0);
       expect(gridGapFrac([500], 0), 0.0);
     });
+
+    test('cad_frac evaluates swap gaps rather than diluted visual gaps', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'pulse', palette: 'neon', role: 'solo');
+
+      // 120 BPM = 500 ms / beat.
+      // Swaps are on 2-beat cadence (1000 ms), perfectly on grid:
+      logger.debugAddSwapGap(1000);
+      logger.debugAddSwapGap(1000);
+
+      // Intermediate breathing pulses created fractional 250 ms visual gaps:
+      logger.debugAddVisualGap(250);
+      logger.debugAddVisualGap(250);
+      logger.debugAddVisualGap(250);
+      logger.debugAddVisualGap(250);
+
+      logger.sampleBeat(bpm: 120, isBeat: true, clockState: 'locked');
+      final s = logger.finish().lastWhere((e) => e['e'] == 'beat_sample');
+
+      // If cad_frac judged visual gaps (250 ms), it would be 0.0.
+      // Because it judges swap gaps (1000 ms), cad_frac is 1.0.
+      expect(s['cad_frac'], 1.0);
+    });
   });
 
   test('logSwapHold counts skipped predicted grid beats per bucket', () {

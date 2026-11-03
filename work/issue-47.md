@@ -97,5 +97,10 @@ Field test on device `R58R60Y1R4P` running `GIT_SHA=c3f81e7` with `bl_prefer_str
      - `bc_confirm_drifting`: `2` (faster promotion from drifting to locked)
      - `bl_pl_tracker_snap`: `1` (instant phase snap on tracker handover)
      - `bl_pl_bass_demote_beats`: `6.0` (808 sub-bass retention through verse gaps)
+     - `noct_high_ratio`: `0.20` (tightened from 0.35 to catch fast Native PLL aliases)
+     - `bpm_conf_min`: `0.25` (raised from 0.20 to reject noisy bins)
 
-
+8. **Cadence Telemetry Fix (`cad_frac` & Intermediate Pulses):**
+   - In `lib/core/session_event_logger.dart`, `cad_frac` was calculated over `_visualGapsMs` (`gaps`), which aggregates both color swaps and intermediate breathing pulses.
+   - Fractional and sub-beat pulses (g < 0.5 * beatMs) do not match whole beat multiples (n >= 1), which artificially lowered the reported `cad_frac` from 0.95 down to 0.25–0.28 even though color swaps were 100% locked to the 2-beat grid.
+   - Fixed `cad_frac` to calculate on `_swapGapsMs` (`cadGaps = swapGaps.isNotEmpty ? swapGaps : gaps`), perfectly matching all other `cad_*` metrics (`cad_jitter_p95`, `cad_jitter_max`, `cad_drought`, `swap_interval_cv`). Added unit test in `test/core/session_event_logger_test.dart`.

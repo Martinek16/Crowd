@@ -1080,6 +1080,8 @@ class SessionEventLogger {
     final beatMs = avgBpm > 0 ? 60000.0 / avgBpm : 0.0;
     final evS    = winS > 0 ? _visualEvents / winS : 0.0;
     final gaps   = List<int>.from(_visualGapsMs)..sort();
+    final swapGaps = List<int>.from(_swapGapsMs)..sort();
+    final cadGaps = swapGaps.isNotEmpty ? swapGaps : gaps;
     final phaseErr = List<double>.from(_swapPhaseErr)..sort();
     final brtDrained = brightnessDrain?.call();
     final leadClip = leadClampDrain?.call();
@@ -1334,12 +1336,12 @@ class SessionEventLogger {
       // no fresh host packet. Watching for the 30 s coast expiry (Q-4).
       if (_followerStaleMaxS > 0)
         'fol_stale': double.parse(_followerStaleMaxS.toStringAsFixed(1)),
-      // Share of gaps that sit on a whole number of beats. Renamed from
-      // `grid_frac` on 2026-09-14 for the same reason as `cad_jitter_*`: it is
-      // measured on the current path against the beat, not against a grid epoch.
-      if (gaps.isNotEmpty && beatMs > 0)
+      // Share of gaps that sit on a whole number of beats. Measured on colour
+      // swap gaps (_swapGapsMs) when available so mid-beat pulses do not dilute
+      // the cadence metric; falls back to all visual gaps when no swaps occurred.
+      if (cadGaps.isNotEmpty && beatMs > 0)
         'cad_frac':
-            double.parse(gridGapFrac(gaps, beatMs).toStringAsFixed(2)),
+            double.parse(gridGapFrac(cadGaps, beatMs).toStringAsFixed(2)),
       if (phaseErr.isNotEmpty && beatMs > 0)
         'off_p50': double.parse(
             (phaseErr[phaseErr.length ~/ 2] * beatMs).toStringAsFixed(1)),
@@ -2309,6 +2311,10 @@ class SessionEventLogger {
   Map<String, List<int>> debugSwapPhaseSnapshot() => _swapPhaseBySnr;
   @visibleForTesting
   int debugHoldCount(String bucket) => _swapHoldBySnr[bucket] ?? 0;
+  @visibleForTesting
+  void debugAddSwapGap(int gapMs) => _swapGapsMs.add(gapMs);
+  @visibleForTesting
+  void debugAddVisualGap(int gapMs) => _visualGapsMs.add(gapMs);
 
   /// Log an adaptive threshold change (from AdaptiveBeatThreshold).
   void logThresholdAdaptation({
