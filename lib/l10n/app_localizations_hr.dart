@@ -363,7 +363,8 @@ class AppLocalizationsHr extends AppLocalizations {
   String get groupSharingOff => 'Isključeno';
 
   @override
-  String get groupLetOthersJoinSub => 'Other phones can join this show';
+  String get groupLetOthersJoinSub =>
+      'Drugi se telefoni mogu pridružiti ovoj predstavi';
 
   @override
   String groupPhonesJoined(int count) {
@@ -374,42 +375,42 @@ class AppLocalizationsHr extends AppLocalizations {
   String get groupOnlyYourPhone => 'Samo tvoj telefon';
 
   @override
-  String get paletteCustom => 'Custom';
+  String get paletteCustom => 'Prilagođeno';
 
   @override
-  String get settingsEditShow => 'Edit show';
+  String get settingsEditShow => 'Uredi predstavu';
 
   @override
-  String get settingsShowIcon => 'Icon';
+  String get settingsShowIcon => 'Ikona';
 
   @override
-  String get settingsShowIconHint => 'Tap the icon for a new one';
+  String get settingsShowIconHint => 'Dodirnite ikonu za novu';
 
   @override
-  String get groupVisibleNearbyLabel => 'Visible to people nearby';
+  String get groupVisibleNearbyLabel => 'Vidljivo ljudima u blizini';
 
   @override
-  String get groupVisibleNearbySub => 'Anyone nearby can join';
+  String get groupVisibleNearbySub => 'Svatko u blizini može se pridružiti';
 
   @override
-  String get groupQrOnlySub => 'Only via QR code';
+  String get groupQrOnlySub => 'Samo putem QR koda';
 
   @override
-  String get groupStatusStarting => 'Starting…';
+  String get groupStatusStarting => 'Pokretanje …';
 
   @override
-  String get groupStatusLiveWifi => 'Live · On Wi-Fi';
+  String get groupStatusLiveWifi => 'Uživo · Na Wi-Fi mreži';
 
   @override
   String groupStatusLiveWifiNamed(String ssid) {
-    return 'Live · On Wi-Fi: $ssid';
+    return 'Uživo · Na Wi-Fi mreži: $ssid';
   }
 
   @override
-  String get groupStatusLiveDirect => 'Live · Direct Wi-Fi';
+  String get groupStatusLiveDirect => 'Uživo · Izravni Wi-Fi';
 
   @override
-  String get groupStatusLiveNoNetwork => 'Live · No network';
+  String get groupStatusLiveNoNetwork => 'Uživo · Nema mreže';
 
   @override
   String get groupPrivateShort => 'Privatno';
@@ -1385,9 +1386,9 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get eventErrNanWifiOff =>
-      'Turn on Wi-Fi for direct sync (no router needed).';
+      'Uključite Wi-Fi za izravnu sinkronizaciju (usmjerivač nije potreban).';
 
   @override
   String get eventErrHotspotUnavailable =>
-      'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.';
+      'Nije moguće stvoriti pristupnu točku za goste bez Wi-Fi veze. Uključite Wi-Fi (usmjerivač nije potreban) i pokušajte ponovno.';
 }
