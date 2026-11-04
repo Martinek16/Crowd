@@ -1453,7 +1453,7 @@ class AudioAnalyzer {
     // output. The same factor is applied to BeatClock's tempo hints below so
     // the flywheel re-locks at the true tempo instead of fighting the fold.
     final htgFold = halfTempoGuard.foldFactor;
-    final rawSourceBpmForHtg = effectiveBpm; // unfolded winner, for release band
+    var rawSourceBpmForHtg = effectiveBpm; // unfolded winner, for release band
     if (htgFold != 1.0 && effectiveBpm > 0) {
       effectiveBpm = effectiveBpm * htgFold;
     }
@@ -1591,9 +1591,12 @@ class AudioAnalyzer {
         _periodBpm = PulsePeriodicity.foldedBpm(lag);
       }
     }
+    final unfoldedPublished = (htgFold != 1.0 && effectiveBpm > 0)
+        ? effectiveBpm / htgFold
+        : effectiveBpm;
     final agreed = _consensus.onFrame(
       nowMs: features.timestamp.toDouble(),
-      published: effectiveBpm,
+      published: unfoldedPublished,
       bankBpm: features.nativeBankBpm ?? 0.0,
       ioiBpm: _beatDetector.bpm,
       ioiRailed: _beatDetector.isRailed,
@@ -1601,11 +1604,14 @@ class AudioAnalyzer {
       bexStable: _bexResult?.stable ?? false,
       periodBpm: _periodBpm,
       periodClarity: _periodClarity,
+      bexHeldBpm: _bexHeldBpm,
     );
     if (agreed != null) {
-      effectiveBpm = agreed;
+      final foldedAgreed = htgFold != 1.0 ? agreed * htgFold : agreed;
+      effectiveBpm = foldedAgreed;
       if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
-      _dwell.adopt(agreed);
+      _dwell.adopt(foldedAgreed);
+      rawSourceBpmForHtg = agreed;
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
@@ -2155,6 +2161,9 @@ class AudioAnalyzer {
     // Half-tempo guard evidence step: judged on the FINAL fused values of this
     // frame (folded bpm, flywheel phase, gated onset). The decision feeds the
     // NEXT frame's htgFold — one frame of latency is irrelevant at 30–60 Hz.
+    rawSourceBpmForHtg = (htgFold != 1.0 && effectiveBpm > 0)
+        ? effectiveBpm / htgFold
+        : effectiveBpm;
     halfTempoGuard.step(
       nowMs: features.timestamp.toDouble(),
       bpm: effectiveBpm,

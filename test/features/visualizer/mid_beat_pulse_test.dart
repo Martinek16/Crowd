@@ -115,5 +115,28 @@ void main() {
       expect(pulseCount, greaterThanOrEqualTo(1),
           reason: 'intermediate mid-beat must trigger breathing pulse');
     });
+
+    test('pulse within 0.45 beat period of recent color swap is blocked with swp_rf', () {
+      final blockedReasons = <String>[];
+      final eff = SwapEffect();
+      eff.onSwapBlocked = (reason) => blockedReasons.add(reason);
+      eff.debugLastColorSwapMs = 1000;
+
+      // 120 BPM => beatPeriodMs = 500ms; 0.45 * 500ms = 225ms.
+      // At t=1100 (100ms after swap), pulse should be blocked with swp_rf:
+      final frame1 = makeFrame(nowMs: 1100, bpm: 120, phase: 0.20, isBeat: false, rms: 0.1, onset: 0.5);
+      eff.debugCommitPulse(1100, frame1);
+
+      expect(blockedReasons.contains('swp_rf'), isTrue,
+          reason: 'pulse immediately after color swap is blocked by refractory');
+
+      // At t=1300 (300ms after swap, > 225ms), pulse should NOT be blocked by swp_rf:
+      blockedReasons.clear();
+      final frame2 = makeFrame(nowMs: 1300, bpm: 120, phase: 0.60, isBeat: false, rms: 0.1, onset: 0.5);
+      eff.debugCommitPulse(1300, frame2);
+
+      expect(blockedReasons.contains('swp_rf'), isFalse,
+          reason: 'pulse after 0.45 beat period refractory window is allowed');
+    });
   });
 }

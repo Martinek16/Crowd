@@ -391,7 +391,10 @@ class SessionReport {
     _scanRun(snapshots, out,
         type: 'lock_lost',
         cause: 'BeatClock searching ≥60% of window',
-        predicate: (s) => _d(s, 'searching_pct') > 0.60,
+        predicate: (s) =>
+            _d(s, 'searching_pct') > 0.60 &&
+            _d(s, 'silent_pct') <= 0.50 &&
+            _d(s, 'rms_db') >= -35.0,
         sev: (_) => 'mid',
         data: null,
         startIndex: graceStart);

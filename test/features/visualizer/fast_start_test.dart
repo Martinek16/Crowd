@@ -179,4 +179,36 @@ void main() {
     final run = _music(eff, seconds: 3, t0: 20000);
     expect(run.swaps.first.$2, 'fs');
   });
+
+  test('fast start engages on native/periodicity bpm when Dart IOI bpm is 0', () {
+    final eff = SwapEffect()..applyRemoteConfig(_cfg());
+    final run = _Run();
+    var now = 0;
+    eff.onSwapPath = (p) => run.swaps.add((now, p));
+    eff.onBeatPulse = () => run.pulses.add(now);
+    const beatMs = 500.0;
+    for (var rel = 0; rel < 3000; rel += 20) {
+      now = rel;
+      final beats = rel / beatMs;
+      final kick = rel % beatMs < 80;
+      eff.onAnalyzedAudio(
+        _frame(
+          t: now,
+          rms: kick ? 0.12 : 0.02,
+          bpm: 120,
+          conf: 0.25,
+          state: BeatConfidence.searching,
+          phase: beats % 1.0,
+          dartBpm: 0,
+          dartPhase: 0,
+        ),
+        now,
+        _settings,
+      );
+    }
+    expect(run.swaps, isNotEmpty);
+    final first = run.swaps.first;
+    expect(first.$2, 'fs', reason: 'fast start triggered on native bpm fallback');
+    expect(first.$1, lessThan(2000), reason: 'starts in under 2s instead of 5s holding');
+  });
 }

@@ -1636,14 +1636,16 @@ class SwapEffect extends VisualizerEffect {
       // clock is ready (b3_124_house: textural pulses 1.2–2.5 s).
       return false;
     }
-    if (a.dartBpm > 0) {
+    final startBpm = a.dartBpm > 0 ? a.dartBpm : (a.bpm > 0 ? a.bpm : 0.0);
+    final startPhase = a.dartBpm > 0 ? a.dartBeatPhase : a.beatPhase;
+    if (startBpm > 0) {
       _barCadence.sectionStride = sectionStrideEnabled;
       _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
       _barCadence.strideOverride = sectionStrideOverride;
       if (_barCadence.onFrame(
         nowMs: nowMs.toDouble(),
-        phase: a.dartBeatPhase,
-        bpm: a.dartBpm,
+        phase: startPhase,
+        bpm: startBpm,
         leadMs: _appliedFireLeadMs,
         jumpAllowed: false,
       )) {
@@ -2685,6 +2687,11 @@ class SwapEffect extends VisualizerEffect {
   /// _lastColorSwapMs, cadence, logSwap or the swap telemetry: pulses are not
   /// swaps, and routing them through logSwap would blind the drought metric.
   void _commitUnifiedPulse(int nowMs, AnalyzedAudio a) {
+    final beatPeriodMs = a.bpm > 0 ? (60000.0 / a.bpm) : 500.0;
+    if (_lastColorSwapMs > 0 && (nowMs - _lastColorSwapMs) < 0.45 * beatPeriodMs) {
+      _logBlock('swp_rf');
+      return;
+    }
     if (_visualRefractoryBlocks(nowMs, a)) {
       _logBlock('rfp');
       return;
@@ -3850,6 +3857,12 @@ class SwapEffect extends VisualizerEffect {
 
   @visibleForTesting
   void debugForceSwap() => _showingA = !_showingA;
+
+  @visibleForTesting
+  void debugCommitPulse(int nowMs, AnalyzedAudio a) => _commitUnifiedPulse(nowMs, a);
+
+  @visibleForTesting
+  set debugLastColorSwapMs(int ms) => _lastColorSwapMs = ms;
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {

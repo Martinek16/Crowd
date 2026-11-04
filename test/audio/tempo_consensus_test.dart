@@ -15,6 +15,7 @@ TempoConsensus on() => TempoConsensus()..applyRemoteConfig({'tc_consensus': 1});
   bool bexStable = false,
   double per = 0,
   double perClar = 0,
+  double bexHeld = 0,
   double seconds = 10,
   double fromMs = 0,
 }) {
@@ -31,6 +32,7 @@ TempoConsensus on() => TempoConsensus()..applyRemoteConfig({'tc_consensus': 1});
       bexStable: bexStable,
       periodBpm: per,
       periodClarity: perClar,
+      bexHeldBpm: bexHeld,
     );
     out = r ?? published;
     if (r != null) first ??= t - fromMs;
@@ -106,6 +108,17 @@ void main() {
         published: 125, bank: 94, ioi: 93.4, bex: 125, seconds: 1.5,
         fromMs: 5000);
     expect(first, isNull);
+  });
+
+  test('alias guard protects bexHeldBpm even after 2 s during verses', () {
+    final c = on();
+    run(c, published: 125, bank: 94, ioi: 93.4, bex: 125, bexStable: true,
+        seconds: 5);
+    // BEX loses its stable flag for 6.0 s (longer than 2s flicker), but heldBpm is preserved:
+    final (_, first) = run(c,
+        published: 125, bank: 94, ioi: 93.4, bex: 0, bexStable: false,
+        bexHeld: 125, seconds: 6.0, fromMs: 5000);
+    expect(first, isNull, reason: 'held BEX protects against alias hijack during verse');
   });
 
   test('a pair that drops out for less than 0.5 s keeps its count', () {

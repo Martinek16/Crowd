@@ -323,5 +323,27 @@ void main() {
       expect(r.nextBeatMs, closeTo(now + 60000.0 / 190.0, 0.001),
           reason: 'flag off must keep the nowMs + beatMs behaviour');
     });
+
+    test('half tempo fold preserves stability against consensus unfolded raw source', () {
+      final g = fastGuard();
+      final sim = _Sim(g, 190, onsetEveryNCrossings: 2, rawSourceBpm: 190);
+      sim.run(15000);
+      expect(g.foldFactor, 0.5, reason: 'guard folds 190 doubled grid to 95');
+
+      // Now feed folded effectiveBpm = 95 with rawSourceBpm = 190 (unfolded consensus)
+      // The guard must NOT release or collapse
+      for (int i = 0; i < 40; i++) {
+        g.step(
+          nowMs: 15000.0 + i * 25,
+          bpm: 95.0,
+          rawSourceBpm: 190.0,
+          locked: true,
+          drifting: false,
+          phase: (i * 25 / 631.5) % 1.0,
+          gatedOnset: 0.8,
+        );
+      }
+      expect(g.foldFactor, 0.5, reason: 'unfolded raw source maintains foldFactor at 0.5 without double-folding');
+    });
   });
 }

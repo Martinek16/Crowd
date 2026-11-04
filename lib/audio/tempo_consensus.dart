@@ -97,11 +97,15 @@ class TempoConsensus {
     required bool bexStable,
     double periodBpm = 0,
     double periodClarity = 0,
+    double bexHeldBpm = 0,
   }) {
     if (!enabled) return null;
     if (bexStable && bexBpm > 0) {
       _bexStableMs = nowMs;
       _bexLast = bexBpm;
+    } else if (bexHeldBpm > 0) {
+      _bexStableMs = nowMs;
+      _bexLast = bexHeldBpm;
     }
     final bexRecent = _bexStableMs >= 0 && nowMs - _bexStableMs <= _bexMemoryMs;
     final v = <double>[
@@ -141,7 +145,10 @@ class TempoConsensus {
     }
     final c = consensus;
     if (c <= 0 || _near(published, c)) return null;
-    if (bexRecent && _alias(c, _bexLast)) return null;
+    if ((bexRecent && _alias(c, _bexLast)) ||
+        (bexHeldBpm > 0 && _alias(c, bexHeldBpm))) {
+      return null;
+    }
     overrides++;
     return c;
   }

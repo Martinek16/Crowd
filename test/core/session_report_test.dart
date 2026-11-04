@@ -16,6 +16,7 @@ Map<String, dynamic> snap({
   double freezePct = 0.0,
   double silentPct = 0.0,
   double bpm = 120.0,
+  double rmsDb = -20.0,
 }) =>
     {
       'searching_pct': searchingPct,
@@ -26,7 +27,7 @@ Map<String, dynamic> snap({
       'locked_pct': 1.0 - searchingPct,
       'swap_count': 2,
       'rms': 0.1,
-      'rms_db': -20.0,
+      'rms_db': rmsDb,
       'energy': 0.5,
     };
 
@@ -77,6 +78,15 @@ void main() {
       expect(found, hasLength(1));
       expect(found.first['t_s'], 40.0);
       expect(found.first['dur_s'], 8.0);
+    });
+
+    test('searching during silence or inter-track pause produces no lock_lost finding', () {
+      final snapshots = [
+        for (int i = 0; i < 10; i++) snap(),
+        for (int i = 0; i < 8; i++) snap(searchingPct: 1.0, silentPct: 0.9, rmsDb: -50.0),
+        for (int i = 0; i < 12; i++) snap(),
+      ];
+      expect(ofType(findings(snapshots), 'lock_lost'), isEmpty);
     });
   });
 
