@@ -96,6 +96,34 @@ void main() {
       expect(await SupabaseOutbox.hasPending(), isFalse);
     });
 
+    test('concurrent flushes are mutually exclusive (mutex guard)', () async {
+      await SupabaseOutbox.enqueue(const PendingWrite(
+          table: 'app_sessions', mode: WriteMode.insert, payload: {'i': 0}));
+
+      var concurrentCalls = 0;
+      var maxConcurrency = 0;
+
+      final future1 = SupabaseOutbox.flush((w) async {
+        concurrentCalls++;
+        if (concurrentCalls > maxConcurrency) maxConcurrency = concurrentCalls;
+        await Future.delayed(const Duration(milliseconds: 50));
+        concurrentCalls--;
+      }, isNet);
+
+      final future2 = SupabaseOutbox.flush((w) async {
+        concurrentCalls++;
+        if (concurrentCalls > maxConcurrency) maxConcurrency = concurrentCalls;
+        await Future.delayed(const Duration(milliseconds: 50));
+        concurrentCalls--;
+      }, isNet);
+
+      await Future.wait([future1, future2]);
+
+      expect(maxConcurrency, 1,
+          reason: 'flush mutex must guarantee at most one execution at a time');
+      expect(await SupabaseOutbox.hasPending(), isFalse);
+    });
+
     test('drops a permanently-failing write so it cannot wedge the queue',
         () async {
       await SupabaseOutbox.enqueue(const PendingWrite(

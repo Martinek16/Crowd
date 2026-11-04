@@ -4655,8 +4655,32 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _pointerDownMs = DateTime.now().millisecondsSinceEpoch;
     _pointerDownPos = pos;
 
-    // Holding does nothing — visualizer stays pure.
     if (!_holdToExitEnabled) return;
+
+    _holdStartTimer = Timer(const Duration(milliseconds: 200), () {
+      if (!mounted || _isDisposed || _activeHoldPointerId != e.pointer) return;
+      setState(() {
+        _holdActive = true;
+        _holdProgress = 0.0;
+      });
+      final startMs = DateTime.now().millisecondsSinceEpoch;
+      const totalMs = 1000.0;
+      _holdProgressTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
+        if (!mounted || _isDisposed || _activeHoldPointerId != e.pointer) {
+          timer.cancel();
+          return;
+        }
+        final elapsed = DateTime.now().millisecondsSinceEpoch - startMs;
+        final p = (elapsed / totalMs).clamp(0.0, 1.0);
+        setState(() {
+          _holdProgress = p;
+        });
+        if (p >= 1.0) {
+          timer.cancel();
+          _exitVisualizer();
+        }
+      });
+    });
   }
 
   void _onPointerMove(PointerMoveEvent e) {

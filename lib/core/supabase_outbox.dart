@@ -169,6 +169,8 @@ abstract final class SupabaseOutbox {
     }
   }
 
+  static bool _flushing = false;
+
   /// Replay all queued writes oldest-first via [exec].
   ///
   /// [isNetworkError] classifies a thrown error: true = still offline (stop,
@@ -178,52 +180,58 @@ abstract final class SupabaseOutbox {
     Future<void> Function(PendingWrite write) exec,
     bool Function(Object error) isNetworkError,
   ) async {
-    Directory dir;
+    if (_flushing) return;
+    _flushing = true;
     try {
-      dir = await _dir();
-    } catch (_) {
-      return;
-    }
-    final files = await _sortedFiles(dir);
-    if (files.isEmpty) return;
-
-    var sent = 0;
-    for (final f in files) {
-      PendingWrite w;
+      Directory dir;
       try {
-        w = PendingWrite.fromJson(
-            jsonDecode(await f.readAsString()) as Map<String, dynamic>);
+        dir = await _dir();
       } catch (_) {
-        // Unreadable / corrupt — discard so it can't block the queue.
-        try {
-          await f.delete();
-        } catch (_) {/* ignore */}
-        continue;
+        return;
       }
-      try {
-        await exec(w);
+      final files = await _sortedFiles(dir);
+      if (files.isEmpty) return;
+
+      var sent = 0;
+      for (final f in files) {
+        PendingWrite w;
         try {
-          await f.delete();
-        } catch (_) {/* ignore */}
-        sent++;
-      } catch (e) {
-        if (isNetworkError(e)) {
-          // Still offline. Stop now and keep this file + all later ones so
-          // ordering (and the FK chain) is preserved for the next attempt.
-          if (sent > 0) {
-            AppLogger.i('Outbox', 'flushed $sent, still offline — paused');
-          }
-          return;
+          w = PendingWrite.fromJson(
+              jsonDecode(await f.readAsString()) as Map<String, dynamic>);
+        } catch (_) {
+          // Unreadable / corrupt — discard so it can't block the queue.
+          try {
+            await f.delete();
+          } catch (_) {/* ignore */}
+          continue;
         }
-        // Server reachable but the write is permanently rejected (e.g. schema
-        // drift / constraint). Drop it so it never wedges the queue.
-        AppLogger.w('Outbox',
-            'dropping ${w.table}/${w.mode.name} — permanent error: $e');
         try {
-          await f.delete();
-        } catch (_) {/* ignore */}
+          await exec(w);
+          try {
+            await f.delete();
+          } catch (_) {/* ignore */}
+          sent++;
+        } catch (e) {
+          if (isNetworkError(e)) {
+            // Still offline. Stop now and keep this file + all later ones so
+            // ordering (and the FK chain) is preserved for the next attempt.
+            if (sent > 0) {
+              AppLogger.i('Outbox', 'flushed $sent, still offline — paused');
+            }
+            return;
+          }
+          // Server reachable but the write is permanently rejected (e.g. schema
+          // drift / constraint). Drop it so it never wedges the queue.
+          AppLogger.w('Outbox',
+              'dropping ${w.table}/${w.mode.name} — permanent error: $e');
+          try {
+            await f.delete();
+          } catch (_) {/* ignore */}
+        }
       }
+      if (sent > 0) AppLogger.i('Outbox', 'flushed $sent queued write(s)');
+    } finally {
+      _flushing = false;
     }
-    if (sent > 0) AppLogger.i('Outbox', 'flushed $sent queued write(s)');
   }
 }

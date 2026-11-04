@@ -355,7 +355,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Future<void> _startHosting() async {
     ref.read(appStateProvider.notifier).setGroupEnabled(true);
     ref.read(appStateProvider.notifier).setGroupRole(VisualizerRole.host);
-    await PermissionsService.ensureGroup();
+    await PermissionsService.ensureNanBle();
     if (!mounted) return;
     final session = _session();
     ref.read(pendingGroupSessionProvider.notifier).state = session;
