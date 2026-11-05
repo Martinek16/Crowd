@@ -388,14 +388,15 @@ class SessionReport {
     // Real visual stalls are swap_drought's job, and that one now sees group
     // and follower sessions too (SwapEffect._showing). The field stays in the
     // report for plotting; only the finding is gone.
-    _scanRun(snapshots, out,
+    _scanCustomRun(snapshots, out,
         type: 'lock_lost',
         cause: 'BeatClock searching ≥60% of window',
+        minRun: 1,
         predicate: (s) =>
             _d(s, 'searching_pct') > 0.60 &&
             _d(s, 'silent_pct') <= 0.50 &&
             _d(s, 'rms_db') >= -35.0,
-        sev: (_) => 'mid',
+        sev: (runLen) => runLen >= 6 ? 'high' : (runLen >= 3 ? 'mid' : 'low'),
         data: null,
         startIndex: graceStart);
 
@@ -451,6 +452,12 @@ class SessionReport {
       }
       if (_d(snapshots[i - 1], 'rms_db') < -35.0 ||
           _d(snapshots[i], 'rms_db') < -35.0) {
+        continue;
+      }
+      if ((snapshots[i - 1].containsKey('bpm_conf') &&
+              _d(snapshots[i - 1], 'bpm_conf') < 0.40) ||
+          (snapshots[i].containsKey('bpm_conf') &&
+              _d(snapshots[i], 'bpm_conf') < 0.40)) {
         continue;
       }
       final prev = _d(snapshots[i - 1], 'bpm');
@@ -552,6 +559,7 @@ class SessionReport {
     required bool Function(Map<String, dynamic>) predicate,
     required String Function(int runLen) sev,
     Map<String, dynamic>? Function(int runLen)? data,
+    int startIndex = 0,
   }) {
     var runStart = -1;
     void flush(int endIdx) {
@@ -571,7 +579,7 @@ class SessionReport {
       }
       runStart = -1;
     }
-    for (var i = 0; i < snapshots.length; i++) {
+    for (var i = startIndex; i < snapshots.length; i++) {
       if (predicate(snapshots[i])) {
         if (runStart < 0) runStart = i;
       } else {

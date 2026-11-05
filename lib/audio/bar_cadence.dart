@@ -269,6 +269,7 @@ class BarCadence {
       _nextMs = nowMs + period - lead;
     }
     _count = 0;
+    _beatsSinceSwap = 0;
     _externalAnchor = true;
   }
 
@@ -319,6 +320,7 @@ class BarCadence {
   double _frameMs = 0;
   int _offBeats = 0;
   int _count = 0;
+  int _beatsSinceSwap = 0;
   bool _externalAnchor = false;
   bool _coasting = false;
   bool _snapNext = false;
@@ -380,6 +382,7 @@ class BarCadence {
     _periodAdjMs = 0;
     _stride = 0;
     _tempoStride = 0;
+    _beatsSinceSwap = 0;
     _externalAnchor = false;
     _steadyBeats = 0;
     _steadyRef = 0;
@@ -393,6 +396,9 @@ class BarCadence {
 
   /// Beats between colour swaps; 0 until the first beat was seen.
   int get stride => _stride;
+
+  /// Underlying tempo-rule stride before any section/density override.
+  int get tempoStride => _tempoStride;
 
   /// Every flywheel beat so far (grid, free run and coast) and the instant of
   /// the last one: its fire target plus the lead it was fired with, i.e.
@@ -449,6 +455,7 @@ class BarCadence {
     _frameMs = 0;
     _offBeats = 0;
     _count = 0;
+    _beatsSinceSwap = 0;
     _externalAnchor = false;
     _coasting = false;
     _snapNext = false;
@@ -474,8 +481,11 @@ class BarCadence {
     if (nowMs + _frameMs / 2 < _nextMs) return false;
     _noteBeat(_nextMs);
     _count++;
+    _beatsSinceSwap++;
     _advancePast(nowMs, _period(_anchorBpm));
-    return _count % _stride == 0;
+    final swap = _count % _stride == 0;
+    if (swap) _beatsSinceSwap = 0;
+    return swap;
   }
 
   /// Next beat strictly after [nowMs], in whole periods — the phase survives
@@ -969,6 +979,7 @@ class BarCadence {
       }
     }
 
+    _beatsSinceSwap++;
     if (restart) {
       // Align to the bar once: the beat this swap belongs to takes its bar
       // index, so stride 2 swaps on beats 1 and 3 of a 4/4 bar. Before the
@@ -982,6 +993,7 @@ class BarCadence {
         _count = 1;
       } else if (accentCadence &&
           !calm &&
+          strideOverride == null &&
           _stride == accentCycle &&
           accentCycle >= 2 &&
           accentPhase >= 0 &&
@@ -997,15 +1009,19 @@ class BarCadence {
       _count++;
       if (accentCadence &&
           !calm &&
+          strideOverride == null &&
           _stride == accentCycle &&
           accentCycle >= 2 &&
           accentPhase == 0 &&
           accentContrast >= minAccentContrast &&
-          _count % _stride != 0) {
+          _count % _stride != 0 &&
+          _beatsSinceSwap >= _stride) {
         _count = 0;
       }
     }
-    return _count % _stride == 0;
+    final swap = _count % _stride == 0;
+    if (swap) _beatsSinceSwap = 0;
+    return swap;
   }
 
   /// The tempo rule: every beat below [slowBpm] (or every 2nd if under [verySlowBpm]), every 2nd above [fastBpm],

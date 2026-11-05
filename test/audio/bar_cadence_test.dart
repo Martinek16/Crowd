@@ -1628,5 +1628,38 @@ void main() {
             reason: 'calm mode swaps must strictly stay 4 beats apart');
       }
     });
+
+    test('bl_accent_cadence (Issue 50): jittering accentPhase==0 on guitar strums never fires premature (< stride) swaps', () {
+      final c = BarCadence()..accentCadence = true;
+      const bpm = 120.0;
+      const period = 500.0;
+
+      final swapsOnBeat = <int>[];
+      // Simulate guitar strumming where accentPhase flips to 0 on every single beat
+      for (var beat = 0; beat < 12; beat++) {
+        var swapped = false;
+        for (var step = 0; step < 50; step++) {
+          final t = beat * period + step * 10.0;
+          final ph = (step * 10.0) / period;
+          if (c.onFrame(
+            nowMs: t,
+            phase: ph,
+            bpm: bpm,
+            leadMs: 0.0,
+            accentCycle: 3,
+            accentPhase: 0, // Every beat claims to be accentPhase 0!
+            accentContrast: 1.80,
+          )) {
+            swapped = true;
+          }
+        }
+        if (swapped) swapsOnBeat.add(beat);
+      }
+
+      for (var i = 1; i < swapsOnBeat.length; i++) {
+        expect(swapsOnBeat[i] - swapsOnBeat[i - 1], greaterThanOrEqualTo(3),
+            reason: 'accentPhase==0 jitter must never cause <3 beat stutter swaps');
+      }
+    });
   });
 }

@@ -529,16 +529,25 @@ class SwapEffect extends VisualizerEffect {
   bool get sectionStrideEnabled =>
       _evidenceGate.enabled ||
       _sectionLevel.dynEnabled ||
-      _density.rateEnabled;
-  int? get sectionStrideOverride =>
-      _evidenceGate.strideOverride ??
-      // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
-      (_sectionLevel.dynRate == DynRate.drop
-          ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
-          : null) ??
-      // bl_dh_rate: a weak heard pulse slows the colour to every bar / two
-      // bars on the same tempo grid (null = the tempo rule).
-      _density.strideFor();
+      _density.rateEnabled ||
+      _densityCadence.enabled;
+  int? get sectionStrideOverride {
+    int? override = _evidenceGate.strideOverride ??
+        // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
+        (_sectionLevel.dynRate == DynRate.drop
+            ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
+            : null) ??
+        // bl_dh_rate: a weak heard pulse slows the colour to every bar / two
+        // bars on the same tempo grid (null = the tempo rule).
+        _density.strideFor();
+    if (_densityCadence.enabled && _densityCadence.stride > 1) {
+      final minWiden = max(_barCadence.tempoStride, _densityCadence.stride);
+      if (override == null || minWiden > override) {
+        override = minWiden;
+      }
+    }
+    return override;
+  }
 
   /// `evidence_gate` (2026-09-27): what the app actually HEARD on the last
   /// beats decides the cadence, not the flywheel.
@@ -594,7 +603,9 @@ class SwapEffect extends VisualizerEffect {
     // out of scope or past its coast exactly when the drums leave. Only
     // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
     final pulseHolds = _pulseState.calm && !_density.rateEnabled;
-    if (path == 'blh' || path == 'wk') return false;
+    if ((path == 'blh' || path == 'wk') && !barCadenceLeads(nowMs)) {
+      return false;
+    }
     if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
     // When BarCadence is not leading (lost grid or coast expired), watchdog and
     // textural max-hold must rescue to guarantee the never-freeze mandate.
@@ -1636,13 +1647,22 @@ class SwapEffect extends VisualizerEffect {
       // clock is ready (b3_124_house: textural pulses 1.2–2.5 s).
       return false;
     }
-    final startBpm = a.dartBpm > 0 ? a.dartBpm : (a.bpm > 0 ? a.bpm : 0.0);
-    final startPhase = a.dartBpm > 0 ? a.dartBeatPhase : a.beatPhase;
+    final bool trustConsensusBpm = a.bpm > 0 && a.bpmConfidence >= 0.35;
+    final startBpm = trustConsensusBpm
+        ? a.bpm
+        : (a.dartBpm > 0 ? a.dartBpm : (a.bpm > 0 ? a.bpm : 0.0));
+    final startPhase = trustConsensusBpm
+        ? a.beatPhase
+        : (a.dartBpm > 0 ? a.dartBeatPhase : a.beatPhase);
     if (startBpm > 0) {
       _barCadence.sectionStride = sectionStrideEnabled;
       _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
       _barCadence.strideOverride = sectionStrideOverride;
+      final pllTrusted = !(_barCadence.running &&
+          (_calmNow ||
+              (_densityCadence.enabled && _densityCadence.stride > 1)));
       if (_barCadence.onFrame(
+        pllTrusted: pllTrusted,
         nowMs: nowMs.toDouble(),
         phase: startPhase,
         bpm: startBpm,
@@ -3029,6 +3049,23 @@ class SwapEffect extends VisualizerEffect {
     }
     _prevBeatClockState = a.beatClockState;
     if (_opWarm && a.bpm > 0) _feedPhaseTrackers(a, nowMs);
+    final bool onsetEdge = a.gatedOnset >= 0.5 && _prevGatedOnset < 0.5;
+    _prevGatedOnset = a.gatedOnset;
+    final double effDensityBpm = a.bpm > 0 ? a.bpm : a.dartBpm;
+    // Note density feeds the colour stride even while BeatClock is searching
+    // (guitar/piano/vocal passages with Dart/BEX tempo) and before fast_start
+    // returns early.
+    if (effDensityBpm > 0) {
+      if (onsetEdge || _beatPresence.onsetEdge || liveNbEdge) {
+        _densityCadence.onOnset();
+      }
+      _densityCadence.update(
+        nowMs: nowMs.toDouble(),
+        beatMs: 60000.0 / effDensityBpm,
+      );
+    } else {
+      _densityCadence.reset();
+    }
     if (_fsActive && _fastStartFrame(a, nowMs)) return;
 
     // ── Grid-vs-music offset telemetry (anticipation phase 1) ────────────────
@@ -3039,21 +3076,8 @@ class SwapEffect extends VisualizerEffect {
     // the number that answers "beats feel late" objectively.
     // The same samples also feed the closed-loop lead adapter, so the goff
     // measurement must run even when no telemetry hook is attached.
-    final bool onsetEdge = a.gatedOnset >= 0.5 && _prevGatedOnset < 0.5;
-    _prevGatedOnset = a.gatedOnset;
     final bool gridTrusted =
         a.beatClockState != BeatConfidence.searching && a.bpm > 0;
-    // Note density feeds the colour stride. Only measured on a tempo we trust —
-    // a searching grid has no beat length to normalise against.
-    if (gridTrusted) {
-      if (onsetEdge) _densityCadence.onOnset();
-      _densityCadence.update(
-        nowMs: nowMs.toDouble(),
-        beatMs: 60000.0 / a.bpm,
-      );
-    } else {
-      _densityCadence.reset();
-    }
     if (gridTrusted) {
       final beatMs = 60000.0 / a.bpm;
       // Where in the attack the offset is sampled decides whether the lead loop
@@ -3166,7 +3190,7 @@ class SwapEffect extends VisualizerEffect {
     final bool allowBlh =
         !_blhGridLock || !barCadenceLeads(nowMs) || a.isDropEdge;
     if (allowBlh &&
-        (!barCadenceLeads(nowMs) || a.isDropEdge || isBreakPause) &&
+        (!barCadenceLeads(nowMs) || a.isDropEdge || isDrumlessBreakHit) &&
         (a.isDropEdge || isBreakPause || hasSwapDrought) &&
         (a.isDropEdge ||
             isDrumlessBreakHit ||
@@ -3457,9 +3481,13 @@ class SwapEffect extends VisualizerEffect {
             : '';
         final entered = _phaseSel.takeEntered();
         final trackerSwitched = _phaseSel.takeTrackerSwitched();
+        final bassBacked = liveSrc == 'bass' || liveSrc == 'b01';
         if (live && entered) {
           _barCadence.snapNextObservation();
-        } else if (live && _phaseSel.trackerSnapEnabled && trackerSwitched) {
+        } else if (live &&
+            _phaseSel.trackerSnapEnabled &&
+            trackerSwitched &&
+            bassBacked) {
           _barCadence.snapNextObservation(phaseOnly: true);
         }
         final onsetSteer =
@@ -3496,23 +3524,22 @@ class SwapEffect extends VisualizerEffect {
                 nowMs: nowMs.toDouble(), bpm: a.bpm, leaderPhase: gridPhase);
           }
           // A side change is a pure phase step: never period evidence.
-          if (_phaseRes.takeFlipped()) {
+          if (_phaseRes.takeFlipped() && !_calmNow) {
             _barCadence.snapNextObservation(phaseOnly: true);
           }
         }
         final pllOk = _srcAgree(a, nowMs);
         _barCadence.sectionStride = sectionStrideEnabled;
         _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
-        int? effStrideOverride = sectionStrideOverride;
-        if (_densityCadence.enabled && _densityCadence.stride > 1) {
-          if (effStrideOverride == null || _densityCadence.stride > effStrideOverride) {
-            effStrideOverride = _densityCadence.stride;
-          }
-        }
-        _barCadence.strideOverride = effStrideOverride;
-        final pllTrusted = live
-            ? liveSrc != PhaseSourceSelector.none
-            : onsetSteer || !_barCadence.srcConsistency || pllOk;
+        _barCadence.strideOverride = sectionStrideOverride;
+        final holdGridInWeak = _barCadence.running &&
+            (_calmNow ||
+                (_densityCadence.enabled && _densityCadence.stride > 1)) &&
+            !bassBacked;
+        final pllTrusted = !holdGridInWeak &&
+            (live
+                ? liveSrc != PhaseSourceSelector.none
+                : onsetSteer || !_barCadence.srcConsistency || pllOk);
         final edge = _barCadence.onFrame(
           pllTrusted: pllTrusted,
           nowMs: nowMs.toDouble(),

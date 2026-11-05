@@ -368,5 +368,59 @@ void main() {
       expect(lock['quality'], 'FAIR', reason: '0.5 effective lock is >= 0.30 FAIR');
       expect((driftingReport.data['score'] as int) > 0, isTrue);
     });
+
+    test('Issue 50: ignores low-confidence bpm_jump (< 0.40) and grades 1-window lock_lost as low', () {
+      final r = SessionReport.compute(
+        snapshots: [
+          for (var i = 0; i < 6; i++)
+            {
+              't_s': i * 2,
+              'locked_pct': 0.8,
+              'searching_pct': 0.0,
+              'silent_pct': 0.0,
+              'rms_db': -18.0,
+              'bpm': 120.0,
+              'bpm_conf': 0.8,
+              'swap_count': 4,
+              'energy': 0.5,
+            },
+          // Snapshot 6 (t = 12s, after graceStart=5): 1 window of searching + low-conf BPM jump
+          {
+            't_s': 12,
+            'locked_pct': 0.1,
+            'searching_pct': 0.8,
+            'silent_pct': 0.0,
+            'rms_db': -18.0,
+            'bpm': 82.0,
+            'bpm_conf': 0.25,
+            'swap_count': 2,
+            'energy': 0.4,
+          },
+          {
+            't_s': 14,
+            'locked_pct': 0.8,
+            'searching_pct': 0.0,
+            'silent_pct': 0.0,
+            'rms_db': -18.0,
+            'bpm': 120.0,
+            'bpm_conf': 0.8,
+            'swap_count': 4,
+            'energy': 0.5,
+          },
+        ],
+        beatEvents: const [],
+        durationS: 16,
+        appVersion: '1.7.0',
+        role: 'solo',
+      );
+
+      final findings = (r.data['findings'] as List).cast<Map<String, dynamic>>();
+      expect(findings.where((f) => f['type'] == 'bpm_jump'), isEmpty,
+          reason: 'Low-confidence (bpm_conf < 0.40) BPM jump must be ignored');
+      final lockLost = findings.where((f) => f['type'] == 'lock_lost').toList();
+      expect(lockLost, hasLength(1));
+      expect(lockLost.first['sev'], 'low',
+          reason: 'A single 2s searching window must be graded low, not mid');
+    });
   });
 }

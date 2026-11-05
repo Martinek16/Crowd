@@ -507,4 +507,78 @@ void main() {
     expect(swaps.contains(2350), isFalse,
         reason: 'Second swap at 350 ms on a 600 ms beat must be suppressed to prevent double-flip');
   });
+
+  test('Issue 50: se_density_cadence widens BarCadence stride during dense guitar/piano strumming and suppresses off-grid blh', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'cm_drifting': 1,
+        'pulse_cap': 1,
+        'fast_start': 1,
+        'bl_stride_cap': 1,
+        'se_density_cadence': 1,
+        'bl_heard': 1,
+        'bl_symmetry_guard': 1,
+      });
+
+    final swaps = <int>[];
+    final paths = <String>[];
+    eff.onRotation = swaps.add;
+    eff.onSwapPath = paths.add;
+
+    const bpm = 120.0;
+    const beatMs = 500.0;
+    const frameMs = 20;
+
+    // Simulate 14 seconds of dense guitar strumming (5 strums per beat = 16th notes)
+    // in drifting state with weak low-band energy (guitar/vocals, no heavy kick).
+    for (int t = 0; t < 14000; t += frameMs) {
+      final strum = (t % 100) < frameMs;
+      final rms = strum ? 0.14 : 0.02;
+      eff.onAnalyzedAudio(
+        AnalyzedAudio(
+          raw: AudioFeatures(
+            env: 0.4,
+            onset: strum ? 0.8 : 0.0,
+            bands: const [0.04, 0.05, 0.25, 0.30],
+            rms: rms,
+            peak: 0.4,
+            timestamp: t,
+            nativeOsf: strum ? 0.65 : 0.05,
+          ),
+          normalizedEnv: 0.4,
+          normalizedOnset: strum ? 0.8 : 0.0,
+          normalizedRms: 0.4,
+          gatedOnset: strum ? 0.8 : 0.0,
+          gatedOsf: strum ? 0.65 : 0.05,
+          bpm: bpm,
+          bpmConfidence: 0.75,
+          beatPhase: (t / beatMs) % 1.0,
+          isBeat: (t % 500) < frameMs,
+          spectralCentroid: 0.6,
+          energyLevel: 0.4,
+          energyProfile: EnergyProfile.moderate,
+          gainFactor: 1.0,
+          beatClockState: BeatConfidence.drifting,
+          beatInBar: (t ~/ 500) % 4,
+          beatsPerBar: 4,
+        ),
+        t,
+        _settings,
+      );
+    }
+
+    // After density builds up (t >= 5000 ms), BarCadence widens from stride 1 (500 ms)
+    // to stride 2 (1000 ms) / stride 4 (2000 ms), so swaps are evenly spaced at >= 1000 ms
+    // and never per-strum or per-beat; and no off-grid 'blh' swaps interrupt the grid.
+    final lateSwaps = swaps.where((t) => t >= 4900).toList();
+    expect(lateSwaps.length, greaterThanOrEqualTo(3));
+    for (var i = 1; i < lateSwaps.length; i++) {
+      expect(lateSwaps[i] - lateSwaps[i - 1], greaterThanOrEqualTo(950),
+          reason: 'Dense strumming must widen BarCadence to stride >= 2 (>= 1000 ms at 120 BPM), got $lateSwaps');
+    }
+    expect(paths.where((p) => p == 'blh'), isEmpty,
+        reason: 'Off-grid blh must not interrupt a leading BarCadence during non-kick guitar/vocal passages');
+  });
 }
