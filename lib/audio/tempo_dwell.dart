@@ -142,6 +142,10 @@ class TempoDwell {
   /// Prevents premature tempo flips during dense, low-clarity musical sections.
   double lowClarMult = 1.0;
 
+  /// When true, candidates matching an alias ratio ([aliasTargets]) must dwell
+  /// and cannot bypass the dwell window solely on high [_confEma].
+  bool aliasRequireDwell = false;
+
   double _committedBpm = 0.0;
   bool _committedEarned = false;
   double _pendingBpm = 0.0;
@@ -242,7 +246,8 @@ class TempoDwell {
       _resetPending();
       return candidateBpm;
     }
-    if (_confEma >= bypassConf) {
+    final isAlias = aliasFor(candidateBpm / _committedBpm) != null;
+    if (_confEma >= bypassConf && (!aliasRequireDwell || !isAlias)) {
       _bypasses++;
       _committedBpm = candidateBpm;
       _committedEarned = true;
@@ -382,6 +387,7 @@ class TempoDwell {
     'tdw_release_ms',
     'tdw_support_sources_only',
     'tdw_low_clar_mult',
+    'tdw_alias_require_dwell',
   ];
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -406,6 +412,8 @@ class TempoDwell {
     if (sso != null) supportSourcesOnly = sso >= 0.5;
     final lcm = (cfg['tdw_low_clar_mult'] as num?)?.toDouble();
     if (lcm != null) lowClarMult = lcm.clamp(1.0, 4.0);
+    final ard = (cfg['tdw_alias_require_dwell'] as num?)?.toDouble();
+    if (ard != null) aliasRequireDwell = ard >= 0.5;
   }
 
   /// The smallest relative separation between adjacent alias targets, from the

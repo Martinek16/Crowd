@@ -144,6 +144,16 @@ class SectionLevel {
   int _dynBarsSinceQuiet = 1 << 30;
   int _dynLastQuietBars = 0;
 
+  /// `sl_dyn_decrescendo` (Issue 51): when true, moderate volume drop / decrescendo
+  /// requests stride 2 before or alongside full quiet (stride 4).
+  bool dynDecrescendoEnabled = false;
+  double dynDecrescendoLvl = 0.70;
+  int dynDecrescendoBars = 1;
+  bool _isDecrescendo = false;
+
+  /// Whether current musical section is in a decrescendo / moderate quiet part.
+  bool get isDecrescendo => dynDecrescendoEnabled && _isDecrescendo;
+
   /// The rate level; always [DynRate.normal] while `sl_dyn` is off.
   DynRate get dynRate => dynEnabled ? _dyn : DynRate.normal;
 
@@ -188,6 +198,10 @@ class SectionLevel {
       }
     }
     _dynBarsSinceQuiet = _dyn == DynRate.quiet ? 0 : _dynBarsSinceQuiet + 1;
+    final decrescendoCondition = (rl <= dynDecrescendoLvl && rb <= dynBass * 1.5) ||
+        (_trend < -0.02 && rl <= 0.85) ||
+        _dynLow >= dynDecrescendoBars;
+    _isDecrescendo = _dyn != DynRate.drop && _dyn != DynRate.quiet && decrescendoCondition;
     if (_dyn != DynRate.quiet) {
       final down = (barMs / _baselineMs).clamp(0.01, 0.5);
       _dynBaseL += (l > _dynBaseL ? 0.5 : down) * (l - _dynBaseL);
@@ -255,6 +269,7 @@ class SectionLevel {
     _dynLow = _dynHigh = _dynQuietBars = _dynDropLeft = 0;
     _dynBarsSinceQuiet = 1 << 30;
     _dynLastQuietBars = 0;
+    _isDecrescendo = false;
   }
 
   /// Feed one frame. Returns true when a bar just closed (outputs updated).
@@ -443,6 +458,16 @@ class SectionLevel {
     dynInBars = (d('sl_dyn_in_bars') ?? dynInBars.toDouble()).clamp(1.0, 8.0).round();
     dynMaxBars = (d('sl_dyn_max_bars') ?? dynMaxBars.toDouble()).clamp(8.0, 64.0).round();
     dynDropBars = (d('sl_dyn_drop_bars') ?? dynDropBars.toDouble()).clamp(0.0, 32.0).round();
+    final decEn = cfgBool(cfg, 'sl_dyn_decrescendo');
+    if (decEn != null) dynDecrescendoEnabled = decEn;
+    final decLvl = cfgDouble(cfg, 'sl_dyn_decrescendo_lvl');
+    if (decLvl != null && decLvl.isFinite) {
+      dynDecrescendoLvl = decLvl.clamp(0.3, 0.95);
+    }
+    final decBars = cfgDouble(cfg, 'sl_dyn_decrescendo_bars');
+    if (decBars != null && decBars.isFinite) {
+      dynDecrescendoBars = decBars.clamp(1.0, 8.0).round();
+    }
   }
 }
 

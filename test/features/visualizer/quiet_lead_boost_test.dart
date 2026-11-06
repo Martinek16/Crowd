@@ -9,7 +9,7 @@ final _settings = VisualizerSettings(
   style: EffectStyle.basic,
 );
 
-AnalyzedAudio _frame(int t, {required double rms}) {
+AnalyzedAudio _frame(int t, {required double rms, int? beatInBar}) {
   return AnalyzedAudio(
     raw: AudioFeatures(
       env: 0.5,
@@ -26,6 +26,8 @@ AnalyzedAudio _frame(int t, {required double rms}) {
     bpmConfidence: 0.8,
     beatPhase: 0.0,
     isBeat: false,
+    beatInBar: beatInBar ?? ((t ~/ 500) % 4),
+    beatsPerBar: 4,
     spectralCentroid: 0.5,
     energyLevel: 0.5,
     energyProfile: EnergyProfile.moderate,
@@ -86,6 +88,41 @@ void main() {
 
       swap.onAnalyzedAudio(_frame(100, rms: 0.05), 100, _settings);
       expect(swap.sharedFireLeadMs, 85.0);
+    });
+
+    test('bl_soft_attack_lead_ms adds to lead when tracker source is non-bass', () {
+      final swap = SwapEffect()
+        ..applyRemoteConfig(<String, dynamic>{
+          'se_fire_lead_ms': 70.0,
+          'se_lead_auto_enabled': 0.0,
+          'bl_soft_attack_lead_ms': 25.0,
+        });
+
+      // Default phase source is 'pll' (non-bass) -> gets soft attack lead
+      expect(swap.sharedFireLeadMs, 70.0 + 25.0);
+    });
+
+    test('sectionStrideOverride returns stride 2 during decrescendo', () {
+      final swap = SwapEffect()
+        ..applyRemoteConfig(<String, dynamic>{
+          'sl_dyn': 1,
+          'sl_dyn_decrescendo': 1,
+          'sl_dyn_decrescendo_lvl': 0.75,
+        });
+
+      // Seed baseline with loud frames for 30s
+      for (var t = 0; t < 30000; t += 20) {
+        swap.onAnalyzedAudio(_frame(t, rms: 0.20), t, _settings);
+      }
+      expect(swap.sectionLevel.isDecrescendo, isFalse);
+
+      // Decrescendo to 0.08 for 6s
+      for (var t = 30000; t < 36000; t += 20) {
+        swap.onAnalyzedAudio(_frame(t, rms: 0.08), t, _settings);
+      }
+      expect(swap.sectionLevel.isDecrescendo, isTrue);
+      expect(swap.sectionStrideEnabled, isTrue);
+      expect(swap.sectionStrideOverride, 2);
     });
   });
 }

@@ -170,6 +170,33 @@ void main() {
         isFalse,
       );
     });
+
+    test('holdAllJumps: off ignores upward jumps; on holds upward jumps in soft passage', () {
+      // 1. Off (default): big upward jump (80 -> 160) during softPassage does not hold
+      final gOff = _enabled();
+      expect(
+        gOff.shouldHold(
+          candidateBpm: 160,
+          committedBpm: 80,
+          softPassage: true,
+          nowMs: 0,
+        ),
+        isFalse,
+      );
+
+      // 2. On: upward jump during softPassage engages hold
+      final gOn = _enabled(extra: {'tfg_hold_all_jumps': 1});
+      expect(gOn.holdAllJumps, isTrue);
+      expect(
+        gOn.shouldHold(
+          candidateBpm: 160,
+          committedBpm: 80,
+          softPassage: true,
+          nowMs: 0,
+        ),
+        isTrue,
+      );
+    });
   });
 
   group('reset', () {

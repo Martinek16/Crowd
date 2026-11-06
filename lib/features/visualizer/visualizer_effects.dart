@@ -529,6 +529,7 @@ class SwapEffect extends VisualizerEffect {
   bool get sectionStrideEnabled =>
       _evidenceGate.enabled ||
       _sectionLevel.dynEnabled ||
+      _sectionLevel.dynDecrescendoEnabled ||
       _density.rateEnabled ||
       _densityCadence.enabled;
   int? get sectionStrideOverride {
@@ -537,6 +538,10 @@ class SwapEffect extends VisualizerEffect {
         (_sectionLevel.dynRate == DynRate.drop
             ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
             : null) ??
+        // sl_dyn QUIET / DECRESCENDO (Issue 51):
+        (_sectionLevel.dynRate == DynRate.quiet
+            ? SectionLevel.strideFor(JumpSize.small, _bpm, 4)
+            : (_sectionLevel.isDecrescendo ? 2 : null)) ??
         // bl_dh_rate: a weak heard pulse slows the colour to every bar / two
         // bars on the same tempo grid (null = the tempo rule).
         _density.strideFor();
@@ -1213,6 +1218,9 @@ class SwapEffect extends VisualizerEffect {
   double _quietLeadBoostMs = 25.0;
   double _quietRmsThresh = 0.18;
   double _lastAudioRms = 0.0;
+  // Soft-attack fire lead compensation for non-bass/piano/acoustic attacks (Issue 51).
+  // Dark-launch OFF (enabled remotely via bl_soft_attack_lead_ms > 0).
+  double _softAttackLeadMs = 0.0;
   // Loopback self-calibration (2026-07-07): measured UNREPORTED input latency
   // for this device (loopback median − HAL estimate). The goff closed loop is
   // blind to this error — late timestamps shift grid and onsets together — so
@@ -1275,6 +1283,9 @@ class SwapEffect extends VisualizerEffect {
     if (_quietLeadBoostEnabled && _lastAudioRms > 0 && _lastAudioRms < _quietRmsThresh) {
       final quietFrac = (1.0 - (_lastAudioRms / _quietRmsThresh)).clamp(0.0, 1.0);
       lead += quietFrac * _quietLeadBoostMs;
+    }
+    if (_softAttackLeadMs > 0.0 && _phaseSel.source != 'bass' && _phaseSel.source != 'b01') {
+      lead += _softAttackLeadMs;
     }
     return lead;
   }
@@ -2404,6 +2415,8 @@ class SwapEffect extends VisualizerEffect {
     if (qlbMs != null) _quietLeadBoostMs = qlbMs.clamp(0.0, 60.0);
     final qlbThresh = (cfg['afl_quiet_rms_thresh'] as num?)?.toDouble();
     if (qlbThresh != null) _quietRmsThresh = qlbThresh.clamp(0.05, 0.40);
+    final sal = (cfg['bl_soft_attack_lead_ms'] as num?)?.toDouble();
+    if (sal != null) _softAttackLeadMs = sal.clamp(0.0, 50.0);
     final aflSlow = (cfg['afl_slow_alpha'] as num?)?.toDouble();
     if (aflSlow != null) _adaptiveLead.slowAlpha = aflSlow.clamp(0.0, 0.04);
     final colorFold = (cfg['se_color_fold_min_ms'] as num?)?.toDouble();

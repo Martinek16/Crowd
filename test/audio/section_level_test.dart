@@ -495,5 +495,27 @@ void main() {
       eff.applyHostJump(0);
       expect(eff.jumpEnabled, isFalse);
     });
+
+    test('sl_dyn_decrescendo detects moderate volume drops and signals isDecrescendo', () {
+      final sl = SectionLevel();
+      sl.applyRemoteConfig({
+        'sl_dyn': 1,
+        'sl_dyn_decrescendo': 1,
+        'sl_dyn_decrescendo_lvl': 0.75,
+      });
+      expect(sl.dynDecrescendoEnabled, isTrue);
+
+      // 1. Seed baseline with steady loud frames for 30s (15 bars at 120 BPM)
+      _run(sl, fromMs: 0, toMs: 30000, level: (_) => (0.10, 0.08), bpm: 120);
+      expect(sl.isDecrescendo, isFalse);
+
+      // 2. Drop volume moderately to 55% of baseline (0.055 vs 0.10) for 2 bars (4000 ms)
+      _run(sl, fromMs: 30000, toMs: 36000, level: (_) => (0.055, 0.04), bpm: 120);
+      expect(sl.isDecrescendo, isTrue, reason: 'isDecrescendo should engage on moderate volume drop');
+
+      // 3. Flag off should yield false
+      sl.dynDecrescendoEnabled = false;
+      expect(sl.isDecrescendo, isFalse);
+    });
   });
 }

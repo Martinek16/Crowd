@@ -82,7 +82,7 @@ the frame. Live (1.6.7 + v2):
    Anti-phase test on (re)lock for the PLL path (`bc_antiphase`). The flywheel fires once per
    beat; **stride** 1 below 120 BPM, 2 above 140, dead band keeps. **BarCadence is the only stride owner:** `density_heard` (`bl_dh_rate`, dark) sets a rate level
    (tempo / half / bar / twoBars) that enters only through `SwapEffect.sectionStrideOverride`
-   (precedence evidence_gate ?? sl_dyn DROP ?? density, widened by `se_density_cadence`; half = 2, bar / twoBars = 4); BarCadence halves an override
+   (precedence evidence_gate ?? sl_dyn DROP ?? sl_dyn QUIET/DECRESCENDO ?? density, widened by `se_density_cadence`; half = 2, bar / twoBars = 4); BarCadence halves an override
    stride while its gap at the anchor tempo exceeds `overrideCapMs` (`bl_dh_rate_cap_ms`, 3.5 s). `densityStride` and
    the v2 hold are gone. While `bl_dh_rate` is on, PulseState calm stands aside, below the tempo level the off-grid
    paths are held (wd/txm stay), grid edges count as heard and `blh` hits (only while the grid does not lead) need ≥ 4 beats since the last colour

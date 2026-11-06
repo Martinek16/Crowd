@@ -28,6 +28,11 @@ class TempoFloorGuard {
   /// candidate/committed strictly below this counts as a "big drop".
   double _dropRatio = 0.80;
 
+  /// When true, any large jump (drop < dropRatio OR jump > 1/dropRatio)
+  /// during a soft passage is held at the committed tempo.
+  bool _holdAllJumps = false;
+  bool get holdAllJumps => _holdAllJumps;
+
   /// Minimum time a hold persists before energy-return can release it. Prevents
   /// frame-to-frame flip when the soft-passage signal flickers.
   double _minHoldMs = 1500.0;
@@ -61,6 +66,8 @@ class TempoFloorGuard {
             .clamp(0.80, 0.98);
     _maxHoldMs = ((cfg['tfg_max_hold_ms'] as num?)?.toDouble() ?? _maxHoldMs)
         .clamp(5000.0, 60000.0);
+    final haj = (cfg['tfg_hold_all_jumps'] as num?)?.toDouble();
+    if (haj != null) _holdAllJumps = haj >= 0.5;
   }
 
   void reset() {
@@ -93,15 +100,20 @@ class TempoFloorGuard {
       // Safety cap — a genuinely long slow section must not be held forever.
       if (held >= _maxHoldMs) return _release();
       // Real beat resumed at the committed tempo — transient is over.
-      if (ratio >= _releaseFrac) return _release();
+      final backToCommitted = _holdAllJumps
+          ? (ratio >= _releaseFrac && ratio <= 1.0 / _releaseFrac)
+          : (ratio >= _releaseFrac);
+      if (backToCommitted) return _release();
       // Energy is back and we've held the minimum — hand off to the dwell
       // guard, which validates any real tempo change over its own window.
       if (!softPassage && held >= _minHoldMs) return _release();
       return true;
     }
 
-    // Engage only on a big drop while the passage is soft.
-    if (ratio < _dropRatio && softPassage) {
+    // Engage on a big drop (or jump, if holdAllJumps enabled) while the passage is soft.
+    final isDrop = ratio < _dropRatio;
+    final isJump = _holdAllJumps && (isDrop || ratio > (1.0 / _dropRatio));
+    if ((_holdAllJumps ? isJump : isDrop) && softPassage) {
       _holding = true;
       _holdStartMs = nowMs;
       _holds++;

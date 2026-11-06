@@ -538,9 +538,37 @@ void main() {
         ..applyRemoteConfig(<String, dynamic>{
           'tdw_support_sources_only': 1,
           'tdw_low_clar_mult': 2.5,
+          'tdw_alias_require_dwell': 1,
         });
       expect(d.supportSourcesOnly, isTrue);
       expect(d.lowClarMult, 2.5);
+      expect(d.aliasRequireDwell, isTrue);
+    });
+
+    test('aliasRequireDwell: off allows high-conf alias bypass; on enforces alias dwell', () {
+      // 1. Off (default): high conf candidate at 3:2 alias immediately bypasses
+      final off = TempoDwell();
+      off.decide(candidateBpm: 120, conf: 0.8, nowMs: 0, floorGuardHolds: false);
+      // Fused confidence is high (> 0.45)
+      for (var t = 20; t <= 600; t += 20) {
+        off.decide(candidateBpm: 120, conf: 0.8, nowMs: t, floorGuardHolds: false);
+      }
+      expect(off.confEma, greaterThanOrEqualTo(0.45));
+      // Propose 3:2 alias (180 BPM, +50% jump)
+      final outOff = off.decide(candidateBpm: 180, conf: 0.8, nowMs: 620, floorGuardHolds: false);
+      expect(outOff, equals(180), reason: 'Bypass commits immediately when flag is off');
+      expect(off.bypasses, equals(1));
+
+      // 2. On: high conf candidate at 3:2 alias is held and must dwell
+      final on = TempoDwell()..aliasRequireDwell = true;
+      on.decide(candidateBpm: 120, conf: 0.8, nowMs: 0, floorGuardHolds: false);
+      for (var t = 20; t <= 600; t += 20) {
+        on.decide(candidateBpm: 120, conf: 0.8, nowMs: t, floorGuardHolds: false);
+      }
+      expect(on.confEma, greaterThanOrEqualTo(0.45));
+      final outOn = on.decide(candidateBpm: 180, conf: 0.8, nowMs: 620, floorGuardHolds: false);
+      expect(outOn, equals(120), reason: 'Alias is held at committed BPM despite high confidence');
+      expect(on.bypasses, equals(0));
     });
   });
 }
