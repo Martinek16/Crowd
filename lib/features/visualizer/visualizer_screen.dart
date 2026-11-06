@@ -113,9 +113,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // on the order of hundreds of ms. Saves dozens of unnecessary rebuilds/s.
   final ValueNotifier<int> _slowTicker = ValueNotifier(0);
   Timer? _slowTickerTimer;
-  // Auto-close after >30 s of continuous silence (battery + clean session end).
+  // Auto-close after sustained silence (battery + clean session end).
+  // Raised to 120 s (Issue 52) so quiet acoustic/piano passages don't prematurely terminate.
   Timer? _silenceAutoCloseTimer;
-  static const Duration _silenceAutoCloseAfter = Duration(seconds: 30);
+  static const Duration _silenceAutoCloseAfter = Duration(seconds: 120);
 
   // Mid-session auto-close. SilenceDetector stops reporting once it has heard
   // audio even once, by design — it drives the startup overlay, which must not
@@ -124,7 +125,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // until the phone is picked up. This watches the analyzer's own hysteretic
   // silence state instead, and needs no timer: the audio callback is the clock.
   int? _quietSinceMs;
-  static const int _idleAutoCloseMs = 30 * 1000;
+  static const int _idleAutoCloseMs = 120 * 1000;
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
@@ -3171,11 +3172,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (widget.role != VisualizerRole.client) {
       // The SNR gate alone is not enough to end a session on: it has been seen
       // pinned shut at ~1 m in a quiet venue while music was playing (see the
-      // noise-floor bound in audio_analyzer.dart). A locked grid is the veto —
-      // if the beat clock still holds lock, something is audible whatever the
-      // gate says. 30 seconds of quiet after music stops triggers auto-exit.
-      final isQuiet = (analyzer.isSilent || analyzed.raw.rms < 0.005) &&
-          analyzed.beatClockState != BeatConfidence.locked;
+      // noise-floor bound in audio_analyzer.dart). Locked or drifting grid acts
+      // as the veto so quiet acoustic/piano passages do not terminate early (Issue 52).
+      // 120 seconds of quiet after music stops triggers auto-exit.
+      final isQuiet = (analyzer.isSilent || analyzed.raw.rms < 0.003) &&
+          analyzed.beatClockState == BeatConfidence.searching;
       if (isQuiet) {
         _quietSinceMs ??= nowMs;
         if (nowMs - _quietSinceMs! >= _idleAutoCloseMs && !_exiting) {
