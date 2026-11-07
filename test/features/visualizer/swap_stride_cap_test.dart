@@ -508,6 +508,119 @@ void main() {
         reason: 'Second swap at 350 ms on a 600 ms beat must be suppressed to prevent double-flip');
   });
 
+  test('Issue 55: SwapEffect unconditionally suppresses sub-beat flip back without bl_symmetry_guard (preventing immediate swap-back on single drum beat)', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'cm_min_conf': 0.5,
+        // Notice: NO bl_symmetry_guard flag set!
+      });
+
+    final swaps = <int>[];
+    eff.onRotation = (ms) => swaps.add(ms);
+
+    // Warm up engine at 120 BPM (beatMs = 500 ms, minColorGap = 375 ms)
+    for (int t = 1000; t < 2000; t += 20) {
+      eff.onAnalyzedAudio(_frame(t, bpm: 120.0, kick: false), t, _settings);
+    }
+
+    // Hit 1 at t = 2000 ms (Beat 1)
+    const hit1 = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.8, 0.8, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 2000,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 120.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 0,
+      beatsPerBar: 4,
+    );
+    eff.onAnalyzedAudio(hit1, 2000, _settings);
+    expect(swaps.contains(2000), isTrue, reason: 'First hit must swap at 2000 ms');
+
+    // A secondary hit arrives at t = 2340 ms (340 ms later, > 334 ms absolute floor,
+    // but < 375 ms beat-relative 75% floor at 120 BPM).
+    const hit2 = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.8, 0.8, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 2340,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 120.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 0,
+      beatsPerBar: 4,
+    );
+    eff.onAnalyzedAudio(hit2, 2340, _settings);
+
+    // Must be suppressed!
+    expect(swaps.contains(2340), isFalse,
+        reason: 'Immediate flip-back at 340 ms without waiting for next beat at 2500 ms must be blocked');
+
+    // Next real beat arrives at t = 2500 ms (Beat 2, 500 ms after Beat 1)
+    const hit3 = AnalyzedAudio(
+      raw: AudioFeatures(
+        env: 0.9,
+        onset: 0.95,
+        bands: [0.8, 0.8, 0.3, 0.2, 0.1, 0.05],
+        rms: 0.4,
+        peak: 0.95,
+        timestamp: 2500,
+        nativeIsBeat: true,
+      ),
+      normalizedEnv: 0.9,
+      normalizedOnset: 0.95,
+      normalizedRms: 0.4,
+      bpm: 120.0,
+      bpmConfidence: 0.9,
+      beatPhase: 0.0,
+      isBeat: true,
+      isDropEdge: true,
+      spectralCentroid: 400.0,
+      energyLevel: 0.9,
+      energyProfile: EnergyProfile.intense,
+      gainFactor: 1.0,
+      beatClockState: BeatConfidence.locked,
+      beatInBar: 1,
+      beatsPerBar: 4,
+    );
+    eff.onAnalyzedAudio(hit3, 2500, _settings);
+    expect(swaps.contains(2500), isTrue,
+        reason: 'Next beat at 2500 ms must cleanly swap to alternate color');
+  });
+
   test('Issue 50: se_density_cadence widens BarCadence stride during dense guitar/piano strumming and suppresses off-grid blh', () {
     final eff = SwapEffect()
       ..applyRemoteConfig({
