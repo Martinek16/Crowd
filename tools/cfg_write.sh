@@ -37,7 +37,7 @@ URL=$(python -c "import json;print(json.load(open('dart_defines/prod.json'))['SU
 if [ -z "${SUPABASE_SERVICE_ROLE_KEY:-}" ] && [ -f .env.local ]; then
   set -a; . ./.env.local; set +a
 fi
-KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+KEY=$(printf '%s' "${SUPABASE_SERVICE_ROLE_KEY:-}" | tr -d '\r')
 if [ -z "$KEY" ]; then
   echo "SUPABASE_SERVICE_ROLE_KEY is not set and .env.local has none." >&2
   echo "Supabase dashboard -> Project settings -> API -> service_role." >&2
@@ -80,15 +80,16 @@ case "${1:-show}" in
     shift
     [ $# -gt 0 ] || { echo "usage: cfg_write.sh set key=value [key=value ...]" >&2; exit 1; }
     ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+    mkdir -p scratch
     api "$URL/rest/v1/dsp_config?select=id,min_app_version,active,rollout_pct,schema_version,params&order=id.desc" \
       > scratch/cfg_rows.json
     # The row the app picks for pubspec's version (DspConfigV2.selectParams), its
     # params merged with the given keys, written back whole.
-    python - "$ver" "$@" < scratch/cfg_rows.json > scratch/cfg_body.json <<'PY'
+    python - "$ver" "$@" > scratch/cfg_body.json <<'PY'
 import json, sys
 ver, pairs = sys.argv[1], sys.argv[2:]
 sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.split('+')[0].split('.')]
-rows = json.load(sys.stdin)
+rows = json.load(open('scratch/cfg_rows.json', encoding='utf-8'))
 row = next(r for r in rows if r['active'] and (r['schema_version'] or 0) <= 1
            and sv(ver) >= sv(r['min_app_version'] or '0') and (r['rollout_pct'] or 100) >= 100)
 if not float(row['params'].get('cfg_source_v2_only') or 0) >= 0.5:

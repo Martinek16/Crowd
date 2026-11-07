@@ -70,15 +70,23 @@ void main() {
 
     expect(eff.isSilent, isFalse, reason: 'acoustic evidence knows music is active');
 
-    // On the exact beat boundary frame (t = 1500), simulate an acoustic trough between drum hits
-    // where instantaneous RMS dips to 0.001 (below legacy 0.004 threshold).
-    // The scheduled BarCadence beat must succeed and NOT be blocked by 'sil'.
+    // Run 4 more beats where every inter-beat trough (including the pre-beat lead frame)
+    // dips to rms = 0.001 (< 0.004 _silentFrame threshold), while kicks land on the beat.
+    swaps.clear();
     blocks.clear();
-
-    eff.onAnalyzedAudio(_frame(t: 1500, rms: 0.001, phase: 0.0), 1500, _settings);
+    for (var t = 1500; t < 3500; t += 20) {
+      final kick = (t % 500) < 40;
+      eff.onAnalyzedAudio(
+        _frame(t: t, rms: kick ? 0.12 : 0.001, phase: (t % 500) / 500.0),
+        t,
+        _settings,
+      );
+    }
 
     final silBlocks = blocks.where((b) => b.$2 == 'sil');
     expect(silBlocks, isEmpty, reason: 'momentary RMS dip must not log sil block for BarCadence');
+    expect(swaps.where((s) => s.$2 == 'bl'), isNotEmpty,
+        reason: 'BarCadence must commit bl swaps even when pre-beat lead frame lands in an RMS dip');
   });
 
   test('HeardGate properly pauses swaps during beatless breakdowns and resumes when beat returns', () {

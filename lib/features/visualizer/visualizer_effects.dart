@@ -592,29 +592,12 @@ class SwapEffect extends VisualizerEffect {
     // swaps on top is not slower, and with no grid running those paths are
     // the show (holding them left 5–5.5 s holds to the watchdog).
     if (!_calmNow && !(_dhSlow && barCadenceLeads(nowMs))) return false;
-
-    // Under CLAUDE.md Hard Rule 7 (never-freeze mandate): during non-silent music,
-    // if no swap has occurred for >= watchdogMaxHoldMs, watchdog and textural
-    // max-hold MUST rescue rather than allowing an indefinite freeze.
-    final musicActive = !(_evidence.isSilent || _silentFrame);
-    if ((path == 'wd' || path == 'txm') && musicActive) {
-      if (_lastColorSwapMs > 0 && nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs) {
-        return false;
-      }
-    }
-
     // sl_dyn QUIET and bl_dh_rate are MUSIC (CLAUDE.md rule 7): the watchdog
     // and the textural max-hold stay the never-freeze net — BarCadence may be
     // out of scope or past its coast exactly when the drums leave. Only
     // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
     final pulseHolds = _pulseState.calm && !_density.rateEnabled;
-    if ((path == 'blh' || path == 'wk') && !barCadenceLeads(nowMs)) {
-      return false;
-    }
     if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
-    // When BarCadence is not leading (lost grid or coast expired), watchdog and
-    // textural max-hold must rescue to guarantee the never-freeze mandate.
-    if ((path == 'wd' || path == 'txm') && !barCadenceLeads(nowMs)) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
     // The calm stride itself minus ¼ beat (stride 2 below ~53 BPM).
@@ -1658,22 +1641,13 @@ class SwapEffect extends VisualizerEffect {
       // clock is ready (b3_124_house: textural pulses 1.2–2.5 s).
       return false;
     }
-    final bool trustConsensusBpm = a.bpm > 0 && a.bpmConfidence >= 0.35;
-    final startBpm = trustConsensusBpm
-        ? a.bpm
-        : (a.dartBpm > 0 ? a.dartBpm : (a.bpm > 0 ? a.bpm : 0.0));
-    final startPhase = trustConsensusBpm
-        ? a.beatPhase
-        : (a.dartBpm > 0 ? a.dartBeatPhase : a.beatPhase);
+    final startBpm = a.dartBpm > 0 ? a.dartBpm : (a.bpm > 0 ? a.bpm : 0.0);
+    final startPhase = a.dartBpm > 0 ? a.dartBeatPhase : a.beatPhase;
     if (startBpm > 0) {
       _barCadence.sectionStride = sectionStrideEnabled;
       _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
       _barCadence.strideOverride = sectionStrideOverride;
-      final pllTrusted = !(_barCadence.running &&
-          (_calmNow ||
-              (_densityCadence.enabled && _densityCadence.stride > 1)));
       if (_barCadence.onFrame(
-        pllTrusted: pllTrusted,
         nowMs: nowMs.toDouble(),
         phase: startPhase,
         bpm: startBpm,
@@ -2593,10 +2567,14 @@ class SwapEffect extends VisualizerEffect {
   /// True when the colour actually changed.
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
-    if ((_evidence.isSilent || _silentFrame) &&
+    final isGridSwap =
+        (path == 'bl' && a.beatClockState != BeatConfidence.searching) ||
+            path == 'fs';
+    if ((_evidence.isSilent || (!isGridSwap && _silentFrame)) &&
         path != 'wd' &&
         path != 'blh' &&
-        path != 'wk') {
+        path != 'wk' &&
+        path != 'fs') {
       _logBlock('sil');
       return false;
     }
@@ -2605,6 +2583,7 @@ class SwapEffect extends VisualizerEffect {
         path != 'blh' &&
         path != 'wk' &&
         path != 'bl' &&
+        path != 'fs' &&
         !_calmNow &&
         !_dhSlow &&
         !_heard.heardRecently(nowMs: nowMs.toDouble(), bpm: a.bpm)) {
@@ -3069,7 +3048,7 @@ class SwapEffect extends VisualizerEffect {
     // (guitar/piano/vocal passages with Dart/BEX tempo) and before fast_start
     // returns early.
     if (effDensityBpm > 0) {
-      if (onsetEdge || _beatPresence.onsetEdge || liveNbEdge) {
+      if (onsetEdge) {
         _densityCadence.onOnset();
       }
       _densityCadence.update(
@@ -3545,14 +3524,9 @@ class SwapEffect extends VisualizerEffect {
         _barCadence.sectionStride = sectionStrideEnabled;
         _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
         _barCadence.strideOverride = sectionStrideOverride;
-        final holdGridInWeak = _barCadence.running &&
-            (_calmNow ||
-                (_densityCadence.enabled && _densityCadence.stride > 1)) &&
-            !bassBacked;
-        final pllTrusted = !holdGridInWeak &&
-            (live
-                ? liveSrc != PhaseSourceSelector.none
-                : onsetSteer || !_barCadence.srcConsistency || pllOk);
+        final pllTrusted = live
+            ? liveSrc != PhaseSourceSelector.none
+            : onsetSteer || !_barCadence.srcConsistency || pllOk;
         final edge = _barCadence.onFrame(
           pllTrusted: pllTrusted,
           nowMs: nowMs.toDouble(),

@@ -103,9 +103,6 @@ class TempoConsensus {
     if (bexStable && bexBpm > 0) {
       _bexStableMs = nowMs;
       _bexLast = bexBpm;
-    } else if (bexHeldBpm > 0) {
-      _bexStableMs = nowMs;
-      _bexLast = bexHeldBpm;
     }
     final bexRecent = _bexStableMs >= 0 && nowMs - _bexStableMs <= _bexMemoryMs;
     final v = <double>[

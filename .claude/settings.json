@@ -3,10 +3,20 @@
   "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
   },
-  "worktree": {
-    "baseRef": "head"
-  },
   "permissions": {
+    "deny": [
+      "Read(dart_defines/**)",
+      "Edit(dart_defines/**)",
+      "Read(.env.local)",
+      "Read(android/key.properties)",
+      "Read(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Edit(docs/SPEC.md)",
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean *)"
+    ],
     "ask": [
       "Bash(flutter build *)",
       "Bash(flutter run *)",
@@ -26,19 +36,6 @@
       "Bash(git tag *)",
       "Bash(gh pr merge *)",
       "Bash(gh release *)"
-    ],
-    "deny": [
-      "Read(dart_defines/**)",
-      "Edit(dart_defines/**)",
-      "Read(.env.local)",
-      "Read(android/key.properties)",
-      "Read(**/*.jks)",
-      "Read(**/*.keystore)",
-      "Edit(docs/SPEC.md)",
-      "Bash(git push --force*)",
-      "Bash(git push -f *)",
-      "Bash(git reset --hard*)",
-      "Bash(git clean *)"
     ]
   },
   "hooks": {
@@ -75,5 +72,11 @@
         ]
       }
     ]
+  },
+  "worktree": {
+    "baseRef": "head"
+  },
+  "enabledPlugins": {
+    "egm@egm": true
   }
 }

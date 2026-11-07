@@ -104,21 +104,30 @@ class PulseState {
     _nowMs = nowMs;
     var n = 0;
     var bassRise = false;
+    var low0Rise = false;
+    var low1Rise = false;
     final prev = _prev;
     if (prev != null && prev.length == bands.length) {
       for (var i = 0; i < bands.length; i++) {
         if (bands[i] - prev[i] > rise) {
           n++;
           if (i <= 1) bassRise = true;
+          if (i == 0) low0Rise = true;
+          if (i == 1) low1Rise = true;
         }
       }
     }
     _prev = List<double>.of(bands);
     // A rise in a single band is a note, not an attack: it adds nothing, so a
     // melody alone leaves the signal flat instead of randomly periodic.
-    // When requireBass is enabled, broadband attacks also require low-end (bands 0/1)
-    // rise so acoustic guitar strums (bands 2..5) without percussion do not trigger pulse.
-    final isAttack = n >= broadBands && (!requireBass || bassRise);
+    // A 2-band rise only counts as a percussive attack if it is a sub-bass + bass
+    // kick (bands 0 and 1 both rising); mid/high rises without a 2-band low kick
+    // need >= 3 bands so piano/vocal notes straddling two adjacent FFT bins
+    // (e.g. bands 1 & 2) do not trigger pulse.
+    // When requireBass is enabled, broadband attacks always require low-end rise.
+    final kick2Band = low0Rise && low1Rise;
+    final effBroadBands = kick2Band ? broadBands : (broadBands < 3 ? 3 : broadBands);
+    final isAttack = n >= effBroadBands && (!requireBass || bassRise);
     _p.onFrame(nowMs: nowMs, osf: isAttack && bands.isNotEmpty ? n / bands.length : 0);
 
     if (isAttack && (!fastRequireBass || bassRise)) {
