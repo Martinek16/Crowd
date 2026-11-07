@@ -2017,20 +2017,49 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ? (nowMs - _brtEnvLastMs).clamp(10, 1000).toDouble()
           : 100.0;
       _brtEnvLastMs = nowMs;
-      final target = brtEnvTarget(
+
+      // Drop headroom: lift the ceiling during drop burst (+18% of cap, 3.5s fade).
+      final sinceDrop = nowMs - _dropBoostStartMs;
+      final boosting = _dropBoostStartMs > 0 && sinceDrop < 3500;
+      var effCeiling = ceiling;
+      if (boosting) {
+        final boost = 0.18 * (1.0 - sinceDrop / 3500.0) * _maxBrightness;
+        effCeiling = min(ceiling + boost, 0.95 * _maxBrightness);
+      }
+
+      final baseTarget = brtEnvTarget(
         intensity: eff.sectionLevel.intensity,
         presence: eff.beatPresence,
         floor: floor,
-        ceiling: ceiling,
+        ceiling: effCeiling,
       );
+
+      // Dynamic loudness/tempo envelope:
+      // Allow quiet breakdowns/pre-drop builds to dip darker toward floor (contrast).
+      final i = ((eff.sectionLevel.intensity - 0.2) / 0.6).clamp(0.0, 1.0);
+      final envFactor =
+          (0.6 * i + 0.4 * eff.beatPresence.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+      final dynamicTarget =
+          floor + (baseTarget - floor) * (0.35 + 0.65 * envFactor);
+
+      // On drop hit (boosting): punch up toward boosted ceiling
+      final target = boosting
+          ? max(
+              dynamicTarget,
+              effCeiling * (0.85 + 0.15 * (1.0 - sinceDrop / 3500.0)),
+            )
+          : dynamicTarget;
+
       // evidence_gate C/D: no beat heard ⇒ a dimmer target, never under the
       // floor. In D this is the ONLY thing still moving.
       final calmed = max(floor, target * eff.calmBrightnessScale);
+      final effectiveDt =
+          (boosting && target > _smoothBrightness) ? dt * 3.0 : dt;
       _smoothBrightness = brtEnvStep(
         _smoothBrightness,
         calmed,
-        dt,
-      ).clamp(floor, ceiling);
+        effectiveDt,
+      ).clamp(floor, effCeiling);
       _writeBrightness(_smoothBrightness);
       return;
     }
