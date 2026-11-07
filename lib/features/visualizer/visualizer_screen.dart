@@ -980,8 +980,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // it back up to _idleRepaintIntervalUs and the phone paints late.
       final swapChanged =
           eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
+      final pulseAnimating = eff is SwapEffect && eff.isPulseAnimating;
       bool idle;
-      if (swapChanged || _beatFlashIntensity > 0.002) {
+      if (swapChanged || pulseAnimating || _beatFlashIntensity > 0.002) {
         idle = false;
       } else if (_isSilent || _currentStyle == EffectStyle.basic) {
         idle = true;

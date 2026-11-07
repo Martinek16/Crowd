@@ -696,6 +696,11 @@ class SwapEffect extends VisualizerEffect {
   /// swaps this effect draws a constant fill, so nothing else changes.
   bool get isShowingA => _showingA;
 
+  /// True while a per-swap brightness pulse is visibly decaying on screen.
+  /// Bypasses the 4 fps idle throttle so the pulse decay renders smoothly
+  /// at full vsync (60/120 fps) without stuttering or looking wooden.
+  bool get isPulseAnimating => _pulseGain > 0.0 && _vsm.intensity > 0.01;
+
   /// True when the current audio frame or recent history indicates silence.
   bool get isSilent => _evidence.isSilent || _silentFrame;
 
