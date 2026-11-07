@@ -729,6 +729,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   int _lastPriorLocks = -1;
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
+  int _lastBankVetoLogMs = 0;
   int _lastBpHolds = -1;
   int _lastBphReleases = -1;
   double _lastPushedBpm = 1;
@@ -736,6 +737,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Previous BPM — used to detect significant jumps (>15%) for event logging.
   double _lastLoggedBpm = 0;
+  int _lastBpmJumpLogMs = 0;
 
   /// True once we've logged the initial venue calibration event.
   bool _venueCalibrationLogged = false;
@@ -3107,9 +3109,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
       _lastBphReleases = bphRel;
     }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final vetoes = _audioController.analyzer.bankVetoes;
     if (vetoes != _lastBankVetoes) {
-      if (_lastBankVetoes >= 0) {
+      if (_lastBankVetoes >= 0 && nowMs - _lastBankVetoLogMs >= 2000) {
+        _lastBankVetoLogMs = nowMs;
         _sessionEventLogger.logBarEvent('bank_veto', {
           'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
         });
@@ -3127,12 +3131,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
 
     // BPM jump detection — log when BPM changes >15% during active audio with confident tempo.
+    // Throttled to at most once per 2s to prevent rapid octave oscillation spamming the event log.
     if (_lastLoggedBpm > 0 &&
         analyzed.bpm > 0 &&
         !_isSilent &&
         analyzed.bpmConfidence >= 0.60) {
       final ratio = (analyzed.bpm - _lastLoggedBpm).abs() / _lastLoggedBpm;
-      if (ratio > 0.15) {
+      if (ratio > 0.15 && nowMs - _lastBpmJumpLogMs >= 2000) {
+        _lastBpmJumpLogMs = nowMs;
         _sessionEventLogger.logBpmJump(
           from: _lastLoggedBpm,
           to: analyzed.bpm,
@@ -3158,7 +3164,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
     _lastAudioFrameWallMs = nowMs; // mark audio alive for the stall heartbeat
 
     // Periodic event flush: write accumulated events to Supabase every 2 min
