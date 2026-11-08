@@ -511,5 +511,15 @@ void main() {
       expect(s['eg_nm_abs'], 110.0);
       expect(s['eg_why'], {'a_bar': 1, 'c_miss': 2, 'c_deaf': 1});
     });
+
+    test('logChargingChange records charging_change event', () {
+      final logger = SessionEventLogger();
+      logger.start(effect: 'basic', palette: 'mono', role: 'solo');
+      logger.logChargingChange(charging: true, plugged: 'ac');
+      final events = logger.finish();
+      final chg = events.firstWhere((e) => e['e'] == 'charging_change');
+      expect(chg['charging'], isTrue);
+      expect(chg['plugged'], 'ac');
+    });
   });
 }

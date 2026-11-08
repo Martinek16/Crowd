@@ -896,6 +896,9 @@ abstract final class SupabaseService {
       // so observing it costs no schema change — and a metric nobody has read
       // yet does not deserve one. Move it to columns if it earns a dashboard.
       'summary': {
+        'is_charging': [for (final s in snapshots) (s['is_charging'] as num?)?.toInt() ?? 0],
+        'battery_current_ma': [for (final s in snapshots) (s['battery_current_ma'] as num?)?.toDouble() ?? 0.0],
+        'battery_temp_c': [for (final s in snapshots) (s['battery_temp_c'] as num?)?.toDouble() ?? 0.0],
         'sal_avg': [for (final s in snapshots) (s['sal_avg'] as num?)?.toDouble() ?? 0.0],
         'sal_p10': [for (final s in snapshots) (s['sal_p10'] as num?)?.toDouble() ?? 0.0],
         'sal_p50': [for (final s in snapshots) (s['sal_p50'] as num?)?.toDouble() ?? 0.0],

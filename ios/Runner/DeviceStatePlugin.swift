@@ -69,7 +69,29 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     private func buildStateMap() -> [String: Any?] {
         let processInfo = ProcessInfo.processInfo
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let rawLevel = UIDevice.current.batteryLevel
+        let level = rawLevel >= 0 ? Double(rawLevel) : 1.0
+        let state = UIDevice.current.batteryState
+        let isCharging = state == .charging || state == .full
+        let statusStr: String
+        switch state {
+        case .charging: statusStr = "charging"
+        case .full: statusStr = "full"
+        case .unplugged: statusStr = "unplugged"
+        default: statusStr = "unknown"
+        }
+
         return [
+            "batteryLevel": level,
+            "isCharging": isCharging,
+            "batteryStatus": statusStr,
+            "pluggedType": isCharging ? "ac" : "none",
+            "batteryCurrentMa": nil,
+            "batteryTempC": nil,
+            "batteryVoltageMv": nil,
+            "batteryChargeMah": nil,
+            "batteryCapacityMah": nil,
             "lowPowerMode": processInfo.isLowPowerModeEnabled,
             "thermalState": thermalStateString(processInfo.thermalState),
             "brightness": Double(UIScreen.main.brightness),

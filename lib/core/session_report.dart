@@ -48,6 +48,15 @@ class SessionReport {
     double batteryEnd = -1,
     int thermalPeak = 0,
     bool lowPowerSeen = false,
+    bool isChargingSeen = false,
+    String pluggedType = 'none',
+    double? batteryCurrentAvgMa,
+    double? batteryTempStartC,
+    double? batteryTempPeakC,
+    int? batteryVoltageMv,
+    double? batteryChargeStartMah,
+    double? batteryChargeEndMah,
+    double? batteryCapacityMah,
     double? frameP95Ms,
     double? frameDropPct,
     ({int tier, List<String> reasons})? tierDecision,
@@ -73,6 +82,15 @@ class SessionReport {
       durationS: durationS,
       thermalPeak: thermalPeak,
       lowPowerSeen: lowPowerSeen,
+      isChargingSeen: isChargingSeen,
+      pluggedType: pluggedType,
+      batteryCurrentAvgMa: batteryCurrentAvgMa,
+      batteryTempStartC: batteryTempStartC,
+      batteryTempPeakC: batteryTempPeakC,
+      batteryVoltageMv: batteryVoltageMv,
+      batteryChargeStartMah: batteryChargeStartMah,
+      batteryChargeEndMah: batteryChargeEndMah,
+      batteryCapacityMah: batteryCapacityMah,
       sessionEvents: sessionEvents,
     );
     final perf = _computePerf(
@@ -295,6 +313,15 @@ class SessionReport {
     required int durationS,
     required int thermalPeak,
     required bool lowPowerSeen,
+    bool isChargingSeen = false,
+    String pluggedType = 'none',
+    double? batteryCurrentAvgMa,
+    double? batteryTempStartC,
+    double? batteryTempPeakC,
+    int? batteryVoltageMv,
+    double? batteryChargeStartMah,
+    double? batteryChargeEndMah,
+    double? batteryCapacityMah,
     List<Map<String, dynamic>>? sessionEvents,
   }) {
     // Thermal transitions from event log for precise timeline reconstruction.
@@ -313,7 +340,7 @@ class SessionReport {
     }
 
     double? drainPctHr;
-    if (batteryStart >= 0 && batteryEnd >= 0 && durationS >= 60) {
+    if (!isChargingSeen && batteryStart >= 0 && batteryEnd >= 0 && durationS >= 60) {
       final hours = durationS / 3600.0;
       drainPctHr = ((batteryStart - batteryEnd) * 100.0) / hours;
     }
@@ -325,6 +352,15 @@ class SessionReport {
       'thermal_peak':  thermalPeak,
       'low_power':     lowPowerSeen,
       'thermal_events': thermalEvents,
+      'is_charging':   isChargingSeen,
+      'plugged_type':  pluggedType,
+      'current_avg_ma': batteryCurrentAvgMa != null ? _r1(batteryCurrentAvgMa) : null,
+      'temp_start_c':  batteryTempStartC != null ? _r1(batteryTempStartC) : null,
+      'temp_peak_c':   batteryTempPeakC != null ? _r1(batteryTempPeakC) : null,
+      'voltage_mv':    batteryVoltageMv,
+      'charge_start_mah': batteryChargeStartMah != null ? _r1(batteryChargeStartMah) : null,
+      'charge_end_mah':   batteryChargeEndMah != null ? _r1(batteryChargeEndMah) : null,
+      'capacity_mah':     batteryCapacityMah != null ? _r1(batteryCapacityMah) : null,
     };
   }
 

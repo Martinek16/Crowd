@@ -146,6 +146,9 @@ abstract class VisualizerEffect {
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs);
   void reset();
 
+  /// Milliseconds of the last visual color swap, 0 if no swap yet.
+  int get lastColorSwapMs => 0;
+
   /// Release resources (e.g. sensor subscriptions). No-op by default.
   void dispose() {}
 
@@ -571,11 +574,33 @@ class SwapEffect extends VisualizerEffect {
   /// runs on the calm path — stride 4 on the bar, forced paths held, dimmer.
   bool get _dynQuiet => _sectionLevel.dynRate == DynRate.quiet;
 
-  /// The calm path is on: PulseState's NO PULSE (`calm_enabled`) or `sl_dyn`
-  /// QUIET. `bl_dh_rate` owns the rate when it is on, so PulseState stands
-  /// aside then (one owner of the calm stride, work/issue-18.md).
+  /// `calm_energy_thresh` (Issue 59, dark): quiet acoustic / piano passage detection.
+  /// When music energy stays below this threshold in low-bass passages, triggers calm mode.
+  double _calmEnergyThresh = 0.0;
+  int _calmEnergyFrames = 0;
+  bool _isCalmEnergy = false;
+
+  @override
+  int get lastColorSwapMs => _lastColorSwapMs;
+
+  /// The calm path is on: PulseState's NO PULSE (`calm_enabled`), `sl_dyn`
+  /// QUIET, or quiet acoustic passage (`_isCalmEnergy`). `bl_dh_rate` owns
+  /// the rate when it is on, so PulseState stands aside then (one owner of
+  /// the calm stride, work/issue-18.md).
   bool get _calmNow =>
-      (_pulseState.calm && !_density.rateEnabled) || _dynQuiet;
+      (_pulseState.calm && !_density.rateEnabled) || _dynQuiet || _isCalmEnergy;
+
+  @visibleForTesting
+  double get calmEnergyThresh => _calmEnergyThresh;
+
+  @visibleForTesting
+  bool get isCalmNow => _calmNow;
+
+  @visibleForTesting
+  bool debugCalmBlocks(int nowMs, String path) => _calmBlocks(nowMs, path);
+
+  @visibleForTesting
+  int get debugBarCadenceStride => _barCadence.stride;
 
   /// `bl_dh_rate` below the tempo level: the grid edge itself is the swap —
   /// no heard-onset hits on top, no edge blocked for want of an onset.
@@ -2207,6 +2232,10 @@ class SwapEffect extends VisualizerEffect {
     _silentAdaptive = cfgBool(cfg, 'se_silent_adaptive') ?? _silentAdaptive;
     final calmDim = cfgDouble(cfg, 'calm_dim');
     if (calmDim != null && calmDim.isFinite) _calmDim = calmDim.clamp(0.4, 1.0);
+    final calmEnergy = cfgDouble(cfg, 'calm_energy_thresh');
+    if (calmEnergy != null && calmEnergy.isFinite) {
+      _calmEnergyThresh = calmEnergy.clamp(0.0, 0.80);
+    }
     _onsetPhase.applyRemoteConfig(cfg);
     _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
@@ -2910,6 +2939,23 @@ class SwapEffect extends VisualizerEffect {
       }
     }
     _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
+    if (_calmEnergyThresh > 0.0) {
+      final lowEnergy = a.energyLevel < _calmEnergyThresh;
+      final lowBass = (a.raw.bands.isNotEmpty && a.raw.bands.length >= 2)
+          ? ((a.raw.bands[0] + a.raw.bands[1]) < 0.25)
+          : true;
+      if (lowEnergy && lowBass && !silentFrame) {
+        _calmEnergyFrames++;
+        if (_calmEnergyFrames >= 15) {
+          _isCalmEnergy = true;
+        }
+      } else if (a.energyLevel >= _calmEnergyThresh + 0.12 || a.isDropEdge) {
+        _calmEnergyFrames = 0;
+        _isCalmEnergy = false;
+      }
+    } else {
+      _isCalmEnergy = false;
+    }
     _barCadence.calm = _calmNow;
     if (_pulseState.takeChanged()) {
       onBarEvent?.call(_pulseState.calm ? 'calm_on' : 'calm_off',
@@ -3542,7 +3588,10 @@ class SwapEffect extends VisualizerEffect {
           leadMs: _appliedFireLeadMs,
           beatInBar: a.beatInBar,
           beatsPerBar: a.beatsPerBar,
-          jumpAllowed: a.bpmConfidence >= _barCadence.jumpMinConf,
+          jumpAllowed: a.bpmConfidence >=
+              (_calmNow
+                  ? min(_barCadence.jumpMinConf, 0.50)
+                  : _barCadence.jumpMinConf),
           accentCycle: a.accentCycle,
           accentPhase: a.accentPhase,
           accentContrast: a.accentContrast,
@@ -3934,6 +3983,8 @@ class SwapEffect extends VisualizerEffect {
     _heard.reset();
     _density.reset();
     _pulseState.reset();
+    _calmEnergyFrames = 0;
+    _isCalmEnergy = false;
     _prevCalmNow = false;
     _prevDyn = DynRate.normal;
     _fsFirstMs = -1;

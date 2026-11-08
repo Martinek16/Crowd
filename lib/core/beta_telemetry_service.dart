@@ -247,10 +247,28 @@ abstract final class BetaTelemetryService {
   // the SessionEventLogger receives a single `low_power_change` event when the
   // user toggles battery saver mid-session (not on every 15 s sample).
   static bool? _lastLowPower;
+  static bool _isChargingSeen = false;
+  static bool _curIsCharging = false;
+  static bool? _lastCharging;
+  static String _pluggedType = 'none';
+  static double? _curBatteryCurrentMa;
+  static double _batteryCurrentSum = 0;
+  static int _batteryCurrentN = 0;
+  static double? _curBatteryTempC;
+  static double? _batteryTempStart;
+  static double? _batteryTempPeak;
+  static int? _curBatteryVoltageMv;
+  static double? _batteryChargeStartMah;
+  static double? _batteryChargeEndMah;
+  static double? _batteryCapacityMah;
 
   /// Fired when the battery-saver / low-power mode flips between samples.
   /// Wire-up point for [SessionEventLogger.logLowPowerChange].
   static void Function(bool on)? onLowPowerChange;
+
+  /// Fired when the device charging state flips between samples (plugged/unplugged).
+  /// Wire-up point for [SessionEventLogger.logChargingChange].
+  static void Function(bool charging, String plugged)? onChargingChange;
 
   /// Fired when the thermal state changes between samples. Both edges are
   /// reported so the timeline shows exactly when the device heated up and
@@ -491,6 +509,20 @@ abstract final class BetaTelemetryService {
     _thermalPeak = 0;
     _lowPowerSeen = false;
     _lastLowPower = null;
+    _isChargingSeen = false;
+    _curIsCharging = false;
+    _lastCharging = null;
+    _pluggedType = 'none';
+    _curBatteryCurrentMa = null;
+    _batteryCurrentSum = 0;
+    _batteryCurrentN = 0;
+    _curBatteryTempC = null;
+    _batteryTempStart = null;
+    _batteryTempPeak = null;
+    _curBatteryVoltageMv = null;
+    _batteryChargeStartMah = null;
+    _batteryChargeEndMah = null;
+    _batteryCapacityMah = null;
     _sampleBattery(); // immediate first sample so battery_start is populated
     _batteryTimer = Timer.periodic(
       const Duration(seconds: 15),
@@ -556,6 +588,39 @@ abstract final class BetaTelemetryService {
       if (thermal > _thermalPeak) _thermalPeak = thermal;
       if (rt.isLowPowerMode) _lowPowerSeen = true;
 
+      final charging = rt.isCharging;
+      _curIsCharging = charging;
+      if (charging) _isChargingSeen = true;
+      _pluggedType = rt.pluggedType;
+
+      if (rt.batteryCurrentMa != null) {
+        _curBatteryCurrentMa = rt.batteryCurrentMa;
+        _batteryCurrentSum += rt.batteryCurrentMa!;
+        _batteryCurrentN++;
+      }
+
+      if (rt.batteryTempC != null) {
+        final temp = rt.batteryTempC!;
+        _curBatteryTempC = temp;
+        _batteryTempStart ??= temp;
+        if (_batteryTempPeak == null || temp > _batteryTempPeak!) {
+          _batteryTempPeak = temp;
+        }
+      }
+
+      if (rt.batteryVoltageMv != null) {
+        _curBatteryVoltageMv = rt.batteryVoltageMv;
+      }
+
+      if (rt.batteryChargeMah != null) {
+        _batteryChargeStartMah ??= rt.batteryChargeMah;
+        _batteryChargeEndMah = rt.batteryChargeMah;
+      }
+
+      if (rt.batteryCapacityMah != null) {
+        _batteryCapacityMah = rt.batteryCapacityMah;
+      }
+
       // Edge detection → session-event logger (no-op unless a hook is wired).
       if (thermal != prevThermal) {
         onThermalTransition?.call(prevThermal, thermal);
@@ -564,6 +629,10 @@ abstract final class BetaTelemetryService {
       if (_lastLowPower == null || _lastLowPower != low) {
         if (_lastLowPower != null) onLowPowerChange?.call(low);
         _lastLowPower = low;
+      }
+      if (_lastCharging == null || _lastCharging != charging) {
+        if (_lastCharging != null) onChargingChange?.call(charging, rt.pluggedType);
+        _lastCharging = charging;
       }
     } catch (_) {
       // Keep last known values on native channel failure.
@@ -869,6 +938,9 @@ abstract final class BetaTelemetryService {
       // Battery / thermal — latest sampled values (null before first sample).
       'battery_pct': _curBattery >= 0 ? _r3(_curBattery) : null,
       'thermal': _curThermal,
+      'is_charging': _curIsCharging ? 1 : 0,
+      'battery_current_ma': _curBatteryCurrentMa != null ? _r1(_curBatteryCurrentMa!) : null,
+      'battery_temp_c': _curBatteryTempC != null ? _r1(_curBatteryTempC!) : null,
       // Phase 6/7: pipeline watchdog + visual-boredom telemetry.
       'pipeline_susp_pct':    _r3(_winPipelineSuspFrames / n),
       'soft_resets':          _winSoftResetCount,
@@ -1136,7 +1208,7 @@ abstract final class BetaTelemetryService {
       final elapsedH = _sessionStart != null
           ? DateTime.now().difference(_sessionStart!).inSeconds / 3600.0
           : 0.0;
-      final drainPctHr = elapsedH > 0.0167 // ≥1 min of data to be meaningful
+      final drainPctHr = elapsedH > 0.0167 && !_isChargingSeen // ≥1 min of discharging data
           ? ((_batteryStart - _batteryEnd) * 100.0) / elapsedH
           : null;
       const thermalNames = ['nominal', 'fair', 'serious', 'critical'];
@@ -1172,6 +1244,16 @@ abstract final class BetaTelemetryService {
   static double get batteryEnd   => _batteryEnd;
   static int    get thermalPeak  => _thermalPeak;
   static bool   get lowPowerSeen => _lowPowerSeen;
+  static bool   get isChargingSeen => _isChargingSeen;
+  static String get pluggedType    => _pluggedType;
+  static double? get batteryCurrentAvgMa =>
+      _batteryCurrentN > 0 ? _batteryCurrentSum / _batteryCurrentN : null;
+  static double? get batteryTempStartC => _batteryTempStart;
+  static double? get batteryTempPeakC  => _batteryTempPeak;
+  static int?    get batteryVoltageMv  => _curBatteryVoltageMv;
+  static double? get batteryChargeStartMah => _batteryChargeStartMah;
+  static double? get batteryChargeEndMah   => _batteryChargeEndMah;
+  static double? get batteryCapacityMah    => _batteryCapacityMah;
 
   /// Deterministic sample percentage (0–100) for this device-day.
   /// Reported alongside the tier decision so the webapp can distinguish

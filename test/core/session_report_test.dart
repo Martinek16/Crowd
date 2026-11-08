@@ -423,4 +423,59 @@ void main() {
           reason: 'A single 2s searching window must be graded low, not mid');
     });
   });
+
+  group('power and battery telemetry in SessionReport', () {
+    test('charging session suppresses drain_pct_hr', () {
+      final r = SessionReport.compute(
+        snapshots: const [],
+        beatEvents: const [],
+        durationS: 120,
+        appVersion: '1.7.0',
+        role: 'solo',
+        batteryStart: 0.50,
+        batteryEnd: 0.52,
+        isChargingSeen: true,
+        pluggedType: 'ac',
+        batteryCurrentAvgMa: 450.0,
+      );
+      final power = r.data['power'] as Map<String, dynamic>;
+      expect(power['is_charging'], isTrue);
+      expect(power['plugged_type'], 'ac');
+      expect(power['drain_pct_hr'], isNull,
+          reason: 'Charging sessions must never produce a misleading drain rate');
+      expect(power['current_avg_ma'], 450.0);
+    });
+
+    test('discharging session calculates drain_pct_hr and exports details', () {
+      final r = SessionReport.compute(
+        snapshots: const [],
+        beatEvents: const [],
+        durationS: 3600,
+        appVersion: '1.7.0',
+        role: 'solo',
+        batteryStart: 0.80,
+        batteryEnd: 0.70,
+        isChargingSeen: false,
+        pluggedType: 'none',
+        batteryCurrentAvgMa: -420.5,
+        batteryTempStartC: 28.5,
+        batteryTempPeakC: 34.2,
+        batteryVoltageMv: 3950,
+        batteryChargeStartMah: 4000.0,
+        batteryChargeEndMah: 3500.0,
+        batteryCapacityMah: 5000.0,
+      );
+      final power = r.data['power'] as Map<String, dynamic>;
+      expect(power['is_charging'], isFalse);
+      expect(power['plugged_type'], 'none');
+      expect(power['drain_pct_hr'], 10.0);
+      expect(power['current_avg_ma'], -420.5);
+      expect(power['temp_start_c'], 28.5);
+      expect(power['temp_peak_c'], 34.2);
+      expect(power['voltage_mv'], 3950);
+      expect(power['charge_start_mah'], 4000.0);
+      expect(power['charge_end_mah'], 3500.0);
+      expect(power['capacity_mah'], 5000.0);
+    });
+  });
 }

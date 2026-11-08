@@ -198,8 +198,17 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     // --- State building ---
     private fun buildStateMap(): Map<String, Any?> {
+        val batteryInfo = getBatteryInfo()
         return mapOf(
-            "batteryLevel" to getBatteryLevel(),
+            "batteryLevel" to batteryInfo["level"],
+            "isCharging" to batteryInfo["isCharging"],
+            "batteryStatus" to batteryInfo["status"],
+            "pluggedType" to batteryInfo["pluggedType"],
+            "batteryCurrentMa" to batteryInfo["currentMa"],
+            "batteryTempC" to batteryInfo["tempC"],
+            "batteryVoltageMv" to batteryInfo["voltageMv"],
+            "batteryChargeMah" to batteryInfo["chargeCounterMah"],
+            "batteryCapacityMah" to batteryInfo["capacityMah"],
             "lowPowerMode" to isPowerSaveMode(),
             "thermalState" to getThermalState(),
             "brightness" to getBrightness(),
@@ -215,14 +224,102 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         )
     }
 
-    private fun getBatteryLevel(): Double {
-        return try {
+    private fun getBatteryInfo(): Map<String, Any?> {
+        var level = 1.0
+        var isCharging = false
+        var statusStr = "unknown"
+        var pluggedType = "none"
+        var tempC: Double? = null
+        var voltageMv: Int? = null
+        var currentMa: Double? = null
+        var chargeCounterMah: Double? = null
+        var capacityMah: Double? = null
+
+        try {
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            (level / 100.0).coerceIn(0.0, 1.0)
-        } catch (e: Exception) {
-            1.0 // safe default
-        }
+            val cap = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (cap in 0..100) {
+                level = (cap / 100.0).coerceIn(0.0, 1.0)
+            }
+
+            // Current in microamperes -> convert to mA (signed: negative=discharge, positive=charge)
+            val curNow = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            if (curNow != Int.MIN_VALUE && curNow != 0) {
+                currentMa = curNow / 1000.0
+            }
+
+            // Charge counter in microampere-hours -> convert to mAh
+            val chargeCounter = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            if (chargeCounter > 0 && chargeCounter != Int.MIN_VALUE) {
+                chargeCounterMah = chargeCounter / 1000.0
+                if (level > 0.05) {
+                    capacityMah = chargeCounterMah / level
+                }
+            }
+
+            // Fallback for factory design capacity via PowerProfile reflection
+            if (capacityMah == null) {
+                try {
+                    val powerProfileClass = Class.forName("com.android.internal.os.PowerProfile")
+                    val powerProfile = powerProfileClass.getConstructor(Context::class.java).newInstance(context)
+                    val capProfile = powerProfileClass.getMethod("getBatteryCapacity").invoke(powerProfile) as? Double
+                    if (capProfile != null && capProfile > 0) {
+                        capacityMah = capProfile
+                    }
+                } catch (_: Throwable) {}
+            }
+
+            // Sticky intent for ACTION_BATTERY_CHANGED (instant, no broadcast receiver required)
+            val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            val batteryStatus = context.registerReceiver(null, filter)
+            if (batteryStatus != null) {
+                val status = batteryStatus.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                             status == BatteryManager.BATTERY_STATUS_FULL
+                statusStr = when (status) {
+                    BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
+                    BatteryManager.BATTERY_STATUS_DISCHARGING -> "discharging"
+                    BatteryManager.BATTERY_STATUS_FULL -> "full"
+                    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "not_charging"
+                    else -> "unknown"
+                }
+
+                val plugged = batteryStatus.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
+                pluggedType = when (plugged) {
+                    BatteryManager.BATTERY_PLUGGED_AC -> "ac"
+                    BatteryManager.BATTERY_PLUGGED_USB -> "usb"
+                    BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+                    0 -> "none"
+                    else -> "unknown"
+                }
+
+                val temp = batteryStatus.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+                if (temp > 0) {
+                    tempC = temp / 10.0 // tenths of a degree Celsius
+                }
+
+                val volt = batteryStatus.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                if (volt > 0) {
+                    voltageMv = volt
+                }
+            }
+        } catch (_: Exception) {}
+
+        return mapOf(
+            "level" to level,
+            "isCharging" to isCharging,
+            "status" to statusStr,
+            "pluggedType" to pluggedType,
+            "currentMa" to currentMa,
+            "tempC" to tempC,
+            "voltageMv" to voltageMv,
+            "chargeCounterMah" to chargeCounterMah,
+            "capacityMah" to capacityMah
+        )
+    }
+
+    private fun getBatteryLevel(): Double {
+        return (getBatteryInfo()["level"] as? Double) ?: 1.0
     }
 
     private fun isPowerSaveMode(): Boolean {

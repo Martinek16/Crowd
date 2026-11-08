@@ -317,10 +317,13 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `brand_amplitude` | DEFAULT |  |  | visualizer_screen | Dart default |
 | `brand_enabled` | DISABLED | 0 |  | visualizer_screen | kill switch pulled (Dart default on) |
 
-### `brt_*` (8)
+### `brt_*` (11)
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
+| `brt_decay_depth` | DEFAULT | 0.30 | B | brightness_breathing | hold decay depth fraction |
+| `brt_decay_enabled` | DEFAULT | 0 | B | brightness_breathing | dynamic breathing hold-dimming (Issue 59) |
+| `brt_decay_tau_ms` | DEFAULT | 2500 | B | brightness_breathing | hold decay time constant ms |
 | `brt_dwell_ms` | ACTIVE | 12000 | B | brightness_steps | set; inert: `brt_stepped` is off |
 | `brt_env` | ACTIVE | 1 | B | visualizer_screen | on (set) |
 | `brt_hysteresis` | ACTIVE | 0.08 | B | brightness_steps | set; inert: `brt_stepped` is off |
@@ -956,6 +959,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bph_v2` | Dart default off | T | bp_tempo_hold |
 | `calm_broad_bands` | Dart default value |  | pulse_state |
 | `calm_dim` | Dart default value |  | visualizer_effects |
+| `calm_energy_thresh` | Dart default value |  | visualizer_effects | acoustic calm energy gate (Issue 59) |
 | `calm_enabled` | Dart default off |  | pulse_state |
 | `calm_fast_beats` | Dart default value |  | pulse_state |
 | `calm_fast_min_ms` | Dart default value |  | pulse_state |

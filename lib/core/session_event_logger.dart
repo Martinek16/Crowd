@@ -706,6 +706,12 @@ class SessionEventLogger {
     _log({'e': 'low_power_change', 'on': on});
   }
 
+  /// Log device charging state change (e.g. plugged into AC/USB or unplugged).
+  /// Explains sudden thermal changes or why battery drain dropped to 0.
+  void logChargingChange({required bool charging, required String plugged}) {
+    _log({'e': 'charging_change', 'charging': charging, 'plugged': plugged});
+  }
+
   /// Log an audio-watchdog state transition ('fired' | 'recovered' | 'reset').
   /// [reason] carries the trigger detail (e.g. 'plugin_frozen', 'no_frames').
   void logWatchdog({required String state, String? reason}) {

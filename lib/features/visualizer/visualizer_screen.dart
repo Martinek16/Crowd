@@ -47,6 +47,7 @@ import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'visualizer_effects.dart';
 import 'brightness_env.dart';
+import 'brightness_breathing.dart';
 import '../../core/logger.dart';
 import 'brightness_steps.dart';
 import 'flash_limiter.dart';
@@ -365,6 +366,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// §18.1-a. Off by default, so the continuous path below stays live;
   /// its write gate runs in BOTH modes so `brt_writes_min` has an A arm.
   final BrightnessSteps _brightnessSteps = BrightnessSteps();
+
+  /// Issue 59: Dynamic breathing hold-dimming & swap-lift brightness.
+  final BrightnessBreathing _brightnessBreathing = BrightnessBreathing();
+  int _lastBreathingSwapMs = -1;
 
   // Effect-independent grid-offset probe (dark launch `ugoff_enabled`). Emits
   // the same offset measurement as SwapEffect's goff but for ALL effects, so
@@ -1147,6 +1152,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _sessionEventLogger.logLowPowerChange(on: on);
       }
     };
+    BetaTelemetryService.onChargingChange = (charging, plugged) {
+      if (_sessionEventLogger.isStarted) {
+        _sessionEventLogger.logChargingChange(charging: charging, plugged: plugged);
+      }
+    };
     _watchdogLastState = 'healthy';
     _audioConfigLogged = false;
     _lastEventFlushMs = DateTime.now().millisecondsSinceEpoch;
@@ -1375,6 +1385,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // explicitly or `remote_cfg n` will look like it never arrived.
     _flashLimiter.applyRemoteConfig(cfg);
     _brightnessSteps.applyRemoteConfig(cfg);
+    _brightnessBreathing.applyRemoteConfig(cfg);
     final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
@@ -1699,6 +1710,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // the palette-aware range so the first frame isn't jarring.
       final (seedFloor, seedCeiling) = _brightnessRange();
       _brightnessEnergyAvg = 0.5;
+      _brightnessBreathing.reset();
+      _lastBreathingSwapMs = -1;
       _smoothBrightness = (seedFloor + seedCeiling) / 2.0;
       // Apply immediately — don't wait for first audio frame
       final initialBrightness = _autoBrightness
@@ -2014,6 +2027,37 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
 
     final eff = _currentEffect;
+    if (_brightnessBreathing.enabled && eff is SwapEffect) {
+      final sinceDrop = nowMs - _dropBoostStartMs;
+      final boosting = _dropBoostStartMs > 0 && sinceDrop < 3500;
+      var effCeiling = ceiling;
+      if (boosting) {
+        final boost = 0.18 * (1.0 - sinceDrop / 3500.0) * _maxBrightness;
+        effCeiling = min(ceiling + boost, 0.95 * _maxBrightness);
+      }
+
+      final lastSwapMs = eff.lastColorSwapMs;
+      if (lastSwapMs > 0 && lastSwapMs != _lastBreathingSwapMs) {
+        _lastBreathingSwapMs = lastSwapMs;
+        _brightnessBreathing.onColorSwap(
+          nowMs: lastSwapMs.toDouble(),
+          bpm: audio.bpm,
+          energy: _brightnessEnergyAvg,
+          floor: floor,
+          ceiling: effCeiling,
+          isBoosting: boosting,
+        );
+      }
+      final target = _brightnessBreathing.targetBrightness(
+        nowMs: nowMs.toDouble(),
+        floor: floor,
+        ceiling: effCeiling,
+      );
+      _smoothBrightness = target;
+      _writeBrightness(_smoothBrightness);
+      return;
+    }
+
     if (_brtEnv && eff is SwapEffect) {
       final dt = _brtEnvLastMs > 0
           ? (nowMs - _brtEnvLastMs).clamp(10, 1000).toDouble()
@@ -2429,6 +2473,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         appVersion: AppInfo.version,
         role: widget.role.name,
         venueProfile: _capturedVenueProfile,
+        batteryStart: BetaTelemetryService.batteryStart,
+        batteryEnd: BetaTelemetryService.batteryEnd,
+        thermalPeak: BetaTelemetryService.thermalPeak,
+        lowPowerSeen: BetaTelemetryService.lowPowerSeen,
+        isChargingSeen: BetaTelemetryService.isChargingSeen,
+        pluggedType: BetaTelemetryService.pluggedType,
+        batteryCurrentAvgMa: BetaTelemetryService.batteryCurrentAvgMa,
+        batteryTempStartC: BetaTelemetryService.batteryTempStartC,
+        batteryTempPeakC: BetaTelemetryService.batteryTempPeakC,
+        batteryVoltageMv: BetaTelemetryService.batteryVoltageMv,
+        batteryChargeStartMah: BetaTelemetryService.batteryChargeStartMah,
+        batteryChargeEndMah: BetaTelemetryService.batteryChargeEndMah,
+        batteryCapacityMah: BetaTelemetryService.batteryCapacityMah,
       );
       final data = Map<String, dynamic>.from(report.data)..['partial'] = true;
       unawaited(
@@ -2697,6 +2754,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       batteryEnd: BetaTelemetryService.batteryEnd,
       thermalPeak: BetaTelemetryService.thermalPeak,
       lowPowerSeen: BetaTelemetryService.lowPowerSeen,
+      isChargingSeen: BetaTelemetryService.isChargingSeen,
+      pluggedType: BetaTelemetryService.pluggedType,
+      batteryCurrentAvgMa: BetaTelemetryService.batteryCurrentAvgMa,
+      batteryTempStartC: BetaTelemetryService.batteryTempStartC,
+      batteryTempPeakC: BetaTelemetryService.batteryTempPeakC,
+      batteryVoltageMv: BetaTelemetryService.batteryVoltageMv,
+      batteryChargeStartMah: BetaTelemetryService.batteryChargeStartMah,
+      batteryChargeEndMah: BetaTelemetryService.batteryChargeEndMah,
+      batteryCapacityMah: BetaTelemetryService.batteryCapacityMah,
       frameP95Ms: frameP95Ms,
       frameDropPct: frameDropPct,
       tierDecision: tierDecision,
@@ -4377,6 +4443,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // screen adapts to the new palette's range immediately, not over 4 seconds.
     if (_autoBrightness && _currentStyle != EffectStyle.flash) {
       _brightnessEnergyAvg = 0.5;
+      _brightnessBreathing.reset();
+      _lastBreathingSwapMs = -1;
       final (f, c) = _brightnessRange();
       _smoothBrightness = ((f + c) / 2.0).clamp(f, c);
     }

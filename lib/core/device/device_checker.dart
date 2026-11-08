@@ -100,12 +100,28 @@ class RuntimeState {
   final bool isLowPowerMode;
   final ThermalState thermalState;
   final bool micGranted;
+  final bool isCharging;
+  final String batteryStatus;
+  final String pluggedType;
+  final double? batteryCurrentMa;
+  final double? batteryTempC;
+  final int? batteryVoltageMv;
+  final double? batteryChargeMah;
+  final double? batteryCapacityMah;
 
   const RuntimeState({
     required this.batteryLevel,
     required this.isLowPowerMode,
     required this.thermalState,
     required this.micGranted,
+    this.isCharging = false,
+    this.batteryStatus = 'unknown',
+    this.pluggedType = 'none',
+    this.batteryCurrentMa,
+    this.batteryTempC,
+    this.batteryVoltageMv,
+    this.batteryChargeMah,
+    this.batteryCapacityMah,
   });
 
   factory RuntimeState.normal() => const RuntimeState(
@@ -113,6 +129,9 @@ class RuntimeState {
         isLowPowerMode: false,
         thermalState: ThermalState.nominal,
         micGranted: false,
+        isCharging: false,
+        batteryStatus: 'unknown',
+        pluggedType: 'none',
       );
 
   /// Whether we should reduce visual quality to save resources.
@@ -261,6 +280,14 @@ class DeviceChecker {
         isLowPowerMode: info['lowPowerMode'] as bool? ?? false,
         thermalState: _parseThermal(info['thermalState'] as String?),
         micGranted: false, // checked separately via permission_handler
+        isCharging: info['isCharging'] as bool? ?? false,
+        batteryStatus: info['batteryStatus'] as String? ?? 'unknown',
+        pluggedType: info['pluggedType'] as String? ?? 'none',
+        batteryCurrentMa: (info['batteryCurrentMa'] as num?)?.toDouble(),
+        batteryTempC: (info['batteryTempC'] as num?)?.toDouble(),
+        batteryVoltageMv: (info['batteryVoltageMv'] as num?)?.toInt(),
+        batteryChargeMah: (info['batteryChargeMah'] as num?)?.toDouble(),
+        batteryCapacityMah: (info['batteryCapacityMah'] as num?)?.toDouble(),
       );
     } catch (_) {
       return RuntimeState.normal();
