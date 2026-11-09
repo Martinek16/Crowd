@@ -2659,7 +2659,7 @@ class SwapEffect extends VisualizerEffect {
         beatPeriodMs * strideMult,
       );
       if ((nowMs - _lastColorSwapMs) < minColorGap) {
-        _logBlock('sg');
+        _logBlock('b_gap');
         return false;
       }
     }

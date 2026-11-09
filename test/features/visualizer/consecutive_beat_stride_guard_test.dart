@@ -71,8 +71,10 @@ void main() {
       });
 
     final swaps = <Map<String, dynamic>>[];
+    final blocked = <String>[];
     int t = 0;
     eff.onSwapPath = (p) => swaps.add({'t': t, 'p': p, 'stride': eff.debugBarCadence.stride});
+    eff.onSwapBlocked = (r) => blocked.add(r);
 
     const bpm = 120.0;
     const beatMs = 60000.0 / bpm; // 500 ms
@@ -94,5 +96,41 @@ void main() {
       expect(dt, greaterThanOrEqualTo(650),
           reason: 'Consecutive beat swap detected: dt=$dt ms (must be >= 650 ms for stride 2)');
     }
+  });
+
+  test('SwapEffect logs b_gap block when consecutive-beat candidate arrives within minColorGap', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        'cm_bar_lock': 1,
+        'cm_enabled': 1,
+        'bl_symmetry_guard': 1,
+        'bl_prefer_stride_2': 1,
+        'fast_start': 0,
+        'se_silent_adaptive': 0,
+        'se_rms_gate_enabled': 0,
+      });
+
+    final blocked = <String>[];
+    eff.onSwapBlocked = (r) => blocked.add(r);
+
+    const bpm = 120.0;
+    const beatMs = 60000.0 / bpm; // 500 ms
+    const frameMs = 20;
+
+    // Run for 5 seconds of steady audio to establish lock and stride 2
+    int t = 0;
+    for (; t < 5000; t += frameMs) {
+      final kick = (t % beatMs.round()) < frameMs;
+      eff.onAnalyzedAudio(_frame(t, bpm: bpm, kick: kick), t, _settings);
+    }
+
+    // After a swap, fire an extra drop edge on the next beat (500 ms gap < 675 ms minColorGap)
+    blocked.clear();
+    final lastSwap = eff.lastColorSwapMs;
+    final testT = lastSwap + 500;
+    eff.onAnalyzedAudio(_frame(testT, bpm: bpm, kick: true, isDrop: true), testT, _settings);
+
+    expect(blocked, contains('b_gap'),
+        reason: 'Candidate within minColorGap must be logged as b_gap');
   });
 }
