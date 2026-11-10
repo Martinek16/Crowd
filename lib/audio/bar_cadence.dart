@@ -648,7 +648,7 @@ class BarCadence {
       _steadyObserve(bpm, e, period);
       final sw = _acqW > 0 ? 0.0 : steadyWeight;
       final g = _snapNext
-          ? (calm && !_snapPhaseOnly ? 0.5 : 1.0)
+          ? 1.0
           : (kicksSteer
                 ? gridGainWithKicks
                 : _phaseGainNow + (steadyPhaseGain - _phaseGainNow) * sw);

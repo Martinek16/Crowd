@@ -33,6 +33,9 @@ class TempoConsensus {
   /// `tc_tol`: agreement tolerance (ratio).
   double tol = 0.04;
 
+  /// `tc_alias_tol`: tolerance for identifying metrical aliases against held/recent BEX.
+  double aliasTol = 0.06;
+
   /// `tc_agree_ms`: how long two voters must agree.
   double agreeMs = 4000;
 
@@ -83,7 +86,7 @@ class TempoConsensus {
       a > 0 && b > 0 && (a / b - 1).abs() <= tol;
 
   bool _alias(double a, double b) =>
-      a > 0 && b > 0 && _aliases.any((m) => (a / b / m - 1).abs() <= tol);
+      a > 0 && b > 0 && _aliases.any((m) => (a / b / m - 1).abs() <= aliasTol);
 
   /// Feed every frame. Returns the tempo to publish instead of [published],
   /// or null to leave it alone.
@@ -164,6 +167,8 @@ class TempoConsensus {
     if (on != null) enabled = on >= 0.5;
     final t = (cfg['tc_tol'] as num?)?.toDouble();
     if (t != null) tol = t.clamp(0.01, 0.1);
+    final at = (cfg['tc_alias_tol'] as num?)?.toDouble();
+    if (at != null) aliasTol = at.clamp(0.02, 0.1);
     final a = (cfg['tc_agree_ms'] as num?)?.toDouble();
     if (a != null) agreeMs = a.clamp(1000.0, 20000.0);
     final pv = (cfg['tc_period'] as num?)?.toDouble();

@@ -151,10 +151,26 @@ void main() {
 
   test('config is clamped', () {
     final c = TempoConsensus()
-      ..applyRemoteConfig({'tc_consensus': 1, 'tc_tol': 1, 'tc_agree_ms': 1});
+      ..applyRemoteConfig({'tc_consensus': 1, 'tc_tol': 1, 'tc_alias_tol': 0.5, 'tc_agree_ms': 1});
     expect(c.enabled, isTrue);
     expect(c.tol, 0.1);
+    expect(c.aliasTol, 0.1);
     expect(c.agreeMs, 1000);
+  });
+
+  test('aliasTol catches a 3:2 alias with 4.8% estimator wobble and refuses override', () {
+    final c = on(); // aliasTol is 0.06
+    // BEX held is 86.5. Consensus candidate is 136.0 (ratio 1.572 = +4.8% from 1.5x).
+    // Voters: bank 136.0 and period 136.0 agree tightly (diff 0%).
+    final (out, first) = run(c,
+        published: 86.5,
+        bank: 136.0,
+        per: 136.0,
+        perClar: 0.9,
+        bexHeld: 86.5,
+        seconds: 5);
+    expect(out, 86.5, reason: 'aliasTol=0.06 must block consensus override on 3:2 alias');
+    expect(first, isNull);
   });
 
   group('tc_period (the OSF periodicity votes)', () {
