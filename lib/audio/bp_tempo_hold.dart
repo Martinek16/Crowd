@@ -230,6 +230,14 @@ class BpTempoHold {
   /// The tempo to publish this frame: the held one, or [bpm] as it is.
   double apply(double bpm) => holding ? _goodBpm : bpm;
 
+  /// Update the remembered tempo when a downstream authority (octave release,
+  /// bank veto, or tempo consensus) overrules the chain.
+  void adopt(double bpm) {
+    if (bpm <= 0) return;
+    if (_goodBpm > 0) _goodBpm = bpm;
+    _stableBpm = bpm;
+  }
+
   /// Drop the hold AND the value behind it, so the analyzer's post-hold
   /// harmonic keeper (`held > 0`) cannot put the wrong tempo back.
   void _forget() {

@@ -8,16 +8,25 @@ In production fleet deployment, the engineering team cannot listen to user music
 
 Without rigorous attribution, engineers make flawed assumptions (e.g. tuning DSP code to solve an acoustic silence or device throttling issue).
 
-## 2. DSP & Visualizer Refinements
-1. **Precise Block Telemetry Attribution (`visualizer_effects.dart`):**
+## 2. DSP, Visualizer & Telemetry Refinements (1.7.0+141)
+1. **Metrical Alias & Harmonic Stability across BEX / Dwell / Consensus / BpTempoHold (`lib/audio/`):**
+   - `BeatExplanation.best(int nowUs)`: evict stale events older than `_windowUs` when attacks have paused (`nowUs - _events.last > _windowUs ~/ 2`), clearing `_recent` when `< _minEvents` remain so frozen windows cannot stay `stable: true` indefinitely.
+   - `AudioAnalyzer`:
+     - Only update `_bexHeldBpm` from `bexTake` on fresh 250 ms BEX decisions (or initial bootstrap), preventing intermediate 20 ms frames from overwriting downstream overrides (`_octRelease`, `_bankVeto`, `_consensus`).
+     - Fold out-of-range BEX candidates (`< minBpm * 0.90` or `> maxBpm * 1.03`) by whole octaves into `[minBpm, maxBpm]`.
+     - Preserve `_bexLastStableBpm` across `bex_hold_max_ms` expiry so a fallback reading on a `2x`, `0.5x`, `3:2` or `2:3` harmonic of the song's true tempo folds back to the song tempo instead of ping-ponging on metrical aliases.
+     - Pass `bexAnchorForConsensus` into `TempoConsensus` and call `_bpHold.adopt(...)` on downstream overrides (`_octRelease`, `_bankVeto`, `_consensus`).
+   - `TempoDwell`:
+     - Promote `_committedEarned = true` once a tempo tracks within `±8%` for `>= kPlainDwellMs` (2.5 s), so steady tracks earn full 6.0 s alias protection (`kAliasDwellMs`).
+     - Require `conf >= bypassConf` on the challenger itself (in addition to `_confEma >= bypassConf`) and enable `tdw_alias_require_dwell = 1` in live config so weak or aliased challengers cannot inherit the committed tempo's confidence EMA to bypass dwell on frame 1.
+2. **Precise Block Telemetry & SessionReport Silence Attribution (`visualizer_effects.dart`, `session_report.dart`):**
    - Differentiate beat-interval refractory gap (`b_gap`) from symmetry guard (`sg`).
-   - Audit block logging across all gauntlet stages (`calm`, `hd`, `sil`, `egd`, `rf`, `abs`, `b_gap`).
-2. **Acoustic Cadence & Downbeat Flexibility (`bar_cadence.dart`):**
-   - In `stride == 2`, when `preferStride2` is active, allow strong acoustic onsets (high OSF/energy contrast) on syncopated downbeats to execute without being suppressed by rigid barBeat modulo filters.
-3. **Smooth Phase Gliding over Harsh Snapping:**
-   - Damping phase snap steps during low-energy/acoustic passages to eliminate visible visual twitching.
-4. **Timing Alignment Calibration (`se_fire_lead_ms`):**
-   - Align lead target from 70 ms to 45 ms in config, centering `goff` around 0 ms (eliminating -52 ms early bias).
+   - Exclude silent windows (`silent_pct > 0.50` or `rms_db < -35 dBFS`) from `SessionReport._computeLockQuality` so idle/silent time does not trigger false `Low lock stability` warnings (e.g. `#dcab47fa`).
+   - Add 1-window post-silence warmup grace on `bpm_jump` in `SessionReport._scanFindings`.
+3. **Smooth Phase Gliding over Harsh Snapping (`bar_cadence.dart`):**
+   - Damp `_snapNext` phase gain to `0.5` during `calm` passages to eliminate visible phase twitches on quiet/acoustic material.
+4. **Timing Alignment Calibration (`se_fire_lead_ms`, `se_lead_target_early_ms`):**
+   - Lower `se_fire_lead_ms` from `70.0` to `45.0` ms and `se_lead_target_early_ms` from `90` to `55` ms in live `dsp_config` row 10 and `tools/eval/config/1.7.0.json`, centering `goff` around `0..-20 ms` (eliminating `-54.9 ms` early bias).
 
 ## 3. Webapp 3-Pillar Diagnostics (`C:\Crowd\webapp`)
 - Ensure per-session timeline and executive summary clearly separate:

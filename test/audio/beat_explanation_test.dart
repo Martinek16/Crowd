@@ -317,8 +317,15 @@ void main() {
         e.addAttack(t);
       }
       expect(e.best(20000000), isNotNull);
+      // Without new attacks, best(nowUs) evicts events older than the 8s window.
+      expect(e.best(29000000), isNull,
+          reason: 'stale events older than the window must be evicted by best(nowUs)');
+      for (final t in _kick(120, 10, fromUs: 30000000)) {
+        e.addAttack(t);
+      }
+      expect(e.best(39500000), isNotNull);
       e.reset();
-      expect(e.best(20000000), isNull);
+      expect(e.best(39500000), isNull);
     });
 
     test('every remote key is clamped, and out-of-range values do not crash it',

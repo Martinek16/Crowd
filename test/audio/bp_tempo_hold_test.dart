@@ -402,5 +402,14 @@ void main() {
       expect(h.holding, isTrue);
       expect(h.heldBpm, 131);
     });
+
+    test('adopt updates heldBpm when downstream authority overrides', () {
+      final h = holding(188.0);
+      expect(h.holding, isTrue);
+      expect(h.heldBpm, 188.0);
+      h.adopt(125.0);
+      expect(h.heldBpm, 125.0);
+      expect(h.apply(90.0), 125.0);
+    });
   });
 }

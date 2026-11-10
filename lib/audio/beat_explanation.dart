@@ -211,7 +211,16 @@ class BeatExplanation {
   /// 140 BPM, well inside §6.3's two bars).
   BeatExplanationResult? best(int nowUs) {
     if (!_enabled) return null;
-    if (_events.length < _minEvents) return null;
+    if (_events.isNotEmpty && nowUs - _events.last > _windowUs ~/ 2) {
+      while (_events.isNotEmpty && nowUs - _events.first > _windowUs) {
+        _events.removeAt(0);
+        _strength.removeAt(0);
+      }
+    }
+    if (_events.length < _minEvents) {
+      _recent.clear();
+      return null;
+    }
     final span = _events.last - _events.first;
     if (span <= 0) return null;
 

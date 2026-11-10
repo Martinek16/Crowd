@@ -246,9 +246,19 @@ class SessionReport {
   ) {
     if (snapshots.isEmpty) return {};
 
-    final lockedPct    = _avg(snapshots, 'locked_pct');
-    final driftingPct  = _avg(snapshots, 'drifting_pct');
-    final searchingPct = _avg(snapshots, 'searching_pct');
+    // Exclude silent windows (silent_pct > 0.50 or rms_db < -35 dBFS) from
+    // lock-stability percentages so a phone sitting in silence does not look
+    // like a BeatClock failure (matches the webapp's activeAvg filter).
+    final active = snapshots
+        .where((s) =>
+            _d(s, 'silent_pct') <= 0.50 &&
+            (!s.containsKey('rms_db') || _d(s, 'rms_db') >= -35.0))
+        .toList();
+    final lockRows = active.isNotEmpty ? active : snapshots;
+
+    final lockedPct    = _avg(lockRows, 'locked_pct');
+    final driftingPct  = _avg(lockRows, 'drifting_pct');
+    final searchingPct = _avg(lockRows, 'searching_pct');
     final swapsTotal   = snapshots.fold<int>(0, (s, e) => s + (e['swap_count'] as int? ?? 0));
     final v2WouldSwap  = snapshots.fold<int>(0, (s, e) => s + (e['v2_would_swap'] as int? ?? 0));
     final freezeEscapes = snapshots.fold<int>(0, (s, e) => s + (e['freeze_escapes'] as int? ?? 0));
@@ -488,6 +498,15 @@ class SessionReport {
       }
       if (_d(snapshots[i - 1], 'rms_db') < -35.0 ||
           _d(snapshots[i], 'rms_db') < -35.0) {
+        continue;
+      }
+      // Post-silence track acquisition grace: if snapshot i-2 was silent,
+      // snapshot i-1 was the first 2-s window after silence (still holding the
+      // previous track's tempo while BEX/BeatDetector warm up on the new track).
+      if (i >= 2 &&
+          (_d(snapshots[i - 2], 'silent_pct') > 0.50 ||
+              (snapshots[i - 2].containsKey('rms_db') &&
+                  _d(snapshots[i - 2], 'rms_db') < -35.0))) {
         continue;
       }
       if ((snapshots[i - 1].containsKey('bpm_conf') &&

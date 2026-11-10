@@ -201,6 +201,36 @@ void main() {
       expect(found.first['sev'], 'low');
       expect(found.first['cause'], contains('octave transition'));
     });
+
+    test('bpm_jump immediately after silence (post-silence warmup) is ignored', () {
+      final snapshots = [
+        snap(bpm: 100.0),
+        snap(bpm: 100.0, silentPct: 0.90, rmsDb: -45.0), // track gap silence (i-2)
+        snap(bpm: 100.0), // first active window still holding old tempo (i-1)
+        snap(bpm: 148.0), // new track locked (i)
+        for (int i = 0; i < 20; i++) snap(bpm: 148.0),
+      ];
+      final found = ofType(findings(snapshots), 'bpm_jump');
+      expect(found, isEmpty,
+          reason: 'Track transition warmup after silence must not fire bpm_jump');
+    });
+
+    test('lock quality excludes silent windows so quiet idle time does not penalize effective_lock_pct', () {
+      final snapshots = [
+        for (int i = 0; i < 10; i++) snap(searchingPct: 0.0, silentPct: 0.0),
+        for (int i = 0; i < 20; i++) snap(searchingPct: 1.0, silentPct: 0.95, rmsDb: -50.0),
+      ];
+      final report = SessionReport.compute(
+        snapshots: snapshots,
+        beatEvents: const [],
+        durationS: snapshots.length * 2,
+        appVersion: '1.7.0',
+        role: 'solo',
+      );
+      final lock = report.data['lock'] as Map<String, dynamic>;
+      expect(lock['effective_lock_pct'], 1.0);
+      expect(lock['quality'], 'EXCELLENT');
+    });
   });
 
   group('visual cadence section + score', () {

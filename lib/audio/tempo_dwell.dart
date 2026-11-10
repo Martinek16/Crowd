@@ -148,6 +148,7 @@ class TempoDwell {
 
   double _committedBpm = 0.0;
   bool _committedEarned = false;
+  int _committedSinceMs = -1;
   double _pendingBpm = 0.0;
   int _pendingSinceMs = -1;
   double _confEma = 0.0;
@@ -162,6 +163,7 @@ class TempoDwell {
   int _lastSupportMs = -1;
 
   double get committedBpm => _committedBpm;
+  bool get committedEarned => _committedEarned;
   double get confEma => _confEma;
   int get holdFrames => _holdFrames;
   int get commits => _commits;
@@ -211,6 +213,7 @@ class TempoDwell {
       // Leg B: written in because there was nothing there, not because it was
       // shown to be right. It does not get the alias protection.
       _committedEarned = false;
+      _committedSinceMs = nowMs;
       _lastSupportMs = nowMs;
       return candidateBpm;
     }
@@ -235,6 +238,7 @@ class TempoDwell {
       _releases++;
       _committedBpm = 0.0;
       _committedEarned = false;
+      _committedSinceMs = -1;
       _lastSupportMs = nowMs;
       _resetPending();
       return candidateBpm;
@@ -242,15 +246,28 @@ class TempoDwell {
 
     final rel = (candidateBpm - _committedBpm).abs() / _committedBpm;
     if (rel < kFreeTrackRel) {
+      if (!_committedEarned) {
+        if (rel < 0.08) {
+          if (_committedSinceMs >= 0 &&
+              nowMs - _committedSinceMs >= kPlainDwellMs) {
+            _committedEarned = true;
+          }
+        } else {
+          _committedSinceMs = nowMs;
+        }
+      }
       _committedBpm = candidateBpm;
       _resetPending();
       return candidateBpm;
     }
     final isAlias = aliasFor(candidateBpm / _committedBpm) != null;
-    if (_confEma >= bypassConf && (!aliasRequireDwell || !isAlias)) {
+    if (conf >= bypassConf &&
+        _confEma >= bypassConf &&
+        (!aliasRequireDwell || !isAlias)) {
       _bypasses++;
       _committedBpm = candidateBpm;
       _committedEarned = true;
+      _committedSinceMs = nowMs;
       _resetPending();
       return candidateBpm;
     }
@@ -369,6 +386,7 @@ class TempoDwell {
   void reset() {
     _committedBpm = 0.0;
     _committedEarned = false;
+    _committedSinceMs = -1;
     _confEma = 0.0;
     _lastSupportMs = -1;
     _releases = 0;

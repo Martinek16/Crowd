@@ -223,5 +223,63 @@ void main() {
       // After > 1500ms silence flush, BEX held tempo and dwell must be cleanly flushed
       expect(a.bexIsTempoSource, isFalse);
     });
+
+    test('bex_hold_max_ms expiry does not jump onto a 3:2 or 2:1 alias of the last stable BEX tempo', () {
+      final a = AudioAnalyzer();
+      a.applyRemoteConfig(<String, dynamic>{
+        'bex_enabled': 1,
+        'bex_tempo_src': 1,
+        'bex_hold_max_ms': 4000,
+        'aa_tempo_dwell_enabled': 1,
+        'tdw_earned_only': 1,
+        'tdw_alias_require_dwell': 1,
+      });
+
+      // 1. Establish stable BEX at 100 BPM for 8 seconds
+      var nextBeatUs = 0;
+      for (var tMs = 0; tMs < 8000; tMs += 21) {
+        final tUs = tMs * 1000;
+        final isBeat = tUs >= nextBeatUs;
+        if (isBeat) nextBeatUs += 600000; // 100 BPM
+        a.analyze(AudioFeatures(
+          env: 0.5,
+          onset: isBeat ? 0.95 : 0.05,
+          bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+          rms: 0.25,
+          peak: 0.6,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 100.0,
+          nativeTempoConf: 0.85,
+          nativeOsf: isBeat ? 0.95 : 0.05,
+        ));
+      }
+      expect(a.bexIsTempoSource, isTrue);
+
+      // 2. BEX goes unstable on irregular attacks while fallback native sits on 150 BPM (3:2 alias)
+      final rng = Random(42);
+      var lastBpm = 100.0;
+      for (var tMs = 8000; tMs <= 22000; tMs += 21) {
+        final hasAttack = rng.nextDouble() < 0.2;
+        final r = a.analyze(AudioFeatures(
+          env: 0.5,
+          onset: hasAttack ? 0.90 : 0.05,
+          bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+          rms: 0.20,
+          peak: 0.5,
+          timestamp: tMs,
+          spectralCentroid: 0.4,
+          nativeTempoBpm: 150.0,
+          nativeTempoConf: 0.85,
+          nativeBankBpm: 150.0,
+          nativeBankConf: 0.60,
+          nativeOsf: hasAttack ? 0.90 : 0.05,
+        ));
+        lastBpm = r.bpm;
+      }
+      expect(a.bexIsTempoSource, isFalse);
+      expect(lastBpm, closeTo(100.0, 2.0),
+          reason: 'Fallback on a 3:2 alias after BEX hold expiry must fold back to the song tempo');
+    });
   });
 }
