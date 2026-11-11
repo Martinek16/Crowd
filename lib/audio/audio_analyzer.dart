@@ -899,7 +899,6 @@ class AudioAnalyzer {
   int _bexSourceFrames = 0;
   bool _bexWasSource = false;
   double _bexHeldBpm = 0;
-  double _bexLastStableBpm = 0;
   double _bexHeldConf = 0;
   bool _bexHeldFresh = false;
   int _bexHeldFrames = 0;
@@ -1091,23 +1090,10 @@ class AudioAnalyzer {
         _bex.addAttack(hit.tUs, strength: hit.strength);
       }
     }
-    var bexDecisionThisFrame = false;
     if (bexNow - _bexLastDecisionMs >= 250) {
       _bexLastDecisionMs = bexNow;
-      bexDecisionThisFrame = true;
       final r = _bex.best(bexNow * 1000);
-      if (r != null) {
-        _bexResult = r;
-      } else if (_bexResult != null && _bexResult!.stable) {
-        _bexResult = BeatExplanationResult(
-          periodUs: _bexResult!.periodUs,
-          phaseUs: _bexResult!.phaseUs,
-          score: _bexResult!.score,
-          precision: _bexResult!.precision,
-          events: 0,
-          stable: false,
-        );
-      }
+      if (r != null) _bexResult = r;
       if (_bexFirstStableMs < 0 && (r?.stable ?? false)) {
         _bexFirstStableMs = _bexSessionStartMs < 0 ? 0 : bexNow - _bexSessionStartMs;
       }
@@ -1420,7 +1406,6 @@ class AudioAnalyzer {
       _bex.reset();
       _bexResult = null;
       _bexHeldBpm = 0.0;
-      _bexLastStableBpm = 0.0;
       _bexHeldConf = 0.0;
       _bexUnstableElapsedMs = 0;
       _bexLastDecisionMs = bexNow;
@@ -1433,22 +1418,9 @@ class AudioAnalyzer {
     final bexTake = _bexResult;
     if (_bexTempoSrc) {
       if (!trackGapFlush && bexTake != null && bexTake.stable && bexTake.bpm > 0) {
-        if (bexDecisionThisFrame || _bexHeldBpm <= 0) {
-          var bexBpm = bexTake.bpm;
-          final minBpm = _beatDetector.minBpm;
-          final maxBpm = _beatDetector.maxBpm;
-          if (minBpm > 0 && bexBpm < minBpm * 0.90 && bexBpm * 2.0 <= maxBpm) {
-            bexBpm *= 2.0;
-          } else if (maxBpm > 0 &&
-              bexBpm > maxBpm * 1.03 &&
-              bexBpm * 0.5 >= minBpm) {
-            bexBpm *= 0.5;
-          }
-          _bexHeldBpm = bexBpm;
-          _bexLastStableBpm = bexBpm;
-          // Its own score is the honest confidence: it decided the answer.
-          _bexHeldConf = bexTake.score.clamp(0.0, 1.0);
-        }
+        _bexHeldBpm = bexTake.bpm;
+        // Its own score is the honest confidence: it decided the answer.
+        _bexHeldConf = bexTake.score.clamp(0.0, 1.0);
         _bexHeldFresh = true;
         _bexUnstableElapsedMs = 0;
       } else {
@@ -1469,17 +1441,6 @@ class AudioAnalyzer {
         if (!_bexHeldFresh) _bexHeldFrames++;
       } else {
         _bexWasSource = false;
-        // Same-song harmonic keeper on hold expiry: if BEX went unstable and
-        // its hold timed out, a fallback reading on a 2x, 0.5x, 3:2 or 2:3
-        // harmonic of the last stable BEX tempo is the same song being aliased
-        // by the fallback estimator, not a new song.
-        if (_bexLastStableBpm > 0 && effectiveBpm > 0) {
-          final r = effectiveBpm / _bexLastStableBpm;
-          const harmonics = [2.0, 0.5, 1.5, 2 / 3];
-          if (harmonics.any((m) => (r / m - 1).abs() <= 0.04)) {
-            effectiveBpm = _bexLastStableBpm;
-          }
-        }
       }
     } else {
       _bexWasSource = false;
@@ -1553,9 +1514,7 @@ class AudioAnalyzer {
     if (octRel != null) {
       effectiveBpm = octRel;
       if (_bexHeldBpm > 0) _bexHeldBpm = octRel;
-      if (_bexLastStableBpm > 0) _bexLastStableBpm = octRel;
       _dwell.adopt(octRel);
-      _bpHold.adopt(octRel);
     }
 
     // bank_veto: only the v2 bank is trusted this far (the 5-BPM bank sat on
@@ -1569,9 +1528,7 @@ class AudioAnalyzer {
     if (veto != null) {
       effectiveBpm = veto;
       if (_bexHeldBpm > 0) _bexHeldBpm = veto;
-      if (_bexLastStableBpm > 0) _bexLastStableBpm = veto;
       _dwell.adopt(veto);
-      _bpHold.adopt(veto);
     }
 
     // bp_tempo_hold: a bar of beat presence closes → remember / hold.
@@ -1637,11 +1594,6 @@ class AudioAnalyzer {
     final unfoldedPublished = (htgFold != 1.0 && effectiveBpm > 0)
         ? effectiveBpm / htgFold
         : effectiveBpm;
-    final bexAnchorForConsensus = _bexHeldBpm > 0
-        ? _bexHeldBpm
-        : (_bexLastStableBpm > 0
-            ? _bexLastStableBpm
-            : (_dwell.committedEarned ? _dwell.committedBpm : 0.0));
     final agreed = _consensus.onFrame(
       nowMs: features.timestamp.toDouble(),
       published: unfoldedPublished,
@@ -1652,15 +1604,13 @@ class AudioAnalyzer {
       bexStable: _bexResult?.stable ?? false,
       periodBpm: _periodBpm,
       periodClarity: _periodClarity,
-      bexHeldBpm: bexAnchorForConsensus,
+      bexHeldBpm: _bexHeldBpm,
     );
     if (agreed != null) {
       final foldedAgreed = htgFold != 1.0 ? agreed * htgFold : agreed;
       effectiveBpm = foldedAgreed;
       if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
-      if (_bexLastStableBpm > 0) _bexLastStableBpm = agreed;
       _dwell.adopt(foldedAgreed);
-      _bpHold.adopt(foldedAgreed);
       rawSourceBpmForHtg = agreed;
     }
 
@@ -2581,7 +2531,6 @@ class AudioAnalyzer {
     _watchdog.reset();
     _boredom.reset();
     _bexUnstableElapsedMs = 0;
-    _bexLastStableBpm = 0;
     _silenceElapsedMs = 0;
     _lastBexTimestamp = -1;
   }
