@@ -1,73 +1,78 @@
 import 'package:flutter/material.dart';
 
 /// Centralized color and shape constants used across the app.
+///
+/// Harmonized with [CrowdTokens] to ensure a unified, matte, modern brand identity:
+/// tactile terracotta, warm sand, sage green, and deep charcoal/navy — eliminating
+/// generic "AI slop" gradients (purples/magentas).
 class AppColors {
   AppColors._();
 
   // ── Brand ─────────────────────────────────────────────────────────────────
-  /// Primary brand color — vibrant purple #8B5CF6. Single source of truth.
-  static const Color brand = Color(0xFF8B5CF6);
+  /// Primary brand color — tactile terracotta #C4472F (matches CrowdTokens.accentStart).
+  static const Color brand = Color(0xFFC4472F);
 
-  /// Aurora accent — warm amber, used sparingly in gradient animations only.
-  static const Color amber = Color(0xFFF59E0B);
+  /// Warm amber — matches CrowdTokens.accentQr.
+  static const Color amber = Color(0xFFC06F1E);
 
-  /// Alias for brand accent — primary CTAs and interactive accents (magenta).
-  static const Color accent = Color(0xFFD946EF);
+  /// Primary action / CTA accent.
+  static const Color accent = Color(0xFFC4472F);
 
-  // ── Start button / hero gradient ─────────
-  /// Ink — darkest brand tone, used for hero title and key labels.
-  static const Color brandDark = Color(0xFF2E1065);
-  static const Color brandDeep = Color(0xFF4C1D95);
-  static const Color brandMid = Color(0xFF7C3AED);
-  static const Color brandLight = Color(0xFFDDD6FE); // Mist
+  // ── Dark backdrop / Surface tones ─────────
+  /// Ink / Deep navy backdrop (matches CrowdTokens.heroBg).
+  static const Color brandDark = Color(0xFF17222F);
+  /// Deep navy canvas (matches CrowdTokens.dark.bg).
+  static const Color brandDeep = Color(0xFF111A24);
+  /// Matte slate card (matches CrowdTokens.dark.optionCard).
+  static const Color brandMid = Color(0xFF273A4E);
+  /// Warm sand mist (matches CrowdTokens.light.bg).
+  static const Color brandLight = Color(0xFFEFE9D3);
 
-  // ── Subtle brand-tinted muted text (e.g. home subtitle) ───────────────────
-  static const Color brandMuted = Color(0xFF8B5CF6);
+  // ── Subtle brand-tinted muted text ─────────────────────────────────────────
+  static const Color brandMuted = Color(0xFF6B665C);
 
-  // ── Surface / Background ──────────────────────────────────────────────────
-  static const Color surface = Color(0xFFF2EDE3); // Cream/Canvas
-  static const Color surfaceAlt = Color(0xFFFBF7EC); // Paper
+  // ── Surface / Background (Light palette) ───────────────────────────────────
+  static const Color surface = Color(0xFFEFE9D3); // Warm Sand / Canvas
+  static const Color surfaceAlt = Color(0xFFF7F3E6); // Warm Paper
 
   // ── Text hierarchy (4 levels) ─────────────────────────────────────────────
-  static const Color textPrimary = Color(0xFF0A2A2E); // Ink — headings, titles
-  static const Color textBody = Color(0xFF25282E); // body + section labels
-  static const Color textSecondary = Color(0xFF5E6B73); // supporting text
-  static const Color textHint = Color(
-    0xFF5F6B70,
-  ); // placeholder, meta, chevrons
+  static const Color textPrimary = Color(0xFF1C1B19); // Charcoal Ink — headings, titles
+  static const Color textBody = Color(0xFF25282E); // Body text
+  static const Color textSecondary = Color(0xFF6B665C); // Supporting text (muted)
+  static const Color textHint = Color(0xFF8A8477); // Placeholder, meta, chevrons
 
   /// Disabled controls only — never for meta text (fails WCAG AA by design,
   /// a disabled control is not meant to read as active content).
   static const Color textDisabled = Color(0xFFA8ADAF);
 
   // ── Borders ───────────────────────────────────────────────────────────────
-  /// Warm hairline — matches the cream surface. A neutral grey reads dirty on it.
-  static const Color border = Color(0xFFE4DED4);
+  /// Warm hairline — matches the sand/cream surface.
+  static const Color border = Color(0xFFD9D1B8);
 
   /// Stronger warm hairline for selected / focused states.
-  static const Color borderStrong = Color(0xFFD5CCBE);
-  static const Color borderLight = Color(0xFFF0F0F0);
+  static const Color borderStrong = Color(0xFFC7BEA3);
+  static const Color borderLight = Color(0xFFE8E2D0);
 
   // ── Elevation ─────────────────────────────────────────────────────────────
-  /// Ink-tinted shadows. Pure black on the warm surface turns into grey haze.
-  static const Color shadowKey = Color(0x0F0A2A2E); // 6 % ink
-  static const Color shadowAmbient = Color(0x0A0A2A2E); // 4 % ink
+  /// Warm charcoal-tinted shadows. Pure black on warm surface turns into grey haze.
+  static const Color shadowKey = Color(0x0F1C1B19); // 6 % ink
+  static const Color shadowAmbient = Color(0x0A1C1B19); // 4 % ink
 
   // ── Semantic ──────────────────────────────────────────────────────────────
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color error = Color(0xFFC23B3B); // Brand Alert
-  static const Color success = Color(0xFF1A8745); // Brand Signal/OK
-  static const Color successDark = Color(0xFF136335);
+  static const Color warning = Color(0xFFC06F1E); // Matte Amber
+  static const Color error = Color(0xFFAC5045); // Matte Terracotta Red
+  static const Color success = Color(0xFF4C875A); // Sage Green (matches CrowdTokens.accentJoin)
+  static const Color successDark = Color(0xFF355E3F);
 
   // ── Info (replaces raw Colors.blue.* usage) ───────────────────────────────
-  static const Color info = Color(0xFF0EA5E9);
-  static const Color infoSurface = Color(0xFFE0F2FE);
-  static const Color infoBorder = Color(0xFFBAE6FD);
-  static const Color infoText = Color(0xFF075985);
+  static const Color info = Color(0xFF2C7A9E);
+  static const Color infoSurface = Color(0xFFE2EDF3);
+  static const Color infoBorder = Color(0xFFB5D4E3);
+  static const Color infoText = Color(0xFF1A5069);
 
   // ── Controls ──────────────────────────────────────────────────────────────
-  /// Toggle/switch active state — aligned with brand.
-  static const Color switchActive = brand;
+  /// Toggle/switch active state — calm sage green.
+  static const Color switchActive = Color(0xFF4C875A);
 }
 
 /// Standardized border radii used across the app.

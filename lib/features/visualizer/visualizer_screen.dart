@@ -5806,7 +5806,7 @@ class _SignalMeter extends StatelessWidget {
         _ => AppColors.error,
       };
     }
-    // Mic tints with the signal: brand teal when live, muted when too quiet.
+    // Mic tints with the signal: warm sand when live, muted when too quiet.
     final Color micColor = level == 0
         ? Colors.white.withValues(alpha: 0.55)
         : AppColors.brandLight;

@@ -306,7 +306,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
           ),
           trackColor: WidgetStateProperty.resolveWith(
             (states) =>
-                states.contains(WidgetState.selected) ? AppColors.brand : null,
+                states.contains(WidgetState.selected) ? AppColors.switchActive : null,
           ),
         ),
       ),
