@@ -498,17 +498,19 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     private func buildStateMap() -> [String: Any?] {
         return [
-            "isSupported":       isNanSupported(),
-            "isEnabled":         isAdvertising || isBrowsing,
-            "isPublishing":      isAdvertising,
-            "isSubscribing":     isBrowsing,
-            "peers":             discoveredPeers,
-            "connectedPeer":     connectedPeer as Any?,
-            "lastError":         lastError as Any?,
-            "nanLocalIpv6":      nanLocalIpv6 as Any?,
-            "nanPeerIpv6":       nanPeerIpv6 as Any?,
-            "nanClientIpv6List": nanClientIpv6List,
-            "nanReady":          nanReady,
+            "isSupported":               isNanSupported(),
+            "isAvailable":               isNanSupported(),
+            "isAwarePairingSupported":   false,
+            "isEnabled":                 isAdvertising || isBrowsing,
+            "isPublishing":              isAdvertising,
+            "isSubscribing":             isBrowsing,
+            "peers":                     discoveredPeers,
+            "connectedPeer":             connectedPeer as Any?,
+            "lastError":                 lastError as Any?,
+            "nanLocalIpv6":              nanLocalIpv6 as Any?,
+            "nanPeerIpv6":               nanPeerIpv6 as Any?,
+            "nanClientIpv6List":         nanClientIpv6List,
+            "nanReady":                  nanReady,
         ]
     }
 

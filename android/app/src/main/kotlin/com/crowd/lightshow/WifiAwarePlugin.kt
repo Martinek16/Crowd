@@ -868,20 +868,33 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         val live = links.values.filter { it.isLive }
         val ips = live.mapNotNull { it.peerIp }
         return mapOf(
-            "isSupported"       to isWifiAwareSupported(),
-            "isAvailable"       to isWifiAwareAvailable(),
-            "isEnabled"         to (wifiAwareSession != null),
-            "isPublishing"      to isPublishing,
-            "isSubscribing"     to isSubscribing,
-            "peers"             to discoveredPeers.values.toList(),
-            "connectedPeer"     to if (host) null else live.firstOrNull()?.let { discoveredPeers[it.peerId] },
-            "lastError"         to lastError,
-            "nanLocalIpv6"      to nanLocalIpv6,
-            "nanPeerIpv6"       to if (host) null else ips.firstOrNull(),
-            "nanClientIpv6List" to if (host) ips else emptyList(),
-            "nanReady"          to live.isNotEmpty(),
-            "nanLinkedPeerIds"  to live.map { it.peerId },
+            "isSupported"               to isWifiAwareSupported(),
+            "isAvailable"               to isWifiAwareAvailable(),
+            "isAwarePairingSupported"   to isAwarePairingSupported(),
+            "isEnabled"                 to (wifiAwareSession != null),
+            "isPublishing"              to isPublishing,
+            "isSubscribing"             to isSubscribing,
+            "peers"                     to discoveredPeers.values.toList(),
+            "connectedPeer"             to if (host) null else live.firstOrNull()?.let { discoveredPeers[it.peerId] },
+            "lastError"                 to lastError,
+            "nanLocalIpv6"              to nanLocalIpv6,
+            "nanPeerIpv6"               to if (host) null else ips.firstOrNull(),
+            "nanClientIpv6List"         to if (host) ips else emptyList(),
+            "nanReady"                  to live.isNotEmpty(),
+            "nanLinkedPeerIds"          to live.map { it.peerId },
         )
+    }
+
+    /// Wi-Fi Aware Pairing (NAN 4.0 / API 34+): whether the hardware/chipset supports
+    /// secure Aware Pairing. Gated on API 34; caught broadly to handle OEM driver quirks.
+    private fun isAwarePairingSupported(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager ?: return false
+        return try {
+            mgr.characteristics?.isAwarePairingSupported ?: false
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /// (chip maximum, currently free) NAN data paths; null where the API level

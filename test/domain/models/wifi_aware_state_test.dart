@@ -45,12 +45,22 @@ void main() {
     test('default is unsupported', () {
       const state = WifiAwareState();
       expect(state.isSupported, false);
+      expect(state.isAvailable, false);
+      expect(state.isAwarePairingSupported, false);
       expect(state.isEnabled, false);
       expect(state.isPublishing, false);
       expect(state.isSubscribing, false);
       expect(state.peers, isEmpty);
       expect(state.connectedPeer, null);
       expect(state.lastError, null);
+    });
+
+    test('fromMap parses isAwarePairingSupported correctly', () {
+      final s1 = WifiAwareState.fromMap({'isAwarePairingSupported': true});
+      expect(s1.isAwarePairingSupported, true);
+
+      final s2 = WifiAwareState.fromMap({});
+      expect(s2.isAwarePairingSupported, false);
     });
 
     test('fromMap parses state with peers', () {

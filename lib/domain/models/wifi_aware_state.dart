@@ -89,6 +89,9 @@ class WifiAwareState extends Equatable {
   /// device reports `isAvailable == false` while Wi-Fi is switched off.
   final bool isAvailable;
 
+  /// Whether the device supports Wi-Fi Aware Pairing (NAN 4.0 / API 34+).
+  final bool isAwarePairingSupported;
+
   /// Whether a Wi-Fi Aware session is currently attached.
   final bool isEnabled;
 
@@ -126,6 +129,7 @@ class WifiAwareState extends Equatable {
   const WifiAwareState({
     this.isSupported = false,
     this.isAvailable = false,
+    this.isAwarePairingSupported = false,
     this.isEnabled = false,
     this.isPublishing = false,
     this.isSubscribing = false,
@@ -155,6 +159,8 @@ class WifiAwareState extends Equatable {
     return WifiAwareState(
       isSupported: (map['isSupported'] as bool?) ?? false,
       isAvailable: (map['isAvailable'] as bool?) ?? false,
+      isAwarePairingSupported:
+          (map['isAwarePairingSupported'] as bool?) ?? false,
       isEnabled: (map['isEnabled'] as bool?) ?? false,
       isPublishing: (map['isPublishing'] as bool?) ?? false,
       isSubscribing: (map['isSubscribing'] as bool?) ?? false,
@@ -177,6 +183,7 @@ class WifiAwareState extends Equatable {
     return {
       'isSupported': isSupported,
       'isAvailable': isAvailable,
+      'isAwarePairingSupported': isAwarePairingSupported,
       'isEnabled': isEnabled,
       'isPublishing': isPublishing,
       'isSubscribing': isSubscribing,
@@ -189,6 +196,7 @@ class WifiAwareState extends Equatable {
   WifiAwareState copyWith({
     bool? isSupported,
     bool? isAvailable,
+    bool? isAwarePairingSupported,
     bool? isEnabled,
     bool? isPublishing,
     bool? isSubscribing,
@@ -204,6 +212,8 @@ class WifiAwareState extends Equatable {
     return WifiAwareState(
       isSupported: isSupported ?? this.isSupported,
       isAvailable: isAvailable ?? this.isAvailable,
+      isAwarePairingSupported:
+          isAwarePairingSupported ?? this.isAwarePairingSupported,
       isEnabled: isEnabled ?? this.isEnabled,
       isPublishing: isPublishing ?? this.isPublishing,
       isSubscribing: isSubscribing ?? this.isSubscribing,
@@ -222,6 +232,7 @@ class WifiAwareState extends Equatable {
   List<Object?> get props => [
         isSupported,
         isAvailable,
+        isAwarePairingSupported,
         isEnabled,
         isPublishing,
         isSubscribing,

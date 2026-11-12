@@ -50,11 +50,17 @@
 		<array>
 			<string>_crowd-sync._udp</string>
 		</array>
-		<!-- iOS 26+ Wi-Fi Aware service declaration -->
+		<!-- Wi-Fi Aware service declaration (official dictionary schema) -->
 		<key>WiFiAwareServices</key>
-		<array>
-			<string>_crowd-sync._udp</string>
-		</array>
+		<dict>
+			<key>_crowd-sync._udp</key>
+			<dict>
+				<key>Publishable</key>
+				<dict/>
+				<key>Subscribable</key>
+				<dict/>
+			</dict>
+		</dict>
 		<!-- BLE background modes: peripheral for hosting, central for scanning -->
 		<key>UIBackgroundModes</key>
 		<array>
