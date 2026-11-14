@@ -562,8 +562,31 @@ abstract final class SupabaseService {
   }
 
   /// Helper to safely cap events so JSON payloads stay within PostgREST limits (<500 KB).
+  static const Set<String> _protectedEvents = {
+    'error',
+    'watchdog',
+    'swap_drought',
+    'swap_burst',
+    'cadence_drop',
+    'bpm_jump',
+    'lock_lost',
+    'soft_reset',
+    'silence_start',
+    'silence_end',
+    'silence_auto_close',
+    'low_power_change',
+    'charging_change',
+    'thermal_transition',
+    'saturation_start',
+    'saturation_end',
+    'follower_stale',
+  };
+
+  /// Downsamples an event list if it exceeds [maxCount].
+  ///
   /// Preserves the beginning (session start, initial calibration) and the end
-  /// (latest anomalies, session end, recent state).
+  /// (latest anomalies, session end, recent state). Crucially, high-value
+  /// incident and anomaly events anywhere in the middle are never dropped.
   @visibleForTesting
   static List<Map<String, dynamic>> capEvents(
     List<Map<String, dynamic>> events, {
@@ -572,14 +595,28 @@ abstract final class SupabaseService {
     if (events.length <= maxCount) return events;
     final headCount = 200.clamp(0, maxCount ~/ 2);
     final tailCount = maxCount - headCount;
+    final midStart = headCount;
+    final midEnd = events.length - tailCount;
+
+    // Preserve any protected anomalies/incidents from the middle portion
+    final protectedMidEvents = <Map<String, dynamic>>[];
+    for (var i = midStart; i < midEnd; i++) {
+      final ev = events[i];
+      final type = ev['e'] as String?;
+      if (type != null && _protectedEvents.contains(type)) {
+        protectedMidEvents.add(ev);
+      }
+    }
+
     final capped = <Map<String, dynamic>>[];
     capped.addAll(events.take(headCount));
     capped.add({
       't': events[headCount]['t'] ?? 0,
       'e': 'events_downsampled',
       'total': events.length,
-      'retained': maxCount,
+      'retained': maxCount + protectedMidEvents.length,
     });
+    capped.addAll(protectedMidEvents);
     capped.addAll(events.skip(events.length - tailCount));
     return capped;
   }
@@ -752,9 +789,9 @@ abstract final class SupabaseService {
       AppLogger.w('Supabase', 'patchAppSessionProgress (core) failed: $e');
     }
 
-    // 2. Events checkpoint: only send if present and cap to recent items.
+    // 2. Events checkpoint: send up to maxCount events.
     if (events != null && events.isNotEmpty) {
-      final capped = capEvents(events, maxCount: 400);
+      final capped = capEvents(events, maxCount: 1200);
       try {
         await _db.from('app_sessions').update({'events': capped}).eq('session_id', sessionId);
       } catch (e) {

@@ -37,5 +37,20 @@ void main() {
       final capped = SupabaseService.capEvents(events, maxCount: 500);
       expect(capped, isEmpty);
     });
+
+    test('preserves protected anomalies and incidents from the middle of long sessions', () {
+      final events = List.generate(2000, (i) => {'t': i * 100, 'e': 'beat_sample'});
+      // Inject anomalies into the middle section (e.g. index 500 and 600)
+      events[500] = {'t': 50000, 'e': 'cadence_drop', 'pct': 40};
+      events[600] = {'t': 60000, 'e': 'watchdog', 'action': 'restart'};
+      events[700] = {'t': 70000, 'e': 'swap_drought', 'gap_ms': 8500};
+
+      final capped = SupabaseService.capEvents(events, maxCount: 1000);
+      final eventTypes = capped.map((e) => e['e']).toSet();
+
+      expect(eventTypes.contains('cadence_drop'), isTrue);
+      expect(eventTypes.contains('watchdog'), isTrue);
+      expect(eventTypes.contains('swap_drought'), isTrue);
+    });
   });
 }

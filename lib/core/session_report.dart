@@ -10,6 +10,8 @@
 /// meaningful timeline from findings + session events).
 library;
 
+import 'dart:math';
+
 import 'dsp_params.dart';
 
 class SessionReport {
@@ -552,6 +554,34 @@ class SessionReport {
               });
             }
             break;
+          case 'beat_sample':
+            final sgap = ev['sgap'];
+            if (sgap is List && sgap.length >= 6) {
+              final dropped = ((sgap[3] as num?)?.toInt() ?? 0) +
+                  ((sgap[4] as num?)?.toInt() ?? 0) +
+                  ((sgap[5] as num?)?.toInt() ?? 0);
+              final total = sgap.fold<int>(
+                0,
+                (a, b) => a + ((b as num?)?.toInt() ?? 0),
+              );
+              if (dropped >= 2 && total > 0 && (dropped / total) >= 0.25) {
+                final blocks = ev['blocks'] as Map<dynamic, dynamic>?;
+                out.add({
+                  't_s':   tSec,
+                  'dur_s': 10.0,
+                  'type':  'cadence_drop',
+                  'sev':   (dropped / total) >= 0.50 ? 'high' : 'mid',
+                  'cause': 'missed $dropped swaps (cadence gap ≥3 beats)',
+                  'data':  {
+                    'dropped': dropped,
+                    'total': total,
+                    if (blocks != null)
+                      'blocks': Map<String, dynamic>.from(blocks),
+                  },
+                });
+              }
+            }
+            break;
         }
       }
     }
@@ -675,9 +705,43 @@ class SessionReport {
         .toList();
     if (rows.isEmpty) return {};
     var pulses = 0;
+    final sgapAgg = List<int>.filled(6, 0);
+    final blocksAgg = <String, int>{};
+
     for (final r in rows) {
       pulses += (r['pulses'] as num?)?.toInt() ?? 0;
+      final sgap = r['sgap'];
+      if (sgap is List) {
+        for (var i = 0; i < min(sgap.length, 6); i++) {
+          final count = (sgap[i] as num?)?.toInt() ?? 0;
+          sgapAgg[i] += count;
+        }
+      }
+      final blocks = r['blocks'];
+      if (blocks is Map) {
+        for (final entry in blocks.entries) {
+          final k = entry.key.toString();
+          final v = (entry.value as num?)?.toInt() ?? 0;
+          blocksAgg[k] = (blocksAgg[k] ?? 0) + v;
+        }
+      }
     }
+
+    final totalGaps = sgapAgg.fold<int>(0, (a, b) => a + b);
+    final droppedBeats = sgapAgg[3] + sgapAgg[4] + sgapAgg[5];
+    final droppedPct = totalGaps > 0 ? droppedBeats / totalGaps : 0.0;
+    final stride2Pct = totalGaps > 0 ? sgapAgg[2] / totalGaps : 0.0;
+    final stride1Pct = totalGaps > 0 ? sgapAgg[1] / totalGaps : 0.0;
+
+    String? topBlockReason;
+    var maxBlockCount = 0;
+    for (final entry in blocksAgg.entries) {
+      if (entry.value > maxBlockCount) {
+        maxBlockCount = entry.value;
+        topBlockReason = entry.key;
+      }
+    }
+
     return {
       'ev_s':      _r2(_avgOf(rows, 'ev_s')),
       'ev_beat':   _r2(_avgOf(rows, 'ev_beat')),
@@ -691,6 +755,18 @@ class SessionReport {
       'cad_frac':  _r2(_avgOf(rows, 'cad_frac')),
       'pulses':    pulses,
       'windows':   rows.length,
+      if (totalGaps > 0) ...{
+        'sgap': sgapAgg,
+        'sgap_total': totalGaps,
+        'stride2_pct': _r3(stride2Pct),
+        'stride1_pct': _r3(stride1Pct),
+        'dropped_beats': droppedBeats,
+        'dropped_beats_pct': _r3(droppedPct),
+      },
+      if (blocksAgg.isNotEmpty) ...{
+        'blocks': blocksAgg,
+        'top_block_reason': ?topBlockReason,
+      },
     };
   }
 

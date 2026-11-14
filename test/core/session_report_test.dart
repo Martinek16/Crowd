@@ -279,6 +279,51 @@ void main() {
       final good = report([for (int i = 0; i < 6; i++) window(1.0)]);
       expect((good.data['score'] as int) - (fast.data['score'] as int), 5);
     });
+
+    test('aggregates sgap, dropped_beats and block reasons', () {
+      final evs = [
+        {
+          'e': 'beat_sample',
+          'ev_s': 1.0,
+          'sgap': [0, 2, 8, 2, 1, 0], // total 13, stride2=8, dropped=3 (2+1)
+          'blocks': {'hd': 3, 'pg': 1},
+        },
+        {
+          'e': 'beat_sample',
+          'ev_s': 1.0,
+          'sgap': [0, 1, 7, 1, 0, 0], // total 9, stride2=7, dropped=1
+          'blocks': {'hd': 2, 'rf': 1},
+        },
+      ];
+      final v = report(evs).data['visual'] as Map<String, dynamic>;
+      expect(v['sgap'], [0, 3, 15, 3, 1, 0]);
+      expect(v['sgap_total'], 22);
+      expect(v['dropped_beats'], 4);
+      expect(v['dropped_beats_pct'], 0.182);
+      expect(v['stride2_pct'], 0.682);
+      expect(v['blocks'], {'hd': 5, 'pg': 1, 'rf': 1});
+      expect(v['top_block_reason'], 'hd');
+    });
+
+    test('emits cadence_drop finding when a window has dropped swaps', () {
+      final evs = [
+        {
+          't': 12000,
+          'e': 'beat_sample',
+          'ev_s': 1.0,
+          'sgap': [0, 1, 3, 3, 1, 0], // dropped = 4, total = 8 (50% dropped)
+          'blocks': {'hd': 4},
+        },
+      ];
+      final r = report(evs);
+      final findings = (r.data['findings'] as List).cast<Map<String, dynamic>>();
+      final drops = findings.where((f) => f['type'] == 'cadence_drop').toList();
+      expect(drops, hasLength(1));
+      expect(drops.first['t_s'], 12.0);
+      expect(drops.first['sev'], 'high');
+      expect((drops.first['data'] as Map)['dropped'], 4);
+      expect(((drops.first['data'] as Map)['blocks'] as Map)['hd'], 4);
+    });
   });
 
   group('good_ratio gate — scale-free anchor', () {

@@ -193,6 +193,9 @@ class SessionEventLogger {
 
   static const int _maxEvents = 5000;
 
+  int _lastSwapBlockedEmitMs = 0;
+  String _lastSwapBlockedReason = '';
+
   // ── Running beat stats (sampled at ~20 Hz, flushed every 10 s) ────────────
   double _bpmSum    = 0;
   int    _bpmCount  = 0;
@@ -1595,6 +1598,11 @@ class SessionEventLogger {
   void logSwap(String path, {String kind = 'swap'}) {
     if (!isStarted) return;
     _swapPaths[path] = (_swapPaths[path] ?? 0) + 1;
+    _log({
+      'e': 'swap',
+      'p': path,
+      if (kind != 'swap') 'kind': kind,
+    });
 
     // ── Anomaly detection (per-swap, rate-limited) ──────────────────────────
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -2020,6 +2028,16 @@ class SessionEventLogger {
   void logSwapBlocked(String reason) {
     if (!isStarted) return;
     _swapBlocks[reason] = (_swapBlocks[reason] ?? 0) + 1;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (reason != _lastSwapBlockedReason || (nowMs - _lastSwapBlockedEmitMs) >= 100) {
+      _lastSwapBlockedEmitMs = nowMs;
+      _lastSwapBlockedReason = reason;
+      _log({
+        'e': 'swap_blocked',
+        'r': reason,
+      });
+    }
   }
 
   /// The effective colour stride changed. Marks the current window so
