@@ -553,4 +553,100 @@ void main() {
       expect(power['capacity_mah'], 5000.0);
     });
   });
+
+  group('Issue 64 commercial score penalties', () {
+    test('dropped_beats_pct > 5% reduces score when sgap_total >= 5', () {
+      final baseSnaps = [
+        for (var i = 0; i < 4; i++)
+          {
+            't_s': i * 2,
+            'locked_pct': 1.0,
+            'searching_pct': 0.0,
+            'silent_pct': 0.0,
+            'bpm': 120.0,
+            'bpm_conf': 0.9,
+            'is_beat_pct': 0.2,
+          },
+      ];
+      final clean = SessionReport.compute(
+        snapshots: baseSnaps,
+        beatEvents: const [],
+        sessionEvents: [
+          {
+            't': 10000,
+            'e': 'beat_sample',
+            'ev_s': 1.0,
+            'sgap': [0, 0, 10, 0, 0, 0],
+          },
+        ],
+        durationS: 10,
+        appVersion: '1.7.1',
+        role: 'solo',
+      );
+      final dropped = SessionReport.compute(
+        snapshots: baseSnaps,
+        beatEvents: const [],
+        sessionEvents: [
+          {
+            't': 10000,
+            'e': 'beat_sample',
+            'ev_s': 1.0,
+            'sgap': [0, 0, 5, 5, 0, 0], // 50% dropped
+          },
+        ],
+        durationS: 10,
+        appVersion: '1.7.1',
+        role: 'solo',
+      );
+      expect(
+        (dropped.data['score'] as int),
+        lessThan(clean.data['score'] as int),
+      );
+    });
+
+    test('non-octave bpm_jump findings >= 3 reduce score', () {
+      final jumpSnaps = [
+        for (var i = 0; i < 8; i++)
+          {
+            't_s': i * 2,
+            'locked_pct': 1.0,
+            'searching_pct': 0.0,
+            'silent_pct': 0.0,
+            'rms_db': -15.0,
+            'bpm': i.isEven ? 120.0 : 155.0, // >= 25% non-octave jumps
+            'bpm_conf': 0.9,
+          },
+      ];
+      final steadySnaps = [
+        for (var i = 0; i < 8; i++)
+          {
+            't_s': i * 2,
+            'locked_pct': 1.0,
+            'searching_pct': 0.0,
+            'silent_pct': 0.0,
+            'rms_db': -15.0,
+            'bpm': 120.0,
+            'bpm_conf': 0.9,
+          },
+      ];
+      final steady = SessionReport.compute(
+        snapshots: steadySnaps,
+        beatEvents: const [],
+        durationS: 16,
+        appVersion: '1.7.1',
+        role: 'solo',
+      );
+      final jumping = SessionReport.compute(
+        snapshots: jumpSnaps,
+        beatEvents: const [],
+        durationS: 16,
+        appVersion: '1.7.1',
+        role: 'solo',
+      );
+      expect(
+        (jumping.data['score'] as int),
+        lessThan(steady.data['score'] as int),
+      );
+    });
+  });
 }

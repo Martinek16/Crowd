@@ -68,7 +68,12 @@ class SessionReport {
     final beatQuality = _computeBeatQuality(snapshots, beatEvents);
     final lockQuality = _computeLockQuality(snapshots);
     final visual      = _computeVisual(sessionEvents);
-    final score       = _qualityScore(beatQuality, lockQuality, visual);
+    final findings = _scanFindings(
+      snapshots: snapshots,
+      beatEvents: beatEvents,
+      sessionEvents: sessionEvents,
+    );
+    final score       = _qualityScore(beatQuality, lockQuality, visual, findings);
 
     final device = _computeDevice(
       identity: deviceIdentity,
@@ -99,11 +104,6 @@ class SessionReport {
       snapshots: snapshots,
       frameP95Ms: frameP95Ms,
       frameDropPct: frameDropPct,
-    );
-    final findings = _scanFindings(
-      snapshots: snapshots,
-      beatEvents: beatEvents,
-      sessionEvents: sessionEvents,
     );
     final tier = _computeTier(tierDecision, samplePct);
 
@@ -781,6 +781,7 @@ class SessionReport {
     Map<String, dynamic> beat,
     Map<String, dynamic> lock,
     Map<String, dynamic> visual,
+    List<Map<String, dynamic>> findings,
   ) {
     if (beat.isEmpty && lock.isEmpty) return 0;
     final goodRatio  = _d(beat, 'good_ratio');
@@ -801,10 +802,30 @@ class SessionReport {
             (1.0 - (evS - kTargetEventsPerS).abs().clamp(0.0, 1.0)) * 5.0
         : (1.0 - freezePct) * 10.0;
 
+    // Commercial-grade penalties: dropped visual swaps and non-octave tempo
+    // jumps directly degrade user-perceived show quality.
+    final sgapTotal = (visual['sgap_total'] as num?)?.toInt() ?? 0;
+    final droppedPct = _d(visual, 'dropped_beats_pct');
+    final dropPenalty = (sgapTotal >= 5 && droppedPct > 0.05)
+        ? ((droppedPct - 0.05) * 40.0).clamp(0.0, 15.0)
+        : 0.0;
+
+    var nonOctaveJumps = 0;
+    for (final f in findings) {
+      if (f['type'] == 'bpm_jump' && f['sev'] != 'low') {
+        nonOctaveJumps++;
+      }
+    }
+    final jumpPenalty = nonOctaveJumps >= 3
+        ? ((nonOctaveJumps - 2) * 2.0).clamp(0.0, 10.0)
+        : 0.0;
+
     final s = goodRatio  * 35.0
             + avgConf    * 30.0
             + effectiveLock * 25.0
-            + tail;
+            + tail
+            - dropPenalty
+            - jumpPenalty;
 
     return s.clamp(0.0, 100.0).round();
   }

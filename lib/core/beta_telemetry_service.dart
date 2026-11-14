@@ -227,6 +227,19 @@ abstract final class BetaTelemetryService {
   // computed at window flush → frame_p95_ms[] / frame_drop_pct[] columns.
   static final List<double> _winFrameTimes = [];
 
+  // Visual drawn luminance (0..1) per 2-s window, fed via [onVisualBrightness].
+  // Distinguishes NO PULSE breathing from an actual visual freeze in the webapp.
+  static double _winBrtSum = 0;
+  static double _winBrtMin = 1.0;
+  static double _winBrtMax = 0.0;
+  static int _winBrtN = 0;
+
+  // Group sync offset & staleness per 2-s window (client role), fed via [onSyncSample].
+  static double _winSyncOffSum = 0;
+  static int _winSyncOffN = 0;
+  static int _winSyncStaleN = 0;
+  static int _winSyncTotalN = 0;
+
   // ── Battery / power telemetry ──────────────────────────────────────────────
   // Sampled on a ~15 s timer (battery level changes slowly; polling the native
   // channel every audio frame would be wasteful). The latest sample is stamped
@@ -473,6 +486,27 @@ abstract final class BetaTelemetryService {
     _winLatencyFrames++;
   }
 
+  /// Record drawn relative luminance (0..1) from the painter/drawGate seam.
+  static void onVisualBrightness(double luminance) {
+    if (_sessionId.isEmpty || !luminance.isFinite) return;
+    final l = luminance.clamp(0.0, 1.0);
+    _winBrtSum += l;
+    if (_winBrtN == 0 || l < _winBrtMin) _winBrtMin = l;
+    if (_winBrtN == 0 || l > _winBrtMax) _winBrtMax = l;
+    _winBrtN++;
+  }
+
+  /// Record group sync offset (ms) and packet staleness (client role).
+  static void onSyncSample({required double offsetMs, required bool stale}) {
+    if (_sessionId.isEmpty || !offsetMs.isFinite) return;
+    _winSyncTotalN++;
+    if (stale) _winSyncStaleN++;
+    if (offsetMs != 0.0) {
+      _winSyncOffSum += offsetMs.abs();
+      _winSyncOffN++;
+    }
+  }
+
   /// Call at the start of every visualizer session.
   /// [optIn] is read once here; use [setOptIn] if the user toggles mid-session.
   /// [role]: 'solo' | 'host' | 'client'
@@ -669,6 +703,8 @@ abstract final class BetaTelemetryService {
     _winLatSampleSum = 0; _winLatSampleCount = 0; _winLatSampleMax = 0;
     _winLatencySum = 0; _winLatencyFrames = 0;
     _winFrameTimes.clear();
+    _winBrtSum = 0; _winBrtMin = 1.0; _winBrtMax = 0.0; _winBrtN = 0;
+    _winSyncOffSum = 0; _winSyncOffN = 0; _winSyncStaleN = 0; _winSyncTotalN = 0;
     // Phase 6/7: pipeline + boredom counters. _lastBoredomUrgency is
     // intentionally preserved across windows so a force that started in the
     // previous window is not re-counted here.
@@ -980,6 +1016,11 @@ abstract final class BetaTelemetryService {
         final totalE = bassE + _winBands[2] + _winBands[3] + _winBands[4] + _winBands[5];
         return _r3(totalE > 0 ? bassE / totalE : 0.0);
       }(),
+      'brt_min': _winBrtN > 0 ? _r3(_winBrtMin) : 0.0,
+      'brt_avg': _winBrtN > 0 ? _r3(_winBrtSum / _winBrtN) : 0.0,
+      'brt_max': _winBrtN > 0 ? _r3(_winBrtMax) : 0.0,
+      'sync_off_ms': _winSyncOffN > 0 ? _r1(_winSyncOffSum / _winSyncOffN) : 0.0,
+      'sync_stale_pct': _winSyncTotalN > 0 ? _r3(_winSyncStaleN / _winSyncTotalN) : 0.0,
     });
     _lastSnapshotMs = nowMs;
     _resetWindow();
@@ -1057,13 +1098,20 @@ abstract final class BetaTelemetryService {
   /// Scans the RAM buffers for anomalies that justify a heavy upload even for
   /// sessions that were not sampled in. Cheap (≤5400 rows, no allocation in
   /// the loop). [reportScore] is the on-device session report score (0–100).
-  static List<String> _anomalyReasons(int? reportScore) {
+  static List<String> _anomalyReasons(
+    int? reportScore, {
+    double? droppedBeatsPct,
+    int? bpmJumpCount,
+    bool syncDegraded = false,
+  }) {
     final reasons = <String>[];
     if (_crashedInSession) reasons.add('crash');
     var freeze = false, pluginFrozen = false;
     var softResets = 0;
     var searchingSum = 0.0;
     var droughts = 0, droughtRun = 0;
+    var bpmJumps = 0;
+    double prevBpm = 0.0;
     for (final s in _snapshots) {
       if (((s['freeze_pct'] as num?)?.toDouble() ?? 0) > 0.3) freeze = true;
       if (((s['plugin_frozen_pct'] as num?)?.toDouble() ?? 0) > 0) {
@@ -1071,6 +1119,18 @@ abstract final class BetaTelemetryService {
       }
       softResets += (s['soft_resets'] as num?)?.toInt() ?? 0;
       searchingSum += (s['searching_pct'] as num?)?.toDouble() ?? 0;
+      // Non-silent BPM jumps >= 25% between consecutive 2-s windows.
+      final bpm = (s['bpm'] as num?)?.toDouble() ?? 0.0;
+      final silent = (s['silent_pct'] as num?)?.toDouble() ?? 0.0;
+      final conf = (s['bpm_conf'] as num?)?.toDouble() ?? 0.0;
+      if (bpm > 0 && silent < 0.5 && conf > 0.3) {
+        if (prevBpm > 0 && (bpm - prevBpm).abs() / prevBpm >= 0.25) {
+          bpmJumps++;
+        }
+        prevBpm = bpm;
+      } else if (silent >= 0.5) {
+        prevBpm = 0.0;
+      }
       // Swap drought: ≥3 consecutive windows (6 s) with zero swaps while
       // music is clearly playing — the "frozen screen" the user actually sees.
       final energy = (s['energy'] as num?)?.toDouble() ?? 0;
@@ -1089,6 +1149,9 @@ abstract final class BetaTelemetryService {
       reasons.add('searching');
     }
     if (droughts >= 2) reasons.add('droughts');
+    if (bpmJumps >= 3 || (bpmJumpCount ?? 0) >= 5) reasons.add('bpm_jumps');
+    if ((droppedBeatsPct ?? 0) >= 0.25) reasons.add('cadence_drop');
+    if (syncDegraded) reasons.add('sync_degraded');
     if (_thermalPeak >= 2) reasons.add('thermal');
     if (reportScore != null && reportScore < 50) reasons.add('low_score');
     return reasons;
@@ -1100,11 +1163,21 @@ abstract final class BetaTelemetryService {
   /// row) and [stopSession] reuses the same decision.
   ///
   /// Returns tier 1 (heavy uploaded) or 0 (light only) plus the reasons.
-  static ({int tier, List<String> reasons}) decideTier({int? reportScore}) {
+  static ({int tier, List<String> reasons}) decideTier({
+    int? reportScore,
+    double? droppedBeatsPct,
+    int? bpmJumpCount,
+    bool syncDegraded = false,
+  }) {
     if (_heavyUpload != null) {
       return (tier: _heavyUpload! ? 1 : 0, reasons: _heavyReasons);
     }
-    final anomalies = _anomalyReasons(reportScore);
+    final anomalies = _anomalyReasons(
+      reportScore,
+      droppedBeatsPct: droppedBeatsPct,
+      bpmJumpCount: bpmJumpCount,
+      syncDegraded: syncDegraded,
+    );
     final heavy = _heavyEnabled && (anomalies.isNotEmpty || _sampled || _optIn);
     _heavyUpload = heavy;
     _heavyReasons = heavy

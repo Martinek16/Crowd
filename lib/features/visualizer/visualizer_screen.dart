@@ -1032,9 +1032,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // follower mode with no fresh host packet. 4 Hz is ample against a
         // 30 s threshold.
         if (widget.role == VisualizerRole.client && _lastPacketReceivedMs > 0) {
-          _sessionEventLogger.logFollowerStale(
-            (DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs) /
-                1000.0,
+          final staleS =
+              (DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs) /
+                  1000.0;
+          _sessionEventLogger.logFollowerStale(staleS);
+          BetaTelemetryService.onSyncSample(
+            offsetMs: _timeSync.ready ? _timeSync.offsetMs : _clockSync.offsetMs,
+            stale: staleS >= 2.0,
           );
         }
       }
@@ -2727,8 +2731,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       venueProfile: venueProfile,
     );
     final reportScore = (reportPre.data['score'] as num?)?.toInt();
+    final visualPre = reportPre.data['visual'] as Map<String, dynamic>?;
+    final droppedBeatsPct = (visualPre?['dropped_beats_pct'] as num?)?.toDouble();
+    final findingsPre = reportPre.data['findings'] as List<dynamic>? ?? const [];
+    final bpmJumpCount = findingsPre
+        .whereType<Map<String, dynamic>>()
+        .where((f) => f['type'] == 'bpm_jump' && f['sev'] != 'low')
+        .length;
     final tierDecision = BetaTelemetryService.decideTier(
       reportScore: reportScore,
+      droppedBeatsPct: droppedBeatsPct,
+      bpmJumpCount: bpmJumpCount,
     );
 
     // Final report with all v3 context (device / power / perf / findings / tier).
@@ -4537,10 +4550,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           // they are no longer the guarantee.
           swap.drawGate = (colour, source) {
             final out = _flashLimiter.admit(colour, SessionClock.nowMs);
-            _sessionEventLogger.logDrawn(
-              FlashLimiter.relativeLuminance(out),
-              source,
-            );
+            final lum = FlashLimiter.relativeLuminance(out);
+            _sessionEventLogger.logDrawn(lum, source);
+            BetaTelemetryService.onVisualBrightness(lum);
             return out;
           };
           // Item A: diagnostic logging for swap trigger paths and block reasons.

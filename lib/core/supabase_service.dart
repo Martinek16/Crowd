@@ -967,6 +967,13 @@ abstract final class SupabaseService {
           for (final s in snapshots)
             if ((s['jump_ev'] as String? ?? '').isNotEmpty) '${s['t_s']}|${s['jump_ev']}',
         ],
+        // Visual brightness (drawn luminance 0..1) and group sync offset/staleness,
+        // aligned to t_s.
+        'brt_min': [for (final s in snapshots) (s['brt_min'] as num?)?.toDouble() ?? 0.0],
+        'brt_avg': [for (final s in snapshots) (s['brt_avg'] as num?)?.toDouble() ?? 0.0],
+        'brt_max': [for (final s in snapshots) (s['brt_max'] as num?)?.toDouble() ?? 0.0],
+        'sync_off_ms': [for (final s in snapshots) (s['sync_off_ms'] as num?)?.toDouble() ?? 0.0],
+        'sync_stale_pct': [for (final s in snapshots) (s['sync_stale_pct'] as num?)?.toDouble() ?? 0.0],
       },
       'role': ?role,
       if (totalPackets > 0) 'packet_loss': packetLossCount,
