@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/common/app_colors.dart';
+import 'package:crowd/common/app_input_decoration.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 
 double _contrast(Color a, Color b) {
@@ -58,6 +59,17 @@ void main() {
     test('readability: body text meets WCAG AA on canvas', () {
       final contrast = _contrast(AppColors.surface, AppColors.textBody);
       expect(contrast, greaterThanOrEqualTo(4.5));
+    });
+
+    test('appInputDecoration uses unified Geist font and clean medium radius', () {
+      final decoration = appInputDecoration(
+        hintText: 'Search',
+        focusColor: AppColors.brand,
+      );
+      expect(decoration.hintStyle?.fontFamily, equals('Geist'));
+      expect(decoration.fillColor, equals(AppColors.surfaceAlt));
+      final border = decoration.border as OutlineInputBorder;
+      expect(border.borderRadius, equals(BorderRadius.circular(AppRadius.medium)));
     });
   });
 }

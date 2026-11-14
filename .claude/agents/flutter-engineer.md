@@ -18,6 +18,10 @@ Non-negotiable (CLAUDE.md):
   sRGB + `ColorSafety` at the painter seam.
 - Match surrounding style. The repo is NOT `dart format`-clean — do not reformat code you did
   not otherwise change.
+- Brand & Anti-Slop UI: follow Crowd's matte, tactile hardware aesthetic (`CrowdTokens` /
+  `AppColors`): terracotta (`#C4472F`), sage green (`#4C875A`), amber (`#C06F1E`), warm sand,
+  and deep navy. Ban AI slop: no generic purple/fuchsia gradients (`#8B5CF6`, `#D946EF`),
+  no decorative glassmorphism, no floating neon glows, and no pill buttons on every surface.
 - Smallest diff that fixes the root cause. No speculative abstractions.
 
 Write or update tests with the change (`test/<area>/..._test.dart`) that would fail without it.

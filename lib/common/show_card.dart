@@ -205,14 +205,9 @@ class ShowCard extends StatelessWidget {
           : const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
       decoration: filled
           ? BoxDecoration(
-              // Light: the sheets' raised cream under a hairline, not the
-              // option-card sand — on the sand canvas that read as a khaki
-              // block (owner, 2026-10-02). Dark keeps the navy step it had.
-              color: t.cardFill,
+              color: t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04),
               borderRadius: BorderRadius.circular(CrowdTokens.r12),
-              border: t.isDark
-                  ? null
-                  : Border.all(color: t.text.withValues(alpha: 0.08)),
+              border: Border.all(color: t.text.withValues(alpha: 0.08)),
             )
           : null,
       child: content,

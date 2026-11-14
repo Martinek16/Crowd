@@ -19,6 +19,8 @@ Questions to answer for the change:
    (which telemetry metric moves, which way)?
 5. Does it store or transmit anything from the mic beyond aggregates?
 6. Is the user-facing text localised (9 locales) and consistent with existing wording?
+7. Does it adhere to Crowd's matte brand identity and anti-slop rules (`CrowdTokens` / `AppColors`
+   terracotta/sage/amber/sand/navy palette, no generic purple/cyan AI gradients, no decorative glassmorphism)?
 
 Do not redesign the feature. Return: one line per question (`OK` / `CONFLICT: ...` with the
 quoted rule), then `VERDICT: CONSISTENT` or `VERDICT: CONFLICT (<which rules>)`.

@@ -63,75 +63,84 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
       surface: AppColors.surface,
     );
 
-    // Roboto — standard, clean, neutral. Bundled variable font (assets/fonts).
+    // Geist — sharp, modern neo-grotesque variable font (assets/fonts/Geist-VF.ttf).
+    // Unified across all screens, dialogs, buttons and sheets.
+    const brandFont = 'Geist';
     final brandText = const TextTheme().copyWith(
       bodyLarge: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textBody,
       ),
       bodyMedium: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textBody,
       ),
       bodySmall: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textSecondary,
       ),
       labelLarge: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textBody,
         fontWeight: FontWeight.w600,
       ),
       labelMedium: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textSecondary,
       ),
       labelSmall: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textHint,
       ),
       titleLarge: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
       ),
       titleMedium: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
       ),
       titleSmall: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w600,
       ),
       displayLarge: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w800,
+        letterSpacing: -1.5,
       ),
       displayMedium: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w700,
+        letterSpacing: -1.0,
       ),
       displaySmall: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
       ),
       headlineLarge: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w700,
+        letterSpacing: -1.0,
       ),
       headlineMedium: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
       ),
       headlineSmall: const TextStyle(
-        fontFamily: 'Roboto',
+        fontFamily: brandFont,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w600,
       ),
@@ -212,11 +221,11 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
           elevation: 0,
           centerTitle: true,
           titleTextStyle: TextStyle(
-            fontFamily: 'Roboto',
+            fontFamily: brandFont,
             fontSize: 18,
             fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,
-            letterSpacing: 0.2,
+            letterSpacing: -0.3,
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
@@ -225,13 +234,13 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
             foregroundColor: AppColors.surfaceAlt,
             elevation: 0,
             textStyle: const TextStyle(
-              fontFamily: 'Roboto',
+              fontFamily: brandFont,
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+              letterSpacing: -0.2,
             ),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.large),
+              borderRadius: BorderRadius.circular(AppRadius.medium),
             ),
             minimumSize: const Size(double.infinity, 52),
           ),
@@ -241,12 +250,13 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
             foregroundColor: AppColors.brand,
             side: const BorderSide(color: AppColors.brand, width: 1.5),
             textStyle: const TextStyle(
-              fontFamily: 'Roboto',
+              fontFamily: brandFont,
               fontSize: 15,
               fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
             ),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.large),
+              borderRadius: BorderRadius.circular(AppRadius.medium),
             ),
             minimumSize: const Size(double.infinity, 52),
           ),
@@ -255,13 +265,13 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
           color: AppColors.surfaceAlt,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.large),
+            borderRadius: BorderRadius.circular(AppRadius.medium),
             side: const BorderSide(color: AppColors.border),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           hintStyle: const TextStyle(
-            fontFamily: 'Roboto',
+            fontFamily: brandFont,
             color: AppColors.textHint,
             fontSize: 14,
           ),

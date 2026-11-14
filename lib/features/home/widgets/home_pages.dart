@@ -196,7 +196,7 @@ class CrowdSubpage extends StatelessWidget {
                 Positioned(
                   left: CrowdTokens.s16,
                   right: CrowdTokens.s16,
-                  bottom: media.viewInsets.bottom + CrowdTokens.s16,
+                  bottom: media.viewInsets.bottom + bottomActionGap,
                   child: bottomActions!,
                 ),
             ],
@@ -307,7 +307,10 @@ class SubpageSection extends StatelessWidget {
         children: [
           Text(
             title.toUpperCase(),
-            style: CrowdTokens.sectionHeader.copyWith(color: t.text),
+            style: CrowdTokens.sectionHeader.copyWith(
+              color: t.textMuted,
+              letterSpacing: 1.0,
+            ),
           ),
           // Tight to its own rule: the line belongs to the heading, and any
           // more air here reads as a gap rather than as an underline.
@@ -1368,11 +1371,9 @@ class _AudioFacts extends StatelessWidget {
     final t = CrowdTokens.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: t.cardFill,
+        color: t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: t.isDark
-            ? null
-            : Border.all(color: t.text.withValues(alpha: 0.08)),
+        border: Border.all(color: t.text.withValues(alpha: 0.08)),
       ),
       child: Column(
         children: [
@@ -1422,15 +1423,14 @@ class _AudioFacts extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
-                                vertical: 3,
+                                vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: t.bg.withValues(alpha: 0.65),
+                                color: t.isDark
+                                    ? t.bg.withValues(alpha: 0.6)
+                                    : t.text.withValues(alpha: 0.06),
                                 borderRadius: BorderRadius.circular(
                                   CrowdTokens.r8,
-                                ),
-                                border: Border.all(
-                                  color: t.text.withValues(alpha: 0.10),
                                 ),
                               ),
                               child: Text(
@@ -1637,7 +1637,6 @@ class _AudioPageState extends State<AudioPage> {
       title: l10n.homeTileAudio,
       intro: l10n.audioIntro,
       contentGap: CrowdTokens.s12,
-      bottomActionGap: CrowdTokens.s12,
       bottomActions: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1676,8 +1675,9 @@ class _AudioPageState extends State<AudioPage> {
             vertical: CrowdTokens.s4,
           ),
           decoration: BoxDecoration(
-            color: t.cardFill,
+            color: t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04),
             borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            border: Border.all(color: t.text.withValues(alpha: 0.08)),
           ),
           child: SubpageExpandable(
             label: l10n.audioAdvanced,

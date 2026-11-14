@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
@@ -186,13 +188,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   static const List<Color> _eventColors = [
     Color(0xFF0F7C85), // teal
-    Color(0xFF6C5CE7), // purple
-    Color(0xFFE84393), // pink
-    Color(0xFF1A8745), // green
-    Color(0xFFE07B2A), // orange
-    Color(0xFF3B82F6), // blue
-    Color(0xFF8B5CF6), // violet
-    Color(0xFFC23B3B), // red
+    Color(0xFF4C875A), // sage (Join accent)
+    Color(0xFFC06F1E), // amber (QR accent)
+    Color(0xFFC4472F), // terracotta (Start accent)
+    Color(0xFF2C7A9E), // slate blue
+    Color(0xFFD4A017), // gold
+    Color(0xFF9E4B6C), // muted berry
+    Color(0xFF355E3F), // forest
   ];
   static const int _tapCooldownMs = 240;
   Color _eventColor = _eventColors.first;
@@ -492,9 +494,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         CrowdSubpage(
           title: l10n.settingsSetup,
           contentGap: CrowdTokens.s4,
-          // Start sits lower than a page-level action: it is the last thing
-          // before the gesture bar and nothing follows it.
-          bottomActionGap: CrowdTokens.s4,
           bottomAction: _bottomBar(joined: joined),
           children: [
             // Colour first, effect second: the effect previews are drawn in
@@ -1142,6 +1141,74 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
+  /// Share QR code image along with invite text/link so guests can forward it.
+  Future<void> _shareQrCode(BuildContext ctx) async {
+    final l10n = AppLocalizations.of(ctx);
+    unawaited(HapticFeedback.selectionClick());
+
+    try {
+      final qrCode = QrCode.fromData(
+        data: _joinUrl,
+        errorCorrectLevel: QrErrorCorrectLevel.H,
+      );
+      final qrImage = QrImage(qrCode);
+
+      const decoration = PrettyQrDecoration(
+        background: Colors.white,
+        shape: PrettyQrSmoothSymbol(
+          color: Colors.black,
+          roundFactor: 0.6,
+        ),
+        image: PrettyQrDecorationImage(
+          image: AssetImage('assets/icons/crowd_mark_1024.png'),
+          position: PrettyQrDecorationImagePosition.embedded,
+          scale: 0.22,
+          padding: EdgeInsets.all(4),
+          clipper: PrettyQrCircleClipper(),
+        ),
+      );
+
+      final configuration = createLocalImageConfiguration(ctx);
+      final bytes = await qrImage.toImageAsBytes(
+        size: 512,
+        decoration: decoration,
+        configuration: configuration,
+      );
+
+      final shareText = '${l10n.groupInviteFriends}: $_joinUrl\nCode: $_eventCode';
+
+      if (bytes != null) {
+        final tempDir = await getTemporaryDirectory();
+        final file = File('${tempDir.path}/crowd_qr_$_eventCode.png');
+        await file.writeAsBytes(bytes.buffer.asUint8List());
+
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(file.path)],
+            text: shareText,
+            subject: l10n.groupInviteFriends,
+          ),
+        );
+      } else {
+        await SharePlus.instance.share(
+          ShareParams(
+            text: shareText,
+            subject: l10n.groupInviteFriends,
+          ),
+        );
+      }
+    } catch (_) {
+      // Fallback to text sharing if rendering or filesystem fails
+      final shareText = '${l10n.groupInviteFriends}: $_joinUrl\nCode: $_eventCode';
+      await SharePlus.instance.share(
+        ShareParams(
+          text: shareText,
+          subject: l10n.groupInviteFriends,
+        ),
+      );
+    }
+  }
+
   // ── Panels ───────────────────────────────────────────────────────────────
 
   String get _joinUrl => 'https://crowdapp.live/join/$_eventCode';
@@ -1168,7 +1235,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
+          top: Radius.circular(CrowdTokens.r16),
         ),
       ),
       builder: (ctx) => SafeArea(
@@ -1218,29 +1285,32 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               builder: (context, constraints) {
                 final side = (constraints.maxWidth - 2 * CrowdTokens.gutter)
                     .clamp(0.0, 280.0);
-                return Container(
-                  width: side,
-                  height: side,
-                  padding: const EdgeInsets.all(CrowdTokens.s12),
-                  decoration: BoxDecoration(
-                    color: t.cardFill,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: PrettyQrView.data(
-                    data: _joinUrl,
-                    errorCorrectLevel: QrErrorCorrectLevel.H,
-                    decoration: PrettyQrDecoration(
-                      background: t.cardFill,
-                      shape: PrettyQrSmoothSymbol(
-                        color: _goldUnlocked ? _gold : t.text,
-                        roundFactor: 0.6,
-                      ),
-                      image: const PrettyQrDecorationImage(
-                        image: AssetImage('assets/icons/crowd_mark_1024.png'),
-                        position: PrettyQrDecorationImagePosition.embedded,
-                        scale: 0.22,
-                        padding: EdgeInsets.all(4),
-                        clipper: PrettyQrCircleClipper(),
+                return GestureDetector(
+                  onTap: () => unawaited(_shareQrCode(ctx)),
+                  child: Container(
+                    width: side,
+                    height: side,
+                    padding: const EdgeInsets.all(CrowdTokens.s12),
+                    decoration: BoxDecoration(
+                      color: t.cardFill,
+                      borderRadius: BorderRadius.circular(CrowdTokens.r16),
+                    ),
+                    child: PrettyQrView.data(
+                      data: _joinUrl,
+                      errorCorrectLevel: QrErrorCorrectLevel.H,
+                      decoration: PrettyQrDecoration(
+                        background: t.cardFill,
+                        shape: PrettyQrSmoothSymbol(
+                          color: _goldUnlocked ? _gold : t.text,
+                          roundFactor: 0.6,
+                        ),
+                        image: const PrettyQrDecorationImage(
+                          image: AssetImage('assets/icons/crowd_mark_1024.png'),
+                          position: PrettyQrDecorationImagePosition.embedded,
+                          scale: 0.22,
+                          padding: EdgeInsets.all(4),
+                          clipper: PrettyQrCircleClipper(),
+                        ),
                       ),
                     ),
                   ),
@@ -1248,62 +1318,40 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               },
             ),
             const SizedBox(height: CrowdTokens.s16),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s24,
-                vertical: CrowdTokens.s12,
-              ),
-              decoration: BoxDecoration(
-                color: t.cardFill,
-                borderRadius: BorderRadius.circular(CrowdTokens.r16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _eventCode,
-                    style: CrowdTokens.tileTitle.copyWith(
-                      color: _goldUnlocked ? _gold : t.text,
-                      letterSpacing: 4,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: CrowdTokens.s16),
-                  InkWell(
-                    onTap: _copyCode,
-                    borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: CrowdTokens.s12,
-                        vertical: CrowdTokens.s8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (_goldUnlocked ? _gold : t.accentStart)
-                            .withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.copy_rounded,
-                            size: 16,
-                            color: _goldUnlocked ? _gold : t.accentStart,
-                          ),
-                          const SizedBox(width: CrowdTokens.s4),
-                          Text(
-                            l10n.actionCopy,
-                            style: CrowdTokens.tileMeta.copyWith(
-                              color: _goldUnlocked ? _gold : t.accentStart,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
+            InkWell(
+              onTap: _copyCode,
+              borderRadius: BorderRadius.circular(CrowdTokens.r16),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s24,
+                  vertical: CrowdTokens.s12,
+                ),
+                decoration: BoxDecoration(
+                  color: t.cardFill,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r16),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _eventCode,
+                      style: CrowdTokens.tileTitle.copyWith(
+                        color: _goldUnlocked ? _gold : t.text,
+                        letterSpacing: 4,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: CrowdTokens.s8),
+            Text(
+              l10n.groupInviteFriendsDesc,
+              style: CrowdTokens.tileMeta.copyWith(
+                color: t.textMuted,
+                fontSize: 12,
               ),
             ),
             const SizedBox(height: CrowdTokens.s24),

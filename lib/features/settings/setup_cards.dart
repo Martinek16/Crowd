@@ -51,6 +51,39 @@ class PaletteCard extends StatefulWidget {
   State<PaletteCard> createState() => _PaletteCardState();
 }
 
+Gradient buildPaletteGradient(List<Color> colors) {
+  if (colors.length >= 3) {
+    return LinearGradient(
+      colors: [
+        colors[0],
+        colors[0],
+        colors[1],
+        colors[1],
+        colors[2],
+        colors[2],
+      ],
+      stops: const [0.0, 0.31, 0.35, 0.65, 0.69, 1.0],
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+    );
+  }
+  if (colors.length == 2) {
+    return LinearGradient(
+      colors: [
+        colors[0],
+        colors[0],
+        colors[1],
+        colors[1],
+      ],
+      stops: const [0.0, 0.46, 0.54, 1.0],
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+    );
+  }
+  final c = colors.isNotEmpty ? colors.first : Colors.transparent;
+  return LinearGradient(colors: [c, c]);
+}
+
 class _PaletteCardState extends State<PaletteCard> {
   double _scale = 1.0;
 
@@ -94,18 +127,32 @@ class _PaletteCardState extends State<PaletteCard> {
                 // side the rounding chose.
                 //
                 if (!widget.isCustom || widget.customSet)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final c in widget.colors)
-                        Expanded(child: ColoredBox(color: c)),
-                    ],
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: buildPaletteGradient(widget.colors),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white.withValues(alpha: 0.08),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.12),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                    ),
                   )
-                // An unset Custom tile has no colours of its own yet: it is
-                // the guests card's own fill (owner, 2026-10-02), not a
-                // rainbow and not the khaki option fill.
+                // An unset Custom tile has no colours of its own yet: it carries
+                // the same subtle card background as the rest of the setup surface.
                 else
-                  ColoredBox(color: t.cardFill),
+                  ColoredBox(
+                    color: t.isDark
+                        ? t.optionCard
+                        : t.text.withValues(alpha: 0.04),
+                  ),
                 if (widget.isCustom)
                   widget.customSet
                       // A badge, not a bare glyph: a pencil in one ink vanished
@@ -1200,22 +1247,55 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
 
-    // The app's sheet frame: the same 24 dp margin, title style and accent
-    // button as the show's name sheet and the invite sheet, so the picker
-    // reads as part of the page it was opened from (owner, 2026-10-02).
+    // The app's sheet frame: cohesive, tactile hardware look matching the
+    // rest of SetupScreen and AudioPage.
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.all(CrowdTokens.s24),
+        padding: const EdgeInsets.fromLTRB(
+          CrowdTokens.gutter,
+          CrowdTokens.s16,
+          CrowdTokens.gutter,
+          CrowdTokens.s24,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              l10n.settingsCustomColors,
-              style: CrowdTokens.tileTitle.copyWith(color: t.text),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.settingsCustomColors,
+                    style: CrowdTokens.pageTitle.copyWith(
+                      color: t.text,
+                      fontSize: 22,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: MaterialLocalizations.of(context).closeButtonTooltip,
+                  child: InkResponse(
+                    onTap: () => Navigator.pop(context),
+                    radius: CrowdTokens.minTarget / 2,
+                    child: SizedBox(
+                      width: CrowdTokens.minTarget,
+                      height: CrowdTokens.minTarget,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 24,
+                          color: t.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: CrowdTokens.s16),
+            const SizedBox(height: CrowdTokens.s12),
             _pairPreview(),
             const SizedBox(height: CrowdTokens.s16),
             // Preset swatches — single tidy 6-across grid of curated colours.
@@ -1252,10 +1332,12 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                       duration: CrowdTokens.fast,
                       decoration: BoxDecoration(
                         color: color,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
                         border: Border.all(
-                          color: isActive ? t.text : Colors.transparent,
-                          width: 2.5,
+                          color: isActive
+                              ? t.text
+                              : t.text.withValues(alpha: 0.12),
+                          width: isActive ? 2.5 : 1.0,
                         ),
                       ),
                       child: isActive
@@ -1270,7 +1352,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                 );
               },
             ),
-            const SizedBox(height: CrowdTokens.s12),
+            const SizedBox(height: CrowdTokens.s16),
             _HueBar(
               // An empty slot has no hue yet; the handle rests at the start.
               selectedColor: _activeColor ?? _presets.first,
@@ -1311,61 +1393,86 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   }
 
   /// The two colours as two equal tiles (owner, 2026-10-02: simpler, and
-  /// both alike), with the swap disc on the gap between them. The one being
-  /// edited carries a ring; nothing else differs.
+  /// both alike), with the swap disc on the gap between them.
+  /// An integrated bar underneath shows the actual live gradient in the app.
   Widget _pairPreview() {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    return SizedBox(
-      height: 64,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final colors = <Color>[
+      ?_color1,
+      ?_color2,
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 64,
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              _slot(0, _color1, l10n.settingsColor1),
-              const SizedBox(width: CrowdTokens.s8),
-              _slot(1, _color2, l10n.settingsColor2),
-            ],
-          ),
-          Semantics(
-            button: true,
-            label: l10n.settingsSwapColors,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _swap,
-              // A 48 dp target around the 36 dp disc.
-              child: SizedBox.square(
-                dimension: CrowdTokens.minTarget,
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: t.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: t.text.withValues(alpha: 0.08)),
-                    ),
-                    child: Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 20,
-                      color: t.text,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _slot(0, _color1, l10n.settingsColor1),
+                  const SizedBox(width: CrowdTokens.s8),
+                  _slot(1, _color2, l10n.settingsColor2),
+                ],
+              ),
+              Semantics(
+                button: true,
+                label: l10n.settingsSwapColors,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _swap,
+                  // A 48 dp target around the 36 dp disc.
+                  child: SizedBox.square(
+                    dimension: CrowdTokens.minTarget,
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: t.text.withValues(alpha: 0.12),
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.swap_horiz_rounded,
+                          size: 20,
+                          color: t.text,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
+            ],
+          ),
+        ),
+        if (colors.length == 2) ...[
+          const SizedBox(height: CrowdTokens.s8),
+          Container(
+            height: 12,
+            decoration: BoxDecoration(
+              gradient: buildPaletteGradient(colors),
+              borderRadius: BorderRadius.circular(CrowdTokens.r8),
+              border: Border.all(color: t.text.withValues(alpha: 0.08)),
             ),
           ),
         ],
-      ),
+      ],
     );
   }
 
   Widget _slot(int index, Color? color, String label) {
     final t = CrowdTokens.of(context);
     final isActive = _editingIndex == index;
-    final fill = color == null ? t.cardFill : ColorSafety.toSafeGamut(color);
+    final fill = color == null
+        ? (t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04))
+        : ColorSafety.toSafeGamut(color);
     final ink = color == null ? t.text : _inkOn(color);
     final radius = BorderRadius.circular(CrowdTokens.r8);
     return Expanded(
@@ -1383,16 +1490,11 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             decoration: BoxDecoration(
               color: fill,
               borderRadius: radius,
-              border: Border.all(color: t.text.withValues(alpha: 0.08)),
+              border: Border.all(
+                color: isActive ? t.text : t.text.withValues(alpha: 0.08),
+                width: isActive ? 2.0 : 1.0,
+              ),
             ),
-            // The ring is painted over the tile, not part of its border, so
-            // selecting a tile moves nothing inside it (owner, 2026-10-02).
-            foregroundDecoration: isActive
-                ? BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(color: t.text, width: 2.5),
-                  )
-                : null,
             child: Stack(
               children: [
                 if (color == null)
@@ -1477,10 +1579,8 @@ class _HueBarState extends State<_HueBar> {
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    // Even hue spread with red only on the left (no wrap-around
-                    // red on the right edge). Same muted tone (S 0.65, V 0.85)
-                    // as the swatches, not the neon full-saturation rainbow.
+                    borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                    border: Border.all(color: const Color(0xFF1C1B19).withValues(alpha: 0.12)),
                     gradient: const LinearGradient(colors: matteHues),
                   ),
                 ),
@@ -1502,10 +1602,10 @@ class _HueBarState extends State<_HueBar> {
                       height: _active ? 30 : 24,
                       decoration: BoxDecoration(
                         color: widget.selectedColor,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
                         border: Border.all(
                           color: const Color(0xFFEFE9D3),
-                          width: 3,
+                          width: 2.5,
                         ),
                         boxShadow: [
                           BoxShadow(

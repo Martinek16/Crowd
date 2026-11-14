@@ -212,6 +212,11 @@ EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
 
 ## UI conventions
 
+- Brand & visual identity: Matte, tactile hardware look (`CrowdTokens` / `AppColors`):
+  terracotta (`#C4472F`), sage green (`#4C875A`), warm amber (`#C06F1E`), warm sand
+  (`light`), deep navy/slate (`dark`). Anti-slop mandate: ban generic purple/fuchsia
+  gradients (`#8B5CF6`, `#D946EF`), ban decorative glassmorphism / floating neon glows,
+  and avoid pill-wrapping every element.
 - Responsive: `context.dp(size)` / `context.sp(size)`; baseline 390 px, clamp 80–130 %;
   drop `const` where the helpers are used.
 - Effects: `paint(canvas, size, features, deltaTimeMs)`; time-based smoothing
