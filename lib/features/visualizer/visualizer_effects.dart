@@ -621,7 +621,8 @@ class SwapEffect extends VisualizerEffect {
     // and the textural max-hold stay the never-freeze net — BarCadence may be
     // out of scope or past its coast exactly when the drums leave. Only
     // PulseState's NO PULSE (calm_enabled, while it owns the calm) holds them.
-    final pulseHolds = _pulseState.calm && !_density.rateEnabled;
+    final pulseHolds =
+        (_pulseState.calm || _isCalmEnergy) && !_density.rateEnabled;
     if (!pulseHolds && (path == 'wd' || path == 'txm')) return false;
     if (path != 'bl') return true;
     if (_lastColorSwapMs <= 0 || !(_bpm > 0)) return false;
@@ -2651,9 +2652,13 @@ class SwapEffect extends VisualizerEffect {
     // When stride == 1, swaps closer than 0.75 * beatPeriodMs are strictly blocked so each
     // color change is held solidly until the NEXT beat arrives.
     final isSpecialSwap = path == 'wd' || path == 'wk';
-    if (_lastColorSwapMs > 0 && a.bpm > 0 && !isSpecialSwap) {
+    if (_barLock &&
+        _barCadence.symmetryGuard &&
+        _lastColorSwapMs > 0 &&
+        a.bpm > 0 &&
+        !isSpecialSwap) {
       final beatPeriodMs = 60000.0 / a.bpm;
-      final strideMult = (_barCadence.stride >= 2) ? 1.35 : 0.75;
+      final strideMult = (_barCadence.stride >= 2) ? 1.35 : 0.70;
       final minColorGap = max(
         _absoluteMinSwapGapMs.toDouble(),
         beatPeriodMs * strideMult,

@@ -63,6 +63,7 @@ class SessionReport {
     double? frameDropPct,
     ({int tier, List<String> reasons})? tierDecision,
     int samplePct = 100,
+    Map<String, dynamic>? remoteConfig,
   }) {
     final audioInput  = _computeAudioInput(snapshots, beatEvents);
     final beatQuality = _computeBeatQuality(snapshots, beatEvents);
@@ -106,6 +107,19 @@ class SessionReport {
       frameDropPct: frameDropPct,
     );
     final tier = _computeTier(tierDecision, samplePct);
+    final checks = _computeChecks(
+      beat: beatQuality,
+      lock: lockQuality,
+      visual: visual,
+      perf: perf,
+      power: power,
+      findings: findings,
+      snapshots: snapshots,
+      role: role,
+    );
+    final configWarnings = remoteConfig != null
+        ? detectConfigConflicts(remoteConfig)
+        : const <Map<String, String>>[];
 
     return SessionReport._({
       'v':           3,
@@ -122,6 +136,8 @@ class SessionReport {
       'power':       power,
       'perf':        perf,
       'findings':    findings,
+      'checks':      checks,
+      if (configWarnings.isNotEmpty) 'config_warnings': configWarnings,
       'tier':        tier,
       'meta': {
         'snapshot_n':      snapshots.length,
@@ -828,6 +844,190 @@ class SessionReport {
             - jumpPenalty;
 
     return s.clamp(0.0, 100.0).round();
+  }
+
+  // ── Human-readable diagnostic checks & config conflict detector (Issue 65) ─
+
+  static String _blockReasonLabel(String? code) => switch (code) {
+        'b_gap' => 'beat refractory gap (b_gap)',
+        'hd'    => 'heard-onset gate (hd)',
+        'sil'   => 'silence gate (sil)',
+        'calm'  => 'calm / no-pulse hold (calm)',
+        'abs'   => 'minimum time gap (abs)',
+        'eg'    => 'evidence gate (eg)',
+        _       => code ?? 'internal gate',
+      };
+
+  static List<Map<String, dynamic>> _computeChecks({
+    required Map<String, dynamic> beat,
+    required Map<String, dynamic> lock,
+    required Map<String, dynamic> visual,
+    required Map<String, dynamic> perf,
+    required Map<String, dynamic> power,
+    required List<Map<String, dynamic>> findings,
+    required List<Map<String, dynamic>> snapshots,
+    required String role,
+  }) {
+    final checks = <Map<String, dynamic>>[];
+
+    // 1. Rhythm & Cadence check
+    final droppedPct = _d(visual, 'dropped_beats_pct');
+    final cadFrac = _d(visual, 'cad_frac');
+    final topBlock = visual['top_block_reason'] as String?;
+    final rhythmStatus = droppedPct >= 0.25
+        ? 'fail'
+        : (droppedPct >= 0.10 || (cadFrac > 0 && cadFrac < 0.70) ? 'warn' : 'ok');
+    checks.add({
+      'id': 'rhythm',
+      'status': rhythmStatus,
+      'title': 'Ritem in enakomernost menjav',
+      'summary': rhythmStatus == 'ok'
+          ? 'Barve se menjajo enakomerno po ritmu (izpuščenih ${(droppedPct * 100).round()} % udarcev).'
+          : 'Izpuščenih ${(droppedPct * 100).round()} % pričakovanih menjav barve — glavni razlog blokade: ${_blockReasonLabel(topBlock)}.',
+      'top_blocker': ?topBlock,
+    });
+
+    // 2. Tempo stability check
+    final nonOctJumps = findings
+        .where((f) => f['type'] == 'bpm_jump' && f['sev'] != 'low')
+        .length;
+    final effLock = _d(lock, 'effective_lock_pct');
+    final tempoStatus = (nonOctJumps >= 5 || (snapshots.isNotEmpty && effLock < 0.40))
+        ? 'fail'
+        : (nonOctJumps >= 3 || (snapshots.isNotEmpty && effLock < 0.65)
+            ? 'warn'
+            : 'ok');
+    checks.add({
+      'id': 'tempo',
+      'status': tempoStatus,
+      'title': 'Stabilnost tempa',
+      'summary': tempoStatus == 'ok'
+          ? 'Tempo je stabilen (${(effLock * 100).round()} % časa zaklenjen, $nonOctJumps večjih skokov).'
+          : 'Zaznanih $nonOctJumps skokov tempa (zaklep ritma ${(effLock * 100).round()} %).',
+    });
+
+    // 3. Calm / Never-freeze check
+    final droughts = findings.where((f) => f['type'] == 'swap_drought').length;
+    final calmStatus = droughts >= 2 ? 'fail' : (droughts == 1 ? 'warn' : 'ok');
+    checks.add({
+      'id': 'calm',
+      'status': calmStatus,
+      'title': 'Mirni deli in odzivnost brez zamrznitve',
+      'summary': calmStatus == 'ok'
+          ? 'Brez nezaželenih zamrznitev med predvajanjem glasbe.'
+          : 'Zaznanih $droughts premorov menjav barve (≥6 s) med aktivno glasbo.',
+    });
+
+    // 4. Brightness & System/Sync check
+    final dropPct = _d(perf, 'frame_drop_pct');
+    final thermal = (power['thermal_peak'] as num?)?.toInt() ?? 0;
+    final staleWindows = snapshots
+        .where((s) => _d(s, 'sync_stale_pct') >= 0.5)
+        .length;
+    final sysStatus = (role == 'client' && staleWindows >= 2) || dropPct > 25.0 || thermal >= 3
+        ? 'fail'
+        : ((role == 'client' && staleWindows == 1) || dropPct > 10.0 || thermal == 2
+            ? 'warn'
+            : 'ok');
+    checks.add({
+      'id': 'system',
+      'status': sysStatus,
+      'title': role == 'client' ? 'Skupinska sinhronizacija in naprava' : 'Delovanje naprave in zaslona',
+      'summary': sysStatus == 'ok'
+          ? 'Zaslon in sistem delujeta gladko brez pregrevanja ali zatikanja.'
+          : (role == 'client' && staleWindows > 0
+              ? 'Izpad skupinskih paketov v $staleWindows oknih (sync_stale).'
+              : 'Zaznano zatikanje sličic (${dropPct.toStringAsFixed(1)} %) ali segrevanje naprave (stopnja $thermal).'),
+    });
+
+    return checks;
+  }
+
+  /// Validates a remote DSP configuration map and returns plain-language
+  /// warnings for any conflicting or SPEC-violating parameter combinations.
+  static List<Map<String, String>> detectConfigConflicts(
+    Map<String, dynamic> cfg,
+  ) {
+    double numOf(String k, [double def = 0.0]) =>
+        (cfg[k] as num?)?.toDouble() ?? def;
+    final warnings = <Map<String, String>>[];
+
+    if (numOf('bl_prefer_stride_2') >= 0.5 &&
+        numOf('se_density_cadence') >= 0.5) {
+      warnings.add({
+        'code': 'stride_conflict',
+        'severity': 'high',
+        'keys': 'bl_prefer_stride_2, se_density_cadence',
+        'message':
+            'bl_prefer_stride_2=1 preglasi se_density_cadence=1 in onemogoči menjavo na vsako dobo (stride 1) nad 75 BPM.',
+      });
+    }
+    if (numOf('calm_enabled', 0.0) < 0.5 && numOf('calm_energy_thresh') > 0.0) {
+      warnings.add({
+        'code': 'calm_without_pulse_state',
+        'severity': 'high',
+        'keys': 'calm_enabled, calm_energy_thresh',
+        'message':
+            'calm_enabled=0 ob vklopljenem calm_energy_thresh ne zazna NO PULSE v srednje glasnih delih brez bobnov.',
+      });
+    }
+    if (numOf('brt_decay_enabled') >= 0.5 && numOf('brt_env') >= 0.5) {
+      warnings.add({
+        'code': 'brightness_override',
+        'severity': 'high',
+        'keys': 'brt_decay_enabled, brt_env',
+        'message':
+            'brt_decay_enabled=1 povozi gladek nadzor svetlosti brt_env=1 in povzroča sunkovite skoke svetlosti ob menjavi barve.',
+      });
+    }
+    if (numOf('bl_accent_cadence') >= 0.5) {
+      warnings.add({
+        'code': 'accent_cadence_active',
+        'severity': 'mid',
+        'keys': 'bl_accent_cadence',
+        'message':
+            'bl_accent_cadence=1 preglasi standardno gostoto udarcev (SPEC R1).',
+      });
+    }
+    if (numOf('vsg_enabled') >= 0.5 && numOf('vocal_filter_enabled') >= 0.5) {
+      warnings.add({
+        'code': 'double_vocal_suppression',
+        'severity': 'high',
+        'keys': 'vsg_enabled, vocal_filter_enabled',
+        'message':
+            'Sočasen vklop vsg_enabled=1 in vocal_filter_enabled=1 duši zaznavo udarcev do 98,5 % na posnetkih s šibkim sub-basom.',
+      });
+    }
+    if (numOf('bex_hold_max_ms', 4000.0) > 8000.0) {
+      warnings.add({
+        'code': 'bex_hold_too_long',
+        'severity': 'mid',
+        'keys': 'bex_hold_max_ms',
+        'message':
+            'bex_hold_max_ms=${numOf('bex_hold_max_ms').round()} ms zadržuje stari tempo ob menjavi komada predolgo (SPEC R5 zahteva <= 5000 ms).',
+      });
+    }
+    if (numOf('aa_tempo_dwell_enabled') >= 0.5 &&
+        numOf('aa_dwell_bypass_conf', 0.78) > 0.90) {
+      warnings.add({
+        'code': 'unreachable_dwell_bypass',
+        'severity': 'mid',
+        'keys': 'aa_dwell_bypass_conf',
+        'message':
+            'aa_dwell_bypass_conf=${numOf('aa_dwell_bypass_conf')} je nedosegljiv (>0.90) in upočasni vse prehode med skladbami.',
+      });
+    }
+    if (cfg.containsKey('se_rms_gate_enabled') &&
+        numOf('se_rms_gate_enabled', 1.0) < 0.5) {
+      warnings.add({
+        'code': 'rms_gate_disabled',
+        'severity': 'mid',
+        'keys': 'se_rms_gate_enabled',
+        'message':
+            'se_rms_gate_enabled=0 izklopi prilagodljivi prag tišine in upočasni odziv v tišjih uvodih ter premorih.',
+      });
+    }
+    return warnings;
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

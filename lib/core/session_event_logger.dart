@@ -2030,7 +2030,9 @@ class SessionEventLogger {
     _swapBlocks[reason] = (_swapBlocks[reason] ?? 0) + 1;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if (reason != _lastSwapBlockedReason || (nowMs - _lastSwapBlockedEmitMs) >= 100) {
+    if ((nowMs - _lastSwapBlockedEmitMs) >= 250 ||
+        (reason != _lastSwapBlockedReason &&
+            (nowMs - _lastSwapBlockedEmitMs) >= 100)) {
       _lastSwapBlockedEmitMs = nowMs;
       _lastSwapBlockedReason = reason;
       _log({

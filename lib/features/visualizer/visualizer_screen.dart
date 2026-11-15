@@ -1988,6 +1988,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// gate runs in the continuous mode too, on purpose: `brt_writes_min` needs
   /// an A arm, and the continuous path is it.
   void _writeBrightness(double value) {
+    BetaTelemetryService.onVisualBrightness(value);
     if (!_brightnessSteps.admit(value)) return;
     _lastWrittenBrightness = value;
     try {
@@ -2057,7 +2058,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         floor: floor,
         ceiling: effCeiling,
       );
-      _smoothBrightness = target;
+      _smoothBrightness = max(floor, target * eff.calmBrightnessScale)
+          .clamp(floor, effCeiling);
       _writeBrightness(_smoothBrightness);
       return;
     }
@@ -2473,6 +2475,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final report = SessionReport.compute(
         snapshots: BetaTelemetryService.snapshotCopy(),
         beatEvents: BetaTelemetryService.beatEventsCopy(),
+        sessionEvents: _sessionEventLogger.currentEvents,
         durationS: durationS,
         appVersion: AppInfo.version,
         role: widget.role.name,
@@ -2490,6 +2493,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         batteryChargeStartMah: BetaTelemetryService.batteryChargeStartMah,
         batteryChargeEndMah: BetaTelemetryService.batteryChargeEndMah,
         batteryCapacityMah: BetaTelemetryService.batteryCapacityMah,
+        remoteConfig: _remoteConfig,
       );
       final data = Map<String, dynamic>.from(report.data)..['partial'] = true;
       unawaited(
@@ -2671,6 +2675,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showLog?.marker('end', _displayStats());
     unawaited(_flushShowLog(ended: true));
     _showLog = null;
+    String? deviceGrade;
+    try {
+      deviceGrade = ref
+          .read(sharedPreferencesProvider)
+          .getString('device_grade');
+    } catch (_) {
+      deviceGrade = null;
+    }
     // Only when it runs: an await here would move finish() out of this
     // method's synchronous head (dispose() relies on that, see below).
     if (_beatClick.running) await _stopBeatClick();
@@ -2712,9 +2724,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     } catch (_) {
       deviceIdentity = null;
     }
-    final deviceGrade = ref
-        .read(sharedPreferencesProvider)
-        .getString('device_grade');
 
     final snapshots = BetaTelemetryService.snapshotCopy();
     final beatEvents = BetaTelemetryService.beatEventsCopy();
@@ -2725,6 +2734,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final reportPre = SessionReport.compute(
       snapshots: snapshots,
       beatEvents: beatEvents,
+      sessionEvents: sessionEvents,
       durationS: durationS,
       appVersion: AppInfo.version,
       role: widget.role.name,
@@ -2780,6 +2790,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       frameDropPct: frameDropPct,
       tierDecision: tierDecision,
       samplePct: BetaTelemetryService.samplePct,
+      remoteConfig: _remoteConfig,
     );
 
     // Write session close + DSP batch to Supabase concurrently.
@@ -4552,7 +4563,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             final out = _flashLimiter.admit(colour, SessionClock.nowMs);
             final lum = FlashLimiter.relativeLuminance(out);
             _sessionEventLogger.logDrawn(lum, source);
-            BetaTelemetryService.onVisualBrightness(lum);
             return out;
           };
           // Item A: diagnostic logging for swap trigger paths and block reasons.

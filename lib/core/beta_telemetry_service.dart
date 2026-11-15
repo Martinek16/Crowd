@@ -1111,11 +1111,15 @@ abstract final class BetaTelemetryService {
     var searchingSum = 0.0;
     var droughts = 0, droughtRun = 0;
     var bpmJumps = 0;
+    var staleSyncWindows = 0;
     double prevBpm = 0.0;
     for (final s in _snapshots) {
       if (((s['freeze_pct'] as num?)?.toDouble() ?? 0) > 0.3) freeze = true;
       if (((s['plugin_frozen_pct'] as num?)?.toDouble() ?? 0) > 0) {
         pluginFrozen = true;
+      }
+      if (((s['sync_stale_pct'] as num?)?.toDouble() ?? 0) >= 0.5) {
+        staleSyncWindows++;
       }
       softResets += (s['soft_resets'] as num?)?.toInt() ?? 0;
       searchingSum += (s['searching_pct'] as num?)?.toDouble() ?? 0;
@@ -1150,8 +1154,12 @@ abstract final class BetaTelemetryService {
     }
     if (droughts >= 2) reasons.add('droughts');
     if (bpmJumps >= 3 || (bpmJumpCount ?? 0) >= 5) reasons.add('bpm_jumps');
+    final unflushedStale =
+        _winSyncTotalN >= 4 && (_winSyncStaleN / _winSyncTotalN) >= 0.5;
     if ((droppedBeatsPct ?? 0) >= 0.25) reasons.add('cadence_drop');
-    if (syncDegraded) reasons.add('sync_degraded');
+    if (syncDegraded || staleSyncWindows >= 2 || unflushedStale) {
+      reasons.add('sync_degraded');
+    }
     if (_thermalPeak >= 2) reasons.add('thermal');
     if (reportScore != null && reportScore < 50) reasons.add('low_score');
     return reasons;

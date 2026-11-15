@@ -564,6 +564,7 @@ abstract final class SupabaseService {
   /// Helper to safely cap events so JSON payloads stay within PostgREST limits (<500 KB).
   static const Set<String> _protectedEvents = {
     'error',
+    'beat_sample',
     'watchdog',
     'swap_drought',
     'swap_burst',

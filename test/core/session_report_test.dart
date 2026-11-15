@@ -649,4 +649,87 @@ void main() {
       );
     });
   });
+
+  group('Issue 65 human-readable checks and config conflict detector', () {
+    test('checks report fail on high dropped_beats_pct and identify top_blocker', () {
+      final r = SessionReport.compute(
+        snapshots: [
+          for (var i = 0; i < 4; i++)
+            {
+              't_s': i * 2,
+              'locked_pct': 0.9,
+              'searching_pct': 0.0,
+              'silent_pct': 0.0,
+              'bpm': 120.0,
+              'bpm_conf': 0.9,
+            },
+        ],
+        beatEvents: const [],
+        sessionEvents: [
+          {
+            't': 10000,
+            'e': 'beat_sample',
+            'ev_s': 0.8,
+            'sgap': [0, 0, 4, 4, 0, 0], // 50% dropped
+            'blocks': {'b_gap': 6, 'hd': 1},
+          },
+        ],
+        durationS: 10,
+        appVersion: '1.7.1',
+        role: 'solo',
+      );
+      final checks = (r.data['checks'] as List).cast<Map<String, dynamic>>();
+      final rhythm = checks.firstWhere((c) => c['id'] == 'rhythm');
+      expect(rhythm['status'], 'fail');
+      expect(rhythm['top_blocker'], 'b_gap');
+      expect((rhythm['summary'] as String), contains('b_gap'));
+    });
+
+    test('detectConfigConflicts catches conflicting parameter combinations', () {
+      final badCfg = <String, dynamic>{
+        'bl_prefer_stride_2': 1.0,
+        'se_density_cadence': 1.0,
+        'calm_enabled': 0.0,
+        'calm_energy_thresh': 0.35,
+        'brt_decay_enabled': 1.0,
+        'brt_env': 1.0,
+        'bl_accent_cadence': 1.0,
+        'vsg_enabled': 1.0,
+        'vocal_filter_enabled': 1.0,
+        'bex_hold_max_ms': 20000.0,
+        'aa_tempo_dwell_enabled': 1.0,
+        'aa_dwell_bypass_conf': 0.95,
+      };
+      final warnings = SessionReport.detectConfigConflicts(badCfg);
+      final codes = warnings.map((w) => w['code']).toSet();
+      expect(
+        codes,
+        containsAll([
+          'stride_conflict',
+          'calm_without_pulse_state',
+          'brightness_override',
+          'accent_cadence_active',
+          'double_vocal_suppression',
+          'bex_hold_too_long',
+          'unreachable_dwell_bypass',
+        ]),
+      );
+
+      final cleanCfg = <String, dynamic>{
+        'bl_prefer_stride_2': 0.0,
+        'se_density_cadence': 1.0,
+        'calm_enabled': 1.0,
+        'calm_energy_thresh': 0.0,
+        'brt_decay_enabled': 0.0,
+        'brt_env': 1.0,
+        'bl_accent_cadence': 0.0,
+        'vsg_enabled': 0.0,
+        'vocal_filter_enabled': 1.0,
+        'bex_hold_max_ms': 4000.0,
+        'aa_tempo_dwell_enabled': 1.0,
+        'aa_dwell_bypass_conf': 0.78,
+      };
+      expect(SessionReport.detectConfigConflicts(cleanCfg), isEmpty);
+    });
+  });
 }
