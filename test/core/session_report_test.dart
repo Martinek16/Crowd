@@ -731,5 +731,39 @@ void main() {
       };
       expect(SessionReport.detectConfigConflicts(cleanCfg), isEmpty);
     });
+
+    test('consistency check flags frequent mid-song stride changes and calm toggles', () {
+      final r = SessionReport.compute(
+        snapshots: [
+          for (var i = 0; i < 4; i++)
+            {
+              't_s': i * 2,
+              'locked_pct': 0.95,
+              'searching_pct': 0.0,
+              'silent_pct': 0.0,
+              'bpm': 125.0,
+              'bpm_conf': 0.9,
+            },
+        ],
+        beatEvents: const [],
+        sessionEvents: [
+          for (var i = 0; i < 9; i++)
+            {'t': i * 1000, 'e': 'sl_stride_chg', 'from': 1, 'to': 2},
+          {
+            't': 10000,
+            'e': 'beat_sample',
+            'ev_s': 1.0,
+            'sgap': [0, 10, 10, 2, 10, 0],
+          },
+        ],
+        durationS: 10,
+        appVersion: '1.7.2',
+        role: 'solo',
+      );
+      final checks = (r.data['checks'] as List).cast<Map<String, dynamic>>();
+      final consistency = checks.firstWhere((c) => c['id'] == 'consistency');
+      expect(consistency['status'], 'fail');
+      expect((r.data['visual'] as Map)['stride_changes'], 9);
+    });
   });
 }

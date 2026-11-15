@@ -1661,5 +1661,34 @@ void main() {
             reason: 'accentPhase==0 jitter must never cause <3 beat stutter swaps');
       }
     });
+
+    test('exiting calm mode restores strideOverride instead of dropping to tempoStride=1', () {
+      final c = BarCadence()
+        ..strideCap = true
+        ..sectionStride = true
+        ..strideOverride = 2;
+      const bpm = 125.0;
+      const period = 480.0;
+
+      // Seed at stride 2 via strideOverride (while tempoStride is 1 under strideCap at 125 BPM)
+      for (var t = 0.0; t < 4000.0; t += 16.0) {
+        c.onFrame(nowMs: t, phase: (t / period) % 1.0, bpm: bpm, leadMs: 0.0);
+      }
+      expect(c.stride, 2);
+
+      // Enter calm mode -> widens to 4 at bar boundary
+      c.calm = true;
+      for (var t = 4000.0; t < 8000.0; t += 16.0) {
+        c.onFrame(nowMs: t, phase: (t / period) % 1.0, bpm: bpm, leadMs: 0.0);
+      }
+      expect(c.stride, 4);
+
+      // Exit calm mode -> must restore strideOverride (2), never drop to 1!
+      c.calm = false;
+      for (var t = 8000.0; t < 9000.0; t += 16.0) {
+        c.onFrame(nowMs: t, phase: (t / period) % 1.0, bpm: bpm, leadMs: 0.0);
+      }
+      expect(c.stride, 2);
+    });
   });
 }

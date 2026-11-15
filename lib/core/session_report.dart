@@ -716,13 +716,25 @@ class SessionReport {
   static Map<String, dynamic> _computeVisual(
     List<Map<String, dynamic>>? sessionEvents,
   ) {
-    final rows = (sessionEvents ?? const <Map<String, dynamic>>[])
+    final allEvents = sessionEvents ?? const <Map<String, dynamic>>[];
+    final rows = allEvents
         .where((e) => e['e'] == 'beat_sample' && e['ev_s'] != null)
         .toList();
     if (rows.isEmpty) return {};
     var pulses = 0;
     final sgapAgg = List<int>.filled(6, 0);
     final blocksAgg = <String, int>{};
+    var strideChanges = 0;
+    var calmToggles = 0;
+
+    for (final ev in allEvents) {
+      final kind = ev['e'] as String?;
+      if (kind == 'sl_stride_chg') {
+        strideChanges++;
+      } else if (kind == 'calm_on' || kind == 'calm_off') {
+        calmToggles++;
+      }
+    }
 
     for (final r in rows) {
       pulses += (r['pulses'] as num?)?.toInt() ?? 0;
@@ -748,6 +760,14 @@ class SessionReport {
     final droppedPct = totalGaps > 0 ? droppedBeats / totalGaps : 0.0;
     final stride2Pct = totalGaps > 0 ? sgapAgg[2] / totalGaps : 0.0;
     final stride1Pct = totalGaps > 0 ? sgapAgg[1] / totalGaps : 0.0;
+    final maxMainStrideCount = max(sgapAgg[1], max(sgapAgg[2], sgapAgg[4]));
+    final dominantStride = maxMainStrideCount == 0
+        ? 2
+        : (sgapAgg[2] >= sgapAgg[1] && sgapAgg[2] >= sgapAgg[4]
+            ? 2
+            : (sgapAgg[1] >= sgapAgg[4] ? 1 : 4));
+    final dominantStridePct =
+        totalGaps > 0 ? maxMainStrideCount / totalGaps : 0.0;
 
     String? topBlockReason;
     var maxBlockCount = 0;
@@ -771,11 +791,15 @@ class SessionReport {
       'cad_frac':  _r2(_avgOf(rows, 'cad_frac')),
       'pulses':    pulses,
       'windows':   rows.length,
+      'stride_changes': strideChanges,
+      'calm_toggles': calmToggles,
       if (totalGaps > 0) ...{
         'sgap': sgapAgg,
         'sgap_total': totalGaps,
         'stride2_pct': _r3(stride2Pct),
         'stride1_pct': _r3(stride1Pct),
+        'dominant_stride': dominantStride,
+        'dominant_stride_pct': _r3(dominantStridePct),
         'dropped_beats': droppedBeats,
         'dropped_beats_pct': _r3(droppedPct),
       },
@@ -887,6 +911,27 @@ class SessionReport {
       'top_blocker': ?topBlock,
     });
 
+    // 1b. Stride Consistency check (Konsistentnost načina menjave znotraj pesmi)
+    final sgapTotal = (visual['sgap_total'] as num?)?.toInt() ?? 0;
+    final domStride = (visual['dominant_stride'] as num?)?.toInt() ?? 2;
+    final domShare = _d(visual, 'dominant_stride_pct');
+    final strideChg = (visual['stride_changes'] as num?)?.toInt() ?? 0;
+    final calmTog = (visual['calm_toggles'] as num?)?.toInt() ?? 0;
+    final consistencyStatus =
+        (strideChg >= 8 || calmTog >= 10 || (sgapTotal >= 10 && domShare < 0.50))
+            ? 'fail'
+            : (strideChg >= 4 || calmTog >= 5 || (sgapTotal >= 10 && domShare < 0.70)
+                ? 'warn'
+                : 'ok');
+    checks.add({
+      'id': 'consistency',
+      'status': consistencyStatus,
+      'title': 'Konsistentnost načina menjave (korak 1 / 2 / 4)',
+      'summary': consistencyStatus == 'ok'
+          ? 'Enoten način menjave znotraj glasbe (prevladujoči korak $domStride: ${(domShare * 100).round()} % menjav, $strideChg preklopov koraka).'
+          : 'Nekonsistenten korak menjave ($strideChg preklopov koraka, $calmTog vklopov/izklopov mirnega načina; prevladujoči korak $domStride le ${(domShare * 100).round()} %).',
+    });
+
     // 2. Tempo stability check
     final nonOctJumps = findings
         .where((f) => f['type'] == 'bpm_jump' && f['sev'] != 'low')
@@ -962,7 +1007,7 @@ class SessionReport {
             'bl_prefer_stride_2=1 preglasi se_density_cadence=1 in onemogoči menjavo na vsako dobo (stride 1) nad 75 BPM.',
       });
     }
-    if (numOf('calm_enabled', 0.0) < 0.5 && numOf('calm_energy_thresh') > 0.0) {
+    if (numOf('calm_enabled', 0.0) < 0.5 && numOf('calm_energy_thresh') >= 0.30) {
       warnings.add({
         'code': 'calm_without_pulse_state',
         'severity': 'high',

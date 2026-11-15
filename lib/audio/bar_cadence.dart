@@ -884,7 +884,9 @@ class BarCadence {
     }
     var restart = false;
     if (_wasCalm && !calm) {
-      _stride = _tempoStride > 0 ? _tempoStride : 0;
+      _stride = (sectionStride && strideOverride != null)
+          ? strideOverride!
+          : (_tempoStride > 0 ? _tempoStride : 0);
     }
     _wasCalm = calm;
     if (calm) {

@@ -537,8 +537,9 @@ class SwapEffect extends VisualizerEffect {
       _densityCadence.enabled;
   int? get sectionStrideOverride {
     int? override = _evidenceGate.strideOverride ??
-        // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor).
-        (_sectionLevel.dynRate == DynRate.drop
+        // sl_dyn DROP: every beat (every 2nd above 170 BPM, the 3 Hz floor),
+        // unless preferStride2 locks the baseline at 2 beats.
+        ((_sectionLevel.dynRate == DynRate.drop && !_barCadence.preferStride2)
             ? SectionLevel.strideFor(JumpSize.large, _bpm, 4)
             : null) ??
         // sl_dyn QUIET / DECRESCENDO (Issue 51):
@@ -2652,13 +2653,17 @@ class SwapEffect extends VisualizerEffect {
     // When stride == 1, swaps closer than 0.75 * beatPeriodMs are strictly blocked so each
     // color change is held solidly until the NEXT beat arrives.
     final isSpecialSwap = path == 'wd' || path == 'wk';
+    final effBpm = a.bpm > 0 ? a.bpm : a.dartBpm;
     if (_barLock &&
         _barCadence.symmetryGuard &&
         _lastColorSwapMs > 0 &&
-        a.bpm > 0 &&
+        effBpm > 0 &&
         !isSpecialSwap) {
-      final beatPeriodMs = 60000.0 / a.bpm;
-      final strideMult = (_barCadence.stride >= 2) ? 1.35 : 0.70;
+      final beatPeriodMs = 60000.0 / effBpm;
+      final wantStride2 = _barCadence.stride >= 2 ||
+          (_barCadence.preferStride2 &&
+              effBpm >= _barCadence.preferStride2MinBpm);
+      final strideMult = wantStride2 ? 1.35 : 0.75;
       final minColorGap = max(
         _absoluteMinSwapGapMs.toDouble(),
         beatPeriodMs * strideMult,
@@ -2946,17 +2951,22 @@ class SwapEffect extends VisualizerEffect {
     _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
     if (_calmEnergyThresh > 0.0) {
       final lowEnergy = a.energyLevel < _calmEnergyThresh;
-      final lowBass = (a.raw.bands.isNotEmpty && a.raw.bands.length >= 2)
-          ? ((a.raw.bands[0] + a.raw.bands[1]) < 0.25)
-          : true;
+      final bassSum = (a.raw.bands.isNotEmpty && a.raw.bands.length >= 2)
+          ? (a.raw.bands[0] + a.raw.bands[1])
+          : 0.0;
+      final lowBass = bassSum < 0.25;
       if (lowEnergy && lowBass && !silentFrame) {
         _calmEnergyFrames++;
         if (_calmEnergyFrames >= 15) {
           _isCalmEnergy = true;
         }
-      } else if (a.energyLevel >= _calmEnergyThresh + 0.12 || a.isDropEdge) {
+      } else if (a.energyLevel >= _calmEnergyThresh + 0.12 ||
+          bassSum >= 0.45 ||
+          a.isDropEdge) {
         _calmEnergyFrames = 0;
         _isCalmEnergy = false;
+      } else if (!silentFrame && !_isCalmEnergy && _calmEnergyFrames > 0) {
+        _calmEnergyFrames = max(0, _calmEnergyFrames - 2);
       }
     } else {
       _isCalmEnergy = false;
