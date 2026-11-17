@@ -580,6 +580,7 @@ class SwapEffect extends VisualizerEffect {
   double _calmEnergyThresh = 0.0;
   int _calmEnergyFrames = 0;
   bool _isCalmEnergy = false;
+  int _calmEnergyEnteredMs = -1;
 
   @override
   int get lastColorSwapMs => _lastColorSwapMs;
@@ -2922,9 +2923,14 @@ class SwapEffect extends VisualizerEffect {
         ? double.infinity
         : (nowMs - _lastKickOnsetMs).toDouble();
     if (kickOnset) _lastKickOnsetMs = nowMs;
+    final osfFloor = a.onsetThreshold > 0
+        ? (a.onsetThreshold * 0.85).clamp(0.18, 0.30)
+        : 0.30;
     final liveNbEdge = nbEdge &&
         (!_barCadence.symmetryGuard ||
-            (!silentFrame && (a.raw.nativeOsf ?? a.gatedOsf) >= 0.30));
+            (!silentFrame &&
+                ((a.raw.nativeOsf ?? a.gatedOsf) >= osfFloor ||
+                    a.gatedOnset >= 0.45)));
     _heardOnset =
         _beatPresence.onsetEdge || liveNbEdge || kickOnset || a.isDropEdge;
     _prevNatBeat = natBeat;
@@ -2949,32 +2955,65 @@ class SwapEffect extends VisualizerEffect {
       }
     }
     _pulseState.onFrame(nowMs: nowMs.toDouble(), bands: a.raw.bands, bpm: a.bpm);
+    final prevCalmEnergy = _isCalmEnergy;
     if (_calmEnergyThresh > 0.0) {
       final lowEnergy = a.energyLevel < _calmEnergyThresh;
       final bassSum = (a.raw.bands.isNotEmpty && a.raw.bands.length >= 2)
           ? (a.raw.bands[0] + a.raw.bands[1])
           : 0.0;
       final lowBass = bassSum < 0.25;
-      if (lowEnergy && lowBass && !silentFrame) {
-        _calmEnergyFrames++;
-        if (_calmEnergyFrames >= 15) {
-          _isCalmEnergy = true;
-        }
-      } else if (a.energyLevel >= _calmEnergyThresh + 0.12 ||
-          bassSum >= 0.45 ||
-          a.isDropEdge) {
+      final lockedStrongBeat = a.beatClockState == BeatConfidence.locked &&
+          a.isBeat &&
+          bassSum >= 0.22 &&
+          a.bpmConfidence >= 0.75;
+      final enterFrames = (a.beatClockState == BeatConfidence.locked &&
+              a.bpmConfidence >= 0.72)
+          ? 45
+          : 15;
+      final dwellElapsed =
+          _calmEnergyEnteredMs < 0 || (nowMs - _calmEnergyEnteredMs) >= 2500;
+      if (a.isDropEdge ||
+          a.energyLevel >= _calmEnergyThresh + 0.22 ||
+          (dwellElapsed &&
+              (a.energyLevel >= _calmEnergyThresh + 0.12 ||
+                  bassSum >= 0.45))) {
         _calmEnergyFrames = 0;
         _isCalmEnergy = false;
+        _calmEnergyEnteredMs = -1;
+      } else if (lockedStrongBeat && !_isCalmEnergy) {
+        _calmEnergyFrames = max(0, _calmEnergyFrames - 4);
+      } else if (lowEnergy && lowBass && !silentFrame) {
+        _calmEnergyFrames++;
+        if (!_isCalmEnergy && _calmEnergyFrames >= enterFrames) {
+          _isCalmEnergy = true;
+          _calmEnergyEnteredMs = nowMs;
+        }
       } else if (!silentFrame && !_isCalmEnergy && _calmEnergyFrames > 0) {
         _calmEnergyFrames = max(0, _calmEnergyFrames - 2);
       }
     } else {
+      _calmEnergyFrames = 0;
       _isCalmEnergy = false;
+      _calmEnergyEnteredMs = -1;
     }
     _barCadence.calm = _calmNow;
     if (_pulseState.takeChanged()) {
-      onBarEvent?.call(_pulseState.calm ? 'calm_on' : 'calm_off',
-          {'clar': double.parse(_pulseState.clarity.toStringAsFixed(2)), 'src': _pulseState.why});
+      onBarEvent?.call(
+        _pulseState.calm ? 'calm_on' : 'calm_off',
+        {
+          'clar': double.parse(_pulseState.clarity.toStringAsFixed(2)),
+          'src': _pulseState.why,
+        },
+      );
+    }
+    if (_isCalmEnergy != prevCalmEnergy) {
+      onBarEvent?.call(
+        _isCalmEnergy ? 'calm_on' : 'calm_off',
+        {
+          'clar': double.parse(_pulseState.clarity.toStringAsFixed(2)),
+          'src': 'energy',
+        },
+      );
     }
     final dyn = _sectionLevel.dynRate;
     if (dyn != _prevDyn) {
@@ -4000,6 +4039,7 @@ class SwapEffect extends VisualizerEffect {
     _pulseState.reset();
     _calmEnergyFrames = 0;
     _isCalmEnergy = false;
+    _calmEnergyEnteredMs = -1;
     _prevCalmNow = false;
     _prevDyn = DynRate.normal;
     _fsFirstMs = -1;

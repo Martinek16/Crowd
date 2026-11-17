@@ -769,9 +769,11 @@ class SessionReport {
     final dominantStridePct =
         totalGaps > 0 ? maxMainStrideCount / totalGaps : 0.0;
 
+    const pulseOnlyBlocks = {'swp_rf', 'rfp'};
     String? topBlockReason;
     var maxBlockCount = 0;
     for (final entry in blocksAgg.entries) {
+      if (pulseOnlyBlocks.contains(entry.key)) continue;
       if (entry.value > maxBlockCount) {
         maxBlockCount = entry.value;
         topBlockReason = entry.key;
@@ -873,13 +875,15 @@ class SessionReport {
   // ── Human-readable diagnostic checks & config conflict detector (Issue 65) ─
 
   static String _blockReasonLabel(String? code) => switch (code) {
-        'b_gap' => 'beat refractory gap (b_gap)',
-        'hd'    => 'heard-onset gate (hd)',
-        'sil'   => 'silence gate (sil)',
-        'calm'  => 'calm / no-pulse hold (calm)',
-        'abs'   => 'minimum time gap (abs)',
-        'eg'    => 'evidence gate (eg)',
-        _       => code ?? 'internal gate',
+        'b_gap'  => 'beat refractory gap (b_gap)',
+        'hd'     => 'heard-onset gate (hd)',
+        'sil'    => 'silence gate (sil)',
+        'calm'   => 'calm / no-pulse hold (calm)',
+        'abs'    => 'minimum time gap (abs)',
+        'eg'     => 'evidence gate (eg)',
+        'swp_rf' => 'pulse refractory (swp_rf)',
+        'rfp'    => 'visual pulse refractory (rfp)',
+        _        => code ?? 'internal gate',
       };
 
   static List<Map<String, dynamic>> _computeChecks({
@@ -893,11 +897,17 @@ class SessionReport {
     required String role,
   }) {
     final checks = <Map<String, dynamic>>[];
+    final activeSnaps =
+        snapshots.where((s) => _d(s, 'silent_pct') <= 0.50).length;
+    final activeMin =
+        max(1.0, (activeSnaps > 0 ? activeSnaps : snapshots.length) * 2.0 / 60.0);
 
     // 1. Rhythm & Cadence check
     final droppedPct = _d(visual, 'dropped_beats_pct');
     final cadFrac = _d(visual, 'cad_frac');
-    final topBlock = visual['top_block_reason'] as String?;
+    final rawTopBlock = visual['top_block_reason'] as String?;
+    final topBlock =
+        (rawTopBlock == 'swp_rf' || rawTopBlock == 'rfp') ? null : rawTopBlock;
     final rhythmStatus = droppedPct >= 0.25
         ? 'fail'
         : (droppedPct >= 0.10 || (cadFrac > 0 && cadFrac < 0.70) ? 'warn' : 'ok');
@@ -917,29 +927,43 @@ class SessionReport {
     final domShare = _d(visual, 'dominant_stride_pct');
     final strideChg = (visual['stride_changes'] as num?)?.toInt() ?? 0;
     final calmTog = (visual['calm_toggles'] as num?)?.toInt() ?? 0;
-    final consistencyStatus =
-        (strideChg >= 8 || calmTog >= 10 || (sgapTotal >= 10 && domShare < 0.50))
-            ? 'fail'
-            : (strideChg >= 4 || calmTog >= 5 || (sgapTotal >= 10 && domShare < 0.70)
-                ? 'warn'
-                : 'ok');
+    final chgPerMin = strideChg / activeMin;
+    final calmPerMin = calmTog / activeMin;
+    final consistencyStatus = ((sgapTotal >= 10 && domShare < 0.55) ||
+            (sgapTotal >= 10 &&
+                domShare < 0.80 &&
+                (chgPerMin >= 2.5 || calmPerMin >= 3.0)) ||
+            chgPerMin >= 4.0 ||
+            calmPerMin >= 4.0)
+        ? 'fail'
+        : ((sgapTotal >= 10 && domShare < 0.72) ||
+                chgPerMin >= 1.8 ||
+                calmPerMin >= 2.0)
+            ? 'warn'
+            : 'ok';
+    final domPct = (domShare * 100).round();
+    final consistencySummary = consistencyStatus == 'ok'
+        ? 'Enoten način menjave znotraj glasbe (prevladujoči korak $domStride: $domPct % menjav, $strideChg preklopov koraka).'
+        : (sgapTotal >= 10 && domShare >= 0.80
+            ? 'Prevladujoči korak $domStride ($domPct % menjav), vendar pogosti kratki preklopi ($strideChg× korak, $calmTog× mirni način).'
+            : 'Nekonsistenten korak menjave ($strideChg preklopov koraka, $calmTog vklopov/izklopov mirnega načina${sgapTotal >= 10 ? '; prevladujoči korak $domStride le $domPct %' : ''}).');
     checks.add({
       'id': 'consistency',
       'status': consistencyStatus,
       'title': 'Konsistentnost načina menjave (korak 1 / 2 / 4)',
-      'summary': consistencyStatus == 'ok'
-          ? 'Enoten način menjave znotraj glasbe (prevladujoči korak $domStride: ${(domShare * 100).round()} % menjav, $strideChg preklopov koraka).'
-          : 'Nekonsistenten korak menjave ($strideChg preklopov koraka, $calmTog vklopov/izklopov mirnega načina; prevladujoči korak $domStride le ${(domShare * 100).round()} %).',
+      'summary': consistencySummary,
     });
 
     // 2. Tempo stability check
     final nonOctJumps = findings
         .where((f) => f['type'] == 'bpm_jump' && f['sev'] != 'low')
         .length;
+    final warnJumps = max(3, (activeMin * 0.5).round());
+    final failJumps = max(5, (activeMin * 1.0).round());
     final effLock = _d(lock, 'effective_lock_pct');
-    final tempoStatus = (nonOctJumps >= 5 || (snapshots.isNotEmpty && effLock < 0.40))
+    final tempoStatus = (nonOctJumps >= failJumps || (snapshots.isNotEmpty && effLock < 0.40))
         ? 'fail'
-        : (nonOctJumps >= 3 || (snapshots.isNotEmpty && effLock < 0.65)
+        : (nonOctJumps >= warnJumps || (snapshots.isNotEmpty && effLock < 0.65)
             ? 'warn'
             : 'ok');
     checks.add({

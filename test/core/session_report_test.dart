@@ -765,5 +765,45 @@ void main() {
       expect(consistency['status'], 'fail');
       expect((r.data['visual'] as Map)['stride_changes'], 9);
     });
+
+    test('swp_rf/rfp are excluded from top_block_reason and long sessions scale consistency', () {
+      // Simulate a 60-minute session (1800 active 2-s snapshots) with 95% stride 2
+      // and 31 stride transitions (0.52/min) + 1052 swp_rf pulse blocks.
+      final r = SessionReport.compute(
+        snapshots: [
+          for (var i = 0; i < 1800; i++)
+            {
+              't_s': i * 2,
+              'locked_pct': 0.99,
+              'searching_pct': 0.0,
+              'silent_pct': 0.0,
+              'bpm': 125.0,
+              'bpm_conf': 0.9,
+            },
+        ],
+        beatEvents: const [],
+        sessionEvents: [
+          for (var i = 0; i < 31; i++)
+            {'t': i * 60000, 'e': 'sl_stride_chg', 'from': 1, 'to': 2},
+          {
+            't': 3600000,
+            'e': 'beat_sample',
+            'ev_s': 2.2,
+            'sgap': [0, 32, 2743, 69, 18, 22],
+            'blocks': {'swp_rf': 1052, 'b_gap': 69, 'hd': 32},
+          },
+        ],
+        durationS: 3600,
+        appVersion: '1.7.2',
+        role: 'solo',
+      );
+      final vis = r.data['visual'] as Map<String, dynamic>;
+      expect(vis['top_block_reason'], 'b_gap',
+          reason: 'Pulse-only swp_rf must never mask real colour swap blockers');
+      final checks = (r.data['checks'] as List).cast<Map<String, dynamic>>();
+      final consistency = checks.firstWhere((c) => c['id'] == 'consistency');
+      expect(consistency['status'], 'ok',
+          reason: '95% stride-2 with 0.52/min transitions over 60 min is healthy');
+    });
   });
 }
