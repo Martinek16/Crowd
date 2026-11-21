@@ -98,10 +98,9 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// bars follow.
   bool get isDark => bg.computeLuminance() < 0.5;
 
-  /// A card that holds settings on a page: the sheets' raised cream in light
-  /// (under a hairline — the option sand read as khaki there), the navy step in
-  /// dark. The show card and the empty Custom swatch share it.
-  Color get cardFill => isDark ? optionCard : surface;
+  /// A card that holds settings on a page: shares [optionCard] in both light
+  /// and dark so every subpage card matches the secondary tiles on Home.
+  Color get cardFill => optionCard;
 
   /// Light palette: a warm sand canvas under three earth-toned accent tiles.
   ///
@@ -111,7 +110,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// dark copy.
   static const CrowdTokens light = CrowdTokens(
     bg: Color(0xFFEFE9D3),
-    surface: Color(0xFFF7F3E6),
+    surface: Color(0xFFEAE3CC),
     text: Color(0xFF1C1B19),
     textMuted: Color(0xFF6B665C),
     heroBg: Color(0xFF1C1B19),
@@ -145,20 +144,19 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     tileSettings: Color(0xFFD9D1B8),
   );
 
-  /// Dark palette: deep navy, never black (owner, 2026-10-02) — the same
-  /// reason the light canvas is sand rather than white. Navy sets off the
-  /// warm accents where a warm near-black flattened them.
+  /// Dark palette: warm charcoal, never pure black and without blue tint —
+  /// matching the warm sand light palette under cream copy.
   ///
   /// Crowd is used in dark rooms, so nothing large is light: the five lower
-  /// cards share the calm navy card tone under cream copy. The three primary
+  /// cards share the calm charcoal card tone under cream copy. The three primary
   /// accents are the light palette's own. The canvas sits a step under [heroBg]
   /// so the sheet's rounded top still separates from the hero above it.
   static const CrowdTokens dark = CrowdTokens(
-    bg: Color(0xFF111A24),
-    surface: Color(0xFF1A2532),
+    bg: Color(0xFF161513),
+    surface: Color(0xFF211F1C),
     text: Color(0xFFEFE9D3),
-    textMuted: Color(0xFF93A0AE),
-    heroBg: Color(0xFF17222F),
+    textMuted: Color(0xFFA0998C),
+    heroBg: Color(0xFF1D1B18),
     onHero: Color(0xFFEFE9D3),
     accentStart: Color(0xFFC4472F),
     onAccentStart: Color(0xFFEFE9D3),
@@ -167,18 +165,18 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     accentQr: Color(0xFFC06F1E),
     onAccentQr: Color(0xFFEFE9D3),
     nearbyIdle: Color(0xFF576751),
-    optionCard: Color(0xFF273A4E),
-    optionBeta: Color(0xFF273A4E),
+    optionCard: Color(0xFF2B2824),
+    optionBeta: Color(0xFF2B2824),
     // Lifted from the light error so destructive copy still reads on the
-    // navy canvas.
+    // charcoal canvas.
     error: Color(0xFFE07A64),
-    // Secondary actions share the calm navy card surface so the lower
+    // Secondary actions share the calm charcoal card surface so the lower
     // grid reads as one cohesive minimalist block under cream ink.
-    tileFollow: Color(0xFF273A4E),
-    tileWebsite: Color(0xFF273A4E),
-    tileAudio: Color(0xFF273A4E),
-    tileFeedback: Color(0xFF273A4E),
-    tileSettings: Color(0xFF273A4E),
+    tileFollow: Color(0xFF2B2824),
+    tileWebsite: Color(0xFF2B2824),
+    tileAudio: Color(0xFF2B2824),
+    tileFeedback: Color(0xFF2B2824),
+    tileSettings: Color(0xFF2B2824),
   );
 
   // ── Spacing (8pt grid) ────────────────────────────────────────────────────

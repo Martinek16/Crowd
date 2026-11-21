@@ -19,12 +19,12 @@ class AppColors {
   static const Color accent = Color(0xFFC4472F);
 
   // ── Dark backdrop / Surface tones ─────────
-  /// Ink / Deep navy backdrop (matches CrowdTokens.heroBg).
-  static const Color brandDark = Color(0xFF17222F);
-  /// Deep navy canvas (matches CrowdTokens.dark.bg).
-  static const Color brandDeep = Color(0xFF111A24);
-  /// Matte slate card (matches CrowdTokens.dark.optionCard).
-  static const Color brandMid = Color(0xFF273A4E);
+  /// Ink / Warm charcoal backdrop (matches CrowdTokens.dark.heroBg).
+  static const Color brandDark = Color(0xFF1D1B18);
+  /// Warm charcoal canvas (matches CrowdTokens.dark.bg).
+  static const Color brandDeep = Color(0xFF161513);
+  /// Matte charcoal card (matches CrowdTokens.dark.optionCard).
+  static const Color brandMid = Color(0xFF2B2824);
   /// Warm sand mist (matches CrowdTokens.light.bg).
   static const Color brandLight = Color(0xFFEFE9D3);
 
@@ -33,7 +33,7 @@ class AppColors {
 
   // ── Surface / Background (Light palette) ───────────────────────────────────
   static const Color surface = Color(0xFFEFE9D3); // Warm Sand / Canvas
-  static const Color surfaceAlt = Color(0xFFF7F3E6); // Warm Paper
+  static const Color surfaceAlt = Color(0xFFEAE3CC); // Warm Sand Raised (matches CrowdTokens.light.surface)
 
   // ── Text hierarchy (4 levels) ─────────────────────────────────────────────
   static const Color textPrimary = Color(0xFF1C1B19); // Charcoal Ink — headings, titles

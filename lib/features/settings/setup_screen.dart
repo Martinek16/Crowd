@@ -1153,13 +1153,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       );
       final qrImage = QrImage(qrCode);
 
-      const decoration = PrettyQrDecoration(
-        background: Colors.white,
+      final decoration = PrettyQrDecoration(
+        background: CrowdTokens.light.bg,
         shape: PrettyQrSmoothSymbol(
-          color: Colors.black,
+          color: CrowdTokens.light.text,
           roundFactor: 0.6,
         ),
-        image: PrettyQrDecorationImage(
+        image: const PrettyQrDecorationImage(
           image: AssetImage('assets/icons/crowd_mark_1024.png'),
           position: PrettyQrDecorationImagePosition.embedded,
           scale: 0.22,
@@ -1284,22 +1284,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             LayoutBuilder(
               builder: (context, constraints) {
                 final side = (constraints.maxWidth - 2 * CrowdTokens.gutter)
-                    .clamp(0.0, 280.0);
+                    .clamp(0.0, 320.0);
                 return GestureDetector(
                   onTap: () => unawaited(_shareQrCode(ctx)),
-                  child: Container(
+                  child: SizedBox(
                     width: side,
                     height: side,
-                    padding: const EdgeInsets.all(CrowdTokens.s12),
-                    decoration: BoxDecoration(
-                      color: t.cardFill,
-                      borderRadius: BorderRadius.circular(CrowdTokens.r16),
-                    ),
                     child: PrettyQrView.data(
                       data: _joinUrl,
                       errorCorrectLevel: QrErrorCorrectLevel.H,
                       decoration: PrettyQrDecoration(
-                        background: t.cardFill,
+                        background: t.surface,
                         shape: PrettyQrSmoothSymbol(
                           color: _goldUnlocked ? _gold : t.text,
                           roundFactor: 0.6,
@@ -1317,44 +1312,27 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 );
               },
             ),
-            const SizedBox(height: CrowdTokens.s16),
+            const SizedBox(height: CrowdTokens.s8),
             InkWell(
               onTap: _copyCode,
-              borderRadius: BorderRadius.circular(CrowdTokens.r16),
-              child: Container(
+              borderRadius: BorderRadius.circular(CrowdTokens.r8),
+              child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: CrowdTokens.s24,
-                  vertical: CrowdTokens.s12,
+                  horizontal: CrowdTokens.s16,
+                  vertical: CrowdTokens.s8,
                 ),
-                decoration: BoxDecoration(
-                  color: t.cardFill,
-                  borderRadius: BorderRadius.circular(CrowdTokens.r16),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _eventCode,
-                      style: CrowdTokens.tileTitle.copyWith(
-                        color: _goldUnlocked ? _gold : t.text,
-                        letterSpacing: 4,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  _eventCode,
+                  style: CrowdTokens.tileTitle.copyWith(
+                    color: _goldUnlocked ? _gold : t.text,
+                    letterSpacing: 3,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: CrowdTokens.s8),
-            Text(
-              l10n.groupInviteFriendsDesc,
-              style: CrowdTokens.tileMeta.copyWith(
-                color: t.textMuted,
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: CrowdTokens.s24),
+            const SizedBox(height: CrowdTokens.s16),
           ],
         ),
       ),

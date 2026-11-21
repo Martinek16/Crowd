@@ -262,56 +262,8 @@ class EffectCard extends StatefulWidget {
   State<EffectCard> createState() => _EffectCardState();
 }
 
-class _EffectCardState extends State<EffectCard>
-    with SingleTickerProviderStateMixin {
+class _EffectCardState extends State<EffectCard> {
   double _scale = 1.0;
-
-  /// The selected card's scene: four beats at 75 BPM. It is the one moving
-  /// thing on the page — the other three cards hold a still. It ran at show
-  /// speed (120 BPM) until 2026-10-02; at a quarter of the page that read as
-  /// restless, so it moves slower than a show would (owner).
-  late final AnimationController _loop = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 3200),
-  );
-
-  /// Whether the system asks for no motion. Read in
-  /// [didChangeDependencies] — the one place a dependency on an inherited
-  /// widget may be registered outside `build`. Reading it from `build` or
-  /// `didUpdateWidget` registered the dependency while the element could be
-  /// mid-move, which is what tripped `InheritedElement.notifyClients`'s
-  /// "is it really our descendant" assertion on hot reload.
-  bool _motionOff = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _motionOff = MediaQuery.of(context).disableAnimations;
-    _syncLoop();
-  }
-
-  @override
-  void didUpdateWidget(EffectCard old) {
-    super.didUpdateWidget(old);
-    _syncLoop();
-  }
-
-  @override
-  void dispose() {
-    _loop.dispose();
-    super.dispose();
-  }
-
-  void _syncLoop() {
-    final wanted = widget.isSelected && !_motionOff;
-    if (wanted && !_loop.isAnimating) {
-      _loop.repeat();
-    } else if (!wanted && _loop.isAnimating) {
-      _loop
-        ..stop()
-        ..value = 0;
-    }
-  }
 
   /// The preview's own backdrop: the card fill Home's Audio and Privacy cards
   /// use, one step deeper than the card it sits in so the illustration has an
@@ -322,8 +274,8 @@ class _EffectCardState extends State<EffectCard>
   Color get _c2 =>
       widget.colors.length > 1 ? widget.colors[1] : widget.colors.first;
 
-  /// Where each still is frozen for unselected cards: an iconic, clear snapshot.
-  /// Pulse frozen at 0.38 reveals beautiful full concentric waves and glowing core.
+  /// Where each still is frozen for effect cards: an iconic, clear snapshot.
+  /// Pulse frozen at 0.38 reveals concentric waves and glowing core.
   static const _stillT = {
     EffectStyle.basic: 0.0,
     EffectStyle.pulse: 0.38,
@@ -342,33 +294,12 @@ class _EffectCardState extends State<EffectCard>
     };
   }
 
-  /// Clean, focused phone preview for both unselected (clean iconic still)
-  /// and selected (smooth, alive loop of the true visualizer on the phone screen).
+  /// Clean, static phone preview for every effect card in Your show.
   Widget _preview() {
     final still = _stillT[widget.effectStyle]!;
-    if (!widget.isSelected) {
-      return CustomPaint(
-        painter: _screen(still, _canvas(context)),
-        child: const SizedBox.expand(),
-      );
-    }
-
-    // Selected: Alive, pure full-screen loop without crowd silhouette smoke clutter.
-    // The user sees exactly how the chosen effect animates on their phone.
-    return AnimatedBuilder(
-      animation: _loop,
-      builder: (context, _) {
-        final t = _motionOff ? still : _loop.value;
-        final beatT = (t * 2) % 1.0;
-        final effectT = (widget.effectStyle == EffectStyle.flow ||
-                widget.effectStyle == EffectStyle.pulse)
-            ? t
-            : beatT;
-        return CustomPaint(
-          painter: _screen(effectT, _canvas(context)),
-          child: const SizedBox.expand(),
-        );
-      },
+    return CustomPaint(
+      painter: _screen(still, _canvas(context)),
+      child: const SizedBox.expand(),
     );
   }
 

@@ -41,13 +41,6 @@ class VisualizerIntroOverlay extends StatelessWidget {
                 style: CrowdTokens.tileTitle.copyWith(color: t.onHero),
               ),
               const SizedBox(height: CrowdTokens.s24),
-              if (isHost) ...[
-                _GestureRow(
-                  icon: Icons.swipe_rounded,
-                  text: l10n.introSwipeEffect,
-                ),
-                const SizedBox(height: CrowdTokens.s16),
-              ],
               _GestureRow(
                 icon: Icons.touch_app_rounded,
                 text: l10n.introTapExit,

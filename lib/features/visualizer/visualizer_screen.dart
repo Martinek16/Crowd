@@ -232,7 +232,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool _holdToExitEnabled = false;
   final Set<int> _ignoredPointerIds = <int>{};
   int? _activeHoldPointerId;
-  bool _dragStartedOnEdge = false;
   int _pointerDownMs = 0;
   Offset _pointerDownPos = Offset.zero;
   bool _holdActive = false;
@@ -4769,7 +4768,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     if (_edgeGuardEnabled && isEdge) {
       _ignoredPointerIds.add(e.pointer);
-      _dragStartedOnEdge = true;
       return;
     }
 
@@ -4777,7 +4775,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (_activeHoldPointerId != null) return;
 
     _activeHoldPointerId = e.pointer;
-    _dragStartedOnEdge = false;
     _pointerDownMs = DateTime.now().millisecondsSinceEpoch;
     _pointerDownPos = pos;
 
@@ -4913,52 +4910,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (!kDebugOverlayAllowed) return;
     setState(() => _debugOverlayVisible = !_debugOverlayVisible);
     HapticFeedback.heavyImpact();
-  }
-
-  /// A guest follows the host's effect unless the host allows guest effects:
-  /// a swipe would otherwise switch it for at most one 5 s settings resync and
-  /// then snap back.
-  bool get _canSwipeEffect =>
-      widget.role != VisualizerRole.client || _guestEffectsAllowed;
-
-  void _onHorizontalDragStart(DragStartDetails details) {
-    if (!_edgeGuardEnabled) {
-      _dragStartedOnEdge = false;
-      return;
-    }
-    final pos = details.globalPosition;
-    final size = MediaQuery.sizeOf(context);
-    final isEdge = pos.dx < _edgeGuardWidth ||
-        pos.dx > size.width - _edgeGuardWidth ||
-        pos.dy < _edgeGuardWidth ||
-        pos.dy > size.height - _edgeGuardWidth;
-    _dragStartedOnEdge = isEdge;
-  }
-
-  /// Swipe left/right → cycle through non-Flash effect styles.
-  void _handleHorizontalSwipe(DragEndDetails details) {
-    final edgeSwipe = _dragStartedOnEdge;
-    _dragStartedOnEdge = false;
-    if (edgeSwipe || !_canSwipeEffect) return;
-    final velocity = details.primaryVelocity ?? 0;
-    if (velocity.abs() < 200) return;
-
-    // Flash excluded from swipe cycle — only selectable in Settings
-    const swipeable = [EffectStyle.basic, EffectStyle.pulse, EffectStyle.flow];
-    final currentIndex = swipeable.indexWhere((s) => s == _currentStyle);
-    final safeIndex = currentIndex < 0 ? 0 : currentIndex;
-
-    final nextIndex = velocity < 0
-        ? (safeIndex + 1) % swipeable.length
-        : (safeIndex - 1 + swipeable.length) % swipeable.length;
-
-    final nextStyle = swipeable[nextIndex];
-    HapticFeedback.selectionClick();
-    // A guest's swipe lasts for this show only (issue-26).
-    ref
-        .read(appStateProvider.notifier)
-        .setStyle(nextStyle, persist: widget.role != VisualizerRole.client);
-    _updateActiveEffect(nextStyle);
   }
 
   /// Host: announce the show is LIVE when entering the visualizer. Mirrors the
@@ -5103,9 +5054,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onLongPress: _handleLongPress,
-                    onHorizontalDragStart: _onHorizontalDragStart,
-                    onHorizontalDragEnd: _handleHorizontalSwipe,
-                    onHorizontalDragCancel: () => _dragStartedOnEdge = false,
                     child: ValueListenableBuilder<bool>(
                     valueListenable: _repaintNotifier,
                     builder: (context, _, child) {
@@ -5519,31 +5467,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (_canSwipeEffect) ...[
-                              const Icon(
-                                Icons.swipe_rounded,
-                                size: 15,
-                                color: Colors.white60,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                AppLocalizations.of(context).visSwipeToChange,
-                                style: const TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: 0.1,
-                                ),
-                              ),
-                              Container(
-                                width: 1,
-                                height: 13,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                color: Colors.white24,
-                              ),
-                            ],
                             Icon(
                               _holdToExitEnabled
                                   ? Icons.power_settings_new_rounded

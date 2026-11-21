@@ -1371,9 +1371,11 @@ class _AudioFacts extends StatelessWidget {
     final t = CrowdTokens.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04),
+        color: t.cardFill,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.text.withValues(alpha: 0.08)),
+        border: t.isDark
+            ? null
+            : Border.all(color: t.text.withValues(alpha: 0.08)),
       ),
       child: Column(
         children: [
@@ -1668,24 +1670,14 @@ class _AudioPageState extends State<AudioPage> {
       children: [
         _AudioFacts(_facts(l10n), key: const Key('audio-summary')),
         const SizedBox(height: CrowdTokens.s12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: CrowdTokens.s16,
-            vertical: CrowdTokens.s4,
-          ),
-          decoration: BoxDecoration(
-            color: t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(CrowdTokens.r12),
-            border: Border.all(color: t.text.withValues(alpha: 0.08)),
-          ),
-          child: SubpageExpandable(
-            label: l10n.audioAdvanced,
-            body: [l10n.audioWhatMeasure],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _advancedBody(l10n),
-            ),
+        const SubpageDivider(),
+        const SizedBox(height: CrowdTokens.s4),
+        SubpageExpandable(
+          label: l10n.audioAdvanced,
+          body: [l10n.audioWhatMeasure],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _advancedBody(l10n),
           ),
         ),
       ],
@@ -1847,15 +1839,8 @@ class _AudioPageState extends State<AudioPage> {
       fontWeight: FontWeight.w600,
     );
     return [
-      Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: CrowdTokens.s12,
-          vertical: CrowdTokens.s8,
-        ),
-        decoration: BoxDecoration(
-          color: t.bg.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(CrowdTokens.r8),
-        ),
+      Padding(
+        padding: const EdgeInsets.only(top: CrowdTokens.s8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1918,15 +1903,8 @@ class _AudioPageState extends State<AudioPage> {
     );
     final keys = _learnedTweaks.keys.toList()..sort();
     return [
-      Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: CrowdTokens.s12,
-          vertical: CrowdTokens.s8,
-        ),
-        decoration: BoxDecoration(
-          color: t.bg.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(CrowdTokens.r8),
-        ),
+      Padding(
+        padding: const EdgeInsets.only(top: CrowdTokens.s8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
