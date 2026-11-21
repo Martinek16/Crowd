@@ -20,35 +20,52 @@ class ConnectivityChecker {
     }
   }
 
-  /// Check if the device is on a real Wi-Fi / LAN network (not cellular).
+  /// Check if the device is on a real Wi-Fi / LAN / local tethering network
+  /// (not cellular).
   ///
-  /// Distinguishes Wi-Fi from mobile data: a phone on cellular has a
-  /// non-loopback IPv4 (rmnet) interface, so [hasLocalNetwork] returns true
+  /// Distinguishes local networks from mobile data: a phone on cellular has a
+  /// non-loopback IPv4 (`rmnet*`) interface, so [hasLocalNetwork] returns true
   /// even with no Wi-Fi. UDP broadcast does not reach peers over cellular, so
   /// the host must still start a LocalOnlyHotspot in that case. We therefore
-  /// require a Wi-Fi/LAN-style interface name AND a private (RFC1918 /
-  /// link-local) address.
-  static Future<bool> hasWifiNetwork() async {
+  /// require a Wi-Fi/LAN/tethering-style interface name AND a private
+  /// (RFC1918 / link-local) address.
+  static Future<bool> hasWifiNetwork({
+    Future<List<NetworkInterface>> Function()? listInterfaces,
+  }) async {
     try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
+      final loader =
+          listInterfaces ??
+          () => NetworkInterface.list(
+            type: InternetAddressType.IPv4,
+            includeLoopback: false,
+          );
+      final interfaces = await loader();
       for (final iface in interfaces) {
-        final name = iface.name.toLowerCase();
-        final isWifiName = name.startsWith('wlan') || // Android Wi-Fi
-            name.startsWith('en') ||                  // iOS/macOS Wi-Fi/ethernet
-            name.startsWith('eth') ||                 // ethernet
-            name.startsWith('ap');                    // hotspot/AP interface
-        if (!isWifiName) continue;
+        if (!isLocalLanInterfaceName(iface.name)) continue;
         for (final addr in iface.addresses) {
-          if (_isPrivateIpv4(addr.address)) return true;
+          if (isPrivateIpv4(addr.address)) return true;
         }
       }
       return false;
     } catch (_) {
       return false;
     }
+  }
+
+  /// True when [rawName] identifies a local Wi-Fi, Ethernet, hotspot,
+  /// Bluetooth PAN (`bt-pan`, `bnep*`), or USB tethering (`rndis*`, `usb*`)
+  /// interface — strictly excluding cellular (`rmnet*`, `ccmni*`, `pdp*`) and
+  /// virtual/loopback interfaces.
+  static bool isLocalLanInterfaceName(String rawName) {
+    final name = rawName.toLowerCase();
+    return name.startsWith('wlan') || // Android Wi-Fi
+        name.startsWith('en') || // iOS/macOS Wi-Fi/ethernet
+        name.startsWith('eth') || // ethernet
+        name.startsWith('ap') || // hotspot/AP interface
+        name.startsWith('bt-pan') || // Android Bluetooth PAN tethering
+        name.startsWith('bnep') || // Linux/Android BNEP PAN interface
+        name.startsWith('rndis') || // Android/Linux USB RNDIS tethering
+        name.startsWith('usb'); // USB network gadget
   }
 
   /// The name of the Wi-Fi network this phone is on, or null when the system
@@ -67,7 +84,7 @@ class ConnectivityChecker {
   }
 
   /// True for RFC1918 private ranges and 169.254/16 link-local.
-  static bool _isPrivateIpv4(String ip) {
+  static bool isPrivateIpv4(String ip) {
     final parts = ip.split('.');
     if (parts.length != 4) return false;
     final a = int.tryParse(parts[0]) ?? -1;
@@ -77,6 +94,55 @@ class ConnectivityChecker {
     if (a == 172 && b >= 16 && b <= 31) return true;
     if (a == 169 && b == 254) return true;
     return false;
+  }
+
+  /// Returns the `/24` directed subnet broadcast address (`x.y.z.255`) for a
+  /// private IPv4 address, or null if [ip] is not a valid private/link-local
+  /// IPv4 address.
+  static String? ipv4SubnetBroadcast(String ip) {
+    if (!isPrivateIpv4(ip)) return null;
+    final parts = ip.split('.');
+    if (parts.length != 4) return null;
+    return '${parts[0]}.${parts[1]}.${parts[2]}.255';
+  }
+
+  /// Extracts deduplicated `/24` directed subnet broadcast addresses from all
+  /// local LAN/tethering interfaces.
+  static List<String> extractSubnetBroadcasts(
+    Iterable<({String name, Iterable<String> addresses})> interfaces,
+  ) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final iface in interfaces) {
+      if (!isLocalLanInterfaceName(iface.name)) continue;
+      for (final addr in iface.addresses) {
+        final bcast = ipv4SubnetBroadcast(addr);
+        if (bcast != null && seen.add(bcast)) {
+          out.add(bcast);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Active mobile `/24` directed subnet broadcast addresses on Android/iOS.
+  /// Returns an empty list on desktop so host-OS interfaces never leak into
+  /// unit tests unless injected.
+  static Future<List<String>> localSubnetBroadcasts() async {
+    if (!(Platform.isAndroid || Platform.isIOS)) return const <String>[];
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      return extractSubnetBroadcasts(
+        interfaces.map(
+          (i) => (name: i.name, addresses: i.addresses.map((a) => a.address)),
+        ),
+      );
+    } catch (_) {
+      return const <String>[];
+    }
   }
 
   /// Check if the device can reach the local broadcast address.

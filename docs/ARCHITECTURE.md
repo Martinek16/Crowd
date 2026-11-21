@@ -143,6 +143,20 @@ the non-solo visualizer `acquire(show: true)` adds the Wi-Fi locks (`net_wifi_lo
 `MainActivity` drops the Wi-Fi locks in onPause, retakes them in onResume, releases all in onDestroy.
 Details: work/issue-23.md, work/issue-29.md.
 
+### Tethering LAN & USB offline sync (issue-69)
+
+`ConnectivityChecker.hasWifiNetwork()` accepts local tethering interfaces (`bt-pan`, `bnep*`, `rndis*`,
+`usb*`) with RFC1918/link-local IPv4 alongside `wlan*`/`en*`/`eth*`/`ap*`, keeping cellular (`rmnet*`,
+`ccmni*`, `pdp*`) excluded. `GroupRepository` fans out UDP broadcasts to both `255.255.255.255` and
+the active `/24` directed subnet broadcasts (`x.y.z.255`) so tethered phones without Wi-Fi/NAN can host
+and join group shows.
+
+For offline test devices (release APKs without `run-as`), setting `outbox_keep_local=1` in the
+device-only `probe_on` marker switches `SupabaseOutbox` to external app storage
+(`/sdcard/Android/data/com.crowd.lightshow/files/supabase_outbox/`), and `SupabaseService.upsertShowLog()`
+queues network failures in the outbox. `tools/device/usb_sync.py` pushes `probe_on` (`push-config`) and
+pulls + replays `show_logs` and `supabase_outbox` in strict `<seq>` order over USB ADB (`pull-upload`).
+
 ## 7. Offline eval (`make eval`, tools/eval/README.md)
 
 `corpus/<track>/audio.wav` → `tools/jvm-harness` (the unchanged `AudioReactivePlugin.kt` on

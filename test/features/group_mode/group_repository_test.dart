@@ -611,4 +611,41 @@ void main() {
       await repo.stop();
     });
   });
+
+  group('tethering subnet directed broadcasts', () {
+    test('host and client send to both 255.255.255.255 and active /24 subnet broadcast', () async {
+      final tetheredRepo = GroupRepository(
+        udp,
+        nan,
+        ble,
+        subnetBroadcasts: () async => ['192.168.44.255'],
+      );
+      await tetheredRepo.startHosting(_session());
+      // startHosting immediately triggers _broadcastRoomAnnounce.
+      expect(
+        udp.sent.map((e) => e.$2).toList(),
+        containsAllInOrder(['255.255.255.255', '192.168.44.255']),
+      );
+
+      udp.sent.clear();
+      tetheredRepo.sendSyncPacket(
+        BinaryPacket(type: PacketType.syncTick, payload: Uint8List(4)),
+      );
+      expect(
+        udp.sent.map((e) => e.$2).toList(),
+        ['255.255.255.255', '192.168.44.255'],
+      );
+      await tetheredRepo.stop();
+
+      udp.sent.clear();
+      await tetheredRepo.startDiscovery();
+      tetheredRepo.sendJoinRequestByCode(_code);
+      expect(
+        udp.sent.map((e) => e.$2).toList(),
+        ['255.255.255.255', '192.168.44.255'],
+      );
+      await tetheredRepo.stop();
+      tetheredRepo.dispose();
+    });
+  });
 }

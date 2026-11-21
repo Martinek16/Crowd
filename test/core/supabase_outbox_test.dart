@@ -1,23 +1,32 @@
 import 'dart:io';
 
 import 'package:crowd/core/supabase_outbox.dart';
+import 'package:crowd/core/supabase_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tmp;
+  late Directory tmpExt;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     tmp = await Directory.systemTemp.createTemp('outbox_test_');
+    tmpExt = await Directory.systemTemp.createTemp('outbox_ext_test_');
     SupabaseOutbox.debugDirOverride = tmp;
+    SupabaseOutbox.debugExternalDirOverride = tmpExt;
+    SupabaseOutbox.keepLocal = false;
   });
 
   tearDown(() async {
     SupabaseOutbox.debugDirOverride = null;
+    SupabaseOutbox.debugExternalDirOverride = null;
+    SupabaseOutbox.keepLocal = false;
     if (await tmp.exists()) await tmp.delete(recursive: true);
+    if (await tmpExt.exists()) await tmpExt.delete(recursive: true);
   });
 
   // A predicate matching the real classifier closely enough for these tests:
@@ -165,6 +174,68 @@ void main() {
       await SupabaseOutbox.flush((w) async => values.add(w.payload['v'] as int), isNet);
 
       expect(values, [2]); // one file, latest payload
+    });
+  });
+
+  group('outbox_keep_local external queue', () {
+    test('applyConfig switches active queue directory between internal and external', () async {
+      SupabaseOutbox.applyConfig({'outbox_keep_local': 0});
+      await SupabaseOutbox.enqueue(const PendingWrite(
+        table: 'app_sessions',
+        mode: WriteMode.insert,
+        payload: {'session_id': 'internal-s1'},
+      ));
+      expect(tmp.listSync().whereType<File>(), hasLength(1));
+      expect(tmpExt.listSync().whereType<File>(), isEmpty);
+
+      SupabaseOutbox.applyConfig({'outbox_keep_local': 1});
+      await SupabaseOutbox.enqueue(const PendingWrite(
+        table: 'app_sessions',
+        mode: WriteMode.insert,
+        payload: {'session_id': 'external-s1'},
+      ));
+      expect(tmpExt.listSync().whereType<File>(), hasLength(1));
+
+      final extPayloads = <String>[];
+      await SupabaseOutbox.flush(
+        (w) async => extPayloads.add(w.payload['session_id'] as String),
+        isNet,
+      );
+      expect(extPayloads, ['external-s1']);
+      expect(tmpExt.listSync().whereType<File>(), isEmpty);
+      expect(tmp.listSync().whereType<File>(), hasLength(1));
+    });
+  });
+
+  group('SupabaseService.upsertShowLog offline queueing', () {
+    test('queues deduplicated show_logs upsert on SocketException', () async {
+      await SupabaseService.upsertShowLog(
+        {'session_id': 's1', 'parts': 1, 'rows': 10},
+        debugExec: (_) async => throw const SocketException('offline'),
+      );
+      await SupabaseService.upsertShowLog(
+        {'session_id': 's1', 'parts': 2, 'rows': 25},
+        debugExec: (_) async => throw const SocketException('offline'),
+      );
+
+      final flushed = <PendingWrite>[];
+      await SupabaseOutbox.flush((w) async => flushed.add(w), isNet);
+
+      expect(flushed, hasLength(1));
+      expect(flushed.single.table, 'show_logs');
+      expect(flushed.single.mode, WriteMode.upsert);
+      expect(flushed.single.onConflict, 'session_id');
+      expect(flushed.single.dedupKey, 'show_logs_s1');
+      expect(flushed.single.payload['parts'], 2);
+      expect(flushed.single.payload['rows'], 25);
+    });
+
+    test('does not queue show_logs write on PostgrestException', () async {
+      await SupabaseService.upsertShowLog(
+        {'session_id': 's1', 'parts': 1},
+        debugExec: (_) async => throw const PostgrestException(message: 'bad col'),
+      );
+      expect(await SupabaseOutbox.hasPending(), isFalse);
     });
   });
 }

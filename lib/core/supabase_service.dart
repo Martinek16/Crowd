@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'app_info.dart';
+import 'beat_probe.dart';
 import 'dsp_config_v2.dart';
 import 'logger.dart';
 import 'supabase_outbox.dart';
@@ -49,6 +50,10 @@ abstract final class SupabaseService {
     await Supabase.initialize(url: _url, anonKey: _anonKey);
     _initialized = true;
     AppLogger.i('Supabase', 'Initialized OK → ${_url.substring(0, 30)}...');
+
+    try {
+      SupabaseOutbox.applyConfig(await BeatProbe.readOverrides());
+    } catch (_) {}
 
     // Replay any session telemetry that was queued offline on a previous run.
     // Fire-and-forget; never blocks startup. Stops itself if still offline.
@@ -755,12 +760,31 @@ abstract final class SupabaseService {
 
   /// The session's index row: identity of the build, the config and the device,
   /// and how many parts/rows exist. Upserted at every flush.
-  static Future<void> upsertShowLog(Map<String, dynamic> row) async {
-    if (_notReady('upsertShowLog')) return;
+  static Future<void> upsertShowLog(
+    Map<String, dynamic> row, {
+    @visibleForTesting Future<void> Function(Map<String, dynamic>)? debugExec,
+  }) async {
+    if (debugExec == null && _notReady('upsertShowLog')) return;
+    final sessionId = row['session_id']?.toString() ?? '';
     try {
-      await _db.from('show_logs').upsert(row, onConflict: 'session_id');
+      if (debugExec != null) {
+        await debugExec(row);
+      } else {
+        await _db.from('show_logs').upsert(row, onConflict: 'session_id');
+      }
     } catch (e) {
-      AppLogger.w('Supabase', 'upsertShowLog failed: $e');
+      final dedup = sessionId.isNotEmpty ? 'show_logs_$sessionId' : null;
+      await _queueIfOffline(
+        'upsertShowLog',
+        e,
+        PendingWrite(
+          table: 'show_logs',
+          mode: WriteMode.upsert,
+          payload: Map<String, dynamic>.from(row),
+          onConflict: 'session_id',
+          dedupKey: dedup,
+        ),
+      );
     }
   }
 

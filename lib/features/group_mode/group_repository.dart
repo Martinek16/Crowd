@@ -204,6 +204,9 @@ class GroupRepository {
   InternetAddress? _hostUdpAddress;
   String? _expectedEventCode;
 
+  final Future<List<String>> Function() _subnetBroadcastsLoader;
+  List<InternetAddress> _subnetBroadcastAddresses = const [];
+
   /// [nowMs]: wall clock for join limits, rosters and the NAN-message tick
   /// thinning; injected by tests that run host and guest on simulated time.
   GroupRepository(
@@ -212,10 +215,41 @@ class GroupRepository {
     this._ble, {
     bool Function()? nanDataPathEnabled,
     bool Function()? netLowLatencyEnabled,
+    Future<List<String>> Function()? subnetBroadcasts,
     int Function()? nowMs,
   }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false),
        _netLowLatencyEnabled = netLowLatencyEnabled ?? (() => false),
+       _subnetBroadcastsLoader =
+           subnetBroadcasts ?? ConnectivityChecker.localSubnetBroadcasts,
        _clock = nowMs ?? _wallMs;
+
+  Future<void> _refreshSubnetBroadcasts() async {
+    try {
+      final rawList = await _subnetBroadcastsLoader();
+      final seen = <String>{};
+      final addrs = <InternetAddress>[];
+      for (final raw in rawList) {
+        if (raw == '255.255.255.255') continue;
+        final parsed = InternetAddress.tryParse(raw);
+        if (parsed != null &&
+            parsed.type == InternetAddressType.IPv4 &&
+            seen.add(parsed.address)) {
+          addrs.add(parsed);
+        }
+      }
+      _subnetBroadcastAddresses = addrs;
+    } catch (_) {}
+  }
+
+  void _sendBroadcast(BinaryPacket packet) =>
+      _sendBroadcastBytes(packet.toBytes());
+
+  void _sendBroadcastBytes(Uint8List bytes) {
+    _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
+    for (final bcast in _subnetBroadcastAddresses) {
+      _transport.sendBytes(bytes, bcast, 4444);
+    }
+  }
 
   final int Function() _clock;
   static int _wallMs() => DateTime.now().millisecondsSinceEpoch;
@@ -417,6 +451,7 @@ class GroupRepository {
     await _awaitPendingStop();
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
+    await _refreshSubnetBroadcasts();
     // Start UDP transport for join/ack and fallback sync
     if (!_transport.isRunning) await _transport.startClient();
 
@@ -483,6 +518,7 @@ class GroupRepository {
     _hostSession = session;
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
+    await _refreshSubnetBroadcasts();
     basicLink.start(session.roomId, isHost: true, nowMs: SessionClock.nowMs);
     _startBasicTimer();
     // Immediate-live events are live from the moment hosting begins, so the
@@ -680,6 +716,7 @@ class GroupRepository {
   void _broadcastRoomAnnounce() {
     final session = _hostSession;
     if (session == null) return;
+    unawaited(_refreshSubnetBroadcasts());
     final info = jsonEncode({
       'roomId': session.roomId,
       'name': session.eventName,
@@ -694,7 +731,7 @@ class GroupRepository {
       payload: Uint8List.fromList(utf8.encode(info)),
     );
     try {
-      _transport.send(packet, InternetAddress('255.255.255.255'), 4444);
+      _sendBroadcast(packet);
     } catch (_) {}
   }
 
@@ -1360,7 +1397,7 @@ class GroupRepository {
             clientPort,
           );
         }
-        _transport.send(ackPacket, InternetAddress('255.255.255.255'), 4444);
+        _sendBroadcast(ackPacket);
       }
     } catch (e) {
       AppLogger.e('GroupRepo', 'Failed to parse join request', e);
@@ -1414,7 +1451,7 @@ class GroupRepository {
       if (addr != null && addr.isNotEmpty) {
         _transport.send(ackPacket, InternetAddress(addr), port);
       }
-      _transport.send(ackPacket, InternetAddress('255.255.255.255'), 4444);
+      _sendBroadcast(ackPacket);
     }
     AppLogger.i(
       'GroupRepo',
@@ -1509,7 +1546,7 @@ class GroupRepository {
       if (addr != null && addr.isNotEmpty) {
         _transport.send(rejectPacket, InternetAddress(addr), port);
       } else {
-        _transport.send(rejectPacket, InternetAddress('255.255.255.255'), 4444);
+        _sendBroadcast(rejectPacket);
       }
     }
   }
@@ -1578,7 +1615,7 @@ class GroupRepository {
     }
 
     // Always broadcast as fallback (QR/manual code + iOS-discovers-Android WiFi path)
-    _transport.send(joinPacket, InternetAddress('255.255.255.255'), 4444);
+    _sendBroadcast(joinPacket);
     AppLogger.d('GroupRepo', 'Sent JOIN via UDP broadcast');
   }
 
@@ -1599,7 +1636,7 @@ class GroupRepository {
       type: PacketType.joinRequest,
       payload: payload,
     );
-    _transport.send(joinPacket, InternetAddress('255.255.255.255'), 4444);
+    _sendBroadcast(joinPacket);
     AppLogger.d('GroupRepo', 'Sent JOIN by code: $eventCode');
   }
 
@@ -1654,7 +1691,7 @@ class GroupRepository {
         if (_netLowLatency && _hostUdpAddress != null) {
           _transport.sendBytes(bytes, _hostUdpAddress!, 4444);
         }
-        _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
+        _sendBroadcastBytes(bytes);
       }
       return;
     }
@@ -1700,7 +1737,7 @@ class GroupRepository {
     }
     if (udpClients.isNotEmpty ||
         (nanClients.isEmpty && _nanJoinedPeerIds.isEmpty)) {
-      _transport.sendBytes(bytes, InternetAddress('255.255.255.255'), 4444);
+      _sendBroadcastBytes(bytes);
       _countTx(packet, 'udp');
     }
 
@@ -1789,6 +1826,7 @@ class GroupRepository {
     // Always stop first — the pause-time stop() may not have completed yet
     // because didChangeAppLifecycleState cannot await async calls.
     await _transport.stop();
+    await _refreshSubnetBroadcasts();
     await _transport.startHost(4444);
     await _packetSubscription?.cancel();
     _packetSubscription = _transport.packets.listen(_onHostPacket);
@@ -1823,6 +1861,7 @@ class GroupRepository {
     // (unawaited in didChangeAppLifecycleState), so isRunning may still be true
     // even though the socket is dead. A clean stop → start ensures a fresh socket.
     await _transport.stop();
+    await _refreshSubnetBroadcasts();
     await _transport.startClient();
     await _udpMergeSubscription?.cancel();
     _udpMergeSubscription = _transport.packets.listen(_mergePacket);
@@ -1847,7 +1886,7 @@ class GroupRepository {
       _transport.send(joinPacket, _hostUdpAddress!, 4444);
     }
     // Broadcast fallback
-    _transport.send(joinPacket, InternetAddress('255.255.255.255'), 4444);
+    _sendBroadcast(joinPacket);
     // Also try via NAN message to previously known host peer
     if (_hostNanPeerId != null) {
       _wifiAware.sendNanMessageNoWait(_hostNanPeerId!, joinPacket.toBytes());
@@ -1886,6 +1925,7 @@ class GroupRepository {
     _basicHostAddress = null;
     _hostUdpAddress = null;
     _expectedEventCode = null;
+    _subnetBroadcastAddresses = const [];
     // If we're the host, tell guests the session is truly ending BEFORE we tear
     // down the transport. This is the single authoritative "Show ended" signal:
     // leaving the visualizer back to setup sends showPhase(3) (paused) instead,

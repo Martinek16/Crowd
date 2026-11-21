@@ -86,7 +86,68 @@ abstract final class SupabaseOutbox {
   @visibleForTesting
   static Directory? debugDirOverride;
 
+  /// Test seam — overrides the external storage directory when [keepLocal] is
+  /// enabled so internal vs. USB-accessible queue switching can be tested.
+  @visibleForTesting
+  static Directory? debugExternalDirOverride;
+
+  /// When true on Android (armed via `outbox_keep_local=1` in `probe_on`),
+  /// the active queue lives under external storage (`/sdcard/Android/data/
+  /// com.crowd.lightshow/files/supabase_outbox/`) so `adb` can pull and replay
+  /// offline writes from release builds without `run-as`.
+  static bool keepLocal = false;
+
+  static void applyConfig(Map<String, dynamic> cfg) {
+    final v = cfg['outbox_keep_local'];
+    if (v is num) {
+      keepLocal = v >= 0.5;
+    } else if (v is bool) {
+      keepLocal = v;
+    }
+  }
+
+  static Future<bool> _probeEnablesExternalOutbox(Directory ext) async {
+    try {
+      final marker = File('${ext.path}/probe_on');
+      if (!await marker.exists()) return false;
+      for (final line in await marker.readAsLines()) {
+        final i = line.indexOf('=');
+        if (i <= 0) continue;
+        if (line.substring(0, i).trim() != 'outbox_keep_local') continue;
+        final v = double.tryParse(line.substring(i + 1).trim());
+        if (v != null && v >= 0.5) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   static Future<Directory> _dir() async {
+    Directory? androidExt;
+    if (!keepLocal &&
+        debugDirOverride == null &&
+        debugExternalDirOverride == null &&
+        Platform.isAndroid) {
+      androidExt = await getExternalStorageDirectory();
+      if (androidExt != null && await _probeEnablesExternalOutbox(androidExt)) {
+        keepLocal = true;
+      }
+    }
+    if (keepLocal) {
+      if (debugExternalDirOverride != null) {
+        if (!await debugExternalDirOverride!.exists()) {
+          await debugExternalDirOverride!.create(recursive: true);
+        }
+        return debugExternalDirOverride!;
+      }
+      if (Platform.isAndroid) {
+        androidExt ??= await getExternalStorageDirectory();
+        if (androidExt != null) {
+          final extDir = Directory('${androidExt.path}/$_dirName');
+          if (!await extDir.exists()) await extDir.create(recursive: true);
+          return extDir;
+        }
+      }
+    }
     if (debugDirOverride != null) {
       if (!await debugDirOverride!.exists()) {
         await debugDirOverride!.create(recursive: true);

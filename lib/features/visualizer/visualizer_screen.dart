@@ -36,6 +36,7 @@ import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
 import '../../core/binary_protocol.dart';
+import '../../core/supabase_outbox.dart';
 import '../../core/udp_transport.dart';
 import '../../core/device/device_checker.dart';
 import '../../common/app_state.dart' show AppStateData;
@@ -1409,6 +1410,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // After the native lock answer, so sync_ctx reports the locks held.
     unawaited(locksApplied.then((_) => _applySyncFlags()));
     _showLogKeepLocal = cfgBool(cfg, 'showlog_keep_local') ?? _showLogKeepLocal;
+    SupabaseOutbox.applyConfig(cfg);
     _noiseFloorRms = noiseFloorFromConfig(cfg, _noiseFloorRms);
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
