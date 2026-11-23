@@ -199,7 +199,7 @@
    "se_warmup_settle_ms": 0,
    "se_weak_grace_beats": 12,
    "vcal_recal_max_step": 0.005,
-   "aa_dwell_bypass_conf": 0.78,
+   "aa_dwell_bypass_conf": 0.88,
    "grid_min_interval_ms": 600,
    "grid_phase_corr_frac": 0.04,
    "grid_rupture_signals": 2,
@@ -245,7 +245,7 @@
  "v2_only": true,
  "old_build_drift": [],
  "merged": {
-  "aa_dwell_bypass_conf": 0.78,
+  "aa_dwell_bypass_conf": 0.88,
   "aa_ng_knee": 0.6,
   "aa_railed_ioi_guard": 0,
   "aa_silence_flush_ms": 4000.0,
