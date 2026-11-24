@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../common/crowd_tokens.dart';
+import '../../../core/app_health_diagnostics.dart';
 
 /// The hero's backdrop: a modern, vibrant animated gradient.
 class HeroBackground extends StatefulWidget {
@@ -15,6 +16,7 @@ class HeroBackground extends StatefulWidget {
 class _HeroBackgroundState extends State<HeroBackground>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
+  int _lastJankCheckMs = 0;
 
   @override
   void initState() {
@@ -22,7 +24,12 @@ class _HeroBackgroundState extends State<HeroBackground>
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
-    )..repeat();
+    );
+    if (!AppHealthDiagnostics.instance.shouldPauseHomeAnimation) {
+      _ctrl.repeat();
+    } else {
+      AppHealthDiagnostics.instance.animPausedForJank = true;
+    }
   }
 
   @override
@@ -34,7 +41,12 @@ class _HeroBackgroundState extends State<HeroBackground>
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final jankPause = AppHealthDiagnostics.instance.shouldPauseHomeAnimation;
+    final disableAnimations =
+        MediaQuery.disableAnimationsOf(context) || jankPause;
+    if (jankPause) {
+      AppHealthDiagnostics.instance.animPausedForJank = true;
+    }
     if (disableAnimations && _ctrl.isAnimating) {
       _ctrl.stop();
     } else if (!disableAnimations && !_ctrl.isAnimating) {
@@ -44,6 +56,18 @@ class _HeroBackgroundState extends State<HeroBackground>
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (context, _) {
+        if (_ctrl.isAnimating) {
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - _lastJankCheckMs >= 1000) {
+            _lastJankCheckMs = nowMs;
+            if (AppHealthDiagnostics.instance.shouldPauseHomeAnimation) {
+              AppHealthDiagnostics.instance.animPausedForJank = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _ctrl.isAnimating) _ctrl.stop();
+              });
+            }
+          }
+        }
         final angle = _ctrl.value * 2 * math.pi;
         return Stack(
           fit: StackFit.expand,

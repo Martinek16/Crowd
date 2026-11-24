@@ -68,6 +68,7 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'camera_visible_brand_painter.dart';
 import 'camera_brand_gate.dart';
 import '../../core/analytics.dart';
+import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/ab_split.dart';
 import '../../core/adaptive_beat_threshold.dart';
@@ -847,6 +848,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     WidgetsBinding.instance.addObserver(this);
     _enterFullscreen();
+    AppHealthDiagnostics.instance.inVisualizer = true;
     WakelockPlus.enable();
     _setupBrightness();
     _setupHighRefreshAndBrand();
@@ -1401,6 +1403,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // issue-23 (spec M0). Both parse their own keys — DspParams' count never
     // shows them, so log them.
     final locksApplied = NetworkLockService.applyRemoteConfig(cfg);
+    AppHealthDiagnostics.instance.applyRemoteConfig(cfg);
     _syncTel.applyRemoteConfig(cfg);
     AppLogger.i(
       'Visualizer',
@@ -2495,6 +2498,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         batteryChargeEndMah: BetaTelemetryService.batteryChargeEndMah,
         batteryCapacityMah: BetaTelemetryService.batteryCapacityMah,
         remoteConfig: _remoteConfig,
+        appHealth: AppHealthDiagnostics.instance.toJson(),
       );
       final data = Map<String, dynamic>.from(report.data)..['partial'] = true;
       unawaited(
@@ -2792,6 +2796,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       tierDecision: tierDecision,
       samplePct: BetaTelemetryService.samplePct,
       remoteConfig: _remoteConfig,
+      appHealth: AppHealthDiagnostics.instance.toJson(),
     );
 
     // Write session close + DSP batch to Supabase concurrently.
@@ -2894,6 +2899,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       effect.dispose();
     }
     _effectCache.clear();
+    AppHealthDiagnostics.instance.inVisualizer = false;
     super.dispose();
   }
 

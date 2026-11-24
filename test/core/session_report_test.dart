@@ -805,5 +805,52 @@ void main() {
       expect(consistency['status'], 'ok',
           reason: '95% stride-2 with 0.52/min transitions over 60 min is healthy');
     });
+
+    test('appHealth is embedded and upgrades system check when radio/UI degrade', () {
+      final base = SessionReport.compute(
+        snapshots: [
+          {'t_s': 0, 'locked_pct': 0.95, 'searching_pct': 0.0, 'silent_pct': 0.0},
+        ],
+        beatEvents: const [],
+        durationS: 30,
+        appVersion: '1.7.2',
+        role: 'solo',
+      );
+      expect(base.data.containsKey('app_health'), isFalse);
+      final baseSys = (base.data['checks'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((c) => c['id'] == 'system');
+      expect(baseSys['status'], 'ok');
+
+      final degraded = SessionReport.compute(
+        snapshots: [
+          {'t_s': 0, 'locked_pct': 0.95, 'searching_pct': 0.0, 'silent_pct': 0.0},
+        ],
+        beatEvents: const [],
+        durationS: 30,
+        appVersion: '1.7.2',
+        role: 'solo',
+        appHealth: {
+          'v': 1,
+          'cold_start_ms': 4500,
+          'ui_frames': 120,
+          'ui_p95_ms': 44.0,
+          'ui_jank_pct': 22.5,
+          'ui_degraded': true,
+          'radio_degraded': true,
+          'probes': {
+            'ble': {'calls': 2, 'errs': 2, 'breaker_trips': 1, 'max_ms': 620},
+          },
+        },
+      );
+      expect(degraded.data['app_health'], isA<Map<String, dynamic>>());
+      final degSys = (degraded.data['checks'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((c) => c['id'] == 'system');
+      expect(degSys['status'], 'warn');
+      expect(degSys['summary'], contains('Wi-Fi/BLE'));
+      expect(degSys['summary'], contains('domačega UI'));
+      expect(degSys['summary'], contains('4500 ms'));
+    });
   });
 }

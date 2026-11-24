@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../app/di.dart';
 import '../../common/crowd_tokens.dart';
+import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/supabase_service.dart';
@@ -38,6 +39,9 @@ abstract final class StartupCoordinator {
   static Future<Map<String, dynamic>> readCachedConfig() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      AppHealthDiagnostics.instance.applyRemoteConfig(
+        readMergedCachedRemoteConfig(prefs),
+      );
       final raw = prefs.getString(configCacheKey) ?? '';
       if (raw.isEmpty) return {};
       return json.decode(raw) as Map<String, dynamic>;
@@ -50,14 +54,22 @@ abstract final class StartupCoordinator {
   /// navigation; runs fire-and-forget after Home is shown.
   static Future<void> refreshRemoteConfig() async {
     try {
-      final config = await SupabaseService.fetchRemoteConfig();
-      if (config.isEmpty) return;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(configCacheKey, json.encode(config));
-      await prefs.setInt(
-        configCacheAgeKey,
-        DateTime.now().millisecondsSinceEpoch,
-      );
+      final config = await SupabaseService.fetchRemoteConfig();
+      if (config.isNotEmpty) {
+        await prefs.setString(configCacheKey, json.encode(config));
+        await prefs.setInt(
+          configCacheAgeKey,
+          DateTime.now().millisecondsSinceEpoch,
+        );
+        AppHealthDiagnostics.instance.applyRemoteConfig(config);
+      }
+      if (AppInfo.version.isNotEmpty) {
+        final v2 = await SupabaseService.fetchDspConfigV2(AppInfo.version);
+        if (v2 != null && v2.isNotEmpty) {
+          AppHealthDiagnostics.instance.applyRemoteConfig(v2);
+        }
+      }
     } catch (_) {
       // Offline / server error — keep the existing cache untouched.
     }

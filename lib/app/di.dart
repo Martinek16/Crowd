@@ -107,6 +107,23 @@ Object? cachedRemoteConfigValue(SharedPreferences prefs, String key) {
   return null;
 }
 
+/// Merged cached remote config (`remote_config_cache` overridden by v2 LKG
+/// `dsp_config_lkg_v1`) so startup kill switches apply before first build.
+Map<String, dynamic> readMergedCachedRemoteConfig(SharedPreferences prefs) {
+  final out = <String, dynamic>{};
+  for (final cacheKey in const ['remote_config_cache', 'dsp_config_lkg_v1']) {
+    try {
+      final raw = prefs.getString(cacheKey) ?? '';
+      if (raw.isEmpty) continue;
+      final cfg = jsonDecode(raw);
+      if (cfg is Map) {
+        out.addAll(cfg.cast<String, dynamic>());
+      }
+    } catch (_) {}
+  }
+  return out;
+}
+
 // BLE Channel (hotspot discovery + LocalOnlyHotspot)
 final bleChannelProvider = Provider((ref) => BleChannel());
 

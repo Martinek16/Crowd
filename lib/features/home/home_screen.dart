@@ -14,6 +14,7 @@ import '../../common/app_router.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
 import '../../core/analytics.dart';
+import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/connectivity_checker.dart';
@@ -52,6 +53,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
   bool _discovering = false;
+  bool _lastHasNetwork = true;
 
   /// How often Home restarts discovery while it has found nothing. A beacon
   /// missed at launch — the host started after us, the radio was still coming
@@ -139,7 +141,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
     if (!mounted) return;
-    setState(() => _nearby.setHasNetwork(hasNetwork));
+    setState(() {
+      _lastHasNetwork = hasNetwork;
+      _nearby.setHasNetwork(hasNetwork);
+    });
 
     // The host's UDP beacons are broadcast frames, which Android drops without
     // a MulticastLock. The lock is ref-counted, so holding it here is safe even
@@ -157,6 +162,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _autoRescan() {
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     if (_nearby.rooms.isNotEmpty) return;
+    final diag = AppHealthDiagnostics.instance;
+    final nowMs = diag.nowMs;
+    if (!_lastHasNetwork &&
+        diag.radioBreaker.isOpen('nan', nowMs) &&
+        diag.radioBreaker.isOpen('ble', nowMs)) {
+      return;
+    }
     _startDiscovery();
   }
 

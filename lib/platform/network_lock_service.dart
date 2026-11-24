@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_health_diagnostics.dart';
 import '../core/logger.dart';
 
 /// Acquires/releases the Wi-Fi locks needed for low-latency group sync.
@@ -22,6 +23,7 @@ import '../core/logger.dart';
 /// Android only; the iOS side simply no-ops the method calls.
 class NetworkLockService {
   static const _channel = MethodChannel('com.crowd.lightshow/platform');
+  static const Duration _timeout = Duration(seconds: 2);
 
   /// Reference count so independent owners (the discovery/browse screen and the
   /// in-session visualizer) can each hold the lock for their own lifetime. The
@@ -61,16 +63,14 @@ class NetworkLockService {
     if (show) _showRefCount++;
     if (_refCount == 1) {
       _wifiLocksRequested = _wantWifiLocks;
-      _channel
-          .invokeMethod('acquireMulticastLock', {
-            'wifiLocks': _wifiLocksRequested,
-          })
-          .then(_record)
-          .catchError((_) {});
+      unawaited(_acquireNative(_wifiLocksRequested));
     } else {
       unawaited(_syncWifiLocks());
     }
   }
+
+  static Future<void> _acquireNative(bool wifiLocks) =>
+      _invokeLockProbe('acquireMulticastLock', {'wifiLocks': wifiLocks});
 
   /// Release the group network locks. Safe to call when not held (e.g. solo
   /// mode never acquired) — extra releases are ignored.
@@ -79,10 +79,16 @@ class NetworkLockService {
     _refCount--;
     if (show && _showRefCount > 0) _showRefCount--;
     if (_refCount == 0) {
+      final hadLocks = heldLocks.isNotEmpty;
       _showRefCount = 0;
       _wifiLocksRequested = false;
       heldLocks = '';
-      _channel.invokeMethod('releaseMulticastLock').catchError((_) {});
+      final diag = AppHealthDiagnostics.instance;
+      if (hadLocks || diag.radioBreaker.allow('wifi_lock', diag.nowMs)) {
+        _channel
+            .invokeMethod('releaseMulticastLock')
+            .catchError((_) {});
+      }
     } else {
       unawaited(_syncWifiLocks());
     }
@@ -91,13 +97,47 @@ class NetworkLockService {
   static Future<void> _syncWifiLocks() async {
     if (_refCount == 0 || _wantWifiLocks == _wifiLocksRequested) return;
     _wifiLocksRequested = _wantWifiLocks;
+    await _invokeLockProbe('setWifiLocks', {'enabled': _wifiLocksRequested});
+  }
+
+  static Future<void> _invokeLockProbe(
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    final diag = AppHealthDiagnostics.instance;
+    if (!diag.radioBreaker.allow('wifi_lock', diag.nowMs)) return;
+    final sw = Stopwatch()..start();
+    var ok = false;
+    var timedOut = false;
+    var countAsFailure = true;
+    String? err;
     try {
-      _record(
-        await _channel.invokeMethod('setWifiLocks', {
-          'enabled': _wifiLocksRequested,
-        }),
+      final state = await _channel.invokeMethod(method, args).timeout(_timeout);
+      _record(state);
+      ok = true;
+    } on TimeoutException {
+      timedOut = true;
+      err = 'timeout';
+    } on MissingPluginException {
+      // Expected on iOS (AppDelegate platform channel only implements setTorch).
+      countAsFailure = false;
+      err = 'unimplemented';
+    } on PlatformException catch (e) {
+      err = e.code;
+    } catch (e) {
+      err = e.runtimeType.toString();
+    } finally {
+      sw.stop();
+      diag.radioBreaker.record(
+        'wifi_lock',
+        nowMs: diag.nowMs,
+        durationMs: sw.elapsedMilliseconds,
+        ok: ok,
+        timedOut: timedOut,
+        countAsFailure: countAsFailure,
+        error: err,
       );
-    } catch (_) {}
+    }
   }
 
   @visibleForTesting
@@ -107,6 +147,7 @@ class NetworkLockService {
     _wifiLocksEnabled = false;
     _wifiLocksRequested = false;
     heldLocks = '';
+    AppHealthDiagnostics.instance.radioBreaker.reset();
   }
 
   static void _record(Object? state) {

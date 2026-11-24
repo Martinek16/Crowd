@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
+import '../../core/app_health_diagnostics.dart';
 
 /// Payload delivered when iOS discovers an Android-hosted BLE hotspot.
 class BleHotspotInfo {
@@ -37,6 +38,8 @@ class BleIosHostInfo {
 class BleChannel {
   static const _method = MethodChannel('crowd/ble');
   static const _events = EventChannel('crowd/ble_events');
+  static const _shortTimeout = Duration(seconds: 2);
+  static const _longTimeout = Duration(seconds: 5);
 
   Stream<Map<dynamic, dynamic>>? _rawEventStream;
   Stream<BleHotspotInfo>? _hotspotStream;
@@ -57,13 +60,19 @@ class BleChannel {
   Future<Map<String, String>?> startHotspot() async {
     if (!Platform.isAndroid) return null;
     try {
-      final result = await _method.invokeMethod<Map>('startHotspot');
+      final result = await _method
+          .invokeMethod<Map>('startHotspot')
+          .timeout(_longTimeout);
       if (result == null) return null;
       return {
         'ssid': result['ssid'] as String,
         'passphrase': result['passphrase'] as String,
       };
     } on PlatformException {
+      return null;
+    } on TimeoutException {
+      return null;
+    } on MissingPluginException {
       return null;
     }
   }
@@ -73,6 +82,8 @@ class BleChannel {
     try {
       await _method.invokeMethod('stopHotspot');
     } on PlatformException {
+      // ignore
+    } on MissingPluginException {
       // ignore
     }
   }
@@ -89,9 +100,13 @@ class BleChannel {
         'ssid': ssid,
         'passphrase': passphrase,
         'roomId': roomId,
-      });
+      }).timeout(_shortTimeout);
       return result ?? false;
     } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    } on MissingPluginException {
       return false;
     }
   }
@@ -102,6 +117,57 @@ class BleChannel {
       await _method.invokeMethod('stopAdvertising');
     } on PlatformException {
       // ignore
+    } on MissingPluginException {
+      // ignore
+    }
+  }
+
+  Future<bool> _guardedScanInvoke(String methodName) async {
+    final diag = AppHealthDiagnostics.instance;
+    if (!diag.radioBreaker.allow('ble', diag.nowMs)) return false;
+    final sw = Stopwatch()..start();
+    var ok = false;
+    var timedOut = false;
+    var countAsFailure = true;
+    String? err;
+    try {
+      final result = await _method
+          .invokeMethod<bool>(methodName)
+          .timeout(_shortTimeout);
+      ok = result ?? false;
+      if (!ok) err = 'scan_false';
+      return ok;
+    } on TimeoutException {
+      timedOut = true;
+      err = 'timeout';
+      return false;
+    } on PlatformException catch (e) {
+      err = e.code;
+      // Fast BT_OFF / NO_PERM are expected user states, not stalled HALs — keep
+      // telemetry accurate without blocking BLE recovery if Bluetooth is toggled ON.
+      if (e.code == 'BT_OFF' || e.code == 'NO_PERM') {
+        countAsFailure = false;
+      }
+      return false;
+    } on MissingPluginException {
+      // Expected where a platform/test harness does not register the plugin.
+      countAsFailure = false;
+      err = 'unimplemented';
+      return false;
+    } catch (e) {
+      err = e.runtimeType.toString();
+      return false;
+    } finally {
+      sw.stop();
+      diag.radioBreaker.record(
+        'ble',
+        nowMs: diag.nowMs,
+        durationMs: sw.elapsedMilliseconds,
+        ok: ok,
+        timedOut: timedOut,
+        countAsFailure: countAsFailure,
+        error: err,
+      );
     }
   }
 
@@ -109,19 +175,14 @@ class BleChannel {
 
   /// Start BLE scanning for Android-hosted hotspots (all platforms).
   /// iOS uses CBCentralManager; Android uses BluetoothLeScanner.
-  Future<bool> startScanning() async {
-    try {
-      final result = await _method.invokeMethod<bool>('startScanning');
-      return result ?? false;
-    } on PlatformException {
-      return false;
-    }
-  }
+  Future<bool> startScanning() => _guardedScanInvoke('startScanning');
 
   Future<void> stopScanning() async {
     try {
       await _method.invokeMethod('stopScanning');
     } on PlatformException {
+      // ignore
+    } on MissingPluginException {
       // ignore
     }
   }
@@ -134,9 +195,13 @@ class BleChannel {
       final result = await _method.invokeMethod<bool>('joinNetwork', {
         'ssid': ssid,
         'passphrase': passphrase,
-      });
+      }).timeout(_longTimeout);
       return result ?? false;
     } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    } on MissingPluginException {
       return false;
     }
   }
@@ -154,9 +219,13 @@ class BleChannel {
       final result = await _method.invokeMethod<bool>('startHostAdvertising', {
         'name': name,
         'roomId': roomId,
-      });
+      }).timeout(_shortTimeout);
       return result ?? false;
     } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    } on MissingPluginException {
       return false;
     }
   }
@@ -167,6 +236,8 @@ class BleChannel {
       await _method.invokeMethod('stopHostAdvertising');
     } on PlatformException {
       // ignore
+    } on MissingPluginException {
+      // ignore
     }
   }
 
@@ -175,12 +246,7 @@ class BleChannel {
   /// Start BLE scanning for iOS Crowd hosts (Android only).
   Future<bool> startScanningForIosHost() async {
     if (!Platform.isAndroid) return false;
-    try {
-      final result = await _method.invokeMethod<bool>('startScanningForIosHost');
-      return result ?? false;
-    } on PlatformException {
-      return false;
-    }
+    return _guardedScanInvoke('startScanningForIosHost');
   }
 
   Future<void> stopScanningForIosHost() async {
@@ -188,6 +254,8 @@ class BleChannel {
     try {
       await _method.invokeMethod('stopScanningForIosHost');
     } on PlatformException {
+      // ignore
+    } on MissingPluginException {
       // ignore
     }
   }

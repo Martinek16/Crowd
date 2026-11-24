@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
+import '../../core/app_health_diagnostics.dart';
 import '../../domain/models/wifi_aware_state.dart';
 
 /// Platform channel wrapper for Wi-Fi Aware (NAN) operations.
@@ -44,15 +45,45 @@ class WifiAwareChannel {
   /// [isSupported] (a static hardware check), this reflects runtime state: a
   /// capable device returns false while Wi-Fi is switched off.
   Future<bool> isAvailable() async {
+    final diag = AppHealthDiagnostics.instance;
+    if (!diag.radioBreaker.allow('nan', diag.nowMs)) return false;
+    final sw = Stopwatch()..start();
+    var ok = false;
+    var timedOut = false;
+    var countAsFailure = true;
+    String? err;
     try {
       final result = await _methodChannel
           .invokeMethod<bool>('isAvailable')
           .timeout(const Duration(seconds: 2));
+      ok = true;
       return result ?? false;
-    } on PlatformException {
-      return false;
     } on TimeoutException {
+      timedOut = true;
+      err = 'timeout';
       return false;
+    } on MissingPluginException {
+      // Expected on iOS stub (WifiAwareStub does not implement isAvailable).
+      countAsFailure = false;
+      err = 'unimplemented';
+      return false;
+    } on PlatformException catch (e) {
+      err = e.code;
+      return false;
+    } catch (e) {
+      err = e.runtimeType.toString();
+      return false;
+    } finally {
+      sw.stop();
+      diag.radioBreaker.record(
+        'nan',
+        nowMs: diag.nowMs,
+        durationMs: sw.elapsedMilliseconds,
+        ok: ok,
+        timedOut: timedOut,
+        countAsFailure: countAsFailure,
+        error: err,
+      );
     }
   }
 
@@ -75,15 +106,51 @@ class WifiAwareChannel {
 
   /// Start Wi-Fi Aware session (attach to WifiAwareManager).
   Future<bool> start() async {
+    final diag = AppHealthDiagnostics.instance;
+    if (!diag.radioBreaker.allow('nan', diag.nowMs)) return false;
+    final sw = Stopwatch()..start();
+    var ok = false;
+    var timedOut = false;
+    var countAsFailure = true;
+    String? err;
     try {
       final result = await _methodChannel
           .invokeMethod<bool>('start')
           .timeout(const Duration(seconds: 5));
-      return result ?? false;
-    } on PlatformException {
-      return false;
+      ok = result ?? false;
+      if (!ok) {
+        err = 'start_false';
+        // Returning false quickly (< stallThresholdMs) happens normally when
+        // Wi-Fi is off, permissions are absent, or hardware lacks NAN; only
+        // timeouts/stalls/exceptions trip the breaker.
+        countAsFailure = false;
+      }
+      return ok;
     } on TimeoutException {
+      timedOut = true;
+      err = 'timeout';
       return false;
+    } on MissingPluginException {
+      countAsFailure = false;
+      err = 'unimplemented';
+      return false;
+    } on PlatformException catch (e) {
+      err = e.code;
+      return false;
+    } catch (e) {
+      err = e.runtimeType.toString();
+      return false;
+    } finally {
+      sw.stop();
+      diag.radioBreaker.record(
+        'nan',
+        nowMs: diag.nowMs,
+        durationMs: sw.elapsedMilliseconds,
+        ok: ok,
+        timedOut: timedOut,
+        countAsFailure: countAsFailure,
+        error: err,
+      );
     }
   }
 
@@ -92,6 +159,8 @@ class WifiAwareChannel {
     try {
       await _methodChannel.invokeMethod('stop');
     } on PlatformException {
+      // Ignore
+    } on MissingPluginException {
       // Ignore
     }
   }

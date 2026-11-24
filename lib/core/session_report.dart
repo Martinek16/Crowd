@@ -64,6 +64,7 @@ class SessionReport {
     ({int tier, List<String> reasons})? tierDecision,
     int samplePct = 100,
     Map<String, dynamic>? remoteConfig,
+    Map<String, dynamic>? appHealth,
   }) {
     final audioInput  = _computeAudioInput(snapshots, beatEvents);
     final beatQuality = _computeBeatQuality(snapshots, beatEvents);
@@ -116,6 +117,7 @@ class SessionReport {
       findings: findings,
       snapshots: snapshots,
       role: role,
+      appHealth: appHealth,
     );
     final configWarnings = remoteConfig != null
         ? detectConfigConflicts(remoteConfig)
@@ -137,6 +139,7 @@ class SessionReport {
       'perf':        perf,
       'findings':    findings,
       'checks':      checks,
+      if (appHealth != null && appHealth.isNotEmpty) 'app_health': appHealth,
       if (configWarnings.isNotEmpty) 'config_warnings': configWarnings,
       'tier':        tier,
       'meta': {
@@ -895,6 +898,7 @@ class SessionReport {
     required List<Map<String, dynamic>> findings,
     required List<Map<String, dynamic>> snapshots,
     required String role,
+    Map<String, dynamic>? appHealth,
   }) {
     final checks = <Map<String, dynamic>>[];
     final activeSnaps =
@@ -993,20 +997,57 @@ class SessionReport {
     final staleWindows = snapshots
         .where((s) => _d(s, 'sync_stale_pct') >= 0.5)
         .length;
-    final sysStatus = (role == 'client' && staleWindows >= 2) || dropPct > 25.0 || thermal >= 3
-        ? 'fail'
-        : ((role == 'client' && staleWindows == 1) || dropPct > 10.0 || thermal == 2
-            ? 'warn'
-            : 'ok');
+    final radioDegraded = appHealth?['radio_degraded'] == true;
+    final uiDegraded = appHealth?['ui_degraded'] == true;
+    final uiJankPct = (appHealth?['ui_jank_pct'] as num?)?.toDouble() ?? 0.0;
+    final coldStartMs = (appHealth?['cold_start_ms'] as num?)?.toInt() ?? 0;
+    final sysFail =
+        (role == 'client' && staleWindows >= 2) ||
+        dropPct > 25.0 ||
+        thermal >= 3 ||
+        uiJankPct >= 30.0;
+    final sysWarn =
+        (role == 'client' && staleWindows == 1) ||
+        dropPct > 10.0 ||
+        thermal == 2 ||
+        radioDegraded ||
+        uiDegraded ||
+        uiJankPct >= 15.0 ||
+        coldStartMs >= 4000;
+    final sysStatus = sysFail ? 'fail' : (sysWarn ? 'warn' : 'ok');
+
+    String sysSummary;
+    if (sysStatus == 'ok') {
+      sysSummary = 'Zaslon in sistem delujeta gladko brez pregrevanja ali zatikanja.';
+    } else {
+      final issues = <String>[];
+      if (role == 'client' && staleWindows > 0) {
+        issues.add('izpad skupinskih paketov v $staleWindows oknih (sync_stale)');
+      }
+      if (dropPct > 10.0 || thermal >= 2) {
+        issues.add(
+          'zatikanje sličic (${dropPct.toStringAsFixed(1)} %) ali segrevanje naprave (stopnja $thermal)',
+        );
+      }
+      if (radioDegraded) {
+        issues.add('začasni zastoji Wi-Fi/BLE radia (circuit breaker aktiven)');
+      }
+      if (uiDegraded || uiJankPct >= 15.0) {
+        issues.add('zatikanje domačega UI (${uiJankPct.toStringAsFixed(1)} % sličic > 20 ms)');
+      }
+      if (coldStartMs >= 4000) {
+        issues.add('počasen zagon aplikacije ($coldStartMs ms)');
+      }
+      final joined = issues.join('; ');
+      sysSummary = issues.isEmpty
+          ? 'Zaslon in sistem delujeta gladko brez pregrevanja ali zatikanja.'
+          : 'Zaznano: $joined.';
+    }
     checks.add({
       'id': 'system',
       'status': sysStatus,
       'title': role == 'client' ? 'Skupinska sinhronizacija in naprava' : 'Delovanje naprave in zaslona',
-      'summary': sysStatus == 'ok'
-          ? 'Zaslon in sistem delujeta gladko brez pregrevanja ali zatikanja.'
-          : (role == 'client' && staleWindows > 0
-              ? 'Izpad skupinskih paketov v $staleWindows oknih (sync_stale).'
-              : 'Zaznano zatikanje sličic (${dropPct.toStringAsFixed(1)} %) ali segrevanje naprave (stopnja $thermal).'),
+      'summary': sysSummary,
     });
 
     return checks;

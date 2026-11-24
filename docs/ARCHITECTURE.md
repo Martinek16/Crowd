@@ -157,6 +157,19 @@ device-only `probe_on` marker switches `SupabaseOutbox` to external app storage
 queues network failures in the outbox. `tools/device/usb_sync.py` pushes `probe_on` (`push-config`) and
 pulls + replays `show_logs` and `supabase_outbox` in strict `<seq>` order over USB ADB (`pull-upload`).
 
+### Non-blocking Android radio HAL & App Health Diagnostics (issue-70)
+
+`MainActivity.kt` (`CrowdWifiLock`), `WifiAwarePlugin.kt` (`CrowdWifiAware`), and `BlePlugin.kt` (`CrowdBle`)
+offload blocking Wi-Fi/NAN/Bluetooth HAL calls onto dedicated single-thread `HandlerThread`s with `Throwable`
+protection, posting `MethodChannel.Result` callbacks back on `mainHandler`. `NetworkLockService`,
+`WifiAwareChannel`, and `BleChannel` enforce explicit timeouts and feed `RadioCircuitBreaker` (`wifi_lock`,
+`nan`, `ble`) inside `AppHealthDiagnostics` (`lib/core/app_health_diagnostics.dart`). When repeated native
+stalls (`>= 400 ms` default), errors, or timeouts occur, the breaker opens for `cooldownMs` (`60 s`),
+stopping `HomeScreen._autoRescan()` from repeatedly probing a dead radio HAL; `HeroBackground` likewise
+pauses its gradient animation when non-visualizer `ui_degraded` frame jank is observed (kill switches:
+`app_radio_breaker_enabled`, `app_home_anim_jank_guard`). Startup, Home UI frame jank, and per-probe radio
+metrics are embedded into `app_sessions.report.app_health` via `SessionReport.compute`.
+
 ## 7. Offline eval (`make eval`, tools/eval/README.md)
 
 `corpus/<track>/audio.wav` → `tools/jvm-harness` (the unchanged `AudioReactivePlugin.kt` on

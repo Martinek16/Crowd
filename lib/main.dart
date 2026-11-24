@@ -6,9 +6,14 @@ import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
-import 'app/di.dart' show sharedPreferencesProvider, analyticsOptInProvider;
+import 'app/di.dart'
+    show
+        sharedPreferencesProvider,
+        analyticsOptInProvider,
+        readMergedCachedRemoteConfig;
 import 'core/logger.dart';
 import 'core/analytics.dart';
+import 'core/app_health_diagnostics.dart';
 import 'core/app_info.dart';
 import 'core/device/device_avatar.dart';
 import 'core/beta_telemetry_service.dart';
@@ -90,7 +95,14 @@ void main() {
 }
 
 Future<void> _bootstrap() async {
+  AppHealthDiagnostics.instance.markAppStart();
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  widgetsBinding.addTimingsCallback((timings) {
+    final diag = AppHealthDiagnostics.instance;
+    for (final t in timings) {
+      diag.recordUiFrameMs(t.totalSpan.inMicroseconds / 1000.0);
+    }
+  });
   _registerFontLicences();
   // Keep native splash visible until startup work completes
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
@@ -172,6 +184,11 @@ Future<void> _bootstrap() async {
   // Register post-session learner
   BetaTelemetryService.onSessionEnd = DspLearner.consume;
 
+  // Apply cached kill switches before the first Home/HeroBackground frame.
+  AppHealthDiagnostics.instance.applyRemoteConfig(
+    readMergedCachedRemoteConfig(prefs),
+  );
+
   // Run independent early bootstrap tasks concurrently:
   // - appInfoFuture: PackageInfo platform query
   // - DeviceAvatar.seed(): generates/loads anonymous device seed
@@ -199,6 +216,11 @@ Future<void> _bootstrap() async {
   if (analyticsOptIn && SupabaseService.isInitialized) {
     unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
   }
+
+  AppHealthDiagnostics.instance.markBootstrapDone();
+  widgetsBinding.addPostFrameCallback((_) {
+    AppHealthDiagnostics.instance.markFirstFrame();
+  });
 
   // Run the app with Riverpod + SharedPreferences override
   runApp(

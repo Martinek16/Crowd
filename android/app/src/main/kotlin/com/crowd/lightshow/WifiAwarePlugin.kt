@@ -58,6 +58,15 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private var stateEventSink: EventChannel.EventSink? = null
     private var dataEventSink: EventChannel.EventSink? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+
+    private fun ensureWorkerHandler(): Handler {
+        workerHandler?.let { return it }
+        val t = HandlerThread("CrowdWifiAware").apply { start() }
+        workerThread = t
+        return Handler(t.looper).also { workerHandler = it }
+    }
 
     // Wi-Fi Aware session
     private var wifiAwareSession: WifiAwareSession? = null
@@ -132,12 +141,22 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 dataEventSink = null
             }
         })
+        ensureWorkerHandler()
         registerAwareStateReceiver()
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        stateEventSink = null
+        dataEventSink = null
         unregisterAwareStateReceiver()
         cleanup()
+        val t = workerThread
+        val h = workerHandler
+        workerHandler = null
+        workerThread = null
+        if (h != null && t != null) {
+            h.post { t.quitSafely() }
+        }
         methodChannel.setMethodCallHandler(null)
         stateEventChannel.setStreamHandler(null)
         dataEventChannel.setStreamHandler(null)
@@ -151,15 +170,22 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.action == WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED) {
-                    // Radio toggled. If it went off, drop the stale session so the
-                    // next attach starts clean; either way push state to Dart.
-                    if (!isWifiAwareAvailable() && wifiAwareSession != null) {
-                        // cleanup() clears lastError, so set the marker AFTER it
-                        // or Dart never sees why the session dropped.
-                        cleanup()
-                        lastError = "wifiOff"
+                    // Check HAL availability off the UI thread so a dead radio driver
+                    // never stalls broadcasts on the main thread.
+                    ensureWorkerHandler().post {
+                        val available = isWifiAwareAvailable()
+                        mainHandler.post {
+                            // Radio toggled. If it went off, drop the stale session so the
+                            // next attach starts clean; either way push state to Dart.
+                            if (!available && wifiAwareSession != null) {
+                                // cleanup() clears lastError, so set the marker AFTER it
+                                // or Dart never sees why the session dropped.
+                                cleanup()
+                                lastError = "wifiOff"
+                            }
+                            emitState()
+                        }
                     }
-                    emitState()
                 }
             }
         }
@@ -181,9 +207,20 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "isSupported" -> result.success(isWifiAwareSupported())
-            "isAvailable" -> result.success(isWifiAwareAvailable())
-            "getState"    -> result.success(buildStateMap())
+            "isSupported" -> ensureWorkerHandler().post {
+                val supported = isWifiAwareSupported()
+                mainHandler.post { result.success(supported) }
+            }
+            "isAvailable" -> ensureWorkerHandler().post {
+                val available = isWifiAwareAvailable()
+                mainHandler.post { result.success(available) }
+            }
+            "getState" -> ensureWorkerHandler().post {
+                val supported = isWifiAwareSupported()
+                val available = isWifiAwareAvailable()
+                val pairing = isAwarePairingSupported()
+                mainHandler.post { result.success(buildStateMap(supported, available, pairing)) }
+            }
             "start"       -> startSession(result)
             "stop"        -> { cleanup(); emitState(); result.success(true) }
 
@@ -256,7 +293,11 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     private fun isWifiAwareSupported(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        return context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)
+        return try {
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /// Runtime availability: hardware supports NAN AND the Wi-Fi radio is on.
@@ -264,9 +305,13 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     /// even though NAN does not need an access point.
     private fun isWifiAwareAvailable(): Boolean {
         if (!isWifiAwareSupported()) return false
-        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
-            ?: return false
-        return mgr.isAvailable
+        return try {
+            val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
+                ?: return false
+            mgr.isAvailable
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun hasRequiredPermissions(): Boolean {
@@ -282,37 +327,70 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     // ─── Session ──────────────────────────────────────────────────────────────
 
     private fun startSession(result: MethodChannel.Result) {
-        if (!isWifiAwareSupported()) { lastError = "notSupported"; emitState(); result.success(false); return }
-        if (!hasRequiredPermissions()) { lastError = "permissionDenied"; emitState(); result.success(false); return }
-        // Radio off → attach() would just hit onAttachFailed. Report a distinct,
-        // actionable error so the UI can tell the user to turn Wi-Fi on.
-        if (!isWifiAwareAvailable()) { lastError = "wifiOff"; emitState(); result.success(false); return }
         if (wifiAwareSession != null) { result.success(true); return }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { result.success(false); return }
 
-        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
-            ?: run { lastError = "notSupported"; emitState(); result.success(false); return }
+        ensureWorkerHandler().post {
+            val supported = isWifiAwareSupported()
+            if (!supported) {
+                mainHandler.post {
+                    lastError = "notSupported"; emitState(); result.success(false)
+                }
+                return@post
+            }
+            if (!hasRequiredPermissions()) {
+                mainHandler.post {
+                    lastError = "permissionDenied"; emitState(); result.success(false)
+                }
+                return@post
+            }
+            // Radio off → attach() would just hit onAttachFailed. Report a distinct,
+            // actionable error so the UI can tell the user to turn Wi-Fi on.
+            if (!isWifiAwareAvailable()) {
+                mainHandler.post {
+                    lastError = "wifiOff"; emitState(); result.success(false)
+                }
+                return@post
+            }
 
-        try {
-            mgr.attach(object : AttachCallback() {
-                override fun onAttached(session: WifiAwareSession) {
-                    // Dart times out after 5 s and calls start again, so two
-                    // attaches can be in flight. Keep the first, close the rest.
-                    if (wifiAwareSession != null) {
-                        session.close()
+            val mgr = try {
+                context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
+            } catch (_: Throwable) { null }
+            if (mgr == null) {
+                mainHandler.post {
+                    lastError = "notSupported"; emitState(); result.success(false)
+                }
+                return@post
+            }
+
+            try {
+                mgr.attach(object : AttachCallback() {
+                    override fun onAttached(session: WifiAwareSession) {
+                        // Dart times out after 5 s and calls start again, so two
+                        // attaches can be in flight. Keep the first, close the rest.
+                        if (wifiAwareSession != null) {
+                            try { session.close() } catch (_: Throwable) {}
+                            mainHandler.post { result.success(true) }
+                            return
+                        }
+                        wifiAwareSession = session; lastError = null; emitState()
                         mainHandler.post { result.success(true) }
-                        return
                     }
-                    wifiAwareSession = session; lastError = null; emitState()
-                    mainHandler.post { result.success(true) }
+                    override fun onAttachFailed() {
+                        lastError = "attachFailed"; emitState()
+                        mainHandler.post { result.success(false) }
+                    }
+                }, mainHandler)
+            } catch (_: SecurityException) {
+                mainHandler.post {
+                    lastError = "permissionDenied"; emitState(); result.success(false)
                 }
-                override fun onAttachFailed() {
-                    lastError = "attachFailed"; emitState()
-                    mainHandler.post { result.success(false) }
+            } catch (t: Throwable) {
+                Log.w("WifiAware", "attach failed: ${t.javaClass.simpleName} ${t.message}")
+                mainHandler.post {
+                    lastError = "attachFailed"; emitState(); result.success(false)
                 }
-            }, mainHandler)
-        } catch (e: SecurityException) {
-            lastError = "permissionDenied"; emitState(); result.success(false)
+            }
         }
     }
 
@@ -862,15 +940,19 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     // ─── State ────────────────────────────────────────────────────────────────
 
-    private fun buildStateMap(): Map<String, Any?> {
+    private fun buildStateMap(
+        supported: Boolean = isWifiAwareSupported(),
+        available: Boolean = isWifiAwareAvailable(),
+        pairingSupported: Boolean = isAwarePairingSupported(),
+    ): Map<String, Any?> {
         // Host: links go to guests. Guest: its link goes to the host.
         val host = publishSession != null
         val live = links.values.filter { it.isLive }
         val ips = live.mapNotNull { it.peerIp }
         return mapOf(
-            "isSupported"               to isWifiAwareSupported(),
-            "isAvailable"               to isWifiAwareAvailable(),
-            "isAwarePairingSupported"   to isAwarePairingSupported(),
+            "isSupported"               to supported,
+            "isAvailable"               to available,
+            "isAwarePairingSupported"   to pairingSupported,
             "isEnabled"                 to (wifiAwareSession != null),
             "isPublishing"              to isPublishing,
             "isSubscribing"             to isSubscribing,
@@ -889,8 +971,9 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     /// secure Aware Pairing. Gated on API 34; caught broadly to handle OEM driver quirks.
     private fun isAwarePairingSupported(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
-        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager ?: return false
         return try {
+            val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
+                ?: return false
             mgr.characteristics?.isAwarePairingSupported ?: false
         } catch (_: Throwable) {
             false
@@ -905,12 +988,13 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     /// Logged only (two binder calls); nothing in Dart reads it yet.
     private fun dataPathCapacity(): Pair<Int?, Int?> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null to null
-        val mgr = context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
-            ?: return null to null
+        val mgr = try {
+            context.getSystemService(Context.WIFI_AWARE_SERVICE) as? WifiAwareManager
+        } catch (_: Throwable) { null } ?: return null to null
         val max = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            try { mgr.characteristics?.numberOfSupportedDataPaths } catch (_: Exception) { null }
+            try { mgr.characteristics?.numberOfSupportedDataPaths } catch (_: Throwable) { null }
         } else null
-        val free = try { mgr.availableAwareResources?.availableDataPathsCount } catch (_: Exception) { null }
+        val free = try { mgr.availableAwareResources?.availableDataPathsCount } catch (_: Throwable) { null }
         return max to free
     }
 
@@ -920,8 +1004,18 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     }
 
     private fun emitState() {
-        val state = buildStateMap()
-        mainHandler.post { stateEventSink?.success(state) }
+        val sink = stateEventSink ?: return
+        ensureWorkerHandler().post {
+            val supported = isWifiAwareSupported()
+            val available = isWifiAwareAvailable()
+            val pairing = isAwarePairingSupported()
+            mainHandler.post {
+                if (stateEventSink === sink) {
+                    val state = buildStateMap(supported, available, pairing)
+                    sink.success(state)
+                }
+            }
+        }
     }
 
     private fun cleanup() {
@@ -930,9 +1024,18 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         stopNsdRegistration()
         stopNsdDiscovery()
         disconnectNan()
-        publishSession?.close(); subscribeSession?.close(); wifiAwareSession?.close()
+        val pub = publishSession
+        val sub = subscribeSession
+        val sess = wifiAwareSession
         publishSession = null; subscribeSession = null; wifiAwareSession = null
         isPublishing = false; isSubscribing = false
         discoveredPeers.clear(); peerHandles.clear(); lastError = null
+        if (pub != null || sub != null || sess != null) {
+            ensureWorkerHandler().post {
+                try { pub?.close() } catch (_: Throwable) {}
+                try { sub?.close() } catch (_: Throwable) {}
+                try { sess?.close() } catch (_: Throwable) {}
+            }
+        }
     }
 }

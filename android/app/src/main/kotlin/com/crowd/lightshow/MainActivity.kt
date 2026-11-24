@@ -6,6 +6,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
@@ -14,6 +17,12 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
     private val PLATFORM_CHANNEL = "com.crowd.lightshow/platform"
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var wifiLockThread: HandlerThread? = null
+    private var wifiLockHandler: Handler? = null
+
+    // Accessed exclusively on wifiLockHandler to avoid blocking the UI thread
+    // on devices with broken/stalled Wi-Fi HALs while remaining race-free.
     private var multicastLock: WifiManager.MulticastLock? = null
     private var lowLatencyLock: WifiManager.WifiLock? = null
     private var highPerfLock: WifiManager.WifiLock? = null
@@ -24,8 +33,16 @@ class MainActivity: FlutterActivity() {
     private var deviceStatePlugin: DeviceStatePlugin? = null
     private var clickPlayer: BeatClickPlayer? = null
 
+    private fun ensureWifiLockHandler(): Handler {
+        wifiLockHandler?.let { return it }
+        val t = HandlerThread("CrowdWifiLock").apply { start() }
+        wifiLockThread = t
+        return Handler(t.looper).also { wifiLockHandler = it }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ensureWifiLockHandler()
         
         // Register AudioReactivePlugin
         flutterEngine.plugins.add(AudioReactivePlugin())
@@ -43,19 +60,29 @@ class MainActivity: FlutterActivity() {
             when (call.method) {
                 "acquireMulticastLock" -> {
                     val wifiLocks = call.argument<Boolean>("wifiLocks") ?: false
-                    result.success(acquireMulticastLock(wifiLocks))
+                    ensureWifiLockHandler().post {
+                        val state = acquireMulticastLock(wifiLocks)
+                        mainHandler.post { result.success(state) }
+                    }
                 }
                 "setWifiLocks" -> {
-                    // Only while the multicast lock is held (a group screen is open).
-                    if (multicastLock?.isHeld == true) {
-                        wifiLocksWanted = call.argument<Boolean>("enabled") ?: false
-                        setWifiLocks(wifiLocksWanted && resumed)
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    ensureWifiLockHandler().post {
+                        // Only while the multicast lock is held (a group screen is open).
+                        val held = try { multicastLock?.isHeld == true } catch (_: Throwable) { false }
+                        if (held) {
+                            wifiLocksWanted = enabled
+                            setWifiLocks(wifiLocksWanted && resumed)
+                        }
+                        val state = lockState()
+                        mainHandler.post { result.success(state) }
                     }
-                    result.success(lockState())
                 }
                 "releaseMulticastLock" -> {
-                    releaseMulticastLock()
-                    result.success(true)
+                    ensureWifiLockHandler().post {
+                        releaseMulticastLock()
+                        mainHandler.post { result.success(true) }
+                    }
                 }
                 // Sync-quality click (issue-23, debug flag sync_click_enabled).
                 "clickStart" -> {
@@ -94,19 +121,35 @@ class MainActivity: FlutterActivity() {
                         result.success("panel")
                     } else {
                         // Android 9 and below: enable directly
-                        @Suppress("DEPRECATION")
-                        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                        @Suppress("DEPRECATION")
-                        wm.isWifiEnabled = true
-                        result.success("enabled")
+                        val enabled = try {
+                            @Suppress("DEPRECATION")
+                            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                            @Suppress("DEPRECATION")
+                            if (wm != null) { wm.isWifiEnabled = true; true } else false
+                        } catch (t: Throwable) {
+                            Log.w("Crowd", "enableWifi failed: ${t.javaClass.simpleName} ${t.message}")
+                            false
+                        }
+                        result.success(if (enabled) "enabled" else "failed")
                     }
                 }
                 "currentSsid" -> {
-                    result.success(currentSsid())
+                    ensureWifiLockHandler().post {
+                        val ssid = currentSsid()
+                        mainHandler.post { result.success(ssid) }
+                    }
                 }
                 "isWifiEnabled" -> {
-                    val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                    result.success(wm.isWifiEnabled)
+                    ensureWifiLockHandler().post {
+                        val enabled = try {
+                            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                            wm?.isWifiEnabled == true
+                        } catch (t: Throwable) {
+                            Log.w("Crowd", "isWifiEnabled failed: ${t.javaClass.simpleName} ${t.message}")
+                            false
+                        }
+                        mainHandler.post { result.success(enabled) }
+                    }
                 }
                 else -> {
                     result.notImplemented()
@@ -126,7 +169,8 @@ class MainActivity: FlutterActivity() {
     @Suppress("DEPRECATION")
     private fun currentSsid(): String? {
         return try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                ?: return null
             val name = (wm.connectionInfo?.ssid ?: return null).trim('"')
             if (name.isEmpty() || name == "<unknown ssid>") null else name
         } catch (e: Throwable) {
@@ -175,15 +219,22 @@ class MainActivity: FlutterActivity() {
         }
 
     private fun acquireMulticastLock(wifiLocks: Boolean): Map<String, Boolean> {
-        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        try {
-            if (multicastLock == null) {
-                multicastLock = wifiManager.createMulticastLock("CrowdMulticastLock")
-                    .apply { setReferenceCounted(false) }
+        val wifiManager = try {
+            applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        } catch (t: Throwable) {
+            Log.w("Crowd", "getWifiService failed: ${t.javaClass.simpleName} ${t.message}")
+            null
+        }
+        if (wifiManager != null) {
+            try {
+                if (multicastLock == null) {
+                    multicastLock = wifiManager.createMulticastLock("CrowdMulticastLock")
+                        .apply { setReferenceCounted(false) }
+                }
+                multicastLock?.acquire()
+            } catch (e: Throwable) {
+                Log.w("Crowd", "MulticastLock failed: ${e.javaClass.simpleName} ${e.message}")
             }
-            multicastLock?.acquire()
-        } catch (e: Exception) {
-            Log.w("Crowd", "MulticastLock failed: ${e.javaClass.simpleName} ${e.message}")
         }
         wifiLocksWanted = wifiLocks
         setWifiLocks(wifiLocks && resumed)
@@ -206,7 +257,12 @@ class MainActivity: FlutterActivity() {
             releaseWifiLocks()
             return
         }
-        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val wifiManager = try {
+            applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        } catch (t: Throwable) {
+            Log.w("Crowd", "getWifiService failed: ${t.javaClass.simpleName} ${t.message}")
+            null
+        } ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             lowLatencyLock = holdWifiLock(wifiManager, lowLatencyLock,
                 WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "CrowdWifiLockLowLatency")
@@ -226,28 +282,28 @@ class MainActivity: FlutterActivity() {
             .apply { setReferenceCounted(false) }
         if (!lock.isHeld) lock.acquire()
         lock
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Log.w("Crowd", "$tag failed: ${e.javaClass.simpleName} ${e.message}")
         existing
     }
 
     private fun releaseWifiLocks() {
         for (lock in listOf(lowLatencyLock, highPerfLock)) {
-            try { lock?.let { if (it.isHeld) it.release() } } catch (e: Exception) {
+            try { lock?.let { if (it.isHeld) it.release() } } catch (e: Throwable) {
                 Log.w("Crowd", "WifiLock release failed: ${e.javaClass.simpleName}")
             }
         }
     }
 
     private fun lockState(): Map<String, Boolean> = mapOf(
-        "multicast" to (multicastLock?.isHeld == true),
-        "lowLatency" to (lowLatencyLock?.isHeld == true),
-        "highPerf" to (highPerfLock?.isHeld == true),
+        "multicast" to (try { multicastLock?.isHeld == true } catch (_: Throwable) { false }),
+        "lowLatency" to (try { lowLatencyLock?.isHeld == true } catch (_: Throwable) { false }),
+        "highPerf" to (try { highPerfLock?.isHeld == true } catch (_: Throwable) { false }),
     ).also { Log.i("Crowd", "Group network locks: $it") }
 
     private fun releaseMulticastLock() {
         wifiLocksWanted = false
-        try { multicastLock?.let { if (it.isHeld) it.release() } } catch (e: Exception) {
+        try { multicastLock?.let { if (it.isHeld) it.release() } } catch (e: Throwable) {
             Log.w("Crowd", "MulticastLock release failed: ${e.javaClass.simpleName}")
         }
         releaseWifiLocks()
@@ -256,19 +312,24 @@ class MainActivity: FlutterActivity() {
     
     override fun onResume() {
         super.onResume()
-        resumed = true
         deviceStatePlugin?.setForeground(true)
-        if (wifiLocksWanted && multicastLock?.isHeld == true) {
-            setWifiLocks(true)
-            lockState()
+        ensureWifiLockHandler().post {
+            resumed = true
+            val held = try { multicastLock?.isHeld == true } catch (_: Throwable) { false }
+            if (wifiLocksWanted && held) {
+                setWifiLocks(true)
+                lockState()
+            }
         }
     }
 
     override fun onPause() {
         super.onPause()
-        resumed = false
         deviceStatePlugin?.setForeground(false)
-        releaseWifiLocks()
+        ensureWifiLockHandler().post {
+            resumed = false
+            releaseWifiLocks()
+        }
     }
 
     override fun onDestroy() {
@@ -276,7 +337,18 @@ class MainActivity: FlutterActivity() {
         clickPlayer = null
         // The engine may outlive this activity without Dart's dispose running;
         // do not leave the locks to the finalizer.
-        releaseMulticastLock()
+        val h = wifiLockHandler
+        val t = wifiLockThread
+        wifiLockHandler = null
+        wifiLockThread = null
+        if (h != null && t != null) {
+            h.post {
+                releaseMulticastLock()
+                t.quitSafely()
+            }
+        } else {
+            releaseMulticastLock()
+        }
         super.onDestroy()
     }
 }

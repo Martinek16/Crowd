@@ -25,6 +25,7 @@ import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
@@ -64,6 +65,7 @@ class BlePlugin : FlutterPlugin {
     private var gattServer: BluetoothGattServer? = null
     private var advertiser: BluetoothLeAdvertiser? = null
     private var hotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
+    private var hotspotGen = 0
 
     // BLE central — unified scanner for Android hotspot hosts + iOS Crowd hosts.
     // A single scanner prevents duplicate GATT connections when both scan active.
@@ -72,20 +74,36 @@ class BlePlugin : FlutterPlugin {
     // Written from GATT callbacks (binder thread), iterated on main in
     // stopUnifiedScanner — a plain map can throw ConcurrentModificationException.
     private val unifiedGattClients = ConcurrentHashMap<String, BluetoothGatt>()
-    private val scannedDevices = mutableSetOf<String>()
-    private var hotspotScanActive = false
-    private var iosHostScanActive = false
+    private val scannedDevices: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @Volatile private var hotspotScanActive = false
+    @Volatile private var iosHostScanActive = false
 
     // Android WiFi join (API <29 only: deprecated WifiManager)
     private var legacyNetId: Int = -1  // WifiManager.addNetwork id; removed in cleanup
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+
+    private fun ensureWorkerHandler(): Handler {
+        workerHandler?.let { return it }
+        val t = HandlerThread("CrowdBle").apply { start() }
+        workerThread = t
+        return Handler(t.looper).also { workerHandler = it }
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
-        bluetoothManager =
-            context?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        bluetoothAdapter = bluetoothManager?.adapter
+        ensureWorkerHandler()
+        try {
+            bluetoothManager =
+                context?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            bluetoothAdapter = bluetoothManager?.adapter
+        } catch (t: Throwable) {
+            Log.w(TAG, "Bluetooth init failed: ${t.javaClass.simpleName} ${t.message}")
+            bluetoothManager = null
+            bluetoothAdapter = null
+        }
 
         methodChannel = MethodChannel(binding.binaryMessenger, METHOD_CH)
         methodChannel?.setMethodCallHandler(::onMethodCall)
@@ -100,80 +118,132 @@ class BlePlugin : FlutterPlugin {
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        cleanup()
+        eventSink = null
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         eventChannel?.setStreamHandler(null)
         eventChannel = null
+        val t = workerThread
+        val h = workerHandler
+        workerHandler = null
+        workerThread = null
+        if (h != null && t != null) {
+            h.post {
+                cleanup()
+                t.quitSafely()
+            }
+        } else {
+            cleanup()
+        }
     }
 
     private fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val h = ensureWorkerHandler()
         when (call.method) {
-            "startHotspot" -> startHotspot(result)
-            "stopHotspot" -> { stopHotspot(); result.success(null) }
+            "startHotspot" -> h.post { startHotspot(result) }
+            "stopHotspot" -> {
+                h.post { stopHotspot() }
+                result.success(null)
+            }
             "startAdvertising" -> {
                 val ssid = call.argument<String>("ssid") ?: ""
                 val passphrase = call.argument<String>("passphrase") ?: ""
                 val roomId = call.argument<String>("roomId") ?: ""
-                startAdvertising(ssid, passphrase, roomId, result)
+                h.post { startAdvertising(ssid, passphrase, roomId, result) }
             }
-            "stopAdvertising" -> { stopAdvertising(); result.success(null) }
-            "startScanning"           -> startScanning(result)
-            "stopScanning"            -> { stopScanning(); result.success(null) }
-            "startScanningForIosHost" -> startScanningForIosHost(result)
-            "stopScanningForIosHost"  -> { stopScanningForIosHost(); result.success(null) }
+            "stopAdvertising" -> {
+                h.post { stopAdvertising() }
+                result.success(null)
+            }
+            "startScanning" -> h.post { startScanning(result) }
+            "stopScanning" -> {
+                h.post { stopScanning() }
+                result.success(null)
+            }
+            "startScanningForIosHost" -> h.post { startScanningForIosHost(result) }
+            "stopScanningForIosHost" -> {
+                h.post { stopScanningForIosHost() }
+                result.success(null)
+            }
             "joinNetwork" -> {
                 val ssid       = call.argument<String>("ssid") ?: ""
                 val passphrase = call.argument<String>("passphrase") ?: ""
-                joinNetwork(ssid, passphrase, result)
+                h.post { joinNetwork(ssid, passphrase, result) }
             }
             else -> result.notImplemented()
         }
+    }
+
+    private fun postSuccess(result: MethodChannel.Result, value: Any?) {
+        mainHandler.post { result.success(value) }
+    }
+
+    private fun postError(result: MethodChannel.Result, code: String, message: String?, details: Any? = null) {
+        mainHandler.post { result.error(code, message, details) }
     }
 
     // ─── LocalOnlyHotspot ────────────────────────────────────────────────────
 
     private fun startHotspot(result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            result.error("UNSUPPORTED", "Requires Android 8+", null)
+            postError(result, "UNSUPPORTED", "Requires Android 8+")
             return
         }
-        val ctx = context ?: run { result.error("NO_CTX", null, null); return }
-        val wifi = ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            ?: run { result.error("NO_WIFI", null, null); return }
+        val ctx = context ?: run { postError(result, "NO_CTX", null); return }
+        val wifi = try {
+            ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        } catch (_: Throwable) { null }
+            ?: run { postError(result, "NO_WIFI", null); return }
 
-        hotspotReservation?.close()
+        try { hotspotReservation?.close() } catch (_: Throwable) {}
         hotspotReservation = null
+        val myGen = ++hotspotGen
 
         // LocalOnlyHotspotCallback can call onFailed after onStarted (e.g. the
         // hotspot is torn down for tethering); a second reply crashes Flutter.
+        // Deliver callbacks on the active CrowdBle workerHandler so reservation
+        // lifetime stays serialized with stopHotspot()/cleanup(); abort if detached
+        // rather than respawning a new HandlerThread.
+        val cbHandler = workerHandler
+            ?: run { postError(result, "DETACHED", "BlePlugin detached"); return }
         val replied = AtomicBoolean(false)
         var mine: WifiManager.LocalOnlyHotspotReservation? = null
-        wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
-            override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
-                if (replied.getAndSet(true)) { reservation.close(); return }
-                mine = reservation
-                hotspotReservation = reservation
-                val cfg = reservation.wifiConfiguration
-                val ssid = cfg?.SSID?.trim('"') ?: "CrowdHotspot"
-                val pass = cfg?.preSharedKey?.trim('"') ?: ""
-                Log.d(TAG, "LocalOnlyHotspot started")
-                mainHandler.post { result.success(mapOf("ssid" to ssid, "passphrase" to pass)) }
+        try {
+            wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+                override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                    if (myGen != hotspotGen || replied.getAndSet(true)) {
+                        try { reservation.close() } catch (_: Throwable) {}
+                        return
+                    }
+                    mine = reservation
+                    hotspotReservation = reservation
+                    val cfg = reservation.wifiConfiguration
+                    val ssid = cfg?.SSID?.trim('"') ?: "CrowdHotspot"
+                    val pass = cfg?.preSharedKey?.trim('"') ?: ""
+                    Log.d(TAG, "LocalOnlyHotspot started")
+                    postSuccess(result, mapOf("ssid" to ssid, "passphrase" to pass))
+                }
+                override fun onFailed(reason: Int) {
+                    Log.e(TAG, "LocalOnlyHotspot failed: $reason")
+                    // Only forget our own reservation: a late failure of an old
+                    // callback must not orphan a newer hotspot that stopHotspot()
+                    // would then never close.
+                    if (mine != null && hotspotReservation === mine) hotspotReservation = null
+                    if (replied.getAndSet(true)) return
+                    postError(result, "HOTSPOT_FAILED", "reason=$reason")
+                }
+            }, cbHandler)
+        } catch (t: Throwable) {
+            Log.w(TAG, "startLocalOnlyHotspot failed: ${t.javaClass.simpleName} ${t.message}")
+            if (!replied.getAndSet(true)) {
+                postError(result, "HOTSPOT_FAILED", t.message)
             }
-            override fun onFailed(reason: Int) {
-                Log.e(TAG, "LocalOnlyHotspot failed: $reason")
-                // Only forget our own reservation: a late failure of an old
-                // callback must not orphan a newer hotspot that stopHotspot()
-                // would then never close.
-                if (mine != null && hotspotReservation === mine) hotspotReservation = null
-                if (replied.getAndSet(true)) return
-                mainHandler.post { result.error("HOTSPOT_FAILED", "reason=$reason", null) }
-            }
-        }, mainHandler)
+        }
     }
 
     private fun stopHotspot() {
-        hotspotReservation?.close()
+        hotspotGen++
+        try { hotspotReservation?.close() } catch (_: Throwable) {}
         hotspotReservation = null
     }
 
@@ -182,49 +252,56 @@ class BlePlugin : FlutterPlugin {
     private fun startAdvertising(
         ssid: String, passphrase: String, roomId: String, result: MethodChannel.Result
     ) {
-        val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            result.error("BT_OFF", "Bluetooth not enabled", null)
+        val adapter = try { bluetoothManager?.adapter ?: bluetoothAdapter } catch (_: Throwable) { null }
+        val enabled = try { adapter?.isEnabled == true } catch (_: Throwable) { false }
+        if (adapter == null || !enabled) {
+            postError(result, "BT_OFF", "Bluetooth not enabled")
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val ctx = context ?: run { result.error("NO_CTX", null, null); return }
+            val ctx = context ?: run { postError(result, "NO_CTX", null); return }
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_ADVERTISE)
                 != PackageManager.PERMISSION_GRANTED) {
-                result.error("NO_PERM", "BLUETOOTH_ADVERTISE not granted", null)
+                postError(result, "NO_PERM", "BLUETOOTH_ADVERTISE not granted")
                 return
             }
         }
 
-        // Setup GATT server with room info
-        setupGattServer(ssid, passphrase, roomId)
+        try {
+            // Setup GATT server with room info
+            setupGattServer(ssid, passphrase, roomId)
 
-        advertiser = adapter.bluetoothLeAdvertiser
-        if (advertiser == null) {
-            result.error("NO_ADV", "BLE advertising not supported", null)
-            return
+            val adv = adapter.bluetoothLeAdvertiser
+            advertiser = adv
+            if (adv == null) {
+                postError(result, "NO_ADV", "BLE advertising not supported")
+                return
+            }
+
+            val settings = AdvertiseSettings.Builder()
+                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setConnectable(true)
+                .setTimeout(0)
+                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                .build()
+
+            val data = AdvertiseData.Builder()
+                .addServiceUuid(ParcelUuid(SERVICE_UUID))
+                .setIncludeDeviceName(false)
+                .build()
+
+            adv.startAdvertising(settings, data, advertiseCallback)
+            Log.d(TAG, "BLE advertising started for room: $roomId")
+            postSuccess(result, true)
+        } catch (t: Throwable) {
+            Log.w(TAG, "startAdvertising failed: ${t.javaClass.simpleName} ${t.message}")
+            postError(result, "BT_ERROR", t.message)
         }
-
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-            .setConnectable(true)
-            .setTimeout(0)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .build()
-
-        val data = AdvertiseData.Builder()
-            .addServiceUuid(ParcelUuid(SERVICE_UUID))
-            .setIncludeDeviceName(false)
-            .build()
-
-        advertiser?.startAdvertising(settings, data, advertiseCallback)
-        Log.d(TAG, "BLE advertising started for room: $roomId")
-        result.success(true)
     }
 
     private fun setupGattServer(ssid: String, passphrase: String, roomId: String) {
         val ctx = context ?: return
-        gattServer?.close()
+        try { gattServer?.close() } catch (_: Throwable) {}
 
         val service = BluetoothGattService(
             SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY
@@ -246,9 +323,11 @@ class BlePlugin : FlutterPlugin {
                 val value = characteristic.value ?: ByteArray(0)
                 val chunk = if (offset < value.size) value.copyOfRange(offset, value.size)
                             else ByteArray(0)
-                gattServer?.sendResponse(
-                    device, requestId, BluetoothGatt.GATT_SUCCESS, offset, chunk
-                )
+                try {
+                    gattServer?.sendResponse(
+                        device, requestId, BluetoothGatt.GATT_SUCCESS, offset, chunk
+                    )
+                } catch (_: Throwable) {}
             }
         })
         gattServer?.addService(service)
@@ -272,8 +351,8 @@ class BlePlugin : FlutterPlugin {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_ADVERTISE)
                 != PackageManager.PERMISSION_GRANTED) return
         }
-        try { advertiser?.stopAdvertising(advertiseCallback) } catch (_: Exception) {}
-        gattServer?.close()
+        try { advertiser?.stopAdvertising(advertiseCallback) } catch (_: Throwable) {}
+        try { gattServer?.close() } catch (_: Throwable) {}
         gattServer = null
         advertiser = null
     }
@@ -288,10 +367,10 @@ class BlePlugin : FlutterPlugin {
         hotspotScanActive = true
         if (unifiedScanner == null && !startUnifiedScanner()) {
             hotspotScanActive = false
-            result.error("NO_SCANNER", "BLE scanner unavailable", null); return
+            postError(result, "NO_SCANNER", "BLE scanner unavailable"); return
         }
         Log.d(TAG, "BLE hotspot scanning enabled")
-        result.success(true)
+        postSuccess(result, true)
     }
 
     private fun stopScanning() {
@@ -304,10 +383,10 @@ class BlePlugin : FlutterPlugin {
         iosHostScanActive = true
         if (unifiedScanner == null && !startUnifiedScanner()) {
             iosHostScanActive = false
-            result.error("NO_SCANNER", "BLE scanner unavailable", null); return
+            postError(result, "NO_SCANNER", "BLE scanner unavailable"); return
         }
         Log.d(TAG, "BLE iOS host scanning enabled")
-        result.success(true)
+        postSuccess(result, true)
     }
 
     private fun stopScanningForIosHost() {
@@ -316,59 +395,69 @@ class BlePlugin : FlutterPlugin {
     }
 
     private fun ensureScanPermission(result: MethodChannel.Result): Boolean {
-        val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            result.error("BT_OFF", "Bluetooth not enabled", null); return false
+        val adapter = try {
+            bluetoothManager?.adapter ?: bluetoothAdapter
+        } catch (_: Throwable) { null }
+        val enabled = try { adapter?.isEnabled == true } catch (_: Throwable) { false }
+        if (adapter == null || !enabled) {
+            postError(result, "BT_OFF", "Bluetooth not enabled"); return false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val ctx = context ?: run { result.error("NO_CTX", null, null); return false }
+            val ctx = context ?: run { postError(result, "NO_CTX", null); return false }
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN)
                 != PackageManager.PERMISSION_GRANTED) {
-                result.error("NO_PERM", "BLUETOOTH_SCAN not granted", null); return false
+                postError(result, "NO_PERM", "BLUETOOTH_SCAN not granted"); return false
             }
         }
         return true
     }
 
     private fun startUnifiedScanner(): Boolean {
-        val adapter = bluetoothAdapter ?: return false
-        scannedDevices.clear()
-        val scanner = adapter.bluetoothLeScanner ?: return false
-        unifiedScanner = scanner
+        return try {
+            val adapter = bluetoothManager?.adapter ?: bluetoothAdapter ?: return false
+            scannedDevices.clear()
+            val scanner = adapter.bluetoothLeScanner ?: return false
+            unifiedScanner = scanner
 
-        val filter   = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE_UUID)).build()
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+            val filter   = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE_UUID)).build()
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
 
-        unifiedScanCallback = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, scanResult: ScanResult) {
-                val device = scanResult.device ?: return
-                if (!scannedDevices.add(device.address)) return
-                val ctx = context ?: return
-                Log.d(TAG, "Crowd device candidate: ${device.address}")
-                // Scan callback, not a method handler: a SecurityException here
-                // (BLUETOOTH_CONNECT denied — only SCAN is checked) would crash.
-                try {
-                    device.connectGatt(ctx, false, unifiedGattCallback)
-                } catch (e: Exception) {
-                    Log.w(TAG, "connectGatt failed: ${e.message}")
+            unifiedScanCallback = object : ScanCallback() {
+                override fun onScanResult(callbackType: Int, scanResult: ScanResult) {
+                    val device = scanResult.device ?: return
+                    if (!scannedDevices.add(device.address)) return
+                    val ctx = context ?: return
+                    Log.d(TAG, "Crowd device candidate: ${device.address}")
+                    // Scan callback, not a method handler: a SecurityException here
+                    // (BLUETOOTH_CONNECT denied — only SCAN is checked) would crash.
+                    try {
+                        device.connectGatt(ctx, false, unifiedGattCallback)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "connectGatt failed: ${e.message}")
+                    }
+                }
+                override fun onScanFailed(errorCode: Int) {
+                    Log.e(TAG, "Unified BLE scan failed: $errorCode")
                 }
             }
-            override fun onScanFailed(errorCode: Int) {
-                Log.e(TAG, "Unified BLE scan failed: $errorCode")
-            }
+            scanner.startScan(listOf(filter), settings, unifiedScanCallback!!)
+            Log.d(TAG, "Unified BLE scanner started")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "startUnifiedScanner failed: ${t.javaClass.simpleName} ${t.message}")
+            unifiedScanCallback = null
+            unifiedScanner = null
+            false
         }
-        scanner.startScan(listOf(filter), settings, unifiedScanCallback!!)
-        Log.d(TAG, "Unified BLE scanner started")
-        return true
     }
 
     private fun stopUnifiedScanner() {
-        unifiedScanCallback?.let { try { unifiedScanner?.stopScan(it) } catch (_: Exception) {} }
+        unifiedScanCallback?.let { try { unifiedScanner?.stopScan(it) } catch (_: Throwable) {} }
         unifiedScanCallback = null
         unifiedScanner = null
         for ((_, gatt) in unifiedGattClients) {
-            try { gatt.disconnect() } catch (_: Exception) {}
-            try { gatt.close()     } catch (_: Exception) {}
+            try { gatt.disconnect() } catch (_: Throwable) {}
+            try { gatt.close()     } catch (_: Throwable) {}
         }
         unifiedGattClients.clear()
         scannedDevices.clear()
@@ -455,9 +544,9 @@ class BlePlugin : FlutterPlugin {
     // API <29: deprecated WifiManager.addNetwork (no dialog, WPA2 PSK).
 
     private fun joinNetwork(ssid: String, passphrase: String, result: MethodChannel.Result) {
-        val ctx = context ?: run { result.success(false); return }
+        val ctx = context ?: run { postSuccess(result, false); return }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            result.success(false)
+            postSuccess(result, false)
         } else {
             @Suppress("DEPRECATION")
             joinNetworkLegacy(ctx, ssid, passphrase, result)
@@ -468,18 +557,23 @@ class BlePlugin : FlutterPlugin {
     private fun joinNetworkLegacy(
         ctx: Context, ssid: String, passphrase: String, result: MethodChannel.Result
     ) {
-        val wifi = ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        if (wifi == null) { result.success(false); return }
-        val conf = android.net.wifi.WifiConfiguration()
-        conf.SSID = "\"$ssid\""
-        conf.preSharedKey = "\"$passphrase\""
-        val netId = wifi.addNetwork(conf)
-        if (netId == -1) { result.success(false); return }
-        legacyNetId = netId
-        wifi.disconnect()
-        val enabled = wifi.enableNetwork(netId, true)
-        wifi.reconnect()
-        result.success(enabled)
+        try {
+            val wifi = ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            if (wifi == null) { postSuccess(result, false); return }
+            val conf = android.net.wifi.WifiConfiguration()
+            conf.SSID = "\"$ssid\""
+            conf.preSharedKey = "\"$passphrase\""
+            val netId = wifi.addNetwork(conf)
+            if (netId == -1) { postSuccess(result, false); return }
+            legacyNetId = netId
+            wifi.disconnect()
+            val enabled = wifi.enableNetwork(netId, true)
+            wifi.reconnect()
+            postSuccess(result, enabled)
+        } catch (t: Throwable) {
+            Log.w(TAG, "joinNetworkLegacy failed: ${t.javaClass.simpleName} ${t.message}")
+            postSuccess(result, false)
+        }
     }
 
     private fun cleanup() {
@@ -489,9 +583,11 @@ class BlePlugin : FlutterPlugin {
         val ctx = context
         // Remove stored legacy network profile so credentials don't persist on device.
         if (legacyNetId != -1) {
-            val wifi = ctx?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            @Suppress("DEPRECATION")
-            try { wifi?.removeNetwork(legacyNetId) } catch (_: Exception) {}
+            try {
+                val wifi = ctx?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                @Suppress("DEPRECATION")
+                wifi?.removeNetwork(legacyNetId)
+            } catch (_: Throwable) {}
             legacyNetId = -1
         }
     }
