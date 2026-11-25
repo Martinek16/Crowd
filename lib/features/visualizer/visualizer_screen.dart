@@ -1571,12 +1571,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // Parsed inside BankVeto, so `n` cannot show it arrived.
         'bkvo': cfgNum('bank_veto_oct'),
         'bkvd': cfgNum('bank_veto_down'),
+        'bkvcd': cfgNum('bank_veto_cooldown_ms'),
         'bph': cfgNum('bp_tempo_hold'),
         // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
         'bph2': cfgNum('bph_v2'),
         // Phase 2 step 1 (2026-09-28): all three parse their own keys.
         'bpl': cfgNum('bl_phase_live'),
         'bpha': cfgNum('bph_alias_release'),
+        'bphnsj': cfgNum('bph_no_stale_jump'),
         'bscap': cfgNum('bl_stride_cap'),
         'bhd': cfgNum('bl_heard'),
         // Parsed inside PhaseResolver, so `n` cannot show it arrived.

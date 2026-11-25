@@ -852,5 +852,35 @@ void main() {
       expect(degSys['summary'], contains('domačega UI'));
       expect(degSys['summary'], contains('4500 ms'));
     });
+
+    test('coalesces split-2s-window 2x octave transitions into one low-sev finding', () {
+      final r = SessionReport.compute(
+        snapshots: [
+          {'t_s': 0, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 90.0, 'bpm_conf': 0.8},
+          {'t_s': 2, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 135.0, 'bpm_conf': 0.8},
+          {'t_s': 4, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 180.0, 'bpm_conf': 0.8},
+          {'t_s': 6, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 180.0, 'bpm_conf': 0.8},
+          {'t_s': 8, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 135.0, 'bpm_conf': 0.8},
+          {'t_s': 10, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 90.0, 'bpm_conf': 0.8},
+          // Real non-octave step jump: 90 -> 125 -> 125
+          {'t_s': 12, 'silent_pct': 0.0, 'rms_db': -18.0, 'bpm': 125.0, 'bpm_conf': 0.8},
+        ],
+        beatEvents: const [],
+        durationS: 14,
+        appVersion: '1.7.2',
+        role: 'solo',
+      );
+      final jumps = (r.data['findings'] as List)
+          .cast<Map<String, dynamic>>()
+          .where((f) => f['type'] == 'bpm_jump')
+          .toList();
+      expect(jumps.length, 3);
+      expect(jumps[0]['sev'], 'low');
+      expect(jumps[0]['data'], {'from': 90.0, 'to': 180.0});
+      expect(jumps[1]['sev'], 'low');
+      expect(jumps[1]['data'], {'from': 180.0, 'to': 90.0});
+      expect(jumps[2]['sev'], isNot('low'));
+      expect(jumps[2]['data'], {'from': 90.0, 'to': 125.0});
+    });
   });
 }

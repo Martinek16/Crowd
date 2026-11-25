@@ -1412,6 +1412,10 @@ class AudioAnalyzer {
       if (_tempoDwellEnabled) {
         _dwell.reset();
       }
+      if (_bpHold.noStaleJump) {
+        _bpHold.reset();
+        _bpWasHolding = false;
+      }
     }
 
     _bexFrames++;
@@ -1515,6 +1519,7 @@ class AudioAnalyzer {
       effectiveBpm = octRel;
       if (_bexHeldBpm > 0) _bexHeldBpm = octRel;
       _dwell.adopt(octRel);
+      if (_bpHold.noStaleJump) _bpHold.adopt(octRel);
     }
 
     // bank_veto: only the v2 bank is trusted this far (the 5-BPM bank sat on
@@ -1529,6 +1534,7 @@ class AudioAnalyzer {
       effectiveBpm = veto;
       if (_bexHeldBpm > 0) _bexHeldBpm = veto;
       _dwell.adopt(veto);
+      if (_bpHold.noStaleJump) _bpHold.adopt(veto);
     }
 
     // bp_tempo_hold: a bar of beat presence closes → remember / hold.
@@ -1611,6 +1617,8 @@ class AudioAnalyzer {
       effectiveBpm = foldedAgreed;
       if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
       _dwell.adopt(foldedAgreed);
+      _bankVeto.notifyOverridden(features.timestamp.toDouble());
+      if (_bpHold.noStaleJump) _bpHold.adopt(foldedAgreed);
       rawSourceBpmForHtg = agreed;
     }
 
@@ -2497,6 +2505,7 @@ class AudioAnalyzer {
     _nfTracker.reset();
     _bpPresence.reset();
     _bpHold.reset();
+    _bankVeto.reset();
     _consensus.reset();
     _period.reset();
     _periodNextMs = -1;

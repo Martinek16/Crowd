@@ -920,6 +920,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bc_confirm_window_frac` | Dart default value |  | beat_clock |
 | `bank_veto_oct` | Dart default off (issue-19, dark) | T | bank_veto |
 | `bank_veto_down` | Dart default off (issue-19, dark; ×2 only, independent of bank_veto_oct) | T | bank_veto |
+| `bank_veto_cooldown_ms` | Dart default 0 (issue-71, dark; conflict-triggered backoff 0–60000 ms) | T | bank_veto, audio_analyzer |
 | `bl_density_heard` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_ev` | Dart default value | P | density_heard |
 | `bl_dh_ev2` | Dart default value | P | density_heard |
@@ -955,6 +956,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bph_alias_release` | Dart default off | T | bp_tempo_hold |
 | `bph_max_bars` | Dart default value | T | bp_tempo_hold |
 | `bph_miss_bars` | Dart default value | T | bp_tempo_hold |
+| `bph_no_stale_jump` | Dart default off (issue-71, dark; drops dead-zone stale BPM + wires reset/adopt) | T | bp_tempo_hold, audio_analyzer |
 | `bph_stable_bars` | Dart default value | T | bp_tempo_hold |
 | `bph_v2` | Dart default off | T | bp_tempo_hold |
 | `calm_broad_bands` | Dart default value |  | pulse_state |

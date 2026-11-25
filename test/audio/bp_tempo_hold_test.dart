@@ -1,6 +1,8 @@
 // test/audio/bp_tempo_hold_test.dart — 2def916a One More Time: drums out,
 // BEX took 79.9 for 123. The hold must keep 123, let go when the drums come
 // back, and never hold on a song that never had drums.
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/bp_tempo_hold.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -410,6 +412,188 @@ void main() {
       h.adopt(125.0);
       expect(h.heldBpm, 125.0);
       expect(h.apply(90.0), 125.0);
+    });
+
+    test('bph_no_stale_jump (issue-71): drops dead-zone stale BPM from prior song', () {
+      // Flag OFF preserves stale _goodBpm=181.6 when new song runs in [0.25, 0.50).
+      final legacy = _on();
+      for (var i = 0; i < 4; i++) {
+        legacy.onBar(0.8, 181.6);
+      }
+      for (var i = 0; i < 4; i++) {
+        legacy.onBar(0.35, 128.0); // dead zone [0.25, 0.50)
+      }
+      legacy.onBar(0.15, 128.0);
+      legacy.onBar(0.15, 128.0);
+      expect(legacy.apply(128.0), 181.6, reason: 'legacy teleports back to 181.6');
+
+      // Flag ON forgets 181.6 after 2 mid-presence bars at 128 BPM.
+      final fixed = _on()..applyRemoteConfig({'bph_no_stale_jump': 1});
+      for (var i = 0; i < 4; i++) {
+        fixed.onBar(0.8, 181.6);
+      }
+      for (var i = 0; i < 3; i++) {
+        fixed.onBar(0.35, 128.0);
+      }
+      fixed.onBar(0.15, 128.0);
+      fixed.onBar(0.15, 128.0);
+      expect(fixed.holding, isFalse);
+      expect(fixed.apply(128.0), 128.0);
+
+      // Breakdown on the SAME song (128 BPM -> 0.15 presence with 128 held) still holds.
+      final sameSong = _on()..applyRemoteConfig({'bph_no_stale_jump': 1});
+      for (var i = 0; i < 4; i++) {
+        sameSong.onBar(0.8, 128.0);
+      }
+      sameSong.onBar(0.35, 130.0); // within 10%
+      sameSong.onBar(0.10, 82.0);
+      sameSong.onBar(0.10, 82.0);
+      expect(sameSong.holding, isTrue);
+      expect(sameSong.apply(82.0), 128.0);
+
+      // Halftime octave shift on the SAME song (140 -> 70 BPM at presence=0.35)
+      // must not drop _goodBpm=140.
+      final halftime = _on()..applyRemoteConfig({'bph_no_stale_jump': 1});
+      for (var i = 0; i < 4; i++) {
+        halftime.onBar(0.8, 140.0);
+      }
+      for (var i = 0; i < 3; i++) {
+        halftime.onBar(0.35, 70.0);
+      }
+      halftime.onBar(0.15, 70.0);
+      halftime.onBar(0.15, 70.0);
+      expect(halftime.holding, isTrue);
+      expect(halftime.apply(70.0), 140.0);
+    });
+
+    test('bph_no_stale_jump key parsing, reset(), and adopt() stability', () {
+      BpTempoHold parse(Object? x) =>
+          _on()..applyRemoteConfig({'bph_no_stale_jump': x});
+      expect(BpTempoHold().noStaleJump, isFalse);
+      expect(parse(0.49).noStaleJump, isFalse);
+      expect(parse(0.5).noStaleJump, isTrue);
+      expect(parse(null).noStaleJump, isFalse);
+      final preserved = parse(1)..applyRemoteConfig({'bph_no_stale_jump': null});
+      expect(preserved.noStaleJump, isTrue);
+
+      // reset() clears _mismatchBars so a fresh song does not count prior mismatches.
+      final h = parse(1);
+      for (var i = 0; i < 4; i++) {
+        h.onBar(0.8, 180.0);
+      }
+      h.onBar(0.35, 128.0); // mismatch 1
+      h.reset();
+      for (var i = 0; i < 4; i++) {
+        h.onBar(0.8, 160.0);
+      }
+      h.onBar(0.35, 128.0); // only 1 mismatch after reset -> not dropped yet
+      h.onBar(0.15, 128.0);
+      h.onBar(0.15, 128.0);
+      expect(h.holding, isTrue);
+      expect(h.apply(128.0), 160.0);
+
+      // adopt(newBpm) resets _stable so bph_v2 requires stableBars fresh bars at newBpm.
+      final v2 = _on()
+        ..applyRemoteConfig({
+          'bph_v2': 1,
+          'bph_stable_bars': 4,
+          'bph_no_stale_jump': 1,
+        });
+      for (var i = 0; i < 3; i++) {
+        v2.onBar(0.8, 120.0, bankBpm: 120.0, ioiBpm: 120.0, bexBpm: 120.0);
+      }
+      v2.adopt(150.0); // external override resets stability counter
+      v2.onBar(0.8, 150.0, bankBpm: 150.0, ioiBpm: 150.0, bexBpm: 150.0); // bar 1/4
+      v2.onBar(0.1, 100.0, bankBpm: 100.0, ioiBpm: 100.0, bexBpm: 100.0);
+      v2.onBar(0.1, 100.0, bankBpm: 100.0, ioiBpm: 100.0, bexBpm: 100.0);
+      expect(v2.holding, isFalse, reason: 'must require full 4 bars after adopt');
+
+      // Re-adopting the SAME tempo preserves stability progression.
+      final v2Same = _on()
+        ..applyRemoteConfig({
+          'bph_v2': 1,
+          'bph_stable_bars': 4,
+          'bph_no_stale_jump': 1,
+        });
+      for (var i = 0; i < 3; i++) {
+        v2Same.onBar(0.8, 150.0, bankBpm: 150.0, ioiBpm: 150.0, bexBpm: 150.0);
+      }
+      v2Same.adopt(150.0);
+      v2Same.onBar(0.8, 150.0, bankBpm: 150.0, ioiBpm: 150.0, bexBpm: 150.0);
+      v2Same.onBar(0.1, 100.0, bankBpm: 100.0, ioiBpm: 100.0, bexBpm: 100.0);
+      v2Same.onBar(0.1, 100.0, bankBpm: 100.0, ioiBpm: 100.0, bexBpm: 100.0);
+      expect(v2Same.holding, isTrue);
+      expect(v2Same.apply(100.0), 150.0);
+    });
+
+    test('AudioAnalyzer reset() and silence trackGapFlush wiring', () {
+      double runSilenceFlush(bool flagOn) {
+        final a = AudioAnalyzer()
+          ..applyRemoteConfig(<String, dynamic>{
+            'bp_tempo_hold': 1,
+            'bph_no_stale_jump': flagOn ? 1 : 0,
+            'aa_silence_flush_ms': 600,
+          });
+        var tMs = 0;
+        var nextBeatMs = 0;
+        for (; tMs < 14000; tMs += 20) {
+          final isBeat = tMs >= nextBeatMs;
+          if (isBeat) nextBeatMs += 400; // 150 BPM (exact 20 ms multiple)
+          a.analyze(AudioFeatures(
+            env: 0.5,
+            onset: isBeat ? 0.95 : 0.04,
+            bands: const <double>[0.3, 0.25, 0.2, 0.1, 0.05, 0.02],
+            rms: 0.25,
+            peak: 0.7,
+            timestamp: tMs,
+            spectralCentroid: 0.4,
+            nativeTempoBpm: 150.0,
+            nativeTempoConf: 0.85,
+            nativeOsf: isBeat ? 0.95 : 0.04,
+          ));
+        }
+        // Track gap silence >= 600 ms clears BpTempoHold when bph_no_stale_jump=1.
+        for (var i = 0; i < 60; i++, tMs += 20) {
+          a.analyze(AudioFeatures(
+            env: 0.0,
+            onset: 0.0,
+            bands: const <double>[0, 0, 0, 0, 0, 0],
+            rms: 0.0,
+            peak: 0.0,
+            timestamp: tMs,
+            spectralCentroid: 0.0,
+            nativeTempoBpm: 0.0,
+            nativeTempoConf: 0.0,
+            nativeOsf: 0.0,
+          ));
+        }
+        // New quiet/low-presence passage at 120 BPM (>= 2 full bars = 4000+ ms).
+        late double bpm;
+        for (var i = 0; i < 350; i++, tMs += 20) {
+          final r = a.analyze(AudioFeatures(
+            env: 0.3,
+            onset: 0.02,
+            bands: const <double>[0.15, 0.12, 0.1, 0.05, 0.03, 0.01],
+            rms: 0.18,
+            peak: 0.3,
+            timestamp: tMs,
+            spectralCentroid: 0.4,
+            nativeTempoBpm: 120.0,
+            nativeTempoConf: 0.85,
+            nativeOsf: 0.02,
+          ));
+          bpm = r.bpm;
+        }
+        a.reset();
+        return bpm;
+      }
+
+      final legacyBpm = runSilenceFlush(false);
+      final fixedBpm = runSilenceFlush(true);
+      expect(legacyBpm, closeTo(150.0, 2.0),
+          reason: 'flag OFF retains 150 BPM across silence gap');
+      expect(fixedBpm, closeTo(120.0, 2.0),
+          reason: 'flag ON flushes BpTempoHold on trackGapFlush');
     });
   });
 }

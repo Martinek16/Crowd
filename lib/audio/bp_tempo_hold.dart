@@ -96,6 +96,12 @@ class BpTempoHold {
   /// byte-identical.
   bool aliasRelease = false;
 
+  /// `bph_no_stale_jump` (issue-71): forget remembered `_goodBpm` when not
+  /// holding and `presence >= lowPresence` diverges >10% for 2+ bars, preventing
+  /// dead-zone `[lowPresence, goodPresence)` stale-BPM teleports on new songs.
+  bool noStaleJump = false;
+  int _mismatchBars = 0;
+
   /// Closed bars in a row the alias must be seen before the hold goes.
   static const int aliasBars = 2;
   int _aliasRun = 0;
@@ -141,6 +147,7 @@ class BpTempoHold {
 
   void reset() {
     _aliasRun = 0;
+    _mismatchBars = 0;
     _goodBpm = 0;
     _low = 0;
     _stableBpm = 0;
@@ -165,6 +172,22 @@ class BpTempoHold {
     int regularInBar = 0,
   }) {
     final wasHolding = holding;
+
+    if (noStaleJump && !wasHolding) {
+      if (presence >= lowPresence && _goodBpm > 0 && publishedBpm > 0) {
+        if ((publishedBpm / _goodBpm - 1).abs() > 0.10 &&
+            !_isHarmonic(publishedBpm / _goodBpm)) {
+          _mismatchBars++;
+          if (_mismatchBars >= 2) {
+            _forget();
+          }
+        } else {
+          _mismatchBars = 0;
+        }
+      } else if (presence < lowPresence) {
+        _mismatchBars = 0;
+      }
+    }
 
     if (v2) _trackStability(publishedBpm);
 
@@ -234,13 +257,18 @@ class BpTempoHold {
   /// bank veto, or tempo consensus) overrules the chain.
   void adopt(double bpm) {
     if (bpm <= 0) return;
+    _mismatchBars = 0;
     if (_goodBpm > 0) _goodBpm = bpm;
+    if (_stableBpm <= 0 || (bpm / _stableBpm - 1).abs() > stableTol) {
+      _stable = 0;
+    }
     _stableBpm = bpm;
   }
 
   /// Drop the hold AND the value behind it, so the analyzer's post-hold
   /// harmonic keeper (`held > 0`) cannot put the wrong tempo back.
   void _forget() {
+    _mismatchBars = 0;
     _goodBpm = 0;
     _low = 0;
     _heldBars = 0;
@@ -307,6 +335,8 @@ class BpTempoHold {
     if (sb != null) stableBars = sb.clamp(1.0, 16.0).round();
     final ar = (cfg['bph_alias_release'] as num?)?.toDouble();
     if (ar != null) aliasRelease = ar >= 0.5;
+    final nsj = (cfg['bph_no_stale_jump'] as num?)?.toDouble();
+    if (nsj != null) noStaleJump = nsj >= 0.5;
   }
 }
 

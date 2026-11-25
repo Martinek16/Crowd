@@ -1,5 +1,6 @@
 // test/audio/bank_veto_test.dart — 63f72239: bank 128 steady, published 192.
 import 'package:crowd/audio/bank_veto.dart';
+import 'package:crowd/audio/tempo_consensus.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 BankVeto _on() => BankVeto()..applyRemoteConfig({'bank_veto': 1, 'nb_v2': 1});
@@ -227,6 +228,164 @@ void main() {
       expect(v(null).downOnly, isFalse);
       final w = down()..applyRemoteConfig({'bank_veto_down': null});
       expect(w.downOnly, isTrue, reason: 'NULL leaves the value alone');
+    });
+  });
+
+  group('issue-71: bank_veto_cooldown_ms conflict backoff', () {
+    test('flag OFF keeps repeated ping-pong vs TempoConsensus (400428de)', () {
+      final veto = BankVeto()
+        ..applyRemoteConfig({
+          'bank_veto': 1,
+          'nb_v2': 1,
+          'bank_veto_down': 1,
+        });
+      final tc = TempoConsensus()
+        ..applyRemoteConfig({
+          'tc_consensus': 1,
+          'tc_period': 1,
+          'tc_agree_ms': 1000,
+        });
+
+      var swapsBetween160And80 = 0;
+      var effectiveBpm = 159.9;
+      for (var t = 0.0; t < 20000; t += 20) {
+        final bexHeld = (t >= 8000 && ((t ~/ 40) % 2 == 1)) ? 0.0 : 159.9;
+        if (bexHeld > 0) effectiveBpm = bexHeld;
+        final v = veto.onFrame(
+          nowMs: t,
+          publishedBpm: effectiveBpm,
+          bankBpm: 80.0,
+          bankConf: 0.4,
+        );
+        if (v != null) {
+          effectiveBpm = v;
+        }
+        final c = tc.onFrame(
+          nowMs: t,
+          published: effectiveBpm,
+          bankBpm: 80.0,
+          ioiBpm: 158.1,
+          ioiRailed: false,
+          bexBpm: 159.9,
+          bexStable: false,
+          periodBpm: 159.6,
+          periodClarity: 0.6,
+          bexHeldBpm: v ?? bexHeld,
+        );
+        if (c != null) {
+          effectiveBpm = c;
+          veto.notifyOverridden(t);
+          swapsBetween160And80++;
+        }
+      }
+      expect(veto.vetoes, greaterThan(100));
+      expect(swapsBetween160And80, greaterThan(50));
+    });
+
+    test('flag ON backs off after TempoConsensus overrides, ending 25 Hz ping-pong', () {
+      final veto = BankVeto()
+        ..applyRemoteConfig({
+          'bank_veto': 1,
+          'nb_v2': 1,
+          'bank_veto_down': 1,
+          'bank_veto_cooldown_ms': 10000,
+        });
+      final tc = TempoConsensus()
+        ..applyRemoteConfig({
+          'tc_consensus': 1,
+          'tc_period': 1,
+          'tc_agree_ms': 1000,
+        });
+
+      var overrides = 0;
+      var effectiveBpm = 159.9;
+      for (var t = 0.0; t < 25000; t += 20) {
+        final bexHeld = (t >= 8000 && ((t ~/ 40) % 2 == 1)) ? 0.0 : 159.9;
+        if (bexHeld > 0) effectiveBpm = bexHeld;
+        final v = veto.onFrame(
+          nowMs: t,
+          publishedBpm: effectiveBpm,
+          bankBpm: 80.0,
+          bankConf: 0.4,
+        );
+        if (v != null) {
+          effectiveBpm = v;
+        }
+        final c = tc.onFrame(
+          nowMs: t,
+          published: effectiveBpm,
+          bankBpm: 80.0,
+          ioiBpm: 158.1,
+          ioiRailed: false,
+          bexBpm: 159.9,
+          bexStable: false,
+          periodBpm: 159.6,
+          periodClarity: 0.6,
+          bexHeldBpm: v ?? bexHeld,
+        );
+        if (c != null) {
+          effectiveBpm = c;
+          veto.notifyOverridden(t);
+          overrides++;
+        }
+      }
+      expect(veto.vetoes, lessThanOrEqualTo(3),
+          reason: 'fires on t=8000/8020, backs off 10s when overridden, never 25 Hz');
+      expect(overrides, lessThanOrEqualTo(2));
+    });
+
+    test('without TempoConsensus override, BankVeto still pulls down every frame', () {
+      final veto = BankVeto()
+        ..applyRemoteConfig({
+          'bank_veto': 1,
+          'nb_v2': 1,
+          'bank_veto_down': 1,
+          'bank_veto_cooldown_ms': 10000,
+        });
+      var fired = 0;
+      for (var t = 0.0; t < 10000; t += 20) {
+        if (veto.onFrame(
+              nowMs: t,
+              publishedBpm: 208.0,
+              bankBpm: 104.0,
+              bankConf: 0.4,
+            ) !=
+            null) {
+          fired++;
+        }
+      }
+      expect(fired, greaterThan(50),
+          reason: 'legitimate pull-down stays continuous when consensus does not conflict');
+    });
+
+    test('clamps cooldownMs and reset clears backoff state', () {
+      final v = BankVeto()
+        ..applyRemoteConfig({
+          'bank_veto': 1,
+          'nb_v2': 1,
+          'bank_veto_cooldown_ms': 999999,
+        });
+      expect(v.cooldownMs, 60000.0);
+
+      v.applyRemoteConfig({'bank_veto_cooldown_ms': -10});
+      expect(v.cooldownMs, 0.0);
+
+      v.applyRemoteConfig({'bank_veto_cooldown_ms': 10000});
+      expect(_feed(v, 256, (_) => 128, toMs: 9000), 128);
+      v.notifyOverridden(5000); // before _lastVetoMs (9000): must ignore negative delta
+      expect(
+        v.onFrame(nowMs: 9040, publishedBpm: 256, bankBpm: 128, bankConf: 0.4),
+        128,
+        reason: 'negative clock delta does not re-arm backoff',
+      );
+      v.notifyOverridden(9050);
+      expect(
+        v.onFrame(nowMs: 9060, publishedBpm: 256, bankBpm: 128, bankConf: 0.4),
+        isNull,
+        reason: 'in backoff window after valid override',
+      );
+      v.reset();
+      expect(_feed(v, 256, (_) => 128, fromMs: 10000, toMs: 18500), 128);
     });
   });
 }

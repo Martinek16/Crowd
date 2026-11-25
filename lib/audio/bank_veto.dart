@@ -24,6 +24,12 @@ class BankVeto {
   double minConf = 0.0;
   double stableMs = 8000;
 
+  /// `bank_veto_cooldown_ms` (issue-71): conflict-triggered backoff (ms) when
+  /// [TempoConsensus] overrides a recent veto within 200 ms, breaking 25 Hz
+  /// `BankVeto <-> TempoConsensus` ping-pong without touching normal pull-downs.
+  /// Default 0 (OFF).
+  double cooldownMs = 0.0;
+
   /// `bank_veto_oct` (issue-19): accept ×2 / ½ only, never 3:2 / 2:3 / 4:3 /
   /// 3:4 — every loss of the full veto on phone clips was a non-octave
   /// adoption of a bank alias (edm_detection crowd 3:4, strum far 3:2,
@@ -50,6 +56,8 @@ class BankVeto {
 
   double _ref = 0;
   double _sinceMs = -1;
+  double _lastVetoMs = -1;
+  double _backoffUntilMs = -1;
   int _vetoes = 0;
 
   /// How many times the published tempo was handed to the bank.
@@ -58,6 +66,21 @@ class BankVeto {
   void reset() {
     _ref = 0;
     _sinceMs = -1;
+    _lastVetoMs = -1;
+    _backoffUntilMs = -1;
+  }
+
+  /// Record that a downstream authority (`TempoConsensus`) overrode the veto.
+  /// When [cooldownMs] > 0 and this veto fired within 200 ms, back off for
+  /// [cooldownMs] instead of strobing frame-by-frame.
+  void notifyOverridden(double nowMs) {
+    if (cooldownMs > 0 &&
+        _lastVetoMs >= 0 &&
+        nowMs >= _lastVetoMs &&
+        nowMs - _lastVetoMs <= 200.0) {
+      _backoffUntilMs = nowMs + cooldownMs;
+      _sinceMs = nowMs;
+    }
   }
 
   /// Feed one frame. Returns the bank tempo to publish, or null.
@@ -78,11 +101,15 @@ class BankVeto {
       _sinceMs = nowMs;
     }
     if (!enabled || !bankV2 || !(publishedBpm > 0)) return null;
+    if (cooldownMs > 0 && _backoffUntilMs >= 0 && nowMs < _backoffUntilMs) {
+      return null;
+    }
     if (nowMs - _sinceMs < stableMs || bankConf < minConf) return null;
     final r = publishedBpm / bankBpm;
     final ratios = downOnly ? _down : (octaveOnly ? _octaves : _ratios);
     final harmonic = ratios.any((m) => (r / m - 1).abs() <= _ratioTol);
     if (!harmonic) return null;
+    _lastVetoMs = nowMs;
     _vetoes++;
     return _ref;
   }
@@ -100,5 +127,7 @@ class BankVeto {
     if (d != null) downOnly = d >= 0.5;
     final s = (cfg['bank_veto_stable_ms'] as num?)?.toDouble();
     if (s != null) stableMs = s.clamp(2000.0, 30000.0);
+    final cd = (cfg['bank_veto_cooldown_ms'] as num?)?.toDouble();
+    if (cd != null) cooldownMs = cd.clamp(0.0, 60000.0);
   }
 }

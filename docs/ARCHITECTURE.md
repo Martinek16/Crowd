@@ -48,9 +48,11 @@ the previous one:
    ~2.75–4.5 s) it replaces 1 and is **held** until the next stable answer. On the test-day
    replays this was the source 100 % of the time.
 3. Half-tempo fold (`htg`), 4. dwell + floor guard (`tdw`, `tfg`), 5. octave release
-   (`bex_oct_release`), 6. bank veto (off), 7. **`bp_tempo_hold`** — freezes the tempo while
-   BeatPresence says the drums are out, 8. **`tc_consensus`** (+`tc_period`, v2) — two
-   agreeing detectors outvote the published value.
+   (`bex_oct_release`), 6. bank veto (conflict-backed off by `bank_veto_cooldown_ms` via
+   `notifyOverridden` when 8 overrides within 200 ms), 7. **`bp_tempo_hold`** — freezes the
+   tempo while BeatPresence says the drums are out (`bph_no_stale_jump` forgets stale
+   cross-song `_goodBpm` + wires `reset()` on `trackGapFlush` and `adopt()` after 5/6/8),
+   8. **`tc_consensus`** (+`tc_period`, v2) — two agreeing detectors outvote the published value.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase

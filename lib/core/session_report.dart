@@ -512,38 +512,38 @@ class SessionReport {
 
     // BPM jump: ≥25% change between consecutive snapshots' bpm.
     for (var i = 1; i < snapshots.length; i++) {
-      // Ignore BPM jumps when either snapshot was silent or in an acoustic pause.
-      if (_d(snapshots[i - 1], 'silent_pct') > 0.50 ||
-          _d(snapshots[i], 'silent_pct') > 0.50) {
-        continue;
-      }
-      if (_d(snapshots[i - 1], 'rms_db') < -35.0 ||
-          _d(snapshots[i], 'rms_db') < -35.0) {
-        continue;
-      }
-      // Post-silence track acquisition grace: if snapshot i-2 was silent,
-      // snapshot i-1 was the first 2-s window after silence (still holding the
-      // previous track's tempo while BEX/BeatDetector warm up on the new track).
-      if (i >= 2 &&
-          (_d(snapshots[i - 2], 'silent_pct') > 0.50 ||
-              (snapshots[i - 2].containsKey('rms_db') &&
-                  _d(snapshots[i - 2], 'rms_db') < -35.0))) {
-        continue;
-      }
-      if ((snapshots[i - 1].containsKey('bpm_conf') &&
-              _d(snapshots[i - 1], 'bpm_conf') < 0.40) ||
-          (snapshots[i].containsKey('bpm_conf') &&
-              _d(snapshots[i], 'bpm_conf') < 0.40)) {
-        continue;
-      }
+      if (!_isValidBpmJumpEdge(snapshots, i - 1, i)) continue;
       final prev = _d(snapshots[i - 1], 'bpm');
       final curr = _d(snapshots[i], 'bpm');
-      if (prev < 40 || curr < 40) continue;
       final rel = (curr - prev).abs() / prev;
       if (rel < 0.25) continue;
 
       final ratio = curr / prev;
       final isOctave = (ratio - 2.0).abs() < 0.10 || (ratio - 0.5).abs() < 0.05;
+
+      // Coalesce a single 1x <-> 2x octave transition split across a 2-s window
+      // (producing an intermediate midpoint like 90 -> 135 -> 180) into one
+      // low-severity octave finding rather than two mid/high non-octave jumps.
+      if (!isOctave &&
+          i + 1 < snapshots.length &&
+          _isValidBpmJumpEdge(snapshots, i, i + 1)) {
+        final next = _d(snapshots[i + 1], 'bpm');
+        final ratio2 = next / prev;
+        final isSplitOctave = (curr - prev) * (next - curr) > 0 &&
+            ((ratio2 - 2.0).abs() < 0.10 || (ratio2 - 0.5).abs() < 0.05);
+        if (isSplitOctave) {
+          out.add({
+            't_s':   (i * 2).toDouble(),
+            'dur_s': 4.0,
+            'type':  'bpm_jump',
+            'sev':   'low',
+            'cause': 'BPM octave transition (1x ↔ 2x)',
+            'data':  {'from': _r1(prev), 'to': _r1(next)},
+          });
+          i++;
+          continue;
+        }
+      }
 
       out.add({
         't_s':   (i * 2).toDouble(),
@@ -608,6 +608,39 @@ class SessionReport {
     // Sort by timeline position for stable webapp rendering.
     out.sort((a, b) => (a['t_s'] as num).compareTo(b['t_s'] as num));
     return out;
+  }
+
+  static bool _isValidBpmJumpEdge(
+    List<Map<String, dynamic>> snapshots,
+    int prevIdx,
+    int currIdx,
+  ) {
+    if (_d(snapshots[prevIdx], 'silent_pct') > 0.50 ||
+        _d(snapshots[currIdx], 'silent_pct') > 0.50) {
+      return false;
+    }
+    if (_d(snapshots[prevIdx], 'rms_db') < -35.0 ||
+        _d(snapshots[currIdx], 'rms_db') < -35.0) {
+      return false;
+    }
+    // Post-silence track acquisition grace: if snapshot prevIdx-1 was silent,
+    // snapshot prevIdx was the first 2-s window after silence (still holding the
+    // previous track's tempo while BEX/BeatDetector warm up on the new track).
+    if (prevIdx >= 1 &&
+        (_d(snapshots[prevIdx - 1], 'silent_pct') > 0.50 ||
+            (snapshots[prevIdx - 1].containsKey('rms_db') &&
+                _d(snapshots[prevIdx - 1], 'rms_db') < -35.0))) {
+      return false;
+    }
+    if ((snapshots[prevIdx].containsKey('bpm_conf') &&
+            _d(snapshots[prevIdx], 'bpm_conf') < 0.40) ||
+        (snapshots[currIdx].containsKey('bpm_conf') &&
+            _d(snapshots[currIdx], 'bpm_conf') < 0.40)) {
+      return false;
+    }
+    final prev = _d(snapshots[prevIdx], 'bpm');
+    final curr = _d(snapshots[currIdx], 'bpm');
+    return prev >= 40 && curr >= 40;
   }
 
   // Coalesces contiguous snapshots that satisfy [predicate] into one finding.
