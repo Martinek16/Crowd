@@ -22,17 +22,19 @@ class CrowdTile extends StatelessWidget {
   const CrowdTile({
     super.key,
     required this.color,
-    required this.height,
+    this.height,
+    this.minHeight,
     required this.semanticLabel,
     required this.child,
     this.onTap,
     this.radius = CrowdTokens.r12,
     this.padding = CrowdTokens.s16,
     this.background,
-  });
+  }) : assert(height != null || minHeight != null);
 
   final Color color;
-  final double height;
+  final double? height;
+  final double? minHeight;
   final double padding;
   final String semanticLabel;
   final Widget child;
@@ -49,6 +51,26 @@ class CrowdTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final background = this.background;
+    final box = AnimatedContainer(
+      duration: CrowdTokens.medium,
+      curve: CrowdTokens.standard,
+      height: height != null ? double.infinity : null,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      clipBehavior: background == null ? Clip.none : Clip.antiAlias,
+      padding: background == null ? EdgeInsets.all(padding) : null,
+      child: background == null
+          ? child
+          : Stack(
+              fit: height != null ? StackFit.expand : StackFit.passthrough,
+              children: [
+                background,
+                Padding(padding: EdgeInsets.all(padding), child: child),
+              ],
+            ),
+    );
 
     return Semantics(
       button: true,
@@ -75,30 +97,19 @@ class CrowdTile extends StatelessWidget {
         // Full width of whatever holds it: in a Column the tile would
         // otherwise shrink to its label, so "Website" came out narrower than
         // "Instagram" above it.
-        child: SizedBox(
-          width: double.infinity,
-          height: height,
-          child: AnimatedContainer(
-            duration: CrowdTokens.medium,
-            curve: CrowdTokens.standard,
-            height: double.infinity,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(radius),
-            ),
-            clipBehavior: background == null ? Clip.none : Clip.antiAlias,
-            padding: background == null ? EdgeInsets.all(padding) : null,
-            child: background == null
-                ? child
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      background,
-                      Padding(padding: EdgeInsets.all(padding), child: child),
-                    ],
-                  ),
-          ),
-        ),
+        child: height != null
+            ? SizedBox(
+                width: double.infinity,
+                height: height,
+                child: box,
+              )
+            : ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: double.infinity,
+                  minHeight: minHeight!,
+                ),
+                child: box,
+              ),
       ),
     );
   }
@@ -247,7 +258,7 @@ class NearbyTile extends StatelessWidget {
     return CrowdTile(
       color: found ? t.accentJoin : t.nearbyIdle,
       height: height,
-      padding: CrowdTokens.s12,
+      padding: height < 96 ? CrowdTokens.s8 : CrowdTokens.s12,
       semanticLabel: '$label. $meta',
       onTap: onTap,
       child: AnimatedSwitcher(
@@ -286,22 +297,81 @@ class NearbyTile extends StatelessWidget {
   }
 }
 
-/// The icon slot every secondary card shares: one size (24, or 20 when the card
+/// The icon slot every secondary card shares: one size (22, or 20 when the card
 /// is compact) in a fixed box, so glyphs with different ink heights — a flag is
 /// tall, a globe round — still put every label on the same baseline.
-Widget homeTileIcon(Widget icon, {required bool compact}) => SizedBox.square(
-  dimension: compact ? 20 : 24,
-  child: Align(alignment: Alignment.centerLeft, child: icon),
-);
+Widget homeTileIcon(Widget icon, {required bool compact, double? size}) {
+  final dim = size ?? (compact ? 20.0 : 22.0);
+  return SizedBox.square(
+    dimension: dim,
+    child: FittedBox(
+      fit: BoxFit.contain,
+      alignment: Alignment.centerLeft,
+      child: icon,
+    ),
+  );
+}
 
-/// A secondary Home card: an icon over a one-word label.
+/// Shared layout for Home's 1-cell secondary tiles ([OptionTile] and
+/// [HomeLinkTile]), adapting padding, icon size and 1-vs-2-line wrapping to
+/// both the tile's square height and the active text scale.
+Widget _buildGridTile({
+  required BuildContext context,
+  IconData? icon,
+  Widget? leading,
+  required String label,
+  required double height,
+  required Color color,
+  required Color foreground,
+  required VoidCallback onTap,
+}) {
+  final compact = height < 96;
+  final midCompact = !compact && height < 112;
+  final pad = compact ? CrowdTokens.s8 : CrowdTokens.s12;
+  final iconSize = compact ? 20.0 : (midCompact ? 22.0 : 24.0);
+  final gap = compact ? 2.0 : CrowdTokens.s4;
+  final fontSize = compact ? 12.0 : (midCompact ? 13.5 : 15.0);
+  final lineHeight = compact ? 15.0 : (midCompact ? 17.0 : 20.0);
+  final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+  final availForText = height - 2 * pad - iconSize - gap;
+  final maxLines = (2 * lineHeight * textScale <= availForText - 1.0) ? 2 : 1;
+  final glyph = leading ?? Icon(icon, size: iconSize, color: foreground);
+
+  return CrowdTile(
+    color: color,
+    height: height,
+    padding: pad,
+    semanticLabel: label,
+    onTap: onTap,
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        homeTileIcon(glyph, compact: compact, size: iconSize),
+        SizedBox(height: gap),
+        Text(
+          label,
+          maxLines: maxLines,
+          overflow: TextOverflow.ellipsis,
+          style: CrowdTokens.optionLabel.copyWith(
+            color: foreground,
+            fontSize: fontSize,
+            height: lineHeight / fontSize,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// A secondary Home card: an icon over a short label.
 ///
 /// Everything that used to live behind the options button is one of these, so
 /// the settings menu itself is gone — a card opens its content directly.
 ///
 /// Three of them share one row, which is why there is no affordance glyph: at a
-/// third of the screen the arrow was crowding the label into a second line, and
-/// a card on Home is obviously tappable without one.
+/// third of the screen the arrow was crowding the label, and a card on Home is
+/// obviously tappable without one.
 class OptionTile extends StatelessWidget {
   const OptionTile({
     super.key,
@@ -323,41 +393,14 @@ class OptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = height < 90;
-    return CrowdTile(
-      color: color,
+    return _buildGridTile(
+      context: context,
+      icon: icon,
+      label: label,
       height: height,
-      // Tighter than the primary cards: at a third of the screen wide, a 16 dp
-      // inset leaves the icon and the label floating in the middle of the card.
-      padding: compact ? CrowdTokens.s8 : CrowdTokens.s12,
-      semanticLabel: label,
+      color: color,
+      foreground: foreground,
       onTap: onTap,
-      child: Column(
-        // Bottom-aligned with a hairline gap, like every other tile: the icon and
-        // the label are one unit, so the card's slack belongs above them rather
-        // than between them.
-        mainAxisAlignment: MainAxisAlignment.end,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          homeTileIcon(
-            Icon(icon, size: compact ? 20 : 24, color: foreground),
-            compact: compact,
-          ),
-          SizedBox(height: compact ? 2 : CrowdTokens.s4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            // A step below [CrowdTokens.tileLabel]: at a third of the screen
-            // the longest of the three labels ("Feedback", and longer in de/fr)
-            // ellipsed at 17.
-            style: CrowdTokens.optionLabel.copyWith(
-              color: foreground,
-              fontSize: compact ? 11.5 : null,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -386,33 +429,15 @@ class HomeLinkTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(icon != null || leading != null);
-    final compact = height < 90;
-    return CrowdTile(
-      color: color,
+    return _buildGridTile(
+      context: context,
+      icon: icon,
+      leading: leading,
+      label: label,
       height: height,
-      padding: compact ? CrowdTokens.s8 : CrowdTokens.s12,
-      semanticLabel: label,
+      color: color,
+      foreground: foreground,
       onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          homeTileIcon(
-            leading ?? Icon(icon, size: compact ? 20 : 24, color: foreground),
-            compact: compact,
-          ),
-          SizedBox(height: compact ? 2 : CrowdTokens.s4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: CrowdTokens.optionLabel.copyWith(
-              color: foreground,
-              fontSize: compact ? 11.5 : null,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

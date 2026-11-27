@@ -93,9 +93,11 @@ abstract final class StartupCoordinator {
     final l10n = AppLocalizations.of(context);
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       isDismissible: false,
       enableDrag: false,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -106,7 +108,7 @@ abstract final class StartupCoordinator {
         canPop: false,
         child: SafeArea(
           top: false,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(CrowdTokens.s24),
             child: Column(
               mainAxisSize: MainAxisSize.min,

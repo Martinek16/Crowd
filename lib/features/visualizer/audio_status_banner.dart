@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../../common/crowd_tokens.dart';
 
 /// Root cause of why the visualizer is not receiving live audio.
 enum AudioStatusKind {
@@ -84,6 +86,8 @@ class AudioStatusBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final pad = MediaQuery.paddingOf(context);
+    final viewPad = MediaQuery.viewPaddingOf(context);
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 350),
@@ -93,45 +97,63 @@ class AudioStatusBanner extends StatelessWidget {
           onTap: _handleTap,
           child: Container(
             color: Colors.black.withValues(alpha: 0.7),
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.volume_off_rounded,
-                    size: 48,
-                    color: Colors.white38,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                math.max(pad.left, viewPad.left),
+                math.max(pad.top, viewPad.top),
+                math.max(pad.right, viewPad.right),
+                math.max(pad.bottom, viewPad.bottom),
+              ),
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CrowdTokens.s24,
+                    vertical: CrowdTokens.s16,
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    l10n.visNoAudio,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: CrowdTokens.maxPageWidth,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.volume_off_rounded,
+                          size: 48,
+                          color: Colors.white38,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          l10n.visNoAudio,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _reason(l10n),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          _tapHint(l10n),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Text(
-                      _reason(l10n),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    _tapHint(l10n),
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../common/crowd_tokens.dart';
 import '../../l10n/app_localizations.dart';
@@ -26,38 +27,52 @@ class VisualizerIntroOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
+    final pad = MediaQuery.paddingOf(context);
+    final viewPad = MediaQuery.viewPaddingOf(context);
     return GestureDetector(
       onTap: onDismiss,
       child: Container(
         color: t.heroBg.withValues(alpha: 0.9),
-        padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s32),
+        padding: EdgeInsets.fromLTRB(
+          math.max(pad.left, viewPad.left) + CrowdTokens.s32,
+          math.max(pad.top, viewPad.top),
+          math.max(pad.right, viewPad.right) + CrowdTokens.s32,
+          math.max(pad.bottom, viewPad.bottom),
+        ),
         child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                isHost ? l10n.introHostTitle : l10n.introGuestTitle,
-                textAlign: TextAlign.center,
-                style: CrowdTokens.tileTitle.copyWith(color: t.onHero),
-              ),
-              const SizedBox(height: CrowdTokens.s24),
-              _GestureRow(
-                icon: Icons.touch_app_rounded,
-                text: l10n.introTapExit,
-              ),
-              const SizedBox(height: CrowdTokens.s32),
-              Text(
-                l10n.introTapToStart,
-                textAlign: TextAlign.center,
-                style: CrowdTokens.tileMeta.copyWith(
-                  color: t.onHero.withValues(alpha: 0.6),
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: CrowdTokens.maxPageWidth,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      isHost ? l10n.introHostTitle : l10n.introGuestTitle,
+                      textAlign: TextAlign.center,
+                      style: CrowdTokens.tileTitle.copyWith(color: t.onHero),
+                    ),
+                    const SizedBox(height: CrowdTokens.s24),
+                    _GestureRow(
+                      icon: Icons.touch_app_rounded,
+                      text: l10n.introTapExit,
+                    ),
+                    const SizedBox(height: CrowdTokens.s32),
+                    Text(
+                      l10n.introTapToStart,
+                      textAlign: TextAlign.center,
+                      style: CrowdTokens.tileMeta.copyWith(
+                        color: t.onHero.withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

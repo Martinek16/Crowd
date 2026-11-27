@@ -45,7 +45,9 @@ class BatteryOptimizationPrompt {
     final t = CrowdTokens.of(context);
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -72,7 +74,7 @@ class _BatteryOptimizationSheet extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(CrowdTokens.s24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

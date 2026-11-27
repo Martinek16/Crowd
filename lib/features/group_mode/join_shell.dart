@@ -83,34 +83,46 @@ class JoinScaffold extends StatelessWidget {
                     borderRadius: const BorderRadius.vertical(
                       top: Radius.circular(CrowdTokens.r16),
                     ),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: scrollable
-                              ? SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    CrowdTokens.gutter,
-                                    CrowdTokens.s24,
-                                    CrowdTokens.gutter,
-                                    CrowdTokens.s24,
-                                  ),
-                                  child: child,
-                                )
-                              : child,
-                        ),
-                        if (action != null)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              CrowdTokens.gutter,
-                              0,
-                              CrowdTokens.gutter,
-                              media.viewInsets.bottom +
-                                  bottomInset +
-                                  CrowdTokens.gutter,
-                            ),
-                            child: action!,
+                    child: SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: CrowdTokens.maxPageWidth,
                           ),
-                      ],
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: scrollable
+                                    ? SingleChildScrollView(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          CrowdTokens.gutter,
+                                          CrowdTokens.s24,
+                                          CrowdTokens.gutter,
+                                          CrowdTokens.s24,
+                                        ),
+                                        child: child,
+                                      )
+                                    : child,
+                              ),
+                              if (action != null)
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    CrowdTokens.gutter,
+                                    0,
+                                    CrowdTokens.gutter,
+                                    media.viewInsets.bottom +
+                                        bottomInset +
+                                        CrowdTokens.gutter,
+                                  ),
+                                  child: action!,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -135,46 +147,53 @@ class _Slab extends StatelessWidget {
     final t = CrowdTokens.of(context);
     return SafeArea(
       bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          CrowdTokens.gutter,
-          0,
-          CrowdTokens.gutter,
-          CrowdTokens.s24,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: CrowdTokens.maxPageWidth),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CrowdTokens.gutter,
+              0,
+              CrowdTokens.gutter,
+              CrowdTokens.s24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                HeroIconButton(
-                  icon: Icons.arrow_back_rounded,
-                  semanticLabel: MaterialLocalizations.of(
-                    context,
-                  ).backButtonTooltip,
-                  onTap: () => Navigator.pop(context),
-                  alignLeft: true,
+                Row(
+                  children: [
+                    HeroIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      semanticLabel: MaterialLocalizations.of(
+                        context,
+                      ).backButtonTooltip,
+                      onTap: () => Navigator.pop(context),
+                      alignLeft: true,
+                    ),
+                    const Spacer(),
+                    ?trailing,
+                  ],
                 ),
-                const Spacer(),
-                ?trailing,
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: CrowdTokens.tileTitle.copyWith(color: t.onHero),
+                ),
+                if (meta != null)
+                  Text(
+                    meta!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CrowdTokens.tileMeta.copyWith(
+                      color: t.onHero.withValues(alpha: 0.7),
+                    ),
+                  ),
               ],
             ),
-            Text(
-              title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileTitle.copyWith(color: t.onHero),
-            ),
-            if (meta != null)
-              Text(
-                meta!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CrowdTokens.tileMeta.copyWith(
-                  color: t.onHero.withValues(alpha: 0.7),
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );

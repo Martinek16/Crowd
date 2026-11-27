@@ -1063,6 +1063,8 @@ class CustomColorPickerSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -1182,7 +1184,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     // rest of SetupScreen and AudioPage.
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
           CrowdTokens.gutter,
           CrowdTokens.s16,

@@ -218,9 +218,15 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
         // at the top: a room tile may scroll under the gesture bar.
         body: SafeArea(
           bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: CrowdTokens.maxPageWidth,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: CrowdTokens.gutter,
@@ -280,7 +286,9 @@ class _GroupModeScreenState extends ConsumerState<GroupModeScreen> {
                   filterQuery: _filterQuery,
                 ),
               ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -570,7 +578,7 @@ class _RoomTile extends StatelessWidget {
 
     return CrowdTile(
       color: t.optionCard,
-      height: 76,
+      minHeight: 76,
       semanticLabel: [room.name, for (final (_, f) in facts) f].join('. '),
       onTap: onTap,
       child: Row(

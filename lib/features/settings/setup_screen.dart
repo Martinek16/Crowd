@@ -862,6 +862,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -977,7 +978,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -986,7 +989,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       ),
       builder: (ctx) => SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           // Tighter on top than the other sheets (owner, 2026-10-02): the
           // header is the answer, so it sits right under the handle edge.
           padding: const EdgeInsets.fromLTRB(
@@ -1107,24 +1110,29 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: _start,
     );
 
-    final barWidth = MediaQuery.sizeOf(context).width - 2 * CrowdTokens.s16;
-    final slot = (barWidth - CrowdTokens.gap) / 5;
-
     return SizedBox(
       height: _barHeight,
-      child: Row(
-        children: [
-          SizedBox(
-            width: slot,
-            height: _barHeight,
-            child: _InviteButton(
-              label: l10n.groupInvite,
-              onTap: () => unawaited(_showInviteSheet()),
-            ),
-          ),
-          const SizedBox(width: CrowdTokens.gap),
-          Expanded(child: start),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final slot = ((constraints.maxWidth - CrowdTokens.gap) / 5).clamp(
+            56.0,
+            96.0,
+          );
+          return Row(
+            children: [
+              SizedBox(
+                width: slot,
+                height: _barHeight,
+                child: _InviteButton(
+                  label: l10n.groupInvite,
+                  onTap: () => unawaited(_showInviteSheet()),
+                ),
+              ),
+              const SizedBox(width: CrowdTokens.gap),
+              Expanded(child: start),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1269,6 +1277,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -1277,9 +1286,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       ),
       builder: (ctx) => SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 CrowdTokens.gutter,
@@ -1320,8 +1330,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             ),
             LayoutBuilder(
               builder: (context, constraints) {
-                final side = (constraints.maxWidth - 2 * CrowdTokens.gutter)
-                    .clamp(0.0, 320.0);
+                final maxByWidth =
+                    constraints.maxWidth - 2 * CrowdTokens.gutter;
+                final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
+                final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
                 return GestureDetector(
                   onTap: () => unawaited(_shareQrCode(ctx)),
                   child: SizedBox(
@@ -1371,6 +1383,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             ),
             const SizedBox(height: CrowdTokens.s16),
           ],
+          ),
         ),
       ),
     );
@@ -1673,7 +1686,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
 
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         // Above the keyboard: the field is focused on open, and a sheet under
         // the keyboard is a sheet with no field.
         padding: EdgeInsets.fromLTRB(

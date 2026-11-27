@@ -112,11 +112,18 @@ class _FitHeadline extends StatelessWidget {
         while (size > minSize && !_fits(size, width, scaler)) {
           size = math.max(minSize, size - _step);
         }
-        return Text.rich(
-          _span(),
-          maxLines: maxLines + 1,
-          overflow: TextOverflow.ellipsis,
-          style: _at(style, size),
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.bottomLeft,
+          child: SizedBox(
+            width: width,
+            child: Text.rich(
+              _span(),
+              maxLines: maxLines + 1,
+              overflow: TextOverflow.ellipsis,
+              style: _at(style, size),
+            ),
+          ),
         );
       },
     );

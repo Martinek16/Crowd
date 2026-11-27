@@ -222,4 +222,48 @@ void main() {
       }
     }
   });
+
+  test('foldables, tablets, cover screens and landscape stay within bounds', () {
+    const marketSizes = [
+      (size: Size(344, 882), label: 'Z Flip cover / narrow slab'),
+      (size: Size(375, 667), label: 'iPhone SE'),
+      (size: Size(412, 1004), label: 'Z Flip unfolded'),
+      (size: Size(674, 841), label: 'Galaxy Z Fold unfolded'),
+      (size: Size(700, 840), label: 'Pixel Fold unfolded'),
+      (size: Size(768, 1024), label: 'iPad portrait'),
+      (size: Size(1024, 600), label: 'Tablet landscape'),
+    ];
+    for (final entry in marketSizes) {
+      final size = entry.size;
+      for (final inset in [0.0, 24.0, 48.0]) {
+        final m = homeMetrics(
+          screen: size,
+          topInset: 24,
+          navBarInset: inset,
+          textGrow: CrowdTokens.maxTextScale,
+        );
+        final reserve = CrowdTokens.gestureBottomReserve(inset);
+        final rowBottom =
+            m.hero + CrowdTokens.gutter + m.start + homeGap + m.row;
+
+        expect(
+          m.contentWidth,
+          lessThanOrEqualTo(CrowdTokens.maxContentWidth + 0.01),
+          reason: '${entry.label} must cap Home content width',
+        );
+        expect(
+          rowBottom,
+          lessThanOrEqualTo(size.height - reserve + 0.01),
+          reason: '${entry.label} primary row must stay above nav bar',
+        );
+        expect(
+          rowBottom + m.fold,
+          closeTo(size.height, 0.01),
+          reason: '${entry.label} fold must align to bottom edge',
+        );
+        expect(m.option, closeTo(m.row, 0.01));
+        expect(m.expanded.row, closeTo(m.row, 0.01));
+      }
+    }
+  });
 }

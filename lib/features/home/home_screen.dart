@@ -351,6 +351,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -456,6 +457,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       topInset: media.padding.top,
       navBarInset: media.viewPadding.bottom,
       textGrow: grow,
+      horizontalInset: media.padding.horizontal,
     );
 
     /// How far the sheet has covered the wordmark row: 0 while the row still
@@ -504,16 +506,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 child: RepaintBoundary(child: HeroBackground(color: lit)),
               ),
               Positioned(
-                left: 0,
-                right: 0,
+                left: media.padding.left,
+                right: media.padding.right,
                 top: 0,
                 height: m.hero,
-                child: HomeHero(
-                  headline: l10n.homeHeadline,
-                  // The slogan's second line takes the phones' colour, unless
-                  // it would drop under the 3:1 large text needs (Opulence:
-                  // both colours are deep) — then it stays cream.
-                  accent: contrastRatio(lit, t.heroBg) >= 3 ? lit : null,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: m.contentWidth),
+                    child: SizedBox.expand(
+                      child: MediaQuery.removePadding(
+                        context: context,
+                        removeLeft: true,
+                        removeRight: true,
+                        removeTop: true,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            top:
+                                media.padding.top +
+                                CrowdTokens.wordmarkBand * grow,
+                          ),
+                          child: HomeHero(
+                            headline: l10n.homeHeadline,
+                            // The slogan's second line takes the phones' colour, unless
+                            // it would drop under the 3:1 large text needs (Opulence:
+                            // both colours are deep) — then it stays cream.
+                            accent: contrastRatio(lit, t.heroBg) >= 3
+                                ? lit
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               CustomScrollView(
@@ -618,13 +643,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           // fade with no threshold has nothing to pop at.
                           final reveal = p * p;
                           return Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              CrowdTokens.gutter,
-                              topPadding,
-                              CrowdTokens.gutter,
-                              bottomPadding,
+                            padding: EdgeInsets.only(
+                              left: media.padding.left,
+                              right: media.padding.right,
                             ),
-                            child: Column(
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: m.contentWidth,
+                                ),
+                                child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  CrowdTokens.gutter,
+                                  topPadding,
+                                  CrowdTokens.gutter,
+                                  bottomPadding,
+                                ),
+                                child: Column(
                               children: [
                                 if (!SupabaseService.isInitialized)
                                   _MisbuildBanner(
@@ -652,14 +688,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                         meta: nearby.meta,
                                         found: nearby.found,
                                         height: m.row,
-                                        // Nothing found, nothing to tap: the
-                                        // card keeps searching on its own.
+                                        // Tap either opens/joins discovered shows or
+                                        // triggers an active rescan when searching
+                                        // (disabled when kill switch is 0).
                                         // Not dimmed — see [CrowdTile].
-                                        onTap: switch (_nearby.state) {
-                                          NearbyState.searching ||
-                                          NearbyState.noNetwork => null,
-                                          _ => _onNearby,
-                                        },
+                                        onTap:
+                                            !AppHealthDiagnostics
+                                                    .instance
+                                                    .fastDiscoveryEnabled &&
+                                                (_nearby.state ==
+                                                        NearbyState.searching ||
+                                                    _nearby.state ==
+                                                        NearbyState.noNetwork)
+                                            ? null
+                                            : _onNearby,
                                       ),
                                     ),
                                     const SizedBox(width: homeGap),
@@ -780,6 +822,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 ),
                               ],
                             ),
+                              ),
+                            ),
+                            ),
                           );
                         },
                       ),
@@ -843,32 +888,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       value: style,
                       child: IgnorePointer(
                         child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            CrowdTokens.gutter,
-                            media.padding.top + CrowdTokens.s8,
-                            CrowdTokens.gutter,
-                            0,
+                          padding: EdgeInsets.only(
+                            left: media.padding.left,
+                            right: media.padding.right,
                           ),
                           child: Align(
-                            alignment: Alignment.topLeft,
-                            child: Text.rich(
-                              TextSpan(
-                                style: CrowdTokens.wordmark.copyWith(
-                                  color: Color.lerp(
-                                    t.onHero,
-                                    t.text,
-                                    progress,
-                                  )!,
-                                ),
-                                children: [
-                                  const TextSpan(text: 'Crowd'),
-                                  TextSpan(
-                                    text: '.',
-                                    style: TextStyle(
-                                      color: t.accentStart,
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: m.contentWidth,
+                              ),
+                              child: SizedBox.expand(
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    CrowdTokens.gutter,
+                                    media.padding.top + CrowdTokens.s8,
+                                    CrowdTokens.gutter,
+                                    0,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: Text.rich(
+                                      TextSpan(
+                                        style: CrowdTokens.wordmark.copyWith(
+                                          color: Color.lerp(
+                                            t.onHero,
+                                            t.text,
+                                            progress,
+                                          )!,
+                                        ),
+                                        children: [
+                                          const TextSpan(text: 'Crowd'),
+                                          TextSpan(
+                                            text: '.',
+                                            style: TextStyle(
+                                              color: t.accentStart,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -904,6 +965,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   double row,
   double option,
   double fold,
+  double contentWidth,
   ({
     double start,
     double row,
@@ -921,14 +983,32 @@ homeMetrics({
   required double topInset,
   required double navBarInset,
   required double textGrow,
+  double horizontalInset = 0,
 }) {
   // Width, gutters and the two gaps define one square grid unit.
-  final row = (screen.width - 2 * CrowdTokens.gutter - 2 * homeGap) / 3;
+  // Cap width at [CrowdTokens.maxContentWidth] so unfolded foldables and
+  // tablets keep balanced phone proportions, and also bound row by window
+  // height so wide/short windows (tablet landscape, split-screen) never push
+  // the primary cards off the bottom edge.
+  final usableWidth = math.max(240.0, screen.width - horizontalInset);
+  final cappedWidth = math.min(usableWidth, CrowdTokens.maxContentWidth);
+  final rowByWidth = (cappedWidth - 2 * CrowdTokens.gutter - 2 * homeGap) / 3;
   // Keep the same visible gap under the primary row as the gap between cards.
   // Android's gesture pill starts one 4 pt step inside the reported navigation
   // inset, so reserving the rest produces an 8 pt optical gap. A phone that
   // reports no inset keeps that same gap to the screen edge.
   final reserve = CrowdTokens.gestureBottomReserve(navBarInset);
+  final row = usableWidth > CrowdTokens.maxContentWidth
+      ? math.min(
+          rowByWidth,
+          math.max(
+            92.0,
+            (screen.height - 220.0 - CrowdTokens.gutter - 2 * homeGap - reserve) /
+                3,
+          ),
+        )
+      : rowByWidth;
+  final contentWidth = 3 * row + 2 * homeGap + 2 * CrowdTokens.gutter;
   // Two secondary rows and the gap between them: the primary card is the largest
   // thing on the sheet without being a block of empty fill, and its height is a
   // multiple of the row under it rather than an arbitrary number. The floor is
@@ -1019,6 +1099,7 @@ homeMetrics({
     // phone. The floor is the same small step: on a screen too short for a fold,
     // cards touching would be worse than cards showing.
     fold: fold,
+    contentWidth: contentWidth,
     expanded: (
       start: start,
       row: row,

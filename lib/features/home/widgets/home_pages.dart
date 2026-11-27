@@ -140,66 +140,76 @@ class CrowdSubpage extends StatelessWidget {
         resizeToAvoidBottomInset: false,
         body: SafeArea(
           bottom: !alignFooterToGestureBar,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    CrowdTokens.gutter,
-                    CrowdTokens.s8,
-                    CrowdTokens.gutter,
-                    // The page itself does not resize for the keyboard, so the
-                    // inset is scroll room instead: a field near the foot of a
-                    // page can be brought above the keyboard rather than being
-                    // typed into blind.
-                    (bottomAction == null && bottomActions == null
-                            ? (alignFooterToGestureBar
-                                  ? CrowdTokens.gestureBottomReserve(
-                                      media.viewPadding.bottom,
-                                    )
-                                  : CrowdTokens.s24)
-                            : 52 + CrowdTokens.s16 + bottomActionGap) +
-                        media.viewInsets.bottom,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Arrow and title on one line: stacked, the two ate
-                      // ~90 px of the fold and left a hole where the page's
-                      // first real content should be.
-                      CrowdPageHeader(title: title),
-                      if (intro != null) ...[
-                        const SizedBox(height: CrowdTokens.s4),
-                        Text(
-                          intro!,
-                          style: CrowdTokens.body.copyWith(
-                            color: t.textMuted,
-                            fontSize: 13.5,
-                            height: 19 / 13.5,
-                          ),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: CrowdTokens.maxPageWidth,
+              ),
+              child: SizedBox.expand(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          CrowdTokens.gutter,
+                          CrowdTokens.s8,
+                          CrowdTokens.gutter,
+                          // The page itself does not resize for the keyboard, so the
+                          // inset is scroll room instead: a field near the foot of a
+                          // page can be brought above the keyboard rather than being
+                          // typed into blind.
+                          (bottomAction == null && bottomActions == null
+                                  ? (alignFooterToGestureBar
+                                        ? CrowdTokens.gestureBottomReserve(
+                                            media.viewPadding.bottom,
+                                          )
+                                        : CrowdTokens.s24)
+                                  : 52 + CrowdTokens.s16 + bottomActionGap) +
+                              media.viewInsets.bottom,
                         ),
-                      ],
-                      SizedBox(height: contentGap),
-                      ...children,
-                    ],
-                  ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Arrow and title on one line: stacked, the two ate
+                            // ~90 px of the fold and left a hole where the page's
+                            // first real content should be.
+                            CrowdPageHeader(title: title),
+                            if (intro != null) ...[
+                              const SizedBox(height: CrowdTokens.s4),
+                              Text(
+                                intro!,
+                                style: CrowdTokens.body.copyWith(
+                                  color: t.textMuted,
+                                  fontSize: 13.5,
+                                  height: 19 / 13.5,
+                                ),
+                              ),
+                            ],
+                            SizedBox(height: contentGap),
+                            ...children,
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (bottomAction != null)
+                      Positioned(
+                        left: CrowdTokens.s16,
+                        right: CrowdTokens.s16,
+                        bottom: media.viewInsets.bottom + bottomActionGap,
+                        child: bottomAction!,
+                      ),
+                    if (bottomActions != null)
+                      Positioned(
+                        left: CrowdTokens.s16,
+                        right: CrowdTokens.s16,
+                        bottom: media.viewInsets.bottom + bottomActionGap,
+                        child: bottomActions!,
+                      ),
+                  ],
                 ),
               ),
-              if (bottomAction != null)
-                Positioned(
-                  left: CrowdTokens.s16,
-                  right: CrowdTokens.s16,
-                  bottom: media.viewInsets.bottom + bottomActionGap,
-                  child: bottomAction!,
-                ),
-              if (bottomActions != null)
-                Positioned(
-                  left: CrowdTokens.s16,
-                  right: CrowdTokens.s16,
-                  bottom: media.viewInsets.bottom + bottomActionGap,
-                  child: bottomActions!,
-                ),
-            ],
+            ),
           ),
         ),
       ),
@@ -478,30 +488,33 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _open = !_open),
-            child: SizedBox(
-              height: 40,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.label,
-                      style: CrowdTokens.tileMeta.copyWith(
-                        color: t.text,
-                        fontWeight: FontWeight.w600,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.label,
+                        style: CrowdTokens.tileMeta.copyWith(
+                          color: t.text,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  AnimatedRotation(
-                    turns: _open ? 0.25 : 0,
-                    duration: CrowdTokens.fast,
-                    curve: CrowdTokens.standard,
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: t.textMuted,
+                    AnimatedRotation(
+                      turns: _open ? 0.25 : 0,
+                      duration: CrowdTokens.fast,
+                      curve: CrowdTokens.standard,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: t.textMuted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -802,6 +815,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       context: context,
       backgroundColor: t.surface,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(CrowdTokens.r16),
@@ -1277,29 +1292,32 @@ class _LicenceRow extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
-            child: SizedBox(
-              height: 40,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.tileMeta.copyWith(color: t.text),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: CrowdTokens.minTarget),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CrowdTokens.tileMeta.copyWith(color: t.text),
+                      ),
                     ),
-                  ),
-                  AnimatedRotation(
-                    turns: open ? 0.25 : 0,
-                    duration: CrowdTokens.fast,
-                    curve: CrowdTokens.standard,
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: t.textMuted,
+                    AnimatedRotation(
+                      turns: open ? 0.25 : 0,
+                      duration: CrowdTokens.fast,
+                      curve: CrowdTokens.standard,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: t.textMuted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1619,6 +1637,8 @@ class _AudioPageState extends State<AudioPage> {
     final report = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: CrowdTokens.of(context).surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -2100,7 +2120,7 @@ class _AudioSweepSheetState extends State<_AudioSweepSheet> {
 
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(CrowdTokens.s24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

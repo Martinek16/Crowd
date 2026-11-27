@@ -1,0 +1,27 @@
+# Issue 73 — Universal Device, Foldable, Tablet, Cutout & Accessibility UI Adaptation
+
+## Context & Problem
+A full UI audit showed that while standard slab phones (`360–430 dp`) worked well, several device classes on the current market hit layout issues:
+1. Unfolded foldables (Galaxy Z Fold `674×841`, Pixel Fold `700×840`), iPads (`768×1024`), tablet landscape (`1024×600`), and split-screen (`412×420`) had no max-width or height-aware grid cap, pushing Home's primary tiles off the bottom edge and stretching subpages/sheets across the whole screen.
+2. `textScaler` clamping (`maxTextScale = 1.6`) was omitted from `MaterialApp.builder` and `OnboardingSheet`, leaving modal bottom sheets and overlays exposed to unbounded OS scaling (`2.0×–3.0×`), while 7 modal sheets lacked `SingleChildScrollView` / `isScrollControlled: true` and `_RoomTile` had a fixed `height: 76`.
+3. Narrow phones (`320–360 dp`) truncated localized 3-column Home tile labels (`Povratne informacije`, `Spletna stran`, `Einstellungen`) with `maxLines: 1`.
+4. Android `NormalTheme` lacked `windowLayoutInDisplayCutoutMode="shortEdges"` and `forceDarkAllowed="false"`, causing black cutout bars in `immersiveSticky` on Android 9–14 and OEM force-dark risk; `VisualizerScreen` and its overlays read `padding` instead of `max(padding, viewPadding)`, placing `_SignalMeter`, corner badges, and overlays under punch-hole cameras.
+
+## Changes
+- `lib/common/crowd_tokens.dart`: Added `maxContentWidth = 440`, `maxPageWidth = 520`, `maxSheetWidth = 480`.
+- `lib/app/app.dart`: Clamped `MediaQuery.textScaler` globally to `CrowdTokens.maxTextScale` in `MaterialApp.builder`.
+- `lib/features/home/home_screen.dart` & `lib/features/home/widgets/home_hero.dart`: Updated `homeMetrics` to accept `horizontalInset`, return `contentWidth`, cap width at `maxContentWidth`, and bound `row` by available height on wide screens (`usableWidth > maxContentWidth`); inset by horizontal safe padding and top-aligned (`Align.topCenter`) `HomeHero` (with wordmark clearance + `FittedBox.scaleDown`), sheet column, and pinned wordmark within `m.contentWidth`; capped `_DemoPromptSheet` width at `maxSheetWidth`.
+- `lib/features/home/widgets/home_tiles.dart`: Added `minHeight` support to `CrowdTile`; reduced `NearbyTile` padding on compact tiles (`< 96 dp`); extracted `_buildGridTile` for `OptionTile`/`HomeLinkTile` preserving `24 dp` / `15 pt` on normal phones (`height >= 112`) while stepping down gracefully on compact phones with 2-line wrapping and scalable `homeTileIcon`.
+- `lib/features/home/widgets/home_pages.dart`: Top-centered `CrowdSubpage` within `maxPageWidth`; replaced fixed `height: 40` on `SubpageExpandable` and `_LicenceRow` with `minHeight` (`40` / `minTarget`); constrained/scrollable `_pickLanguage` and `_AudioSweepSheet`.
+- `lib/features/settings/setup_screen.dart` & `lib/features/settings/setup_cards.dart`: Replaced `MediaQuery.sizeOf` in `_bottomBar` with `LayoutBuilder` + clamped slot width; made `_showNetworkSheet`, `_showInviteSheet`, `_EditShowSheet`, and `CustomColorPickerSheet` scrollable, height/width-safe (QR `side` bounded by both width and `48 %` viewport height), and capped at `maxSheetWidth`.
+- `lib/features/group_mode/group_mode_screen.dart` & `lib/features/group_mode/join_shell.dart`: Top-centered content within `maxPageWidth`; switched `_RoomTile` from fixed `height: 76` to `minHeight: 76`.
+- `lib/features/startup/onboarding_sheet.dart`, `lib/features/startup/startup_screen.dart`, `lib/common/crowd_confirm.dart`, `lib/features/visualizer/battery_optimization_prompt.dart`: Top-centered `OnboardingSheet` (`maxPageWidth` + `maxTextScale` clamp) and made `showForceUpdateDialog`, `CrowdConfirm`, and `_BatteryOptimizationSheet` scrollable, `isScrollControlled: true`, and capped at `maxSheetWidth`.
+- `android/app/src/main/res/values*/styles.xml`: Added `android:forceDarkAllowed="false"` and `android:windowLayoutInDisplayCutoutMode="shortEdges"` to `NormalTheme` across all 4 resource qualifiers.
+- `lib/features/visualizer/visualizer_screen.dart`, `audio_status_banner.dart`, `visualizer_intro_overlay.dart`, `microphone_permission_view.dart`: Used `max(padding, viewPadding)` across all 4 edges for cutout-safe visualizer badges and overlays; wrapped overlays in `SingleChildScrollView` + `ConstrainedBox(maxWidth: maxPageWidth)`.
+- `test/features/home/home_metrics_test.dart` & `test/common/device_compatibility_test.dart`: Added multi-form-factor coverage (`320×568` through `1024×600`, foldables, split-screen, `1.0×–3.0×` text scales, Slovenian/German labels, `HomeHero` + `HomeEffectCarousel` + `MicrophonePermissionView`).
+
+## Verification
+- `flutter analyze --no-pub`: `No issues found!`.
+- UI layout & compatibility test suites (`device_compatibility_test.dart`, `home_expanded_sheet_test.dart`, `home_hero_test.dart`, `home_metrics_test.dart`, `home_pages_test.dart`, `home_tiles_test.dart`, `setup_fits_test.dart`, `setup_screen_test.dart`, `custom_color_sheet_test.dart`, `onboarding_sheet_test.dart`, `audio_status_banner_test.dart`): `240` tests passed (including top-anchor & nav-bar clearance regression checks on `360×640` through `768×1024`).
+- `python .claude/hooks/verify.py`: `PASS` (`732` tests across 11 targets prior to the 4 MINOR review-polish edits; the post-polish run hit an unrelated in-progress compile error in `group_controller.dart` from a parallel session).
+- `adversarial-reviewer`: `VERDICT: PASS` (0 BLOCKER, 0 MAJOR; all 4 MINOR findings subsequently addressed).

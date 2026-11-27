@@ -162,21 +162,34 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    final bottom = MediaQuery.paddingOf(context).bottom;
+    final media = MediaQuery.of(context);
+    final bottom = media.padding.bottom;
     final l10n = AppLocalizations.of(context);
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: Scaffold(
-        backgroundColor: t.bg,
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: media.textScaler.clamp(
+          maxScaleFactor: CrowdTokens.maxTextScale,
+        ),
+      ),
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: Scaffold(
+          backgroundColor: t.bg,
+          body: SafeArea(
+            bottom: false,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: CrowdTokens.maxPageWidth,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
               // The wordmark on the inset Startup and Home pin it at, so the
               // splash, this page and Home read as one surface.
               Padding(
@@ -280,7 +293,10 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                   ],
                 ),
               ),
-            ],
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),

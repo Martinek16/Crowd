@@ -327,20 +327,30 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
       // top while a session runs; when it pops, this outer region re-applies
       // the palette's icons. Both system bars are transparent so the current screen
       // paints continuously behind them in edge-to-edge mode.
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: ink, // Android
-          statusBarBrightness: tokens.isDark
-              ? Brightness.dark
-              : Brightness.light, // iOS
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemNavigationBarContrastEnforced: false,
-          systemNavigationBarIconBrightness: ink,
-        ),
-        child: child ?? const SizedBox.shrink(),
-      ),
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        return MediaQuery(
+          data: media.copyWith(
+            textScaler: media.textScaler.clamp(
+              maxScaleFactor: CrowdTokens.maxTextScale,
+            ),
+          ),
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: ink, // Android
+              statusBarBrightness: tokens.isDark
+                  ? Brightness.dark
+                  : Brightness.light, // iOS
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+              systemNavigationBarIconBrightness: ink,
+            ),
+            child: child ?? const SizedBox.shrink(),
+          ),
+        );
+      },
       navigatorObservers: [PosthogObserver()],
       home: const HomeScreen(),
     );

@@ -187,6 +187,18 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   static const double s24 = 24;
   static const double s32 = 32;
 
+  /// Maximum column width for Home's 3-column square grid so unfolded
+  /// foldables and tablets keep phone proportions instead of inflating tiles
+  /// past the hero fold.
+  static const double maxContentWidth = 440;
+
+  /// Maximum column width for subpages, Setup, Join and overlays on wide
+  /// screens (foldables, tablets, landscape).
+  static const double maxPageWidth = 520;
+
+  /// Maximum width for modal bottom sheets on foldables and tablets.
+  static const double maxSheetWidth = 480;
+
   /// Distance from a card to the screen edge. Also the wordmark's and the hero
   /// headline's inset, so all three share one left edge.
   static const double gutter = s16;

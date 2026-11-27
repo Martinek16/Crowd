@@ -29,6 +29,9 @@ abstract final class CrowdConfirm {
     final t = CrowdTokens.of(context);
     final answer = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
       backgroundColor: t.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -68,7 +71,7 @@ class _ConfirmSheet extends StatelessWidget {
     final confirmFill = destructive ? t.error : t.accentStart;
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(CrowdTokens.s24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

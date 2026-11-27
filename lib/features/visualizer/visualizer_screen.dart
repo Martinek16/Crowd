@@ -17,6 +17,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
 import '../../common/app_colors.dart';
 import '../../common/color_safety.dart';
+import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
@@ -5012,12 +5013,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Safe-area insets — respect Dynamic Island / notch (iOS) and
     // punch-hole cameras on Android. In immersiveSticky mode the status bar
-    // is hidden so padding.top is 0 on Android and equals the hardware cutout
-    // height on iOS (e.g. ~59 dp on iPhone 14/15/16 Pro with Dynamic Island).
+    // is hidden so padding.top is 0 on Android, while viewPadding.top retains
+    // the hardware cutout height on both Android punch-holes and iOS.
     final edgePad = MediaQuery.paddingOf(context);
-    final topInset = edgePad.top; // 0 on Android, 47–59 on notch/island iPhones
-    final bottomInset =
-        edgePad.bottom; // 0 on Android, 34 on iPhones with home bar
+    final viewPad = MediaQuery.viewPaddingOf(context);
+    final topInset = max(edgePad.top, viewPad.top);
+    final bottomInset = max(edgePad.bottom, viewPad.bottom);
+    final leftInset = max(edgePad.left, viewPad.left);
+    final rightInset = max(edgePad.right, viewPad.right);
     // Cache dpr for the hidden-brand gate (denser displays capture the chroma
     // delta more reliably). Read here where MediaQuery is already resolved.
     _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
@@ -5218,7 +5221,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               if (widget.role == VisualizerRole.host && _statusBadgeVisible)
                 Positioned(
                   top: topInset + 8,
-                  left: 16,
+                  left: leftInset + 16,
                   child: _HostCountBadge(
                     count: _connectedCount,
                     isNan: _groupRepo.isNanReady,
@@ -5232,7 +5235,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               if (widget.role == VisualizerRole.client)
                 Positioned(
                   top: topInset + 8,
-                  left: 16,
+                  left: leftInset + 16,
                   child: ValueListenableBuilder<int>(
                     valueListenable: _slowTicker,
                     builder: (context, value, child) =>
@@ -5296,89 +5299,113 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     onTap: () {},
                     child: Container(
                       color: Colors.black.withValues(alpha: 0.85),
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.wifi_off_rounded,
-                              size: 48,
-                              color: Colors.white38,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          leftInset,
+                          topInset,
+                          rightInset,
+                          bottomInset,
+                        ),
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: CrowdTokens.s24,
+                              vertical: CrowdTokens.s16,
                             ),
-                            const SizedBox(height: 20),
-                            Text(
-                              _isHostGone
-                                  ? AppLocalizations.of(
-                                      context,
-                                    ).visHostNotFound
-                                  : AppLocalizations.of(
-                                      context,
-                                    ).visHostDisconnected,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: CrowdTokens.maxPageWidth,
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              _isHostGone
-                                  ? AppLocalizations.of(
-                                      context,
-                                    ).visHostMayHaveLeft
-                                  : AppLocalizations.of(
-                                      context,
-                                    ).visHostOffline,
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            if (!_isHostGone) ...[
-                              Row(
+                              child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  TextButton(
-                                    onPressed: _rejoinGroup,
-                                    child: Text(
-                                      AppLocalizations.of(
-                                        context,
-                                      ).actionReconnect,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                  const Icon(
+                                    Icons.wifi_off_rounded,
+                                    size: 48,
+                                    color: Colors.white38,
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Text(
+                                    _isHostGone
+                                        ? AppLocalizations.of(
+                                            context,
+                                          ).visHostNotFound
+                                        : AppLocalizations.of(
+                                            context,
+                                          ).visHostDisconnected,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
-                                  TextButton(
-                                    onPressed: _exitVisualizer,
-                                    child: Text(
-                                      AppLocalizations.of(context).actionExit,
-                                      style: const TextStyle(
-                                        color: Colors.white54,
-                                        fontSize: 14,
-                                      ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _isHostGone
+                                        ? AppLocalizations.of(
+                                            context,
+                                          ).visHostMayHaveLeft
+                                        : AppLocalizations.of(
+                                            context,
+                                          ).visHostOffline,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 14,
                                     ),
                                   ),
+                                  const SizedBox(height: 24),
+                                  if (!_isHostGone) ...[
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        TextButton(
+                                          onPressed: _rejoinGroup,
+                                          child: Text(
+                                            AppLocalizations.of(
+                                              context,
+                                            ).actionReconnect,
+                                            style: const TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        TextButton(
+                                          onPressed: _exitVisualizer,
+                                          child: Text(
+                                            AppLocalizations.of(
+                                              context,
+                                            ).actionExit,
+                                            style: const TextStyle(
+                                              color: Colors.white54,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ] else ...[
+                                    TextButton(
+                                      onPressed: _exitVisualizer,
+                                      child: Text(
+                                        AppLocalizations.of(context).actionExit,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
-                            ] else ...[
-                              TextButton(
-                                onPressed: _exitVisualizer,
-                                child: Text(
-                                  AppLocalizations.of(context).actionExit,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
