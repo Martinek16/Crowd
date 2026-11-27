@@ -206,15 +206,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   // means earning it again.
   static const Color _gold = Color(0xFFD4A017);
 
-  static const List<Color> _eventColors = [
-    Color(0xFF0F7C85), // teal
-    Color(0xFF4C875A), // sage (Join accent)
-    Color(0xFFC06F1E), // amber (QR accent)
-    Color(0xFFC4472F), // terracotta (Start accent)
-    Color(0xFF2C7A9E), // slate blue
-    Color(0xFFD4A017), // gold
-    Color(0xFF9E4B6C), // muted berry
-    Color(0xFF355E3F), // forest
+  static final List<Color> _eventColors = [
+    CrowdTokens.light.brandTeal, // teal
+    const Color(0xFF4C875A), // sage
+    CrowdTokens.light.accentQr, // amber
+    CrowdTokens.light.accentStart, // terracotta
+    const Color(0xFF2C7A9E), // slate blue
+    _gold, // gold
+    const Color(0xFF9E4B6C), // muted berry
+    const Color(0xFF355E3F), // forest
   ];
   static const int _tapCooldownMs = 240;
   Color _eventColor = _eventColors.first;
@@ -940,16 +940,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// offline and checking light nothing.
   (int, Color, String) _tierFace(LinkTier tier) {
     final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
     return switch (tier) {
-      LinkTier.checking => (0, _signalGreen, l10n.netTierChecking),
-      LinkTier.excellent => (3, _signalGreen, l10n.netTierExcellent),
-      LinkTier.good => (2, const Color(0xFFE2B33C), l10n.netTierGood),
-      LinkTier.poor => (1, const Color(0xFFD9483B), l10n.netTierPoor),
-      LinkTier.offline => (0, _signalGreen, l10n.netTierOffline),
+      LinkTier.checking => (0, t.statusOk, l10n.netTierChecking),
+      LinkTier.excellent => (3, t.statusOk, l10n.netTierExcellent),
+      LinkTier.good => (2, t.statusWarn, l10n.netTierGood),
+      LinkTier.poor => (1, t.statusError, l10n.netTierPoor),
+      LinkTier.offline => (0, t.statusOk, l10n.netTierOffline),
     };
   }
-
-  static const Color _signalGreen = Color(0xFF3BA55C);
 
   /// "Connection": the tier, what it carries, one plain sentence, and what
   /// the host can do to raise it. Short on purpose (owner, 2026-10-02) — the
@@ -1372,11 +1371,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 ),
                 child: Text(
                   _eventCode,
-                  style: CrowdTokens.tileTitle.copyWith(
+                  style: CrowdTokens.monoCode.copyWith(
                     color: _goldUnlocked ? _gold : t.text,
-                    letterSpacing: 3,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),

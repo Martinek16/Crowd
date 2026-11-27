@@ -120,17 +120,15 @@ flutter:
   # typeface on the very first frame (no runtime download, no reflow/flicker).
   # Each is a variable font; FontWeight maps to the font's `wght` axis.
   fonts:
-    - family: Oswald
-      fonts:
-        - asset: assets/fonts/Oswald-VF.ttf
-    - family: Roboto
-      fonts:
-        - asset: assets/fonts/Roboto-VF.ttf
-    # Geist (OFL-1.1, vercel/geist-font). Home screen only for now — see
-    # lib/common/crowd_tokens.dart. Weights 500/600 are the only ones used.
+    # Geist (OFL-1.1, vercel/geist-font). Unified sans UI typeface + Crowd.
+    # wordmark (weights 400-700; Archivo Black stays web/presentations only).
     - family: Geist
       fonts:
         - asset: assets/fonts/Geist-VF.ttf
+    # JetBrains Mono (OFL-1.1) — 6-char Event Codes, peer counters, technical tags.
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-VF.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

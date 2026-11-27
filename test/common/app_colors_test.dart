@@ -29,8 +29,9 @@ void main() {
       expect(AppColors.brandLight, equals(CrowdTokens.light.bg));
     });
 
-    test('switch active color is calm sage green matching CrowdTokens.accentJoin', () {
+    test('switch active color is Deep Teal matching CrowdTokens.accentJoin', () {
       expect(AppColors.switchActive, equals(CrowdTokens.light.accentJoin));
+      expect(AppColors.switchActive, equals(const Color(0xFF0F7C85)));
     });
 
     test('anti-slop: legacy AI purples/fuchsias are completely purged', () {

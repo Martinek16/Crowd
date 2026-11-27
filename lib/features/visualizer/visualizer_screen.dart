@@ -15,7 +15,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
-import '../../common/app_colors.dart';
 import '../../common/color_safety.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
@@ -5616,23 +5615,24 @@ class _HostCountBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     if (count <= 0) return const SizedBox.shrink();
 
+    const d = CrowdTokens.dark;
     final nearLimit = count >= 7;
     final bgColor = nearLimit
-        ? const Color(0xFFE07B2A).withValues(alpha: 0.85) // amber warning
-        : Colors.black.withValues(alpha: 0.55);
-    final textColor = nearLimit ? Colors.white : Colors.white70;
-    // Transport dot: teal = NAN data path, dim = UDP only
-    final dotColor = isNan
-        ? const Color(0xFF0F7C85)
-        : Colors.white.withValues(alpha: 0.35);
+        ? d.accentQr.withValues(alpha: 0.88)
+        : d.bg.withValues(alpha: 0.72);
+    final textColor =
+        nearLimit ? d.onHero : d.onHero.withValues(alpha: 0.85);
+    // Transport dot: Deep Teal = NAN data path, dim = UDP only
+    final dotColor =
+        isNan ? d.brandTeal : d.onHero.withValues(alpha: 0.35);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(CrowdTokens.r16),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.12),
+          color: d.onHero.withValues(alpha: 0.14),
           width: 0.5,
         ),
       ),
@@ -5647,11 +5647,10 @@ class _HostCountBadge extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             AppLocalizations.of(context).homeNearbyPhones(count),
-            style: TextStyle(
+            style: CrowdTokens.monoTag.copyWith(
               color: textColor,
-              fontSize: 11,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+              letterSpacing: 0.4,
             ),
           ),
         ],
@@ -5673,29 +5672,29 @@ class _ClientSignalBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     if (lastPacketMs == 0) return const SizedBox.shrink();
 
+    const d = CrowdTokens.dark;
     final ageMs = DateTime.now().millisecondsSinceEpoch - lastPacketMs;
-    // 3 bars: all green < 2s; 2 yellow < 5s; 1 red otherwise
+    // 3 bars: all green < 2s; 2 amber < 5s; 1 red otherwise
     final bars = ageMs < 2000
         ? 3
         : ageMs < 5000
         ? 2
         : 1;
     final barColor = bars == 3
-        ? const Color(0xFF4CAF50)
+        ? d.statusOk
         : bars == 2
-        ? const Color(0xFFFFEB3B)
-        : const Color(0xFFF44336);
-    final dotColor = isNan
-        ? const Color(0xFF0F7C85)
-        : Colors.white.withValues(alpha: 0.35);
+        ? d.statusWarn
+        : d.statusError;
+    final dotColor =
+        isNan ? d.brandTeal : d.onHero.withValues(alpha: 0.35);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(20),
+        color: d.bg.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(CrowdTokens.r16),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.12),
+          color: d.onHero.withValues(alpha: 0.14),
           width: 0.5,
         ),
       ),
@@ -5721,7 +5720,7 @@ class _ClientSignalBadge extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: active
                       ? barColor
-                      : Colors.white.withValues(alpha: 0.18),
+                      : d.onHero.withValues(alpha: 0.20),
                   borderRadius: BorderRadius.circular(1),
                 ),
               );
@@ -5758,6 +5757,7 @@ class _SignalMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const d = CrowdTokens.dark;
     // level: filled bars (0..3); barColor: their colour.
     final int level;
     final Color barColor;
@@ -5766,13 +5766,13 @@ class _SignalMeter extends StatelessWidget {
       switch (tier!) {
         case SoundQualityTier.good:
           level = 3;
-          barColor = AppColors.success;
+          barColor = d.statusOk;
         case SoundQualityTier.mid:
           level = 2;
-          barColor = AppColors.warning;
+          barColor = d.statusWarn;
         case SoundQualityTier.bad:
           level = 1;
-          barColor = AppColors.error;
+          barColor = d.statusError;
       }
     } else {
       final rms = rmsEma ?? 0.0;
@@ -5784,23 +5784,23 @@ class _SignalMeter extends StatelessWidget {
           ? 1
           : 0;
       barColor = switch (level) {
-        3 => AppColors.success,
-        2 => AppColors.warning,
-        _ => AppColors.error,
+        3 => d.statusOk,
+        2 => d.statusWarn,
+        _ => d.statusError,
       };
     }
     // Mic tints with the signal: warm sand when live, muted when too quiet.
     final Color micColor = level == 0
-        ? Colors.white.withValues(alpha: 0.55)
-        : AppColors.brandLight;
+        ? d.onHero.withValues(alpha: 0.55)
+        : d.onHero;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.brandDark.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
+        color: d.heroBg.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(CrowdTokens.r16),
         border: Border.all(
-          color: AppColors.brandLight.withValues(alpha: 0.18),
+          color: d.onHero.withValues(alpha: 0.18),
           width: 0.5,
         ),
       ),
@@ -5821,7 +5821,7 @@ class _SignalMeter extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: active
                       ? barColor
-                      : AppColors.brandLight.withValues(alpha: 0.20),
+                      : d.onHero.withValues(alpha: 0.20),
                   borderRadius: BorderRadius.circular(1),
                 ),
               );

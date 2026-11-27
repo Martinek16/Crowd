@@ -61,12 +61,8 @@ const _bundledFonts = [
     'Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)',
   ),
   (
-    'Oswald',
-    'Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)',
-  ),
-  (
-    'Roboto',
-    'Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)',
+    'JetBrainsMono',
+    'Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)',
   ),
 ];
 

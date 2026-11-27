@@ -155,7 +155,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                       IconButton(
                         onPressed: () => Navigator.pop(context),
                         icon: Icon(
-                          Icons.arrow_back_ios_new_rounded,
+                          Icons.arrow_back_rounded,
                           color: CrowdTokens.light.onHero,
                         ),
                       ),

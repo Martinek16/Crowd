@@ -1,20 +1,15 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens for the redesigned Home screen.
+/// Warm Signal design tokens across the app (Light & Dark).
 ///
-/// Scope: Home only. The rest of the app still reads [AppColors] directly, and
-/// mixing the two systems on one screen is what this class exists to prevent —
-/// a Home widget reads every colour, size and duration from here, never from a
-/// literal.
+/// Unified palette ("Warm Signal": Warm Sand / Warm Charcoal canvases, Deep
+/// Teal brand anchor, Terracotta Start accent, Warm Amber QR accent, and a
+/// single set of semantic status tokens shared across Home, Setup, and
+/// Visualizer overlays).
 ///
 /// Two palettes: [light] and [dark], swapped app-wide by `CrowdApp` from the
-/// Settings switch. Only the palette is swapped, not the Material brightness:
-/// the organiser screens and first-launch sheets still read `AppColors` and
-/// stay light, and a dark [ThemeData] would flip their default ink.
-///
-/// Spacing, radii, motion and the touch-target floor are `static const`, not
-/// instance fields: they are identical in light and dark, so making them
-/// lerpable would only add noise.
+/// Settings switch. Spacing, radii, motion and the touch-target floor are
+/// `static const` because they are identical in light and dark.
 @immutable
 class CrowdTokens extends ThemeExtension<CrowdTokens> {
   const CrowdTokens({
@@ -24,6 +19,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     required this.textMuted,
     required this.heroBg,
     required this.onHero,
+    required this.brandTeal,
     required this.accentStart,
     required this.onAccentStart,
     required this.accentJoin,
@@ -32,31 +28,29 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     required this.onAccentQr,
     required this.nearbyIdle,
     required this.optionCard,
-    required this.optionBeta,
+    required this.statusOk,
+    required this.statusWarn,
+    required this.statusError,
     required this.error,
-    required this.tileFollow,
-    required this.tileWebsite,
-    required this.tileAudio,
-    required this.tileFeedback,
-    required this.tileSettings,
   });
 
   // ── Colours ───────────────────────────────────────────────────────────────
   /// Screen background.
   final Color bg;
 
-  /// Raised neutral fill (sheets).
+  /// Raised neutral fill (sheets, elevated cards).
   final Color surface;
   final Color text;
   final Color textMuted;
 
-  /// Hero backdrop. A placeholder until the looping video lands; the hero's
-  /// foreground colours are already chosen for a dark backdrop so swapping in
-  /// video will not force a colour pass.
+  /// Hero backdrop. Deep Teal-Ink in light, distinct raised charcoal in dark.
   final Color heroBg;
 
   /// The only colour allowed for text/icons drawn on [heroBg].
   final Color onHero;
+
+  /// Warm Signal core brand anchor (Deep Teal: #0F7C85 light / #2399A3 dark).
+  final Color brandTeal;
 
   final Color accentStart;
   final Color onAccentStart;
@@ -64,119 +58,89 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   final Color onAccentJoin;
   final Color accentQr;
 
-  /// The QR glyph. Cream, like every other foreground on a coloured card:
-  /// one rule for all three, even where the amber would carry a dark glyph at
-  /// higher contrast. Owner decision — the row has to read as one row.
+  /// The QR glyph. Cream, matching every foreground on coloured action cards.
   final Color onAccentQr;
 
-  /// The nearby card while discovery has found nothing. A deep, desaturated
-  /// sage — the same hue family as [accentJoin], so the card reads as the same
-  /// card once a show appears, but quiet enough not to look like an offer.
-  ///
-  /// Dark rather than pale: the copy on it is the same cream as on every other
-  /// coloured card, and cream on a pale sage measured 1.4:1. At this value it
-  /// is 6.0:1 and the fill still lifts visibly when a show arrives.
+  /// The nearby card while discovery has found nothing — muted deep teal so
+  /// cream copy stays >= 5.5:1 while lifting visibly when a show arrives.
   final Color nearbyIdle;
 
-  /// Fill shared by the three secondary cards.
+  /// Fill shared by secondary tiles and cards.
   final Color optionCard;
 
-  final Color optionBeta;
+  /// Legacy aliases delegating to [optionCard] (kept until MS-02 consolidation).
+  Color get optionBeta => optionCard;
+  Color get tileFollow => optionCard;
+  Color get tileWebsite => optionCard;
+  Color get tileAudio => optionCard;
+  Color get tileFeedback => optionCard;
+  Color get tileSettings => optionCard;
+
+  /// Unified semantic status tokens (single source of truth across Setup,
+  /// Home, and Visualizer).
+  final Color statusOk;
+  final Color statusWarn;
+  final Color statusError;
+
+  /// Destructive / error token (aligned with [statusError]).
   final Color error;
 
-  /// The five cards under Home's primary row, one matte hue each at about one
-  /// lightness, so the grid is playful without any of them competing with the
-  /// three primary cards. They carry [text] as their foreground in both
-  /// palettes: pastels under dark ink in light, deep tones under cream in dark.
-  final Color tileFollow;
-  final Color tileWebsite;
-  final Color tileAudio;
-  final Color tileFeedback;
-  final Color tileSettings;
-
-  /// Whether this palette puts light ink on a dark canvas — what the system
-  /// bars follow.
+  /// Whether this palette puts light ink on a dark canvas.
   bool get isDark => bg.computeLuminance() < 0.5;
 
-  /// A card that holds settings on a page: shares [optionCard] in both light
-  /// and dark so every subpage card matches the secondary tiles on Home.
+  /// Card fill on subpages: matches [optionCard] in both light and dark.
   Color get cardFill => optionCard;
 
-  /// Light palette: a warm sand canvas under three earth-toned accent tiles.
-  ///
-  /// The three accents are ordered by how loud they are, so the primary tile is
-  /// the one the eye lands on first: terracotta, then sage, then amber. All
-  /// three carry the canvas colour as their foreground, so no tile ever flips to
-  /// dark copy.
+  /// Matte card hairline border (warm ink tint light / cream tint dark).
+  Color get hairline =>
+      isDark ? text.withValues(alpha: 0.08) : text.withValues(alpha: 0.10);
+
+  /// Light palette: Warm Sand canvas, Warm Paper sheets, Deep Teal-Ink,
+  /// Terracotta Start, Deep Teal Nearby/Join, Warm Amber QR.
   static const CrowdTokens light = CrowdTokens(
     bg: Color(0xFFEFE9D3),
-    surface: Color(0xFFEAE3CC),
-    text: Color(0xFF1C1B19),
-    textMuted: Color(0xFF6B665C),
-    heroBg: Color(0xFF1C1B19),
+    surface: Color(0xFFFBF7EC),
+    text: Color(0xFF161B1A),
+    textMuted: Color(0xFF5F635E),
+    heroBg: Color(0xFF161B1A),
     onHero: Color(0xFFEFE9D3),
-    // Matte but crisp, at mid lightness: the owner found the 4.5:1 versions
-    // too dark (2026-09-29). Cream titles are large text, so the bar is 3:1:
-    // start 4.0, join 3.5, the QR glyph 3.1 (was 1.85).
+    brandTeal: Color(0xFF0F7C85),
     accentStart: Color(0xFFC4472F),
     onAccentStart: Color(0xFFEFE9D3),
-    accentJoin: Color(0xFF4C875A),
+    accentJoin: Color(0xFF0F7C85),
     onAccentJoin: Color(0xFFEFE9D3),
     accentQr: Color(0xFFC06F1E),
     onAccentQr: Color(0xFFEFE9D3),
-    nearbyIdle: Color(0xFF56654F),
-    // Secondary actions stay close to the canvas so they remain visibly
-    // subordinate to the three coloured primary cards. A slightly deeper warm
-    // sand is enough to define their edges without turning the bottom of Home
-    // into a dark block.
-    //
-    // The two names are kept because the beta card may yet want its own tone;
-    // today they are deliberately the same value.
-    optionCard: Color(0xFFD9D1B8),
-    optionBeta: Color(0xFFD9D1B8),
-    error: Color(0xFFAC5045),
-    // Secondary actions share a unified, calm sand surface so the lower
-    // grid reads as one cohesive minimalist block under dark ink.
-    tileFollow: Color(0xFFD9D1B8),
-    tileWebsite: Color(0xFFD9D1B8),
-    tileAudio: Color(0xFFD9D1B8),
-    tileFeedback: Color(0xFFD9D1B8),
-    tileSettings: Color(0xFFD9D1B8),
+    nearbyIdle: Color(0xFF3B5F62),
+    optionCard: Color(0xFFE0D8BE),
+    statusOk: Color(0xFF2E8555),
+    statusWarn: Color(0xFFC88A24),
+    statusError: Color(0xFFB84239),
+    error: Color(0xFFB84239),
   );
 
-  /// Dark palette: warm charcoal, never pure black and without blue tint —
-  /// matching the warm sand light palette under cream copy.
-  ///
-  /// Crowd is used in dark rooms, so nothing large is light: the five lower
-  /// cards share the calm charcoal card tone under cream copy. The three primary
-  /// accents are the light palette's own. The canvas sits a step under [heroBg]
-  /// so the sheet's rounded top still separates from the hero above it.
+  /// Dark palette: Warm Charcoal canvas (#161513), Raised Charcoal sheets,
+  /// lifted Deep Teal-Charcoal hero, high-contrast teal anchor (#2399A3).
   static const CrowdTokens dark = CrowdTokens(
     bg: Color(0xFF161513),
     surface: Color(0xFF211F1C),
     text: Color(0xFFEFE9D3),
-    textMuted: Color(0xFFA0998C),
-    heroBg: Color(0xFF1D1B18),
+    textMuted: Color(0xFFA39D91),
+    heroBg: Color(0xFF1E2120),
     onHero: Color(0xFFEFE9D3),
+    brandTeal: Color(0xFF2399A3),
     accentStart: Color(0xFFC4472F),
     onAccentStart: Color(0xFFEFE9D3),
-    accentJoin: Color(0xFF4C875A),
+    accentJoin: Color(0xFF0F7C85),
     onAccentJoin: Color(0xFFEFE9D3),
     accentQr: Color(0xFFC06F1E),
     onAccentQr: Color(0xFFEFE9D3),
-    nearbyIdle: Color(0xFF576751),
+    nearbyIdle: Color(0xFF3B5F62),
     optionCard: Color(0xFF2B2824),
-    optionBeta: Color(0xFF2B2824),
-    // Lifted from the light error so destructive copy still reads on the
-    // charcoal canvas.
+    statusOk: Color(0xFF49B075),
+    statusWarn: Color(0xFFE3B341),
+    statusError: Color(0xFFE07A64),
     error: Color(0xFFE07A64),
-    // Secondary actions share the calm charcoal card surface so the lower
-    // grid reads as one cohesive minimalist block under cream ink.
-    tileFollow: Color(0xFF2B2824),
-    tileWebsite: Color(0xFF2B2824),
-    tileAudio: Color(0xFF2B2824),
-    tileFeedback: Color(0xFF2B2824),
-    tileSettings: Color(0xFF2B2824),
   );
 
   // ── Spacing (8pt grid) ────────────────────────────────────────────────────
@@ -267,9 +231,28 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   static const double maxTextScale = 1.6;
 
   // ── Type ──────────────────────────────────────────────────────────────────
-  // Geist, weights 500 and 600 only. Sizes are written as `size / leading` so
-  // the design spec stays readable in the code.
+  // Geist (400-700) across UI + `Crowd.` wordmark (w700); JetBrainsMono
+  // (400-500) for Event Codes, live peer counters, and technical tags.
   static const String _family = 'Geist';
+  static const String monoFamily = 'JetBrainsMono';
+
+  /// Fixed-width style for 6-character event codes (`A0IG7J`).
+  static const TextStyle monoCode = TextStyle(
+    fontFamily: monoFamily,
+    fontSize: 18,
+    height: 22 / 18,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 3.0,
+  );
+
+  /// Technical status pills and live peer counters (`11 px`).
+  static const TextStyle monoTag = TextStyle(
+    fontFamily: monoFamily,
+    fontSize: 11,
+    height: 14 / 11,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 1.1,
+  );
 
   /// The app's primary title. Sized above the hero headline's optical weight on
   /// purpose: it is the only element that survives the collapse, so it has to
@@ -381,6 +364,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     Color? textMuted,
     Color? heroBg,
     Color? onHero,
+    Color? brandTeal,
     Color? accentStart,
     Color? onAccentStart,
     Color? accentJoin,
@@ -389,14 +373,12 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     Color? onAccentQr,
     Color? nearbyIdle,
     Color? optionCard,
-    Color? optionBeta,
+    Color? statusOk,
+    Color? statusWarn,
+    Color? statusError,
     Color? error,
-    Color? tileFollow,
-    Color? tileWebsite,
-    Color? tileAudio,
-    Color? tileFeedback,
-    Color? tileSettings,
   }) {
+    final resolvedError = error ?? statusError ?? this.error;
     return CrowdTokens(
       bg: bg ?? this.bg,
       surface: surface ?? this.surface,
@@ -404,6 +386,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       textMuted: textMuted ?? this.textMuted,
       heroBg: heroBg ?? this.heroBg,
       onHero: onHero ?? this.onHero,
+      brandTeal: brandTeal ?? this.brandTeal,
       accentStart: accentStart ?? this.accentStart,
       onAccentStart: onAccentStart ?? this.onAccentStart,
       accentJoin: accentJoin ?? this.accentJoin,
@@ -412,13 +395,10 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       onAccentQr: onAccentQr ?? this.onAccentQr,
       nearbyIdle: nearbyIdle ?? this.nearbyIdle,
       optionCard: optionCard ?? this.optionCard,
-      optionBeta: optionBeta ?? this.optionBeta,
-      error: error ?? this.error,
-      tileFollow: tileFollow ?? this.tileFollow,
-      tileWebsite: tileWebsite ?? this.tileWebsite,
-      tileAudio: tileAudio ?? this.tileAudio,
-      tileFeedback: tileFeedback ?? this.tileFeedback,
-      tileSettings: tileSettings ?? this.tileSettings,
+      statusOk: statusOk ?? this.statusOk,
+      statusWarn: statusWarn ?? this.statusWarn,
+      statusError: statusError ?? error ?? this.statusError,
+      error: resolvedError,
     );
   }
 
@@ -432,6 +412,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
       heroBg: Color.lerp(heroBg, other.heroBg, t)!,
       onHero: Color.lerp(onHero, other.onHero, t)!,
+      brandTeal: Color.lerp(brandTeal, other.brandTeal, t)!,
       accentStart: Color.lerp(accentStart, other.accentStart, t)!,
       onAccentStart: Color.lerp(onAccentStart, other.onAccentStart, t)!,
       accentJoin: Color.lerp(accentJoin, other.accentJoin, t)!,
@@ -440,13 +421,10 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       onAccentQr: Color.lerp(onAccentQr, other.onAccentQr, t)!,
       nearbyIdle: Color.lerp(nearbyIdle, other.nearbyIdle, t)!,
       optionCard: Color.lerp(optionCard, other.optionCard, t)!,
-      optionBeta: Color.lerp(optionBeta, other.optionBeta, t)!,
+      statusOk: Color.lerp(statusOk, other.statusOk, t)!,
+      statusWarn: Color.lerp(statusWarn, other.statusWarn, t)!,
+      statusError: Color.lerp(statusError, other.statusError, t)!,
       error: Color.lerp(error, other.error, t)!,
-      tileFollow: Color.lerp(tileFollow, other.tileFollow, t)!,
-      tileWebsite: Color.lerp(tileWebsite, other.tileWebsite, t)!,
-      tileAudio: Color.lerp(tileAudio, other.tileAudio, t)!,
-      tileFeedback: Color.lerp(tileFeedback, other.tileFeedback, t)!,
-      tileSettings: Color.lerp(tileSettings, other.tileSettings, t)!,
     );
   }
 }
