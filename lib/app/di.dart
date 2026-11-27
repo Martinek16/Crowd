@@ -15,6 +15,7 @@ import '../core/device/device_checker.dart';
 import '../platform/channels/wifi_aware_channel.dart';
 import '../platform/channels/ble_channel.dart';
 import '../platform/channels/device_state_channel.dart';
+import '../platform/torch_service.dart';
 
 // --- Core ---
 
@@ -76,6 +77,9 @@ final torchAllowedProvider = StateProvider<bool>(
   (ref) =>
       ref.watch(sharedPreferencesProvider).getBool(torchAllowedKey) ?? true,
 );
+
+/// Hardware capability check: true when this device has a controllable rear flash.
+final hasTorchProvider = FutureProvider<bool>((ref) => TorchService.hasTorch());
 
 // Analytics opt-in — overridden in main() with value from SharedPreferences.
 // Any widget can watch this to reactively show/hide beta indicators.

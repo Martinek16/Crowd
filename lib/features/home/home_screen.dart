@@ -10,6 +10,7 @@ import 'package:crowd/l10n/app_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
+import '../../common/color_safety.dart';
 import '../../common/crowd_confirm.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
@@ -426,11 +427,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
-  void _selectEffect(EffectStyle style) {
-    final from = ref.read(appStateProvider).settings.style;
-    if (from == style) return;
-    ref.read(appStateProvider.notifier).setStyle(style);
-    Analytics.effectChanged(from: from.name, to: style.name);
+  void _openEffectSetup(EffectStyle style) {
+    Analytics.capture('effect_showcase_tapped');
+    _push(SetupScreen(initialEffect: style), from: 'effects');
   }
 
   // ── Beta opt-in ───────────────────────────────────────────────────────────
@@ -869,7 +868,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                             flex: 2,
                                             child: HomeEffectCarousel(
                                               height: 2 * m.option + homeGap,
-                                              onSelected: _selectEffect,
+                                              colors:
+                                                  ColorSafety.toSafeGamutList(
+                                                resolveColors(
+                                                  ref
+                                                      .watch(appStateProvider)
+                                                      .settings,
+                                                ),
+                                              ),
+                                              onSelected: _openEffectSetup,
                                             ),
                                           ),
                                         ],

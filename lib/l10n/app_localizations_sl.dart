@@ -1426,4 +1426,13 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Odpri nastavitve';
+
+  @override
+  String get settingsFlashDisabled => 'Svetilka je izklopljena v nastavitvah';
+
+  @override
+  String get settingsFlashEnable => 'Vklopi';
+
+  @override
+  String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
 }

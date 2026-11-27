@@ -1438,4 +1438,14 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Abrir configurações';
+
+  @override
+  String get settingsFlashDisabled =>
+      'A lanterna está desativada nas definições';
+
+  @override
+  String get settingsFlashEnable => 'Ativar';
+
+  @override
+  String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
 }

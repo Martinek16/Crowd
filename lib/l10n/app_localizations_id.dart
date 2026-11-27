@@ -1430,4 +1430,13 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Buka Pengaturan';
+
+  @override
+  String get settingsFlashDisabled => 'Senter dimatikan di Pengaturan';
+
+  @override
+  String get settingsFlashEnable => 'Aktifkan';
+
+  @override
+  String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
 }

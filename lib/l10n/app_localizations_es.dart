@@ -1441,4 +1441,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Abrir ajustes';
+
+  @override
+  String get settingsFlashDisabled => 'La linterna está desactivada en Ajustes';
+
+  @override
+  String get settingsFlashEnable => 'Activar';
+
+  @override
+  String get settingsFlashNoHardware => 'Este dispositivo no tiene linterna';
 }

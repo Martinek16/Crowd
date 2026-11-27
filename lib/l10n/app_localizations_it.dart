@@ -1445,4 +1445,14 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Apri impostazioni';
+
+  @override
+  String get settingsFlashDisabled =>
+      'La torcia è disattivata nelle impostazioni';
+
+  @override
+  String get settingsFlashEnable => 'Attiva';
+
+  @override
+  String get settingsFlashNoHardware => 'Nessuna torcia su questo dispositivo';
 }

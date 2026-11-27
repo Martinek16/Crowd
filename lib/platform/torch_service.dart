@@ -15,6 +15,21 @@ class TorchService {
   /// logged once instead of ~1.4 times a second for the whole show.
   static String? _lastFailure;
 
+  /// True when this device exposes a controllable camera flash/torch.
+  /// Returns true when running without native bindings (headless widget tests)
+  /// so tests without a stubbed platform channel are not blocked.
+  static Future<bool> hasTorch() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('hasTorch');
+      return result ?? true;
+    } on MissingPluginException {
+      return true;
+    } catch (e) {
+      AppLogger.w('Torch', 'hasTorch failed: $e');
+      return false;
+    }
+  }
+
   /// Turn torch on or off. Skips redundant calls for the same state.
   /// Fire-and-forget for low-latency audio-reactive use.
   static void setTorch(bool enabled) {

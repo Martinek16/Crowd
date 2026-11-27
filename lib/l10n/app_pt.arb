@@ -486,5 +486,8 @@
   "paletteCustom": "Personalizada",
   "settingsEditShow": "Editar show",
   "settingsShowIcon": "Ícone",
-  "settingsShowIconHint": "Toca no ícone para mudar"
+  "settingsShowIconHint": "Toca no ícone para mudar",
+  "settingsFlashDisabled": "A lanterna está desativada nas definições",
+  "settingsFlashEnable": "Ativar",
+  "settingsFlashNoHardware": "Este dispositivo não tem lanterna"
 }

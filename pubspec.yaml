@@ -116,7 +116,6 @@ flutter:
   assets:
     - assets/icons/crowd_mark_1024.png
     - assets/licenses/OFL.txt
-    - assets/images/carousel/
 
   # Bundled variable fonts — shipped in-app so text renders in its final
   # typeface on the very first frame (no runtime download, no reflow/flicker).

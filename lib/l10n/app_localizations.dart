@@ -2685,6 +2685,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open Settings'**
   String get actionOpenSettings;
+
+  /// Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off
+  ///
+  /// In en, this message translates to:
+  /// **'Flashlight is turned off in Settings'**
+  String get settingsFlashDisabled;
+
+  /// Inline Setup action button to enable flashlight in Settings
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get settingsFlashEnable;
+
+  /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
+  ///
+  /// In en, this message translates to:
+  /// **'No flashlight on this device'**
+  String get settingsFlashNoHardware;
 }
 
 class _AppLocalizationsDelegate

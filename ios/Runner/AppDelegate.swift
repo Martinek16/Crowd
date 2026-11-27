@@ -36,6 +36,8 @@ import AVFoundation
                 let args = call.arguments as? [String: Any]
                 let enabled = args?["enabled"] as? Bool ?? false
                 result(self.setTorch(enabled: enabled))
+            case "hasTorch":
+                result(self.hasTorch())
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -43,6 +45,10 @@ import AVFoundation
 
         GeneratedPluginRegistrant.register(with: self)
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    private func hasTorch() -> Bool {
+        return AVCaptureDevice.default(for: .video)?.hasTorch ?? false
     }
 
     /// Returns a status string, matching Android. A bare `false` hid a device

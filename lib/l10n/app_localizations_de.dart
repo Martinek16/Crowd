@@ -1445,4 +1445,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Einstellungen öffnen';
+
+  @override
+  String get settingsFlashDisabled =>
+      'Taschenlampe ist in den Einstellungen deaktiviert';
+
+  @override
+  String get settingsFlashEnable => 'Einschalten';
+
+  @override
+  String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
 }

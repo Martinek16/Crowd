@@ -486,5 +486,8 @@
   "permissionCameraBody": "Crowd treba pristup kameri za skeniranje QR kodova događaja. Omogući ga u Postavkama.",
   "permissionNearbyTitle": "Potrebni uređaji u blizini",
   "permissionNearbyBody": "Crowd koristi uređaje u blizini i Bluetooth za pronalaženje i sinkronizaciju s mobitelima oko tebe. Omogući to u Postavkama.",
-  "actionOpenSettings": "Otvori postavke"
+  "actionOpenSettings": "Otvori postavke",
+  "settingsFlashDisabled": "Bljeskalica je isključena u postavkama",
+  "settingsFlashEnable": "Uključi",
+  "settingsFlashNoHardware": "Ovaj uređaj nema bljeskalicu"
 }

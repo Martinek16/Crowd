@@ -110,6 +110,9 @@ class MainActivity: FlutterActivity() {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     result.success(setTorch(enabled))
                 }
+                "hasTorch" -> {
+                    result.success(hasTorch())
+                }
                 "openWifiSettings" -> {
                     startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                     result.success(null)
@@ -203,6 +206,16 @@ class MainActivity: FlutterActivity() {
             torchCameraId = null
             Log.w("Crowd", "Torch control failed: ${e.message}")
             "error:${e.javaClass.simpleName}"
+        }
+    }
+
+    private fun hasTorch(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        return try {
+            val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            (torchCameraId ?: pickTorchCameraId(cameraManager.torchCameras())) != null
+        } catch (_: Throwable) {
+            false
         }
     }
 

@@ -633,5 +633,17 @@
   "permissionCameraBody": "Crowd needs camera access to scan event QR codes. Enable it in Settings.",
   "permissionNearbyTitle": "Nearby devices needed",
   "permissionNearbyBody": "Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.",
-  "actionOpenSettings": "Open Settings"
+  "actionOpenSettings": "Open Settings",
+  "settingsFlashDisabled": "Flashlight is turned off in Settings",
+  "@settingsFlashDisabled": {
+    "description": "Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off"
+  },
+  "settingsFlashEnable": "Turn on",
+  "@settingsFlashEnable": {
+    "description": "Inline Setup action button to enable flashlight in Settings"
+  },
+  "settingsFlashNoHardware": "No flashlight on this device",
+  "@settingsFlashNoHardware": {
+    "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"
+  }
 }

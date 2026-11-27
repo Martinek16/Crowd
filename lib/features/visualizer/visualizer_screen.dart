@@ -3802,7 +3802,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       notifier.setCustomColors(
         Color(c1 != 0 ? c1 : 0xFFFFFFFF),
         Color(c2 != 0 ? c2 : 0xFFFFFFFF),
-        Color(c3 != 0 ? c3 : 0xFFFFFFFF),
+        color3: (c3 != 0 && c3 != 0xFFFFFFFF) ? Color(c3) : null,
         persist: false,
       );
     } else {

@@ -97,15 +97,18 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
 
   void setCustomColors(
     Color color1,
-    Color color2,
-    Color color3, {
+    Color color2, {
+    Color? color3,
     bool persist = true,
   }) {
+    final cleanedC3 =
+        color3 != null && color3.toARGB32() == 0xFFFFFFFF ? null : color3;
     VisualizerSettings custom(VisualizerSettings s) => s.copyWith(
       palette: ColorPalette.custom,
       customColor1: color1,
       customColor2: color2,
-      customColor3: color3,
+      customColor3: cleanedC3,
+      clearCustomColor3: cleanedC3 == null,
     );
     state = state.copyWith(settings: custom(state.settings));
     if (persist) _save(custom);

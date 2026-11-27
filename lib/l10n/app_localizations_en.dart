@@ -1415,4 +1415,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Open Settings';
+
+  @override
+  String get settingsFlashDisabled => 'Flashlight is turned off in Settings';
+
+  @override
+  String get settingsFlashEnable => 'Turn on';
+
+  @override
+  String get settingsFlashNoHardware => 'No flashlight on this device';
 }

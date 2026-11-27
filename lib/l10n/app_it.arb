@@ -486,5 +486,8 @@
   "paletteCustom": "Personalizzata",
   "settingsEditShow": "Modifica show",
   "settingsShowIcon": "Icona",
-  "settingsShowIconHint": "Tocca l'icona per cambiarla"
+  "settingsShowIconHint": "Tocca l'icona per cambiarla",
+  "settingsFlashDisabled": "La torcia è disattivata nelle impostazioni",
+  "settingsFlashEnable": "Attiva",
+  "settingsFlashNoHardware": "Nessuna torcia su questo dispositivo"
 }

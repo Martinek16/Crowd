@@ -486,5 +486,8 @@
   "paletteCustom": "Personalizada",
   "settingsEditShow": "Editar show",
   "settingsShowIcon": "Icono",
-  "settingsShowIconHint": "Toca el icono para elegir otro"
+  "settingsShowIconHint": "Toca el icono para elegir otro",
+  "settingsFlashDisabled": "La linterna está desactivada en Ajustes",
+  "settingsFlashEnable": "Activar",
+  "settingsFlashNoHardware": "Este dispositivo no tiene linterna"
 }

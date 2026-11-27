@@ -2,10 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:crowd/l10n/app_localizations.dart';
+import '../../../common/color_safety.dart';
 import '../../../common/models.dart';
 import '../../../common/crowd_pressable.dart';
 import '../../../common/crowd_tokens.dart';
+import '../../settings/setup_cards.dart'
+    show
+        buildEffectPreviewPainter,
+        effectPreviewStillT,
+        effectStyleLabel;
 
 /// The one press-and-haptics shell every Home tile is built from.
 ///
@@ -508,64 +513,62 @@ class _InstagramMarkPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// A two-by-two block of show photos on Home.
+/// A 4-effect showcase block on Home (`Basic`, `Pulse`, `Flow`, `Flash`).
 ///
-/// Each photo covers the block: it is scaled to fill it and whatever falls
-/// outside is cropped, never squeezed. Swiping only browses; tapping commits
-/// Flow. The page advances slowly on its own so Home has life before the user
-/// touches it, while Reduce Motion leaves it still.
+/// Each card renders the same live preview painter as Setup in the user's own
+/// palette. Swiping browses effects; tapping opens Setup pre-selected to the
+/// tapped effect without silently mutating settings.
 class HomeEffectCarousel extends StatefulWidget {
   const HomeEffectCarousel({
     super.key,
     required this.height,
     required this.onSelected,
+    this.colors,
   });
 
   final double height;
   final ValueChanged<EffectStyle> onSelected;
+  final List<Color>? colors;
 
   @override
   State<HomeEffectCarousel> createState() => _HomeEffectCarouselState();
 }
 
-class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
-  static const _slides = [
-    'assets/images/carousel/slide_1.jpg',
-    'assets/images/carousel/slide_2.jpg',
-    'assets/images/carousel/slide_3.jpg',
-  ];
-  static final _pageCount = _slides.length;
-
-  /// A light matte print finish, so club photos sit among Home's matte tones
-  /// without turning muddy: saturation down to 75 %, contrast down to 90 %,
-  /// and the blacks lifted slightly warm (offsets R 21, G 19, B 15 of 255).
-  /// The earlier 55 % / 80 % pass read grey-brown on the phone.
-  static const _matte = ColorFilter.matrix([
-    0.7228, 0.1609, 0.0162, 0, 21, //
-    0.0478, 0.8359, 0.0162, 0, 19, //
-    0.0478, 0.1609, 0.6912, 0, 15, //
-    0, 0, 0, 1, 0, //
-  ]);
+class _HomeEffectCarouselState extends State<HomeEffectCarousel>
+    with SingleTickerProviderStateMixin {
+  static const _effects = EffectStyle.values;
 
   final PageController _pages = PageController();
+  late final AnimationController _loopController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
   Timer? _advance;
   int _page = 0;
   bool _reduceMotion = false;
+  bool _playedInitial = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduceMotion = MediaQuery.of(context).disableAnimations;
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
     _syncMotion();
   }
 
   void _syncMotion() {
     _advance?.cancel();
-    if (_reduceMotion) return;
+    if (_reduceMotion) {
+      _loopController.stop();
+      return;
+    }
+    if (!_playedInitial) {
+      _playedInitial = true;
+      _loopController.forward(from: 0.0);
+    }
     _advance = Timer.periodic(const Duration(seconds: 7), (_) {
       if (!mounted || !_pages.hasClients) return;
       _pages.animateToPage(
-        (_page + 1) % _pageCount,
+        (_page + 1) % _effects.length,
         duration: CrowdTokens.medium,
         curve: CrowdTokens.enter,
       );
@@ -575,6 +578,7 @@ class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
   @override
   void dispose() {
     _advance?.cancel();
+    _loopController.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -582,8 +586,15 @@ class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
+    final palette = widget.colors != null && widget.colors!.isNotEmpty
+        ? ColorSafety.toSafeGamutList(widget.colors!)
+        : ColorSafety.toSafeGamutList(paletteColors[ColorPalette.nature]!);
+    final c1 = palette.first;
+    final c2 = palette.length > 1 ? palette[1] : palette.first;
+    final activeStyle = _effects[_page];
+
     return Semantics(
-      label: AppLocalizations.of(context).effectFlow,
+      label: effectStyleLabel(context, activeStyle),
       button: true,
       child: SizedBox(
         height: widget.height,
@@ -593,47 +604,138 @@ class _HomeEffectCarouselState extends State<HomeEffectCarousel> {
             children: [
               PageView.builder(
                 controller: _pages,
-                itemCount: _pageCount,
-                onPageChanged: (page) => setState(() => _page = page),
-                itemBuilder: (context, index) => GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    widget.onSelected(EffectStyle.flow);
-                  },
-                  child: ColorFiltered(
-                    colorFilter: _matte,
-                    child: Image.asset(
-                      _slides[index],
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                      // A photo decoding a frame late should not flash the
-                      // canvas through the rounded block.
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                right: CrowdTokens.s12,
-                bottom: CrowdTokens.s12,
-                child: IgnorePointer(
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _pageCount; i++)
-                        AnimatedContainer(
-                          duration: CrowdTokens.fast,
-                          width: i == _page ? 16 : 5,
-                          height: 5,
-                          margin: const EdgeInsets.only(left: CrowdTokens.s4),
-                          decoration: BoxDecoration(
-                            color: t.onHero.withValues(
-                              alpha: i == _page ? 1 : 0.45,
+                itemCount: _effects.length,
+                onPageChanged: (page) {
+                  setState(() => _page = page);
+                  if (!_reduceMotion) {
+                    _loopController.forward(from: 0.0);
+                  }
+                },
+                itemBuilder: (context, index) {
+                  final style = _effects[index];
+                  final label = effectStyleLabel(context, style);
+                  final still = effectPreviewStillT[style]!;
+                  final preview = _reduceMotion
+                      ? CustomPaint(
+                          painter: buildEffectPreviewPainter(
+                            style: style,
+                            c1: c1,
+                            c2: c2,
+                            t: still,
+                            tokens: t,
+                          ),
+                          child: const SizedBox.expand(),
+                        )
+                      : AnimatedBuilder(
+                          animation: _loopController,
+                          builder: (context, _) {
+                            final loopT = _loopController.isAnimating
+                                ? (still + _loopController.value) % 1.0
+                                : still;
+                            return CustomPaint(
+                              painter: buildEffectPreviewPainter(
+                                style: style,
+                                c1: c1,
+                                c2: c2,
+                                t: loopT,
+                                tokens: t,
+                              ),
+                              child: const SizedBox.expand(),
+                            );
+                          },
+                        );
+
+                  return GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.onSelected(style);
+                    },
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        RepaintBoundary(child: preview),
+                        // Bottom scrim guarantees readable Warm Sand ink over any palette.
+                        IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const [0.42, 1.0],
+                                colors: [
+                                  Colors.transparent,
+                                  const Color(0xFF161513).withValues(alpha: 0.78),
+                                ],
+                              ),
                             ),
-                            borderRadius: BorderRadius.circular(3),
                           ),
                         ),
-                    ],
+                        Positioned(
+                          left: CrowdTokens.s12,
+                          right: CrowdTokens.s12,
+                          bottom: CrowdTokens.s12,
+                          child: ExcludeSemantics(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: CrowdTokens.tileLabel.copyWith(
+                                      color: t.onHero,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: CrowdTokens.s4),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 16,
+                                  color: t.onHero.withValues(alpha: 0.85),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              Positioned(
+                top: CrowdTokens.s12,
+                right: CrowdTokens.s12,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF161513).withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < _effects.length; i++)
+                            AnimatedContainer(
+                              duration: CrowdTokens.fast,
+                              width: i == _page ? 14 : 5,
+                              height: 5,
+                              margin: EdgeInsets.only(
+                                left: i == 0 ? 0 : CrowdTokens.s4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.onHero.withValues(
+                                  alpha: i == _page ? 1 : 0.45,
+                                ),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

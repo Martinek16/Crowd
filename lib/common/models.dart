@@ -87,6 +87,7 @@ class VisualizerSettings {
     Color? customColor1,
     Color? customColor2,
     Color? customColor3,
+    bool clearCustomColor3 = false,
   }) {
     return VisualizerSettings(
       palette: palette ?? this.palette,
@@ -94,7 +95,9 @@ class VisualizerSettings {
       qualityLevel: qualityLevel ?? this.qualityLevel,
       customColor1: customColor1 ?? this.customColor1,
       customColor2: customColor2 ?? this.customColor2,
-      customColor3: customColor3 ?? this.customColor3,
+      customColor3: clearCustomColor3
+          ? null
+          : (customColor3 ?? this.customColor3),
     );
   }
 
@@ -154,6 +157,11 @@ class VisualizerSettings {
         orElse: () => ColorPalette.nature,
       );
     }
+    final parsedC3 = json['customColor3'] != null
+        ? Color(json['customColor3'] as int)
+        : null;
+    final customColor3 =
+        parsedC3 != null && parsedC3.toARGB32() == 0xFFFFFFFF ? null : parsedC3;
     return VisualizerSettings(
       palette: palette,
       style: EffectStyle.values[json['style'] as int? ?? 0],
@@ -164,9 +172,7 @@ class VisualizerSettings {
       customColor2: json['customColor2'] != null
           ? Color(json['customColor2'] as int)
           : null,
-      customColor3: json['customColor3'] != null
-          ? Color(json['customColor3'] as int)
-          : null,
+      customColor3: customColor3,
     );
   }
 }

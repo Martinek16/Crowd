@@ -487,5 +487,8 @@
   "permissionCameraBody": "Crowd potrebuje dostop do kamere za skeniranje QR kod dogodkov. Omogoči ga v Nastavitvah.",
   "permissionNearbyTitle": "Potrebne bližnje naprave",
   "permissionNearbyBody": "Crowd uporablja bližnje naprave in Bluetooth za iskanje ter sinhronizacijo s telefoni v bližini. Omogoči to v Nastavitvah.",
-  "actionOpenSettings": "Odpri nastavitve"
+  "actionOpenSettings": "Odpri nastavitve",
+  "settingsFlashDisabled": "Svetilka je izklopljena v nastavitvah",
+  "settingsFlashEnable": "Vklopi",
+  "settingsFlashNoHardware": "Ta naprava nima svetilke"
 }

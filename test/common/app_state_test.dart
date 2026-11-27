@@ -22,21 +22,32 @@ void main() {
     expect(AppStateNotifier().state.settings, defaults);
   });
 
-  test('palette, effect and custom colours survive a restart', () async {
+  test('palette, effect and custom colours survive a restart (no white c3 leak)', () async {
     final prefs = await _prefs();
     AppStateNotifier(prefs)
       ..setStyle(EffectStyle.flow)
       ..setCustomColors(
         const Color(0xFF112233),
         const Color(0xFF445566),
-        const Color(0xFF778899),
       );
     var s = AppStateNotifier(prefs).state.settings;
     expect(s.palette, ColorPalette.custom);
     expect(s.style, EffectStyle.flow);
     expect(s.customColor1, const Color(0xFF112233));
     expect(s.customColor2, const Color(0xFF445566));
-    expect(s.customColor3, const Color(0xFF778899));
+    expect(s.customColor3, isNull);
+    expect(resolveColors(s), [
+      const Color(0xFF112233),
+      const Color(0xFF445566),
+    ]);
+
+    // Phantom 0xFFFFFFFF third color is normalized to null.
+    AppStateNotifier(prefs).setCustomColors(
+      const Color(0xFF112233),
+      const Color(0xFF445566),
+      color3: const Color(0xFFFFFFFF),
+    );
+    expect(AppStateNotifier(prefs).state.settings.customColor3, isNull);
 
     // Leaving Custom for a preset keeps the custom colours for later.
     AppStateNotifier(prefs).setPalette(ColorPalette.lagoon);
@@ -44,6 +55,23 @@ void main() {
     expect(s.palette, ColorPalette.lagoon);
     expect(s.style, EffectStyle.flow);
     expect(s.customColor1, const Color(0xFF112233));
+  });
+
+  test('legacy stored 0xFFFFFFFF customColor3 migrates to null', () async {
+    final n = await _withStored(
+      jsonEncode({
+        'palette': 'custom',
+        'style': 0,
+        'customColor1': 0xFF0F95B0,
+        'customColor2': 0xFFF26838,
+        'customColor3': 0xFFFFFFFF,
+      }),
+    );
+    expect(n.state.settings.customColor3, isNull);
+    expect(resolveColors(n.state.settings), [
+      const Color(0xFF0F95B0),
+      const Color(0xFFF26838),
+    ]);
   });
 
   test('group mode is not stored', () async {
@@ -63,7 +91,7 @@ void main() {
       ..setCustomColors(
         const Color(0xFF112233),
         const Color(0xFF445566),
-        const Color(0xFF778899),
+        color3: const Color(0xFF778899),
       )
       ..setPalette(ColorPalette.lagoon);
 
@@ -71,7 +99,6 @@ void main() {
     // custom colour, and a guest swipe.
     n
       ..setCustomColors(
-        const Color(0xFFFFFFFF),
         const Color(0xFFFFFFFF),
         const Color(0xFFFFFFFF),
         persist: false,

@@ -1423,4 +1423,13 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Otvori postavke';
+
+  @override
+  String get settingsFlashDisabled => 'Bljeskalica je isključena u postavkama';
+
+  @override
+  String get settingsFlashEnable => 'Uključi';
+
+  @override
+  String get settingsFlashNoHardware => 'Ovaj uređaj nema bljeskalicu';
 }

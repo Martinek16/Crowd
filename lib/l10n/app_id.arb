@@ -486,5 +486,8 @@
   "paletteCustom": "Kustom",
   "settingsEditShow": "Edit pertunjukan",
   "settingsShowIcon": "Ikon",
-  "settingsShowIconHint": "Ketuk ikon untuk mengganti"
+  "settingsShowIconHint": "Ketuk ikon untuk mengganti",
+  "settingsFlashDisabled": "Senter dimatikan di Pengaturan",
+  "settingsFlashEnable": "Aktifkan",
+  "settingsFlashNoHardware": "Perangkat ini tidak memiliki senter"
 }

@@ -486,5 +486,8 @@
   "paletteCustom": "Personnalisée",
   "settingsEditShow": "Modifier le show",
   "settingsShowIcon": "Icône",
-  "settingsShowIconHint": "Appuie sur l'icône pour en changer"
+  "settingsShowIconHint": "Appuie sur l'icône pour en changer",
+  "settingsFlashDisabled": "La lampe torche est désactivée dans les réglages",
+  "settingsFlashEnable": "Activer",
+  "settingsFlashNoHardware": "Aucun flash sur cet appareil"
 }

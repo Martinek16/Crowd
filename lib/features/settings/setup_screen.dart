@@ -64,7 +64,12 @@ String? resolveHostErrorText({
 }
 
 class SetupScreen extends ConsumerStatefulWidget {
-  const SetupScreen({super.key});
+  const SetupScreen({super.key, this.initialEffect});
+
+  /// Optional effect pre-selected when opened from Home's effect showcase.
+  /// Kept pending locally until tapped or Start is pressed so backing out never
+  /// silently mutates persisted settings.
+  final EffectStyle? initialEffect;
 
   @override
   ConsumerState<SetupScreen> createState() => _SetupScreenState();
@@ -161,6 +166,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   late String _eventCode;
   bool _shareWithCrowd = false;
+  EffectStyle? _pendingInitialEffect;
   late final GroupController _groupController;
 
   /// The show's name. A plain field rather than a controller: the page has no
@@ -232,6 +238,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   @override
   void initState() {
     super.initState();
+    _pendingInitialEffect = widget.initialEffect;
     WidgetsBinding.instance.addObserver(this);
 
     // A session already in progress wins over anything cached: reopening Setup
@@ -486,6 +493,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   // ── Start ─────────────────────────────────────────────────────────────────
 
   Future<void> _start() async {
+    final pendingEffect = _pendingInitialEffect;
+    if (pendingEffect != null) {
+      ref.read(appStateProvider.notifier).setStyle(pendingEffect);
+      _pendingInitialEffect = null;
+    }
     final appState = ref.read(appStateProvider);
     final hosting = _shareWithCrowd;
 
@@ -574,10 +586,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final l10n = AppLocalizations.of(context);
     final appState = ref.watch(appStateProvider);
     final settings = appState.settings;
+    final activeStyle = _pendingInitialEffect ?? settings.style;
     _migrateRetiredPalette(settings.palette);
 
+    final torchAllowed = ref.watch(torchAllowedProvider);
+    final hasTorch = ref.watch(hasTorchProvider).valueOrNull ?? true;
+    final torchUnavailable = !hasTorch || !torchAllowed;
+    final isFlashBlocked =
+        activeStyle == EffectStyle.flash && torchUnavailable;
+
     final groupState = ref.watch(groupControllerProvider);
-        final online =
+    final online =
         groupState.hostingStartedAt != null &&
         groupState.status == GroupConnectionStatus.connected &&
         groupState.session != null;
@@ -593,7 +612,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           maxWidth:
               expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
           contentGap: CrowdTokens.s4,
-          bottomAction: _bottomBar(joined: joined),
+          bottomAction: _bottomBar(
+            joined: joined,
+            startDisabled: isFlashBlocked,
+          ),
           children: [
             if (expanded)
               Row(
@@ -609,14 +631,20 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           rule: false,
                           dense: true,
                         ),
-                        _paletteGrid(settings),
+                        _paletteGrid(settings, activeStyle: activeStyle),
                         const SizedBox(height: CrowdTokens.s16),
                         SubpageSection(
                           l10n.settingsEffectStyle,
                           rule: false,
                           dense: true,
                         ),
-                        _effectRow(settings),
+                        _effectRow(
+                          settings,
+                          activeStyle: activeStyle,
+                          torchUnavailable: torchUnavailable,
+                        ),
+                        if (isFlashBlocked)
+                          _flashGuardNotice(hasTorch: hasTorch),
                       ],
                     ),
                   ),
@@ -647,10 +675,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 rule: false,
                 dense: true,
               ),
-              _paletteGrid(settings),
+              _paletteGrid(settings, activeStyle: activeStyle),
               const SizedBox(height: CrowdTokens.s16),
               SubpageSection(l10n.settingsEffectStyle, rule: false, dense: true),
-              _effectRow(settings),
+              _effectRow(
+                settings,
+                activeStyle: activeStyle,
+                torchUnavailable: torchUnavailable,
+              ),
+              if (isFlashBlocked) _flashGuardNotice(hasTorch: hasTorch),
               const SizedBox(height: CrowdTokens.s16),
               SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
               _sharingBlock(online: online, joined: joined),
@@ -673,13 +706,82 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
+  Future<void> _enableTorchFromSetup() async {
+    unawaited(HapticFeedback.selectionClick());
+    ref.read(torchAllowedProvider.notifier).state = true;
+    try {
+      await ref
+          .read(sharedPreferencesProvider)
+          .setBool(torchAllowedKey, true);
+    } catch (_) {}
+  }
+
+  Widget _flashGuardNotice({required bool hasTorch}) {
+    final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: CrowdTokens.s12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: CrowdTokens.s12,
+        vertical: CrowdTokens.s8,
+      ),
+      decoration: BoxDecoration(
+        color: t.statusWarn.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        border: Border.all(color: t.statusWarn.withValues(alpha: 0.40)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.flashlight_off_rounded,
+            size: 18,
+            color: t.statusWarn,
+          ),
+          const SizedBox(width: CrowdTokens.s8),
+          Expanded(
+            child: Text(
+              hasTorch
+                  ? l10n.settingsFlashDisabled
+                  : l10n.settingsFlashNoHardware,
+              style: CrowdTokens.body.copyWith(color: t.text),
+            ),
+          ),
+          if (hasTorch) ...[
+            const SizedBox(width: CrowdTokens.s8),
+            TextButton(
+              onPressed: _enableTorchFromSetup,
+              style: TextButton.styleFrom(
+                foregroundColor: t.statusWarn,
+                minimumSize: const Size(0, CrowdTokens.minTarget),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s12,
+                ),
+              ),
+              child: Text(
+                l10n.settingsFlashEnable,
+                style: CrowdTokens.tileMeta.copyWith(
+                  color: t.statusWarn,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// The four effects, previewed in the palette the show will actually use.
   ///
   /// The preview is a square and the label sits under it, so the row's height
   /// is whatever a quarter of the page is, plus one line. Read off the width
   /// rather than fixed at 104: the page has to hold everything on one screen,
   /// and a 360 dp phone cannot spare the 20 dp the fixed height wasted.
-  Widget _effectRow(VisualizerSettings settings) {
+  Widget _effectRow(
+    VisualizerSettings settings, {
+    required EffectStyle activeStyle,
+    required bool torchUnavailable,
+  }) {
     final colors = ColorSafety.toSafeGamutList(resolveColors(settings));
     final labelHeight =
         MediaQuery.textScalerOf(context).scale(18) + CrowdTokens.s4;
@@ -699,10 +801,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 Expanded(
                   child: EffectCard(
                     effectStyle: style,
-                    isSelected: settings.style == style,
+                    isSelected: activeStyle == style,
+                    warningBadge:
+                        style == EffectStyle.flash && torchUnavailable,
                     colors: colors,
                     onTap: () {
                       HapticFeedback.selectionClick();
+                      setState(() => _pendingInitialEffect = null);
                       ref.read(appStateProvider.notifier).setStyle(style);
                     },
                   ),
@@ -729,9 +834,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// sits on the dimmed grid itself (2026-10-02): as a line under the effects
   /// it pushed the guests card down the moment Flash was picked, and it
   /// explained a grid half a screen away from it.
-  Widget _paletteGrid(VisualizerSettings settings) {
+  Widget _paletteGrid(
+    VisualizerSettings settings, {
+    required EffectStyle activeStyle,
+  }) {
     final t = CrowdTokens.of(context);
-    final isFlash = settings.style == EffectStyle.flash;
+    final isFlash = activeStyle == EffectStyle.flash;
     // Row by row, four cells each.
     final cells = [..._paletteOrder, ColorPalette.custom];
     final grid = IgnorePointer(
@@ -819,28 +927,25 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (palette == ColorPalette.custom) {
       final c1 = settings.customColor1 ?? const Color(0xFFFFFFFF);
       final c2 = settings.customColor2 ?? const Color(0xFFFFFFFF);
-      final c3 = settings.customColor3 ?? const Color(0xFFFFFFFF);
-      // Darker half left, like every fixed palette — the tables are written
-      // that way and the card no longer sorts, so the host's own pair is the
-      // one place that still has to be put in order here.
-      final pair = ColorSafety.toSafeGamutList([c1, c2])
-        ..sort((a, b) => a.computeLuminance().compareTo(b.computeLuminance()));
+      // Keep exact saved [c1, c2] order so Pulse's background/ring match the
+      // swatch and CustomColorPickerSheet swap state.
+      final pair = ColorSafety.toSafeGamutList([c1, c2]);
       return PaletteCard(
         // The custom palette really does render the user's own colours, so
         // gamut-softening them matches the real output exactly.
         colors: pair,
         isSelected: isSelected,
         isCustom: true,
-        customSet: settings.customColor1 != null,
+        customSet:
+            settings.customColor1 != null && settings.customColor2 != null,
         onTap: () {
           HapticFeedback.selectionClick();
           CustomColorPickerSheet.show(
             context,
             color1: settings.customColor1,
             color2: settings.customColor2,
-            color3: c3,
-            onConfirm: (a, b, c) =>
-                ref.read(appStateProvider.notifier).setCustomColors(a, b, c),
+            onConfirm: (a, b) =>
+                ref.read(appStateProvider.notifier).setCustomColors(a, b),
           );
         },
       );
@@ -1246,7 +1351,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   /// The pinned action, and — while sharing is on — the way into the invite
   /// sheet beside it.
-  Widget _bottomBar({required int joined}) {
+  Widget _bottomBar({required int joined, bool startDisabled = false}) {
     final l10n = AppLocalizations.of(context);
     final start = CrowdButton(
       label: l10n.actionStartShow,
@@ -1254,7 +1359,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       busy: _isStarting,
       fillColor: _goldUnlocked ? _gold : null,
       onFillColor: _goldUnlocked ? CrowdTokens.light.text : null,
-      onTap: _start,
+      onTap: startDisabled ? null : _start,
     );
 
     if (!_shareWithCrowd) {

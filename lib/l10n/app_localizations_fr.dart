@@ -1447,4 +1447,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Ouvrir les réglages';
+
+  @override
+  String get settingsFlashDisabled =>
+      'La lampe torche est désactivée dans les réglages';
+
+  @override
+  String get settingsFlashEnable => 'Activer';
+
+  @override
+  String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
 }
