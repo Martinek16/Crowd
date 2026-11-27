@@ -11,32 +11,36 @@ Agents do deep, bounded work and return summaries. Nobody else decides "done".
 ## 1. Understand, then classify
 
 Restate the goal in one sentence and the observable success criteria (what a test, eval score
-or trace will show). Read just enough code to classify; if unclear after ~5 tool calls, send
-`codebase-explorer`.
+or trace will show). Read just enough code to classify; use `graphify query` or Grep first before spawning `product-lead` for deep code mapping.
 
-| Level | Shape | Team |
+| Level | Shape | Team (7 Governed Roles) |
 |---|---|---|
-| 0 | question, trivial edit, docs typo | you alone, no agents |
-| 1 | small isolated change, 1-2 files, obvious | you (or the domain engineer); `verify.py`; no review |
-| 2 | normal bug/feature in one area | explorer if location unknown -> domain engineer (or you) -> `test-engineer` if tests are thin -> `adversarial-reviewer` |
-| 3 | cross-component, or domain-complex (DSP decision logic, protocol, provider graph) | explorer + `software-architect` (+ `research-engineer` if a fact is unknown) -> engineer(s) -> `test-engineer` -> `adversarial-reviewer` -> `documentation-maintainer` |
-| 4 | high risk: audio pipeline ownership, sync/clock, concurrency, native lifecycle, permissions, release | Level 3 + domain specialist leads the design + `security-robustness-reviewer` and/or `performance-engineer` where the diff touches their area + `product-consistency-reviewer` if user-visible |
+| 0 | question, trivial edit, docs typo | you alone, no subagents |
+| 1 | small isolated change, 1-2 files, obvious | you (or owning specialist: `mobile-ux-specialist` / `visual-experience-specialist` / `technical-architect`); `verify.py`; no formal review |
+| 2 | normal bug/feature in one area | owning specialist -> `qa-specialist` (break-it tests if thin + mandatory adversarial review with VETO power) |
+| 3 | cross-component, or domain-complex (DSP decision logic, protocol, provider graph) | `technical-architect` design decision first -> owning specialist(s) -> `qa-specialist` (tests + VETO review) -> `product-lead` (docs + Blueprint alignment) |
+| 4 | high risk: audio pipeline ownership, sync/clock, concurrency, native lifecycle, permissions, release | Level 3 + `technical-architect` (security/hot-path review) + `brand-ui-designer` (if user-visible Warm Signal/SPEC impact) + `qa-specialist` (eval + physical protocol + VETO) |
 
-Domain engineer by path: `lib/audio`, swap/brightness logic, native OSF/PLL -> `audio-dsp-engineer`;
-group_mode / protocol / udp / clock_sync / lib/platform -> `realtime-network-engineer`;
-other Dart -> `flutter-engineer`; `.kt` -> `android-engineer`; `.swift` -> `ios-engineer`.
+Specialist routing by domain/path:
+- `lib/audio` DSP/swap/brightness/visual effects -> `visual-experience-specialist`;
+- `lib/features/group_mode`, `lib/core/binary_protocol.dart`, `lib/core/udp_transport.dart`, `lib/audio/clock_sync.dart`, `lib/platform`, security/performance -> `technical-architect`;
+- Flutter UI/Home/Settings/Onboarding/l10n, Kotlin (`android/app/src/main/kotlin/com/crowd/lightshow`), Swift (`ios/Runner`), OEM quirks -> `mobile-ux-specialist`;
+- Warm Signal / product consistency -> `brand-ui-designer`;
+- Telemetry contracts, Control Center, store/funnel -> `business-strategist`;
+- Quality/tests/eval/bench/adversarial review -> `qa-specialist` (holds VETO authority; never weakens `docs/SPEC.md` or skips gates).
+
+Model & Governance Guardrails:
+- Strict scope per role; no agent modifies `docs/SPEC.md` or locked Blueprint decisions autonomously; `product-lead` guards vision; use the cheapest model tier (`sonnet`/`haiku` for mechanical/UI/QA, `opus` for DSP/architecture/lead) that maintains quality.
 
 Rules of proportion:
 - Do not send an agent to rediscover what one Grep or one file read tells you.
 - Never spawn every agent. Each agent must have a question only it can answer.
-- Prefer the project agents above over plugin agents with similar names (ruflo-*, cavecrew-*,
-  superpowers:code-reviewer) — the project ones carry Crowd's rules.
 - Pass each agent what it needs: the goal, the files/lines you already know, the relevant memory
   rules (auto memory is NOT loaded into subagents), and the return format. Never "figure it out".
 
 ## 2. Parallelism
 
-- Independent READ work (explorer + research, or two hypotheses) -> launch in one message.
+- Independent READ work (mapping + research, or two hypotheses) -> launch in one message.
 - Code-writing agents in parallel only on disjoint files, each with `isolation: "worktree"`
   (worktrees branch from HEAD: `worktree.baseRef = head`). Otherwise sequential.
 - Agent Teams (enabled, experimental): a named agent (`name:` on the Agent call) becomes a
@@ -48,7 +52,7 @@ Rules of proportion:
 
 - Owner rules: `work/issue-<n>.md` exists or is created for the change (CLAUDE.md eval rule 3);
   new behaviour is dark-launched; no new flag without an eval result that justifies it; prefer
-  removing a mechanism over adding one; SPEC.md is the target and is owner-only.
+  removing a mechanism over adding one; `docs/SPEC.md` is the target and is owner-only.
 - Audio/visual behaviour -> load the `dsp-change` skill. Bug or unexplained behaviour -> load
   `investigate-bug` first. Native -> `crowd-native`. Sync -> `crowd-networking`.
 - Resolve agent disagreements yourself, with evidence (a test, a trace, a line of code). State
@@ -58,8 +62,8 @@ Rules of proportion:
 
 ```
 IMPLEMENT -> python .claude/hooks/verify.py -> FAIL? diagnose root cause, fix, re-verify
-          -> adversarial-reviewer (Level 2+) -> CHANGES_REQUIRED? fix BLOCKER/MAJOR, re-verify, re-review
-          -> PASS -> docs (documentation-maintainer, Level 2+ with behaviour/config change) -> report
+          -> qa-specialist (Level 2+) -> CHANGES_REQUIRED (VETO)? fix BLOCKER/MAJOR, re-verify, re-review
+          -> PASS -> docs (product-lead, Level 2+ with behaviour/config change) -> report
 ```
 
 - verify.py picks checks from the changed files (analyze, owning test suites + importers,

@@ -21,7 +21,7 @@ description: Wire formats, UDP/NAN transport details and group-sync constraints 
 - **AudioFeatures = 44 bytes** (11×F32: Env, Onset, Band0–5, RMS, Peak, Centroid).
 - **SyncTick payload = 61 bytes** (v1 core): AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8).
   A v2 extension is appended after byte 61 so pre-v2 clients still parse
-  (`lib/features/group_mode/org_dash_screen.dart` ~:535) — read it there before changing the layout.
+  (`lib/core/binary_protocol.dart` & `lib/features/visualizer/visualizer_screen.dart`) — read them before changing the layout.
 
 ## SP2 group sync
 

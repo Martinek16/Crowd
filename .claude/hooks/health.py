@@ -196,7 +196,7 @@ def check_tools():
         out("PASS" if ver >= MIN_CLI else "WARN",
             f"terminal claude {'.'.join(map(str, ver))}" + ("" if ver >= MIN_CLI else
             f" < {'.'.join(map(str, MIN_CLI))} - update: npm install -g @anthropic-ai/claude-code@latest"))
-    r = subprocess.run(["git", "check-ignore", "-q", ".claude/agents/adversarial-reviewer.md"], cwd=ROOT)
+    r = subprocess.run(["git", "check-ignore", "-q", ".claude/agents/qa-specialist.md"], cwd=ROOT)
     out("PASS" if r.returncode == 1 else "FAIL", ".claude/agents is tracked by git (not ignored)")
     r = subprocess.run(["git", "check-ignore", "-q", ".claude/state/verify.json"], cwd=ROOT)
     out("PASS" if r.returncode == 0 else "FAIL", ".claude/state is ignored by git")

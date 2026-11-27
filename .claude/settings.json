@@ -27,12 +27,13 @@
       "Bash(BUILD=1 *)",
       "Bash(tools/cfg_write.sh set *)",
       "Bash(bash tools/cfg_write.sh set *)",
+      "Bash(tools/cfg_write.sh v2 *)",
+      "Bash(bash tools/cfg_write.sh v2 *)",
       "Bash(adb install *)",
       "Bash(adb uninstall *)",
       "Bash(git merge *)",
       "Bash(git rebase *)",
       "Bash(git push * main*)",
-      "Bash(git push * feat/ui-redesign-plus-audio*)",
       "Bash(git tag *)",
       "Bash(gh pr merge *)",
       "Bash(gh release *)"
@@ -67,7 +68,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/marti/AppData/Local/Programs/Python/Python312/Scripts/graphify.EXE hook-guard search"
+            "command": "graphify hook-guard search"
           }
         ]
       }
@@ -76,7 +77,5 @@
   "worktree": {
     "baseRef": "head"
   },
-  "enabledPlugins": {
-    "egm@egm": true
-  }
+  "enabledPlugins": {}
 }

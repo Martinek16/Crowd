@@ -11,11 +11,11 @@ otherwise the uncommitted changes (`git diff HEAD`, and untracked files from `gi
 1. Get the file list and classify the areas touched (DSP/visual, sync/network, native,
    permissions/storage/deps/secrets, per-frame hot paths, user-visible behaviour).
 2. Launch in ONE message, in parallel, unnamed subagents:
-   - `adversarial-reviewer` — always;
-   - `security-robustness-reviewer` — if network, permissions, storage, config parsing,
-     dependencies, native APIs or release config are touched;
-   - `performance-engineer` — if a per-frame, per-packet or painter path is touched;
-   - `product-consistency-reviewer` — only if behaviour visible to a concert-goer changes.
+   - `qa-specialist` — always (adversarial review + VETO authority);
+   - `technical-architect` — if network, permissions, storage, config parsing,
+     dependencies, native APIs, release config, or per-frame/per-packet/painter paths are touched;
+   - `brand-ui-designer` — only if behaviour or UI visible to a concert-goer changes
+     (Warm Signal, Dark/Light parity, product-consistency rules).
    Give each the goal of the change (from the work/issue file or commit messages), the file list,
    and ask for its standard verdict line.
 3. Run `python .claude/hooks/verify.py` (with `--base $ARGUMENTS` if a ref was given) in the

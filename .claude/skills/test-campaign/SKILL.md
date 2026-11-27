@@ -28,7 +28,7 @@ time). Worktree `C:\Crowd\crowd_test`, branch `feat/all-conditions`. Reply to th
 
 ## 2. Offline lever (while the phone runs)
 
-- One `audio-dsp-engineer` (or the domain engineer) per lever, never several in parallel (the API
+- One `visual-experience-specialist` (or the domain specialist) per lever, never several in parallel (the API
   session limit kills them and their work is lost). Give it: the issue file, the runbook gate, the
   data commands below, memory rules it needs, "short hand-back, numbers in eval/".
 - Data, no speaker needed:
@@ -37,7 +37,7 @@ time). Worktree `C:\Crowd\crowd_test`, branch `feat/all-conditions`. Reply to th
   - `... --dir ../crowd_dyn/eval/devreal_P --marker-at start ...` (13 full real tracks)
   - offline gate: `python tools/eval/eval.py --out eval/<arm> --set ...` → `python eval/cmp.py eval/<arm>`
     (total ≥ base, no track −2), `tools/eval/field_eval.py` for anything that changes when the colour moves.
-- Then `python .claude/hooks/verify.py`, `adversarial-reviewer` (Level 2+), commit on the branch,
+- Then `python .claude/hooks/verify.py`, `qa-specialist` (Level 2+ adversarial review), commit on the branch,
   build the APK, queue its A/B (step 1).
 
 ## 3. Verdict per lever (from `eval/reports/ab_<k>.md`)

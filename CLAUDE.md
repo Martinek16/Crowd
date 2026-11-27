@@ -87,13 +87,15 @@ The main session is the lead orchestrator. For any request to fix, implement, im
 investigate or review, load the `crowd-dev-workflow` skill and follow it.
 
 **Standing request from the owner (counts as "the user asked"):** spawn the project agents in
-`.claude/agents/` whenever the workflow calls for them — do not wait to be asked per task.
+`.claude/agents/` (the 7 governed roles) whenever the workflow calls for them — do not wait to be asked per task.
 Mandatory, not optional:
 - judging a commit, branch or diff ("is it correct", "review", "before I merge") ->
-  `adversarial-reviewer` in its own context (+ `security-robustness-reviewer` /
-  `performance-engineer` when the diff touches their area); you merge and check the findings;
-- any Level 2+ code change -> `adversarial-reviewer` before you report done;
-- Level 3-4 implementation -> `software-architect` before the first edit.
+  `qa-specialist` in its own context (+ `technical-architect` when the diff touches security,
+  networking, permissions, or per-frame hot paths; + `brand-ui-designer` when user-visible UI
+  changes); `product-lead` merges and checks findings;
+- any Level 2+ code change -> `qa-specialist` PASS before reporting done (`qa-specialist` holds
+  explicit rejection/veto authority);
+- Level 3-4 implementation -> `technical-architect` before the first edit.
 
 Proportion: only agents that answer what one Grep cannot; project agents over plugin agents;
 pass them the memory rules they need (auto memory does not reach subagents). Loop: implement ->

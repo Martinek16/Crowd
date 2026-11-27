@@ -9,7 +9,7 @@ Order matters. Skipping step 1 is how the memory's "read before blaming the DSP"
 
 ## 1. Evidence before code
 
-- Pass the matching memory rules to `audio-dsp-engineer` (auto memory is not loaded into
+- Pass the matching memory rules to `visual-experience-specialist` (auto memory is not loaded into
   subagents). Check `docs/ab_flags.md` Retired table and recent `docs/CHANGELOG.md` entries.
 - Find or open `work/issue-<n>.md` (next free number; format: Status, Symptom, Evidence, Root
   cause, Change, Result — copy `work/issue-1.md`).
@@ -24,7 +24,7 @@ Order matters. Skipping step 1 is how the memory's "read before blaming the DSP"
 - Smallest change at the root cause. Prefer extending or removing a mechanism over adding one.
 - New behaviour: DSP module convention (CLAUDE.md) — pure Dart, injected `nowMs`, module key
   prefix, every key clamped, numeric enable `>= 0.5`, default OFF, `reset()`.
-- Level 3-4 (new module, ownership change): `software-architect` first.
+- Level 3-4 (new module, ownership change): `technical-architect` first.
 
 ## 3. Tests that try to break it
 
@@ -41,7 +41,7 @@ feedback. For a bug: the test fails without the fix.
    (`--set` repeatable; compare `eval/arm_<name>/score.json` with `eval/score.json`).
 3. Commit on the branch, then `make eval-compare BRANCH=<branch>` — total >= main and no
    track down more than 2 points (`eval/compare.md`). Without this the change is not mergeable.
-4. `adversarial-reviewer`; plus `performance-engineer` if per-frame work was added.
+4. `qa-specialist` (adversarial review + VETO check); plus `technical-architect` if per-frame work was added.
 
 ## 5. Config and docs
 

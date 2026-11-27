@@ -20,28 +20,25 @@ Run `claude` in `C:\Crowd\crowd` on `main` — since the 2026-10-01 consolidatio
 only working tree and carries this system and the current CLAUDE.md. Auto memory is shared
 across worktrees of the repo.
 
-## Agents (`.claude/agents/`)
+## Governed 7-Role Agents (`.claude/agents/`)
 
-| agent | edits? | used when |
-|---|---|---|
-| codebase-explorer (sonnet) | no | location/data flow unknown before a Level 2+ change |
-| research-engineer | no | a decision needs an external fact (platform, API, algorithm) |
-| software-architect | no | Level 3-4: new module, state ownership, protocol, concurrency |
-| flutter-engineer | yes | Dart outside the DSP core: features, core, UI, l10n |
-| audio-dsp-engineer | yes | lib/audio, swap/brightness logic, native OSF/PLL — evidence first |
-| realtime-network-engineer | yes | group mode, wire protocol, UDP/NAN/BLE, clock sync |
-| android-engineer | yes | Kotlin, manifest, Gradle |
-| ios-engineer | yes | Swift, Info.plist (always UNVERIFIED on this Windows machine) |
-| test-engineer | test/ only | Level 2+ with thin tests; bug needs a failing test first |
-| adversarial-reviewer | no | every Level 2+ change; `VERDICT: PASS / CHANGES_REQUIRED` |
-| security-robustness-reviewer | no | network input, permissions, storage, config parsing, deps, secrets |
-| performance-engineer | no | per-frame / per-packet / painter paths, jank, battery |
-| hardware-oem-specialist | yes | OEM quirks, audio/display hardware latency, battery/throttling |
-| telemetry-analyst | no | fleet telemetry, session logs, clock spread, dropouts, A/B analysis |
-| eval-benchmark-specialist | no | offline corpus evaluation gate (make eval), regressions, ground truth |
-| field-test-director | no | physical multi-device test protocols, slow-mo 240 fps sync verification |
-| product-consistency-reviewer (sonnet) | no | user-visible behaviour, new knobs, SPEC conflicts — sparingly |
-| documentation-maintainer (sonnet) | docs | behaviour/config/protocol/structure changed; never SPEC.md |
+Consolidated from 18 legacy roles on 2026-11-27 (`work/issue-74.md`) under the 6 Founder Guardrails:
+1. Strict scope & out-of-scope limits per role.
+2. Zero autonomous edits to `docs/SPEC.md` or locked Blueprint decisions.
+3. `product-lead` guards product vision & Blueprint alignment.
+4. `qa-specialist` holds explicit **VETO / `CHANGES_REQUIRED`** rejection authority.
+5. Cost-optimal model routing (`sonnet` default for UI/Mobile/QA/Business; `opus` for DSP/Architecture/Lead).
+6. Legacy domain rules, hardware quirks, and telemetry traps preserved cleanly across the 7 roles.
+
+| Role | Model | Edits? | Owns |
+|---|---|---|---|
+| `product-lead` | `opus` | docs / coord | Vision compliance, Blueprint gates, code mapping, `docs/`, Slovenian reports |
+| `brand-ui-designer` | `sonnet` | no | Warm Signal tokens, `CrowdSubpage`, preview honesty, 9-locale parity, product consistency |
+| `mobile-ux-specialist` | `sonnet` | `lib/`, `android/`, `ios/` | Flutter UI/flows/l10n, Kotlin Android, Swift iOS parity, OEM/hardware quirks |
+| `visual-experience-specialist` | `opus` | `lib/audio/`, effects | `Basic`/`Pulse`/`Flow`/`Flash`, `MusicalConductor`, NO PULSE, corpus & phone-trace DSP |
+| `technical-architect` | `opus` | `lib/`, `test/` | Level 3-4 ownership, UDP/NAN/BLE protocol & sync, security/robustness, hot paths, research |
+| `qa-specialist` | `sonnet` | `test/` only | Adversarial review (**VETO**), break-it tests, real OS font scale, eval gate, 240 fps bench |
+| `business-strategist` | `sonnet` | no | Telemetry contracts & traps (`Rule 10`), Control Center metrics, `crowdapp.live`, store copy |
 
 ## Skills (`.claude/skills/`)
 
@@ -76,8 +73,8 @@ Your shortcuts (never auto-run): `/verify [--full] [--base ref]`, `/deep-review 
 
 Your user settings already allow tools in auto mode. The project adds:
 - **ask:** `flutter build/run/install`, `scripts/build_apk.sh`, `make device-test BUILD=1`,
-  `tools/cfg_write.sh set` (live fleet config), `adb install/uninstall`, `git merge/rebase/tag`,
-  pushes to `main`, `gh pr merge`, `gh release`.
+  `tools/cfg_write.sh set` and `tools/cfg_write.sh v2` (live fleet config), `adb install/uninstall`,
+  `git merge/rebase/tag`, pushes to `main`, `gh pr merge`, `gh release`.
 - **deny:** reading or editing (Edit covers every write tool) `dart_defines/`, reading `.env.local`, keystores,
   `android/key.properties`; editing `docs/SPEC.md`; force push, `reset --hard`, `git clean`.
 
@@ -102,6 +99,5 @@ tools on PATH, git tracking of `.claude/`.
 - The eval gate needs committed refs (`make eval-compare`); verify.py only reminds.
 - `make` is not on the Git Bash PATH (winget install); skills call the eval python directly.
 - The Stop gate sees files by mtime: an IDE edit by you during a session also asks for verify.
-- Hooks call `python` (Python 3.12 + PyYAML for health.py) and the graphify guard uses an
-  absolute path on this PC.
-- No CI: `.github/` does not exist. See the recommendation in the setup report.
+- Hooks call `python` (Python 3.12 + PyYAML for health.py) and `graphify hook-guard search` on PATH.
+- CI runs `.github/workflows/ci.yml` on pushes and PRs (`flutter analyze --no-pub`, `flutter test`, `flutter gen-l10n` check).
