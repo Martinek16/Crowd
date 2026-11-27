@@ -97,112 +97,105 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
     final bottom = media.padding.bottom;
     final l10n = AppLocalizations.of(context);
 
-    return MediaQuery(
-      data: media.copyWith(
-        textScaler: media.textScaler.clamp(
-          maxScaleFactor: CrowdTokens.maxTextScale,
-        ),
-      ),
-      child: PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _back();
-        },
-        child: Scaffold(
-          backgroundColor: t.bg,
-          body: SafeArea(
-            bottom: false,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: CrowdTokens.maxPageWidth,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        CrowdTokens.gutter,
-                        CrowdTokens.s8,
-                        CrowdTokens.gutter,
-                        0,
-                      ),
-                      child: Text.rich(
-                        TextSpan(
-                          style: CrowdTokens.wordmark.copyWith(color: t.text),
-                          children: [
-                            const TextSpan(text: 'Crowd'),
-                            TextSpan(
-                              text: '.',
-                              style: TextStyle(color: t.accentStart),
-                            ),
-                          ],
-                        ),
-                      ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Scaffold(
+        backgroundColor: t.bg,
+        body: SafeArea(
+          bottom: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: CrowdTokens.maxPageWidth,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      CrowdTokens.gutter,
+                      CrowdTokens.s8,
+                      CrowdTokens.gutter,
+                      0,
                     ),
-                    Expanded(
-                      child: PageView(
-                        controller: _controller,
-                        // Swipe only before the mic slide; once on the mic
-                        // slide, the acknowledgement gates exit.
-                        physics: _page < _micPage
-                            ? const PageScrollPhysics()
-                            : const NeverScrollableScrollPhysics(),
-                        onPageChanged: (i) => setState(() => _page = i),
+                    child: Text.rich(
+                      TextSpan(
+                        style: CrowdTokens.wordmark.copyWith(color: t.text),
                         children: [
-                          _Slide(
-                            title: l10n.onboardingSlide1Title,
-                            tagline: l10n.onboardingSlide1Tagline,
-                          ),
-                          _Slide(
-                            title: l10n.onboardingSlide3Title,
-                            tagline: l10n.onboardingSlide3Tagline,
-                            footer: _PhotoAck(
-                              label: l10n.onboardingPhotoAck,
-                              acknowledged: _photoAck,
-                              onChanged: (v) => setState(() => _photoAck = v),
-                            ),
+                          const TextSpan(text: 'Crowd'),
+                          TextSpan(
+                            text: '.',
+                            style: TextStyle(color: t.accentStart),
                           ),
                         ],
                       ),
                     ),
-                    _Dots(count: _pageCount, active: _page),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        CrowdTokens.gutter,
-                        CrowdTokens.s16,
-                        CrowdTokens.gutter,
-                        CrowdTokens.s16 + bottom,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CrowdButton(
-                            label: _onMic
-                                ? l10n.onboardingGrantMic
-                                : l10n.actionContinue,
-                            variant: CrowdButtonVariant.primary,
-                            onTap: _canAdvance ? _next : null,
+                  ),
+                  Expanded(
+                    child: PageView(
+                      controller: _controller,
+                      // Swipe only before the mic slide; once on the mic
+                      // slide, the acknowledgement gates exit.
+                      physics: _page < _micPage
+                          ? const PageScrollPhysics()
+                          : const NeverScrollableScrollPhysics(),
+                      onPageChanged: (i) => setState(() => _page = i),
+                      children: [
+                        _Slide(
+                          title: l10n.onboardingSlide1Title,
+                          tagline: l10n.onboardingSlide1Tagline,
+                        ),
+                        _Slide(
+                          title: l10n.onboardingSlide3Title,
+                          tagline: l10n.onboardingSlide3Tagline,
+                          footer: _PhotoAck(
+                            label: l10n.onboardingPhotoAck,
+                            acknowledged: _photoAck,
+                            onChanged: (v) => setState(() => _photoAck = v),
                           ),
-                          if (_onMic)
-                            TextButton(
-                              onPressed: _canAdvance ? _finish : null,
-                              child: Text(
-                                l10n.actionSkip,
-                                style: CrowdTokens.body.copyWith(
-                                  color: _canAdvance
-                                      ? t.textMuted
-                                      : t.textMuted.withValues(alpha: 0.4),
-                                  fontWeight: FontWeight.w600,
-                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _Dots(count: _pageCount, active: _page),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      CrowdTokens.gutter,
+                      CrowdTokens.s16,
+                      CrowdTokens.gutter,
+                      CrowdTokens.s16 + bottom,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CrowdButton(
+                          label: _onMic
+                              ? l10n.onboardingGrantMic
+                              : l10n.actionContinue,
+                          variant: CrowdButtonVariant.primary,
+                          onTap: _canAdvance ? _next : null,
+                        ),
+                        if (_onMic)
+                          TextButton(
+                            onPressed: _canAdvance ? _finish : null,
+                            child: Text(
+                              l10n.actionSkip,
+                              style: CrowdTokens.body.copyWith(
+                                color: _canAdvance
+                                    ? t.textMuted
+                                    : t.textMuted.withValues(alpha: 0.4),
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

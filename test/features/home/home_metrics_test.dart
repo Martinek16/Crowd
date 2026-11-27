@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/common/crowd_tokens.dart';
@@ -73,7 +74,7 @@ void main() {
             );
             expect(
               m.start,
-              greaterThanOrEqualTo(120 * grow - 0.01),
+              greaterThanOrEqualTo(120 * math.min(grow, 1.6) - 0.01),
               reason:
                   'the primary card must hold two lines of title and its '
                   'subtitle, whatever the window leaves over',
@@ -94,7 +95,10 @@ void main() {
                 homeGap +
                 e.option +
                 e.bottomReserve;
-            final window = size.height - top - CrowdTokens.wordmarkBand;
+            final window =
+                size.height -
+                top -
+                CrowdTokens.wordmarkBandFor(TextScaler.linear(grow));
             if (e.fills) {
               expect(
                 expandedSheet,
@@ -265,5 +269,24 @@ void main() {
         expect(m.expanded.row, closeTo(m.row, 0.01));
       }
     }
+  });
+
+  test('split-screen (< 520 px) uses compact minHero and 21:9 tall displays cap hero at 42%', () {
+    final split = homeMetrics(
+      screen: const Size(390, 420),
+      topInset: 24,
+      navBarInset: 24,
+      textGrow: CrowdTokens.maxTextScale,
+    );
+    expect(split.hero, 96.0);
+    expect(split.hero + CrowdTokens.gutter + split.start, lessThan(420.0));
+
+    final tall = homeMetrics(
+      screen: const Size(412, 1004),
+      topInset: 24,
+      navBarInset: 24,
+      textGrow: 1.0,
+    );
+    expect(tall.hero, lessThanOrEqualTo(1004 * 0.42 + 0.01));
   });
 }

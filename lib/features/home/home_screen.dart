@@ -542,12 +542,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       t.heroBg,
     );
 
-    // Past ~1.6 the fixed tile heights cannot hold two lines without clipping.
-    final scaler = media.textScaler.clamp(
-      maxScaleFactor: CrowdTokens.maxTextScale,
-    );
+    final scaler = media.textScaler;
     final grow = scaler.scale(100) / 100;
-    final sheetHeaderHeight = media.padding.top + CrowdTokens.wordmarkBand;
+    final wordmarkBand = CrowdTokens.wordmarkBandFor(scaler);
+    final sheetHeaderHeight = media.padding.top + wordmarkBand;
     final m = homeMetrics(
       screen: media.size,
       topInset: media.padding.top,
@@ -576,10 +574,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return (_scrollController.offset / m.hero).clamp(0.0, 1.0);
     }
 
-    return MediaQuery(
-      data: media.copyWith(textScaler: scaler),
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: Brightness.light,
           statusBarBrightness: Brightness.dark,
@@ -618,9 +614,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         removeTop: true,
                         child: Padding(
                           padding: EdgeInsets.only(
-                            top:
-                                media.padding.top +
-                                CrowdTokens.wordmarkBand * grow,
+                            top: math.min(
+                              media.padding.top + wordmarkBand,
+                              math.max(0.0, m.hero - CrowdTokens.s32),
+                            ),
                           ),
                           child: HomeHero(
                             headline: l10n.homeHeadline,
@@ -1044,7 +1041,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -1101,12 +1097,18 @@ homeMetrics({
   // inset, so reserving the rest produces an 8 pt optical gap. A phone that
   // reports no inset keeps that same gap to the screen edge.
   final reserve = CrowdTokens.gestureBottomReserve(navBarInset);
+  final isShort = screen.height < CrowdTokens.shortViewportHeight;
+  final minHero = isShort ? 96.0 : 220.0;
   final row = usableWidth > CrowdTokens.maxContentWidth
       ? math.min(
           rowByWidth,
           math.max(
             92.0,
-            (screen.height - 220.0 - CrowdTokens.gutter - 2 * homeGap - reserve) /
+            (screen.height -
+                    minHero -
+                    CrowdTokens.gutter -
+                    2 * homeGap -
+                    reserve) /
                 3,
           ),
         )
@@ -1114,19 +1116,21 @@ homeMetrics({
   final contentWidth = 3 * row + 2 * homeGap + 2 * CrowdTokens.gutter;
   // Two secondary rows and the gap between them: the primary card is the largest
   // thing on the sheet without being a block of empty fill, and its height is a
-  // multiple of the row under it rather than an arbitrary number. The floor is
-  // two lines of title plus its subtitle at the largest text scale Home allows;
-  // below that the tile would clip rather than merely look cramped.
+  // multiple of the row under it rather than an arbitrary number.
   //
   // This is the card at rest; `expanded.start` is the same card at the top of
   // the scroll.
   final start = 2 * row + homeGap;
   // The sheet at rest: its top inset down to the bottom of the primary row.
   final primary = CrowdTokens.gutter + start + homeGap + row;
-  // Whatever the cards do not take goes to the hero, never to the fold: slack in
-  // the fold is a band of empty canvas between the primary row and the bottom
-  // edge, and at rest that reads as a clipped screen rather than as a folded one.
-  final hero = math.max(220.0, screen.height - (primary + reserve));
+  // Whatever the cards do not take goes to the hero, never to the fold.
+  // On 21:9 tall displays cap hero at 42% of viewport height so primary cards
+  // remain in comfortable thumb reach.
+  final naturalHero = math.max(minHero, screen.height - (primary + reserve));
+  final isTallDisplay = screen.height / math.max(1.0, screen.width) >= 2.25;
+  final hero = isTallDisplay
+      ? math.min(naturalHero, screen.height * 0.42)
+      : naturalHero;
   final fold = math.max(CrowdTokens.s4, screen.height - hero - primary);
 
   // ── The sheet once it has risen to the top ──────────────────────────────
@@ -1134,7 +1138,8 @@ homeMetrics({
   // Up there the sheet is the whole screen under the wordmark row, and the
   // slack goes into the breathing room under the wordmark row so CROWD. never
   // overlaps the top card.
-  final window = screen.height - topInset - CrowdTokens.wordmarkBand;
+  final wordmarkBand = CrowdTokens.s8 + 52.0 * textGrow;
+  final window = screen.height - topInset - wordmarkBand;
   final showcase = 2 * row + homeGap;
   final rawSlack =
       window -

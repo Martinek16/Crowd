@@ -89,12 +89,16 @@ class CrowdSubpage extends StatelessWidget {
     this.intro,
     this.bottomAction,
     this.bottomActions,
+    this.maxWidth,
     this.contentGap = CrowdTokens.s16,
     this.bottomActionGap = CrowdTokens.s16,
     this.alignFooterToGestureBar = false,
   });
 
   final String title;
+
+  /// Optional column width override (defaults to [CrowdTokens.maxPageWidth]).
+  final double? maxWidth;
 
   /// Air under the pinned action, between it and the safe area. A page whose
   /// button is the last thing before the gesture bar can sit lower than one
@@ -127,90 +131,71 @@ class CrowdSubpage extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final media = MediaQuery.of(context);
+    final footer = bottomAction ?? bottomActions;
 
-    return MediaQuery(
-      data: media.copyWith(
-        textScaler: media.textScaler.clamp(
-          maxScaleFactor: CrowdTokens.maxTextScale,
-        ),
-      ),
-      child: Scaffold(
-        backgroundColor: t.bg,
-        // Keep the page itself fixed when the keyboard changes layout (for
-        // example between the multiline and email keyboards on Report). Only
-        // the pinned action follows the inset; the form no longer jumps.
-        resizeToAvoidBottomInset: false,
-        body: SafeArea(
-          bottom: !alignFooterToGestureBar,
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: CrowdTokens.maxPageWidth,
-              ),
-              child: SizedBox.expand(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
-                          CrowdTokens.gutter,
-                          CrowdTokens.s8,
-                          CrowdTokens.gutter,
-                          // The page itself does not resize for the keyboard, so the
-                          // inset is scroll room instead: a field near the foot of a
-                          // page can be brought above the keyboard rather than being
-                          // typed into blind.
-                          (bottomAction == null && bottomActions == null
-                                  ? (alignFooterToGestureBar
-                                        ? CrowdTokens.gestureBottomReserve(
-                                            media.viewPadding.bottom,
-                                          )
-                                        : CrowdTokens.s24)
-                                  : 52 + CrowdTokens.s16 + bottomActionGap) +
-                              media.viewInsets.bottom,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Arrow and title on one line: stacked, the two ate
-                            // ~90 px of the fold and left a hole where the page's
-                            // first real content should be.
-                            CrowdPageHeader(title: title),
-                            if (intro != null) ...[
-                              const SizedBox(height: CrowdTokens.s4),
-                              Text(
-                                intro!,
-                                style: CrowdTokens.body.copyWith(
-                                  color: t.textMuted,
-                                  fontSize: 13.5,
-                                  height: 19 / 13.5,
-                                ),
-                              ),
-                            ],
-                            SizedBox(height: contentGap),
-                            ...children,
-                          ],
-                        ),
-                      ),
+    return Scaffold(
+      backgroundColor: t.bg,
+      // Keep the scroll pane stable when keyboards open; only the pinned
+      // bottom bar tracks `viewInsets.bottom`.
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        bottom: !alignFooterToGestureBar,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxWidth ?? CrowdTokens.maxPageWidth,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      CrowdTokens.gutter,
+                      CrowdTokens.s8,
+                      CrowdTokens.gutter,
+                      footer == null
+                          ? (alignFooterToGestureBar
+                                ? CrowdTokens.gestureBottomReserve(
+                                    media.viewPadding.bottom,
+                                  )
+                                : CrowdTokens.s24) +
+                              media.viewInsets.bottom
+                          : CrowdTokens.s16,
                     ),
-                    if (bottomAction != null)
-                      Positioned(
-                        left: CrowdTokens.s16,
-                        right: CrowdTokens.s16,
-                        bottom: media.viewInsets.bottom + bottomActionGap,
-                        child: bottomAction!,
-                      ),
-                    if (bottomActions != null)
-                      Positioned(
-                        left: CrowdTokens.s16,
-                        right: CrowdTokens.s16,
-                        bottom: media.viewInsets.bottom + bottomActionGap,
-                        child: bottomActions!,
-                      ),
-                  ],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CrowdPageHeader(title: title),
+                        if (intro != null) ...[
+                          const SizedBox(height: CrowdTokens.s4),
+                          Text(
+                            intro!,
+                            style: CrowdTokens.body.copyWith(
+                              color: t.textMuted,
+                              fontSize: 13.5,
+                              height: 19 / 13.5,
+                            ),
+                          ),
+                        ],
+                        SizedBox(height: contentGap),
+                        ...children,
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+                if (footer != null)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      CrowdTokens.s16,
+                      CrowdTokens.s8,
+                      CrowdTokens.s16,
+                      media.viewInsets.bottom + bottomActionGap,
+                    ),
+                    child: footer,
+                  ),
+              ],
             ),
           ),
         ),
@@ -258,17 +243,22 @@ class _BackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
+    final backLabel = MaterialLocalizations.of(context).backButtonTooltip;
     return Semantics(
       button: true,
-      child: InkResponse(
-        onTap: () => Navigator.pop(context),
-        radius: CrowdTokens.minTarget / 2,
-        child: SizedBox(
-          width: CrowdTokens.minTarget,
-          height: CrowdTokens.minTarget,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Icon(Icons.arrow_back_rounded, size: 24, color: t.text),
+      label: backLabel,
+      child: Tooltip(
+        message: backLabel,
+        child: InkResponse(
+          onTap: () => Navigator.pop(context),
+          radius: CrowdTokens.minTarget / 2,
+          child: SizedBox(
+            width: CrowdTokens.minTarget,
+            height: CrowdTokens.minTarget,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Icon(Icons.arrow_back_rounded, size: 24, color: t.text),
+            ),
           ),
         ),
       ),
@@ -693,13 +683,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final optIn = ref.watch(analyticsOptInProvider);
+    final expanded =
+        CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
 
-    return CrowdSubpage(
-      title: l10n.homeTileSettings,
-      alignFooterToGestureBar: true,
+    final showAndGeneral = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The show: what the phone itself does while it is the
-        // light. Both default on — how every show ran before.
         SubpageGroup(
           children: [
             _SettingRow(
@@ -723,14 +712,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ],
         ),
         const SizedBox(height: CrowdTokens.s12),
-        // General: how the app speaks, looks and what it is.
         SubpageGroup(
           children: [
             _SettingRow(
               icon: Icons.language_outlined,
               label: l10n.settingsLanguage,
-              // The language in use: the phone's until one is
-              // picked here.
               detail: SettingsPage
                   ._languageNames[Localizations.localeOf(context).languageCode],
               onChanged: (_) => _pickLanguage(),
@@ -752,45 +738,62 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ],
         ),
-        const SizedBox(height: CrowdTokens.s12),
-        // The beta, in plain words: what it is, what we get, what we never
-        // get, its switch and the way out — straight under About, not pinned
-        // to the foot of the screen.
-        BetaTile(
-          title: l10n.settingsBetaTitle,
-          body: l10n.settingsBetaBody,
-          info: [
-            (Icons.graphic_eq_outlined, l10n.settingsBetaGetBeat),
-            (Icons.bug_report_outlined, l10n.settingsBetaGetCrash),
-            (Icons.smartphone_outlined, l10n.settingsBetaGetPhone),
-            (Icons.mic_off_outlined, l10n.settingsBetaNever),
-          ],
-          color: t.cardFill,
-          foreground: t.text,
-          value: optIn,
-          onChanged: _setOptIn,
-          // Part of the card's copy, not a button of its own:
-          // asking for the data to go is the last thing the
-          // card has to say.
-          footer: Text.rich(
+      ],
+    );
+
+    final betaCard = BetaTile(
+      title: l10n.settingsBetaTitle,
+      body: l10n.settingsBetaBody,
+      info: [
+        (Icons.graphic_eq_outlined, l10n.settingsBetaGetBeat),
+        (Icons.bug_report_outlined, l10n.settingsBetaGetCrash),
+        (Icons.smartphone_outlined, l10n.settingsBetaGetPhone),
+        (Icons.mic_off_outlined, l10n.settingsBetaNever),
+      ],
+      color: t.cardFill,
+      foreground: t.text,
+      value: optIn,
+      onChanged: _setOptIn,
+      footer: Text.rich(
+        TextSpan(
+          text: l10n.settingsBetaDeleteAsk,
+          children: [
             TextSpan(
-              text: l10n.settingsBetaDeleteAsk,
-              children: [
-                TextSpan(
-                  text: l10n.settingsDeleteData,
-                  recognizer: _deleteTap,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ],
+              text: l10n.settingsDeleteData,
+              recognizer: _deleteTap,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                decoration: TextDecoration.underline,
+              ),
             ),
-            style: CrowdTokens.tileMeta.copyWith(
-              color: t.text.withValues(alpha: 0.85),
-            ),
-          ),
+          ],
         ),
+        style: CrowdTokens.tileMeta.copyWith(
+          color: t.text.withValues(alpha: 0.85),
+        ),
+      ),
+    );
+
+    return CrowdSubpage(
+      title: l10n.homeTileSettings,
+      maxWidth:
+          expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
+      alignFooterToGestureBar: true,
+      children: [
+        if (expanded)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: showAndGeneral),
+              const SizedBox(width: CrowdTokens.s24),
+              Expanded(child: betaCard),
+            ],
+          )
+        else ...[
+          showAndGeneral,
+          const SizedBox(height: CrowdTokens.s12),
+          betaCard,
+        ],
       ],
     );
   }
@@ -1240,13 +1243,12 @@ class _AudioFacts extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
+                        if (MediaQuery.textScalerOf(context).scale(1) >= 1.35)
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
                                 row.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: CrowdTokens.body.copyWith(
                                   color: t.text,
                                   fontSize: 14,
@@ -1254,33 +1256,80 @@ class _AudioFacts extends StatelessWidget {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: CrowdTokens.s8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: t.isDark
-                                    ? t.bg.withValues(alpha: 0.6)
-                                    : t.text.withValues(alpha: 0.06),
-                                borderRadius: BorderRadius.circular(
-                                  CrowdTokens.r8,
+                              const SizedBox(height: CrowdTokens.s4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.isDark
+                                      ? t.bg.withValues(alpha: 0.6)
+                                      : t.text.withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(
+                                    CrowdTokens.r8,
+                                  ),
+                                ),
+                                child: Text(
+                                  row.value,
+                                  style: CrowdTokens.footnote.copyWith(
+                                    color: t.text,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                              child: Text(
-                                row.value,
-                                maxLines: 1,
-                                textAlign: TextAlign.right,
-                                style: CrowdTokens.footnote.copyWith(
-                                  color: t.text,
-                                  fontWeight: FontWeight.w600,
+                            ],
+                          )
+                        else
+                          LayoutBuilder(
+                            builder: (context, constraints) => Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    row.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: CrowdTokens.body.copyWith(
+                                      color: t.text,
+                                      fontSize: 14,
+                                      height: 19 / 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: CrowdTokens.s8),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: constraints.maxWidth * 0.55,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: t.isDark
+                                          ? t.bg.withValues(alpha: 0.6)
+                                          : t.text.withValues(alpha: 0.06),
+                                      borderRadius: BorderRadius.circular(
+                                        CrowdTokens.r8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      row.value,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.right,
+                                      style: CrowdTokens.footnote.copyWith(
+                                        color: t.text,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
                         if (row.hint != null) ...[
                           const SizedBox(height: 3),
                           Text(
@@ -1472,6 +1521,9 @@ class _AudioPageState extends State<AudioPage> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final supportsCalibration = widget.supportsCalibration ?? Platform.isAndroid;
+    final expanded =
+        CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
+    final compact = CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact;
     final resetButton = SubpageButton(
       label: l10n.audioLearningResetCta,
       filled: false,
@@ -1479,9 +1531,20 @@ class _AudioPageState extends State<AudioPage> {
       busy: _resetting,
       onTap: _resetting ? null : _confirmReset,
     );
+    final factsWidget = _AudioFacts(_facts(l10n), key: const Key('audio-summary'));
+    final advancedWidget = SubpageExpandable(
+      label: l10n.audioAdvanced,
+      body: [if (supportsCalibration) l10n.audioWhatMeasure],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _advancedBody(l10n),
+      ),
+    );
     return CrowdSubpage(
       title: l10n.homeTileAudio,
       intro: l10n.audioIntro,
+      maxWidth:
+          expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
       contentGap: CrowdTokens.s12,
       bottomAction: supportsCalibration ? null : resetButton,
       bottomActions: supportsCalibration
@@ -1492,7 +1555,9 @@ class _AudioPageState extends State<AudioPage> {
                 Row(
                   children: [
                     Expanded(child: resetButton),
-                    const SizedBox(width: CrowdTokens.s12),
+                    SizedBox(
+                      width: compact ? CrowdTokens.s8 : CrowdTokens.s12,
+                    ),
                     Expanded(
                       child: SubpageButton(
                         label: l10n.latencyCalCta,
@@ -1507,18 +1572,22 @@ class _AudioPageState extends State<AudioPage> {
             )
           : null,
       children: [
-        _AudioFacts(_facts(l10n), key: const Key('audio-summary')),
-        const SizedBox(height: CrowdTokens.s12),
-        const SubpageDivider(),
-        const SizedBox(height: CrowdTokens.s4),
-        SubpageExpandable(
-          label: l10n.audioAdvanced,
-          body: [if (supportsCalibration) l10n.audioWhatMeasure],
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _advancedBody(l10n),
-          ),
-        ),
+        if (expanded)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 6, child: factsWidget),
+              const SizedBox(width: CrowdTokens.s24),
+              Expanded(flex: 5, child: advancedWidget),
+            ],
+          )
+        else ...[
+          factsWidget,
+          const SizedBox(height: CrowdTokens.s12),
+          const SubpageDivider(),
+          const SizedBox(height: CrowdTokens.s4),
+          advancedWidget,
+        ],
       ],
     );
   }

@@ -21,7 +21,10 @@ class HoldToExitIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clampedProgress = progress.clamp(0.0, 1.0);
-    return IgnorePointer(
+    return Semantics(
+      label: label,
+      liveRegion: visible,
+      child: IgnorePointer(
       child: AnimatedOpacity(
         duration: CrowdTokens.fast,
         opacity: visible && clampedProgress > 0.01 ? 1.0 : 0.0,
@@ -57,17 +60,20 @@ class HoldToExitIndicator extends StatelessWidget {
                   ),
                   border: Border.all(color: VisualizerOverlayTheme.hairline),
                 ),
-                child: Text(
-                  label,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color: VisualizerOverlayTheme.text,
-                    fontWeight: FontWeight.w600,
+                child: ExcludeSemantics(
+                  child: Text(
+                    label,
+                    style: CrowdTokens.tileMeta.copyWith(
+                      color: VisualizerOverlayTheme.text,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

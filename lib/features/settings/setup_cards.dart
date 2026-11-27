@@ -308,54 +308,61 @@ class _EffectCardState extends State<EffectCard> {
     final t = CrowdTokens.of(context);
     final selected = widget.isSelected;
     final borderWidth = selected ? 2.5 : 1.0;
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _scale = 0.94),
-      onTapUp: (_) {
-        setState(() => _scale = 1.0);
-        widget.onTap();
-      },
-      onTapCancel: () => setState(() => _scale = 1.0),
-      child: AnimatedScale(
-        scale: _scale,
-        duration: CrowdTokens.fast,
-        curve: CrowdTokens.standard,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: AnimatedContainer(
-                duration: CrowdTokens.medium,
-                curve: CrowdTokens.standard,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                  border: Border.all(
-                    color: selected ? t.text : t.text.withValues(alpha: 0.12),
-                    width: borderWidth,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: effectStyleLabel(context, widget.effectStyle),
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _scale = 0.94),
+        onTapUp: (_) {
+          setState(() => _scale = 1.0);
+          widget.onTap();
+        },
+        onTapCancel: () => setState(() => _scale = 1.0),
+        child: AnimatedScale(
+          scale: _scale,
+          duration: CrowdTokens.fast,
+          curve: CrowdTokens.standard,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: AnimatedContainer(
+                  duration: CrowdTokens.medium,
+                  curve: CrowdTokens.standard,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                    border: Border.all(
+                      color: selected ? t.text : t.text.withValues(alpha: 0.12),
+                      width: borderWidth,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      (CrowdTokens.r12 - borderWidth).clamp(0.0, 12.0),
+                    ),
+                    child: _preview(),
                   ),
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(
-                    (CrowdTokens.r12 - borderWidth).clamp(0.0, 12.0),
+              ),
+              const SizedBox(height: CrowdTokens.s4),
+              ExcludeSemantics(
+                child: Text(
+                  effectStyleLabel(context, widget.effectStyle),
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: CrowdTokens.tileMeta.copyWith(
+                    // Unselected is the page ink at 60 %, not the muted grey: the
+                    // four labels then read as one set with one of them lit,
+                    // rather than as one label and three disabled ones.
+                    color: selected ? t.text : t.text.withValues(alpha: 0.6),
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
-                  child: _preview(),
                 ),
               ),
-            ),
-            const SizedBox(height: CrowdTokens.s4),
-            Text(
-              effectStyleLabel(context, widget.effectStyle),
-              maxLines: 1,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileMeta.copyWith(
-                // Unselected is the page ink at 60 %, not the muted grey: the
-                // four labels then read as one set with one of them lit,
-                // rather than as one label and three disabled ones.
-                color: selected ? t.text : t.text.withValues(alpha: 0.6),
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -583,25 +583,78 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         groupState.session != null;
     final joined = online ? (groupState.memberCount - 1).clamp(0, 999) : 0;
 
+    final expanded =
+        CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
+
     return Stack(
       children: [
         CrowdSubpage(
           title: l10n.settingsSetup,
+          maxWidth:
+              expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
           contentGap: CrowdTokens.s4,
           bottomAction: _bottomBar(joined: joined),
           children: [
-            // Colour first, effect second: the effect previews are drawn in
-            // the palette, so choosing the palette afterwards changes four
-            // illustrations the host has just compared. This way each choice
-            // only ever changes what is below it.
-            SubpageSection(l10n.settingsColorPalette, rule: false, dense: true),
-            _paletteGrid(settings),
-            const SizedBox(height: CrowdTokens.s16),
-            SubpageSection(l10n.settingsEffectStyle, rule: false, dense: true),
-            _effectRow(settings),
-            const SizedBox(height: CrowdTokens.s16),
-            SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
-            _sharingBlock(online: online, joined: joined),
+            if (expanded)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 11,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SubpageSection(
+                          l10n.settingsColorPalette,
+                          rule: false,
+                          dense: true,
+                        ),
+                        _paletteGrid(settings),
+                        const SizedBox(height: CrowdTokens.s16),
+                        SubpageSection(
+                          l10n.settingsEffectStyle,
+                          rule: false,
+                          dense: true,
+                        ),
+                        _effectRow(settings),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s24),
+                  Expanded(
+                    flex: 9,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SubpageSection(
+                          l10n.settingsGroupMode,
+                          rule: false,
+                          dense: true,
+                        ),
+                        _sharingBlock(online: online, joined: joined),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            else ...[
+              // Colour first, effect second: the effect previews are drawn in
+              // the palette, so choosing the palette afterwards changes four
+              // illustrations the host has just compared. This way each choice
+              // only ever changes what is below it.
+              SubpageSection(
+                l10n.settingsColorPalette,
+                rule: false,
+                dense: true,
+              ),
+              _paletteGrid(settings),
+              const SizedBox(height: CrowdTokens.s16),
+              SubpageSection(l10n.settingsEffectStyle, rule: false, dense: true),
+              _effectRow(settings),
+              const SizedBox(height: CrowdTokens.s16),
+              SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
+              _sharingBlock(online: online, joined: joined),
+            ],
           ],
         ),
         // The unlock burst, over the whole page and past its own pointer region.
@@ -628,13 +681,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// and a 360 dp phone cannot spare the 20 dp the fixed height wasted.
   Widget _effectRow(VisualizerSettings settings) {
     final colors = ColorSafety.toSafeGamutList(resolveColors(settings));
+    final labelHeight =
+        MediaQuery.textScalerOf(context).scale(18) + CrowdTokens.s4;
     return LayoutBuilder(
       builder: (context, constraints) {
         final side =
             (constraints.maxWidth - 3 * CrowdTokens.gap) /
             EffectStyle.values.length;
         return SizedBox(
-          height: side + _effectLabelHeight,
+          height: side + labelHeight,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -659,10 +714,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       },
     );
   }
-
-  /// One line of [CrowdTokens.tileMeta] plus the gap over it — what [EffectCard]
-  /// puts under its preview.
-  static const double _effectLabelHeight = 18 + CrowdTokens.s4;
 
   /// Seven palettes and Custom, two rows of four equal cells, Custom last.
   /// The seventh cell sat empty until Lagoon took it (2026-10-02): every tile

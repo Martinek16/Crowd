@@ -39,7 +39,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get usernameChooseTitle => 'Scegli un nome utente';
 
   @override
-  String get usernameChooseSubtitle => 'Usa lo stesso nome utente su qualsiasi dispositivo per accedere ai tuoi eventi.';
+  String get usernameChooseSubtitle =>
+      'Usa lo stesso nome utente su qualsiasi dispositivo per accedere ai tuoi eventi.';
 
   @override
   String get usernameErrMin => 'Minimo 3 caratteri';
@@ -51,7 +52,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get usernameErrChars => 'Solo lettere, numeri e _';
 
   @override
-  String get usernameErrNotFound => 'Nome utente non trovato. Contatta l\'assistenza per ottenere l\'accesso.';
+  String get usernameErrNotFound =>
+      'Nome utente non trovato. Contatta l\'assistenza per ottenere l\'accesso.';
 
   @override
   String get actionContinue => 'Continua';
@@ -60,19 +62,23 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaTitle => 'Partecipa al programma beta';
 
   @override
-  String get betaBody => 'Aiutaci a migliorare Crowd condividendo dati anonimi sul dispositivo e sulle prestazioni. Nessuna informazione personale — solo le statistiche necessarie per migliorare l\'app per tutti.';
+  String get betaBody =>
+      'Aiutaci a migliorare Crowd condividendo dati anonimi sul dispositivo e sulle prestazioni. Nessuna informazione personale — solo le statistiche necessarie per migliorare l\'app per tutti.';
 
   @override
-  String get betaInfoDevice => 'Modello del dispositivo e versione del sistema operativo';
+  String get betaInfoDevice =>
+      'Modello del dispositivo e versione del sistema operativo';
 
   @override
   String get betaInfoNetwork => 'Tipo di rete (Wi-Fi / NAN / BLE)';
 
   @override
-  String get betaInfoPerformance => 'Prestazioni dell\'app e qualità della sincronizzazione';
+  String get betaInfoPerformance =>
+      'Prestazioni dell\'app e qualità della sincronizzazione';
 
   @override
-  String get betaInfoNoPersonal => 'Nessun contatto, identificatore personale o cronologia d\'uso';
+  String get betaInfoNoPersonal =>
+      'Nessun contatto, identificatore personale o cronologia d\'uso';
 
   @override
   String get betaJoin => 'Partecipa alla beta';
@@ -138,7 +144,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get orgNoEventsTitle => 'Ancora nessun evento';
 
   @override
-  String get orgNoEventsBody => 'Crea il tuo primo evento e prendi il controllo del tuo spettacolo di luci.';
+  String get orgNoEventsBody =>
+      'Crea il tuo primo evento e prendi il controllo del tuo spettacolo di luci.';
 
   @override
   String get orgCreateEvent => 'Crea evento';
@@ -162,7 +169,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get orgDeleteEvent => 'Elimina evento';
 
   @override
-  String get orgDeleteEventDesc => 'Rimuove definitivamente l\'evento e tutti i suoi dati';
+  String get orgDeleteEventDesc =>
+      'Rimuove definitivamente l\'evento e tutti i suoi dati';
 
   @override
   String orgDeleteConfirm(String name) {
@@ -179,10 +187,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get orgLoadFailed => 'Impossibile caricare gli eventi.';
 
   @override
-  String get orgCreateFailed => 'Impossibile creare l\'evento. Controlla la connessione a internet.';
+  String get orgCreateFailed =>
+      'Impossibile creare l\'evento. Controlla la connessione a internet.';
 
   @override
-  String get orgSaveFailed => 'Impossibile salvare le modifiche. Controlla la connessione.';
+  String get orgSaveFailed =>
+      'Impossibile salvare le modifiche. Controlla la connessione.';
 
   @override
   String get orgDeleteFailed => 'Impossibile eliminare l\'evento.';
@@ -221,7 +231,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get startupUpdateTitle => 'Aggiornamento richiesto';
 
   @override
-  String get startupUpdateBody => 'Aggiorna Crowd all\'ultima versione per continuare.';
+  String get startupUpdateBody =>
+      'Aggiorna Crowd all\'ultima versione per continuare.';
 
   @override
   String get startupUpdateAction => 'Ho aggiornato, continua';
@@ -230,22 +241,26 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onboardingSlide1Title => 'Il tuo telefono,\nuna luce.';
 
   @override
-  String get onboardingSlide1Tagline => 'Alzalo. Sente la musica e si accende a tempo.';
+  String get onboardingSlide1Tagline =>
+      'Alzalo. Sente la musica e si accende a tempo.';
 
   @override
   String get onboardingSlide2Title => 'Tanti telefoni,\nuno show.';
 
   @override
-  String get onboardingSlide2Tagline => 'Avvia uno show e i telefoni vicini si uniscono. Wi-Fi attivo, niente internet.';
+  String get onboardingSlide2Tagline =>
+      'Avvia uno show e i telefoni vicini si uniscono. Wi-Fi attivo, niente internet.';
 
   @override
   String get onboardingSlide3Title => 'Pronto.';
 
   @override
-  String get onboardingSlide3Tagline => 'Crowd usa il microfono solo per sentire il ritmo. Il suono non viene mai registrato né inviato.';
+  String get onboardingSlide3Tagline =>
+      'Crowd usa il microfono solo per sentire il ritmo. Il suono non viene mai registrato né inviato.';
 
   @override
-  String get onboardingPhotoAck => 'Luci intense e lampeggianti. Per me va bene.';
+  String get onboardingPhotoAck =>
+      'Luci intense e lampeggianti. Per me va bene.';
 
   @override
   String get onboardingGrantMic => 'Consenti microfono';
@@ -254,7 +269,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get privacyResetTitle => 'Reimpostare l\'apprendimento audio?';
 
   @override
-  String get privacyResetDone => 'Apprendimento audio reimpostato ai valori predefiniti.';
+  String get privacyResetDone =>
+      'Apprendimento audio reimpostato ai valori predefiniti.';
 
   @override
   String get audioLearningTitle => 'Adattato a questo telefono';
@@ -263,22 +279,26 @@ class AppLocalizationsIt extends AppLocalizations {
   String get audioLearningWhatTitle => 'Cos\'è';
 
   @override
-  String get audioLearningWhatBody => 'Il microfono di ogni telefono sente la musica in modo un po\' diverso. Crowd impara come risponde il tuo e adatta di conseguenza il suo rilevamento del ritmo — così lo show risulta più preciso proprio sul tuo dispositivo.';
+  String get audioLearningWhatBody =>
+      'Il microfono di ogni telefono sente la musica in modo un po\' diverso. Crowd impara come risponde il tuo e adatta di conseguenza il suo rilevamento del ritmo — così lo show risulta più preciso proprio sul tuo dispositivo.';
 
   @override
   String get audioLearningHowTitle => 'Come funziona';
 
   @override
-  String get audioLearningHowBody => 'Dopo ogni show, Crowd valuta quanto bene le luci hanno seguito la musica e regola con delicatezza le proprie impostazioni audio. Tutto avviene interamente sul tuo telefono — nessun audio viene registrato o conservato, e nulla viene mai caricato.';
+  String get audioLearningHowBody =>
+      'Dopo ogni show, Crowd valuta quanto bene le luci hanno seguito la musica e regola con delicatezza le proprie impostazioni audio. Tutto avviene interamente sul tuo telefono — nessun audio viene registrato o conservato, e nulla viene mai caricato.';
 
   @override
   String get audioLearningWhenTitle => 'Quando reimpostare';
 
   @override
-  String get audioLearningWhenBody => 'Se le luci dovessero mai sembrare fuori ritmo — ad esempio dopo aver usato l\'app in una stanza molto diversa o con un nuovo impianto audio — reimposta la taratura per cancellare ciò che è stato appreso e ripartire da zero.';
+  String get audioLearningWhenBody =>
+      'Se le luci dovessero mai sembrare fuori ritmo — ad esempio dopo aver usato l\'app in una stanza molto diversa o con un nuovo impianto audio — reimposta la taratura per cancellare ciò che è stato appreso e ripartire da zero.';
 
   @override
-  String get audioLearningResetWarn => 'Questo cancella in modo permanente la taratura appresa su questo telefono. I tuoi prossimi show impareranno di nuovo da zero.';
+  String get audioLearningResetWarn =>
+      'Questo cancella in modo permanente la taratura appresa su questo telefono. I tuoi prossimi show impareranno di nuovo da zero.';
 
   @override
   String get audioLearningResetCta => 'Azzera dati audio';
@@ -296,7 +316,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get latencyCalCta => 'Misura';
 
   @override
-  String get latencyCalRunning => 'In ascolto… resta in silenzio per qualche secondo.';
+  String get latencyCalRunning =>
+      'In ascolto… resta in silenzio per qualche secondo.';
 
   @override
   String get latencyCalNoisy => 'Troppo rumore di fondo — non salvata.';
@@ -347,7 +368,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupSharingOff => 'Disattivo';
 
   @override
-  String get groupLetOthersJoinSub => 'Other phones can join this show';
+  String get groupLetOthersJoinSub =>
+      'Altri telefoni possono unirsi a questo show';
 
   @override
   String groupPhonesJoined(int count) {
@@ -358,48 +380,49 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupOnlyYourPhone => 'Solo il tuo telefono';
 
   @override
-  String get paletteCustom => 'Custom';
+  String get paletteCustom => 'Personalizzata';
 
   @override
-  String get settingsEditShow => 'Edit show';
+  String get settingsEditShow => 'Modifica show';
 
   @override
-  String get settingsShowIcon => 'Icon';
+  String get settingsShowIcon => 'Icona';
 
   @override
-  String get settingsShowIconHint => 'Tap the icon for a new one';
+  String get settingsShowIconHint => 'Tocca l\'icona per cambiarla';
 
   @override
-  String get groupVisibleNearbyLabel => 'Visible to people nearby';
+  String get groupVisibleNearbyLabel => 'Visibile alle persone nelle vicinanze';
 
   @override
-  String get groupVisibleNearbySub => 'Anyone nearby can join';
+  String get groupVisibleNearbySub => 'Chiunque nelle vicinanze può unirsi';
 
   @override
-  String get groupQrOnlySub => 'Only via QR code';
+  String get groupQrOnlySub => 'Solo tramite codice QR';
 
   @override
-  String get groupStatusStarting => 'Starting…';
+  String get groupStatusStarting => 'Avvio…';
 
   @override
-  String get groupStatusLiveWifi => 'Live · On Wi-Fi';
+  String get groupStatusLiveWifi => 'Live · Su Wi-Fi';
 
   @override
   String groupStatusLiveWifiNamed(String ssid) {
-    return 'Live · On Wi-Fi: $ssid';
+    return 'Live · Su Wi-Fi: $ssid';
   }
 
   @override
-  String get groupStatusLiveDirect => 'Live · Direct Wi-Fi';
+  String get groupStatusLiveDirect => 'Live · Wi-Fi diretto';
 
   @override
-  String get groupStatusLiveNoNetwork => 'Live · No network';
+  String get groupStatusLiveNoNetwork => 'Live · Nessuna rete';
 
   @override
   String get groupPrivateShort => 'Privato';
 
   @override
-  String get groupPrivateHiddenDesc => 'Nascosto nelle vicinanze · si entra solo con QR';
+  String get groupPrivateHiddenDesc =>
+      'Nascosto nelle vicinanze · si entra solo con QR';
 
   @override
   String groupJoinedOf(int joined, int max) {
@@ -418,7 +441,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get actionShare => 'Condividi';
 
   @override
-  String get settingsConfigureNameGuest => 'Configura nome e impostazioni ospiti';
+  String get settingsConfigureNameGuest =>
+      'Configura nome e impostazioni ospiti';
 
   @override
   String get settingsCustomColors => 'Palette personalizzata';
@@ -433,7 +457,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsSwapColors => 'Scambia colori';
 
   @override
-  String get settingsColorsMustDiffer => 'Scegli due colori chiaramente diversi';
+  String get settingsColorsMustDiffer =>
+      'Scegli due colori chiaramente diversi';
 
   @override
   String get effectBasic => 'Base';
@@ -457,19 +482,22 @@ class AppLocalizationsIt extends AppLocalizations {
   String get netWifi => 'Wi-Fi';
 
   @override
-  String get netWifiBody => 'Ogni telefono si sincronizza tramite il tuo Wi-Fi, così tutto lo spettacolo di luci resta perfettamente a tempo. Gli ospiti possono unirsi da qualsiasi punto della stessa rete, senza internet.';
+  String get netWifiBody =>
+      'Ogni telefono si sincronizza tramite il tuo Wi-Fi, così tutto lo spettacolo di luci resta perfettamente a tempo. Gli ospiti possono unirsi da qualsiasi punto della stessa rete, senza internet.';
 
   @override
   String get netNanTitle => 'Senza router — sincronizzazione diretta';
 
   @override
-  String get netNanBody => 'Nessun router Wi-Fi necessario: i telefoni si collegano direttamente tra loro. Funziona ovunque, ma portata e numero di ospiti sono più limitati.';
+  String get netNanBody =>
+      'Nessun router Wi-Fi necessario: i telefoni si collegano direttamente tra loro. Funziona ovunque, ma portata e numero di ospiti sono più limitati.';
 
   @override
   String get netOfflineTitle => 'Nessuna rete';
 
   @override
-  String get netOfflineBody => 'Nessuna rete trovata, quindi gli altri telefoni non vedono ancora questo. Puoi comunque avviare uno spettacolo di luci in solitaria su questo dispositivo.';
+  String get netOfflineBody =>
+      'Nessuna rete trovata, quindi gli altri telefoni non vedono ancora questo. Puoi comunque avviare uno spettacolo di luci in solitaria su questo dispositivo.';
 
   @override
   String get netHowLabel => 'Come funziona';
@@ -478,10 +506,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get netImproveLabel => 'Connetti di più';
 
   @override
-  String get netNanImprove => 'Metti tutti i telefoni sulla stessa rete Wi-Fi — anche una senza internet — per coprire tutta la sala e accogliere più ospiti.';
+  String get netNanImprove =>
+      'Metti tutti i telefoni sulla stessa rete Wi-Fi — anche una senza internet — per coprire tutta la sala e accogliere più ospiti.';
 
   @override
-  String get netOfflineImprove => 'Attiva il Wi-Fi e unisciti a una rete così i telefoni si trovano. Su Android puoi anche ospitare i telefoni vicini con il Wi-Fi spento.';
+  String get netOfflineImprove =>
+      'Attiva il Wi-Fi e unisciti a una rete così i telefoni si trovano. Su Android puoi anche ospitare i telefoni vicini con il Wi-Fi spento.';
 
   @override
   String get capUpTo20 => 'Fino a 20 ospiti';
@@ -530,16 +560,19 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupPrivateEvent => 'Show privato';
 
   @override
-  String get groupPrivateDescOn => 'Accesso solo tramite codice QR o inserimento manuale del codice';
+  String get groupPrivateDescOn =>
+      'Accesso solo tramite codice QR o inserimento manuale del codice';
 
   @override
-  String get groupPrivateDescOff => 'Visibile a tutti nelle vicinanze senza codice';
+  String get groupPrivateDescOff =>
+      'Visibile a tutti nelle vicinanze senza codice';
 
   @override
   String get groupLockPin => 'Blocca con PIN';
 
   @override
-  String get groupLockPinDescOn => 'Gli ospiti hanno bisogno di un PIN a 4 cifre';
+  String get groupLockPinDescOn =>
+      'Gli ospiti hanno bisogno di un PIN a 4 cifre';
 
   @override
   String get groupLockPinDescOff => 'Chiunque abbia il codice può unirsi';
@@ -560,13 +593,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupShowQr => 'Mostra codice QR';
 
   @override
-  String get groupShowQrDesc => 'Tocca per aprire — scansiona per unirti subito';
+  String get groupShowQrDesc =>
+      'Tocca per aprire — scansiona per unirti subito';
 
   @override
   String get groupInviteFriends => 'Invita amici';
 
   @override
-  String get groupInviteFriendsDesc => 'Scansiona per unirti · tocca per condividere';
+  String get groupInviteFriendsDesc =>
+      'Scansiona per unirti · tocca per condividere';
 
   @override
   String groupModeJoiningSsid(String ssid) {
@@ -580,7 +615,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupModeSearchHint => 'Inserisci il nome o il codice del gruppo';
 
   @override
-  String get groupModeNoWifiSearching => 'Nessun Wi-Fi — ricerca diretta dei dispositivi vicini';
+  String get groupModeNoWifiSearching =>
+      'Nessun Wi-Fi — ricerca diretta dei dispositivi vicini';
 
   @override
   String get groupModeLiveEvents => 'Eventi dal vivo';
@@ -592,10 +628,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupModeNoGroups => 'Nessun gruppo trovato';
 
   @override
-  String get groupModeTryDifferent => 'Prova un nome diverso o inserisci un codice';
+  String get groupModeTryDifferent =>
+      'Prova un nome diverso o inserisci un codice';
 
   @override
-  String get groupModePullRefresh => 'Trascina verso il basso per aggiornare o inserisci un codice sopra';
+  String get groupModePullRefresh =>
+      'Trascina verso il basso per aggiornare o inserisci un codice sopra';
 
   @override
   String get groupModeHideSearch => 'Nascondi ricerca';
@@ -613,7 +651,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get qrScanChecking => 'Verifica in corso…';
 
   @override
-  String get qrScanNotFound => 'Questo gruppo non è attivo — controlla il codice o riprova';
+  String get qrScanNotFound =>
+      'Questo gruppo non è attivo — controlla il codice o riprova';
 
   @override
   String get qrScanTryAnyway => 'Prova comunque';
@@ -622,7 +661,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get invalidQrTitle => 'Codice QR non valido';
 
   @override
-  String get invalidQrBody => 'Questo codice non appartiene a un evento Crowd.\nScansiona il codice QR fornito all\'evento.';
+  String get invalidQrBody =>
+      'Questo codice non appartiene a un evento Crowd.\nScansiona il codice QR fornito all\'evento.';
 
   @override
   String get groupCardRecent => 'RECENTI';
@@ -631,7 +671,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupCardPrivate => 'PRIVATO';
 
   @override
-  String get eventNoNetworkBody => 'Nessuna rete — connettiti allo stesso Wi-Fi dell\'host, oppure tieni i telefoni vicini per la modalità offline';
+  String get eventNoNetworkBody =>
+      'Nessuna rete — connettiti allo stesso Wi-Fi dell\'host, oppure tieni i telefoni vicini per la modalità offline';
 
   @override
   String get eventErrWrongPin => 'PIN errato — riprova';
@@ -643,22 +684,28 @@ class AppLocalizationsIt extends AppLocalizations {
   String get eventErrFull => 'Questo gruppo è pieno';
 
   @override
-  String get eventErrLateJoin => 'Spettacolo già iniziato — l\'accesso in ritardo è disabilitato';
+  String get eventErrLateJoin =>
+      'Spettacolo già iniziato — l\'accesso in ritardo è disabilitato';
 
   @override
-  String get eventErrQrOnly => 'Codice QR richiesto — scansiona il codice presso il locale';
+  String get eventErrQrOnly =>
+      'Codice QR richiesto — scansiona il codice presso il locale';
 
   @override
-  String get eventErrRejected => 'Impossibile unirsi — tocca Connetti per riprovare';
+  String get eventErrRejected =>
+      'Impossibile unirsi — tocca Connetti per riprovare';
 
   @override
-  String get eventHostNotRespondingNearby => 'L\'host non risponde — avvicinati al dispositivo dell\'host';
+  String get eventHostNotRespondingNearby =>
+      'L\'host non risponde — avvicinati al dispositivo dell\'host';
 
   @override
-  String get eventHostNotRespondingWifi => 'L\'host non risponde — assicurati che entrambi i telefoni siano sullo stesso Wi-Fi, oppure tienili vicini per la modalità offline';
+  String get eventHostNotRespondingWifi =>
+      'L\'host non risponde — assicurati che entrambi i telefoni siano sullo stesso Wi-Fi, oppure tienili vicini per la modalità offline';
 
   @override
-  String get eventFlashWarning => 'Questo spettacolo può includere luci lampeggianti. Non adatto a chi soffre di epilessia fotosensibile.';
+  String get eventFlashWarning =>
+      'Questo spettacolo può includere luci lampeggianti. Non adatto a chi soffre di epilessia fotosensibile.';
 
   @override
   String get eventJoiningByCode => 'Accesso tramite codice';
@@ -699,13 +746,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get eventConnLimitedShort => 'Limitato';
 
   @override
-  String get eventConnTypeOnJoin => 'Tipo di connessione determinato all\'accesso';
+  String get eventConnTypeOnJoin =>
+      'Tipo di connessione determinato all\'accesso';
 
   @override
-  String get eventConnTriesWifi => 'L\'app prova prima il Wi-Fi, poi i dispositivi vicini';
+  String get eventConnTriesWifi =>
+      'L\'app prova prima il Wi-Fi, poi i dispositivi vicini';
 
   @override
-  String get eventConnUseJoinScreen => 'Usa la schermata Unisciti per scoprire automaticamente la stanza e ottenere una connessione più fluida';
+  String get eventConnUseJoinScreen =>
+      'Usa la schermata Unisciti per scoprire automaticamente la stanza e ottenere una connessione più fluida';
 
   @override
   String get eventConnNearby => 'Vicini (Wi-Fi Aware)';
@@ -714,19 +764,23 @@ class AppLocalizationsIt extends AppLocalizations {
   String get eventConnLimitedCapacity => 'Capacità limitata';
 
   @override
-  String get eventConnDirectDevice => 'Diretto da dispositivo a dispositivo · nessun router necessario';
+  String get eventConnDirectDevice =>
+      'Diretto da dispositivo a dispositivo · nessun router necessario';
 
   @override
   String get eventConnRange30 => 'Portata fino a ~30 m · come il Wi-Fi';
 
   @override
-  String get eventConnBestGroups30 => 'Ideale per gruppi fino a ~30 dispositivi';
+  String get eventConnBestGroups30 =>
+      'Ideale per gruppi fino a ~30 dispositivi';
 
   @override
-  String get eventConnJoinSameWifi => 'Unisciti alla stessa rete Wi-Fi per un massimo di ~100 ospiti';
+  String get eventConnJoinSameWifi =>
+      'Unisciti alla stessa rete Wi-Fi per un massimo di ~100 ospiti';
 
   @override
-  String get eventConnKeepForeground => 'Mantieni l\'app in primo piano durante lo spettacolo';
+  String get eventConnKeepForeground =>
+      'Mantieni l\'app in primo piano durante lo spettacolo';
 
   @override
   String get eventConnWifiNetwork => 'Rete Wi-Fi';
@@ -741,19 +795,22 @@ class AppLocalizationsIt extends AppLocalizations {
   String get eventConnSupports100 => 'Supporta fino a ~100 ospiti';
 
   @override
-  String get eventConnBestSync => 'Migliore qualità di sincronizzazione e portata';
+  String get eventConnBestSync =>
+      'Migliore qualità di sincronizzazione e portata';
 
   @override
   String get eventConnCurrent => 'Attuale';
 
   @override
-  String get eventConnBestType => 'Sei sul miglior tipo di connessione. Mantieni l\'app in primo piano durante lo spettacolo.';
+  String get eventConnBestType =>
+      'Sei sul miglior tipo di connessione. Mantieni l\'app in primo piano durante lo spettacolo.';
 
   @override
   String get eventConnHowToImprove => 'Come migliorare';
 
   @override
-  String get visSessionAutoClose => 'La sessione si chiuderà automaticamente tra 5 minuti (limite di 4 h).';
+  String get visSessionAutoClose =>
+      'La sessione si chiuderà automaticamente tra 5 minuti (limite di 4 h).';
 
   @override
   String get visHostNotFound => 'Host non trovato';
@@ -771,7 +828,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visHoldToExit => 'Tieni premuto per uscire';
 
   @override
-  String get visBeatSyncQuestion => 'Quanto è stata buona la sincronizzazione del ritmo?';
+  String get visBeatSyncQuestion =>
+      'Quanto è stata buona la sincronizzazione del ritmo?';
 
   @override
   String get visBeatSyncHelp => 'Ci aiuta a migliorare il rilevamento dei BPM';
@@ -795,7 +853,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visStartingSoon => 'Inizia a breve';
 
   @override
-  String get visHostMayHaveLeft => 'L\'host potrebbe aver lasciato la sessione.';
+  String get visHostMayHaveLeft =>
+      'L\'host potrebbe aver lasciato la sessione.';
 
   @override
   String get visHostOffline => 'Sono offline o fuori portata.';
@@ -804,7 +863,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visNoAudio => 'Nessun audio rilevato';
 
   @override
-  String get visNoAudioBlocked => 'Il microfono è bloccato. Attivalo nelle Impostazioni.';
+  String get visNoAudioBlocked =>
+      'Il microfono è bloccato. Attivalo nelle Impostazioni.';
 
   @override
   String get visNoAudioPermission => 'Serve l\'autorizzazione al microfono.';
@@ -813,7 +873,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visNoAudioMicBusy => 'Un’altra app sta usando il microfono.';
 
   @override
-  String get visNoAudioPlayMusic => 'Metti musica vicino o avvicinati all\'altoparlante.';
+  String get visNoAudioPlayMusic =>
+      'Metti musica vicino o avvicinati all\'altoparlante.';
 
   @override
   String get visNoAudioTapHide => 'Tocca per nasconderlo durante questo show';
@@ -837,13 +898,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Aiutare a migliorare Crowd?';
 
   @override
-  String get betaConfirmEnableBody => 'Il tuo telefono ci invierà informazioni anonime quando qualcosa non va e quali funzioni usi — così possiamo correggere i problemi e far seguire meglio la musica alle luci. Non sentiamo mai il tuo audio e non sappiamo chi sei.';
+  String get betaConfirmEnableBody =>
+      'Il tuo telefono ci invierà informazioni anonime quando qualcosa non va e quali funzioni usi — così possiamo correggere i problemi e far seguire meglio la musica alle luci. Non sentiamo mai il tuo audio e non sappiamo chi sei.';
 
   @override
   String get betaConfirmDisableTitle => 'Smettere di condividere?';
 
   @override
-  String get betaConfirmDisableBody => 'Il tuo telefono non invierà più nulla. Va benissimo — puoi riattivarlo quando vuoi.';
+  String get betaConfirmDisableBody =>
+      'Il tuo telefono non invierà più nulla. Va benissimo — puoi riattivarlo quando vuoi.';
 
   @override
   String get betaConfirmEnableCta => 'Sì, aiuta';
@@ -852,7 +915,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaConfirmDisableCta => 'Disattiva';
 
   @override
-  String get betaPointHelp => 'Stai provando una versione iniziale — e aiuti a darle forma';
+  String get betaPointHelp =>
+      'Stai provando una versione iniziale — e aiuti a darle forma';
 
   @override
   String get betaPointData => 'L\'uso migliora il rilevamento del ritmo';
@@ -861,7 +925,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaPointPrivate => 'Mai il tuo audio, nome o posizione';
 
   @override
-  String get netWifiImprove => 'Tieni tutti i telefoni sulla stessa rete Wi-Fi e vicino al router: così il maggior numero di ospiti resta perfettamente sincronizzato.';
+  String get netWifiImprove =>
+      'Tieni tutti i telefoni sulla stessa rete Wi-Fi e vicino al router: così il maggior numero di ospiti resta perfettamente sincronizzato.';
 
   @override
   String get netKeepStrongLabel => 'Mantienilo forte';
@@ -873,7 +938,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get introGuestTitle => 'Sei dentro';
 
   @override
-  String get introSwipeEffect => 'Scorri a sinistra o destra per cambiare effetto';
+  String get introSwipeEffect =>
+      'Scorri a sinistra o destra per cambiare effetto';
 
   @override
   String get introTapExit => 'Tocca lo schermo 3 volte per uscire';
@@ -882,10 +948,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get introTapToStart => 'Tocca ovunque per iniziare';
 
   @override
-  String get homeMisbuildNoBackend => 'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
+  String get homeMisbuildNoBackend =>
+      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 
   @override
-  String get buildUnidentifiedBanner => 'Build not identified — telemetry is OFF';
+  String get buildUnidentifiedBanner =>
+      'Build not identified — telemetry is OFF';
 
   @override
   String get audioAdvanced => 'Altri dettagli';
@@ -940,10 +1008,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get audioTimingDone => 'Corretto';
 
   @override
-  String get audioTimingHintNone => 'Tocca Misura se le luci sembrano in ritardo.';
+  String get audioTimingHintNone =>
+      'Tocca Misura se le luci sembrano in ritardo.';
 
   @override
-  String get audioTimingHintDone => 'Le luci sono anticipate per cadere sul battito.';
+  String get audioTimingHintDone =>
+      'Le luci sono anticipate per cadere sul battito.';
 
   @override
   String get audioLearningHint => 'Crowd si regola un po\' dopo ogni show.';
@@ -961,16 +1031,19 @@ class AppLocalizationsIt extends AppLocalizations {
   String get audioDetailLoud => 'troppo rumore';
 
   @override
-  String get audioWhatMeasure => '«Misura» riproduce alcuni toni di prova e misura quando il microfono li sente. Quel ritardo viene sottratto, così le luci cadono sul beat.';
+  String get audioWhatMeasure =>
+      '«Misura» riproduce alcuni toni di prova e misura quando il microfono li sente. Quel ritardo viene sottratto, così le luci cadono sul beat.';
 
   @override
-  String get audioWhatReset => '«Azzera» cancella ciò che questo telefono ha imparato ascoltando la musica. Usalo solo se le luci sono peggiorate.';
+  String get audioWhatReset =>
+      '«Azzera» cancella ciò che questo telefono ha imparato ascoltando la musica. Usalo solo se le luci sono peggiorate.';
 
   @override
   String get latencyCalOk => 'Misura riuscita.';
 
   @override
-  String get latencyCalFailHeadset => 'Scollega le cuffie — serve l’altoparlante del telefono.';
+  String get latencyCalFailHeadset =>
+      'Scollega le cuffie — serve l’altoparlante del telefono.';
 
   @override
   String get latencyCalFailMusic => 'Ferma la musica su questo telefono.';
@@ -979,10 +1052,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get latencyCalFailVolume => 'Alza il volume multimediale.';
 
   @override
-  String get latencyCalFailNoise => 'Qui c’è troppo rumore — misura in silenzio.';
+  String get latencyCalFailNoise =>
+      'Qui c’è troppo rumore — misura in silenzio.';
 
   @override
-  String get latencyCalFailNoSignal => 'Il microfono non ha sentito l’altoparlante — silenziato o coperto?';
+  String get latencyCalFailNoSignal =>
+      'Il microfono non ha sentito l’altoparlante — silenziato o coperto?';
 
   @override
   String get latencyCalFailMic => 'Un’altra app sta usando il microfono.';
@@ -1060,7 +1135,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsBetaTitle => 'Aiutaci a migliorare Crowd';
 
   @override
-  String get settingsBetaBody => 'Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.';
+  String get settingsBetaBody =>
+      'Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.';
 
   @override
   String get settingsBetaGetBeat => 'Se le luci hanno seguito il ritmo';
@@ -1069,7 +1145,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsBetaGetCrash => 'Se l\'app si è bloccata o chiusa';
 
   @override
-  String get settingsBetaGetPhone => 'Il modello del telefono e la versione del sistema';
+  String get settingsBetaGetPhone =>
+      'Il modello del telefono e la versione del sistema';
 
   @override
   String get settingsBetaNever => 'Mai il tuo audio, nome o posizione';
@@ -1078,7 +1155,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsBetaDeleteAsk => 'Vuoi che li cancelliamo? ';
 
   @override
-  String get settingsDeleteBody => 'Mandaci un breve messaggio e cancelleremo tutto ciò che il tuo telefono ci ha inviato.';
+  String get settingsDeleteBody =>
+      'Mandaci un breve messaggio e cancelleremo tutto ciò che il tuo telefono ci ha inviato.';
 
   @override
   String get homeTileWebsite => 'Sito web';
@@ -1099,7 +1177,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsAbout => 'Informazioni';
 
   @override
-  String get aboutTagline => 'Rende ogni telefono parte dello spettacolo di luci.';
+  String get aboutTagline =>
+      'Rende ogni telefono parte dello spettacolo di luci.';
 
   @override
   String get aboutPrivacy => 'Informativa sulla privacy';
@@ -1135,13 +1214,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get audioLearningLastYesterday => '1 g fa';
 
   @override
-  String get latencyCalGood => 'Buona misurazione. Salvala per un timing più preciso.';
+  String get latencyCalGood =>
+      'Buona misurazione. Salvala per un timing più preciso.';
 
   @override
   String get feedbackSent => 'Inviato';
 
   @override
-  String get feedbackErrorNetwork => 'Invio non riuscito — controlla la connessione e riprova.';
+  String get feedbackErrorNetwork =>
+      'Invio non riuscito — controlla la connessione e riprova.';
 
   @override
   String get feedbackErrorDetail => 'Aggiungi qualche dettaglio in più.';
@@ -1162,7 +1243,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get reportDone => 'Fatto';
 
   @override
-  String get audioIntro => 'Crowd si adatta da solo al tuo telefono. Qui vedi quanto bene le luci hanno seguito la musica e puoi correggerle se sembrano in ritardo.';
+  String get audioIntro =>
+      'Crowd si adatta da solo al tuo telefono. Qui vedi quanto bene le luci hanno seguito la musica e puoi correggerle se sembrano in ritardo.';
 
   @override
   String get audioStatusNone => 'Non ancora';
@@ -1203,7 +1285,12 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String audioDetailLine(Object db, Object kept, Object played, Object verdict) {
+  String audioDetailLine(
+    Object db,
+    Object kept,
+    Object played,
+    Object verdict,
+  ) {
     return 'Toni sentiti $kept su $played · stanza $db dB, $verdict';
   }
 
@@ -1256,28 +1343,35 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody => 'Sei su una rete Wi-Fi. I telefoni sulla stessa rete si collegano tramite essa. Alcune Wi-Fi per ospiti lo bloccano.';
+  String get netExcellentBody =>
+      'Sei su una rete Wi-Fi. I telefoni sulla stessa rete si collegano tramite essa. Alcune Wi-Fi per ospiti lo bloccano.';
 
   @override
-  String get netGoodBody => 'Wi-Fi attivo, nessuna rete necessaria. I primi telefoni hanno un link diretto veloce, gli altri uno più lento. Solo Android, vicini.';
+  String get netGoodBody =>
+      'Wi-Fi attivo, nessuna rete necessaria. I primi telefoni hanno un link diretto veloce, gli altri uno più lento. Solo Android, vicini.';
 
   @override
-  String get netPoorBody => 'Wi-Fi attivo, nessuna rete necessaria. I telefoni parlano direttamente con il tuo, ma lentamente. Solo pochi Android, vicini.';
+  String get netPoorBody =>
+      'Wi-Fi attivo, nessuna rete necessaria. I telefoni parlano direttamente con il tuo, ma lentamente. Solo pochi Android, vicini.';
 
   @override
-  String get netOfflineBody2 => 'Niente Wi-Fi né link diretto: la maggior parte dei telefoni non raggiunge il tuo. Lo show funziona comunque su questo telefono.';
+  String get netOfflineBody2 =>
+      'Niente Wi-Fi né link diretto: la maggior parte dei telefoni non raggiunge il tuo. Lo show funziona comunque su questo telefono.';
 
   @override
   String get netImproveTitle => 'Come migliorarla';
 
   @override
-  String get netTipsExcellent => 'Chiedi agli ospiti di usare la stessa Wi-Fi.\nRestate vicini al router.';
+  String get netTipsExcellent =>
+      'Chiedi agli ospiti di usare la stessa Wi-Fi.\nRestate vicini al router.';
 
   @override
-  String get netTipsLink => 'Collegati a una Wi-Fi con gli ospiti, anche senza internet. Così diventa Ottima.\nTieni i telefoni vicini al tuo.\nConsenti “Dispositivi nelle vicinanze” a Crowd.';
+  String get netTipsLink =>
+      'Collegati a una Wi-Fi con gli ospiti, anche senza internet. Così diventa Ottima.\nTieni i telefoni vicini al tuo.\nConsenti “Dispositivi nelle vicinanze” a Crowd.';
 
   @override
-  String get netTipsOffline => 'Attiva il Wi-Fi, non serve collegarsi a una rete.\nOppure collegati a una Wi-Fi con gli ospiti.';
+  String get netTipsOffline =>
+      'Attiva il Wi-Fi, non serve collegarsi a una rete.\nOppure collegati a una Wi-Fi con gli ospiti.';
 
   @override
   String get netHeadChecking => 'Verifica connessione…';
@@ -1298,13 +1392,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onboardingSoundTitle => 'Regoliamo\nil suono?';
 
   @override
-  String get onboardingSoundTagline => 'Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio.';
+  String get onboardingSoundTagline =>
+      'Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio.';
 
   @override
-  String get eventErrNanWifiOff => 'Turn on Wi-Fi for direct sync (no router needed).';
+  String get eventErrNanWifiOff =>
+      'Attiva il Wi-Fi per la sincronizzazione diretta (non serve un router).';
 
   @override
-  String get eventErrHotspotUnavailable => 'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.';
+  String get eventErrHotspotUnavailable =>
+      'Impossibile creare un hotspot per gli ospiti senza Wi-Fi. Attiva il Wi-Fi (non serve un router) e riprova.';
 
   @override
   String get setupModeSolo => 'Solo';
@@ -1313,7 +1410,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get setupModeShare => 'Condividi con Crowd';
 
   @override
-  String get setupSoloHint => 'Solo questo telefono — nessun permesso per dispositivi vicini.';
+  String get setupSoloHint =>
+      'Solo questo telefono — nessun permesso per dispositivi vicini.';
 
   @override
   String get enterCodeTitle => 'Inserisci codice';
@@ -1322,7 +1420,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get enterCodeHint => 'Codice di 6 caratteri';
 
   @override
-  String get enterCodeInvalid => 'Inserisci un codice valido di 6 caratteri (A–Z, 2–9).';
+  String get enterCodeInvalid =>
+      'Inserisci un codice valido di 6 caratteri (A–Z, 2–9).';
 
   @override
   String get enterCodeJoinCta => 'Unisciti';
@@ -1334,13 +1433,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get permissionCameraTitle => 'Accesso alla fotocamera necessario';
 
   @override
-  String get permissionCameraBody => 'Crowd ha bisogno della fotocamera per scansionare i codici QR degli eventi. Attivala nelle Impostazioni.';
+  String get permissionCameraBody =>
+      'Crowd ha bisogno della fotocamera per scansionare i codici QR degli eventi. Attivala nelle Impostazioni.';
 
   @override
   String get permissionNearbyTitle => 'Dispositivi vicini necessari';
 
   @override
-  String get permissionNearbyBody => 'Crowd usa i dispositivi vicini e il Bluetooth per trovare e sincronizzare i telefoni intorno a te. Attivali nelle Impostazioni.';
+  String get permissionNearbyBody =>
+      'Crowd usa i dispositivi vicini e il Bluetooth per trovare e sincronizzare i telefoni intorno a te. Attivali nelle Impostazioni.';
 
   @override
   String get actionOpenSettings => 'Apri impostazioni';

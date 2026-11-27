@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,16 +9,26 @@ import 'package:crowd/app/di.dart';
 import 'package:crowd/common/crowd_confirm.dart';
 import 'package:crowd/common/crowd_button.dart';
 import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/core/udp_transport.dart';
+import 'package:crowd/features/group_mode/group_controller.dart';
+import 'package:crowd/features/group_mode/group_repository.dart';
+import 'package:crowd/features/group_mode/qr_scanner_screen.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/home/widgets/home_hero.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/features/settings/setup_cards.dart';
+import 'package:crowd/features/settings/setup_screen.dart';
 import 'package:crowd/features/startup/onboarding_sheet.dart';
 import 'package:crowd/features/visualizer/audio_status_banner.dart';
+import 'package:crowd/features/visualizer/hold_to_exit_indicator.dart';
 import 'package:crowd/features/visualizer/microphone_permission_view.dart';
 import 'package:crowd/features/visualizer/visualizer_intro_overlay.dart';
+import 'package:crowd/features/visualizer/visualizer_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:crowd/platform/channels/ble_channel.dart';
+import 'package:crowd/platform/channels/wifi_aware_channel.dart';
 
 /// Representative phone, foldable, tablet and split-screen viewports currently
 /// on the market.
@@ -31,6 +44,8 @@ const List<Size> _marketSizes = [
   Size(700, 840), // Pixel Fold unfolded
   Size(768, 1024), // iPad portrait
   Size(1024, 600), // tablet landscape
+  Size(1024, 1366), // iPad Pro 12.9"
+  Size(390, 420), // multi-window split-screen (compact width)
   Size(412, 420), // multi-window split-screen
 ];
 
@@ -115,7 +130,7 @@ void main() {
                               Row(
                                 children: [
                                   Expanded(
-                                    flex: 2,
+                                    flex: 5,
                                     child: NearbyTile(
                                       label: 'Iskanje v bližini',
                                       meta: 'Začni s skupino',
@@ -126,6 +141,16 @@ void main() {
                                   ),
                                   const SizedBox(width: homeGap),
                                   Expanded(
+                                    flex: 3,
+                                    child: CodeTile(
+                                      label: 'Vnesi kodo',
+                                      height: m.row,
+                                      onTap: () {},
+                                    ),
+                                  ),
+                                  const SizedBox(width: homeGap),
+                                  Expanded(
+                                    flex: 2,
                                     child: QrTile(
                                       label: 'Optično preberi kodo QR',
                                       height: m.row,
@@ -273,11 +298,17 @@ void main() {
                           SizedBox(
                             width: double.infinity,
                             height: m.hero,
-                            child: const Padding(
+                            child: Padding(
                               padding: EdgeInsets.only(
-                                top: 24 + CrowdTokens.wordmarkBand * 1.6,
+                                top: math.min(
+                                  24 +
+                                      CrowdTokens.wordmarkBandFor(
+                                        const TextScaler.linear(2.0),
+                                      ),
+                                  math.max(0.0, m.hero - CrowdTokens.s32),
+                                ),
                               ),
-                              child: HomeHero(
+                              child: const HomeHero(
                                 headline: 'En utrip.\nVse luči.',
                               ),
                             ),
@@ -509,10 +540,10 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          if (size.width > CrowdTokens.maxPageWidth) {
+          if (size.width >= CrowdTokens.expandedMinWidth) {
             expect(
               tester.getSize(find.byType(CrowdPageHeader)).width,
-              lessThanOrEqualTo(CrowdTokens.maxPageWidth + 0.01),
+              lessThanOrEqualTo(CrowdTokens.maxExpandedWidth + 0.01),
             );
           }
 
@@ -535,6 +566,12 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
+          if (size.width > CrowdTokens.maxPageWidth) {
+            expect(
+              tester.getSize(find.byType(CrowdPageHeader)).width,
+              lessThanOrEqualTo(CrowdTokens.maxPageWidth + 0.01),
+            );
+          }
           if (size.width > CrowdTokens.maxPageWidth) {
             expect(
               tester.getSize(find.byType(CrowdButton)).width,
@@ -639,5 +676,163 @@ void main() {
         },
       );
     }
+  });
+
+  group('MS-04 Breakpoints, 2.0x scale, Semantics & 9-Locale Parity', () {
+    test('legacy responsive.dart is deleted and CrowdTokens exposes 3 size classes + 2.0x cap', () {
+      expect(File('lib/common/responsive.dart').existsSync(), isFalse);
+      expect(CrowdTokens.maxTextScale, 2.0);
+      expect(CrowdTokens.sizeClassForWidth(320), CrowdSizeClass.compact);
+      expect(CrowdTokens.sizeClassForWidth(359.9), CrowdSizeClass.compact);
+      expect(CrowdTokens.sizeClassForWidth(360), CrowdSizeClass.standard);
+      expect(CrowdTokens.sizeClassForWidth(599.9), CrowdSizeClass.standard);
+      expect(CrowdTokens.sizeClassForWidth(600), CrowdSizeClass.expanded);
+
+      for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.dart')) continue;
+        final src = f.readAsStringSync();
+        expect(src.contains('responsive.dart'), isFalse, reason: f.path);
+      }
+    });
+
+    test('all 9 ARB locale files have identical key sets (0 missing, 0 orphan)', () {
+      final enMap = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
+          as Map<String, dynamic>;
+      final enKeys = enMap.keys.where((k) => !k.startsWith('@')).toSet();
+
+      for (final loc in ['sl', 'de', 'es', 'fr', 'hr', 'id', 'it', 'pt']) {
+        final m = jsonDecode(File('lib/l10n/app_$loc.arb').readAsStringSync())
+            as Map<String, dynamic>;
+        final keys = m.keys.where((k) => !k.startsWith('@')).toSet();
+        expect(enKeys.difference(keys), isEmpty, reason: '$loc missing keys');
+        expect(keys.difference(enKeys), isEmpty, reason: '$loc orphan keys');
+      }
+    });
+
+    for (final size in [
+      const Size(320, 568),
+      const Size(390, 420),
+      const Size(390, 844),
+      const Size(768, 1024),
+    ]) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets(
+          'AudioPage, SettingsPage, SetupScreen & GuestPhaseOverlay fit ${size.width}x${size.height} @ $scale',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1.0;
+            addTearDown(tester.view.reset);
+
+            SharedPreferences.setMockInitialValues({});
+            final prefs = await SharedPreferences.getInstance();
+            final repo = GroupRepository(
+              UdpTransport(),
+              WifiAwareChannel(),
+              BleChannel(),
+            );
+            final ctrl = GroupController(repo);
+
+            Widget scopeWrap(Widget screen) => ProviderScope(
+              key: ValueKey('${screen.runtimeType}-${size.width}-$scale'),
+              overrides: [
+                sharedPreferencesProvider.overrideWithValue(prefs),
+                groupRepositoryProvider.overrideWithValue(repo),
+                groupControllerProvider.overrideWith((ref) => ctrl),
+              ],
+              child: _appShell(size: size, textScale: scale, child: screen),
+            );
+
+            await tester.pumpWidget(
+              scopeWrap(const AudioPage(supportsCalibration: true)),
+            );
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+
+            await tester.pumpWidget(scopeWrap(const SettingsPage()));
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+
+            await tester.pumpWidget(scopeWrap(const SetupScreen()));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(tester.takeException(), isNull);
+
+            await tester.pumpWidget(
+              scopeWrap(
+                QRScannerScreen(
+                  scannerBuilder: (_) => const SizedBox.expand(),
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+
+            await tester.pumpWidget(
+              _appShell(
+                size: size,
+                textScale: scale,
+                child: Scaffold(
+                  body: buildGuestPhaseOverlayForTest(
+                    phase: 0,
+                    eventName: 'Main Stage Crowd Show',
+                    holdingEffect: 1,
+                    onExit: () {},
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('Semantics labels present on back button, Exit button, HoldToExit & EffectCard', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _appShell(
+          size: const Size(390, 844),
+          textScale: 1.0,
+          child: Scaffold(
+            body: Column(
+              children: [
+                const CrowdPageHeader(title: 'Test'),
+                const HoldToExitIndicator(
+                  progress: 0.5,
+                  visible: true,
+                  label: 'Hold to exit',
+                ),
+                SizedBox(
+                  width: 90,
+                  height: 110,
+                  child: EffectCard(
+                    effectStyle: EffectStyle.basic,
+                    isSelected: true,
+                    colors: const [Color(0xFF0F95B0), Color(0xFFF26838)],
+                    onTap: () {},
+                  ),
+                ),
+                Expanded(
+                  child: buildGuestPhaseOverlayForTest(
+                    phase: 2,
+                    eventName: 'Show',
+                    holdingEffect: 1,
+                    onExit: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final backNode = tester.getSemantics(find.byTooltip('Back'));
+      expect(backNode.label, isNotEmpty);
+      expect(find.bySemanticsLabel('Exit'), findsOneWidget);
+      expect(find.bySemanticsLabel('Hold to exit'), findsOneWidget);
+      expect(find.bySemanticsLabel('Basic'), findsOneWidget);
+    });
   });
 }

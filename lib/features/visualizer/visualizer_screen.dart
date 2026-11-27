@@ -5637,8 +5637,10 @@ class _HostCountBadge extends StatelessWidget {
     final dotColor =
         isNan ? d.brandTeal : d.onHero.withValues(alpha: 0.35);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    return Semantics(
+      label: AppLocalizations.of(context).homeNearbyPhones(count),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(CrowdTokens.r16),
@@ -5656,15 +5658,18 @@ class _HostCountBadge extends StatelessWidget {
             decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
-          Text(
-            AppLocalizations.of(context).homeNearbyPhones(count),
-            style: CrowdTokens.monoTag.copyWith(
-              color: textColor,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.4,
+          ExcludeSemantics(
+            child: Text(
+              AppLocalizations.of(context).homeNearbyPhones(count),
+              style: CrowdTokens.monoTag.copyWith(
+                color: textColor,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
+              ),
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -5699,8 +5704,10 @@ class _ClientSignalBadge extends StatelessWidget {
     final dotColor =
         isNan ? d.brandTeal : d.onHero.withValues(alpha: 0.35);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    return Semantics(
+      label: AppLocalizations.of(context).netConnectionTitle,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
         color: d.bg.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(CrowdTokens.r16),
@@ -5738,6 +5745,7 @@ class _ClientSignalBadge extends StatelessWidget {
             }),
           ),
         ],
+      ),
       ),
     );
   }
@@ -5939,18 +5947,24 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
   Widget _buildExitButton(BuildContext context, {bool prominent = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: CrowdTokens.s32),
-      child: TextButton(
-        onPressed: widget.onExit,
-        style: TextButton.styleFrom(
-          minimumSize: const Size(CrowdTokens.minTarget, CrowdTokens.minTarget),
-        ),
-        child: Text(
-          AppLocalizations.of(context).actionExit,
-          style: CrowdTokens.body.copyWith(
-            color: prominent
-                ? VisualizerOverlayTheme.text
-                : VisualizerOverlayTheme.textMuted,
-            fontWeight: prominent ? FontWeight.w600 : FontWeight.w500,
+      child: Semantics(
+        button: true,
+        label: AppLocalizations.of(context).actionExit,
+        child: TextButton(
+          onPressed: widget.onExit,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(CrowdTokens.minTarget, CrowdTokens.minTarget),
+          ),
+          child: ExcludeSemantics(
+            child: Text(
+              AppLocalizations.of(context).actionExit,
+              style: CrowdTokens.body.copyWith(
+                color: prominent
+                    ? VisualizerOverlayTheme.text
+                    : VisualizerOverlayTheme.textMuted,
+                fontWeight: prominent ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
           ),
         ),
       ),
@@ -5999,12 +6013,13 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s24),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: constraints.maxHeight,
-                maxWidth: CrowdTokens.maxPageWidth,
-              ),
-              child: IntrinsicHeight(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight,
+                  maxWidth: CrowdTokens.maxPageWidth,
+                ),
+                child: IntrinsicHeight(
                 child: Column(
                   children: [
                     const Spacer(),
@@ -6065,6 +6080,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ),

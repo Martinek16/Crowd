@@ -10,6 +10,10 @@ import 'package:flutter/material.dart';
 /// Two palettes: [light] and [dark], swapped app-wide by `CrowdApp` from the
 /// Settings switch. Spacing, radii, motion and the touch-target floor are
 /// `static const` because they are identical in light and dark.
+
+/// Unified responsive viewport size classes for Crowd.
+enum CrowdSizeClass { compact, standard, expanded }
+
 @immutable
 class CrowdTokens extends ThemeExtension<CrowdTokens> {
   const CrowdTokens({
@@ -151,6 +155,21 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   static const double s24 = 24;
   static const double s32 = 32;
 
+  /// Responsive viewport breakpoints.
+  static const double compactMaxWidth = 360;
+  static const double expandedMinWidth = 600;
+  static const double maxExpandedWidth = 840;
+  static const double shortViewportHeight = 520;
+
+  static CrowdSizeClass sizeClassForWidth(double width) => width < compactMaxWidth
+      ? CrowdSizeClass.compact
+      : width >= expandedMinWidth
+      ? CrowdSizeClass.expanded
+      : CrowdSizeClass.standard;
+
+  static CrowdSizeClass sizeClassOf(BuildContext context) =>
+      sizeClassForWidth(MediaQuery.sizeOf(context).width);
+
   /// Maximum column width for Home's 3-column square grid so unfolded
   /// foldables and tablets keep phone proportions instead of inflating tiles
   /// past the hero fold.
@@ -196,6 +215,10 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// top, that is still a long enough ramp for the colour not to snap.
   static const double wordmarkBand = s8 + 52;
 
+  /// Scales [wordmarkBand] dynamically with the active [TextScaler] so the
+  /// 50 pt wordmark never collides with the first scrolled card on Home.
+  static double wordmarkBandFor(TextScaler scaler) => s8 + scaler.scale(52);
+
   // ── Radii ─────────────────────────────────────────────────────────────────
   // Tight on purpose (owner, 2026-09-29): crisp edges read sharper than soft
   // pills. Cards are r12, sheets r16, small fields and banners r8.
@@ -225,10 +248,9 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// Smallest tappable edge, in logical pixels.
   static const double minTarget = 48;
 
-  /// Home caps the system text scale here. Past ~1.6 the fixed tile heights
-  /// cannot hold two lines of copy without either scrolling (the layout has
-  /// none) or clipping.
-  static const double maxTextScale = 1.6;
+  /// Global system text scale cap (WCAG 1.4.4 2.0x resize standard), enforced
+  /// once at the root in [CrowdApp].
+  static const double maxTextScale = 2.0;
 
   // ── Type ──────────────────────────────────────────────────────────────────
   // Geist (400-700) across UI + `Crowd.` wordmark (w700); JetBrainsMono

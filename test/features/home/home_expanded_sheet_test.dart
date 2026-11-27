@@ -39,7 +39,8 @@ Widget _harness({
           child: SizedBox(
             // Everything under the wordmark row: the window the expanded sheet
             // has to fill exactly.
-            height: size.height - topInset - CrowdTokens.wordmarkBand,
+            height:
+                size.height - topInset - CrowdTokens.wordmarkBandFor(scaler),
             width: size.width,
             child: SingleChildScrollView(
               child: Padding(

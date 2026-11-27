@@ -10,14 +10,18 @@ import '../../common/app_router.dart';
 import 'invalid_qr_screen.dart';
 
 class QRScannerScreen extends ConsumerStatefulWidget {
-  const QRScannerScreen({super.key});
+  const QRScannerScreen({super.key, this.scannerBuilder});
+
+  /// Optional builder replacing the live [MobileScanner] in headless tests.
+  final WidgetBuilder? scannerBuilder;
 
   @override
   ConsumerState<QRScannerScreen> createState() => _QRScannerScreenState();
 }
 
 class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
-  final MobileScannerController _controller = MobileScannerController();
+  late final MobileScannerController? _controller =
+      widget.scannerBuilder == null ? MobileScannerController() : null;
   bool _hasScanned = false;
 
   // Existence check state. While verifying, the camera stays open and a
@@ -39,7 +43,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   @override
   void dispose() {
     _checkTimer?.cancel();
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -136,48 +140,67 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         backgroundColor: CrowdTokens.dark.bg,
         body: Stack(
           children: [
-            MobileScanner(controller: _controller, onDetect: _onDetect),
-            // Top bar
+            widget.scannerBuilder?.call(context) ??
+                MobileScanner(controller: _controller, onDetect: _onDetect),
+            // Top bar (capped at CrowdTokens.maxPageWidth on tablets/foldables)
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: Icon(
-                          Icons.arrow_back_rounded,
-                          color: CrowdTokens.dark.onHero,
-                        ),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: CrowdTokens.maxPageWidth,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
                       ),
-                      Expanded(
-                        child: Text(
-                          l10n.qrScanTitle,
-                          textAlign: TextAlign.center,
-                          style: CrowdTokens.tileLabel.copyWith(
-                            color: CrowdTokens.dark.onHero,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(context)
+                                .backButtonTooltip,
+                            onPressed: () => Navigator.pop(context),
+                            icon: Icon(
+                              Icons.arrow_back_rounded,
+                              color: CrowdTokens.dark.onHero,
+                            ),
                           ),
-                        ),
+                          Expanded(
+                            child: Text(
+                              l10n.qrScanTitle,
+                              textAlign: TextAlign.center,
+                              style: CrowdTokens.tileLabel.copyWith(
+                                color: CrowdTokens.dark.onHero,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 48),
+                        ],
                       ),
-                      const SizedBox(width: 48),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-            // Bottom hint / status
+            // Bottom hint / status (capped at CrowdTokens.maxPageWidth)
             Positioned(
               left: 24,
               right: 24,
               bottom: MediaQuery.of(context).padding.bottom + 40,
-              child: _buildBottomStatus(l10n),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: CrowdTokens.maxPageWidth,
+                  ),
+                  child: _buildBottomStatus(l10n),
+                ),
+              ),
             ),
           ],
         ),

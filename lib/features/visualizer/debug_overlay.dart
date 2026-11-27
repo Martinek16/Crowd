@@ -127,7 +127,7 @@ class DebugOverlay extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('AUDIO', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w700)),
+        const Text('AUDIO', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.w700)),
         Row(
           children: [
             Text('RMS:${_f3(a.normalizedRms)} PEAK:${_f3(a.raw.peak)} ENV:${_f3(a.normalizedEnv)}'),
@@ -156,7 +156,7 @@ class DebugOverlay extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('BANDS', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w700)),
+        const Text('BANDS', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.w700)),
         for (int i = 0; i < bands.length && i < labels.length; i++)
           _bandRow(labels[i], bands[i]),
       ],
@@ -193,7 +193,7 @@ class DebugOverlay extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('BEAT', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w700)),
+        const Text('BEAT', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.w700)),
         Row(
           children: [
             Text('BPM:${a.bpm > 0 ? a.bpm.toStringAsFixed(1).padLeft(5) : "  ---"} CONF:'),
@@ -227,7 +227,7 @@ class DebugOverlay extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('ANALYSIS', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w700)),
+        const Text('ANALYSIS', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.w700)),
         Text('CENTROID:${_f3(a.spectralCentroid)}  ENERGY:$profileName'),
       ],
     );
@@ -246,7 +246,7 @@ class DebugOverlay extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('PERF', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w700)),
+        const Text('PERF', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.w700)),
         Row(
           children: [
             const Text('FRAME:'),

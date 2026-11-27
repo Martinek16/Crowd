@@ -132,27 +132,37 @@ class StartTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileTitle.copyWith(color: t.onAccentStart),
+            child: LayoutBuilder(
+              builder: (context, constraints) => FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.bottomLeft,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: CrowdTokens.tileTitle.copyWith(
+                          color: t.onAccentStart,
+                        ),
+                      ),
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CrowdTokens.tileMeta.copyWith(
+                          color: t.onAccentStart,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                // No gap: the two line heights already separate them, and the
-                // subtitle has to read as part of the title, not as its own row.
-                // Full ink: at 0.85 alpha the 13 pt subtitle fell to 3.3:1 on
-                // the red; at full ink it is 4.0:1.
-                Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileMeta.copyWith(color: t.onAccentStart),
-                ),
-              ],
+              ),
             ),
           ),
           // A disc, not a bare triangle: at 42 dp the triangle read as a
@@ -257,28 +267,34 @@ class NearbyTile extends StatelessWidget {
           alignment: Alignment.bottomLeft,
           children: [...previous, ?current],
         ),
-        child: Column(
-          // The key is the copy itself: same copy, no cross-fade, so a beacon
-          // refresh cannot restart the animation. The fill crosses over in
-          // [CrowdTile]'s own AnimatedContainer, over the same 300 ms.
+        child: LayoutBuilder(
           key: ValueKey('$label|$meta'),
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.end,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileLabel.copyWith(color: fg),
+          builder: (context, constraints) => FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.bottomLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CrowdTokens.tileLabel.copyWith(color: fg),
+                  ),
+                  Text(
+                    meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CrowdTokens.tileMeta.copyWith(color: fg),
+                  ),
+                ],
+              ),
             ),
-            Text(
-              meta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileMeta.copyWith(color: fg),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -331,23 +347,33 @@ Widget _buildGridTile({
     padding: pad,
     semanticLabel: label,
     onTap: onTap,
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.end,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        homeTileIcon(glyph, compact: compact, size: iconSize),
-        SizedBox(height: gap),
-        Text(
-          label,
-          maxLines: maxLines,
-          overflow: TextOverflow.ellipsis,
-          style: CrowdTokens.optionLabel.copyWith(
-            color: foreground,
-            fontSize: fontSize,
-            height: lineHeight / fontSize,
+    child: LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.bottomLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              homeTileIcon(glyph, compact: compact, size: iconSize),
+              SizedBox(height: gap),
+              Text(
+                label,
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: CrowdTokens.optionLabel.copyWith(
+                  color: foreground,
+                  fontSize: fontSize,
+                  height: lineHeight / fontSize,
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     ),
   );
 }
@@ -936,28 +962,36 @@ class CodeTile extends StatelessWidget {
       padding: pad,
       semanticLabel: label,
       onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          homeTileIcon(
-            Icon(Icons.dialpad_rounded, size: iconSize, color: t.text),
-            compact: compact,
-            size: iconSize,
-          ),
-          SizedBox(height: compact ? 2.0 : CrowdTokens.s4),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: CrowdTokens.tileMeta.copyWith(
-                color: t.text,
-                fontWeight: FontWeight.w600,
-              ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.bottomLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                homeTileIcon(
+                  Icon(Icons.dialpad_rounded, size: iconSize, color: t.text),
+                  compact: compact,
+                  size: iconSize,
+                ),
+                SizedBox(height: compact ? 2.0 : CrowdTokens.s4),
+                Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: CrowdTokens.tileMeta.copyWith(
+                    color: t.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
