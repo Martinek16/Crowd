@@ -21,8 +21,8 @@ PageRoute<T> appRouteNoAnim<T>(Widget page) {
 PageRoute<T> appRoute<T>(Widget page, {BuildContext? from}) {
   return PageRouteBuilder<T>(
     pageBuilder: (context, animation, secondaryAnimation) => page,
-    transitionDuration: const Duration(milliseconds: 260),
-    reverseTransitionDuration: const Duration(milliseconds: 200),
+    transitionDuration: CrowdTokens.medium,
+    reverseTransitionDuration: CrowdTokens.pageOut,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       if (MediaQuery.disableAnimationsOf(context)) return child;
       final curved = pageCurve(animation);

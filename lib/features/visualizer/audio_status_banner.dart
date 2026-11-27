@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../common/crowd_tokens.dart';
+import 'visualizer_overlay_theme.dart';
 
 /// Root cause of why the visualizer is not receiving live audio.
 enum AudioStatusKind {
@@ -90,13 +91,13 @@ class AudioStatusBanner extends StatelessWidget {
     final viewPad = MediaQuery.viewPaddingOf(context);
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 350),
+      duration: CrowdTokens.medium,
       child: IgnorePointer(
         ignoring: !_visible,
         child: GestureDetector(
           onTap: _handleTap,
           child: Container(
-            color: Colors.black.withValues(alpha: 0.7),
+            color: VisualizerOverlayTheme.backdrop,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 math.max(pad.left, viewPad.left),
@@ -114,43 +115,53 @@ class AudioStatusBanner extends StatelessWidget {
                     constraints: const BoxConstraints(
                       maxWidth: CrowdTokens.maxPageWidth,
                     ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.volume_off_rounded,
-                          size: 48,
-                          color: Colors.white38,
+                    child: Container(
+                      padding: const EdgeInsets.all(CrowdTokens.s24),
+                      decoration: BoxDecoration(
+                        color: VisualizerOverlayTheme.cardFill,
+                        borderRadius: BorderRadius.circular(
+                          VisualizerOverlayTheme.cardRadius,
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          l10n.visNoAudio,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                        border: Border.all(
+                          color: VisualizerOverlayTheme.hairline,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.volume_off_rounded,
+                            size: 48,
+                            color: status == AudioStatusKind.silent
+                                ? VisualizerOverlayTheme.statusWarn
+                                : VisualizerOverlayTheme.statusError,
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _reason(l10n),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
+                          const SizedBox(height: CrowdTokens.s16),
+                          Text(
+                            l10n.visNoAudio,
+                            textAlign: TextAlign.center,
+                            style: CrowdTokens.tileLabel.copyWith(
+                              color: VisualizerOverlayTheme.text,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 24),
-                        Text(
-                          _tapHint(l10n),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 12,
+                          const SizedBox(height: CrowdTokens.s8),
+                          Text(
+                            _reason(l10n),
+                            textAlign: TextAlign.center,
+                            style: CrowdTokens.body.copyWith(
+                              color: VisualizerOverlayTheme.textMuted,
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: CrowdTokens.s24),
+                          Text(
+                            _tapHint(l10n),
+                            textAlign: TextAlign.center,
+                            style: CrowdTokens.tileMeta.copyWith(
+                              color: VisualizerOverlayTheme.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

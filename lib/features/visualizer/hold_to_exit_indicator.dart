@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../common/crowd_tokens.dart';
+import 'visualizer_overlay_theme.dart';
 
-/// Interactive Apple-grade circular progress indicator for Hold-to-Exit.
+/// Circular progress indicator for Hold-to-Exit on VisualizerScreen.
 ///
-/// Displayed when the user presses and holds their finger on the visualizer
-/// screen to cleanly exit. Progress fills clockwise from 12 o'clock.
+/// Progress fills clockwise from 12 o'clock using [VisualizerOverlayTheme].
 class HoldToExitIndicator extends StatelessWidget {
   final double progress; // 0.0 to 1.0
   final bool visible;
@@ -22,7 +23,7 @@ class HoldToExitIndicator extends StatelessWidget {
     final clampedProgress = progress.clamp(0.0, 1.0);
     return IgnorePointer(
       child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 140),
+        duration: CrowdTokens.fast,
         opacity: visible && clampedProgress > 0.01 ? 1.0 : 0.0,
         curve: Curves.easeOutCubic,
         child: Center(
@@ -34,33 +35,33 @@ class HoldToExitIndicator extends StatelessWidget {
                 height: 76,
                 child: CustomPaint(
                   painter: _HoldRingPainter(progress: clampedProgress),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
                       Icons.power_settings_new_rounded,
                       size: 28,
-                      color: Colors.white,
+                      color: VisualizerOverlayTheme.text,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: CrowdTokens.s12),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s16,
+                  vertical: CrowdTokens.s8,
+                ),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
+                  color: VisualizerOverlayTheme.cardFill,
+                  borderRadius: BorderRadius.circular(
+                    VisualizerOverlayTheme.cardRadius,
                   ),
+                  border: Border.all(color: VisualizerOverlayTheme.hairline),
                 ),
                 child: Text(
                   label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
+                  style: CrowdTokens.tileMeta.copyWith(
+                    color: VisualizerOverlayTheme.text,
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
                   ),
                 ),
               ),
@@ -84,13 +85,13 @@ class _HoldRingPainter extends CustomPainter {
 
     // Background disc
     final bgDiscPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.55)
+      ..color = VisualizerOverlayTheme.cardFill.withValues(alpha: 0.85)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, radius + 4, bgDiscPaint);
 
     // Track circle
     final trackPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.20)
+      ..color = VisualizerOverlayTheme.text.withValues(alpha: 0.22)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.5;
     canvas.drawCircle(center, radius, trackPaint);
@@ -98,7 +99,7 @@ class _HoldRingPainter extends CustomPainter {
     // Progress arc
     if (progress > 0.001) {
       final progressPaint = Paint()
-        ..color = Colors.white
+        ..color = VisualizerOverlayTheme.text
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeWidth = 4.0;

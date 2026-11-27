@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'crowd_avatar.dart';
+import 'crowd_pressable.dart';
 import 'crowd_tokens.dart';
 
 /// One show, drawn the same way everywhere it appears.
@@ -214,83 +215,21 @@ class ShowCard extends StatelessWidget {
     );
 
     if (onTap == null) return padded;
-    return Semantics(
-      button: true,
-      label: [name, ?phonesLabel].join('. '),
-      child: InkWell(onTap: onTap, child: padded),
-    );
-  }
-}
-
-/// Two mutually exclusive choices on one line, the second of which is a
-/// restriction: "Visible nearby" or "QR only".
-///
-/// A segmented control rather than a switch, because neither option is the
-/// absence of the other — off is not "not visible", it is "visible only to
-/// someone holding the code".
-class CrowdSegmented extends StatelessWidget {
-  const CrowdSegmented({
-    super.key,
-    required this.labels,
-    required this.index,
-    required this.onChanged,
-  });
-
-  final List<String> labels;
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    return Container(
-      height: CrowdTokens.minTarget,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: t.optionCard,
-        borderRadius: BorderRadius.circular(CrowdTokens.r8),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: Semantics(
-                selected: i == index,
-                button: true,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (i == index) return;
-                    HapticFeedback.selectionClick();
-                    onChanged(i);
-                  },
-                  child: AnimatedContainer(
-                    duration: CrowdTokens.fast,
-                    curve: CrowdTokens.standard,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      // The selected segment is the page's surface lifted out
-                      // of the track, not a coloured fill: this control sets a
-                      // default, it is not an action.
-                      color: i == index ? t.bg : Colors.transparent,
-                      borderRadius: BorderRadius.circular(CrowdTokens.s8 + 1),
-                    ),
-                    child: Text(
-                      labels[i],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.tileMeta.copyWith(
-                        color: i == index ? t.text : t.textMuted,
-                        fontWeight: i == index
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+    return CrowdPressable(
+      child: Semantics(
+        button: true,
+        label: [name, ?phonesLabel].join('. '),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap!();
+            },
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            child: padded,
+          ),
+        ),
       ),
     );
   }

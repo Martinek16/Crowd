@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'crowd_button.dart';
 import 'crowd_tokens.dart';
 
 /// The app's one confirmation surface.
@@ -82,80 +83,30 @@ class _ConfirmSheet extends StatelessWidget {
             Text(body, style: CrowdTokens.body.copyWith(color: t.textMuted)),
             const SizedBox(height: CrowdTokens.s24),
             // Equal-width buttons (1:1) with matching 52 dp height and r12
-            // corners so every confirmation sheet looks balanced and aligned.
+            // corners via unified CrowdButton.
             Row(
               children: [
                 Expanded(
-                  child: _Button(
+                  child: CrowdButton(
                     label: cancelLabel,
-                    fill: t.optionCard,
-                    foreground: t.text,
-                    borderColor: t.text.withValues(alpha: 0.14),
-                    onPressed: () => Navigator.pop(context, false),
+                    fillColor: t.optionCard,
+                    onFillColor: t.text,
+                    onTap: () => Navigator.pop(context, false),
                   ),
                 ),
                 const SizedBox(width: CrowdTokens.s12),
                 Expanded(
-                  child: _Button(
+                  child: CrowdButton(
                     label: confirmLabel,
-                    fill: confirmFill,
-                    foreground: t.onAccentStart,
-                    onPressed: () => Navigator.pop(context, true),
+                    variant: CrowdButtonVariant.primary,
+                    fillColor: confirmFill,
+                    onFillColor: t.onAccentStart,
+                    onTap: () => Navigator.pop(context, true),
                   ),
                 ),
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Button extends StatelessWidget {
-  const _Button({
-    required this.label,
-    required this.fill,
-    required this.foreground,
-    required this.onPressed,
-    this.borderColor,
-  });
-
-  final String label;
-  final Color fill;
-  final Color foreground;
-  final VoidCallback onPressed;
-  final Color? borderColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: fill,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        side: borderColor != null
-            ? BorderSide(color: borderColor!)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: CrowdTokens.tileLabel.copyWith(
-              color: foreground,
-              fontSize: 15,
-              height: 20 / 15,
-            ),
-          ),
         ),
       ),
     );

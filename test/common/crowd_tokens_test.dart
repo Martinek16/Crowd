@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:crowd/app/app.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,7 @@ double _contrast(Color a, Color b) {
 
 void main() {
   group('Warm Signal CrowdTokens', () {
-    test('light and dark palettes match MS-01 Warm Signal values', () {
+    test('light and dark palettes match MS-01/MS-02 Warm Signal values', () {
       expect(CrowdTokens.light.bg, equals(const Color(0xFFEFE9D3)));
       expect(CrowdTokens.light.surface, equals(const Color(0xFFFBF7EC)));
       expect(CrowdTokens.light.optionCard, equals(const Color(0xFFE0D8BE)));
@@ -22,7 +23,7 @@ void main() {
       expect(CrowdTokens.light.accentQr, equals(const Color(0xFFC06F1E)));
       expect(CrowdTokens.light.nearbyIdle, equals(const Color(0xFF3B5F62)));
       expect(CrowdTokens.light.statusOk, equals(const Color(0xFF2E8555)));
-      expect(CrowdTokens.light.statusWarn, equals(const Color(0xFFC88A24)));
+      expect(CrowdTokens.light.statusWarn, equals(const Color(0xFF9E680A)));
       expect(CrowdTokens.light.statusError, equals(const Color(0xFFB84239)));
 
       expect(CrowdTokens.dark.bg, equals(const Color(0xFF161513)));
@@ -50,15 +51,31 @@ void main() {
         expect(_contrast(t.nearbyIdle, t.onAccentJoin), greaterThanOrEqualTo(5.5));
         expect(_contrast(t.bg, t.statusError), greaterThan(3.0));
         expect(_contrast(t.surface, t.statusOk), greaterThan(3.0));
+        expect(_contrast(t.surface, t.statusWarn), greaterThanOrEqualTo(3.0));
+        expect(_contrast(t.optionCard, t.statusWarn), greaterThanOrEqualTo(3.0));
       }
       expect(
         _contrast(CrowdTokens.dark.bg, CrowdTokens.dark.brandTeal),
         greaterThanOrEqualTo(4.5),
       );
-      expect(
-        _contrast(CrowdTokens.dark.surface, CrowdTokens.dark.statusWarn),
-        greaterThanOrEqualTo(3.0),
-      );
+    });
+
+    test('buildCrowdTheme builds real Light and Dark ThemeData from tokens', () {
+      final lightTheme = buildCrowdTheme(CrowdTokens.light);
+      final darkTheme = buildCrowdTheme(CrowdTokens.dark);
+
+      expect(lightTheme.brightness, equals(Brightness.light));
+      expect(lightTheme.scaffoldBackgroundColor, equals(CrowdTokens.light.bg));
+      expect(lightTheme.colorScheme.brightness, equals(Brightness.light));
+      expect(lightTheme.colorScheme.secondary, equals(CrowdTokens.light.brandTeal));
+      expect(lightTheme.extension<CrowdTokens>(), equals(CrowdTokens.light));
+
+      expect(darkTheme.brightness, equals(Brightness.dark));
+      expect(darkTheme.scaffoldBackgroundColor, equals(CrowdTokens.dark.bg));
+      expect(darkTheme.colorScheme.brightness, equals(Brightness.dark));
+      expect(darkTheme.colorScheme.surface, equals(CrowdTokens.dark.surface));
+      expect(darkTheme.colorScheme.onSurface, equals(CrowdTokens.dark.text));
+      expect(darkTheme.extension<CrowdTokens>(), equals(CrowdTokens.dark));
     });
 
     test('ban pure black canvas and legacy AI purple slop', () {

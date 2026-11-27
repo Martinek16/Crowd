@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../common/crowd_tokens.dart';
 import '../../l10n/app_localizations.dart';
+import 'visualizer_overlay_theme.dart';
 
 /// First-run onboarding overlay for the visualizer: a dimmed full-screen panel
 /// with a title and one row per gesture.
@@ -26,13 +27,12 @@ class VisualizerIntroOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
     final pad = MediaQuery.paddingOf(context);
     final viewPad = MediaQuery.viewPaddingOf(context);
     return GestureDetector(
       onTap: onDismiss,
       child: Container(
-        color: t.heroBg.withValues(alpha: 0.9),
+        color: VisualizerOverlayTheme.backdrop,
         padding: EdgeInsets.fromLTRB(
           math.max(pad.left, viewPad.left) + CrowdTokens.s32,
           math.max(pad.top, viewPad.top),
@@ -51,7 +51,9 @@ class VisualizerIntroOverlay extends StatelessWidget {
                     Text(
                       isHost ? l10n.introHostTitle : l10n.introGuestTitle,
                       textAlign: TextAlign.center,
-                      style: CrowdTokens.tileTitle.copyWith(color: t.onHero),
+                      style: CrowdTokens.tileTitle.copyWith(
+                        color: VisualizerOverlayTheme.text,
+                      ),
                     ),
                     const SizedBox(height: CrowdTokens.s24),
                     _GestureRow(
@@ -63,7 +65,7 @@ class VisualizerIntroOverlay extends StatelessWidget {
                       l10n.introTapToStart,
                       textAlign: TextAlign.center,
                       style: CrowdTokens.tileMeta.copyWith(
-                        color: t.onHero.withValues(alpha: 0.6),
+                        color: VisualizerOverlayTheme.textMuted,
                       ),
                     ),
                   ],

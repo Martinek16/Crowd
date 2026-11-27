@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/gestures.dart';
@@ -10,6 +11,7 @@ import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
 import '../../../audio/latency_calibration.dart';
 import '../../../common/app_router.dart';
+import '../../../common/crowd_button.dart';
 import '../../../common/crowd_confirm.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
@@ -341,8 +343,8 @@ class SubpageSection extends StatelessWidget {
 class SubpageGroup extends StatelessWidget {
   const SubpageGroup({super.key, required this.children});
 
-  /// [SubpageRow]s and [SubpageExpandable]s; the hairlines between them are
-  /// drawn here, so callers pass the rows alone.
+  /// Group rows; hairlines between items are drawn here so callers pass the
+  /// rows alone.
   final List<Widget> children;
 
   @override
@@ -387,67 +389,6 @@ class SubpageDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     return Container(height: 1, color: t.text.withValues(alpha: 0.10));
-  }
-}
-
-/// A settings row: a label on the left, its current value on the right, and the
-/// whole row as the tap target when [onTap] is given.
-class SubpageRow extends StatelessWidget {
-  const SubpageRow({
-    super.key,
-    required this.label,
-    this.value,
-    this.onTap,
-    this.chevron = false,
-  });
-
-  final String label;
-  final String? value;
-  final VoidCallback? onTap;
-
-  /// Shown when the row leads somewhere rather than just reporting a value.
-  final bool chevron;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final row = Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s16),
-      alignment: Alignment.centerLeft,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(label, style: CrowdTokens.body.copyWith(color: t.text)),
-          ),
-          if (value != null)
-            Padding(
-              padding: const EdgeInsets.only(left: CrowdTokens.s12),
-              child: Text(
-                value!,
-                textAlign: TextAlign.right,
-                // The answer the row exists to give, so it carries the body ink
-                // at w600 — muted, it disappeared next to its own label.
-                style: CrowdTokens.body.copyWith(
-                  color: t.text,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          if (chevron)
-            Padding(
-              padding: const EdgeInsets.only(left: CrowdTokens.s8),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: t.textMuted,
-              ),
-            ),
-        ],
-      ),
-    );
-    if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
   }
 }
 
@@ -546,74 +487,7 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
   }
 }
 
-/// One subject of a document page: its title, its paragraphs, and the hairline
-/// that ends it.
-class SubpageItem extends StatelessWidget {
-  const SubpageItem({
-    super.key,
-    this.title,
-    this.body = const [],
-    this.child,
-    this.divider = false,
-  });
-
-  final String? title;
-
-  /// One paragraph per entry.
-  final List<String> body;
-
-  final Widget? child;
-
-  /// A rule under the item. Off by default: on a page of prose the only line
-  /// is the section heading's own, and a rule under every subject turns a
-  /// policy into a list of receipts. The air below each item is what separates
-  /// them.
-  final bool divider;
-
-  /// The item's own heading — one step under [CrowdTokens.tileLabel], which is
-  /// a tile's voice and too loud for a paragraph's title.
-  static TextStyle titleStyle(Color color) =>
-      CrowdTokens.body.copyWith(color: color, fontWeight: FontWeight.w600);
-
-  /// Body copy on a document page: a size below the app's [CrowdTokens.body],
-  /// with the extra leading a long paragraph needs.
-  static TextStyle bodyStyle(Color color) =>
-      CrowdTokens.tileMeta.copyWith(color: color, height: 20 / 13);
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: CrowdTokens.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title != null) Text(title!, style: titleStyle(t.text)),
-          for (final paragraph in body)
-            Padding(
-              padding: const EdgeInsets.only(top: CrowdTokens.s4),
-              child: Text(paragraph, style: bodyStyle(t.textMuted)),
-            ),
-          if (child != null)
-            Padding(
-              padding: const EdgeInsets.only(top: CrowdTokens.s4),
-              child: child,
-            ),
-          if (divider) ...[
-            const SizedBox(height: CrowdTokens.s16),
-            const SubpageDivider(),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// A full-width action in the page's own two inks.
-///
-/// Filled is the page's one primary action and is 52 tall; outlined is a
-/// secondary action inside the content and is 48 — the four-pixel difference is
-/// the only weight the two carry apart from the fill.
+/// Shared button wrapper delegating to [CrowdButton] (preserving caller API).
 class SubpageButton extends StatelessWidget {
   const SubpageButton({
     super.key,
@@ -630,89 +504,27 @@ class SubpageButton extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
   final IconData? icon;
-
-  /// Overrides the page's ink — used by a destructive action only.
   final Color? tone;
-
-  /// Optional quiet fill for a primary action that should not compete with the
-  /// page's dark default action.
   final Color? fillColor;
-
-  /// The ink on [fillColor]. Defaults to the page ink, which is right for a
-  /// quiet fill and wrong for a saturated one — a brand fill carries the
-  /// canvas colour, like every coloured card on Home.
   final Color? onFillColor;
-
   final bool filled;
   final bool busy;
 
   @override
   Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final ink = tone ?? t.text;
-    final fill = fillColor ?? ink;
-    final foreground = onFillColor ?? (fillColor == null ? t.bg : t.text);
-    final disabled = busy || onTap == null;
-    final labelColor = filled ? foreground : ink;
-    final child = busy
-        ? SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: labelColor,
-            ),
-          )
-        : Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 18, color: labelColor),
-                const SizedBox(width: CrowdTokens.s8),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileLabel.copyWith(
-                    color: labelColor,
-                    fontSize: 15,
-                    height: 20 / 15,
-                  ),
-                ),
-              ),
-            ],
-          );
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r12),
-    );
-    const buttonPadding = EdgeInsets.symmetric(horizontal: CrowdTokens.s12);
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: filled
-          ? FilledButton(
-              onPressed: disabled ? null : onTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: fill,
-                disabledBackgroundColor: fill.withValues(alpha: 0.4),
-                disabledForegroundColor: foreground.withValues(alpha: 0.4),
-                padding: buttonPadding,
-                shape: shape,
-              ),
-              child: child,
-            )
-          : OutlinedButton(
-              onPressed: disabled ? null : onTap,
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: fill.withValues(alpha: 0.85)),
-                padding: buttonPadding,
-                shape: shape,
-              ),
-              child: child,
-            ),
+    final variant = (!filled && tone != null)
+        ? CrowdButtonVariant.destructive
+        : CrowdButtonVariant.quiet;
+    return CrowdButton(
+      label: label,
+      onTap: onTap,
+      variant: variant,
+      icon: icon,
+      tone: tone,
+      fillColor: fillColor,
+      onFillColor: onFillColor,
+      filled: filled,
+      busy: busy,
     );
   }
 }
@@ -1011,64 +823,67 @@ class _SettingRow extends StatelessWidget {
     return Semantics(
       toggled: value,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onChanged == null
-            ? null
-            : () {
-                HapticFeedback.selectionClick();
-                onChanged!(!(value ?? false));
-              },
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(
-            horizontal: CrowdTokens.s16,
-            vertical: CrowdTokens.s8,
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: t.text),
-              const SizedBox(width: CrowdTokens.s12),
-              Expanded(
-                child: Text(
-                  label,
-                  style: CrowdTokens.body.copyWith(
-                    color: t.text,
-                    fontSize: 14,
-                    height: 19 / 14,
-                  ),
-                ),
-              ),
-              if (value case final on?) ...[
-                const SizedBox(width: CrowdTokens.s16),
-                CrowdToggle(
-                  value: on,
-                  foreground: t.text,
-                  knob: t.cardFill,
-                ),
-              ] else ...[
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onChanged == null
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onChanged!(!(value ?? false));
+                },
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(
+              horizontal: CrowdTokens.s16,
+              vertical: CrowdTokens.s8,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 22, color: t.text),
                 const SizedBox(width: CrowdTokens.s12),
-                // Expanded and end-aligned, one line: the detail sits against
-                // the chevron (a Flexible slot starts mid-row), and a long one
-                // (an e-mail address, a language name at a large text scale)
-                // ellipses instead of pushing the chevron off the row.
-                if (detail case final d?)
-                  Expanded(
-                    child: Text(
-                      d,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                      style: CrowdTokens.body.copyWith(
-                        color: t.textMuted,
-                        fontSize: 14,
-                        height: 19 / 14,
-                      ),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: CrowdTokens.body.copyWith(
+                      color: t.text,
+                      fontSize: 14,
+                      height: 19 / 14,
                     ),
                   ),
-                Icon(Icons.chevron_right_rounded, size: 22, color: t.textMuted),
+                ),
+                if (value case final on?) ...[
+                  const SizedBox(width: CrowdTokens.s16),
+                  CrowdToggle(
+                    value: on,
+                    foreground: t.text,
+                    knob: t.cardFill,
+                  ),
+                ] else ...[
+                  const SizedBox(width: CrowdTokens.s12),
+                  // Expanded and end-aligned, one line: the detail sits against
+                  // the chevron (a Flexible slot starts mid-row), and a long one
+                  // (an e-mail address, a language name at a large text scale)
+                  // ellipses instead of pushing the chevron off the row.
+                  if (detail case final d?)
+                    Expanded(
+                      child: Text(
+                        d,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: CrowdTokens.body.copyWith(
+                          color: t.textMuted,
+                          fontSize: 14,
+                          height: 19 / 14,
+                        ),
+                      ),
+                    ),
+                  Icon(Icons.chevron_right_rounded, size: 22, color: t.textMuted),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -1354,19 +1169,26 @@ String latencyCalFailureText(AppLocalizations l10n, String code) =>
 /// Everything audio, on one screen: a compact status summary, the one
 /// measurement a user can run, and the reset at the end.
 class AudioPage extends StatefulWidget {
-  const AudioPage({super.key, this.showDevTools = kDebugMode});
+  const AudioPage({
+    super.key,
+    this.showDevTools = kDebugMode,
+    this.supportsCalibration,
+  });
 
   /// The §17.1 sweep button. Defaults to [kDebugMode] so it never renders in a
   /// release or profile build; injectable only so a test can assert that.
   final bool showDevTools;
 
+  /// Whether speaker-latency calibration is supported on this platform.
+  /// Defaults to `Platform.isAndroid` (`calibrateLatency` is Android-only).
+  final bool? supportsCalibration;
+
   @override
   State<AudioPage> createState() => _AudioPageState();
 }
 
-/// One row of [_AudioFacts]: what it is, the verdict in a word or two, and an
-/// optional line under the label saying what the verdict means or what to do.
-typedef AudioFact = ({String label, String value, String? hint});
+/// One row of [_AudioFacts]: icon, label, verdict, and optional guidance hint.
+typedef AudioFact = ({IconData icon, String label, String value, String? hint});
 
 /// Everything a user needs to know about this phone's audio, as plain-word
 /// rows. Numbers (milliseconds, the 0-100 score, config keys) live under
@@ -1377,12 +1199,6 @@ class _AudioFacts extends StatelessWidget {
 
   /// Rows, in reading order.
   final List<AudioFact> rows;
-
-  static const _icons = [
-    Icons.flare_rounded,
-    Icons.graphic_eq_rounded,
-    Icons.tune_rounded,
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1415,7 +1231,7 @@ class _AudioFacts extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Icon(
-                    _icons[i < _icons.length ? i : 0],
+                    row.icon,
                     size: 25,
                     color: t.text,
                   ),
@@ -1655,38 +1471,41 @@ class _AudioPageState extends State<AudioPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
+    final supportsCalibration = widget.supportsCalibration ?? Platform.isAndroid;
+    final resetButton = SubpageButton(
+      label: l10n.audioLearningResetCta,
+      filled: false,
+      tone: t.error,
+      busy: _resetting,
+      onTap: _resetting ? null : _confirmReset,
+    );
     return CrowdSubpage(
       title: l10n.homeTileAudio,
       intro: l10n.audioIntro,
       contentGap: CrowdTokens.s12,
-      bottomActions: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ?_statusLine(l10n),
-          Row(
-            children: [
-              Expanded(
-                child: SubpageButton(
-                  label: l10n.audioLearningResetCta,
-                  filled: false,
-                  tone: t.error,
-                  busy: _resetting,
-                  onTap: _resetting ? null : _confirmReset,
+      bottomAction: supportsCalibration ? null : resetButton,
+      bottomActions: supportsCalibration
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?_statusLine(l10n),
+                Row(
+                  children: [
+                    Expanded(child: resetButton),
+                    const SizedBox(width: CrowdTokens.s12),
+                    Expanded(
+                      child: SubpageButton(
+                        label: l10n.latencyCalCta,
+                        icon: Icons.graphic_eq_rounded,
+                        busy: _calRunning,
+                        onTap: _runCalibration,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: CrowdTokens.s12),
-              Expanded(
-                child: SubpageButton(
-                  label: l10n.latencyCalCta,
-                  icon: Icons.graphic_eq_rounded,
-                  busy: _calRunning,
-                  onTap: _runCalibration,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+              ],
+            )
+          : null,
       children: [
         _AudioFacts(_facts(l10n), key: const Key('audio-summary')),
         const SizedBox(height: CrowdTokens.s12),
@@ -1694,7 +1513,7 @@ class _AudioPageState extends State<AudioPage> {
         const SizedBox(height: CrowdTokens.s4),
         SubpageExpandable(
           label: l10n.audioAdvanced,
-          body: [l10n.audioWhatMeasure],
+          body: [if (supportsCalibration) l10n.audioWhatMeasure],
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: _advancedBody(l10n),
@@ -1712,8 +1531,10 @@ class _AudioPageState extends State<AudioPage> {
   List<AudioFact> _facts(AppLocalizations l10n) {
     final saved = _calSaved;
     final score = _lockScore;
+    final supportsCalibration = widget.supportsCalibration ?? Platform.isAndroid;
     return [
       (
+        icon: Icons.flare_rounded,
         label: l10n.audioFactLock,
         // No invented "0" before a show was scored: that would read as a
         // verdict on this phone rather than "nothing measured yet".
@@ -1728,14 +1549,17 @@ class _AudioPageState extends State<AudioPage> {
             ? l10n.audioLockHintWeak
             : l10n.audioLockHintNone,
       ),
+      if (supportsCalibration)
+        (
+          icon: Icons.graphic_eq_rounded,
+          label: l10n.latencyCalTitle,
+          value: saved == null ? l10n.audioTimingNone : l10n.audioTimingDone,
+          hint: saved == null
+              ? l10n.audioTimingHintNone
+              : l10n.audioTimingHintDone,
+        ),
       (
-        label: l10n.latencyCalTitle,
-        value: saved == null ? l10n.audioTimingNone : l10n.audioTimingDone,
-        hint: saved == null
-            ? l10n.audioTimingHintNone
-            : l10n.audioTimingHintDone,
-      ),
-      (
+        icon: Icons.tune_rounded,
         label: l10n.audioLearningTitle,
         value: _hasLearned
             ? l10n.audioStatusLearned(_learnedSessions)

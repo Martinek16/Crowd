@@ -40,14 +40,17 @@ Widget _harness({
   );
 }
 
-/// Roughly what the Audio page carries: two blocks of rows and an action.
+/// Roughly what the Audio page carries: two blocks of content and an action.
 List<Widget> _audioLike() => [
   const SubpageSection('Learning'),
-  const SubpageRow(label: 'Status', value: 'No tuning yet'),
+  const Text('Status: No tuning yet'),
   const SubpageDivider(),
-  SubpageRow(label: 'Reset audio data', chevron: true, onTap: () {}),
+  const SubpageExpandable(
+    label: 'Reset audio data',
+    body: ['Clears learned audio calibration for this phone.'],
+  ),
   const SubpageSection('Speaker timing'),
-  const SubpageRow(label: 'Status', value: 'Not measured'),
+  const Text('Status: Not measured'),
   const SubpageDivider(),
   SubpageButton(label: 'Measure timing', filled: false, onTap: () {}),
 ];
@@ -64,7 +67,10 @@ Widget _audioPageHarness({bool showDevTools = false}) {
     locale: const Locale('en'),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    home: AudioPage(showDevTools: showDevTools),
+    home: AudioPage(
+      showDevTools: showDevTools,
+      supportsCalibration: true,
+    ),
   );
 }
 
@@ -99,7 +105,10 @@ void main() {
           scale: 1.0,
           children: List.generate(
             20,
-            (i) => SubpageItem(title: 'Block $i', body: const ['x']),
+            (i) => Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text('Block $i\nx'),
+            ),
           ),
         ),
       );
@@ -115,7 +124,10 @@ void main() {
           bottomAction: SubpageButton(label: 'Send', onTap: () {}),
           children: List.generate(
             20,
-            (i) => SubpageItem(title: 'Block $i', body: const ['x']),
+            (i) => Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text('Block $i\nx'),
+            ),
           ),
         ),
       );
@@ -149,7 +161,10 @@ void main() {
           ),
           children: List.generate(
             20,
-            (i) => SubpageItem(title: 'Block $i', body: const ['x']),
+            (i) => Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text('Block $i\nx'),
+            ),
           ),
         ),
       );
@@ -307,7 +322,10 @@ void main() {
               locale: Locale(locale),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: const AudioPage(showDevTools: false),
+              home: const AudioPage(
+                showDevTools: false,
+                supportsCalibration: true,
+              ),
             ),
           );
           await tester.pumpAndSettle();

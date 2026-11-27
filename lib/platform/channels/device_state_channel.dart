@@ -52,6 +52,8 @@ class DeviceStateChannel {
   Future<void> stopListening() async {
     try {
       await _methodChannel.invokeMethod('stopListening');
+    } on MissingPluginException {
+      // Ignored on platforms/tests without native plugin
     } on PlatformException {
       // Ignore
     }
@@ -62,6 +64,8 @@ class DeviceStateChannel {
   Future<void> muteForVisualizer() async {
     try {
       await _methodChannel.invokeMethod('muteForVisualizer');
+    } on MissingPluginException {
+      // iOS or platforms without native volume channel — silently ignored
     } on PlatformException {
       // iOS or older Android — silently ignored
     }
@@ -71,6 +75,8 @@ class DeviceStateChannel {
   Future<void> unmuteForVisualizer() async {
     try {
       await _methodChannel.invokeMethod('unmuteForVisualizer');
+    } on MissingPluginException {
+      // iOS or platforms without native volume channel — silently ignored
     } on PlatformException {
       // iOS or older Android — silently ignored
     }
@@ -84,6 +90,8 @@ class DeviceStateChannel {
     try {
       final result = await _methodChannel.invokeMethod<bool>('isBatteryOptimized');
       return result ?? false;
+    } on MissingPluginException {
+      return false;
     } on PlatformException {
       return false;
     }

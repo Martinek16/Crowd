@@ -6,9 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/di.dart';
 import '../../l10n/app_localizations.dart';
 import '../../common/app_router.dart';
+import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
-import 'join_shell.dart';
+import '../home/widgets/home_pages.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/analytics.dart';
 import '../visualizer/visualizer_screen.dart';
@@ -360,27 +361,24 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final description = widget.room?.txtData['description'];
     final needsPin = _isLocked || _requiresPin;
 
-    return JoinScaffold(
+    return CrowdSubpage(
       title: _eventName,
-      // How many phones are already in, and nothing else. The code, the room
-      // kind, the transport and its "optimal / limited" verdict were facts
-      // about the network, not about the decision the guest is making.
-      meta: members > 0 ? l10n.homeNearbyPhones(members) : null,
-      scrollable: true,
-      action: Column(
+      bottomAction: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          JoinButton(
+          CrowdButton(
             label: l10n.actionConnect,
+            variant: CrowdButtonVariant.connect,
             busy: _isConnecting,
             onTap: _connect,
           ),
           if (_isConnecting)
             Padding(
               padding: const EdgeInsets.only(top: CrowdTokens.gap),
-              child: JoinButton(
+              child: CrowdButton(
                 label: l10n.actionCancel,
-                quiet: true,
+                fillColor: t.optionCard,
+                onFillColor: t.text,
                 onTap: () {
                   _joinAckSubscription?.cancel();
                   _stopJoinTimers();
@@ -390,53 +388,50 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
             ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // The host, as the guest already saw them in the list: the same
-          // avatar and the same name, so the tap led somewhere recognisable.
-          ShowCard(
-            name: _eventName,
-            avatarSeed: widget.room?.txtData['avatar'],
-            style: ShowCardStyle.expanded,
-            phonesLabel: members > 0 ? l10n.homeNearbyPhones(members) : null,
-            chevron: false,
+      children: [
+        // The host, as the guest saw them in the list (single identity block,
+        // avoiding duplicate room name & member count header chrome).
+        ShowCard(
+          name: _eventName,
+          avatarSeed: widget.room?.txtData['avatar'],
+          style: ShowCardStyle.expanded,
+          phonesLabel: members > 0 ? l10n.homeNearbyPhones(members) : null,
+          phonesLocked: needsPin,
+          filled: true,
+          chevron: false,
+        ),
+        const SizedBox(height: CrowdTokens.s16),
+        if (description != null)
+          Text(description, style: CrowdTokens.body.copyWith(color: t.text)),
+        if (needsPin) ...[
+          if (description != null) const SizedBox(height: CrowdTokens.s24),
+          _PinField(
+            controller: _pinController,
+            hasError: _pinError,
+            onChanged: (_) {
+              if (_pinError) setState(() => _pinError = false);
+            },
           ),
-          const SizedBox(height: CrowdTokens.s16),
-          // Whatever the host wrote about the event — the only copy on this
-          // page that a guest did not already see on the tile they tapped.
-          if (description != null)
-            Text(description, style: CrowdTokens.body.copyWith(color: t.text)),
-          if (needsPin) ...[
-            if (description != null) const SizedBox(height: CrowdTokens.s24),
-            _PinField(
-              controller: _pinController,
-              hasError: _pinError,
-              onChanged: (_) {
-                if (_pinError) setState(() => _pinError = false);
-              },
-            ),
-          ],
-          if (_inlineError != null) ...[
-            const SizedBox(height: CrowdTokens.s16),
-            Text(
-              _inlineError!,
-              style: CrowdTokens.body.copyWith(color: t.error),
-            ),
-          ],
-          if (_flashWarning) ...[
-            const SizedBox(height: CrowdTokens.s24),
-            // Kept when nothing else is: it is a health warning, not a detail.
-            Text(
-              l10n.eventFlashWarning,
-              style: CrowdTokens.tileMeta.copyWith(
-                color: t.textMuted,
-                height: 18 / 13,
-              ),
-            ),
-          ],
         ],
-      ),
+        if (_inlineError != null) ...[
+          const SizedBox(height: CrowdTokens.s16),
+          Text(
+            _inlineError!,
+            style: CrowdTokens.body.copyWith(color: t.statusError),
+          ),
+        ],
+        if (_flashWarning) ...[
+          const SizedBox(height: CrowdTokens.s24),
+          // Kept when nothing else is: it is a health warning, not a detail.
+          Text(
+            l10n.eventFlashWarning,
+            style: CrowdTokens.tileMeta.copyWith(
+              color: t.textMuted,
+              height: 18 / 13,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

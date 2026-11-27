@@ -123,19 +123,17 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // Black system navigation bar + light icons to match the camera view.
-    // Only applies while this screen is on top; the app's top-level
-    // AnnotatedRegion restores the light surface bar when it pops.
+    // Warm Charcoal system navigation bar + light icons to match the camera view.
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
+      value: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
         statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.black,
+        systemNavigationBarColor: CrowdTokens.dark.bg,
         systemNavigationBarIconBrightness: Brightness.light,
       ),
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: CrowdTokens.dark.bg,
         body: Stack(
           children: [
             MobileScanner(controller: _controller, onDetect: _onDetect),
@@ -156,7 +154,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                         onPressed: () => Navigator.pop(context),
                         icon: Icon(
                           Icons.arrow_back_rounded,
-                          color: CrowdTokens.light.onHero,
+                          color: CrowdTokens.dark.onHero,
                         ),
                       ),
                       Expanded(
@@ -164,7 +162,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                           l10n.qrScanTitle,
                           textAlign: TextAlign.center,
                           style: CrowdTokens.tileLabel.copyWith(
-                            color: CrowdTokens.light.onHero,
+                            color: CrowdTokens.dark.onHero,
                           ),
                         ),
                       ),
@@ -192,100 +190,98 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: CrowdTokens.light.onHero,
-            ),
-          ),
-          const SizedBox(width: CrowdTokens.s12),
-          Flexible(
-            child: Text(
-              l10n.qrScanChecking,
-              textAlign: TextAlign.center,
-              style: CrowdTokens.body.copyWith(color: _onCamera),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (_notFound) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: CrowdTokens.light.error.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              border: Border.all(
-                color: CrowdTokens.light.error.withValues(alpha: 0.5),
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: CrowdTokens.dark.onHero,
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.error_outline_rounded,
-                  size: 18,
-                  color: CrowdTokens.light.onHero,
+            const SizedBox(width: CrowdTokens.s12),
+            Flexible(
+              child: Text(
+                l10n.qrScanChecking,
+                textAlign: TextAlign.center,
+                style: CrowdTokens.body.copyWith(color: _onCamera),
+              ),
+            ),
+          ],
+        );
+      }
+
+      if (_notFound) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: CrowdTokens.dark.statusError.withValues(alpha: 0.20),
+                borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                border: Border.all(
+                  color: CrowdTokens.dark.statusError.withValues(alpha: 0.55),
                 ),
-                const SizedBox(width: CrowdTokens.s8),
-                Flexible(
-                  child: Text(
-                    l10n.qrScanNotFound,
-                    textAlign: TextAlign.center,
-                    style: CrowdTokens.body.copyWith(
-                      color: CrowdTokens.light.onHero,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.error_outline_rounded,
+                    size: 18,
+                    color: CrowdTokens.dark.onHero,
+                  ),
+                  const SizedBox(width: CrowdTokens.s8),
+                  Flexible(
+                    child: Text(
+                      l10n.qrScanNotFound,
+                      textAlign: TextAlign.center,
+                      style: CrowdTokens.body.copyWith(
+                        color: CrowdTokens.dark.onHero,
+                      ),
                     ),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: CrowdTokens.s12),
+            // Discovery can lag behind a room that is actually reachable; let the
+            // user fall through to the real join handshake instead of hard-failing.
+            TextButton(
+              onPressed: _pendingCode == null
+                  ? null
+                  : () => Navigator.pop(context, _pendingCode),
+              style: TextButton.styleFrom(
+                backgroundColor: CrowdTokens.dark.onHero.withValues(alpha: 0.14),
+                foregroundColor: CrowdTokens.dark.onHero,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s24,
+                  vertical: CrowdTokens.s12,
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          // Discovery can lag behind a room that is actually reachable; let the
-          // user fall through to the real join handshake instead of hard-failing.
-          TextButton(
-            onPressed: _pendingCode == null
-                ? null
-                : () => Navigator.pop(context, _pendingCode),
-            style: TextButton.styleFrom(
-              backgroundColor: CrowdTokens.light.onHero.withValues(alpha: 0.12),
-              foregroundColor: CrowdTokens.light.onHero,
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s24,
-                vertical: CrowdTokens.s12,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                ),
               ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(CrowdTokens.r8),
+              child: Text(
+                l10n.qrScanTryAnyway,
+                style: CrowdTokens.tileLabel.copyWith(
+                  color: CrowdTokens.dark.onHero,
+                ),
               ),
             ),
-            child: Text(
-              l10n.qrScanTryAnyway,
-              style: CrowdTokens.tileLabel.copyWith(
-                color: CrowdTokens.light.onHero,
-              ),
-            ),
-          ),
-        ],
+          ],
+        );
+      }
+
+      return Text(
+        l10n.qrScanHint,
+        textAlign: TextAlign.center,
+        style: CrowdTokens.body.copyWith(color: _onCamera),
       );
     }
 
-    return Text(
-      l10n.qrScanHint,
-      textAlign: TextAlign.center,
-      style: CrowdTokens.body.copyWith(color: _onCamera),
-    );
-  }
-
-  /// The quieter of the two inks allowed over the camera feed. The tokens carry
-  /// no muted colour for a dark backdrop — `textMuted` is tuned for the sand
-  /// canvas and disappears here — so the hero ink is dimmed instead.
-  static final Color _onCamera = CrowdTokens.light.onHero.withValues(
-    alpha: 0.7,
+  /// Readable Warm Sand ink over the live camera feed (`>= 72%` opacity).
+  static final Color _onCamera = CrowdTokens.dark.onHero.withValues(
+    alpha: 0.78,
   );
 }

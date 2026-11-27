@@ -1105,7 +1105,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       label: l10n.actionStartShow,
       busy: _isStarting,
       fillColor: _goldUnlocked ? _gold : t.accentStart,
-      onFillColor: _goldUnlocked ? t.text : t.onAccentStart,
+      onFillColor: _goldUnlocked ? CrowdTokens.light.text : t.onAccentStart,
       onTap: _start,
     );
 
@@ -1333,26 +1333,38 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                     constraints.maxWidth - 2 * CrowdTokens.gutter;
                 final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
                 final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
+                // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
+                // light card so optical scanners read cleanly even in Dark Mode.
+                final qrSurface = CrowdTokens.light.surface;
+                final qrInk = _goldUnlocked ? _gold : CrowdTokens.light.text;
                 return GestureDetector(
                   onTap: () => unawaited(_shareQrCode(ctx)),
-                  child: SizedBox(
-                    width: side,
-                    height: side,
-                    child: PrettyQrView.data(
-                      data: _joinUrl,
-                      errorCorrectLevel: QrErrorCorrectLevel.H,
-                      decoration: PrettyQrDecoration(
-                        background: t.surface,
-                        shape: PrettyQrSmoothSymbol(
-                          color: _goldUnlocked ? _gold : t.text,
-                          roundFactor: 0.6,
-                        ),
-                        image: const PrettyQrDecorationImage(
-                          image: AssetImage('assets/icons/crowd_mark_1024.png'),
-                          position: PrettyQrDecorationImagePosition.embedded,
-                          scale: 0.22,
-                          padding: EdgeInsets.all(4),
-                          clipper: PrettyQrCircleClipper(),
+                  child: Container(
+                    padding: const EdgeInsets.all(CrowdTokens.s16),
+                    decoration: BoxDecoration(
+                      color: qrSurface,
+                      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                      border: Border.all(color: t.hairline),
+                    ),
+                    child: SizedBox(
+                      width: side,
+                      height: side,
+                      child: PrettyQrView.data(
+                        data: _joinUrl,
+                        errorCorrectLevel: QrErrorCorrectLevel.H,
+                        decoration: PrettyQrDecoration(
+                          background: qrSurface,
+                          shape: PrettyQrSmoothSymbol(
+                            color: qrInk,
+                            roundFactor: 0.6,
+                          ),
+                          image: const PrettyQrDecorationImage(
+                            image: AssetImage('assets/icons/crowd_mark_1024.png'),
+                            position: PrettyQrDecorationImagePosition.embedded,
+                            scale: 0.22,
+                            padding: EdgeInsets.all(4),
+                            clipper: PrettyQrCircleClipper(),
+                          ),
                         ),
                       ),
                     ),
@@ -1415,13 +1427,13 @@ class _InviteButton extends StatelessWidget {
             HapticFeedback.selectionClick();
             onTap();
           },
-          borderRadius: BorderRadius.circular(CrowdTokens.r8),
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
           child: Container(
             height: 52,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: t.optionCard,
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
+              borderRadius: BorderRadius.circular(CrowdTokens.r12),
             ),
             child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
           ),

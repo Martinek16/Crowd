@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/app/di.dart';
 import 'package:crowd/common/crowd_confirm.dart';
+import 'package:crowd/common/crowd_button.dart';
 import 'package:crowd/common/crowd_tokens.dart';
-import 'package:crowd/features/group_mode/join_shell.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/home/widgets/home_hero.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
@@ -516,17 +516,20 @@ void main() {
             );
           }
 
-          // 2. JoinScaffold
+          // 2. CrowdSubpage + CrowdButton (unified secondary shell)
           await tester.pumpWidget(
             _appShell(
               size: size,
               textScale: 2.0,
-              child: JoinScaffold(
+              child: CrowdSubpage(
                 title: 'Main Stage Show',
-                meta: '12 phones',
-                scrollable: true,
-                action: JoinButton(label: 'Connect', onTap: () {}),
-                child: const Text('Event details'),
+                intro: '12 phones',
+                bottomAction: CrowdButton(
+                  label: 'Connect',
+                  variant: CrowdButtonVariant.connect,
+                  onTap: () {},
+                ),
+                children: const [Text('Event details')],
               ),
             ),
           );
@@ -534,7 +537,7 @@ void main() {
           expect(tester.takeException(), isNull);
           if (size.width > CrowdTokens.maxPageWidth) {
             expect(
-              tester.getSize(find.byType(JoinButton)).width,
+              tester.getSize(find.byType(CrowdButton)).width,
               lessThanOrEqualTo(CrowdTokens.maxPageWidth + 0.01),
             );
           }

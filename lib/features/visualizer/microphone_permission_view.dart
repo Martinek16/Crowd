@@ -1,15 +1,17 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
+import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
-import '../../common/responsive.dart';
 import '../../core/permissions_service.dart';
+import 'visualizer_overlay_theme.dart';
 
-/// Minimal view shown when microphone permission is missing.
+/// Minimal overlay shown inside Visualizer when microphone permission is missing.
 class MicrophonePermissionView extends StatelessWidget {
   final VoidCallback? onRetry;
+  final VoidCallback? onExit;
 
-  const MicrophonePermissionView({super.key, this.onRetry});
+  const MicrophonePermissionView({super.key, this.onRetry, this.onExit});
 
   @override
   Widget build(BuildContext context) {
@@ -17,7 +19,7 @@ class MicrophonePermissionView extends StatelessWidget {
     final pad = MediaQuery.paddingOf(context);
     final viewPad = MediaQuery.viewPaddingOf(context);
     return Container(
-      color: Colors.black,
+      color: VisualizerOverlayTheme.canvas,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           math.max(pad.left, viewPad.left),
@@ -35,48 +37,59 @@ class MicrophonePermissionView extends StatelessWidget {
               constraints: const BoxConstraints(
                 maxWidth: CrowdTokens.maxPageWidth,
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.mic_off_rounded,
-                    size: context.dp(48),
-                    color: Colors.white38,
+              child: Container(
+                padding: const EdgeInsets.all(CrowdTokens.s24),
+                decoration: BoxDecoration(
+                  color: VisualizerOverlayTheme.cardFill,
+                  borderRadius: BorderRadius.circular(
+                    VisualizerOverlayTheme.cardRadius,
                   ),
-                  SizedBox(height: context.dp(20)),
-                  Text(
-                    l10n.micAccessNeeded,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: context.sp(18),
-                      fontWeight: FontWeight.w600,
+                  border: Border.all(color: VisualizerOverlayTheme.hairline),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.mic_off_rounded,
+                      size: 48,
+                      color: VisualizerOverlayTheme.statusWarn,
                     ),
-                  ),
-                  SizedBox(height: context.dp(32)),
-                  FilledButton(
-                    onPressed: () async {
-                      if (await PermissionsService.ensureMic(context: context)) {
-                        onRetry?.call();
-                      }
-                    },
-                    style: FilledButton.styleFrom(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: context.dp(32),
-                        vertical: context.dp(14),
+                    const SizedBox(height: CrowdTokens.s16),
+                    Text(
+                      l10n.micAccessNeeded,
+                      textAlign: TextAlign.center,
+                      style: CrowdTokens.tileLabel.copyWith(
+                        color: VisualizerOverlayTheme.text,
                       ),
                     ),
-                    child: Text(l10n.micAllow),
-                  ),
-                  SizedBox(height: context.dp(16)),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(
-                      l10n.actionGoBack,
-                      style: const TextStyle(color: Colors.white38),
+                    const SizedBox(height: CrowdTokens.s24),
+                    CrowdButton(
+                      label: l10n.micAllow,
+                      variant: CrowdButtonVariant.primary,
+                      onTap: () async {
+                        if (await PermissionsService.ensureMic(context: context)) {
+                          onRetry?.call();
+                        }
+                      },
                     ),
-                  ),
-                ],
+                    const SizedBox(height: CrowdTokens.s12),
+                    TextButton(
+                      onPressed: onExit ?? () => Navigator.of(context).pop(),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(
+                          CrowdTokens.minTarget,
+                          CrowdTokens.minTarget,
+                        ),
+                      ),
+                      child: Text(
+                        l10n.actionGoBack,
+                        style: CrowdTokens.body.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

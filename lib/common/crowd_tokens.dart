@@ -114,7 +114,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     nearbyIdle: Color(0xFF3B5F62),
     optionCard: Color(0xFFE0D8BE),
     statusOk: Color(0xFF2E8555),
-    statusWarn: Color(0xFFC88A24),
+    statusWarn: Color(0xFF9E680A),
     statusError: Color(0xFFB84239),
     error: Color(0xFFB84239),
   );

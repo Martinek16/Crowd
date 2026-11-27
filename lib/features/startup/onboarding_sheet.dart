@@ -51,8 +51,10 @@ class OnboardingSheet extends StatefulWidget {
         opaque: true,
         pageBuilder: (_, _, _) =>
             OnboardingSheet(soundStep: soundStep, askMic: askMic),
-        transitionsBuilder: (_, animation, _, child) =>
-            FadeTransition(opacity: animation, child: child),
+        transitionsBuilder: (ctx, animation, _, child) {
+          if (MediaQuery.disableAnimationsOf(ctx)) return child;
+          return FadeTransition(opacity: animation, child: child);
+        },
         transitionDuration: CrowdTokens.fast,
       ),
     );

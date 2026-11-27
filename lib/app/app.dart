@@ -4,10 +4,226 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
 import 'di.dart';
-import '../common/app_colors.dart';
 import '../common/crowd_tokens.dart';
 import '../core/supabase_service.dart';
 import '../features/home/home_screen.dart';
+
+/// Builds a complete Material 3 [ThemeData] (Light or Dark) directly from a
+/// Warm Signal [CrowdTokens] palette so native dialogs, sheets, switches,
+/// inputs, and all widgets share one color and typography contract.
+ThemeData buildCrowdTheme(CrowdTokens tokens) {
+  final isDark = tokens.isDark;
+  final brightness = isDark ? Brightness.dark : Brightness.light;
+  final colorScheme = ColorScheme.fromSeed(
+    seedColor: tokens.brandTeal,
+    brightness: brightness,
+    surface: tokens.bg,
+  ).copyWith(
+    primary: tokens.accentStart,
+    onPrimary: tokens.onAccentStart,
+    secondary: tokens.brandTeal,
+    onSecondary: tokens.onAccentJoin,
+    surface: tokens.surface,
+    onSurface: tokens.text,
+    error: tokens.statusError,
+    onError: tokens.onAccentStart,
+  );
+
+  // Geist — variable neo-grotesque typeface (assets/fonts/Geist-VF.ttf).
+  const brandFont = 'Geist';
+  final base = isDark
+      ? ThemeData.dark(useMaterial3: true)
+      : ThemeData.light(useMaterial3: true);
+  final brandText = base.textTheme.copyWith(
+    bodyLarge: TextStyle(fontFamily: brandFont, color: tokens.text),
+    bodyMedium: TextStyle(fontFamily: brandFont, color: tokens.text),
+    bodySmall: TextStyle(fontFamily: brandFont, color: tokens.textMuted),
+    labelLarge: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w600,
+    ),
+    labelMedium: TextStyle(fontFamily: brandFont, color: tokens.textMuted),
+    labelSmall: TextStyle(fontFamily: brandFont, color: tokens.textMuted),
+    titleLarge: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.5,
+    ),
+    titleMedium: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.3,
+    ),
+    titleSmall: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w600,
+    ),
+    displayLarge: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -1.5,
+    ),
+    displayMedium: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -1.0,
+    ),
+    displaySmall: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.5,
+    ),
+    headlineLarge: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -1.0,
+    ),
+    headlineMedium: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.5,
+    ),
+    headlineSmall: TextStyle(
+      fontFamily: brandFont,
+      color: tokens.text,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+
+  return base.copyWith(
+    scaffoldBackgroundColor: tokens.bg,
+    colorScheme: colorScheme,
+    textTheme: brandText,
+    extensions: <ThemeExtension<dynamic>>[tokens],
+    dialogTheme: DialogThemeData(
+      backgroundColor: tokens.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r16),
+      ),
+      titleTextStyle: CrowdTokens.tileLabel.copyWith(color: tokens.text),
+      contentTextStyle: CrowdTokens.body.copyWith(color: tokens.textMuted),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: isDark ? tokens.optionCard : tokens.heroBg,
+      contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
+      actionTextColor: tokens.accentQr,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+      ),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: Colors.transparent,
+      foregroundColor: tokens.text,
+      elevation: 0,
+      centerTitle: true,
+      titleTextStyle: TextStyle(
+        fontFamily: brandFont,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: tokens.text,
+        letterSpacing: -0.3,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: tokens.accentStart,
+        foregroundColor: tokens.onAccentStart,
+        elevation: 0,
+        textStyle: const TextStyle(
+          fontFamily: brandFont,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.2,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        ),
+        minimumSize: const Size(double.infinity, 52),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: tokens.accentStart,
+        side: BorderSide(color: tokens.accentStart, width: 1.5),
+        textStyle: const TextStyle(
+          fontFamily: brandFont,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.2,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        ),
+        minimumSize: const Size(double.infinity, 52),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: tokens.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        side: BorderSide(color: tokens.hairline),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      hintStyle: TextStyle(
+        fontFamily: brandFont,
+        color: tokens.textMuted,
+        fontSize: 14,
+      ),
+      filled: true,
+      fillColor: tokens.surface,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderSide: BorderSide(color: tokens.optionCard),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderSide: BorderSide(color: tokens.optionCard),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderSide: BorderSide(color: tokens.brandTeal, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderSide: BorderSide(color: tokens.statusError),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+        borderSide: BorderSide(color: tokens.statusError, width: 1.5),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    ),
+    dividerTheme: DividerThemeData(
+      color: tokens.hairline,
+      thickness: 1,
+      space: 1,
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.selected) ? tokens.surface : null,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.selected) ? tokens.brandTeal : null,
+      ),
+    ),
+  );
+}
 
 class CrowdApp extends ConsumerStatefulWidget {
   const CrowdApp({super.key});
@@ -57,101 +273,8 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.brand,
-      brightness: Brightness.light,
-      surface: AppColors.surface,
-    );
-
-    // Geist — sharp, modern neo-grotesque variable font (assets/fonts/Geist-VF.ttf).
-    // Unified across all screens, dialogs, buttons and sheets.
-    const brandFont = 'Geist';
-    final brandText = const TextTheme().copyWith(
-      bodyLarge: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textBody,
-      ),
-      bodyMedium: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textBody,
-      ),
-      bodySmall: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textSecondary,
-      ),
-      labelLarge: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textBody,
-        fontWeight: FontWeight.w600,
-      ),
-      labelMedium: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textSecondary,
-      ),
-      labelSmall: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textHint,
-      ),
-      titleLarge: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.5,
-      ),
-      titleMedium: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
-      ),
-      titleSmall: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w600,
-      ),
-      displayLarge: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1.5,
-      ),
-      displayMedium: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -1.0,
-      ),
-      displaySmall: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.5,
-      ),
-      headlineLarge: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -1.0,
-      ),
-      headlineMedium: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.5,
-      ),
-      headlineSmall: const TextStyle(
-        fontFamily: brandFont,
-        color: AppColors.textPrimary,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-
-    // The Settings switch. Every screen built on [CrowdTokens] follows it; the
-    // organiser screens and the first-launch sheets still read [AppColors] and
-    // stay light.
-    final tokens = ref.watch(darkModeProvider)
-        ? CrowdTokens.dark
-        : CrowdTokens.light;
+    final isDark = ref.watch(darkModeProvider);
+    final tokens = isDark ? CrowdTokens.dark : CrowdTokens.light;
     final ink = tokens.isDark ? Brightness.light : Brightness.dark;
 
     return MaterialApp(
@@ -182,144 +305,9 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         }
         return const Locale('en');
       },
-      theme: ThemeData.light(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: AppColors.surface,
-        colorScheme: colorScheme,
-        textTheme: brandText,
-        // The palette itself is swapped, not the Material brightness: a dark
-        // ThemeData would also flip the default ink of the few screens that
-        // still paint their own light fills.
-        extensions: <ThemeExtension<dynamic>>[tokens],
-        // Every remaining AlertDialog and SnackBar in the app — the org
-        // dashboard's confirms, the forced-update box, the permission hints.
-        // Material 3's defaults render them as a pale lavender box with purple
-        // text, which is the only chrome in Crowd that matches no screen.
-        // Consumer-path confirmations do not use these: they go through
-        // `CrowdConfirm`, a bottom sheet.
-        dialogTheme: DialogThemeData(
-          backgroundColor: tokens.surface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CrowdTokens.r16),
-          ),
-          titleTextStyle: CrowdTokens.tileLabel.copyWith(color: tokens.text),
-          contentTextStyle: CrowdTokens.body.copyWith(color: tokens.textMuted),
-        ),
-        snackBarTheme: SnackBarThemeData(
-          backgroundColor: (tokens.isDark ? tokens.optionCard : tokens.heroBg),
-          contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
-          actionTextColor: tokens.accentQr,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CrowdTokens.r8),
-          ),
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
-          foregroundColor: AppColors.textBody,
-          elevation: 0,
-          centerTitle: true,
-          titleTextStyle: TextStyle(
-            fontFamily: brandFont,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-            letterSpacing: -0.3,
-          ),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.brand,
-            foregroundColor: AppColors.surfaceAlt,
-            elevation: 0,
-            textStyle: const TextStyle(
-              fontFamily: brandFont,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.medium),
-            ),
-            minimumSize: const Size(double.infinity, 52),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.brand,
-            side: const BorderSide(color: AppColors.brand, width: 1.5),
-            textStyle: const TextStyle(
-              fontFamily: brandFont,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.medium),
-            ),
-            minimumSize: const Size(double.infinity, 52),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          color: AppColors.surfaceAlt,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            side: const BorderSide(color: AppColors.border),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          hintStyle: const TextStyle(
-            fontFamily: brandFont,
-            color: AppColors.textHint,
-            fontSize: 14,
-          ),
-          filled: true,
-          fillColor: AppColors.surfaceAlt,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            borderSide: const BorderSide(color: AppColors.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            borderSide: const BorderSide(color: AppColors.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            borderSide: const BorderSide(color: AppColors.error),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppRadius.medium),
-            borderSide: const BorderSide(color: AppColors.error, width: 1.5),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
-        ),
-        dividerTheme: const DividerThemeData(
-          color: AppColors.border,
-          thickness: 1,
-          space: 1,
-        ),
-        switchTheme: SwitchThemeData(
-          thumbColor: WidgetStateProperty.resolveWith(
-            (states) =>
-                states.contains(WidgetState.selected)
-                    ? AppColors.surfaceAlt
-                    : null,
-          ),
-          trackColor: WidgetStateProperty.resolveWith(
-            (states) =>
-                states.contains(WidgetState.selected) ? AppColors.switchActive : null,
-          ),
-        ),
-      ),
+      theme: buildCrowdTheme(CrowdTokens.light),
+      darkTheme: buildCrowdTheme(CrowdTokens.dark),
+      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
       // Default system-UI overlay: status-bar icons (clock/notifications) in
       // the palette's own ink — dark over the light canvas, light over the dark
       // one. The

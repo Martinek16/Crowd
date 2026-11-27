@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../common/models.dart';
+import '../../../common/crowd_pressable.dart';
 import '../../../common/crowd_tokens.dart';
 
 /// The one press-and-haptics shell every Home tile is built from.
@@ -16,8 +17,8 @@ import '../../../common/crowd_tokens.dart';
 /// searches, which already has its own muted fill, and at half opacity on top
 /// of that the first seconds on Home looked broken.
 ///
-/// There is deliberately no press animation: the tiles are large and the haptic
-/// already confirms the touch, so a scale would only make the layout twitch.
+/// Uses [CrowdPressable] (0.97 scale when animations are enabled) paired with
+/// a light haptic selection click when tapped.
 class CrowdTile extends StatelessWidget {
   const CrowdTile({
     super.key,
@@ -72,44 +73,31 @@ class CrowdTile extends StatelessWidget {
             ),
     );
 
+    final sized = height != null
+        ? SizedBox(width: double.infinity, height: height, child: box)
+        : ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: double.infinity,
+              minHeight: minHeight!,
+            ),
+            child: box,
+          );
+
     return Semantics(
       button: true,
       enabled: enabled,
       label: semanticLabel,
-      child: GestureDetector(
-        onTap: enabled
-            ? () {
-                HapticFeedback.selectionClick();
-                onTap!();
-              }
-            : null,
-        // The height is set by the SizedBox, never by the AnimatedContainer:
-        // Home drives it off the scroll offset, and an implicit animation fed
-        // a new target every frame restarts its 300 ms tween every frame. The
-        // card then lagged the finger, and on the way back down it was still
-        // at its expanded height while the scroll had already come to rest —
-        // which is what pushed the primary row over the navigation bar.
-        //
-        // `double.infinity` inside the tight box is the same height with no
-        // target to animate; the fill still crosses over, which is the one
-        // thing this tile actually wants animated — the nearby card when a
-        // show appears.
-        // Full width of whatever holds it: in a Column the tile would
-        // otherwise shrink to its label, so "Website" came out narrower than
-        // "Instagram" above it.
-        child: height != null
-            ? SizedBox(
-                width: double.infinity,
-                height: height,
-                child: box,
-              )
-            : ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: double.infinity,
-                  minHeight: minHeight!,
-                ),
-                child: box,
-              ),
+      child: CrowdPressable(
+        enabled: enabled,
+        child: GestureDetector(
+          onTap: enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  onTap!();
+                }
+              : null,
+          child: sized,
+        ),
       ),
     );
   }

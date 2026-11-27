@@ -59,6 +59,7 @@ import 'visualizer_intro_overlay.dart';
 import 'battery_optimization_prompt.dart';
 import 'debug_overlay.dart';
 import 'hold_to_exit_indicator.dart';
+import 'visualizer_overlay_theme.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
 import '../../l10n/app_localizations.dart';
@@ -1071,6 +1072,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     });
 
+    // First-run intro overlay — computed BEFORE starting audio / announcing
+    // LIVE so a first-time host/solo show does not double-start before the user
+    // confirms the overlay.
+    final prefs = ref.read(sharedPreferencesProvider);
+    final introKey = widget.role == VisualizerRole.client
+        ? 'visualizer_intro_guest_shown'
+        : 'visualizer_intro_host_shown';
+    _showIntro = !(prefs.getBool(introKey) ?? false);
+    _sessionStartHeldForIntro =
+        _showIntro && widget.role != VisualizerRole.client;
+
     // Held until the intro is confirmed for host/solo (see _dismissIntro).
     if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
@@ -1207,9 +1219,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         );
       }
     };
-    final deviceGrade = ref
-        .read(sharedPreferencesProvider)
-        .getString('device_grade');
+    final deviceGrade = prefs.getString('device_grade');
     SupabaseService.insertAppSession(
       sessionId: _supabaseSessionId,
       role: widget.role.name,
@@ -1234,19 +1244,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (widget.role == VisualizerRole.host) {
       Analytics.groupSyncStarted();
     }
-
-    // First-run intro overlay — role-specific and shown once. The guest and
-    // host variants persist under separate keys so someone who first joins,
-    // then later hosts, sees each explanation once.
-    final prefs = ref.read(sharedPreferencesProvider);
-    final introKey = widget.role == VisualizerRole.client
-        ? 'visualizer_intro_guest_shown'
-        : 'visualizer_intro_host_shown';
-    _showIntro = !(prefs.getBool(introKey) ?? false);
-    // Hold the show for host/solo until they confirm the intro; a joining
-    // guest starts immediately.
-    _sessionStartHeldForIntro =
-        _showIntro && widget.role != VisualizerRole.client;
 
     // Load hint dismissed state — persisted across app restarts. When the
     // intro overlay is showing it already covers these gestures, so suppress
@@ -2535,10 +2532,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _effectCacheSchemaApplied = 0;
   }
 
+  bool _isBackgrounded = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) {
+      // Transient system overlays (notification shade, permission sheet) fire
+      // inactive without backgrounding — cancel holds without tearing down audio.
+      _cancelHold();
+      return;
+    }
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.hidden) {
+      if (_isBackgrounded) return;
+      _isBackgrounded = true;
       _cancelHold();
       Analytics.appBackgrounded(wasInGroup: widget.role != VisualizerRole.solo);
       TorchService.off();
@@ -2565,6 +2572,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _udpTransport.stop();
       }
     } else if (state == AppLifecycleState.resumed) {
+      if (!_isBackgrounded) return;
+      _isBackgrounded = false;
       _hasPermissionError = false;
       _audioBackendFailed = false;
       _backendBannerDismissedForSession = false;
@@ -2588,7 +2597,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // resume — re-request high-refresh so the brand's complementary pair keeps
       // rendering at full rate.
       _setupHighRefreshAndBrand();
-      _startAudio();
+      if (!_sessionStartHeldForIntro) _startAudio();
       // Restore heartbeat state accurately based on time since last packet.
       // If the host went away while we were backgrounded, show disconnected.
       // If we were only backgrounded briefly, restore normal sync state.
@@ -2845,7 +2854,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // (e.g. OS killed the app). Fire-and-forget — dispose() is synchronous.
     _closeSession();
     WidgetsBinding.instance.removeObserver(this);
-    // NOTE: SystemChrome is restored in _exitVisualizer() BEFORE pop
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     WakelockPlus.disable();
     _appStateSubscription?.close();
     _groupStateSubscription?.close();
@@ -2855,8 +2864,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _silenceSubscription?.cancel();
     _silenceAutoCloseTimer?.cancel();
     _silenceDetector.dispose();
-    // Restore the default display mode (high-refresh was scoped to this screen).
-    FlutterDisplayMode.setLowRefreshRate().catchError((_) {});
+    // Restore the adaptive system display mode (never lock the app to low Hz).
+    if (Platform.isAndroid) {
+      FlutterDisplayMode.setPreferredMode(DisplayMode.auto).catchError((_) {});
+    }
     if (_timingsHooked) {
       SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
       _timingsHooked = false;
@@ -5037,6 +5048,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             setState(() => _hasPermissionError = false);
             _startAudio();
           },
+          onExit: _exitVisualizer,
         ),
       );
     }
@@ -5297,7 +5309,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   child: GestureDetector(
                     onTap: () {},
                     child: Container(
-                      color: Colors.black.withValues(alpha: 0.85),
+                      color: VisualizerOverlayTheme.backdrop,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           leftInset,
@@ -5315,93 +5327,108 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                               constraints: const BoxConstraints(
                                 maxWidth: CrowdTokens.maxPageWidth,
                               ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.wifi_off_rounded,
-                                    size: 48,
-                                    color: Colors.white38,
+                              child: Container(
+                                padding: const EdgeInsets.all(CrowdTokens.s24),
+                                decoration: BoxDecoration(
+                                  color: VisualizerOverlayTheme.cardFill,
+                                  borderRadius: BorderRadius.circular(
+                                    VisualizerOverlayTheme.cardRadius,
                                   ),
-                                  const SizedBox(height: 20),
-                                  Text(
-                                    _isHostGone
-                                        ? AppLocalizations.of(
-                                            context,
-                                          ).visHostNotFound
-                                        : AppLocalizations.of(
-                                            context,
-                                          ).visHostDisconnected,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
+                                  border: Border.all(
+                                    color: VisualizerOverlayTheme.hairline,
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.wifi_off_rounded,
+                                      size: 48,
+                                      color: _isHostGone
+                                          ? VisualizerOverlayTheme.statusError
+                                          : VisualizerOverlayTheme.statusWarn,
                                     ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    _isHostGone
-                                        ? AppLocalizations.of(
-                                            context,
-                                          ).visHostMayHaveLeft
-                                        : AppLocalizations.of(
-                                            context,
-                                          ).visHostOffline,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 24),
-                                  if (!_isHostGone) ...[
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        TextButton(
-                                          onPressed: _rejoinGroup,
-                                          child: Text(
-                                            AppLocalizations.of(
+                                    const SizedBox(height: CrowdTokens.s16),
+                                    Text(
+                                      _isHostGone
+                                          ? AppLocalizations.of(
                                               context,
-                                            ).actionReconnect,
-                                            style: const TextStyle(
-                                              color: Colors.white70,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        TextButton(
-                                          onPressed: _exitVisualizer,
-                                          child: Text(
-                                            AppLocalizations.of(
+                                            ).visHostNotFound
+                                          : AppLocalizations.of(
                                               context,
-                                            ).actionExit,
-                                            style: const TextStyle(
-                                              color: Colors.white54,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ] else ...[
-                                    TextButton(
-                                      onPressed: _exitVisualizer,
-                                      child: Text(
-                                        AppLocalizations.of(context).actionExit,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                            ).visHostDisconnected,
+                                      textAlign: TextAlign.center,
+                                      style: CrowdTokens.tileLabel.copyWith(
+                                        color: VisualizerOverlayTheme.text,
                                       ),
                                     ),
+                                    const SizedBox(height: CrowdTokens.s8),
+                                    Text(
+                                      _isHostGone
+                                          ? AppLocalizations.of(
+                                              context,
+                                            ).visHostMayHaveLeft
+                                          : AppLocalizations.of(
+                                              context,
+                                            ).visHostOffline,
+                                      textAlign: TextAlign.center,
+                                      style: CrowdTokens.body.copyWith(
+                                        color:
+                                            VisualizerOverlayTheme.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: CrowdTokens.s24),
+                                    if (!_isHostGone) ...[
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          TextButton(
+                                            onPressed: _rejoinGroup,
+                                            child: Text(
+                                              AppLocalizations.of(
+                                                context,
+                                              ).actionReconnect,
+                                              style: CrowdTokens.body.copyWith(
+                                                color: VisualizerOverlayTheme
+                                                    .brandTeal,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(
+                                            width: CrowdTokens.s12,
+                                          ),
+                                          TextButton(
+                                            onPressed: _exitVisualizer,
+                                            child: Text(
+                                              AppLocalizations.of(
+                                                context,
+                                              ).actionExit,
+                                              style: CrowdTokens.body.copyWith(
+                                                color: VisualizerOverlayTheme
+                                                    .textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ] else ...[
+                                      TextButton(
+                                        onPressed: _exitVisualizer,
+                                        child: Text(
+                                          AppLocalizations.of(
+                                            context,
+                                          ).actionExit,
+                                          style: CrowdTokens.body.copyWith(
+                                            color: VisualizerOverlayTheme.text,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -5491,14 +5518,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                       onTap: _dismissHint,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 11,
+                          horizontal: CrowdTokens.s16,
+                          vertical: CrowdTokens.s12,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(28),
+                          color: VisualizerOverlayTheme.cardFill.withValues(
+                            alpha: 0.85,
+                          ),
+                          borderRadius: BorderRadius.circular(
+                            VisualizerOverlayTheme.cardRadius,
+                          ),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.10),
+                            color: VisualizerOverlayTheme.hairline,
                           ),
                         ),
                         child: Row(
@@ -5509,18 +5540,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                   ? Icons.power_settings_new_rounded
                                   : Icons.touch_app_rounded,
                               size: 15,
-                              color: Colors.white38,
+                              color: VisualizerOverlayTheme.textMuted,
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: CrowdTokens.s8),
                             Text(
                               _holdToExitEnabled
                                   ? AppLocalizations.of(context).visHoldToExit
                                   : AppLocalizations.of(context).visTapToExit,
-                              style: const TextStyle(
-                                color: Colors.white38,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: 0.1,
+                              style: CrowdTokens.tileMeta.copyWith(
+                                color: VisualizerOverlayTheme.textMuted,
                               ),
                             ),
                           ],
@@ -5838,10 +5866,20 @@ class _SignalMeter extends StatelessWidget {
 // the show has ended (phase=2). Fades out when the show goes live (phase=1).
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Secondary copy on the guest phase screens' #060606: 6.0:1, over the 4.5:1
-/// small text needs. The #555 and #666 it replaces read at 2.7 and 3.5:1; #777
-/// passed and moved too, so the screen keeps one secondary grey.
-const _phaseTextDim = Color(0xFF8C8C8C);
+@visibleForTesting
+Widget buildGuestPhaseOverlayForTest({
+  required int phase,
+  required int holdingEffect,
+  required VoidCallback onExit,
+  String eventName = 'Main Stage',
+  int? scheduledStartMs,
+}) => _GuestPhaseOverlay(
+  phase: phase,
+  eventName: eventName,
+  holdingEffect: holdingEffect,
+  scheduledStartMs: scheduledStartMs,
+  onExit: onExit,
+);
 
 class _GuestPhaseOverlay extends StatefulWidget {
   final int phase; // 0=waiting, 2=ended, 3=paused (host adjusting)
@@ -5915,6 +5953,27 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
         '${s.toString().padLeft(2, '0')}';
   }
 
+  Widget _buildExitButton(BuildContext context, {bool prominent = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: CrowdTokens.s32),
+      child: TextButton(
+        onPressed: widget.onExit,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(CrowdTokens.minTarget, CrowdTokens.minTarget),
+        ),
+        child: Text(
+          AppLocalizations.of(context).actionExit,
+          style: CrowdTokens.body.copyWith(
+            color: prominent
+                ? VisualizerOverlayTheme.text
+                : VisualizerOverlayTheme.textMuted,
+            fontWeight: prominent ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isEnded = widget.phase == 2;
@@ -5922,118 +5981,109 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
     // Countdown only makes sense before the show first starts (phase 0).
     final countdown = (isEnded || isPaused) ? '' : _formatCountdown();
     final hasCountdown = countdown.isNotEmpty;
+    final l10n = AppLocalizations.of(context);
 
-    // Dark mode (waiting/paused): pure black. Surface a small "Paused" hint when
-    // the host stepped away to change settings so the guest isn't left guessing.
+    // Dark holding mode (waiting/paused): Warm Charcoal canvas + optional Paused hint + Exit.
     if (!isEnded && widget.holdingEffect == 0) {
-      return Stack(
-        children: [
-          const ColoredBox(color: Color(0xFF060606)),
-          if (isPaused)
-            Center(
-              child: Text(
-                AppLocalizations.of(context).visPaused,
-                style: const TextStyle(
-                  color: _phaseTextDim,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+      return ColoredBox(
+        color: VisualizerOverlayTheme.canvas,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              if (isPaused)
+                Center(
+                  child: Text(
+                    l10n.visPaused,
+                    style: CrowdTokens.body.copyWith(
+                      color: VisualizerOverlayTheme.textMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: _buildExitButton(context),
               ),
-            ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 48),
-              child: TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(
-                  AppLocalizations.of(context).actionExit,
-                  style: const TextStyle(color: Colors.white54),
-                ),
-              ),
-            ),
+            ],
           ),
-        ],
+        ),
       );
     }
 
     return ColoredBox(
-      color: const Color(0xFF060606),
+      color: VisualizerOverlayTheme.canvas,
       child: SafeArea(
-        child: Column(
-          children: [
-            const Spacer(),
-            if (widget.eventName.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40),
-                child: Text(
-                  widget.eventName,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFEEEEEE),
-                    height: 1.3,
-                  ),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: constraints.maxHeight,
+                maxWidth: CrowdTokens.maxPageWidth,
+              ),
+              child: IntrinsicHeight(
+                child: Column(
+                  children: [
+                    const Spacer(),
+                    if (widget.eventName.isNotEmpty)
+                      Text(
+                        widget.eventName,
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: CrowdTokens.tileLabel.copyWith(
+                          color: VisualizerOverlayTheme.text,
+                        ),
+                      ),
+                    const SizedBox(height: CrowdTokens.s12),
+                    if (hasCountdown) ...[
+                      Text(
+                        countdown,
+                        style: CrowdTokens.wordmark.copyWith(
+                          fontSize: 36,
+                          height: 40 / 36,
+                          color: VisualizerOverlayTheme.text,
+                          letterSpacing: 2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: CrowdTokens.s8),
+                      Text(
+                        l10n.visUntilShowStarts,
+                        style: CrowdTokens.tileMeta.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    ] else if (isPaused) ...[
+                      Text(
+                        l10n.visPaused,
+                        style: CrowdTokens.body.copyWith(
+                          color: VisualizerOverlayTheme.text,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: CrowdTokens.s4),
+                      Text(
+                        l10n.visHostAdjusting,
+                        style: CrowdTokens.tileMeta.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    ] else
+                      Text(
+                        isEnded ? l10n.visShowEnded : l10n.visStartingSoon,
+                        style: CrowdTokens.body.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    const Spacer(),
+                    // Always expose Exit in waiting (0), paused (3), and ended (2).
+                    _buildExitButton(context, prominent: isEnded),
+                  ],
                 ),
               ),
-            const SizedBox(height: 12),
-            if (hasCountdown) ...[
-              Text(
-                countdown,
-                style: const TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFFCCCCCC),
-                  letterSpacing: 2,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                AppLocalizations.of(context).visUntilShowStarts,
-                style: const TextStyle(fontSize: 12, color: _phaseTextDim),
-              ),
-            ] else if (isPaused) ...[
-              Text(
-                AppLocalizations.of(context).visPaused,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF888888),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                AppLocalizations.of(context).visHostAdjusting,
-                style: const TextStyle(fontSize: 12, color: _phaseTextDim),
-              ),
-            ] else
-              Text(
-                isEnded
-                    ? AppLocalizations.of(context).visShowEnded
-                    : AppLocalizations.of(context).visStartingSoon,
-                style: const TextStyle(fontSize: 13, color: _phaseTextDim),
-              ),
-            const Spacer(),
-            if (isEnded)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 32),
-                child: TextButton(
-                  onPressed: widget.onExit,
-                  child: Text(
-                    AppLocalizations.of(context).actionExit,
-                    style: const TextStyle(
-                      color: _phaseTextDim,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-          ],
+            ),
+          ),
         ),
       ),
     );

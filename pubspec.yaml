@@ -75,6 +75,7 @@ flutter_native_splash:
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
   color: "#EFE9D3"
+  color_dark: "#161513"
   image: assets/icons/crowd_mark_1024.png
   android: true
   ios: true
@@ -91,6 +92,7 @@ flutter_native_splash:
   # LaunchScreen.storyboard from git afterwards and keep only the images.
   android_12:
     color: "#EFE9D3"
+    color_dark: "#161513"
     image: assets/icons/crowd_mark_android12_1024.png
 
 # For information on the generic Dart part of this file, see the

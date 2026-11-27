@@ -52,7 +52,7 @@ final appLocaleProvider = StateProvider<Locale?>((ref) {
 });
 
 // Dark mode from the Settings switch; off by default. Swaps [CrowdTokens]
-// app-wide in `CrowdApp` — screens still on `AppColors` stay light.
+// Swapped app-wide in `CrowdApp` via `buildCrowdTheme` (Material light & dark).
 const darkModeKey = 'settings_dark_mode';
 final darkModeProvider = StateProvider<bool>(
   (ref) => ref.watch(sharedPreferencesProvider).getBool(darkModeKey) ?? false,

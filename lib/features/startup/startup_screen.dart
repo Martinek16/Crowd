@@ -1,20 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter_native_splash/flutter_native_splash.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import '../../app/di.dart';
+import '../../app/di.dart' show readMergedCachedRemoteConfig;
+import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
 import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/supabase_service.dart';
-import '../home/home_screen.dart';
-import '../home/widgets/home_pages.dart';
 import 'onboarding_sheet.dart';
 
 /// Central coordinator for startup checks (force-update, onboarding, profiling).
@@ -124,10 +120,9 @@ abstract final class StartupCoordinator {
                   style: CrowdTokens.body.copyWith(color: t.textMuted),
                 ),
                 const SizedBox(height: CrowdTokens.s24),
-                SubpageButton(
+                CrowdButton(
                   label: l10n.startupUpdateAction,
-                  fillColor: t.accentStart,
-                  onFillColor: t.onAccentStart,
+                  variant: CrowdButtonVariant.primary,
                   onTap: () => Navigator.pop(ctx),
                 ),
               ],
@@ -211,186 +206,6 @@ abstract final class StartupCoordinator {
       ..writeln('╚══════════════════════════════════════════╝');
     dev.log(buf.toString(), name: 'Crowd');
   }
-}
-
-/// Minimalist animated startup screen — shows dynamic light pulse waves
-/// while initial cached data is checked, then smoothly crossfades to Home.
-class StartupScreen extends ConsumerStatefulWidget {
-  const StartupScreen({super.key});
-
-  @override
-  ConsumerState<StartupScreen> createState() => _StartupScreenState();
-}
-
-class _StartupScreenState extends ConsumerState<StartupScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController;
-  final Stopwatch _stopwatch = Stopwatch();
-
-  /// Floor duration for the light pulse wave so the visual transition is
-  /// fluid and never an abrupt flash, while keeping cold boot snappy.
-  static const Duration _minAnimationDuration = Duration(milliseconds: 500);
-
-  @override
-  void initState() {
-    super.initState();
-    _stopwatch.start();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      FlutterNativeSplash.remove();
-    });
-
-    _runStartup();
-  }
-
-  @override
-  void dispose() {
-    _pulseController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _runStartup() async {
-    // 1. Force update check (instant from local cached config)
-    final cached = await StartupCoordinator.readCachedConfig();
-    if (mounted && StartupCoordinator.isUpdateRequired(cached)) {
-      await StartupCoordinator.showForceUpdateDialog(
-        context,
-        StartupCoordinator.updateMessage(context, cached),
-      );
-      return;
-    }
-
-    // 2. Onboarding check on first launch
-    if (mounted) {
-      await StartupCoordinator.maybeShowOnboarding(context);
-    }
-
-    // 3. Fire-and-forget background tasks (device profiling & remote config)
-    StartupCoordinator.runBackgroundTasks();
-
-    // 4. Ensure the pulse wave gracefully expands rather than cutting off mid-frame
-    final elapsed = _stopwatch.elapsed;
-    if (elapsed < _minAnimationDuration) {
-      await Future<void>.delayed(_minAnimationDuration - elapsed);
-    }
-
-    // 5. Smoothly dissolve into HomeScreen
-    if (mounted) {
-      unawaited(
-        Navigator.of(context).pushReplacement(
-          PageRouteBuilder<void>(
-            pageBuilder: (context, animation, secondaryAnimation) =>
-                const HomeScreen(),
-            transitionDuration: const Duration(milliseconds: 300),
-            transitionsBuilder:
-                (context, animation, secondaryAnimation, child) {
-              return FadeTransition(
-                opacity: CurvedAnimation(
-                  parent: animation,
-                  curve: Curves.easeOutCubic,
-                ),
-                child: child,
-              );
-            },
-          ),
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = ref.watch(darkModeProvider)
-        ? CrowdTokens.dark
-        : CrowdTokens.light;
-
-    return Scaffold(
-      backgroundColor: tokens.bg,
-      body: Center(
-        child: AnimatedBuilder(
-          animation: _pulseController,
-          builder: (context, _) {
-            return CustomPaint(
-              size: const Size(280, 280),
-              painter: LightPulsePainter(
-                progress: _pulseController.value,
-                tokens: tokens,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-/// Minimalist light pulse animation: concentric luminous waves expanding
-/// outward like soundwaves and light pulses into a crowd.
-class LightPulsePainter extends CustomPainter {
-  final double progress;
-  final CrowdTokens tokens;
-
-  const LightPulsePainter({
-    required this.progress,
-    required this.tokens,
-  });
-
-  static const _ringColors = [
-    Color(0xFF4C875A), // Emerald green (Join accent)
-    Color(0xFFC4472F), // Coral red (Start accent)
-    Color(0xFFC06F1E), // Amber (QR accent)
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final maxRadius = size.width * 0.46;
-    const minRadius = 14.0;
-
-    // Draw concentric ripples
-    for (var i = 0; i < _ringColors.length; i++) {
-      final ringProgress = (progress + (i / _ringColors.length)) % 1.0;
-      final curved = Curves.easeOutCubic.transform(ringProgress);
-      final radius = minRadius + (maxRadius - minRadius) * curved;
-
-      // Soft envelope: fades in quickly, then gently fades out towards edges
-      final opacity = math.sin(ringProgress * math.pi).clamp(0.0, 1.0);
-      final color = _ringColors[i].withValues(alpha: opacity * 0.65);
-      final strokeWidth = 2.4 * (1.0 - ringProgress * 0.4);
-
-      final paint = Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth;
-
-      canvas.drawCircle(center, radius, paint);
-    }
-
-    // Central pulsing glow orb
-    final coreScale = 0.88 + 0.12 * math.sin(progress * 2 * math.pi);
-    final coreRadius = minRadius * coreScale;
-
-    // Outer subtle glow around nucleus
-    final glowPaint = Paint()
-      ..color = (tokens.isDark ? tokens.accentStart : tokens.heroBg)
-          .withValues(alpha: 0.16 + 0.10 * coreScale)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-    canvas.drawCircle(center, coreRadius * 1.5, glowPaint);
-
-    // Core nucleus
-    final corePaint = Paint()
-      ..color = tokens.accentStart.withValues(alpha: 0.85)
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, coreRadius, corePaint);
-  }
-
-  @override
-  bool shouldRepaint(LightPulsePainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.tokens != tokens;
 }
 
 /// The splash mark — three figures, green in front, orange at the back. Drawn
