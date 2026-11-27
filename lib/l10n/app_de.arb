@@ -300,18 +300,33 @@
   "groupSharingOff": "Aus",
   "groupPhonesJoined": "{count} dabei",
   "@groupPhonesJoined": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupOnlyYourPhone": "Nur dein Handy",
   "groupPrivateShort": "Privat",
   "groupPrivateHiddenDesc": "Nicht in der Nähe sichtbar · Beitritt nur per QR",
   "groupJoinedOf": "{joined}/{max} dabei",
   "@groupJoinedOf": {
-    "placeholders": { "joined": { "type": "int" }, "max": { "type": "int" } }
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "groupUpToOnWifi": "Bis zu {count} über WLAN",
   "@groupUpToOnWifi": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupCodeCopied": "Code kopiert",
   "actionShare": "Teilen",
@@ -621,9 +636,6 @@
   "groupGuestEffectsOffSub": "Gäste zeigen deinen Effekt",
   "showBrightnessMusicSub": "Heller, wenn die Musik lauter wird",
   "showBrightnessSteadySub": "Eine gleichbleibende Helligkeit",
-  "batteryTitle": "Lass die Show weiterlaufen",
-  "batteryBody": "Android kann Crowd im Hintergrund anhalten, um Akku zu sparen, und die Lichtshow abbrechen. Erlaube Hintergrundaktivität, damit sie das ganze Event läuft.",
-  "batteryAllow": "Hintergrundaktivität erlauben",
   "groupPhonesJoinedOf": "{count}/{max} dabei",
   "netConnectionTitle": "Verbindung",
   "netTierChecking": "Wird geprüft …",
@@ -646,5 +658,18 @@
   "netHeadPoor": "Schwache Verbindung",
   "netHeadOffline": "Keine Verbindung",
   "onboardingSoundTitle": "Ton\neinrichten?",
-  "onboardingSoundTagline": "Dein Handy spielt ein paar Klicks und misst seine Verzögerung, damit das Licht den Takt trifft. Ein paar Sekunden, an einem ruhigen Ort."
+  "onboardingSoundTagline": "Dein Handy spielt ein paar Klicks und misst seine Verzögerung, damit das Licht den Takt trifft. Ein paar Sekunden, an einem ruhigen Ort.",
+  "setupModeSolo": "Solo",
+  "setupModeShare": "Mit Crowd teilen",
+  "setupSoloHint": "Nur dieses Handy – keine Berechtigungen für Geräte in der Nähe nötig.",
+  "enterCodeTitle": "Code eingeben",
+  "enterCodeHint": "6-stelliger Code",
+  "enterCodeInvalid": "Gib einen gültigen 6-stelligen Code ein (A–Z, 2–9).",
+  "enterCodeJoinCta": "Beitreten",
+  "startupUpdateOpenStore": "Jetzt aktualisieren",
+  "permissionCameraTitle": "Kamerazugriff nötig",
+  "permissionCameraBody": "Crowd benötigt Kamerazugriff zum Scannen von Event-QR-Codes. Aktiviere ihn in den Einstellungen.",
+  "permissionNearbyTitle": "Geräte in der Nähe nötig",
+  "permissionNearbyBody": "Crowd nutzt Geräte in der Nähe und Bluetooth, um Handys um dich herum zu finden und zu synchronisieren. Aktiviere dies in den Einstellungen.",
+  "actionOpenSettings": "Einstellungen öffnen"
 }

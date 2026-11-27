@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart' show readMergedCachedRemoteConfig;
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
@@ -82,8 +84,58 @@ abstract final class StartupCoordinator {
     } catch (_) {}
   }
 
+  static const String _playMarketUrl = 'market://details?id=com.crowd.lightshow';
+  static const String _playWebUrl =
+      'https://play.google.com/store/apps/details?id=com.crowd.lightshow';
+  static const String _iosFallbackUrl = 'https://crowdapp.live';
+
+  static Future<bool> _defaultLaunchStore(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
+
+  static Future<void> _openStore({
+    Map<String, dynamic>? config,
+    Future<bool> Function(Uri uri)? launchStore,
+  }) async {
+    final launcher = launchStore ?? _defaultLaunchStore;
+    if (Platform.isIOS) {
+      final raw = config?['store_url_ios']?.toString().trim();
+      final uri = Uri.tryParse(raw != null && raw.isNotEmpty ? raw : _iosFallbackUrl) ??
+          Uri.parse(_iosFallbackUrl);
+      try {
+        await launcher(uri);
+      } catch (_) {}
+      return;
+    }
+
+    final customAndroid = config?['store_url_android']?.toString().trim();
+    final primary = Uri.tryParse(
+          customAndroid != null && customAndroid.isNotEmpty
+              ? customAndroid
+              : _playMarketUrl,
+        ) ??
+        Uri.parse(_playMarketUrl);
+    var launched = false;
+    try {
+      launched = await launcher(primary);
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched) {
+      try {
+        await launcher(Uri.parse(_playWebUrl));
+      } catch (_) {}
+    }
+  }
+
   /// The update gate, in the app's own sheet rather than a Material dialog.
-  static Future<void> showForceUpdateDialog(BuildContext context, String message) async {
+  /// Opens the app store URL and does not dismiss while an update is required.
+  static Future<void> showForceUpdateDialog(
+    BuildContext context,
+    String message, {
+    Map<String, dynamic>? config,
+    Future<bool> Function(Uri uri)? launchStore,
+    Future<Map<String, dynamic>> Function()? refreshConfig,
+  }) async {
     if (!context.mounted) return;
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
@@ -121,9 +173,20 @@ abstract final class StartupCoordinator {
                 ),
                 const SizedBox(height: CrowdTokens.s24),
                 CrowdButton(
-                  label: l10n.startupUpdateAction,
+                  label: l10n.startupUpdateOpenStore,
                   variant: CrowdButtonVariant.primary,
-                  onTap: () => Navigator.pop(ctx),
+                  onTap: () => unawaited(() async {
+                    await _openStore(
+                      config: config,
+                      launchStore: launchStore,
+                    );
+                    if (refreshConfig != null) {
+                      final fresh = await refreshConfig();
+                      if (!isUpdateRequired(fresh) && ctx.mounted) {
+                        Navigator.pop(ctx);
+                      }
+                    }
+                  }()),
                 ),
               ],
             ),

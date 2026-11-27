@@ -47,6 +47,7 @@ Widget _harness({required double scale, required Size size}) {
                     Row(
                       children: [
                         Expanded(
+                          flex: 5,
                           child: NearbyTile(
                             label: 'Shows nearby',
                             meta: 'Tap to choose',
@@ -56,8 +57,17 @@ Widget _harness({required double scale, required Size size}) {
                           ),
                         ),
                         const SizedBox(width: homeGap),
-                        SizedBox(
-                          width: m.row,
+                        Expanded(
+                          flex: 3,
+                          child: CodeTile(
+                            label: 'Enter code',
+                            height: m.row,
+                            onTap: () {},
+                          ),
+                        ),
+                        const SizedBox(width: homeGap),
+                        Expanded(
+                          flex: 2,
                           child: QrTile(
                             label: 'Scan QR Code',
                             height: m.row,

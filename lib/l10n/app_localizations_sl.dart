@@ -39,8 +39,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get usernameChooseTitle => 'Izberi uporabniško ime';
 
   @override
-  String get usernameChooseSubtitle =>
-      'Uporabi isto uporabniško ime na kateri koli napravi za dostop do svojih dogodkov.';
+  String get usernameChooseSubtitle => 'Uporabi isto uporabniško ime na kateri koli napravi za dostop do svojih dogodkov.';
 
   @override
   String get usernameErrMin => 'Najmanj 3 znaki';
@@ -52,8 +51,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get usernameErrChars => 'Samo črke, številke in _';
 
   @override
-  String get usernameErrNotFound =>
-      'Uporabniško ime ni najdeno. Za dostop se obrni na podporo.';
+  String get usernameErrNotFound => 'Uporabniško ime ni najdeno. Za dostop se obrni na podporo.';
 
   @override
   String get actionContinue => 'Naprej';
@@ -62,8 +60,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaTitle => 'Pridruži se beta programu';
 
   @override
-  String get betaBody =>
-      'Pomagaj nam izboljšati Crowd z deljenjem anonimnih podatkov o napravi in zmogljivosti. Brez osebnih podatkov — le statistika, ki jo potrebujemo, da bo aplikacija boljša za vse.';
+  String get betaBody => 'Pomagaj nam izboljšati Crowd z deljenjem anonimnih podatkov o napravi in zmogljivosti. Brez osebnih podatkov — le statistika, ki jo potrebujemo, da bo aplikacija boljša za vse.';
 
   @override
   String get betaInfoDevice => 'Model naprave in različica OS';
@@ -72,12 +69,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaInfoNetwork => 'Vrsta omrežja (Wi-Fi / NAN / BLE)';
 
   @override
-  String get betaInfoPerformance =>
-      'Zmogljivost aplikacije in kakovost sinhronizacije';
+  String get betaInfoPerformance => 'Zmogljivost aplikacije in kakovost sinhronizacije';
 
   @override
-  String get betaInfoNoPersonal =>
-      'Brez stikov, osebnih identifikatorjev ali zgodovine uporabe';
+  String get betaInfoNoPersonal => 'Brez stikov, osebnih identifikatorjev ali zgodovine uporabe';
 
   @override
   String get betaJoin => 'Pridruži se beti';
@@ -143,8 +138,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get orgNoEventsTitle => 'Še ni dogodkov';
 
   @override
-  String get orgNoEventsBody =>
-      'Ustvari svoj prvi dogodek in prevzemi nadzor nad svetlobnim šovom.';
+  String get orgNoEventsBody => 'Ustvari svoj prvi dogodek in prevzemi nadzor nad svetlobnim šovom.';
 
   @override
   String get orgCreateEvent => 'Ustvari dogodek';
@@ -168,8 +162,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get orgDeleteEvent => 'Izbriši dogodek';
 
   @override
-  String get orgDeleteEventDesc =>
-      'Trajno odstrani dogodek in vse njegove podatke';
+  String get orgDeleteEventDesc => 'Trajno odstrani dogodek in vse njegove podatke';
 
   @override
   String orgDeleteConfirm(String name) {
@@ -186,12 +179,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get orgLoadFailed => 'Dogodkov ni bilo mogoče naložiti.';
 
   @override
-  String get orgCreateFailed =>
-      'Dogodka ni bilo mogoče ustvariti. Preveri internetno povezavo.';
+  String get orgCreateFailed => 'Dogodka ni bilo mogoče ustvariti. Preveri internetno povezavo.';
 
   @override
-  String get orgSaveFailed =>
-      'Sprememb ni bilo mogoče shraniti. Preveri povezavo.';
+  String get orgSaveFailed => 'Sprememb ni bilo mogoče shraniti. Preveri povezavo.';
 
   @override
   String get orgDeleteFailed => 'Dogodka ni bilo mogoče izbrisati.';
@@ -230,8 +221,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get startupUpdateTitle => 'Potrebna posodobitev';
 
   @override
-  String get startupUpdateBody =>
-      'Za nadaljevanje posodobi Crowd na najnovejšo različico.';
+  String get startupUpdateBody => 'Za nadaljevanje posodobi Crowd na najnovejšo različico.';
 
   @override
   String get startupUpdateAction => 'Posodobil sem, nadaljuj';
@@ -240,22 +230,19 @@ class AppLocalizationsSl extends AppLocalizations {
   String get onboardingSlide1Title => 'Telefon\npostane luč.';
 
   @override
-  String get onboardingSlide1Tagline =>
-      'Dvigni ga. Sliši glasbo in zasveti v ritmu.';
+  String get onboardingSlide1Tagline => 'Dvigni ga. Sliši glasbo in zasveti v ritmu.';
 
   @override
   String get onboardingSlide2Title => 'Več telefonov,\nen show.';
 
   @override
-  String get onboardingSlide2Tagline =>
-      'Začni show in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
+  String get onboardingSlide2Tagline => 'Začni show in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
 
   @override
   String get onboardingSlide3Title => 'Pripravljeno.';
 
   @override
-  String get onboardingSlide3Tagline =>
-      'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
+  String get onboardingSlide3Tagline => 'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
 
   @override
   String get onboardingPhotoAck => 'Svetle utripajoče luči. S tem se strinjam.';
@@ -267,8 +254,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get privacyResetTitle => 'Ponastavi učenje zvoka?';
 
   @override
-  String get privacyResetDone =>
-      'Učenje zvoka ponastavljeno na privzete vrednosti.';
+  String get privacyResetDone => 'Učenje zvoka ponastavljeno na privzete vrednosti.';
 
   @override
   String get audioLearningTitle => 'Prilagojeno telefonu';
@@ -277,26 +263,22 @@ class AppLocalizationsSl extends AppLocalizations {
   String get audioLearningWhatTitle => 'Kaj je to';
 
   @override
-  String get audioLearningWhatBody =>
-      'Mikrofon vsakega telefona sliši glasbo malce drugače. Crowd se nauči, kako se odziva tvoj, in temu prilagodi zaznavanje ritma — da je šov tesneje usklajen prav na tvoji napravi.';
+  String get audioLearningWhatBody => 'Mikrofon vsakega telefona sliši glasbo malce drugače. Crowd se nauči, kako se odziva tvoj, in temu prilagodi zaznavanje ritma — da je šov tesneje usklajen prav na tvoji napravi.';
 
   @override
   String get audioLearningHowTitle => 'Kako deluje';
 
   @override
-  String get audioLearningHowBody =>
-      'Po vsakem šovu Crowd pregleda, kako dobro so luči sledile glasbi, in nežno prilagodi svoje zvočne nastavitve. To se dogaja v celoti na tvojem telefonu — zvok se ne snema in ne shranjuje, nič se ne nalaga v oblak.';
+  String get audioLearningHowBody => 'Po vsakem šovu Crowd pregleda, kako dobro so luči sledile glasbi, in nežno prilagodi svoje zvočne nastavitve. To se dogaja v celoti na tvojem telefonu — zvok se ne snema in ne shranjuje, nič se ne nalaga v oblak.';
 
   @override
   String get audioLearningWhenTitle => 'Kdaj ponastaviti';
 
   @override
-  String get audioLearningWhenBody =>
-      'Če luči kdaj delujejo neusklajeno z ritmom — na primer po uporabi v zelo drugačnem prostoru ali z novim ozvočenjem — ponastavi nastavitve, da počistiš naučeno in začneš znova.';
+  String get audioLearningWhenBody => 'Če luči kdaj delujejo neusklajeno z ritmom — na primer po uporabi v zelo drugačnem prostoru ali z novim ozvočenjem — ponastavi nastavitve, da počistiš naučeno in začneš znova.';
 
   @override
-  String get audioLearningResetWarn =>
-      'To trajno počisti nastavitve, naučene na tem telefonu. Naslednjih nekaj šovov se bo učilo znova od začetka.';
+  String get audioLearningResetWarn => 'To trajno počisti nastavitve, naučene na tem telefonu. Naslednjih nekaj šovov se bo učilo znova od začetka.';
 
   @override
   String get audioLearningResetCta => 'Ponastavi podatke';
@@ -365,8 +347,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupSharingOff => 'Izklop';
 
   @override
-  String get groupLetOthersJoinSub =>
-      'Drugi telefoni se lahko pridružijo tej predstavi';
+  String get groupLetOthersJoinSub => 'Drugi telefoni se lahko pridružijo tej predstavi';
 
   @override
   String groupPhonesJoined(int count) {
@@ -418,8 +399,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupPrivateShort => 'Zasebno';
 
   @override
-  String get groupPrivateHiddenDesc =>
-      'Skrito pred bližnjimi · pridružitev le prek QR';
+  String get groupPrivateHiddenDesc => 'Skrito pred bližnjimi · pridružitev le prek QR';
 
   @override
   String groupJoinedOf(int joined, int max) {
@@ -477,22 +457,19 @@ class AppLocalizationsSl extends AppLocalizations {
   String get netWifi => 'Wi-Fi';
 
   @override
-  String get netWifiBody =>
-      'Vsak telefon se usklajuje prek tvojega Wi-Fi omrežja, zato celotna svetlobna predstava ostane popolnoma usklajena. Gostje se lahko pridružijo od koder koli v istem omrežju — brez interneta.';
+  String get netWifiBody => 'Vsak telefon se usklajuje prek tvojega Wi-Fi omrežja, zato celotna svetlobna predstava ostane popolnoma usklajena. Gostje se lahko pridružijo od koder koli v istem omrežju — brez interneta.';
 
   @override
   String get netNanTitle => 'Brez usmerjevalnika — neposredna sinhronizacija';
 
   @override
-  String get netNanBody =>
-      'Wi-Fi usmerjevalnik ni potreben — telefoni se povežejo neposredno med seboj. Deluje povsod, a doseg in število gostov sta bolj omejena.';
+  String get netNanBody => 'Wi-Fi usmerjevalnik ni potreben — telefoni se povežejo neposredno med seboj. Deluje povsod, a doseg in število gostov sta bolj omejena.';
 
   @override
   String get netOfflineTitle => 'Brez omrežja';
 
   @override
-  String get netOfflineBody =>
-      'Omrežja ni bilo mogoče najti, zato te naprave drugi telefoni še ne vidijo. Na tej napravi lahko še vedno zaženeš samostojno svetlobno predstavo.';
+  String get netOfflineBody => 'Omrežja ni bilo mogoče najti, zato te naprave drugi telefoni še ne vidijo. Na tej napravi lahko še vedno zaženeš samostojno svetlobno predstavo.';
 
   @override
   String get netHowLabel => 'Kako deluje';
@@ -501,12 +478,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get netImproveLabel => 'Poveži več';
 
   @override
-  String get netNanImprove =>
-      'Poveži vse telefone v isto Wi-Fi omrežje — tudi brez interneta — da dosežeš ves prostor in sprejmeš več gostov.';
+  String get netNanImprove => 'Poveži vse telefone v isto Wi-Fi omrežje — tudi brez interneta — da dosežeš ves prostor in sprejmeš več gostov.';
 
   @override
-  String get netOfflineImprove =>
-      'Vklopi Wi-Fi in se poveži v omrežje, da se telefoni najdejo. V sistemu Android lahko gostiš bližnje telefone tudi z izklopljenim Wi-Fi.';
+  String get netOfflineImprove => 'Vklopi Wi-Fi in se poveži v omrežje, da se telefoni najdejo. V sistemu Android lahko gostiš bližnje telefone tudi z izklopljenim Wi-Fi.';
 
   @override
   String get capUpTo20 => 'Do 20 gostov';
@@ -532,8 +507,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get netWifiConnected => 'Wi-Fi povezan';
 
   @override
-  String get netNoRouterP2p =>
-      'Brez usmerjevalnika — neposredna sinhronizacija';
+  String get netNoRouterP2p => 'Brez usmerjevalnika — neposredna sinhronizacija';
 
   @override
   String get netNoNetworkDetected => 'Omrežje ni zaznano';
@@ -586,15 +560,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupShowQr => 'Pokaži QR kodo';
 
   @override
-  String get groupShowQrDesc =>
-      'Tapni za odpiranje — skeniraj za takojšnjo pridružitev';
+  String get groupShowQrDesc => 'Tapni za odpiranje — skeniraj za takojšnjo pridružitev';
 
   @override
   String get groupInviteFriends => 'Povabi prijatelje';
 
   @override
-  String get groupInviteFriendsDesc =>
-      'Skeniraj za pridružitev · tapni za deljenje';
+  String get groupInviteFriendsDesc => 'Skeniraj za pridružitev · tapni za deljenje';
 
   @override
   String groupModeJoiningSsid(String ssid) {
@@ -608,8 +580,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupModeSearchHint => 'Vnesi ime ali kodo skupine';
 
   @override
-  String get groupModeNoWifiSearching =>
-      'Brez Wi-Fi — neposredno iskanje bližnjih naprav';
+  String get groupModeNoWifiSearching => 'Brez Wi-Fi — neposredno iskanje bližnjih naprav';
 
   @override
   String get groupModeLiveEvents => 'Dogodki v živo';
@@ -624,8 +595,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupModeTryDifferent => 'Poskusi drugo ime ali vnesi kodo';
 
   @override
-  String get groupModePullRefresh =>
-      'Povleci navzdol za osvežitev ali zgoraj vnesi kodo';
+  String get groupModePullRefresh => 'Povleci navzdol za osvežitev ali zgoraj vnesi kodo';
 
   @override
   String get groupModeHideSearch => 'Skrij iskanje';
@@ -643,8 +613,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get qrScanChecking => 'Preverjanje…';
 
   @override
-  String get qrScanNotFound =>
-      'Ta skupina ni aktivna — preveri kodo ali poskusi znova';
+  String get qrScanNotFound => 'Ta skupina ni aktivna — preveri kodo ali poskusi znova';
 
   @override
   String get qrScanTryAnyway => 'Vseeno poskusi';
@@ -653,8 +622,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get invalidQrTitle => 'Neveljavna QR koda';
 
   @override
-  String get invalidQrBody =>
-      'Ta koda ne pripada dogodku Crowd.\nSkeniraj QR kodo, posredovano na dogodku.';
+  String get invalidQrBody => 'Ta koda ne pripada dogodku Crowd.\nSkeniraj QR kodo, posredovano na dogodku.';
 
   @override
   String get groupCardRecent => 'NEDAVNO';
@@ -663,8 +631,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupCardPrivate => 'ZASEBNO';
 
   @override
-  String get eventNoNetworkBody =>
-      'Brez omrežja — poveži se z istim Wi-Fi kot gostitelj ali drži telefone blizu za način brez povezave';
+  String get eventNoNetworkBody => 'Brez omrežja — poveži se z istim Wi-Fi kot gostitelj ali drži telefone blizu za način brez povezave';
 
   @override
   String get eventErrWrongPin => 'Napačen PIN — poskusi znova';
@@ -676,27 +643,22 @@ class AppLocalizationsSl extends AppLocalizations {
   String get eventErrFull => 'Ta skupina je polna';
 
   @override
-  String get eventErrLateJoin =>
-      'Šov se je že začel — pozna pridružitev je onemogočena';
+  String get eventErrLateJoin => 'Šov se je že začel — pozna pridružitev je onemogočena';
 
   @override
   String get eventErrQrOnly => 'Potrebna QR koda — skeniraj kodo na prizorišču';
 
   @override
-  String get eventErrRejected =>
-      'Pridružitev ni uspela — tapni Poveži za nov poskus';
+  String get eventErrRejected => 'Pridružitev ni uspela — tapni Poveži za nov poskus';
 
   @override
-  String get eventHostNotRespondingNearby =>
-      'Gostitelj se ne odziva — premakni se bližje napravi gostitelja';
+  String get eventHostNotRespondingNearby => 'Gostitelj se ne odziva — premakni se bližje napravi gostitelja';
 
   @override
-  String get eventHostNotRespondingWifi =>
-      'Gostitelj se ne odziva — poskrbi, da sta oba telefona na istem Wi-Fi, ali ju drži blizu za način brez povezave';
+  String get eventHostNotRespondingWifi => 'Gostitelj se ne odziva — poskrbi, da sta oba telefona na istem Wi-Fi, ali ju drži blizu za način brez povezave';
 
   @override
-  String get eventFlashWarning =>
-      'Ta šov lahko vsebuje utripajoče luči. Ni primeren za fotosenzitivno epilepsijo.';
+  String get eventFlashWarning => 'Ta šov lahko vsebuje utripajoče luči. Ni primeren za fotosenzitivno epilepsijo.';
 
   @override
   String get eventJoiningByCode => 'Pridruževanje s kodo';
@@ -740,12 +702,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get eventConnTypeOnJoin => 'Vrsta povezave določena ob pridružitvi';
 
   @override
-  String get eventConnTriesWifi =>
-      'Aplikacija najprej poskusi Wi-Fi, nato bližnje naprave';
+  String get eventConnTriesWifi => 'Aplikacija najprej poskusi Wi-Fi, nato bližnje naprave';
 
   @override
-  String get eventConnUseJoinScreen =>
-      'Za bolj gladko povezavo uporabi zaslon za pridružitev za samodejno odkrivanje prostora';
+  String get eventConnUseJoinScreen => 'Za bolj gladko povezavo uporabi zaslon za pridružitev za samodejno odkrivanje prostora';
 
   @override
   String get eventConnNearby => 'V bližini (Wi-Fi Aware)';
@@ -754,8 +714,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get eventConnLimitedCapacity => 'Omejena zmogljivost';
 
   @override
-  String get eventConnDirectDevice =>
-      'Neposredno med napravami · brez usmerjevalnika';
+  String get eventConnDirectDevice => 'Neposredno med napravami · brez usmerjevalnika';
 
   @override
   String get eventConnRange30 => 'Doseg do ~30 m · enako kot Wi-Fi';
@@ -764,8 +723,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get eventConnBestGroups30 => 'Najboljše za skupine do ~30 naprav';
 
   @override
-  String get eventConnJoinSameWifi =>
-      'Za do ~100 gostov se pridruži istemu omrežju Wi-Fi';
+  String get eventConnJoinSameWifi => 'Za do ~100 gostov se pridruži istemu omrežju Wi-Fi';
 
   @override
   String get eventConnKeepForeground => 'Med šovom imej aplikacijo v ospredju';
@@ -789,15 +747,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get eventConnCurrent => 'Trenutno';
 
   @override
-  String get eventConnBestType =>
-      'Uporabljaš najboljšo vrsto povezave. Med šovom imej aplikacijo v ospredju.';
+  String get eventConnBestType => 'Uporabljaš najboljšo vrsto povezave. Med šovom imej aplikacijo v ospredju.';
 
   @override
   String get eventConnHowToImprove => 'Kako izboljšati';
 
   @override
-  String get visSessionAutoClose =>
-      'Seja se bo samodejno zaprla čez 5 minut (omejitev 4 h).';
+  String get visSessionAutoClose => 'Seja se bo samodejno zaprla čez 5 minut (omejitev 4 h).';
 
   @override
   String get visHostNotFound => 'Gostitelj ni najden';
@@ -848,8 +804,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visNoAudio => 'Ni zvoka';
 
   @override
-  String get visNoAudioBlocked =>
-      'Mikrofon je blokiran. Vklopi ga v Nastavitvah.';
+  String get visNoAudioBlocked => 'Mikrofon je blokiran. Vklopi ga v Nastavitvah.';
 
   @override
   String get visNoAudioPermission => 'Potrebno je dovoljenje za mikrofon.';
@@ -858,8 +813,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visNoAudioMicBusy => 'Mikrofon uporablja druga aplikacija.';
 
   @override
-  String get visNoAudioPlayMusic =>
-      'Predvajaj glasbo v bližini ali se približaj zvočniku.';
+  String get visNoAudioPlayMusic => 'Predvajaj glasbo v bližini ali se približaj zvočniku.';
 
   @override
   String get visNoAudioTapHide => 'Tapni, da skriješ do konca šova';
@@ -883,15 +837,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Pomagaš izboljšati Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tvoj telefon nam bo poslal anonimne podatke, kadar gre kaj narobe, in katere funkcije uporabljaš — da lahko odpravimo napake in izboljšamo, kako luči sledijo glasbi. Nikoli ne slišimo tvojega zvoka in ne vemo, kdo si.';
+  String get betaConfirmEnableBody => 'Tvoj telefon nam bo poslal anonimne podatke, kadar gre kaj narobe, in katere funkcije uporabljaš — da lahko odpravimo napake in izboljšamo, kako luči sledijo glasbi. Nikoli ne slišimo tvojega zvoka in ne vemo, kdo si.';
 
   @override
   String get betaConfirmDisableTitle => 'Nehaš deliti?';
 
   @override
-  String get betaConfirmDisableBody =>
-      'Tvoj telefon ne bo več pošiljal ničesar. To je čisto v redu — znova lahko vklopiš, kadar koli želiš.';
+  String get betaConfirmDisableBody => 'Tvoj telefon ne bo več pošiljal ničesar. To je čisto v redu — znova lahko vklopiš, kadar koli želiš.';
 
   @override
   String get betaConfirmEnableCta => 'Ja, pomagam';
@@ -900,8 +852,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaConfirmDisableCta => 'Izklopi';
 
   @override
-  String get betaPointHelp =>
-      'Preizkušaš zgodnjo različico — in pomagaš jo oblikovati';
+  String get betaPointHelp => 'Preizkušaš zgodnjo različico — in pomagaš jo oblikovati';
 
   @override
   String get betaPointData => 'Statistika izboljša zaznavanje ritma';
@@ -910,8 +861,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaPointPrivate => 'Nikoli tvoj zvok, ime ali lokacija';
 
   @override
-  String get netWifiImprove =>
-      'Naj bodo vsi telefoni v istem Wi-Fi omrežju in blizu usmerjevalnika — tako ostane največ gostov popolnoma usklajenih.';
+  String get netWifiImprove => 'Naj bodo vsi telefoni v istem Wi-Fi omrežju in blizu usmerjevalnika — tako ostane največ gostov popolnoma usklajenih.';
 
   @override
   String get netKeepStrongLabel => 'Ohrani močno';
@@ -932,12 +882,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get introTapToStart => 'Pritisni kamorkoli za začetek';
 
   @override
-  String get homeMisbuildNoBackend =>
-      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
+  String get homeMisbuildNoBackend => 'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 
   @override
-  String get buildUnidentifiedBanner =>
-      'Paket ni prepoznan — telemetrija je IZKLOPLJENA';
+  String get buildUnidentifiedBanner => 'Paket ni prepoznan — telemetrija je IZKLOPLJENA';
 
   @override
   String get audioAdvanced => 'Napredno';
@@ -1013,19 +961,16 @@ class AppLocalizationsSl extends AppLocalizations {
   String get audioDetailLoud => 'preveč hrupa';
 
   @override
-  String get audioWhatMeasure =>
-      'Izmeri predvaja nekaj testnih tonov in odpravi zamik zvočnika.';
+  String get audioWhatMeasure => 'Izmeri predvaja nekaj testnih tonov in odpravi zamik zvočnika.';
 
   @override
-  String get audioWhatReset =>
-      'Ponastavi izbriše vse, kar se je telefon naučil o poslušanju glasbe. Uporabi samo, če luči delujejo slabše.';
+  String get audioWhatReset => 'Ponastavi izbriše vse, kar se je telefon naučil o poslušanju glasbe. Uporabi samo, če luči delujejo slabše.';
 
   @override
   String get latencyCalOk => 'Meritev je uspela.';
 
   @override
-  String get latencyCalFailHeadset =>
-      'Odklopi slušalke — potreben je zvočnik telefona.';
+  String get latencyCalFailHeadset => 'Odklopi slušalke — potreben je zvočnik telefona.';
 
   @override
   String get latencyCalFailMusic => 'Ustavi glasbo na tem telefonu.';
@@ -1037,8 +982,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get latencyCalFailNoise => 'Tu je preveč hrupa — izmeri v tišini.';
 
   @override
-  String get latencyCalFailNoSignal =>
-      'Mikrofon ni slišal zvočnika — telefon ni utišan ali pokrit?';
+  String get latencyCalFailNoSignal => 'Mikrofon ni slišal zvočnika — telefon ni utišan ali pokrit?';
 
   @override
   String get latencyCalFailMic => 'Mikrofon uporablja druga aplikacija.';
@@ -1116,15 +1060,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsBetaTitle => 'Pomagaj izboljšati Crowd';
 
   @override
-  String get settingsBetaBody =>
-      'Po vsakem showu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
+  String get settingsBetaBody => 'Po vsakem showu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
 
   @override
   String get settingsBetaGetBeat => 'Ali so luči sledile ritmu';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Ali se je aplikacija zataknila ali zaprla';
+  String get settingsBetaGetCrash => 'Ali se je aplikacija zataknila ali zaprla';
 
   @override
   String get settingsBetaGetPhone => 'Model telefona in različica sistema';
@@ -1136,8 +1078,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsBetaDeleteAsk => 'Želiš, da jih izbrišemo? ';
 
   @override
-  String get settingsDeleteBody =>
-      'Pošlji nam kratko sporočilo in izbrisali bomo vse, kar nam je poslal tvoj telefon.';
+  String get settingsDeleteBody => 'Pošlji nam kratko sporočilo in izbrisali bomo vse, kar nam je poslal tvoj telefon.';
 
   @override
   String get homeTileWebsite => 'Spletna stran';
@@ -1200,8 +1141,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get feedbackSent => 'Poslano';
 
   @override
-  String get feedbackErrorNetwork =>
-      'Pošiljanje ni uspelo — preveri povezavo in poskusi znova.';
+  String get feedbackErrorNetwork => 'Pošiljanje ni uspelo — preveri povezavo in poskusi znova.';
 
   @override
   String get feedbackErrorDetail => 'Dodaj še malo podrobnosti.';
@@ -1222,8 +1162,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get reportDone => 'Končano';
 
   @override
-  String get audioIntro =>
-      'Crowd se sam prilagodi telefonu. Preveri usklajenost luči ali izmeri zamik, če zamujajo.';
+  String get audioIntro => 'Crowd se sam prilagodi telefonu. Preveri usklajenost luči ali izmeri zamik, če zamujajo.';
 
   @override
   String get audioStatusNone => 'Še ne';
@@ -1266,12 +1205,7 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String audioDetailLine(
-    Object db,
-    Object kept,
-    Object played,
-    Object verdict,
-  ) {
+  String audioDetailLine(Object db, Object kept, Object played, Object verdict) {
     return 'Slišani toni $kept od $played · hrup $db dB, $verdict';
   }
 
@@ -1284,8 +1218,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get groupPublicLabel => 'Javna predstava';
 
   @override
-  String get groupPublicOnSub =>
-      'Telefoni v bližini jo vidijo in se lahko pridružijo';
+  String get groupPublicOnSub => 'Telefoni v bližini jo vidijo in se lahko pridružijo';
 
   @override
   String get groupGuestEffectsOffSub => 'Gostje prikazujejo tvoj učinek';
@@ -1295,16 +1228,6 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get showBrightnessSteadySub => 'Ena stalna svetlost';
-
-  @override
-  String get batteryTitle => 'Naj predstava teče do konca';
-
-  @override
-  String get batteryBody =>
-      'Android lahko Crowd v ozadju ustavi, da varčuje z baterijo, in prekine svetlobno predstavo. Dovoli delovanje v ozadju, da teče ves dogodek.';
-
-  @override
-  String get batteryAllow => 'Dovoli delovanje v ozadju';
 
   @override
   String groupPhonesJoinedOf(int count, int max) {
@@ -1335,35 +1258,28 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Si v Wi-Fi omrežju. Telefoni v istem omrežju se pridružijo prek njega. Nekatera omrežja za goste to blokirajo.';
+  String get netExcellentBody => 'Si v Wi-Fi omrežju. Telefoni v istem omrežju se pridružijo prek njega. Nekatera omrežja za goste to blokirajo.';
 
   @override
-  String get netGoodBody =>
-      'Wi-Fi je vklopljen, omrežje ni potrebno. Prvih nekaj telefonov dobi hitro neposredno povezavo, ostali počasnejšo. Samo telefoni Android, v bližini.';
+  String get netGoodBody => 'Wi-Fi je vklopljen, omrežje ni potrebno. Prvih nekaj telefonov dobi hitro neposredno povezavo, ostali počasnejšo. Samo telefoni Android, v bližini.';
 
   @override
-  String get netPoorBody =>
-      'Wi-Fi je vklopljen, omrežje ni potrebno. Telefoni se s tvojim pogovarjajo neposredno, a počasi. Le nekaj telefonov Android, v bližini.';
+  String get netPoorBody => 'Wi-Fi je vklopljen, omrežje ni potrebno. Telefoni se s tvojim pogovarjajo neposredno, a počasi. Le nekaj telefonov Android, v bližini.';
 
   @override
-  String get netOfflineBody2 =>
-      'Ni Wi-Fi omrežja ne neposredne povezave, zato večina telefonov tvojega ne doseže. Show na tem telefonu še vedno deluje.';
+  String get netOfflineBody2 => 'Ni Wi-Fi omrežja ne neposredne povezave, zato večina telefonov tvojega ne doseže. Show na tem telefonu še vedno deluje.';
 
   @override
   String get netImproveTitle => 'Kako izboljšati';
 
   @override
-  String get netTipsExcellent =>
-      'Gostje naj se povežejo v isto Wi-Fi omrežje.\nOstanite blizu usmerjevalnika.';
+  String get netTipsExcellent => 'Gostje naj se povežejo v isto Wi-Fi omrežje.\nOstanite blizu usmerjevalnika.';
 
   @override
-  String get netTipsLink =>
-      'Poveži se v Wi-Fi skupaj z gosti — deluje tudi brez interneta. Tako bo povezava odlična.\nTelefoni naj bodo blizu tvojega.\nCrowdu dovoli »Naprave v bližini«.';
+  String get netTipsLink => 'Poveži se v Wi-Fi skupaj z gosti — deluje tudi brez interneta. Tako bo povezava odlična.\nTelefoni naj bodo blizu tvojega.\nCrowdu dovoli »Naprave v bližini«.';
 
   @override
-  String get netTipsOffline =>
-      'Vklopi Wi-Fi — v omrežje se ni treba povezati.\nAli se poveži v Wi-Fi skupaj z gosti.';
+  String get netTipsOffline => 'Vklopi Wi-Fi — v omrežje se ni treba povezati.\nAli se poveži v Wi-Fi skupaj z gosti.';
 
   @override
   String get netHeadChecking => 'Preverjam povezavo …';
@@ -1384,14 +1300,50 @@ class AppLocalizationsSl extends AppLocalizations {
   String get onboardingSoundTitle => 'Nastavimo\nzvok?';
 
   @override
-  String get onboardingSoundTagline =>
-      'Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini.';
+  String get onboardingSoundTagline => 'Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini.';
 
   @override
-  String get eventErrNanWifiOff =>
-      'Vklopite Wi-Fi za neposredno sinhronizacijo (usmerjevalnik ni potreben).';
+  String get eventErrNanWifiOff => 'Vklopite Wi-Fi za neposredno sinhronizacijo (usmerjevalnik ni potreben).';
 
   @override
-  String get eventErrHotspotUnavailable =>
-      'Ni mogoče ustvariti točke za goste brez Wi-Fi. Vklopite Wi-Fi (usmerjevalnik ni potreben) in poskusite znova.';
+  String get eventErrHotspotUnavailable => 'Ni mogoče ustvariti točke za goste brez Wi-Fi. Vklopite Wi-Fi (usmerjevalnik ni potreben) in poskusite znova.';
+
+  @override
+  String get setupModeSolo => 'Samostojno';
+
+  @override
+  String get setupModeShare => 'Deli s Crowd';
+
+  @override
+  String get setupSoloHint => 'Samo ta telefon — brez dovoljenj za bližnje naprave.';
+
+  @override
+  String get enterCodeTitle => 'Vnesi kodo';
+
+  @override
+  String get enterCodeHint => '6-mestna koda';
+
+  @override
+  String get enterCodeInvalid => 'Vnesi veljavno 6-mestno kodo (A–Z, 2–9).';
+
+  @override
+  String get enterCodeJoinCta => 'Pridruži se';
+
+  @override
+  String get startupUpdateOpenStore => 'Posodobi zdaj';
+
+  @override
+  String get permissionCameraTitle => 'Potreben dostop do kamere';
+
+  @override
+  String get permissionCameraBody => 'Crowd potrebuje dostop do kamere za skeniranje QR kod dogodkov. Omogoči ga v Nastavitvah.';
+
+  @override
+  String get permissionNearbyTitle => 'Potrebne bližnje naprave';
+
+  @override
+  String get permissionNearbyBody => 'Crowd uporablja bližnje naprave in Bluetooth za iskanje ter sinhronizacijo s telefoni v bližini. Omogoči to v Nastavitvah.';
+
+  @override
+  String get actionOpenSettings => 'Odpri nastavitve';
 }

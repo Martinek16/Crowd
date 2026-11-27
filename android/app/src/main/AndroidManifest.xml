@@ -37,9 +37,6 @@
     <!-- DND / notification suppression during visualizer -->
     <uses-permission
         android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
-    <!-- Request battery optimization exemption for long events -->
-    <uses-permission
-        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- BLE for hotspot credential broadcast (Android host → iOS client) -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"/>
@@ -90,9 +87,21 @@
             <meta-data
                 android:name="io.flutter.embedding.android.EnableImpeller"
                 android:value="false"/>
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="true"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="https"
+                    android:host="crowdapp.live"
+                    android:pathPrefix="/join"/>
             </intent-filter>
         </activity>
         <service

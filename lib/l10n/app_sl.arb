@@ -318,18 +318,33 @@
   "groupSharingOff": "Izklop",
   "groupPhonesJoined": "{count} pridruženih",
   "@groupPhonesJoined": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupOnlyYourPhone": "Samo tvoj telefon",
   "groupPrivateShort": "Zasebno",
   "groupPrivateHiddenDesc": "Skrito pred bližnjimi · pridružitev le prek QR",
   "groupJoinedOf": "{joined}/{max} pridruženih",
   "@groupJoinedOf": {
-    "placeholders": { "joined": { "type": "int" }, "max": { "type": "int" } }
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "groupUpToOnWifi": "Do {count} prek Wi-Fi",
   "@groupUpToOnWifi": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupCodeCopied": "Koda kopirana",
   "actionShare": "Deli",
@@ -628,9 +643,6 @@
   "groupGuestEffectsOffSub": "Gostje prikazujejo tvoj učinek",
   "showBrightnessMusicSub": "Svetleje, ko je glasba glasnejša",
   "showBrightnessSteadySub": "Ena stalna svetlost",
-  "batteryTitle": "Naj predstava teče do konca",
-  "batteryBody": "Android lahko Crowd v ozadju ustavi, da varčuje z baterijo, in prekine svetlobno predstavo. Dovoli delovanje v ozadju, da teče ves dogodek.",
-  "batteryAllow": "Dovoli delovanje v ozadju",
   "groupPhonesJoinedOf": "{count}/{max} pridruženih",
   "netConnectionTitle": "Povezava",
   "netTierChecking": "Preverjam …",
@@ -668,5 +680,18 @@
   "settingsShowIcon": "Ikona",
   "settingsShowIconHint": "Dotaknite se ikone za novo",
   "onboardingSoundTitle": "Nastavimo\nzvok?",
-  "onboardingSoundTagline": "Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini."
+  "onboardingSoundTagline": "Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini.",
+  "setupModeSolo": "Samostojno",
+  "setupModeShare": "Deli s Crowd",
+  "setupSoloHint": "Samo ta telefon — brez dovoljenj za bližnje naprave.",
+  "enterCodeTitle": "Vnesi kodo",
+  "enterCodeHint": "6-mestna koda",
+  "enterCodeInvalid": "Vnesi veljavno 6-mestno kodo (A–Z, 2–9).",
+  "enterCodeJoinCta": "Pridruži se",
+  "startupUpdateOpenStore": "Posodobi zdaj",
+  "permissionCameraTitle": "Potreben dostop do kamere",
+  "permissionCameraBody": "Crowd potrebuje dostop do kamere za skeniranje QR kod dogodkov. Omogoči ga v Nastavitvah.",
+  "permissionNearbyTitle": "Potrebne bližnje naprave",
+  "permissionNearbyBody": "Crowd uporablja bližnje naprave in Bluetooth za iskanje ter sinhronizacijo s telefoni v bližini. Omogoči to v Nastavitvah.",
+  "actionOpenSettings": "Odpri nastavitve"
 }

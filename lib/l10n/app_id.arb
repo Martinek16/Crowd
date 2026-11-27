@@ -306,18 +306,33 @@
   "groupSharingOff": "Nonaktif",
   "groupPhonesJoined": "{count} bergabung",
   "@groupPhonesJoined": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupOnlyYourPhone": "Hanya ponselmu",
   "groupPrivateShort": "Privat",
   "groupPrivateHiddenDesc": "Tersembunyi dari sekitar · gabung lewat QR saja",
   "groupJoinedOf": "{joined}/{max} bergabung",
   "@groupJoinedOf": {
-    "placeholders": { "joined": { "type": "int" }, "max": { "type": "int" } }
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "groupUpToOnWifi": "Hingga {count} lewat Wi-Fi",
   "@groupUpToOnWifi": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupCodeCopied": "Kode disalin",
   "actionShare": "Bagikan",
@@ -627,9 +642,6 @@
   "groupGuestEffectsOffSub": "Tamu menampilkan efekmu",
   "showBrightnessMusicSub": "Lebih terang saat musik makin keras",
   "showBrightnessSteadySub": "Satu kecerahan tetap",
-  "batteryTitle": "Biarkan pertunjukan tetap berjalan",
-  "batteryBody": "Android bisa menjeda Crowd di latar belakang untuk menghemat baterai dan memotong pertunjukan cahaya. Izinkan aktivitas latar belakang agar tetap berjalan sepanjang acara.",
-  "batteryAllow": "Izinkan aktivitas latar belakang",
   "groupPhonesJoinedOf": "{count}/{max} bergabung",
   "netConnectionTitle": "Koneksi",
   "netTierChecking": "Memeriksa…",
@@ -652,5 +664,18 @@
   "netHeadPoor": "Koneksi lemah",
   "netHeadOffline": "Tidak ada koneksi",
   "onboardingSoundTitle": "Atur\nsuara?",
-  "onboardingSoundTagline": "Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang."
+  "onboardingSoundTagline": "Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.",
+  "setupModeSolo": "Solo",
+  "setupModeShare": "Bagikan ke Crowd",
+  "setupSoloHint": "Hanya ponsel ini — tanpa izin perangkat di sekitar.",
+  "enterCodeTitle": "Masukkan kode",
+  "enterCodeHint": "Kode 6 karakter",
+  "enterCodeInvalid": "Masukkan kode 6 karakter yang valid (A–Z, 2–9).",
+  "enterCodeJoinCta": "Gabung",
+  "startupUpdateOpenStore": "Perbarui sekarang",
+  "permissionCameraTitle": "Akses kamera diperlukan",
+  "permissionCameraBody": "Crowd membutuhkan akses kamera untuk memindai kode QR acara. Aktifkan di Pengaturan.",
+  "permissionNearbyTitle": "Izin perangkat di sekitar diperlukan",
+  "permissionNearbyBody": "Crowd menggunakan perangkat di sekitar dan Bluetooth untuk menemukan serta menyinkronkan ponsel di dekatmu. Aktifkan di Pengaturan.",
+  "actionOpenSettings": "Buka Pengaturan"
 }

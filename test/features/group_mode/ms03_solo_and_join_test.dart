@@ -1,0 +1,708 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:crowd/app/app.dart';
+import 'package:crowd/app/di.dart';
+import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/core/permissions_service.dart';
+import 'package:crowd/core/udp_transport.dart';
+import 'package:crowd/features/group_mode/discovered_room.dart';
+import 'package:crowd/features/group_mode/enter_code_sheet.dart';
+import 'package:crowd/features/group_mode/event_info_screen.dart';
+import 'package:crowd/features/group_mode/group_controller.dart';
+import 'package:crowd/features/group_mode/group_repository.dart';
+import 'package:crowd/features/group_mode/group_session.dart';
+import 'package:crowd/features/group_mode/group_state.dart';
+import 'package:crowd/features/group_mode/invalid_qr_screen.dart';
+import 'package:crowd/features/group_mode/join_code.dart';
+import 'package:crowd/features/home/home_screen.dart';
+import 'package:crowd/features/settings/setup_screen.dart';
+import 'package:crowd/features/startup/startup_screen.dart';
+import 'package:crowd/features/visualizer/visualizer_screen.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import 'package:crowd/platform/channels/ble_channel.dart';
+import 'package:crowd/platform/channels/wifi_aware_channel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeGroupRepository extends GroupRepository {
+  _FakeGroupRepository()
+      : super(UdpTransport(), WifiAwareChannel(), BleChannel());
+
+  final _discovered = StreamController<DiscoveredRoom>.broadcast();
+  final _hotspotPending = StreamController<String>.broadcast();
+  final _warnings = StreamController<String>.broadcast();
+
+  @override
+  Stream<DiscoveredRoom> get discoveredRooms => _discovered.stream;
+
+  @override
+  Stream<String> get bleHotspotJoinPending => _hotspotPending.stream;
+
+  @override
+  Stream<String> get networkWarnings => _warnings.stream;
+
+  void emitHotspotJoin(String ssid) => _hotspotPending.add(ssid);
+
+  @override
+  Future<void> startDiscovery() async {}
+
+  @override
+  Future<void> refreshDiscovery({bool resubscribeNan = false}) async {}
+
+  @override
+  Future<void> startHosting(GroupSession session) async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  void sendJoinRequest(DiscoveredRoom room, {String? pin}) {}
+
+  @override
+  void sendJoinRequestByCode(
+    String eventCode, {
+    String? pin,
+    String method = 'code',
+  }) {}
+
+  @override
+  void dispose() {
+    _discovered.close();
+    _hotspotPending.close();
+    _warnings.close();
+    super.dispose();
+  }
+}
+
+class _SpyGroupController extends GroupController {
+  _SpyGroupController(super.repository);
+
+  int startHostingCalls = 0;
+  int startDiscoveryCalls = 0;
+  int stopCalls = 0;
+  final List<String> joinByCodeCalls = [];
+
+  void setDiscoveredRooms(List<DiscoveredRoom> rooms) {
+    state = state.copyWith(discoveredRooms: rooms);
+  }
+
+  @override
+  Future<void> startDiscovery() async {
+    startDiscoveryCalls++;
+    state = state.copyWith(status: GroupConnectionStatus.discovering);
+  }
+
+  @override
+  Future<void> refreshDiscovery({bool resubscribeNan = false}) async {}
+
+  @override
+  Future<void> startHosting(GroupSession session) async {
+    startHostingCalls++;
+    state = state.copyWith(
+      status: GroupConnectionStatus.connected,
+      role: VisualizerRole.host,
+      session: session,
+      hostingStartedAt: DateTime.now(),
+      memberCount: 1,
+    );
+  }
+
+  @override
+  void joinByCode(String eventCode, {String? pin, String method = 'code'}) {
+    joinByCodeCalls.add(eventCode);
+    state = state.copyWith(
+      status: GroupConnectionStatus.connecting,
+      role: VisualizerRole.client,
+    );
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+    state = const GroupState(status: GroupConnectionStatus.disconnected);
+  }
+}
+
+Future<Widget> _wrapWithOverrides({
+  required Widget home,
+  required Map<String, Object> initialPrefs,
+  required _FakeGroupRepository repo,
+  required _SpyGroupController ctrl,
+  List<NavigatorObserver> observers = const [],
+}) async {
+  SharedPreferences.setMockInitialValues(initialPrefs);
+  final prefs = await SharedPreferences.getInstance();
+  return ProviderScope(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      groupRepositoryProvider.overrideWithValue(repo),
+      groupControllerProvider.overrideWith((ref) => ctrl),
+    ],
+    child: MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: buildCrowdTheme(CrowdTokens.light),
+      darkTheme: buildCrowdTheme(CrowdTokens.dark),
+      themeMode: ThemeMode.light,
+      navigatorObservers: observers,
+      home: home,
+    ),
+  );
+}
+
+class _CapturingObserver extends NavigatorObserver {
+  final List<Route<dynamic>> pushed = [];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pushed.add(route);
+  }
+}
+
+void main() {
+  setUp(() {
+    PermissionsService.resetTestOverrides();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('com.crowd.lightshow/platform'),
+      (call) async {
+        switch (call.method) {
+          case 'isWifiEnabled':
+            return true;
+          case 'currentSsid':
+            return 'VenueWiFi';
+          case 'acquireMulticastLock':
+            return {'multicast': true, 'lowLatency': false, 'highPerf': false};
+          case 'releaseMulticastLock':
+            return true;
+          default:
+            return null;
+        }
+      },
+    );
+  });
+
+  tearDown(() {
+    PermissionsService.resetTestOverrides();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('com.crowd.lightshow/platform'),
+      null,
+    );
+  });
+
+  group('MS-03 Join Code & Deep-Link Parser', () {
+    test('accepts valid 6-char codes and Crowd join URIs', () {
+      expect(parseCrowdJoinUri(Uri.parse('https://crowdapp.live/join/ABC234')), 'ABC234');
+      expect(parseCrowdJoinUri(Uri.parse('https://www.crowdapp.live/join/abc234/')), 'ABC234');
+      expect(parseCrowdJoinUri(Uri.parse('/join/XYZ789')), 'XYZ789');
+      expect(
+        parseCrowdJoinUri(Uri.parse('https://crowdapp.live/join/ABC234?utm=1#top')),
+        'ABC234',
+      );
+      expect(isValidJoinCode('ab c-234'), isTrue);
+    });
+
+    test('rejects banned 0/O/1/I/L characters, wrong lengths, wrong hosts and traversal', () {
+      for (final bad in [
+        'AB0234',
+        'ABO234',
+        'AB1234',
+        'ABI234',
+        'ABL234',
+        'ABC23',
+        'ABC2345',
+      ]) {
+        expect(isValidJoinCode(bad), isFalse, reason: bad);
+        expect(
+          parseCrowdJoinUri(Uri.parse('https://crowdapp.live/join/$bad')),
+          isNull,
+          reason: bad,
+        );
+      }
+      expect(parseCrowdJoinUri(Uri.parse('http://crowdapp.live/join/ABC234')), isNull);
+      expect(parseCrowdJoinUri(Uri.parse('javascript:alert(1)')), isNull);
+      expect(parseCrowdJoinUri(Uri.parse('https://evil.com/join/ABC234')), isNull);
+      expect(parseCrowdJoinUri(Uri.parse('https://crowdapp.live/join/../ABC234')), isNull);
+      expect(parseCrowdJoinUri(Uri(pathSegments: ['join', '..', 'ABC234'])), isNull);
+      expect(parseCrowdJoinUri(Uri.parse('https://crowdapp.live/join?code=ABC234')), isNull);
+      expect(parseCrowdJoinUri(Uri.parse('https://crowdapp.live/join/ABC234/extra')), isNull);
+
+      expect(isCrowdJoinPath(Uri.parse('https://crowdapp.live/join/BAD000')), isTrue);
+      expect(isCrowdJoinPath(Uri.parse('/join/12')), isTrue);
+      expect(isCrowdJoinPath(Uri.parse('/')), isFalse);
+      expect(isCrowdJoinPath(Uri.parse('https://evil.com/join/ABC234')), isFalse);
+    });
+  });
+
+  group('MS-03 SetupScreen Solo vs Share with Crowd', () {
+    testWidgets(
+      'fresh install starts in Solo mode with 0 NAN/host calls and launches solo show',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var ensureNanBleCalls = 0;
+        var ensureMicCalls = 0;
+        PermissionsService.ensureNanBleOverride = () async {
+          ensureNanBleCalls++;
+          return true;
+        };
+        PermissionsService.ensureMicOverride = (_) async {
+          ensureMicCalls++;
+          return true;
+        };
+
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final observer = _CapturingObserver();
+        final app = await _wrapWithOverrides(
+          home: const SetupScreen(),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+          observers: [observer],
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Solo'), findsOneWidget);
+        expect(find.text('Share with Crowd'), findsOneWidget);
+        expect(
+          find.text('Only this phone — no nearby permissions needed.'),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.qr_code_rounded), findsNothing);
+        expect(ensureNanBleCalls, 0);
+        expect(ctrl.startHostingCalls, 0);
+
+        await tester.tap(find.text('Start Light Show'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(ensureMicCalls, 1);
+        expect(ensureNanBleCalls, 0);
+        expect(ctrl.startHostingCalls, 0);
+        final pushedVis = observer.pushed.any(
+          (r) =>
+              r is PageRoute &&
+              r.buildPage(
+                tester.element(find.byType(SetupScreen)),
+                kAlwaysCompleteAnimation,
+                kAlwaysDismissedAnimation,
+              ) is VisualizerScreen,
+        );
+        expect(pushedVis, isTrue);
+        final vis = tester.widget<VisualizerScreen>(
+          find.byType(VisualizerScreen),
+        );
+        expect(vis.role, VisualizerRole.solo);
+        expect(vis.session, isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
+
+    testWidgets(
+      'toggling Share with Crowd starts hosting + reveals Invite QR/code, toggling back stops it',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var ensureNanBleCalls = 0;
+        PermissionsService.ensureNanBleOverride = () async {
+          ensureNanBleCalls++;
+          return true;
+        };
+
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final app = await _wrapWithOverrides(
+          home: const SetupScreen(),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        await tester.tap(find.text('Share with Crowd'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(ensureNanBleCalls, 1);
+        expect(ctrl.startHostingCalls, 1);
+        expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
+
+        await tester.tap(find.text('Solo'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(ctrl.stopCalls, greaterThanOrEqualTo(1));
+        expect(find.byIcon(Icons.qr_code_rounded), findsNothing);
+      },
+    );
+  });
+
+  group('MS-03 HomeScreen JIT Permissions & Dialogs', () {
+    testWidgets(
+      'cold start makes 0 ensureNanBle calls and Nearby surfaces Settings on permanent denial',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var ensureNanBleCalls = 0;
+        var openSettingsCalls = 0;
+        PermissionsService.hasNanBleOverride = () async => false;
+        PermissionsService.ensureNanBleOverride = () async {
+          ensureNanBleCalls++;
+          return false;
+        };
+        PermissionsService.isNanBlePermanentlyDeniedOverride = () async => true;
+        PermissionsService.openAppSettingsOverride = () async {
+          openSettingsCalls++;
+          return true;
+        };
+
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final app = await _wrapWithOverrides(
+          home: const HomeScreen(),
+          initialPrefs: {
+            'onboarding_done': true,
+            'demo_prompt_done': true,
+          },
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(ensureNanBleCalls, 0);
+        expect(find.text('Enter code'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Find shows nearby'));
+        await tester.pump();
+        await tester.tap(find.text('Find shows nearby'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(ensureNanBleCalls, 1);
+        expect(find.text('Nearby devices needed'), findsOneWidget);
+        await tester.tap(find.text('Open Settings'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(openSettingsCalls, 1);
+      },
+    );
+
+    testWidgets(
+      'QR tile surfaces Camera Settings confirmation on permanent denial',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var ensureCameraCalls = 0;
+        var openSettingsCalls = 0;
+        PermissionsService.hasNanBleOverride = () async => false;
+        PermissionsService.ensureCameraOverride = () async {
+          ensureCameraCalls++;
+          return false;
+        };
+        PermissionsService.isCameraPermanentlyDeniedOverride = () async => true;
+        PermissionsService.openAppSettingsOverride = () async {
+          openSettingsCalls++;
+          return true;
+        };
+
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final app = await _wrapWithOverrides(
+          home: const HomeScreen(),
+          initialPrefs: {
+            'onboarding_done': true,
+            'demo_prompt_done': true,
+          },
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        await tester.ensureVisible(find.byIcon(Icons.qr_code_scanner_rounded));
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.qr_code_scanner_rounded));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(ensureCameraCalls, 1);
+        expect(find.text('Camera access needed'), findsOneWidget);
+        await tester.tap(find.text('Open Settings'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(openSettingsCalls, 1);
+      },
+    );
+  });
+
+  group('MS-03 EnterCodeSheet & EventInfoScreen', () {
+    testWidgets(
+      'rejects malformed codes inline, filters live rooms, and joins valid code onto EventInfoScreen',
+      (tester) async {
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        ctrl.setDiscoveredRooms([
+          DiscoveredRoom(
+            roomId: 'room_ABC234',
+            name: 'Main Stage',
+            hostAddress: '192.168.1.20',
+            port: 4444,
+            isLocked: false,
+            isListable: true,
+            isNanPeer: false,
+            lastSeen: DateTime(2026),
+            txtData: const {'members': '4'},
+          ),
+        ]);
+
+        String? joinedCode;
+        final app = await _wrapWithOverrides(
+          home: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => EnterCodeSheet.show(
+                  context,
+                  onJoin: (code, room) async {
+                    joinedCode = code;
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => EventInfoScreen(directCode: code),
+                      ),
+                    );
+                  },
+                ),
+                child: const Text('Open Sheet'),
+              ),
+            ),
+          ),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+
+        // Short & banned chars stay inline and never join.
+        await tester.enterText(find.byType(TextField), 'BAD000');
+        await tester.pump();
+        await tester.tap(find.text('Join'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Enter a valid 6-character code (A–Z, 2–9).'),
+          findsOneWidget,
+        );
+        expect(joinedCode, isNull);
+
+        // Filtering discovered rooms by name substring.
+        await tester.enterText(find.byType(TextField), 'main');
+        await tester.pump();
+        expect(find.text('Main Stage'), findsOneWidget);
+
+        // Entering lowercase valid code uppercases & navigates to EventInfoScreen.
+        await tester.enterText(find.byType(TextField), 'abc234');
+        await tester.pump();
+        await tester.tap(find.text('Join'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(joinedCode, 'ABC234');
+        expect(find.byType(EventInfoScreen), findsOneWidget);
+        expect(
+          find.text(
+            'This show may include flashing lights. Not suitable for photosensitive epilepsy.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'EventInfoScreen surfaces bleHotspotJoinPending SSID prompt as a SnackBar',
+      (tester) async {
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final app = await _wrapWithOverrides(
+          home: const EventInfoScreen(directCode: 'ABC234'),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+
+        repo.emitHotspotJoin('Crowd_ABC234');
+        await tester.pump();
+
+        expect(
+          find.text('Joining "Crowd_ABC234" — tap Join on the system prompt'),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('MS-03 Deep-Link Routing in CrowdApp', () {
+    testWidgets(
+      'handles cold initialRoute and warm deep links cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        tester.binding.platformDispatcher.defaultRouteNameTestValue =
+            'https://crowdapp.live/join/ABC234';
+        addTearDown(() {
+          tester.binding.platformDispatcher.clearDefaultRouteNameTestValue();
+        });
+
+        PermissionsService.hasNanBleOverride = () async => false;
+        PermissionsService.ensureNanBleOverride = () async => false;
+
+        SharedPreferences.setMockInitialValues({
+          'onboarding_done': true,
+          'demo_prompt_done': true,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              groupRepositoryProvider.overrideWithValue(repo),
+              groupControllerProvider.overrideWith((ref) => ctrl),
+            ],
+            child: const CrowdApp(),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(EventInfoScreen), findsOneWidget);
+        expect(
+          tester.widget<EventInfoScreen>(find.byType(EventInfoScreen)).directCode,
+          'ABC234',
+        );
+
+        // Pop back to Home, then dispatch malformed Crowd join URI -> InvalidQrScreen.
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        await tester.binding.handlePushRoute('https://crowdapp.live/join/BAD000');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(InvalidQrScreen), findsOneWidget);
+      },
+    );
+  });
+
+  group('MS-03 Force-Update & Stage-2 Cleanups', () {
+    testWidgets(
+      'showForceUpdateDialog launches Play Store URL with fallback and cannot be dismissed',
+      (tester) async {
+        final launched = <Uri>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: buildCrowdTheme(CrowdTokens.light),
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () {
+                  unawaited(
+                    StartupCoordinator.showForceUpdateDialog(
+                      context,
+                      'Please update Crowd.',
+                      launchStore: (uri) async {
+                        launched.add(uri);
+                        // Force market:// failure to verify Play Store web fallback.
+                        return uri.scheme != 'market';
+                      },
+                    ),
+                  );
+                },
+                child: const Text('Trigger'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Trigger'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Update required'), findsOneWidget);
+        await tester.tap(find.text('Update now'));
+        await tester.pumpAndSettle();
+
+        expect(launched, hasLength(2));
+        expect(
+          launched[0].toString(),
+          'market://details?id=com.crowd.lightshow',
+        );
+        expect(
+          launched[1].toString(),
+          'https://play.google.com/store/apps/details?id=com.crowd.lightshow',
+        );
+        // Must remain locked open.
+        expect(find.text('Update required'), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Update required'), findsOneWidget);
+      },
+    );
+
+    test('BatteryOptimizationPrompt, GroupModeScreen and battery permission are gone', () {
+      expect(
+        File('lib/features/visualizer/battery_optimization_prompt.dart')
+            .existsSync(),
+        isFalse,
+      );
+      expect(
+        File('lib/features/group_mode/group_mode_screen.dart').existsSync(),
+        isFalse,
+      );
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(
+        manifest.contains('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'),
+        isFalse,
+      );
+      expect(manifest.contains('android:autoVerify="true"'), isTrue);
+      expect(manifest.contains('crowdapp.live'), isTrue);
+      expect(manifest.contains('android:pathPrefix="/join"'), isTrue);
+      expect(manifest.contains('flutter_deeplinking_enabled'), isTrue);
+    });
+  });
+}

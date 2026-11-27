@@ -910,3 +910,55 @@ class QrTile extends StatelessWidget {
     );
   }
 }
+
+/// Compact tile on Home's primary row that opens [EnterCodeSheet].
+class CodeTile extends StatelessWidget {
+  const CodeTile({
+    super.key,
+    required this.label,
+    required this.height,
+    required this.onTap,
+  });
+
+  final String label;
+  final double height;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    final compact = height < 96;
+    final pad = compact ? CrowdTokens.s8 : CrowdTokens.s12;
+    final iconSize = compact ? 20.0 : 22.0;
+    return CrowdTile(
+      color: t.optionCard,
+      height: height,
+      padding: pad,
+      semanticLabel: label,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          homeTileIcon(
+            Icon(Icons.dialpad_rounded, size: iconSize, color: t.text),
+            compact: compact,
+            size: iconSize,
+          ),
+          SizedBox(height: compact ? 2.0 : CrowdTokens.s4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: CrowdTokens.tileMeta.copyWith(
+                color: t.text,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

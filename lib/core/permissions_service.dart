@@ -10,6 +10,46 @@ import 'analytics.dart';
 /// prompt/snackbar/Settings-fallback behaviour stays consistent and
 /// analytics fire in exactly one place per permission.
 abstract final class PermissionsService {
+  @visibleForTesting
+  static Future<bool> Function()? hasNanBleOverride;
+
+  @visibleForTesting
+  static Future<bool> Function()? ensureNanBleOverride;
+
+  @visibleForTesting
+  static Future<bool> Function(BuildContext? context)? ensureMicOverride;
+
+  @visibleForTesting
+  static Future<bool> Function()? ensureCameraOverride;
+
+  @visibleForTesting
+  static Future<bool> Function()? isCameraPermanentlyDeniedOverride;
+
+  @visibleForTesting
+  static Future<bool> Function()? isNanBlePermanentlyDeniedOverride;
+
+  @visibleForTesting
+  static Future<bool> Function()? openAppSettingsOverride;
+
+  @visibleForTesting
+  static void resetTestOverrides() {
+    hasNanBleOverride = null;
+    ensureNanBleOverride = null;
+    ensureMicOverride = null;
+    ensureCameraOverride = null;
+    isCameraPermanentlyDeniedOverride = null;
+    isNanBlePermanentlyDeniedOverride = null;
+    openAppSettingsOverride = null;
+  }
+
+  /// Opens the platform app-settings screen so a permanently denied permission
+  /// can be granted.
+  static Future<bool> openSettings() {
+    final override = openAppSettingsOverride;
+    if (override != null) return override();
+    return openAppSettings();
+  }
+
   // ---------------------------------------------------------------------------
   // Microphone
   // ---------------------------------------------------------------------------
@@ -23,6 +63,9 @@ abstract final class PermissionsService {
   /// - Permanently denied: if [context] is supplied, surfaces a snackbar with
   ///   a "Settings" action; otherwise just returns false.
   static Future<bool> ensureMic({BuildContext? context}) async {
+    final override = ensureMicOverride;
+    if (override != null) return override(context);
+
     var status = await Permission.microphone.status;
     if (status.isGranted) return true;
 
@@ -60,6 +103,9 @@ abstract final class PermissionsService {
   /// the system prompt always lands in clear context.
   /// Returns true if granted (or already was).
   static Future<bool> ensureCamera() async {
+    final override = ensureCameraOverride;
+    if (override != null) return override();
+
     var status = await Permission.camera.status;
     if (status.isGranted) return true;
     final wasAsked = status.isDenied || status.isPermanentlyDenied;
@@ -72,6 +118,13 @@ abstract final class PermissionsService {
       );
     }
     return status.isGranted;
+  }
+
+  /// True if the camera permission is permanently denied on this device.
+  static Future<bool> get isCameraPermanentlyDenied async {
+    final override = isCameraPermanentlyDeniedOverride;
+    if (override != null) return override();
+    return Permission.camera.isPermanentlyDenied;
   }
 
   /// Request NAN / BLE permissions (Android only) — call when the user first
@@ -87,12 +140,25 @@ abstract final class PermissionsService {
   /// Home needs this to decide what its nearby tile says on first frame;
   /// [ensureNanBle] would pop the dialog uninvited.
   static Future<bool> get hasNanBle async {
+    final override = hasNanBleOverride;
+    if (override != null) return override();
     if (Platform.isIOS) return true;
     return await Permission.nearbyWifiDevices.isGranted ||
         await Permission.location.isGranted;
   }
 
+  /// True if Nearby Wi-Fi / Location discovery permission is permanently denied.
+  static Future<bool> get isNanBlePermanentlyDenied async {
+    final override = isNanBlePermanentlyDeniedOverride;
+    if (override != null) return override();
+    if (Platform.isIOS) return false;
+    return await Permission.nearbyWifiDevices.isPermanentlyDenied ||
+        await Permission.location.isPermanentlyDenied;
+  }
+
   static Future<bool> ensureNanBle() async {
+    final override = ensureNanBleOverride;
+    if (override != null) return override();
     if (Platform.isIOS) return true;
 
     final alreadyAsked =

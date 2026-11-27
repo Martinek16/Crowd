@@ -548,7 +548,6 @@ void main() {
               size: size,
               textScale: 2.0,
               child: OnboardingSheet(
-                soundStep: true,
                 askMic: (_) async => true,
               ),
             ),

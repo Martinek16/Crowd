@@ -39,8 +39,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get usernameChooseTitle => 'Pilih nama pengguna';
 
   @override
-  String get usernameChooseSubtitle =>
-      'Gunakan nama pengguna yang sama di perangkat mana pun untuk mengakses acaramu.';
+  String get usernameChooseSubtitle => 'Gunakan nama pengguna yang sama di perangkat mana pun untuk mengakses acaramu.';
 
   @override
   String get usernameErrMin => 'Minimal 3 karakter';
@@ -52,8 +51,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get usernameErrChars => 'Hanya huruf, angka, dan _';
 
   @override
-  String get usernameErrNotFound =>
-      'Nama pengguna tidak ditemukan. Hubungi dukungan untuk mendapatkan akses.';
+  String get usernameErrNotFound => 'Nama pengguna tidak ditemukan. Hubungi dukungan untuk mendapatkan akses.';
 
   @override
   String get actionContinue => 'Lanjut';
@@ -62,8 +60,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaTitle => 'Gabung Program Beta';
 
   @override
-  String get betaBody =>
-      'Bantu kami meningkatkan Crowd dengan membagikan data perangkat dan performa secara anonim. Tanpa info pribadi — hanya statistik yang kami butuhkan untuk membuat aplikasi lebih baik bagi semua orang.';
+  String get betaBody => 'Bantu kami meningkatkan Crowd dengan membagikan data perangkat dan performa secara anonim. Tanpa info pribadi — hanya statistik yang kami butuhkan untuk membuat aplikasi lebih baik bagi semua orang.';
 
   @override
   String get betaInfoDevice => 'Model perangkat dan versi OS';
@@ -72,12 +69,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaInfoNetwork => 'Jenis jaringan (Wi-Fi / NAN / BLE)';
 
   @override
-  String get betaInfoPerformance =>
-      'Performa aplikasi dan kualitas sinkronisasi';
+  String get betaInfoPerformance => 'Performa aplikasi dan kualitas sinkronisasi';
 
   @override
-  String get betaInfoNoPersonal =>
-      'Tanpa kontak, pengidentifikasi pribadi, atau riwayat penggunaan';
+  String get betaInfoNoPersonal => 'Tanpa kontak, pengidentifikasi pribadi, atau riwayat penggunaan';
 
   @override
   String get betaJoin => 'Gabung Beta';
@@ -143,8 +138,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get orgNoEventsTitle => 'Belum ada acara';
 
   @override
-  String get orgNoEventsBody =>
-      'Buat acara pertamamu dan kendalikan pertunjukan cahayamu.';
+  String get orgNoEventsBody => 'Buat acara pertamamu dan kendalikan pertunjukan cahayamu.';
 
   @override
   String get orgCreateEvent => 'Buat acara';
@@ -168,8 +162,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get orgDeleteEvent => 'Hapus acara';
 
   @override
-  String get orgDeleteEventDesc =>
-      'Menghapus acara dan semua datanya secara permanen';
+  String get orgDeleteEventDesc => 'Menghapus acara dan semua datanya secara permanen';
 
   @override
   String orgDeleteConfirm(String name) {
@@ -186,8 +179,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get orgLoadFailed => 'Gagal memuat acara.';
 
   @override
-  String get orgCreateFailed =>
-      'Gagal membuat acara. Periksa koneksi internetmu.';
+  String get orgCreateFailed => 'Gagal membuat acara. Periksa koneksi internetmu.';
 
   @override
   String get orgSaveFailed => 'Gagal menyimpan perubahan. Periksa koneksimu.';
@@ -229,8 +221,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get startupUpdateTitle => 'Pembaruan diperlukan';
 
   @override
-  String get startupUpdateBody =>
-      'Harap perbarui Crowd ke versi terbaru untuk melanjutkan.';
+  String get startupUpdateBody => 'Harap perbarui Crowd ke versi terbaru untuk melanjutkan.';
 
   @override
   String get startupUpdateAction => 'Sudah diperbarui, lanjutkan';
@@ -239,26 +230,22 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingSlide1Title => 'Ponselmu,\njadi lampu.';
 
   @override
-  String get onboardingSlide1Tagline =>
-      'Angkat ponselmu. Ia mendengar musik dan menyala mengikuti ketukan.';
+  String get onboardingSlide1Tagline => 'Angkat ponselmu. Ia mendengar musik dan menyala mengikuti ketukan.';
 
   @override
   String get onboardingSlide2Title => 'Banyak ponsel,\nsatu pertunjukan.';
 
   @override
-  String get onboardingSlide2Tagline =>
-      'Mulai pertunjukan dan ponsel di sekitar ikut bergabung. Wi-Fi menyala, tanpa internet.';
+  String get onboardingSlide2Tagline => 'Mulai pertunjukan dan ponsel di sekitar ikut bergabung. Wi-Fi menyala, tanpa internet.';
 
   @override
   String get onboardingSlide3Title => 'Siap.';
 
   @override
-  String get onboardingSlide3Tagline =>
-      'Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.';
+  String get onboardingSlide3Tagline => 'Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.';
 
   @override
-  String get onboardingPhotoAck =>
-      'Lampu berkedip terang. Saya tidak keberatan dengan itu.';
+  String get onboardingPhotoAck => 'Lampu berkedip terang. Saya tidak keberatan dengan itu.';
 
   @override
   String get onboardingGrantMic => 'Izinkan mikrofon';
@@ -267,8 +254,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get privacyResetTitle => 'Atur ulang pembelajaran audio?';
 
   @override
-  String get privacyResetDone =>
-      'Pembelajaran audio diatur ulang ke pengaturan default.';
+  String get privacyResetDone => 'Pembelajaran audio diatur ulang ke pengaturan default.';
 
   @override
   String get audioLearningTitle => 'Disesuaikan ke ponsel ini';
@@ -277,26 +263,22 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioLearningWhatTitle => 'Apa ini';
 
   @override
-  String get audioLearningWhatBody =>
-      'Mikrofon setiap ponsel mendengar musik sedikit berbeda. Crowd mempelajari bagaimana milikmu merespons dan menyesuaikan deteksi ketukannya agar cocok — sehingga pertunjukan terasa lebih presisi khususnya di perangkatmu.';
+  String get audioLearningWhatBody => 'Mikrofon setiap ponsel mendengar musik sedikit berbeda. Crowd mempelajari bagaimana milikmu merespons dan menyesuaikan deteksi ketukannya agar cocok — sehingga pertunjukan terasa lebih presisi khususnya di perangkatmu.';
 
   @override
   String get audioLearningHowTitle => 'Cara kerjanya';
 
   @override
-  String get audioLearningHowBody =>
-      'Setelah setiap pertunjukan, Crowd meninjau seberapa baik lampu mengikuti musik dan dengan lembut menyesuaikan pengaturan audionya sendiri. Ini terjadi sepenuhnya di ponselmu — tidak ada audio yang direkam atau disimpan, dan tidak ada yang pernah diunggah.';
+  String get audioLearningHowBody => 'Setelah setiap pertunjukan, Crowd meninjau seberapa baik lampu mengikuti musik dan dengan lembut menyesuaikan pengaturan audionya sendiri. Ini terjadi sepenuhnya di ponselmu — tidak ada audio yang direkam atau disimpan, dan tidak ada yang pernah diunggah.';
 
   @override
   String get audioLearningWhenTitle => 'Kapan menyetel ulang';
 
   @override
-  String get audioLearningWhenBody =>
-      'Jika lampu terasa meleset dari ketukan — misalnya setelah memakai aplikasi di ruangan yang sangat berbeda atau dengan sistem suara baru — setel ulang penyetelan untuk menghapus yang telah dipelajari dan mulai dari awal.';
+  String get audioLearningWhenBody => 'Jika lampu terasa meleset dari ketukan — misalnya setelah memakai aplikasi di ruangan yang sangat berbeda atau dengan sistem suara baru — setel ulang penyetelan untuk menghapus yang telah dipelajari dan mulai dari awal.';
 
   @override
-  String get audioLearningResetWarn =>
-      'Ini menghapus permanen penyetelan yang dipelajari di ponsel ini. Beberapa pertunjukan berikutnya akan belajar ulang dari awal.';
+  String get audioLearningResetWarn => 'Ini menghapus permanen penyetelan yang dipelajari di ponsel ini. Beberapa pertunjukan berikutnya akan belajar ulang dari awal.';
 
   @override
   String get audioLearningResetCta => 'Reset data audio';
@@ -417,8 +399,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupPrivateShort => 'Privat';
 
   @override
-  String get groupPrivateHiddenDesc =>
-      'Tersembunyi dari sekitar · gabung lewat QR saja';
+  String get groupPrivateHiddenDesc => 'Tersembunyi dari sekitar · gabung lewat QR saja';
 
   @override
   String groupJoinedOf(int joined, int max) {
@@ -476,22 +457,19 @@ class AppLocalizationsId extends AppLocalizations {
   String get netWifi => 'Wi-Fi';
 
   @override
-  String get netWifiBody =>
-      'Setiap ponsel tersinkron lewat Wi-Fi kamu, jadi seluruh pertunjukan cahaya tetap pas dengan irama. Tamu bisa bergabung dari mana saja di jaringan yang sama — tanpa internet.';
+  String get netWifiBody => 'Setiap ponsel tersinkron lewat Wi-Fi kamu, jadi seluruh pertunjukan cahaya tetap pas dengan irama. Tamu bisa bergabung dari mana saja di jaringan yang sama — tanpa internet.';
 
   @override
   String get netNanTitle => 'Tanpa router — sinkron langsung';
 
   @override
-  String get netNanBody =>
-      'Tak perlu router Wi-Fi — ponsel terhubung langsung satu sama lain. Ini berfungsi di mana saja, tetapi jangkauan dan jumlah tamu lebih terbatas.';
+  String get netNanBody => 'Tak perlu router Wi-Fi — ponsel terhubung langsung satu sama lain. Ini berfungsi di mana saja, tetapi jangkauan dan jumlah tamu lebih terbatas.';
 
   @override
   String get netOfflineTitle => 'Tidak ada jaringan';
 
   @override
-  String get netOfflineBody =>
-      'Tidak ada jaringan ditemukan, jadi ponsel lain belum bisa melihat ponsel ini. Kamu tetap bisa menjalankan pertunjukan cahaya solo di perangkat ini.';
+  String get netOfflineBody => 'Tidak ada jaringan ditemukan, jadi ponsel lain belum bisa melihat ponsel ini. Kamu tetap bisa menjalankan pertunjukan cahaya solo di perangkat ini.';
 
   @override
   String get netHowLabel => 'Cara kerjanya';
@@ -500,12 +478,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get netImproveLabel => 'Hubungkan lebih banyak';
 
   @override
-  String get netNanImprove =>
-      'Sambungkan semua ponsel ke Wi-Fi yang sama — bahkan tanpa internet — untuk menjangkau seluruh ruangan dan menyambut lebih banyak tamu.';
+  String get netNanImprove => 'Sambungkan semua ponsel ke Wi-Fi yang sama — bahkan tanpa internet — untuk menjangkau seluruh ruangan dan menyambut lebih banyak tamu.';
 
   @override
-  String get netOfflineImprove =>
-      'Nyalakan Wi-Fi dan gabung ke jaringan agar ponsel bisa saling menemukan. Di Android, kamu juga bisa menjadi host ponsel terdekat dengan Wi-Fi mati.';
+  String get netOfflineImprove => 'Nyalakan Wi-Fi dan gabung ke jaringan agar ponsel bisa saling menemukan. Di Android, kamu juga bisa menjadi host ponsel terdekat dengan Wi-Fi mati.';
 
   @override
   String get capUpTo20 => 'Hingga 20 tamu';
@@ -554,12 +530,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupPrivateEvent => 'Show privat';
 
   @override
-  String get groupPrivateDescOn =>
-      'Bergabung hanya melalui kode QR atau entri kode manual';
+  String get groupPrivateDescOn => 'Bergabung hanya melalui kode QR atau entri kode manual';
 
   @override
-  String get groupPrivateDescOff =>
-      'Terlihat oleh semua orang di sekitar tanpa kode';
+  String get groupPrivateDescOff => 'Terlihat oleh semua orang di sekitar tanpa kode';
 
   @override
   String get groupLockPin => 'Kunci dengan PIN';
@@ -586,15 +560,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupShowQr => 'Tampilkan kode QR';
 
   @override
-  String get groupShowQrDesc =>
-      'Ketuk untuk membuka — pindai untuk langsung bergabung';
+  String get groupShowQrDesc => 'Ketuk untuk membuka — pindai untuk langsung bergabung';
 
   @override
   String get groupInviteFriends => 'Undang teman';
 
   @override
-  String get groupInviteFriendsDesc =>
-      'Pindai untuk bergabung · ketuk untuk berbagi';
+  String get groupInviteFriendsDesc => 'Pindai untuk bergabung · ketuk untuk berbagi';
 
   @override
   String groupModeJoiningSsid(String ssid) {
@@ -608,8 +580,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupModeSearchHint => 'Masukkan nama atau kode grup';
 
   @override
-  String get groupModeNoWifiSearching =>
-      'Tanpa Wi-Fi — mencari perangkat terdekat secara langsung';
+  String get groupModeNoWifiSearching => 'Tanpa Wi-Fi — mencari perangkat terdekat secara langsung';
 
   @override
   String get groupModeLiveEvents => 'Acara live';
@@ -624,8 +595,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupModeTryDifferent => 'Coba nama lain atau masukkan kode';
 
   @override
-  String get groupModePullRefresh =>
-      'Tarik ke bawah untuk menyegarkan atau masukkan kode di atas';
+  String get groupModePullRefresh => 'Tarik ke bawah untuk menyegarkan atau masukkan kode di atas';
 
   @override
   String get groupModeHideSearch => 'Sembunyikan pencarian';
@@ -643,8 +613,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get qrScanChecking => 'Memeriksa…';
 
   @override
-  String get qrScanNotFound =>
-      'Grup ini tidak aktif — periksa kode atau coba lagi';
+  String get qrScanNotFound => 'Grup ini tidak aktif — periksa kode atau coba lagi';
 
   @override
   String get qrScanTryAnyway => 'Tetap coba';
@@ -653,8 +622,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get invalidQrTitle => 'Kode QR tidak valid';
 
   @override
-  String get invalidQrBody =>
-      'Kode ini tidak termasuk dalam acara Crowd.\nPindai kode QR yang disediakan di acara.';
+  String get invalidQrBody => 'Kode ini tidak termasuk dalam acara Crowd.\nPindai kode QR yang disediakan di acara.';
 
   @override
   String get groupCardRecent => 'TERBARU';
@@ -663,8 +631,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupCardPrivate => 'PRIBADI';
 
   @override
-  String get eventNoNetworkBody =>
-      'Tanpa jaringan — sambungkan ke Wi-Fi yang sama dengan host, atau jaga ponsel tetap berdekatan untuk mode offline';
+  String get eventNoNetworkBody => 'Tanpa jaringan — sambungkan ke Wi-Fi yang sama dengan host, atau jaga ponsel tetap berdekatan untuk mode offline';
 
   @override
   String get eventErrWrongPin => 'PIN salah — coba lagi';
@@ -676,27 +643,22 @@ class AppLocalizationsId extends AppLocalizations {
   String get eventErrFull => 'Grup ini penuh';
 
   @override
-  String get eventErrLateJoin =>
-      'Pertunjukan sudah dimulai — bergabung terlambat dinonaktifkan';
+  String get eventErrLateJoin => 'Pertunjukan sudah dimulai — bergabung terlambat dinonaktifkan';
 
   @override
   String get eventErrQrOnly => 'Kode QR diperlukan — pindai kode di lokasi';
 
   @override
-  String get eventErrRejected =>
-      'Tidak dapat bergabung — ketuk Sambungkan untuk mencoba lagi';
+  String get eventErrRejected => 'Tidak dapat bergabung — ketuk Sambungkan untuk mencoba lagi';
 
   @override
-  String get eventHostNotRespondingNearby =>
-      'Host tidak merespons — dekatkan ke perangkat host';
+  String get eventHostNotRespondingNearby => 'Host tidak merespons — dekatkan ke perangkat host';
 
   @override
-  String get eventHostNotRespondingWifi =>
-      'Host tidak merespons — pastikan kedua ponsel berada di Wi-Fi yang sama, atau jaga tetap berdekatan untuk mode offline';
+  String get eventHostNotRespondingWifi => 'Host tidak merespons — pastikan kedua ponsel berada di Wi-Fi yang sama, atau jaga tetap berdekatan untuk mode offline';
 
   @override
-  String get eventFlashWarning =>
-      'Pertunjukan ini mungkin berisi lampu berkedip. Tidak cocok untuk epilepsi fotosensitif.';
+  String get eventFlashWarning => 'Pertunjukan ini mungkin berisi lampu berkedip. Tidak cocok untuk epilepsi fotosensitif.';
 
   @override
   String get eventJoiningByCode => 'Bergabung dengan kode';
@@ -740,12 +702,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get eventConnTypeOnJoin => 'Jenis koneksi ditentukan saat bergabung';
 
   @override
-  String get eventConnTriesWifi =>
-      'Aplikasi mencoba Wi-Fi dulu, lalu perangkat terdekat';
+  String get eventConnTriesWifi => 'Aplikasi mencoba Wi-Fi dulu, lalu perangkat terdekat';
 
   @override
-  String get eventConnUseJoinScreen =>
-      'Gunakan layar Gabung untuk menemukan ruang secara otomatis demi koneksi yang lebih mulus';
+  String get eventConnUseJoinScreen => 'Gunakan layar Gabung untuk menemukan ruang secara otomatis demi koneksi yang lebih mulus';
 
   @override
   String get eventConnNearby => 'Terdekat (Wi-Fi Aware)';
@@ -763,12 +723,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get eventConnBestGroups30 => 'Terbaik untuk grup hingga ~30 perangkat';
 
   @override
-  String get eventConnJoinSameWifi =>
-      'Gabung ke jaringan Wi-Fi yang sama untuk hingga ~100 tamu';
+  String get eventConnJoinSameWifi => 'Gabung ke jaringan Wi-Fi yang sama untuk hingga ~100 tamu';
 
   @override
-  String get eventConnKeepForeground =>
-      'Tetap buka aplikasi di latar depan selama pertunjukan';
+  String get eventConnKeepForeground => 'Tetap buka aplikasi di latar depan selama pertunjukan';
 
   @override
   String get eventConnWifiNetwork => 'Jaringan Wi-Fi';
@@ -789,15 +747,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get eventConnCurrent => 'Saat ini';
 
   @override
-  String get eventConnBestType =>
-      'Kamu menggunakan jenis koneksi terbaik. Tetap buka aplikasi di latar depan selama pertunjukan.';
+  String get eventConnBestType => 'Kamu menggunakan jenis koneksi terbaik. Tetap buka aplikasi di latar depan selama pertunjukan.';
 
   @override
   String get eventConnHowToImprove => 'Cara meningkatkan';
 
   @override
-  String get visSessionAutoClose =>
-      'Sesi akan ditutup otomatis dalam 5 menit (batas 4 jam).';
+  String get visSessionAutoClose => 'Sesi akan ditutup otomatis dalam 5 menit (batas 4 jam).';
 
   @override
   String get visHostNotFound => 'Host tidak ditemukan';
@@ -857,8 +813,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get visNoAudioMicBusy => 'Aplikasi lain sedang memakai mikrofon.';
 
   @override
-  String get visNoAudioPlayMusic =>
-      'Putar musik di dekat sini atau mendekatlah ke speaker.';
+  String get visNoAudioPlayMusic => 'Putar musik di dekat sini atau mendekatlah ke speaker.';
 
   @override
   String get visNoAudioTapHide => 'Ketuk untuk menyembunyikan selama show ini';
@@ -882,15 +837,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Bantu tingkatkan Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Ponselmu akan mengirim info anonim saat ada masalah dan fitur mana yang kamu pakai — agar kami bisa memperbaiki masalah dan membuat lampu mengikuti musik lebih baik. Kami tidak pernah mendengar audiomu dan tidak tahu siapa kamu.';
+  String get betaConfirmEnableBody => 'Ponselmu akan mengirim info anonim saat ada masalah dan fitur mana yang kamu pakai — agar kami bisa memperbaiki masalah dan membuat lampu mengikuti musik lebih baik. Kami tidak pernah mendengar audiomu dan tidak tahu siapa kamu.';
 
   @override
   String get betaConfirmDisableTitle => 'Berhenti berbagi?';
 
   @override
-  String get betaConfirmDisableBody =>
-      'Ponselmu tidak akan mengirim apa pun lagi. Itu tidak masalah — kamu bisa mengaktifkannya lagi kapan saja.';
+  String get betaConfirmDisableBody => 'Ponselmu tidak akan mengirim apa pun lagi. Itu tidak masalah — kamu bisa mengaktifkannya lagi kapan saja.';
 
   @override
   String get betaConfirmEnableCta => 'Ya, bantu';
@@ -899,8 +852,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaConfirmDisableCta => 'Matikan';
 
   @override
-  String get betaPointHelp =>
-      'Kamu menguji versi awal — dan membantu membentuknya';
+  String get betaPointHelp => 'Kamu menguji versi awal — dan membantu membentuknya';
 
   @override
   String get betaPointData => 'Data pakai menajamkan deteksi ketukan';
@@ -909,8 +861,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaPointPrivate => 'Tidak pernah audio, nama, atau lokasi';
 
   @override
-  String get netWifiImprove =>
-      'Jaga semua ponsel di Wi-Fi yang sama dan dekat router — begitulah paling banyak tamu tetap tersinkron sempurna.';
+  String get netWifiImprove => 'Jaga semua ponsel di Wi-Fi yang sama dan dekat router — begitulah paling banyak tamu tetap tersinkron sempurna.';
 
   @override
   String get netKeepStrongLabel => 'Jaga tetap kuat';
@@ -931,12 +882,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get introTapToStart => 'Ketuk di mana saja untuk mulai';
 
   @override
-  String get homeMisbuildNoBackend =>
-      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
+  String get homeMisbuildNoBackend => 'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 
   @override
-  String get buildUnidentifiedBanner =>
-      'Build not identified — telemetry is OFF';
+  String get buildUnidentifiedBanner => 'Build not identified — telemetry is OFF';
 
   @override
   String get audioAdvanced => 'Selengkapnya';
@@ -985,8 +934,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioLockHintNone => 'Menampilkan hasil show terakhirmu.';
 
   @override
-  String get audioLockHintWeak =>
-      'Mendekatlah ke speaker atau besarkan musiknya.';
+  String get audioLockHintWeak => 'Mendekatlah ke speaker atau besarkan musiknya.';
 
   @override
   String get audioTimingDone => 'Dikoreksi';
@@ -995,12 +943,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioTimingHintNone => 'Ketuk Ukur jika lampu terasa terlambat.';
 
   @override
-  String get audioTimingHintDone =>
-      'Lampu digeser agar tepat jatuh pada ketukan.';
+  String get audioTimingHintDone => 'Lampu digeser agar tepat jatuh pada ketukan.';
 
   @override
-  String get audioLearningHint =>
-      'Crowd menyesuaikan diri sedikit setelah setiap show.';
+  String get audioLearningHint => 'Crowd menyesuaikan diri sedikit setelah setiap show.';
 
   @override
   String get audioDetailCorrection => 'Koreksi jeda';
@@ -1015,19 +961,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioDetailLoud => 'terlalu bising';
 
   @override
-  String get audioWhatMeasure =>
-      '“Ukur” memainkan beberapa nada uji dan mengukur kapan mikrofon mendengarnya. Jeda itu dikurangi supaya lampu jatuh di beat.';
+  String get audioWhatMeasure => '“Ukur” memainkan beberapa nada uji dan mengukur kapan mikrofon mendengarnya. Jeda itu dikurangi supaya lampu jatuh di beat.';
 
   @override
-  String get audioWhatReset =>
-      '“Reset” menghapus apa yang dipelajari ponsel ini dari mendengar musik. Pakai hanya jika lampu jadi lebih buruk.';
+  String get audioWhatReset => '“Reset” menghapus apa yang dipelajari ponsel ini dari mendengar musik. Pakai hanya jika lampu jadi lebih buruk.';
 
   @override
   String get latencyCalOk => 'Pengukuran berhasil.';
 
   @override
-  String get latencyCalFailHeadset =>
-      'Lepas headphone — perlu speaker ponsel sendiri.';
+  String get latencyCalFailHeadset => 'Lepas headphone — perlu speaker ponsel sendiri.';
 
   @override
   String get latencyCalFailMusic => 'Hentikan musik di ponsel ini.';
@@ -1036,12 +979,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get latencyCalFailVolume => 'Naikkan volume media.';
 
   @override
-  String get latencyCalFailNoise =>
-      'Di sini terlalu bising — ukur di tempat sepi.';
+  String get latencyCalFailNoise => 'Di sini terlalu bising — ukur di tempat sepi.';
 
   @override
-  String get latencyCalFailNoSignal =>
-      'Mikrofon tidak mendengar speaker — dibisukan atau tertutup?';
+  String get latencyCalFailNoSignal => 'Mikrofon tidak mendengar speaker — dibisukan atau tertutup?';
 
   @override
   String get latencyCalFailMic => 'Aplikasi lain sedang memakai mikrofon.';
@@ -1119,8 +1060,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsBetaTitle => 'Bantu buat Crowd lebih baik';
 
   @override
-  String get settingsBetaBody =>
-      'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
+  String get settingsBetaBody => 'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
 
   @override
   String get settingsBetaGetBeat => 'Apakah lampu mengikuti irama';
@@ -1138,8 +1078,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsBetaDeleteAsk => 'Ingin datanya dihapus? ';
 
   @override
-  String get settingsDeleteBody =>
-      'Kirim pesan singkat dan kami akan menghapus semua yang dikirim ponselmu.';
+  String get settingsDeleteBody => 'Kirim pesan singkat dan kami akan menghapus semua yang dikirim ponselmu.';
 
   @override
   String get homeTileWebsite => 'Situs web';
@@ -1160,8 +1099,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsAbout => 'Tentang';
 
   @override
-  String get aboutTagline =>
-      'Menjadikan setiap ponsel bagian dari pertunjukan cahaya.';
+  String get aboutTagline => 'Menjadikan setiap ponsel bagian dari pertunjukan cahaya.';
 
   @override
   String get aboutPrivacy => 'Kebijakan privasi';
@@ -1197,15 +1135,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioLearningLastYesterday => '1 h lalu';
 
   @override
-  String get latencyCalGood =>
-      'Pengukuran bagus. Simpan agar ketukannya lebih presisi.';
+  String get latencyCalGood => 'Pengukuran bagus. Simpan agar ketukannya lebih presisi.';
 
   @override
   String get feedbackSent => 'Terkirim';
 
   @override
-  String get feedbackErrorNetwork =>
-      'Gagal mengirim — periksa koneksi lalu coba lagi.';
+  String get feedbackErrorNetwork => 'Gagal mengirim — periksa koneksi lalu coba lagi.';
 
   @override
   String get feedbackErrorDetail => 'Tambahkan sedikit detail lagi.';
@@ -1217,8 +1153,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaPointOff => 'Matikan kapan saja';
 
   @override
-  String get reportIntro =>
-      'Ceritakan apa yang terjadi atau apa yang perlu diperbaiki.';
+  String get reportIntro => 'Ceritakan apa yang terjadi atau apa yang perlu diperbaiki.';
 
   @override
   String get reportSentBody => 'Masukanmu sedang dikirim. Terima kasih!';
@@ -1227,8 +1162,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get reportDone => 'Selesai';
 
   @override
-  String get audioIntro =>
-      'Crowd menyesuaikan diri dengan ponselmu. Di sini kamu bisa melihat seberapa pas lampu mengikuti musik, dan memperbaikinya jika terasa terlambat.';
+  String get audioIntro => 'Crowd menyesuaikan diri dengan ponselmu. Di sini kamu bisa melihat seberapa pas lampu mengikuti musik, dan memperbaikinya jika terasa terlambat.';
 
   @override
   String get audioStatusNone => 'Belum';
@@ -1268,12 +1202,7 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String audioDetailLine(
-    Object db,
-    Object kept,
-    Object played,
-    Object verdict,
-  ) {
+  String audioDetailLine(Object db, Object kept, Object played, Object verdict) {
     return 'Nada terdengar $kept dari $played · ruangan $db dB, $verdict';
   }
 
@@ -1286,8 +1215,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupPublicLabel => 'Pertunjukan publik';
 
   @override
-  String get groupPublicOnSub =>
-      'Ponsel di sekitar melihatnya dan bisa bergabung';
+  String get groupPublicOnSub => 'Ponsel di sekitar melihatnya dan bisa bergabung';
 
   @override
   String get groupGuestEffectsOffSub => 'Tamu menampilkan efekmu';
@@ -1297,16 +1225,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get showBrightnessSteadySub => 'Satu kecerahan tetap';
-
-  @override
-  String get batteryTitle => 'Biarkan pertunjukan tetap berjalan';
-
-  @override
-  String get batteryBody =>
-      'Android bisa menjeda Crowd di latar belakang untuk menghemat baterai dan memotong pertunjukan cahaya. Izinkan aktivitas latar belakang agar tetap berjalan sepanjang acara.';
-
-  @override
-  String get batteryAllow => 'Izinkan aktivitas latar belakang';
 
   @override
   String groupPhonesJoinedOf(int count, int max) {
@@ -1337,35 +1255,28 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Kamu di jaringan Wi-Fi. Ponsel di jaringan yang sama bergabung lewat situ. Beberapa Wi-Fi tamu memblokirnya.';
+  String get netExcellentBody => 'Kamu di jaringan Wi-Fi. Ponsel di jaringan yang sama bergabung lewat situ. Beberapa Wi-Fi tamu memblokirnya.';
 
   @override
-  String get netGoodBody =>
-      'Wi-Fi menyala, tanpa jaringan. Beberapa ponsel pertama dapat tautan langsung cepat, sisanya lebih lambat. Hanya ponsel Android, di dekatmu.';
+  String get netGoodBody => 'Wi-Fi menyala, tanpa jaringan. Beberapa ponsel pertama dapat tautan langsung cepat, sisanya lebih lambat. Hanya ponsel Android, di dekatmu.';
 
   @override
-  String get netPoorBody =>
-      'Wi-Fi menyala, tanpa jaringan. Ponsel berbicara langsung dengan ponselmu, tapi lambat. Hanya beberapa ponsel Android, di dekatmu.';
+  String get netPoorBody => 'Wi-Fi menyala, tanpa jaringan. Ponsel berbicara langsung dengan ponselmu, tapi lambat. Hanya beberapa ponsel Android, di dekatmu.';
 
   @override
-  String get netOfflineBody2 =>
-      'Tanpa Wi-Fi dan tautan langsung, sebagian besar ponsel tidak bisa menjangkau ponselmu. Pertunjukan tetap jalan di ponsel ini.';
+  String get netOfflineBody2 => 'Tanpa Wi-Fi dan tautan langsung, sebagian besar ponsel tidak bisa menjangkau ponselmu. Pertunjukan tetap jalan di ponsel ini.';
 
   @override
   String get netImproveTitle => 'Cara memperbaiki';
 
   @override
-  String get netTipsExcellent =>
-      'Minta tamu bergabung ke Wi-Fi yang sama.\nTetap dekat dengan router.';
+  String get netTipsExcellent => 'Minta tamu bergabung ke Wi-Fi yang sama.\nTetap dekat dengan router.';
 
   @override
-  String get netTipsLink =>
-      'Gabung ke Wi-Fi bersama tamu — tetap jalan tanpa internet. Jadinya Sangat baik.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
+  String get netTipsLink => 'Gabung ke Wi-Fi bersama tamu — tetap jalan tanpa internet. Jadinya Sangat baik.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
 
   @override
-  String get netTipsOffline =>
-      'Nyalakan Wi-Fi — tidak perlu bergabung ke jaringan.\nAtau gabung ke Wi-Fi bersama tamu.';
+  String get netTipsOffline => 'Nyalakan Wi-Fi — tidak perlu bergabung ke jaringan.\nAtau gabung ke Wi-Fi bersama tamu.';
 
   @override
   String get netHeadChecking => 'Memeriksa koneksi…';
@@ -1386,14 +1297,50 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingSoundTitle => 'Atur\nsuara?';
 
   @override
-  String get onboardingSoundTagline =>
-      'Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.';
+  String get onboardingSoundTagline => 'Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.';
 
   @override
-  String get eventErrNanWifiOff =>
-      'Turn on Wi-Fi for direct sync (no router needed).';
+  String get eventErrNanWifiOff => 'Turn on Wi-Fi for direct sync (no router needed).';
 
   @override
-  String get eventErrHotspotUnavailable =>
-      'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.';
+  String get eventErrHotspotUnavailable => 'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.';
+
+  @override
+  String get setupModeSolo => 'Solo';
+
+  @override
+  String get setupModeShare => 'Bagikan ke Crowd';
+
+  @override
+  String get setupSoloHint => 'Hanya ponsel ini — tanpa izin perangkat di sekitar.';
+
+  @override
+  String get enterCodeTitle => 'Masukkan kode';
+
+  @override
+  String get enterCodeHint => 'Kode 6 karakter';
+
+  @override
+  String get enterCodeInvalid => 'Masukkan kode 6 karakter yang valid (A–Z, 2–9).';
+
+  @override
+  String get enterCodeJoinCta => 'Gabung';
+
+  @override
+  String get startupUpdateOpenStore => 'Perbarui sekarang';
+
+  @override
+  String get permissionCameraTitle => 'Akses kamera diperlukan';
+
+  @override
+  String get permissionCameraBody => 'Crowd membutuhkan akses kamera untuk memindai kode QR acara. Aktifkan di Pengaturan.';
+
+  @override
+  String get permissionNearbyTitle => 'Izin perangkat di sekitar diperlukan';
+
+  @override
+  String get permissionNearbyBody => 'Crowd menggunakan perangkat di sekitar dan Bluetooth untuk menemukan serta menyinkronkan ponsel di dekatmu. Aktifkan di Pengaturan.';
+
+  @override
+  String get actionOpenSettings => 'Buka Pengaturan';
 }

@@ -306,18 +306,33 @@
   "groupSharingOff": "Disattivo",
   "groupPhonesJoined": "{count} collegati",
   "@groupPhonesJoined": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupOnlyYourPhone": "Solo il tuo telefono",
   "groupPrivateShort": "Privato",
   "groupPrivateHiddenDesc": "Nascosto nelle vicinanze · si entra solo con QR",
   "groupJoinedOf": "{joined}/{max} collegati",
   "@groupJoinedOf": {
-    "placeholders": { "joined": { "type": "int" }, "max": { "type": "int" } }
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "groupUpToOnWifi": "Fino a {count} in Wi-Fi",
   "@groupUpToOnWifi": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupCodeCopied": "Codice copiato",
   "actionShare": "Condividi",
@@ -627,9 +642,6 @@
   "groupGuestEffectsOffSub": "Gli ospiti mostrano il tuo effetto",
   "showBrightnessMusicSub": "Più luminoso quando la musica sale",
   "showBrightnessSteadySub": "Una luminosità costante",
-  "batteryTitle": "Tieni acceso lo show",
-  "batteryBody": "Android può mettere in pausa Crowd in background per risparmiare batteria e interrompere lo show. Consenti l’attività in background perché duri tutto l’evento.",
-  "batteryAllow": "Consenti attività in background",
   "groupPhonesJoinedOf": "{count}/{max} collegati",
   "netConnectionTitle": "Connessione",
   "netTierChecking": "Verifica…",
@@ -652,5 +664,18 @@
   "netHeadPoor": "Connessione debole",
   "netHeadOffline": "Nessuna connessione",
   "onboardingSoundTitle": "Regoliamo\nil suono?",
-  "onboardingSoundTagline": "Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio."
+  "onboardingSoundTagline": "Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio.",
+  "setupModeSolo": "Solo",
+  "setupModeShare": "Condividi con Crowd",
+  "setupSoloHint": "Solo questo telefono — nessun permesso per dispositivi vicini.",
+  "enterCodeTitle": "Inserisci codice",
+  "enterCodeHint": "Codice di 6 caratteri",
+  "enterCodeInvalid": "Inserisci un codice valido di 6 caratteri (A–Z, 2–9).",
+  "enterCodeJoinCta": "Unisciti",
+  "startupUpdateOpenStore": "Aggiorna ora",
+  "permissionCameraTitle": "Accesso alla fotocamera necessario",
+  "permissionCameraBody": "Crowd ha bisogno della fotocamera per scansionare i codici QR degli eventi. Attivala nelle Impostazioni.",
+  "permissionNearbyTitle": "Dispositivi vicini necessari",
+  "permissionNearbyBody": "Crowd usa i dispositivi vicini e il Bluetooth per trovare e sincronizzare i telefoni intorno a te. Attivali nelle Impostazioni.",
+  "actionOpenSettings": "Apri impostazioni"
 }

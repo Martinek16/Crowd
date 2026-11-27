@@ -306,18 +306,33 @@
   "groupSharingOff": "Apagado",
   "groupPhonesJoined": "{count} unidos",
   "@groupPhonesJoined": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupOnlyYourPhone": "Solo tu teléfono",
   "groupPrivateShort": "Privado",
   "groupPrivateHiddenDesc": "Oculto para los cercanos · unirse solo por QR",
   "groupJoinedOf": "{joined}/{max} unidos",
   "@groupJoinedOf": {
-    "placeholders": { "joined": { "type": "int" }, "max": { "type": "int" } }
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "groupUpToOnWifi": "Hasta {count} por Wi-Fi",
   "@groupUpToOnWifi": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "groupCodeCopied": "Código copiado",
   "actionShare": "Compartir",
@@ -627,9 +642,6 @@
   "groupGuestEffectsOffSub": "Los invitados muestran tu efecto",
   "showBrightnessMusicSub": "Más brillo cuando la música sube",
   "showBrightnessSteadySub": "Un brillo constante",
-  "batteryTitle": "Que el show no se corte",
-  "batteryBody": "Android puede pausar Crowd en segundo plano para ahorrar batería y cortar el show de luces. Permite la actividad en segundo plano para que siga durante todo el evento.",
-  "batteryAllow": "Permitir actividad en segundo plano",
   "groupPhonesJoinedOf": "{count}/{max} unidos",
   "netConnectionTitle": "Conexión",
   "netTierChecking": "Comprobando…",
@@ -652,5 +664,18 @@
   "netHeadPoor": "Conexión débil",
   "netHeadOffline": "Sin conexión",
   "onboardingSoundTitle": "¿Ajustamos\nel sonido?",
-  "onboardingSoundTagline": "Tu móvil reproduce unos clics y mide su retraso para que las luces caigan en el ritmo. Unos segundos, en silencio."
+  "onboardingSoundTagline": "Tu móvil reproduce unos clics y mide su retraso para que las luces caigan en el ritmo. Unos segundos, en silencio.",
+  "setupModeSolo": "Solo",
+  "setupModeShare": "Compartir con Crowd",
+  "setupSoloHint": "Solo este móvil: no se necesitan permisos de dispositivos cercanos.",
+  "enterCodeTitle": "Ingresar código",
+  "enterCodeHint": "Código de 6 caracteres",
+  "enterCodeInvalid": "Ingresa un código válido de 6 caracteres (A–Z, 2–9).",
+  "enterCodeJoinCta": "Unirse",
+  "startupUpdateOpenStore": "Actualizar ahora",
+  "permissionCameraTitle": "Acceso a la cámara necesario",
+  "permissionCameraBody": "Crowd necesita acceso a la cámara para escanear códigos QR de eventos. Actívalo en Ajustes.",
+  "permissionNearbyTitle": "Dispositivos cercanos necesarios",
+  "permissionNearbyBody": "Crowd usa dispositivos cercanos y Bluetooth para encontrar y sincronizar móviles a tu alrededor. Actívalo en Ajustes.",
+  "actionOpenSettings": "Abrir ajustes"
 }

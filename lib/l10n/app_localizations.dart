@@ -2458,24 +2458,6 @@ abstract class AppLocalizations {
   /// **'One steady brightness'**
   String get showBrightnessSteadySub;
 
-  /// No description provided for @batteryTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep the show running'**
-  String get batteryTitle;
-
-  /// No description provided for @batteryBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Android may pause Crowd in the background to save battery and cut the light show short. Allow background activity so it keeps running for the whole event.'**
-  String get batteryBody;
-
-  /// No description provided for @batteryAllow.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow background activity'**
-  String get batteryAllow;
-
   /// No description provided for @groupPhonesJoinedOf.
   ///
   /// In en, this message translates to:
@@ -2625,6 +2607,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.'**
   String get eventErrHotspotUnavailable;
+
+  /// No description provided for @setupModeSolo.
+  ///
+  /// In en, this message translates to:
+  /// **'Solo'**
+  String get setupModeSolo;
+
+  /// No description provided for @setupModeShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share with Crowd'**
+  String get setupModeShare;
+
+  /// No description provided for @setupSoloHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only this phone — no nearby permissions needed.'**
+  String get setupSoloHint;
+
+  /// No description provided for @enterCodeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter code'**
+  String get enterCodeTitle;
+
+  /// No description provided for @enterCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'6-character code'**
+  String get enterCodeHint;
+
+  /// No description provided for @enterCodeInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid 6-character code (A–Z, 2–9).'**
+  String get enterCodeInvalid;
+
+  /// No description provided for @enterCodeJoinCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Join'**
+  String get enterCodeJoinCta;
+
+  /// No description provided for @startupUpdateOpenStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Update now'**
+  String get startupUpdateOpenStore;
+
+  /// No description provided for @permissionCameraTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera access needed'**
+  String get permissionCameraTitle;
+
+  /// No description provided for @permissionCameraBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd needs camera access to scan event QR codes. Enable it in Settings.'**
+  String get permissionCameraBody;
+
+  /// No description provided for @permissionNearbyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nearby devices needed'**
+  String get permissionNearbyTitle;
+
+  /// No description provided for @permissionNearbyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.'**
+  String get permissionNearbyBody;
+
+  /// No description provided for @actionOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings'**
+  String get actionOpenSettings;
 }
 
 class _AppLocalizationsDelegate

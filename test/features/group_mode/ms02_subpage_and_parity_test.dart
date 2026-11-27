@@ -114,7 +114,6 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => OnboardingSheet.show(
                 context,
-                soundStep: false,
                 askMic: (_) async => true,
               ),
               child: const Text('Open'),

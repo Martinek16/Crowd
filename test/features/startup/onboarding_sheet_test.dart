@@ -4,12 +4,11 @@ import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/features/startup/onboarding_sheet.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 
-/// The first-launch slides guard the photosensitivity ack. These try to get
-/// past it without ticking the box.
+/// The 2-slide first-launch flow guards the mandatory photosensitivity ack and
+/// offers an optional Skip for mic permission once acknowledged.
 void main() {
   Future<({bool Function() done, int Function() micAsks})> open(
     WidgetTester tester, {
-    bool soundStep = false,
     bool micGranted = true,
   }) async {
     var finished = false;
@@ -27,7 +26,6 @@ void main() {
             onPressed: () async {
               await OnboardingSheet.show(
                 context,
-                soundStep: soundStep,
                 askMic: (_) async {
                   micAsks++;
                   return micGranted;
@@ -45,7 +43,7 @@ void main() {
     return (done: () => finished, micAsks: () => micAsks);
   }
 
-  testWidgets('back does not leave the slides', (tester) async {
+  testWidgets('back does not leave slide 1', (tester) async {
     final r = await open(tester);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -53,21 +51,22 @@ void main() {
     expect(r.done(), isFalse);
   });
 
-  testWidgets('the mic button stays dead until the ack is ticked', (
+  testWidgets('mic and skip stay gated until photosensitivity ack is ticked', (
     tester,
   ) async {
     final r = await open(tester);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
 
-    // Last slide, box unticked: the button does nothing.
+    // Slide 2 unticked: neither Grant nor Skip leaves onboarding.
     await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
     expect(find.byType(OnboardingSheet), findsOneWidget);
+    expect(r.done(), isFalse);
 
-    // Back from the last slide goes one slide back, not out.
+    // Back from slide 2 returns to slide 1, not out.
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Continue'), findsOneWidget);
@@ -83,36 +82,20 @@ void main() {
     expect(r.micAsks(), 1);
   });
 
-  Future<void> toMicAndAllow(WidgetTester tester) async {
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Bright flashing lights. I’m okay with that.'));
-    await tester.pump();
-    await tester.tap(find.text('Allow microphone'));
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets('with the sound step, the mic leads to it and Skip leaves', (
+  testWidgets('skip finishes slide 2 without asking for mic once acked', (
     tester,
   ) async {
-    final r = await open(tester, soundStep: true);
-    await toMicAndAllow(tester);
+    final r = await open(tester);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
 
-    // The sound step is an offer: Measure and Skip, and Skip finishes.
-    expect(find.text('Measure'), findsOneWidget);
-    expect(r.done(), isFalse);
+    await tester.tap(find.text('Bright flashing lights. I’m okay with that.'));
+    await tester.pump();
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
-    expect(r.done(), isTrue);
-  });
 
-  testWidgets('a denied mic skips the sound step', (tester) async {
-    final r = await open(tester, soundStep: true, micGranted: false);
-    await toMicAndAllow(tester);
-    // Measuring needs the mic: nothing to offer, so the slides end.
-    expect(find.text('Measure'), findsNothing);
+    expect(find.byType(OnboardingSheet), findsNothing);
     expect(r.done(), isTrue);
+    expect(r.micAsks(), 0);
   });
 }

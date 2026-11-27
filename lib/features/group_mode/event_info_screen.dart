@@ -45,12 +45,28 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   @override
   void initState() {
     super.initState();
-    if (!_isLocked) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _connect();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _listenForHotspotJoin();
+      if (!_isLocked) _connect();
+    });
   }
+
+  void _listenForHotspotJoin() {
+    final repo = ref.read(groupRepositoryProvider);
+    _hotspotJoinSub = repo.bleHotspotJoinPending.listen((ssid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).groupModeJoiningSsid(ssid),
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    });
+  }
+
   final _pinController = TextEditingController();
   bool _isConnecting = false;
   bool _pinError = false;
@@ -61,6 +77,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   // Persistent inline error shown above the Connect button (cleared on retry).
   String? _inlineError;
 
+  StreamSubscription<String>? _hotspotJoinSub;
   StreamSubscription? _joinAckSubscription;
   Timer? _joinTimeoutTimer;
   // JOIN resends inside the 30 s wait ([joinResendAtMs]). The limiter lives
@@ -101,6 +118,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   @override
   void dispose() {
     _pinController.dispose();
+    _hotspotJoinSub?.cancel();
     _joinAckSubscription?.cancel();
     _stopJoinTimers();
     super.dispose();

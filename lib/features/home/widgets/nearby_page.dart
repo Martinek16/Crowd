@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
 import '../../../common/app_router.dart';
+import '../../../common/crowd_button.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../common/show_card.dart';
 import '../../group_mode/discovered_room.dart';
+import '../../group_mode/enter_code_sheet.dart';
 import '../../group_mode/event_info_screen.dart';
 import '../../group_mode/group_state.dart';
 import '../home_nearby_controller.dart';
@@ -37,6 +39,25 @@ class NearbyPage extends ConsumerWidget {
 
     return CrowdSubpage(
       title: l10n.nearbySheetTitle,
+      bottomAction: CrowdButton(
+        label: l10n.enterCodeTitle,
+        variant: CrowdButtonVariant.connect,
+        icon: Icons.dialpad_rounded,
+        onTap: () => EnterCodeSheet.show(
+          context,
+          onJoin: (code, room) async {
+            if (!context.mounted) return;
+            await Navigator.push(
+              context,
+              appRoute(
+                room != null
+                    ? EventInfoScreen(room: room)
+                    : EventInfoScreen(directCode: code),
+              ),
+            );
+          },
+        ),
+      ),
       children: [
         if (activeRooms.isEmpty)
           Padding(

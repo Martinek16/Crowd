@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
+import '../../common/crowd_confirm.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
 import '../../core/analytics.dart';
@@ -23,7 +23,11 @@ import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
 import '../../platform/network_lock_service.dart';
 import '../group_mode/discovered_room.dart';
+import '../group_mode/enter_code_sheet.dart';
 import '../group_mode/event_info_screen.dart';
+import '../group_mode/group_controller.dart';
+import '../group_mode/invalid_qr_screen.dart';
+import '../group_mode/join_code.dart';
 import '../group_mode/qr_scanner_screen.dart';
 import '../settings/setup_screen.dart';
 import '../startup/startup_screen.dart';
@@ -36,13 +40,20 @@ import 'widgets/nearby_page.dart';
 
 /// Home: a dark hero that collapses to a wordmark bar, over a sheet of tiles.
 ///
-/// Home runs discovery itself so the nearby tile can be honest before the user
-/// taps anything. Discovery is expensive (multicast lock + BLE), so it runs only
-/// while Home is the visible route and the app is in the foreground — every push
-/// awaits and then resumes it, because `GroupModeScreen.dispose()` stops
-/// discovery globally.
+/// Home runs discovery only once Nearby/BLE permissions are already granted so
+/// cold launch never bombards the user with unprompted nearby-device dialogs.
+/// Discovery is expensive (multicast lock + BLE), so it runs only while Home is
+/// the visible route and the app is in the foreground — pushes await and resume
+/// discovery on return when permissions remain granted.
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.initialJoinCode,
+    this.initialInvalidJoin = false,
+  });
+
+  final String? initialJoinCode;
+  final bool initialInvalidJoin;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -52,6 +63,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
+  late final GroupController _groupController;
   bool _discovering = false;
   bool _lastHasNetwork = true;
 
@@ -70,6 +82,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void initState() {
     super.initState();
+    _groupController = ref.read(groupControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       FlutterNativeSplash.remove();
@@ -81,6 +94,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         await StartupCoordinator.showForceUpdateDialog(
           context,
           StartupCoordinator.updateMessage(context, cachedConfig),
+          config: cachedConfig,
         );
         return;
       }
@@ -95,17 +109,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         await _maybeShowBetaPrompt();
       }
 
-      // Asked here, once per Home, instead of on a tap: the nearby card must
-      // search without being touched. Not on every rescan or resume — a denial
-      // would otherwise bring the dialog back every 20 s. After a denial the
-      // card's tap is the way back to the dialog.
-      if (mounted) {
-        await PermissionsService.ensureNanBle();
-        if (mounted) await _startDiscovery();
-      }
-
       // Background profiling and remote config refresh (non-blocking)
       StartupCoordinator.runBackgroundTasks();
+
+      // Pending deep-link join code (after onboarding / force-update gates)
+      final initialCode = widget.initialJoinCode;
+      if (mounted && initialCode != null && isValidJoinCode(initialCode)) {
+        await _joinByCode(initialCode);
+      } else if (mounted && widget.initialInvalidJoin) {
+        await _push(const InvalidQrScreen(), from: 'qr');
+      }
+
+      // Just-In-Time permissions: probe without prompting on cold start. Only
+      // start discovery automatically if the user already granted Nearby/BLE.
+      if (mounted) {
+        final granted = await PermissionsService.hasNanBle;
+        if (!mounted) return;
+        if (granted) {
+          await _startDiscovery();
+        } else {
+          setState(() => _nearby.setPermissionGranted(false));
+        }
+      }
     });
   }
 
@@ -120,9 +145,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (ModalRoute.of(context)?.isCurrent ?? false) _startDiscovery();
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        unawaited(_resumeDiscoveryIfGranted());
+      }
     } else if (state == AppLifecycleState.paused) {
       _stopDiscovery();
+    }
+  }
+
+  Future<void> _resumeDiscoveryIfGranted() async {
+    final granted = await PermissionsService.hasNanBle;
+    if (!mounted) return;
+    if (granted) {
+      await _startDiscovery();
+    } else {
+      setState(() => _nearby.setPermissionGranted(false));
     }
   }
 
@@ -160,7 +197,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _discovering = true;
       NetworkLockService.acquire();
     }
-    await ref.read(groupControllerProvider.notifier).startDiscovery();
+    await _groupController.startDiscovery();
   }
 
   Future<void> _refreshDiscovery({required bool fullNan}) async {
@@ -179,9 +216,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (fullNan) {
       _rescanSchedule.markNanResubscribed(AppHealthDiagnostics.instance.nowMs);
     }
-    await ref
-        .read(groupControllerProvider.notifier)
-        .refreshDiscovery(resubscribeNan: fullNan);
+    await _groupController.refreshDiscovery(resubscribeNan: fullNan);
   }
 
   /// Adaptive retry loop: runs while Home is the visible route and pauses
@@ -212,7 +247,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _rescanSchedule.reset();
     if (!_discovering) return;
     _discovering = false;
-    ref.read(groupControllerProvider.notifier).stop();
+    unawaited(_groupController.stop());
     NetworkLockService.release();
     _nearby.reset();
   }
@@ -224,7 +259,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       context,
       appRoute(screen, from: _cardKeys[from]?.currentContext),
     );
-    if (mounted) await _startDiscovery();
+    if (mounted) await _resumeDiscoveryIfGranted();
   }
 
   // ── Taps ──────────────────────────────────────────────────────────────────
@@ -261,7 +296,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         final granted = await PermissionsService.ensureNanBle();
         if (!mounted) return;
         _nearby.setPermissionGranted(granted);
-        await _startDiscovery();
+        if (granted) {
+          await _startDiscovery();
+        } else if (await PermissionsService.isNanBlePermanentlyDenied &&
+            mounted) {
+          final l10n = AppLocalizations.of(context);
+          final open = await CrowdConfirm.show(
+            context,
+            title: l10n.permissionNearbyTitle,
+            body: l10n.permissionNearbyBody,
+            confirmLabel: l10n.actionOpenSettings,
+            cancelLabel: l10n.actionCancel,
+          );
+          if (open) await PermissionsService.openSettings();
+        }
       case NearbyState.one when _nearby.canJoinDirectly(nowMs: now):
         Analytics.capture('join_group_tapped');
         await _push(
@@ -278,6 +326,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
+  Future<void> _onEnterCode() async {
+    await EnterCodeSheet.show(
+      context,
+      onJoin: (code, room) => _joinByCode(code, matchedRoom: room),
+    );
+  }
+
+  Future<void> _joinByCode(
+    String code, {
+    DiscoveredRoom? matchedRoom,
+  }) async {
+    final wanted = normalizeJoinCode(code);
+    if (!isValidJoinCode(wanted)) return;
+    if (!await PermissionsService.hasNanBle) {
+      await PermissionsService.ensureNanBle();
+    }
+    if (!mounted) return;
+
+    var match = matchedRoom;
+    if (match == null) {
+      for (final r in _nearby.rooms) {
+        final id = r.roomId.toUpperCase();
+        if (id == wanted || id == 'ROOM_$wanted') {
+          match = r;
+          break;
+        }
+      }
+    }
+    await _push(
+      match != null
+          ? EventInfoScreen(room: match)
+          : EventInfoScreen(directCode: wanted),
+      from: 'code',
+    );
+  }
+
   Future<void> _onScanQr() async {
     if (!_nearby.acceptTap(nowMs: DateTime.now().millisecondsSinceEpoch)) {
       return;
@@ -285,9 +369,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final granted = await PermissionsService.ensureCamera();
     if (!mounted) return;
     if (!granted) {
-      // Denied for good: the system will not ask again, so a tap that did
-      // nothing would leave the card dead. Settings is the only way back.
-      if (await Permission.camera.isPermanentlyDenied) await openAppSettings();
+      final l10n = AppLocalizations.of(context);
+      if (await PermissionsService.isCameraPermanentlyDenied && mounted) {
+        final open = await CrowdConfirm.show(
+          context,
+          title: l10n.permissionCameraTitle,
+          body: l10n.permissionCameraBody,
+          confirmLabel: l10n.actionOpenSettings,
+          cancelLabel: l10n.actionCancel,
+        );
+        if (open) await PermissionsService.openSettings();
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.permissionCameraBody)),
+        );
+      }
       return;
     }
 
@@ -296,7 +392,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       appRoute(const QRScannerScreen(), from: _cardKeys['qr']?.currentContext),
     );
     if (code == null || code.trim().isEmpty || !mounted) {
-      if (mounted) await _startDiscovery();
+      if (mounted) await _resumeDiscoveryIfGranted();
       return;
     }
 
@@ -321,7 +417,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _openOption(HomePage page) async {
     await openHomePage(context, page, from: _cardKeys[page]?.currentContext);
-    if (mounted) await _startDiscovery();
+    if (mounted) await _resumeDiscoveryIfGranted();
   }
 
   /// Instagram only: an external app launch opens the Instagram app when it
@@ -677,11 +773,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 Row(
                                   children: [
                                     Expanded(
-                                      // Two thirds of the row to the copy, one
-                                      // to the glyph: the QR card holds one
-                                      // icon, the nearby card a room name and
-                                      // its phone count.
-                                      flex: 2,
+                                      flex: 5,
                                       child: NearbyTile(
                                         key: _cardKey('nearby'),
                                         label: nearby.label,
@@ -706,6 +798,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                     ),
                                     const SizedBox(width: homeGap),
                                     Expanded(
+                                      flex: 3,
+                                      child: CodeTile(
+                                        key: _cardKey('code'),
+                                        label: l10n.enterCodeTitle,
+                                        height: m.row,
+                                        onTap: _onEnterCode,
+                                      ),
+                                    ),
+                                    const SizedBox(width: homeGap),
+                                    Expanded(
+                                      flex: 2,
                                       child: QrTile(
                                         key: _cardKey('qr'),
                                         label: l10n.qrScanTitle,

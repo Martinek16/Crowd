@@ -56,7 +56,6 @@ import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
 import 'audio_status_banner.dart';
 import 'visualizer_intro_overlay.dart';
-import 'battery_optimization_prompt.dart';
 import 'debug_overlay.dart';
 import 'hold_to_exit_indicator.dart';
 import 'visualizer_overlay_theme.dart';
@@ -1087,17 +1086,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
     _deviceStateChannel.muteForVisualizer();
-
-    // Battery optimisation prompt (Android only, once per install) — deferred
-    // until after the first frame so the visualiser is already on screen.
-    // The helper short-circuits on iOS / when already granted / when the
-    // user previously declined, so this is a cheap no-op in steady state.
-    // Not over the first-run intro: on a first show the two stacked, the sheet
-    // on top of the overlay it hid. With the intro up, _dismissIntro asks.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _isDisposed || _showIntro) return;
-      BatteryOptimizationPrompt.maybeShow(context);
-    });
 
     // Host: poll connected count every 2 s and rebuild badge when it changes.
     // When count increases (new client joined), invalidate _lastSentSettings so
@@ -4757,11 +4745,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _sessionStartHeldForIntro = false;
       _startAudio();
       if (widget.role == VisualizerRole.host) _announceLiveOnEntry();
-    }
-    // The battery ask the intro held back (see the post-frame call in
-    // initState). Once per install; a no-op when already granted.
-    if (mounted && !_isDisposed) {
-      unawaited(BatteryOptimizationPrompt.maybeShow(context));
     }
   }
 

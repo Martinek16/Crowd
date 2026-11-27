@@ -1,11 +1,16 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
 import 'di.dart';
+import '../common/app_router.dart';
 import '../common/crowd_tokens.dart';
 import '../core/supabase_service.dart';
+import '../features/group_mode/event_info_screen.dart';
+import '../features/group_mode/invalid_qr_screen.dart';
+import '../features/group_mode/join_code.dart';
 import '../features/home/home_screen.dart';
 
 /// Builds a complete Material 3 [ThemeData] (Light or Dark) directly from a
@@ -234,6 +239,8 @@ class CrowdApp extends ConsumerStatefulWidget {
 
 class _CrowdAppState extends ConsumerState<CrowdApp>
     with WidgetsBindingObserver {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
@@ -269,6 +276,54 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     if (state == AppLifecycleState.resumed) {
       SupabaseService.flushOutbox();
     }
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
+    final uri = routeInformation.uri;
+    final code = parseCrowdJoinUri(uri);
+    final nav = _navigatorKey.currentState;
+    if (nav != null && code != null) {
+      unawaited(nav.push(appRoute(EventInfoScreen(directCode: code))));
+      return true;
+    }
+    if (nav != null && isCrowdJoinPath(uri)) {
+      unawaited(nav.push(appRoute(const InvalidQrScreen())));
+      return true;
+    }
+    return super.didPushRouteInformation(routeInformation);
+  }
+
+  List<Route<dynamic>> _generateInitialRoutes(String initialRoute) {
+    final uri = Uri.tryParse(initialRoute);
+    final code = uri != null ? parseCrowdJoinUri(uri) : null;
+    final invalidJoin = code == null && uri != null && isCrowdJoinPath(uri);
+    return [
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/'),
+        builder: (_) => HomeScreen(
+          initialJoinCode: code,
+          initialInvalidJoin: invalidJoin,
+        ),
+      ),
+    ];
+  }
+
+  Route<dynamic> _generateRoute(RouteSettings settings) {
+    final uri = Uri.tryParse(settings.name ?? '');
+    final code = uri != null ? parseCrowdJoinUri(uri) : null;
+    if (code != null) {
+      return appRoute(EventInfoScreen(directCode: code));
+    }
+    if (uri != null && isCrowdJoinPath(uri)) {
+      return appRoute(const InvalidQrScreen());
+    }
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => const HomeScreen(),
+    );
   }
 
   @override
@@ -339,8 +394,10 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
           ),
         );
       },
+      navigatorKey: _navigatorKey,
       navigatorObservers: [PosthogObserver()],
-      home: const HomeScreen(),
+      onGenerateInitialRoutes: _generateInitialRoutes,
+      onGenerateRoute: _generateRoute,
     );
   }
 }
