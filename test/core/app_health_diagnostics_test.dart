@@ -148,6 +148,16 @@ void main() {
       diag.applyRemoteConfig({'app_home_anim_jank_guard': 0.0});
       expect(diag.shouldPauseHomeAnimation, isFalse);
 
+      expect(diag.fastDiscoveryEnabled, isTrue);
+      diag.applyRemoteConfig({'net_fast_discovery_enabled': 0.0});
+      expect(diag.fastDiscoveryEnabled, isFalse);
+      diag.applyRemoteConfig({'net_fast_discovery_enabled': null});
+      expect(diag.fastDiscoveryEnabled, isFalse, reason: 'null preserves existing setting');
+      diag.applyRemoteConfig({'net_fast_discovery_enabled': 1.0});
+      expect(diag.fastDiscoveryEnabled, isTrue);
+      diag.applyRemoteConfig({'net_fast_discovery_enabled': 0.0});
+      expect(diag.fastDiscoveryEnabled, isFalse);
+
       diag.radioBreaker.record('ble', nowMs: now, durationMs: 500, ok: false);
       diag.radioBreaker.record('ble', nowMs: now + 10, durationMs: 500, ok: false);
       final json = diag.toJson(now + 10);
@@ -160,6 +170,8 @@ void main() {
       expect(diag.coldStartMs, isNull);
       expect(diag.uiFrames, 0);
       expect(diag.radioDegraded, isFalse);
+      expect(diag.fastDiscoveryEnabled, isTrue);
+      expect(diag.homeAnimJankGuardEnabled, isTrue);
     });
 
     test('fast expected BT_OFF and NAN wifiOff/false do not trip breaker', () async {

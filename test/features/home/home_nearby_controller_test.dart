@@ -214,4 +214,34 @@ void main() {
       expect(c.acceptTap(nowMs: 100), isTrue);
     });
   });
+
+  group('DiscoveryRescanSchedule (issue-72)', () {
+    test('bursts every 4 s for 32 s, relaxes to 12 s, and drops back to 20 s when disabled', () {
+      final s = DiscoveryRescanSchedule();
+      s.start(1000);
+      expect(s.nextDelay(1000), const Duration(milliseconds: 4000));
+      expect(s.nextDelay(32999), const Duration(milliseconds: 4000));
+      expect(s.nextDelay(33000), const Duration(milliseconds: 12000));
+
+      // NAN full resubscribe is spaced every 16 s while fast schedule is on.
+      expect(s.shouldFullNanResubscribe(1000), isFalse);
+      expect(s.shouldFullNanResubscribe(16999), isFalse);
+      expect(s.shouldFullNanResubscribe(17000), isTrue);
+      s.markNanResubscribed(17000);
+      expect(s.shouldFullNanResubscribe(17500), isFalse);
+      expect(s.shouldFullNanResubscribe(33000), isTrue);
+
+      // start() restarts the fast burst window; reset() clears history.
+      s.start(50000);
+      expect(s.nextDelay(51000), const Duration(milliseconds: 4000));
+      s.reset();
+      expect(s.shouldFullNanResubscribe(51000), isTrue);
+
+      // Kill switch off -> legacy 20 s interval & always full resubscribe.
+      s.enabled = false;
+      s.start(60000);
+      expect(s.nextDelay(60000), const Duration(milliseconds: 20000));
+      expect(s.shouldFullNanResubscribe(60000), isTrue);
+    });
+  });
 }

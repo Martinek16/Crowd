@@ -171,6 +171,10 @@ stopping `HomeScreen._autoRescan()` from repeatedly probing a dead radio HAL; `H
 pauses its gradient animation when non-visualizer `ui_degraded` frame jank is observed (kill switches:
 `app_radio_breaker_enabled`, `app_home_anim_jank_guard`). Startup, Home UI frame jank, and per-probe radio
 metrics are embedded into `app_sessions.report.app_health` via `SessionReport.compute`.
+Adaptive discovery retries (`DiscoveryRescanSchedule`, kill switch `net_fast_discovery_enabled`, issue-72)
+poll `refreshDiscovery` at 4 s for 32 s then 12 s while keeping NAN sessions intact between 16 s resubscribes,
+`SetupScreen` surfaces `GroupRepository.networkWarnings`, and `BlePlugin.kt` serializes `startLocalOnlyHotspot`
+and bounds per-device GATT retries.
 
 ## 7. Offline eval (`make eval`, tools/eval/README.md)
 

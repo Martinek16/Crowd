@@ -1605,6 +1605,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // BeatClock, so `n` cannot show it arrived.
         'cwf': cfgNum('bc_confirm_window_frac'),
         'nll': cfgNum('net_low_latency_enabled'),
+        'nfd': cfgNum('net_fast_discovery_enabled'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);

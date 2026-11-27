@@ -170,7 +170,7 @@ class GroupRepository {
   // so guests on the same LAN auto-discover the room without scanning a QR code,
   // even when Wi-Fi Aware is unavailable (e.g. iOS host or NAN-unsupported phone).
   Timer? _announceTimer;
-  static const Duration _announceInterval = Duration(seconds: 2);
+  static const Duration _announceInterval = Duration(seconds: 1);
 
   // Host heartbeat timer (host mode). Sends a heartbeat to all connected guests
   // for the entire hosting lifetime — independent of the visualizer screen — so
@@ -511,6 +511,43 @@ class GroupRepository {
     }
   }
 
+  bool get isClientDiscovering => _clientDiscovering;
+
+  /// Non-destructive discovery refresh used by Home's adaptive rescan loop.
+  /// Keeps live listeners and NAN discovery intact when healthy, re-stamps
+  /// active NAN peers, and re-arms subnet broadcasts, UDP client socket, NAN
+  /// (when unavailable or [resubscribeNan] is true), and BLE scanning.
+  Future<void> refreshDiscovery({bool resubscribeNan = false}) async {
+    await _awaitPendingStop();
+    if (!_clientDiscovering || _hostSession != null) return;
+
+    await _refreshSubnetBroadcasts();
+    if (!_clientDiscovering || _hostSession != null) return;
+
+    if (!_transport.isRunning) {
+      await _transport.startClient();
+      if (!_clientDiscovering || _hostSession != null) return;
+    }
+
+    if (!_nanAvailable || resubscribeNan) {
+      await _startClientNan();
+    } else {
+      final snapshot = await _wifiAware.getSnapshot();
+      if (!_clientDiscovering || _hostSession != null) return;
+      for (final peer in snapshot.peers) {
+        _handleWifiAwarePeer(peer);
+      }
+    }
+    if (!_clientDiscovering || _hostSession != null) return;
+
+    await _ble.startScanning();
+    if (!_clientDiscovering || _hostSession != null) return;
+
+    if (Platform.isAndroid) {
+      await _ble.startScanningForIosHost();
+    }
+  }
+
   // ─── Hosting (host) ───────────────────────────────────────────────────────
 
   Future<void> startHosting(GroupSession session) async {
@@ -620,11 +657,13 @@ class GroupRepository {
         );
         return;
       }
+      if (!_clientDiscovering || _hostSession != null) return;
       final started = await _wifiAware.start();
       if (!started) {
         await _warnIfNanRadioOff();
         return;
       }
+      if (!_clientDiscovering || _hostSession != null) return;
       _nanAvailable = true;
       _nanWarningEmitted = false;
       final subscribed = await _wifiAware.subscribe(

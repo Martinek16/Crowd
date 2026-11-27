@@ -55,17 +55,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _discovering = false;
   bool _lastHasNetwork = true;
 
-  /// How often Home restarts discovery while it has found nothing. A beacon
-  /// missed at launch — the host started after us, the radio was still coming
-  /// up — otherwise leaves the card saying "no shows nearby" until the user
-  /// taps it, which is the one thing an auto-utility must not need.
-  ///
-  /// The card never asks for a tap to search: discovery runs from the moment
-  /// Home is on screen and this timer keeps it running. A tap only acts on
-  /// what was found — nothing found, the tap does nothing.
-  static const _rescanEvery = Duration(seconds: 20);
+  /// Adaptive rescan cadence: bursts every 4 s for 32 s, then every 12 s
+  /// (or 20 s when `net_fast_discovery_enabled` is 0). Only fires full NAN
+  /// resubscribe every 16 s while keeping UDP/BLE polls responsive.
+  final _rescanSchedule = DiscoveryRescanSchedule();
 
   Timer? _rescanTimer;
+  int _lastManualRefreshMs = -10000;
 
   /// One key per card that opens a page, so the page can grow out of it.
   final _cardKeys = <Object, GlobalKey>{};
@@ -132,8 +128,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ── Discovery lifecycle ───────────────────────────────────────────────────
 
+  void _scheduleRescan() {
+    _rescanTimer?.cancel();
+    final diag = AppHealthDiagnostics.instance;
+    _rescanSchedule.enabled = diag.fastDiscoveryEnabled;
+    final delay = _rescanSchedule.nextDelay(diag.nowMs);
+    _rescanTimer = Timer(delay, _autoRescan);
+  }
+
   Future<void> _startDiscovery() async {
-    _rescanTimer ??= Timer.periodic(_rescanEvery, (_) => _autoRescan());
+    final diag = AppHealthDiagnostics.instance;
+    _rescanSchedule.enabled = diag.fastDiscoveryEnabled;
+    _rescanSchedule.start(diag.nowMs);
+    _scheduleRescan();
 
     final granted = await PermissionsService.hasNanBle;
     if (!mounted) return;
@@ -156,25 +163,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await ref.read(groupControllerProvider.notifier).startDiscovery();
   }
 
-  /// The periodic retry. It runs only while Home is the visible route and only
-  /// while nothing has been found: restarting discovery on top of a live room
-  /// list would tear down the subscription the card is reading from.
+  Future<void> _refreshDiscovery({required bool fullNan}) async {
+    if (!mounted) return;
+    final granted = await PermissionsService.hasNanBle;
+    if (!mounted) return;
+    _nearby.setPermissionGranted(granted);
+
+    final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
+    if (!mounted) return;
+    setState(() {
+      _lastHasNetwork = hasNetwork;
+      _nearby.setHasNetwork(hasNetwork);
+    });
+
+    if (fullNan) {
+      _rescanSchedule.markNanResubscribed(AppHealthDiagnostics.instance.nowMs);
+    }
+    await ref
+        .read(groupControllerProvider.notifier)
+        .refreshDiscovery(resubscribeNan: fullNan);
+  }
+
+  /// Adaptive retry loop: runs while Home is the visible route and pauses
+  /// active polling once at least one room is visible, rescheduling itself so
+  /// discovery resumes automatically if the room later disappears.
   void _autoRescan() {
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
-    if (_nearby.rooms.isNotEmpty) return;
+    if (_nearby.rooms.isNotEmpty) {
+      _scheduleRescan();
+      return;
+    }
     final diag = AppHealthDiagnostics.instance;
     final nowMs = diag.nowMs;
     if (!_lastHasNetwork &&
         diag.radioBreaker.isOpen('nan', nowMs) &&
         diag.radioBreaker.isOpen('ble', nowMs)) {
+      _scheduleRescan();
       return;
     }
-    _startDiscovery();
+    final fullNan = _rescanSchedule.shouldFullNanResubscribe(nowMs);
+    unawaited(_refreshDiscovery(fullNan: fullNan));
+    _scheduleRescan();
   }
 
   void _stopDiscovery() {
     _rescanTimer?.cancel();
     _rescanTimer = null;
+    _rescanSchedule.reset();
     if (!_discovering) return;
     _discovering = false;
     ref.read(groupControllerProvider.notifier).stop();
@@ -201,25 +236,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _onNearby() async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    switch (_nearby.state) {
+      case NearbyState.searching:
+      case NearbyState.noNetwork:
+        if (!AppHealthDiagnostics.instance.fastDiscoveryEnabled) return;
+        final diagNow = AppHealthDiagnostics.instance.nowMs;
+        if (diagNow - _lastManualRefreshMs < 1000) return;
+        _lastManualRefreshMs = diagNow;
+        _rescanSchedule.start(diagNow);
+        unawaited(_refreshDiscovery(fullNan: true));
+        _scheduleRescan();
+        return;
+      case NearbyState.permissionNeeded:
+      case NearbyState.one:
+      case NearbyState.many:
+        break;
+    }
+
     if (!_nearby.acceptTap(nowMs: now)) return;
-    Analytics.capture('join_group_tapped');
 
     switch (_nearby.state) {
       case NearbyState.permissionNeeded:
+        Analytics.capture('join_group_tapped');
         final granted = await PermissionsService.ensureNanBle();
         if (!mounted) return;
         _nearby.setPermissionGranted(granted);
         await _startDiscovery();
       case NearbyState.one when _nearby.canJoinDirectly(nowMs: now):
+        Analytics.capture('join_group_tapped');
         await _push(
           EventInfoScreen(room: _nearby.rooms.single),
           from: 'nearby',
         );
       case NearbyState.many:
+        Analytics.capture('join_group_tapped');
         await _push(NearbyPage(rooms: _nearby.rooms), from: 'nearby');
-      // A single room that has not held still yet: the tap may have been aimed
-      // at the card before the room landed on it, so it joins nothing. Nothing
-      // found or no network: the card is not tappable at all.
       case NearbyState.one:
       case NearbyState.searching:
       case NearbyState.noNetwork:

@@ -43,6 +43,21 @@ import 'setup_cards.dart';
 /// room while the host is still choosing colours. Later edits do not restart the
 /// beacon per keystroke — [_configDirty] remembers that they happened and Start
 /// re-hosts once with the final config.
+String? resolveHostErrorText({
+  required String? controllerError,
+  required String? networkWarningKey,
+  required AppLocalizations l10n,
+}) {
+  if (controllerError != null && controllerError.isNotEmpty) {
+    return controllerError;
+  }
+  return switch (networkWarningKey) {
+    'eventErrNanWifiOff' => l10n.eventErrNanWifiOff,
+    'eventErrHotspotUnavailable' => l10n.eventErrHotspotUnavailable,
+    _ => null,
+  };
+}
+
 class SetupScreen extends ConsumerStatefulWidget {
   const SetupScreen({super.key});
 
@@ -176,6 +191,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   bool _isStarting = false;
 
+  /// Latest host transport warning code from `GroupRepository.networkWarnings`
+  /// (`eventErrNanWifiOff` / `eventErrHotspotUnavailable`).
+  StreamSubscription<String>? _networkWarningSub;
+  String? _networkWarningKey;
+
   /// The invite sheet is open, so the screen is at full brightness and must
   /// be handed back if the page goes away under it.
   bool _qrOpen = false;
@@ -231,6 +251,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     _loadOrCreateCode();
     _checkSignal();
+    _networkWarningSub = ref.read(groupRepositoryProvider).networkWarnings.listen((
+      warning,
+    ) {
+      if (!mounted) return;
+      if (_networkWarningKey != warning) {
+        setState(() => _networkWarningKey = warning);
+      }
+      unawaited(_checkSignal());
+    });
     if (_avatarSeed == null) {
       DeviceAvatar.seed().then((seed) {
         if (mounted) setState(() => _avatarSeed = seed);
@@ -269,6 +298,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           nanDataPath: ref.read(groupRepositoryProvider).nanDataPathEnabled,
         );
         _ssid = ssid;
+        if (_tier != LinkTier.offline && _tier != LinkTier.checking) {
+          _networkWarningKey = null;
+        }
       });
       // The link changed under a running room (Wi-Fi joined, radio off):
       // its ceiling is fixed at hosting start, so Start re-hosts at the new
@@ -284,6 +316,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   @override
   void dispose() {
+    _networkWarningSub?.cancel();
+    _networkWarningSub = null;
     WidgetsBinding.instance.removeObserver(this);
     // The invite panel boosts the screen; leaving the page with it open must
     // not leave the phone at full brightness for the rest of the night.
@@ -355,6 +389,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   );
 
   Future<void> _startHosting() async {
+    if (_networkWarningKey != null && mounted) {
+      setState(() => _networkWarningKey = null);
+    }
     ref.read(appStateProvider.notifier).setGroupEnabled(true);
     ref.read(appStateProvider.notifier).setGroupRole(VisualizerRole.host);
     await PermissionsService.ensureNanBle();
@@ -791,12 +828,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   ? unawaited(_showNetworkSheet())
                   : unawaited(_setPublic(!_isPublic)),
             ),
-            if (_roomError != null)
+            if (_roomErrorText(l10n) case final roomErr?)
               Padding(
                 padding: const EdgeInsets.only(top: CrowdTokens.s8),
                 child: Text(
-                  _roomError!,
-                  maxLines: 1,
+                  roomErr,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: CrowdTokens.tileMeta.copyWith(color: t.error),
                 ),
@@ -871,12 +908,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  /// The one thing the corner glyph cannot carry: the beacon failed. Null
-  /// while it is coming up or fine.
-  String? get _roomError {
-    final error = ref.read(groupControllerProvider).errorMessage;
-    return error == null || error.isEmpty ? null : error;
-  }
+  /// Localized host error or radio warning for the card footer.
+  String? _roomErrorText(AppLocalizations l10n) => resolveHostErrorText(
+    controllerError: ref.read(groupControllerProvider).errorMessage,
+    networkWarningKey: _networkWarningKey,
+    l10n: l10n,
+  );
 
   /// The ceiling this host would run a room at right now.
   int get _tierCap => _goldUnlocked

@@ -325,4 +325,44 @@ void main() {
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
     });
   });
+
+  group('host radio warnings (issue-72)', () {
+    test('maps networkWarnings keys and prefers controllerError when present', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      final sl = lookupAppLocalizations(const Locale('sl'));
+
+      expect(
+        resolveHostErrorText(
+          controllerError: null,
+          networkWarningKey: null,
+          l10n: en,
+        ),
+        isNull,
+      );
+      expect(
+        resolveHostErrorText(
+          controllerError: null,
+          networkWarningKey: 'eventErrNanWifiOff',
+          l10n: en,
+        ),
+        en.eventErrNanWifiOff,
+      );
+      expect(
+        resolveHostErrorText(
+          controllerError: null,
+          networkWarningKey: 'eventErrHotspotUnavailable',
+          l10n: sl,
+        ),
+        sl.eventErrHotspotUnavailable,
+      );
+      expect(
+        resolveHostErrorText(
+          controllerError: 'UDP bind failed',
+          networkWarningKey: 'eventErrHotspotUnavailable',
+          l10n: en,
+        ),
+        'UDP bind failed',
+      );
+    });
+  });
 }

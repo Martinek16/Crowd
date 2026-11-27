@@ -169,6 +169,9 @@ class AppHealthDiagnostics {
   /// Remote kill-switch for pausing Home background gradient animation on jank.
   bool homeAnimJankGuardEnabled = true;
 
+  /// Remote kill-switch for adaptive fast discovery schedule (`net_fast_discovery_enabled`).
+  bool fastDiscoveryEnabled = true;
+
   /// True once `HeroBackground` stopped its animation loop due to UI jank.
   bool animPausedForJank = false;
 
@@ -259,6 +262,10 @@ class AppHealthDiagnostics {
     if (animGuard is num && animGuard.isFinite) {
       homeAnimJankGuardEnabled = animGuard >= 0.5;
     }
+    final fastDisc = cfg['net_fast_discovery_enabled'];
+    if (fastDisc is num && fastDisc.isFinite) {
+      fastDiscoveryEnabled = fastDisc >= 0.5;
+    }
   }
 
   /// Compact serializable snapshot for `SessionReport` (`app_sessions.report.app_health`).
@@ -292,6 +299,7 @@ class AppHealthDiagnostics {
     radioBreaker.reset();
     inVisualizer = false;
     homeAnimJankGuardEnabled = true;
+    fastDiscoveryEnabled = true;
     animPausedForJank = false;
     _appStartMs = null;
     _bootstrapDoneMs = null;

@@ -15,6 +15,7 @@ import 'package:crowd/domain/models/wifi_aware_state.dart';
 import 'package:crowd/features/group_mode/group_controller.dart';
 import 'package:crowd/features/group_mode/group_repository.dart';
 import 'package:crowd/features/group_mode/group_session.dart';
+import 'package:crowd/features/group_mode/group_state.dart';
 import 'package:crowd/platform/channels/ble_channel.dart';
 import 'package:crowd/platform/channels/wifi_aware_channel.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,6 +69,11 @@ class FakeWifiAware extends Fake implements WifiAwareChannel {
   Stream<Map<dynamic, dynamic>> get nanDataStream => nanData.stream;
   @override
   Stream<WifiAwareState> get stateChanges => _state.stream;
+  @override
+  Future<WifiAwareState> getSnapshot() async {
+    calls.add('snapshot');
+    return const WifiAwareState();
+  }
   @override
   Future<bool> isSupported() async => supported;
   @override
@@ -145,6 +151,8 @@ class FakeBle extends Fake implements BleChannel {
   Stream<BleIosHostInfo> get iosHostDiscovered => const Stream.empty();
   @override
   Future<bool> startScanning() async => true;
+  @override
+  Future<bool> startScanningForIosHost() async => true;
   @override
   Future<void> stopScanning() async {
     if (throwOnStopScanning) {
@@ -648,4 +656,93 @@ void main() {
       tetheredRepo.dispose();
     });
   });
+
+  group('refreshDiscovery (issue-72)', () {
+    test('skips NAN tear-down unless resubscribeNan=true or NAN unavailable', () async {
+      final supportedNan = FakeWifiAware(supported: true);
+      final fastRepo = GroupRepository(udp, supportedNan, ble);
+
+      await fastRepo.startDiscovery();
+      expect(supportedNan.calls.where((c) => c == 'subscribe').length, 1);
+
+      // Non-destructive refresh with NAN already available must NOT re-subscribe.
+      await fastRepo.refreshDiscovery(resubscribeNan: false);
+      expect(supportedNan.calls.where((c) => c == 'subscribe').length, 1);
+
+      // Explicit resubscribeNan=true re-subscribes cleanly.
+      await fastRepo.refreshDiscovery(resubscribeNan: true);
+      expect(supportedNan.calls.where((c) => c == 'subscribe').length, 2);
+
+      // Once stopped, refreshDiscovery is a no-op.
+      await fastRepo.stop();
+      await fastRepo.refreshDiscovery(resubscribeNan: true);
+      expect(supportedNan.calls.where((c) => c == 'subscribe').length, 2);
+      fastRepo.dispose();
+    });
+
+    test('GroupController.refreshDiscovery recovers after failed initial startDiscovery', () async {
+      var failStart = true;
+      final flakeyUdp = _FlakeyStartUdpTransport(() => failStart);
+      final supportedNan = FakeWifiAware(supported: true);
+      final repo = GroupRepository(flakeyUdp, supportedNan, ble);
+      final controller = GroupController(repo);
+
+      await controller.startDiscovery();
+      expect(controller.state.status, GroupConnectionStatus.error);
+      expect(repo.isClientDiscovering, isFalse);
+
+      // Next refreshDiscovery must detect !isClientDiscovering and recover.
+      failStart = false;
+      await controller.refreshDiscovery();
+      expect(controller.state.status, GroupConnectionStatus.discovering);
+      expect(repo.isClientDiscovering, isTrue);
+
+      await controller.stop();
+      controller.dispose();
+      repo.dispose();
+    });
+
+    test('refreshDiscovery aborts if stop() tears down discovery mid-await', () async {
+      final supportedNan = FakeWifiAware(supported: true);
+      final gate = Completer<List<String>>();
+      var phase = 0;
+      final repo = GroupRepository(
+        udp,
+        supportedNan,
+        ble,
+        subnetBroadcasts: () async {
+          phase++;
+          if (phase == 2) return gate.future;
+          return const [];
+        },
+      );
+
+      await repo.startDiscovery();
+      expect(supportedNan.calls.where((c) => c == 'subscribe').length, 1);
+
+      final refreshFuture = repo.refreshDiscovery(resubscribeNan: true);
+      await Future<void>.delayed(Duration.zero);
+      // Tear down while refreshDiscovery is awaiting subnetBroadcasts.
+      await repo.stop();
+      gate.complete(const []);
+      await refreshFuture;
+
+      expect(repo.isClientDiscovering, isFalse);
+      expect(supportedNan.calls.where((c) => c == 'subscribe').length, 1);
+      repo.dispose();
+    });
+  });
+}
+
+class _FlakeyStartUdpTransport extends FakeUdpTransport {
+  _FlakeyStartUdpTransport(this._shouldFail);
+  final bool Function() _shouldFail;
+
+  @override
+  Future<void> startClient({int port = 4444}) async {
+    if (_shouldFail()) {
+      throw const SocketException('Network unreachable');
+    }
+    await super.startClient(port: port);
+  }
 }

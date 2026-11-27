@@ -119,3 +119,51 @@ class HomeNearbyController {
     _lastAcceptedTapMs = null;
   }
 }
+
+/// Adaptive discovery retry cadence for Home's "nearby" search.
+///
+/// Bursts every [fastIntervalMs] during the first [fastWindowMs] so hosts
+/// coming up right after the guest are discovered quickly, then relaxes to
+/// [steadyIntervalMs]. Full NAN resubscribes are spaced by
+/// [nanFullResubscribeEveryMs] so passive NAN sessions aren't torn down on
+/// every fast UDP/BLE poll. When [enabled] is false (`net_fast_discovery_enabled=0`),
+/// falls back to [legacyIntervalMs] (20 s).
+class DiscoveryRescanSchedule {
+  static const int fastIntervalMs = 4000;
+  static const int fastWindowMs = 32000;
+  static const int steadyIntervalMs = 12000;
+  static const int legacyIntervalMs = 20000;
+  static const int nanFullResubscribeEveryMs = 16000;
+
+  bool enabled = true;
+  int _startedAtMs = -1;
+  int _lastNanResubscribeMs = -1;
+
+  void start(int nowMs) {
+    _startedAtMs = nowMs;
+    _lastNanResubscribeMs = nowMs;
+  }
+
+  void reset() {
+    _startedAtMs = -1;
+    _lastNanResubscribeMs = -1;
+  }
+
+  Duration nextDelay(int nowMs) {
+    if (!enabled) return const Duration(milliseconds: legacyIntervalMs);
+    if (_startedAtMs < 0 || nowMs - _startedAtMs < fastWindowMs) {
+      return const Duration(milliseconds: fastIntervalMs);
+    }
+    return const Duration(milliseconds: steadyIntervalMs);
+  }
+
+  bool shouldFullNanResubscribe(int nowMs) {
+    if (!enabled) return true;
+    return _lastNanResubscribeMs < 0 ||
+        nowMs - _lastNanResubscribeMs >= nanFullResubscribeEveryMs;
+  }
+
+  void markNanResubscribed(int nowMs) {
+    _lastNanResubscribeMs = nowMs;
+  }
+}

@@ -52,6 +52,7 @@ class BlePlugin : FlutterPlugin {
         val INFO_CHAR_UUID: UUID = UUID.fromString("a1b2c3d4-e5f6-7890-abcd-ef1234567891")
         // Sprint 6: iOS host exposes this characteristic ("name|roomId")
         val IOS_HOST_CHAR_UUID: UUID = UUID.fromString("a1b2c3d4-e5f6-7890-abcd-ef1234567892")
+        private const val GATT_RETRY_COOLDOWN_MS = 10_000L
     }
 
     private var methodChannel: MethodChannel? = null
@@ -66,6 +67,7 @@ class BlePlugin : FlutterPlugin {
     private var advertiser: BluetoothLeAdvertiser? = null
     private var hotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var hotspotGen = 0
+    private var hotspotRequestInFlight = false
 
     // BLE central — unified scanner for Android hotspot hosts + iOS Crowd hosts.
     // A single scanner prevents duplicate GATT connections when both scan active.
@@ -74,7 +76,8 @@ class BlePlugin : FlutterPlugin {
     // Written from GATT callbacks (binder thread), iterated on main in
     // stopUnifiedScanner — a plain map can throw ConcurrentModificationException.
     private val unifiedGattClients = ConcurrentHashMap<String, BluetoothGatt>()
-    private val scannedDevices: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val scannedDevicesAtMs = ConcurrentHashMap<String, Long>()
+    private val completedDevices: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var hotspotScanActive = false
     @Volatile private var iosHostScanActive = false
 
@@ -190,6 +193,10 @@ class BlePlugin : FlutterPlugin {
             return
         }
         val ctx = context ?: run { postError(result, "NO_CTX", null); return }
+        if (hotspotRequestInFlight) {
+            postError(result, "HOTSPOT_IN_FLIGHT", "LocalOnlyHotspot request already in progress")
+            return
+        }
         val wifi = try {
             ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         } catch (_: Throwable) { null }
@@ -208,9 +215,11 @@ class BlePlugin : FlutterPlugin {
             ?: run { postError(result, "DETACHED", "BlePlugin detached"); return }
         val replied = AtomicBoolean(false)
         var mine: WifiManager.LocalOnlyHotspotReservation? = null
+        hotspotRequestInFlight = true
         try {
             wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                    if (myGen == hotspotGen) hotspotRequestInFlight = false
                     if (myGen != hotspotGen || replied.getAndSet(true)) {
                         try { reservation.close() } catch (_: Throwable) {}
                         return
@@ -224,6 +233,7 @@ class BlePlugin : FlutterPlugin {
                     postSuccess(result, mapOf("ssid" to ssid, "passphrase" to pass))
                 }
                 override fun onFailed(reason: Int) {
+                    if (myGen == hotspotGen) hotspotRequestInFlight = false
                     Log.e(TAG, "LocalOnlyHotspot failed: $reason")
                     // Only forget our own reservation: a late failure of an old
                     // callback must not orphan a newer hotspot that stopHotspot()
@@ -234,6 +244,7 @@ class BlePlugin : FlutterPlugin {
                 }
             }, cbHandler)
         } catch (t: Throwable) {
+            hotspotRequestInFlight = false
             Log.w(TAG, "startLocalOnlyHotspot failed: ${t.javaClass.simpleName} ${t.message}")
             if (!replied.getAndSet(true)) {
                 postError(result, "HOTSPOT_FAILED", t.message)
@@ -243,6 +254,7 @@ class BlePlugin : FlutterPlugin {
 
     private fun stopHotspot() {
         hotspotGen++
+        hotspotRequestInFlight = false
         try { hotspotReservation?.close() } catch (_: Throwable) {}
         hotspotReservation = null
     }
@@ -415,17 +427,26 @@ class BlePlugin : FlutterPlugin {
     private fun startUnifiedScanner(): Boolean {
         return try {
             val adapter = bluetoothManager?.adapter ?: bluetoothAdapter ?: return false
-            scannedDevices.clear()
+            scannedDevicesAtMs.clear()
+            completedDevices.clear()
             val scanner = adapter.bluetoothLeScanner ?: return false
             unifiedScanner = scanner
 
             val filter   = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE_UUID)).build()
             val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
 
-            unifiedScanCallback = object : ScanCallback() {
+            val cb = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, scanResult: ScanResult) {
                     val device = scanResult.device ?: return
-                    if (!scannedDevices.add(device.address)) return
+                    if (completedDevices.contains(device.address) ||
+                        unifiedGattClients.containsKey(device.address)
+                    ) {
+                        return
+                    }
+                    val now = System.currentTimeMillis()
+                    val prev = scannedDevicesAtMs[device.address]
+                    if (prev != null && now - prev < GATT_RETRY_COOLDOWN_MS) return
+                    scannedDevicesAtMs[device.address] = now
                     val ctx = context ?: return
                     Log.d(TAG, "Crowd device candidate: ${device.address}")
                     // Scan callback, not a method handler: a SecurityException here
@@ -438,9 +459,19 @@ class BlePlugin : FlutterPlugin {
                 }
                 override fun onScanFailed(errorCode: Int) {
                     Log.e(TAG, "Unified BLE scan failed: $errorCode")
+                    val self = this
+                    workerHandler?.post {
+                        if (unifiedScanCallback === self) {
+                            unifiedScanCallback = null
+                            unifiedScanner = null
+                            hotspotScanActive = false
+                            iosHostScanActive = false
+                        }
+                    }
                 }
             }
-            scanner.startScan(listOf(filter), settings, unifiedScanCallback!!)
+            unifiedScanCallback = cb
+            scanner.startScan(listOf(filter), settings, cb)
             Log.d(TAG, "Unified BLE scanner started")
             true
         } catch (t: Throwable) {
@@ -460,7 +491,8 @@ class BlePlugin : FlutterPlugin {
             try { gatt.close()     } catch (_: Throwable) {}
         }
         unifiedGattClients.clear()
-        scannedDevices.clear()
+        scannedDevicesAtMs.clear()
+        completedDevices.clear()
         hotspotScanActive = false
         iosHostScanActive = false
     }
@@ -512,6 +544,7 @@ class BlePlugin : FlutterPlugin {
                 INFO_CHAR_UUID -> {
                     val parts = info.split("|")
                     if (parts.size < 3) return
+                    completedDevices.add(gatt.device.address)
                     val ssid = parts[0]; val passphrase = parts[1]; val roomId = parts[2]
                     Log.i(TAG, "Android hotspot found: roomId=$roomId")
                     mainHandler.post {
@@ -524,6 +557,7 @@ class BlePlugin : FlutterPlugin {
                 IOS_HOST_CHAR_UUID -> {
                     val parts = info.split("|")
                     if (parts.size < 2) return
+                    completedDevices.add(gatt.device.address)
                     val name = parts[0]; val roomId = parts[1]
                     Log.i(TAG, "iOS Crowd host found: name=$name roomId=$roomId")
                     mainHandler.post {

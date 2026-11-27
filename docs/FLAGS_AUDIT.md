@@ -992,6 +992,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `nat_salience_min` | Dart default value | T | beat_clock |
 | `ng_floor_rms` | Dart default value (0.020) |  | analyzed_noise_gate, visualizer_screen |
 | `net_wifi_locks_enabled` | Dart default off; row 10 = 0 (issue-23) |  | network_lock_service |
+| `net_fast_discovery_enabled` | Dart default ON (1); kill switch 0 restores 20 s rescan (issue-72) |  | app_health_diagnostics, home_screen |
 | `sync_tel_enabled` | Dart default off; row 10 = 0 (issue-23) |  | sync_telemetry |
 | `sync_click_enabled` | Dart default off; row 10 = 0 (issue-23) |  | sync_telemetry, beat_click_service |
 | `sync_click_devices` | Dart default empty (no device clicks); row 10 = [] (issue-24) |  | sync_telemetry |

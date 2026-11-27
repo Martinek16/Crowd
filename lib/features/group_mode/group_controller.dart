@@ -69,10 +69,28 @@ class GroupController extends StateNotifier<GroupState> {
 
       await _repository.startDiscovery();
     } catch (e) {
+      _pruneTimer?.cancel();
+      _pruneTimer = null;
+      await _discoverySubscription?.cancel();
+      _discoverySubscription = null;
       state = state.copyWith(
         status: GroupConnectionStatus.error,
         errorMessage: e.toString(),
       );
+    }
+  }
+
+  /// Non-destructive discovery refresh: re-polls subnets/NAN/BLE without
+  /// tearing down the live room stream or active NAN session unless requested.
+  Future<void> refreshDiscovery({bool resubscribeNan = false}) async {
+    if (_discoverySubscription == null || !_repository.isClientDiscovering) {
+      await startDiscovery();
+      return;
+    }
+    try {
+      await _repository.refreshDiscovery(resubscribeNan: resubscribeNan);
+    } catch (e) {
+      AppLogger.w('GroupController', 'refreshDiscovery failed: $e');
     }
   }
 
