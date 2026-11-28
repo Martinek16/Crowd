@@ -1137,7 +1137,17 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Pošlji nam kratko sporočilo in izbrisali bomo vse, kar nam je poslal tvoj telefon.';
+      'Trajno izbriše anonimne dnevnike sej in sesutij, povezane s tem telefonom, ter izklopi deljenje.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Trajno izbriši';
+
+  @override
+  String get settingsDeleteSuccess => 'Tvoji podatki so izbrisani.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Brisanje trenutno ni uspelo. Preveri povezavo in poskusi znova.';
 
   @override
   String get homeTileWebsite => 'Spletna stran';

@@ -208,6 +208,9 @@ void main() {
   });
 
   group('SupabaseService.upsertShowLog offline queueing', () {
+    setUp(() => SupabaseService.setTelemetryOptIn(true));
+    tearDown(() => SupabaseService.setTelemetryOptIn(false));
+
     test('queues deduplicated show_logs upsert on SocketException', () async {
       await SupabaseService.upsertShowLog(
         {'session_id': 's1', 'parts': 1, 'rows': 10},

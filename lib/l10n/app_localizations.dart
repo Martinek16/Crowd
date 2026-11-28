@@ -2197,8 +2197,26 @@ abstract class AppLocalizations {
   /// No description provided for @settingsDeleteBody.
   ///
   /// In en, this message translates to:
-  /// **'Send us a short message and we\'ll delete everything your phone has sent us.'**
+  /// **'Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.'**
   String get settingsDeleteBody;
+
+  /// No description provided for @settingsDeleteConfirmCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently'**
+  String get settingsDeleteConfirmCta;
+
+  /// No description provided for @settingsDeleteSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Your data has been deleted.'**
+  String get settingsDeleteSuccess;
+
+  /// No description provided for @settingsDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete right now. Check your connection and try again.'**
+  String get settingsDeleteFailed;
 
   /// No description provided for @homeTileWebsite.
   ///

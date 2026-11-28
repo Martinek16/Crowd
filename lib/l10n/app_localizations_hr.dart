@@ -1136,7 +1136,17 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Pošalji nam kratku poruku i obrisat ćemo sve što nam je tvoj mobitel poslao.';
+      'Trajno briše anonimne zapise sesija i padova povezane s ovim uređajem te isključuje dijeljenje.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Trajno izbriši';
+
+  @override
+  String get settingsDeleteSuccess => 'Tvoji podaci su izbrisani.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Brisanje trenutačno nije uspjelo. Provjeri vezu i pokušaj ponovno.';
 
   @override
   String get homeTileWebsite => 'Web stranica';

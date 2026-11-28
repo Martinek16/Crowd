@@ -131,4 +131,21 @@ class ShowLogRecorder {
       _sweeping = false;
     }
   }
+
+  /// Synchronously removes all pending/uploaded show-log directories under
+  /// [roots] (used during GDPR Art. 17 local erasure).
+  static void clearAllDirs(Iterable<Directory> roots) {
+    final seen = <String>{};
+    for (final root in roots) {
+      if (!seen.add(root.path)) continue;
+      try {
+        if (!root.existsSync()) continue;
+        for (final entry in root.listSync()) {
+          try {
+            entry.deleteSync(recursive: true);
+          } catch (_) {/* ignore */}
+        }
+      } catch (_) {/* ignore */}
+    }
+  }
 }

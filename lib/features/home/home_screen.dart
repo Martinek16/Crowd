@@ -463,6 +463,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       Analytics.setOptIn(true);
       Analytics.betaPromptAccepted();
       BetaTelemetryService.setOptIn(true);
+      SupabaseService.setTelemetryOptIn(true);
       unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
       if (!(p.getBool('analytics_first_open_done') ?? false)) {
         await p.setBool('analytics_first_open_done', true);

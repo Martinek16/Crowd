@@ -1154,7 +1154,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Schick uns eine kurze Nachricht und wir löschen alles, was dein Handy uns gesendet hat.';
+      'Löscht dauerhaft anonyme Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Endgültig löschen';
+
+  @override
+  String get settingsDeleteSuccess => 'Deine Daten wurden gelöscht.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Löschen derzeit nicht möglich. Prüfe deine Verbindung und versuche es erneut.';
 
   @override
   String get homeTileWebsite => 'Website';

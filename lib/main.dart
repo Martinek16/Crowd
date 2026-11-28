@@ -167,43 +167,35 @@ Future<void> _bootstrap() async {
   // Load app version info concurrently with SharedPreferences
   final appInfoFuture = AppInfo.init();
 
-  // Initialize SharedPreferences before app starts
-  final prefs = await SharedPreferences.getInstance();
-
-  // DEBUG ONLY: reset first-launch flags so onboarding/beta prompt always show
-  if (kDebugMode) {
-    // await prefs.remove('onboarding_done');  // disabled: don't re-show onboarding every launch
-    // await prefs.remove('demo_prompt_done'); // disabled: don't re-show beta prompt every launch
-    await prefs.remove('analytics_first_open_done');
-  }
-
-  // Register post-session learner
+  // Initialize SharedPreferences before app starts so telemetry opt-in is
+  // enforced BEFORE SupabaseService.init() can flush any offline outbox.
+  final prefsFuture = SharedPreferences.getInstance();
+  final results = await Future.wait([
+    appInfoFuture,
+    prefsFuture,
+    DeviceAvatar.seed(),
+    DeviceParamStore.load(),
+  ]);
+  final prefs = results[1] as SharedPreferences;
+  final analyticsOptIn = prefs.getBool('analytics_opt_in') ?? false;
+  BetaTelemetryService.setOptIn(analyticsOptIn);
   BetaTelemetryService.onSessionEnd = DspLearner.consume;
-
-  // Apply cached kill switches before the first Home/HeroBackground frame.
   AppHealthDiagnostics.instance.applyRemoteConfig(
     readMergedCachedRemoteConfig(prefs),
   );
-
-  // Run independent early bootstrap tasks concurrently:
-  // - appInfoFuture: PackageInfo platform query
-  // - DeviceAvatar.seed(): generates/loads anonymous device seed
-  // - DeviceParamStore.load(): loads learned DSP overrides
-  // - SupabaseService.init(): client configuration & local outbox
-  await Future.wait([
-    appInfoFuture,
-    DeviceAvatar.seed(),
-    DeviceParamStore.load(),
-    SupabaseService.init(),
-  ]);
+  await SupabaseService.init(telemetryOptIn: analyticsOptIn);
   AppLogger.i('Startup', 'Supabase ready: ${SupabaseService.isInitialized} | '
-      'analyticsOptIn will be: ${prefs.getBool('analytics_opt_in') ?? false}');
+      'analyticsOptIn: $analyticsOptIn');
+
+  // DEBUG ONLY: reset first-open marker while preserving explicit opt-in state.
+  if (kDebugMode) {
+    await prefs.remove('analytics_first_open_done');
+  }
 
   // Initialize analytics — enabled only if user opted in to beta programme.
   // Fire-and-forget: PostHog setup is not needed for the first frame, so
   // awaiting it here only delays runApp. Early events before setup completes
   // are no-ops (capture() checks the opt-in flag), which is acceptable.
-  final analyticsOptIn = prefs.getBool('analytics_opt_in') ?? false;
   unawaited(Analytics.init(optIn: analyticsOptIn));
 
   // Ensure opted-in users are registered in beta_testers on every launch.
