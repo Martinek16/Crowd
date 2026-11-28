@@ -111,6 +111,18 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   locally un-bypassable (always armed across `Basic`, `Pulse`, `Flow`, and `Flash` torch
   floor `>= 334 ms`), enforcing `<= 3` general flashes/s, `deltaL <= 0.10`, and runtime
   `FlashLimiter.clampSafeRed` defense-in-depth before pixels land.
+* **Shared Musical Conductor & Non-Basic Effects (`MS-07`, dark-launched):**
+  [`MusicalConductor`](../lib/audio/musical_conductor.dart) (`mc_enabled`) centralizes
+  adaptive `NoiseFloorGate` silence detection, `PulseState` `NO PULSE` composure, bar
+  phase, and `brt_env` smoothing for `Pulse`, `Flow`, and `Flash` while leaving `Basic`
+  (`SwapEffect`, SPEC R4) untouched. `PulseEffectV2` advances ring lifetimes strictly by
+  `deltaTimeMs` (fixing the `se_audio_clock=1` mismatch) and emits one slow dim breathing
+  ring every 4–6 s in `NO PULSE`; `BarsEffect` (`Flow`) paints a tinted deep `c1/c2` base
+  with 4 balanced `A/B/A/B` ribbons and palette-hued glow (preserving `fe_speed` across
+  `reset()`); `FlashEffect` suppresses keep-alive blinks in `NO PULSE` under
+  `fe_no_pulse_off` and syncs hardware torch state across groups via `syncTick` byte 75
+  bits `0..2` (`fe_torch_sync`, backward-compatible bit 0). Dead `_BeatFlashPainter` was
+  removed.
 
 ## 6. Config flow
 

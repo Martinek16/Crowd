@@ -35,6 +35,7 @@ import '../../audio/latency_calibration.dart';
 import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
+import '../../audio/musical_conductor.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/supabase_outbox.dart';
 import '../../core/udp_transport.dart';
@@ -607,10 +608,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   double _syncBeatIntervalMs = 0.0; // ms per beat at received BPM
   int _syncBeatPhaseReceivedAtMs = 0;
 
-  // Host's authoritative SwapEffect colour (A/B) from the latest v0x03+ sync
-  // tick. Applied to the client's follower SwapEffect so every joined device
-  // shows the same colour at the same time. null = host hasn't sent it yet.
+  // Host's authoritative SwapEffect colour (A/B) and Flash torch state from
+  // the latest v0x03+ sync tick (MS-07 extends byte 75 bits 1..2 backward-compatibly).
   bool? _syncHostShowingA;
+  bool _syncHostTorchOn = false;
+  bool _syncHostTorchValid = false;
+  bool _feTorchSync = false;
+  bool _lastHostFlashActive = false;
+
+  /// Shared pure-Dart musical conductor for `Pulse`, `Flow`, and `Flash` (MS-07,
+  /// dark-launched under `mc_enabled`).
+  final MusicalConductor _conductor = MusicalConductor();
 
   // Host's screen brightness (0..1 of OS brightness) from the latest v0x04+
   // sync tick. Group clients drive their screen to this exact level so the
@@ -618,9 +626,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // colour at a different brightness reads as a different shade). null = not
   // received yet → client falls back to its own auto-brightness.
   double? _syncHostBrightness;
-
-  // Beat flash overlay — brief radial glow on every confirmed beat
-  double _beatFlashIntensity = 0.0;
 
   // Triple-tap progress dots state
   int _tapVisualCount = 0;
@@ -898,20 +903,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           _frameTimesMs.add(_frameTimeMs);
         }
         BetaTelemetryService.onFrameTime(_frameTimeMs);
-        // Decay beat flash — frame-rate-independent exp release (~100ms half-life)
-        if (_beatFlashIntensity > 0.002) {
-          final dt = (_frameTimeMs / 1000.0).clamp(0.0, 0.1);
-          _beatFlashIntensity *= exp(-7.0 * dt);
-        } else {
-          _beatFlashIntensity = 0.0;
-        }
       }
       _lastTickerTimestampUs = nowUs;
 
       // Per-effect idle throttling. The ticker callback keeps running (frame
       // stats stay accurate); we only skip the costly CustomPainter repaint
-      // when nothing on screen is changing. A swap or a decaying beat-flash
-      // always forces a full-rate frame; otherwise we idle at ~4fps when the
+      // when nothing on screen is changing. A swap or pulse animation
+      // forces a full-rate frame; otherwise we idle at ~4fps when the
       // audio is silent or the basic (Swap) effect is showing its constant
       // fill between beats. Pulse/flow animate continuously, and flash drives
       // torch timing in paint(), so those always repaint at full rate.
@@ -994,7 +992,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           eff is SwapEffect && eff.isShowingA != _lastPaintedShowingA;
       final pulseAnimating = eff is SwapEffect && eff.isPulseAnimating;
       bool idle;
-      if (swapChanged || pulseAnimating || _beatFlashIntensity > 0.002) {
+      if (swapChanged || pulseAnimating) {
         idle = false;
       } else if (_isSilent || _currentStyle == EffectStyle.basic) {
         idle = true;
@@ -1201,6 +1199,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     });
 
     _adaptiveThresh.reset();
+    _conductor.reset();
     _adaptiveThresh.onThresholdChanged = (thresh, dir) {
       if (_sessionEventLogger.isStarted) {
         _sessionEventLogger.logThresholdAdaptation(
@@ -1383,6 +1382,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
+    _feTorchSync = cfgBool(cfg, 'fe_torch_sync') ?? _feTorchSync;
+    _conductor.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
     _holdToExitEnabled = cfgBool(cfg, 'ui_hold_exit') ?? _holdToExitEnabled;
@@ -1506,6 +1507,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'pgl': cfgNum('se_phase_guard_prox_late'),
         // se_audio_clock: self-parsed by the screen, invisible to `n`.
         'aclk': cfgNum('se_audio_clock'),
+        'mc': cfgNum('mc_enabled'),
+        'fenp': cfgNum('fe_no_pulse_off'),
+        'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),
         'slkl': cfgNum('showlog_keep_local'),
         // 2026-09-30/10-01, all dark and self-parsed (invisible to `n`): calm,
@@ -2000,7 +2004,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _maxBrightness += (_maxBrightnessTarget - _maxBrightness) * 0.05;
   }
 
-  void _updateAutoBrightness(AnalyzedAudio audio) {
+  void _updateAutoBrightness(
+    AnalyzedAudio audio, {
+    double? conductorBrightnessEnv,
+  }) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     // Arm the drop boost BEFORE the throttle — the edge is a single frame and
     // must not be swallowed by the 10 Hz gate.
@@ -2108,6 +2115,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         calmed,
         effectiveDt,
       ).clamp(floor, effCeiling);
+      _writeBrightness(_smoothBrightness);
+      return;
+    }
+
+    if (_brtEnv && eff is! SwapEffect && conductorBrightnessEnv != null) {
+      final dt = _brtEnvLastMs > 0
+          ? (nowMs - _brtEnvLastMs).clamp(10, 1000).toDouble()
+          : 100.0;
+      _brtEnvLastMs = nowMs;
+      final target = (floor + conductorBrightnessEnv * (ceiling - floor))
+          .clamp(floor, ceiling);
+      _smoothBrightness = brtEnvStep(_smoothBrightness, target, dt)
+          .clamp(floor, ceiling);
       _writeBrightness(_smoothBrightness);
       return;
     }
@@ -3385,6 +3405,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Update active display colors (rainbow cycles on beat; others sync with settings)
     _updateActiveColors(settings, gated, nowMs);
 
+    // Shared MS-07 MusicalConductor snapshot (null while mc_enabled = 0).
+    final audioNowMs = _audioClock ? gated.raw.timestamp : nowMs;
+    final musicalFrame = _conductor.update(gated, audioNowMs);
+
     // Brightness. Group clients follow the host's synced level so the whole
     // group shows the same colour at the same brightness (same shade); everyone
     // else runs local audio-driven auto-brightness. Flash drives its own.
@@ -3393,18 +3417,39 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _currentStyle != EffectStyle.flash) {
       _applyHostBrightness(_syncHostBrightness!);
     } else if (_autoBrightness && _currentStyle != EffectStyle.flash) {
-      _updateAutoBrightness(gated);
+      _updateAutoBrightness(
+        gated,
+        conductorBrightnessEnv: musicalFrame?.brightnessEnv,
+      );
     }
     if (showLog != null && gated.raw.timestamp >= _showLogNextTickMs) {
       _showLogNextTickMs = gated.raw.timestamp + 100;
       showLog.tick(_lastWrittenBrightness);
     }
-    // Drive visual effects with gated audio
-    _currentEffect?.onAnalyzedAudio(
-      gated,
-      _audioClock ? gated.raw.timestamp : nowMs,
-      settings,
-    );
+    // Drive visual effects with gated audio (Basic keeps its R4 SwapEffect
+    // core untouched; Pulse/Flow/Flash consume MusicalFrame when enabled;
+    // group clients with fe_torch_sync follow host syncTick bit 1).
+    final effNow = _currentEffect;
+    if (widget.role == VisualizerRole.client &&
+        _feTorchSync &&
+        _syncHostTorchValid &&
+        effNow is FlashEffect) {
+      effNow.applyExternalTorchState(_syncHostTorchOn, nowMs);
+    } else if (musicalFrame != null && effNow is PulseEffectV2) {
+      effNow.onMusicalFrame(musicalFrame, settings);
+    } else if (musicalFrame != null && effNow is BarsEffect) {
+      effNow.onMusicalFrame(musicalFrame, settings);
+    } else if (musicalFrame != null && effNow is FlashEffect) {
+      effNow.onMusicalFrame(musicalFrame, settings);
+    } else {
+      effNow?.onAnalyzedAudio(gated, audioNowMs, settings);
+    }
+    if (widget.role == VisualizerRole.host && effNow is FlashEffect) {
+      if (effNow.active != _lastHostFlashActive) {
+        _lastHostFlashActive = effNow.active;
+        _swapPendingSend = true;
+      }
+    }
 
     // Client follower: mirror the host's authoritative swap colour. The local
     // SwapEffect early-returns from onAnalyzedAudio in follower mode, so this is
@@ -3452,56 +3497,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    // Pre-beat anticipation: warm up flash as beat approaches (80ms window).
-    // beatPhase 0.82→0.90 = ~80ms before beat fires at 120BPM.
-    // Max pre-warm is 10% of full flash to avoid false-positive feel.
-    final preBeat = gated.bpmConfidence > 0.3 && gated.beatPhase >= 0.82
-        ? ((gated.beatPhase - 0.82) / 0.08).clamp(0.0, 1.0)
-        : 0.0;
-    // Flow is excluded along with flash and basic: its whole design is a tide
-    // with no beat-rate brightness change ("they read as annoying flicker"),
-    // and this overlay was putting one on top of it anyway.
-    if (preBeat > 0 &&
+    // Adaptive OSF threshold tracking for non-Flash modes (used by BeatProbe).
+    if (gated.isBeat &&
         _currentStyle != EffectStyle.flash &&
-        _currentStyle != EffectStyle.basic &&
-        _currentStyle != EffectStyle.flow &&
-        _currentStyle != EffectStyle.pulse &&
-        _beatFlashIntensity < preBeat * 0.10) {
-      _beatFlashIntensity = preBeat * 0.10;
-    }
-
-    // Beat flash — confidence-scaled radial impact on confirmed beats.
-    // locked(conf>0.6)=100%, drifting(0.3–0.6)=75%, searching(<0.3)=50%
-    if (gated.isBeat && _currentStyle != EffectStyle.flash) {
+        widget.role != VisualizerRole.client) {
       final osf = analyzed.raw.nativeOsf ?? analyzed.normalizedOnset;
-      // Adaptive threshold: record this beat's OSF quality (host/solo only).
-      // Freeze upward adaptation during searching — beats fired then are
-      // phase-wrap guesses with low OSF, not real onsets, so they must not
-      // drive the threshold higher into the next stable passage.
-      if (widget.role != VisualizerRole.client) {
-        _adaptiveThresh.recordBeat(
-          osf: osf,
-          freezeUpward: gated.beatClockState == BeatConfidence.searching,
-        );
-      }
-      // OSF gate + visual flash: skip for basic (pure swap), flow, and pulse (own native bloom).
-      if (_currentStyle != EffectStyle.basic &&
-          _currentStyle != EffectStyle.flow &&
-          _currentStyle != EffectStyle.pulse &&
-          osf >= _adaptiveThresh.current) {
-        final confMult = gated.bpmConfidence < 0.3
-            ? 0.50
-            : gated.bpmConfidence < 0.6
-            ? 0.75
-            : 1.00;
-        final clockScale = switch (gated.beatClockState) {
-          BeatConfidence.locked => 1.00,
-          BeatConfidence.drifting => 0.75,
-          BeatConfidence.searching => 0.40,
-        };
-        _beatFlashIntensity =
-            0.22 * gated.energyLevel.clamp(0.3, 1.0) * confMult * clockScale;
-      }
+      _adaptiveThresh.recordBeat(
+        osf: osf,
+        freezeUpward: gated.beatClockState == BeatConfidence.searching,
+      );
     }
 
     // Analytics: beat_detected — throttled to once per 30 s
@@ -4187,7 +4191,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     } else {
       showingA = eff is SwapEffect ? eff.isShowingA : true;
     }
-    _syncPayloadBuf[75] = showingA ? 1 : 0;
+    _syncPayloadBuf[75] = encodeSyncTickByte75(
+      showingA: showingA,
+      torchOn: eff is FlashEffect && eff.active,
+      torchStateValid: eff is FlashEffect,
+    );
 
     // v0x04: host's absolute screen brightness. Clients follow this so the same
     // colour renders at the same brightness across the group → same shade.
@@ -4286,10 +4294,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         isDropEdge = (flags & 0x02) != 0;
         beatClockState = decodeClockStateBits(flags);
 
-        // v0x03: host's authoritative SwapEffect colour follows the ext block.
+        // v0x03: host's authoritative SwapEffect colour + Flash torch bits.
         final swapIdx = extBase + 13;
         if (payload.length > swapIdx) {
-          _syncHostShowingA = (payload[swapIdx] & 0x01) != 0;
+          final b75 = decodeSyncTickByte75(payload[swapIdx]);
+          _syncHostShowingA = b75.showingA;
+          _syncHostTorchOn = b75.torchOn;
+          _syncHostTorchValid = b75.torchStateValid;
         }
         // v0x04: host's screen brightness (0..1 of OS brightness).
         final brightnessIdx = extBase + 14;
@@ -5092,33 +5103,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 ),
                 ),
               ),
-              // Beat flash overlay — radial white burst on every confirmed beat.
-              // Driven by the render ticker so it decays smoothly between frames.
-              // Own RepaintBoundary: the flash repaints every frame while it
-              // decays, and without a layer of its own that re-records the
-              // display list of everything below it in this Stack (badges, tap
-              // dots, overlays). The boundary changes no compositing order, so
-              // it still draws on top of the visualizer exactly as before.
-              RepaintBoundary(
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _repaintNotifier,
-                  builder: (context, _, child) {
-                    if (_beatFlashIntensity <= 0.001 ||
-                        _currentStyle == EffectStyle.flash ||
-                        _currentStyle == EffectStyle.flow ||
-                        _currentStyle == EffectStyle.pulse ||
-                        _currentStyle == EffectStyle.basic) {
-                      return const SizedBox.shrink();
-                    }
-                    return IgnorePointer(
-                      child: CustomPaint(
-                        size: Size.infinite,
-                        painter: _BeatFlashPainter(_beatFlashIntensity),
-                      ),
-                    );
-                  },
-                ),
-              ),
               // Camera-visible hidden brand (chroma flicker-fusion). Eye-invisible
               // "CROWD" that cameras can capture on photo/video. In its own
               // RepaintBoundary so it never invalidates the main visualizer layer;
@@ -5592,34 +5576,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       ),
     );
   }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Beat Flash — radial white gradient that fades out after each beat impact.
-// Sits above the visualizer's RepaintBoundary in the Stack, in one of its own,
-// so it composites on top of everything without invalidating any other layer.
-// ─────────────────────────────────────────────────────────────────────────────
-class _BeatFlashPainter extends CustomPainter {
-  final double intensity;
-  _BeatFlashPainter(this.intensity);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (intensity <= 0) return;
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.longestSide * 0.75;
-    final paint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          Colors.white.withValues(alpha: intensity * 0.55),
-          Colors.white.withValues(alpha: 0.0),
-        ],
-      ).createShader(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawRect(Offset.zero & size, paint);
-  }
-
-  @override
-  bool shouldRepaint(_BeatFlashPainter old) => old.intensity != intensity;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 import '../../common/models.dart';
 import '../../common/color_safety.dart';
 import '../../audio/audio_analyzer.dart';
+import '../../audio/musical_conductor.dart';
 import '../../core/beat_probe.dart';
 import '../../core/dsp_params.dart';
 import '../../audio/adaptive_fire_lead.dart';
@@ -4129,6 +4130,7 @@ class _PulseWave {
   final double strength;   // 0–1 perceived beat strength at spawn
   final double travelFrac; // fraction of the full exit radius this ring reaches
   final double ease;       // 1.0 = constant velocity, >1 = decelerating ripple
+  double ageMs = 0.0;      // accumulated paint dt (audio-clock safe, MS-07)
   _PulseWave(this.startMs, this.intensity, this.lifetimeMs, this.bandScale,
       this.accent, this.strength, this.travelFrac, this.ease);
 }
@@ -4155,12 +4157,21 @@ class PulseEffectV2 extends VisualizerEffect {
   @visibleForTesting
   Color? get debugLastBloomColor => _lastBloomColor;
 
+  @visibleForTesting
+  int get debugWaveCount => _waves.length;
+
+  @visibleForTesting
+  double? get debugOldestWaveAgeMs =>
+      _waves.isEmpty ? null : _waves.first.ageMs;
+
   final List<_PulseWave> _waves = [];
   int _maxWaves = 3; // dynamic — scales with BPM, kept low so it stays calm
   int _lifetimeMs = 800; // ring travel time in ms (scaled by _speed)
   double _impactFlash = 0.0; // brief center bloom on beat
   double _centroid = 0.5;    // smoothed spectral centroid (bass=thick, treble=thin)
   double _subBass  = 0.0;    // smoothed sub-bass energy — kick weight fattens rings
+  int _ambientRingIntervalMs = 4800; // NO PULSE calm ambient breathing cadence
+  int _lastAmbientRingMs = -10000;
   final _bgPaint = Paint();
   // Fill, not stroke: the ring is a three-stop radial gradient painted as a
   // disc, and paint() has always overwritten this to fill. The stroke here was
@@ -4203,8 +4214,84 @@ class PulseEffectV2 extends VisualizerEffect {
     _thickness    = (cfg['pe_thickness'] as num?)?.toDouble() ?? _thickness;
     final minHold = (cfg['pe_min_hold_ms'] as num?)?.toInt();
     if (minHold != null) _vsm.setMinHoldMs(minHold);
+    final ambientMs = (cfg['pe_ambient_ring_ms'] as num?)?.toInt();
+    if (ambientMs != null) {
+      _ambientRingIntervalMs = ambientMs.clamp(4000, 6000);
+    }
     _anticipator.applyRemoteConfig(cfg);
     safetySeam.applyRemoteConfig(cfg);
+  }
+
+  /// Consume a unified MS-07 [MusicalFrame]. Obeys adaptive silence and
+  /// `NO PULSE` composure (dim ambient breathing ring every 4–6 s, zero
+  /// vocal/noise spawns).
+  void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
+    _centroid += (frame.spectralCentroid - _centroid) * _centroidLerp;
+    _subBass += (frame.subBass - _subBass) * 0.10;
+
+    if (frame.isSilent) return;
+
+    if (!frame.isConfidentPulse) {
+      if (frame.nowMs - _lastAmbientRingMs >= _ambientRingIntervalMs &&
+          _waves.isEmpty) {
+        _lastAmbientRingMs = frame.nowMs;
+        _waves.add(
+          _PulseWave(frame.nowMs, 0.28, 2400, 1.05, false, 0.25, 0.65, 1.8),
+        );
+      }
+      return;
+    }
+
+    _updateWaveSizing(
+      bpm: frame.bpm,
+      bpmConfidence: 0.85,
+      energyLevel: frame.energy,
+      qualityLevel: settings.qualityLevel,
+      buildup: false,
+    );
+
+    if (frame.dropEdge) {
+      _spawnWave(frame.nowMs, 1.0, accent: true, force: true, boostFlash: false);
+      _triggerImpactFlash(1.0, frame.nowMs);
+    }
+
+    _vsm.updateBpmHold(frame.bpm, 0.85);
+    final intensity = frame.energy.clamp(0.35, 1.0);
+    if (frame.beatEdge && _vsm.trigger(intensity)) {
+      _spawnWave(
+        frame.nowMs,
+        _vsm.intensity,
+        accent: frame.downbeatEdge,
+        beatStrength: intensity,
+      );
+    }
+  }
+
+  void _updateWaveSizing({
+    required double bpm,
+    required double bpmConfidence,
+    required double energyLevel,
+    required int qualityLevel,
+    required bool buildup,
+  }) {
+    if (bpm > 0 && bpmConfidence > 0.2) {
+      final maxByQuality = qualityLevel == 0
+          ? 2
+          : qualityLevel == 1
+          ? 3
+          : 4;
+      final energyRings = energyLevel >= 0.72
+          ? 3
+          : energyLevel >= 0.42
+          ? 2
+          : 1;
+      _maxWaves = energyRings.clamp(1, maxByQuality);
+      final beatMs = 60000 / bpm;
+      final buildupBoost = buildup ? 1.18 : 1.0;
+      final speedFactor = _speed * (0.85 + energyLevel * 0.30) * buildupBoost;
+      _lifetimeMs =
+          (beatMs * _maxWaves * 0.92 / speedFactor).round().clamp(360, 2400);
+    }
   }
 
   void _triggerImpactFlash(double wantedFlash, int nowMs) {
@@ -4300,30 +4387,13 @@ class PulseEffectV2 extends VisualizerEffect {
     // Ring count: section energy decides density (calm 1 → intense 3),
     // capped by device quality so weak devices never overdraw.
     // qualityLevel: 0=safe(max 2), 1=balanced(max 3), 2=high(max 4)
-    if (a.bpm > 0 && a.bpmConfidence > 0.2) {
-      final maxByQuality = settings.qualityLevel == 0 ? 2
-                         : settings.qualityLevel == 1 ? 3
-                         : 4;
-      final energyRings = switch (a.energyProfile) {
-        EnergyProfile.calm     => 1,
-        EnergyProfile.moderate => 2,
-        EnergyProfile.intense  => 3,
-      };
-      _maxWaves = energyRings.clamp(1, maxByQuality);
-      // Travel time spans [_maxWaves] beats so that many rings coexist evenly
-      // spaced — calm music keeps the original one-clean-ring-per-beat look,
-      // energetic sections read as a denser, flowing sonar. Louder audio also
-      // pushes rings out a touch faster so loudness reads as visible speed.
-      final beatMs = 60000 / a.bpm;
-      // Buildups accelerate the rings ~18% — rising visual tension that
-      // resolves on the drop (mirrors how the music itself builds).
-      final buildupBoost =
-          a.musicalSection == MusicalSection.buildup ? 1.18 : 1.0;
-      final speedFactor =
-          _speed * (0.85 + a.energyLevel * 0.30) * buildupBoost;
-      _lifetimeMs =
-          (beatMs * _maxWaves * 0.92 / speedFactor).round().clamp(360, 2400);
-    }
+    _updateWaveSizing(
+      bpm: a.bpm,
+      bpmConfidence: a.bpmConfidence,
+      energyLevel: a.energyLevel,
+      qualityLevel: settings.qualityLevel,
+      buildup: a.musicalSection == MusicalSection.buildup,
+    );
 
     // Drop shockwave: the transition into a drop is the moment the crowd (and
     // the cameras) react to — fire one oversized, full-intensity accent ring
@@ -4396,7 +4466,6 @@ class PulseEffectV2 extends VisualizerEffect {
     _bgPaint.color = safetySeam.admitScreenColor(wantedBg, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final center = Offset(s.width * 0.5, s.height * 0.5);
 
     // Base soft-band size in px; substantially widened so rings have real physical
@@ -4423,9 +4492,11 @@ class PulseEffectV2 extends VisualizerEffect {
     // Full travel distance: just past the far corner. Each ring reaches its
     // own travelFrac share of this (weak ripple ~55% … strong wavefront 112%).
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0 * 1.12;
+    final stepMs = deltaTimeMs.clamp(0.0, 100.0);
 
     _waves.removeWhere((wave) {
-      final ageMs = nowMs - wave.startMs;
+      wave.ageMs += stepMs;
+      final ageMs = wave.ageMs;
       final progress = (ageMs / wave.lifetimeMs).clamp(0.0, 1.0);
       if (progress >= 1.0) return true;
 
@@ -4500,6 +4571,8 @@ class PulseEffectV2 extends VisualizerEffect {
     _impactFlash = 0.0;
     _centroid = 0.5;
     _subBass = 0.0;
+    _lastAmbientRingMs = -10000;
+    _paintClockMs = 0;
     _vsm.reset();
     _anticipator.reset();
   }
@@ -4579,9 +4652,10 @@ class BarsEffect extends VisualizerEffect {
   @visibleForTesting
   double get debugBpm => _bpm;
 
-  final _bgPaint   = Paint()..color = const Color(0xFF000000);
+  final _bgPaint   = Paint()..color = const Color(0xFF0E0D0C);
   final _fillPaint = Paint();
   final _bandPaint = Paint();
+  Color _lastDeepBase = const Color(0xFF0E0D0C);
 
   // Reusable gradient lists to eliminate per-frame allocations.
   final List<Color> _bandColors = [
@@ -4610,6 +4684,74 @@ class BarsEffect extends VisualizerEffect {
 
   @visibleForTesting
   Color? get debugLastBandHighlight => _lastBandHighlight;
+
+  @visibleForTesting
+  double get debugSpeed => _speed;
+
+  @visibleForTesting
+  int get debugRibbonCount => 4;
+
+  @visibleForTesting
+  Color get debugBaseColor => _lastDeepBase;
+
+  /// Palette-preserving luminous glow (zero washed-out white lerp).
+  static Color _paletteGlow(Color color, double factor) {
+    final hsv = HSVColor.fromColor(color);
+    final t = factor.clamp(0.0, 1.0);
+    final newV = (hsv.value + (1.0 - hsv.value) * t).clamp(0.0, 1.0);
+    final newS = (hsv.saturation * (1.0 + t * 0.12)).clamp(0.0, 1.0);
+    return hsv.withValue(newV).withSaturation(newS).toColor();
+  }
+
+  /// Consume a unified MS-07 [MusicalFrame] ("Ambient Tide").
+  /// In silence or `NO PULSE`, glides softly on a 12 s tide with zero vocal
+  /// spikes.
+  void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
+    if (frame.isSilent) {
+      _energy += (0.0 - _energy) * 0.02;
+      _fastEnergy += (0.0 - _fastEnergy) * 0.04;
+      _bass += (0.0 - _bass) * 0.04;
+      _gridLocked = false;
+      _bpm = 0.0;
+      return;
+    }
+
+    _energy += (frame.energy - _energy) * 0.02;
+    _fastEnergy += (frame.energy - _fastEnergy) * 0.14;
+    _bass += (frame.subBass - _bass) * 0.12;
+
+    if (!frame.isConfidentPulse) {
+      _gridLocked = false;
+      _bpm = 0.0;
+      return;
+    }
+
+    _bpm = frame.bpm > 0 ? frame.bpm : 0.0;
+    if (frame.bpm > 0) {
+      _cycleBeats = 4.0;
+      _targetPhase = frame.barPhase;
+      _gridLocked = true;
+    } else {
+      _gridLocked = false;
+    }
+
+    if (frame.beatEdge) {
+      final intensity = (frame.energy * 0.85).clamp(0.25, 1.0);
+      if (intensity > _beatPulse) _beatPulse = intensity;
+    }
+
+    if (frame.dropEdge) {
+      final safeBase = FlashLimiter.clampSafeRed(_lastColorA);
+      if (safetySeam.admitOverlaySurge(
+        baseColor: safeBase,
+        peakColor: _paletteGlow(safeBase, 0.45),
+        coverageAlpha: 0.55,
+        nowMs: frame.nowMs,
+      )) {
+        _dropPunch = 1.0;
+      }
+    }
+  }
 
   /// Apply tuned parameters from remote config.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -4760,16 +4902,24 @@ class BarsEffect extends VisualizerEffect {
     _dropPunch *= _expDecay(3.0, dt);
     _beatPulse *= _expDecay(6.5, dt);
 
+    // Tinted deep c1/c2 base matching MS-05 previews (avoids pure black OLED void).
+    final mid = Color.lerp(safeA, safeB, 0.5)!;
+    final deepBase = FlashLimiter.clampSafeRed(
+      Color.lerp(const Color(0xFF0E0D0C), mid, 0.28)!,
+    );
+    _bgPaint.color = deepBase;
+    _lastDeepBase = deepBase;
+
     // Base background tone — cosine blend A→B→A plus accelerometer nudge.
     final t = (0.5 - 0.5 * cos(2.0 * pi * _cyclePhase) +
             _swingSmooth * 0.18)
         .clamp(0.0, 1.0);
     var col = Color.lerp(safeA, safeB, t)!;
     if (_dropPunch > 0.01) {
-      col = Color.lerp(col, Colors.white, _dropPunch * 0.45)!;
+      col = _paletteGlow(col, _dropPunch * 0.32);
     }
 
-    // Ambient background wash composited against the dark OLED base and gated
+    // Ambient background wash composited against the tinted deep base and gated
     // through VisualSafetySeam so blocked transitions hold the last safe colour
     // instead of flashing to black.
     final ambientAlpha = (0.32 +
@@ -4778,19 +4928,18 @@ class BarsEffect extends VisualizerEffect {
             _vigor * 0.06 +
             _dropPunch * 0.22)
         .clamp(0.12, 0.85);
-    final effectiveWash = Color.lerp(_bgPaint.color, col, ambientAlpha)!;
+    final effectiveWash = Color.lerp(deepBase, col, ambientAlpha)!;
     _fillPaint.color = safetySeam.admitAmbientWash(effectiveWash, seamNowMs);
     c.drawRect(Offset.zero & s, _fillPaint);
 
-    // Dynamic flowing wave bands: three undulating luminous ribbons glide down
-    // the screen in harmonic sync with the bar grid. The ribbons pulse with beat
-    // hits and tilt when the user sways the phone, creating an active, living liquid flow.
-    final bandSpan = s.height * (0.36 + _bass * 0.16);
+    // Dynamic flowing wave bands: 4 balanced A/B/A/B ribbons glide seamlessly
+    // in harmonic sync with the bar grid (1:1 palette fidelity, zero white washout).
+    final bandSpan = s.height * (0.40 + _bass * 0.14);
     final totalTravel = s.height + bandSpan;
     final tiltX = _swingSmooth * s.width * 0.35;
 
-    for (var i = 0; i < 3; i++) {
-      final bandProgress = (_cyclePhase + i / 3.0) % 1.0;
+    for (var i = 0; i < 4; i++) {
+      final bandProgress = (_cyclePhase + i / 4.0) % 1.0;
       final centerY = bandProgress * totalTravel - (bandSpan * 0.5);
       final topY = centerY - bandSpan * 0.5;
       final bottomY = centerY + bandSpan * 0.5;
@@ -4798,13 +4947,13 @@ class BarsEffect extends VisualizerEffect {
       // Skip band if completely out of bounds.
       if (bottomY <= 0 || topY >= s.height) continue;
 
-      // Bands alternate between Color B and Color A with luminous highlights on beat.
-      final isBandB = (i % 2 == 1);
+      // 1:1 alternating ribbons (A, B, A, B) with gentle palette-hued swell.
+      final isBandB = i.isOdd;
       final bandBaseColor = isBandB ? safeB : safeA;
-      final whiteSurge = (_dropPunch * 0.55 + _beatPulse * 0.30).clamp(0.0, 1.0);
+      final swell = (_dropPunch * 0.65 + _beatPulse * 0.35).clamp(0.0, 1.0);
       final bandHighlight = FlashLimiter.clampSafeRed(
-        whiteSurge > 0.01
-            ? Color.lerp(bandBaseColor, Colors.white, whiteSurge)!
+        swell > 0.01
+            ? _paletteGlow(bandBaseColor, swell * 0.45)
             : bandBaseColor,
       );
       _lastBandHighlight = bandHighlight;
@@ -4853,7 +5002,7 @@ class BarsEffect extends VisualizerEffect {
     _beatPulse   = 0.0;
     _bpm         = 0.0;
     _dropPunch   = 0.0;
-    _speed       = 1.0;
+    _paintClockMs = 0;
     _swing       = 0.0;
     _swingSmooth = 0.0;
     _vigor       = 0.0;
@@ -4933,6 +5082,11 @@ class FlashEffect extends VisualizerEffect {
   bool _trustGateEnabled = true;
   double _trustConfMin = 0.28;
   int _untrustedGapMs = 1500;
+  // Dark launch `fe_no_pulse_off`: keep rear torch OFF cleanly on NO PULSE /
+  // vocals / speech instead of blind 1500 ms keep-alive blinking.
+  bool _noPulseOff = false;
+
+  bool get noPulseOff => _noPulseOff;
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -4946,6 +5100,8 @@ class FlashEffect extends VisualizerEffect {
     // Trusted-beat gate 2026-07-18. Kill: fe_trust_gate=0.0.
     final trustGate = (cfg['fe_trust_gate'] as num?)?.toDouble();
     if (trustGate != null) _trustGateEnabled = trustGate >= 0.5;
+    final noPulseOff = (cfg['fe_no_pulse_off'] as num?)?.toDouble();
+    if (noPulseOff != null) _noPulseOff = noPulseOff >= 0.5;
     _anticipator.applyRemoteConfig(cfg);
     _trustConfMin =
         ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
@@ -4955,12 +5111,77 @@ class FlashEffect extends VisualizerEffect {
     safetySeam.applyRemoteConfig(cfg);
   }
 
+  void _forceOff(int nowMs) {
+    if (_screenOn) {
+      _screenOn = false;
+      _lastToggleMs = nowMs;
+      safetySeam.recordTorchToggle(nowMs);
+    }
+    _dropFlash = false;
+    _togglePending = false;
+    active = false;
+  }
+
+  /// Consume a unified MS-07 [MusicalFrame]. When [noPulseOff] (`fe_no_pulse_off`)
+  /// is enabled, silence and `NO PULSE` keep the hardware torch cleanly OFF
+  /// instead of blind keep-alive strobing.
+  void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
+    final nowMs = frame.nowMs;
+    final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
+    _lastFrameMs = nowMs;
+
+    if (frame.isSilent) {
+      _energy += (0.0 - _energy) * 0.06;
+      _silentMs += dt;
+      if (_noPulseOff || (_silentMs > 1500 && _screenOn)) {
+        _forceOff(nowMs);
+      } else {
+        active = _screenOn;
+      }
+      return;
+    }
+    _silentMs = 0;
+    _energy += (frame.energy - _energy) * 0.15;
+
+    if (!frame.isConfidentPulse) {
+      if (_noPulseOff) {
+        _forceOff(nowMs);
+      } else {
+        _keepAliveToggle(nowMs);
+        active = _screenOn;
+      }
+      return;
+    }
+
+    if (frame.beatEdge || frame.dropEdge) {
+      _beatCount++;
+      final downbeatAnchor = frame.downbeatEdge && !_screenOn;
+      final strideHit = _beatCount % _toggleEveryNBeats == 0 ||
+          frame.dropEdge ||
+          downbeatAnchor;
+      if (strideHit) _togglePending = true;
+      if (_togglePending &&
+          nowMs - _lastToggleMs >= _minToggleGapMs &&
+          safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
+        _screenOn = !_screenOn;
+        _dropFlash = _screenOn && frame.dropEdge;
+        _lastToggleMs = nowMs;
+        _togglePending = false;
+        BetaTelemetryService.onColorSwap();
+      }
+    }
+
+    active = _screenOn;
+  }
+
   /// Apply an external host torch state (e.g. from group `syncTick`) through
   /// the local un-bypassable toggle floor (`>= 334 ms` / `<= 3 Hz`).
   /// Returns true only when the torch state actually changed.
   bool applyExternalTorchState(bool wantedOn, int nowMs) {
     if (wantedOn == _screenOn) return false;
-    if (!safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
+    final minGap =
+        wantedOn ? _minToggleGapMs : VisualSafetySeam.hardMinTorchGapMs;
+    if (!safetySeam.admitTorchToggle(nowMs, minGapMs: minGap)) {
       return false;
     }
     _screenOn = wantedOn;
@@ -5020,8 +5241,12 @@ class FlashEffect extends VisualizerEffect {
         (a.beatClockState != BeatConfidence.searching &&
             a.bpmConfidence >= _trustConfMin);
     if (!gridTrusted) {
-      _keepAliveToggle(nowMs);
-      active = _screenOn;
+      if (_noPulseOff) {
+        _forceOff(nowMs);
+      } else {
+        _keepAliveToggle(nowMs);
+        active = _screenOn;
+      }
       return;
     }
 
@@ -5033,10 +5258,14 @@ class FlashEffect extends VisualizerEffect {
     )) {
       // A fallback pulse is synthetic — the analyzer inventing an edge to keep
       // something moving — so it must not pump the stride even when the grid
-      // around it is trusted. Same slow keep-alive as an untrusted grid.
+      // around it is trusted. Same handling as an untrusted grid.
       if (_trustGateEnabled && a.isFallbackPulse) {
-        _keepAliveToggle(nowMs);
-        active = _screenOn;
+        if (_noPulseOff) {
+          _forceOff(nowMs);
+        } else {
+          _keepAliveToggle(nowMs);
+          active = _screenOn;
+        }
         return;
       }
       _beatCount++;

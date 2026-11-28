@@ -193,9 +193,10 @@ void _vsmDiagnostics() {
       source.indexOf('_frameTimeMs = (nowUs - _lastTickerTimestampUs)'),
       lessThan(source.indexOf('if (idle && nowUs - _lastRepaintUs <')),
     );
-    // Basic style is excluded from the beat-flash overlay, so the only thing
-    // that can break `idle` during music is a colour swap.
-    expect(source, contains("_currentStyle != EffectStyle.basic &&"));
+    // MS-07 removed the dead beat-flash overlay entirely, so nothing from it
+    // can break `idle` during music; only swaps or pulses wake Basic.
+    expect(source, isNot(contains('_BeatFlashPainter')));
+    expect(source, isNot(contains('_beatFlashIntensity')));
   });
 
   test('with the real delta a pulse lasts the same wall time at any paint rate',

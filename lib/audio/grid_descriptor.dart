@@ -211,3 +211,46 @@ BeatConfidence decodeClockStateBits(int flags) =>
       2 => BeatConfidence.drifting,
       _ => BeatConfidence.searching,
     };
+
+// ── syncTick byte 75: host Swap A/B + Flash torch state (MS-07) ─────────────
+//
+// Byte 75 previously carried only bit 0 (`showingA = 1 / 0`). MS-07 extends
+// unused bits 1..2 while leaving bit 0 untouched so legacy clients reading
+// `(byte & 0x01) != 0` continue behaving bit-identically.
+
+/// Mask for `SwapEffect.isShowingA` in syncTick byte 75 (bit 0).
+const int kSyncByte75ShowingAMask = 0x01;
+
+/// Mask for `FlashEffect.active` in syncTick byte 75 (bit 1).
+const int kSyncByte75TorchOnMask = 0x02;
+
+/// Mask indicating the host is actively running `EffectStyle.flash` (bit 2).
+const int kSyncByte75TorchValidMask = 0x04;
+
+/// Encode [showingA], [torchOn], and [torchStateValid] into syncTick byte 75.
+int encodeSyncTickByte75({
+  required bool showingA,
+  bool torchOn = false,
+  bool torchStateValid = false,
+}) {
+  var b = showingA ? kSyncByte75ShowingAMask : 0;
+  if (torchStateValid) {
+    b |= kSyncByte75TorchValidMask;
+    if (torchOn) b |= kSyncByte75TorchOnMask;
+  }
+  return b;
+}
+
+/// Decode host swap polarity and rear-torch state from syncTick byte 75.
+({bool showingA, bool torchOn, bool torchStateValid}) decodeSyncTickByte75(
+  int byte,
+) {
+  final showingA = (byte & kSyncByte75ShowingAMask) != 0;
+  final torchStateValid = (byte & kSyncByte75TorchValidMask) != 0;
+  final torchOn = torchStateValid && (byte & kSyncByte75TorchOnMask) != 0;
+  return (
+    showingA: showingA,
+    torchOn: torchOn,
+    torchStateValid: torchStateValid,
+  );
+}
