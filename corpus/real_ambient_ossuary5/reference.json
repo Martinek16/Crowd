@@ -1,50 +1,50 @@
 {
- "version": 1,
- "audio_sha256": "a348bba71d2d65c83e139672cc3dd6f4acb4dfd465711ff79325cbcde27247ae",
- "duration_s": 150.0,
- "tracker": "beat_this final0 (cpu, no dbn)",
- "rules": {
-  "win_s": 4.0,
-  "step_s": 0.5,
-  "pulse_acf": 0.3,
-  "pulse_energy": 0.12,
-  "min_seg_s": 2.0,
-  "lag_slack_frames": 2
- },
- "beats": [
-  0.7,
-  6.92,
-  41.3,
-  57.0,
-  63.08,
-  64.02,
-  68.02,
-  68.92,
-  88.6,
-  93.76,
-  108.18,
-  125.92,
-  135.46
- ],
- "downbeats": [
-  0.7,
-  6.92,
-  41.3,
-  57.0,
-  63.08,
-  68.92,
-  88.6,
-  93.76,
-  108.18,
-  125.92,
-  135.46
- ],
- "segments": [
-  {
-   "start": 0.0,
-   "end": 150.0,
-   "label": "no_pulse"
-  }
- ],
- "overrides_applied": []
+  "version": 1,
+  "audio_sha256": "f642069132127d5e9c6407858d0e2a4daea40533215a551ce92545630a11cc99",
+  "duration_s": 150.0,
+  "tracker": "beat_this final0 (cpu, no dbn)",
+  "rules": {
+    "win_s": 4.0,
+    "step_s": 0.5,
+    "pulse_acf": 0.3,
+    "pulse_energy": 0.12,
+    "min_seg_s": 2.0,
+    "lag_slack_frames": 2
+  },
+  "beats": [
+    0.7,
+    6.92,
+    41.3,
+    57.0,
+    63.08,
+    64.02,
+    68.02,
+    68.92,
+    88.6,
+    93.76,
+    108.18,
+    125.92,
+    135.46
+  ],
+  "downbeats": [
+    0.7,
+    6.92,
+    41.3,
+    57.0,
+    63.08,
+    68.92,
+    88.6,
+    93.76,
+    108.18,
+    125.92,
+    135.46
+  ],
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 150.0,
+      "label": "no_pulse"
+    }
+  ],
+  "overrides_applied": []
 }
