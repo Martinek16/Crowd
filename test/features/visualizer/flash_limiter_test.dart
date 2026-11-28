@@ -54,40 +54,73 @@ void main() {
     });
   });
 
-  group('default and kill switch', () {
+  group('un-bypassable safety and clamping', () {
     test('armed with no config at all (§12.6)', () {
-      // Inverted 2026-09-13. A photosensitivity guard that is off until a
-      // server says otherwise is absent in exactly the build nobody is
-      // watching — the one that reads no config (§15.31). Every
-      // dsp_version_config row still carries fl_enabled = 0, so this changes
-      // no field behaviour; it removes the case where the guard is missing.
       expect(FlashLimiter().enabled, isTrue);
     });
 
-    test('fl_enabled = 0 still disables it, and then it admits everything', () {
+    test('fl_enabled = 0 cannot disable it and still blocks the 4th flash', () {
+      final notices = <String>[];
       final fl = FlashLimiter()
+        ..onSafetyNotice = notices.add
         ..applyRemoteConfig(<String, dynamic>{'fl_enabled': 0});
-      expect(fl.enabled, isFalse);
-      for (var i = 0; i < 20; i++) {
-        final wanted = i.isEven ? mono.a : mono.b;
-        expect(fl.admit(wanted, i * 10), wanted);
-      }
+      expect(fl.enabled, isTrue);
+      expect(notices, isNotEmpty);
+
+      expect(fl.admit(mono.a, 0), mono.a);
+      expect(fl.admit(mono.b, 100), mono.b);
+      expect(fl.admit(mono.a, 200), mono.a);
+      expect(fl.admit(mono.b, 300), mono.b);
+      expect(fl.admit(mono.a, 400), mono.b,
+          reason: '4th flash in 1000 ms must still be blocked');
     });
 
-    test('applyRemoteConfig clamps every key and ignores absent ones', () {
+    test('applyRemoteConfig clamps bounds tightly and ignores absent keys', () {
+      final notices = <String>[];
       final fl = FlashLimiter()
+        ..onSafetyNotice = notices.add
         ..applyRemoteConfig(<String, dynamic>{
-          'fl_enabled': 1,
+          'fl_enabled': 0,
           'fl_max_per_s': 99,
-          'fl_delta_l': 0.001,
+          'fl_delta_l': 0.90,
         });
       expect(fl.enabled, isTrue);
-      expect(fl.maxFlashesPerSecond, 3); // clamped down, never up
-      expect(fl.deltaLThreshold, closeTo(0.02, 1e-9));
+      expect(fl.maxFlashesPerSecond, 3); // never > 3
+      expect(fl.deltaLThreshold, closeTo(0.10, 1e-9)); // never > 0.10
+      expect(notices.length, 3);
+
+      fl.applyRemoteConfig(<String, dynamic>{'fl_delta_l': 0.001});
+      expect(fl.deltaLThreshold, closeTo(0.02, 1e-9)); // lower clamp still works
 
       fl.applyRemoteConfig(<String, dynamic>{});
       expect(fl.enabled, isTrue); // absent key keeps the current value
       expect(fl.maxFlashesPerSecond, 3);
+      expect(fl.deltaLThreshold, closeTo(0.02, 1e-9));
+    });
+
+    test('constructor clamps unsafe maxFlashesPerSecond and deltaLThreshold',
+        () {
+      final fl = FlashLimiter(maxFlashesPerSecond: 10, deltaLThreshold: 0.90);
+      expect(fl.maxFlashesPerSecond, 3);
+      expect(fl.deltaLThreshold, closeTo(0.10, 1e-9));
+    });
+
+    test('clampSafeRed lifts G/B on saturated red and preserves safe colours',
+        () {
+      final pureRedOut = FlashLimiter.clampSafeRed(const Color(0xFFFF0000));
+      expect(FlashLimiter.isSaturatedRed(pureRedOut), isFalse);
+      final ratio =
+          pureRedOut.r / (pureRedOut.r + pureRedOut.g + pureRedOut.b);
+      expect(ratio, lessThan(0.78));
+
+      final thresholdRedOut =
+          FlashLimiter.clampSafeRed(const Color(0x80C81919));
+      expect(FlashLimiter.isSaturatedRed(thresholdRedOut), isFalse);
+      expect(thresholdRedOut.a, closeTo(const Color(0x80C81919).a, 1e-6));
+
+      expect(FlashLimiter.clampSafeRed(rush.a), rush.a);
+      expect(FlashLimiter.clampSafeRed(const Color(0xFF000000)),
+          const Color(0xFF000000));
     });
   });
 
@@ -211,10 +244,10 @@ void main() {
       expect(fl.wouldBlock(mono.a, 1400), isFalse);
     });
 
-    test('never blocks while disabled', () {
+    test('allows sub-threshold changes even inside full budget', () {
       final fl = FlashLimiter();
-      fl.admit(mono.a, 0);
-      expect(fl.wouldBlock(mono.b, 1), isFalse);
+      fl.admit(barca.a, 0);
+      expect(fl.wouldBlock(barca.b, 1), isFalse);
     });
   });
 

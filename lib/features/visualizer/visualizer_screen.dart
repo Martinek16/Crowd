@@ -52,6 +52,7 @@ import 'brightness_breathing.dart';
 import '../../core/logger.dart';
 import 'brightness_steps.dart';
 import 'flash_limiter.dart';
+import 'visual_safety_seam.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
 import 'audio_status_banner.dart';
@@ -358,11 +359,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // Fed at each SwapEffect commit; its aggregate blob is emitted at session end.
   final SwapQualityMonitor _swapQuality = SwapQualityMonitor();
 
-  /// Photosensitivity guard, last step of the render chain (dark launch
-  /// `fl_enabled`). Owned here rather than by the painter because the painter is
-  /// rebuilt every frame and the limiter's 1 s window has to survive that.
-  /// Rejections land in `beat_sample.blocks.fl` — the `fl_blocked` metric.
-  final FlashLimiter _flashLimiter = FlashLimiter();
+  /// Locally un-bypassable WCAG photosensitivity & saturated-red safety seam
+  /// (MS-08), shared across Basic, Pulse, Flow and Flash. Owned here rather
+  /// than by the painter because the painter is rebuilt every frame and the
+  /// sliding 1 s window has to survive that. Rejections land in
+  /// `beat_sample.blocks.fl` — the `fl_blocked` metric.
+  final VisualSafetySeam _safetySeam = VisualSafetySeam();
 
   /// §18.1-a. Off by default, so the continuous path below stays live;
   /// its write gate runs in BOTH modes so `brt_writes_min` has an A arm.
@@ -878,7 +880,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Photosensitivity rejections go into the same per-10s `blocks` map as the
     // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
-    _flashLimiter.onBlocked = () => _sessionEventLogger.logSwapBlocked('fl');
+    _safetySeam.onBlocked = () => _sessionEventLogger.logSwapBlocked('fl');
+    _safetySeam.onSafetyNotice = (msg) => AppLogger.w('VisualSafety', msg);
     // §18.1-a: the logger pulls the panel-write counters on its own window
     // boundary, so they reset with every other window metric.
     _sessionEventLogger.brightnessDrain = _brightnessSteps.drain;
@@ -1371,10 +1374,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (stateSync != null) _gsStateSync = stateSync >= 0.5;
     // Swap-timing / coverage quality monitor (dark launch `swq_enabled`).
     _swapQuality.applyRemoteConfig(cfg);
-    // Photosensitivity limiter (dark launch `fl_enabled`). Parses its own
-    // `fl_*` prefix, so DspParams' key count never moves for it — log the flag
-    // explicitly or `remote_cfg n` will look like it never arrived.
-    _flashLimiter.applyRemoteConfig(cfg);
+    // Locally un-bypassable photosensitivity seam (MS-08). Parses its own
+    // `fl_*` and `fe_min_toggle_gap_ms` keys so DspParams' count never moves;
+    // log explicitly.
+    _safetySeam.applyRemoteConfig(cfg);
     _brightnessSteps.applyRemoteConfig(cfg);
     _brightnessBreathing.applyRemoteConfig(cfg);
     final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
@@ -1403,12 +1406,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
-    _sessionEventLogger.drawFlashThreshold = _flashLimiter.deltaLThreshold;
+    _sessionEventLogger.drawFlashThreshold = _safetySeam.deltaLThreshold;
     AppLogger.i(
       'Visualizer',
-      'flash_limiter enabled=${_flashLimiter.enabled} '
-          'max/s=${_flashLimiter.maxFlashesPerSecond} '
-          'dL=${_flashLimiter.deltaLThreshold}',
+      'flash_limiter enabled=${_safetySeam.enabled} '
+          'max/s=${_safetySeam.maxFlashesPerSecond} '
+          'dL=${_safetySeam.deltaLThreshold} '
+          'torch_gap_ms=${_safetySeam.minTorchGapMs}',
     );
     // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
     _gridOffsetProbe.applyRemoteConfig(cfg);
@@ -4569,7 +4573,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           // The per-path floors inside SwapEffect stay, as an optimisation —
           // they are no longer the guarantee.
           swap.drawGate = (colour, source) {
-            final out = _flashLimiter.admit(colour, SessionClock.nowMs);
+            final out = _safetySeam.admitScreenColor(colour, SessionClock.nowMs);
             final lum = FlashLimiter.relativeLuminance(out);
             _sessionEventLogger.logDrawn(lum, source);
             return out;
@@ -4691,15 +4695,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           if (_remoteConfig != null) swap.applyRemoteConfig(_remoteConfig!);
           return swap;
         case EffectStyle.pulse:
-          final pulse = PulseEffectV2();
+          final pulse = PulseEffectV2(
+            safetySeam: _safetySeam,
+            safetyClockMs: () => SessionClock.nowMs,
+          );
           if (_remoteConfig != null) pulse.applyRemoteConfig(_remoteConfig!);
           return pulse;
         case EffectStyle.flow:
-          final flow = BarsEffect();
+          final flow = BarsEffect(
+            safetySeam: _safetySeam,
+            safetyClockMs: () => SessionClock.nowMs,
+          );
           if (_remoteConfig != null) flow.applyRemoteConfig(_remoteConfig!);
           return flow;
         case EffectStyle.flash:
-          final flash = FlashEffect();
+          final flash = FlashEffect(safetySeam: _safetySeam);
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
           return flash;
       }

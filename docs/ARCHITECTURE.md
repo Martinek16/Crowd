@@ -107,8 +107,10 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   energy-LPF + drop-boost path and `brt_stepped` are not used while `brt_env` is on.
 * **Pixels.** The screen is a flat fill of colour A or B (hard cut; SectionLevel crossfade is
   off). A white "pulse" is added on chain FIRE / swaps by the VisualStateMachine, but
-  `se_pulse_gain = 0` makes it invisible. `ColorSafety` clamps at `drawGate`; the flash
-  limiter is off (`fl_enabled = 0`).
+  `se_pulse_gain = 0` makes it invisible. `VisualSafetySeam` + `FlashLimiter` (`MS-08`) is
+  locally un-bypassable (always armed across `Basic`, `Pulse`, `Flow`, and `Flash` torch
+  floor `>= 334 ms`), enforcing `<= 3` general flashes/s, `deltaL <= 0.10`, and runtime
+  `FlashLimiter.clampSafeRed` defense-in-depth before pixels land.
 
 ## 6. Config flow
 

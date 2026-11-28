@@ -73,42 +73,45 @@ void main() {
     test('declares exactly the keys it parses', () {
       // Drift guard: a key added to applyRemoteConfig but not to configKeys is
       // invisible to the missing-key report, which is the whole point of it.
-      final fl = FlashLimiter();
+      final notices = <String>[];
+      final fl = FlashLimiter()..onSafetyNotice = notices.add;
       for (final key in FlashLimiter.configKeys) {
         final before = <String, Object>{
           'enabled': fl.enabled,
           'max': fl.maxFlashesPerSecond,
           'dl': fl.deltaLThreshold,
+          'notices': notices.length,
         };
-        // §12.4: the probe value has to be NON-default, and for `fl_enabled`
-        // the default flipped to true on 2026-09-13 (§12.6). Sending 1 then
-        // proves nothing — it is what the module already holds.
+        // MS-08: remote fl_enabled = 0 emits a safety notice while keeping the
+        // guard armed; fl_delta_l <= 0.10 can tighten below the default 0.10.
         fl.applyRemoteConfig(<String, dynamic>{
           key: switch (key) {
-            'fl_delta_l' => 0.42,
+            'fl_delta_l' => 0.05,
             'fl_enabled' => 0,
             _ => 1,
           },
         });
+        expect(fl.enabled, isTrue);
         final after = <String, Object>{
           'enabled': fl.enabled,
           'max': fl.maxFlashesPerSecond,
           'dl': fl.deltaLThreshold,
+          'notices': notices.length,
         };
         expect(after, isNot(before), reason: '$key changed nothing');
       }
     });
 
-    test('the whole set applied together lands every value', () {
+    test('the whole set applied together lands every tightened value', () {
       final fl = FlashLimiter()
         ..applyRemoteConfig(<String, dynamic>{
           'fl_enabled': 1,
           'fl_max_per_s': 2,
-          'fl_delta_l': 0.25,
+          'fl_delta_l': 0.05,
         });
       expect(fl.enabled, isTrue);
       expect(fl.maxFlashesPerSecond, 2);
-      expect(fl.deltaLThreshold, closeTo(0.25, 1e-9));
+      expect(fl.deltaLThreshold, closeTo(0.05, 1e-9));
     });
   });
 }

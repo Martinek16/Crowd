@@ -30,18 +30,19 @@ import 'dart:ui' show Color;
 /// and nothing else. There is deliberately no catch-up afterwards: catching up
 /// would manufacture exactly the burst this class exists to prevent.
 ///
-/// **Armed by default (§12.6), killable by config.** `_enabled` starts true and
-/// `fl_enabled = 0` turns it off — the inverse of every other module here, on
-/// purpose: a guard that waits for a server is missing in exactly the build
-/// that reads no server (§15.31). Every dsp_version_config row carries
-/// `fl_enabled = 0`, so the field behaviour is unchanged.
+/// **Locally un-bypassable (MS-08 / WCAG 2.3.1–2.3.2).** Viewer safety is
+/// always armed: remote config may tighten bounds (`fl_max_per_s` 1..3,
+/// `fl_delta_l` 0.02..0.10), never relax them above WCAG ceilings and never turn
+/// the guard off (`fl_enabled = 0` emits a diagnostic notice and is ignored).
+/// [clampSafeRed] also guards the runtime render seam against saturated-red
+/// luminance boosts (`R / (R + G + B) >= 0.80`).
 /// Deterministic and device-free — all time is injected.
 class FlashLimiter {
   FlashLimiter({
     int maxFlashesPerSecond = 3,
     double deltaLThreshold = 0.10,
-  })  : _maxFlashesPerSecond = maxFlashesPerSecond,
-        _deltaLThreshold = deltaLThreshold;
+  })  : _maxFlashesPerSecond = maxFlashesPerSecond.clamp(1, 3),
+        _deltaLThreshold = deltaLThreshold.clamp(0.02, 0.10);
 
   /// WCAG 2.3.1 general-flash allowance inside any 1000 ms window.
   int _maxFlashesPerSecond;
@@ -49,22 +50,14 @@ class FlashLimiter {
   /// Minimum relative-luminance step that counts as a flash.
   double _deltaLThreshold;
 
-  /// §12.6 — ON by default, and this is the one module where that is the
-  /// correct direction.
-  ///
-  /// A photosensitivity guard whose compile-time default is `false` is a guard
-  /// that is absent exactly when nothing else is working: a build that reads no
-  /// remote config (§15.31) is precisely the build nobody is watching. The
-  /// rest of the dark-launch rule still holds — `fl_enabled = 0` on every
-  /// dsp_version_config row keeps it off wherever config DOES arrive, so this
-  /// changes no field behaviour today; it only removes the case where the
-  /// limiter is silently missing.
-  bool _enabled = true;
-
   /// Fired once per rejected colour. Wired to the session logger so we can see
   /// whether the limiter still trips at all once the grid engine lands (it
   /// should not: a correct grid never asks for a swap inside 334 ms).
   void Function()? onBlocked;
+
+  /// Optional diagnostic callback when remote config attempts to disable or
+  /// loosen local WCAG safety ceilings.
+  void Function(String message)? onSafetyNotice;
 
   /// Rolling timestamps of admitted flashes, oldest first. Bounded by
   /// [_maxFlashesPerSecond] + 1, so no growth concern.
@@ -87,21 +80,25 @@ class FlashLimiter {
 
   int get maxFlashesPerSecond => _maxFlashesPerSecond;
   double get deltaLThreshold => _deltaLThreshold;
-  bool get enabled => _enabled;
+
+  /// Always armed locally; remote config cannot disable photosensitivity
+  /// protection.
+  bool get enabled => true;
 
   /// Colour currently on screen as far as the limiter knows. Null before the
   /// first [admit].
   Color? get current => _current;
 
+  /// Relative luminance at the last counted flash (or seed).
+  double? get refLuminance => _refL;
+
   /// The colour it is safe to paint at [nowMs].
   ///
-  /// Returns [wanted] when the transition is within budget (and then remembers
-  /// it), or the previously admitted colour when it is not.
+  /// Clamps saturated red at the seam via [clampSafeRed], then returns that
+  /// safe colour when the transition is within budget (and remembers it), or
+  /// the previously admitted colour when it is not.
   Color admit(Color wanted, int nowMs) {
-    if (!_enabled) {
-      _current = wanted;
-      return wanted;
-    }
+    final safe = clampSafeRed(wanted);
     final prev = _current;
     final ref = _refL;
     if (prev == null || ref == null) {
@@ -109,13 +106,13 @@ class FlashLimiter {
       // can never be blocked, and it is not charged either: it is the state the
       // screen starts in, not a transition out of one. What used to leak here
       // was not this call but the staircase below — see [_refL].
-      _current = wanted;
-      _refL = relativeLuminance(wanted);
-      return wanted;
+      _current = safe;
+      _refL = relativeLuminance(safe);
+      return safe;
     }
-    if (prev == wanted) return prev;
+    if (prev == safe) return prev;
 
-    final l = relativeLuminance(wanted);
+    final l = relativeLuminance(safe);
     final d = (l - ref).abs();
     final darker = l < ref ? l : ref;
     if (d < _deltaLThreshold || darker >= 0.80) {
@@ -123,8 +120,8 @@ class FlashLimiter {
       // flash — a real transition, but not one the rule counts (Barça at
       // ΔL 0.008 must stay free to swap every beat) — or a step between two
       // already-bright colours, which WCAG does not count either.
-      _current = wanted;
-      return wanted;
+      _current = safe;
+      return safe;
     }
     // BOTH directions are charged. WCAG defines a flash as an opposing pair,
     // so charging only the rise would give 3 pairs per second — but the
@@ -138,22 +135,29 @@ class FlashLimiter {
       return prev;
     }
     _flashesMs.add(nowMs);
-    _current = wanted;
+    _current = safe;
     _refL = l;
-    return wanted;
+    return safe;
+  }
+
+  /// True when [wanted] counts as a general-flash step against [_refL] (ignoring
+  /// current window budget). Returns false for the initial seed colour or
+  /// identical/sub-threshold colours.
+  bool isQualifyingFlash(Color wanted) {
+    final safe = clampSafeRed(wanted);
+    final prev = _current;
+    final ref = _refL;
+    if (prev == null || ref == null || prev == safe) return false;
+    final l = relativeLuminance(safe);
+    final d = (l - ref).abs();
+    final darker = l < ref ? l : ref;
+    return d >= _deltaLThreshold && darker < 0.80;
   }
 
   /// True when [admit] would reject [wanted] at [nowMs]. Pure — no state
   /// change, so tests and telemetry can ask without perturbing the window.
   bool wouldBlock(Color wanted, int nowMs) {
-    if (!_enabled) return false;
-    final prev = _current;
-    final ref = _refL;
-    if (prev == null || ref == null || prev == wanted) return false;
-    final l = relativeLuminance(wanted);
-    final d = (l - ref).abs();
-    final darker = l < ref ? l : ref;
-    if (d < _deltaLThreshold || darker >= 0.80) return false;
+    if (!isQualifyingFlash(wanted)) return false;
     var live = 0;
     for (final t in _flashesMs) {
       if (nowMs - t < _windowMs) live++;
@@ -173,9 +177,33 @@ class FlashLimiter {
     return c.r / sum >= saturatedRedRatio;
   }
 
+  /// Defense-in-depth runtime seam clamp for saturated red.
+  ///
+  /// If [isSaturatedRed] holds (`R / (R + G + B) >= 0.80`), minimally lifts G
+  /// and B equally until `R / (R + G + B) <= 0.77 < 0.78`, preserving alpha and
+  /// leaving non-saturated-red colours untouched.
+  static Color clampSafeRed(Color c) {
+    final r = c.r;
+    final g = c.g;
+    final b = c.b;
+    final sum = r + g + b;
+    if (sum <= 0.0 || r / sum < saturatedRedRatio) return c;
+    final targetOtherSum = r * ((1.0 - safeRedTargetRatio) / safeRedTargetRatio);
+    final needed = targetOtherSum - (g + b);
+    if (needed <= 0.0) return c;
+    final half = needed * 0.5;
+    final gOut = (g + half).clamp(0.0, 1.0);
+    final bOut = (b + half).clamp(0.0, 1.0);
+    return c.withValues(green: gOut, blue: bOut);
+  }
+
   /// Threshold used by [isSaturatedRed]. Not remote-configurable: remote may
   /// make this system more conservative, never less.
   static const double saturatedRedRatio = 0.8;
+
+  /// Safe red clamp target (< 0.78 so quantized/interpolated colours remain
+  /// safely below [saturatedRedRatio]).
+  static const double safeRedTargetRatio = 0.77;
 
   static const int _windowMs = 1000;
 
@@ -194,15 +222,29 @@ class FlashLimiter {
     'fl_delta_l',
   ];
 
-  /// `fl_*` remote keys. Every value clamped; the enable flag is numeric
-  /// (>= 0.5 is on) like every other module in this pipeline.
+  /// `fl_*` remote keys. Remote config may tighten bounds (`1..3` flashes/s,
+  /// `0.02..0.10` delta L), never loosen them or disable the guard.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['fl_enabled'] as num?)?.toDouble();
-    if (en != null) _enabled = en >= 0.5;
+    if (en != null && en < 0.5) {
+      onSafetyNotice?.call(
+        'Remote fl_enabled=$en ignored — local WCAG photosensitivity guard is always armed',
+      );
+    }
     final maxPerS = (cfg['fl_max_per_s'] as num?)?.toInt();
-    if (maxPerS != null) _maxFlashesPerSecond = maxPerS.clamp(1, 3);
+    if (maxPerS != null) {
+      if (maxPerS > 3) {
+        onSafetyNotice?.call('Remote fl_max_per_s=$maxPerS clamped to 3');
+      }
+      _maxFlashesPerSecond = maxPerS.clamp(1, 3);
+    }
     final dl = (cfg['fl_delta_l'] as num?)?.toDouble();
-    if (dl != null) _deltaLThreshold = dl.clamp(0.02, 0.50);
+    if (dl != null) {
+      if (dl > 0.10) {
+        onSafetyNotice?.call('Remote fl_delta_l=$dl clamped to 0.10');
+      }
+      _deltaLThreshold = dl.clamp(0.02, 0.10);
+    }
   }
 
   void _prune(int nowMs) {

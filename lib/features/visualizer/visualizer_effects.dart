@@ -38,9 +38,11 @@ import '../../core/beta_telemetry_service.dart';
 import '../../audio/beat_drift_monitor.dart';
 import '../../audio/beat_twin_detector.dart';
 import 'acoustic_evidence.dart';
+import 'flash_limiter.dart';
 import 'main_beat_gate.dart';
 import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
+import 'visual_safety_seam.dart';
 import 'visual_state_machine.dart';
 
 // Shared exponential approximation helper (avoids import of dart:math exp everywhere)
@@ -4132,6 +4134,27 @@ class _PulseWave {
 }
 
 class PulseEffectV2 extends VisualizerEffect {
+  PulseEffectV2({
+    VisualSafetySeam? safetySeam,
+    this.safetyClockMs,
+  }) : safetySeam = safetySeam ?? VisualSafetySeam();
+
+  final VisualSafetySeam safetySeam;
+  int Function()? safetyClockMs;
+  int _paintClockMs = 0;
+  Color _lastColorA = const Color(0xFF101014);
+  Color _lastColorB = const Color(0xFFFFFFFF);
+  Color? _lastBloomColor;
+
+  @visibleForTesting
+  Color get debugBgColor => _bgPaint.color;
+
+  @visibleForTesting
+  double get debugImpactFlash => _impactFlash;
+
+  @visibleForTesting
+  Color? get debugLastBloomColor => _lastBloomColor;
+
   final List<_PulseWave> _waves = [];
   int _maxWaves = 3; // dynamic — scales with BPM, kept low so it stays calm
   int _lifetimeMs = 800; // ring travel time in ms (scaled by _speed)
@@ -4181,10 +4204,30 @@ class PulseEffectV2 extends VisualizerEffect {
     final minHold = (cfg['pe_min_hold_ms'] as num?)?.toInt();
     if (minHold != null) _vsm.setMinHoldMs(minHold);
     _anticipator.applyRemoteConfig(cfg);
+    safetySeam.applyRemoteConfig(cfg);
+  }
+
+  void _triggerImpactFlash(double wantedFlash, int nowMs) {
+    final clamped = wantedFlash.clamp(0.0, 1.0);
+    final safeB = FlashLimiter.clampSafeRed(_lastColorB);
+    final bloomPeak = FlashLimiter.clampSafeRed(
+      _luminousShade(safeB, (clamped * 0.70).clamp(0.0, 0.90)),
+    );
+    if (safetySeam.admitOverlaySurge(
+      baseColor: _lastColorA,
+      peakColor: bloomPeak,
+      coverageAlpha: (clamped * 0.95).clamp(0.0, 1.0),
+      nowMs: nowMs,
+    )) {
+      _impactFlash = clamped;
+    }
   }
 
   void _spawnWave(int nowMs, double intensity,
-      {bool accent = false, bool force = false, double? beatStrength}) {
+      {bool accent = false,
+      bool force = false,
+      double? beatStrength,
+      bool boostFlash = true}) {
     // Never cull a ring that is still travelling — that would make it vanish
     // mid-screen and look like a stutter. If we are already at the cap, just
     // skip this beat; the on-screen rings finish their journey naturally.
@@ -4233,10 +4276,12 @@ class PulseEffectV2 extends VisualizerEffect {
     // ripple doubled the visual events per beat and read as busy. Soft hits
     // get just their small ring; the bloom stays reserved for moments that
     // deserve emphasis.
-    if (accent) {
-      _impactFlash = (intensity * 1.25).clamp(0.0, 1.0);
-    } else if (strength >= 0.55) {
-      _impactFlash = strength;
+    if (boostFlash) {
+      if (accent) {
+        _triggerImpactFlash(intensity * 1.25, nowMs);
+      } else if (strength >= 0.55) {
+        _triggerImpactFlash(strength, nowMs);
+      }
     }
   }
 
@@ -4284,8 +4329,8 @@ class PulseEffectV2 extends VisualizerEffect {
     // the cameras) react to — fire one oversized, full-intensity accent ring
     // plus a maxed center bloom, bypassing the ring cap so it always shows.
     if (a.isDropEdge) {
-      _spawnWave(nowMs, 1.0, accent: true, force: true);
-      _impactFlash = 1.0;
+      _spawnWave(nowMs, 1.0, accent: true, force: true, boostFlash: false);
+      _triggerImpactFlash(1.0, nowMs);
     }
 
     final intensity = (a.normalizedEnv * 0.55 + a.normalizedRms * 0.45).clamp(0.3, 1.0);
@@ -4335,6 +4380,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings, double deltaTimeMs) {
+    _lastColorA = a;
+    _lastColorB = b;
+    final seamNowMs =
+        safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
     _vsm.advance(deltaTimeMs);
     _impactFlash *= _expDecay(_impactDecayK, dt);
@@ -4343,8 +4392,8 @@ class PulseEffectV2 extends VisualizerEffect {
     // level lifts the background luminance gently with the groove instead of sitting dead.
     // Lifts the true color without mixing with white so deep hues (e.g. blue) stay rich.
     final breathe = (_subBass * 0.08).clamp(0.0, 0.08);
-    _bgPaint.color =
-        breathe > 0.005 ? _luminousShade(a, breathe * 2.5) : a;
+    final wantedBg = breathe > 0.005 ? _luminousShade(a, breathe * 2.5) : a;
+    _bgPaint.color = safetySeam.admitScreenColor(wantedBg, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -4354,14 +4403,19 @@ class PulseEffectV2 extends VisualizerEffect {
     // presence and glowing body rather than looking like thin spray dots.
     final bandUnit = s.shortestSide * 0.11 * _thickness;
 
+    final safeB = FlashLimiter.clampSafeRed(b);
+
     // Center bloom on beat — luminous radial glow radiating into the expanding ring.
-    // Blooms in a radiant shade of [b] (e.g. vibrant red) rather than washing out with white.
+    // Blooms in a radiant shade of [b] rather than washing out with white.
     if (_impactFlash > 0.01) {
       final fr = s.shortestSide * (0.08 + 0.14 * _impactFlash);
       final flashAlpha = (_impactFlash * 0.95).clamp(0.0, 1.0);
-      final flashColor = _luminousShade(b, (_impactFlash * 0.70).clamp(0.0, 0.90));
+      final flashColor = FlashLimiter.clampSafeRed(
+        _luminousShade(safeB, (_impactFlash * 0.70).clamp(0.0, 0.90)),
+      );
+      _lastBloomColor = flashColor;
       _flashColors[0] = flashColor.withValues(alpha: flashAlpha);
-      _flashColors[1] = b.withValues(alpha: 0.0);
+      _flashColors[1] = safeB.withValues(alpha: 0.0);
       _flashPaint.shader = ui.Gradient.radial(center, fr, _flashColors);
       c.drawCircle(center, fr, _flashPaint);
     }
@@ -4406,14 +4460,16 @@ class PulseEffectV2 extends VisualizerEffect {
       final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
 
       final tintFactor = wave.accent ? 0.85 : (0.35 + wave.strength * 0.45);
-      final peakColor = _luminousShade(b, tintFactor);
+      final peakColor = FlashLimiter.clampSafeRed(
+        _luminousShade(safeB, tintFactor),
+      );
       final shoulderAlpha = (alpha * 0.90).clamp(0.0, 1.0);
 
-      _ringColors[0] = b.withValues(alpha: 0.0);
-      _ringColors[1] = b.withValues(alpha: shoulderAlpha);
+      _ringColors[0] = safeB.withValues(alpha: 0.0);
+      _ringColors[1] = safeB.withValues(alpha: shoulderAlpha);
       _ringColors[2] = peakColor.withValues(alpha: alpha);
-      _ringColors[3] = b.withValues(alpha: shoulderAlpha);
-      _ringColors[4] = b.withValues(alpha: 0.0);
+      _ringColors[3] = safeB.withValues(alpha: shoulderAlpha);
+      _ringColors[4] = safeB.withValues(alpha: 0.0);
 
       _ringStops[0] = innerStop;
       _ringStops[1] = coreInnerStop;
@@ -4535,11 +4591,30 @@ class BarsEffect extends VisualizerEffect {
   ];
   final List<double> _bandStops = [0.0, 0.5, 1.0];
 
-  BarsEffect();
+  BarsEffect({
+    VisualSafetySeam? safetySeam,
+    this.safetyClockMs,
+  }) : safetySeam = safetySeam ?? VisualSafetySeam();
+
+  final VisualSafetySeam safetySeam;
+  int Function()? safetyClockMs;
+  int _paintClockMs = 0;
+  Color _lastColorA = const Color(0xFF101014);
+  Color? _lastBandHighlight;
+
+  @visibleForTesting
+  Color get debugAmbientColor => _fillPaint.color;
+
+  @visibleForTesting
+  double get debugDropPunch => _dropPunch;
+
+  @visibleForTesting
+  Color? get debugLastBandHighlight => _lastBandHighlight;
 
   /// Apply tuned parameters from remote config.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _speed = (cfg['fe_speed'] as num?)?.toDouble() ?? _speed;
+    safetySeam.applyRemoteConfig(cfg);
   }
 
   @override
@@ -4634,13 +4709,27 @@ class BarsEffect extends VisualizerEffect {
       _gridLocked = false;
     }
 
-    if (a.isDropEdge) _dropPunch = 1.0;
+    if (a.isDropEdge) {
+      if (safetySeam.admitOverlaySurge(
+        baseColor: _lastColorA,
+        peakColor: const Color(0xFFFFFFFF),
+        coverageAlpha: 0.55,
+        nowMs: nowMs,
+      )) {
+        _dropPunch = 1.0;
+      }
+    }
   }
 
   @override
   void paint(Canvas c, Size s, Color colorA, Color colorB,
       VisualizerSettings settings, double deltaTimeMs) {
+    _lastColorA = colorA;
+    final seamNowMs =
+        safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
+    final safeA = FlashLimiter.clampSafeRed(colorA);
+    final safeB = FlashLimiter.clampSafeRed(colorB);
 
     // Advance the colour tide. With the bar grid locked the phase free-runs
     // at the detected tempo and is gently pulled onto the shared grid target
@@ -4675,22 +4764,22 @@ class BarsEffect extends VisualizerEffect {
     final t = (0.5 - 0.5 * cos(2.0 * pi * _cyclePhase) +
             _swingSmooth * 0.18)
         .clamp(0.0, 1.0);
-    var col = Color.lerp(colorA, colorB, t)!;
+    var col = Color.lerp(safeA, safeB, t)!;
     if (_dropPunch > 0.01) {
       col = Color.lerp(col, Colors.white, _dropPunch * 0.45)!;
     }
 
-    // Solid dark base for contrast and OLED power saving.
-    c.drawRect(Offset.zero & s, _bgPaint);
-
-    // Ambient background wash that softly breathes with music energy.
+    // Ambient background wash composited against the dark OLED base and gated
+    // through VisualSafetySeam so blocked transitions hold the last safe colour
+    // instead of flashing to black.
     final ambientAlpha = (0.32 +
             _energy * 0.20 +
             _beatPulse * 0.12 +
             _vigor * 0.06 +
             _dropPunch * 0.22)
         .clamp(0.12, 0.85);
-    _fillPaint.color = col.withValues(alpha: ambientAlpha);
+    final effectiveWash = Color.lerp(_bgPaint.color, col, ambientAlpha)!;
+    _fillPaint.color = safetySeam.admitAmbientWash(effectiveWash, seamNowMs);
     c.drawRect(Offset.zero & s, _fillPaint);
 
     // Dynamic flowing wave bands: three undulating luminous ribbons glide down
@@ -4711,11 +4800,14 @@ class BarsEffect extends VisualizerEffect {
 
       // Bands alternate between Color B and Color A with luminous highlights on beat.
       final isBandB = (i % 2 == 1);
-      final bandBaseColor = isBandB ? colorB : colorA;
+      final bandBaseColor = isBandB ? safeB : safeA;
       final whiteSurge = (_dropPunch * 0.55 + _beatPulse * 0.30).clamp(0.0, 1.0);
-      final bandHighlight = whiteSurge > 0.01
-          ? Color.lerp(bandBaseColor, Colors.white, whiteSurge)!
-          : bandBaseColor;
+      final bandHighlight = FlashLimiter.clampSafeRed(
+        whiteSurge > 0.01
+            ? Color.lerp(bandBaseColor, Colors.white, whiteSurge)!
+            : bandBaseColor,
+      );
+      _lastBandHighlight = bandHighlight;
 
       final bandAlpha = (0.28 +
               _fastEnergy * 0.28 +
@@ -4783,6 +4875,11 @@ class BarsEffect extends VisualizerEffect {
 // ──────────────────────────────────────────────────────────────
 
 class FlashEffect extends VisualizerEffect {
+  FlashEffect({VisualSafetySeam? safetySeam})
+      : safetySeam = safetySeam ?? VisualSafetySeam();
+
+  final VisualSafetySeam safetySeam;
+
   bool active = false;    // torch state (on/off) — mirrors _screenOn
   bool _screenOn = false; // screen state: instant attack, short afterglow decay
   // Own instance (see PulseEffectV2): shared timing logic, per-effect state.
@@ -4842,7 +4939,10 @@ class FlashEffect extends VisualizerEffect {
     final everyN = (cfg['fe_flash_every_n'] as num?)?.toInt();
     if (everyN != null) _toggleEveryNBeats = everyN.clamp(1, 8);
     final gapMs = (cfg['fe_min_toggle_gap_ms'] as num?)?.toInt();
-    if (gapMs != null) _minToggleGapMs = gapMs.clamp(334, 5000);
+    if (gapMs != null) {
+      _minToggleGapMs =
+          gapMs.clamp(VisualSafetySeam.hardMinTorchGapMs, 5000);
+    }
     // Trusted-beat gate 2026-07-18. Kill: fe_trust_gate=0.0.
     final trustGate = (cfg['fe_trust_gate'] as num?)?.toDouble();
     if (trustGate != null) _trustGateEnabled = trustGate >= 0.5;
@@ -4852,6 +4952,23 @@ class FlashEffect extends VisualizerEffect {
             .clamp(0.0, 0.9);
     final untrustedGap = (cfg['fe_untrusted_gap_ms'] as num?)?.toInt();
     if (untrustedGap != null) _untrustedGapMs = untrustedGap.clamp(700, 10000);
+    safetySeam.applyRemoteConfig(cfg);
+  }
+
+  /// Apply an external host torch state (e.g. from group `syncTick`) through
+  /// the local un-bypassable toggle floor (`>= 334 ms` / `<= 3 Hz`).
+  /// Returns true only when the torch state actually changed.
+  bool applyExternalTorchState(bool wantedOn, int nowMs) {
+    if (wantedOn == _screenOn) return false;
+    if (!safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
+      return false;
+    }
+    _screenOn = wantedOn;
+    _dropFlash = false;
+    _lastToggleMs = nowMs;
+    _togglePending = false;
+    active = _screenOn;
+    return true;
   }
 
   /// Slow never-freeze toggle for passages the beat grid cannot be trusted on.
@@ -4859,6 +4976,7 @@ class FlashEffect extends VisualizerEffect {
   /// searching passage still breathes instead of holding one state forever.
   void _keepAliveToggle(int nowMs) {
     if (nowMs - _lastToggleMs < _untrustedGapMs) return;
+    if (!safetySeam.admitTorchToggle(nowMs, minGapMs: _untrustedGapMs)) return;
     _screenOn = !_screenOn;
     _dropFlash = false;
     _lastToggleMs = nowMs;
@@ -4879,6 +4997,7 @@ class FlashEffect extends VisualizerEffect {
       if (_silentMs > 1500 && _screenOn) {
         _screenOn = false;
         _lastToggleMs = nowMs;
+        safetySeam.recordTorchToggle(nowMs);
       }
       active = _screenOn;
       return;
@@ -4937,7 +5056,9 @@ class FlashEffect extends VisualizerEffect {
       // the cadence dropped to half (too little flashing at 170+ BPM).
       if (strideHit) _togglePending = true;
       // The gap is a hard photosensitivity floor — even drops respect it.
-      if (_togglePending && nowMs - _lastToggleMs >= _minToggleGapMs) {
+      if (_togglePending &&
+          nowMs - _lastToggleMs >= _minToggleGapMs &&
+          safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
         _screenOn = !_screenOn;
         // A flash that lands on the drop transition gets extra brightness —
         // the biggest musical moment reads as the biggest visual one.

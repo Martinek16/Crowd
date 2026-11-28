@@ -49,10 +49,13 @@ void main() {
       expect(FlashLimiter().enabled, isTrue);
     });
 
-    test('and the kill switch still kills it', () {
+    test('remote fl_enabled = 0 cannot disable it (MS-08 un-bypassable)', () {
+      final notices = <String>[];
       final fl = FlashLimiter()
+        ..onSafetyNotice = notices.add
         ..applyRemoteConfig(<String, dynamic>{'fl_enabled': 0});
-      expect(fl.enabled, isFalse);
+      expect(fl.enabled, isTrue);
+      expect(notices, isNotEmpty);
     });
   });
 }
