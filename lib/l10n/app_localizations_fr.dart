@@ -1156,7 +1156,17 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Envoie-nous un petit message et on supprimera tout ce que ton téléphone nous a envoyé.';
+      'Supprime définitivement les journaux anonymes de session et de plantage liés à ce téléphone et désactive le partage.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Supprimer définitivement';
+
+  @override
+  String get settingsDeleteSuccess => 'Tes données ont été supprimées.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Impossible de supprimer pour le moment. Vérifie ta connexion et réessaie.';
 
   @override
   String get homeTileWebsite => 'Site web';

@@ -1149,7 +1149,17 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Envia-nos uma mensagem curta e apagamos tudo o que o teu telemóvel nos enviou.';
+      'Elimina permanentemente os registos anónimos de sessão e falhas associados a este telemóvel e desativa a partilha.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Eliminar permanentemente';
+
+  @override
+  String get settingsDeleteSuccess => 'Os teus dados foram eliminados.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Não foi possível eliminar agora. Verifica a ligação e tenta novamente.';
 
   @override
   String get homeTileWebsite => 'Site';

@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import 'analytics.dart';
 import 'app_info.dart';
 import 'beat_probe.dart';
 import 'dsp_config_v2.dart';
 import 'logger.dart';
+import 'show_log_recorder.dart';
 import 'supabase_outbox.dart';
 import 'device/device_checker.dart';
 
@@ -25,15 +28,44 @@ abstract final class SupabaseService {
   static String get _anonKey => const String.fromEnvironment('SUPABASE_KEY');
 
   static bool _initialized = false;
+  static bool _telemetryOptIn = false;
   static SupabaseClient get _db => Supabase.instance.client;
 
   /// True when Supabase was successfully initialized with credentials.
   /// False when the app was launched without --dart-define-from-file.
   static bool get isInitialized => _initialized;
 
+  /// Mirror of the user's `analytics_opt_in` preference for Supabase telemetry.
+  static bool get telemetryOptIn => _telemetryOptIn;
+
+  /// Enable or disable background telemetry uploads to Supabase & outbox
+  /// flushing. Disabling immediately clears any queued offline telemetry so
+  /// opt-out never leaks previously deferred payloads.
+  static void setTelemetryOptIn(bool value) {
+    _telemetryOptIn = value;
+    if (!value) {
+      unawaited(SupabaseOutbox.clear());
+    }
+  }
+
+  /// Functional non-telemetry override for [fetchEvent] in widget/unit tests.
+  @visibleForTesting
+  static Future<Map<String, dynamic>?> Function(String code)?
+      debugFetchEventOverride;
+
+  /// Test seam for [deleteAllDeviceData] used by Settings widget tests.
+  @visibleForTesting
+  static Future<void> Function(String deviceId)? debugDeleteRpcOverride;
+
+  /// Test seam overriding the local show-logs root directory so GDPR erasure
+  /// tests can verify cleanup without platform `path_provider` channels.
+  @visibleForTesting
+  static Directory? debugShowLogsDirOverride;
+
   // ── Init ──────────────────────────────────────────────────────────────────
 
-  static Future<void> init() async {
+  static Future<void> init({bool telemetryOptIn = false}) async {
+    _telemetryOptIn = telemetryOptIn;
     if (_url.isEmpty || _anonKey.isEmpty) {
       // Credentials not injected — launched without --dart-define-from-file=dart_defines/dev.json
       // All telemetry is silently disabled. App functions normally.
@@ -47,7 +79,12 @@ abstract final class SupabaseService {
           'Run with: --dart-define-from-file=dart_defines/dev.json');
       return;
     }
-    await Supabase.initialize(url: _url, anonKey: _anonKey);
+    final deviceId = await getDeviceId();
+    await Supabase.initialize(
+      url: _url,
+      anonKey: _anonKey,
+      headers: <String, String>{'x-crowd-device-id': deviceId},
+    );
     _initialized = true;
     AppLogger.i('Supabase', 'Initialized OK → ${_url.substring(0, 30)}...');
 
@@ -55,9 +92,13 @@ abstract final class SupabaseService {
       SupabaseOutbox.applyConfig(await BeatProbe.readOverrides());
     } catch (_) {}
 
-    // Replay any session telemetry that was queued offline on a previous run.
-    // Fire-and-forget; never blocks startup. Stops itself if still offline.
-    unawaited(flushOutbox());
+    // Replay any session telemetry that was queued offline ONLY when opted in;
+    // when opted out, discard any stale backlog so future opt-in never sends it.
+    if (_telemetryOptIn) {
+      unawaited(flushOutbox());
+    } else {
+      unawaited(SupabaseOutbox.clear());
+    }
 
     // Debug-only schema sanity check — catches code/migration drift early.
     // Production users never run this; it would only waste their bandwidth.
@@ -113,6 +154,15 @@ abstract final class SupabaseService {
           'Schema check FAILED — missing tables: ${missing.join(", ")}. '
           'Apply the matching SQL migration in supabase/ before relying on them.');
     }
+  }
+
+  /// Guard helper — returns true when background telemetry is opted out.
+  static bool _telemetryBlocked(String method) {
+    if (!_telemetryOptIn) {
+      AppLogger.d('Supabase', '$method skipped — user opted out');
+      return true;
+    }
+    return false;
   }
 
   /// Guard helper — logs a warning and returns true when Supabase is not ready.
@@ -178,9 +228,9 @@ abstract final class SupabaseService {
   }
 
   /// Upload any writes that were queued while offline. Safe to call anytime;
-  /// a no-op when the queue is empty or Supabase is not initialized.
+  /// a no-op when opted out, the queue is empty, or Supabase is not initialized.
   static Future<void> flushOutbox() async {
-    if (!_initialized) return;
+    if (!_initialized || !_telemetryOptIn) return;
     await SupabaseOutbox.flush(_execPending, _isNetworkError);
   }
 
@@ -191,6 +241,24 @@ abstract final class SupabaseService {
 
   static String? _deviceId;
 
+  @visibleForTesting
+  static void resetDeviceIdCacheForTest() {
+    _deviceId = null;
+  }
+
+  static void _syncDeviceHeader(String? deviceId) {
+    if (!_initialized) return;
+    final next = Map<String, String>.from(_db.headers);
+    if (deviceId == null || deviceId.isEmpty) {
+      next.remove('x-crowd-device-id');
+      _db.headers = next;
+      _db.rest.headers.remove('x-crowd-device-id');
+    } else {
+      next['x-crowd-device-id'] = deviceId;
+      _db.headers = next;
+    }
+  }
+
   static Future<String> getDeviceId() async {
     if (_deviceId != null) return _deviceId!;
     final prefs = await SharedPreferences.getInstance();
@@ -199,7 +267,64 @@ abstract final class SupabaseService {
       _deviceId = const Uuid().v4();
       await prefs.setString('device_id', _deviceId!);
     }
+    _syncDeviceHeader(_deviceId);
     return _deviceId!;
+  }
+
+  /// GDPR Art. 17 erasure: deletes all server-side telemetry/session rows
+  /// keyed to this installation's anonymous device_id, then wipes local
+  /// identifiers, offline outbox files, and opt-in state.
+  ///
+  /// Returns true only when server deletion succeeded (never fakes success when
+  /// offline or on RPC error).
+  static Future<bool> deleteAllDeviceData({
+    @visibleForTesting Future<void> Function(String deviceId)? debugDeleteRpc,
+  }) async {
+    final deviceId = await getDeviceId();
+    final hook = debugDeleteRpc ?? debugDeleteRpcOverride;
+    try {
+      if (hook != null) {
+        await hook(deviceId);
+      } else {
+        if (_notReady('deleteAllDeviceData')) return false;
+        await _db
+            .rpc('delete_device_data', params: {'p_device_id': deviceId})
+            .timeout(const Duration(seconds: 10));
+      }
+    } catch (e) {
+      AppLogger.w('Supabase', 'deleteAllDeviceData failed: $e');
+      return false;
+    }
+
+    _telemetryOptIn = false;
+    await SupabaseOutbox.clear();
+    await _clearLocalShowLogs();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('device_id');
+    await prefs.setBool('analytics_opt_in', false);
+    _deviceId = null;
+    _syncDeviceHeader(null);
+    await Analytics.resetIdentity();
+    return true;
+  }
+
+  static Future<void> _clearLocalShowLogs() async {
+    final dirs = <Directory>[];
+    if (debugShowLogsDirOverride != null) {
+      dirs.add(debugShowLogsDirOverride!);
+    } else {
+      try {
+        final sup = await getApplicationSupportDirectory();
+        dirs.add(Directory('${sup.path}/show_logs'));
+      } catch (_) {}
+      if (Platform.isAndroid) {
+        try {
+          final ext = await getExternalStorageDirectory();
+          if (ext != null) dirs.add(Directory('${ext.path}/show_logs'));
+        } catch (_) {}
+      }
+    }
+    ShowLogRecorder.clearAllDirs(dirs);
   }
 
   // ── Org-event username ────────────────────────────────────────────────────
@@ -333,7 +458,7 @@ abstract final class SupabaseService {
 
   /// Call when user opts in to the beta improvement programme.
   static Future<void> upsertBetaTester({required String appVersion}) async {
-    if (_notReady('upsertBetaTester')) return;
+    if (_telemetryBlocked('upsertBetaTester') || _notReady('upsertBetaTester')) return;
     final deviceId = await getDeviceId();
     final identity = await DeviceChecker.loadDeviceIdentity();
     final profile = await DeviceChecker.loadCachedProfile();
@@ -389,7 +514,7 @@ abstract final class SupabaseService {
     required String appVersion,
     String? sessionId,
   }) async {
-    if (_notReady('sendCrashReport')) return;
+    if (_telemetryBlocked('sendCrashReport') || _notReady('sendCrashReport')) return;
     try {
       final deviceId = await getDeviceId();
       final identity = await DeviceChecker.loadDeviceIdentity();
@@ -455,7 +580,7 @@ abstract final class SupabaseService {
     String? transport,
     String side = 'client',
   }) async {
-    if (_notReady('sendJoinAttempt')) return;
+    if (_telemetryBlocked('sendJoinAttempt') || _notReady('sendJoinAttempt')) return;
     final payload = <String, dynamic>{
       'device_id': await getDeviceId(),
       'event_code': eventCode,
@@ -499,7 +624,7 @@ abstract final class SupabaseService {
     String? deviceGrade,
     bool? hasNativeDsp,
   }) async {
-    if (_notReady('insertAppSession')) return;
+    if (_telemetryBlocked('insertAppSession') || _notReady('insertAppSession')) return;
     final deviceId = await getDeviceId();
     final identity = await DeviceChecker.loadDeviceIdentity();
     final profile = await DeviceChecker.loadCachedProfile();
@@ -648,7 +773,11 @@ abstract final class SupabaseService {
     int? telemetryTier,
     List<String>? heavyReasons,
   }) async {
-    if (_notReady('updateAppSession') || sessionId.isEmpty) return;
+    if (_telemetryBlocked('updateAppSession') ||
+        _notReady('updateAppSession') ||
+        sessionId.isEmpty) {
+      return;
+    }
 
     // Phase 1: Core session metadata update (ended_at, duration_s, report, metrics).
     // Kept strictly lightweight (NO large events blob) so duration and closure
@@ -740,7 +869,9 @@ abstract final class SupabaseService {
   /// One gzipped JSONL part. True when the server has it (a 409 "already
   /// exists" counts: an earlier attempt landed but its answer was lost).
   static Future<bool> uploadShowLogPart(String name, Uint8List gz) async {
-    if (_notReady('uploadShowLogPart')) return false;
+    if (_telemetryBlocked('uploadShowLogPart') || _notReady('uploadShowLogPart')) {
+      return false;
+    }
     try {
       await _db.storage.from('show-logs').uploadBinary(
             name,
@@ -764,6 +895,7 @@ abstract final class SupabaseService {
     Map<String, dynamic> row, {
     @visibleForTesting Future<void> Function(Map<String, dynamic>)? debugExec,
   }) async {
+    if (_telemetryBlocked('upsertShowLog')) return;
     if (debugExec == null && _notReady('upsertShowLog')) return;
     final sessionId = row['session_id']?.toString() ?? '';
     try {
@@ -797,7 +929,11 @@ abstract final class SupabaseService {
     List<Map<String, dynamic>>? events,
     Map<String, dynamic>? report,
   }) async {
-    if (_notReady('patchAppSessionProgress') || sessionId.isEmpty) return;
+    if (_telemetryBlocked('patchAppSessionProgress') ||
+        _notReady('patchAppSessionProgress') ||
+        sessionId.isEmpty) {
+      return;
+    }
 
     // 1. Heartbeat: duration, membership, venue and partial report.
     // Guaranteed to be lightweight (<1 KB) so progress updates never fail due to payload size.
@@ -836,7 +972,11 @@ abstract final class SupabaseService {
     String? thermalPeak,
     bool lowPowerMode = false,
   }) async {
-    if (_notReady('patchSessionBattery') || sessionId.isEmpty) return;
+    if (_telemetryBlocked('patchSessionBattery') ||
+        _notReady('patchSessionBattery') ||
+        sessionId.isEmpty) {
+      return;
+    }
     final payload = <String, dynamic>{
       'battery_end': batteryEnd,
       'battery_drain_pct_hr': ?drainPctHr,
@@ -871,7 +1011,11 @@ abstract final class SupabaseService {
     int packetLossCount = 0,
     int totalPackets = 0,
   }) async {
-    if (_notReady('sendBetaDspBatch') || snapshots.isEmpty) return;
+    if (_telemetryBlocked('sendBetaDspBatch') ||
+        _notReady('sendBetaDspBatch') ||
+        snapshots.isEmpty) {
+      return;
+    }
     final fullPayload = <String, dynamic>{
       'session_id': sessionId,
       't_s':         [for (final s in snapshots) s['t_s']],
@@ -1110,7 +1254,11 @@ abstract final class SupabaseService {
     required String sessionId,
     required List<Map<String, dynamic>> events,
   }) async {
-    if (_notReady('sendBeatEvents') || events.isEmpty) return false;
+    if (_telemetryBlocked('sendBeatEvents') ||
+        _notReady('sendBeatEvents') ||
+        events.isEmpty) {
+      return false;
+    }
     // Build payload progressively: try the fullest schema first, fall back on error.
     // Each older fallback simply drops the newest columns so old DB schemas still work.
     final base = <String, dynamic>{
@@ -1189,7 +1337,7 @@ abstract final class SupabaseService {
     required int rating,
     String? comment,
   }) async {
-    if (_notReady('sendSessionRating')) return;
+    if (_telemetryBlocked('sendSessionRating') || _notReady('sendSessionRating')) return;
     final deviceId = await getDeviceId();
     final payload = <String, dynamic>{
       'session_id': sessionId,
@@ -1211,18 +1359,54 @@ abstract final class SupabaseService {
 
   // ── Organised events ──────────────────────────────────────────────────────
 
-  /// Fetch an organised event by its code.
+  /// Fetch public metadata of an organised event by its code.
   ///
-  /// Returns the event row as a Map when found, or null when the code does not
-  /// exist in the database.  Throws on network / Supabase errors so the caller
-  /// can distinguish "not found" from "could not reach server".
+  /// Uses the hardened `lookup_event_public` RPC so `events.pin` is never
+  /// readable by `anon`. Falls back strictly to non-`pin` column projection
+  /// only when the RPC does not exist yet on an un-migrated backend (`PGRST202`).
   static Future<Map<String, dynamic>?> fetchEvent(String code) async {
-    return await _db
-        .from('events')
-        .select()
-        .eq('code', code.toUpperCase())
-        .maybeSingle()
-        .timeout(const Duration(seconds: 6));
+    final override = debugFetchEventOverride;
+    if (override != null) return override(code.toUpperCase());
+    final upper = code.toUpperCase();
+    try {
+      final res = await _db
+          .rpc('lookup_event_public', params: {'p_code': upper})
+          .timeout(const Duration(seconds: 6));
+      if (res is List) {
+        if (res.isEmpty) return null;
+        return Map<String, dynamic>.from(res.first as Map);
+      }
+      if (res is Map) {
+        return res.isEmpty ? null : Map<String, dynamic>.from(res);
+      }
+      return null;
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+      return await _db
+          .from('events')
+          .select(
+            'code,name,icon,description,starts_at,ends_at,venue,city,genre,'
+            'lineup,notices,is_locked,max_guests,created_at',
+          )
+          .eq('code', upper)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 6));
+    }
+  }
+
+  /// Verify an organised-event PIN server-side via `verify_event_pin` RPC so
+  /// plaintext PINs never leave the database.
+  static Future<bool> verifyEventPin(String code, String pin) async {
+    if (_notReady('verifyEventPin')) return false;
+    try {
+      final res = await _db
+          .rpc('verify_event_pin', params: {'p_code': code.toUpperCase(), 'p_pin': pin})
+          .timeout(const Duration(seconds: 6));
+      return res == true;
+    } catch (e) {
+      AppLogger.w('Supabase', 'verifyEventPin failed: $e');
+      return false;
+    }
   }
 
   // ── Remote config ─────────────────────────────────────────────────────────

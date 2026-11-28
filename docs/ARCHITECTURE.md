@@ -190,7 +190,22 @@ poll `refreshDiscovery` at 4 s for 32 s then 12 s while keeping NAN sessions int
 `SetupScreen` surfaces `GroupRepository.networkWarnings`, and `BlePlugin.kt` serializes `startLocalOnlyHotspot`
 and bounds per-device GATT retries.
 
-## 7. Offline eval (`make eval`, tools/eval/README.md)
+## 7. Privacy, GDPR Erasure & Supabase RLS (`MS-09`)
+
+* **Strict opt-in parity:** Both `Analytics` (`Posthog().enable()` / `disable()`) and
+  `SupabaseService.setTelemetryOptIn(bool)` default OFF and drop/clear background telemetry and
+  `SupabaseOutbox` queues whenever `analytics_opt_in == false`. Functional reads (`dsp_config`,
+  `lookup_event_public`, `validateOrgUsername`) and explicit user feedback stay active.
+* **GDPR Art. 17 erasure:** `SettingsPage._requestDeletion` calls `SupabaseService.deleteAllDeviceData()`
+  -> `public.delete_device_data(p_device_id)` RPC (purging Storage `show-logs` objects and all device
+  rows), then wipes local `device_id`, outbox/`show_logs` files, and PostHog identity (`Analytics.resetIdentity()`).
+* **RLS & append-only config:** `supabase/20261128_stage4_rls_and_gdpr.sql` revokes `anon SELECT`
+  on `events`, `crash_reports`, `feedback`, `join_attempts`, and `beta_session_ratings`; scopes
+  session/show-log row access via `x-crowd-device-id`; serves event previews through
+  `lookup_event_public` (omitting `pin`); caps `show-logs` Storage parts at `2 MB`; and `tools/cfg_write.sh`
+  appends validated rows with atomic `rollback`.
+
+## 8. Offline eval (`make eval`, tools/eval/README.md)
 
 `corpus/<track>/audio.wav` → `tools/jvm-harness` (the unchanged `AudioReactivePlugin.kt` on
 the JVM, via its own WAV file-run path) → `tools/eval/run_eval.dart` (unchanged
@@ -202,7 +217,7 @@ event log → `tools/eval/metrics.py` against `reference.json` (beat_this + HPSS
 Dart port of the Kotlin, now only a fallback), `tools/replay_show.dart` (replays without the
 noise gate the screen applies), `run_golden.sh`, `run_field_trace.sh`.
 
-## 8. Known sources of non-determinism
+## 9. Known sources of non-determinism
 
 The colour decision runs on the **wall clock**: `SwapEffect.onAnalyzedAudio` gets
 `nowMs = DateTime.now()` (`visualizer_screen.dart:2692`), not the audio frame timestamp, so the

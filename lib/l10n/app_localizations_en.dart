@@ -1130,7 +1130,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Send us a short message and we\'ll delete everything your phone has sent us.';
+      'Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Delete permanently';
+
+  @override
+  String get settingsDeleteSuccess => 'Your data has been deleted.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Could not delete right now. Check your connection and try again.';
 
   @override
   String get homeTileWebsite => 'Website';

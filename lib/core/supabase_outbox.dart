@@ -230,6 +230,43 @@ abstract final class SupabaseOutbox {
     }
   }
 
+  /// Delete all queued offline telemetry files across both internal and
+  /// external outbox directories (used on opt-out and GDPR data deletion).
+  static Future<void> clear() async {
+    final dirs = <Directory>[];
+    if (debugDirOverride != null) {
+      dirs.add(debugDirOverride!);
+      if (debugExternalDirOverride != null) {
+        dirs.add(debugExternalDirOverride!);
+      }
+    } else {
+      try {
+        final base = await getApplicationDocumentsDirectory();
+        dirs.add(Directory('${base.path}/$_dirName'));
+      } catch (_) {}
+      if (Platform.isAndroid) {
+        try {
+          final ext = await getExternalStorageDirectory();
+          if (ext != null) dirs.add(Directory('${ext.path}/$_dirName'));
+        } catch (_) {}
+      }
+    }
+    final seen = <String>{};
+    for (final dir in dirs) {
+      if (!seen.add(dir.path)) continue;
+      try {
+        if (!dir.existsSync()) continue;
+        for (final f in dir.listSync()) {
+          if (f is File && f.path.endsWith('.json')) {
+            try {
+              f.deleteSync();
+            } catch (_) {/* ignore */}
+          }
+        }
+      } catch (_) {/* ignore */}
+    }
+  }
+
   static bool _flushing = false;
 
   /// Replay all queued writes oldest-first via [exec].

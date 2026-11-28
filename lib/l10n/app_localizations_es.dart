@@ -1152,7 +1152,17 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Envíanos un mensaje corto y borraremos todo lo que tu teléfono nos ha enviado.';
+      'Elimina de forma permanente los registros anónimos de sesión y fallos vinculados a este teléfono y desactiva el envío.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Eliminar para siempre';
+
+  @override
+  String get settingsDeleteSuccess => 'Se han eliminado tus datos.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'No se pudieron eliminar ahora. Revisa tu conexión e inténtalo de nuevo.';
 
   @override
   String get homeTileWebsite => 'Sitio web';

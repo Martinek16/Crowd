@@ -592,12 +592,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ref.read(analyticsOptInProvider.notifier).state = enabled;
     Analytics.setOptIn(enabled);
     BetaTelemetryService.setOptIn(enabled);
+    SupabaseService.setTelemetryOptIn(enabled);
     if (enabled) {
       unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
     }
   }
 
   late final _deleteTap = TapGestureRecognizer()..onTap = _requestDeletion;
+  bool _deletingData = false;
 
   @override
   void dispose() {
@@ -664,18 +666,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ref.read(appLocaleProvider.notifier).state = Locale(picked);
   }
 
-  /// There is no server-side delete yet: the privacy policy's route is a
-  /// request, so the link says so and opens the feedback form.
+  /// Permanently erase server-side anonymous device records and local
+  /// telemetry identifiers (GDPR Art. 17). Never fakes success when offline or
+  /// if the server RPC fails.
   Future<void> _requestDeletion() async {
+    if (_deletingData) return;
     final l10n = AppLocalizations.of(context);
     final go = await CrowdConfirm.show(
       context,
       title: l10n.settingsDeleteData,
       body: l10n.settingsDeleteBody,
-      confirmLabel: l10n.homeTileFeedback,
+      confirmLabel: l10n.settingsDeleteConfirmCta,
       cancelLabel: l10n.actionCancel,
+      destructive: true,
     );
-    if (go && mounted) await openHomePage(context, HomePage.feedback);
+    if (!go || !mounted) return;
+
+    _deletingData = true;
+    final bool deleted;
+    try {
+      deleted = await SupabaseService.deleteAllDeviceData();
+    } finally {
+      _deletingData = false;
+    }
+    if (!mounted) return;
+    if (deleted) {
+      ref.read(analyticsOptInProvider.notifier).state = false;
+      BetaTelemetryService.setOptIn(false);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          deleted ? l10n.settingsDeleteSuccess : l10n.settingsDeleteFailed,
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override

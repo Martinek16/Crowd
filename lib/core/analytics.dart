@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -16,6 +18,20 @@ abstract final class Analytics {
   static bool _optedIn = false;
   static String _sessionId = '';
   static const _uuid = Uuid();
+
+  /// Test seams allowing unit tests to verify SDK opt-in/out/reset calls
+  /// without platform channels.
+  @visibleForTesting
+  static Future<void> Function()? debugOptInHook;
+
+  @visibleForTesting
+  static Future<void> Function()? debugOptOutHook;
+
+  @visibleForTesting
+  static Future<void> Function()? debugResetHook;
+
+  /// Current opt-in status mirrored locally alongside the PostHog SDK.
+  static bool get isOptedIn => _optedIn;
 
   /// Returns the current session ID (empty string if no active session).
   /// Use this to attach a session ID to crash reports.
@@ -36,7 +52,47 @@ abstract final class Analytics {
     await Posthog().setup(config);
   }
 
-  static void setOptIn(bool value) => _optedIn = value;
+  /// Sync both local guard and the PostHog SDK opt-in/opt-out state so
+  /// disabling telemetry stops automatic observers and queued uploads cleanly.
+  static void setOptIn(bool value) {
+    _optedIn = value;
+    if (value) {
+      if (debugOptInHook != null) {
+        unawaited(_safeCall(debugOptInHook!));
+      } else if (!kDebugMode) {
+        unawaited(_safeCall(() => Posthog().enable()));
+      }
+    } else {
+      _sessionId = '';
+      if (debugOptOutHook != null) {
+        unawaited(_safeCall(debugOptOutHook!));
+      } else if (!kDebugMode) {
+        unawaited(_safeCall(() => Posthog().disable()));
+      }
+    }
+  }
+
+  /// Wipe PostHog device identity and force opt-out (used for GDPR deletion).
+  static Future<void> resetIdentity() async {
+    _optedIn = false;
+    _sessionId = '';
+    if (debugResetHook != null) {
+      await _safeCall(debugResetHook!);
+    } else if (!kDebugMode) {
+      await _safeCall(() => Posthog().reset());
+    }
+    if (debugOptOutHook != null) {
+      await _safeCall(debugOptOutHook!);
+    } else if (!kDebugMode) {
+      await _safeCall(() => Posthog().disable());
+    }
+  }
+
+  static Future<void> _safeCall(Future<void> Function() fn) async {
+    try {
+      await fn();
+    } catch (_) {}
+  }
 
   /// Identify an organizer user by their username.
   /// Call after [setOptIn(true)] so the SDK is ready to send.

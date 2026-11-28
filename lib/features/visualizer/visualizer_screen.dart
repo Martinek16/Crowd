@@ -1961,7 +1961,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final rec = _showRec;
     if (rec == null) return;
     if (ended) _showRec = null;
-    final keep = _showLogEnabled;
+    final keep = _showLogEnabled && SupabaseService.telemetryOptIn;
     await rec.flush(keep: keep, keepLocal: _showLogKeepLocal);
     if (!keep || rec.parts == 0) return;
     await SupabaseService.upsertShowLog({

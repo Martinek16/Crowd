@@ -1140,7 +1140,17 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Kirim pesan singkat dan kami akan menghapus semua yang dikirim ponselmu.';
+      'Menghapus permanen log sesi dan error anonim yang terkait dengan ponsel ini serta mematikan pengiriman data.';
+
+  @override
+  String get settingsDeleteConfirmCta => 'Hapus permanen';
+
+  @override
+  String get settingsDeleteSuccess => 'Datamu telah dihapus.';
+
+  @override
+  String get settingsDeleteFailed =>
+      'Tidak dapat menghapus saat ini. Periksa koneksimu dan coba lagi.';
 
   @override
   String get homeTileWebsite => 'Situs web';
