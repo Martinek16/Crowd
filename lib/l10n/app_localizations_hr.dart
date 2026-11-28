@@ -1442,4 +1442,11 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Ovaj uređaj nema bljeskalicu';
+
+  @override
+  String get errorSurfaceTitle => 'Nešto je stalo';
+
+  @override
+  String get errorSurfaceBody =>
+      'Vrati se natrag ili ponovno otvori Crowd za nastavak.';
 }

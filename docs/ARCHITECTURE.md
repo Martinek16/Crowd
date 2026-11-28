@@ -204,6 +204,12 @@ and bounds per-device GATT retries.
   session/show-log row access via `x-crowd-device-id`; serves event previews through
   `lookup_event_public` (omitting `pin`); caps `show-logs` Storage parts at `2 MB`; and `tools/cfg_write.sh`
   appends validated rows with atomic `rollback`.
+* **Release crash, permissions & signing (`MS-10`):** `CrashReporter` (`lib/core/crash_reporter.dart`,
+  `sentry_flutter` EU) initializes only on opted-in release builds (`sendDefaultPii = false`, ANR +
+  native crash handling enabled, immediate `Sentry.close()` on opt-out/GDPR wipe);
+  `PermissionsService` requests `NEARBY_WIFI_DEVICES` + BLE without `ACCESS_FINE_LOCATION` on
+  Android API 33+; `android/app/build.gradle.kts` refuses `bundleRelease` without
+  `android/key.properties`; and `CrowdErrorSurface` replaces the prototype red `ErrorWidget`.
 
 ## 8. Offline eval (`make eval`, tools/eval/README.md)
 

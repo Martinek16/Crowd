@@ -8,6 +8,20 @@
 
 # Crowd app plugins
 -keep class com.crowd.lightshow.** { *; }
+-keep class com.crowd.lightshow.AudioReactivePlugin { *; }
+-keep class com.crowd.lightshow.AudioCaptureService { *; }
+-keep class com.crowd.lightshow.WifiAwarePlugin { *; }
+-keep class com.crowd.lightshow.BlePlugin { *; }
+-keep class com.crowd.lightshow.DeviceStatePlugin { *; }
+-keep class com.crowd.lightshow.BeatClickPlayer { *; }
+
+# Readable line numbers in release stack traces & native crash reporting
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Sentry Android / NDK keep rules
+-keep class io.sentry.** { *; }
+-dontwarn io.sentry.**
 
 # WiFi Aware
 -keep class android.net.wifi.aware.** { *; }

@@ -493,5 +493,7 @@
   "actionOpenSettings": "Odpri nastavitve",
   "settingsFlashDisabled": "Svetilka je izklopljena v nastavitvah",
   "settingsFlashEnable": "Vklopi",
-  "settingsFlashNoHardware": "Ta naprava nima svetilke"
+  "settingsFlashNoHardware": "Ta naprava nima svetilke",
+  "errorSurfaceTitle": "Nekaj se je ustavilo",
+  "errorSurfaceBody": "Vrni se nazaj ali znova odpri Crowd."
 }

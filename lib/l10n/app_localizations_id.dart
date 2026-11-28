@@ -1449,4 +1449,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
+
+  @override
+  String get errorSurfaceTitle => 'Ada yang berhenti';
+
+  @override
+  String get errorSurfaceBody =>
+      'Kembali atau buka ulang Crowd untuk melanjutkan.';
 }

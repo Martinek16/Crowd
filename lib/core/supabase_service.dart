@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'analytics.dart';
 import 'app_info.dart';
 import 'beat_probe.dart';
+import 'crash_reporter.dart';
 import 'dsp_config_v2.dart';
 import 'logger.dart';
 import 'show_log_recorder.dart';
@@ -305,6 +306,7 @@ abstract final class SupabaseService {
     _deviceId = null;
     _syncDeviceHeader(null);
     await Analytics.resetIdentity();
+    await CrashReporter.setOptIn(false);
     return true;
   }
 

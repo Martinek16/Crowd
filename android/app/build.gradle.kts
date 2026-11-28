@@ -32,8 +32,13 @@ android {
         keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
     }
 
+    val hasCompleteKeystore = keystorePropertiesFile.exists() &&
+        listOf("keyAlias", "keyPassword", "storeFile", "storePassword").all { k ->
+            !keystoreProperties.getProperty(k).isNullOrBlank()
+        }
+
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (hasCompleteKeystore) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -53,11 +58,9 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
+            signingConfig = signingConfigs.findByName("release") ?: run {
                 // Fallback to debug signing for local development (key.properties absent).
-                // Replace with release keystore before publishing to Play Store.
+                // Play Store AAB bundles refuse this in gradle.taskGraph.whenReady below.
                 signingConfigs.getByName("debug")
             }
             isMinifyEnabled = true
@@ -189,11 +192,46 @@ run {
 // is the one that must refuse to exist without credentials. Only KEY NAMES are
 // read and printed here — never a value.
 gradle.taskGraph.whenReady {
+    val buildingBundleRelease = allTasks.any { t ->
+        t.name.startsWith("bundle") && t.name.contains("Release")
+    }
     val buildingRelease = allTasks.any { t ->
         (t.name.startsWith("assemble") || t.name.startsWith("bundle")) &&
             t.name.contains("Release")
     }
     if (!buildingRelease) return@whenReady
+
+    val requireReleaseSigning = buildingBundleRelease ||
+        (project.findProperty("REQUIRE_RELEASE_SIGNING")?.toString()
+            ?.equals("true", ignoreCase = true) == true) ||
+        (System.getenv("REQUIRE_RELEASE_SIGNING")
+            ?.equals("true", ignoreCase = true) == true)
+
+    if (requireReleaseSigning) {
+        val kpFile = rootProject.file("key.properties")
+        if (!kpFile.exists()) {
+            throw GradleException(
+                "Release AAB / signed release build requires android/key.properties. " +
+                    "Refusing to build Play Store bundle with debug signing keys."
+            )
+        }
+        val kp = Properties().apply { kpFile.inputStream().use { load(it) } }
+        val requiredSigningKeys = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+        val missingSigningKeys = requiredSigningKeys.filter { k ->
+            kp.getProperty(k).isNullOrBlank()
+        }
+        if (missingSigningKeys.isNotEmpty()) {
+            throw GradleException(
+                "android/key.properties is missing required keys: $missingSigningKeys"
+            )
+        }
+        val storePath = kp.getProperty("storeFile").orEmpty()
+        if (!file(storePath).exists()) {
+            throw GradleException(
+                "Release keystore file referenced by android/key.properties does not exist: $storePath"
+            )
+        }
+    }
 
     val raw: String = (project.findProperty("dart-defines") as String?) ?: ""
     val declared: List<String> = raw.split(",")

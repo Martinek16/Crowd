@@ -1467,4 +1467,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
+
+  @override
+  String get errorSurfaceTitle => 'Quelque chose s\'est arrêté';
+
+  @override
+  String get errorSurfaceBody =>
+      'Reviens en arrière ou rouvre Crowd pour continuer.';
 }

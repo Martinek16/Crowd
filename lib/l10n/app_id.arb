@@ -492,5 +492,7 @@
   "settingsShowIconHint": "Ketuk ikon untuk mengganti",
   "settingsFlashDisabled": "Senter dimatikan di Pengaturan",
   "settingsFlashEnable": "Aktifkan",
-  "settingsFlashNoHardware": "Perangkat ini tidak memiliki senter"
+  "settingsFlashNoHardware": "Perangkat ini tidak memiliki senter",
+  "errorSurfaceTitle": "Ada yang berhenti",
+  "errorSurfaceBody": "Kembali atau buka ulang Crowd untuk melanjutkan."
 }

@@ -492,5 +492,7 @@
   "settingsShowIconHint": "Tocca l'icona per cambiarla",
   "settingsFlashDisabled": "La torcia è disattivata nelle impostazioni",
   "settingsFlashEnable": "Attiva",
-  "settingsFlashNoHardware": "Nessuna torcia su questo dispositivo"
+  "settingsFlashNoHardware": "Nessuna torcia su questo dispositivo",
+  "errorSurfaceTitle": "Qualcosa si è fermato",
+  "errorSurfaceBody": "Torna indietro o riapri Crowd per continuare."
 }

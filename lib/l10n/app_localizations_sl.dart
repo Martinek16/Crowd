@@ -1445,4 +1445,10 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
+
+  @override
+  String get errorSurfaceTitle => 'Nekaj se je ustavilo';
+
+  @override
+  String get errorSurfaceBody => 'Vrni se nazaj ali znova odpri Crowd.';
 }

@@ -11,10 +11,12 @@ import 'app/di.dart'
         sharedPreferencesProvider,
         analyticsOptInProvider,
         readMergedCachedRemoteConfig;
+import 'common/crowd_error_surface.dart';
 import 'core/logger.dart';
 import 'core/analytics.dart';
 import 'core/app_health_diagnostics.dart';
 import 'core/app_info.dart';
+import 'core/crash_reporter.dart';
 import 'core/device/device_avatar.dart';
 import 'core/beta_telemetry_service.dart';
 import 'core/device_param_store.dart';
@@ -42,6 +44,14 @@ void _reportCrash(String screen, Object error, StackTrace? stack) {
   try {
     BetaTelemetryService.markCrash(); // forces heavy telemetry tier for the session
     Analytics.appCrashed(screen: screen, errorMessage: errorMsg);
+    unawaited(
+      CrashReporter.captureException(
+        error,
+        stack,
+        screen: screen,
+        sessionId: Analytics.currentSessionId,
+      ),
+    );
     SupabaseService.sendCrashReport(
       screen: screen,
       error: errorMsg,
@@ -113,34 +123,9 @@ Future<void> _bootstrap() async {
     }
   };
 
-  // Set error widget builder
-  ErrorWidget.builder = (FlutterErrorDetails details) {
-    return Material(
-      color: Colors.red.shade900,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.white, size: 48),
-              const SizedBox(height: 16),
-              const Text(
-                'An error occurred',
-                style: TextStyle(color: Colors.white, fontSize: 18),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                details.exception.toString(),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  };
+  // Set calm matte Warm Signal error surface.
+  ErrorWidget.builder = (FlutterErrorDetails details) =>
+      CrowdErrorSurface(details: details);
 
   // Handle platform errors
   PlatformDispatcher.instance.onError = (error, stack) {
@@ -192,11 +177,9 @@ Future<void> _bootstrap() async {
     await prefs.remove('analytics_first_open_done');
   }
 
-  // Initialize analytics — enabled only if user opted in to beta programme.
-  // Fire-and-forget: PostHog setup is not needed for the first frame, so
-  // awaiting it here only delays runApp. Early events before setup completes
-  // are no-ops (capture() checks the opt-in flag), which is acceptable.
+  // Initialize analytics & crash reporting — enabled only when opted in.
   unawaited(Analytics.init(optIn: analyticsOptIn));
+  unawaited(CrashReporter.init(optIn: analyticsOptIn));
 
   // Ensure opted-in users are registered in beta_testers on every launch.
   // Fire-and-forget — handles the case where upsertBetaTester failed on first

@@ -21,6 +21,7 @@ import '../../common/show_card.dart';
 import '../../common/models.dart';
 import '../../core/analytics.dart';
 import '../../core/connectivity_checker.dart';
+import '../../core/crash_reporter.dart';
 import '../../core/device/device_avatar.dart';
 import '../../core/permissions_service.dart';
 import '../group_mode/group_controller.dart';
@@ -503,6 +504,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     setState(() => _isStarting = true);
     final role = hosting ? VisualizerRole.host : VisualizerRole.solo;
+    CrashReporter.setRole(role.name);
     ref.read(appStateProvider.notifier).setGroupEnabled(hosting);
     ref.read(appStateProvider.notifier).setGroupRole(role);
     final granted = await _ensureMic();

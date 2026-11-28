@@ -1,8 +1,10 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'analytics.dart';
+import 'device/device_checker.dart';
 
 /// Centralised runtime permission flow.
 ///
@@ -32,6 +34,24 @@ abstract final class PermissionsService {
   static Future<bool> Function()? openAppSettingsOverride;
 
   @visibleForTesting
+  static Future<int> Function()? androidSdkIntProvider;
+
+  @visibleForTesting
+  static bool Function()? isAndroidOverride;
+
+  @visibleForTesting
+  static bool Function()? isIosOverride;
+
+  @visibleForTesting
+  static Future<PermissionStatus> Function(Permission permission)?
+      permissionStatusOverride;
+
+  @visibleForTesting
+  static Future<Map<Permission, PermissionStatus>> Function(
+    List<Permission> permissions,
+  )? requestPermissionsOverride;
+
+  @visibleForTesting
   static void resetTestOverrides() {
     hasNanBleOverride = null;
     ensureNanBleOverride = null;
@@ -40,7 +60,102 @@ abstract final class PermissionsService {
     isCameraPermanentlyDeniedOverride = null;
     isNanBlePermanentlyDeniedOverride = null;
     openAppSettingsOverride = null;
+    androidSdkIntProvider = null;
+    isAndroidOverride = null;
+    isIosOverride = null;
+    permissionStatusOverride = null;
+    requestPermissionsOverride = null;
+    _cachedAndroidSdkInt = null;
   }
+
+  static const _deviceStateChannel = MethodChannel('crowd/device_state');
+  static int? _cachedAndroidSdkInt;
+
+  static bool get _isIos => isIosOverride?.call() ?? Platform.isIOS;
+  static bool get _isAndroid => isAndroidOverride?.call() ?? Platform.isAndroid;
+
+  static Future<int> _androidSdkInt() async {
+    final override = androidSdkIntProvider;
+    if (override != null) return override();
+    if (!_isAndroid) return 0;
+    final cached = _cachedAndroidSdkInt;
+    if (cached != null && cached > 0) return cached;
+
+    try {
+      final info = await _deviceStateChannel
+          .invokeMethod<Map>('getDeviceState')
+          .timeout(const Duration(milliseconds: 500));
+      final live = (info?['apiLevel'] as num?)?.toInt() ?? 0;
+      if (live > 0) {
+        _cachedAndroidSdkInt = live;
+        return live;
+      }
+    } catch (_) {}
+
+    try {
+      final id = await DeviceChecker.loadDeviceIdentity();
+      final fallback = int.tryParse(id['api_level'] ?? '') ?? 0;
+      if (fallback > 0) {
+        _cachedAndroidSdkInt = fallback;
+      }
+      return fallback;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<PermissionStatus> _statusOf(Permission permission) {
+    final override = permissionStatusOverride;
+    if (override != null) return override(permission);
+    return permission.status;
+  }
+
+  static Future<Map<Permission, PermissionStatus>> _requestAll(
+    List<Permission> permissions,
+  ) {
+    final override = requestPermissionsOverride;
+    if (override != null) return override(permissions);
+    return permissions.request();
+  }
+
+  /// Exact runtime NAN + BLE permissions required for Android [sdkInt].
+  ///
+  /// - API >= 33 (Android 13+): uses `NEARBY_WIFI_DEVICES` + BLE, never location.
+  /// - API 31-32 (Android 12/12L): uses `ACCESS_FINE_LOCATION` + BLE.
+  /// - API 1-30 (Android <= 11): uses `ACCESS_FINE_LOCATION`.
+  /// - Unknown (<= 0): safe conservative fallback matching older callers.
+  static List<Permission> requiredNanBlePermissionsForSdk(int sdkInt) {
+    if (sdkInt >= 33) {
+      return const [
+        Permission.nearbyWifiDevices,
+        Permission.bluetoothAdvertise,
+        Permission.bluetoothConnect,
+        Permission.bluetoothScan,
+      ];
+    }
+    if (sdkInt >= 31) {
+      return const [
+        Permission.location,
+        Permission.bluetoothAdvertise,
+        Permission.bluetoothConnect,
+        Permission.bluetoothScan,
+      ];
+    }
+    if (sdkInt > 0) {
+      return const [Permission.location];
+    }
+    return const [
+      Permission.nearbyWifiDevices,
+      Permission.location,
+      Permission.bluetoothAdvertise,
+      Permission.bluetoothConnect,
+      Permission.bluetoothScan,
+    ];
+  }
+
+  /// Primary discovery permission governing NAN availability on Android [sdkInt].
+  static Permission nanDiscoveryPermissionForSdk(int sdkInt) =>
+      sdkInt >= 33 ? Permission.nearbyWifiDevices : Permission.location;
 
   /// Opens the platform app-settings screen so a permanently denied permission
   /// can be granted.
@@ -142,52 +257,68 @@ abstract final class PermissionsService {
   static Future<bool> get hasNanBle async {
     final override = hasNanBleOverride;
     if (override != null) return override();
-    if (Platform.isIOS) return true;
-    return await Permission.nearbyWifiDevices.isGranted ||
-        await Permission.location.isGranted;
+    if (_isIos) return true;
+    final sdkInt = await _androidSdkInt();
+    if (sdkInt > 0) {
+      return (await _statusOf(nanDiscoveryPermissionForSdk(sdkInt))).isGranted;
+    }
+    return (await _statusOf(Permission.nearbyWifiDevices)).isGranted ||
+        (await _statusOf(Permission.location)).isGranted;
   }
 
   /// True if Nearby Wi-Fi / Location discovery permission is permanently denied.
   static Future<bool> get isNanBlePermanentlyDenied async {
     final override = isNanBlePermanentlyDeniedOverride;
     if (override != null) return override();
-    if (Platform.isIOS) return false;
-    return await Permission.nearbyWifiDevices.isPermanentlyDenied ||
-        await Permission.location.isPermanentlyDenied;
+    if (_isIos) return false;
+    final sdkInt = await _androidSdkInt();
+    if (sdkInt > 0) {
+      return (await _statusOf(nanDiscoveryPermissionForSdk(sdkInt)))
+          .isPermanentlyDenied;
+    }
+    return (await _statusOf(Permission.nearbyWifiDevices))
+            .isPermanentlyDenied ||
+        (await _statusOf(Permission.location)).isPermanentlyDenied;
   }
 
   static Future<bool> ensureNanBle() async {
     final override = ensureNanBleOverride;
     if (override != null) return override();
-    if (Platform.isIOS) return true;
+    if (_isIos) return true;
 
-    final alreadyAsked =
-        !(await Permission.nearbyWifiDevices.isDenied) ||
-        !(await Permission.location.isDenied);
+    final sdkInt = await _androidSdkInt();
+    final required = requiredNanBlePermissionsForSdk(sdkInt);
 
-    final toRequest = <Permission>[];
-    if (await Permission.nearbyWifiDevices.isDenied) {
-      toRequest.add(Permission.nearbyWifiDevices);
+    final statuses = <Permission, PermissionStatus>{};
+    for (final p in required) {
+      statuses[p] = await _statusOf(p);
     }
-    if (await Permission.location.isDenied) {
-      toRequest.add(Permission.location);
-    }
-    if (await Permission.bluetoothAdvertise.isDenied) {
-      toRequest.add(Permission.bluetoothAdvertise);
-    }
-    if (await Permission.bluetoothConnect.isDenied) {
-      toRequest.add(Permission.bluetoothConnect);
-    }
-    if (await Permission.bluetoothScan.isDenied) {
-      toRequest.add(Permission.bluetoothScan);
-    }
+
+    final discovery = sdkInt > 0 ? nanDiscoveryPermissionForSdk(sdkInt) : null;
+    final alreadyAsked = discovery != null
+        ? !(statuses[discovery]!.isDenied)
+        : !(statuses[Permission.nearbyWifiDevices]!.isDenied) ||
+            !(statuses[Permission.location]!.isDenied);
+
+    final toRequest = [
+      for (final p in required)
+        if (statuses[p]!.isDenied) p,
+    ];
     if (toRequest.isNotEmpty) {
-      await toRequest.request();
+      final requested = await _requestAll(toRequest);
+      statuses.addAll(requested);
     }
 
-    final hasNan =
-        await Permission.nearbyWifiDevices.isGranted ||
-        await Permission.location.isGranted;
+    final bool hasNan;
+    if (discovery != null) {
+      hasNan = (await _statusOf(discovery)).isGranted ||
+          (statuses[discovery]?.isGranted ?? false);
+    } else {
+      hasNan = (await _statusOf(Permission.nearbyWifiDevices)).isGranted ||
+          (await _statusOf(Permission.location)).isGranted ||
+          (statuses[Permission.nearbyWifiDevices]?.isGranted ?? false) ||
+          (statuses[Permission.location]?.isGranted ?? false);
+    }
     if (!alreadyAsked) {
       Analytics.permissionsRequested(
         permission: 'nearby_devices',

@@ -2721,6 +2721,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No flashlight on this device'**
   String get settingsFlashNoHardware;
+
+  /// Calm matte error fallback card title when a widget fails to render
+  ///
+  /// In en, this message translates to:
+  /// **'Something stopped'**
+  String get errorSurfaceTitle;
+
+  /// Calm matte error fallback card body when a widget fails to render
+  ///
+  /// In en, this message translates to:
+  /// **'Return or reopen Crowd to continue.'**
+  String get errorSurfaceBody;
 }
 
 class _AppLocalizationsDelegate

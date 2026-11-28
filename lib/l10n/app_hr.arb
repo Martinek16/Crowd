@@ -492,5 +492,7 @@
   "actionOpenSettings": "Otvori postavke",
   "settingsFlashDisabled": "Bljeskalica je isključena u postavkama",
   "settingsFlashEnable": "Uključi",
-  "settingsFlashNoHardware": "Ovaj uređaj nema bljeskalicu"
+  "settingsFlashNoHardware": "Ovaj uređaj nema bljeskalicu",
+  "errorSurfaceTitle": "Nešto je stalo",
+  "errorSurfaceBody": "Vrati se natrag ili ponovno otvori Crowd za nastavak."
 }
