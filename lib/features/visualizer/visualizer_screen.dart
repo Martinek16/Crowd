@@ -1220,6 +1220,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       appVersion: AppInfo.version,
       eventCode: widget.session?.eventCode,
       deviceGrade: deviceGrade,
+      groupSessionId: widget.session?.groupSessionId,
     );
     // The app does NOT write its config row any more (2026-09-28). The anon
     // key ships inside every APK, so a write path here is a write path for

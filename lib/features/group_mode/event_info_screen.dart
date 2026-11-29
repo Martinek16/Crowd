@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +17,7 @@ import '../../core/supabase_service.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
 import 'guest_roster.dart';
+import 'join_ack_codec.dart';
 import 'recent_rooms.dart';
 
 class EventInfoScreen extends ConsumerStatefulWidget {
@@ -186,41 +186,13 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       if (packet.type == PacketType.joinAck) {
         if (!mounted) return;
 
-        // Parse host settings from ack payload
-        bool flashWarning = true;
-        int initialPhase = 0;
-        int holdingEffect = 1;
-        int? scheduledStartMs;
-        bool allowGuestEffects = false;
-        String? ackRoomId;
-        try {
-          final ackData =
-              jsonDecode(utf8.decode(packet.payload)) as Map<String, dynamic>;
-          // Safety: never let a network packet suppress the photosensitivity
-          // warning — an attacker could send flashWarning:false via a fake joinAck.
-          // flashWarning = ackData['flashWarning'] as bool? ?? true; // intentionally ignored
-          ackRoomId = ackData['roomId'] as String?;
-          initialPhase = (ackData['phase'] as int? ?? 0).clamp(0, 3);
-          holdingEffect = (ackData['holdingEffect'] as int? ?? 1).clamp(0, 1);
-          // Network input: DateTime.fromMillisecondsSinceEpoch throws beyond
-          // ±8.64e15, and it runs inside the waiting overlay's build — a forged
-          // value turned the guest screen into an error box. Keep only a start
-          // within a year of now.
-          final start = ackData['scheduledStartMs'] as int?;
-          final nowMs = DateTime.now().millisecondsSinceEpoch;
-          const yearMs = 365 * 24 * 3600 * 1000;
-          scheduledStartMs = start != null && (start - nowMs).abs() <= yearMs
-              ? start
-              : null;
-          allowGuestEffects = ackData['allowGuestEffects'] as bool? ?? false;
-        } catch (_) {}
+        final parsed = JoinAckCodec.decode(packet.payload);
+        if (parsed == null) return;
 
         // ACKs are also broadcast, so every nearby guest receives them. Ignore
         // an ACK for a different room so a guest joining room A is never pulled
         // into room B. Keep listening (don't cancel) until our own ACK arrives.
-        // Every host build puts roomId in the ACK, so one without it is not
-        // ours — before, a missing roomId skipped this check entirely.
-        if (ackRoomId == null) return;
+        final ackRoomId = parsed.roomId;
         final ackCode =
             ackRoomId.startsWith('room_') ? ackRoomId.substring(5) : ackRoomId;
         if (ackCode.toUpperCase() != _eventCode.toUpperCase()) return;
@@ -246,7 +218,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         RecentRooms.add(_eventCode, _eventName);
         setState(() {
           _isConnecting = false;
-          _flashWarning = flashWarning;
+          _flashWarning = true;
         });
 
         final ackSession = GroupSession(
@@ -257,11 +229,12 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           isPublic: widget.room?.isListable ?? true,
           isLocked: _isLocked,
           lockPin: pin,
-          flashWarning: flashWarning,
-          holdingEffect: holdingEffect,
-          initialGuestPhase: initialPhase,
-          scheduledStartMs: scheduledStartMs,
-          allowGuestEffects: allowGuestEffects,
+          flashWarning: true,
+          holdingEffect: parsed.holdingEffect,
+          initialGuestPhase: parsed.phase,
+          scheduledStartMs: parsed.scheduledStartMs,
+          allowGuestEffects: parsed.allowGuestEffects,
+          groupSessionId: parsed.groupSessionId,
           // Record host's source address so VisualizerScreen can filter packets.
           hostAddress: packet.sourceAddress ?? packet.nanPeerId,
         );

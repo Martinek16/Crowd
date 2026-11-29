@@ -22,6 +22,9 @@ description: Wire formats, UDP/NAN transport details and group-sync constraints 
 - **SyncTick payload = 61 bytes** (v1 core): AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8).
   A v2 extension is appended after byte 61 so pre-v2 clients still parse
   (`lib/core/binary_protocol.dart` & `lib/features/visualizer/visualizer_screen.dart`) — read them before changing the layout.
+- **`JOIN_ACK` payload (MS-11):** JSON-encoded via `JoinAckCodec` (`lib/features/group_mode/join_ack_codec.dart`)
+  through `_fitNanPayload(..., headerBytes: 7)` (<= 255 bytes on NAN). Additively carries host
+  `groupSessionId` (UUIDv4, sanitized cleanly; legacy hosts yield `null`).
 
 ## SP2 group sync
 

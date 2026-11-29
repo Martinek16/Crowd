@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../audio/session_clock.dart';
 import 'app_info.dart';
 import 'logger.dart';
 
@@ -177,9 +178,17 @@ double gridGapFrac(List<int> gapsMs, double beatMs) {
 ///   log.sampleBeat(bpm: 128.0, isBeat: true, bpmConf: 0.71, clockState: 'locked', rms: 0.42);
 ///   final events = log.finish();   // List<Map> ready for Supabase
 class SessionEventLogger {
+  SessionEventLogger({int Function()? clockNowMs})
+      : _clockNowMs = clockNowMs ?? (() => SessionClock.nowMs);
+
+  final int Function() _clockNowMs;
+
+  int _nowMs() => _clockNowMs();
+
   int? _startMs;
 
-  /// Session start timestamp (ms since epoch). Null if not started.
+  /// Session start timestamp (monotonic ms from [SessionClock] by default).
+  /// Null if not started.
   int? get startMs => _startMs;
 
   /// Active effect style name — set in [start], updated in [logEffectChange].
@@ -188,12 +197,27 @@ class SessionEventLogger {
   /// [start] runs; old sessions without the tag simply lack the field.
   String _currentEffect = '';
 
-  /// Ordered event list — never grows beyond [_maxEvents].
+  /// Ordered event list — capped at [_maxEvents] for normal events, plus a
+  /// reserved [_protectedReserve]-slot lane for critical sync & lifecycle rows.
   final List<Map<String, dynamic>> _events = [];
 
   static const int _maxEvents = 5000;
+  static const int _protectedReserve = 500;
+  static const Set<String> _protectedCapEvents = {
+    'sync_ctx',
+    'sync_sum',
+    'grid_swap',
+    'member_join',
+    'member_leave',
+    'connection',
+    'cap_reached',
+    'session_end',
+  };
 
-  int _lastSwapBlockedEmitMs = 0;
+  bool _capReachedEmitted = false;
+  int _protectedPastCap = 0;
+
+  int _lastSwapBlockedEmitMs = -1;
   String _lastSwapBlockedReason = '';
 
   // ── Running beat stats (sampled at ~20 Hz, flushed every 10 s) ────────────
@@ -231,7 +255,7 @@ class SessionEventLogger {
   int    _driftingN = 0;   // frames where BeatClock was drifting
   int    _searchingN = 0;  // frames where BeatClock was searching
   int    _clusters  = 0;   // times 3+ beats occurred within a 2-second window
-  int    _cwStart   = 0;   // cluster window start (ms since epoch)
+  int    _cwStart   = -1;  // cluster window start (monotonic ms)
   int    _cwBeats   = 0;   // beats counted in current cluster window
   int    _lastBeatSampleMs = 0;
 
@@ -282,7 +306,7 @@ class SessionEventLogger {
   // alone cannot show. [_lastVisualMs] deliberately survives the window reset:
   // the gap across a flush boundary is a real gap.
   int _visualEvents = 0;
-  int _lastVisualMs = 0;
+  int _lastVisualMs = -1;
   final List<int> _visualGapsMs = <int>[];
   // Swap-to-swap gaps only — no pulses. See [swapGapBeatHistogram].
   final List<int> _swapGapsMs = <int>[];
@@ -499,10 +523,10 @@ class SessionEventLogger {
   //   • swap_burst   — ≥5 swaps in <1s (over-fire during transitions)
   //   • swap_drought — ≥8s gap (missed swap candidate)
   // Both are rate-limited so cardinality stays low (~10-50 events per session).
-  int _lastSwapMs           = 0;
-  int _burstWindowStartMs   = 0;
+  int _lastSwapMs           = -1;
+  int _burstWindowStartMs   = -1;
   int _burstCountInWindow   = 0;
-  int _lastBurstEmitMs      = 0;
+  int _lastBurstEmitMs      = -1;
   static const int _burstThreshold     = 3;     // ≥3 swaps in window (lowered 5→3, observed 0 bursts at 5)
   static const int _burstWindowMs      = 1000;  // 1-second sliding window
   static const int _burstSuppressMs    = 2000;  // don't re-emit for 2s
@@ -513,14 +537,14 @@ class SessionEventLogger {
   static const int _beatSampleIntervalMs = 10000;
 
   // ── Transition-event state ────────────────────────────────────────────────
-  int _lastClockTransMs = 0; // debounce for bpm_state_change events
+  int _lastClockTransMs = -1; // debounce for bpm_state_change events
 
   // ── Silence tracking ──────────────────────────────────────────────────────
   bool _inSilence = false;
 
   // RMS-based mid-session silence (independent of startup overlay)
   bool _rmsInSilence = false;
-  int _rmsSilenceStartMs = 0;
+  int _rmsSilenceStartMs = -1;
   static const double _rmsSilenceThresh = 0.015;
   static const int _rmsSilenceMinMs = 3000;
 
@@ -569,15 +593,19 @@ class SessionEventLogger {
       );
       return;
     }
-    _startMs         = DateTime.now().millisecondsSinceEpoch;
+    _startMs         = _nowMs();
     _lastBeatSampleMs = _startMs!;
     _events.clear();
+    _capReachedEmitted = false;
+    _protectedPastCap = 0;
     _resetAccumulators();
     _resetSwapAnomalyState();
     _inSilence = false;
     _rmsInSilence = false;
-    _rmsSilenceStartMs = 0;
-    _lastClockTransMs = 0;
+    _rmsSilenceStartMs = -1;
+    _lastClockTransMs = -1;
+    _lastSwapBlockedEmitMs = -1;
+    _lastVisualMs = -1;
     _currentEffect = effect;
     // `sha` identifies the BINARY; app_version/app_build identify the
     // release. Two binaries shared 1.6.1+43 once and nothing could tell
@@ -600,6 +628,18 @@ class SessionEventLogger {
   void logPaletteChange({required String from, required String to}) {
     if (from == to) return;
     _log({'e': 'palette_change', 'from': from, 'to': to});
+  }
+
+  /// Log group member join count milestone (protected telemetry lane).
+  void logMemberJoin(int memberCount) {
+    if (!isStarted) return;
+    _log({'e': 'member_join', 'n': memberCount});
+  }
+
+  /// Log group member leave count milestone (protected telemetry lane).
+  void logMemberLeave(int memberCount) {
+    if (!isStarted) return;
+    _log({'e': 'member_leave', 'n': memberCount});
   }
 
   /// Log silence start.
@@ -646,8 +686,8 @@ class SessionEventLogger {
     required double bpm,
     required double conf,
   }) {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if (nowMs - _lastClockTransMs < 2000) return;
+    final nowMs = _nowMs();
+    if (_lastClockTransMs >= 0 && nowMs - _lastClockTransMs < 2000) return;
     _lastClockTransMs = nowMs;
     _log({
       'e': 'bpm_state_change',
@@ -655,7 +695,7 @@ class SessionEventLogger {
       'to': to,
       'bpm': double.parse(bpm.toStringAsFixed(1)),
       'conf': double.parse(conf.toStringAsFixed(3)),
-    });
+    }, nowMs: nowMs);
   }
 
   /// Log completion of venue calibration (~5 s after session start).
@@ -990,7 +1030,7 @@ class SessionEventLogger {
       _rawRmsN++;
     }
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nowMs = _nowMs();
     if (bexIsHeld) {
       if (_holdRunStartMs < 0) _holdRunStartMs = nowMs;
       final run = nowMs - _holdRunStartMs;
@@ -1008,7 +1048,7 @@ class SessionEventLogger {
       // expected every 2 seconds — use 750ms window instead.
       final beatIntervalMs = bpm > 0 ? (60000.0 / bpm).clamp(300.0, 750.0) : 750.0;
       final clusterWindowMs = (beatIntervalMs * 2).round();
-      if (nowMs - _cwStart > clusterWindowMs) {
+      if (_cwStart < 0 || nowMs - _cwStart > clusterWindowMs) {
         _cwStart = nowMs;
         _cwBeats = 1;
       } else {
@@ -1038,7 +1078,7 @@ class SessionEventLogger {
     // RMS-based mid-session silence (separate from startup overlay)
     if (rms > 0) {
       if (rms < _rmsSilenceThresh) {
-        if (_rmsSilenceStartMs == 0) _rmsSilenceStartMs = nowMs;
+        if (_rmsSilenceStartMs < 0) _rmsSilenceStartMs = nowMs;
         if (!_rmsInSilence && (nowMs - _rmsSilenceStartMs) >= _rmsSilenceMinMs) {
           _rmsInSilence = true;
           _log({'e': 'silence_start', 'src': 'rms'}, nowMs: nowMs);
@@ -1048,7 +1088,7 @@ class SessionEventLogger {
           _rmsInSilence = false;
           _log({'e': 'silence_end', 'src': 'rms'}, nowMs: nowMs);
         }
-        _rmsSilenceStartMs = 0;
+        _rmsSilenceStartMs = -1;
       }
     }
   }
@@ -1528,19 +1568,20 @@ class SessionEventLogger {
   ///   `e`  — event type string
   List<Map<String, dynamic>> finish({int? peakBpmOverride}) {
     if (!isStarted) return [];
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nowMs = _nowMs();
 
     // Flush any remaining beat data accumulated since last periodic flush.
     if (_bpmCount > 0 || _beatCount > 0 || _confCount > 0) {
       _flushBeatSample(nowMs);
     }
 
-    final durationS = ((nowMs - _startMs!) / 1000).round();
+    final elapsedMs = nowMs >= _startMs! ? nowMs - _startMs! : 0;
+    final durationS = (elapsedMs / 1000).round();
     // Write session_end directly, bypassing the event cap — SQL queries rely on
     // this marker to detect complete sessions and measure total duration.
     if (_events.isEmpty || _events.last['e'] != 'session_end') {
       _events.add({
-        't': nowMs - _startMs!,
+        't': elapsedMs,
         'e': 'session_end',
         'duration_s': durationS,
         // §13-b and §2b, in two fields that can be read next to each other.
@@ -1605,12 +1646,12 @@ class SessionEventLogger {
     });
 
     // ── Anomaly detection (per-swap, rate-limited) ──────────────────────────
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nowMs = _nowMs();
 
     // Drought: if previous swap was >8s ago, emit a swap_drought with the gap.
-    // First swap of session is excluded (_lastSwapMs == 0). Drought captures
+    // First swap of session is excluded (_lastSwapMs < 0). Drought captures
     // "missed swap" candidates where the algorithm went quiet on stable music.
-    if (_lastSwapMs > 0) {
+    if (_lastSwapMs >= 0) {
       final gapMs = nowMs - _lastSwapMs;
       if (gapMs >= _droughtThresholdMs) {
         _log({
@@ -1618,32 +1659,34 @@ class SessionEventLogger {
           'gap_ms': gapMs,
           'p': path,   // path that broke the drought
           if (kind != 'swap') 'kind': kind,
-        });
+        }, nowMs: nowMs);
       }
     }
 
     // Burst: ≥5 swaps in a sliding 1-second window. Suppressed for 2s after
     // emit so transitions don't spam the log. Captures over-fire during gladke
     // tranzicije (smooth song transitions) where the detector keeps swapping.
-    if (nowMs - _burstWindowStartMs > _burstWindowMs) {
+    if (_burstWindowStartMs < 0 ||
+        nowMs - _burstWindowStartMs > _burstWindowMs) {
       _burstWindowStartMs = nowMs;
       _burstCountInWindow = 1;
     } else {
       _burstCountInWindow++;
       if (_burstCountInWindow >= _burstThreshold &&
-          nowMs - _lastBurstEmitMs > _burstSuppressMs) {
+          (_lastBurstEmitMs < 0 ||
+              nowMs - _lastBurstEmitMs > _burstSuppressMs)) {
         _log({
           'e': 'swap_burst',
           'n': _burstCountInWindow,
           'win_ms': nowMs - _burstWindowStartMs,
           'p': path,
           if (kind != 'swap') 'kind': kind,
-        });
+        }, nowMs: nowMs);
         _lastBurstEmitMs = nowMs;
       }
     }
 
-    if (_lastSwapMs > 0) {
+    if (_lastSwapMs >= 0) {
       _swapGapsMs.add(nowMs - _lastSwapMs);
       // The session-wide list survives the window flush: the median at the end
       // is the one number the owner reads by hand against the record's tempo.
@@ -1656,7 +1699,7 @@ class SessionEventLogger {
   /// One thing the eye saw: a colour swap or a brightness pulse. See the
   /// [_visualEvents] field comment for why both count as one kind.
   void _noteVisualEvent(int nowMs) {
-    if (_lastVisualMs > 0) _visualGapsMs.add(nowMs - _lastVisualMs);
+    if (_lastVisualMs >= 0) _visualGapsMs.add(nowMs - _lastVisualMs);
     _lastVisualMs = nowMs;
     _visualEvents++;
   }
@@ -1737,13 +1780,17 @@ class SessionEventLogger {
     _log({'e': 'sync_ctx', ...ctx});
   }
 
-  /// issue-23: the [SyncTelemetry] session summary. Written past the event
-  /// cap like session_end — a long show must not lose its only summary.
+  /// issue-23: the [SyncTelemetry] session summary. Written directly into
+  /// [_events] (like `session_end`) with monotonic elapsed `t` so a long show
+  /// that fills the protected reserve lane never loses its final summary.
   void logSyncSummary(Map<String, dynamic> summary) {
     if (_startMs == null) return;
+    final ts = _nowMs();
+    final t = ts >= _startMs! ? ts - _startMs! : 0;
     _events.add({
+      'e': 'sync_sum',
       ...summary,
-      't': DateTime.now().millisecondsSinceEpoch - _startMs!,
+      't': t,
     });
   }
 
@@ -1882,7 +1929,7 @@ class SessionEventLogger {
   @visibleForTesting
   void flushWindowForTest() {
     if (!isStarted) return;
-    _flushBeatSample(DateTime.now().millisecondsSinceEpoch);
+    _flushBeatSample(_nowMs());
   }
 
   /// One frame of the real grid, once it is drawing (stage C).
@@ -2029,8 +2076,9 @@ class SessionEventLogger {
     if (!isStarted) return;
     _swapBlocks[reason] = (_swapBlocks[reason] ?? 0) + 1;
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if ((nowMs - _lastSwapBlockedEmitMs) >= 250 ||
+    final nowMs = _nowMs();
+    if (_lastSwapBlockedEmitMs < 0 ||
+        (nowMs - _lastSwapBlockedEmitMs) >= 250 ||
         (reason != _lastSwapBlockedReason &&
             (nowMs - _lastSwapBlockedEmitMs) >= 100)) {
       _lastSwapBlockedEmitMs = nowMs;
@@ -2038,7 +2086,7 @@ class SessionEventLogger {
       _log({
         'e': 'swap_blocked',
         'r': reason,
-      });
+      }, nowMs: nowMs);
     }
   }
 
@@ -2375,7 +2423,7 @@ class SessionEventLogger {
     _gainSum   = 0; _gainCount = 0;
     _threshSum = 0; _threshCount = 0;
     _lockedN   = 0; _driftingN = 0; _searchingN = 0;
-    _clusters  = 0; _cwStart   = 0; _cwBeats    = 0;
+    _clusters  = 0; _cwStart   = -1; _cwBeats   = 0;
     _swapPaths.clear(); _swapBlocks.clear();
     for (var i = 0; i < 4; i++) {
       _swapBar[i] = 0;
@@ -2469,7 +2517,7 @@ class SessionEventLogger {
   void logBeatPulse() {
     if (!isStarted) return;
     _beatPulses++;
-    _noteVisualEvent(DateTime.now().millisecondsSinceEpoch);
+    _noteVisualEvent(_nowMs());
   }
 
   /// Record one grid-vs-music offset sample (ms). Positive = the musical onset
@@ -2533,22 +2581,32 @@ class SessionEventLogger {
   }
 
   void _resetSwapAnomalyState() {
-    _lastSwapMs = 0;
-    _burstWindowStartMs = 0;
+    _lastSwapMs = -1;
+    _burstWindowStartMs = -1;
     _burstCountInWindow = 0;
-    _lastBurstEmitMs = 0;
+    _lastBurstEmitMs = -1;
   }
 
   void _log(Map<String, dynamic> entry, {int? nowMs}) {
     if (_startMs == null) return;
-    final ts = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final ts = nowMs ?? _nowMs();
+    final t = ts >= _startMs! ? ts - _startMs! : 0;
     if (_events.length >= _maxEvents) {
-      if (_events.last['e'] != 'cap_reached') {
-        _events.add({'t': ts - _startMs!, 'e': 'cap_reached', 'n': _maxEvents});
+      if (!_capReachedEmitted) {
+        _events.add({'t': t, 'e': 'cap_reached', 'n': _maxEvents});
+        _capReachedEmitted = true;
+      }
+      final ev = entry['e'] as String?;
+      if (ev != null &&
+          _protectedCapEvents.contains(ev) &&
+          _protectedPastCap < _protectedReserve) {
+        entry['t'] = t;
+        _events.add(entry);
+        _protectedPastCap++;
       }
       return;
     }
-    entry['t'] = ts - _startMs!;
+    entry['t'] = t;
     _events.add(entry);
   }
 }

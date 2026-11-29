@@ -252,8 +252,13 @@ create table if not exists public.app_sessions (
   telemetry_tier integer,
   heavy_reasons text[],
   manufacturer text,
-  api_level integer
+  api_level integer,
+  group_session_id text
 );
+
+create index if not exists idx_app_sessions_group_session_id
+  on public.app_sessions (group_session_id)
+  where group_session_id is not null;
 
 create table if not exists public.feedback (
   id uuid primary key default gen_random_uuid(),
