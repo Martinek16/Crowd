@@ -492,5 +492,7 @@
   "settingsShowIconHint": "Toca no ícone para mudar",
   "settingsFlashDisabled": "A lanterna está desativada nas definições",
   "settingsFlashEnable": "Ativar",
-  "settingsFlashNoHardware": "Este dispositivo não tem lanterna"
+  "settingsFlashNoHardware": "Este dispositivo não tem lanterna",
+  "errorSurfaceTitle": "Algo parou",
+  "errorSurfaceBody": "Volta atrás ou reabre o Crowd para continuar."
 }

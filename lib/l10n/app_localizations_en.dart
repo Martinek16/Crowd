@@ -1434,4 +1434,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'No flashlight on this device';
+
+  @override
+  String get errorSurfaceTitle => 'Something stopped';
+
+  @override
+  String get errorSurfaceBody => 'Return or reopen Crowd to continue.';
 }

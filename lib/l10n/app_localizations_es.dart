@@ -1460,4 +1460,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Este dispositivo no tiene linterna';
+
+  @override
+  String get errorSurfaceTitle => 'Algo se ha detenido';
+
+  @override
+  String get errorSurfaceBody =>
+      'Vuelve atrás o vuelve a abrir Crowd para continuar.';
 }

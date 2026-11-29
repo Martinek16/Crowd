@@ -37,6 +37,7 @@ import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
 import '../../audio/musical_conductor.dart';
 import '../../core/binary_protocol.dart';
+import '../../core/crash_reporter.dart';
 import '../../core/supabase_outbox.dart';
 import '../../core/udp_transport.dart';
 import '../../core/device/device_checker.dart';
@@ -826,6 +827,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   @override
   void initState() {
     super.initState();
+    CrashReporter.setRole(widget.role.name);
     _guestEffectsAllowed = widget.session?.allowGuestEffects ?? false;
     _guestPhase = widget.session?.initialGuestPhase ?? 0;
     _allowedHostAddress = widget.session?.hostAddress;
@@ -2862,6 +2864,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   @override
   void dispose() {
     _isDisposed = true; // guard all pending async callbacks immediately
+    CrashReporter.setRole('solo');
     // Fallback: close the session if _exitVisualizer() was never called
     // (e.g. OS killed the app). Fire-and-forget — dispose() is synchronous.
     _closeSession();

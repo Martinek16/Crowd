@@ -1465,4 +1465,11 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Nessuna torcia su questo dispositivo';
+
+  @override
+  String get errorSurfaceTitle => 'Qualcosa si è fermato';
+
+  @override
+  String get errorSurfaceBody =>
+      'Torna indietro o riapri Crowd per continuare.';
 }

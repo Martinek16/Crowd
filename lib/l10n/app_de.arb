@@ -486,5 +486,7 @@
   "settingsShowIconHint": "Tippe auf das Symbol für ein neues",
   "settingsFlashDisabled": "Taschenlampe ist in den Einstellungen deaktiviert",
   "settingsFlashEnable": "Einschalten",
-  "settingsFlashNoHardware": "Dieses Gerät hat keine Taschenlampe"
+  "settingsFlashNoHardware": "Dieses Gerät hat keine Taschenlampe",
+  "errorSurfaceTitle": "Etwas hat gestoppt",
+  "errorSurfaceBody": "Geh zurück oder öffne Crowd neu, um fortzufahren."
 }

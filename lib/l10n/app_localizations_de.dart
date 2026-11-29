@@ -1465,4 +1465,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
+
+  @override
+  String get errorSurfaceTitle => 'Etwas hat gestoppt';
+
+  @override
+  String get errorSurfaceBody =>
+      'Geh zurück oder öffne Crowd neu, um fortzufahren.';
 }

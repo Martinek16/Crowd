@@ -492,5 +492,7 @@
   "settingsShowIconHint": "Appuie sur l'icône pour en changer",
   "settingsFlashDisabled": "La lampe torche est désactivée dans les réglages",
   "settingsFlashEnable": "Activer",
-  "settingsFlashNoHardware": "Aucun flash sur cet appareil"
+  "settingsFlashNoHardware": "Aucun flash sur cet appareil",
+  "errorSurfaceTitle": "Quelque chose s'est arrêté",
+  "errorSurfaceBody": "Reviens en arrière ou rouvre Crowd pour continuer."
 }

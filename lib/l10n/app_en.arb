@@ -648,5 +648,13 @@
   "settingsFlashNoHardware": "No flashlight on this device",
   "@settingsFlashNoHardware": {
     "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"
+  },
+  "errorSurfaceTitle": "Something stopped",
+  "@errorSurfaceTitle": {
+    "description": "Calm matte error fallback card title when a widget fails to render"
+  },
+  "errorSurfaceBody": "Return or reopen Crowd to continue.",
+  "@errorSurfaceBody": {
+    "description": "Calm matte error fallback card body when a widget fails to render"
   }
 }

@@ -19,6 +19,7 @@ import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/connectivity_checker.dart';
+import '../../core/crash_reporter.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
@@ -464,6 +465,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       Analytics.betaPromptAccepted();
       BetaTelemetryService.setOptIn(true);
       SupabaseService.setTelemetryOptIn(true);
+      unawaited(CrashReporter.setOptIn(true));
       unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
       if (!(p.getBool('analytics_first_open_done') ?? false)) {
         await p.setBool('analytics_first_open_done', true);

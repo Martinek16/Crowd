@@ -17,6 +17,7 @@ import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
+import '../../../core/crash_reporter.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
@@ -593,6 +594,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     Analytics.setOptIn(enabled);
     BetaTelemetryService.setOptIn(enabled);
     SupabaseService.setTelemetryOptIn(enabled);
+    unawaited(CrashReporter.setOptIn(enabled));
     if (enabled) {
       unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
     }

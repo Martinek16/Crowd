@@ -1458,4 +1458,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
+
+  @override
+  String get errorSurfaceTitle => 'Algo parou';
+
+  @override
+  String get errorSurfaceBody =>
+      'Volta atrás ou reabre o Crowd para continuar.';
 }
