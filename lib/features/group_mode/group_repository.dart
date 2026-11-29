@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../core/udp_transport.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/logger.dart';
@@ -19,6 +20,7 @@ import '../../domain/models/wifi_aware_state.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
 import 'guest_roster.dart';
+import 'join_ack_codec.dart';
 
 /// A guest who is waiting for host approval to join.
 class PendingApproval {
@@ -1398,17 +1400,10 @@ class GroupRepository {
         'Client ${isNewClient ? "joined" : "re-joined"}. Members: $memberCount',
       );
 
-      final ackData = {
-        'status': 'accepted',
-        'roomId': session.roomId,
-        'eventName': session.eventName,
-        'flashWarning': session.flashWarning,
-        'phase': _currentPhase,
-        'holdingEffect': session.holdingEffect,
-        'allowGuestEffects': session.allowGuestEffects,
-        if (session.scheduledStartMs != null)
-          'scheduledStartMs': session.scheduledStartMs,
-      };
+      final ackData = JoinAckCodec.buildAckMap(
+        session: session,
+        phase: _currentPhase,
+      );
       final ackPayload = _fitNanPayload(ackData, 'eventName');
       final ackPacket = BinaryPacket(
         type: PacketType.joinAck,
@@ -1461,17 +1456,10 @@ class GroupRepository {
     }
     _linkGuest(approval.packet);
 
-    final ackData = {
-      'status': 'accepted',
-      'roomId': session.roomId,
-      'eventName': session.eventName,
-      'flashWarning': session.flashWarning,
-      'phase': _currentPhase,
-      'holdingEffect': session.holdingEffect,
-      'allowGuestEffects': session.allowGuestEffects,
-      if (session.scheduledStartMs != null)
-        'scheduledStartMs': session.scheduledStartMs,
-    };
+    final ackData = JoinAckCodec.buildAckMap(
+      session: session,
+      phase: _currentPhase,
+    );
     final ackPayload = _fitNanPayload(ackData, 'eventName');
     final ackPacket = BinaryPacket(
       type: PacketType.joinAck,
@@ -1828,6 +1816,14 @@ class GroupRepository {
   /// characters of any script) is shortened until it does. Everything else in
   /// these maps is short and fixed. Used for packets that also travel over UDP,
   /// which has no such limit — the trim only matters for long non-Latin names.
+  @visibleForTesting
+  static Uint8List fitNanPayloadForTest(
+    Map<String, dynamic> data,
+    String shrinkKey, {
+    int headerBytes = 7,
+  }) =>
+      _fitNanPayload(data, shrinkKey, headerBytes: headerBytes);
+
   static Uint8List _fitNanPayload(
     Map<String, dynamic> data,
     String shrinkKey, {

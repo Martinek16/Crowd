@@ -210,6 +210,12 @@ and bounds per-device GATT retries.
   `PermissionsService` requests `NEARBY_WIFI_DEVICES` + BLE without `ACCESS_FINE_LOCATION` on
   Android API 33+; `android/app/build.gradle.kts` refuses `bundleRelease` without
   `android/key.properties`; and `CrowdErrorSurface` replaces the prototype red `ErrorWidget`.
+* **Group observability & monotonic telemetry (`MS-11`):** `SessionEventLogger` uses injectable
+  monotonic `SessionClock.nowMs` (replacing wall-clock `DateTime.now()`), preserves a protected
+  `500`-event lane past `_maxEvents = 5000` for `sync_ctx`/`sync_sum`/`grid_swap`/`member_join`/
+  `member_leave`/`session_end`, and hosts share a UUIDv4 `groupSessionId` via `JoinAckCodec`
+  (`lib/features/group_mode/join_ack_codec.dart`) persisted on `app_sessions.group_session_id`
+  (`supabase/20261129_stage4_group_session_id.sql`).
 
 ## 8. Offline eval (`make eval`, tools/eval/README.md)
 

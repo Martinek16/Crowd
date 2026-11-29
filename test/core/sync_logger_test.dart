@@ -51,10 +51,10 @@ void main() {
     t.beatAt(hostMs: 0, beatIndex: 0, epoch: 1);
     t.beatAt(hostMs: 500, beatIndex: 1, epoch: 1);
     l.logSyncSummary(t.summary());
-    l.logSyncContext({'role': 'client'}); // capped like any event
+    l.logSyncContext({'role': 'client'}); // MS-11 protected telemetry lane
     final events = l.finish();
     expect(events.where((e) => e['e'] == 'sync_sum').length, 1);
-    expect(events.where((e) => e['e'] == 'sync_ctx'), isEmpty);
+    expect(events.where((e) => e['e'] == 'sync_ctx').length, 1);
     expect(events.last['e'], 'session_end');
     final sum = events.firstWhere((e) => e['e'] == 'sync_sum');
     expect(sum['beats_n'], 1);

@@ -40,6 +40,10 @@ class GroupSession {
   /// Null when role == host (unused) or when source address was unavailable.
   final String? hostAddress;
 
+  /// Shared UUIDv4 generated once per hosted show and distributed in `JOIN_ACK`
+  /// so telemetry correlates all client `app_sessions` with the host show.
+  final String? groupSessionId;
+
   GroupSession({
     required this.roomId,
     required this.role,
@@ -59,6 +63,7 @@ class GroupSession {
     this.scheduledStartMs,
     this.hostAddress,
     this.liveOnStart = true,
+    this.groupSessionId,
   });
 
   bool get isHost => role == VisualizerRole.host;

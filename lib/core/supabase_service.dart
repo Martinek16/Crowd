@@ -625,6 +625,7 @@ abstract final class SupabaseService {
     String? eventCode,
     String? deviceGrade,
     bool? hasNativeDsp,
+    String? groupSessionId,
   }) async {
     if (_telemetryBlocked('insertAppSession') || _notReady('insertAppSession')) return;
     final deviceId = await getDeviceId();
@@ -649,6 +650,8 @@ abstract final class SupabaseService {
       // separates them even when the semantic version repeats.
       'app_build': AppInfo.buildNumber,
       if (eventCode != null && eventCode.isNotEmpty) 'event_code': eventCode,
+      if (groupSessionId != null && groupSessionId.isNotEmpty)
+        'group_session_id': groupSessionId,
       'device_grade': ?deviceGrade,
       'has_native_dsp': ?hasNativeDsp,
       'device_model': identity['model'],
@@ -679,7 +682,8 @@ abstract final class SupabaseService {
       final fallback = Map<String, dynamic>.from(payload)
         ..remove('manufacturer')
         ..remove('api_level')
-        ..remove('app_build');
+        ..remove('app_build')
+        ..remove('group_session_id');
       try {
         await _db.from('app_sessions').insert(fallback);
       } catch (e2) {
@@ -713,6 +717,14 @@ abstract final class SupabaseService {
     'saturation_start',
     'saturation_end',
     'follower_stale',
+    'sync_ctx',
+    'sync_sum',
+    'grid_swap',
+    'member_join',
+    'member_leave',
+    'connection',
+    'cap_reached',
+    'session_end',
   };
 
   /// Downsamples an event list if it exceeds [maxCount].

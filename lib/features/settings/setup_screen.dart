@@ -10,6 +10,7 @@ import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
 import '../../common/color_safety.dart';
@@ -235,6 +236,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _showConfetti = false;
   int _confettiRun = 0;
   bool _isPublic = false;
+  String? _hostGroupSessionId;
 
   @override
   void initState() {
@@ -251,6 +253,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final ctrlSession = ref.read(groupControllerProvider).session;
     _groupController = ref.read(groupControllerProvider.notifier);
     final existing = ctrlSession ?? ref.read(pendingGroupSessionProvider);
+    _hostGroupSessionId = existing?.groupSessionId;
     bool? storedShare;
     try {
       storedShare = ref.read(sharedPreferencesProvider).getBool(_shareKey);
@@ -392,26 +395,30 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   // ── Hosting ───────────────────────────────────────────────────────────────
 
-  GroupSession _session() => GroupSession(
-    roomId: 'room_$_eventCode',
-    role: VisualizerRole.host,
-    eventCode: _eventCode,
-    eventName: _showName.trim().isEmpty
-        ? 'Party $_eventCode'
-        : _showName.trim(),
-    isPublic: _isPublic,
-    // Guests always follow the host (2026-10-02); the field stays on the wire
-    // for older builds, which read false as exactly that.
-    allowGuestEffects: false,
-    // Never locked: the PIN was removed from the host UI on 2026-09-28. The
-    // field stays on the wire so a guest on an older build still parses a
-    // beacon from this one.
-    isLocked: false,
-    lockPin: null,
-    // The tier's ceiling as it reads when hosting starts; the card shows the
-    // session's own number, so it never claims a ceiling it does not enforce.
-    maxGuests: _tierCap,
-  );
+  GroupSession _session() {
+    _hostGroupSessionId ??= const Uuid().v4();
+    return GroupSession(
+      roomId: 'room_$_eventCode',
+      role: VisualizerRole.host,
+      eventCode: _eventCode,
+      eventName: _showName.trim().isEmpty
+          ? 'Party $_eventCode'
+          : _showName.trim(),
+      isPublic: _isPublic,
+      // Guests always follow the host (2026-10-02); the field stays on the wire
+      // for older builds, which read false as exactly that.
+      allowGuestEffects: false,
+      // Never locked: the PIN was removed from the host UI on 2026-09-28. The
+      // field stays on the wire so a guest on an older build still parses a
+      // beacon from this one.
+      isLocked: false,
+      lockPin: null,
+      // The tier's ceiling as it reads when hosting starts; the card shows the
+      // session's own number, so it never claims a ceiling it does not enforce.
+      maxGuests: _tierCap,
+      groupSessionId: _hostGroupSessionId,
+    );
+  }
 
   Future<void> _setShareWithCrowd(bool enabled) async {
     if (enabled == _shareWithCrowd) return;
@@ -466,6 +473,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   Future<void> _stopHosting() async {
+    _hostGroupSessionId = null;
     ref.read(pendingGroupSessionProvider.notifier).state = null;
     await ref.read(groupControllerProvider.notifier).stop();
   }
