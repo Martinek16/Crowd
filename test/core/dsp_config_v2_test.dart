@@ -5,6 +5,8 @@
 // semver mismatches, rollout exclusion, malformed rows. A wrong pick here
 // would silently push bad params to the whole fleet, so every gate gets a
 // negative test.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/core/dsp_config_v2.dart';
 
@@ -161,6 +163,44 @@ void main() {
           DspConfigV2.rolloutBucket('same-device', id),
       };
       expect(buckets.length, greaterThan(5));
+    });
+  });
+
+  group('v1.0.0 release floor', () {
+    test('row with min_app_version 1.6.7 is skipped by 1.0.0 until cloned to 1.0.0',
+        () {
+      final legacyRow = row(
+        id: 10,
+        minVer: '1.6.7',
+        params: const {'cfg_source_v2_only': 1, 'mc_enabled': 0},
+      );
+      expect(select([legacyRow], appVersion: '1.0.0+151'), isNull);
+      expect(select([legacyRow], appVersion: '1.7.3+150'), isNotNull);
+
+      final clonedRow = row(
+        id: 11,
+        minVer: '1.0.0',
+        params: const {'cfg_source_v2_only': 1, 'mc_enabled': 0},
+      );
+      expect(
+        select([legacyRow..['active'] = false, clonedRow], appVersion: '1.0.0+151'),
+        {'cfg_source_v2_only': 1, 'mc_enabled': 0},
+      );
+      expect(
+        select([clonedRow], appVersion: '1.7.3+150'),
+        {'cfg_source_v2_only': 1, 'mc_enabled': 0},
+      );
+    });
+
+    test('migration SQL lowers min_app_version floor to 1.0.0 idempotently', () {
+      final sql = File('supabase/20261129_v1_0_0_dsp_config_floor.sql')
+          .readAsStringSync();
+      expect(sql, contains("'1.0.0'"));
+      expect(sql, contains("coalesce(min_app_version, '')"));
+      expect(sql, contains('if not found then'));
+      expect(sql, contains('active = false'));
+      expect(sql, contains('cfg_source_v2_only'));
+      expect(sql, contains('public.dsp_config'));
     });
   });
 }
