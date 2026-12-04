@@ -22,6 +22,8 @@
 /// last-known-good cache) lives in SupabaseService.
 library;
 
+import 'dart:convert';
+
 class DspConfigV2 {
   DspConfigV2._();
 
@@ -105,5 +107,32 @@ class DspConfigV2 {
       hash = (hash * fnvPrime) & 0xFFFFFFFF;
     }
     return hash % 100;
+  }
+
+  /// Parses a bundled or cached JSON map safely, returning `null` on invalid
+  /// or non-object payloads.
+  static Map<String, dynamic>? parseParamsJson(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  /// Resolves offline DSP params when Supabase is unreachable:
+  /// 1. If the last live fetch returned HTTP 200 with no matching row
+  ///    ([serverExplicitlyEmpty]), honor that server-side rollback (`null`).
+  /// 2. Otherwise prefer persisted LKG cache ([lkgRaw]).
+  /// 3. On a brand-new offline install ([lkgRaw] absent), fall back to the
+  ///    bundled [bundledRaw] defaults shipped inside the app binary.
+  static Map<String, dynamic>? resolveOfflineFallback({
+    String? lkgRaw,
+    String? bundledRaw,
+    bool serverExplicitlyEmpty = false,
+  }) {
+    if (serverExplicitlyEmpty) return null;
+    return parseParamsJson(lkgRaw) ?? parseParamsJson(bundledRaw);
   }
 }

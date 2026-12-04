@@ -29,6 +29,12 @@
         android:minSdkVersion="33"/>
     <uses-permission
         android:name="android.permission.CAMERA"/>
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false"/>
+    <uses-feature
+        android:name="android.hardware.camera.flash"
+        android:required="false"/>
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission
@@ -39,9 +45,11 @@
         android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
     <!-- BLE for hotspot credential broadcast (Android host → iOS client) -->
     <uses-permission
-        android:name="android.permission.BLUETOOTH"/>
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30"/>
     <uses-permission
-        android:name="android.permission.BLUETOOTH_ADMIN"/>
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30"/>
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADVERTISE"
         android:minSdkVersion="31"/>

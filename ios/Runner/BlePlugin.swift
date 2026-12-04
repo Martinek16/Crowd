@@ -111,7 +111,6 @@ class BlePlugin: NSObject {
             }
         }
     }
-}
 
     // MARK: - iOS host BLE peripheral (Sprint 6)
 

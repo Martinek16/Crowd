@@ -32,6 +32,8 @@ class DeviceStateChannel {
         return DeviceState.fromMap(result);
       }
       return const DeviceState();
+    } on MissingPluginException {
+      return const DeviceState();
     } on PlatformException {
       return const DeviceState();
     } on TimeoutException {
@@ -43,6 +45,8 @@ class DeviceStateChannel {
   Future<void> startListening() async {
     try {
       await _methodChannel.invokeMethod('startListening');
+    } on MissingPluginException {
+      // Ignored on platforms/tests without native plugin
     } on PlatformException {
       // Native side may not support this; events will still flow via EventChannel
     }

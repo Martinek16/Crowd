@@ -7,74 +7,58 @@
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Geist', 'Segoe UI', sans-serif;
             line-height: 1.6;
-            color: #25282E;
-            background: #F7F4EE;
+            color: #161B1A;
+            background: #EFE9D3;
             padding: 32px 24px;
             max-width: 640px;
             margin: 0 auto;
         }
-        h1 { font-size: 28px; font-weight: 700; margin-bottom: 8px; color: #121717; }
-        h2 { font-size: 16px; font-weight: 600; margin-top: 24px; margin-bottom: 6px; color: #121717; }
-        p { font-size: 14px; color: #5E6B73; margin-bottom: 4px; line-height: 1.6; }
-        .intro { font-size: 14px; color: #5E6B73; margin-top: 12px; margin-bottom: 4px; }
-        .updated { font-size: 12px; color: #9CA3AF; font-style: italic; margin-top: 40px; }
-        a { color: #1FA2AD; text-decoration: none; }
+        h1 { font-size: 28px; font-weight: 700; margin-bottom: 8px; color: #161513; letter-spacing: -0.02em; }
+        h2 { font-size: 16px; font-weight: 600; margin-top: 24px; margin-bottom: 6px; color: #161513; }
+        p { font-size: 14px; color: #313530; margin-bottom: 6px; line-height: 1.6; }
+        .intro { font-size: 14px; color: #313530; margin-top: 12px; margin-bottom: 8px; }
+        .updated { font-size: 12px; color: #5F635E; font-style: italic; margin-top: 40px; }
+        a { color: #0C6E76; text-decoration: none; font-weight: 500; }
         a:hover { text-decoration: underline; }
-        hr { border: none; border-top: 1px solid #E5E0D8; margin: 32px 0; }
+        hr { border: none; border-top: 1px solid rgba(22, 27, 26, 0.14); margin: 32px 0; }
     </style>
 </head>
 <body>
     <h1>Privacy Policy</h1>
-    <p class="intro">Crowd turns sound into a synchronised light show on your device. Crowd is built to be private by design: you do not need an account, and all audio and visual processing happens on your device. This policy explains what the app accesses, why, and the limited information you can choose to share with us.</p>
+    <p class="intro">Crowd turns sound into a synchronised light show on your device. Crowd is built to be private by design: no user account is required, live audio stays in device memory only, and optional diagnostics are disabled by default.</p>
 
     <h2>Information We Collect</h2>
-    <p>Crowd does not require you to sign in and does not ask for your name, email address, or contact list. We do not collect personal data unless you voluntarily join our optional Beta Improvement Programme, described below. We never sell your data or use it for advertising.</p>
+    <p>Crowd works without accounts, names, email addresses, or advertising identifiers. Optional product analytics, crash diagnostics, and beat-sync telemetry are off by default unless you turn on <strong>Help make Crowd better</strong> in Settings. We never sell your data or use it for advertising.</p>
 
     <h2>Microphone</h2>
-    <p>Required for audio-reactive light shows. Audio is analysed in real time on your device only — it is never recorded, saved, or transmitted. The app continues to work in solo mode if you do not grant microphone access.</p>
+    <p>Required for Solo and Host light shows so Crowd can react to live music in real time (and for optional speaker-delay calibration). Audio is analysed strictly in memory on your device — in release builds it is never recorded, saved, or uploaded. Guests joining a Group session sync over the local network without needing microphone access.</p>
 
     <h2>Camera</h2>
-    <p>Used only to scan a QR code when joining a group event. No photos or video are captured, stored, or shared.</p>
+    <p>Requested only when you open the QR scanner to join a nearby group room. No photos or video are captured, stored, or shared.</p>
 
     <h2>Flashlight</h2>
-    <p>Activated for visual flash effects while a light show is running. No data is accessed, captured, or stored.</p>
+    <p>Controls the rear camera LED only while the Flash effect is active and allowed in Settings. No image data is accessed or stored.</p>
 
     <h2>Nearby Devices, Bluetooth &amp; Location</h2>
-    <p>Required for Group Mode, where devices sync directly with each other over local Wi-Fi and Bluetooth — no internet connection or router is needed. Some devices require location permission to perform Bluetooth and Wi-Fi scanning. Crowd uses these permissions only to find and connect to nearby devices in the same session. It does not collect, store, or share your physical location.</p>
+    <p>Requested only when you host or join a Group session. Crowd uses Wi-Fi Aware, local network, and Bluetooth solely to discover nearby Crowd phones and sync lighting without internet. On Android 12 and earlier, Android OS requires Location permission to scan nearby wireless signals; Crowd never reads, stores, or transmits your GPS or physical location.</p>
 
-    <h2>Local Network</h2>
-    <p>In Group Mode, devices exchange beat-sync data (such as tempo and frequency information) directly with each other over the local network. No personal data is included, and this traffic never reaches the internet.</p>
+    <h2>Optional Diagnostics &amp; Crash Reporting (Off by Default)</h2>
+    <p>If you choose to enable <strong>Help make Crowd better</strong> in Settings, release builds send anonymous technical telemetry tied only to a random per-install UUID (<code>device_id</code>):</p>
+    <p><strong>PostHog EU:</strong> anonymous screen/feature usage, effect style, role, and join outcome categories (default PII disabled).</p>
+    <p><strong>Sentry EU:</strong> crash stack traces, ANR freeze reports, app version/build, and device model (<code>sendDefaultPii = false</code>).</p>
+    <p><strong>Supabase EU:</strong> numeric beat-detection, group sync quality metrics, device hardware profile, and compressed show-log diagnostics (capped at 2 MB). Turning diagnostics off immediately clears any unsent local outbox queue.</p>
 
-    <h2>Beta Improvement Programme (Optional)</h2>
-    <p>You can choose to send anonymous crash reports and usage events to help us improve the app. This is disabled by default — you can turn it on or off at any time in the Privacy &amp; Settings screen inside the app.</p>
-    <p>When enabled, we collect anonymous information such as which features are used, app performance, and crash diagnostics. Each session is identified only by a randomly generated ID. No names, email addresses, or other personally identifying information are collected or linked to this data. Our analytics provider (PostHog) may derive an approximate region from your IP address to understand where the app is used; we do not store your precise location. This data is processed on servers located in the European Union and is never sold or used for advertising.</p>
+    <h2>Your Choices &amp; Instant Data Deletion (GDPR Art. 17)</h2>
+    <p>You can turn diagnostics off at any time in <strong>Settings &rarr; Help make Crowd better</strong>, reset on-device audio tuning in <strong>Audio &rarr; Reset audio data</strong>, or permanently delete all server-side diagnostic data and reset your local installation ID in <strong>Settings &rarr; Delete my data</strong> while online.</p>
+    <p>You can also revoke Microphone, Camera, Nearby Devices, or Bluetooth permissions anytime in your system settings.</p>
 
-    <h2>Data Sharing</h2>
-    <p>We do not sell or rent your data. The only third party that processes data on our behalf is our analytics provider (PostHog), and only for the optional, anonymous diagnostics described above. We may disclose information if required to do so by law.</p>
-
-    <h2>Data Retention</h2>
-    <p>On-device data (such as your settings) stays on your device until you delete the app. Anonymous diagnostic data, if you opt in, is retained only for as long as needed to analyse and improve the app, and contains no information that identifies you.</p>
-
-    <h2>Children's Privacy</h2>
-    <p>Crowd is not directed at children under 13, and we do not knowingly collect personal information from children.</p>
-
-    <h2>Your Choices</h2>
-    <p>You can grant or revoke microphone, camera, and nearby-device permissions at any time in your device settings. You can leave the Beta Improvement Programme at any time in the Privacy &amp; Settings screen. The app continues to work without optional permissions or diagnostics.</p>
-
-    <h2>Changes to This Policy</h2>
-    <p>We may update this policy from time to time. Material changes will be reflected in the app with an updated date below.</p>
-
-    <h2>Contact</h2>
-    <p>Questions about this policy or your privacy? Visit <a href="https://crowdapp.live">crowdapp.live</a> or use the feedback option inside the app.</p>
+    <h2>Contact &amp; Updates</h2>
+    <p>Questions about this policy or your privacy? Visit <a href="https://crowdapp.live/privacy">crowdapp.live/privacy</a>, email <a href="mailto:info@crowdapp.live">info@crowdapp.live</a>, or use Feedback inside the app.</p>
 
     <hr>
 
-    <h2>About Beta Testing</h2>
-    <p>Before a new version of Crowd is released to everyone, we make it available to a small group of volunteer testers. Beta testing simply means trying out a pre-release version of the app so that bugs and issues can be found and fixed before the public release.</p>
-    <p>Taking part is voluntary. Testers install a pre-release version, use the app normally, and may share feedback about what works well and what does not. If a tester has also opted in to the Beta Improvement Programme, the same anonymous crash reports and usage events described above help us identify and fix problems faster. No additional personal information is collected because you are a tester, and you can stop testing at any time by returning to the standard public version.</p>
-
-    <p class="updated">Last updated: June 2026</p>
+    <p class="updated">Last updated: December 2026</p>
 </body>
 </html>

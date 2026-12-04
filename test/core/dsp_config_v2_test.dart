@@ -202,5 +202,52 @@ void main() {
       expect(sql, contains('cfg_source_v2_only'));
       expect(sql, contains('public.dsp_config'));
     });
+
+    test('bundled assets/dsp_config_default.json is valid and meets safety bounds',
+        () {
+      final raw = File('assets/dsp_config_default.json').readAsStringSync();
+      final parsed = DspConfigV2.parseParamsJson(raw);
+      expect(parsed, isNotNull);
+      expect((parsed!['cfg_source_v2_only'] as num?)?.toDouble(), 1.0);
+      for (final key in const [
+        'mc_enabled',
+        'se_audio_clock',
+        'show_fresh_analyzer',
+        'fe_torch_sync',
+        'fe_no_pulse_off',
+      ]) {
+        expect((parsed[key] as num?)?.toDouble(), greaterThanOrEqualTo(0.5),
+            reason: '$key should be enabled in v1.0.0 bundled config');
+      }
+      expect((parsed['fl_max_per_s'] as num?)?.toDouble() ?? 0.0,
+          lessThanOrEqualTo(3.0));
+      expect((parsed['fl_delta_l'] as num?)?.toDouble() ?? 0.0,
+          lessThanOrEqualTo(0.10));
+      expect((parsed['fe_min_toggle_gap_ms'] as num?)?.toDouble() ?? 999.0,
+          greaterThanOrEqualTo(334.0));
+    });
+
+    test('resolveOfflineFallback prefers LKG, uses bundled on cold install, respects rollback',
+        () {
+      const bundled = '{"mc_enabled": 1.0, "cfg_source_v2_only": 1}';
+      const lkg = '{"mc_enabled": 0.0, "cfg_source_v2_only": 1}';
+
+      expect(
+        DspConfigV2.resolveOfflineFallback(lkgRaw: null, bundledRaw: bundled),
+        {'mc_enabled': 1.0, 'cfg_source_v2_only': 1},
+      );
+      expect(
+        DspConfigV2.resolveOfflineFallback(lkgRaw: lkg, bundledRaw: bundled),
+        {'mc_enabled': 0.0, 'cfg_source_v2_only': 1},
+      );
+      expect(
+        DspConfigV2.resolveOfflineFallback(
+          lkgRaw: lkg,
+          bundledRaw: bundled,
+          serverExplicitlyEmpty: true,
+        ),
+        isNull,
+      );
+    });
   });
 }

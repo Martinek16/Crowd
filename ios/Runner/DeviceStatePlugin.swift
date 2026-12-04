@@ -46,6 +46,11 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         case "stopListening":
             stopAllListeners()
             result(nil)
+        case "muteForVisualizer", "unmuteForVisualizer":
+            result(nil)
+        case "isBatteryOptimized", "requestBatteryExemption",
+             "hasDndPermission", "requestDndAccess":
+            result(false)
         default:
             result(FlutterMethodNotImplemented)
         }

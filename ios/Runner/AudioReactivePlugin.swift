@@ -117,6 +117,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var nativeIsBeat = false
     private var pendingBeatCount = 0
     private var nativeOsf: Float = 0
+    private var peakOsfSinceEmit: Float = 0
+
+    // Hop staging buffer so multi-512-sample CoreAudio buffers are processed
+    // completely in consecutive 512-sample hops instead of dropping tail frames.
+    private var pcmHopBuf = [Float](repeating: 0, count: 512)
+    private var pcmHopPos = 0
 
     // ── Tempo staleness (native_stale_*, dark-launched 2026-07-27) ───────────
     // Android parity — see AudioReactivePlugin.kt. When enabled, the reported
@@ -253,10 +259,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             stop()
             result(nil)
         case "setConfig":
+            // Update tunables live without restarting AVAudioEngine so mid-show
+            // remote config arrival never wipes DSP state or interrupts capture.
             if let args = call.arguments as? [String: Any] {
                 applyConfig(args)
                 if isRunning {
-                    restartAudio()
+                    applyInputGain(AVAudioSession.sharedInstance())
                 }
             }
             result(nil)
@@ -484,6 +492,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         subBassRingPos = 0
         subBassRingFilled = false
         lastSubBassValue = 0
+        pcmHopPos = 0
+        peakOsfSinceEmit = 0
         // Reset tempo tracking state
         for i in 0..<resonators.count { resonators[i] = 0 }
         for i in 0..<osfRing.count { osfRing[i] = 0 }
@@ -503,6 +513,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         nativeTempoConf = 0
         nativeBeatPhase = 0
         nativeIsBeat = false
+        pendingBeatCount = 0
         nativeOsf = 0
         lastReblendMs = 0
         nativeTempoStale = false
@@ -520,22 +531,40 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     }
 
     private func processAudio(buffer: AVAudioPCMBuffer, time: AVAudioTime) {
-        let startDsp = Date().timeIntervalSince1970
+        let callbackStart = Date().timeIntervalSince1970
 
         guard let channelData = buffer.floatChannelData else { return }
         let frames = Int(buffer.frameLength)
+        guard frames > 0 else { return }
         let ptr = channelData[0]
-        let samplesToProcess = min(frames, fftSize)
 
-        // --- Fill sub-bass ring buffer ---
+        let hopSec = Double(fftSize) / max(currentSampleRate, 8000.0)
+        let pendingHops = (pcmHopPos + frames) / fftSize
+        var hopIndex = 0
+
         for i in 0 ..< frames {
-            subBassRingBuf[subBassRingPos] = ptr[i]
+            let sample = ptr[i]
+            subBassRingBuf[subBassRingPos] = sample
             subBassRingPos += 1
             if subBassRingPos >= subBassSize {
                 subBassRingPos = 0
                 subBassRingFilled = true
             }
+
+            pcmHopBuf[pcmHopPos] = sample
+            pcmHopPos += 1
+            if pcmHopPos >= fftSize {
+                pcmHopPos = 0
+                let offsetFromEnd = Double(max(0, pendingHops - 1 - hopIndex)) * hopSec
+                let hopNow = callbackStart - offsetFromEnd
+                processHop(now: hopNow, startDsp: Date().timeIntervalSince1970)
+                hopIndex += 1
+            }
         }
+    }
+
+    private func processHop(now: TimeInterval, startDsp: TimeInterval) {
+        let samplesToProcess = fftSize
 
         // --- Sub-bass FFT (2048-point) ---
         if subBassRingFilled {
@@ -545,9 +574,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         // --- Time-domain stats ---
         var rmsSum: Float = 0
         var peak: Float = 0
-        vDSP_measqv(ptr, 1, &rmsSum, vDSP_Length(samplesToProcess))
+        pcmHopBuf.withUnsafeBufferPointer { bufPtr in
+            guard let base = bufPtr.baseAddress else { return }
+            vDSP_measqv(base, 1, &rmsSum, vDSP_Length(samplesToProcess))
+            vDSP_maxmgv(base, 1, &peak, vDSP_Length(samplesToProcess))
+        }
         let rms = sqrt(rmsSum)
-        vDSP_maxmgv(ptr, 1, &peak, vDSP_Length(samplesToProcess))
 
         // Silence gate: below silenceRmsThresh = breakdown / between tracks.
         // After ~0.7s of silence we flag `wasInBreakdown` so the PLL can snap
@@ -561,14 +593,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         }
 
         // --- Apply Hann window (reuse pre-allocated windowedSamples) ---
-        let count = min(samplesToProcess, fftSize)
-        vDSP_vmul(ptr, 1, hannWindow, 1, &windowedSamples, 1, vDSP_Length(count))
-        // Zero-pad rest if needed
-        if count < fftSize {
-            for i in count..<fftSize {
-                windowedSamples[i] = 0
-            }
-        }
+        vDSP_vmul(pcmHopBuf, 1, hannWindow, 1, &windowedSamples, 1, vDSP_Length(fftSize))
 
         // --- FFT using vDSP (reuse pre-allocated split complex arrays) ---
         let halfN = fftSize / 2
@@ -620,6 +645,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         // Gate the OSF during silence so mic noise does not collapse osfRunningMax.
         let osf = isSilent ? 0.0 : rawOsf
         nativeOsf = osf
+        if osf > peakOsfSinceEmit { peakOsfSinceEmit = osf }
 
         // Feed the adaptive-threshold distribution (music frames only) and
         // recompute every ~16 buffers once ~1s of data exists (Android parity).
@@ -650,13 +676,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
         onsetValue = min(envOnset * 0.4 + osf * 0.6, 1.0)
 
-        let now = Date().timeIntervalSince1970
-
-        let dspDuration = (now - startDsp) * 1000.0
+        let postDsp = Date().timeIntervalSince1970
+        let dspDuration = (postDsp - startDsp) * 1000.0
         totalDspTime += dspDuration
         dspCount += 1
 
-        // Update tempo tracking every buffer for fast BPM convergence.
+        // Update tempo tracking every hop for fast BPM convergence.
         // This also runs the PLL which may set nativeIsBeat = true.
         updateTempoTracking(osf: osf, nowMs: now)
 
@@ -670,21 +695,22 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         }
 
         if (now - lastFeatureTime) >= (1.0 / featureHz) {
-            let boostedRms = Double(min(rms * 2.5, 1.0))
+            let rawRms = Double(min(rms, 1.0))
             // Expose whether *any* beat fired since the last feature frame
             // (not just the one on the current buffer). Downstream observes
             // a single boolean, but it is correctly latched over the interval.
             let beatToSend = nativeIsBeat || pendingBeatCount > 0
-            sendFeatureEvent(now: now, rms: boostedRms, peak: peak,
+            sendFeatureEvent(now: now, rms: rawRms, peak: peak,
                              bands: bands, spectralCentroid: spectralCentroid,
                              spectralFlux: spectralFluxValue,
                              tempoBpm: nativeTempoBpm, tempoConf: nativeTempoConf,
                              beatPhase: nativeBeatPhase, isBeatNative: beatToSend,
-                             osfValue: nativeOsf,
+                             osfValue: peakOsfSinceEmit,
                              tempoStale: staleEnabled ? nativeTempoStale : nil)
             lastFeatureTime = now
             nativeIsBeat = false
             pendingBeatCount = 0
+            peakOsfSinceEmit = 0
         }
 
         if (now - lastTelemetryTime) >= 1.0 {

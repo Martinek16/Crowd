@@ -7,20 +7,18 @@
 
 ## 1. Critical Catch Solved Before Shipping `v1.0.0`
 
-Live `dsp_config` row `10` in Supabase currently has `min_app_version = '1.6.7'`.
+Live `dsp_config` row `10` in Supabase carried `min_app_version = '1.6.7'`.
 Because `DspConfigV2.selectParams` checks `compareSemver(appVersion, minVer) >= 0`, a `1.0.0` APK would treat `1.0.0 < 1.6.7`, skip row `10`, and silently fall back to compile-time Dart defaults!
 
-**Fix included in this change:** `supabase/20261129_v1_0_0_dsp_config_floor.sql` clones the active complete `dsp_config` row with `min_app_version = '1.0.0'` so both `1.0.0+151` and older `1.7.x` builds load the full 235+ remote config keys on startup (and cache them into `dsp_config_lkg_v1` for offline concerts).
+**Resolved (`2026-12-04`, see [issue-87.md](issue-87.md)):** Appended active row `11` (`min_app_version = '1.0.0'`, `240` keys, verified MS-07 runtime flags, MS-08 safety bounds) and deactivated row `10`. `python tools/eval/pull_config.py 1.0.0` verified `240 keys (v2 only)`. Also added bundled `assets/dsp_config_default.json` offline first-install fallback.
 
 ---
 
-## 2. Supabase SQL Migrations (Run in Order Before Release)
+## 2. Supabase SQL Migrations (Run Once Before Release)
 
-Paste and run these 3 migrations in Supabase SQL Editor (`postgres` role):
+Paste and run the single consolidated idempotent SQL file in Supabase SQL Editor (`postgres` role):
 
-1. `supabase/20261128_stage4_rls_and_gdpr.sql` (MS-09 — RLS hardening & GDPR account/device purge RPC)
-2. `supabase/20261129_stage4_group_session_id.sql` (MS-11 — `app_sessions.group_session_id` + index)
-3. `supabase/20261129_v1_0_0_dsp_config_floor.sql` (`v1.0.0` `dsp_config` semver floor)
+- `supabase/20261204_all_pending_release_migrations.sql` (combines `20261128_stage4_rls_and_gdpr.sql`, `20261129_stage4_group_session_id.sql`, `landing/supabase-setup.sql`, and `SECURITY DEFINER` hardening for the webapp scale RPCs)
 
 Then verify from repo root:
 ```bash

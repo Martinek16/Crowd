@@ -153,46 +153,64 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     // --- Visualizer mute + DND ---
 
     private fun muteForVisualizer() {
-        // 1. Mute audio streams
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (savedNotificationVolume == -1) {
-            savedNotificationVolume = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+        // 1. Mute audio streams (wrapped: devices already in DND without
+        //    ACCESS_NOTIFICATION_POLICY throw SecurityException on setStreamVolume)
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (savedNotificationVolume == -1) {
+                savedNotificationVolume = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+            }
+            if (savedRingVolume == -1) {
+                savedRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
+            }
+            am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
+            am.setStreamVolume(AudioManager.STREAM_RING, 0, 0)
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
         }
-        if (savedRingVolume == -1) {
-            savedRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
-        }
-        am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
-        am.setStreamVolume(AudioManager.STREAM_RING, 0, 0)
 
         // 2. Enable DND (blocks all notifications + LEDs/dots) if permission is granted.
         //    ACCESS_NOTIFICATION_POLICY is a special permission the user must grant
         //    once in Settings → Apps → Special app access → Do Not Disturb.
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.isNotificationPolicyAccessGranted && savedInterruptionFilter == -1) {
-            savedInterruptionFilter = nm.currentInterruptionFilter
-            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted && savedInterruptionFilter == -1) {
+                savedInterruptionFilter = nm.currentInterruptionFilter
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+            }
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
         }
     }
 
     private fun unmuteForVisualizer() {
         // 1. Restore audio streams
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (savedNotificationVolume >= 0) {
-            am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, savedNotificationVolume, 0)
-            savedNotificationVolume = -1
-        }
-        if (savedRingVolume >= 0) {
-            am.setStreamVolume(AudioManager.STREAM_RING, savedRingVolume, 0)
-            savedRingVolume = -1
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (savedNotificationVolume >= 0) {
+                am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, savedNotificationVolume, 0)
+                savedNotificationVolume = -1
+            }
+            if (savedRingVolume >= 0) {
+                am.setStreamVolume(AudioManager.STREAM_RING, savedRingVolume, 0)
+                savedRingVolume = -1
+            }
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
         }
 
         // 2. Restore previous DND/interruption filter
         if (savedInterruptionFilter != -1) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.isNotificationPolicyAccessGranted) {
-                nm.setInterruptionFilter(savedInterruptionFilter)
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (nm.isNotificationPolicyAccessGranted) {
+                    nm.setInterruptionFilter(savedInterruptionFilter)
+                }
+            } catch (_: SecurityException) {
+            } catch (_: Throwable) {
+            } finally {
+                savedInterruptionFilter = -1
             }
-            savedInterruptionFilter = -1
         }
     }
 

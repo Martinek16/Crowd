@@ -1,7 +1,7 @@
 # Architecture — how sound becomes colour and brightness
 
-State of **`crowd_merge` @ `515c52d` (1.6.7+102)** with the live config of 2026-09-30.
-**The live config is one table:** `dsp_config` v2 row 10 carries all of it (§6). Every config column, and
+State of **`crowd_merge` @ `515c52d` (1.6.7+102)** with the live config of 2026-12-04 (`v1.0.0` row 11).
+**The live config is one table:** `dsp_config` v2 row 11 (`min_app_version = '1.0.0'`) carries all of it (§6). Every config column, and
 whether it does anything, is in [FLAGS_AUDIT.md](FLAGS_AUDIT.md).
 
 ## 1. The path
@@ -127,10 +127,11 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
 ## 6. Config flow
 
 `_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the newest active `dsp_config` v2
-row with `min_app_version` ≤ the app — row 10, the complete config with
+row with `min_app_version` ≤ the app — row 11 (`min_app_version = '1.0.0'`), the complete config with
 `cfg_source_v2_only` = 1, so the frozen `dsp_version_config` row is not used (builds before
-the switch merge it underneath and get the same map), adds
-debug-only beat-probe overrides, applies the A/B split (`ab_split`, `se_phase_guard_enabled`),
+the switch merge it underneath and get the same map); when offline on a first install with no
+`dsp_config_lkg_v1` cache (and no explicit server-empty rollback), `SupabaseService.fetchDspConfigV2`
+falls back to the bundled `assets/dsp_config_default.json`. It then adds debug-only beat-probe overrides, applies the A/B split (`ab_split`, `se_phase_guard_enabled`),
 then: `DspParams.applyMap` (central registry; also the `DspLearner` per-device overrides) →
 `analyzer.applyRemoteConfig` (fans out to every audio module) → effects' `applyRemoteConfig` →
 native keys go to the plugin via `setConfig`. `cfg_refresh_min` can re-fetch mid-show.

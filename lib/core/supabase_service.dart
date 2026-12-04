@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -409,16 +410,40 @@ abstract final class SupabaseService {
   }
 
   static const String _dspConfigLkgKey = 'dsp_config_lkg_v1';
+  static const String _dspConfigRollbackKey = 'dsp_config_rollback_empty_v1';
+  static const String _dspConfigBundledAsset = 'assets/dsp_config_default.json';
+
+  static Future<Map<String, dynamic>?> _readOfflineDspConfigFallback() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rolledBack = prefs.getBool(_dspConfigRollbackKey) ?? false;
+      final lkgRaw = prefs.getString(_dspConfigLkgKey);
+      String? bundledRaw;
+      if (!rolledBack && (lkgRaw == null || lkgRaw.isEmpty)) {
+        try {
+          bundledRaw = await rootBundle.loadString(_dspConfigBundledAsset);
+        } catch (_) {}
+      }
+      return DspConfigV2.resolveOfflineFallback(
+        lkgRaw: lkgRaw,
+        bundledRaw: bundledRaw,
+        serverExplicitlyEmpty: rolledBack,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Fetch the v2 JSONB config overrides (`dsp_config` table).
   ///
   /// Row selection (schema/semver/rollout gates) is pure logic in
   /// [DspConfigV2.selectParams]. This method only does I/O plus the
-  /// last-known-good cache:
+  /// last-known-good cache and bundled first-install fallback:
   /// * fetch OK + row applies  → apply params, save them as LKG;
   /// * fetch OK + nothing applies → apply nothing AND clear LKG, so a
   ///   server-side rollback (active=false) also sticks offline afterwards;
-  /// * fetch failed/timeout → fall back to LKG (offline-first).
+  /// * fetch failed/timeout → fall back to LKG, or bundled
+  ///   `assets/dsp_config_default.json` on a brand-new offline install.
   static Future<Map<String, dynamic>?> fetchDspConfigV2(String appVersion) async {
     if (_notReady('fetchDspConfigV2') || appVersion.isEmpty) return null;
     try {
@@ -437,22 +462,16 @@ abstract final class SupabaseService {
       );
       final prefs = await SharedPreferences.getInstance();
       if (params != null) {
+        await prefs.setBool(_dspConfigRollbackKey, false);
         await prefs.setString(_dspConfigLkgKey, jsonEncode(params));
       } else {
+        await prefs.setBool(_dspConfigRollbackKey, true);
         await prefs.remove(_dspConfigLkgKey);
       }
       return params;
     } catch (e) {
-      AppLogger.w('Supabase', 'fetchDspConfigV2 failed: $e — trying LKG cache');
-      try {
-        final raw =
-            (await SharedPreferences.getInstance()).getString(_dspConfigLkgKey);
-        if (raw == null) return null;
-        final decoded = jsonDecode(raw);
-        return decoded is Map<String, dynamic> ? decoded : null;
-      } catch (_) {
-        return null;
-      }
+      AppLogger.w('Supabase', 'fetchDspConfigV2 failed: $e — trying LKG/bundled fallback');
+      return _readOfflineDspConfigFallback();
     }
   }
 
