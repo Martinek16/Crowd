@@ -82,7 +82,7 @@
   "onboardingSlide2Tagline": "Mulai pertunjukan dan ponsel di sekitar ikut bergabung. Wi-Fi menyala, tanpa internet.",
   "onboardingSlide3Title": "Siap.",
   "onboardingSlide3Tagline": "Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.",
-  "onboardingPhotoAck": "Lampu berkedip terang. Saya tidak keberatan dengan itu.",
+  "onboardingPhotoAck": "Lampu berkedip terang — berhati-hatilah jika kamu sensitif terhadap cahaya.",
   "onboardingGrantMic": "Izinkan mikrofon",
   "privacyResetTitle": "Atur ulang pembelajaran audio?",
   "privacyResetDone": "Pembelajaran audio diatur ulang ke pengaturan default.",
@@ -270,7 +270,7 @@
   "visShowEnded": "Pertunjukan berakhir",
   "visStartingSoon": "Segera dimulai",
   "visHostMayHaveLeft": "Host mungkin telah meninggalkan sesi.",
-  "visHostOffline": "Mereka offline atau di luar jangkauan.",
+  "visHostOffline": "Host sedang offline atau di luar jangkauan.",
   "visNoAudio": "Tidak ada suara terdeteksi",
   "visNoAudioBlocked": "Mikrofon diblokir. Aktifkan di Pengaturan.",
   "visNoAudioPermission": "Izin mikrofon diperlukan.",
@@ -462,9 +462,6 @@
   "netHeadOffline": "Tidak ada koneksi",
   "onboardingSoundTitle": "Atur\nsuara?",
   "onboardingSoundTagline": "Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.",
-  "setupModeSolo": "Solo",
-  "setupModeShare": "Bagikan ke Crowd",
-  "setupSoloHint": "Hanya ponsel ini — tanpa izin perangkat di sekitar.",
   "enterCodeTitle": "Masukkan kode",
   "enterCodeHint": "Kode 6 karakter",
   "enterCodeInvalid": "Masukkan kode 6 karakter yang valid (A–Z, 2–9).",
@@ -494,5 +491,8 @@
   "settingsFlashEnable": "Aktifkan",
   "settingsFlashNoHardware": "Perangkat ini tidak memiliki senter",
   "errorSurfaceTitle": "Ada yang berhenti",
-  "errorSurfaceBody": "Kembali atau buka ulang Crowd untuk melanjutkan."
+  "errorSurfaceBody": "Kembali atau buka ulang Crowd untuk melanjutkan.",
+  "onboardingGetStarted": "Mulai",
+  "settingsBrightnessLabel": "Kecerahan",
+  "inviteCodePrefix": "Kode"
 }

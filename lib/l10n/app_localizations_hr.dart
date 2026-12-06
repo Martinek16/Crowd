@@ -257,7 +257,8 @@ class AppLocalizationsHr extends AppLocalizations {
       'Crowd koristi mikrofon samo da čuje ritam. Zvuk se nikad ne snima ni ne šalje.';
 
   @override
-  String get onboardingPhotoAck => 'Jaka treperava svjetla. S tim sam u redu.';
+  String get onboardingPhotoAck =>
+      'Jaka treperava svjetla — budi oprezan ako si osjetljiv na svjetlo.';
 
   @override
   String get onboardingGrantMic => 'Dopusti mikrofon';
@@ -384,7 +385,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsShowIcon => 'Ikona';
 
   @override
-  String get settingsShowIconHint => 'Dodirnite ikonu za novu';
+  String get settingsShowIconHint => 'Dodirni ikonu za novu';
 
   @override
   String get groupVisibleNearbyLabel => 'Vidljivo ljudima u blizini';
@@ -841,7 +842,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visHostMayHaveLeft => 'Domaćin je možda napustio sesiju.';
 
   @override
-  String get visHostOffline => 'Izvan mreže su ili izvan dometa.';
+  String get visHostOffline => 'Izvan mreže je ili izvan dometa.';
 
   @override
   String get visNoAudio => 'Nema zvuka';
@@ -1091,7 +1092,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get nearbySheetTitle => 'Nastupi u blizini';
 
   @override
-  String get homeTileFeedback => 'Povratne informacije';
+  String get homeTileFeedback => 'Odziv';
 
   @override
   String get homeTileAudio => 'Zvuk';
@@ -1386,21 +1387,11 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get eventErrNanWifiOff =>
-      'Uključite Wi-Fi za izravnu sinkronizaciju (usmjerivač nije potreban).';
+      'Uključi Wi-Fi za izravnu sinkronizaciju (usmjerivač nije potreban).';
 
   @override
   String get eventErrHotspotUnavailable =>
-      'Nije moguće stvoriti pristupnu točku za goste bez Wi-Fi veze. Uključite Wi-Fi (usmjerivač nije potreban) i pokušajte ponovno.';
-
-  @override
-  String get setupModeSolo => 'Samostalno';
-
-  @override
-  String get setupModeShare => 'Podijeli s Crowdom';
-
-  @override
-  String get setupSoloHint =>
-      'Samo ovaj mobitel — bez dopuštenja za uređaje u blizini.';
+      'Nije moguće stvoriti točku za goste bez Wi-Fi-ja. Uključi Wi-Fi (usmjerivač nije potreban) i pokušaj ponovno.';
 
   @override
   String get enterCodeTitle => 'Unesi kôd';
@@ -1435,13 +1426,13 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionOpenSettings => 'Otvori postavke';
 
   @override
-  String get settingsFlashDisabled => 'Bljeskalica je isključena u postavkama';
+  String get settingsFlashDisabled => 'Svjetiljka je isključena u postavkama';
 
   @override
   String get settingsFlashEnable => 'Uključi';
 
   @override
-  String get settingsFlashNoHardware => 'Ovaj uređaj nema bljeskalicu';
+  String get settingsFlashNoHardware => 'Ovaj uređaj nema svjetiljku';
 
   @override
   String get errorSurfaceTitle => 'Nešto je stalo';
@@ -1449,4 +1440,13 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Vrati se natrag ili ponovno otvori Crowd za nastavak.';
+
+  @override
+  String get onboardingGetStarted => 'Započni';
+
+  @override
+  String get settingsBrightnessLabel => 'Svjetlina';
+
+  @override
+  String get inviteCodePrefix => 'Kôd';
 }

@@ -130,7 +130,7 @@ void main() {
                               Row(
                                 children: [
                                   Expanded(
-                                    flex: 5,
+                                    flex: 2,
                                     child: NearbyTile(
                                       label: 'Iskanje v bližini',
                                       meta: 'Začni s skupino',
@@ -141,16 +141,7 @@ void main() {
                                   ),
                                   const SizedBox(width: homeGap),
                                   Expanded(
-                                    flex: 3,
-                                    child: CodeTile(
-                                      label: 'Vnesi kodo',
-                                      height: m.row,
-                                      onTap: () {},
-                                    ),
-                                  ),
-                                  const SizedBox(width: homeGap),
-                                  Expanded(
-                                    flex: 2,
+                                    flex: 1,
                                     child: QrTile(
                                       label: 'Optično preberi kodo QR',
                                       height: m.row,
@@ -584,9 +575,7 @@ void main() {
             _appShell(
               size: size,
               textScale: 2.0,
-              child: OnboardingSheet(
-                askMic: (_) async => true,
-              ),
+              child: const OnboardingSheet(),
             ),
           );
           await tester.pumpAndSettle();

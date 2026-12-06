@@ -142,13 +142,25 @@ class ShowCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (onRename != null)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      onRename!();
-                    },
-                    child: nameLine,
+                  Semantics(
+                    button: true,
+                    label: name,
+                    child: InkWell(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onRename!();
+                      },
+                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: CrowdTokens.minTarget,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: nameLine,
+                        ),
+                      ),
+                    ),
                   )
                 else
                   nameLine,
@@ -206,9 +218,9 @@ class ShowCard extends StatelessWidget {
           : const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
       decoration: filled
           ? BoxDecoration(
-              color: t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04),
+              color: t.cardFill,
               borderRadius: BorderRadius.circular(CrowdTokens.r12),
-              border: Border.all(color: t.text.withValues(alpha: 0.08)),
+              border: Border.all(color: t.hairline),
             )
           : null,
       child: content,

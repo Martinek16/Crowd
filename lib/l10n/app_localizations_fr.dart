@@ -104,7 +104,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get actionTryAgain => 'Réessayer';
 
   @override
-  String get actionStartShow => 'Démarrer le spectacle lumineux';
+  String get actionStartShow => 'Lancer le show';
 
   @override
   String get actionReconnect => 'Se reconnecter';
@@ -259,7 +259,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Lumières clignotantes vives. Je suis d\'accord avec ça.';
+      'Lumières vives et clignotantes — prudence si tu es sensible à la lumière.';
 
   @override
   String get onboardingGrantMic => 'Autoriser le micro';
@@ -605,7 +605,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String groupModeJoiningSsid(String ssid) {
-    return 'Connexion à « $ssid » — touchez Rejoindre sur l\'invite système';
+    return 'Connexion à « $ssid » — appuie sur Rejoindre sur l\'invite système';
   }
 
   @override
@@ -652,7 +652,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get qrScanNotFound =>
-      'Ce groupe n\'est pas actif — vérifiez le code ou réessayez';
+      'Ce groupe n\'est pas actif — vérifie le code ou réessaie';
 
   @override
   String get qrScanTryAnyway => 'Essayer quand même';
@@ -672,13 +672,13 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get eventNoNetworkBody =>
-      'Aucun réseau — connectez-vous au même Wi-Fi que l\'hôte, ou gardez les téléphones proches pour le mode hors ligne';
+      'Aucun réseau — connecte-toi au même Wi-Fi que l\'hôte, ou garde les téléphones proches pour le mode hors ligne';
 
   @override
   String get eventErrWrongPin => 'PIN incorrect — réessayez';
 
   @override
-  String get eventErrNotFound => 'Groupe introuvable — vérifiez le code';
+  String get eventErrNotFound => 'Groupe introuvable — vérifie le code';
 
   @override
   String get eventErrFull => 'Ce groupe est complet';
@@ -692,15 +692,15 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get eventErrRejected =>
-      'Impossible de rejoindre — touchez Se connecter pour réessayer';
+      'Impossible de rejoindre — appuie sur Se connecter pour réessayer';
 
   @override
   String get eventHostNotRespondingNearby =>
-      'L\'hôte ne répond pas — rapprochez-vous de l\'appareil de l\'hôte';
+      'L\'hôte ne répond pas — rapproche-toi de l\'appareil de l\'hôte';
 
   @override
   String get eventHostNotRespondingWifi =>
-      'L\'hôte ne répond pas — assurez-vous que les deux téléphones sont sur le même Wi-Fi, ou gardez-les proches pour le mode hors ligne';
+      'L\'hôte ne répond pas — vérifie que les deux téléphones sont sur le même Wi-Fi, ou garde-les proches pour le mode hors ligne';
 
   @override
   String get eventFlashWarning =>
@@ -713,7 +713,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get eventPinRequired => 'PIN requis';
 
   @override
-  String get eventEnterPin => 'Saisissez le PIN à 4 chiffres';
+  String get eventEnterPin => 'Saisis le PIN à 4 chiffres';
 
   @override
   String get eventOrganizedBadge => 'ÉVÉNEMENT ORGANISÉ';
@@ -820,10 +820,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visSwipeToChange => 'Balayez pour changer';
 
   @override
-  String get visTapToExit => 'Touchez 3× pour quitter';
+  String get visTapToExit => 'Appuie 3× pour quitter';
 
   @override
-  String get visHoldToExit => 'Maintenez pour quitter';
+  String get visHoldToExit => 'Maintiens pour quitter';
 
   @override
   String get visBeatSyncQuestion =>
@@ -854,7 +854,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visHostMayHaveLeft => 'L\'hôte a peut-être quitté la session.';
 
   @override
-  String get visHostOffline => 'Ils sont hors ligne ou hors de portée.';
+  String get visHostOffline => 'L\'hôte est hors ligne ou hors de portée.';
 
   @override
   String get visNoAudio => 'Aucun son détecté';
@@ -919,7 +919,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get betaPointData => 'L\'usage affine la détection du rythme';
 
   @override
-  String get betaPointPrivate => 'Jamais votre audio, nom ou position';
+  String get betaPointPrivate => 'Jamais ton audio, nom ou position';
 
   @override
   String get netWifiImprove =>
@@ -1081,7 +1081,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeNearbyFind => 'Trouver des shows à proximité';
 
   @override
-  String get homeNearbyFindMeta => 'Touchez pour chercher';
+  String get homeNearbyFindMeta => 'Appuie pour chercher';
 
   @override
   String get homeNearbyNone => 'Aucun show à proximité';
@@ -1093,13 +1093,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeNearbySearching => 'Recherche…';
 
   @override
-  String get homeNearbyJoin => 'Touchez pour rejoindre';
+  String get homeNearbyJoin => 'Appuie pour rejoindre';
 
   @override
   String get homeNearbyMany => 'Shows à proximité';
 
   @override
-  String get homeNearbyChoose => 'Touchez pour choisir';
+  String get homeNearbyChoose => 'Appuie pour choisir';
 
   @override
   String get homeNearbyOffline => 'Pas de réseau';
@@ -1232,7 +1232,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get feedbackErrorNetwork =>
-      'Envoi impossible — vérifiez la connexion et réessayez.';
+      'Envoi impossible — vérifie ta connexion et réessaie.';
 
   @override
   String get feedbackErrorDetail => 'Ajoutez un peu plus de détails.';
@@ -1241,14 +1241,14 @@ class AppLocalizationsFr extends AppLocalizations {
   String get betaPointFix => 'Rapports de plantage, correctifs rapides';
 
   @override
-  String get betaPointOff => 'À désactiver quand vous voulez';
+  String get betaPointOff => 'Désactivable à tout moment';
 
   @override
   String get reportIntro =>
       'Dites-nous ce qui s’est passé ou ce qu’il faut améliorer.';
 
   @override
-  String get reportSentBody => 'Votre retour est en route. Merci !';
+  String get reportSentBody => 'Ton retour est bien envoyé. Merci !';
 
   @override
   String get reportDone => 'Terminé';
@@ -1416,16 +1416,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible de créer un point d\'accès pour les invités sans Wi-Fi. Active le Wi-Fi (sans routeur requis) et réessaie.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Partager avec Crowd';
-
-  @override
-  String get setupSoloHint =>
-      'Ce téléphone uniquement — aucune autorisation à proximité requise.';
-
-  @override
   String get enterCodeTitle => 'Entrer le code';
 
   @override
@@ -1474,4 +1464,13 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Reviens en arrière ou rouvre Crowd pour continuer.';
+
+  @override
+  String get onboardingGetStarted => 'C\'est parti';
+
+  @override
+  String get settingsBrightnessLabel => 'Luminosité';
+
+  @override
+  String get inviteCodePrefix => 'Code';
 }

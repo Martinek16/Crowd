@@ -353,7 +353,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final needsPin = _isLocked || _requiresPin;
 
     return CrowdSubpage(
-      title: _eventName,
+      title: l10n.nearbySheetTitle,
       bottomAction: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -520,8 +520,8 @@ class _PinFieldState extends State<_PinField> {
                 onPressed: () => setState(() => _obscure = !_obscure),
                 icon: Icon(
                   _obscure
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                   size: 20,
                   color: t.textMuted,
                 ),

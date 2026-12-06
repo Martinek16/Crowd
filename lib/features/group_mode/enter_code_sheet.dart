@@ -149,34 +149,69 @@ class _EnterCodeSheetState extends ConsumerState<EnterCodeSheet> {
               ],
             ),
             const SizedBox(height: CrowdTokens.s12),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              textCapitalization: TextCapitalization.characters,
-              textInputAction: TextInputAction.go,
-              style: CrowdTokens.monoCode.copyWith(color: t.text),
-              decoration: InputDecoration(
-                hintText: l10n.enterCodeHint,
-                counterText: '',
-              ),
-              onChanged: (value) {
-                final upper = value.toUpperCase();
-                if (upper != value) {
-                  _controller.value = _controller.value.copyWith(
-                    text: upper,
-                    selection: TextSelection.collapsed(
-                      offset: upper.length,
+            Builder(
+              builder: (context) {
+                final radius = BorderRadius.circular(CrowdTokens.r8);
+                final borderColor = _errorText != null
+                    ? t.statusError
+                    : t.optionCard;
+                final border = OutlineInputBorder(
+                  borderRadius: radius,
+                  borderSide: BorderSide(color: borderColor),
+                );
+                return TextField(
+                  controller: _controller,
+                  autofocus: true,
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.go,
+                  cursorColor: t.text,
+                  style: CrowdTokens.monoCode.copyWith(color: t.text),
+                  decoration: InputDecoration(
+                    hintText: l10n.enterCodeHint,
+                    hintStyle: CrowdTokens.monoCode.copyWith(
+                      color: t.textMuted,
                     ),
-                  );
-                }
-                setState(() {
-                  _query = upper;
-                  _errorText = null;
-                });
+                    counterText: '',
+                    filled: true,
+                    fillColor: Color.lerp(t.bg, t.surface, 0.5),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: CrowdTokens.s16,
+                      vertical: CrowdTokens.s12,
+                    ),
+                    border: border,
+                    enabledBorder: border,
+                    focusedBorder: border,
+                  ),
+                  onChanged: (value) {
+                    final upper = value.toUpperCase();
+                    if (upper != value) {
+                      final sel = _controller.selection;
+                      _controller.value = _controller.value.copyWith(
+                        text: upper,
+                        selection: sel.isValid
+                            ? TextSelection(
+                                baseOffset: sel.baseOffset.clamp(
+                                  0,
+                                  upper.length,
+                                ),
+                                extentOffset: sel.extentOffset.clamp(
+                                  0,
+                                  upper.length,
+                                ),
+                              )
+                            : TextSelection.collapsed(offset: upper.length),
+                      );
+                    }
+                    setState(() {
+                      _query = upper;
+                      _errorText = null;
+                    });
+                  },
+                  onSubmitted: (_) => _submit(),
+                );
               },
-              onSubmitted: (_) => _submit(),
             ),
             if (_errorText != null) ...[
               const SizedBox(height: CrowdTokens.s8),

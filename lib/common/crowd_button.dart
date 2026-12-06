@@ -106,7 +106,7 @@ class CrowdButton extends StatelessWidget {
               Flexible(
                 child: Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
                   style: CrowdTokens.tileLabel.copyWith(
@@ -122,15 +122,21 @@ class CrowdButton extends StatelessWidget {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(CrowdTokens.r12),
     );
-    const buttonPadding = EdgeInsets.symmetric(horizontal: CrowdTokens.s12);
+    const buttonPadding = EdgeInsets.symmetric(
+      horizontal: CrowdTokens.s12,
+      vertical: CrowdTokens.s12,
+    );
 
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: 52,
+      ),
       child: isFilled
           ? FilledButton(
               onPressed: disabled ? null : onTap,
               style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 52),
                 backgroundColor: fill,
                 disabledBackgroundColor: fill.withValues(alpha: 0.4),
                 disabledForegroundColor: foreground.withValues(alpha: 0.4),
@@ -143,6 +149,7 @@ class CrowdButton extends StatelessWidget {
           : OutlinedButton(
               onPressed: disabled ? null : onTap,
               style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 52),
                 side: BorderSide(color: borderColor),
                 foregroundColor: resolvedTone,
                 disabledForegroundColor: resolvedTone.withValues(alpha: 0.4),

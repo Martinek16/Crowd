@@ -82,7 +82,7 @@
   "onboardingSlide2Tagline": "Avvia uno show e i telefoni vicini si uniscono. Wi-Fi attivo, niente internet.",
   "onboardingSlide3Title": "Pronto.",
   "onboardingSlide3Tagline": "Crowd usa il microfono solo per sentire il ritmo. Il suono non viene mai registrato né inviato.",
-  "onboardingPhotoAck": "Luci intense e lampeggianti. Per me va bene.",
+  "onboardingPhotoAck": "Luci intense e lampeggianti — fai attenzione se sei sensibile alla luce.",
   "onboardingGrantMic": "Consenti microfono",
   "privacyResetTitle": "Reimpostare l'apprendimento audio?",
   "privacyResetDone": "Apprendimento audio reimpostato ai valori predefiniti.",
@@ -270,7 +270,7 @@
   "visShowEnded": "Spettacolo terminato",
   "visStartingSoon": "Inizia a breve",
   "visHostMayHaveLeft": "L'host potrebbe aver lasciato la sessione.",
-  "visHostOffline": "Sono offline o fuori portata.",
+  "visHostOffline": "È offline o fuori portata.",
   "visNoAudio": "Nessun audio rilevato",
   "visNoAudioBlocked": "Il microfono è bloccato. Attivalo nelle Impostazioni.",
   "visNoAudioPermission": "Serve l'autorizzazione al microfono.",
@@ -462,9 +462,6 @@
   "netHeadOffline": "Nessuna connessione",
   "onboardingSoundTitle": "Regoliamo\nil suono?",
   "onboardingSoundTagline": "Il telefono suona qualche clic e misura il proprio ritardo, così le luci cadono a tempo. Pochi secondi, in silenzio.",
-  "setupModeSolo": "Solo",
-  "setupModeShare": "Condividi con Crowd",
-  "setupSoloHint": "Solo questo telefono — nessun permesso per dispositivi vicini.",
   "enterCodeTitle": "Inserisci codice",
   "enterCodeHint": "Codice di 6 caratteri",
   "enterCodeInvalid": "Inserisci un codice valido di 6 caratteri (A–Z, 2–9).",
@@ -494,5 +491,8 @@
   "settingsFlashEnable": "Attiva",
   "settingsFlashNoHardware": "Nessuna torcia su questo dispositivo",
   "errorSurfaceTitle": "Qualcosa si è fermato",
-  "errorSurfaceBody": "Torna indietro o riapri Crowd per continuare."
+  "errorSurfaceBody": "Torna indietro o riapri Crowd per continuare.",
+  "onboardingGetStarted": "Inizia",
+  "settingsBrightnessLabel": "Luminosità",
+  "inviteCodePrefix": "Codice"
 }

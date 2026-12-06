@@ -343,18 +343,21 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         overscroll: false,
         physics: const ClampingScrollPhysics(),
       ),
-      // The language picked in Settings wins; with none picked, English by
-      // default and the phone's language only when it is one we support.
-      // Without the callback Flutter would fall back to the first entry in
+      // The language picked in Settings wins; with none picked, walk the phone's
+      // full preferred-locale list (e.g. [bs, hr, en] -> hr) and fall back to
+      // English when none of them is one we ship.
+      // Without this callback Flutter would fall back to the first entry in
       // supportedLocales (alphabetically 'de'), not English.
       locale: ref.watch(appLocaleProvider),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      localeResolutionCallback: (deviceLocale, supportedLocales) {
-        if (deviceLocale != null) {
-          for (final locale in supportedLocales) {
-            if (locale.languageCode == deviceLocale.languageCode) {
-              return locale;
+      localeListResolutionCallback: (deviceLocales, supportedLocales) {
+        if (deviceLocales != null) {
+          for (final deviceLocale in deviceLocales) {
+            for (final locale in supportedLocales) {
+              if (locale.languageCode == deviceLocale.languageCode) {
+                return locale;
+              }
             }
           }
         }

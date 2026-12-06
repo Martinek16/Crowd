@@ -100,13 +100,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return;
       }
 
-      // First-launch onboarding
+      // First-launch onboarding: record prior state before presenting so the
+      // beta opt-in sheet never stacks on top of first-launch onboarding.
+      final prePrefs = ref.read(sharedPreferencesProvider);
+      final wasOnboarded = prePrefs.getBool('onboarding_done') ?? false;
       if (mounted) {
         await StartupCoordinator.maybeShowOnboarding(context);
       }
 
-      // Beta opt-in prompt
-      if (mounted) {
+      // Beta opt-in prompt (launch #2+)
+      if (mounted && wasOnboarded) {
         await _maybeShowBetaPrompt();
       }
 
@@ -381,18 +384,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
 
-    final code = await Navigator.push<String>(
+    final result = await Navigator.push<QrScanResult>(
       context,
       appRoute(const QRScannerScreen(), from: _cardKeys['qr']?.currentContext),
     );
-    if (code == null || code.trim().isEmpty || !mounted) {
+    final code = result?.code.trim();
+    if (code == null || code.isEmpty || !mounted) {
       if (mounted) await _resumeDiscoveryIfGranted();
       return;
     }
 
-    // A scanned code is always a full code — but the room may not have been
-    // discovered yet, so fall back to the direct code rather than failing.
-    final wanted = code.trim().toUpperCase();
+    if (!await PermissionsService.hasNanBle) {
+      await PermissionsService.ensureNanBle();
+    }
+    if (!mounted) return;
+
+    // A scanned/entered code is always a full code — fall back to the direct
+    // code when discovery has not surfaced the room yet.
+    final wanted = code.toUpperCase();
     DiscoveredRoom? match;
     for (final r in _nearby.rooms) {
       final id = r.roomId.toUpperCase();
@@ -403,8 +412,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     await _push(
       match != null
-          ? EventInfoScreen(room: match, isQrScan: true)
-          : EventInfoScreen(directCode: wanted, isQrScan: true),
+          ? EventInfoScreen(room: match, isQrScan: result!.isQrScan)
+          : EventInfoScreen(directCode: wanted, isQrScan: result!.isQrScan),
       from: 'qr',
     );
   }
@@ -431,7 +440,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (!mounted) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('demo_prompt_done') ?? false) return;
-    await prefs.setBool('demo_prompt_done', true);
 
     if (!mounted) return;
     final t = CrowdTokens.of(context);
@@ -448,6 +456,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ),
       builder: (_) => const _DemoPromptSheet(),
     );
+    await prefs.setBool('demo_prompt_done', true);
 
     if (accepted == true && mounted) {
       final p = ref.read(sharedPreferencesProvider);
@@ -805,111 +814,116 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 // peeks out under them. On the way up it closes
                                 // into the one wide gap on the sheet.
                                 SizedBox(height: to(m.fold, e.sectionGap)),
-                                Opacity(
-                                  opacity: reveal,
-                                  child: Column(
-                                    children: [
-                                      Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                HomeLinkTile(
-                                                  leading: InstagramMark(
-                                                    color: t.text,
-                                                  ),
-                                                  label: l10n.homeTileFollow,
-                                                  height: m.option,
-                                                  color: t.tileFollow,
-                                                  foreground: t.text,
-                                                  onTap: () => unawaited(
-                                                    _openExternal(
-                                                      'https://www.instagram.com/crowdapp.live/',
+                                IgnorePointer(
+                                  ignoring: reveal < 0.05,
+                                  child: Opacity(
+                                    opacity: reveal,
+                                    child: Column(
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                children: [
+                                                  HomeLinkTile(
+                                                    leading: InstagramMark(
+                                                      color: t.text,
                                                     ),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: homeGap),
-                                                HomeLinkTile(
-                                                  icon: Icons.language_outlined,
-                                                  label: l10n.homeTileWebsite,
-                                                  height: m.option,
-                                                  color: t.tileWebsite,
-                                                  foreground: t.text,
-                                                  onTap: () => unawaited(
-                                                    openWebPage(
-                                                      Uri.parse(
-                                                        'https://crowdapp.live',
+                                                    label: l10n.homeTileFollow,
+                                                    height: m.option,
+                                                    color: t.tileFollow,
+                                                    foreground: t.text,
+                                                    onTap: () => unawaited(
+                                                      _openExternal(
+                                                        'https://www.instagram.com/crowdapp.live/',
                                                       ),
                                                     ),
                                                   ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: homeGap),
-                                          Expanded(
-                                            flex: 2,
-                                            child: HomeEffectCarousel(
-                                              height: 2 * m.option + homeGap,
-                                              colors:
-                                                  ColorSafety.toSafeGamutList(
-                                                resolveColors(
-                                                  ref
-                                                      .watch(appStateProvider)
-                                                      .settings,
-                                                ),
+                                                  const SizedBox(
+                                                    height: homeGap,
+                                                  ),
+                                                  HomeLinkTile(
+                                                    icon: Icons.language_rounded,
+                                                    label: l10n.homeTileWebsite,
+                                                    height: m.option,
+                                                    color: t.tileWebsite,
+                                                    foreground: t.text,
+                                                    onTap: () => unawaited(
+                                                      openWebPage(
+                                                        Uri.parse(
+                                                          'https://crowdapp.live',
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                              onSelected: _openEffectSetup,
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: homeGap),
-                                      Row(
-                                        children: [
-                                          for (final (
-                                                i,
-                                                (icon, label, page, fill),
-                                              )
-                                              in [
-                                                (
-                                                  Icons.graphic_eq_outlined,
-                                                  l10n.homeTileAudio,
-                                                  HomePage.audio,
-                                                  t.tileAudio,
-                                                ),
-                                                (
-                                                  Icons.flag_outlined,
-                                                  l10n.homeTileFeedback,
-                                                  HomePage.feedback,
-                                                  t.tileFeedback,
-                                                ),
-                                                (
-                                                  Icons.settings_outlined,
-                                                  l10n.homeTileSettings,
-                                                  HomePage.settings,
-                                                  t.tileSettings,
-                                                ),
-                                              ].indexed) ...[
-                                            if (i > 0)
-                                              const SizedBox(width: homeGap),
+                                            const SizedBox(width: homeGap),
                                             Expanded(
-                                              child: OptionTile(
-                                                key: _cardKey(page),
-                                                icon: icon,
-                                                label: label,
-                                                height: e.option,
-                                                color: fill,
-                                                foreground: t.text,
-                                                onTap: () => _openOption(page),
+                                              flex: 2,
+                                              child: HomeEffectCarousel(
+                                                height: 2 * m.option + homeGap,
+                                                colors:
+                                                    ColorSafety.toSafeGamutList(
+                                                  resolveColors(
+                                                    ref
+                                                        .watch(appStateProvider)
+                                                        .settings,
+                                                  ),
+                                                ),
+                                                onSelected: _openEffectSetup,
                                               ),
                                             ),
                                           ],
-                                        ],
-                                      ),
-                                    ],
+                                        ),
+                                        const SizedBox(height: homeGap),
+                                        Row(
+                                          children: [
+                                            for (final (
+                                                  i,
+                                                  (icon, label, page, fill),
+                                                )
+                                                in [
+                                                  (
+                                                    Icons.graphic_eq_rounded,
+                                                    l10n.homeTileAudio,
+                                                    HomePage.audio,
+                                                    t.tileAudio,
+                                                  ),
+                                                  (
+                                                    Icons.flag_rounded,
+                                                    l10n.homeTileFeedback,
+                                                    HomePage.feedback,
+                                                    t.tileFeedback,
+                                                  ),
+                                                  (
+                                                    Icons.settings_rounded,
+                                                    l10n.homeTileSettings,
+                                                    HomePage.settings,
+                                                    t.tileSettings,
+                                                  ),
+                                                ].indexed) ...[
+                                              if (i > 0)
+                                                const SizedBox(width: homeGap),
+                                              Expanded(
+                                                child: OptionTile(
+                                                  key: _cardKey(page),
+                                                  icon: icon,
+                                                  label: label,
+                                                  height: e.option,
+                                                  color: fill,
+                                                  foreground: t.text,
+                                                  onTap: () => _openOption(page),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1222,24 +1236,6 @@ const double homeGap = 6;
 /// The gap between the primary row and the carousel matches all other gaps on Home.
 const double expSectionGap = homeGap;
 
-/// Lines of disclosure on the beta card. Each one names something the app does
-/// or does not do with what leaves the phone.
-const int betaCardLines = 3;
-
-/// The beta card's height, the same at rest and at the top of the scroll.
-///
-/// The card is the one block on Home that is measured from its own copy rather
-/// than given a share of the screen: its padding, the title's line box and one
-/// line per disclosure. [BetaTile] takes this as a floor, so a text scale that
-/// needs more than this grows the card and scrolls the sheet — it never clips
-/// a line of it.
-double betaCardHeight(double textGrow) =>
-    2 * CrowdTokens.s12 +
-    // The title row is as tall as the toggle beside it until the text scale
-    // overtakes it — 28 dp of switch, measured, not guessed.
-    math.max(28.0, 22 * textGrow) +
-    betaCardLines * (CrowdTokens.s4 + 18 * textGrow);
-
 /// Physics that refuse to park inside the hero's collapse.
 ///
 /// The collapse is a hand-off between two states, and half of it is neither: the
@@ -1296,6 +1292,7 @@ class _MisbuildBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
+    final onErrorInk = t.isDark ? t.bg : t.onAccentStart;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: CrowdTokens.s12),
@@ -1310,7 +1307,7 @@ class _MisbuildBanner extends StatelessWidget {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: CrowdTokens.tileMeta.copyWith(color: t.onHero),
+        style: CrowdTokens.tileMeta.copyWith(color: onErrorInk),
       ),
     );
   }
@@ -1352,7 +1349,7 @@ class _DemoPromptSheet extends StatelessWidget {
             ),
             const SizedBox(height: CrowdTokens.s16),
             _BetaPoint(
-              icon: Icons.bug_report_outlined,
+              icon: Icons.bug_report_rounded,
               text: l10n.betaPointFix,
             ),
             _BetaPoint(
@@ -1360,11 +1357,11 @@ class _DemoPromptSheet extends StatelessWidget {
               text: l10n.betaPointData,
             ),
             _BetaPoint(
-              icon: Icons.lock_outline_rounded,
+              icon: Icons.lock_rounded,
               text: l10n.betaPointPrivate,
             ),
             _BetaPoint(
-              icon: Icons.toggle_off_outlined,
+              icon: Icons.toggle_off_rounded,
               text: l10n.betaPointOff,
             ),
             const SizedBox(height: CrowdTokens.s24),
@@ -1378,7 +1375,7 @@ class _DemoPromptSheet extends StatelessWidget {
                     onTap: () => Navigator.pop(context, false),
                   ),
                 ),
-                const SizedBox(width: CrowdTokens.s8),
+                const SizedBox(width: CrowdTokens.s12),
                 // Equal halves: at 1:2 the skip label ("Omitir por ahora",
                 // "Preskoči za zdaj") wrapped into a clipped "Omitir por ah…".
                 Expanded(

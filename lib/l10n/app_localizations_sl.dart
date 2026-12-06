@@ -244,11 +244,11 @@ class AppLocalizationsSl extends AppLocalizations {
       'Dvigni ga. Sliši glasbo in zasveti v ritmu.';
 
   @override
-  String get onboardingSlide2Title => 'Več telefonov,\nen show.';
+  String get onboardingSlide2Title => 'Več telefonov,\nen šov.';
 
   @override
   String get onboardingSlide2Tagline =>
-      'Začni show in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
+      'Začni šov in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
 
   @override
   String get onboardingSlide3Title => 'Pripravljeno.';
@@ -258,7 +258,8 @@ class AppLocalizationsSl extends AppLocalizations {
       'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
 
   @override
-  String get onboardingPhotoAck => 'Svetle utripajoče luči. S tem se strinjam.';
+  String get onboardingPhotoAck =>
+      'Močne utripajoče luči — pri občutljivosti na svetlobo ravnaj previdno.';
 
   @override
   String get onboardingGrantMic => 'Dovoli mikrofon';
@@ -380,13 +381,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get paletteCustom => 'Po meri';
 
   @override
-  String get settingsEditShow => 'Uredi predstavo';
+  String get settingsEditShow => 'Uredi šov';
 
   @override
   String get settingsShowIcon => 'Ikona';
 
   @override
-  String get settingsShowIconHint => 'Dotaknite se ikone za novo';
+  String get settingsShowIconHint => 'Tapni ikono za novo';
 
   @override
   String get groupVisibleNearbyLabel => 'Vidno ljudem v bližini';
@@ -803,7 +804,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visHostNotFound => 'Gostitelj ni najden';
 
   @override
-  String get visHostDisconnected => 'Gostitelj prekinjen';
+  String get visHostDisconnected => 'Povezava z gostiteljem prekinjena';
 
   @override
   String get visSwipeToChange => 'Podrsaj za spremembo';
@@ -842,7 +843,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visHostMayHaveLeft => 'Gostitelj je morda zapustil sejo.';
 
   @override
-  String get visHostOffline => 'Niso povezani ali so se oddaljili.';
+  String get visHostOffline => 'Ni povezan ali se je oddaljil.';
 
   @override
   String get visNoAudio => 'Ni zvoka';
@@ -926,10 +927,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get introSwipeEffect => 'Podrsni levo ali desno za menjavo efekta';
 
   @override
-  String get introTapExit => '3-krat pritisni na zaslon za izhod';
+  String get introTapExit => '3-krat tapni zaslon za izhod';
 
   @override
-  String get introTapToStart => 'Pritisni kamorkoli za začetek';
+  String get introTapToStart => 'Tapni kamor koli za začetek';
 
   @override
   String get homeMisbuildNoBackend =>
@@ -986,7 +987,8 @@ class AppLocalizationsSl extends AppLocalizations {
   String get audioLockHintNone => 'Pokaže, kako je šlo na zadnjem šovu.';
 
   @override
-  String get audioLockHintWeak => 'Približaj se zvočniku ali pojačaj glasbo.';
+  String get audioLockHintWeak =>
+      'Približaj se zvočniku ali daj glasbo glasneje.';
 
   @override
   String get audioTimingDone => 'Popravljeno';
@@ -1031,14 +1033,14 @@ class AppLocalizationsSl extends AppLocalizations {
   String get latencyCalFailMusic => 'Ustavi glasbo na tem telefonu.';
 
   @override
-  String get latencyCalFailVolume => 'Povečaj glasnost predstavnosti.';
+  String get latencyCalFailVolume => 'Povečaj glasnost medijev.';
 
   @override
   String get latencyCalFailNoise => 'Tu je preveč hrupa — izmeri v tišini.';
 
   @override
   String get latencyCalFailNoSignal =>
-      'Mikrofon ni slišal zvočnika — telefon ni utišan ali pokrit?';
+      'Mikrofon ni slišal zvočnika — vklopi zvok ali odkrij telefon.';
 
   @override
   String get latencyCalFailMic => 'Mikrofon uporablja druga aplikacija.';
@@ -1092,7 +1094,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get nearbySheetTitle => 'Šovi v bližini';
 
   @override
-  String get homeTileFeedback => 'Povratne informacije';
+  String get homeTileFeedback => 'Odziv';
 
   @override
   String get homeTileAudio => 'Zvok';
@@ -1117,7 +1119,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Po vsakem showu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
+      'Po vsakem šovu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
 
   @override
   String get settingsBetaGetBeat => 'Ali so luči sledile ritmu';
@@ -1180,7 +1182,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get aboutContact => 'Kontakt';
 
   @override
-  String get aboutEmail => 'E-mail';
+  String get aboutEmail => 'E-pošta';
 
   @override
   String get aboutEmailCopied => 'E-poštni naslov kopiran';
@@ -1189,7 +1191,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsMusicBrightness => 'Svetlost sledi glasbi';
 
   @override
-  String get settingsTorch => 'Dovoli bliskavico';
+  String get settingsTorch => 'Dovoli svetilko';
 
   @override
   String get settingsLanguagePhone => 'Jezik telefona';
@@ -1291,11 +1293,11 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Javna predstava';
+  String get groupPublicLabel => 'Javni šov';
 
   @override
   String get groupPublicOnSub =>
-      'Telefoni v bližini jo vidijo in se lahko pridružijo';
+      'Telefoni v bližini ga vidijo in se lahko pridružijo';
 
   @override
   String get groupGuestEffectsOffSub => 'Gostje prikazujejo tvoj učinek';
@@ -1348,7 +1350,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get netOfflineBody2 =>
-      'Ni Wi-Fi omrežja ne neposredne povezave, zato večina telefonov tvojega ne doseže. Show na tem telefonu še vedno deluje.';
+      'Ni Wi-Fi omrežja ne neposredne povezave, zato večina telefonov tvojega ne doseže. Šov na tem telefonu še vedno deluje.';
 
   @override
   String get netImproveTitle => 'Kako izboljšati';
@@ -1389,21 +1391,11 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get eventErrNanWifiOff =>
-      'Vklopite Wi-Fi za neposredno sinhronizacijo (usmerjevalnik ni potreben).';
+      'Vklopi Wi-Fi za neposredno sinhronizacijo (usmerjevalnik ni potreben).';
 
   @override
   String get eventErrHotspotUnavailable =>
-      'Ni mogoče ustvariti točke za goste brez Wi-Fi. Vklopite Wi-Fi (usmerjevalnik ni potreben) in poskusite znova.';
-
-  @override
-  String get setupModeSolo => 'Samostojno';
-
-  @override
-  String get setupModeShare => 'Deli s Crowd';
-
-  @override
-  String get setupSoloHint =>
-      'Samo ta telefon — brez dovoljenj za bližnje naprave.';
+      'Ni mogoče ustvariti točke za goste brez Wi-Fi. Vklopi Wi-Fi (usmerjevalnik ni potreben) in poskusi znova.';
 
   @override
   String get enterCodeTitle => 'Vnesi kodo';
@@ -1451,4 +1443,13 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get errorSurfaceBody => 'Vrni se nazaj ali znova odpri Crowd.';
+
+  @override
+  String get onboardingGetStarted => 'Začnimo';
+
+  @override
+  String get settingsBrightnessLabel => 'Svetlost';
+
+  @override
+  String get inviteCodePrefix => 'Koda';
 }

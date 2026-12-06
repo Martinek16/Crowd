@@ -5,11 +5,7 @@ import '../../l10n/app_localizations.dart';
 import 'visualizer_overlay_theme.dart';
 
 /// First-run onboarding overlay for the visualizer: a dimmed full-screen panel
-/// with a title and one row per gesture.
-///
-/// A host (or solo user) sees how to change effects AND how to exit; a
-/// joining guest only sees the exit gesture, since they have no control over
-/// the effects. Tapping anywhere dismisses it.
+/// with a title and the exit gesture hint.
 ///
 /// Always on the hero's near-black with its cream ink, in either theme: it
 /// sits over the show, which is dark by definition. Geist, like every other
@@ -29,9 +25,12 @@ class VisualizerIntroOverlay extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final pad = MediaQuery.paddingOf(context);
     final viewPad = MediaQuery.viewPaddingOf(context);
-    return GestureDetector(
-      onTap: onDismiss,
-      child: Container(
+    return Semantics(
+      button: true,
+      label: l10n.introTapToStart,
+      child: GestureDetector(
+        onTap: onDismiss,
+        child: Container(
         color: VisualizerOverlayTheme.backdrop,
         padding: EdgeInsets.fromLTRB(
           math.max(pad.left, viewPad.left) + CrowdTokens.s32,
@@ -74,7 +73,8 @@ class VisualizerIntroOverlay extends StatelessWidget {
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -87,7 +87,6 @@ class _GestureRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -95,14 +94,17 @@ class _GestureRow extends StatelessWidget {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: t.onHero.withValues(alpha: 0.1),
+            color: VisualizerOverlayTheme.text.withValues(alpha: 0.1),
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, size: 22, color: t.onHero),
+          child: Icon(icon, size: 22, color: VisualizerOverlayTheme.text),
         ),
         const SizedBox(width: CrowdTokens.s16),
         Flexible(
-          child: Text(text, style: CrowdTokens.body.copyWith(color: t.onHero)),
+          child: Text(
+            text,
+            style: CrowdTokens.body.copyWith(color: VisualizerOverlayTheme.text),
+          ),
         ),
       ],
     );

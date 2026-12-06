@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 
+import 'crowd_button.dart';
 import 'crowd_tokens.dart';
 
 /// Calm matte Warm Signal error surface rendered by [ErrorWidget.builder].
@@ -46,6 +47,7 @@ class CrowdErrorSurface extends StatelessWidget {
     final body =
         l10n?.errorSurfaceBody ?? 'Return or reopen Crowd to continue.';
     final includeDebug = (showDebugDetails ?? kDebugMode) && details != null;
+    final canPop = Navigator.maybeOf(context)?.canPop() ?? false;
 
     Widget content = ColoredBox(
       color: t.bg,
@@ -107,6 +109,21 @@ class CrowdErrorSurface extends StatelessWidget {
                             decoration: TextDecoration.none,
                           ),
                         ),
+                      ),
+                    ],
+                    if (canPop) ...[
+                      const SizedBox(height: CrowdTokens.s16),
+                      CrowdButton(
+                        label: Localizations.of<MaterialLocalizations>(
+                              context,
+                              MaterialLocalizations,
+                            )?.backButtonTooltip ??
+                            'Back',
+                        variant: CrowdButtonVariant.quiet,
+                        fillColor: t.optionCard,
+                        onFillColor: t.text,
+                        icon: Icons.arrow_back_rounded,
+                        onTap: () => Navigator.maybeOf(context)?.maybePop(),
                       ),
                     ],
                   ],

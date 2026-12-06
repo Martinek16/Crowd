@@ -70,6 +70,7 @@ class _ConfirmSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final confirmFill = destructive ? t.error : t.accentStart;
+    final confirmInk = destructive && t.isDark ? t.bg : t.onAccentStart;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -100,7 +101,7 @@ class _ConfirmSheet extends StatelessWidget {
                     label: confirmLabel,
                     variant: CrowdButtonVariant.primary,
                     fillColor: confirmFill,
-                    onFillColor: t.onAccentStart,
+                    onFillColor: confirmInk,
                     onTap: () => Navigator.pop(context, true),
                   ),
                 ),

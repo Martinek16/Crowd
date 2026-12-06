@@ -260,7 +260,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Luci intense e lampeggianti. Per me va bene.';
+      'Luci intense e lampeggianti — fai attenzione se sei sensibile alla luce.';
 
   @override
   String get onboardingGrantMic => 'Consenti microfono';
@@ -857,7 +857,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'L\'host potrebbe aver lasciato la sessione.';
 
   @override
-  String get visHostOffline => 'Sono offline o fuori portata.';
+  String get visHostOffline => 'È offline o fuori portata.';
 
   @override
   String get visNoAudio => 'Nessun audio rilevato';
@@ -1414,16 +1414,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Impossibile creare un hotspot per gli ospiti senza Wi-Fi. Attiva il Wi-Fi (non serve un router) e riprova.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Condividi con Crowd';
-
-  @override
-  String get setupSoloHint =>
-      'Solo questo telefono — nessun permesso per dispositivi vicini.';
-
-  @override
   String get enterCodeTitle => 'Inserisci codice';
 
   @override
@@ -1472,4 +1462,13 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Torna indietro o riapri Crowd per continuare.';
+
+  @override
+  String get onboardingGetStarted => 'Inizia';
+
+  @override
+  String get settingsBrightnessLabel => 'Luminosità';
+
+  @override
+  String get inviteCodePrefix => 'Codice';
 }

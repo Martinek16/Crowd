@@ -90,105 +90,98 @@ class _PaletteCardState extends State<PaletteCard> {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
     final width = widget.isSelected ? 2.5 : 1.0;
 
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _scale = 0.94),
-      onTapUp: (_) {
-        setState(() => _scale = 1.0);
-        widget.onTap();
-      },
-      onTapCancel: () => setState(() => _scale = 1.0),
-      child: AnimatedScale(
-        scale: _scale,
-        duration: CrowdTokens.fast,
-        curve: CrowdTokens.standard,
-        child: AnimatedContainer(
-          duration: CrowdTokens.medium,
+    return Semantics(
+      button: true,
+      selected: widget.isSelected,
+      label: widget.isCustom ? l10n.paletteCustom : null,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _scale = 0.94),
+        onTapUp: (_) {
+          setState(() => _scale = 1.0);
+          widget.onTap();
+        },
+        onTapCancel: () => setState(() => _scale = 1.0),
+        child: AnimatedScale(
+          scale: _scale,
+          duration: CrowdTokens.fast,
           curve: CrowdTokens.standard,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(CrowdTokens.r8),
-            border: Border.all(
-              color: widget.isSelected ? t.text : t.optionCard,
-              width: width,
+          child: AnimatedContainer(
+            duration: CrowdTokens.medium,
+            curve: CrowdTokens.standard,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(CrowdTokens.r8),
+              border: Border.all(
+                color: widget.isSelected ? t.text : t.optionCard,
+                width: width,
+              ),
             ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(CrowdTokens.r8 - width),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ColoredBox(color: t.optionCard),
-                // In the order the caller gives them, which the tables are
-                // written in: darker half left, lighter half right. It used to
-                // sort by luminance here, and Barça's two colours are 0.004
-                // apart — a gap smaller than the difference the sort was
-                // supposed to express, so the club's blue landed on whichever
-                // side the rounding chose.
-                //
-                if (!widget.isCustom || widget.customSet)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: buildPaletteGradient(widget.colors),
-                    ),
-                    child: DecoratedBox(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(CrowdTokens.r8 - width),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: t.optionCard),
+                  if (!widget.isCustom || widget.customSet)
+                    DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.white.withValues(alpha: 0.08),
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.12),
-                          ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
+                        gradient: buildPaletteGradient(widget.colors),
                       ),
-                    ),
-                  )
-                // An unset Custom tile has no colours of its own yet: it carries
-                // the same subtle card background as the rest of the setup surface.
-                else
-                  ColoredBox(
-                    color: t.isDark
-                        ? t.optionCard
-                        : t.text.withValues(alpha: 0.04),
-                  ),
-                if (widget.isCustom)
-                  widget.customSet
-                      // A badge, not a bare glyph: a pencil in one ink vanished
-                      // on half of the colours a host can pick.
-                      ? const Positioned(
-                          top: CrowdTokens.s4,
-                          left: CrowdTokens.s4,
-                          child: _Badge(icon: Icons.edit_rounded),
-                        )
-                      // Just the plus (owner, 2026-10-02): the empty tile is
-                      // the way in, and the sheet it opens says what it is.
-                      : Semantics(
-                          label: AppLocalizations.of(context).paletteCustom,
-                          child: Center(
-                            child: Icon(
-                              Icons.add_rounded,
-                              size: 24,
-                              color: t.text,
-                            ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.white.withValues(alpha: 0.08),
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.12),
+                            ],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
                           ),
                         ),
-                if (widget.isSelected)
-                  Positioned(
-                    bottom: CrowdTokens.s4,
-                    right: CrowdTokens.s4,
-                    child: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: t.text,
-                        shape: BoxShape.circle,
                       ),
-                      child: Icon(Icons.check_rounded, size: 12, color: t.bg),
+                    )
+                  else
+                    ColoredBox(
+                      color: t.isDark
+                          ? t.optionCard
+                          : t.text.withValues(alpha: 0.04),
                     ),
-                  ),
-              ],
+                  if (widget.isCustom)
+                    widget.customSet
+                        ? const Positioned(
+                            top: CrowdTokens.s4,
+                            left: CrowdTokens.s4,
+                            child: _Badge(icon: Icons.edit_rounded),
+                          )
+                        : Semantics(
+                            label: l10n.paletteCustom,
+                            child: Center(
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 24,
+                                color: t.text,
+                              ),
+                            ),
+                          ),
+                  if (widget.isSelected)
+                    Positioned(
+                      bottom: CrowdTokens.s4,
+                      right: CrowdTokens.s4,
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: t.text,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.check_rounded, size: 12, color: t.bg),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -642,7 +635,7 @@ class _FlowWavesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     // Tinted deep c1/c2 base rather than harsh black.
     final mid = Color.lerp(c1, c2, 0.5)!;
-    final deepBase = Color.lerp(const Color(0xFF0E0D0C), mid, 0.28)!;
+    final deepBase = Color.lerp(CrowdTokens.dark.bg, mid, 0.28)!;
     canvas.drawRect(Offset.zero & size, Paint()..color = deepBase);
 
     // Ambient background wash softly breathing between colour A and B.
@@ -1001,7 +994,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             const SizedBox(height: CrowdTokens.s12),
             _pairPreview(),
             const SizedBox(height: CrowdTokens.s16),
-            // Preset swatches — single tidy 6-across grid of curated colours.
+            // Preset swatches — 4-across on compact phones (keeps >= 48 dp cells),
+            // 6-across on standard/tablet widths.
             GridView.builder(
               shrinkWrap: true,
               // Without this, a vertical GridView auto-injects the MediaQuery
@@ -1009,8 +1003,11 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
               // sheet that adds a ~40px phantom gap below the swatches.
               padding: EdgeInsets.zero,
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 6,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount:
+                    CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact
+                        ? 4
+                        : 6,
                 crossAxisSpacing: CrowdTokens.s8,
                 mainAxisSpacing: CrowdTokens.s8,
               ),
@@ -1024,34 +1021,40 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                 // picking it would leave the pair with no visible contrast.
                 final other = _editingIndex == 0 ? _color2 : _color1;
                 final taken = other != null && _tooSimilar(other, rawColor);
-                return GestureDetector(
-                  onTap: taken
-                      ? null
-                      : () {
-                          HapticFeedback.selectionClick();
-                          _setActiveColor(rawColor);
-                        },
-                  child: Opacity(
-                    opacity: taken ? 0.25 : 1.0,
-                    child: AnimatedContainer(
-                      duration: CrowdTokens.fast,
-                      decoration: BoxDecoration(
-                        color: color,
-                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                        border: Border.all(
-                          color: isActive
-                              ? t.text
-                              : t.text.withValues(alpha: 0.12),
-                          width: isActive ? 2.5 : 1.0,
+                return Semantics(
+                  button: true,
+                  selected: isActive,
+                  enabled: !taken,
+                  label: '${l10n.settingsCustomColors} ${index + 1}',
+                  child: GestureDetector(
+                    onTap: taken
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            _setActiveColor(rawColor);
+                          },
+                    child: Opacity(
+                      opacity: taken ? 0.25 : 1.0,
+                      child: AnimatedContainer(
+                        duration: CrowdTokens.fast,
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                          border: Border.all(
+                            color: isActive
+                                ? t.text
+                                : t.text.withValues(alpha: 0.12),
+                            width: isActive ? 2.5 : 1.0,
+                          ),
                         ),
+                        child: isActive
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 16,
+                                color: _inkOn(color),
+                              )
+                            : null,
                       ),
-                      child: isActive
-                          ? Icon(
-                              Icons.check_rounded,
-                              size: 16,
-                              color: _inkOn(color),
-                            )
-                          : null,
                     ),
                   ),
                 );
@@ -1085,8 +1088,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   /// Dark or light ink, whichever reads on [color].
   static Color _inkOn(Color color) =>
       color.computeLuminance() > 0.35
-          ? const Color(0xFF1C1B19)
-          : const Color(0xFFEFE9D3);
+          ? CrowdTokens.light.text
+          : CrowdTokens.dark.onHero;
 
   void _swap() {
     HapticFeedback.selectionClick();
@@ -1111,50 +1114,52 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 64,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _slot(0, _color1, l10n.settingsColor1),
-                  const SizedBox(width: CrowdTokens.s8),
-                  _slot(1, _color2, l10n.settingsColor2),
-                ],
-              ),
-              Semantics(
-                button: true,
-                label: l10n.settingsSwapColors,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _swap,
-                  // A 48 dp target around the 36 dp disc.
-                  child: SizedBox.square(
-                    dimension: CrowdTokens.minTarget,
-                    child: Center(
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: t.text.withValues(alpha: 0.12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: IntrinsicHeight(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _slot(0, _color1, l10n.settingsColor1),
+                    const SizedBox(width: CrowdTokens.s8),
+                    _slot(1, _color2, l10n.settingsColor2),
+                  ],
+                ),
+                Semantics(
+                  button: true,
+                  label: l10n.settingsSwapColors,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _swap,
+                    // A 48 dp target around the 36 dp disc.
+                    child: SizedBox.square(
+                      dimension: CrowdTokens.minTarget,
+                      child: Center(
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: t.text.withValues(alpha: 0.12),
+                            ),
                           ),
-                        ),
-                        child: Icon(
-                          Icons.swap_horiz_rounded,
-                          size: 20,
-                          color: t.text,
+                          child: Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 20,
+                            color: t.text,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         if (colors.length == 2) ...[
@@ -1191,7 +1196,12 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             setState(() => _editingIndex = index);
           },
           child: Container(
-            padding: const EdgeInsets.all(CrowdTokens.s8),
+            padding: EdgeInsets.fromLTRB(
+              index == 1 ? CrowdTokens.s24 : CrowdTokens.s8,
+              CrowdTokens.s8,
+              index == 0 ? CrowdTokens.s24 : CrowdTokens.s8,
+              CrowdTokens.s8,
+            ),
             decoration: BoxDecoration(
               color: fill,
               borderRadius: radius,
@@ -1259,7 +1269,7 @@ class _HueBarState extends State<_HueBar> {
     );
 
     return SizedBox(
-      height: 44,
+      height: CrowdTokens.minTarget,
       child: Row(
         children: [
           Expanded(
@@ -1328,14 +1338,13 @@ class _HueBarState extends State<_HueBar> {
                                 CrowdTokens.r8,
                               ),
                               border: Border.all(
-                                color: const Color(0xFFEFE9D3),
+                                color: CrowdTokens.dark.onHero,
                                 width: 2.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(
-                                    0xFF1C1B19,
-                                  ).withValues(alpha: 0.25),
+                                  color: CrowdTokens.light.text
+                                      .withValues(alpha: 0.25),
                                   blurRadius: 4,
                                 ),
                               ],
@@ -1350,20 +1359,27 @@ class _HueBarState extends State<_HueBar> {
             ),
           ),
           const SizedBox(width: CrowdTokens.s12),
-          // Dedicated vertical brightness track + sun glyph so vertical
-          // brightness control is immediately discoverable and draggable.
+          // Dedicated vertical brightness track + sun glyph (`48x48` target)
+          // so vertical brightness adjustment is easy to hit and discover.
           Semantics(
-            label: 'Brightness',
+            label: AppLocalizations.of(context).settingsBrightnessLabel,
             child: GestureDetector(
               onTapDown: (d) {
                 HapticFeedback.selectionClick();
-                _emitValue(currentHsv.hue, d.localPosition.dy, 44.0);
+                _emitValue(
+                  currentHsv.hue,
+                  d.localPosition.dy,
+                  CrowdTokens.minTarget,
+                );
               },
-              onVerticalDragUpdate: (d) =>
-                  _emitValue(currentHsv.hue, d.localPosition.dy, 44.0),
+              onVerticalDragUpdate: (d) => _emitValue(
+                currentHsv.hue,
+                d.localPosition.dy,
+                CrowdTokens.minTarget,
+              ),
               child: Container(
-                width: 36,
-                height: 44,
+                width: CrowdTokens.minTarget,
+                height: CrowdTokens.minTarget,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(CrowdTokens.r8),
                   border: Border.all(color: t.text.withValues(alpha: 0.14)),
@@ -1377,22 +1393,22 @@ class _HueBarState extends State<_HueBar> {
                   children: [
                     Center(
                       child: Icon(
-                        Icons.wb_sunny_outlined,
-                        size: 14,
-                        color: const Color(0xFFEFE9D3).withValues(alpha: 0.90),
+                        Icons.wb_sunny_rounded,
+                        size: 16,
+                        color: CrowdTokens.dark.onHero.withValues(alpha: 0.90),
                       ),
                     ),
                     Positioned(
-                      left: 3,
-                      right: 3,
-                      top: (1.0 - (currentValue - 0.2) / 0.8) * 34.0 + 3.0,
+                      left: 4,
+                      right: 4,
+                      top: (1.0 - (currentValue - 0.2) / 0.8) * 38.0 + 3.0,
                       child: Container(
                         height: 4,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEFE9D3),
+                          color: CrowdTokens.dark.onHero,
                           borderRadius: BorderRadius.circular(2),
                           border: Border.all(
-                            color: const Color(0xFF1C1B19)
+                            color: CrowdTokens.light.text
                                 .withValues(alpha: 0.35),
                             width: 0.5,
                           ),

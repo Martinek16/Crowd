@@ -112,10 +112,7 @@ void main() {
           disableAnimations: true,
           home: Builder(
             builder: (context) => TextButton(
-              onPressed: () => OnboardingSheet.show(
-                context,
-                askMic: (_) async => true,
-              ),
+              onPressed: () => OnboardingSheet.show(context),
               child: const Text('Open'),
             ),
           ),

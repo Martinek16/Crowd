@@ -113,7 +113,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionConnect => 'Conectar';
 
   @override
-  String get actionSkip => 'Pular';
+  String get actionSkip => 'Ignorar';
 
   @override
   String get actionSend => 'Enviar';
@@ -259,7 +259,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Luzes piscantes intensas. Estou de acordo com isso.';
+      'Luzes piscantes intensas — tem cuidado se fores sensível à luz.';
 
   @override
   String get onboardingGrantMic => 'Permitir microfone';
@@ -850,7 +850,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get visHostMayHaveLeft => 'O anfitrião pode ter saído da sessão.';
 
   @override
-  String get visHostOffline => 'Ficaram offline ou saíram do alcance.';
+  String get visHostOffline => 'Ficou offline ou saiu do alcance.';
 
   @override
   String get visNoAudio => 'Nenhum som detetado';
@@ -1116,7 +1116,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get homeTileSettings => 'Definições';
 
   @override
-  String get homeTileFollow => 'Siga-nos';
+  String get homeTileFollow => 'Segue-nos';
 
   @override
   String get settingsDarkMode => 'Modo escuro';
@@ -1407,16 +1407,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não é possível criar um hotspot para convidados sem Wi-Fi. Ativa o Wi-Fi (não precisas de router) e tenta novamente.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Compartilhar com Crowd';
-
-  @override
-  String get setupSoloHint =>
-      'Só este telefone — sem permissões de dispositivos próximos.';
-
-  @override
   String get enterCodeTitle => 'Inserir código';
 
   @override
@@ -1424,7 +1414,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get enterCodeInvalid =>
-      'Insira um código válido de 6 caracteres (A–Z, 2–9).';
+      'Introduz um código válido de 6 caracteres (A–Z, 2–9).';
 
   @override
   String get enterCodeJoinCta => 'Entrar';
@@ -1437,17 +1427,17 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get permissionCameraBody =>
-      'O Crowd precisa de acesso à câmera para ler códigos QR de eventos. Ative nas Configurações.';
+      'O Crowd precisa de acesso à câmara para ler códigos QR de eventos. Ativa-o nas Definições.';
 
   @override
   String get permissionNearbyTitle => 'Dispositivos próximos necessários';
 
   @override
   String get permissionNearbyBody =>
-      'O Crowd usa dispositivos próximos e Bluetooth para encontrar e sincronizar telefones ao seu redor. Ative nas Configurações.';
+      'O Crowd usa dispositivos próximos e Bluetooth para encontrar e sincronizar telemóveis à tua volta. Ativa-o nas Definições.';
 
   @override
-  String get actionOpenSettings => 'Abrir configurações';
+  String get actionOpenSettings => 'Abrir definições';
 
   @override
   String get settingsFlashDisabled =>
@@ -1465,4 +1455,13 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Volta atrás ou reabre o Crowd para continuar.';
+
+  @override
+  String get onboardingGetStarted => 'Começar';
+
+  @override
+  String get settingsBrightnessLabel => 'Brilho';
+
+  @override
+  String get inviteCodePrefix => 'Código';
 }

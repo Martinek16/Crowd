@@ -541,7 +541,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSlide1Tagline.
   ///
   /// In en, this message translates to:
-  /// **'Your phone listens to the beat and transforms into a vibrant, synchronized light show.'**
+  /// **'Your phone hears the beat and turns it into a synchronized light show.'**
   String get onboardingSlide1Tagline;
 
   /// No description provided for @onboardingSlide2Title.
@@ -571,7 +571,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingPhotoAck.
   ///
   /// In en, this message translates to:
-  /// **'Bright flashing lights. I’m okay with that.'**
+  /// **'Bright flashing lights — take care if you are sensitive to light.'**
   String get onboardingPhotoAck;
 
   /// No description provided for @onboardingGrantMic.
@@ -2626,24 +2626,6 @@ abstract class AppLocalizations {
   /// **'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.'**
   String get eventErrHotspotUnavailable;
 
-  /// No description provided for @setupModeSolo.
-  ///
-  /// In en, this message translates to:
-  /// **'Solo'**
-  String get setupModeSolo;
-
-  /// No description provided for @setupModeShare.
-  ///
-  /// In en, this message translates to:
-  /// **'Share with Crowd'**
-  String get setupModeShare;
-
-  /// No description provided for @setupSoloHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Only this phone — no nearby permissions needed.'**
-  String get setupSoloHint;
-
   /// No description provided for @enterCodeTitle.
   ///
   /// In en, this message translates to:
@@ -2733,6 +2715,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Return or reopen Crowd to continue.'**
   String get errorSurfaceBody;
+
+  /// Primary CTA button on the final onboarding slide
+  ///
+  /// In en, this message translates to:
+  /// **'Get started'**
+  String get onboardingGetStarted;
+
+  /// Accessibility label for the vertical brightness slider in custom color picker
+  ///
+  /// In en, this message translates to:
+  /// **'Brightness'**
+  String get settingsBrightnessLabel;
+
+  /// Short label before the 6-character join code when sharing an invite
+  ///
+  /// In en, this message translates to:
+  /// **'Code'**
+  String get inviteCodePrefix;
 }
 
 class _AppLocalizationsDelegate

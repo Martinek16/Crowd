@@ -258,7 +258,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Helle, blinkende Lichter. Damit bin ich einverstanden.';
+      'Helle, blinkende Lichter — bei Lichtempfindlichkeit bitte vorsichtig sein.';
 
   @override
   String get onboardingGrantMic => 'Mikrofon erlauben';
@@ -822,7 +822,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visTapToExit => '3× tippen zum Beenden';
 
   @override
-  String get visHoldToExit => 'Gedrückt halten zum Beenden';
+  String get visHoldToExit => 'Halten zum Beenden';
 
   @override
   String get visBeatSyncQuestion => 'Wie gut war die Beat-Synchronisation?';
@@ -853,7 +853,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der Host hat die Sitzung möglicherweise verlassen.';
 
   @override
-  String get visHostOffline => 'Sie sind offline oder außer Reichweite.';
+  String get visHostOffline => 'Der Host ist offline oder außer Reichweite.';
 
   @override
   String get visNoAudio => 'Kein Ton erkannt';
@@ -876,13 +876,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visNoAudioTapHide => 'Tippe, um es für diese Show auszublenden';
 
   @override
-  String get visNoAudioTapRetry => 'Tippe, um es erneut zu versuchen';
+  String get visNoAudioTapRetry => 'Tippen für neuen Versuch';
 
   @override
   String get visNoAudioTapAllow => 'Tippe, um das Mikrofon zu erlauben';
 
   @override
-  String get visNoAudioTapSettings => 'Tippe, um die Einstellungen zu öffnen';
+  String get visNoAudioTapSettings => 'Tippen für Einstellungen';
 
   @override
   String get visRaffleWinner => 'Gewinner';
@@ -1414,16 +1414,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Hotspot für Gäste ohne Wi-Fi kann nicht erstellt werden. Schalte Wi-Fi ein (kein Router nötig) und versuche es erneut.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Mit Crowd teilen';
-
-  @override
-  String get setupSoloHint =>
-      'Nur dieses Handy – keine Berechtigungen für Geräte in der Nähe nötig.';
-
-  @override
   String get enterCodeTitle => 'Code eingeben';
 
   @override
@@ -1472,4 +1462,13 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Geh zurück oder öffne Crowd neu, um fortzufahren.';
+
+  @override
+  String get onboardingGetStarted => 'Los geht\'s';
+
+  @override
+  String get settingsBrightnessLabel => 'Helligkeit';
+
+  @override
+  String get inviteCodePrefix => 'Code';
 }

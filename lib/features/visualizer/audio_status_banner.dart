@@ -94,9 +94,12 @@ class AudioStatusBanner extends StatelessWidget {
       duration: CrowdTokens.medium,
       child: IgnorePointer(
         ignoring: !_visible,
-        child: GestureDetector(
-          onTap: _handleTap,
-          child: Container(
+        child: Semantics(
+          button: _visible,
+          label: _tapHint(l10n),
+          child: GestureDetector(
+            onTap: _handleTap,
+            child: Container(
             color: VisualizerOverlayTheme.backdrop,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
@@ -170,6 +173,7 @@ class AudioStatusBanner extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

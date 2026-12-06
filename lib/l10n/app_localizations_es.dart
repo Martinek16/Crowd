@@ -259,7 +259,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Luces brillantes e intermitentes. Estoy de acuerdo con eso.';
+      'Luces brillantes e intermitentes — precaución si eres sensible a la luz.';
 
   @override
   String get onboardingGrantMic => 'Permitir micrófono';
@@ -822,7 +822,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get visTapToExit => 'Toca 3× para salir';
 
   @override
-  String get visHoldToExit => 'Mantén presionado para salir';
+  String get visHoldToExit => 'Mantén para salir';
 
   @override
   String get visBeatSyncQuestion =>
@@ -854,7 +854,7 @@ class AppLocalizationsEs extends AppLocalizations {
       'Es posible que el anfitrión haya abandonado la sesión.';
 
   @override
-  String get visHostOffline => 'Se desconectaron o salieron del alcance.';
+  String get visHostOffline => 'Se desconectó o salió del alcance.';
 
   @override
   String get visNoAudio => 'No se detecta audio';
@@ -1410,24 +1410,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se puede crear un punto de acceso para invitados sin Wi-Fi. Activa el Wi-Fi (no hace falta router) e inténtalo de nuevo.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Compartir con Crowd';
-
-  @override
-  String get setupSoloHint =>
-      'Solo este móvil: no se necesitan permisos de dispositivos cercanos.';
-
-  @override
-  String get enterCodeTitle => 'Ingresar código';
+  String get enterCodeTitle => 'Introducir código';
 
   @override
   String get enterCodeHint => 'Código de 6 caracteres';
 
   @override
   String get enterCodeInvalid =>
-      'Ingresa un código válido de 6 caracteres (A–Z, 2–9).';
+      'Introduce un código válido de 6 caracteres (A–Z, 2–9).';
 
   @override
   String get enterCodeJoinCta => 'Unirse';
@@ -1467,4 +1457,13 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Vuelve atrás o vuelve a abrir Crowd para continuar.';
+
+  @override
+  String get onboardingGetStarted => 'Empezar';
+
+  @override
+  String get settingsBrightnessLabel => 'Brillo';
+
+  @override
+  String get inviteCodePrefix => 'Código';
 }

@@ -172,6 +172,7 @@ class StartTile extends StatelessWidget {
           ),
           // A disc, not a bare triangle: at 42 dp the triangle read as a
           // decoration; a filled play button reads as the thing to press.
+          const SizedBox(width: CrowdTokens.s8),
           Icon(
             Icons.play_circle_rounded,
             size: _playSize,
@@ -596,150 +597,152 @@ class _HomeEffectCarouselState extends State<HomeEffectCarousel>
     return Semantics(
       label: effectStyleLabel(context, activeStyle),
       button: true,
-      child: SizedBox(
-        height: widget.height,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(CrowdTokens.r12),
-          child: Stack(
-            children: [
-              PageView.builder(
-                controller: _pages,
-                itemCount: _effects.length,
-                onPageChanged: (page) {
-                  setState(() => _page = page);
-                  if (!_reduceMotion) {
-                    _loopController.forward(from: 0.0);
-                  }
-                },
-                itemBuilder: (context, index) {
-                  final style = _effects[index];
-                  final label = effectStyleLabel(context, style);
-                  final still = effectPreviewStillT[style]!;
-                  final preview = _reduceMotion
-                      ? CustomPaint(
-                          painter: buildEffectPreviewPainter(
-                            style: style,
-                            c1: c1,
-                            c2: c2,
-                            t: still,
-                            tokens: t,
-                          ),
-                          child: const SizedBox.expand(),
-                        )
-                      : AnimatedBuilder(
-                          animation: _loopController,
-                          builder: (context, _) {
-                            final loopT = _loopController.isAnimating
-                                ? (still + _loopController.value) % 1.0
-                                : still;
-                            return CustomPaint(
-                              painter: buildEffectPreviewPainter(
-                                style: style,
-                                c1: c1,
-                                c2: c2,
-                                t: loopT,
-                                tokens: t,
-                              ),
-                              child: const SizedBox.expand(),
-                            );
-                          },
-                        );
+      child: CrowdPressable(
+        child: SizedBox(
+          height: widget.height,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(CrowdTokens.r12),
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pages,
+                  itemCount: _effects.length,
+                  onPageChanged: (page) {
+                    setState(() => _page = page);
+                    if (!_reduceMotion) {
+                      _loopController.forward(from: 0.0);
+                    }
+                  },
+                  itemBuilder: (context, index) {
+                    final style = _effects[index];
+                    final label = effectStyleLabel(context, style);
+                    final still = effectPreviewStillT[style]!;
+                    final preview = _reduceMotion
+                        ? CustomPaint(
+                            painter: buildEffectPreviewPainter(
+                              style: style,
+                              c1: c1,
+                              c2: c2,
+                              t: still,
+                              tokens: t,
+                            ),
+                            child: const SizedBox.expand(),
+                          )
+                        : AnimatedBuilder(
+                            animation: _loopController,
+                            builder: (context, _) {
+                              final loopT = _loopController.isAnimating
+                                  ? (still + _loopController.value) % 1.0
+                                  : still;
+                              return CustomPaint(
+                                painter: buildEffectPreviewPainter(
+                                  style: style,
+                                  c1: c1,
+                                  c2: c2,
+                                  t: loopT,
+                                  tokens: t,
+                                ),
+                                child: const SizedBox.expand(),
+                              );
+                            },
+                          );
 
-                  return GestureDetector(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      widget.onSelected(style);
-                    },
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        RepaintBoundary(child: preview),
-                        // Bottom scrim guarantees readable Warm Sand ink over any palette.
-                        IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: const [0.42, 1.0],
-                                colors: [
-                                  Colors.transparent,
-                                  const Color(0xFF161513).withValues(alpha: 0.78),
+                    return GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        widget.onSelected(style);
+                      },
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RepaintBoundary(child: preview),
+                          // Bottom scrim guarantees readable Warm Sand ink over any palette.
+                          IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  stops: const [0.42, 1.0],
+                                  colors: [
+                                    Colors.transparent,
+                                    CrowdTokens.dark.bg.withValues(alpha: 0.78),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: CrowdTokens.s12,
+                            right: CrowdTokens.s12,
+                            bottom: CrowdTokens.s12,
+                            child: ExcludeSemantics(
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: CrowdTokens.tileLabel.copyWith(
+                                        color: t.onHero,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: CrowdTokens.s4),
+                                  Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 16,
+                                    color: t.onHero.withValues(alpha: 0.85),
+                                  ),
                                 ],
                               ),
                             ),
                           ),
-                        ),
-                        Positioned(
-                          left: CrowdTokens.s12,
-                          right: CrowdTokens.s12,
-                          bottom: CrowdTokens.s12,
-                          child: ExcludeSemantics(
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: CrowdTokens.tileLabel.copyWith(
-                                      color: t.onHero,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: CrowdTokens.s4),
-                                Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 16,
-                                  color: t.onHero.withValues(alpha: 0.85),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              Positioned(
-                top: CrowdTokens.s12,
-                right: CrowdTokens.s12,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF161513).withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < _effects.length; i++)
-                            AnimatedContainer(
-                              duration: CrowdTokens.fast,
-                              width: i == _page ? 14 : 5,
-                              height: 5,
-                              margin: EdgeInsets.only(
-                                left: i == 0 ? 0 : CrowdTokens.s4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: t.onHero.withValues(
-                                  alpha: i == _page ? 1 : 0.45,
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
                         ],
+                      ),
+                    );
+                  },
+                ),
+                Positioned(
+                  top: CrowdTokens.s12,
+                  right: CrowdTokens.s12,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: CrowdTokens.dark.bg.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < _effects.length; i++)
+                              AnimatedContainer(
+                                duration: CrowdTokens.fast,
+                                width: i == _page ? 14 : 5,
+                                height: 5,
+                                margin: EdgeInsets.only(
+                                  left: i == 0 ? 0 : CrowdTokens.s4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.onHero.withValues(
+                                    alpha: i == _page ? 1 : 0.45,
+                                  ),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -795,7 +798,10 @@ class BetaTile extends StatelessWidget {
   final double minHeight;
 
   static bool _isPrivacyItem(IconData icon) =>
-      icon == Icons.mic_off_outlined || icon == Icons.lock_outline_rounded;
+      icon == Icons.mic_off_outlined ||
+      icon == Icons.mic_off_rounded ||
+      icon == Icons.lock_outline_rounded ||
+      icon == Icons.lock_rounded;
 
   @override
   Widget build(BuildContext context) {
@@ -818,9 +824,7 @@ class BetaTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: t.isDark
-            ? null
-            : Border.all(color: t.text.withValues(alpha: 0.08)),
+        border: Border.all(color: t.hairline),
       ),
       child: Padding(
         padding: const EdgeInsets.all(CrowdTokens.s16),
@@ -1032,66 +1036,6 @@ class QrTile extends StatelessWidget {
             Icons.qr_code_scanner_rounded,
             size: 40,
             color: t.onAccentQr,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Compact tile on Home's primary row that opens [EnterCodeSheet].
-class CodeTile extends StatelessWidget {
-  const CodeTile({
-    super.key,
-    required this.label,
-    required this.height,
-    required this.onTap,
-  });
-
-  final String label;
-  final double height;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final compact = height < 96;
-    final pad = compact ? CrowdTokens.s8 : CrowdTokens.s12;
-    final iconSize = compact ? 20.0 : 22.0;
-    return CrowdTile(
-      color: t.optionCard,
-      height: height,
-      padding: pad,
-      semanticLabel: label,
-      onTap: onTap,
-      child: LayoutBuilder(
-        builder: (context, constraints) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.bottomLeft,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                homeTileIcon(
-                  Icon(Icons.dialpad_rounded, size: iconSize, color: t.text),
-                  compact: compact,
-                  size: iconSize,
-                ),
-                SizedBox(height: compact ? 2.0 : CrowdTokens.s4),
-                Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color: t.text,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

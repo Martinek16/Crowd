@@ -5,9 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../app/di.dart';
-import '../../common/crowd_tokens.dart';
 import '../../common/app_router.dart';
+import '../../common/crowd_button.dart';
+import '../../common/crowd_tokens.dart';
+import 'enter_code_sheet.dart';
 import 'invalid_qr_screen.dart';
+
+typedef QrScanResult = ({String code, bool isQrScan});
 
 class QRScannerScreen extends ConsumerStatefulWidget {
   const QRScannerScreen({super.key, this.scannerBuilder});
@@ -87,7 +91,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     });
 
     if (_roomExists(searchCode)) {
-      Navigator.pop(context, code);
+      Navigator.pop<QrScanResult>(context, (code: code, isQrScan: true));
       return;
     }
 
@@ -100,7 +104,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       }
       if (_roomExists(searchCode)) {
         timer.cancel();
-        Navigator.pop(context, code);
+        Navigator.pop<QrScanResult>(context, (code: code, isQrScan: true));
         return;
       }
       if (DateTime.now().isAfter(deadline)) {
@@ -124,6 +128,27 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     return false;
   }
 
+  Future<void> _enterCode() async {
+    _checkTimer?.cancel();
+    setState(() {
+      _hasScanned = true;
+      _checking = false;
+      _notFound = false;
+    });
+    var joined = false;
+    await EnterCodeSheet.show(
+      context,
+      onJoin: (code, _) async {
+        joined = true;
+        if (!mounted) return;
+        Navigator.pop<QrScanResult>(context, (code: code, isQrScan: false));
+      },
+    );
+    if (!joined && mounted) {
+      setState(() => _hasScanned = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -142,6 +167,48 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
           children: [
             widget.scannerBuilder?.call(context) ??
                 MobileScanner(controller: _controller, onDetect: _onDetect),
+            // Top & bottom matte scrims keep header and controls readable over
+            // bright lights or screens in the live camera feed.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 140,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        CrowdTokens.dark.bg.withValues(alpha: 0.78),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 220,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        CrowdTokens.dark.bg.withValues(alpha: 0.86),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             // Top bar (capped at CrowdTokens.maxPageWidth on tablets/foldables)
             Positioned(
               top: 0,
@@ -270,36 +337,49 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
             const SizedBox(height: CrowdTokens.s12),
             // Discovery can lag behind a room that is actually reachable; let the
             // user fall through to the real join handshake instead of hard-failing.
-            TextButton(
-              onPressed: _pendingCode == null
+            CrowdButton(
+              label: l10n.qrScanTryAnyway,
+              variant: CrowdButtonVariant.quiet,
+              fillColor: CrowdTokens.dark.surface,
+              onFillColor: CrowdTokens.dark.onHero,
+              onTap: _pendingCode == null
                   ? null
-                  : () => Navigator.pop(context, _pendingCode),
-              style: TextButton.styleFrom(
-                backgroundColor: CrowdTokens.dark.onHero.withValues(alpha: 0.14),
-                foregroundColor: CrowdTokens.dark.onHero,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CrowdTokens.s24,
-                  vertical: CrowdTokens.s12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                ),
-              ),
-              child: Text(
-                l10n.qrScanTryAnyway,
-                style: CrowdTokens.tileLabel.copyWith(
-                  color: CrowdTokens.dark.onHero,
-                ),
-              ),
+                  : () => Navigator.pop<QrScanResult>(
+                        context,
+                        (code: _pendingCode!, isQrScan: true),
+                      ),
+            ),
+            const SizedBox(height: CrowdTokens.s8),
+            CrowdButton(
+              label: l10n.enterCodeTitle,
+              icon: Icons.dialpad_rounded,
+              variant: CrowdButtonVariant.quiet,
+              fillColor: CrowdTokens.dark.optionCard,
+              onFillColor: CrowdTokens.dark.onHero,
+              onTap: _enterCode,
             ),
           ],
         );
       }
 
-      return Text(
-        l10n.qrScanHint,
-        textAlign: TextAlign.center,
-        style: CrowdTokens.body.copyWith(color: _onCamera),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            l10n.qrScanHint,
+            textAlign: TextAlign.center,
+            style: CrowdTokens.body.copyWith(color: CrowdTokens.dark.onHero),
+          ),
+          const SizedBox(height: CrowdTokens.s16),
+          CrowdButton(
+            label: l10n.enterCodeTitle,
+            icon: Icons.dialpad_rounded,
+            variant: CrowdButtonVariant.quiet,
+            fillColor: CrowdTokens.dark.surface,
+            onFillColor: CrowdTokens.dark.onHero,
+            onTap: _enterCode,
+          ),
+        ],
       );
     }
 

@@ -15,6 +15,7 @@ import 'package:crowd/features/group_mode/group_session.dart';
 import 'package:crowd/features/group_mode/group_state.dart';
 import 'package:crowd/features/group_mode/invalid_qr_screen.dart';
 import 'package:crowd/features/group_mode/join_code.dart';
+import 'package:crowd/features/group_mode/qr_scanner_screen.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
 import 'package:crowd/features/startup/startup_screen.dart';
@@ -671,6 +672,89 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.text('Update required'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'QRScannerScreen exposes Enter code sheet fallback and returns valid code',
+      (tester) async {
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        QrScanResult? popped;
+        final app = await _wrapWithOverrides(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                popped = await Navigator.push<QrScanResult>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => QRScannerScreen(
+                      scannerBuilder: (_) => const SizedBox.expand(),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Scan'),
+            ),
+          ),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.tap(find.text('Scan'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Enter code'), findsOneWidget);
+        await tester.tap(find.text('Enter code'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EnterCodeSheet), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'abc234');
+        await tester.tap(find.text('Join'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QRScannerScreen), findsNothing);
+        expect(popped?.code, 'ABC234');
+        expect(popped?.isQrScan, isFalse);
+      },
+    );
+
+    testWidgets(
+      'first launch finishes onboarding without stacking beta prompt until launch 2',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        PermissionsService.hasNanBleOverride = () async => false;
+
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final app = await _wrapWithOverrides(
+          home: const HomeScreen(),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        // Launch 1 shows onboarding immediately; Skip returns straight to Home.
+        expect(find.text('Skip'), findsOneWidget);
+        await tester.tap(find.text('Skip'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        // No modal beta sheet stacked on launch 1.
+        expect(find.text('Help improve Crowd?'), findsNothing);
+        expect(find.text('Start the Show'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
       },
     );
 

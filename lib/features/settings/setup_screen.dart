@@ -669,6 +669,55 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Widget _flashGuardNotice({required bool hasTorch}) {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final stackAction =
+        hasTorch &&
+        (textScale >= 1.35 ||
+            CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact);
+
+    final messageRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(
+            Icons.flashlight_off_rounded,
+            size: 18,
+            color: t.statusWarn,
+          ),
+        ),
+        const SizedBox(width: CrowdTokens.s8),
+        Expanded(
+          child: Text(
+            hasTorch
+                ? l10n.settingsFlashDisabled
+                : l10n.settingsFlashNoHardware,
+            style: CrowdTokens.body.copyWith(color: t.text),
+          ),
+        ),
+      ],
+    );
+
+    final enableButton = hasTorch
+        ? TextButton(
+            onPressed: _enableTorchFromSetup,
+            style: TextButton.styleFrom(
+              foregroundColor: t.statusWarn,
+              minimumSize: const Size(0, CrowdTokens.minTarget),
+              padding: const EdgeInsets.symmetric(
+                horizontal: CrowdTokens.s12,
+              ),
+            ),
+            child: Text(
+              l10n.settingsFlashEnable,
+              style: CrowdTokens.tileMeta.copyWith(
+                color: t.statusWarn,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        : null;
+
     return Container(
       margin: const EdgeInsets.only(top: CrowdTokens.s12),
       padding: const EdgeInsets.symmetric(
@@ -680,44 +729,23 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
         border: Border.all(color: t.statusWarn.withValues(alpha: 0.40)),
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.flashlight_off_rounded,
-            size: 18,
-            color: t.statusWarn,
-          ),
-          const SizedBox(width: CrowdTokens.s8),
-          Expanded(
-            child: Text(
-              hasTorch
-                  ? l10n.settingsFlashDisabled
-                  : l10n.settingsFlashNoHardware,
-              style: CrowdTokens.body.copyWith(color: t.text),
+      child: stackAction
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                messageRow,
+                ?enableButton,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: messageRow),
+                if (enableButton != null) ...[
+                  const SizedBox(width: CrowdTokens.s8),
+                  enableButton,
+                ],
+              ],
             ),
-          ),
-          if (hasTorch) ...[
-            const SizedBox(width: CrowdTokens.s8),
-            TextButton(
-              onPressed: _enableTorchFromSetup,
-              style: TextButton.styleFrom(
-                foregroundColor: t.statusWarn,
-                minimumSize: const Size(0, CrowdTokens.minTarget),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CrowdTokens.s12,
-                ),
-              ),
-              child: Text(
-                l10n.settingsFlashEnable,
-                style: CrowdTokens.tileMeta.copyWith(
-                  color: t.statusWarn,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -1267,27 +1295,29 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: startDisabled ? null : _start,
     );
 
-    return SizedBox(
-      height: _barHeight,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _barHeight),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final slot = ((constraints.maxWidth - CrowdTokens.gap) / 5).clamp(
             56.0,
             96.0,
           );
-          return Row(
-            children: [
-              SizedBox(
-                width: slot,
-                height: _barHeight,
-                child: _InviteButton(
-                  label: l10n.groupInvite,
-                  onTap: () => unawaited(_showInviteSheet()),
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: slot,
+                  child: _InviteButton(
+                    label: l10n.groupInvite,
+                    onTap: () => unawaited(_showInviteSheet()),
+                  ),
                 ),
-              ),
-              const SizedBox(width: CrowdTokens.gap),
-              Expanded(child: start),
-            ],
+                const SizedBox(width: CrowdTokens.gap),
+                Expanded(child: start),
+              ],
+            ),
           );
         },
       ),
@@ -1377,7 +1407,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         configuration: configuration,
       );
 
-      final shareText = '${l10n.groupInviteFriends}: $_joinUrl\nCode: $_eventCode';
+      final shareText =
+          '${l10n.groupInviteFriends}: $_joinUrl\n'
+          '${l10n.inviteCodePrefix}: $_eventCode';
 
       if (bytes != null) {
         final tempDir = await getTemporaryDirectory();
@@ -1401,7 +1433,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       }
     } catch (_) {
       // Fallback to text sharing if rendering or filesystem fails
-      final shareText = '${l10n.groupInviteFriends}: $_joinUrl\nCode: $_eventCode';
+      final shareText =
+          '${l10n.groupInviteFriends}: $_joinUrl\n'
+          '${l10n.inviteCodePrefix}: $_eventCode';
       await SharePlus.instance.share(
         ShareParams(
           text: shareText,
@@ -1495,33 +1529,40 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 // light card so optical scanners read cleanly even in Dark Mode.
                 final qrSurface = CrowdTokens.light.surface;
                 final qrInk = _goldUnlocked ? _gold : CrowdTokens.light.text;
-                return GestureDetector(
-                  onTap: () => unawaited(_shareQrCode(ctx)),
-                  child: Container(
-                    padding: const EdgeInsets.all(CrowdTokens.s16),
-                    decoration: BoxDecoration(
-                      color: qrSurface,
-                      borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                      border: Border.all(color: t.hairline),
-                    ),
-                    child: SizedBox(
-                      width: side,
-                      height: side,
-                      child: PrettyQrView.data(
-                        data: _joinUrl,
-                        errorCorrectLevel: QrErrorCorrectLevel.H,
-                        decoration: PrettyQrDecoration(
-                          background: qrSurface,
-                          shape: PrettyQrSmoothSymbol(
-                            color: qrInk,
-                            roundFactor: 0.6,
-                          ),
-                          image: const PrettyQrDecorationImage(
-                            image: AssetImage('assets/icons/crowd_mark_1024.png'),
-                            position: PrettyQrDecorationImagePosition.embedded,
-                            scale: 0.22,
-                            padding: EdgeInsets.all(4),
-                            clipper: PrettyQrCircleClipper(),
+                return Semantics(
+                  button: true,
+                  label: l10n.actionShare,
+                  child: GestureDetector(
+                    onTap: () => unawaited(_shareQrCode(ctx)),
+                    child: Container(
+                      padding: const EdgeInsets.all(CrowdTokens.s16),
+                      decoration: BoxDecoration(
+                        color: qrSurface,
+                        borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                        border: Border.all(color: t.hairline),
+                      ),
+                      child: SizedBox(
+                        width: side,
+                        height: side,
+                        child: PrettyQrView.data(
+                          data: _joinUrl,
+                          errorCorrectLevel: QrErrorCorrectLevel.H,
+                          decoration: PrettyQrDecoration(
+                            background: qrSurface,
+                            shape: PrettyQrSmoothSymbol(
+                              color: qrInk,
+                              roundFactor: 0.6,
+                            ),
+                            image: const PrettyQrDecorationImage(
+                              image: AssetImage(
+                                'assets/icons/crowd_mark_1024.png',
+                              ),
+                              position:
+                                  PrettyQrDecorationImagePosition.embedded,
+                              scale: 0.22,
+                              padding: EdgeInsets.all(4),
+                              clipper: PrettyQrCircleClipper(),
+                            ),
                           ),
                         ),
                       ),
@@ -1531,23 +1572,53 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               },
             ),
             const SizedBox(height: CrowdTokens.s8),
-            InkWell(
-              onTap: _copyCode,
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CrowdTokens.s16,
-                  vertical: CrowdTokens.s8,
-                ),
-                child: Text(
-                  _eventCode,
-                  style: CrowdTokens.monoCode.copyWith(
-                    color: _goldUnlocked ? _gold : t.text,
+            Semantics(
+              button: true,
+              label: '${l10n.inviteCodePrefix}: $_eventCode',
+              child: InkWell(
+                onTap: _copyCode,
+                borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CrowdTokens.s16,
+                    vertical: CrowdTokens.s12,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _eventCode,
+                        style: CrowdTokens.monoCode.copyWith(
+                          color: _goldUnlocked ? _gold : t.text,
+                        ),
+                      ),
+                      const SizedBox(width: CrowdTokens.s8),
+                      Icon(
+                        Icons.copy_rounded,
+                        size: 18,
+                        color: t.textMuted,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: CrowdTokens.s16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CrowdTokens.gutter,
+                CrowdTokens.s4,
+                CrowdTokens.gutter,
+                CrowdTokens.s16,
+              ),
+              child: CrowdButton(
+                label: l10n.actionShare,
+                icon: Icons.share_rounded,
+                variant: CrowdButtonVariant.quiet,
+                fillColor: t.optionCard,
+                onFillColor: t.text,
+                onTap: () => unawaited(_shareQrCode(ctx)),
+              ),
+            ),
           ],
           ),
         ),
@@ -1586,14 +1657,18 @@ class _InviteButton extends StatelessWidget {
             onTap();
           },
           borderRadius: BorderRadius.circular(CrowdTokens.r12),
-          child: Container(
-            height: 52,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: t.optionCard,
-              borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Center(
+              child: Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: t.optionCard,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                ),
+                child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
+              ),
             ),
-            child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
           ),
         ),
       ),
@@ -2004,7 +2079,7 @@ class _SettingRow extends StatelessWidget {
                     ),
                     Text(
                       sub,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: CrowdTokens.tileMeta.copyWith(
                         color: t.textMuted,

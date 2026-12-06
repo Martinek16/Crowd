@@ -258,7 +258,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Lampu berkedip terang. Saya tidak keberatan dengan itu.';
+      'Lampu berkedip terang — berhati-hatilah jika kamu sensitif terhadap cahaya.';
 
   @override
   String get onboardingGrantMic => 'Izinkan mikrofon';
@@ -843,7 +843,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get visHostMayHaveLeft => 'Host mungkin telah meninggalkan sesi.';
 
   @override
-  String get visHostOffline => 'Mereka offline atau di luar jangkauan.';
+  String get visHostOffline => 'Host sedang offline atau di luar jangkauan.';
 
   @override
   String get visNoAudio => 'Tidak ada suara terdeteksi';
@@ -1399,16 +1399,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Tidak dapat membuat hotspot untuk tamu tanpa Wi-Fi. Nyalakan Wi-Fi (tanpa router) lalu coba lagi.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Bagikan ke Crowd';
-
-  @override
-  String get setupSoloHint =>
-      'Hanya ponsel ini — tanpa izin perangkat di sekitar.';
-
-  @override
   String get enterCodeTitle => 'Masukkan kode';
 
   @override
@@ -1456,4 +1446,13 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Kembali atau buka ulang Crowd untuk melanjutkan.';
+
+  @override
+  String get onboardingGetStarted => 'Mulai';
+
+  @override
+  String get settingsBrightnessLabel => 'Kecerahan';
+
+  @override
+  String get inviteCodePrefix => 'Kode';
 }

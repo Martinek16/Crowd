@@ -239,7 +239,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingSlide1Tagline =>
-      'Your phone listens to the beat and transforms into a vibrant, synchronized light show.';
+      'Your phone hears the beat and turns it into a synchronized light show.';
 
   @override
   String get onboardingSlide2Title => 'Sync with\nthe Crowd.';
@@ -257,7 +257,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingPhotoAck =>
-      'Bright flashing lights. I’m okay with that.';
+      'Bright flashing lights — take care if you are sensitive to light.';
 
   @override
   String get onboardingGrantMic => 'Allow microphone';
@@ -1386,15 +1386,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.';
 
   @override
-  String get setupModeSolo => 'Solo';
-
-  @override
-  String get setupModeShare => 'Share with Crowd';
-
-  @override
-  String get setupSoloHint => 'Only this phone — no nearby permissions needed.';
-
-  @override
   String get enterCodeTitle => 'Enter code';
 
   @override
@@ -1440,4 +1431,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorSurfaceBody => 'Return or reopen Crowd to continue.';
+
+  @override
+  String get onboardingGetStarted => 'Get started';
+
+  @override
+  String get settingsBrightnessLabel => 'Brightness';
+
+  @override
+  String get inviteCodePrefix => 'Code';
 }

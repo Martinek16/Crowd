@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import '../../../common/crowd_button.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/supabase_service.dart';
 import 'home_pages.dart';
@@ -121,10 +122,12 @@ class _FeedbackFormState extends State<FeedbackForm> {
     if (_sent) {
       return CrowdSubpage(
         title: l10n.homeTileFeedback,
-        bottomAction: SubpageButton(
+        bottomAction: CrowdButton(
           label: l10n.reportDone,
-          onTap: _done,
+          variant: CrowdButtonVariant.quiet,
           fillColor: t.optionCard,
+          onFillColor: t.text,
+          onTap: _done,
         ),
         children: [
           Text(
@@ -139,11 +142,11 @@ class _FeedbackFormState extends State<FeedbackForm> {
     return CrowdSubpage(
       title: l10n.homeTileFeedback,
       intro: l10n.reportIntro,
-      bottomAction: SubpageButton(
+      bottomAction: CrowdButton(
         label: l10n.feedbackSend,
+        variant: CrowdButtonVariant.primary,
         busy: _sending,
         onTap: empty ? null : _send,
-        fillColor: t.optionCard,
       ),
       children: [
         _field(

@@ -358,9 +358,7 @@ class SubpageGroup extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.cardFill,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: t.isDark
-            ? null
-            : Border.all(color: t.text.withValues(alpha: 0.08)),
+        border: Border.all(color: t.hairline),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -421,7 +419,7 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _open = !_open),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: CrowdTokens.minTarget),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Row(
@@ -721,7 +719,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         SubpageGroup(
           children: [
             _SettingRow(
-              icon: Icons.brightness_6_outlined,
+              icon: Icons.brightness_6_rounded,
               label: l10n.settingsMusicBrightness,
               value: ref.watch(musicBrightnessProvider),
               onChanged: (v) {
@@ -730,7 +728,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               },
             ),
             _SettingRow(
-              icon: Icons.flashlight_on_outlined,
+              icon: Icons.flashlight_on_rounded,
               label: l10n.settingsTorch,
               value: ref.watch(torchAllowedProvider),
               onChanged: (v) {
@@ -744,14 +742,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         SubpageGroup(
           children: [
             _SettingRow(
-              icon: Icons.language_outlined,
+              icon: Icons.language_rounded,
               label: l10n.settingsLanguage,
               detail: SettingsPage
                   ._languageNames[Localizations.localeOf(context).languageCode],
               onChanged: (_) => _pickLanguage(),
             ),
             _SettingRow(
-              icon: Icons.dark_mode_outlined,
+              icon: Icons.dark_mode_rounded,
               label: l10n.settingsDarkMode,
               value: ref.watch(darkModeProvider),
               onChanged: (v) {
@@ -760,7 +758,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               },
             ),
             _SettingRow(
-              icon: Icons.info_outline,
+              icon: Icons.info_rounded,
               label: l10n.settingsAbout,
               detail: AppInfo.versionLabel,
               onChanged: (_) => openHomePage(context, HomePage.about),
@@ -774,10 +772,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       title: l10n.settingsBetaTitle,
       body: l10n.settingsBetaBody,
       info: [
-        (Icons.graphic_eq_outlined, l10n.settingsBetaGetBeat),
-        (Icons.bug_report_outlined, l10n.settingsBetaGetCrash),
-        (Icons.smartphone_outlined, l10n.settingsBetaGetPhone),
-        (Icons.mic_off_outlined, l10n.settingsBetaNever),
+        (Icons.graphic_eq_rounded, l10n.settingsBetaGetBeat),
+        (Icons.bug_report_rounded, l10n.settingsBetaGetCrash),
+        (Icons.smartphone_rounded, l10n.settingsBetaGetPhone),
+        (Icons.mic_off_rounded, l10n.settingsBetaNever),
       ],
       color: t.cardFill,
       foreground: t.text,
@@ -865,57 +863,93 @@ class _SettingRow extends StatelessWidget {
                   onChanged!(!(value ?? false));
                 },
           borderRadius: BorderRadius.circular(CrowdTokens.r12),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 52),
-            padding: const EdgeInsets.symmetric(
-              horizontal: CrowdTokens.s16,
-              vertical: CrowdTokens.s8,
-            ),
-            child: Row(
-              children: [
-                Icon(icon, size: 22, color: t.text),
-                const SizedBox(width: CrowdTokens.s12),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: CrowdTokens.body.copyWith(
-                      color: t.text,
-                      fontSize: 14,
-                      height: 19 / 14,
-                    ),
-                  ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final stackDetail = textScale >= 1.5 && detail != null;
+              final maxDetailWidth = (constraints.maxWidth * 0.44)
+                  .clamp(96.0, 220.0);
+              return Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s16,
+                  vertical: CrowdTokens.s8,
                 ),
-                if (value case final on?) ...[
-                  const SizedBox(width: CrowdTokens.s16),
-                  CrowdToggle(
-                    value: on,
-                    foreground: t.text,
-                    knob: t.cardFill,
-                  ),
-                ] else ...[
-                  const SizedBox(width: CrowdTokens.s12),
-                  // Expanded and end-aligned, one line: the detail sits against
-                  // the chevron (a Flexible slot starts mid-row), and a long one
-                  // (an e-mail address, a language name at a large text scale)
-                  // ellipses instead of pushing the chevron off the row.
-                  if (detail case final d?)
+                child: Row(
+                  children: [
+                    Icon(icon, size: 22, color: t.text),
+                    const SizedBox(width: CrowdTokens.s12),
                     Expanded(
-                      child: Text(
-                        d,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: CrowdTokens.body.copyWith(
-                          color: t.textMuted,
-                          fontSize: 14,
-                          height: 19 / 14,
-                        ),
-                      ),
+                      child: stackDetail
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  label,
+                                  style: CrowdTokens.body.copyWith(
+                                    color: t.text,
+                                    fontSize: 14,
+                                    height: 19 / 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  detail!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: CrowdTokens.tileMeta.copyWith(
+                                    color: t.textMuted,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              label,
+                              style: CrowdTokens.body.copyWith(
+                                color: t.text,
+                                fontSize: 14,
+                                height: 19 / 14,
+                              ),
+                            ),
                     ),
-                  Icon(Icons.chevron_right_rounded, size: 22, color: t.textMuted),
-                ],
-              ],
-            ),
+                    if (value case final on?) ...[
+                      const SizedBox(width: CrowdTokens.s16),
+                      CrowdToggle(
+                        value: on,
+                        foreground: t.text,
+                        knob: t.cardFill,
+                      ),
+                    ] else ...[
+                      const SizedBox(width: CrowdTokens.s12),
+                      if (!stackDetail)
+                        if (detail case final d?)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: maxDetailWidth,
+                            ),
+                            child: Text(
+                              d,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: CrowdTokens.body.copyWith(
+                                color: t.textMuted,
+                                fontSize: 14,
+                                height: 19 / 14,
+                              ),
+                            ),
+                          ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: t.textMuted,
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -995,12 +1029,12 @@ class AboutPage extends StatelessWidget {
         SubpageGroup(
           children: [
             _SettingRow(
-              icon: Icons.shield_outlined,
+              icon: Icons.shield_rounded,
               label: l10n.aboutPrivacy,
               onChanged: (_) => web('privacy'),
             ),
             _SettingRow(
-              icon: Icons.description_outlined,
+              icon: Icons.description_rounded,
               label: l10n.settingsTerms,
               onChanged: (_) => web('terms'),
             ),
@@ -1010,7 +1044,7 @@ class AboutPage extends StatelessWidget {
               onChanged: (_) => openHomePage(context, HomePage.licences),
             ),
             _SettingRow(
-              icon: Icons.mail_outline_rounded,
+              icon: Icons.mail_rounded,
               label: l10n.aboutContact,
               detail: l10n.aboutEmail,
               onChanged: (_) => unawaited(_mail(context)),
@@ -1239,9 +1273,7 @@ class _AudioFacts extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.cardFill,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: t.isDark
-            ? null
-            : Border.all(color: t.text.withValues(alpha: 0.08)),
+        border: Border.all(color: t.hairline),
       ),
       child: Column(
         children: [
@@ -1808,7 +1840,13 @@ class _AudioPageState extends State<AudioPage> {
                       ),
                     ),
                     const SizedBox(width: CrowdTokens.s8),
-                    Text(v, style: value),
+                    Flexible(
+                      child: Text(
+                        v,
+                        textAlign: TextAlign.end,
+                        style: value,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1872,7 +1910,13 @@ class _AudioPageState extends State<AudioPage> {
                       ),
                     ),
                     const SizedBox(width: CrowdTokens.s8),
-                    Text(_fmt(_learnedTweaks[k]!), style: value),
+                    Flexible(
+                      child: Text(
+                        _fmt(_learnedTweaks[k]!),
+                        textAlign: TextAlign.end,
+                        style: value,
+                      ),
+                    ),
                   ],
                 ),
               ),
