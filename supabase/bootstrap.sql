@@ -1225,6 +1225,15 @@ alter table public.show_logs add column if not exists frame_age_p95_ms double pr
 -- MS-09 Stage 4 RPCs (see supabase/20261128_stage4_rls_and_gdpr.sql)
 -- =============================================================================
 
+create table if not exists public.gdpr_storage_purge_queue (
+  object_name text primary key,
+  queued_at   timestamptz not null default now()
+);
+
+alter table public.gdpr_storage_purge_queue enable row level security;
+revoke all on table public.gdpr_storage_purge_queue from public, anon, authenticated;
+grant select, insert, delete on table public.gdpr_storage_purge_queue to service_role;
+
 create or replace function public.delete_device_data(p_device_id text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -1253,7 +1262,9 @@ begin
      and coalesce(public.crowd_request_device_id(), '') <> v_clean then
     raise exception 'Unauthorized: x-crowd-device-id does not match p_device_id';
   end if;
-  delete from storage.objects o
+  insert into public.gdpr_storage_purge_queue (object_name)
+  select o.name
+    from storage.objects o
    where o.bucket_id = 'show-logs'
      and exists (
        select 1 from public.show_logs l
@@ -1261,7 +1272,8 @@ begin
        where s.device_id = v_clean
          and l.storage_prefix is not null and l.storage_prefix <> ''
          and o.name like l.storage_prefix || '/%'
-     );
+     )
+  on conflict (object_name) do nothing;
   get diagnostics v_storage_objects = row_count;
   delete from public.show_logs where session_id in (select session_id from public.app_sessions where device_id = v_clean);
   get diagnostics v_show_logs = row_count;

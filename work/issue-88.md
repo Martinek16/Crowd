@@ -30,3 +30,10 @@
   - `npm run build` (`next build`): exit `0` (`✓ Generating static pages (26/26)`, `ƒ Middleware 32.5 kB`)
 - **QA & Technical Architect Re-Audit (`90c96b4a-90c0-4084-8df4-5159908d7db3`):** `PASS` (`0` blockers, `0` minors).
 - **Unverified on Windows:** `ios/Runner/AudioReactivePlugin.swift`, `ios/Runner/BlePlugin.swift`, and `ios/Runner/DeviceStatePlugin.swift` cannot be compiled on Windows (requires macOS + Xcode); structural, type, brace-balance, and concurrency parity audited by reading.
+
+## Live Post-Migration Audit & Hotfix (`2026-12-06`)
+
+- **Verified live on `imnamasuyayjhpnujrdj`:** `lookup_event_public` (`200`), `verify_event_pin` (`200`), `get_waitlist_count` (`200`), `app_sessions.group_session_id` (`200`), `0`-row anon RLS across all 11 tables + `device_summary`, all 6 scale/admin RPCs (`get_overview_stats`, `get_distinct_session_filters`, `get_version_show_quality`, `get_version_visual_sample`, `get_fleet_cohort_summary`, `get_db_size_bytes`) returning `401` to `anon` and `200` to `service_role`, `show-logs` bucket (`public: false`, `2097152` bytes, gzip-only), `dsp_config` row `11` (`240` keys, `cfg_source_v2_only=1`), and GDPR UUID / `x-crowd-device-id` mismatch & missing-header guards (`400`).
+- **Fixed live `42501` Storage deletion trigger:** Hosted Supabase Storage blocks direct SQL `DELETE FROM storage.objects`. Added `public.gdpr_storage_purge_queue` + updated `delete_device_data()` in `supabase/20261206_fix_gdpr_storage_delete.sql` (and synced `20261204_all_pending_release_migrations.sql`, `20261128_stage4_rls_and_gdpr.sql`, `bootstrap.sql`), plus Storage API purge via `tools/purge_gdpr_storage.py` and `C:\Crowd\webapp\app\api\gdpr-purge\route.ts`.
+- **Fixed `C:\Crowd\landing\scripts\experience.js` waitlist endpoint (`526` -> `200`/RLS):** Switched paused `prmnbyscjcwztpurkgda.supabase.co` to live `imnamasuyayjhpnujrdj.supabase.co` (`get_waitlist_count` `200`, waitlist `WITH CHECK` `42501` active).
+- **Aligned local `.env.local` files:** Replaced stale `opgnspbhyatctxbtwpkx` keys in `crowd/.env.local` and `webapp/.env.local` with `imnamasuyayjhpnujrdj` (`HTTP 200` verified; `.env.local` untracked).

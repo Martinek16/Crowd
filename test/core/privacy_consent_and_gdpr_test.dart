@@ -234,21 +234,27 @@ void main() {
       final bootstrap = File('supabase/bootstrap.sql').readAsStringSync();
       expect(sql, contains('create or replace function public.delete_device_data'));
       expect(sql, contains('set search_path = public, pg_temp'));
-      expect(sql, contains('delete from storage.objects'));
+      expect(sql, contains('gdpr_storage_purge_queue'));
+      expect(sql, isNot(contains('delete from storage.objects')));
       expect(sql, contains('create or replace function public.lookup_event_public'));
       expect(sql, contains('create or replace function public.verify_event_pin'));
       expect(sql, contains('drop policy if exists "anon can read events" on public.events'));
       expect(sql, contains('drop policy if exists "app delete sessions" on public.app_sessions'));
       expect(sql, contains('file_size_limit = 2097152'));
       expect(bootstrap, contains('set search_path = public, pg_temp'));
-      expect(bootstrap, contains('delete from storage.objects'));
+      expect(bootstrap, contains('gdpr_storage_purge_queue'));
+      expect(bootstrap, isNot(contains('delete from storage.objects')));
       expect(bootstrap, contains('file_size_limit = 2097152'));
       expect(bootstrap, isNot(contains('"anon can read events"')));
       expect(bootstrap, isNot(contains('"app delete sessions"')));
 
       final consolidated = File('supabase/20261204_all_pending_release_migrations.sql')
           .readAsStringSync();
-      for (final doc in [sql, bootstrap, consolidated]) {
+      final hotfix = File('supabase/20261206_fix_gdpr_storage_delete.sql')
+          .readAsStringSync();
+      for (final doc in [sql, bootstrap, consolidated, hotfix]) {
+        expect(doc, contains('gdpr_storage_purge_queue'));
+        expect(doc, isNot(contains('delete from storage.objects')));
         expect(doc, contains('crowd_request_device_id(), \'\') <> v_clean'));
         expect(doc, contains('v_caller_role in (\'anon\', \'authenticated\')'));
         expect(doc, isNot(contains('current_user in (\'anon\', \'authenticated\')')));

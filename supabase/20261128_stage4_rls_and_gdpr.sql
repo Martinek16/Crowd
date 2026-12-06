@@ -19,6 +19,15 @@ $$;
 -- 2. GDPR Art. 17 server-side erasure RPC keyed by anonymous device_id.
 -- Deletes Storage show-log parts and child session/beta rows before parent
 -- app_sessions, validating UUID format so arbitrary strings cannot pass.
+create table if not exists public.gdpr_storage_purge_queue (
+  object_name text primary key,
+  queued_at   timestamptz not null default now()
+);
+
+alter table public.gdpr_storage_purge_queue enable row level security;
+revoke all on table public.gdpr_storage_purge_queue from public, anon, authenticated;
+grant select, insert, delete on table public.gdpr_storage_purge_queue to service_role;
+
 create or replace function public.delete_device_data(p_device_id text)
 returns jsonb
 language plpgsql
@@ -53,7 +62,9 @@ begin
     raise exception 'Unauthorized: x-crowd-device-id does not match p_device_id';
   end if;
 
-  delete from storage.objects o
+  insert into public.gdpr_storage_purge_queue (object_name)
+  select o.name
+    from storage.objects o
    where o.bucket_id = 'show-logs'
      and exists (
        select 1
@@ -63,7 +74,8 @@ begin
          and l.storage_prefix is not null
          and l.storage_prefix <> ''
          and o.name like l.storage_prefix || '/%'
-     );
+     )
+  on conflict (object_name) do nothing;
   get diagnostics v_storage_objects = row_count;
 
   delete from public.show_logs

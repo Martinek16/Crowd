@@ -28,6 +28,15 @@ as $$
   );
 $$;
 
+create table if not exists public.gdpr_storage_purge_queue (
+  object_name text primary key,
+  queued_at   timestamptz not null default now()
+);
+
+alter table public.gdpr_storage_purge_queue enable row level security;
+revoke all on table public.gdpr_storage_purge_queue from public, anon, authenticated;
+grant select, insert, delete on table public.gdpr_storage_purge_queue to service_role;
+
 create or replace function public.delete_device_data(p_device_id text)
 returns jsonb
 language plpgsql
@@ -62,7 +71,9 @@ begin
     raise exception 'Unauthorized: x-crowd-device-id does not match p_device_id';
   end if;
 
-  delete from storage.objects o
+  insert into public.gdpr_storage_purge_queue (object_name)
+  select o.name
+    from storage.objects o
    where o.bucket_id = 'show-logs'
      and exists (
        select 1
@@ -72,7 +83,8 @@ begin
          and l.storage_prefix is not null
          and l.storage_prefix <> ''
          and o.name like l.storage_prefix || '/%'
-     );
+     )
+  on conflict (object_name) do nothing;
   get diagnostics v_storage_objects = row_count;
 
   delete from public.show_logs
@@ -444,24 +456,36 @@ revoke all on function public.get_waitlist_count() from public;
 grant execute on function public.get_waitlist_count() to anon, authenticated;
 
 -- -----------------------------------------------------------------------------
--- 4. Webapp Scale RPCs: SECURITY DEFINER + Revoke Anon Direct Execution
+-- 4. Webapp Scale RPCs & Views: SECURITY DEFINER + Revoke Anon Direct Execution
 -- -----------------------------------------------------------------------------
 
 do $$
-declare
-  sig text;
 begin
-  foreach sig in array array[
-    'public.get_overview_stats()',
-    'public.get_distinct_session_filters()',
-    'public.get_version_show_quality(int, int)',
-    'public.get_version_visual_sample(text, text, int)',
-    'public.get_fleet_cohort_summary(text, text, text, text, boolean, int)'
-  ] loop
-    if to_regprocedure(sig) is not null then
-      execute format('alter function %s security definer set search_path = public, pg_temp', sig);
-      execute format('revoke all on function %s from public, anon', sig);
-      execute format('grant execute on function %s to authenticated, service_role', sig);
-    end if;
+  if to_regclass('public.version_config_quality') is not null then
+    execute 'revoke all on table public.version_config_quality from public, anon';
+  end if;
+end $$;
+
+do $$
+declare
+  proc_sig text;
+begin
+  for proc_sig in
+    select p.oid::regprocedure::text
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in (
+         'get_overview_stats',
+         'get_distinct_session_filters',
+         'get_version_show_quality',
+         'get_version_visual_sample',
+         'get_fleet_cohort_summary',
+         'get_db_size_bytes'
+       )
+  loop
+    execute format('alter function %s security definer set search_path = public, pg_temp', proc_sig);
+    execute format('revoke all on function %s from public, anon', proc_sig);
+    execute format('grant execute on function %s to authenticated, service_role', proc_sig);
   end loop;
 end $$;
