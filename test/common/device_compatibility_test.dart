@@ -20,7 +20,6 @@ import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/features/settings/setup_cards.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
-import 'package:crowd/features/startup/onboarding_sheet.dart';
 import 'package:crowd/features/visualizer/audio_status_banner.dart';
 import 'package:crowd/features/visualizer/hold_to_exit_indicator.dart';
 import 'package:crowd/features/visualizer/microphone_permission_view.dart';
@@ -570,18 +569,7 @@ void main() {
             );
           }
 
-          // 3. OnboardingSheet
-          await tester.pumpWidget(
-            _appShell(
-              size: size,
-              textScale: 2.0,
-              child: const OnboardingSheet(),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          // 4. AudioStatusBanner & VisualizerIntroOverlay
+          // 3. AudioStatusBanner & VisualizerIntroOverlay
           await tester.pumpWidget(
             _appShell(
               size: size,

@@ -13,11 +13,10 @@ import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/supabase_service.dart';
-import 'onboarding_sheet.dart';
 
-/// Central coordinator for startup checks (force-update, onboarding, profiling).
+/// Central coordinator for startup checks (force-update, config cache, profiling).
 /// Home calls these directly so cold start displays the main screen immediately
-/// without an intermediate splash screen.
+/// without an intermediate splash or onboarding screen.
 abstract final class StartupCoordinator {
   static const configCacheKey = 'remote_config_cache';
   static const configCacheAgeKey = 'remote_config_cache_age';
@@ -71,17 +70,6 @@ abstract final class StartupCoordinator {
     } catch (_) {
       // Offline / server error — keep the existing cache untouched.
     }
-  }
-
-  /// Show the one-time onboarding on first launch.
-  static Future<void> maybeShowOnboarding(BuildContext context) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('onboarding_done') ?? false) return;
-      if (!context.mounted) return;
-      await OnboardingSheet.show(context);
-      await prefs.setBool('onboarding_done', true);
-    } catch (_) {}
   }
 
   static const String _playMarketUrl = 'market://details?id=com.crowd.lightshow';

@@ -12,7 +12,6 @@ import 'package:crowd/features/group_mode/group_state.dart';
 import 'package:crowd/features/group_mode/invalid_qr_screen.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/home/widgets/nearby_page.dart';
-import 'package:crowd/features/startup/onboarding_sheet.dart';
 import 'package:crowd/features/visualizer/visualizer_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:crowd/platform/channels/ble_channel.dart';
@@ -102,27 +101,6 @@ void main() {
       expect(find.text('Measure'), findsNothing);
       expect(find.text('Speaker timing'), findsNothing);
       expect(find.text('Reset audio data'), findsOneWidget);
-    });
-
-    testWidgets('OnboardingSheet honours disableAnimations cleanly', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _appShell(
-          disableAnimations: true,
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => OnboardingSheet.show(context),
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(OnboardingSheet), findsOneWidget);
-      expect(tester.takeException(), isNull);
     });
 
     test('Dark-mode QR surface stays light-on-card with high contrast', () {

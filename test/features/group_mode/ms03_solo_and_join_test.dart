@@ -722,36 +722,66 @@ void main() {
     );
 
     testWidgets(
-      'first launch finishes onboarding without stacking beta prompt until launch 2',
+      'first launch opens Home directly without onboarding and defers beta prompt to launch 2',
       (tester) async {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
         PermissionsService.hasNanBleOverride = () async => false;
+        addTearDown(() => PermissionsService.hasNanBleOverride = null);
 
-        final repo = _FakeGroupRepository();
-        final ctrl = _SpyGroupController(repo);
-        final app = await _wrapWithOverrides(
+        final repo1 = _FakeGroupRepository();
+        final ctrl1 = _SpyGroupController(repo1);
+        final app1 = await _wrapWithOverrides(
           home: const HomeScreen(),
           initialPrefs: {},
-          repo: repo,
-          ctrl: ctrl,
+          repo: repo1,
+          ctrl: ctrl1,
         );
 
-        await tester.pumpWidget(app);
+        await tester.pumpWidget(app1);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
-        // Launch 1 shows onboarding immediately; Skip returns straight to Home.
-        expect(find.text('Skip'), findsOneWidget);
-        await tester.tap(find.text('Skip'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-
-        // No modal beta sheet stacked on launch 1.
+        // Launch 1 opens Home directly with zero onboarding carousel and zero beta sheet.
+        expect(find.text('Skip'), findsNothing);
+        expect(find.text('Get started'), findsNothing);
         expect(find.text('Help improve Crowd?'), findsNothing);
         expect(find.text('Start the Show'), findsOneWidget);
+
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('onboarding_done'), isTrue);
+
+        // Unmount launch #1 and simulate launch #2 backed by the persisted prefs.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final repo2 = _FakeGroupRepository();
+        final ctrl2 = _SpyGroupController(repo2);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              groupRepositoryProvider.overrideWithValue(repo2),
+              groupControllerProvider.overrideWith((_) => ctrl2),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+              theme: ThemeData.light().copyWith(
+                extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+              ),
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        // Launch 2 surfaces the deferred beta opt-in sheet.
+        expect(find.text('Help improve Crowd?'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));
