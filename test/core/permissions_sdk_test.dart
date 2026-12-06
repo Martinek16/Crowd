@@ -157,12 +157,10 @@ void main() {
     });
   });
 
-  group('Solo mode permission isolation', () {
-    testWidgets('SetupScreen solo start never invokes camera or NAN/BLE prompts',
+  group('SetupScreen permission isolation', () {
+    testWidgets('SetupScreen host start prompts mic and NAN/BLE once, never camera',
         (tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        'setup_share_crowd': false,
-      });
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final prefs = await SharedPreferences.getInstance();
 
       var micCalls = 0;
@@ -195,18 +193,23 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
-      // Primary action button starts the show (Mic only in Solo mode).
+      // Primary action button starts the show (Mic only, never Camera).
       final l10n = lookupAppLocalizations(const Locale('en'));
       final startFinder = find.text(l10n.actionStartShow).first;
       await tester.ensureVisible(startFinder);
       await tester.tap(startFinder);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
       expect(micCalls, 1);
       expect(camCalls, 0);
-      expect(nanCalls, 0);
+      expect(nanCalls, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 350));
     });
   });
 }

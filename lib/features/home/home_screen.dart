@@ -25,7 +25,6 @@ import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
 import '../../platform/network_lock_service.dart';
 import '../group_mode/discovered_room.dart';
-import '../group_mode/enter_code_sheet.dart';
 import '../group_mode/event_info_screen.dart';
 import '../group_mode/group_controller.dart';
 import '../group_mode/invalid_qr_screen.dart';
@@ -326,13 +325,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       case NearbyState.noNetwork:
         return;
     }
-  }
-
-  Future<void> _onEnterCode() async {
-    await EnterCodeSheet.show(
-      context,
-      onJoin: (code, room) => _joinByCode(code, matchedRoom: room),
-    );
   }
 
   Future<void> _joinByCode(
@@ -772,7 +764,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 Row(
                                   children: [
                                     Expanded(
-                                      flex: 5,
+                                      flex: 2,
                                       child: NearbyTile(
                                         key: _cardKey('nearby'),
                                         label: nearby.label,
@@ -797,17 +789,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                     ),
                                     const SizedBox(width: homeGap),
                                     Expanded(
-                                      flex: 3,
-                                      child: CodeTile(
-                                        key: _cardKey('code'),
-                                        label: l10n.enterCodeTitle,
-                                        height: m.row,
-                                        onTap: _onEnterCode,
-                                      ),
-                                    ),
-                                    const SizedBox(width: homeGap),
-                                    Expanded(
-                                      flex: 2,
+                                      flex: 1,
                                       child: QrTile(
                                         key: _cardKey('qr'),
                                         label: l10n.qrScanTitle,

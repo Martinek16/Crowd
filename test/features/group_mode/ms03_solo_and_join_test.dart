@@ -240,9 +240,9 @@ void main() {
     });
   });
 
-  group('MS-03 SetupScreen Solo vs Share with Crowd', () {
+  group('MS-03 SetupScreen Host ShowCard & Public Toggle', () {
     testWidgets(
-      'fresh install starts in Solo mode with 0 NAN/host calls and launches solo show',
+      'SetupScreen shows Guests ShowCard and Invite QR directly without Solo/Share toggle and launches host show',
       (tester) async {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
@@ -271,25 +271,21 @@ void main() {
         );
 
         await tester.pumpWidget(app);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
 
-        expect(find.text('Solo'), findsOneWidget);
-        expect(find.text('Share with Crowd'), findsOneWidget);
-        expect(
-          find.text('Only this phone — no nearby permissions needed.'),
-          findsOneWidget,
-        );
-        expect(find.byIcon(Icons.qr_code_rounded), findsNothing);
-        expect(ensureNanBleCalls, 0);
-        expect(ctrl.startHostingCalls, 0);
+        expect(find.text('Solo'), findsNothing);
+        expect(find.text('Share with Crowd'), findsNothing);
+        expect(find.text('Public show'), findsOneWidget);
+        expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
+        expect(ensureNanBleCalls, greaterThanOrEqualTo(1));
+        expect(ctrl.startHostingCalls, greaterThanOrEqualTo(1));
 
         await tester.tap(find.text('Start Light Show'));
         await tester.pump();
         await tester.pump();
 
         expect(ensureMicCalls, 1);
-        expect(ensureNanBleCalls, 0);
-        expect(ctrl.startHostingCalls, 0);
         final pushedVis = observer.pushed.any(
           (r) =>
               r is PageRoute &&
@@ -303,8 +299,8 @@ void main() {
         final vis = tester.widget<VisualizerScreen>(
           find.byType(VisualizerScreen),
         );
-        expect(vis.role, VisualizerRole.solo);
-        expect(vis.session, isNull);
+        expect(vis.role, VisualizerRole.host);
+        expect(vis.session, isNotNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));
@@ -312,17 +308,13 @@ void main() {
     );
 
     testWidgets(
-      'toggling Share with Crowd starts hosting + reveals Invite QR/code, toggling back stops it',
+      'toggling Public show updates room visibility cleanly',
       (tester) async {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        var ensureNanBleCalls = 0;
-        PermissionsService.ensureNanBleOverride = () async {
-          ensureNanBleCalls++;
-          return true;
-        };
+        PermissionsService.ensureNanBleOverride = () async => true;
 
         final repo = _FakeGroupRepository();
         final ctrl = _SpyGroupController(repo);
@@ -337,19 +329,17 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
-        await tester.tap(find.text('Share with Crowd'));
+        expect(ctrl.state.session?.isPublic, isFalse);
+
+        await tester.ensureVisible(find.text('Public show'));
+        await tester.tap(find.text('Public show'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
-        expect(ensureNanBleCalls, 1);
-        expect(ctrl.startHostingCalls, 1);
-        expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
+        expect(ctrl.state.session?.isPublic, isTrue);
 
-        await tester.tap(find.text('Solo'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(ctrl.stopCalls, greaterThanOrEqualTo(1));
-        expect(find.byIcon(Icons.qr_code_rounded), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
       },
     );
   });
@@ -392,7 +382,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
 
         expect(ensureNanBleCalls, 0);
-        expect(find.text('Enter code'), findsOneWidget);
+        expect(find.text('Enter code'), findsNothing);
+        expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
 
         await tester.ensureVisible(find.text('Find shows nearby'));
         await tester.pump();

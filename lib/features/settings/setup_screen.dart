@@ -16,7 +16,6 @@ import '../../common/app_router.dart';
 import '../../common/color_safety.dart';
 import '../../common/crowd_avatar.dart';
 import '../../common/crowd_button.dart';
-import '../../common/crowd_confirm.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
 import '../../common/models.dart';
@@ -163,11 +162,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   static const _codeKey = 'session_event_code';
   static const _codeAgeKey = 'session_event_code_age';
   static const _nameKey = 'session_event_name';
-  static const _shareKey = 'setup_share_with_crowd';
   static const Duration _codeTtl = Duration(hours: 4);
 
   late String _eventCode;
-  bool _shareWithCrowd = false;
   EffectStyle? _pendingInitialEffect;
   late final GroupController _groupController;
 
@@ -254,11 +251,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     _groupController = ref.read(groupControllerProvider.notifier);
     final existing = ctrlSession ?? ref.read(pendingGroupSessionProvider);
     _hostGroupSessionId = existing?.groupSessionId;
-    bool? storedShare;
-    try {
-      storedShare = ref.read(sharedPreferencesProvider).getBool(_shareKey);
-    } catch (_) {}
-    _shareWithCrowd = ctrlSession != null || (storedShare ?? false);
     _eventCode = existing?.eventCode ?? generateJoinCode();
     _showName = existing?.eventName ?? GroupSession.generateEventName();
     _isPublic = existing?.isPublic ?? false;
@@ -270,9 +262,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     }
 
     _loadOrCreateCode();
-    if (_shareWithCrowd) {
-      _checkSignal();
-    }
+    _checkSignal();
     _networkWarningSub = ref.read(groupRepositoryProvider).networkWarnings.listen((
       warning,
     ) {
@@ -280,7 +270,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       if (_networkWarningKey != warning) {
         setState(() => _networkWarningKey = warning);
       }
-      if (_shareWithCrowd) unawaited(_checkSignal());
+      unawaited(_checkSignal());
     });
     if (_avatarSeed == null) {
       DeviceAvatar.seed().then((seed) {
@@ -290,18 +280,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       Analytics.setupViewed();
-      if (_shareWithCrowd) {
-        unawaited(_startHosting());
-      } else {
-        ref.read(appStateProvider.notifier).setGroupEnabled(false);
-        ref.read(appStateProvider.notifier).setGroupRole(VisualizerRole.solo);
-      }
+      unawaited(_startHosting());
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _shareWithCrowd) {
+    if (state == AppLifecycleState.resumed) {
       _checkSignal();
     }
   }
@@ -352,8 +337,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (_qrOpen) {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
     }
-    if (!_isStarting && _shareWithCrowd) {
-      unawaited(_groupController.stop());
+    if (!_isStarting) {
+      final ctrl = _groupController;
+      unawaited(Future.microtask(() async {
+        if (ctrl.mounted) await ctrl.stop();
+      }));
     }
     super.dispose();
   }
@@ -420,43 +408,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  Future<void> _setShareWithCrowd(bool enabled) async {
-    if (enabled == _shareWithCrowd) return;
-    unawaited(HapticFeedback.selectionClick());
-    setState(() => _shareWithCrowd = enabled);
-    try {
-      await ref.read(sharedPreferencesProvider).setBool(_shareKey, enabled);
-    } catch (_) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_shareKey, enabled);
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    if (enabled) {
-      unawaited(_checkSignal());
-      final granted = await _startHosting();
-      if (!granted &&
-          mounted &&
-          await PermissionsService.isNanBlePermanentlyDenied &&
-          mounted) {
-        final l10n = AppLocalizations.of(context);
-        final open = await CrowdConfirm.show(
-          context,
-          title: l10n.permissionNearbyTitle,
-          body: l10n.permissionNearbyBody,
-          confirmLabel: l10n.actionOpenSettings,
-          cancelLabel: l10n.actionCancel,
-        );
-        if (open) await PermissionsService.openSettings();
-      }
-    } else {
-      ref.read(appStateProvider.notifier).setGroupEnabled(false);
-      ref.read(appStateProvider.notifier).setGroupRole(VisualizerRole.solo);
-      await _stopHosting();
-    }
-  }
-
   Future<bool> _startHosting() async {
     if (_networkWarningKey != null && mounted) {
       setState(() => _networkWarningKey = null);
@@ -470,12 +421,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     _configDirty = false;
     await ref.read(groupControllerProvider.notifier).startHosting(session);
     return granted;
-  }
-
-  Future<void> _stopHosting() async {
-    _hostGroupSessionId = null;
-    ref.read(pendingGroupSessionProvider.notifier).state = null;
-    await ref.read(groupControllerProvider.notifier).stop();
   }
 
   Future<void> _setPublic(bool isPublic) async {
@@ -508,12 +453,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       _pendingInitialEffect = null;
     }
     final appState = ref.read(appStateProvider);
-    final hosting = _shareWithCrowd;
 
     setState(() => _isStarting = true);
-    final role = hosting ? VisualizerRole.host : VisualizerRole.solo;
+    const role = VisualizerRole.host;
     CrashReporter.setRole(role.name);
-    ref.read(appStateProvider.notifier).setGroupEnabled(hosting);
+    ref.read(appStateProvider.notifier).setGroupEnabled(true);
     ref.read(appStateProvider.notifier).setGroupRole(role);
     final granted = await _ensureMic();
     if (!granted) {
@@ -521,18 +465,14 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       return;
     }
 
-    GroupSession? session;
-    if (hosting) {
-      session = _session();
-      final started =
-          ref.read(groupControllerProvider).hostingStartedAt != null;
-      if (!started || _configDirty) {
-        ref.read(pendingGroupSessionProvider.notifier).state = session;
-        _configDirty = false;
-        await ref.read(groupControllerProvider.notifier).startHosting(session);
-      }
-      await _persistCode();
+    final session = _session();
+    final started = ref.read(groupControllerProvider).hostingStartedAt != null;
+    if (!started || _configDirty) {
+      ref.read(pendingGroupSessionProvider.notifier).state = session;
+      _configDirty = false;
+      await ref.read(groupControllerProvider.notifier).startHosting(session);
     }
+    await _persistCode();
     if (!mounted) return;
     setState(() => _isStarting = false);
 
@@ -993,113 +933,68 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final t = CrowdTokens.of(context);
     final name = _showName.trim().isEmpty ? _eventCode : _showName.trim();
 
-    return AnimatedSize(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : CrowdTokens.medium,
-      curve: CrowdTokens.standard,
-      alignment: Alignment.topCenter,
-      child: Column(
+    return ShowCard(
+      name: name,
+      avatarSeed: _avatarSeed,
+      // Between the list row's 40 and the header's 56: the card is the page's
+      // one object, and the avatar is not the thing being read.
+      avatarSize: 48,
+      // The same card a guest taps in the join list, on the same fill.
+      filled: true,
+      chevron: false,
+      // The pencil, and the sheet behind it. Not while the Celebration egg is
+      // lit: that name is the egg, not a choice.
+      onRename: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
+      phonesLabel: _tier == LinkTier.offline
+          ? l10n.groupPhonesJoined(joined)
+          : l10n.groupPhonesJoinedOf(joined, _shownCap),
+      // The Celebration egg moved off the signal corner onto the avatar
+      // (2026-09-28): the signal now opens the network sheet, and sixteen
+      // deliberate taps cannot share a target with a modal.
+      onAvatarTap: _goldUnlocked ? null : _tapEventDot,
+      onAvatarDoubleTap: _goldUnlocked ? _exitCelebration : null,
+      // Back in the corner it was in (owner, 2026-09-28): a glyph on the
+      // card's own top line, not a row taking 52 dp under the control. It
+      // still opens the network sheet, which is where the explanation went.
+      trailing: _signalGlyph(online: online),
+      // Under a hairline: the block above is the show, this is what the host
+      // can change about it. One card, a header and its settings — not a
+      // card and a second card under it.
+      footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ModeSegmentedControl(
-            soloLabel: l10n.setupModeSolo,
-            shareLabel: l10n.setupModeShare,
-            shareWithCrowd: _shareWithCrowd,
-            onChanged: (share) => unawaited(_setShareWithCrowd(share)),
+          Divider(
+            height: CrowdTokens.s16,
+            thickness: 1,
+            color: t.text.withValues(alpha: 0.08),
           ),
-          const SizedBox(height: CrowdTokens.s8),
-          if (!_shareWithCrowd)
-            Container(
-              padding: const EdgeInsets.all(CrowdTokens.s12),
-              decoration: BoxDecoration(
-                color: t.surface,
-                borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                border: Border.all(color: t.hairline),
+          _SettingRow(
+            label: l10n.groupPublicLabel,
+            sub: _isPublic
+                ? l10n.groupPublicOnSub
+                : _tier == LinkTier.offline
+                ? l10n.netHeadOffline
+                : l10n.groupPrivateDescOn,
+            trailing: Opacity(
+              opacity: !_isPublic && _tier == LinkTier.offline ? 0.35 : 1,
+              child: CrowdToggle(
+                value: _isPublic,
+                foreground: _goldUnlocked && _isPublic ? _gold : t.text,
+                knob: t.surface,
               ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.person_outline_rounded,
-                    size: 18,
-                    color: t.textMuted,
-                  ),
-                  const SizedBox(width: CrowdTokens.s8),
-                  Expanded(
-                    child: Text(
-                      l10n.setupSoloHint,
-                      style: CrowdTokens.body.copyWith(color: t.textMuted),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            ShowCard(
-              name: name,
-              avatarSeed: _avatarSeed,
-              // Between the list row's 40 and the header's 56: the card is the page's
-              // one object, and the avatar is not the thing being read.
-              avatarSize: 48,
-              // The same card a guest taps in the join list, on the same fill.
-              filled: true,
-              chevron: false,
-              // The pencil, and the sheet behind it. Not while the Celebration egg is
-              // lit: that name is the egg, not a choice.
-              onRename: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
-              phonesLabel: _tier == LinkTier.offline
-                  ? l10n.groupPhonesJoined(joined)
-                  : l10n.groupPhonesJoinedOf(joined, _shownCap),
-              // The Celebration egg moved off the signal corner onto the avatar
-              // (2026-09-28): the signal now opens the network sheet, and sixteen
-              // deliberate taps cannot share a target with a modal.
-              onAvatarTap: _goldUnlocked ? null : _tapEventDot,
-              onAvatarDoubleTap: _goldUnlocked ? _exitCelebration : null,
-              // Back in the corner it was in (owner, 2026-09-28): a glyph on the
-              // card's own top line, not a row taking 52 dp under the control. It
-              // still opens the network sheet, which is where the explanation went.
-              trailing: _signalGlyph(online: online),
-              // Under a hairline: the block above is the show, this is what the host
-              // can change about it. One card, a header and its settings — not a
-              // card and a second card under it.
-              footer: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Divider(
-                    height: CrowdTokens.s16,
-                    thickness: 1,
-                    color: t.text.withValues(alpha: 0.08),
-                  ),
-                  _SettingRow(
-                    label: l10n.groupPublicLabel,
-                    sub: _isPublic
-                        ? l10n.groupPublicOnSub
-                        : _tier == LinkTier.offline
-                        ? l10n.netHeadOffline
-                        : l10n.groupPrivateDescOn,
-                    trailing: Opacity(
-                      opacity: !_isPublic && _tier == LinkTier.offline ? 0.35 : 1,
-                      child: CrowdToggle(
-                        value: _isPublic,
-                        foreground: _goldUnlocked && _isPublic ? _gold : t.text,
-                        knob: t.surface,
-                      ),
-                    ),
-                    onTap: () => !_isPublic && _tier == LinkTier.offline
-                        ? unawaited(_showNetworkSheet())
-                        : unawaited(_setPublic(!_isPublic)),
-                  ),
-                  if (_roomErrorText(l10n) case final roomErr?)
-                    Padding(
-                      padding: const EdgeInsets.only(top: CrowdTokens.s8),
-                      child: Text(
-                        roomErr,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: CrowdTokens.tileMeta.copyWith(color: t.error),
-                      ),
-                    ),
-                ],
+            ),
+            onTap: () => !_isPublic && _tier == LinkTier.offline
+                ? unawaited(_showNetworkSheet())
+                : unawaited(_setPublic(!_isPublic)),
+          ),
+          if (_roomErrorText(l10n) case final roomErr?)
+            Padding(
+              padding: const EdgeInsets.only(top: CrowdTokens.s8),
+              child: Text(
+                roomErr,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: CrowdTokens.tileMeta.copyWith(color: t.error),
               ),
             ),
         ],
@@ -1371,10 +1266,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onFillColor: _goldUnlocked ? CrowdTokens.light.text : null,
       onTap: startDisabled ? null : _start,
     );
-
-    if (!_shareWithCrowd) {
-      return SizedBox(height: _barHeight, child: start);
-    }
 
     return SizedBox(
       height: _barHeight,
@@ -1705,97 +1596,6 @@ class _InviteButton extends StatelessWidget {
             child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ModeSegmentedControl extends StatelessWidget {
-  const _ModeSegmentedControl({
-    required this.soloLabel,
-    required this.shareLabel,
-    required this.shareWithCrowd,
-    required this.onChanged,
-  });
-
-  final String soloLabel;
-  final String shareLabel;
-  final bool shareWithCrowd;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final animDuration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : CrowdTokens.fast;
-
-    Widget segment({
-      required String label,
-      required bool selected,
-      required Color activeFill,
-      required Color activeText,
-      required VoidCallback onTap,
-    }) {
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: selected,
-          label: label,
-          child: InkWell(
-            onTap: selected ? null : onTap,
-            borderRadius: BorderRadius.circular(CrowdTokens.r8),
-            child: AnimatedContainer(
-              duration: animDuration,
-              curve: CrowdTokens.standard,
-              constraints: const BoxConstraints(minHeight: 40),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s8),
-              decoration: BoxDecoration(
-                color: selected ? activeFill : Colors.transparent,
-                borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              ),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CrowdTokens.tileMeta.copyWith(
-                  color: selected ? activeText : t.textMuted,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      constraints: const BoxConstraints(minHeight: CrowdTokens.minTarget),
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.hairline),
-      ),
-      child: Row(
-        children: [
-          segment(
-            label: soloLabel,
-            selected: !shareWithCrowd,
-            activeFill: t.text,
-            activeText: t.bg,
-            onTap: () => onChanged(false),
-          ),
-          const SizedBox(width: 4),
-          segment(
-            label: shareLabel,
-            selected: shareWithCrowd,
-            activeFill: t.accentJoin,
-            activeText: t.onAccentJoin,
-            onTap: () => onChanged(true),
-          ),
-        ],
       ),
     );
   }
