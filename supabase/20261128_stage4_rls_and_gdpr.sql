@@ -27,6 +27,12 @@ set search_path = public, pg_temp
 as $$
 declare
   v_clean text := btrim(coalesce(p_device_id, ''));
+  v_caller_role text := coalesce(
+    nullif(current_setting('request.jwt.claim.role', true), ''),
+    nullif((nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'), ''),
+    nullif(current_setting('role', true), 'none'),
+    ''
+  );
   v_storage_objects integer := 0;
   v_show_logs integer := 0;
   v_beat_events integer := 0;
@@ -40,6 +46,11 @@ declare
 begin
   if v_clean !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     raise exception 'Invalid device_id UUID format';
+  end if;
+
+  if v_caller_role in ('anon', 'authenticated')
+     and coalesce(public.crowd_request_device_id(), '') <> v_clean then
+    raise exception 'Unauthorized: x-crowd-device-id does not match p_device_id';
   end if;
 
   delete from storage.objects o
@@ -101,7 +112,7 @@ end;
 $$;
 
 revoke all on function public.delete_device_data(text) from public;
-grant execute on function public.delete_device_data(text) to anon, authenticated;
+grant execute on function public.delete_device_data(text) to anon, authenticated, service_role;
 
 -- 3. Public event lookup RPCs (never exposes plaintext events.pin to anon).
 create or replace function public.lookup_event_public(p_code text)

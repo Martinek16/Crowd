@@ -26,7 +26,7 @@ Group mode replaces the local decision on clients: the host's swap state is appl
 
 | stage | module (lib/audio unless noted) | in → out | keys |
 |---|---|---|---|
-| capture | `AudioReactivePlugin.kt/.swift` | PCM → bands, rms, OSF, bank tempo+conf, PLL phase/isBeat/pllBpm, bankBpm, stale bit | `native_*`, `nb_v2*`, `pll_*` |
+| capture | `AudioReactivePlugin.kt/.swift` | PCM → bands, rms, OSF (whitened/SuperFlux), v1/v2 bank tempo+conf+salience, PLL phase/isBeat/pllBpm/pllKickPhase, bankBpm, stale bit | `native_*`, `nb_v2*`, `pll_*` |
 | level | `auto_gain`, `venue_calibrator`, `noise_floor_gate`, `device_threshold_normalizer`, `degradation_index`, `acoustic_clipping_reconstructor`, `muffled_mic_compensator`, `vocal_scream_gate` | rms, OSF → gain, noise floor, gating mask, per-device thresholds, distance index, reconstructed dynamics, scream attenuation | `ag_` `vcal_` `aa_ng_*` `dtn_` `dgi_` `nsb_` `sat_` `acr_*` `mmc_*` `vsg_*` |
 | tempo candidates | `beat_detector` (Dart IOI histogram), native bank, `beat_explanation` (BEX: which period explains the attacks) | onsets → three independent BPM estimates | `bd_` `bpm_*` `thresh_base` `hb_fold_` `toa_` `bex_` |
 | tempo publication | inside `audio_analyzer` + `native_octave_guard`, `half_tempo_guard`, `tempo_dwell`, `tempo_floor_guard`, `octave_release`, `bank_veto`, `bp_tempo_hold`, `tempo_consensus` | candidates → one `bpm` (see §3) | `aa_*` `noct_` `htg_` `tdw_` `tfg_` `bank_veto*` `bp_*` `tc_*` (v2) |

@@ -106,6 +106,8 @@ class DeviceStateChannel {
   Future<void> requestBatteryExemption() async {
     try {
       await _methodChannel.invokeMethod('requestBatteryExemption');
+    } on MissingPluginException {
+      // iOS or tests without native plugin — ignore
     } on PlatformException {
       // Old Android or iOS — ignore
     }
@@ -117,6 +119,8 @@ class DeviceStateChannel {
     try {
       final result = await _methodChannel.invokeMethod<bool>('hasDndPermission');
       return result ?? false;
+    } on MissingPluginException {
+      return false;
     } on PlatformException {
       return false;
     }
@@ -127,6 +131,8 @@ class DeviceStateChannel {
   Future<void> requestDndAccess() async {
     try {
       await _methodChannel.invokeMethod('requestDndAccess');
+    } on MissingPluginException {
+      // iOS or tests without native plugin — ignore
     } on PlatformException {
       // iOS or old Android — ignore
     }

@@ -97,8 +97,39 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var publishedAt: TimeInterval = 0
     private var memorizedOnsetCount = 0
 
+    // Resonator Bank v2 (`nb_v2`, Android parity): 71 candidates (60..200 in 2-BPM steps),
+    // 400-slot ring (4.27 s @ 48kHz/512), fractional linear interpolation, 3-period comb.
+    private var nbV2 = false
+    private var nbV2KickMix: Float = 0.7
+    private var pllKickPhase = false
+    private let nbCands: [Float] = stride(from: Float(60), through: 200, by: 2).map { $0 }
+    private var nbRes = [Float](repeating: 0, count: 71)
+    private var nbRing = [Float](repeating: 0, count: 400)
+    private var nbRingHead = 0
+    private var nbRingCount = 0
+    private var nbWinner = -1
+    private var nbStableBpm: Float = 0
+    private var nbStableHops = 0
+    private var nbPrevKickE: Float = 0
+    private var nbKickMax: Float = 1e-6
+    private var bankBpm: Float = 0
+    private var bankConf: Float = 0
+    private var nativeSalience: Float = 0
+
+    // Spectral whitening & SuperFlux (`computeMelWeightedOsf`, Android parity)
+    private var whiteningEnabled = false
+    private var superfluxEnabled = false
+    private var whiteningPeaks = [Float](repeating: 1e-4, count: 256)
+    private var osfMagCurrent = [Float](repeating: 0, count: 256)
+    private var osfMagPrev = [Float](repeating: 0, count: 256)
+    private var osfMagInitialized = false
+
+    // Octave stickiness (`native_octave_fix_enabled`, `native_octave_sticky_frames`)
+    private var octaveFixEnabled = true
+    private var octaveStickyFrames = 135
+    private var octaveChallengeFrames = 0
+
     // Mel-weighted OSF state (replaces spectral flux)
-    private var prevOsfMagnitudes: [Float]?
     private var osfRunningMax: Float = 0.01
 
     // Silence gate / breakdown tracking (Android parity)
@@ -118,6 +149,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private var pendingBeatCount = 0
     private var nativeOsf: Float = 0
     private var peakOsfSinceEmit: Float = 0
+    private var peakOnsetSinceEmit: Float = 0
 
     // Hop staging buffer so multi-512-sample CoreAudio buffers are processed
     // completely in consecutive 512-sample hops instead of dropping tail frames.
@@ -297,30 +329,36 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     }
 
     private func applyConfig(_ args: [String: Any]) {
-        if let fps = args["featureHz"] as? Int {
-            featureHz = Double(fps)
+        func num(_ k: String) -> Double? { (args[k] as? NSNumber)?.doubleValue }
+
+        if let fps = num("featureHz") {
+            featureHz = max(1.0, fps)
         }
-        if let buf = args["bufferSize"] as? Int {
-            bufferSize = AVAudioFrameCount(buf)
+        if let buf = num("bufferSize") {
+            bufferSize = AVAudioFrameCount(max(64, Int(buf)))
         }
-        // Native DSP tunables (pushed from dsp_version_config via DspParams.nativeConfigMap)
-        if let v = args["native_osf_beat_thresh"] as? Double { osfBeatThresh = Float(v) }
-        if let v = args["native_bass_veto_min"]   as? Double { bassVetoMin    = Float(v) }
-        if let v = args["native_silence_rms"]     as? Double { silenceRmsThresh = Float(v) }
-        if let v = args["native_refractory_pct"]  as? Double { refractoryPct  = Float(v) }
-        if let v = args["native_refractory_min_ms"] as? Double { refractoryMinMs = Float(v) }
-        if let v = args["native_band_norm_enabled"] as? Double { bandNormEnabled = v >= 0.5 }
-        if let v = args["native_adaptive_osf_enabled"] as? Double { adaptiveOsfEnabled = v >= 0.5 }
-        if let v = args["native_adaptive_osf_ios"]     as? Double { adaptiveOsfIosEnabled = v >= 0.5 }
-        if let v = args["native_adaptive_osf_k"]       as? Double { adaptiveOsfK = Float(v) }
-        if let v = args["native_adaptive_osf_floor"]   as? Double { adaptiveOsfFloor = Float(v) }
-        if let v = args["native_stale_enabled"]        as? Double { staleEnabled = v >= 0.5 }
-        if let v = args["pll_tempo_inject"]            as? Double { pllTempoInject = v >= 0.5 }
-        if let v = args["native_reblend_conf"]         as? Double { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
-        if let v = args["native_input_gain"]           as? Double { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
-        // Remaining Android keys (native_octave_fix_enabled, native_alt_*,
-        // native_ts_comp_enabled, native_whitening_enabled,
-        // native_superflux_enabled) have no iOS implementation yet — ignored.
+        // Native DSP tunables (pushed from dsp_config via DspParams.nativeConfigMap)
+        if let v = num("native_osf_beat_thresh")      { osfBeatThresh = Float(v) }
+        if let v = num("native_bass_veto_min")        { bassVetoMin = Float(v) }
+        if let v = num("native_silence_rms")          { silenceRmsThresh = Float(v) }
+        if let v = num("native_refractory_pct")       { refractoryPct = Float(v) }
+        if let v = num("native_refractory_min_ms")    { refractoryMinMs = Float(v) }
+        if let v = num("native_band_norm_enabled")    { bandNormEnabled = v >= 0.5 }
+        if let v = num("native_adaptive_osf_enabled") { adaptiveOsfEnabled = v >= 0.5 }
+        if let v = num("native_adaptive_osf_ios")     { adaptiveOsfIosEnabled = v >= 0.5 }
+        if let v = num("native_adaptive_osf_k")       { adaptiveOsfK = Float(v) }
+        if let v = num("native_adaptive_osf_floor")   { adaptiveOsfFloor = Float(v) }
+        if let v = num("native_stale_enabled")        { staleEnabled = v >= 0.5 }
+        if let v = num("pll_tempo_inject")            { pllTempoInject = v >= 0.5 }
+        if let v = num("nb_v2")                       { nbV2 = v >= 0.5 }
+        if let v = num("nb_v2_kick_mix")              { nbV2KickMix = Float(min(max(v, 0.0), 1.0)) }
+        if let v = num("pll_kick_phase")              { pllKickPhase = v >= 0.5 }
+        if let v = num("native_whitening_enabled")    { whiteningEnabled = v >= 0.5 }
+        if let v = num("native_superflux_enabled")    { superfluxEnabled = v >= 0.5 }
+        if let v = num("native_octave_fix_enabled")   { octaveFixEnabled = v >= 0.5 }
+        if let v = num("native_octave_sticky_frames") { octaveStickyFrames = min(max(Int(v.rounded()), 1), 1000) }
+        if let v = num("native_reblend_conf")         { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
+        if let v = num("native_input_gain")           { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
     }
 
     private func getPlatformInfo() -> [String: Any] {
@@ -352,6 +390,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     }
 
     public func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        stop()
         self.eventSink = nil
         return nil
     }
@@ -494,18 +533,38 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         lastSubBassValue = 0
         pcmHopPos = 0
         peakOsfSinceEmit = 0
+        peakOnsetSinceEmit = 0
         // Reset tempo tracking state
         for i in 0..<resonators.count { resonators[i] = 0 }
         for i in 0..<osfRing.count { osfRing[i] = 0 }
         osfRingHead = 0
         osfRingCount = 0
+        for i in 0..<nbRes.count { nbRes[i] = 0 }
+        for i in 0..<nbRing.count { nbRing[i] = 0 }
+        nbRingHead = 0
+        nbRingCount = 0
+        nbWinner = -1
+        nbStableBpm = 0
+        nbStableHops = 0
+        nbPrevKickE = 0
+        nbKickMax = 1e-6
+        bankBpm = 0
+        bankConf = 0
+        nativeSalience = 0
+        for i in 0..<whiteningPeaks.count { whiteningPeaks[i] = 1e-4 }
+        for i in 0..<osfMagCurrent.count { osfMagCurrent[i] = 0 }
+        for i in 0..<osfMagPrev.count { osfMagPrev[i] = 0 }
+        osfMagInitialized = false
+        octaveChallengeFrames = 0
         pllPhase = 0
         pllPeriodMs = 500
         lastPllTimeMs = 0
         lastBeatMs = 0
         memorizedBpm = 0
         memorizedOnsetCount = 0
-        prevOsfMagnitudes = nil
+        isSilent = false
+        silentFrameCount = 0
+        wasInBreakdown = false
         osfRunningMax = 0.01
         for i in 0..<bandRunningMax.count { bandRunningMax[i] = 0.01 }
         subBassRunningMax = 0.01
@@ -647,10 +706,29 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         nativeOsf = osf
         if osf > peakOsfSinceEmit { peakOsfSinceEmit = osf }
 
+        // nb_v2: the bank also hears the kick band (40-250 Hz rise, running-max
+        // normalised, frozen in silence like the OSF max).
+        var bankIn = osf
+        if nbV2 {
+            var kickE: Float = 0
+            let loK = max(1, Int(40.0 / binHz))
+            let hiK = min(halfN - 1, Int(250.0 / binHz))
+            if hiK >= loK {
+                for bin in loK...hiK { kickE += fftMagnitudes[bin] }
+            }
+            let rise = max(0.0, kickE - nbPrevKickE)
+            nbPrevKickE = kickE
+            if !isSilent {
+                nbKickMax = max(nbKickMax * 0.998, max(rise, 1e-6))
+            }
+            let kick = isSilent ? 0.0 : min(max(rise / nbKickMax, 0.0), 1.0)
+            bankIn = (1.0 - nbV2KickMix) * osf + nbV2KickMix * kick
+        }
+
         // Feed the adaptive-threshold distribution (music frames only) and
         // recompute every ~16 buffers once ~1s of data exists (Android parity).
         if adaptiveOsfActive && !isSilent {
-            adaptiveOsfRing[adaptiveOsfHead] = osf
+            adaptiveOsfRing[adaptiveOsfHead] = (nbV2 && pllKickPhase) ? bankIn : osf
             adaptiveOsfHead = (adaptiveOsfHead + 1) % adaptiveOsfRing.count
             if adaptiveOsfCount < adaptiveOsfRing.count { adaptiveOsfCount += 1 }
             adaptiveOsfFrame += 1
@@ -675,6 +753,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         prevEnv = env
 
         onsetValue = min(envOnset * 0.4 + osf * 0.6, 1.0)
+        if onsetValue > peakOnsetSinceEmit { peakOnsetSinceEmit = onsetValue }
 
         let postDsp = Date().timeIntervalSince1970
         let dspDuration = (postDsp - startDsp) * 1000.0
@@ -683,7 +762,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
         // Update tempo tracking every hop for fast BPM convergence.
         // This also runs the PLL which may set nativeIsBeat = true.
-        updateTempoTracking(osf: osf, nowMs: now)
+        updateTempoTracking(osf: osf, nowMs: now, bankIn: bankIn)
 
         // Bass veto: a real beat (kick) must have meaningful bass energy in the
         // 60–250 Hz band (bands[1]). Hi-hats and ghost notes can spike OSF in
@@ -706,11 +785,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                              tempoBpm: nativeTempoBpm, tempoConf: nativeTempoConf,
                              beatPhase: nativeBeatPhase, isBeatNative: beatToSend,
                              osfValue: peakOsfSinceEmit,
+                             onsetVal: peakOnsetSinceEmit,
                              tempoStale: staleEnabled ? nativeTempoStale : nil)
             lastFeatureTime = now
             nativeIsBeat = false
             pendingBeatCount = 0
             peakOsfSinceEmit = 0
+            peakOnsetSinceEmit = 0
         }
 
         if (now - lastTelemetryTime) >= 1.0 {
@@ -842,17 +923,31 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         return min(flux * 15.0, 1.0)
     }
 
-    /// Mel-weighted OSF (Onset Strength Function).
-    /// Perceptual frequency weighting: bass/kick get 4× weight vs hi-hat.
+    /// Mel-weighted OSF (Onset Strength Function) with optional spectral
+    /// whitening and SuperFlux max-filter (Android parity).
     private func computeMelWeightedOsf(magnitudes: [Float], halfN: Int) -> Float {
-        let prev = prevOsfMagnitudes
-        prevOsfMagnitudes = magnitudes
+        let count = min(halfN, osfMagCurrent.count)
+        if whiteningEnabled {
+            for i in 0..<count {
+                let peak = max(magnitudes[i], whiteningPeaks[i] * 0.997, 1e-4)
+                whiteningPeaks[i] = peak
+                osfMagCurrent[i] = magnitudes[i] / peak
+            }
+        } else {
+            for i in 0..<count {
+                osfMagCurrent[i] = magnitudes[i]
+            }
+        }
 
-        guard let prev = prev else { return 0 }
+        if !osfMagInitialized {
+            osfMagInitialized = true
+            swap(&osfMagPrev, &osfMagCurrent)
+            return 0
+        }
 
         let binHz = Float(currentSampleRate) / Float(fftSize)
         var osf: Float = 0
-        for i in 1..<halfN {
+        for i in 1..<count {
             let binFreq = Float(i) * binHz
             let melWeight: Float
             if binFreq < 200 {
@@ -864,10 +959,23 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             } else {
                 melWeight = 1.0 / sqrtf(binFreq / 4000)  // treble: pink noise decay
             }
-            let delta = magnitudes[i] - prev[i]
+            let prevRef: Float
+            if superfluxEnabled {
+                var m = osfMagPrev[i]
+                let lo = max(1, i - 2)
+                let hi = min(count - 1, i + 2)
+                if hi >= lo {
+                    for k in lo...hi where osfMagPrev[k] > m { m = osfMagPrev[k] }
+                }
+                prevRef = m
+            } else {
+                prevRef = osfMagPrev[i]
+            }
+            let delta = osfMagCurrent[i] - prevRef
             if delta > 0 { osf += delta * melWeight }
         }
-        osf /= Float(halfN)
+        osf /= Float(max(count, 1))
+        swap(&osfMagPrev, &osfMagCurrent)
         // Running max normalization — decays slowly: ×0.998 per frame.
         // FREEZE during silence: if allowed to decay during a breakdown, the
         // running max collapses and every frame saturates at 1.0 when the beat
@@ -875,68 +983,138 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if !isSilent {
             osfRunningMax = max(osfRunningMax * 0.998, max(osf, 0.001))
         }
-        return min(osf / osfRunningMax, 1.0)
+        return min(max(osf / osfRunningMax, 0.0), 1.0)
     }
 
-    /// Update resonant filter bank and PLL with the new OSF value.
-    private func updateTempoTracking(osf: Float, nowMs: TimeInterval) {
+    /// Ring read `lag` hops back (fractional: linear between slots, Android parity).
+    private func nbDelayed(_ lag: Float) -> Float {
+        if Float(nbRingCount) <= lag + 1.0 { return 0 }
+        let n = nbRing.count
+        let lo = Int(lag)
+        let f = lag - Float(lo)
+        let a = nbRing[(nbRingHead - lo - 1 + 3 * n) % n]
+        let b = nbRing[(nbRingHead - lo - 2 + 3 * n) % n]
+        return a * (1.0 - f) + b * f
+    }
+
+    /// Update resonant filter bank (v1 or nb_v2) and PLL with the new OSF value.
+    private func updateTempoTracking(osf: Float, nowMs: TimeInterval, bankIn: Float) {
         // Store OSF in ring buffer
         osfRing[osfRingHead] = osf
         osfRingHead = (osfRingHead + 1) % 180
         if osfRingCount < 180 { osfRingCount += 1 }
 
-        // Actual call interval — correct regardless of call rate.
-        let frameMs: Float = lastTempoUpdateMs > 0
-            ? max(1.0, min(100.0, Float((nowMs - lastTempoUpdateMs) * 1000)))
-            : Float(1000.0 / featureHz)
+        // Exact sample-hop timebase (`fftSize * 1000 / sampleRate`), matching
+        // AudioReactivePlugin.kt to eliminate wall-clock jitter BPM bias.
+        let frameMs = Float(Double(fftSize) * 1000.0 / max(currentSampleRate, 8000.0))
         lastTempoUpdateMs = nowMs
 
         var bestScore: Float = 0
         var bestIdx = -1
-        var totalScore: Float = 0
+        var scoreSum: Float = 0
 
-        for i in 0..<tempoCandidates.count {
-            let bpm = tempoCandidates[i]
-            let periodFrames = max(1, min(Int((60000 / bpm / frameMs).rounded()), osfRingCount - 1))
-            let delayedIdx = ((osfRingHead - periodFrames - 1 + 540) % 180)
-            let delayedOsf: Float = osfRingCount > periodFrames ? osfRing[delayedIdx] : 0
+        let v2 = nbV2
+        let cands = v2 ? nbCands : tempoCandidates
 
-            // Resonator: exponential smoothing of OSF autocorrelation
-            resonators[i] = resonators[i] * 0.94 + osf * delayedOsf
+        if v2 {
+            nbRing[nbRingHead] = bankIn
+            nbRingHead = (nbRingHead + 1) % nbRing.count
+            if nbRingCount < nbRing.count { nbRingCount += 1 }
 
-            // Groove prior: +15% for 90–145 BPM
-            let prior: Float = (bpm >= 90 && bpm <= 145) ? 0.15 : 0
-            let score = resonators[i] * (1 + prior)
-            totalScore += score
-            if score > bestScore {
-                bestScore = score
-                bestIdx = i
+            for i in 0..<nbCands.count {
+                let lag = 60000.0 / nbCands[i] / frameMs
+                let comb = nbDelayed(lag) + 0.7 * nbDelayed(2.0 * lag) + 0.5 * nbDelayed(3.0 * lag)
+                nbRes[i] = nbRes[i] * 0.99 + bankIn * comb / 2.2
+                let prior: Float = (nbCands[i] >= 80 && nbCands[i] <= 155) ? 0.20 : 0
+                let score = nbRes[i] * (1.0 + prior)
+                scoreSum += score
+                if score > bestScore {
+                    bestScore = score
+                    bestIdx = i
+                }
+            }
+            if nbWinner >= 0 && bestIdx >= 0 && bestIdx != nbWinner {
+                let prior: Float = (nbCands[nbWinner] >= 80 && nbCands[nbWinner] <= 155) ? 0.20 : 0
+                let keep = nbRes[nbWinner] * (1.0 + prior)
+                if bestScore < keep * 1.25 {
+                    bestIdx = nbWinner
+                    bestScore = keep
+                }
+            }
+            nbWinner = bestIdx
+        } else {
+            for i in 0..<tempoCandidates.count {
+                let bpm = tempoCandidates[i]
+                let periodFrames = max(1, min(Int((60000 / bpm / frameMs).rounded()), max(osfRingCount - 1, 1)))
+                let delayedIdx = ((osfRingHead - periodFrames - 1 + 540) % 180)
+                let delayedOsf: Float = osfRingCount > periodFrames ? osfRing[delayedIdx] : 0
+
+                // Resonator: exponential smoothing of OSF autocorrelation
+                resonators[i] = resonators[i] * 0.94 + osf * delayedOsf
+
+                // Groove prior: +20% for 80–155 BPM (Android parity)
+                let prior: Float = (bpm >= 80 && bpm <= 155) ? 0.20 : 0
+                let score = resonators[i] * (1.0 + prior)
+                scoreSum += score
+                if score > bestScore {
+                    bestScore = score
+                    bestIdx = i
+                }
             }
         }
 
-        let conf: Float = (totalScore > 0 && bestIdx >= 0)
-            ? min(bestScore / totalScore * 5, 1.0)
-            : 0
+        let meanScore = scoreSum / Float(cands.count)
+        nativeSalience = meanScore > 0 ? bestScore / meanScore : 0
 
-        // Competitive inhibition: when one BPM is clearly dominant, drain all
-        // rivals 4× faster than the normal decay. Without this, after a DJ
-        // BPM shift the old tempo ghost persists for ~8s and causes the output
-        // to flip-flop between old and new BPM.
-        if bestIdx >= 0 && conf > 0.55 {
-            for i in 0..<resonators.count where i != bestIdx {
-                resonators[i] *= 0.75
+        // Active-resonator normalization matching AudioReactivePlugin.kt
+        let noiseFloor = bestScore * 0.15
+        var activeScore: Float = 0
+        for i in 0..<cands.count {
+            let prior: Float = (cands[i] >= 80 && cands[i] <= 155) ? 0.20 : 0
+            let raw = v2 ? nbRes[i] : resonators[i]
+            let score = raw * (1.0 + prior)
+            if score >= noiseFloor { activeScore += score }
+        }
+        let confScale = 2.5 * Float(cands.count) / Float(tempoCandidates.count)
+        let confRaw: Float = (activeScore > 0 && bestIdx >= 0) ? (bestScore / activeScore * confScale) : 0
+        let conf: Float = min(max(confRaw, 0), 1.0)
+
+        // Competitive inhibition when one candidate is truly dominant (confRaw > 1.5).
+        if bestIdx >= 0 && confRaw > 1.5 {
+            if v2 {
+                for i in 0..<nbRes.count where i != bestIdx { nbRes[i] *= 0.75 }
+            } else {
+                for i in 0..<resonators.count where i != bestIdx { resonators[i] *= 0.75 }
             }
         }
 
-        let detectedBpm: Float = bestIdx >= 0 ? tempoCandidates[bestIdx] : 0
+        let detectedBpm: Float = bestIdx >= 0 ? cands[bestIdx] : 0
+        bankBpm = detectedBpm
+        bankConf = conf
 
         nativeTempoConf = nativeTempoConf * 0.9 + conf * 0.1
-        if conf > reblendConfThresh && detectedBpm > 0 {
-            nativeTempoBpm = nativeTempoBpm == 0 ? detectedBpm
-                : nativeTempoBpm * 0.92 + detectedBpm * 0.08
-            lastReblendMs = nowMs  // winner revalidated against live OSF
-            if nativeTempoConf > 0.6 { memorizedBpm = nativeTempoBpm }
-        } else if nativeTempoConf < 0.25 && memorizedBpm > 0 {
+        var nbStable = false
+        if v2 && detectedBpm > 0 {
+            if abs(detectedBpm - nbStableBpm) <= 2.0 {
+                nbStableHops += 1
+            } else {
+                nbStableBpm = detectedBpm
+                nbStableHops = 0
+            }
+            nbStable = nbStableHops >= 188 // ~2 s of hops
+        }
+        if (conf > reblendConfThresh || nbStable) && detectedBpm > 0 {
+            let ratio = nativeTempoBpm > 0 ? detectedBpm / nativeTempoBpm : 0
+            let octaveChallenge = octaveFixEnabled && nativeTempoConf > 0.55 &&
+                ((ratio >= 1.7 && ratio <= 2.3) || (ratio >= 0.43 && ratio <= 0.58))
+            octaveChallengeFrames = octaveChallenge ? octaveChallengeFrames + 1 : 0
+            if !octaveChallenge || octaveChallengeFrames >= octaveStickyFrames {
+                nativeTempoBpm = nativeTempoBpm == 0 ? detectedBpm
+                    : nativeTempoBpm * 0.92 + detectedBpm * 0.08
+                lastReblendMs = nowMs  // winner revalidated against live OSF
+                if nativeTempoConf > 0.6 { memorizedBpm = nativeTempoBpm }
+            }
+        } else if nativeTempoConf < 0.45 && memorizedBpm > 0 && (!v2 || wasInBreakdown) {
             if osf > 0.35 && osfRingCount > 5 {
                 let expectedFrames = max(1, min(Int((60000 / memorizedBpm / frameMs).rounded()), osfRingCount - 1))
                 let checkIdx = ((osfRingHead - expectedFrames - 1 + 540) % 180)
@@ -955,17 +1133,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             }
         }
 
-        // Tempo staleness (dark-launched): decay the reported confidence while
-        // the resonator winner has not been revalidated, and publish the bit.
-        // The confidence decay that used to sit here was removed 2026-07-28 for
-        // the reason documented in AudioReactivePlugin.kt — the conf EMA
-        // overwhelms it ~100:1, and a decay strong enough to matter would drop
-        // conf under this file's own 0.45 / 0.3 gates and kill native beat
-        // emission on a stale-but-correct tempo. Android parity.
+        // Tempo staleness (dark-launched): publish whether the resonator winner has
+        // gone unrevalidated for > staleAfterSec (Android parity).
         nativeTempoStale = staleEnabled && nativeTempoBpm > 0 &&
             lastReblendMs > 0 && (nowMs - lastReblendMs) > staleAfterSec
 
-        updatePLL(osf: osf, nowMs: nowMs)
+        updatePLL(osf: (v2 && pllKickPhase) ? bankIn : osf, nowMs: nowMs)
         nativeBeatPhase = pllPhase
     }
 
@@ -1064,13 +1237,14 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                                   tempoBpm: Float = 0, tempoConf: Float = 0,
                                   beatPhase: Float = 0, isBeatNative: Bool = false,
                                   osfValue: Float = 0,
+                                  onsetVal: Float = 0,
                                   tempoStale: Bool? = nil) {
         let t = Int(now * 1000)
         var event: [String: Any] = [
             "type": "features",
             "t": t,
             "env": Double(min(env, 1.0)),
-            "onset": Double(min(onsetValue, 1.0)),
+            "onset": Double(min(onsetVal, 1.0)),
             "bands": bands.map { Double($0) },
             "rms": rms,
             "peak": Double(min(peak, 1.0)),
@@ -1081,8 +1255,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             "nativeBeatPhase": Double(beatPhase),
             "nativeIsBeat": isBeatNative,
             "nativeOsf": Double(osfValue),
+            "nativeSalience": Double(nativeSalience),
             "bassRaw": Double(lastBassRaw),
             "pllBpm": pllPeriodMs > 0 ? Double(60000 / pllPeriodMs) : 0,
+            "bankBpm": Double(bankBpm),
+            "bankConf": Double(bankConf),
         ]
         // Absent while native_stale_enabled is off → Dart arbiter keeps its
         // local freshness heuristic (dark-launch identical behaviour).

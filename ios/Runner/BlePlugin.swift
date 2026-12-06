@@ -24,6 +24,7 @@ class BlePlugin: NSObject {
     private var seenRoomIds: Set<String> = []
 
     // BLE peripheral (server — iOS host advertises itself to Android clients)
+    private let peripheralQueue = DispatchQueue(label: "crowd.ble.peripheral")
     private var peripheralManager: CBPeripheralManager?
     private var iosHostService: CBMutableService?
     private var iosHostCharValue: Data = Data()
@@ -117,24 +118,34 @@ class BlePlugin: NSObject {
     /// Start advertising as a BLE peripheral so Android clients can discover
     /// this iOS device as a Crowd host and create a hotspot for it.
     private func startHostAdvertising(name: String, roomId: String) {
-        stopHostAdvertising()
-        iosHostCharValue = "\(name)|\(roomId)".data(using: .utf8) ?? Data()
+        let payload = "\(name)|\(roomId)".data(using: .utf8) ?? Data()
+        peripheralQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.stopHostAdvertisingOnQueue()
+            self.iosHostCharValue = payload
 
-        let characteristic = CBMutableCharacteristic(
-            type: iosHostCharUUID,
-            properties: .read,
-            value: nil,           // nil = dynamic value (supplied in didReceiveRead)
-            permissions: .readable
-        )
-        let service = CBMutableService(type: serviceUUID, primary: true)
-        service.characteristics = [characteristic]
-        iosHostService = service
+            let characteristic = CBMutableCharacteristic(
+                type: self.iosHostCharUUID,
+                properties: .read,
+                value: nil,           // nil = dynamic value (supplied in didReceiveRead)
+                permissions: .readable
+            )
+            let service = CBMutableService(type: self.serviceUUID, primary: true)
+            service.characteristics = [characteristic]
+            self.iosHostService = service
 
-        peripheralManager = CBPeripheralManager(delegate: self, queue: DispatchQueue(label: "crowd.ble.peripheral"))
-        NSLog("[Crowd/BLE] iOS host BLE peripheral initializing…")
+            self.peripheralManager = CBPeripheralManager(delegate: self, queue: self.peripheralQueue)
+            NSLog("[Crowd/BLE] iOS host BLE peripheral initializing…")
+        }
     }
 
     private func stopHostAdvertising() {
+        peripheralQueue.async { [weak self] in
+            self?.stopHostAdvertisingOnQueue()
+        }
+    }
+
+    private func stopHostAdvertisingOnQueue() {
         peripheralManager?.stopAdvertising()
         peripheralManager?.removeAllServices()
         peripheralManager = nil
@@ -148,11 +159,14 @@ class BlePlugin: NSObject {
 
 extension BlePlugin: CBPeripheralManagerDelegate {
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        guard peripheral.state == .poweredOn, let service = iosHostService else { return }
+        guard peripheral === self.peripheralManager,
+              peripheral.state == .poweredOn,
+              let service = iosHostService else { return }
         peripheral.add(service)
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        guard peripheral === self.peripheralManager else { return }
         if let error { NSLog("[Crowd/BLE] Add service error: \(error)"); return }
         peripheral.startAdvertising([
             CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
@@ -162,6 +176,9 @@ extension BlePlugin: CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard peripheral === self.peripheralManager else {
+            peripheral.respond(to: request, withResult: .attributeNotFound); return
+        }
         guard request.characteristic.uuid == iosHostCharUUID else {
             peripheral.respond(to: request, withResult: .attributeNotFound); return
         }

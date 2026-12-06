@@ -252,8 +252,7 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private func stateMapsEqual(_ a: [String: Any?], _ b: [String: Any?]) -> Bool {
         guard a.count == b.count else { return false }
         for (key, aVal) in a {
-            guard b.keys.contains(key) else { return false }
-            let bVal = b[key]
+            guard let bVal = b[key] else { return false }
             if !anyOptionalEqual(aVal, bVal) { return false }
         }
         return true

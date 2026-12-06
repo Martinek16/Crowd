@@ -245,6 +245,14 @@ void main() {
       expect(bootstrap, contains('file_size_limit = 2097152'));
       expect(bootstrap, isNot(contains('"anon can read events"')));
       expect(bootstrap, isNot(contains('"app delete sessions"')));
+
+      final consolidated = File('supabase/20261204_all_pending_release_migrations.sql')
+          .readAsStringSync();
+      for (final doc in [sql, bootstrap, consolidated]) {
+        expect(doc, contains('crowd_request_device_id(), \'\') <> v_clean'));
+        expect(doc, contains('v_caller_role in (\'anon\', \'authenticated\')'));
+        expect(doc, isNot(contains('current_user in (\'anon\', \'authenticated\')')));
+      }
     });
 
     test('tools/cfg_write.sh enforces append-only rollback & WCAG bounds', () {
