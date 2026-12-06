@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:crowd/app/app.dart';
 import 'package:crowd/app/di.dart';
 import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/core/app_health_diagnostics.dart';
+import 'package:crowd/core/connectivity_checker.dart';
 import 'package:crowd/core/permissions_service.dart';
 import 'package:crowd/core/udp_transport.dart';
 import 'package:crowd/features/group_mode/discovered_room.dart';
@@ -36,6 +38,27 @@ class _FakeGroupRepository extends GroupRepository {
   final _discovered = StreamController<DiscoveredRoom>.broadcast();
   final _hotspotPending = StreamController<String>.broadcast();
   final _warnings = StreamController<String>.broadcast();
+  final List<({String ssid, String passphrase})> joinHotspotCalls = [];
+  bool joinHotspotReturn = true;
+  Completer<bool>? joinHotspotCompleter;
+  int leaveHotspotCalls = 0;
+
+  @override
+  Future<bool> joinHotspotNetwork({
+    required String ssid,
+    required String passphrase,
+  }) async {
+    joinHotspotCalls.add((ssid: ssid, passphrase: passphrase));
+    if (joinHotspotCompleter != null) {
+      return joinHotspotCompleter!.future;
+    }
+    return joinHotspotReturn;
+  }
+
+  @override
+  Future<void> leaveHotspotNetwork() async {
+    leaveHotspotCalls++;
+  }
 
   @override
   Stream<DiscoveredRoom> get discoveredRooms => _discovered.stream;
@@ -86,6 +109,7 @@ class _SpyGroupController extends GroupController {
   int startDiscoveryCalls = 0;
   int stopCalls = 0;
   final List<String> joinByCodeCalls = [];
+  final List<DiscoveredRoom> joinRoomCalls = [];
 
   void setDiscoveredRooms(List<DiscoveredRoom> rooms) {
     state = state.copyWith(discoveredRooms: rooms);
@@ -110,6 +134,12 @@ class _SpyGroupController extends GroupController {
       hostingStartedAt: DateTime.now(),
       memberCount: 1,
     );
+  }
+
+  @override
+  void joinRoom(DiscoveredRoom room, {String? pin}) {
+    joinRoomCalls.add(room);
+    super.joinRoom(room, pin: pin);
   }
 
   @override
@@ -779,5 +809,150 @@ void main() {
       expect(manifest.contains('android:pathPrefix="/join"'), isTrue);
       expect(manifest.contains('flutter_deeplinking_enabled'), isTrue);
     });
+
+    testWidgets(
+      'EventInfoScreen pre-connects QR hotspot only when net_qr_hotspot_enabled is ON',
+      (tester) async {
+        addTearDown(AppHealthDiagnostics.instance.reset);
+        final repoOff = _FakeGroupRepository();
+        final ctrlOff = _SpyGroupController(repoOff);
+        await tester.pumpWidget(
+          await _wrapWithOverrides(
+            home: const EventInfoScreen(
+              directCode: 'ABC234',
+              isQrScan: true,
+              hotspotSsid: 'DIRECT-Crowd',
+              hotspotPassphrase: 'password123',
+            ),
+            initialPrefs: {},
+            repo: repoOff,
+            ctrl: ctrlOff,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(repoOff.joinHotspotCalls, isEmpty);
+
+        // Clean up first EventInfoScreen before mounting second
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        AppHealthDiagnostics.instance.applyRemoteConfig({
+          'net_qr_hotspot_enabled': 1,
+        });
+        final repoOn = _FakeGroupRepository();
+        final ctrlOn = _SpyGroupController(repoOn);
+        await tester.pumpWidget(
+          await _wrapWithOverrides(
+            home: const EventInfoScreen(
+              directCode: 'ABC234',
+              isQrScan: true,
+              hotspotSsid: 'DIRECT-Crowd',
+              hotspotPassphrase: 'password123',
+            ),
+            initialPrefs: {},
+            repo: repoOn,
+            ctrl: ctrlOn,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(repoOn.joinHotspotCalls.length, 1);
+        expect(repoOn.joinHotspotCalls.single.ssid, 'DIRECT-Crowd');
+        expect(repoOn.joinHotspotCalls.single.passphrase, 'password123');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'EventInfoScreen promotes direct-code resend to discovered NAN peer',
+      (tester) async {
+        ConnectivityChecker.hasLocalNetworkOverride = () async => true;
+        addTearDown(() => ConnectivityChecker.hasLocalNetworkOverride = null);
+
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        await tester.pumpWidget(
+          await _wrapWithOverrides(
+            home: const EventInfoScreen(
+              directCode: 'ABC234',
+              isQrScan: true,
+            ),
+            initialPrefs: {},
+            repo: repo,
+            ctrl: ctrl,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(ctrl.joinByCodeCalls, ['ABC234']);
+        ctrl.setDiscoveredRooms([
+          DiscoveredRoom(
+            roomId: 'room_ABC234',
+            name: 'NAN Host',
+            hostAddress: 'nan-peer-1',
+            port: 4445,
+            isLocked: false,
+            isListable: false,
+            isNanPeer: true,
+            lastSeen: DateTime.now(),
+          ),
+        ]);
+        await tester.pump(const Duration(seconds: 6));
+        expect(ctrl.joinRoomCalls.length, 1);
+        expect(ctrl.joinRoomCalls.single.hostAddress, 'nan-peer-1');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'EventInfoScreen Cancel during in-flight hotspot join aborts _connect and releases network',
+      (tester) async {
+        AppHealthDiagnostics.instance.applyRemoteConfig({
+          'net_qr_hotspot_enabled': 1,
+        });
+        ConnectivityChecker.hasLocalNetworkOverride = () async => true;
+        addTearDown(() {
+          AppHealthDiagnostics.instance.reset();
+          ConnectivityChecker.hasLocalNetworkOverride = null;
+        });
+
+        final completer = Completer<bool>();
+        final repo = _FakeGroupRepository()..joinHotspotCompleter = completer;
+        final ctrl = _SpyGroupController(repo);
+        await tester.pumpWidget(
+          await _wrapWithOverrides(
+            home: const EventInfoScreen(
+              directCode: 'ABC234',
+              isQrScan: true,
+              hotspotSsid: 'DIRECT-Crowd',
+              hotspotPassphrase: 'password123',
+            ),
+            initialPrefs: {},
+            repo: repo,
+            ctrl: ctrl,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(repo.joinHotspotCalls.length, 1);
+        expect(find.text('Cancel'), findsOneWidget);
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pump();
+        expect(repo.leaveHotspotCalls, 1);
+
+        // Completing the in-flight hotspot future after Cancel must NOT send joinByCode.
+        completer.complete(true);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(ctrl.joinByCodeCalls, isEmpty);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(repo.leaveHotspotCalls, 2);
+      },
+    );
   });
 }

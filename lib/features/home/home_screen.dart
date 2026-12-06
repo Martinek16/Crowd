@@ -410,10 +410,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         break;
       }
     }
+    final bleCreds = result!.hotspotSsid == null
+        ? ref.read(groupRepositoryProvider).bleHotspotForRoom(wanted)
+        : null;
+    final hotspotSsid = result.hotspotSsid ?? bleCreds?.ssid;
+    final hotspotPassphrase = result.hotspotPassphrase ?? bleCreds?.passphrase;
     await _push(
       match != null
-          ? EventInfoScreen(room: match, isQrScan: result!.isQrScan)
-          : EventInfoScreen(directCode: wanted, isQrScan: result!.isQrScan),
+          ? EventInfoScreen(
+              room: match,
+              isQrScan: result.isQrScan,
+              hotspotSsid: hotspotSsid,
+              hotspotPassphrase: hotspotPassphrase,
+            )
+          : EventInfoScreen(
+              directCode: wanted,
+              isQrScan: result.isQrScan,
+              hotspotSsid: hotspotSsid,
+              hotspotPassphrase: hotspotPassphrase,
+            ),
       from: 'qr',
     );
   }

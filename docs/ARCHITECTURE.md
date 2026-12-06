@@ -191,6 +191,24 @@ poll `refreshDiscovery` at 4 s for 32 s then 12 s while keeping NAN sessions int
 `SetupScreen` surfaces `GroupRepository.networkWarnings`, and `BlePlugin.kt` serializes `startLocalOnlyHotspot`
 and bounds per-device GATT retries.
 
+### Cross-platform & legacy-device hotspot resilience (issue-90)
+
+Two default-OFF dark-launch flags in `AppHealthDiagnostics` (`net_android_hotspot_join_enabled`,
+`net_qr_hotspot_enabled`) harden offline and mixed Android ↔ iOS joins without disturbing passive Home discovery:
+- **`net_qr_hotspot_enabled`:** When hosting offline via `LocalOnlyHotspot`, `SetupScreen` embeds validated hotspot
+  credentials in the `Invite QR` URL fragment (`https://crowdapp.live/join/<CODE>#s=<ssid>&p=<passphrase>` via
+  `buildCrowdJoinQrUrl` / `parseCrowdJoinPayload` in `lib/features/group_mode/join_code.dart`). Fragments never leave
+  the scanner over HTTP, are excluded from `SharePlus` text links and external `app.dart` deep links, skip the 3 s
+  discovery grace wait in `QRScannerScreen`, and trigger `GroupRepository.joinHotspotNetwork` in `EventInfoScreen`.
+- **`net_android_hotspot_join_enabled`:** Caches passive BLE-discovered hotspot credentials in `GroupRepository`
+  (`_bleHotspotByRoomId`, max 16) rather than triggering unsolicited OS Wi-Fi pickers on Home, and enables API 29+
+  `ConnectivityManager.requestNetwork` (`WifiNetworkSpecifier`) in `BlePlugin.kt` (`joinNetworkApi29`, serialized on
+  `workerHandler`, 20 s native / 25 s Dart timeout) solely on explicit user join, unbound by `leaveNetwork()` on
+  `GroupRepository.stop()`.
+- **Client-isolation diagnostics & NAN promotion:** `GroupRepository.udpRxCount` tracks received UDP packets so
+  `EventInfoScreen` logs `wifi_isolated_suspect` (via `Analytics.groupJoinFailed`) when a 30 s Wi-Fi join timeout
+  sees 0 UDP packets, while 6 s / 15 s resends promote to newly discovered matching NAN peers (`joinRoom`).
+
 ## 7. Privacy, GDPR Erasure & Supabase RLS (`MS-09`)
 
 * **Strict opt-in parity:** Both `Analytics` (`Posthog().enable()` / `disable()`) and

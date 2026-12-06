@@ -8,10 +8,17 @@ import '../../app/di.dart';
 import '../../common/app_router.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
+import '../../core/app_health_diagnostics.dart';
 import 'enter_code_sheet.dart';
 import 'invalid_qr_screen.dart';
+import 'join_code.dart';
 
-typedef QrScanResult = ({String code, bool isQrScan});
+typedef QrScanResult = ({
+  String code,
+  bool isQrScan,
+  String? hotspotSsid,
+  String? hotspotPassphrase,
+});
 
 class QRScannerScreen extends ConsumerStatefulWidget {
   const QRScannerScreen({super.key, this.scannerBuilder});
@@ -35,9 +42,9 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   bool _checking = false;
   bool _notFound = false;
   Timer? _checkTimer;
-  // Last scanned code, kept so the "try anyway" fallback can hand it to the
-  // join handshake even when discovery never surfaced the room.
-  String? _pendingCode;
+  // Last scanned payload, kept so the "try anyway" fallback can hand it to
+  // the join handshake even when discovery never surfaced the room.
+  CrowdJoinPayload? _pendingPayload;
 
   // How long to wait for the scanned room to surface in discovery before
   // declaring it not found. Covers beacon timing / mDNS TXT gaps.
@@ -61,15 +68,16 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
 
     _hasScanned = true;
 
-    // Only accept Crowd URL format: https://.../join/{code}
-    // Raw alphanumeric strings (product codes, other QRs) are rejected.
+    // Only accept Crowd URL format: https://crowdapp.live/join/{code}
+    // (with optional #s=<ssid>&p=<pass> offline hotspot fragment when enabled).
     final uri = Uri.tryParse(raw.trim());
-    if (uri != null &&
-        uri.pathSegments.length >= 2 &&
-        uri.pathSegments[0] == 'join') {
-      final code = uri.pathSegments[1].toUpperCase();
-      if (RegExp(r'^[A-Z0-9]{4,12}$').hasMatch(code)) {
-        _verifyAndReturn(code);
+    if (uri != null) {
+      final payload = parseCrowdJoinPayload(
+        uri,
+        allowHotspotFragment: AppHealthDiagnostics.instance.qrHotspotEnabled,
+      );
+      if (payload != null) {
+        _verifyAndReturn(payload);
         return;
       }
     }
@@ -82,16 +90,21 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   /// its code. Discovery keeps running while this screen is open (Group Mode
   /// stays in the stack holding the multicast lock), so the room surfaces in
   /// the discovered list if it exists. Private join-by-code rooms are included.
-  void _verifyAndReturn(String code) {
-    final searchCode = code.trim().toUpperCase();
-    _pendingCode = code;
+  void _verifyAndReturn(CrowdJoinPayload payload) {
+    final searchCode = payload.code.trim().toUpperCase();
+    _pendingPayload = payload;
     setState(() {
       _checking = true;
       _notFound = false;
     });
 
-    if (_roomExists(searchCode)) {
-      Navigator.pop<QrScanResult>(context, (code: code, isQrScan: true));
+    if (_roomExists(searchCode) || payload.hasHotspot) {
+      Navigator.pop<QrScanResult>(context, (
+        code: payload.code,
+        isQrScan: true,
+        hotspotSsid: payload.hotspotSsid,
+        hotspotPassphrase: payload.hotspotPassphrase,
+      ));
       return;
     }
 
@@ -104,7 +117,12 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       }
       if (_roomExists(searchCode)) {
         timer.cancel();
-        Navigator.pop<QrScanResult>(context, (code: code, isQrScan: true));
+        Navigator.pop<QrScanResult>(context, (
+          code: payload.code,
+          isQrScan: true,
+          hotspotSsid: payload.hotspotSsid,
+          hotspotPassphrase: payload.hotspotPassphrase,
+        ));
         return;
       }
       if (DateTime.now().isAfter(deadline)) {
@@ -141,7 +159,12 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       onJoin: (code, _) async {
         joined = true;
         if (!mounted) return;
-        Navigator.pop<QrScanResult>(context, (code: code, isQrScan: false));
+        Navigator.pop<QrScanResult>(context, (
+          code: code,
+          isQrScan: false,
+          hotspotSsid: null,
+          hotspotPassphrase: null,
+        ));
       },
     );
     if (!joined && mounted) {
@@ -342,11 +365,17 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
               variant: CrowdButtonVariant.quiet,
               fillColor: CrowdTokens.dark.surface,
               onFillColor: CrowdTokens.dark.onHero,
-              onTap: _pendingCode == null
+              onTap: _pendingPayload == null
                   ? null
                   : () => Navigator.pop<QrScanResult>(
                         context,
-                        (code: _pendingCode!, isQrScan: true),
+                        (
+                          code: _pendingPayload!.code,
+                          isQrScan: true,
+                          hotspotSsid: _pendingPayload!.hotspotSsid,
+                          hotspotPassphrase:
+                              _pendingPayload!.hotspotPassphrase,
+                        ),
                       ),
             ),
             const SizedBox(height: CrowdTokens.s8),

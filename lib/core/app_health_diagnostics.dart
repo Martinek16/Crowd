@@ -172,6 +172,14 @@ class AppHealthDiagnostics {
   /// Remote kill-switch for adaptive fast discovery schedule (`net_fast_discovery_enabled`).
   bool fastDiscoveryEnabled = true;
 
+  /// Dark-launch flag for Android 10+ `WifiNetworkSpecifier` hotspot join
+  /// (`net_android_hotspot_join_enabled`, default OFF).
+  bool androidHotspotJoinEnabled = false;
+
+  /// Dark-launch flag for embedding & parsing offline hotspot credentials in
+  /// Invite QR fragments (`net_qr_hotspot_enabled`, default OFF).
+  bool qrHotspotEnabled = false;
+
   /// True once `HeroBackground` stopped its animation loop due to UI jank.
   bool animPausedForJank = false;
 
@@ -255,7 +263,17 @@ class AppHealthDiagnostics {
 
   bool get radioDegraded => radioBreaker.anyDegraded;
 
-  /// Apply remote config overrides (`app_*`).
+  static bool? _parseBoolFlag(Object? value) {
+    final v = value is num
+        ? value.toDouble()
+        : value is String
+        ? double.tryParse(value.trim())
+        : null;
+    if (v == null || !v.isFinite) return null;
+    return v >= 0.5;
+  }
+
+  /// Apply remote config overrides (`app_*`, `net_*`).
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     radioBreaker.applyRemoteConfig(cfg);
     final animGuard = cfg['app_home_anim_jank_guard'];
@@ -265,6 +283,16 @@ class AppHealthDiagnostics {
     final fastDisc = cfg['net_fast_discovery_enabled'];
     if (fastDisc is num && fastDisc.isFinite) {
       fastDiscoveryEnabled = fastDisc >= 0.5;
+    }
+    final androidHotspot = _parseBoolFlag(
+      cfg['net_android_hotspot_join_enabled'],
+    );
+    if (androidHotspot != null) {
+      androidHotspotJoinEnabled = androidHotspot;
+    }
+    final qrHotspot = _parseBoolFlag(cfg['net_qr_hotspot_enabled']);
+    if (qrHotspot != null) {
+      qrHotspotEnabled = qrHotspot;
     }
   }
 
@@ -300,6 +328,8 @@ class AppHealthDiagnostics {
     inVisualizer = false;
     homeAnimJankGuardEnabled = true;
     fastDiscoveryEnabled = true;
+    androidHotspotJoinEnabled = false;
+    qrHotspotEnabled = false;
     animPausedForJank = false;
     _appStartMs = null;
     _bootstrapDoneMs = null;
