@@ -2486,7 +2486,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// killed, battery died — e.g. 64 min and 160 min sessions with report=null
   /// in 2026-07 telemetry) keep an analyzable report this way. Marked
   /// `"partial": true`; the final report on clean exit overwrites it.
-  void _uploadPartialReport(int nowMs) {
+  void _uploadPartialReport() {
     if (!_sessionEventLogger.isStarted || _supabaseSessionId.isEmpty) return;
     try {
       // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
@@ -3322,7 +3322,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _betaFirstFlushDone = true;
       _lastBetaFlushMs = nowMs;
       BetaTelemetryService.flushMidSession(_supabaseSessionId);
-      _uploadPartialReport(nowMs);
+      _uploadPartialReport();
     }
 
     // Process silence detection

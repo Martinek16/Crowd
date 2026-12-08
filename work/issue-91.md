@@ -24,9 +24,15 @@ Found while building the webapp session engine (crowd-webapp `feat/session-engin
 - `lib/features/visualizer/visualizer_screen.dart`: the three mid-session duration writes
   (pause flush, partial report, periodic flush) use `elapsedMs`.
 - `lib/core/supabase_service.dart`: `detail_cap_reached` is kept by upload downsampling.
+  Upload payload bound (qa-specialist review, MAJOR): `beat_sample` rows are ~2.5 KB (measured
+  2.3–2.7 KB on 0625c7df / 8296450f) and protected in `capEvents`; with the cap fix a 4 h session
+  would upload ~1 440 of them (~3.6 MB). `capEvents` now keeps at most 400 mid-session samples
+  (every k-th, evenly) and adds a `beat_samples_thinned {total, kept, every}` marker; head and tail
+  stay complete. Largest events payload that has landed so far: 1.9 MB.
+- `_uploadPartialReport` lost its unused `nowMs` parameter.
 
 Telemetry only — no audio, visual or config change, no flag (a bug fix, nothing to A/B).
-Eval gate not applicable. Memory bound: at most 4000 + 5000 + 500 reserved rows (was 5500).
+Eval gate not applicable. Memory bound: at most 4000 + 5000 + 500 reserved rows (was 5500). Upload: at most ~1 200 head/tail + 400 mid samples + other protected rows.
 
 ## Expectation
 Sessions longer than ~50 min keep `beat_sample` windows to the end; the webapp's "event log
@@ -34,9 +40,10 @@ full" hole moves from ~50 min to ~10 h. `app_sessions.duration_s` of a running s
 its age in seconds on both platforms.
 
 ## Verify
-`flutter test test/core/session_event_logger_test.dart test/core/session_event_logger_stage4_test.dart
-test/core/supabase_service_events_test.dart` — 46 green, incl. two new tests (detail budget,
-`elapsedMs`). `python .claude/hooks/verify.py`: see the commit. Device: untested (needs an APK
+New tests: detail budget (swap and swap_blocked share it; swaps still recorded after the normal
+cap), `elapsedMs` on the logger clock, `capEvents` thinning (bounded, evenly spread, marker,
+untouched head/tail) and no thinning below the bound. Not covered by a test: the three
+visualizer call sites (widget-level); checked by review. `python .claude/hooks/verify.py --base main` OK (analyze clean, 918 tests). Device: untested (needs an APK
 and a > 50 min session).
 
 ## Revert

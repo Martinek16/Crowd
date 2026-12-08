@@ -52,5 +52,39 @@ void main() {
       expect(eventTypes.contains('watchdog'), isTrue);
       expect(eventTypes.contains('swap_drought'), isTrue);
     });
+
+    test('bounds mid-session beat_sample rows and says how it thinned them', () {
+      // 4 h session: 1440 beat_sample rows (one per 10 s) among other events.
+      final events = <Map<String, dynamic>>[
+        for (var i = 0; i < 200; i++) {'t': i, 'e': 'swap'},
+        for (var i = 0; i < 1440; i++) {'t': 10000 + i * 10000, 'e': 'beat_sample', 'i': i},
+        for (var i = 0; i < 1000; i++) {'t': 20000000 + i, 'e': 'swap'},
+      ];
+      final out = SupabaseService.capEvents(events, maxCount: 1200, maxMidBeatSamples: 400);
+      final samples = out.where((e) => e['e'] == 'beat_sample').toList();
+      expect(samples.length, lessThanOrEqualTo(400));
+      expect(samples.length, greaterThan(300));
+      final marker = out.firstWhere((e) => e['e'] == 'beat_samples_thinned');
+      expect(marker['total'], 1440);
+      expect(marker['every'], 4);
+      expect(marker['kept'], samples.length);
+      // evenly spread, in order
+      expect(samples.first['i'], 0);
+      expect(samples.last['i'], greaterThan(1400));
+      // head and tail untouched
+      expect(out.take(200).every((e) => e['e'] == 'swap'), isTrue);
+      expect(out.last['t'], 20000999);
+    });
+
+    test('keeps every beat_sample when there are few', () {
+      final events = <Map<String, dynamic>>[
+        for (var i = 0; i < 200; i++) {'t': i, 'e': 'swap'},
+        for (var i = 0; i < 300; i++) {'t': 10000 + i * 10000, 'e': 'beat_sample'},
+        for (var i = 0; i < 1000; i++) {'t': 9000000 + i, 'e': 'swap'},
+      ];
+      final out = SupabaseService.capEvents(events);
+      expect(out.where((e) => e['e'] == 'beat_sample').length, 300);
+      expect(out.any((e) => e['e'] == 'beat_samples_thinned'), isFalse);
+    });
   });
 }

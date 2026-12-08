@@ -305,6 +305,40 @@ void main() {
       expect(events.last['e'], 'session_end');
     });
 
+    test('swap_blocked shares the detail budget with swap', () {
+      var now = 1000;
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      for (var i = 0; i < 3000; i++) {
+        now += 600;
+        logger.logSwap('bl');
+        now += 300; // past the 250 ms swap_blocked throttle
+        logger.logSwapBlocked('swp_rf');
+      }
+      final events = logger.finish();
+      final detail = events.where((e) => e['e'] == 'swap' || e['e'] == 'swap_blocked').length;
+      expect(detail, 4000);
+      expect(events.where((e) => e['e'] == 'swap_blocked'), isNotEmpty);
+      expect(events.where((e) => e['e'] == 'cap_reached'), isEmpty);
+    });
+
+    test('swaps are still recorded after the normal budget is full', () {
+      var now = 1000;
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      for (var i = 0; i < 5100; i++) {
+        now += 1;
+        logger.logError('flood', 'e$i');
+      }
+      for (var i = 0; i < 10; i++) {
+        now += 1100;
+        logger.logSwap('bl');
+      }
+      final events = logger.finish();
+      expect(events.where((e) => e['e'] == 'cap_reached'), hasLength(1));
+      expect(events.where((e) => e['e'] == 'swap').length, 10);
+    });
+
     test('elapsedMs runs on the logger clock, not the wall clock', () {
       var now = 5000; // SessionClock-style: ms since app launch
       final logger = SessionEventLogger(clockNowMs: () => now);
