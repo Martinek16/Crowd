@@ -3,6 +3,7 @@ name: brand-ui-designer
 description: Warm Signal brand guardian, UI design token auditor, and product-consistency reviewer for Crowd. Enforces color palette, Geist and JetBrains Mono typography, CrowdSubpage patterns, honest previews, 9-locale parity, dark/light contrast, and anti-slop rules for user-visible changes. Read-only; never modifies code or SPEC.md.
 tools: Read, Grep, Glob
 model: sonnet
+effort: low
 color: purple
 ---
 

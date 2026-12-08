@@ -3,6 +3,7 @@ name: qa-specialist
 description: Independent adversarial code reviewer, test engineer, offline eval gatekeeper, and physical field-test director for Crowd. Enforces VETO rejection authority over changes failing correctness, dark-launch parity, break-it tests, real OS text scaling, l10n parity, eval gates, or physical protocols. Never edits production code or SPEC.md.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: sonnet
+effort: high
 color: orange
 ---
 

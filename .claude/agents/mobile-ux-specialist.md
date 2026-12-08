@@ -3,6 +3,7 @@ name: mobile-ux-specialist
 description: Cross-platform mobile implementer and OEM hardware adapter for Crowd — Flutter/Dart UI, Riverpod state, navigation, Solo/code flows, 9-locale l10n, Kotlin Android plugins and manifest, Swift iOS parity, and device/OEM quirks (mic AGC/AEC, panel rise time, LTPO VSync, BLE scan throttling). Never edits SPEC.md or core lib/audio DSP logic.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: sonnet
+effort: medium
 color: green
 ---
 

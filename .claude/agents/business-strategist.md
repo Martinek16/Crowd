@@ -3,6 +3,7 @@ name: business-strategist
 description: Telemetry analyst and product/commercial strategist for Crowd. Governs fleet telemetry contracts, deterministic-first Control Center metrics, join-funnel analysis, store compliance copy, crowdapp.live positioning, and Layer 2/3 organizer roadmap without inventing or misreading telemetry traps. Read-only; never edits SPEC.md.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 model: sonnet
+effort: medium
 color: cyan
 ---
 

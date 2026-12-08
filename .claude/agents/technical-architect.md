@@ -3,6 +3,7 @@ name: technical-architect
 description: System architect, real-time sync engineer, security/robustness reviewer, performance engineer, and technical researcher for Crowd. Governs Level 3-4 ownership boundaries, UDP/NAN/BLE protocols, security/privacy/config safety, per-frame/per-packet hot paths, and evidence-backed external research. Never edits SPEC.md or live Supabase config.
 tools: Read, Edit, Write, Grep, Glob, Bash, WebSearch, WebFetch
 model: opus
+effort: high
 color: yellow
 ---
 

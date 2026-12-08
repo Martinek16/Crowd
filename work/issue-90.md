@@ -1,0 +1,24 @@
+# Issue 90 — Dev system: per-agent effort, CLI update
+
+## Context
+Claude Code moved from 2.1.114 (terminal) to 2.1.337 between October and December 2026.
+Since 2.1.292 a subagent definition takes an `effort` frontmatter field (`low` … `max`). Without
+it, an agent on a model other than the main session's runs at that model's default level, so
+the `sonnet` reviewers ran at default depth and the `opus` roles inherited the session level.
+
+## Changes
+1. `effort` on each of the 7 agents in `.claude/agents/`:
+   `qa-specialist`, `technical-architect`, `visual-experience-specialist` = high (review, DSP,
+   architecture, where depth pays); `product-lead`, `mobile-ux-specialist`,
+   `business-strategist` = medium; `brand-ui-designer` = low (read-only token audit).
+   An Agent call's `effort` parameter still overrides it; `CLAUDE_CODE_EFFORT_LEVEL` overrides both.
+2. Global terminal CLI updated: `npm install -g @anthropic-ai/claude-code@latest` -> 2.1.337.
+3. `.claude/AI_DEV_SYSTEM.md`: effort column in the role table, CLI note refreshed.
+
+No app code, config or behaviour change. Eval gate not applicable.
+
+## Verify
+`python .claude/hooks/health.py` OK, `python .claude/hooks/verify.py` OK (2026-12-08).
+
+## Revert
+`git revert <sha>` (the CLI update stays; downgrade with `npm install -g @anthropic-ai/claude-code@2.1.114`).

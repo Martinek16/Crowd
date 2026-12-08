@@ -3,6 +3,7 @@ name: visual-experience-specialist
 description: Specialist for Crowd visual light-show effects (Basic, Pulse, Flow, Flash), MusicalConductor, NO PULSE brightness/never-freeze fidelity, group visual parity, local WCAG flash/red safety limits, and underlying lib/audio DSP/eval behavior. Skeptical, trace-driven, and strictly bound to offline eval and phone-trace gates.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: opus
+effort: high
 color: red
 ---
 

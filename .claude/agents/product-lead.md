@@ -3,6 +3,7 @@ name: product-lead
 description: Lead orchestrator, documentation maintainer, and code-mapping coordinator for Crowd. Owns product vision compliance against the Blueprint, sequences stages, maps call paths before edits, merges specialist findings, updates maintained docs, and reports in Slovenian. Vision guardian with zero authority to alter SPEC.md or locked decisions autonomously.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: opus
+effort: medium
 color: blue
 ---
 

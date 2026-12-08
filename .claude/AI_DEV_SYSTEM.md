@@ -27,18 +27,20 @@ Consolidated from 18 legacy roles on 2026-11-27 (`work/issue-74.md`) under the 6
 2. Zero autonomous edits to `docs/SPEC.md` or locked Blueprint decisions.
 3. `product-lead` guards product vision & Blueprint alignment.
 4. `qa-specialist` holds explicit **VETO / `CHANGES_REQUIRED`** rejection authority.
-5. Cost-optimal model routing (`sonnet` default for UI/Mobile/QA/Business; `opus` for DSP/Architecture/Lead).
+5. Cost-optimal model routing (`sonnet` default for UI/Mobile/QA/Business; `opus` for DSP/Architecture/Lead)
+   plus per-role `effort` frontmatter (2026-12-08): `high` where depth pays (review, DSP, architecture),
+   `low`/`medium` for mechanical or coordinating roles. The Agent call's `effort` parameter overrides it.
 6. Legacy domain rules, hardware quirks, and telemetry traps preserved cleanly across the 7 roles.
 
-| Role | Model | Edits? | Owns |
+| Role | Model / effort | Edits? | Owns |
 |---|---|---|---|
-| `product-lead` | `opus` | docs / coord | Vision compliance, Blueprint gates, code mapping, `docs/`, Slovenian reports |
-| `brand-ui-designer` | `sonnet` | no | Warm Signal tokens, `CrowdSubpage`, preview honesty, 9-locale parity, product consistency |
-| `mobile-ux-specialist` | `sonnet` | `lib/`, `android/`, `ios/` | Flutter UI/flows/l10n, Kotlin Android, Swift iOS parity, OEM/hardware quirks |
-| `visual-experience-specialist` | `opus` | `lib/audio/`, effects | `Basic`/`Pulse`/`Flow`/`Flash`, `MusicalConductor`, NO PULSE, corpus & phone-trace DSP |
-| `technical-architect` | `opus` | `lib/`, `test/` | Level 3-4 ownership, UDP/NAN/BLE protocol & sync, security/robustness, hot paths, research |
-| `qa-specialist` | `sonnet` | `test/` only | Adversarial review (**VETO**), break-it tests, real OS font scale, eval gate, 240 fps bench |
-| `business-strategist` | `sonnet` | no | Telemetry contracts & traps (`Rule 10`), Control Center metrics, `crowdapp.live`, store copy |
+| `product-lead` | `opus` / medium | docs / coord | Vision compliance, Blueprint gates, code mapping, `docs/`, Slovenian reports |
+| `brand-ui-designer` | `sonnet` / low | no | Warm Signal tokens, `CrowdSubpage`, preview honesty, 9-locale parity, product consistency |
+| `mobile-ux-specialist` | `sonnet` / medium | `lib/`, `android/`, `ios/` | Flutter UI/flows/l10n, Kotlin Android, Swift iOS parity, OEM/hardware quirks |
+| `visual-experience-specialist` | `opus` / high | `lib/audio/`, effects | `Basic`/`Pulse`/`Flow`/`Flash`, `MusicalConductor`, NO PULSE, corpus & phone-trace DSP |
+| `technical-architect` | `opus` / high | `lib/`, `test/` | Level 3-4 ownership, UDP/NAN/BLE protocol & sync, security/robustness, hot paths, research |
+| `qa-specialist` | `sonnet` / high | `test/` only | Adversarial review (**VETO**), break-it tests, real OS font scale, eval gate, 240 fps bench |
+| `business-strategist` | `sonnet` / medium | no | Telemetry contracts & traps (`Rule 10`), Control Center metrics, `crowdapp.live`, store copy |
 
 ## Skills (`.claude/skills/`)
 
@@ -93,8 +95,8 @@ tools on PATH, git tracking of `.claude/`.
 
 ## Known limitations
 
-- Terminal `claude` on this machine is 2.1.114 (VS Code extension 2.1.285). Update it:
-  `npm install -g @anthropic-ai/claude-code@latest`.
+- Terminal `claude` is a global npm install (2.1.337 on 2026-12-08); the Desktop app ships its own.
+  Update with `claude update` or `npm install -g @anthropic-ai/claude-code@latest`.
 - Swift never compiles here; non-DSP Kotlin compiles only in an app build (owner).
 - The eval gate needs committed refs (`make eval-compare`); verify.py only reminds.
 - `make` is not on the Git Bash PATH (winget install); skills call the eval python directly.
