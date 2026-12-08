@@ -743,6 +743,7 @@ abstract final class SupabaseService {
     'member_leave',
     'connection',
     'cap_reached',
+    'detail_cap_reached',
     'session_end',
   };
 

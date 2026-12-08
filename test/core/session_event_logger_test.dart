@@ -282,6 +282,42 @@ void main() {
     });
   });
 
+  group('detail budget — issue-91', () {
+    test('per-swap rows have their own budget and never stop normal events', () {
+      var now = 1000;
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      // ~2 h of swaps at one every 1.1 s: far past the old shared 5000 cap.
+      for (var i = 0; i < 6500; i++) {
+        now += 1100;
+        logger.logSwap('bl');
+      }
+      // A normal event after all of that must still be recorded.
+      logger.logError('still', 'here');
+      final events = logger.finish();
+
+      expect(events.where((e) => e['e'] == 'swap').length, 4000,
+          reason: 'per-swap detail capped at its own budget');
+      expect(events.where((e) => e['e'] == 'detail_cap_reached'), hasLength(1));
+      expect(events.where((e) => e['e'] == 'cap_reached'), isEmpty,
+          reason: 'swaps must not use up the normal budget');
+      expect(events.any((e) => e['e'] == 'error' && e['tag'] == 'still'), isTrue);
+      expect(events.last['e'], 'session_end');
+    });
+
+    test('elapsedMs runs on the logger clock, not the wall clock', () {
+      var now = 5000; // SessionClock-style: ms since app launch
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      expect(logger.elapsedMs, 0);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      now += 61000;
+      expect(logger.elapsedMs, 61000);
+      // what the old code did: wall clock minus the logger start = ~Unix time
+      final wrong = DateTime.now().millisecondsSinceEpoch - logger.startMs!;
+      expect(wrong ~/ 1000, greaterThan(1700000000));
+    });
+  });
+
   group('finish() — JSONB contract', () {
     test('minimal session always brackets events with session_start and session_end', () {
       final logger = SessionEventLogger();

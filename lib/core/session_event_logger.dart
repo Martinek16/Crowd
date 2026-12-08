@@ -188,8 +188,17 @@ class SessionEventLogger {
   int? _startMs;
 
   /// Session start timestamp (monotonic ms from [SessionClock] by default).
-  /// Null if not started.
+  /// Null if not started. It is NOT on the wall clock: never subtract it from
+  /// `DateTime.now()` — use [elapsedMs].
   int? get startMs => _startMs;
+
+  /// Milliseconds since [start] on the logger's own clock; 0 before start.
+  int get elapsedMs {
+    final s = _startMs;
+    if (s == null) return 0;
+    final d = _nowMs() - s;
+    return d > 0 ? d : 0;
+  }
 
   /// Active effect style name — set in [start], updated in [logEffectChange].
   /// Tags every [beat_sample] window with `eff` so all per-window metrics
@@ -198,10 +207,24 @@ class SessionEventLogger {
   String _currentEffect = '';
 
   /// Ordered event list — capped at [_maxEvents] for normal events, plus a
-  /// reserved [_protectedReserve]-slot lane for critical sync & lifecycle rows.
+  /// reserved [_protectedReserve]-slot lane for critical sync & lifecycle rows,
+  /// plus a separate [_maxDetailEvents] budget for per-change detail rows.
   final List<Map<String, dynamic>> _events = [];
 
   static const int _maxEvents = 5000;
+
+  /// Per-change detail rows (one per colour swap / withheld swap). They used to
+  /// share the [_maxEvents] budget and filled it in ~50 min (~3 600 swaps +
+  /// ~1 300 withheld per hour), after which every normal event stopped,
+  /// beat_sample included — the 10 s windows the webapp scores sessions on.
+  /// With their own budget the normal events last ~10 h. Upload keeps only the
+  /// first 200 and last 1000 events of the list anyway (capEvents), and the
+  /// show-log has every change to the millisecond.
+  static const int _maxDetailEvents = 4000;
+  static const Set<String> _detailEvents = {'swap', 'swap_blocked'};
+  int _detailCount = 0;
+  int _normalCount = 0;
+  bool _detailCapEmitted = false;
   static const int _protectedReserve = 500;
   static const Set<String> _protectedCapEvents = {
     'sync_ctx',
@@ -598,6 +621,9 @@ class SessionEventLogger {
     _events.clear();
     _capReachedEmitted = false;
     _protectedPastCap = 0;
+    _detailCount = 0;
+    _normalCount = 0;
+    _detailCapEmitted = false;
     _resetAccumulators();
     _resetSwapAnomalyState();
     _inSilence = false;
@@ -2591,7 +2617,21 @@ class SessionEventLogger {
     if (_startMs == null) return;
     final ts = nowMs ?? _nowMs();
     final t = ts >= _startMs! ? ts - _startMs! : 0;
-    if (_events.length >= _maxEvents) {
+    final ev0 = entry['e'] as String?;
+    if (ev0 != null && _detailEvents.contains(ev0)) {
+      if (_detailCount >= _maxDetailEvents) {
+        if (!_detailCapEmitted) {
+          _events.add({'t': t, 'e': 'detail_cap_reached', 'n': _maxDetailEvents});
+          _detailCapEmitted = true;
+        }
+        return;
+      }
+      _detailCount++;
+      entry['t'] = t;
+      _events.add(entry);
+      return;
+    }
+    if (_normalCount >= _maxEvents) {
       if (!_capReachedEmitted) {
         _events.add({'t': t, 'e': 'cap_reached', 'n': _maxEvents});
         _capReachedEmitted = true;
@@ -2606,6 +2646,7 @@ class SessionEventLogger {
       }
       return;
     }
+    _normalCount++;
     entry['t'] = t;
     _events.add(entry);
   }
