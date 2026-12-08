@@ -39,7 +39,8 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 9. **Prefer editing existing files.** Reports go in chat (Slovenian), not into new
    .md files. Exceptions, all maintained: `docs/` CHANGELOG, DSP_CONFIG, DSP_MODULES,
    ab_flags, ARCHITECTURE, FLAGS_AUDIT, SPEC; `work/issue-<n>.md` per change;
-   `work/CLEANUP.md`; `.claude/AI_DEV_SYSTEM.md` (the dev system itself); `GEMINI.md`
+   `work/CLEANUP.md`; `.claude/AI_DEV_SYSTEM.md` (the dev system itself); `REVIEW.md`
+   (review rules for `/code-review`); `GEMINI.md`
    (a pointer to this file for Antigravity — rules live only here).
 10. **Don't re-derive telemetry stats here.** Deep session analysis belongs in the
     webapp or on a cheaper model.

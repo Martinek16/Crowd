@@ -14,6 +14,12 @@ the `sonnet` reviewers ran at default depth and the `opus` roles inherited the s
    An Agent call's `effort` parameter still overrides it; `CLAUDE_CODE_EFFORT_LEVEL` overrides both.
 2. Global terminal CLI updated: `npm install -g @anthropic-ai/claude-code@latest` -> 2.1.337.
 3. `.claude/AI_DEV_SYSTEM.md`: effort column in the role table, CLI note refreshed.
+4. `REVIEW.md` at the repo root for `/code-review`: what Important means, nit cap 5, what CI
+   already covers, evidence rules, and per-area checks (`lib/audio`, group sync, native), drawn
+   from CLAUDE.md, `qa-specialist` and the dsp-change / crowd-networking / crowd-native skills.
+   One root file instead of folder files: folder files are skipped for PR-number and path targets.
+   CLAUDE.md rule 9 lists it as an allowed .md (owner OK 2026-12-08). Takes effect after a push
+   to `origin/main` (read from the default branch).
 
 No app code, config or behaviour change. Eval gate not applicable.
 

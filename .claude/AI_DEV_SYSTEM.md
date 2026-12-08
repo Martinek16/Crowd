@@ -71,6 +71,14 @@ Your shortcuts (never auto-run): `/verify [--full] [--base ref]`, `/deep-review 
   paths -> REQUIRED eval gate line. `--full` runs all tests; `--base main` adds committed work.
   No `dart format` gate: 279 of 354 files are not formatted; enforcing it would be noise.
 
+## Review rules (`REVIEW.md`)
+
+`REVIEW.md` at the repo root tells the built-in `/code-review` (Claude Code 2.1.333+) what is
+Important here, what to skip and what to check per area (`lib/audio`, group sync, native). It is
+read from `origin/main` as of the last fetch, so edits apply only after a push. One root file on
+purpose: folder-level REVIEW.md files are ignored for PR-number and path targets.
+`qa-specialist` stays the gate with VETO; `/code-review` is an extra pass, not a replacement.
+
 ## Permissions (`.claude/settings.json`)
 
 Your user settings already allow tools in auto mode. The project adds:
