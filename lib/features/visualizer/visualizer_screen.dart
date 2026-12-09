@@ -710,7 +710,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   // What each rendered frame COST (FrameTiming vsync start -> raster finish),
   // for frame_p95_ms / frame_drop_pct. The ticker interval above is the vsync
-  // cadence and read 16.7 on iOS while 89 ms frames happened (issue-92). A
+  // cadence and read 16.7 on iOS while 89 ms frames happened (issue-95). A
   // ring of the latest [_maxFrameSamples], so the session number covers the
   // end of the show and not only its first minute.
   final List<double> _frameSpansMs = [];

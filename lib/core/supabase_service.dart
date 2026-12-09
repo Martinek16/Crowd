@@ -721,7 +721,7 @@ abstract final class SupabaseService {
   /// every type the logger keeps past its own cap
   /// ([SessionEventLogger.protectedCapEvents] — `beat_sample` and the state
   /// changes; field 1.0.0+151 dropped `calm_on/off`, `bpm_state_change` and
-  /// `src_mismatch` here, work/issue-92.md).
+  /// `src_mismatch` here, work/issue-95.md).
   static const Set<String> _protectedEvents = {
     ...SessionEventLogger.protectedCapEvents,
     'error',
@@ -746,10 +746,14 @@ abstract final class SupabaseService {
   /// session's real rate. Size: a `beat_sample` row is ~2.75 KB of JSON
   /// (1.0.0+151 field rows), so a 4 h log uploads ~4.4 MB (1440 windows +
   /// ~1200 other rows); the largest `events` that has landed so far is 1.9 MB.
+  /// So mid-log `beat_sample` rows are bounded: past [maxMidBeatSamples],
+  /// every k-th is kept (~1.1 MB), with a `beat_samples_thinned` marker and the
+  /// count in `kept`.
   @visibleForTesting
   static List<Map<String, dynamic>> capEvents(
     List<Map<String, dynamic>> events, {
     int maxCount = 1200,
+    int maxMidBeatSamples = 400,
   }) {
     if (events.length <= maxCount) return events;
     final headCount = 200.clamp(0, maxCount ~/ 2);
@@ -767,6 +771,19 @@ abstract final class SupabaseService {
       }
     }
 
+    final midSamples =
+        protectedMidEvents.where((e) => e['e'] == 'beat_sample').length;
+    final every = midSamples > maxMidBeatSamples
+        ? (midSamples / maxMidBeatSamples).ceil()
+        : 1;
+    final keptMid = <Map<String, dynamic>>[];
+    var sampleIndex = 0;
+    for (final ev in protectedMidEvents) {
+      if (ev['e'] == 'beat_sample' && sampleIndex++ % every != 0) continue;
+      keptMid.add(ev);
+    }
+    final keptMidSamples = keptMid.where((e) => e['e'] == 'beat_sample').length;
+
     // Per-type kept/total for the types the middle cut thinned.
     final total = <String, int>{};
     final dropped = <String, int>{};
@@ -777,6 +794,9 @@ abstract final class SupabaseService {
         dropped[type] = (dropped[type] ?? 0) + 1;
       }
     }
+    if (every > 1) {
+      dropped['beat_sample'] = midSamples - keptMidSamples;
+    }
 
     final capped = <Map<String, dynamic>>[];
     capped.addAll(events.take(headCount));
@@ -784,13 +804,22 @@ abstract final class SupabaseService {
       't': events[headCount]['t'] ?? 0,
       'e': 'events_downsampled',
       'total': events.length,
-      'retained': maxCount + protectedMidEvents.length,
+      'retained': maxCount + keptMid.length,
       'kept': {
         for (final e in dropped.entries)
           e.key: [total[e.key]! - e.value, total[e.key]!],
       },
     });
-    capped.addAll(protectedMidEvents);
+    if (every > 1) {
+      capped.add({
+        't': events[headCount]['t'] ?? 0,
+        'e': 'beat_samples_thinned',
+        'total': midSamples,
+        'kept': keptMidSamples,
+        'every': every,
+      });
+    }
+    capped.addAll(keptMid);
     capped.addAll(events.skip(events.length - tailCount));
     return capped;
   }

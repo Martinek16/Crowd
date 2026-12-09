@@ -1,4 +1,4 @@
-// work/issue-92.md — telemetry gaps found in 1.0.0+151 field sessions.
+// work/issue-95.md — telemetry gaps found in 1.0.0+151 field sessions.
 import 'dart:convert';
 import 'dart:ui' show FrameTiming;
 
@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('issue-92 #1: event cap', () {
+  group('issue-95 #1: event cap', () {
     test('a 4 h show keeps every beat_sample and state change past the cap', () {
       var now = 1000;
       final log = SessionEventLogger(clockNowMs: () => now);
@@ -67,7 +67,7 @@ void main() {
     });
   });
 
-  group('issue-92 #2: upload thinning', () {
+  group('issue-95 #2: upload thinning', () {
     test('state changes are never thinned; thinned types carry kept/total', () {
       final events = <Map<String, dynamic>>[
         {'e': 'session_start', 't': 0},
@@ -92,9 +92,28 @@ void main() {
       expect(kept['swap']![0], swapsKept);
       expect(kept.containsKey('calm_on'), isFalse);
     });
+
+    test('a 4 h log keeps at most ~400 mid beat_sample rows, marked', () {
+      final events = <Map<String, dynamic>>[
+        {'e': 'session_start', 't': 0},
+        for (var i = 0; i < 1440; i++) ...[
+          {'e': 'beat_sample', 't': i * 10000},
+          {'e': 'swap', 't': i * 10000 + 1},
+        ],
+        {'e': 'session_end', 't': 14400000},
+      ];
+      final capped = SupabaseService.capEvents(events);
+      final thinned = capped.firstWhere((r) => r['e'] == 'beat_samples_thinned');
+      expect(thinned['kept'], lessThanOrEqualTo(400));
+      final kept = (capped.firstWhere((r) => r['e'] == 'events_downsampled')['kept']
+          as Map<String, List<int>>)['beat_sample']!;
+      expect(kept[1], 1440);
+      expect(kept[0], capped.where((r) => r['e'] == 'beat_sample').length);
+      expect(capped.where((r) => r['e'] == 'beat_sample').length, lessThan(1440));
+    });
   });
 
-  group('issue-92 #3: bex_first_ms', () {
+  group('issue-95 #3: bex_first_ms', () {
     test('is ms since THIS session start, not since the process started', () {
       // A clock ~14 h into the process: the old value was this offset.
       var now = 50 * 1000 * 1000;
@@ -112,7 +131,7 @@ void main() {
     });
   });
 
-  group('issue-92 #4: frame_p95_ms', () {
+  group('issue-95 #4: frame_p95_ms', () {
     test('windows get the measured frame cost, not the vsync interval', () {
       BetaTelemetryService.startSession('issue92-frames', optIn: false, role: 'solo');
       // Vsync every 16.7 ms, but each frame finishes raster 89 ms later.
@@ -133,7 +152,7 @@ void main() {
     });
   });
 
-  group('issue-92 #5: show log', () {
+  group('issue-95 #5: show log', () {
     late List<Map<String, dynamic>> rows;
     late ShowLog log;
     AnalyzedAudio frame({double conf = 0.85, double live = 0.31}) =>

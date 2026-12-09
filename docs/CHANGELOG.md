@@ -33,7 +33,7 @@ Never committed, by choice: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal), 
 **Why:** 1.0.0+151 field sessions (iPhone 12, 16–116 min): beat_sample stopped at ~3000 s (46–76 % window coverage); 23–37 % of swaps/blocks survived the upload with no scale factor and state changes were dropped; `bex_first_ms` read ~14 h; `frame_p95_ms` read 16.7 while 89 ms frames happened; show-log `conf` sat at 0.85 because `bpmConfidence` is floored at 0.85 while locked.
 **Flag / key:** none — telemetry rows only, no show decision changes.
 **A/B expectation:** long sessions: `beat_sample` coverage → ~100 %; iOS `frame_p95_ms` no longer constant 16.7 (it now includes build+raster, so values rise on every device); `frame_drop_pct` semantics change from "ticker interval > 33.3 ms" to "frame span > 33.3 ms". A 4 h `events` upload is ~4.4 MB (2.75 KB per `beat_sample`); the largest that has landed so far is 1.9 MB — untested beyond that.
-**Revert:** `git revert <sha>` (work/issue-92.md)
+**Revert:** `git revert <sha>` (work/issue-95.md)
 **Outcome:** still measuring
 
 ### 2026-12-06 — 1.0.0+151: Eval-Compare Gate, GDPR Caller-Role Guard, iOS Native DSP v2 Parity & Control Center Logout (Issue 88)

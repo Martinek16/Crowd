@@ -483,7 +483,7 @@ abstract final class BetaTelemetryService {
   ///
   /// Not the ticker interval: that is the vsync cadence, so on iOS
   /// `frame_p95_ms` read 16.7 in every window of 1.0.0+151 while the same
-  /// sessions had 89 ms frames (work/issue-92.md).
+  /// sessions had 89 ms frames (work/issue-95.md).
   static double frameSpanMs(FrameTiming t) => t.totalSpan.inMicroseconds / 1000.0;
 
   /// Feed a batch from `SchedulerBinding.addTimingsCallback`.

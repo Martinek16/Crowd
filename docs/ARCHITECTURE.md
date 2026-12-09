@@ -215,7 +215,7 @@ and bounds per-device GATT retries.
   monotonic `SessionClock.nowMs` (replacing wall-clock `DateTime.now()`), keeps
   `SessionEventLogger.protectedCapEvents` past `_maxEvents = 5000` with a per-type budget (500
   each; `beat_sample` 1500 = 4 h 10 min) — sync/lifecycle rows, `beat_sample` and the state
-  changes (`calm_on/off`, `bpm_state_change`, `src_mismatch`, …; issue-92). The upload thinning
+  changes (`calm_on/off`, `bpm_state_change`, `src_mismatch`, …; issue-95). The upload thinning
   `SupabaseService.capEvents` keeps the same set from the middle of the log and writes per-type
   `kept: {type: [kept, total]}` into its `events_downsampled` marker. Hosts share a UUIDv4 `groupSessionId` via `JoinAckCodec`
   (`lib/features/group_mode/join_ack_codec.dart`) persisted on `app_sessions.group_session_id`

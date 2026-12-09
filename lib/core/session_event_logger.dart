@@ -211,7 +211,7 @@ class SessionEventLogger {
   /// `beat_sample` budget past the cap. One row per 10 s is 1440 rows in 4 h;
   /// 1500 covers a 4 h 10 min show. Field 1.0.0+151: the shared 500-slot lane
   /// did not hold `beat_sample`, so four long sessions lost every window after
-  /// ~3000 s (46–76 % window coverage, work/issue-92.md).
+  /// ~3000 s (46–76 % window coverage, work/issue-95.md).
   static const int _sampleReserve = 1500;
 
   /// Low-rate rows that must survive the cap: sync/lifecycle, the 10 s
@@ -1108,7 +1108,7 @@ class SessionEventLogger {
     // On this logger's own session clock, like lock_ms. It used to be copied
     // from AudioAnalyzer, whose start mark is the first frame of the PROCESS
     // (the analyzer outlives a show unless show_fresh_analyzer is on), so
-    // 1.0.0+151 reported ~14 h (work/issue-92.md).
+    // 1.0.0+151 reported ~14 h (work/issue-95.md).
     if (_bexFirstStableMs < 0 && bexStable && _startMs != null) {
       _bexFirstStableMs = nowMs - _startMs!;
     }

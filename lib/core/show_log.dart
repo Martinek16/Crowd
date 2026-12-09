@@ -19,7 +19,7 @@ import '../audio/audio_analyzer.dart';
 /// | `rms` | raw (un-gated) rms: on `tick` rows the loudest frame since the previous tick, elsewhere the current frame. Lets a device log be aligned to the audio file (a 30 ms click survives 10 Hz ticks) |
 /// | `pk` | `tick` rows only: `t` of that loudest frame (frame resolution, ~21 ms) |
 ///
-/// Optional, added 2026-12 (work/issue-92.md) — schema stays 1, every old
+/// Optional, added 2026-12 (work/issue-95.md) — schema stays 1, every old
 /// field keeps its meaning, a reader that filters on `why` sees nothing new:
 ///
 /// | field / row | meaning |
