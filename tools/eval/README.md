@@ -131,3 +131,10 @@ the Dart pipeline and reports, per trace, the NO PULSE share of music time, colo
 swaps/min and the share of swaps on the app's grid. No reference beat — it cannot judge on-beat
 precision, only whether the show behaves like a show. Run it for every arm that changes when or
 whether the colour moves.
+
+## Results in the webapp: `upload_runs.py`
+
+`python tools/eval/upload_runs.py [run_dir ...]` uploads `eval/score.json` and every
+`eval/*/score.json` to the Supabase table `eval_runs` (idempotent). The webapp Lab tab shows each
+arm against the baseline per track. Needs `SUPABASE_SERVICE_ROLE_KEY` (env or `.env.local`).
+See work/issue-93.md.
