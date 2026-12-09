@@ -128,6 +128,13 @@ bph+cooldown per trace is mixed (run2 17 → 25, 2def 37 → 40; runA2 73 → 44
 67.19 → 67.54, synth_song_23 −3.79. calm 0.20 does nothing on these drum traces — it only
 acts in quiet passages, which they do not contain: untested.
 
+## First iPhone A/B session and octave scope (2026-12-09 evening)
+Session 96533e53 (10 min, 151): mid-session refetch works on the iPhone (remote_cfg every 121 s, arm
+B 0-2 min then A). Arm A, last 3.5 min: 20 tempo jumps, 18 of them octave 88 <-> 174 BPM every 5-10 s.
+Replay `tjh_scope=1` (hold 2 s, stable 20 s): corpus 64.77 -> 65.00 (song_11 +16.85, piano_entertainer
++2.41; worst gs_x3_96_rolls -1.33, gate passes); phone traces jumps 336 -> 325 only. A 2 s hold cannot
+stop a ping-pong whose half-cycle is 5-10 s; that needs a longer hold for octaves only (not built).
+
 ## Revert
 `tools/cfg_write.sh set tjh_enabled=0 brt_max_step=0 alt_period_min=0` (config), or the
 branch `feat/v152` is not merged.
