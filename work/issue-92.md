@@ -153,6 +153,17 @@ passages in the traces). bank_veto_down=0 doubles the jumps (653); bank_veto=0 3
 0.993, holds > 5 s 0. bex_window_ms 12000 and tfg_hold_all_jumps rejected (corpus).
 Candidate for 152: the bold row. Candidate for 151 today: nsj + cd (= the B arm of the running flip A/B).
 
+## Decision (2026-12-09, owner: "naredi kar mislis da je najbolj optimalno")
+iPhone flip A/B, two sessions (df51e895, 43f93226), arms by flip-log wall clock, first 120 s after each
+flip dropped, beat_sample only (151 upload downsampling drops remote_cfg): A 31.8 min / B 34.3 min,
+10-s pbpm changes > 15 % 4 vs 0, swap_interval_cv 0.161 vs 0.132 (mixed per block), locked 90 vs 100 %.
+No harm seen, difference too small to prove on one phone. Flip script stopped, row 14 restored, then
+live row 15: bph_no_stale_jump=1, bank_veto_cooldown_ms=10000 (151 and 152) and tjh_enabled=1,
+tjh_scope=1, tjh_hold_ms=2000, tjh_stable_ms=20000 (read by 152 only) — the sweep row that passes the
+gate (65.35, worst -1.48). brt_max_step stays 0 (unmeasured). tools/eval/config/1.0.0.json not updated:
+eval baselines from here on must add these keys or pull the live row.
+
 ## Revert
+Row 15 back to row 14 behaviour: `tools/cfg_write.sh set bph_no_stale_jump=0 bank_veto_cooldown_ms=0 tjh_enabled=0`.
 `tools/cfg_write.sh set tjh_enabled=0 brt_max_step=0 alt_period_min=0` (config), or the
 branch `feat/v152` is not merged.
