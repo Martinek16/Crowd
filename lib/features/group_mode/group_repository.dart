@@ -21,6 +21,7 @@ import 'discovered_room.dart';
 import 'group_session.dart';
 import 'guest_roster.dart';
 import 'join_ack_codec.dart';
+import 'room_status.dart';
 
 /// A guest who is waiting for host approval to join.
 class PendingApproval {
@@ -391,6 +392,14 @@ class GroupRepository {
 
   Stream<DiscoveredRoom> get discoveredRooms => _discoveryController.stream;
 
+  /// issue-91: which channels this room / discovery run actually brought up.
+  final RoomStatus roomStatus = RoomStatus();
+
+  void _emitRoom(DiscoveredRoom room, String channel) {
+    roomStatus.roomSeen(room.roomId, channel, SessionClock.nowMs);
+    _discoveryController.add(room);
+  }
+
   /// Merged stream of all incoming packets (UDP + NAN).
   Stream<BinaryPacket> get packets => _mergedController.stream;
 
@@ -451,6 +460,8 @@ class GroupRepository {
 
   Future<void> startDiscovery() async {
     await _awaitPendingStop();
+    if (!_clientDiscovering) roomStatus.resetDiscovery();
+    roomStatus.discoveryStarted(SessionClock.nowMs);
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
     await _refreshSubnetBroadcasts();
@@ -555,6 +566,7 @@ class GroupRepository {
   Future<void> startHosting(GroupSession session) async {
     await _awaitPendingStop();
     _hostSession = session;
+    roomStatus.hostStarted(SessionClock.nowMs, isPublic: session.isPublic);
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
     await _refreshSubnetBroadcasts();
@@ -641,6 +653,7 @@ class GroupRepository {
       AppLogger.d('GroupRepo', 'iOS host: scanning for Android relay hotspot');
     }
 
+    roomStatus.hostChannelsUp(SessionClock.nowMs);
     AppLogger.i('GroupRepo', 'Hosting "${session.eventName}" on UDP 4444');
   }
 
@@ -687,11 +700,13 @@ class GroupRepository {
     _nanStarting = true;
     try {
       if (!await _wifiAware.isSupported()) {
+        roomStatus.nan = 'unsupported';
         Analytics.groupNetworkMode(mode: 'udp');
         return;
       }
       final started = await _wifiAware.start();
       if (!started) {
+        roomStatus.nan = 'off';
         Analytics.groupNetworkMode(mode: 'udp');
         await _warnIfNanRadioOff();
         return;
@@ -722,9 +737,11 @@ class GroupRepository {
         serviceInfo: serviceInfo,
         instantMode: _netLowLatency,
       );
+      roomStatus.nan = 'published';
       AppLogger.i('GroupRepo', 'NAN host service published');
       Analytics.groupNetworkMode(mode: 'nan_udp');
     } catch (e) {
+      roomStatus.nan = 'failed';
       AppLogger.w('GroupRepo', 'Wi-Fi Aware publish failed: $e');
       Analytics.groupNetworkMode(mode: 'udp');
     } finally {
@@ -805,7 +822,7 @@ class GroupRepository {
         },
       );
       if (!_discoveryController.isClosed) {
-        _discoveryController.add(room);
+        _emitRoom(room, 'udp');
         AppLogger.i(
           'GroupRepo',
           'Room discovered via UDP: ${room.name} @ $hostIp',
@@ -833,6 +850,7 @@ class GroupRepository {
         'GroupRepo',
         'Host already on Wi-Fi — skipping LocalOnlyHotspot (peers join via UDP/NAN)',
       );
+      roomStatus.ble = 'skipped_on_wifi';
       return;
     }
     AppLogger.i(
@@ -842,6 +860,7 @@ class GroupRepository {
     final hotspot = await _ble.startHotspot();
     if (hotspot == null) {
       AppLogger.w('GroupRepo', 'LocalOnlyHotspot unavailable');
+      roomStatus.ble = 'hotspot_failed';
       _emitNetworkWarning('eventErrHotspotUnavailable');
       return;
     }
@@ -858,6 +877,7 @@ class GroupRepository {
       'GroupRepo',
       'BLE advertising hotspot for room ${session.roomId}',
     );
+    roomStatus.ble = 'hotspot';
     Analytics.groupNetworkMode(mode: 'hotspot');
   }
 
@@ -871,6 +891,7 @@ class GroupRepository {
       name: session.eventName,
       roomId: session.roomId,
     );
+    roomStatus.ble = 'peripheral';
     Analytics.groupNetworkMode(mode: 'ble_peripheral');
   }
 
@@ -920,7 +941,7 @@ class GroupRepository {
       lastSeen: DateTime.now(),
     );
     if (!_discoveryController.isClosed) {
-      _discoveryController.add(room);
+      _emitRoom(room, 'ble');
     }
   }
 
@@ -982,7 +1003,7 @@ class GroupRepository {
         },
       );
       if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
-        _discoveryController.add(room);
+        _emitRoom(room, 'nan');
         AppLogger.d('GroupRepo', 'NAN peer discovered: ${room.name}');
       }
     } catch (e) {
@@ -1112,7 +1133,7 @@ class GroupRepository {
       lastSeen: DateTime.now(),
     );
     if (!_discoveryController.isClosed) {
-      _discoveryController.add(room);
+      _emitRoom(room, 'ble');
     }
   }
 
@@ -1146,7 +1167,7 @@ class GroupRepository {
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
-          _discoveryController.add(room);
+          _emitRoom(room, 'mdns');
           AppLogger.d(
             'GroupRepo',
             'mDNS room discovered: ${room.name} @ $hostIp',
@@ -1178,7 +1199,7 @@ class GroupRepository {
       'GroupRepo',
       'mDNS fallback room (no TXT record): $fallbackId @ $hostIp',
     );
-    _discoveryController.add(room);
+    _emitRoom(room, 'mdns');
   }
 
   Uint8List? _extractBytes(dynamic raw) {

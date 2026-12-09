@@ -1773,8 +1773,10 @@ class SessionEventLogger {
   }
 
   /// issue-23 (sync_tel_enabled): group sync context — role, Wi-Fi Aware
-  /// support, Wi-Fi locks held, click tone. Model and OS are already on the
-  /// app_sessions row. Logged at session start and when it changes.
+  /// support, Wi-Fi locks held, click tone, and (issue-91) `room`: which
+  /// channels the room or the guest's discovery brought up (see RoomStatus).
+  /// Model and OS are already on the app_sessions row. Logged at session start
+  /// and when it changes.
   void logSyncContext(Map<String, Object?> ctx) {
     if (!isStarted) return;
     _log({'e': 'sync_ctx', ...ctx});

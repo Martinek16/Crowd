@@ -3934,6 +3934,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_wifiAwareSupported != null) 'nan': _wifiAwareSupported! ? 1 : 0,
       'locks': NetworkLockService.heldLocks,
       'tone': ?_clickToneHz,
+      // issue-91: which channels the room / discovery actually brought up.
+      'room': _groupRepo.roomStatus.toMap(),
     };
     // Config refreshes call this again: log only what changed.
     final key = ctx.toString();
