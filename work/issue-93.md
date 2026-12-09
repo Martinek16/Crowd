@@ -1,4 +1,6 @@
-# Issue 90 — Dev system: per-agent effort, CLI update
+# Issue 93 — Dev system: per-agent effort, CLI update
+
+_Renumbered from issue-90 on 2026-12-09: issue-90 was already taken by another unmerged branch. Commit messages before the rename still say issue-90._
 
 ## Context
 Claude Code moved from 2.1.114 (terminal) to 2.1.337 between October and December 2026.

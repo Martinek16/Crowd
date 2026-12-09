@@ -1,4 +1,6 @@
-# Issue 91 — Telemetry: event cap starves long sessions, live duration is Unix time
+# Issue 94 — Telemetry: event cap starves long sessions, live duration is Unix time
+
+_Renumbered from issue-91 on 2026-12-09: issue-91 was already taken by another unmerged branch. Commit messages before the rename still say issue-91._
 
 ## Context
 Found while building the webapp session engine (crowd-webapp `feat/session-engine`,

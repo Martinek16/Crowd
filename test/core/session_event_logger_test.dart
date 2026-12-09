@@ -282,7 +282,7 @@ void main() {
     });
   });
 
-  group('detail budget — issue-91', () {
+  group('detail budget — issue-94', () {
     test('per-swap rows have their own budget and never stop normal events', () {
       var now = 1000;
       final logger = SessionEventLogger(clockNowMs: () => now);
