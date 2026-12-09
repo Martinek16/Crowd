@@ -18,6 +18,15 @@ only the host side and the guest's discovery are missing.
   `_emitRoom(room, channel)`.
 - `visualizer_screen.dart`: adds `room` to the existing `sync_ctx` event.
 
+## QA round 1 (CHANGES_REQUIRED, fixed)
+- The repository outlives a session: each role now logs only its own side
+  (`toMap(host: role == host)`), so a guest session never shows an earlier host run.
+- Room ids come from unauthenticated LAN announces: the set is capped at 64.
+- Hosting finishes unawaited (BLE hotspot can take seconds), so the first `sync_ctx` may miss
+  `ble` / `up_ms`: the final state is also written into `sync_sum.room` at session end.
+- Known limit: `seen_ms` counts from the first discovery start of the run (Home may sit idle
+  first), not from the join tap; the join latency itself is in `join_attempts`.
+
 ## Dark launch
 No new flag: `room` rides on `sync_ctx`, which is written only with `sync_tel_enabled` >= 0.5
 (live 0) and only for host / guest sessions. Default: nothing changes.

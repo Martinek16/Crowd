@@ -2721,14 +2721,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (_syncTel.active &&
         widget.role != VisualizerRole.solo &&
         _sessionEventLogger.isStarted) {
-      _sessionEventLogger.logSyncSummary(
-        _syncTel.summary(
+      _sessionEventLogger.logSyncSummary({
+        ..._syncTel.summary(
           toneHz: _clickToneHz,
           txTicks: widget.role == VisualizerRole.host
               ? _groupRepo.txTicks
               : null,
         ),
-      );
+        // issue-91: final room state — hosting finishes unawaited and BLE /
+        // NAN can come up after the first sync_ctx was written.
+        'room': _groupRepo.roomStatus.toMap(
+          host: widget.role == VisualizerRole.host,
+        ),
+      });
     }
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
@@ -3935,7 +3940,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       'locks': NetworkLockService.heldLocks,
       'tone': ?_clickToneHz,
       // issue-91: which channels the room / discovery actually brought up.
-      'room': _groupRepo.roomStatus.toMap(),
+      'room': _groupRepo.roomStatus.toMap(
+        host: widget.role == VisualizerRole.host,
+      ),
     };
     // Config refreshes call this again: log only what changed.
     final key = ctx.toString();

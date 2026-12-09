@@ -34,6 +34,10 @@ class RoomStatus {
   int roomsSeen = 0;
   final Set<String> _roomIds = {};
 
+  /// Room ids come from unauthenticated LAN announces: the set is capped so a
+  /// spoofing peer cannot grow it; `rooms` then reads "at least [maxRooms]".
+  static const int maxRooms = 64;
+
   void hostStarted(int nowMs, {required bool isPublic}) {
     _hostStartMs = nowMs;
     _hostReadyMs = null;
@@ -53,6 +57,7 @@ class RoomStatus {
   }
 
   void roomSeen(String roomId, String channel, int nowMs) {
+    if (_roomIds.length >= maxRooms && !_roomIds.contains(roomId)) return;
     if (!_roomIds.add(roomId)) return;
     roomsSeen = _roomIds.length;
     if (seenVia != null) return;
@@ -70,7 +75,9 @@ class RoomStatus {
     _roomIds.clear();
   }
 
-  Map<String, Object?> toMap() {
+  /// The host side only. The repository outlives a session, so a guest's
+  /// discovery must never show up in a host session (and the other way round).
+  Map<String, Object?> hostMap() {
     final start = _hostStartMs;
     final ready = _hostReadyMs;
     return {
@@ -79,9 +86,17 @@ class RoomStatus {
       'ble': ?ble,
       if (start != null && ready != null && ready >= start)
         'up_ms': ready - start,
-      'seen': ?seenVia,
-      'seen_ms': ?seenAfterMs,
-      if (roomsSeen > 0) 'rooms': roomsSeen,
     };
   }
+
+  /// The guest side only. `seen_ms` counts from the first discovery start of
+  /// this run (Home may sit idle first), not from the join tap.
+  Map<String, Object?> guestMap() => {
+    'seen': ?seenVia,
+    'seen_ms': ?seenAfterMs,
+    if (roomsSeen > 0) 'rooms': roomsSeen,
+  };
+
+  Map<String, Object?> toMap({required bool host}) =>
+      host ? hostMap() : guestMap();
 }
