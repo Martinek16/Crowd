@@ -24,11 +24,21 @@ Built by the janitor agent (Phase 6). Nothing here is deleted before the archivi
 | local branches `feat/lighting-phase0-diagnostics`, `-phase1-analysis`, `-phase2-safety`, `-swap-regularity` | fully contained in `infra/eval-system`; tags `archive/2026-10-01/<branch>` on GitHub |
 | worktree `C:\Crowd\crowd_night` (1.5 GB, clean) | branch `feat/lighting-night` is on GitHub and contained in `infra/eval-system`; the branch itself is kept |
 
+## Done 2026-12-09 (work/issue-93.md; local tag `archive/pre-cleanup-2026-12-09` on main 4306849)
+
+| item | why |
+|---|---|
+| group A, local only: 75 corpus-eval output dirs in `eval/` (before 2026-12, not referenced, no phone recordings), `.dart_tool/flutter_build`, `build/`, `android/app/build`, `scratch/`, root logs | regenerable; 23.3 GB freed. Phone recordings (`device_*`, `dev_*`, `dab*`, `big_*`, `owner_*`), `eval/out`, `eval/device*`, `field`, `compare_main` and December dirs kept |
+| 17 local branches merged into `main` (`feat/issue-46…49`, `fix/issue-42…45`, `feat/ms-09…11`, `release/v1.0.0`, …) | `git branch -d`; their commits are in `main` |
+| group B, git: `node_modules/` out of git, `fix.py`, `append_test.py`, session json `1657f4d2-….json`, unreferenced `tool/` and `scripts/` files, `lib/common/constants.dart`, the four `tools/` readers below | nothing references them — list in work/issue-93.md |
+
 ## Still open (owner)
 
 | item | evidence | action |
 |---|---|---|
-| `tools/step2_eval.py`, `tools/tally.py`, `tools/probe_table.sh`, `tools/true_beat.py` | unreferenced ad-hoc readers of `tools/results/*`; `make eval` measures the same against the true beat | DELETE (owner OK) |
-| `tools/results/` (1.1 GB, gitignored) | probe/golden outputs of 2026-09-22…28, read only by the four scripts above | DELETE (owner OK — local data, not in git) |
+| `tools/results/` (1.1 GB, gitignored) | KEEP — holds the field phone traces `field_*.golden.jsonl` that `tools/eval` and `scripts/test_day.js` read (checked 2026-12-09; the earlier "read only by four scripts" was stale) | KEEP |
+| `lib/audio/scheduled_cue_engine.dart` + test | issue-33 group-sync cue engine, used only by its own test | ASK |
+| `docs/product-audit/`, `docs/design-blueprint/` (~42 files, 2026-11-27/28) | 0–2 references each | ASK — move to `archive/` or keep |
+| `feat/room-telemetry` | merged into `main`, but `git branch -d` refuses (not merged into its upstream) | ASK |
 | `.claude/worktrees/reverent-wescoff`, `silly-jemison-3b4fc6` | March/April; 13 and 11 uncommitted files | ASK — uncommitted work would be lost |
 | `feat/bc-phase-levers` | 1 commit not in `infra/eval-system` (pre-lock kick weight, half-beat guard, dark); tag `archive/2026-10-01/feat/bc-phase-levers` | ASK |
