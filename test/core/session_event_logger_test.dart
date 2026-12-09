@@ -282,6 +282,76 @@ void main() {
     });
   });
 
+  group('detail budget — issue-91', () {
+    test('per-swap rows have their own budget and never stop normal events', () {
+      var now = 1000;
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      // ~2 h of swaps at one every 1.1 s: far past the old shared 5000 cap.
+      for (var i = 0; i < 6500; i++) {
+        now += 1100;
+        logger.logSwap('bl');
+      }
+      // A normal event after all of that must still be recorded.
+      logger.logError('still', 'here');
+      final events = logger.finish();
+
+      expect(events.where((e) => e['e'] == 'swap').length, 4000,
+          reason: 'per-swap detail capped at its own budget');
+      expect(events.where((e) => e['e'] == 'detail_cap_reached'), hasLength(1));
+      expect(events.where((e) => e['e'] == 'cap_reached'), isEmpty,
+          reason: 'swaps must not use up the normal budget');
+      expect(events.any((e) => e['e'] == 'error' && e['tag'] == 'still'), isTrue);
+      expect(events.last['e'], 'session_end');
+    });
+
+    test('swap_blocked shares the detail budget with swap', () {
+      var now = 1000;
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      for (var i = 0; i < 3000; i++) {
+        now += 600;
+        logger.logSwap('bl');
+        now += 300; // past the 250 ms swap_blocked throttle
+        logger.logSwapBlocked('swp_rf');
+      }
+      final events = logger.finish();
+      final detail = events.where((e) => e['e'] == 'swap' || e['e'] == 'swap_blocked').length;
+      expect(detail, 4000);
+      expect(events.where((e) => e['e'] == 'swap_blocked'), isNotEmpty);
+      expect(events.where((e) => e['e'] == 'cap_reached'), isEmpty);
+    });
+
+    test('swaps are still recorded after the normal budget is full', () {
+      var now = 1000;
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      for (var i = 0; i < 5100; i++) {
+        now += 1;
+        logger.logError('flood', 'e$i');
+      }
+      for (var i = 0; i < 10; i++) {
+        now += 1100;
+        logger.logSwap('bl');
+      }
+      final events = logger.finish();
+      expect(events.where((e) => e['e'] == 'cap_reached'), hasLength(1));
+      expect(events.where((e) => e['e'] == 'swap').length, 10);
+    });
+
+    test('elapsedMs runs on the logger clock, not the wall clock', () {
+      var now = 5000; // SessionClock-style: ms since app launch
+      final logger = SessionEventLogger(clockNowMs: () => now);
+      expect(logger.elapsedMs, 0);
+      logger.start(effect: 'basic', palette: 'nature', role: 'solo');
+      now += 61000;
+      expect(logger.elapsedMs, 61000);
+      // what the old code did: wall clock minus the logger start = ~Unix time
+      final wrong = DateTime.now().millisecondsSinceEpoch - logger.startMs!;
+      expect(wrong ~/ 1000, greaterThan(1700000000));
+    });
+  });
+
   group('finish() — JSONB contract', () {
     test('minimal session always brackets events with session_start and session_end', () {
       final logger = SessionEventLogger();

@@ -2450,8 +2450,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (!enabled) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final durationS = ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000)
-        .round();
+    // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
+    final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
     // Event log + members/venue snapshot (does not set ended_at → dashboard
     // still shows the session as LIVE until finish/exit).
     unawaited(() async {
@@ -2486,11 +2486,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// killed, battery died — e.g. 64 min and 160 min sessions with report=null
   /// in 2026-07 telemetry) keep an analyzable report this way. Marked
   /// `"partial": true`; the final report on clean exit overwrites it.
-  void _uploadPartialReport(int nowMs) {
+  void _uploadPartialReport() {
     if (!_sessionEventLogger.isStarted || _supabaseSessionId.isEmpty) return;
     try {
-      final durationS =
-          ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+      // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
+      final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
       final report = SessionReport.compute(
         snapshots: BetaTelemetryService.snapshotCopy(),
         beatEvents: BetaTelemetryService.beatEventsCopy(),
@@ -3304,8 +3304,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (_sessionEventLogger.isStarted &&
         nowMs - _lastEventFlushMs >= _eventFlushIntervalMs) {
       _lastEventFlushMs = nowMs;
-      final durationS =
-          ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+      // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
+      final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
       SupabaseService.patchAppSessionProgress(
         sessionId: _supabaseSessionId,
         durationS: durationS,
@@ -3327,7 +3327,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _betaFirstFlushDone = true;
       _lastBetaFlushMs = nowMs;
       BetaTelemetryService.flushMidSession(_supabaseSessionId);
-      _uploadPartialReport(nowMs);
+      _uploadPartialReport();
     }
 
     // Process silence detection

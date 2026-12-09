@@ -743,6 +743,7 @@ abstract final class SupabaseService {
     'member_leave',
     'connection',
     'cap_reached',
+    'detail_cap_reached',
     'session_end',
   };
 
@@ -751,10 +752,17 @@ abstract final class SupabaseService {
   /// Preserves the beginning (session start, initial calibration) and the end
   /// (latest anomalies, session end, recent state). Crucially, high-value
   /// incident and anomaly events anywhere in the middle are never dropped.
+  ///
+  /// `beat_sample` rows (~2.5 KB each, one per 10 s) are protected but bounded:
+  /// past [maxMidBeatSamples] in the middle, every k-th is kept and a
+  /// `beat_samples_thinned` marker says so. Without the bound a 4 h session
+  /// would upload ~1 440 of them (~3.6 MB); 400 keep the middle at ~1 MB.
+  /// Measured: the largest events payload that has landed so far is 1.9 MB.
   @visibleForTesting
   static List<Map<String, dynamic>> capEvents(
     List<Map<String, dynamic>> events, {
     int maxCount = 1200,
+    int maxMidBeatSamples = 400,
   }) {
     if (events.length <= maxCount) return events;
     final headCount = 200.clamp(0, maxCount ~/ 2);
@@ -772,15 +780,36 @@ abstract final class SupabaseService {
       }
     }
 
+    final midSamples =
+        protectedMidEvents.where((e) => e['e'] == 'beat_sample').length;
+    final every = midSamples > maxMidBeatSamples
+        ? (midSamples / maxMidBeatSamples).ceil()
+        : 1;
+    final keptMid = <Map<String, dynamic>>[];
+    var sampleIndex = 0;
+    for (final ev in protectedMidEvents) {
+      if (ev['e'] == 'beat_sample' && sampleIndex++ % every != 0) continue;
+      keptMid.add(ev);
+    }
+
     final capped = <Map<String, dynamic>>[];
     capped.addAll(events.take(headCount));
     capped.add({
       't': events[headCount]['t'] ?? 0,
       'e': 'events_downsampled',
       'total': events.length,
-      'retained': maxCount + protectedMidEvents.length,
+      'retained': maxCount + keptMid.length,
     });
-    capped.addAll(protectedMidEvents);
+    if (every > 1) {
+      capped.add({
+        't': events[headCount]['t'] ?? 0,
+        'e': 'beat_samples_thinned',
+        'total': midSamples,
+        'kept': keptMid.where((e) => e['e'] == 'beat_sample').length,
+        'every': every,
+      });
+    }
+    capped.addAll(keptMid);
     capped.addAll(events.skip(events.length - tailCount));
     return capped;
   }
