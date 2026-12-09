@@ -78,6 +78,56 @@ Sweep on the regressing tracks (score / tempo component):
 
 Candidate field setting: `tjh_hold_ms=2000`, `tjh_stable_ms=20000` (full corpus + phone below).
 
+### Full runs (2026-12-09, uncommitted worktree feat/v152)
+Checks: `verify.py` PASS (analyze no issues, 2279 tests, 2 skipped); the four issue-92 test
+files 58/58; webapp engine-measure vitest 201/201, `tsc --noEmit` clean.
+
+Corpus (78 tracks, base = main 64.77, FAIL 65/78 in every arm, no new FAIL, deterministic):
+| arm | total | tracks moving > 2 | tempo_strict | stride3 (sum) | brightness_steps |
+|---|---|---|---|---|---|
+| off (main) | 64.77 | — | 0.829 | 21 | 0 |
+| tjh hold 4 s | 64.67 | song_18 −2.79, song_14 −2.22 | 0.825 | 18 | 0 |
+| tjh hold 8 s | 64.66 | song_18 −5.82, song_14 −5.37, song_19 −4.51, song_5 +4.22, edm_running_breakdown +3.66 | 0.822 | 18 | 0 |
+| tjh hold 2 s + stable 20 s | 64.73 | none (max 1.58) | 0.828 | 17 | 0 |
+| brt_max_step 0.05 | 64.77 | none (identical to off) | 0.829 | 21 | 0 |
+
+Phone traces (7 golden traces, 190 min music; jumps = published-bpm change > 15 %,
+returns = back within ±4 % of the pre-jump tempo inside 10 s):
+| arm | jumps | 3:2/4:3 | octave | returns ≤ 10 s | swaps/min | on-grid | holds > 5 s |
+|---|---|---|---|---|---|---|---|
+| off | 336 | 114 | 53 | 160 | 65.9 | 0.993 | 0 |
+| hold 4 s | 293 | 72 | 55 | 137 | 66.0 | 0.994 | 0 |
+| hold 8 s | 280 | 56 | 55 | 131 | 66.0 | 0.994 | 0 |
+| hold 2 s + stable 20 s | 329 | 110 | 53 | 157 | 65.9 | 0.994 | 0 |
+| brt 0.05 | 336 | 114 | 53 | 160 | 65.9 | 0.993 | 0 |
+
+Reading:
+- hold 2 s + stable 20 s passes the corpus gate but does almost nothing on real music
+  (3:2/4:3 114 → 110): on the phone traces a tempo rarely stands 20 s before a flicker.
+  hold 4 s (defaults) is the setting that moves the phone metric (−37 %) and fails the gate
+  by 0.79 on song_18. Neither is a clean win; the in-session A/B on the iPhone decides.
+- `brt_max_step` cannot be judged offline: neither the corpus nor the phone traces contain a
+  single brightness step > 0.08 per 100 ms at base (the eval brightness path does not
+  reproduce the 151 drop-boost steps), so the arm is identical to off. Judge it only on
+  the phone (`brt_lim`, webapp `brightness_jumps`).
+
+## Testing on 1.0.0+151 before the Mac (2026-12-09)
+`tools/cfg_ab_flip.sh` flips the live row A/B every `--block-min` while the phone re-reads it
+every `cfg_refresh_min` (exists in 151). Tested live: dry run, normal end restores the row
+exactly; a hard kill under Git Bash skipped the trap once → `--restore` added, row restored.
+Row 14 carries `bph_no_stale_jump=0`, `bank_veto_cooldown_ms=0` so A can undo B.
+
+Phone-trace replay (7 sessions, 214 min, Android recordings — no iPhone traces exist):
+| arm | jumps | returns ≤ 10 s | 3:2/4:3 | swaps/min | on-grid | holds > 5 s |
+|---|---|---|---|---|---|---|
+| base | 336 | 138 | 114 | 65.9 | 0.993 | 0 |
+| bph_no_stale_jump=1 + bank_veto_cooldown_ms=10000 | 287 | 92 | 102 | 64.5 | 0.993 | 0 |
+| calm_energy_thresh=0.20 | 336 | 138 | 114 | 65.8 | 0.993 | 0 |
+| tjh hold 2 s (152 only) | 319 | 129 | 98 | — | — | — |
+bph+cooldown per trace is mixed (run2 17 → 25, 2def 37 → 40; runA2 73 → 44). Corpus (issue-71):
+67.19 → 67.54, synth_song_23 −3.79. calm 0.20 does nothing on these drum traces — it only
+acts in quiet passages, which they do not contain: untested.
+
 ## Revert
 `tools/cfg_write.sh set tjh_enabled=0 brt_max_step=0 alt_period_min=0` (config), or the
 branch `feat/v152` is not merged.
