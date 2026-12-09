@@ -93,3 +93,5 @@ unchanged.
 `capEvents` keeps at most 400 mid-log `beat_sample` rows (every k-th), with a `beat_samples_thinned` marker and the count in `kept.beat_sample`. A 4 h log otherwise uploads ~4.4 MB; the largest landed so far is 1.9 MB. Test: `a 4 h log keeps at most ~400 mid beat_sample rows, marked`.
 
 Renumbered from issue-92 to issue-95 (PR 3 also took 92).
+
+Also from PR 2: mid-session `duration_s` was `DateTime.now()` minus the SessionClock start (about the Unix time, seen on 80fc6fa3); now `SessionEventLogger.elapsedMs`.

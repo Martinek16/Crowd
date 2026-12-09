@@ -191,6 +191,16 @@ class SessionEventLogger {
   /// Null if not started.
   int? get startMs => _startMs;
 
+  /// Milliseconds since [start] on the logger's own clock; 0 before start.
+  /// [startMs] is on SessionClock, not the wall clock: never subtract it from
+  /// `DateTime.now()`.
+  int get elapsedMs {
+    final s = _startMs;
+    if (s == null) return 0;
+    final d = _nowMs() - s;
+    return d > 0 ? d : 0;
+  }
+
   /// Active effect style name — set in [start], updated in [logEffectChange].
   /// Tags every [beat_sample] window with `eff` so all per-window metrics
   /// (bpm, lock, conf, goff…) become attributable per effect. Empty until

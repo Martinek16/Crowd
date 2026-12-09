@@ -2475,8 +2475,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (!enabled) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final durationS = ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000)
-        .round();
+    final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
     // Event log + members/venue snapshot (does not set ended_at → dashboard
     // still shows the session as LIVE until finish/exit).
     unawaited(() async {
@@ -2515,7 +2514,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (!_sessionEventLogger.isStarted || _supabaseSessionId.isEmpty) return;
     try {
       final durationS =
-          ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+          (_sessionEventLogger.elapsedMs / 1000).round();
       final report = SessionReport.compute(
         snapshots: BetaTelemetryService.snapshotCopy(),
         beatEvents: BetaTelemetryService.beatEventsCopy(),
@@ -3330,7 +3329,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         nowMs - _lastEventFlushMs >= _eventFlushIntervalMs) {
       _lastEventFlushMs = nowMs;
       final durationS =
-          ((nowMs - (_sessionEventLogger.startMs ?? nowMs)) / 1000).round();
+          (_sessionEventLogger.elapsedMs / 1000).round();
       SupabaseService.patchAppSessionProgress(
         sessionId: _supabaseSessionId,
         durationS: durationS,

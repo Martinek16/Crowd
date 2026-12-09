@@ -209,4 +209,15 @@ void main() {
       expect(rows.last['t'], 40);
     });
   });
+
+  group('issue-95: live duration', () {
+    test('elapsedMs is on the logger clock, 0 before start', () {
+      var now = 1000000;
+      final log = SessionEventLogger(clockNowMs: () => now);
+      expect(log.elapsedMs, 0);
+      log.start(effect: 'basic', palette: 'nature', role: 'solo');
+      now += 65000;
+      expect(log.elapsedMs, 65000);
+    });
+  });
 }
