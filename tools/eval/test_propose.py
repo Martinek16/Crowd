@@ -20,7 +20,7 @@ ok, _ = propose.corpus_verdict(base, doc(80.5, {"a": 79, "b": 82}), 2.0)
 assert ok
 # total up but one track down 2.5: fail
 ok, lines = propose.corpus_verdict(base, doc(81.0, {"a": 77.5, "b": 84.5}), 2.0)
-assert not ok and "a -2.5" in lines[1], lines
+assert not ok and "1 track(s)" in lines[1] and "a -2.5" in lines[1], lines
 # exactly -2 is allowed; total equal passes
 ok, _ = propose.corpus_verdict(base, doc(80.0, {"a": 78, "b": 82}), 2.0)
 assert ok

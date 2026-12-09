@@ -94,13 +94,15 @@ def corpus_verdict(base: dict, arm: dict, limit: float) -> tuple[bool, list[str]
         b = base["tracks"].get(name, {}).get("score")
         a = arm["tracks"].get(name, {}).get("score")
         if b is not None and a is not None and a - b < -limit:
-            regressed.append(f"{name} {a - b:+.1f}")
+            regressed.append((a - b, name))
     new_fail = sorted(set(arm.get("failed_tracks", [])) - set(base.get("failed_tracks", [])))
     ok = arm["total"] >= base["total"] and not regressed and arm.get("deterministic", True) and not new_fail
     lines.append(f"corpus  total {base['total']:.2f} -> {arm['total']:.2f} ({arm['total'] - base['total']:+.2f})  "
                  f"{'PASS' if ok else 'FAIL'}")
     if regressed:
-        lines.append(f"        down > {limit:g}: " + ", ".join(regressed))
+        worst = sorted(regressed)[:8]
+        lines.append(f"        {len(regressed)} track(s) down > {limit:g}: " + ", ".join(f"{n} {d:+.1f}" for d, n in worst)
+                     + (" …" if len(regressed) > 8 else ""))
     if new_fail:
         lines.append("        new FAIL: " + ", ".join(new_fail))
     if not arm.get("deterministic", True):
