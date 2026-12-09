@@ -132,9 +132,19 @@ swaps/min and the share of swaps on the app's grid. No reference beat — it can
 precision, only whether the show behaves like a show. Run it for every arm that changes when or
 whether the colour moves.
 
+## A config proposal in one command: `propose.py`
+
+`python tools/eval/propose.py key=value [key=value ...] [--name x]` runs the corpus arm and the
+phone-trace arm, reuses (or runs once) the no-overlay baselines of the same clean commit and config
+snapshot, uploads all four to `eval_runs` and prints the verdict: the corpus gate (total ≥ baseline,
+no track down more than 2, deterministic, no new FAIL; exit 1 when it fails) and, for the phone
+traces, which metrics moved the wrong way past `PHONE_WATCH` (no gate: no reference beat). The webapp
+Lab ranks every uploaded arm this way. Never writes `dsp_config`. See work/issue-94.md.
+
 ## Results in the webapp: `upload_runs.py`
 
 `python tools/eval/upload_runs.py [run_dir ...]` uploads `eval/score.json` and every
-`eval/*/score.json` to the Supabase table `eval_runs` (idempotent). The webapp Lab tab shows each
+`eval/*/score.json` (kind corpus) and every `eval/field/*/field.json` (kind phone) to the Supabase
+table `eval_runs` (idempotent). The webapp Lab tab shows each
 arm against the baseline per track. Needs `SUPABASE_SERVICE_ROLE_KEY` (env or `.env.local`).
 See work/issue-93.md.
