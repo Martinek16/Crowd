@@ -888,14 +888,6 @@ class AudioAnalyzer {
   int _bexLastDecisionMs = -1 << 40;
   bool _bexTempoSrc = false;
 
-  /// When the measure first produced a takeable answer, in session ms.
-  ///
-  /// Measured beside the clock's own lock time: the measure takes over in
-  /// 2.75-4.5 s on synthetic material while the clock locks in 20-90 s, and if
-  /// that holds on real audio it is the start-up answer as well as the tempo
-  /// answer (§2b).
-  int _bexFirstStableMs = -1;
-  int _bexSessionStartMs = -1;
   int _bexSourceFrames = 0;
   bool _bexWasSource = false;
   double _bexHeldBpm = 0;
@@ -931,9 +923,6 @@ class AudioAnalyzer {
   double get bexScore => _bexResult?.score ?? 0;
   double get bexPrecision => _bexResult?.precision ?? 0;
   bool get bexStable => _bexResult?.stable ?? false;
-
-  /// Session ms at which the measure first had a takeable answer, or -1.
-  int get bexFirstStableMs => _bexFirstStableMs;
 
   /// Whether the measure was the tempo SOURCE on the last frame.
   bool get bexIsTempoSource => _bexWasSource;
@@ -1079,10 +1068,6 @@ class AudioAnalyzer {
     // same signal §4.3 is defined on, before the venue gate, because the rule
     // has its own absolute floor and gating it twice would move it.
     final bexNow = features.timestamp;
-    // Session offset, not the epoch. The first run reported 1 789 425 796 187
-    // as "time to first takeover", which is a wall clock reading and not a
-    // measurement of anything (§14.-1c).
-    if (_bexSessionStartMs < 0) _bexSessionStartMs = bexNow;
     final bexOsf = features.nativeOsf;
     if (bexOsf != null) {
       final hit = _bexAttacks.ingest(tUs: bexNow * 1000, osf: bexOsf);
@@ -1094,9 +1079,6 @@ class AudioAnalyzer {
       _bexLastDecisionMs = bexNow;
       final r = _bex.best(bexNow * 1000);
       if (r != null) _bexResult = r;
-      if (_bexFirstStableMs < 0 && (r?.stable ?? false)) {
-        _bexFirstStableMs = _bexSessionStartMs < 0 ? 0 : bexNow - _bexSessionStartMs;
-      }
     }
 
     double onsetForDetector;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show FrameTiming;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../audio/audio_analyzer.dart';
@@ -476,6 +477,25 @@ abstract final class BetaTelemetryService {
     if (_sessionId.isEmpty || ms <= 0) return;
     if (_winFrameTimes.length < 512) _winFrameTimes.add(ms);
   }
+
+  /// What one rendered frame cost: vsync start to raster finish (build +
+  /// raster + the wait between them), from the engine's own [FrameTiming].
+  ///
+  /// Not the ticker interval: that is the vsync cadence, so on iOS
+  /// `frame_p95_ms` read 16.7 in every window of 1.0.0+151 while the same
+  /// sessions had 89 ms frames (work/issue-92.md).
+  static double frameSpanMs(FrameTiming t) => t.totalSpan.inMicroseconds / 1000.0;
+
+  /// Feed a batch from `SchedulerBinding.addTimingsCallback`.
+  static void onFrameTimings(List<FrameTiming> timings) {
+    for (final t in timings) {
+      onFrameTime(frameSpanMs(t));
+    }
+  }
+
+  /// Frame times in the window that has not been flushed yet.
+  @visibleForTesting
+  static List<double> get winFrameTimes => List.unmodifiable(_winFrameTimes);
 
   /// Call once per audio frame with the current network latency for client
   /// devices. Pass 0 or skip for solo/host. Accumulated into a per-window

@@ -197,13 +197,29 @@ class SessionEventLogger {
   /// [start] runs; old sessions without the tag simply lack the field.
   String _currentEffect = '';
 
-  /// Ordered event list — capped at [_maxEvents] for normal events, plus a
-  /// reserved [_protectedReserve]-slot lane for critical sync & lifecycle rows.
+  /// Ordered event list — capped at [_maxEvents] for normal events. Past the
+  /// cap only [protectedCapEvents] are kept, each type with its own budget
+  /// ([_protectedPerType], [_sampleReserve] for `beat_sample`) so one noisy
+  /// type can never starve another.
   final List<Map<String, dynamic>> _events = [];
 
   static const int _maxEvents = 5000;
-  static const int _protectedReserve = 500;
-  static const Set<String> _protectedCapEvents = {
+
+  /// Per-type budget past the cap for every protected type but `beat_sample`.
+  static const int _protectedPerType = 500;
+
+  /// `beat_sample` budget past the cap. One row per 10 s is 1440 rows in 4 h;
+  /// 1500 covers a 4 h 10 min show. Field 1.0.0+151: the shared 500-slot lane
+  /// did not hold `beat_sample`, so four long sessions lost every window after
+  /// ~3000 s (46–76 % window coverage, work/issue-92.md).
+  static const int _sampleReserve = 1500;
+
+  /// Low-rate rows that must survive the cap: sync/lifecycle, the 10 s
+  /// `beat_sample` window, and the state changes the webapp reads a session's
+  /// timeline from. High-rate rows (`swap`, `swap_blocked`, `error`, …) stay
+  /// capped. Shared with [SupabaseService.capEvents], which keeps the same set
+  /// in the middle of an uploaded log.
+  static const Set<String> protectedCapEvents = {
     'sync_ctx',
     'sync_sum',
     'grid_swap',
@@ -212,10 +228,38 @@ class SessionEventLogger {
     'connection',
     'cap_reached',
     'session_end',
+    'beat_sample',
+    // State changes — each debounced or hysteretic at its source.
+    'bpm_state_change',
+    'calm_on',
+    'calm_off',
+    'src_mismatch',
+    'eg_state',
+    'sl_stride_chg',
+    'coast_start',
+    'coast_end',
+    'prior_lock',
+    'bl_regular',
+    'effect_change',
+    'palette_change',
+    'silence_start',
+    'silence_end',
+    'silence_auto_close',
+    'thermal_transition',
+    'low_power_change',
+    'charging_change',
+    'saturation_start',
+    'saturation_end',
+    'watchdog',
+    'remote_cfg',
+    'audio_config',
+    'venue_cal',
+    'learned_state',
+    'mark',
   };
 
   bool _capReachedEmitted = false;
-  int _protectedPastCap = 0;
+  final Map<String, int> _pastCapByType = <String, int>{};
 
   int _lastSwapBlockedEmitMs = -1;
   String _lastSwapBlockedReason = '';
@@ -597,7 +641,7 @@ class SessionEventLogger {
     _lastBeatSampleMs = _startMs!;
     _events.clear();
     _capReachedEmitted = false;
-    _protectedPastCap = 0;
+    _pastCapByType.clear();
     _resetAccumulators();
     _resetSwapAnomalyState();
     _inSilence = false;
@@ -900,7 +944,6 @@ class SessionEventLogger {
     bool   bexStable   = false,
     bool   bexIsSource = false,
     bool   bexIsHeld   = false,
-    int    bexFirstStableMs = -1,
     double nativeConfEma = 0.0,
     double dartConf    = 0.0,
     double dartBpm     = 0.0,
@@ -961,9 +1004,6 @@ class SessionEventLogger {
       _bexScoreSum += bexScore;
       _bexPrecSum += bexPrec;
       _bexN++;
-    }
-    if (bexFirstStableMs >= 0 && _bexFirstStableMs < 0) {
-      _bexFirstStableMs = bexFirstStableMs;
     }
     if (clockConfirms != null) _bcConfirmCum = clockConfirms;
     if (clockMisses != null) _bcMissCum = clockMisses;
@@ -1064,6 +1104,13 @@ class SessionEventLogger {
     // complaint has an answer that costs nothing extra.
     if (_firstLockedMs < 0 && clockState == 'locked' && _startMs != null) {
       _firstLockedMs = nowMs - _startMs!;
+    }
+    // On this logger's own session clock, like lock_ms. It used to be copied
+    // from AudioAnalyzer, whose start mark is the first frame of the PROCESS
+    // (the analyzer outlives a show unless show_fresh_analyzer is on), so
+    // 1.0.0+151 reported ~14 h (work/issue-92.md).
+    if (_bexFirstStableMs < 0 && bexStable && _startMs != null) {
+      _bexFirstStableMs = nowMs - _startMs!;
     }
     switch (clockState) {
       case 'locked':   _lockedN++;   break;
@@ -2599,12 +2646,15 @@ class SessionEventLogger {
         _capReachedEmitted = true;
       }
       final ev = entry['e'] as String?;
-      if (ev != null &&
-          _protectedCapEvents.contains(ev) &&
-          _protectedPastCap < _protectedReserve) {
-        entry['t'] = t;
-        _events.add(entry);
-        _protectedPastCap++;
+      if (ev != null && protectedCapEvents.contains(ev)) {
+        final used = _pastCapByType[ev] ?? 0;
+        final budget =
+            ev == 'beat_sample' ? _sampleReserve : _protectedPerType;
+        if (used < budget) {
+          entry['t'] = t;
+          _events.add(entry);
+          _pastCapByType[ev] = used + 1;
+        }
       }
       return;
     }
