@@ -5,7 +5,13 @@ import '../../l10n/app_localizations.dart';
 import 'visualizer_overlay_theme.dart';
 
 /// First-run onboarding overlay for the visualizer: a dimmed full-screen panel
-/// with a title and the exit gesture hint.
+/// with a title, the exit gesture hint and the safety notes.
+///
+/// Since issue-92 removed the first-launch carousel, this is the only place a
+/// solo/host user sees the flashing-lights notice and the mic privacy line.
+/// For host/solo the show (and the mic) is held until this overlay is tapped
+/// away, so both notes are read before the first flash and the first OS mic
+/// prompt. Guests do not capture audio, so they get the flash notice only.
 ///
 /// Always on the hero's near-black with its cream ink, in either theme: it
 /// sits over the show, which is dark by definition. Geist, like every other
@@ -31,14 +37,14 @@ class VisualizerIntroOverlay extends StatelessWidget {
       child: GestureDetector(
         onTap: onDismiss,
         child: Container(
-        color: VisualizerOverlayTheme.backdrop,
-        padding: EdgeInsets.fromLTRB(
-          math.max(pad.left, viewPad.left) + CrowdTokens.s32,
-          math.max(pad.top, viewPad.top),
-          math.max(pad.right, viewPad.right) + CrowdTokens.s32,
-          math.max(pad.bottom, viewPad.bottom),
-        ),
-        child: Center(
+          color: VisualizerOverlayTheme.backdrop,
+          padding: EdgeInsets.fromLTRB(
+            math.max(pad.left, viewPad.left) + CrowdTokens.s32,
+            math.max(pad.top, viewPad.top),
+            math.max(pad.right, viewPad.right) + CrowdTokens.s32,
+            math.max(pad.bottom, viewPad.bottom),
+          ),
+          child: Center(
             child: SingleChildScrollView(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
@@ -59,6 +65,18 @@ class VisualizerIntroOverlay extends StatelessWidget {
                       icon: Icons.touch_app_rounded,
                       text: l10n.introTapExit,
                     ),
+                    const SizedBox(height: CrowdTokens.s16),
+                    _GestureRow(
+                      icon: Icons.flash_on_rounded,
+                      text: l10n.introFlashNotice,
+                    ),
+                    if (isHost) ...[
+                      const SizedBox(height: CrowdTokens.s16),
+                      _GestureRow(
+                        icon: Icons.mic_none_rounded,
+                        text: l10n.introMicNote,
+                      ),
+                    ],
                     const SizedBox(height: CrowdTokens.s32),
                     Text(
                       l10n.introTapToStart,
@@ -78,7 +96,8 @@ class VisualizerIntroOverlay extends StatelessWidget {
   }
 }
 
-/// A single gesture explanation: a circular icon chip with a short label.
+/// A single overlay line (gesture hint or safety note): a circular icon chip
+/// with a short label.
 class _GestureRow extends StatelessWidget {
   final IconData icon;
   final String text;
@@ -103,7 +122,9 @@ class _GestureRow extends StatelessWidget {
         Flexible(
           child: Text(
             text,
-            style: CrowdTokens.body.copyWith(color: VisualizerOverlayTheme.text),
+            style: CrowdTokens.body.copyWith(
+              color: VisualizerOverlayTheme.text,
+            ),
           ),
         ),
       ],

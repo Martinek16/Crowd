@@ -15,3 +15,23 @@ The 3-slide first-launch `OnboardingSheet` carousel added friction before `HomeS
 ## Verification
 - `python .claude/hooks/verify.py`: `PASS` (`flutter analyze --no-pub` 0 issues + owning suites green).
 - `qa-specialist` review: `PASS`.
+
+## Follow-up (2026-12-09, owner decision): safety notes move to the show intro
+Removing the carousel also removed the only solo/host flashing-lights notice and the
+mic privacy line (guests still get `eventFlashWarning` on `EventInfoScreen`). Owner chose:
+keep the zero-screen cold start, move both notes into `VisualizerIntroOverlay`.
+- `lib/features/visualizer/visualizer_intro_overlay.dart`: adds a flash notice row (all
+  roles) and a mic note row (host/solo only — guests do not capture audio). For host/solo
+  the show and mic are already held until this overlay is tapped away
+  (`_sessionStartHeldForIntro`), so both are read before the first flash and the first OS
+  mic prompt. Still one tap, non-blocking.
+- ARB keys renamed, copy unchanged in all 9 locales: `onboardingPhotoAck` -> `introFlashNotice`,
+  `onboardingSlide3Tagline` -> `introMicNote`.
+- New `test/features/visualizer/visualizer_intro_overlay_test.dart`: notes present per role in
+  every locale, one-tap dismiss, no overflow at 2.0x text on 320x568.
+- Shown once per role (existing `visualizer_intro_*_shown` prefs); devices that already saw the
+  old intro will not see the notes again — acceptable, they saw the issue-89 carousel.
+- Unused `onboarding*` ARB keys stay for now (owner direction above); clean up before the
+  public release. The show-hold gate itself (`_sessionStartHeldForIntro`) is not covered by a
+  widget test — VisualizerScreen is too heavy to pump here; QA verified it by reading.
+- `docs/UI_INVENTORY.md` updated (OnboardingSheet removed, intro overlay row).

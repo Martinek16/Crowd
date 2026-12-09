@@ -254,11 +254,11 @@ class AppLocalizationsSl extends AppLocalizations {
   String get onboardingSlide3Title => 'Pripravljeno.';
 
   @override
-  String get onboardingSlide3Tagline =>
+  String get introMicNote =>
       'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
 
   @override
-  String get onboardingPhotoAck =>
+  String get introFlashNotice =>
       'Močne utripajoče luči — pri občutljivosti na svetlobo ravnaj previdno.';
 
   @override

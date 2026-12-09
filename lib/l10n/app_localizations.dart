@@ -562,17 +562,17 @@ abstract class AppLocalizations {
   /// **'Let\'s go.'**
   String get onboardingSlide3Title;
 
-  /// No description provided for @onboardingSlide3Tagline.
+  /// No description provided for @introMicNote.
   ///
   /// In en, this message translates to:
   /// **'We only use your microphone to detect the beat. We never record or share your audio.'**
-  String get onboardingSlide3Tagline;
+  String get introMicNote;
 
-  /// No description provided for @onboardingPhotoAck.
+  /// No description provided for @introFlashNotice.
   ///
   /// In en, this message translates to:
   /// **'Bright flashing lights — take care if you are sensitive to light.'**
-  String get onboardingPhotoAck;
+  String get introFlashNotice;
 
   /// No description provided for @onboardingGrantMic.
   ///

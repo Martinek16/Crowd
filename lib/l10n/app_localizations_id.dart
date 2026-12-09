@@ -253,11 +253,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingSlide3Title => 'Siap.';
 
   @override
-  String get onboardingSlide3Tagline =>
+  String get introMicNote =>
       'Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.';
 
   @override
-  String get onboardingPhotoAck =>
+  String get introFlashNotice =>
       'Lampu berkedip terang — berhati-hatilah jika kamu sensitif terhadap cahaya.';
 
   @override

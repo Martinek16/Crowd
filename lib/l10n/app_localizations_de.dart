@@ -253,11 +253,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get onboardingSlide3Title => 'Bereit.';
 
   @override
-  String get onboardingSlide3Tagline =>
+  String get introMicNote =>
       'Crowd nutzt das Mikrofon nur, um den Takt zu hören. Ton wird nie aufgenommen oder gesendet.';
 
   @override
-  String get onboardingPhotoAck =>
+  String get introFlashNotice =>
       'Helle, blinkende Lichter — bei Lichtempfindlichkeit bitte vorsichtig sein.';
 
   @override
