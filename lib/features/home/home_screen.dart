@@ -91,7 +91,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
       // Force-update check first (from cached config, zero-wait)
       final cachedConfig = await StartupCoordinator.readCachedConfig();
-      if (mounted && StartupCoordinator.isUpdateRequired(cachedConfig)) {
+      if (!mounted) return;
+      if (StartupCoordinator.isUpdateRequired(cachedConfig)) {
         await StartupCoordinator.showForceUpdateDialog(
           context,
           StartupCoordinator.updateMessage(context, cachedConfig),
@@ -100,23 +101,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return;
       }
 
-      // First-launch onboarding: record prior state before presenting so the
-      // beta opt-in sheet never stacks on top of first-launch onboarding.
+      // Zero-screen cold start (issue-96): open Home immediately on launch #1
+      // without an onboarding carousel, while deferring the beta opt-in prompt
+      // until launch #2+.
       final prePrefs = ref.read(sharedPreferencesProvider);
       final wasOnboarded = prePrefs.getBool('onboarding_done') ?? false;
-      if (mounted) {
-        await StartupCoordinator.maybeShowOnboarding(context);
-      }
-
-      // Beta opt-in prompt (launch #2+)
-      if (mounted && wasOnboarded) {
+      if (!wasOnboarded) {
+        await prePrefs.setBool('onboarding_done', true);
+      } else {
         await _maybeShowBetaPrompt();
       }
+      if (!mounted) return;
 
       // Background profiling and remote config refresh (non-blocking)
       StartupCoordinator.runBackgroundTasks();
 
-      // Pending deep-link join code (after onboarding / force-update gates)
+      // Pending deep-link join code (after force-update gate)
       final initialCode = widget.initialJoinCode;
       if (mounted && initialCode != null && isValidJoinCode(initialCode)) {
         await _joinByCode(initialCode);

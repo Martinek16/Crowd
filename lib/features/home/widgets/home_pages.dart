@@ -1219,7 +1219,7 @@ class _LicenceRow extends StatelessWidget {
 /// One sentence per calibration refusal cause, each naming the single thing
 /// to change. The generic "measurement failed" line is the last resort, not
 /// the default: the native side refuses for a named reason before it plays
-/// anything. Shared by the Audio page and the onboarding's sound step.
+/// anything. Used by the Audio calibration page.
 String latencyCalFailureText(AppLocalizations l10n, String code) =>
     switch (latencyCalFailureOf(code)) {
       LatencyCalFailure.headset => l10n.latencyCalFailHeadset,

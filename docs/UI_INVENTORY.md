@@ -36,7 +36,7 @@ navigator observer, so every route change is an analytics screen event.
 | # | Screen (file) | Widget | Purpose | Entered from | Left by |
 |---|---|---|---|---|---|
 | 1 | `features/startup/startup_screen.dart` | `StartupScreen` | Invisible boot step: onboarding, mic prompt, device profiling, force-update gate. Native splash stays on top the whole time. | app launch | auto `pushReplacement` → Home |
-| 2 | `features/startup/onboarding_sheet.dart` | `OnboardingSheet` | 3-slide first-launch intro + photosensitivity acknowledgement. Full-screen route (opaque, `barrierDismissible` n/a). | StartupScreen, first launch only (`onboarding_done`) | "Grant mic access" on slide 3 → pop |
+| 2 | ~~`features/startup/onboarding_sheet.dart`~~ | ~~`OnboardingSheet`~~ | Removed in issue-96: first launch opens Home directly. The flashing-lights notice and mic note moved to `VisualizerIntroOverlay`. | — | — |
 | 3 | `features/home/home_screen.dart` | `HomeScreen` | App root. Two CTAs + options link. | StartupScreen (replace) | Start → Setup; Join Group → Group Mode; system back = exit app |
 | 4 | `features/settings/settings_screen.dart` | `SettingsScreen` | "Setup" — effect, palette, host toggle. The only pre-show config for solo/host. | Home "Start the Show" | back arrow → Home; "Start Light Show" → Visualizer |
 | 5 | `features/settings/group_settings_screen.dart` | `GroupSettingsScreen` | "Group Setup" — event name/icon, capacity, privacy, PIN, invite QR. | Setup → "Configure name and guest settings" (no animation) | back arrow; "Done" → re-start hosting, pop |
@@ -87,7 +87,6 @@ inside `SettingsSheet` instead.
 launch
  └ native splash
     └ StartupScreen (invisible)
-       ├ first launch → OnboardingSheet (3 slides, photo-ack required)
        ├ PermissionsService.ensureMic()  ← system mic dialog
        ├ device profile (first launch) + runtime check
        └ force-update gate (cached config)
@@ -141,20 +140,11 @@ HomeScreen
 Marks: **E** = essential (flow breaks without it), **U** = useful,
 **R** = removable (unused, duplicate, debug, or rarely needed).
 
-### 2.1 OnboardingSheet — first launch only
+### 2.1 OnboardingSheet — removed (issue-96)
 
-| # | Type | Copy | Behaviour | Visibility | Mark |
-|---|---|---|---|---|---|
-| 1 | PageView, 3 slides | — | horizontal swipe; locked on slide 3 until the checkbox is ticked | always | E |
-| 2 | Slide 1 title + tagline | "Sound,\nseen." / "Music, turned to light." | static | slide 1 | U |
-| 3 | Slide 2 title + tagline | "Feels\nthe beat." / "Live. On-device." | static | slide 2 | U |
-| 4 | Slide 3 title + tagline | "Ready." / "We listen. Nothing leaves your phone." | static | slide 3 | U |
-| 5 | Checkbox row | "Bright flashing lights. I'm okay with that." | gates the CTA | slide 3 | E — photosensitivity consent |
-| 6 | Page dots (22×6 active, 6×6 idle) | — | animated | always | U |
-| 7 | CTA button | "Continue" → "Grant mic access" on slide 3 | advances / pops (mic dialog fires right after in StartupScreen) | always | E |
-
-There is no skip button; the sheet is a full route and cannot be dismissed
-except through the CTA.
+First launch opens HomeScreen with no intro screens. The photosensitivity notice
+and the mic privacy line are shown in `VisualizerIntroOverlay` (first run per
+role), which holds the host/solo show and mic until it is tapped away.
 
 ### 2.2 HomeScreen
 
@@ -315,7 +305,7 @@ a conditional overlay in the same `Stack`, listed in paint order:
 | 12 | Gesture hint pill | "Swipe to change" · "Tap 3× to exit" | 5 s on early sessions, once | U |
 | 13 | `_AudienceOverlay` | raffle / poll / message cards | client + interaction packet → **never fires today** | R |
 | 14 | `DebugOverlay` | A/B block label, BPM, confidence, frame time, group mode, packet loss, monospace 10 sp | long-press toggle | R for end users — see §7 |
-| 15 | `VisualizerIntroOverlay` | "You're the host" / "You're in", "Swipe left or right to change the effect", "Tap the screen 3 times to exit", "Tap anywhere to start" | first run per role | E |
+| 15 | `VisualizerIntroOverlay` | "You're the host" / "You're in", "Swipe left or right to change the effect", "Tap the screen 3 times to exit", flashing-lights notice (`introFlashNotice`, all roles), mic note (`introMicNote`, host/solo only), "Tap anywhere to start" | first run per role; host/solo show + mic held until tapped | E — only photosensitivity notice for solo/host |
 | 16 | `BatteryOptimizationPrompt` sheet | "Keep the show running" + body + "Allow background activity" / "Not now" | Android, once per install | U |
 
 Gestures: single tap = count toward exit (+ haptic), double tap = reveal the
@@ -431,7 +421,7 @@ warning text.
 
 | Permission | Asked when | Explanation the user sees |
 |---|---|---|
-| Microphone | `StartupScreen` right after onboarding; again in Setup when starting a show | iOS `NSMicrophoneUsageDescription`: "Crowd needs access to your microphone to create a light show that reacts to music and sound." Android shows the bare system dialog — the onboarding's last slide ("We listen. Nothing leaves your phone.") is the only pre-context. Permanently denied → snackbar "Microphone access required" + "Settings". |
+| Microphone | `StartupScreen` right after onboarding; again in Setup when starting a show | iOS `NSMicrophoneUsageDescription`: "Crowd needs access to your microphone to create a light show that reacts to music and sound." Android shows the bare system dialog — the show intro's mic note (`introMicNote`) is the only pre-context. Permanently denied → snackbar "Microphone access required" + "Settings". |
 | Camera | only when the user taps the QR button | iOS: "Crowd uses the camera to scan QR codes for joining group sessions." No in-app pre-prompt. |
 | Nearby devices (`NEARBY_WIFI_DEVICES`, SDK 33+) | first entry into Group Mode | none in-app; system dialog only |
 | Location (`ACCESS_FINE_LOCATION`, `maxSdkVersion=32`) | same call, Android ≤12 only | none in-app; the privacy policy explains it |

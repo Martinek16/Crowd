@@ -254,11 +254,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get onboardingSlide3Title => 'Prêt.';
 
   @override
-  String get onboardingSlide3Tagline =>
+  String get introMicNote =>
       'Crowd utilise le micro seulement pour entendre le rythme. Le son n’est jamais enregistré ni envoyé.';
 
   @override
-  String get onboardingPhotoAck =>
+  String get introFlashNotice =>
       'Lumières vives et clignotantes — prudence si tu es sensible à la lumière.';
 
   @override
