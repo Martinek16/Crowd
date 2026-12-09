@@ -42,7 +42,7 @@ void main() {
       return;
     }
     final job = jsonDecode(File(jobPath).readAsStringSync()) as Map<String, dynamic>;
-    final cfg = Map<String, dynamic>.from(job['config'] as Map);
+    final baseCfg = Map<String, dynamic>.from(job['config'] as Map);
     final harness = job['harness'] as String;
     final cfgDelayMs = (job['cfg_delay_ms'] as num?)?.toInt() ?? 700;
     final runs = (job['runs'] as num?)?.toInt() ?? 2;
@@ -52,6 +52,9 @@ void main() {
 
     for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
       final out = Directory(t['out'] as String)..createSync(recursive: true);
+      // Optional per-track overrides (tools/eval/sweep.py): many arms in one process.
+      final over = t['set'] as Map?;
+      final cfg = over == null ? baseCfg : {...baseCfg, ...over.cast<String, dynamic>()};
       for (var run = 1; run <= runs; run++) {
         final native = _nativeConfig(cfg);
         final nativePath = '${out.path}/native_cfg.json';

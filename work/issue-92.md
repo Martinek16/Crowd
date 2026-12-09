@@ -135,6 +135,24 @@ Replay `tjh_scope=1` (hold 2 s, stable 20 s): corpus 64.77 -> 65.00 (song_11 +16
 +2.41; worst gs_x3_96_rolls -1.33, gate passes); phone traces jumps 336 -> 325 only. A 2 s hold cannot
 stop a ping-pong whose half-cycle is 5-10 s; that needs a longer hold for octaves only (not built).
 
+## Joint sweep (2026-12-09 evening, tools/eval/sweep.py)
+Phone traces (7 sessions, 214 min) in one parallel run per screen, then the corpus (78 tracks, runs 1,
+deterministic) for the finalists. Baseline: 336 jumps, 138 returns, 53 octave, 114 3:2/4:3; corpus 64.77.
+
+| arm | jumps | returns | octave | 3:2/4:3 | corpus | tracks < -2 |
+|---|---|---|---|---|---|---|
+| nsj + bank_veto_cooldown_ms 10000 (151) | 287 | 92 | 44 | 102 | 65.06 | song_23 -3.79 |
+| tfg_hold_all_jumps=1 | 291 | 117 | 22 | 92 | 64.91 | guitar_strum -12.67, song_14 -8.38, song_23 -4.12, piano -3.29 |
+| nsj+cd+tfg_all+bex_window_ms 12000 | 238 | 79 | 14 | 85 | 64.73 | 10 tracks, tempo ramps to -12.68 |
+| nsj+cd+tjh scope 1 hold 6 s stable 20 s | 261 | 78 | 39 | 80 | 65.39 | song_19 -4.17, song_14 -3.06, guitar -2.07 |
+| **nsj+cd+tjh scope 1 hold 2 s stable 20 s** | **283** | **90** | **43** | **98** | **65.35** | **none (worst -1.48)** |
+| nsj+cd+tjh hold 4 s | 265 | 81 | 39 | 83 | 65.33 | song_14 -2.11 |
+
+No-ops on these traces: tdw_release_ms, htg_hold_ms, aa_dwell_bypass_conf, calm_energy_thresh (no quiet
+passages in the traces). bank_veto_down=0 doubles the jumps (653); bank_veto=0 356. Every arm: on-grid
+0.993, holds > 5 s 0. bex_window_ms 12000 and tfg_hold_all_jumps rejected (corpus).
+Candidate for 152: the bold row. Candidate for 151 today: nsj + cd (= the B arm of the running flip A/B).
+
 ## Revert
 `tools/cfg_write.sh set tjh_enabled=0 brt_max_step=0 alt_period_min=0` (config), or the
 branch `feat/v152` is not merged.
