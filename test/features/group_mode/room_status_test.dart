@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   qaBreakIt();
-  group('RoomStatus (issue-91)', () {
+  group('RoomStatus (issue-100)', () {
     test('empty before anything ran: no keys, never zeros', () {
       expect(RoomStatus().hostMap(), isEmpty);
       expect(RoomStatus().guestMap(), isEmpty);
@@ -63,7 +63,7 @@ void main() {
   });
 }
 
-// QA (issue-91) break-it additions.
+// QA (issue-100) break-it additions.
 void qaBreakIt() {
   group('RoomStatus QA break-it', () {
     test('hostChannelsUp before hostStarted is ignored', () {

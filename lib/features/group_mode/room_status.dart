@@ -1,4 +1,4 @@
-/// issue-91: what a room actually did on the radio, for the session log.
+/// issue-100: what a room actually did on the radio, for the session log.
 ///
 /// Today a host session tells the telemetry only `role = host` and the peak
 /// member count, so "the room was open and nobody came" cannot be told apart

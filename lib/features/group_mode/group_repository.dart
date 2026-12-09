@@ -392,7 +392,7 @@ class GroupRepository {
 
   Stream<DiscoveredRoom> get discoveredRooms => _discoveryController.stream;
 
-  /// issue-91: which channels this room / discovery run actually brought up.
+  /// issue-100: which channels this room / discovery run actually brought up.
   final RoomStatus roomStatus = RoomStatus();
 
   void _emitRoom(DiscoveredRoom room, String channel) {

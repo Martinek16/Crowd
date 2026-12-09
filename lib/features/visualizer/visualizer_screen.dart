@@ -2490,7 +2490,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (!enabled) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
+    // The logger's clock, not the wall clock: startMs is on SessionClock (issue-94).
     final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
     // Event log + members/venue snapshot (does not set ended_at → dashboard
     // still shows the session as LIVE until finish/exit).
@@ -2529,7 +2529,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   void _uploadPartialReport() {
     if (!_sessionEventLogger.isStarted || _supabaseSessionId.isEmpty) return;
     try {
-      // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
+      // The logger's clock, not the wall clock: startMs is on SessionClock (issue-94).
       final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
       final report = SessionReport.compute(
         snapshots: BetaTelemetryService.snapshotCopy(),
@@ -2768,7 +2768,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               ? _groupRepo.txTicks
               : null,
         ),
-        // issue-91: final room state — hosting finishes unawaited and BLE /
+        // issue-100: final room state — hosting finishes unawaited and BLE /
         // NAN can come up after the first sync_ctx was written.
         'room': _groupRepo.roomStatus.toMap(
           host: widget.role == VisualizerRole.host,
@@ -3357,7 +3357,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (_sessionEventLogger.isStarted &&
         nowMs - _lastEventFlushMs >= _eventFlushIntervalMs) {
       _lastEventFlushMs = nowMs;
-      // The logger's clock, not the wall clock: startMs is on SessionClock (issue-91).
+      // The logger's clock, not the wall clock: startMs is on SessionClock (issue-94).
       final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
       SupabaseService.patchAppSessionProgress(
         sessionId: _supabaseSessionId,
@@ -3992,7 +3992,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_wifiAwareSupported != null) 'nan': _wifiAwareSupported! ? 1 : 0,
       'locks': NetworkLockService.heldLocks,
       'tone': ?_clickToneHz,
-      // issue-91: which channels the room / discovery actually brought up.
+      // issue-100: which channels the room / discovery actually brought up.
       'room': _groupRepo.roomStatus.toMap(
         host: widget.role == VisualizerRole.host,
       ),
