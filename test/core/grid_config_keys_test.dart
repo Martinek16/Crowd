@@ -38,6 +38,7 @@ const Map<String, dynamic> _serverRow = <String, dynamic>{
   'brt_dwell_ms': 12000.0,
   'brt_ramp_ms': 3000.0,
   'brt_write_eps': 0.005,
+  'brt_max_step': 0,
 };
 
 void main() {

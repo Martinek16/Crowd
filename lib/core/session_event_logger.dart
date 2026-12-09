@@ -747,16 +747,41 @@ class SessionEventLogger {
   ///
   /// Distinguishes gradual BPM drift (expected) from sudden tempo snaps
   /// (often caused by BPM doubling / halving in the IOI histogram peak).
+  ///
+  /// issue-92: [voters] = (bank, ioi, bex, period) BPM on that frame and [tc]
+  /// whether `tc_consensus` set it — which stage moved the tempo.
   void logBpmJump({
     required double from,
     required double to,
     required double conf,
+    (double, double, double, double)? voters,
+    bool? tc,
   }) {
+    double r1(double v) => double.parse(v.toStringAsFixed(1));
     _log({
       'e': 'bpm_jump',
+      'from': r1(from),
+      'to': r1(to),
+      'conf': double.parse(conf.toStringAsFixed(3)),
+      if (voters != null) 'v': [r1(voters.$1), r1(voters.$2), r1(voters.$3), r1(voters.$4)],
+      'tc': ?tc,
+    });
+  }
+
+  /// issue-92 — a `tjh_*` decision: a held jump that went back (`k` = 's') or
+  /// was adopted after holding (`k` = 'a'), and how long it was held.
+  void logTempoJumpHold({
+    required String kind,
+    required double from,
+    required double to,
+    required double heldMs,
+  }) {
+    _log({
+      'e': 'tjh',
+      'k': kind,
       'from': double.parse(from.toStringAsFixed(1)),
       'to': double.parse(to.toStringAsFixed(1)),
-      'conf': double.parse(conf.toStringAsFixed(3)),
+      'ms': heldMs.round(),
     });
   }
 
@@ -1159,6 +1184,7 @@ class SessionEventLogger {
     final cadGaps = swapGaps.isNotEmpty ? swapGaps : gaps;
     final phaseErr = List<double>.from(_swapPhaseErr)..sort();
     final brtDrained = brightnessDrain?.call();
+    final brtLimited = brightnessLimitDrain?.call();
     final leadClip = leadClampDrain?.call();
     final brtWrites = brtDrained?.$1;
     final brtHist = (brtDrained != null && brtDrained.$2.any((n) => n > 0))
@@ -1327,6 +1353,7 @@ class SessionEventLogger {
         'brt_writes_min':
             double.parse((brtWrites * 60.0 / winS).toStringAsFixed(1)),
       'brt_dhist': ?brtHist,
+      if (brtLimited != null && brtLimited > 0) 'brt_lim': brtLimited,
       // ── Shadow mode. Same window, same audio, nothing drawn.
       if (_modeRatio(_shadowModeFrames) != null)
         'shadow_mode_ratio': _modeRatio(_shadowModeFrames),
@@ -2018,6 +2045,9 @@ class SessionEventLogger {
   /// a push so the counters reset on the same boundary as every other window
   /// metric; a push would drift by one window whenever a flush is truncated.
   (int, List<int>) Function()? brightnessDrain;
+
+  /// issue-92 — writes `brt_max_step` shortened in this window (`brt_lim`).
+  int Function()? brightnessLimitDrain;
 
   /// §13-d — pulled once per window, from the grid-descriptor codec.
   ///

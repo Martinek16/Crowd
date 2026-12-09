@@ -373,4 +373,57 @@ void main() {
       expect(cost(100), greaterThan(1), reason: 'it is a ramp, not a jump');
     });
   });
+
+  group('brt_max_step (issue-92)', () {
+    // The 1.0.0+151 case: drop boost asks for +0.16 from 0.20 in one update.
+    test('off by default: a +0.16 request passes whole', () {
+      final b = BrightnessSteps();
+      b.admit(0.20);
+      expect(b.limit(0.36), 0.36);
+      expect(b.limited, 0);
+    });
+
+    test('0.08 caps a jump up and down, and counts it', () {
+      final b = BrightnessSteps()..applyRemoteConfig({'brt_max_step': 0.08});
+      b.admit(0.20);
+      expect(b.limit(0.36), closeTo(0.28, 1e-9));
+      expect(b.limit(0.05), closeTo(0.12, 1e-9));
+      expect(b.limit(0.25), 0.25);
+      expect(b.drainLimited(), 2);
+      expect(b.limited, 0);
+    });
+
+    test('a capped rise reaches the target in steps, never more than the cap', () {
+      final b = BrightnessSteps()..applyRemoteConfig({'brt_max_step': 0.05});
+      var shown = 0.20;
+      b.admit(shown);
+      final steps = <double>[];
+      for (var i = 0; i < 10; i++) {
+        final v = b.limit(0.40);
+        if (b.admit(v)) {
+          steps.add(v - shown);
+          shown = v;
+        }
+      }
+      expect(shown, closeTo(0.40, 1e-9));
+      expect(steps.every((d) => d <= 0.05 + 1e-9), isTrue);
+      expect(steps.length, 4);
+    });
+
+    test('first write of a session is never limited', () {
+      final b = BrightnessSteps()..applyRemoteConfig({'brt_max_step': 0.02});
+      expect(b.limit(0.9), 0.9);
+    });
+
+    test('clamped: tiny values become 0.01, huge 0.50, zero or negative = off', () {
+      final b = BrightnessSteps();
+      b.applyRemoteConfig({'brt_max_step': 0.001});
+      expect(b.maxStep, 0.01);
+      b.applyRemoteConfig({'brt_max_step': 7});
+      expect(b.maxStep, 0.50);
+      b.applyRemoteConfig({'brt_max_step': -1});
+      expect(b.maxStep, 0.0);
+      expect(BrightnessSteps.configKeys, contains('brt_max_step'));
+    });
+  });
 }

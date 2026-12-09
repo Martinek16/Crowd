@@ -53,6 +53,8 @@ the previous one:
    tempo while BeatPresence says the drums are out (`bph_no_stale_jump` forgets stale
    cross-song `_goodBpm` + wires `reset()` on `trackGapFlush` and `adopt()` after 5/6/8),
    8. **`tc_consensus`** (+`tc_period`, v2) — two agreeing detectors outvote the published value.
+   9. **`tjh_*`** (TempoJumpHold, issue-92, dark) — last word: a published tempo that stood
+      `tjh_stable_ms` yields to a 3:2 / 4:3 jump (scope 0) only once the jump held `tjh_hold_ms`.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase
@@ -104,7 +106,11 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   onset density vs a ~30 s baseline) and BeatPresence, mapped to 65–100 % of the ceiling,
   times the `bl_heard` dim (after 2 beats without an onset) and the evidence-gate dim (off);
   smoothed up τ 0.4 s, down τ 4 s. The ceiling follows the battery tier (eased). The older
-  energy-LPF + drop-boost path and `brt_stepped` are not used while `brt_env` is on.
+  energy-LPF path and `brt_stepped` are not used while `brt_env` is on — but the drop boost
+  IS: on a drop edge the brt_env branch lifts the ceiling +0.18×cap for 3.5 s and steps with
+  `dt × 3` (`dt` up to 1000 ms), which wrote single steps up to +0.35 on 1.0.0+151 (issue-92).
+  `brt_max_step` (dark) caps every auto write in `_writeBrightness`, the one place all
+  writers pass through.
 * **Pixels.** The screen is a flat fill of colour A or B (hard cut; SectionLevel crossfade is
   off). A white "pulse" is added on chain FIRE / swaps by the VisualStateMachine, but
   `se_pulse_gain = 0` makes it invisible. `VisualSafetySeam` + `FlashLimiter` (`MS-08`) is

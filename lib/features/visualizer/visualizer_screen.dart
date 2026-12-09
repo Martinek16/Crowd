@@ -74,6 +74,7 @@ import '../../core/analytics.dart';
 import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/ab_split.dart';
+import '../../core/alt_split.dart';
 import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/device_param_store.dart';
@@ -741,6 +742,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   BeatConfidence? _lastBeatClockState;
   // BeatClock same-tempo-prior locks seen so far (-1 = not yet read).
   int _lastPriorLocks = -1;
+  int _lastTjhSuppressed = 0;
+  int _lastTjhAdopted = 0;
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
   int _lastBankVetoLogMs = 0;
@@ -804,6 +807,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// `cfg_refresh_min` re-fetch timer (one-shot, rescheduled after each apply).
   Timer? _cfgRefreshTimer;
+
+  /// `alt_*` in-session A/B: arm of the current block, state, ms to the next.
+  int _altArm = 0;
+  int _altState = AltSplit.stateOff;
+  int? _altNextMs;
 
   /// Returns beat phase interpolated forward from the last received sync tick.
   /// Only meaningful in client mode when a BPM has been detected.
@@ -892,6 +900,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // §18.1-a: the logger pulls the panel-write counters on its own window
     // boundary, so they reset with every other window metric.
     _sessionEventLogger.brightnessDrain = _brightnessSteps.drain;
+    _sessionEventLogger.brightnessLimitDrain = _brightnessSteps.drainLimited;
     _sessionEventLogger.leadClampDrain = GridDescriptor.drainLeadClamps;
 
     // Ticker drives rendering at screen refresh rate (60fps+).
@@ -1342,6 +1351,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             'row, not the pattern',
       );
     }
+    // In-session A/B (issue-92, dark): alt_b over the row on odd blocks.
+    final alt = AltSplit.apply(cfg, _sessionEventLogger.elapsedMs);
+    _altArm = alt.$1;
+    _altState = alt.$2;
+    _altNextMs = alt.$3;
+    if (_altState == AltSplit.stateRefused) {
+      AppLogger.w('Visualizer',
+          'alt_b refused: every alt_b key must be a number the row also carries');
+    }
     _remoteConfig = cfg;
     // SP2 — group shared-grid kill switch. Default ON in Dart; field config
     // ships 0.0 (dark launch) so the grid stays measured-only until cross-
@@ -1502,6 +1520,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // logged rather than inferred from `arm == pg`, which cannot tell a
         // refusal from an A block.
         'abx': _abSplitState.toDouble(),
+        // issue-92: in-session A/B — arm of this block and the split's state
+        // (0 off, 1 active, 2 refused), plus the two new dark levers.
+        'alt': _altArm.toDouble(),
+        'alts': _altState.toDouble(),
+        'tjh': cfgNum('tjh_enabled'),
+        'bms': cfgNum('brt_max_step'),
         // Named in the 1.6.3 verification (V5) and not otherwise loggable:
         // neither is in this map, so a claim about either had to come from the
         // row rather than from what the app received.
@@ -1632,9 +1656,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   void _scheduleConfigRefresh(Map<String, dynamic> cfg) {
     final raw = (cfg['cfg_refresh_min'] as num?)?.toDouble() ?? 0.0;
     _cfgRefreshTimer?.cancel();
-    if (raw < 1.0) return;
-    final minutes = raw.clamp(1.0, 60.0).round();
-    _cfgRefreshTimer = Timer(Duration(minutes: minutes), () {
+    final refreshMs =
+        raw < 1.0 ? null : raw.clamp(1.0, 60.0).round() * 60000;
+    // The next alt_* block boundary re-fetches too (+0.5 s, so the new block
+    // has begun when the arm is computed).
+    final altMs = _altNextMs == null ? null : _altNextMs! + 500;
+    final dueMs = [refreshMs, altMs].whereType<int>().fold<int?>(
+        null, (a, b) => a == null || b < a ? b : a);
+    if (dueMs == null) return;
+    _cfgRefreshTimer = Timer(Duration(milliseconds: dueMs), () {
       if (!mounted || _isDisposed) return;
       unawaited(_fetchAndApplyRemoteConfig());
     });
@@ -1991,6 +2021,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// gate runs in the continuous mode too, on purpose: `brt_writes_min` needs
   /// an A arm, and the continuous path is it.
   void _writeBrightness(double value) {
+    // brt_max_step (issue-92, dark): auto brightness moves at most that much per
+    // write; the smoothing state follows the panel so the rise continues from
+    // what is shown. Manual brightness is the user's and is written as asked.
+    if (_autoBrightness) {
+      final limited = _brightnessSteps.limit(value);
+      if (limited != value) {
+        value = limited;
+        _smoothBrightness = limited;
+      }
+    }
     BetaTelemetryService.onVisualBrightness(value);
     if (!_brightnessSteps.admit(value)) return;
     _lastWrittenBrightness = value;
@@ -3275,8 +3315,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           from: _lastLoggedBpm,
           to: analyzed.bpm,
           conf: analyzed.bpmConfidence,
+          voters: _audioController.analyzer.lastTempoVoters,
+          tc: _audioController.analyzer.lastConsensusAgreed,
         );
       }
+    }
+    final tjh = _audioController.analyzer.jumpHold;
+    if (tjh.suppressed != _lastTjhSuppressed || tjh.adopted != _lastTjhAdopted) {
+      _sessionEventLogger.logTempoJumpHold(
+        kind: tjh.suppressed != _lastTjhSuppressed ? 's' : 'a',
+        from: tjh.lastFrom,
+        to: tjh.lastTo,
+        heldMs: tjh.lastHeldMs,
+      );
+      _lastTjhSuppressed = tjh.suppressed;
+      _lastTjhAdopted = tjh.adopted;
     }
     if (analyzed.bpm > 0 && !_isSilent) _lastLoggedBpm = analyzed.bpm;
 

@@ -65,6 +65,14 @@ class BrightnessSteps {
   /// actually written.
   double _writeEps = kDefaultWriteEps;
 
+  /// `brt_max_step` (issue-92, dark): the most one write may move the panel,
+  /// up or down. 0 = off. SPEC R3 allows 0.08 within 100 ms; on 1.0.0+151
+  /// (iPhone 12, session 80fc6fa3) the brt_env drop boost wrote up to +0.35 in
+  /// one update (225 steps > 0.08), because the boost runs with `dt * 3` and a
+  /// stalled update clock lets `dt` reach 1000 ms. Capping the write catches
+  /// every writer at the one place they all pass through.
+  double _maxStep = 0.0;
+
   static const int kDefaultLevels = 4;
   static const double kDefaultLevelLow = 0.35;
   static const double kDefaultHysteresis = 0.08;
@@ -81,6 +89,7 @@ class BrightnessSteps {
     'brt_dwell_ms',
     'brt_ramp_ms',
     'brt_write_eps',
+    'brt_max_step',
   ];
 
   bool get stepped => _stepped;
@@ -90,6 +99,7 @@ class BrightnessSteps {
   int get dwellMs => _dwellMs;
   int get rampMs => _rampMs;
   double get writeEps => _writeEps;
+  double get maxStep => _maxStep;
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final st = (cfg['brt_stepped'] as num?)?.toDouble();
@@ -106,6 +116,8 @@ class BrightnessSteps {
     if (rp != null) _rampMs = rp.clamp(0, 10000);
     final we = (cfg['brt_write_eps'] as num?)?.toDouble();
     if (we != null) _writeEps = we.clamp(0.0, 0.10);
+    final ms = (cfg['brt_max_step'] as num?)?.toDouble();
+    if (ms != null) _maxStep = ms <= 0 ? 0.0 : ms.clamp(0.01, 0.50);
   }
 
   // ── Stepping ─────────────────────────────────────────────────────────────
@@ -201,6 +213,29 @@ class BrightnessSteps {
 
   double? _lastWritten;
   int _writes = 0;
+  int _limited = 0;
+
+  /// [value] moved at most `brt_max_step` from the last written value. Off
+  /// (0) or before the first write: [value] unchanged. Counted in [limited].
+  double limit(double value) {
+    final prev = _lastWritten;
+    if (_maxStep <= 0 || prev == null) return value;
+    // A cap at or under the write gate would never be admitted and the panel
+    // would stand still: the step is at least twice `brt_write_eps`.
+    final step = math.max(_maxStep, 2 * _writeEps);
+    final v = value.clamp(prev - step, prev + step).toDouble();
+    if (v != value) _limited++;
+    return v;
+  }
+
+  /// Writes [limit] shortened since the last [drainLimited].
+  int get limited => _limited;
+
+  int drainLimited() {
+    final n = _limited;
+    _limited = 0;
+    return n;
+  }
   final List<int> _dHist = <int>[0, 0, 0, 0];
 
   /// True when [value] is far enough from the last written value to be worth a

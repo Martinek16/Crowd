@@ -18,6 +18,18 @@ Entry format:
 
 ---
 
+### 2026-12-09 — 1.0.0+152: dark levers for config-only tuning on one iPhone (issue-92)
+**What:** TempoJumpHold (`tjh_*`) after tc_consensus; `brt_max_step` cap on auto-brightness
+writes; in-session A/B (`alt_period_min` + `alt_b`); `bpm_jump` voters + `tc`, `tjh` events,
+`brt_lim`, `remote_cfg` re-logged on every apply; event-cap fix (issue-91, merged).
+**Why:** 1.0.0+151 field: 49 % of tempo jumps return within ~6 s (3:2 / 4:3 flicker); 225
+brightness steps > 0.08 per session from the brt_env drop boost; one phone, no rebuilds.
+**Flag / key:** `tjh_enabled`, `tjh_hold_ms`, `tjh_stable_ms`, `tjh_scope`, `brt_max_step`,
+`alt_period_min`, `alt_b` — all off.
+**A/B expectation:** see work/issue-92.md "Predictions".
+**Revert:** `tools/cfg_write.sh set tjh_enabled=0 brt_max_step=0 alt_period_min=0`.
+**Outcome:** still measuring.
+
 ## About the gap before 2026-07-28
 
 Entries dated before 2026-07-28 are **backfilled** from migration names and the git state,

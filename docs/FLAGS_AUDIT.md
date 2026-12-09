@@ -317,7 +317,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `brand_amplitude` | DEFAULT |  |  | visualizer_screen | Dart default |
 | `brand_enabled` | DISABLED | 0 |  | visualizer_screen | kill switch pulled (Dart default on) |
 
-### `brt_*` (11)
+### `brt_*` (12)
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
@@ -327,6 +327,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `brt_dwell_ms` | ACTIVE | 12000 | B | brightness_steps | set; inert: `brt_stepped` is off |
 | `brt_env` | ACTIVE | 1 | B | visualizer_screen | on (set) |
 | `brt_hysteresis` | ACTIVE | 0.08 | B | brightness_steps | set; inert: `brt_stepped` is off |
+| `brt_max_step` | NEVER-ENABLED | 0 | B | brightness_steps | issue-92: cap per auto write (0 = off) |
 | `brt_level_low` | ACTIVE | 0.35 | B | brightness_steps | set; inert: `brt_stepped` is off |
 | `brt_levels` | ACTIVE | 4 | B | brightness_steps | set; inert: `brt_stepped` is off |
 | `brt_ramp_ms` | ACTIVE | 3000 | B | brightness_steps | set; inert: `brt_stepped` is off |
@@ -799,6 +800,22 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `swq_enabled` | ACTIVE | 1 |  | swap_quality_monitor | on (set) |
 | `swq_min_conf` | DEFAULT |  |  | swap_quality_monitor | Dart default |
 | `swq_tol_ms` | DEFAULT |  |  | swap_quality_monitor | Dart default |
+
+### `tjh_*` (4) — issue-92
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `tjh_enabled` | NEVER-ENABLED | 0 | T | tempo_jump_hold | hold 3:2 / 4:3 jumps of a stable tempo |
+| `tjh_hold_ms` | DEFAULT | 4000 | T | tempo_jump_hold | candidate must hold this long |
+| `tjh_stable_ms` | DEFAULT | 8000 | T | tempo_jump_hold | published tempo protected after this |
+| `tjh_scope` | DEFAULT | 0 | T | tempo_jump_hold | 0 aliases, 1 + octaves, 2 any > 15 % |
+
+### `alt_*` (2) — issue-92
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `alt_period_min` | NEVER-ENABLED | 0 | — | alt_split | in-session A/B block, minutes |
+| `alt_b` | NEVER-ENABLED | — | — | alt_split | JSON object laid over the row on odd blocks; keys must be in the row |
 
 ### `tdw_*` (4)
 

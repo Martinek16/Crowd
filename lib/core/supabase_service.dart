@@ -725,6 +725,10 @@ abstract final class SupabaseService {
     'swap_burst',
     'cadence_drop',
     'bpm_jump',
+    // issue-92: tempo-hold decisions and every config (re-)apply — the
+    // in-session A/B blocks are read off remote_cfg timestamps.
+    'tjh',
+    'remote_cfg',
     'lock_lost',
     'soft_reset',
     'silence_start',

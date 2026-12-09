@@ -19,6 +19,7 @@ import 'attack_detector.dart';
 import 'beat_explanation.dart';
 import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
+import 'tempo_jump_hold.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
 import 'bank_veto.dart';
@@ -830,6 +831,17 @@ class AudioAnalyzer {
   final TempoConsensus _consensus = TempoConsensus();
   int get consensusOverrides => _consensus.overrides;
 
+  /// `tjh_*` — see [TempoJumpHold]. Public for the telemetry poll.
+  final TempoJumpHold jumpHold = TempoJumpHold();
+
+  /// (bank, ioi, bex, period) BPM the consensus saw on the last frame.
+  (double, double, double, double) _lastVoters = (0, 0, 0, 0);
+  (double, double, double, double) get lastTempoVoters => _lastVoters;
+  bool _lastConsensusAgreed = false;
+
+  /// True when `tc_consensus` set the tempo on the last frame.
+  bool get lastConsensusAgreed => _lastConsensusAgreed;
+
   /// `tc_period`: the OSF pulse periodicity over 4 s, measured every 500 ms
   /// only while it votes.
   final PulsePeriodicity _period = PulsePeriodicity(400);
@@ -1621,6 +1633,20 @@ class AudioAnalyzer {
       if (_bpHold.noStaleJump) _bpHold.adopt(foldedAgreed);
       rawSourceBpmForHtg = agreed;
     }
+    // Voters as this frame saw them, for the `bpm_jump` row (issue-92): which
+    // detector moved the tempo cannot be read off from/to alone.
+    _lastVoters = (
+      features.nativeBankBpm ?? 0.0,
+      _beatDetector.bpm,
+      _bexResult?.bpm ?? 0.0,
+      _periodBpm,
+    );
+    _lastConsensusAgreed = agreed != null;
+
+    // tjh_* (issue-92, dark): a stable published tempo gives way to a 3:2 / 4:3
+    // jump only once the jump has held. Last word, after tc_consensus.
+    effectiveBpm = jumpHold.onFrame(
+        nowMs: features.timestamp.toDouble(), bpm: effectiveBpm);
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase =
@@ -2460,6 +2486,7 @@ class AudioAnalyzer {
     _octRelease.applyRemoteConfig(cfg);
     _bankVeto.applyRemoteConfig(cfg);
     _consensus.applyRemoteConfig(cfg);
+    jumpHold.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
@@ -2507,6 +2534,7 @@ class AudioAnalyzer {
     _bpHold.reset();
     _bankVeto.reset();
     _consensus.reset();
+    jumpHold.reset();
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;
