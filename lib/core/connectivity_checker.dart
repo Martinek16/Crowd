@@ -1,14 +1,20 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Simple connectivity checker for Group Mode.
 /// Verifies that the device has a usable local network (WiFi) connection
 /// before attempting UDP broadcast operations.
 class ConnectivityChecker {
+  @visibleForTesting
+  static Future<bool> Function()? hasLocalNetworkOverride;
+
   /// Check if the device has a WiFi/local network interface available.
   /// Returns true if at least one non-loopback IPv4 interface is found.
   static Future<bool> hasLocalNetwork() async {
+    final override = hasLocalNetworkOverride;
+    if (override != null) return override();
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,

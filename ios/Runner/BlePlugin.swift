@@ -87,6 +87,10 @@ class BlePlugin: NSObject {
     }
 
     private func joinNetwork(ssid: String, passphrase: String, result: @escaping FlutterResult) {
+        guard !ssid.isEmpty else {
+            result(false)
+            return
+        }
         guard #available(iOS 11.0, *) else {
             result(FlutterError(code: "UNSUPPORTED", message: "iOS 11+ required", details: nil))
             return

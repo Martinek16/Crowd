@@ -40,6 +40,7 @@ class BleChannel {
   static const _events = EventChannel('crowd/ble_events');
   static const _shortTimeout = Duration(seconds: 2);
   static const _longTimeout = Duration(seconds: 5);
+  static const _joinTimeout = Duration(seconds: 25);
 
   Stream<Map<dynamic, dynamic>>? _rawEventStream;
   Stream<BleHotspotInfo>? _hotspotStream;
@@ -189,13 +190,21 @@ class BleChannel {
 
   /// Join a WiFi network.
   /// iOS 11+: NEHotspotConfiguration (system dialog).
-  /// Android 10+: WifiNetworkSpecifier (system network picker).
-  Future<bool> joinNetwork({required String ssid, required String passphrase}) async {
+  /// Android < 29: legacy WifiManager.addNetwork.
+  /// Android 10+ (API 29+): WifiNetworkSpecifier (gated behind [allowApi29]).
+  Future<bool> joinNetwork({
+    required String ssid,
+    required String passphrase,
+    bool allowApi29 = false,
+    int timeoutMs = 20000,
+  }) async {
     try {
       final result = await _method.invokeMethod<bool>('joinNetwork', {
         'ssid': ssid,
         'passphrase': passphrase,
-      }).timeout(_longTimeout);
+        'allowApi29': allowApi29,
+        'timeoutMs': timeoutMs.clamp(5000, 30000),
+      }).timeout(_joinTimeout);
       return result ?? false;
     } on PlatformException {
       return false;
@@ -203,6 +212,19 @@ class BleChannel {
       return false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// Unbind any process-bound Android API 29+ WifiNetworkSpecifier network.
+  /// No-op on iOS (`NEHotspotConfiguration` uses `joinOnce = true`).
+  Future<void> leaveNetwork() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _method.invokeMethod('leaveNetwork');
+    } on PlatformException {
+      // ignore
+    } on MissingPluginException {
+      // ignore
     }
   }
 

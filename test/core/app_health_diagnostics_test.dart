@@ -266,5 +266,43 @@ void main() {
       expect(diag.bootstrapMs, 0);
       expect(diag.coldStartMs, 0);
     });
+
+    test('issue-90 networking dark-launch flags default OFF, clamp, and reset', () {
+      final diag = AppHealthDiagnostics.instance;
+      addTearDown(diag.reset);
+
+      expect(diag.androidHotspotJoinEnabled, isFalse);
+      expect(diag.qrHotspotEnabled, isFalse);
+
+      diag.applyRemoteConfig({
+        'net_android_hotspot_join_enabled': 1,
+        'net_qr_hotspot_enabled': '0.5',
+      });
+      expect(diag.androidHotspotJoinEnabled, isTrue);
+      expect(diag.qrHotspotEnabled, isTrue);
+
+      diag.applyRemoteConfig({
+        'net_android_hotspot_join_enabled': 0.49,
+        'net_qr_hotspot_enabled': '0',
+      });
+      expect(diag.androidHotspotJoinEnabled, isFalse);
+      expect(diag.qrHotspotEnabled, isFalse);
+
+      // Non-numeric / non-finite values are ignored rather than crashing.
+      diag.applyRemoteConfig({
+        'net_android_hotspot_join_enabled': 'invalid',
+        'net_qr_hotspot_enabled': double.nan,
+      });
+      expect(diag.androidHotspotJoinEnabled, isFalse);
+      expect(diag.qrHotspotEnabled, isFalse);
+
+      diag.applyRemoteConfig({
+        'net_android_hotspot_join_enabled': 1,
+        'net_qr_hotspot_enabled': 1,
+      });
+      diag.reset();
+      expect(diag.androidHotspotJoinEnabled, isFalse);
+      expect(diag.qrHotspotEnabled, isFalse);
+    });
   });
 }

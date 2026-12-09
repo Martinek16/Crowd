@@ -20,6 +20,7 @@ import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
 import '../../common/models.dart';
 import '../../core/analytics.dart';
+import '../../core/app_health_diagnostics.dart';
 import '../../core/connectivity_checker.dart';
 import '../../core/crash_reporter.dart';
 import '../../core/device/device_avatar.dart';
@@ -1379,8 +1380,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     unawaited(HapticFeedback.selectionClick());
 
     try {
+      final creds = ref.read(groupRepositoryProvider).activeHotspotCredentials;
+      final qrData = _buildQrUrl(creds);
       final qrCode = QrCode.fromData(
-        data: _joinUrl,
+        data: qrData,
         errorCorrectLevel: QrErrorCorrectLevel.H,
       );
       final qrImage = QrImage(qrCode);
@@ -1449,6 +1452,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   String get _joinUrl => 'https://crowdapp.live/join/$_eventCode';
 
+  String _buildQrUrl(({String ssid, String passphrase})? hotspotCreds) {
+    final includeHotspot =
+        AppHealthDiagnostics.instance.qrHotspotEnabled && hotspotCreds != null;
+    return buildCrowdJoinQrUrl(
+      code: _eventCode,
+      hotspotSsid: includeHotspot ? hotspotCreds.ssid : null,
+      hotspotPassphrase: includeHotspot ? hotspotCreds.passphrase : null,
+    );
+  }
+
   /// The QR a guest scans, in the app's own sheet — the same surface every
   /// confirmation uses. It was a panel on the page for one revision; a code
   /// meant to be held up to someone else's camera wants the screen, not a
@@ -1457,6 +1470,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Future<void> _showInviteSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final groupRepo = ref.read(groupRepositoryProvider);
 
     setState(() => _qrOpen = true);
     try {
@@ -1544,24 +1558,29 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       child: SizedBox(
                         width: side,
                         height: side,
-                        child: PrettyQrView.data(
-                          data: _joinUrl,
-                          errorCorrectLevel: QrErrorCorrectLevel.H,
-                          decoration: PrettyQrDecoration(
-                            background: qrSurface,
-                            shape: PrettyQrSmoothSymbol(
-                              color: qrInk,
-                              roundFactor: 0.6,
-                            ),
-                            image: const PrettyQrDecorationImage(
-                              image: AssetImage(
-                                'assets/icons/crowd_mark_1024.png',
+                        child: StreamBuilder<
+                            ({String ssid, String passphrase})?>(
+                          stream: groupRepo.hotspotCredentialsStream,
+                          initialData: groupRepo.activeHotspotCredentials,
+                          builder: (_, snapshot) => PrettyQrView.data(
+                            data: _buildQrUrl(snapshot.data),
+                            errorCorrectLevel: QrErrorCorrectLevel.H,
+                            decoration: PrettyQrDecoration(
+                              background: qrSurface,
+                              shape: PrettyQrSmoothSymbol(
+                                color: qrInk,
+                                roundFactor: 0.6,
                               ),
-                              position:
-                                  PrettyQrDecorationImagePosition.embedded,
-                              scale: 0.22,
-                              padding: EdgeInsets.all(4),
-                              clipper: PrettyQrCircleClipper(),
+                              image: const PrettyQrDecorationImage(
+                                image: AssetImage(
+                                  'assets/icons/crowd_mark_1024.png',
+                                ),
+                                position:
+                                    PrettyQrDecorationImagePosition.embedded,
+                                scale: 0.22,
+                                padding: EdgeInsets.all(4),
+                                clipper: PrettyQrCircleClipper(),
+                              ),
                             ),
                           ),
                         ),

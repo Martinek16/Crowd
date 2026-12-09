@@ -8,6 +8,7 @@ import '../features/group_mode/group_repository.dart';
 import '../features/group_mode/group_controller.dart';
 import '../features/group_mode/group_state.dart';
 import '../features/group_mode/group_session.dart';
+import '../core/app_health_diagnostics.dart';
 import '../core/udp_transport.dart';
 import '../common/app_state.dart';
 import '../audio/audio_reactive_controller.dart';
@@ -153,6 +154,9 @@ final groupRepositoryProvider = Provider((ref) {
         'net_low_latency_enabled',
       ),
     ),
+    androidHotspotJoinEnabled: () =>
+        AppHealthDiagnostics.instance.androidHotspotJoinEnabled,
+    qrHotspotEnabled: () => AppHealthDiagnostics.instance.qrHotspotEnabled,
   );
   ref.onDispose(() async {
     await repo.stop();

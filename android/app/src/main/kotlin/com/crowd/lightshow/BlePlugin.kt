@@ -22,13 +22,19 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
+import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
@@ -81,8 +87,13 @@ class BlePlugin : FlutterPlugin {
     @Volatile private var hotspotScanActive = false
     @Volatile private var iosHostScanActive = false
 
-    // Android WiFi join (API <29 only: deprecated WifiManager)
-    private var legacyNetId: Int = -1  // WifiManager.addNetwork id; removed in cleanup
+    // Android WiFi join state (workerHandler-owned)
+    private var legacyNetId: Int = -1  // API <29: WifiManager.addNetwork id; removed in cleanup
+    private var activeNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var boundNetwork: Network? = null
+    private var wifiJoinGen: Int = 0
+    private var pendingJoinTimeout: Runnable? = null
+    private var pendingJoinCancel: (() -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var workerThread: HandlerThread? = null
@@ -171,7 +182,13 @@ class BlePlugin : FlutterPlugin {
             "joinNetwork" -> {
                 val ssid       = call.argument<String>("ssid") ?: ""
                 val passphrase = call.argument<String>("passphrase") ?: ""
-                h.post { joinNetwork(ssid, passphrase, result) }
+                val allowApi29 = call.argument<Boolean>("allowApi29") ?: false
+                val timeoutMs  = (call.argument<Int>("timeoutMs") ?: 20_000).coerceIn(5_000, 30_000)
+                h.post { joinNetwork(ssid, passphrase, allowApi29, timeoutMs, result) }
+            }
+            "leaveNetwork" -> {
+                h.post { releaseBoundNetwork() }
+                result.success(null)
             }
             else -> result.notImplemented()
         }
@@ -571,20 +588,164 @@ class BlePlugin : FlutterPlugin {
     }
 
     // ─── Android WiFi join ───────────────────────────────────────────────────
-    // API 29+: always false. The WifiNetworkSpecifier path never worked in a
-    // release (requestNetwork threw without CHANGE_NETWORK_STATE); now that the
-    // permission exists for the NAN data path it must not silently come alive
-    // (OS picker dialog + process-wide network binding). Issue 12.
+    // API 29+: WifiNetworkSpecifier (gated behind allowApi29=true so passive
+    // discovery never pops surprise OS pickers). Bound process network persists
+    // across scanning teardown until explicit leaveNetwork() or cleanup().
     // API <29: deprecated WifiManager.addNetwork (no dialog, WPA2 PSK).
 
-    private fun joinNetwork(ssid: String, passphrase: String, result: MethodChannel.Result) {
+    private fun isValidWifiCreds(ssid: String, passphrase: String): Boolean {
+        val ssidBytes = ssid.toByteArray(Charsets.UTF_8).size
+        if (ssidBytes !in 1..32) return false
+        if (passphrase.isNotEmpty()) {
+            val passBytes = passphrase.toByteArray(Charsets.UTF_8).size
+            if (passBytes !in 8..63) return false
+        }
+        return true
+    }
+
+    private fun joinNetwork(
+        ssid: String,
+        passphrase: String,
+        allowApi29: Boolean,
+        timeoutMs: Int,
+        result: MethodChannel.Result,
+    ) {
         val ctx = context ?: run { postSuccess(result, false); return }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (!isValidWifiCreds(ssid, passphrase)) {
             postSuccess(result, false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (!allowApi29) {
+                postSuccess(result, false)
+                return
+            }
+            joinNetworkApi29(ctx, ssid, passphrase, timeoutMs, result)
         } else {
             @Suppress("DEPRECATION")
             joinNetworkLegacy(ctx, ssid, passphrase, result)
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun joinNetworkApi29(
+        ctx: Context,
+        ssid: String,
+        passphrase: String,
+        timeoutMs: Int,
+        result: MethodChannel.Result,
+    ) {
+        releaseBoundNetwork()
+        val cm = try {
+            ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        } catch (_: Throwable) { null }
+            ?: run { postSuccess(result, false); return }
+        val cbHandler = workerHandler ?: run { postSuccess(result, false); return }
+
+        val myGen = ++wifiJoinGen
+        val replied = AtomicBoolean(false)
+
+        val specifierBuilder = WifiNetworkSpecifier.Builder().setSsid(ssid)
+        if (passphrase.isNotEmpty()) {
+            specifierBuilder.setWpa2Passphrase(passphrase)
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(specifierBuilder.build())
+            .build()
+
+        pendingJoinCancel = {
+            if (replied.compareAndSet(false, true)) {
+                postSuccess(result, false)
+            }
+        }
+
+        val timeoutRunnable = Runnable {
+            if (myGen == wifiJoinGen && !replied.get()) {
+                Log.w(TAG, "WifiNetworkSpecifier join timed out for ssid=$ssid")
+                releaseBoundNetwork()
+            }
+        }
+        pendingJoinTimeout = timeoutRunnable
+        cbHandler.postDelayed(timeoutRunnable, timeoutMs.toLong())
+
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (myGen != wifiJoinGen) {
+                    try { cm.unregisterNetworkCallback(this) } catch (_: Throwable) {}
+                    return
+                }
+                pendingJoinTimeout?.let { cbHandler.removeCallbacks(it) }
+                pendingJoinTimeout = null
+                pendingJoinCancel = null
+                try {
+                    cm.bindProcessToNetwork(network)
+                    boundNetwork = network
+                    if (replied.compareAndSet(false, true)) {
+                        postSuccess(result, true)
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "bindProcessToNetwork failed: ${t.message}")
+                    releaseBoundNetwork()
+                    if (replied.compareAndSet(false, true)) {
+                        postSuccess(result, false)
+                    }
+                }
+            }
+
+            override fun onUnavailable() {
+                if (myGen != wifiJoinGen) {
+                    return
+                }
+                pendingJoinTimeout?.let { cbHandler.removeCallbacks(it) }
+                pendingJoinTimeout = null
+                activeNetworkCallback = null
+                pendingJoinCancel = null
+                if (replied.compareAndSet(false, true)) {
+                    postSuccess(result, false)
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (boundNetwork == network) {
+                    try { cm.bindProcessToNetwork(null) } catch (_: Throwable) {}
+                    boundNetwork = null
+                }
+            }
+        }
+        activeNetworkCallback = cb
+
+        try {
+            cm.requestNetwork(request, cb, cbHandler)
+        } catch (t: Throwable) {
+            Log.w(TAG, "requestNetwork failed: ${t.javaClass.simpleName} ${t.message}")
+            releaseBoundNetwork()
+            if (replied.compareAndSet(false, true)) {
+                postSuccess(result, false)
+            }
+        }
+    }
+
+    private fun releaseBoundNetwork() {
+        wifiJoinGen++
+        pendingJoinTimeout?.let { workerHandler?.removeCallbacks(it) }
+        pendingJoinTimeout = null
+        pendingJoinCancel?.invoke()
+        pendingJoinCancel = null
+
+        val ctx = context ?: return
+        val cm = try {
+            ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        } catch (_: Throwable) { null }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && cm != null && boundNetwork != null) {
+            try { cm.bindProcessToNetwork(null) } catch (_: Throwable) {}
+        }
+        boundNetwork = null
+        activeNetworkCallback?.let { cb ->
+            try { cm?.unregisterNetworkCallback(cb) } catch (_: Throwable) {}
+        }
+        activeNetworkCallback = null
     }
 
     @Suppress("DEPRECATION")
@@ -614,6 +775,7 @@ class BlePlugin : FlutterPlugin {
         stopAdvertising()
         stopHotspot()
         stopUnifiedScanner()
+        releaseBoundNetwork()
         val ctx = context
         // Remove stored legacy network profile so credentials don't persist on device.
         if (legacyNetId != -1) {

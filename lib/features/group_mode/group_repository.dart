@@ -201,6 +201,32 @@ class GroupRepository {
   bool _netLowLatency = false;
   bool get netLowLatency => _netLowLatency;
 
+  // issue-90: dark-launch flags (default OFF) for Android 10+ LocalOnlyHotspot
+  // joining via WifiNetworkSpecifier and embedding hotspot creds in QR #s=&p=.
+  final bool Function() _androidHotspotJoinEnabled;
+  final bool Function() _qrHotspotEnabled;
+  bool get qrHotspotEnabled => _qrHotspotEnabled();
+
+  ({String ssid, String passphrase})? _activeHotspotCredentials;
+  ({String ssid, String passphrase})? get activeHotspotCredentials =>
+      _activeHotspotCredentials;
+  final StreamController<({String ssid, String passphrase})?>
+  _hotspotCredentialsController = StreamController.broadcast();
+  Stream<({String ssid, String passphrase})?> get hotspotCredentialsStream =>
+      _hotspotCredentialsController.stream;
+
+  // Bounded cache of BLE-discovered hotspot credentials keyed by uppercase
+  // roomId so explicit joins on Android 10+ use them without triggering
+  // unsolicited OS Wi-Fi picker dialogs during passive Home discovery.
+  final Map<String, ({String ssid, String passphrase})> _bleHotspotByRoomId =
+      {};
+  static const int _maxCachedBleHotspots = 16;
+
+  // Count of UDP packets observed during the current discovery/join attempt so
+  // timeouts can detect router client isolation (has Wi-Fi, 0 UDP RX).
+  int _udpRxCount = 0;
+  int get udpRxCount => _udpRxCount;
+
   // Client: known host IPv4 address for direct UDP unicast (populated from
   // startBasicClient, sendJoinRequest, updateHostAddress, or room-verified
   // UDP joinAck).
@@ -218,13 +244,28 @@ class GroupRepository {
     this._ble, {
     bool Function()? nanDataPathEnabled,
     bool Function()? netLowLatencyEnabled,
+    bool Function()? androidHotspotJoinEnabled,
+    bool Function()? qrHotspotEnabled,
     Future<List<String>> Function()? subnetBroadcasts,
     int Function()? nowMs,
   }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false),
        _netLowLatencyEnabled = netLowLatencyEnabled ?? (() => false),
+       _androidHotspotJoinEnabled =
+           androidHotspotJoinEnabled ?? (() => false),
+       _qrHotspotEnabled = qrHotspotEnabled ?? (() => false),
        _subnetBroadcastsLoader =
            subnetBroadcasts ?? ConnectivityChecker.localSubnetBroadcasts,
        _clock = nowMs ?? _wallMs;
+
+  ({String ssid, String passphrase})? bleHotspotForRoom(String roomId) {
+    final upper = roomId.toUpperCase();
+    final direct = _bleHotspotByRoomId[upper];
+    if (direct != null) return direct;
+    if (upper.startsWith('ROOM_')) {
+      return _bleHotspotByRoomId[upper.substring(5)];
+    }
+    return _bleHotspotByRoomId['ROOM_$upper'];
+  }
 
   Future<void> _refreshSubnetBroadcasts() async {
     try {
@@ -460,6 +501,8 @@ class GroupRepository {
 
   Future<void> startDiscovery() async {
     await _awaitPendingStop();
+    await leaveHotspotNetwork();
+    _udpRxCount = 0;
     if (!_clientDiscovering) roomStatus.resetDiscovery();
     roomStatus.discoveryStarted(SessionClock.nowMs);
     _nanDataPath = _nanDataPathEnabled();
@@ -470,7 +513,10 @@ class GroupRepository {
 
     // Merge UDP packets into combined stream
     await _udpMergeSubscription?.cancel();
-    _udpMergeSubscription = _transport.packets.listen(_mergePacket);
+    _udpMergeSubscription = _transport.packets.listen((packet) {
+      _udpRxCount++;
+      _mergePacket(packet);
+    });
 
     // Client: turn UDP presence beacons into discovered rooms (LAN auto-discovery).
     await _announceRxSubscription?.cancel();
@@ -866,7 +912,14 @@ class GroupRepository {
     }
     final ssid = hotspot['ssid']!;
     final passphrase = hotspot['passphrase']!;
+    if (_hostSession?.roomId != session.roomId) return;
     AppLogger.i('GroupRepo', 'Hotspot: $ssid');
+
+    final creds = (ssid: ssid, passphrase: passphrase);
+    _activeHotspotCredentials = creds;
+    if (!_hotspotCredentialsController.isClosed) {
+      _hotspotCredentialsController.add(creds);
+    }
 
     await _ble.startAdvertising(
       ssid: ssid,
@@ -1094,32 +1147,75 @@ class GroupRepository {
 
   // BLE: client found Android-hosted hotspot — join network, then emit room.
   // iOS: NEHotspotConfiguration dialog. Android: WifiNetworkSpecifier picker (API 29+).
+  /// Unbinds the process from any temporarily joined LocalOnlyHotspot network.
+  Future<void> leaveHotspotNetwork() async {
+    try {
+      await _ble.leaveNetwork();
+    } on UnimplementedError {
+      // Minimal Fake BleChannel test stubs may not override leaveNetwork().
+    }
+  }
+
+  /// Explicitly join a host's LocalOnlyHotspot (from QR fragment or cached BLE
+  /// info on explicit user join) and refresh UDP sockets on success.
+  Future<bool> joinHotspotNetwork({
+    required String ssid,
+    required String passphrase,
+  }) async {
+    if (ssid.isEmpty) return false;
+    if ((Platform.isIOS ||
+            (Platform.isAndroid && _androidHotspotJoinEnabled())) &&
+        !_hotspotJoinPendingController.isClosed) {
+      _hotspotJoinPendingController.add(ssid);
+      // Small delay so UI renders the prompt before the OS dialog blocks input.
+      await Future.delayed(const Duration(milliseconds: 400));
+    }
+
+    final joined = await _ble.joinNetwork(
+      ssid: ssid,
+      passphrase: passphrase,
+      allowApi29: Platform.isAndroid && _androidHotspotJoinEnabled(),
+    );
+    if (!joined) return false;
+
+    await _refreshSubnetBroadcasts();
+    // Unconditionally rebind the UDP client socket so fwmark picks up the newly
+    // bound LocalOnlyHotspot even when Home discovery had started UDP earlier.
+    await _transport.startClient();
+    return true;
+  }
+
   Future<void> _onBleHotspot(BleHotspotInfo info) async {
     AppLogger.i(
       'GroupRepo',
       'BLE hotspot found: ${info.ssid} room=${info.roomId}',
     );
 
-    // iOS: notify UI before the system dialog so the user isn't surprised.
-    if (Platform.isIOS && !_hotspotJoinPendingController.isClosed) {
-      _hotspotJoinPendingController.add(info.ssid);
-      // Small delay so the snackbar renders before the system dialog blocks input.
-      await Future.delayed(const Duration(milliseconds: 400));
+    if (Platform.isAndroid && _androidHotspotJoinEnabled()) {
+      // Cache credentials for explicit user join so passive Home discovery
+      // never interrupts the user with an OS Wi-Fi picker dialog.
+      final key = info.roomId.toUpperCase();
+      if (!_bleHotspotByRoomId.containsKey(key) &&
+          _bleHotspotByRoomId.length >= _maxCachedBleHotspots) {
+        _bleHotspotByRoomId.remove(_bleHotspotByRoomId.keys.first);
+      }
+      _bleHotspotByRoomId[key] = (
+        ssid: info.ssid,
+        passphrase: info.passphrase,
+      );
+    } else {
+      final joined = await joinHotspotNetwork(
+        ssid: info.ssid,
+        passphrase: info.passphrase,
+      );
+      if (!joined) {
+        AppLogger.w('GroupRepo', 'Failed to join hotspot ${info.ssid}');
+        // iOS must join the hotspot to reach the host. Android may still work via NAN.
+        if (Platform.isIOS) return;
+      } else {
+        AppLogger.i('GroupRepo', 'Joined hotspot ${info.ssid}');
+      }
     }
-
-    final joined = await _ble.joinNetwork(
-      ssid: info.ssid,
-      passphrase: info.passphrase,
-    );
-    if (!joined) {
-      AppLogger.w('GroupRepo', 'Failed to join hotspot ${info.ssid}');
-      // iOS must join the hotspot to reach the host. Android may still work via NAN.
-      if (Platform.isIOS) return;
-    }
-    AppLogger.i('GroupRepo', 'Joined hotspot ${info.ssid}');
-
-    // Restart UDP transport now that we have a network
-    if (!_transport.isRunning) await _transport.startClient();
 
     // Emit discovered room so UI can show it for the user to tap
     final room = DiscoveredRoom(
@@ -1982,6 +2078,12 @@ class GroupRepository {
     _hostUdpAddress = null;
     _expectedEventCode = null;
     _subnetBroadcastAddresses = const [];
+    _udpRxCount = 0;
+    _bleHotspotByRoomId.clear();
+    _activeHotspotCredentials = null;
+    if (!_hotspotCredentialsController.isClosed) {
+      _hotspotCredentialsController.add(null);
+    }
     // If we're the host, tell guests the session is truly ending BEFORE we tear
     // down the transport. This is the single authoritative "Show ended" signal:
     // leaving the visualizer back to setup sends showPhase(3) (paused) instead,
@@ -2047,6 +2149,7 @@ class GroupRepository {
     if (Platform.isAndroid) {
       await _ble.stopAdvertising();
       await _ble.stopHotspot();
+      await leaveHotspotNetwork();
       await _ble.stopScanningForIosHost(); // Sprint 6
     } else if (Platform.isIOS) {
       await _ble.stopHostAdvertising(); // Sprint 6
@@ -2072,6 +2175,7 @@ class GroupRepository {
     _memberCountController.close();
     _pendingApprovalController.close();
     _hotspotJoinPendingController.close();
+    _hotspotCredentialsController.close();
     _networkWarningController.close();
   }
 }

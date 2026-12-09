@@ -5055,6 +5055,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       await _deviceStateChannel.unmuteForVisualizer();
       // Stop audio capture before leaving
       await _audioController.stop();
+      // Release any process-bound offline hotspot before session telemetry/exit
+      if (widget.role == VisualizerRole.client) {
+        await _groupRepo.leaveHotspotNetwork();
+      }
       // Restore original brightness
       await _restoreBrightness();
       // Restore system UI BEFORE popping
