@@ -236,32 +236,12 @@ class AppLocalizationsHr extends AppLocalizations {
   String get startupUpdateAction => 'Ažurirao sam, nastavi';
 
   @override
-  String get onboardingSlide1Title => 'Mobitel\npostaje svjetlo.';
-
-  @override
-  String get onboardingSlide1Tagline =>
-      'Podigni ga. Čuje glazbu i svijetli u ritmu.';
-
-  @override
-  String get onboardingSlide2Title => 'Više mobitela,\njedan show.';
-
-  @override
-  String get onboardingSlide2Tagline =>
-      'Pokreni show i mobiteli u blizini se pridruže. Wi-Fi uključen, internet nije potreban.';
-
-  @override
-  String get onboardingSlide3Title => 'Spremno.';
-
-  @override
   String get introMicNote =>
       'Crowd koristi mikrofon samo da čuje ritam. Zvuk se nikad ne snima ni ne šalje.';
 
   @override
   String get introFlashNotice =>
       'Jaka treperava svjetla — budi oprezan ako si osjetljiv na svjetlo.';
-
-  @override
-  String get onboardingGrantMic => 'Dopusti mikrofon';
 
   @override
   String get privacyResetTitle => 'Poništiti učenje zvuka?';
@@ -1379,13 +1359,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get netHeadOffline => 'Nema veze';
 
   @override
-  String get onboardingSoundTitle => 'Podesimo\nzvuk?';
-
-  @override
-  String get onboardingSoundTagline =>
-      'Mobitel pusti nekoliko klikova i izmjeri svoje kašnjenje, da svjetla pogode ritam. Nekoliko sekundi, u tišini.';
-
-  @override
   String get eventErrNanWifiOff =>
       'Uključi Wi-Fi za izravnu sinkronizaciju (usmjerivač nije potreban).';
 
@@ -1440,9 +1413,6 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Vrati se natrag ili ponovno otvori Crowd za nastavak.';
-
-  @override
-  String get onboardingGetStarted => 'Započni';
 
   @override
   String get settingsBrightnessLabel => 'Svjetlina';

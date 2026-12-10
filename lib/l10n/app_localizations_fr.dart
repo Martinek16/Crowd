@@ -237,32 +237,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get startupUpdateAction => 'J\'ai mis à jour, continuer';
 
   @override
-  String get onboardingSlide1Title => 'Ton téléphone,\nune lumière.';
-
-  @override
-  String get onboardingSlide1Tagline =>
-      'Lève-le. Il entend la musique et s’allume en rythme.';
-
-  @override
-  String get onboardingSlide2Title => 'Plein de téléphones,\nun seul show.';
-
-  @override
-  String get onboardingSlide2Tagline =>
-      'Lance un show, les téléphones proches le rejoignent. Wi-Fi activé, sans internet.';
-
-  @override
-  String get onboardingSlide3Title => 'Prêt.';
-
-  @override
   String get introMicNote =>
       'Crowd utilise le micro seulement pour entendre le rythme. Le son n’est jamais enregistré ni envoyé.';
 
   @override
   String get introFlashNotice =>
       'Lumières vives et clignotantes — prudence si tu es sensible à la lumière.';
-
-  @override
-  String get onboardingGrantMic => 'Autoriser le micro';
 
   @override
   String get privacyResetTitle => 'Réinitialiser l\'apprentissage audio ?';
@@ -1401,13 +1381,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get netHeadOffline => 'Pas de connexion';
 
   @override
-  String get onboardingSoundTitle => 'Régler\nle son ?';
-
-  @override
-  String get onboardingSoundTagline =>
-      'Ton téléphone joue quelques clics et mesure son propre délai, pour que les lumières tombent sur le rythme. Quelques secondes, au calme.';
-
-  @override
   String get eventErrNanWifiOff =>
       'Active le Wi-Fi pour la synchronisation directe (sans routeur requis).';
 
@@ -1464,9 +1437,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Reviens en arrière ou rouvre Crowd pour continuer.';
-
-  @override
-  String get onboardingGetStarted => 'C\'est parti';
 
   @override
   String get settingsBrightnessLabel => 'Luminosité';

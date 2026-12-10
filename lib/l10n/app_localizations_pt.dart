@@ -237,32 +237,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get startupUpdateAction => 'Atualizei, continuar';
 
   @override
-  String get onboardingSlide1Title => 'O teu telemóvel,\numa luz.';
-
-  @override
-  String get onboardingSlide1Tagline =>
-      'Levanta-o. Ouve a música e acende ao ritmo.';
-
-  @override
-  String get onboardingSlide2Title => 'Muitos telemóveis,\num espetáculo.';
-
-  @override
-  String get onboardingSlide2Tagline =>
-      'Começa um espetáculo e os telemóveis por perto juntam-se. Wi-Fi ligado, sem internet.';
-
-  @override
-  String get onboardingSlide3Title => 'Pronto.';
-
-  @override
   String get introMicNote =>
       'O Crowd usa o microfone só para ouvir o ritmo. O som nunca é gravado nem enviado.';
 
   @override
   String get introFlashNotice =>
       'Luzes piscantes intensas — tem cuidado se fores sensível à luz.';
-
-  @override
-  String get onboardingGrantMic => 'Permitir microfone';
 
   @override
   String get privacyResetTitle => 'Redefinir aprendizado de áudio?';
@@ -1392,13 +1372,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get netHeadOffline => 'Sem ligação';
 
   @override
-  String get onboardingSoundTitle => 'Ajustar\no som?';
-
-  @override
-  String get onboardingSoundTagline =>
-      'O telemóvel toca alguns cliques e mede o seu atraso, para as luzes acertarem no ritmo. Alguns segundos, em silêncio.';
-
-  @override
   String get eventErrNanWifiOff =>
       'Ativa o Wi-Fi para sincronização direta (não precisas de router).';
 
@@ -1455,9 +1428,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Volta atrás ou reabre o Crowd para continuar.';
-
-  @override
-  String get onboardingGetStarted => 'Começar';
 
   @override
   String get settingsBrightnessLabel => 'Brilho';
