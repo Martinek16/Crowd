@@ -22,8 +22,8 @@ Entry format:
 **What:** `supabase/20261210_lock_org_tables.sql` drops the open `using (true)` policies on the
 five `org_*` tables and revokes anon/authenticated access; nine unused `onboarding*` strings
 removed from all locales. Sentry stays off on purpose (no `SENTRY_DSN`, owner's choice).
-**Why:** anyone with the APK's anon key could read/write/delete `org_*`; crash reporting is off
-stays off by choice; strings left from the removed first-launch screens.
+**Why:** anyone with the APK's anon key could read/write/delete `org_*`; the strings were left
+from the removed first-launch screens.
 **Flag / key:** none (backend privileges, l10n).
 **A/B expectation:** none — no runtime behaviour change (org feature is disabled, tables empty).
 **Revert:** rollback block at the end of the migration; `git revert` of the commit.
