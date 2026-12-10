@@ -237,32 +237,12 @@ class AppLocalizationsSl extends AppLocalizations {
   String get startupUpdateAction => 'Posodobil sem, nadaljuj';
 
   @override
-  String get onboardingSlide1Title => 'Telefon\npostane luč.';
-
-  @override
-  String get onboardingSlide1Tagline =>
-      'Dvigni ga. Sliši glasbo in zasveti v ritmu.';
-
-  @override
-  String get onboardingSlide2Title => 'Več telefonov,\nen šov.';
-
-  @override
-  String get onboardingSlide2Tagline =>
-      'Začni šov in telefoni v bližini se pridružijo. Vklopljen Wi-Fi, internet ni potreben.';
-
-  @override
-  String get onboardingSlide3Title => 'Pripravljeno.';
-
-  @override
   String get introMicNote =>
       'Crowd mikrofon uporablja samo, da sliši ritem. Zvok se nikoli ne snema ne pošilja.';
 
   @override
   String get introFlashNotice =>
       'Močne utripajoče luči — pri občutljivosti na svetlobo ravnaj previdno.';
-
-  @override
-  String get onboardingGrantMic => 'Dovoli mikrofon';
 
   @override
   String get privacyResetTitle => 'Ponastavi učenje zvoka?';
@@ -1383,13 +1363,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get netHeadOffline => 'Ni povezave';
 
   @override
-  String get onboardingSoundTitle => 'Nastavimo\nzvok?';
-
-  @override
-  String get onboardingSoundTagline =>
-      'Telefon zaigra nekaj klikov in izmeri svoj zamik, da luči zadenejo ritem. Nekaj sekund, v tišini.';
-
-  @override
   String get eventErrNanWifiOff =>
       'Vklopi Wi-Fi za neposredno sinhronizacijo (usmerjevalnik ni potreben).';
 
@@ -1443,9 +1416,6 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get errorSurfaceBody => 'Vrni se nazaj ali znova odpri Crowd.';
-
-  @override
-  String get onboardingGetStarted => 'Začnimo';
 
   @override
   String get settingsBrightnessLabel => 'Svetlost';

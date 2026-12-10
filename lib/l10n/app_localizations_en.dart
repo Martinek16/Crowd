@@ -235,32 +235,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get startupUpdateAction => 'I updated, continue';
 
   @override
-  String get onboardingSlide1Title => 'Feel the Music,\nSee the Light.';
-
-  @override
-  String get onboardingSlide1Tagline =>
-      'Your phone hears the beat and turns it into a synchronized light show.';
-
-  @override
-  String get onboardingSlide2Title => 'Sync with\nthe Crowd.';
-
-  @override
-  String get onboardingSlide2Tagline =>
-      'Connect with friends instantly. No internet needed—just pure synchronized energy.';
-
-  @override
-  String get onboardingSlide3Title => 'Let\'s go.';
-
-  @override
   String get introMicNote =>
       'We only use your microphone to detect the beat. We never record or share your audio.';
 
   @override
   String get introFlashNotice =>
       'Bright flashing lights — take care if you are sensitive to light.';
-
-  @override
-  String get onboardingGrantMic => 'Allow microphone';
 
   @override
   String get privacyResetTitle => 'Reset audio learning?';
@@ -1371,13 +1351,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get netHeadOffline => 'No connection';
 
   @override
-  String get onboardingSoundTitle => 'Set up\nsound?';
-
-  @override
-  String get onboardingSoundTagline =>
-      'Your phone plays a few clicks and measures its own delay, so the lights hit the beat. A few seconds, somewhere quiet.';
-
-  @override
   String get eventErrNanWifiOff =>
       'Turn on Wi-Fi for direct sync (no router needed).';
 
@@ -1431,9 +1404,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorSurfaceBody => 'Return or reopen Crowd to continue.';
-
-  @override
-  String get onboardingGetStarted => 'Get started';
 
   @override
   String get settingsBrightnessLabel => 'Brightness';

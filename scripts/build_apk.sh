@@ -28,6 +28,13 @@ case "$SHA" in
     ;;
 esac
 
+# Without SENTRY_DSN, CrashReporter never starts in release: crashes and ANRs
+# stay invisible. Loud, not fatal — a field-test APK may still be wanted.
+if ! grep -Eq '"SENTRY_DSN"[[:space:]]*:[[:space:]]*"https://' dart_defines/prod.json; then
+  echo "WARNING: dart_defines/prod.json has no SENTRY_DSN — crash reporting" >&2
+  echo "         is OFF in this build (Sentry: Project Settings > Client Keys)." >&2
+fi
+
 echo "building with GIT_SHA=$SHA"
 exec flutter build apk --release \
   --dart-define-from-file=dart_defines/prod.json \

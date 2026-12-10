@@ -113,14 +113,8 @@
   "startupUpdateTitle": "Update required",
   "startupUpdateBody": "Please update Crowd to the latest version to continue.",
   "startupUpdateAction": "I updated, continue",
-  "onboardingSlide1Title": "Feel the Music,\nSee the Light.",
-  "onboardingSlide1Tagline": "Your phone hears the beat and turns it into a synchronized light show.",
-  "onboardingSlide2Title": "Sync with\nthe Crowd.",
-  "onboardingSlide2Tagline": "Connect with friends instantly. No internet needed—just pure synchronized energy.",
-  "onboardingSlide3Title": "Let's go.",
   "introMicNote": "We only use your microphone to detect the beat. We never record or share your audio.",
   "introFlashNotice": "Bright flashing lights — take care if you are sensitive to light.",
-  "onboardingGrantMic": "Allow microphone",
   "privacyResetTitle": "Reset audio learning?",
   "privacyResetDone": "Audio learning reset to defaults.",
   "audioLearningTitle": "Tuned to this phone",
@@ -620,8 +614,6 @@
   "netHeadGood": "Good connection",
   "netHeadPoor": "Weak connection",
   "netHeadOffline": "No connection",
-  "onboardingSoundTitle": "Set up\nsound?",
-  "onboardingSoundTagline": "Your phone plays a few clicks and measures its own delay, so the lights hit the beat. A few seconds, somewhere quiet.",
   "eventErrNanWifiOff": "Turn on Wi-Fi for direct sync (no router needed).",
   "eventErrHotspotUnavailable": "Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.",
   "enterCodeTitle": "Enter code",
@@ -653,10 +645,6 @@
   "errorSurfaceBody": "Return or reopen Crowd to continue.",
   "@errorSurfaceBody": {
     "description": "Calm matte error fallback card body when a widget fails to render"
-  },
-  "onboardingGetStarted": "Get started",
-  "@onboardingGetStarted": {
-    "description": "Primary CTA button on the final onboarding slide"
   },
   "settingsBrightnessLabel": "Brightness",
   "@settingsBrightnessLabel": {
