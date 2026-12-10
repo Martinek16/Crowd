@@ -236,9 +236,12 @@ Two default-OFF dark-launch flags in `AppHealthDiagnostics` (`net_android_hotspo
   Android API 33+; `android/app/build.gradle.kts` refuses `bundleRelease` without
   `android/key.properties`; and `CrowdErrorSurface` replaces the prototype red `ErrorWidget`.
 * **Group observability & monotonic telemetry (`MS-11`):** `SessionEventLogger` uses injectable
-  monotonic `SessionClock.nowMs` (replacing wall-clock `DateTime.now()`), preserves a protected
-  `500`-event lane past `_maxEvents = 5000` for `sync_ctx`/`sync_sum`/`grid_swap`/`member_join`/
-  `member_leave`/`session_end`, and hosts share a UUIDv4 `groupSessionId` via `JoinAckCodec`
+  monotonic `SessionClock.nowMs` (replacing wall-clock `DateTime.now()`), keeps
+  `SessionEventLogger.protectedCapEvents` past `_maxEvents = 5000` with a per-type budget (500
+  each; `beat_sample` 1500 = 4 h 10 min) — sync/lifecycle rows, `beat_sample` and the state
+  changes (`calm_on/off`, `bpm_state_change`, `src_mismatch`, …; issue-95). The upload thinning
+  `SupabaseService.capEvents` keeps the same set from the middle of the log and writes per-type
+  `kept: {type: [kept, total]}` into its `events_downsampled` marker. Hosts share a UUIDv4 `groupSessionId` via `JoinAckCodec`
   (`lib/features/group_mode/join_ack_codec.dart`) persisted on `app_sessions.group_session_id`
   (`supabase/20261129_stage4_group_session_id.sql`).
 

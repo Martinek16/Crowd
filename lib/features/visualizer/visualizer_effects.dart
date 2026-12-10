@@ -598,7 +598,7 @@ class SwapEffect extends VisualizerEffect {
   @visibleForTesting
   double get calmEnergyThresh => _calmEnergyThresh;
 
-  @visibleForTesting
+  /// SPEC R1 as Basic decides it (true = NO PULSE). Read by the show log.
   bool get isCalmNow => _calmNow;
 
   @visibleForTesting

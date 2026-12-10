@@ -19,6 +19,16 @@ import '../audio/audio_analyzer.dart';
 /// | `rms` | raw (un-gated) rms: on `tick` rows the loudest frame since the previous tick, elsewhere the current frame. Lets a device log be aligned to the audio file (a 30 ms click survives 10 Hz ticks) |
 /// | `pk` | `tick` rows only: `t` of that loudest frame (frame resolution, ~21 ms) |
 ///
+/// Optional, added 2026-12 (work/issue-95.md) — schema stays 1, every old
+/// field keeps its meaning, a reader that filters on `why` sees nothing new:
+///
+/// | field / row | meaning |
+/// |---|---|
+/// | `lconf` | `tick` rows: RAW tempo confidence (`AnalyzedAudio.liveConf`). `conf` is `bpmConfidence`, which is `max(raw, 0.85 locked / 0.55 drifting / 0.20 searching)` and therefore reads 0.85 whenever the clock is locked |
+/// | `np` | `tick` rows: 1 = NO PULSE, 0 = CONFIDENT PULSE (SPEC R1) as the running effect decides it; absent when not known |
+/// | `why: held:<r>` | a swap the effect withheld, `r` = its block reason (`gap`, `pg`, `fl`, …). Max one row per 250 ms, or per 100 ms when the reason changes |
+/// | `why: onset` | a REGULAR onset (`BeatPresence.regularEdge`) — at most the tempo rate |
+///
 /// `header` is the first row and carries the build / config / device identity
 /// in extra fields. Pure Dart: time comes in, nothing is read from a clock.
 class ShowLog {
@@ -38,6 +48,10 @@ class ShowLog {
   double _rmsPeak = 0;
   int _rmsPeakT = 0;
   double _prevPhase = 0;
+  double _lconf = 0;
+  bool? _noPulse;
+  int _heldT = -1;
+  String _heldWhy = '';
 
   int get colour => _colour;
   bool get started => _t0 != null;
@@ -78,6 +92,7 @@ class ShowLog {
     _t = tMs - _t0!;
     _bpm = a.bpm;
     _conf = a.bpmConfidence;
+    _lconf = a.liveConf;
     _st = a.beatClockState.name;
     _rms = a.raw.rms;
     if (_rms > _rmsPeak) {
@@ -109,12 +124,37 @@ class ShowLog {
   /// In-canvas white pulse (visible only when `se_pulse_gain` > 0).
   void pulse() => _row('pulse');
 
+  /// The SPEC R1 state as the running effect decides it (true = NO PULSE),
+  /// null when not known. Written on the next `tick` row.
+  set noPulse(bool? v) => _noPulse = v;
+
+  /// A swap the effect withheld, with its block reason. Throttled on audio
+  /// time like `SessionEventLogger.logSwapBlocked`: blocks can fire every frame.
+  void held(String reason) {
+    if (_heldT >= 0 &&
+        _t - _heldT < 250 &&
+        (reason == _heldWhy || _t - _heldT < 100)) {
+      return;
+    }
+    _heldT = _t;
+    _heldWhy = reason;
+    _row('held:$reason');
+  }
+
+  /// A regular onset (BeatPresence.regularEdge).
+  void onset() => _row('onset');
+
   /// The panel brightness as last written; sampled at 10 Hz.
   void tick(double brightness) {
     _b = brightness;
     final frameRms = _rms;
     _rms = _rmsPeak;
-    _row('tick', {'pk': _rmsPeak > 0 ? _rmsPeakT : _t});
+    final np = _noPulse;
+    _row('tick', {
+      'pk': _rmsPeak > 0 ? _rmsPeakT : _t,
+      'lconf': _lconf.isFinite ? (_lconf * 100).round() / 100 : null,
+      'np': ?(np == null ? null : (np ? 1 : 0)),
+    });
     _rms = frameRms;
     _rmsPeak = 0;
   }

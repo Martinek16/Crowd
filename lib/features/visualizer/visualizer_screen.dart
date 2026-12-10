@@ -709,6 +709,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   final List<double> _frameTimesMs = [];
   static const int _maxFrameSamples = 3600;
 
+  // What each rendered frame COST (FrameTiming vsync start -> raster finish),
+  // for frame_p95_ms / frame_drop_pct. The ticker interval above is the vsync
+  // cadence and read 16.7 on iOS while 89 ms frames happened (issue-95). A
+  // ring of the latest [_maxFrameSamples], so the session number covers the
+  // end of the show and not only its first minute.
+  final List<double> _frameSpansMs = [];
+  int _frameSpanNext = 0;
+
+  void _onFramePerfTimings(List<FrameTiming> timings) {
+    BetaTelemetryService.onFrameTimings(timings);
+    for (final t in timings) {
+      final ms = BetaTelemetryService.frameSpanMs(t);
+      if (_frameSpansMs.length < _maxFrameSamples) {
+        _frameSpansMs.add(ms);
+      } else {
+        _frameSpansMs[_frameSpanNext] = ms;
+        _frameSpanNext = (_frameSpanNext + 1) % _maxFrameSamples;
+      }
+    }
+  }
+
   // ── Session event logger (timeline for graphs / replay) ──────────────────
   final SessionEventLogger _sessionEventLogger = SessionEventLogger();
   int _lastEventFlushMs = 0;
@@ -895,13 +916,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Photosensitivity rejections go into the same per-10s `blocks` map as the
     // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
-    _safetySeam.onBlocked = () => _sessionEventLogger.logSwapBlocked('fl');
+    _safetySeam.onBlocked = () {
+      _sessionEventLogger.logSwapBlocked('fl');
+      _showLog?.held('fl');
+    };
     _safetySeam.onSafetyNotice = (msg) => AppLogger.w('VisualSafety', msg);
     // §18.1-a: the logger pulls the panel-write counters on its own window
     // boundary, so they reset with every other window metric.
     _sessionEventLogger.brightnessDrain = _brightnessSteps.drain;
     _sessionEventLogger.brightnessLimitDrain = _brightnessSteps.drainLimited;
     _sessionEventLogger.leadClampDrain = GridDescriptor.drainLeadClamps;
+
+    SchedulerBinding.instance.addTimingsCallback(_onFramePerfTimings);
 
     // Ticker drives rendering at screen refresh rate (60fps+).
     // Audio data updates effect state; ticker ensures smooth animation.
@@ -913,7 +939,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         if (_frameTimesMs.length < _maxFrameSamples) {
           _frameTimesMs.add(_frameTimeMs);
         }
-        BetaTelemetryService.onFrameTime(_frameTimeMs);
       }
       _lastTickerTimestampUs = nowUs;
 
@@ -2782,8 +2807,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Compute frame rendering performance (p95 frame time and drop rate at 30fps).
     double? frameP95Ms;
     double? frameDropPct;
-    if (_frameTimesMs.length > 30) {
-      final sorted = List.of(_frameTimesMs)..sort();
+    if (_frameSpansMs.length > 30) {
+      final sorted = List.of(_frameSpansMs)..sort();
       final idx = (sorted.length * 0.95).floor().clamp(0, sorted.length - 1);
       frameP95Ms = double.parse(sorted[idx].toStringAsFixed(1));
       final drops = sorted.where((t) => t > 33.3).length;
@@ -2933,6 +2958,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
       _timingsHooked = false;
     }
+    SchedulerBinding.instance.removeTimingsCallback(_onFramePerfTimings);
     _renderTicker.dispose();
     _heartbeatSendTimer?.cancel();
     _heartbeatTimeoutTimer?.cancel();
@@ -3153,7 +3179,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       bexStable: analyzer.bexStable,
       bexIsSource: analyzer.bexIsTempoSource,
       bexIsHeld: analyzer.bexIsHeld,
-      bexFirstStableMs: analyzer.bexFirstStableMs,
       nativeConfEma: analyzer.nativeConfEma,
       clockConfirms: analyzer.clockConfirms,
       clockMisses: analyzer.clockMisses,
@@ -3486,6 +3511,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     if (showLog != null && gated.raw.timestamp >= _showLogNextTickMs) {
       _showLogNextTickMs = gated.raw.timestamp + 100;
+      // SPEC R1 as the effect that is showing decides it: Basic by its own
+      // calm state, the others by the conductor (null while mc_enabled = 0).
+      final effLog = _currentEffect;
+      showLog.noPulse = effLog is SwapEffect
+          ? effLog.isCalmNow
+          : (musicalFrame == null ? null : !musicalFrame.isConfidentPulse);
       showLog.tick(_lastWrittenBrightness);
     }
     // Drive visual effects with gated audio (Basic keeps its R4 SwapEffect
@@ -4687,6 +4718,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           };
           swap.onSwapBlocked = (reason) {
             _sessionEventLogger.logSwapBlocked(reason);
+            _showLog?.held(reason);
             if (reason != 'pg') return;
             final v = _gridShadow.blockVerdict();
             if (v != null) {
@@ -4732,6 +4764,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           // BarCadence's flywheel beats: the grid the colour follows, which
           // the calm gate measures swaps against (`gbeat` rows).
           swap.onBarBeat = (_) => _showLog?.gridBeat();
+          swap.onHeardOnset = (_, _, regular, _) {
+            if (regular) _showLog?.onset();
+          };
           swap.onOnsetPhase = _sessionEventLogger.logOnsetPhase;
           swap.onOnsetCandidates = _sessionEventLogger.logOnsetCandidates;
           swap.onPllPhase = _sessionEventLogger.logPllPhase;

@@ -13,6 +13,7 @@ import 'beat_probe.dart';
 import 'crash_reporter.dart';
 import 'dsp_config_v2.dart';
 import 'logger.dart';
+import 'session_event_logger.dart';
 import 'show_log_recorder.dart';
 import 'supabase_outbox.dart';
 import 'device/device_checker.dart';
@@ -716,39 +717,21 @@ abstract final class SupabaseService {
     }
   }
 
-  /// Helper to safely cap events so JSON payloads stay within PostgREST limits (<500 KB).
+  /// Kept from the middle of a long log: incidents and anomalies here, plus
+  /// every type the logger keeps past its own cap
+  /// ([SessionEventLogger.protectedCapEvents] — `beat_sample` and the state
+  /// changes; field 1.0.0+151 dropped `calm_on/off`, `bpm_state_change` and
+  /// `src_mismatch` here, work/issue-95.md).
   static const Set<String> _protectedEvents = {
+    ...SessionEventLogger.protectedCapEvents,
     'error',
-    'beat_sample',
-    'watchdog',
     'swap_drought',
     'swap_burst',
     'cadence_drop',
     'bpm_jump',
-    // issue-92: tempo-hold decisions and every config (re-)apply — the
-    // in-session A/B blocks are read off remote_cfg timestamps.
-    'tjh',
-    'remote_cfg',
     'lock_lost',
     'soft_reset',
-    'silence_start',
-    'silence_end',
-    'silence_auto_close',
-    'low_power_change',
-    'charging_change',
-    'thermal_transition',
-    'saturation_start',
-    'saturation_end',
     'follower_stale',
-    'sync_ctx',
-    'sync_sum',
-    'grid_swap',
-    'member_join',
-    'member_leave',
-    'connection',
-    'cap_reached',
-    'detail_cap_reached',
-    'session_end',
   };
 
   /// Downsamples an event list if it exceeds [maxCount].
@@ -757,11 +740,15 @@ abstract final class SupabaseService {
   /// (latest anomalies, session end, recent state). Crucially, high-value
   /// incident and anomaly events anywhere in the middle are never dropped.
   ///
-  /// `beat_sample` rows (~2.5 KB each, one per 10 s) are protected but bounded:
-  /// past [maxMidBeatSamples] in the middle, every k-th is kept and a
-  /// `beat_samples_thinned` marker says so. Without the bound a 4 h session
-  /// would upload ~1 440 of them (~3.6 MB); 400 keep the middle at ~1 MB.
-  /// Measured: the largest events payload that has landed so far is 1.9 MB.
+  /// The `events_downsampled` marker carries `kept` — `{type: [kept, total]}`
+  /// for every type that lost rows (`swap`, `swap_blocked`, …) — so a reader
+  /// can scale a thinned count by total/kept instead of reading it as the
+  /// session's real rate. Size: a `beat_sample` row is ~2.75 KB of JSON
+  /// (1.0.0+151 field rows), so a 4 h log uploads ~4.4 MB (1440 windows +
+  /// ~1200 other rows); the largest `events` that has landed so far is 1.9 MB.
+  /// So mid-log `beat_sample` rows are bounded: past [maxMidBeatSamples],
+  /// every k-th is kept (~1.1 MB), with a `beat_samples_thinned` marker and the
+  /// count in `kept`.
   @visibleForTesting
   static List<Map<String, dynamic>> capEvents(
     List<Map<String, dynamic>> events, {
@@ -795,6 +782,21 @@ abstract final class SupabaseService {
       if (ev['e'] == 'beat_sample' && sampleIndex++ % every != 0) continue;
       keptMid.add(ev);
     }
+    final keptMidSamples = keptMid.where((e) => e['e'] == 'beat_sample').length;
+
+    // Per-type kept/total for the types the middle cut thinned.
+    final total = <String, int>{};
+    final dropped = <String, int>{};
+    for (var i = 0; i < events.length; i++) {
+      final type = events[i]['e'] as String? ?? '?';
+      total[type] = (total[type] ?? 0) + 1;
+      if (i >= midStart && i < midEnd && !_protectedEvents.contains(type)) {
+        dropped[type] = (dropped[type] ?? 0) + 1;
+      }
+    }
+    if (every > 1) {
+      dropped['beat_sample'] = midSamples - keptMidSamples;
+    }
 
     final capped = <Map<String, dynamic>>[];
     capped.addAll(events.take(headCount));
@@ -803,13 +805,17 @@ abstract final class SupabaseService {
       'e': 'events_downsampled',
       'total': events.length,
       'retained': maxCount + keptMid.length,
+      'kept': {
+        for (final e in dropped.entries)
+          e.key: [total[e.key]! - e.value, total[e.key]!],
+      },
     });
     if (every > 1) {
       capped.add({
         't': events[headCount]['t'] ?? 0,
         'e': 'beat_samples_thinned',
         'total': midSamples,
-        'kept': keptMid.where((e) => e['e'] == 'beat_sample').length,
+        'kept': keptMidSamples,
         'every': every,
       });
     }

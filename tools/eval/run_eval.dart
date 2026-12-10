@@ -134,6 +134,12 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   // In-canvas white pulse. Painted only when se_pulse_gain > 0.
   effect.onBeatPulse = log.pulse;
   effect.onBarBeat = (_) => log.gridBeat();
+  // Same optional rows as the phone (work/issue-95.md): withheld swaps,
+  // regular onsets, and the R1 state on tick rows.
+  effect.onSwapBlocked = log.held;
+  effect.onHeardOnset = (_, _, regular, _) {
+    if (regular) log.onset();
+  };
   // Diagnostics for the analyst: which phase source and lead each BarCadence
   // swap used (rows the metrics ignore).
   effect.onBlSwap = (ps, why, lead) =>
@@ -207,6 +213,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     }
     // VisualizerScreen: brightness first, then the effect, same frame.
     if (t >= nextBrtMs) {
+      log.noPulse = effect.isCalmNow;
       log.tick(brt.step(t, effect));
       nextBrtMs = t + 100;
     }
