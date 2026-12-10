@@ -20,15 +20,14 @@ Backend readiness check (2026-12-10) found three blockers for the public release
   anon/authenticated, keep RLS on, service_role keeps access. Rollback in the file.
   Applied to production 2026-12-10 with the owner's OK (verified: no anon/authenticated
   grant and no policy left on org_*).
-- `scripts/build_apk.sh`: warns when `prod.json` has no `SENTRY_DSN`;
-  `dart_defines/dev.example.json` lists the key.
+- Sentry: no change. Crash reporting stays off on purpose for now (owner, 2026-12-10: no
+  external services yet); `CrashReporter` is inert without `SENTRY_DSN`.
 - `lib/l10n`: the nine `onboarding*` keys removed from all 9 ARBs and the generated
   `app_localizations*.dart` (same output as `flutter gen-l10n`).
 
 ## Owner to-do
-- Create a Sentry project (EU region, platform Flutter), copy the DSN from
-  Project Settings > Client Keys (DSN) into `dart_defines/prod.json` as `SENTRY_DSN`.
-- Supabase Pro (daily backups) is a paid plan switch in the dashboard.
+- Later, if wanted: Sentry project (EU, Flutter), DSN from Project Settings > Client Keys
+  into `dart_defines/prod.json` as `SENTRY_DSN`. Supabase Pro (backups) is paid; not now.
 
 ## Anon privilege audit (2026-12-10)
 - Every telemetry table already has scoped RLS (stage-4) and no table has a DELETE policy, so

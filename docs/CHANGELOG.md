@@ -18,13 +18,13 @@ Entry format:
 
 ---
 
-### 2026-12-10 — Release blockers: org_* tables locked, Sentry DSN check, dead onboarding strings (issue-101)
+### 2026-12-10 — Release blockers: org_* tables locked, dead onboarding strings (issue-101)
 **What:** `supabase/20261210_lock_org_tables.sql` drops the open `using (true)` policies on the
-five `org_*` tables and revokes anon/authenticated access; `build_apk.sh` warns when `prod.json`
-has no `SENTRY_DSN`; nine unused `onboarding*` strings removed from all locales.
+five `org_*` tables and revokes anon/authenticated access; nine unused `onboarding*` strings
+removed from all locales. Sentry stays off on purpose (no `SENTRY_DSN`, owner's choice).
 **Why:** anyone with the APK's anon key could read/write/delete `org_*`; crash reporting is off
-in release without a DSN; strings left from the removed first-launch screens.
-**Flag / key:** none (backend privileges, build script, l10n).
+stays off by choice; strings left from the removed first-launch screens.
+**Flag / key:** none (backend privileges, l10n).
 **A/B expectation:** none — no runtime behaviour change (org feature is disabled, tables empty).
 **Revert:** rollback block at the end of the migration; `git revert` of the commit.
 **Outcome:** applied to production 2026-12-10 together with
