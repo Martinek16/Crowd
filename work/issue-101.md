@@ -18,7 +18,8 @@ Backend readiness check (2026-12-10) found three blockers for the public release
 ## Change
 - `supabase/20261210_lock_org_tables.sql`: drop the permissive org policies, revoke all from
   anon/authenticated, keep RLS on, service_role keeps access. Rollback in the file.
-  **Not applied** — needs the owner's OK.
+  Applied to production 2026-12-10 with the owner's OK (verified: no anon/authenticated
+  grant and no policy left on org_*).
 - `scripts/build_apk.sh`: warns when `prod.json` has no `SENTRY_DSN`;
   `dart_defines/dev.example.json` lists the key.
 - `lib/l10n`: the nine `onboarding*` keys removed from all 9 ARBs and the generated
@@ -28,6 +29,14 @@ Backend readiness check (2026-12-10) found three blockers for the public release
 - Create a Sentry project (EU region, platform Flutter), copy the DSN from
   Project Settings > Client Keys (DSN) into `dart_defines/prod.json` as `SENTRY_DSN`.
 - Supabase Pro (daily backups) is a paid plan switch in the dashboard.
+
+## Anon privilege audit (2026-12-10)
+- Every telemetry table already has scoped RLS (stage-4) and no table has a DELETE policy, so
+  the broad anon GRANTs are not reachable through PostgREST; all views are security_invoker.
+- `20260928_anon_dsp_version_config_readonly.sql` was not applied: anyone could overwrite
+  `dsp_version_config`. Applied 2026-12-10 with the owner's OK (anon: SELECT only).
+- `20260914_anon_privileges.sql` must NOT be applied as written: it grants nothing on
+  `show_logs` (show-log upload would stop) and revokes INSERT on `waitlist` (website signups).
 
 ## Not in scope, noted
 - anon still holds INSERT/UPDATE/DELETE/TRUNCATE on every other public table in production;

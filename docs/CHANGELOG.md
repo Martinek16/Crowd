@@ -27,7 +27,8 @@ in release without a DSN; strings left from the removed first-launch screens.
 **Flag / key:** none (backend privileges, build script, l10n).
 **A/B expectation:** none — no runtime behaviour change (org feature is disabled, tables empty).
 **Revert:** rollback block at the end of the migration; `git revert` of the commit.
-**Outcome:** migration waiting for the owner's OK.
+**Outcome:** applied to production 2026-12-10 together with
+`20260928_anon_dsp_version_config_readonly.sql` (anon can no longer write `dsp_version_config`).
 
 ### 2026-12-09 — 1.0.0+152: dark levers for config-only tuning on one iPhone (issue-92)
 **What:** TempoJumpHold (`tjh_*`) after tc_consensus; `brt_max_step` cap on auto-brightness
