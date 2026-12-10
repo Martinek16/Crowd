@@ -167,3 +167,16 @@ eval baselines from here on must add these keys or pull the live row.
 Row 15 back to row 14 behaviour: `tools/cfg_write.sh set bph_no_stale_jump=0 bank_veto_cooldown_ms=0 tjh_enabled=0`.
 `tools/cfg_write.sh set tjh_enabled=0 brt_max_step=0 alt_period_min=0` (config), or the
 branch `feat/v152` is not merged.
+
+## Long flip run 2026-12-10 (10–15 h of owner testing)
+
+`tools/cfg_ab_flip.sh --b bph_no_stale_jump=0 --b bank_veto_cooldown_ms=0 --block-min 20 --refresh-min 2 --hours 15`,
+started 2026-12-10T00:15Z, log `eval/ab_flip_20261210T001517Z.log` in the main checkout. A = row 15 as is
+(nsj + cooldown on), B = the old behaviour. 20-min blocks (noise floor needs ~20 min wall per block);
+read each block from 2 min after its flip, metrics from `beat_sample`. The row is restored on exit;
+after a hard kill run `tools/cfg_ab_flip.sh --restore`.
+
+Self-adaptation check (same day, 11 iPhone sessions 12-07..12-09): VenueCalibrator marked 4 of 11 starts
+`unreliable` (music already playing at start, noise floor falls back to 0.02); `vcal_recal_enabled` = 1
+re-samples it mid-session, as designed. DspLearner held 1 override until 12-08, 0 from 12-09 — consistent
+with the regret brake reverting a nudge; it only moves mic-side keys within ±20 % by design.
