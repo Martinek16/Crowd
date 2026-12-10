@@ -105,3 +105,6 @@ corpus/*/reference.detail.json
 corpus/**/audio.wav
 corpus/**/source.*
 __pycache__/
+
+# Node (scripts/*.js use pg; run `npm install`)
+node_modules/
