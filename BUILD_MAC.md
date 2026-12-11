@@ -1,5 +1,19 @@
 # Build Crowd na Macu → iPhone (brezplačen Apple ID)
 
+## Na kratko (obstoječ klon na Macu)
+
+Miha agentu reče: *»Posodobi git in zaženi Crowd na iPhonu po BUILD_MAC.md.«* Agent naredi:
+
+```bash
+cd <mapa s klonom Crowd>
+git stash -u            # stare lokalne spremembe (npr. ročni Podfile) na stran — vse je že v main
+git checkout main && git pull
+bash scripts/ios_mac_install.sh
+```
+
+Skripta vsakič začne čisto (`flutter clean`, nov Pods), zato stari buildi ne motijo.
+Če javi napako, poglej tabelo *Če gre kaj narobe* spodaj.
+
 Navodila za Clauda (ali človeka) na MacBooku. Vse, kar build potrebuje, je v repoju —
 tudi `dart_defines/prod.json` (samo javna ključa za aplikacijo: Supabase URL + anon ključ
 in PostHog ključ, ki sta v vsakem APK/IPA). **Nobenih dodatnih ključev ni treba pošiljati.**

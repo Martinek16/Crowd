@@ -8,7 +8,10 @@
 # pod install -> release build with dart_defines/prod.json -> install on the phone.
 #
 # Env overrides: TEAM=<10-char team id>  BUNDLE_ID=<id>  DEVICE=<udid>  FULL=1 (paid team:
-# keep the full entitlements and com.crowd.lightshow).
+# keep the full entitlements and com.crowd.lightshow)  CLEAN=0 (skip the clean start).
+#
+# Safe on an old clone after `git pull`: it starts clean (flutter clean + fresh Pods), so
+# leftovers from earlier builds (stale Pods, Podfile.lock, Generated.xcconfig) cannot break it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,6 +51,10 @@ else
   BUNDLE_ID=${BUNDLE_ID:-com.crowd.lightshow.$(echo "$TEAM" | tr 'A-Z' 'a-z')}
 fi
 
+if [ "${CLEAN:-1}" = 1 ]; then
+  flutter clean
+  rm -rf ios/Pods ios/Podfile.lock ios/.symlinks
+fi
 flutter pub get
 
 cat > ios/Flutter/Signing.xcconfig <<XC
@@ -59,7 +66,7 @@ CROWD_BUNDLE_ID = $BUNDLE_ID
 XC
 echo "bundle id: $BUNDLE_ID  entitlements: $ENT"
 
-(cd ios && pod install)
+(cd ios && (pod install || pod install --repo-update))
 
 # --- device ----------------------------------------------------------------------------
 if [ -z "${DEVICE:-}" ]; then
