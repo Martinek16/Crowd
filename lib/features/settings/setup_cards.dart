@@ -6,7 +6,7 @@ import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/color_safety.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
-import '../home/widgets/home_pages.dart' show SubpageButton;
+import '../home/widgets/home_pages.dart' show SubpageButton, fitWidest;
 import '../visualizer/flash_limiter.dart';
 
 /// The pickers on the Setup page, in Home's design language.
@@ -114,7 +114,12 @@ class _PaletteCardState extends State<PaletteCard> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(CrowdTokens.r8),
               border: Border.all(
-                color: widget.isSelected ? t.text : t.optionCard,
+                // Unselected keeps a faint ink hairline, as the effect cards do: the
+                // optionCard fill vanished on the dark page and took the black
+                // half of the black/white palette with it.
+                color: widget.isSelected
+                    ? t.text
+                    : t.text.withValues(alpha: 0.12),
                 width: width,
               ),
             ),
@@ -442,18 +447,41 @@ class _EffectCardState extends State<EffectCard>
               ),
               const SizedBox(height: CrowdTokens.s4),
               ExcludeSemantics(
-                child: Text(
-                  effectStyleLabel(context, widget.effectStyle),
-                  maxLines: 1,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    // Unselected is the page ink at 60 %, not the muted grey: the
-                    // four labels then read as one set with one of them lit,
-                    // rather than as one label and three disabled ones.
-                    color: selected ? t.text : t.text.withValues(alpha: 0.6),
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
+                // Shrinks rather than ellipsizes ("Pulsati…", "Osnov…" on a
+                // 320 dp phone hid the name the card is there to show), and by
+                // the factor the longest of the four names needs, so the row
+                // keeps one size instead of one name standing out smaller.
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final base = CrowdTokens.tileMeta.copyWith(
+                      // Unselected is the page ink at 60 %, not the muted grey: the
+                      // four labels then read as one set with one of them lit,
+                      // rather than as one label and three disabled ones.
+                      color: selected ? t.text : t.text.withValues(alpha: 0.6),
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    );
+                    final f = fitWidest(
+                      [
+                        for (final s in EffectStyle.values)
+                          effectStyleLabel(context, s),
+                      ],
+                      // Measured bold (the selected name is the widest one)
+                      // and merged onto the inherited style, as Text draws it.
+                      DefaultTextStyle.of(
+                        context,
+                      ).style.merge(base.copyWith(fontWeight: FontWeight.w700)),
+                      MediaQuery.textScalerOf(context),
+                      c.maxWidth,
+                    );
+                    return Text(
+                      effectStyleLabel(context, widget.effectStyle),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
+                      textAlign: TextAlign.center,
+                      style: base.copyWith(fontSize: (base.fontSize ?? 12) * f),
+                    );
+                  },
                 ),
               ),
             ],
