@@ -5416,9 +5416,15 @@ class FlashEffect extends VisualizerEffect {
       {required double bpm, required bool downbeat, required bool drop}) {
     final want = _stride.onBeat(bpm: bpm, downbeat: downbeat, drop: drop);
     if (want == _screenOn) return;
-    // Slack for beat jitter: a hold may land a few ms under its nominal length.
-    final gap = (_minToggleGapMs - 100)
-        .clamp(VisualSafetySeam.hardMinTorchGapMs, 5000);
+    // Slack for beat jitter (a hold may land a little under its nominal
+    // 800 ms), but never under 700 ms.
+    final gap = max(700, _minToggleGapMs - 100);
+    // Time went backwards (clock switch): restart the floor from now instead
+    // of freezing until time catches up.
+    if (nowMs < _lastToggleMs) {
+      _lastToggleMs = nowMs - gap;
+      safetySeam.recordTorchToggle(nowMs - gap);
+    }
     if (nowMs - _lastToggleMs < gap ||
         !safetySeam.admitTorchToggle(nowMs, minGapMs: gap)) {
       return;

@@ -615,6 +615,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // the latest v0x03+ sync tick (MS-07 extends byte 75 bits 1..2 backward-compatibly).
   bool? _syncHostShowingA;
   bool _syncHostTorchOn = false;
+  // Wall time the host torch bit last changed. The inverted Flash half only
+  // shows the opposite state while the host is cycling; a host bit that
+  // stands still (silence: OFF) must not leave the other half lit.
+  int _syncHostTorchChangedMs = 0;
+  static const int _invertHoldStaleMs = 2500;
   bool _syncHostTorchValid = false;
   bool _feTorchSync = false;
   bool _lastHostFlashActive = false;
@@ -3598,9 +3603,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _syncHostTorchValid &&
         effNow is FlashEffect) {
       // Half opposite: the other half holds the opposite state, so half the
-      // crowd is lit while the other half is dark.
+      // crowd is lit while the other half is dark — but only while the host
+      // is cycling. A host bit that has not changed for longer than the
+      // longest hold (silence) turns the other half OFF too.
+      final hostCycling = DateTime.now().millisecondsSinceEpoch -
+              _syncHostTorchChangedMs <
+          _invertHoldStaleMs;
       effNow.applyExternalTorchState(
-        _showInverted ? !_syncHostTorchOn : _syncHostTorchOn,
+        _showInverted
+            ? (!_syncHostTorchOn && hostCycling)
+            : _syncHostTorchOn,
         nowMs,
       );
     } else if (musicalFrame != null && effNow is PulseEffectV2) {
@@ -4477,6 +4489,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         if (payload.length > swapIdx) {
           final b75 = decodeSyncTickByte75(payload[swapIdx]);
           _syncHostShowingA = b75.showingA;
+          if (b75.torchOn != _syncHostTorchOn) {
+            _syncHostTorchChangedMs = DateTime.now().millisecondsSinceEpoch;
+          }
           _syncHostTorchOn = b75.torchOn;
           _syncHostTorchValid = b75.torchStateValid;
         }

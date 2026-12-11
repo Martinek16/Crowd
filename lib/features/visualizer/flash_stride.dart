@@ -17,8 +17,9 @@
 ///   - above 150 BPM: every 4th beat, i.e. one bar ON, one bar OFF (≥ 1.2 s).
 /// The state is a pure function of the beat position since the downbeat
 /// (ON from the downbeat), so the pattern sits on the bar, a missed beat
-/// cannot invert it for good, and two phones on one grid agree. A drop
-/// restarts the pattern ON.
+/// cannot invert it for good, and two phones on one grid agree. A drop on a
+/// downbeat restarts the pattern ON. Bars are assumed 4/4 (3/4 stays safe,
+/// with uneven holds).
 ///
 /// Safety: every toggle still goes through `VisualSafetySeam.admitTorchToggle`
 /// and holds are >= 700 ms, so at most ~1.4 changes per second (WCAG 2.3.1
@@ -64,7 +65,9 @@ class FlashStride {
     required bool downbeat,
     required bool drop,
   }) {
-    if (drop || (downbeat && _beatInBar < 0)) {
+    // A drop restarts the pattern only when it lands on a downbeat: a drop
+    // mid-bar reset to 0 would make the next real downbeat flip early.
+    if ((drop && downbeat) || (downbeat && _beatInBar < 0)) {
       _beatInBar = 0;
       _bar = 0;
     } else if (downbeat) {

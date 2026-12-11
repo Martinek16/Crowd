@@ -123,12 +123,17 @@ void main() {
           true, true, false, false]);
     });
 
-    test('a drop restarts the pattern ON', () {
+    test('a drop on a downbeat restarts ON; mid-bar it keeps the bar', () {
       final b = FlashStride();
       b.onBeat(bpm: 128, downbeat: true, drop: false);
       b.onBeat(bpm: 128, downbeat: false, drop: false);
+      // Mid-bar drop: beat 3 of the bar stays OFF.
+      expect(b.onBeat(bpm: 128, downbeat: false, drop: true), isFalse);
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
+      b.onBeat(bpm: 128, downbeat: true, drop: false);
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
       expect(b.onBeat(bpm: 128, downbeat: false, drop: false), isFalse);
-      expect(b.onBeat(bpm: 128, downbeat: false, drop: true), isTrue);
+      expect(b.onBeat(bpm: 128, downbeat: true, drop: true), isTrue);
     });
 
     test('remote config is clamped', () {
