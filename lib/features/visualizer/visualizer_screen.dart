@@ -400,6 +400,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   final AcousticLag _acousticLag = AcousticLag();
   StreamSubscription<AudioFeatures>? _lagSub;
   bool _lagStarting = false;
+  // Ask for the mic once per show: a refusal is final for this show (no
+  // repeated prompts or settings snackbars on every config apply / resume).
+  bool _lagPermAsked = false;
+  // This screen switched the process-wide controller to featuresOnly, so only
+  // it may switch it back.
+  bool _lagOwnsFeaturesOnly = false;
+  double _lagCapLatMs = 0;
 
   /// Effective host-clock source: two-way when ready, one-way otherwise.
   bool get _hostClockReady => _timeSync.ready || _clockSync.ready;
@@ -2483,21 +2490,36 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// fed ([AudioReactiveController.featuresOnly]); simulated fallback audio is
   /// never measured.
   Future<void> _startLagCapture() async {
-    if (_lagSub != null || _lagStarting || _isDisposed) return;
+    if (_lagSub != null || _lagStarting || _isDisposed || _isBackgrounded) {
+      return;
+    }
     _lagStarting = true;
     try {
-      final ok = await PermissionsService.ensureMic(
-        context: mounted ? context : null,
-      );
-      if (!ok || _isDisposed) return;
+      final bool ok;
+      if (_lagPermAsked) {
+        ok = (await PermissionsService.micStatus()).isGranted;
+      } else {
+        _lagPermAsked = true;
+        ok = await PermissionsService.ensureMic(
+          context: mounted ? context : null,
+        );
+      }
+      if (!ok || _isDisposed || _isBackgrounded) return;
       _audioController.featuresOnly = true;
+      _lagOwnsFeaturesOnly = true;
       await _audioController.start();
-      if (_isDisposed) return;
-      if (_audioController.isUsingFallback) {
+      // Left or backgrounded while capture was coming up: the dispose/pause
+      // stop() ran before start() finished, so release the mic here.
+      if (_isDisposed || _isBackgrounded || _audioController.isUsingFallback) {
         await _audioController.stop();
+        if (_isDisposed) _releaseFeaturesOnly();
         return;
       }
       _lagSub = _audioController.featuresStream.listen((f) {
+        // Simulated fallback audio (native failure mid-show) is never measured.
+        if (_audioController.isUsingFallback) return;
+        final cap = _audioController.lastCaptureLatencyMs;
+        if (cap > 0) _lagCapLatMs = cap;
         final t = f.timestamp;
         _acousticLag.onFrame(
           localMs: t,
@@ -2509,6 +2531,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       AppLogger.w('Visualizer', 'alag mic start failed: $e');
     } finally {
       _lagStarting = false;
+    }
+  }
+
+  void _releaseFeaturesOnly() {
+    if (_lagOwnsFeaturesOnly) {
+      _audioController.featuresOnly = false;
+      _lagOwnsFeaturesOnly = false;
     }
   }
 
@@ -2934,9 +2963,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           (_timeSync.ready ? _timeSync.rttMs : _clockSync.rttMs)
               .toStringAsFixed(1),
         ),
-        'cap_lat': double.parse(
-          _audioController.lastCaptureLatencyMs.toStringAsFixed(1),
-        ),
+        'cap_lat': double.parse(_lagCapLatMs.toStringAsFixed(1)),
       });
     }
     final sessionEvents = _sessionEventLogger.isStarted
@@ -3087,7 +3114,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _analyzedSubscription?.cancel();
     _lagSub?.cancel();
     _lagSub = null;
-    _audioController.featuresOnly = false;
+    _releaseFeaturesOnly();
     _settingsSubscription?.cancel();
     _udpSubscription?.cancel();
     _silenceSubscription?.cancel();

@@ -14,7 +14,11 @@
 /// - Reference: the host's next beat in HOST time = syncTick `hostTimeMs` +
 ///   the host's raw `msToNextBeat` (not the grid anchor: with `hgs_enabled`
 ///   off the anchor drifts from the music by k·Δbeat). Used only while fresh
-///   ([maxRefAgeMs]) and while the host grid is locked.
+///   ([maxRefAgeMs]) and while the host grid is not searching (locked or
+///   drifting) with bpm confidence >= 0.35.
+/// - Range: lags beyond ±[maxAbsBeatFrac] of a beat (≈175 ms at 120 BPM,
+///   ~60 m) alias or are dropped; fine for the venues Crowd targets, and the
+///   summary's `alag_drop` share rises when it happens.
 /// - Sample: every rising edge of this guest's own mic onset (an adaptive
 ///   threshold over the raw onset strength), mapped into host time with the
 ///   group clock sync, minus the nearest host beat, wrapped to ±½ beat.
@@ -61,12 +65,12 @@ class AcousticLag {
   /// Keys: `alag_enabled` (>= 0.5 on), `alag_window` (16–256),
   /// `alag_edge_k` (1.0–6.0, onset threshold in deviations above the mean).
   void applyRemoteConfig(Map<String, dynamic> cfg) {
-    final en = (cfg['alag_enabled'] as num?)?.toDouble();
-    if (en != null) _enabled = en >= 0.5;
-    final w = (cfg['alag_window'] as num?)?.toInt();
-    if (w != null) _window = w.clamp(16, 256);
-    final k = (cfg['alag_edge_k'] as num?)?.toDouble();
-    if (k != null) _edgeK = k.clamp(1.0, 6.0);
+    final en = cfg['alag_enabled'];
+    if (en is num) _enabled = en >= 0.5;
+    final w = cfg['alag_window'];
+    if (w is num && w.isFinite) _window = w.toInt().clamp(16, 256);
+    final k = cfg['alag_edge_k'];
+    if (k is num && k.isFinite) _edgeK = k.toDouble().clamp(1.0, 6.0);
   }
 
   /// One syncTick: the host's next beat at [hostNextBeatMs] (host clock),
@@ -78,7 +82,7 @@ class AcousticLag {
     required bool locked,
   }) {
     if (!_enabled) return;
-    if (beatMs < 200 || beatMs > 2000 || !hostNextBeatMs.isFinite) {
+    if (!(beatMs >= 200 && beatMs <= 2000) || !hostNextBeatMs.isFinite) {
       _refLocked = false;
       return;
     }

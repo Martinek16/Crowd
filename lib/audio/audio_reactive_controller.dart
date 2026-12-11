@@ -213,6 +213,7 @@ class AudioReactiveController {
     _simulatedSubscription = _simulatedSource!.stream.listen(
       (features) {
         _featuresController.add(features);
+        if (featuresOnly) return;
         final analyzed = _analyzer.analyze(features);
         _analyzedController.add(analyzed);
       },
@@ -255,7 +256,9 @@ class AudioReactiveController {
       // Without this, VenueCalibrator retains isCalibrated=true and the 5s
       // ambient scan never runs again — the second session inherits the wrong
       // noise floor and sensitivity from the previous venue.
-      _analyzer.reset();
+      // featuresOnly (guest mic): the analyzer belongs to the host feed and
+      // never saw these frames, so it must not be wiped either.
+      if (!featuresOnly) _analyzer.reset();
       _lastAdaptiveOsfThresh = 0.0;
       _lastCaptureLatencyMs = 0.0;
       _lastDspOnlyMs = 0.0;
