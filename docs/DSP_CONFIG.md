@@ -317,6 +317,20 @@ the key count.
 `kAbsMinIntervalMs` (334 ms) and the saturated-red ratio (0.8) are deliberately **not** keys.
 They are `const` in Dart — the `se_beat_refractory = 0` incident is the reason.
 
+### Effect looks — `fe_blink*`, `pe_sharp`, `val_enabled`, `grp_invert_enabled` (issue-104)
+
+Parsed by the effects' own `applyRemoteConfig` (not the `DspParams` registry, so `remote_cfg n`
+does not move). All dark; see `work/issue-104.md`.
+
+| Key | Dart default | Clamp | What it does |
+|---|---|---|---|
+| `fe_blink` | 0 | `>= 0.5` = on | Flash: ~`fe_blink_on_ms` torch hit on chosen beats (every beat < 100 BPM, 2nd at 100–140, 4th > 140, doubled when energy < 0.3), dark between, off without a pulse. A/B: Flash `swap_count`/min down |
+| `fe_blink_on_ms` | 120 | [60, 300] | Length of one blink |
+| `fe_blink_drop_beats` | 4 | [0, 8] | Beats blinked in a row after a drop edge |
+| `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
+| `val_enabled` | 0 | `>= 0.5` = on | Flow becomes "Val": bar-phase colour wipe (A first half of the bar, B second) |
+| `grp_invert_enabled` | 0 | `>= 0.5` = on | Shows "Half opposite" on the setup screen (cached config) and arms it in the show (`settingsSync` byte 16) |
+
 ### `brt_*` — screen brightness in steps (`brightness_steps.dart`)
 
 Spec §18.1-a. Parsed by the module, not through the registry — `remote_cfg n` never moves for

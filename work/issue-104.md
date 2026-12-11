@@ -28,6 +28,8 @@ Pulse/Val are looks: owner's visual judgement near and at 5+ m. Half opposite ne
 ## Not done / unverified
 No `make eval` (corpus audio is not in the cloud container; Basic and the default paths are
 unchanged, so eval scores cannot move with the flags off). Not built, not run on a phone.
+Inverted Flash half: during a drop the host blinks every beat but the delayed half still
+uses the normal half-period, so it may land on a host blink for that one bar (QA minor 5).
 Torch rise time per phone is unmeasured: measure with two phones before `fe_blink=1` for all.
 
 ## Revert

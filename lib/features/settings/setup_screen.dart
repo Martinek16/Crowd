@@ -421,8 +421,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ),
       );
 
-  /// Not on the beacon, so no hosting restart: the next Start carries it, and
-  /// a show already running picks it up from the pending session.
+  /// Not on the beacon, so no hosting restart: the next Start builds the
+  /// session with it (`_session()`); the pending session is kept in step so a
+  /// reopened setup screen shows the same choice.
   void _setInvertHalf(bool on) {
     setState(() => _invertHalf = on);
     ref.read(pendingGroupSessionProvider.notifier).state = _session();

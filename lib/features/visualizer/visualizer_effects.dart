@@ -4333,7 +4333,8 @@ class PulseEffectV2 extends VisualizerEffect {
     if (nowMs - _lastSharpSpawnMs < sharpMinSpawnGapMs) return;
     _lastSharpSpawnMs = nowMs;
     final beatMs = bpm > 0 ? 60000 / bpm : 500.0;
-    final lifeMs = (beatMs * stride).round().clamp(300, 900);
+    // <= 2 x the spawn floor, so a third ring never has to evict a live one.
+    final lifeMs = (beatMs * stride).round().clamp(300, 2 * sharpMinSpawnGapMs);
     final accent = downbeat || inDrop;
     final strength = _sharpEnergy.clamp(0.0, 1.0);
     // Half-thickness in units of 1/8 of the short side: quiet music draws a
@@ -5355,7 +5356,10 @@ class FlashEffect extends VisualizerEffect {
   /// flash, it never starts one) and fires a scheduled follower blink.
   void _blinkTick(int nowMs) {
     if (!_blink.enabled) return;
-    if (_screenOn && nowMs - _lastToggleMs >= _blink.onMs) {
+    // `nowMs < _lastToggleMs`: time went backwards (clock switch or reset) —
+    // end the blink now rather than hold the torch until time catches up.
+    if (_screenOn &&
+        (nowMs - _lastToggleMs >= _blink.onMs || nowMs < _lastToggleMs)) {
       _screenOn = false;
       _dropFlash = false;
       _lastToggleMs = nowMs;

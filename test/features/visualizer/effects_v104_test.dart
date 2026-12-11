@@ -196,6 +196,14 @@ void main() {
       expect(firstOn, inInclusiveRange(1500, 1510));
     });
 
+    test('time going backwards ends a blink instead of holding the torch', () {
+      final fx = blinkFlash();
+      expect(fx.applyExternalTorchState(true, 50000), isTrue);
+      // Clock switch: the next frame reads a much smaller timestamp.
+      fx.applyExternalTorchState(true, 1000);
+      expect(fx.active, isFalse);
+    });
+
     test('legacy toggle unchanged when fe_blink is off', () {
       final fx = FlashEffect()..applyRemoteConfig({'fe_no_pulse_off': 0});
       var onFrames = 0;

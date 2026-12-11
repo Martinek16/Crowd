@@ -3553,7 +3553,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final blink = effNow.blinkEnabled;
       effNow.applyExternalTorchState(
         inv && !blink ? !_syncHostTorchOn : _syncHostTorchOn,
-        nowMs,
+        // Blink mode times its own OFF, so it needs the same clock as the
+        // effect's other paths; the legacy toggle keeps wall time as before.
+        blink ? audioNowMs : nowMs,
         delayMs: inv && blink
             ? FlashBlink.halfPeriodMs(
                 musicalFrame?.bpm ?? gated.bpm,
@@ -3892,7 +3894,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Byte 15 = round(brandAmplitude*100) clamped 3..10 (chroma delta 0.03–0.10);
   /// older clients ignore it (they read only the first 15 bytes).
   void _sendSettingsSync(VisualizerSettings s) {
-    final buf = Uint8List(17);
+    // Byte 16 only when "Half opposite" is on: flags-off packets stay 16 bytes.
+    final buf = Uint8List(_invertHalfOn ? 17 : 16);
     final view = ByteData.view(buf.buffer);
     buf[0] = s.palette.index;
     buf[1] = s.style.index;
@@ -3901,7 +3904,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     view.setUint32(10, s.customColor3?.toARGB32() ?? 0, Endian.little);
     buf[14] = _guestEffectsAllowed ? 1 : 0;
     buf[15] = (_brandAmplitude * 100).round().clamp(3, 10);
-    buf[16] = _invertHalfOn ? 1 : 0;
+    if (_invertHalfOn) buf[16] = 1;
     _groupRepo.sendSyncPacket(
       BinaryPacket(type: PacketType.settingsSync, payload: buf),
     );
@@ -3932,7 +3935,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (amp >= 3 && amp <= 10) _brandAmplitude = amp / 100.0;
     }
     // Byte 16: host's "Half opposite" choice (issue-104).
-    if (payload.length >= 17) _invertHalfOn = payload[16] == 1;
+    _invertHalfOn = payload.length >= 17 && payload[16] == 1;
 
     // The host's picks drive this show but are not the guest's own: nothing
     // here is stored (issue-26).
