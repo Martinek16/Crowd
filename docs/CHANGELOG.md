@@ -18,6 +18,20 @@ Entry format:
 
 ---
 
+### 2026-12-11 — 1.0.0+153: octave hold + iPhone build without a Mac (issue-101)
+**What:** TempoJumpHold gives octave candidates (scope >= 1) their own stability and hold
+(`tjh_oct_stable_ms`, `tjh_oct_hold_ms`; inherit by default), one 2 x hold ceiling per excursion;
+`remote_cfg.tjho` / `tjhs`. `.github/workflows/ios-ipa.yml`: unsigned .ipa on a GitHub macOS
+runner for a Sideloadly install with a free Apple ID.
+**Why:** iPhone 96533e53: 88 <-> 174 BPM every 5-10 s, out of reach of the live tjh row (stable
+20 s). Phone traces: octave jumps 43 -> 16 (8 s / 3 s); corpus: busy8 -3.6 … -6.7 in every arm.
+**Flag / key:** `tjh_oct_hold_ms` (0 = inherit), `tjh_oct_stable_ms` (-1 = inherit); needs
+`tjh_enabled=1`, `tjh_scope>=1`.
+**A/B expectation:** in-session `alt_b={"tjh_oct_hold_ms":6000,"tjh_oct_stable_ms":8000}`: octave
+`bpm_jump`/h down, `tjh` k=s up; wrong-tempo time must not rise.
+**Revert:** `tools/cfg_write.sh set tjh_oct_hold_ms=0 tjh_oct_stable_ms=-1`
+**Outcome:** still measuring (not installed yet)
+
 ### 2026-12-09 — 1.0.0+152: dark levers for config-only tuning on one iPhone (issue-92)
 **What:** TempoJumpHold (`tjh_*`) after tc_consensus; `brt_max_step` cap on auto-brightness
 writes; in-session A/B (`alt_period_min` + `alt_b`); `bpm_jump` voters + `tc`, `tjh` events,

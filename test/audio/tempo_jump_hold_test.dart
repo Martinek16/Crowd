@@ -86,6 +86,84 @@ void main() {
     expect(h.onFrame(nowMs: 20000, bpm: 160), 160);
   });
 
+  group('octave hold (issue-101)', () {
+    // iPhone 96533e53: 88 <-> 174 every 5-10 s. Field row: scope 1, hold 2 s,
+    // stable 20 s.
+    const field = {'tjh_scope': 1, 'tjh_hold_ms': 2000, 'tjh_stable_ms': 20000};
+    double pingPong(double t) =>
+        t < 10000 ? 88 : (((t - 10000) ~/ 6000).isEven ? 174 : 88);
+
+    test('field row alone: the ping-pong is published (the defect)', () {
+      final out = _run(_on(field), pingPong, 0, 60000);
+      expect(out.where((v) => v == 174).length, greaterThan(500));
+    });
+
+    test('octave keys: the ping-pong never reaches the grid', () {
+      final h = _on({...field, 'tjh_oct_hold_ms': 8000, 'tjh_oct_stable_ms': 3000});
+      final out = _run(h, pingPong, 0, 60000);
+      expect(out.every((v) => v == 88), isTrue);
+      expect(h.suppressed, greaterThanOrEqualTo(3));
+      expect(h.adopted, 0);
+    });
+
+    test('a real octave change is adopted after the octave hold, not before', () {
+      final h = _on({...field, 'tjh_oct_hold_ms': 8000, 'tjh_oct_stable_ms': 3000});
+      final out = _run(h, (t) => t >= 10000 ? 176 : 88, 0, 30000);
+      final firstNew = out.indexWhere((v) => v == 176) * 33.0;
+      expect(firstNew, greaterThanOrEqualTo(18000 - 33));
+      expect(firstNew, lessThan(18100));
+      expect(out.last, 176);
+      expect(h.adopted, 1);
+    });
+
+    test('an excursion that flickers is still released by 2 x octave hold', () {
+      final h = _on({...field, 'tjh_oct_hold_ms': 4000, 'tjh_oct_stable_ms': 0});
+      _run(h, (t) => 88, 0, 5000);
+      // 171 / 179 (both within 4 % of x2, 4.7 % apart) alternate every 3 s:
+      // each is a new candidate that never holds 4 s and never goes back to 88.
+      final out = _run(h, (t) => (t ~/ 3000).isEven ? 171.0 : 179.0, 5000, 20000);
+      final firstOff = out.indexWhere((v) => v != 88) * 33.0 + 5000;
+      expect(firstOff, greaterThanOrEqualTo(13000 - 33));
+      expect(firstOff, lessThanOrEqualTo(13000 + 66));
+    });
+
+    test('QA: an alias blip late in an octave excursion still has to hold', () {
+      final h = _on({...field, 'tjh_oct_hold_ms': 8000, 'tjh_oct_stable_ms': 0});
+      _run(h, (t) => 88, 0, 5000);
+      // 5 s at 176 (octave, held), then a single noisy 117 frame (4:3 of 88).
+      _run(h, (t) => 176, 5000, 10000);
+      expect(h.onFrame(nowMs: 10000, bpm: 117), 88,
+          reason: 'a 1-frame 4:3 candidate must not pass on the octave excursion age');
+    });
+
+    test('scope 0 ignores the octave keys', () {
+      final h = _on({'tjh_oct_hold_ms': 8000, 'tjh_oct_stable_ms': 0});
+      _run(h, (t) => 88, 0, 20000);
+      expect(h.onFrame(nowMs: 20000, bpm: 176), 176);
+    });
+
+    test('3:2 / 4:3 keep the general hold and stability', () {
+      final h = _on({...field, 'tjh_oct_hold_ms': 8000, 'tjh_oct_stable_ms': 0});
+      // Published 120 for 5 s only: under 20 s, a 4:3 jump passes at once.
+      _run(h, (t) => 120, 0, 5000);
+      expect(h.onFrame(nowMs: 5000, bpm: 160), 160);
+      final h2 = _on({...field, 'tjh_oct_hold_ms': 8000});
+      final out = _run(h2, (t) => t >= 20000 ? 180 : 120, 0, 25000);
+      final firstNew = out.indexWhere((v) => v == 180) * 33.0;
+      expect(firstNew, lessThan(22100)); // 2 s, not 8 s
+    });
+
+    test('octave keys are clamped; 0 / negative mean "inherit"', () {
+      final h = TempoJumpHold()
+        ..applyRemoteConfig({'tjh_oct_hold_ms': 1, 'tjh_oct_stable_ms': 1e9});
+      expect(h.octHoldMs, 500);
+      expect(h.octStableMs, 60000);
+      h.applyRemoteConfig({'tjh_oct_hold_ms': 0, 'tjh_oct_stable_ms': -5});
+      expect(h.octHoldMs, 0);
+      expect(h.octStableMs, -1);
+    });
+  });
+
   test('config is clamped', () {
     final h = TempoJumpHold()
       ..applyRemoteConfig({

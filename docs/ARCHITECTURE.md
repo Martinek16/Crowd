@@ -55,6 +55,8 @@ the previous one:
    8. **`tc_consensus`** (+`tc_period`, v2) — two agreeing detectors outvote the published value.
    9. **`tjh_*`** (TempoJumpHold, issue-92, dark) — last word: a published tempo that stood
       `tjh_stable_ms` yields to a 3:2 / 4:3 jump (scope 0) only once the jump held `tjh_hold_ms`.
+      Octave jumps (scope >= 1) can use their own `tjh_oct_stable_ms` / `tjh_oct_hold_ms`
+      (issue-101, dark: inherit) against the 88 <-> 174 ping-pong.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase

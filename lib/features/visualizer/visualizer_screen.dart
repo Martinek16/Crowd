@@ -1550,6 +1550,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'alt': _altArm.toDouble(),
         'alts': _altState.toDouble(),
         'tjh': cfgNum('tjh_enabled'),
+        // issue-101: octave hold (0 = inherits tjh_hold_ms).
+        'tjho': cfgNum('tjh_oct_hold_ms'),
+        'tjhs': cfgNum('tjh_oct_stable_ms'),
         'bms': cfgNum('brt_max_step'),
         // Named in the 1.6.3 verification (V5) and not otherwise loggable:
         // neither is in this map, so a claim about either had to come from the

@@ -28,6 +28,15 @@
 /// Scope (`tjh_scope`): 0 = 3:2, 2:3, 4:3, 3:4 only (the non-octave aliases no
 /// other guard prices); 1 = those + ×2 / ½; 2 = every change > 15 %.
 ///
+/// OCTAVES (`tjh_oct_hold_ms`, `tjh_oct_stable_ms`, issue-101, dark: 0 / -1 =
+/// same as the general values). iPhone session 96533e53: 18 of 20 jumps in
+/// 3.5 min were 88 <-> 174 BPM every 5-10 s. With the field setting (hold 2 s,
+/// stable 20 s) neither side ever stands 20 s, so the ping-pong is never even a
+/// candidate, and a 2 s hold could not outlast a 5-10 s half-cycle anyway.
+/// Octave candidates (scope >= 1) therefore get their own, shorter stability
+/// requirement and their own, longer hold. Same 2 × hold ceiling: a real
+/// octave change is late by at most 2 × `tjh_oct_hold_ms`, never lost.
+///
 /// Pure Dart, injected time.
 library;
 
@@ -36,6 +45,12 @@ class TempoJumpHold {
   double holdMs = 4000;
   double stableMs = 8000;
   int scope = 0;
+
+  /// Hold for octave candidates; 0 = [holdMs].
+  double octHoldMs = 0;
+
+  /// Stability an octave candidate needs; < 0 = [stableMs].
+  double octStableMs = -1;
 
   static const double _tol = 0.04;
   static const List<double> _aliases = [1.5, 2 / 3, 4 / 3, 0.75];
@@ -48,6 +63,11 @@ class TempoJumpHold {
 
   /// Start of the current excursion away from [_pub]; -1 = none.
   double _excSinceMs = -1;
+
+  /// Longest hold any candidate of the current excursion asked for: the
+  /// 2 x hold ceiling is one per excursion, so an alias blip late in an
+  /// octave excursion still has to hold (issue-101 review).
+  double _excHoldMs = 0;
 
   /// Since when the source has been back near [_pub] inside an excursion.
   double _nearSinceMs = -1;
@@ -77,6 +97,10 @@ class TempoJumpHold {
     if (s != null) stableMs = s.clamp(0.0, 60000.0);
     final sc = (cfg['tjh_scope'] as num?)?.round();
     if (sc != null) scope = sc.clamp(0, 2);
+    final oh = (cfg['tjh_oct_hold_ms'] as num?)?.toDouble();
+    if (oh != null) octHoldMs = oh <= 0 ? 0 : oh.clamp(500.0, 20000.0);
+    final os = (cfg['tjh_oct_stable_ms'] as num?)?.toDouble();
+    if (os != null) octStableMs = os < 0 ? -1 : os.clamp(0.0, 60000.0);
   }
 
   void reset() {
@@ -88,6 +112,14 @@ class TempoJumpHold {
 
   bool _near(double r, List<double> ms) =>
       ms.any((m) => (r / m - 1).abs() <= _tol);
+
+  bool _isOctave(double r) => scope >= 1 && _near(r, _octaves);
+
+  double _holdFor(double r) =>
+      _isOctave(r) && octHoldMs > 0 ? octHoldMs : holdMs;
+
+  double _stableFor(double r) =>
+      _isOctave(r) && octStableMs >= 0 ? octStableMs : stableMs;
 
   bool _inScope(double r) {
     if (_near(r, _aliases)) return true;
@@ -122,11 +154,17 @@ class TempoJumpHold {
     }
     _nearSinceMs = -1;
     if (_inScope(r) &&
-        (_excSinceMs >= 0 || nowMs - _pubSinceMs >= stableMs)) {
-      if (_excSinceMs < 0) _excSinceMs = nowMs;
+        (_excSinceMs >= 0 || nowMs - _pubSinceMs >= _stableFor(r))) {
+      final hold = _holdFor(r);
+      if (_excSinceMs < 0) {
+        _excSinceMs = nowMs;
+        _excHoldMs = hold;
+      } else if (hold > _excHoldMs) {
+        _excHoldMs = hold;
+      }
       if (_cand <= 0 || (bpm / _cand - 1).abs() > _tol) _candSinceMs = nowMs;
       _cand = bpm;
-      if (nowMs - _candSinceMs < holdMs && nowMs - _excSinceMs < 2 * holdMs) {
+      if (nowMs - _candSinceMs < hold && nowMs - _excSinceMs < 2 * _excHoldMs) {
         return _pub;
       }
       adopted++;

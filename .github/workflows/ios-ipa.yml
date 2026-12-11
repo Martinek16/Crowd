@@ -1,0 +1,66 @@
+# Unsigned iOS build for installing without a Mac (issue-101).
+# Run by hand (Actions -> ios-ipa -> Run workflow). The .ipa it uploads is NOT signed:
+# Sideloadly on Windows signs it with a free Apple ID and installs it over USB
+# (the free signature expires after 7 days; re-sign from Sideloadly).
+# Free Apple IDs cannot carry the Wi-Fi Aware / multicast / hotspot entitlements, and an
+# unsigned build embeds none, so group mode over Wi-Fi Aware is not available in this
+# install; the solo show is. A paid account would use TestFlight instead.
+#
+# Needs the repository secret DART_DEFINES_PROD_JSON = contents of dart_defines/prod.json
+# (gitignored; the same values every release build carries).
+name: ios-ipa
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # NWInterface.InterfaceType.wifiAware needs the iOS 26 SDK (Xcode 26).
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.1
+          channel: stable
+          cache: true
+      - name: Write dart defines from the secret
+        env:
+          PROD_JSON: ${{ secrets.DART_DEFINES_PROD_JSON }}
+        run: |
+          if [ -z "$PROD_JSON" ]; then
+            echo "::error::repository secret DART_DEFINES_PROD_JSON is missing"
+            exit 1
+          fi
+          mkdir -p dart_defines
+          printf '%s' "$PROD_JSON" > dart_defines/prod.json
+          python3 -c "import json; json.load(open('dart_defines/prod.json'))"
+      - run: flutter pub get
+      - name: Build unsigned Runner.app
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          flutter build ios --release --no-codesign \
+            --dart-define-from-file=dart_defines/prod.json \
+            --dart-define=GIT_SHA="$SHA"
+      - name: Package .ipa
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | tr '+' '_')
+          mkdir -p out/Payload
+          cp -R build/ios/iphoneos/Runner.app out/Payload/
+          (cd out && zip -qry "Crowd-${VER}-${SHA}.ipa" Payload)
+          ls -l out/*.ipa
+          rm -f dart_defines/prod.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crowd-ios-unsigned
+          path: out/*.ipa
+          retention-days: 30

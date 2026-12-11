@@ -1,4 +1,4 @@
-"""propose.py verdict + upload_runs.py field-run inference (issue-94).  python tools/eval/test_propose.py"""
+"""propose.py verdict + upload_runs.py field-run inference (issue-99).  python tools/eval/test_propose.py"""
 import json
 import sys
 import tempfile

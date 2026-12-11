@@ -801,7 +801,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `swq_min_conf` | DEFAULT |  |  | swap_quality_monitor | Dart default |
 | `swq_tol_ms` | DEFAULT |  |  | swap_quality_monitor | Dart default |
 
-### `tjh_*` (4) — issue-92
+### `tjh_*` (6) — issue-92, octave keys issue-101
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
@@ -809,6 +809,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `tjh_hold_ms` | DEFAULT | 4000 | T | tempo_jump_hold | candidate must hold this long |
 | `tjh_stable_ms` | DEFAULT | 8000 | T | tempo_jump_hold | published tempo protected after this |
 | `tjh_scope` | DEFAULT | 0 | T | tempo_jump_hold | 0 aliases, 1 + octaves, 2 any > 15 % |
+| `tjh_oct_hold_ms` | NEVER-ENABLED | 0 | T | tempo_jump_hold | octave hold (scope >= 1); 0 = tjh_hold_ms |
+| `tjh_oct_stable_ms` | NEVER-ENABLED | -1 | T | tempo_jump_hold | octave stability; < 0 = tjh_stable_ms |
 
 ### `alt_*` (2) — issue-92
 
