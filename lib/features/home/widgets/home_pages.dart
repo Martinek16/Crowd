@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/gestures.dart';
@@ -225,7 +226,7 @@ class CrowdPageHeader extends StatelessWidget {
       children: [
         const _BackButton(),
         Expanded(
-          child: Text(
+          child: WordSafeText(
             title,
             style: CrowdTokens.pageTitle.copyWith(color: t.text),
           ),
@@ -235,6 +236,100 @@ class CrowdPageHeader extends StatelessWidget {
     );
   }
 }
+
+/// Text that wraps between words but never inside one: when its longest word
+/// is wider than the line it shrinks the font just enough for that word.
+class WordSafeText extends StatelessWidget {
+  const WordSafeText(this.text, {super.key, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Measured as Text will draw it: merged onto the inherited style,
+        // which can carry letter spacing the given style leaves unset.
+        final f = fitLongestWord(
+          text,
+          DefaultTextStyle.of(context).style.merge(style),
+          MediaQuery.textScalerOf(context),
+          c.maxWidth,
+        );
+        return Text(
+          text,
+          style: f == 1.0
+              ? style
+              : style.copyWith(fontSize: (style.fontSize ?? 14) * f),
+        );
+      },
+    );
+  }
+}
+
+/// The width of the widest of [texts], each laid out on one line in [style].
+double widestLine(Iterable<String> texts, TextStyle style, TextScaler scaler) {
+  var widest = 0.0;
+  for (final text in texts) {
+    if (text.isEmpty) continue;
+    final p = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    if (p.width > widest) widest = p.width;
+    p.dispose();
+  }
+  return widest;
+}
+
+/// The width of the widest single word of [text] laid out in [style].
+double longestWordWidth(String text, TextStyle style, TextScaler scaler) =>
+    widestLine(text.split(RegExp(r'\s+')), style, scaler);
+
+/// The factor (<= 1) a font size has to shrink by so every one of [texts]
+/// fits on one line of [maxWidth].
+///
+/// Searched by measuring rather than solved once: Android 14+ scales small
+/// text up more than large text, so a font made 20 % smaller comes out less
+/// than 20 % narrower. Only runs when the text does not fit as it is.
+double fitWidest(
+  Iterable<String> texts,
+  TextStyle style,
+  TextScaler scaler,
+  double maxWidth,
+) {
+  if (!maxWidth.isFinite || maxWidth <= 0) return 1.0;
+  final size = style.fontSize ?? 14;
+  bool fits(double f) =>
+      widestLine(texts, style.copyWith(fontSize: size * f), scaler) <=
+      maxWidth - 1; // 1 px slack: a line exactly as wide as the box can wrap
+  if (fits(1.0)) return 1.0;
+  // Bisection: the largest factor that fits, to within 1 %.
+  var lo = 0.25, hi = 1.0;
+  for (var i = 0; i < 7; i++) {
+    final mid = (lo + hi) / 2;
+    if (fits(mid)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/// The factor (<= 1) a font size has to shrink by so the longest single word
+/// of [text] fits in [maxWidth]. A title may wrap between words, but a word
+/// that is wider than the line on its own ("Pertunjukanmu" at large text on a
+/// 320 dp phone) would otherwise be broken mid-word.
+double fitLongestWord(
+  String text,
+  TextStyle style,
+  TextScaler scaler,
+  double maxWidth,
+) => fitWidest(text.split(RegExp(r'\s+')), style, scaler, maxWidth);
 
 /// The back arrow: a 48×48 target with the glyph pushed to the gutter, so the
 /// icon — not its padding — lines up with the title and the content below.
@@ -867,8 +962,28 @@ class _SettingRow extends StatelessWidget {
             builder: (context, constraints) {
               final textScale = MediaQuery.textScalerOf(context).scale(1.0);
               final stackDetail = textScale >= 1.5 && detail != null;
-              final maxDetailWidth = (constraints.maxWidth * 0.44)
-                  .clamp(96.0, 220.0);
+              // The detail ("Bahasa Indonesia") ellipsizes before the label
+              // has to break a word ("Bahas / a"): it gets what is left once
+              // the label's longest word, the icon, the chevron and the gaps
+              // have their room.
+              final labelWord = longestWordWidth(
+                label,
+                DefaultTextStyle.of(context).style.merge(
+                  CrowdTokens.body.copyWith(fontSize: 14, height: 19 / 14),
+                ),
+                MediaQuery.textScalerOf(context),
+              );
+              final roomForDetail =
+                  constraints.maxWidth -
+                  2 * CrowdTokens.s16 -
+                  2 * 22 -
+                  2 * CrowdTokens.s12 -
+                  labelWord -
+                  2;
+              final maxDetailWidth = math.min(
+                (constraints.maxWidth * 0.44).clamp(96.0, 220.0),
+                math.max(48.0, roomForDetail),
+              );
               return Container(
                 constraints: const BoxConstraints(minHeight: 52),
                 padding: const EdgeInsets.symmetric(
@@ -885,7 +1000,7 @@ class _SettingRow extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
+                                WordSafeText(
                                   label,
                                   style: CrowdTokens.body.copyWith(
                                     color: t.text,
@@ -904,7 +1019,7 @@ class _SettingRow extends StatelessWidget {
                                 ),
                               ],
                             )
-                          : Text(
+                          : WordSafeText(
                               label,
                               style: CrowdTokens.body.copyWith(
                                 color: t.text,

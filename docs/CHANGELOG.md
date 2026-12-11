@@ -18,6 +18,18 @@ Entry format:
 
 ---
 
+### 2026-12-11 — UI fits every screen: no cut-off labels, no mid-word breaks (issue-107)
+**What:** Home tile labels/subtitles get two lines; `WordSafeText` (page headers, Settings
+labels) never breaks inside a word; Setup effect names scale down instead of "…"; the beta
+card title gets three lines; unselected palette swatches keep a hairline in dark mode.
+`test/ui_shots`: opt-in screenshot sweep (devices x text scale x locale x theme).
+**Why:** screenshot sweep found "…" on Home tiles in 8 of 9 locales at 1.3x on 320 dp,
+"Pertunjukanm / u" and "Bahas / a" (id), and the black palette half invisible in dark mode.
+**Flag / key:** none (layout only).
+**A/B expectation:** none.
+**Revert:** `git revert <merge sha>`
+**Outcome:** —
+
 ### 2026-12-11 — 1.0.0+153: octave hold + iPhone build without a Mac (issue-102)
 **What:** TempoJumpHold gives octave candidates (scope >= 1) their own stability and hold
 (`tjh_oct_stable_ms`, `tjh_oct_hold_ms`; inherit by default), one 2 x hold ceiling per excursion;
