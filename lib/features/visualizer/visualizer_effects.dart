@@ -45,7 +45,6 @@ import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
 import 'visual_safety_seam.dart';
 import 'flash_stride.dart';
-import 'val_wipe.dart';
 import 'visual_state_machine.dart';
 
 // Shared exponential approximation helper (avoids import of dart:math exp everywhere)
@@ -4857,18 +4856,6 @@ class BarsEffect extends VisualizerEffect {
   /// In silence or `NO PULSE`, glides softly on a 12 s tide with zero vocal
   /// spikes.
   void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
-    if (_val.enabled) {
-      final wasB = _val.showingB;
-      _val.onFrame(
-        nowMs: frame.nowMs,
-        confidentPulse: !frame.isSilent && frame.isConfidentPulse,
-        bpm: frame.bpm,
-        barPhase: frame.barPhase,
-        beatEdge: frame.beatEdge,
-        dropEdge: frame.dropEdge,
-      );
-      if (_val.showingB != wasB) BetaTelemetryService.onColorSwap();
-    }
     if (frame.isSilent) {
       _energy += (0.0 - _energy) * 0.02;
       _fastEnergy += (0.0 - _fastEnergy) * 0.04;
@@ -4916,15 +4903,7 @@ class BarsEffect extends VisualizerEffect {
   }
 
   /// Apply tuned parameters from remote config.
-  // "Val" (issue-104, dark `val_enabled`): replaces the colour tide with a
-  // hard-edged wipe of the next colour, decided by the shared bar grid.
-  final ValWipe _val = ValWipe();
-
-  @visibleForTesting
-  ValWipe get debugVal => _val;
-
   void applyRemoteConfig(Map<String, dynamic> cfg) {
-    _val.applyRemoteConfig(cfg);
     _speed = (cfg['fe_speed'] as num?)?.toDouble() ?? _speed;
     safetySeam.applyRemoteConfig(cfg);
   }
@@ -4978,24 +4957,6 @@ class BarsEffect extends VisualizerEffect {
 
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
-    if (_val.enabled) {
-      final locked = a.raw.rms >= 0.005 &&
-          a.bpmConfidence >= 0.25 &&
-          a.beatClockState != BeatConfidence.searching &&
-          a.beatsPerBar > 0;
-      final wasB = _val.showingB;
-      _val.onFrame(
-        nowMs: nowMs,
-        confidentPulse: locked,
-        bpm: a.bpm,
-        barPhase: locked
-            ? ((a.beatInBar + a.beatPhase) / a.beatsPerBar) % 1.0
-            : 0.0,
-        beatEdge: a.isBeat,
-        dropEdge: a.isDropEdge,
-      );
-      if (_val.showingB != wasB) BetaTelemetryService.onColorSwap();
-    }
     if (a.raw.rms < 0.005) {
       _energy += (0.0 - _energy) * 0.02; // fade to dim in silence
       _fastEnergy += (0.0 - _fastEnergy) * 0.04;
@@ -5057,10 +5018,6 @@ class BarsEffect extends VisualizerEffect {
     _lastColorA = colorA;
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
-    if (_val.enabled) {
-      _paintVal(c, s, colorA, colorB, deltaTimeMs);
-      return;
-    }
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
     final safeA = FlashLimiter.clampSafeRed(colorA);
     final safeB = FlashLimiter.clampSafeRed(colorB);
@@ -5180,32 +5137,8 @@ class BarsEffect extends VisualizerEffect {
     _accelSub = null;
   }
 
-  /// Val: the settled colour fills the screen; while a wipe runs, the new
-  /// colour rises from the bottom with a hard edge over the old one.
-  void _paintVal(Canvas c, Size s, Color colorA, Color colorB,
-      double deltaTimeMs) {
-    _val.advance(deltaTimeMs);
-    final safeA = FlashLimiter.clampSafeRed(colorA);
-    final safeB = FlashLimiter.clampSafeRed(colorB);
-    final from = _val.fromB ? safeB : safeA;
-    final to = _val.showingB ? safeB : safeA;
-    final cover = _val.coverage;
-    _fillPaint
-      ..shader = null
-      ..color = cover >= 1.0 ? to : from;
-    c.drawRect(Offset.zero & s, _fillPaint);
-    if (cover < 1.0) {
-      _bandPaint
-        ..shader = null
-        ..color = to;
-      final h = s.height * cover;
-      c.drawRect(Rect.fromLTWH(0, s.height - h, s.width, h), _bandPaint);
-    }
-  }
-
   @override
   void reset() {
-    _val.reset();
     _cyclePhase  = 0.0;
     _targetPhase = 0.0;
     _gridLocked  = false;

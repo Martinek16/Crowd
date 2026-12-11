@@ -317,7 +317,7 @@ the key count.
 `kAbsMinIntervalMs` (334 ms) and the saturated-red ratio (0.8) are deliberately **not** keys.
 They are `const` in Dart — the `se_beat_refractory = 0` incident is the reason.
 
-### Effect looks — `fe_tempo_*`, `pe_sharp`, `val_enabled`, `grp_invert_enabled` (issue-104)
+### Effect looks — `fe_tempo_*`, `pe_sharp`, `grp_invert_enabled` (issue-104)
 
 Parsed by the effects' own `applyRemoteConfig` (not the `DspParams` registry, so `remote_cfg n`
 does not move). All dark; see `work/issue-104.md`.
@@ -327,7 +327,6 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_tempo_stride` | 0 | `>= 0.5` = on | Flash: ON/OFF changes on the beat and is held for the fewest of 1, 2, 4 beats lasting `fe_tempo_min_hold_ms` (every beat < 75 BPM, every 2nd 75–150, a bar > 150); ON from the downbeat; a drop restarts ON. Silence / no pulse unchanged (legacy). A/B: Flash `swap_count`/min steadier across tempos |
 | `fe_tempo_min_hold_ms` | 800 | [700, 1500] | Shortest held state |
 | `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
-| `val_enabled` | 0 | `>= 0.5` = on | Flow becomes "Val": bar-phase colour wipe (A first half of the bar, B second) |
 | `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |
 | `brt_os_floor` | 0 | [0, 0.8] | issue-105: panel brightness floor (fraction of the cap); the rest of the dim is painted into the colours |
 | `grp_invert_enabled` | 0 | `>= 0.5` = on | Shows "Half opposite" on the setup screen (cached config) and arms it in the show (`settingsSync` byte 16) |

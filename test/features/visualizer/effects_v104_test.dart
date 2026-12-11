@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/flash_stride.dart';
-import 'package:crowd/features/visualizer/val_wipe.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:crowd/features/visualizer/visualizer_painter.dart';
 
@@ -274,98 +273,6 @@ void main() {
         expect(spawnTimes[i] - spawnTimes[i - 1],
             greaterThanOrEqualTo(PulseEffectV2.sharpMinSpawnGapMs));
       }
-    });
-  });
-
-  group('ValWipe', () {
-    test('colour is a function of the bar phase: two phones agree', () {
-      final a = ValWipe()..applyRemoteConfig({'val_enabled': 1});
-      final b = ValWipe()..applyRemoteConfig({'val_enabled': 1});
-      // Phone b joins a bar later, with a different history.
-      _drive(
-          (f) => a.onFrame(
-              nowMs: f.nowMs,
-              confidentPulse: true,
-              bpm: f.bpm,
-              barPhase: f.barPhase,
-              beatEdge: f.beatEdge,
-              dropEdge: false),
-          bpm: 120,
-          bars: 1);
-      for (final phase in [0.1, 0.6, 0.2, 0.7]) {
-        final t = 3000 + (phase * 2000).round();
-        for (final w in [a, b]) {
-          w.onFrame(
-              nowMs: t + 5000 * [0.1, 0.6, 0.2, 0.7].indexOf(phase),
-              confidentPulse: true,
-              bpm: 120,
-              barPhase: phase,
-              beatEdge: false,
-              dropEdge: false);
-        }
-        expect(a.showingB, b.showingB, reason: 'phase $phase');
-        expect(a.showingB, phase >= 0.5);
-      }
-    });
-
-    test('no pulse holds the colour', () {
-      final w = ValWipe()..applyRemoteConfig({'val_enabled': 1});
-      w.onFrame(
-          nowMs: 1000,
-          confidentPulse: true,
-          bpm: 120,
-          barPhase: 0.6,
-          beatEdge: false,
-          dropEdge: false);
-      expect(w.showingB, isTrue);
-      for (var t = 2000; t < 8000; t += 100) {
-        w.onFrame(
-            nowMs: t,
-            confidentPulse: false,
-            bpm: 120,
-            barPhase: (t / 2000) % 1.0,
-            beatEdge: t % 500 == 0,
-            dropEdge: false);
-        expect(w.showingB, isTrue);
-      }
-    });
-
-    test('wipe starts are >= 400 ms apart and the wipe completes', () {
-      final w = ValWipe()..applyRemoteConfig({'val_enabled': 1});
-      final starts = <int>[];
-      var prevB = w.showingB;
-      _drive((f) {
-        w.onFrame(
-            nowMs: f.nowMs,
-            confidentPulse: true,
-            bpm: f.bpm,
-            barPhase: f.barPhase,
-            beatEdge: f.beatEdge,
-            dropEdge: f.dropEdge);
-        w.advance(10);
-        if (w.showingB != prevB) starts.add(f.nowMs);
-        prevB = w.showingB;
-      }, bpm: 200, bars: 2, dropAtStart: true);
-      expect(starts.length, greaterThanOrEqualTo(4));
-      for (var i = 1; i < starts.length; i++) {
-        expect(starts[i] - starts[i - 1],
-            greaterThanOrEqualTo(ValWipe.minWipeGapMs));
-      }
-      w.advance(1000);
-      expect(w.coverage, 1.0);
-    });
-
-    test('BarsEffect paints the wipe without throwing', () {
-      final fx = BarsEffect()..applyRemoteConfig({'val_enabled': 1});
-      final rec = ui.PictureRecorder();
-      final canvas = Canvas(rec);
-      _drive((f) {
-        fx.onMusicalFrame(f, _settings);
-        fx.paint(canvas, const Size(390, 844), const Color(0xFF0F95B0),
-            const Color(0xFFF26838), _settings, 10);
-      }, bpm: 120, bars: 2);
-      rec.endRecording();
-      expect(fx.debugVal.enabled, isTrue);
     });
   });
 

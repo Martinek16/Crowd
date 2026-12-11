@@ -133,8 +133,7 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   removed.
   issue-104 (all dark): `flash_stride.dart` (`FlashStride`, `fe_tempo_stride`) picks the
   held ON/OFF state per beat in `FlashEffect` (1, 2 or 4 beats by tempo); `PulseEffectV2` `pe_sharp` paints hard-edged
-  rings; `val_wipe.dart` (`ValWipe`, `val_enabled`) replaces Flow's tide with a bar-phase
-  colour wipe inside `BarsEffect`; "Half opposite" (`grp_invert_enabled`, `settingsSync`
+  rings; "Half opposite" (`grp_invert_enabled`, `settingsSync`
   byte 16) swaps A/B at the painter for a random half of the guests
   (`swapFirstTwoColors`). issue-105: `content_dim.dart` splits a wanted brightness into a
   panel floor (`brt_os_floor`) and a painted gain; `DeviceStatePlugin.setShowBarsHidden`
