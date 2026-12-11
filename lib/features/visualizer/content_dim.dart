@@ -34,10 +34,6 @@ class ContentDim {
     return Color.from(alpha: 1.0, red: v, green: v, blue: v);
   }
 
-  static double _decode(double v) => v <= 0.04045
-      ? v / 12.92
-      : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
-
   static double _encode(double v) => v <= 0.0031308
       ? v * 12.92
       : 1.055 * math.pow(v, 1 / 2.4).toDouble() - 0.055;
