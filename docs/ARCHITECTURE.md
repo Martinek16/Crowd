@@ -131,6 +131,12 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   `fe_no_pulse_off` and syncs hardware torch state across groups via `syncTick` byte 75
   bits `0..2` (`fe_torch_sync`, backward-compatible bit 0). Dead `_BeatFlashPainter` was
   removed.
+  issue-104 (all dark): `flash_blink.dart` (`FlashBlink`, `fe_blink`) picks which beats
+  blink a ~120 ms torch hit in `FlashEffect`; `PulseEffectV2` `pe_sharp` paints hard-edged
+  rings; `val_wipe.dart` (`ValWipe`, `val_enabled`) replaces Flow's tide with a bar-phase
+  colour wipe inside `BarsEffect`; "Half opposite" (`grp_invert_enabled`, `settingsSync`
+  byte 16) swaps A/B at the painter for a random half of the guests
+  (`swapFirstTwoColors`).
 
 ## 6. Config flow
 

@@ -1268,6 +1268,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupPublicOnSub => 'Phones nearby see it and can join';
 
   @override
+  String get groupInvertLabel => 'Half opposite';
+
+  @override
+  String get groupInvertOffSub => 'All phones shine the same';
+
+  @override
+  String get groupInvertOnSub => 'Half the phones shine the other colour';
+
+  @override
   String get groupGuestEffectsOffSub => 'Guests show your effect';
 
   @override

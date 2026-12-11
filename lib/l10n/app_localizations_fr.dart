@@ -1298,6 +1298,16 @@ class AppLocalizationsFr extends AppLocalizations {
       'Les téléphones à proximité le voient et peuvent le rejoindre';
 
   @override
+  String get groupInvertLabel => 'Moitié inversée';
+
+  @override
+  String get groupInvertOffSub => 'Tous les téléphones brillent pareil';
+
+  @override
+  String get groupInvertOnSub =>
+      'La moitié des téléphones brille dans l\'autre couleur';
+
+  @override
   String get groupGuestEffectsOffSub => 'Les invités affichent ton effet';
 
   @override

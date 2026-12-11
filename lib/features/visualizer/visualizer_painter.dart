@@ -42,3 +42,10 @@ class VisualizerPainter extends CustomPainter {
     return true;
   }
 }
+
+/// The palette as the other half of a "Half opposite" group sees it
+/// (issue-104): colours A and B trade places, any further colours stay.
+List<Color> swapFirstTwoColors(List<Color> colors) {
+  if (colors.length < 2) return colors;
+  return [colors[1], colors[0], ...colors.skip(2)];
+}

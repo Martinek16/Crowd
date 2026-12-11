@@ -234,6 +234,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _showConfetti = false;
   int _confettiRun = 0;
   bool _isPublic = false;
+  bool _invertHalf = false;
   String? _hostGroupSessionId;
 
   @override
@@ -255,6 +256,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     _eventCode = existing?.eventCode ?? generateJoinCode();
     _showName = existing?.eventName ?? GroupSession.generateEventName();
     _isPublic = existing?.isPublic ?? false;
+    _invertHalf = existing?.invertHalf ?? false;
     if (existing?.eventName == 'CELEBRATION') {
       _goldUnlocked = true;
       _eventColor = _gold;
@@ -406,7 +408,24 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       // session's own number, so it never claims a ceiling it does not enforce.
       maxGuests: _tierCap,
       groupSessionId: _hostGroupSessionId,
+      invertHalf: _invertHalf,
     );
+  }
+
+  /// "Half opposite" row is dark-launched: shown only when the cached remote
+  /// config carries `grp_invert_enabled` >= 0.5 (issue-104).
+  bool get _invertRowEnabled => GroupRepository.parseFlag(
+        cachedRemoteConfigValue(
+          ref.read(sharedPreferencesProvider),
+          'grp_invert_enabled',
+        ),
+      );
+
+  /// Not on the beacon, so no hosting restart: the next Start carries it, and
+  /// a show already running picks it up from the pending session.
+  void _setInvertHalf(bool on) {
+    setState(() => _invertHalf = on);
+    ref.read(pendingGroupSessionProvider.notifier).state = _session();
   }
 
   Future<bool> _startHosting() async {
@@ -1016,6 +1035,19 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 ? unawaited(_showNetworkSheet())
                 : unawaited(_setPublic(!_isPublic)),
           ),
+          if (_invertRowEnabled)
+            _SettingRow(
+              label: l10n.groupInvertLabel,
+              sub: _invertHalf
+                  ? l10n.groupInvertOnSub
+                  : l10n.groupInvertOffSub,
+              trailing: CrowdToggle(
+                value: _invertHalf,
+                foreground: t.text,
+                knob: t.surface,
+              ),
+              onTap: () => _setInvertHalf(!_invertHalf),
+            ),
           if (_roomErrorText(l10n) case final roomErr?)
             Padding(
               padding: const EdgeInsets.only(top: CrowdTokens.s8),

@@ -1280,6 +1280,15 @@ class AppLocalizationsSl extends AppLocalizations {
       'Telefoni v bližini ga vidijo in se lahko pridružijo';
 
   @override
+  String get groupInvertLabel => 'Polovica obratno';
+
+  @override
+  String get groupInvertOffSub => 'Vsi telefoni svetijo enako';
+
+  @override
+  String get groupInvertOnSub => 'Pol telefonov sveti v drugi barvi';
+
+  @override
   String get groupGuestEffectsOffSub => 'Gostje prikazujejo tvoj učinek';
 
   @override

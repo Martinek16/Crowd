@@ -48,6 +48,7 @@ import '../../platform/beat_click_service.dart';
 import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
+import 'flash_blink.dart';
 import 'visualizer_effects.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
@@ -618,6 +619,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool _feTorchSync = false;
   bool _lastHostFlashActive = false;
 
+  // ── "Half opposite" (issue-104, dark `grp_invert_enabled`) ─────────────
+  // The host's choice: host from its session, guests from settingsSync byte
+  // 16. Each guest falls in one half at random for the whole show; the host
+  // is always in the plain half, so its torch and colour stay the reference.
+  bool _invertHalfOn = false;
+  late final bool _inInvertedHalf =
+      widget.role == VisualizerRole.client && Random().nextBool();
+  bool _grpInvertEnabled = false;
+
+  /// True when this phone shows the other colour (and blinks between the
+  /// host's blinks in Flash).
+  bool get _showInverted =>
+      _grpInvertEnabled && _invertHalfOn && _inInvertedHalf;
+
   /// Shared pure-Dart musical conductor for `Pulse`, `Flow`, and `Flash` (MS-07,
   /// dark-launched under `mc_enabled`).
   final MusicalConductor _conductor = MusicalConductor();
@@ -859,6 +874,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     CrashReporter.setRole(widget.role.name);
     _guestEffectsAllowed = widget.session?.allowGuestEffects ?? false;
     _guestPhase = widget.session?.initialGuestPhase ?? 0;
+    _invertHalfOn = widget.session?.invertHalf ?? false;
     _allowedHostAddress = widget.session?.hostAddress;
     // Cache provider references before any async work
     _audioController = ref.read(audioControllerProvider);
@@ -1429,6 +1445,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _feTorchSync = cfgBool(cfg, 'fe_torch_sync') ?? _feTorchSync;
+    _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
@@ -3530,7 +3547,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _feTorchSync &&
         _syncHostTorchValid &&
         effNow is FlashEffect) {
-      effNow.applyExternalTorchState(_syncHostTorchOn, nowMs);
+      // Half opposite: in blink mode the other half blinks halfway between the
+      // host's blinks; the legacy 50 % toggle simply runs inverted.
+      final inv = _showInverted;
+      final blink = effNow.blinkEnabled;
+      effNow.applyExternalTorchState(
+        inv && !blink ? !_syncHostTorchOn : _syncHostTorchOn,
+        nowMs,
+        delayMs: inv && blink
+            ? FlashBlink.halfPeriodMs(
+                musicalFrame?.bpm ?? gated.bpm,
+                musicalFrame?.energy ?? 0.5,
+              )
+            : 0,
+      );
     } else if (musicalFrame != null && effNow is PulseEffectV2) {
       effNow.onMusicalFrame(musicalFrame, settings);
     } else if (musicalFrame != null && effNow is BarsEffect) {
@@ -3856,11 +3886,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   /// Serialize current settings and broadcast to all clients (host only).
-  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8][BrandAmp:U8] = 16 bytes.
+  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8][BrandAmp:U8][InvertHalf:U8] = 17 bytes.
+  /// Byte 16 = 1 when the host chose "Half opposite" (issue-104); older
+  /// clients read at most 16 bytes and ignore it.
   /// Byte 15 = round(brandAmplitude*100) clamped 3..10 (chroma delta 0.03–0.10);
   /// older clients ignore it (they read only the first 15 bytes).
   void _sendSettingsSync(VisualizerSettings s) {
-    final buf = Uint8List(16);
+    final buf = Uint8List(17);
     final view = ByteData.view(buf.buffer);
     buf[0] = s.palette.index;
     buf[1] = s.style.index;
@@ -3869,6 +3901,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     view.setUint32(10, s.customColor3?.toARGB32() ?? 0, Endian.little);
     buf[14] = _guestEffectsAllowed ? 1 : 0;
     buf[15] = (_brandAmplitude * 100).round().clamp(3, 10);
+    buf[16] = _invertHalfOn ? 1 : 0;
     _groupRepo.sendSyncPacket(
       BinaryPacket(type: PacketType.settingsSync, payload: buf),
     );
@@ -3898,6 +3931,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final amp = payload[15];
       if (amp >= 3 && amp <= 10) _brandAmplitude = amp / 100.0;
     }
+    // Byte 16: host's "Half opposite" choice (issue-104).
+    if (payload.length >= 17) _invertHalfOn = payload[16] == 1;
 
     // The host's picks drive this show but are not the guest's own: nothing
     // here is stored (issue-26).
@@ -5198,7 +5233,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         size: Size.infinite,
                         painter: VisualizerPainter(
                           settings: settings,
-                          colors: _safeEffectColors,
+                          colors: _showInverted
+                              ? swapFirstTwoColors(_safeEffectColors)
+                              : _safeEffectColors,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _paintDeltaMs > 0
