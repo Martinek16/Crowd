@@ -236,32 +236,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get startupUpdateAction => 'Sudah diperbarui, lanjutkan';
 
   @override
-  String get onboardingSlide1Title => 'Ponselmu,\njadi lampu.';
-
-  @override
-  String get onboardingSlide1Tagline =>
-      'Angkat ponselmu. Ia mendengar musik dan menyala mengikuti ketukan.';
-
-  @override
-  String get onboardingSlide2Title => 'Banyak ponsel,\nsatu pertunjukan.';
-
-  @override
-  String get onboardingSlide2Tagline =>
-      'Mulai pertunjukan dan ponsel di sekitar ikut bergabung. Wi-Fi menyala, tanpa internet.';
-
-  @override
-  String get onboardingSlide3Title => 'Siap.';
-
-  @override
   String get introMicNote =>
       'Crowd memakai mikrofon hanya untuk mendengar ketukan. Suara tidak pernah direkam atau dikirim.';
 
   @override
   String get introFlashNotice =>
       'Lampu berkedip terang — berhati-hatilah jika kamu sensitif terhadap cahaya.';
-
-  @override
-  String get onboardingGrantMic => 'Izinkan mikrofon';
 
   @override
   String get privacyResetTitle => 'Atur ulang pembelajaran audio?';
@@ -1384,13 +1364,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get netHeadOffline => 'Tidak ada koneksi';
 
   @override
-  String get onboardingSoundTitle => 'Atur\nsuara?';
-
-  @override
-  String get onboardingSoundTagline =>
-      'Ponselmu memutar beberapa klik dan mengukur jedanya sendiri, agar lampu pas dengan ketukan. Beberapa detik, di tempat tenang.';
-
-  @override
   String get eventErrNanWifiOff =>
       'Nyalakan Wi-Fi untuk sinkronisasi langsung (tanpa router).';
 
@@ -1446,9 +1419,6 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get errorSurfaceBody =>
       'Kembali atau buka ulang Crowd untuk melanjutkan.';
-
-  @override
-  String get onboardingGetStarted => 'Mulai';
 
   @override
   String get settingsBrightnessLabel => 'Kecerahan';

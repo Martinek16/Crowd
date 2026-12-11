@@ -532,36 +532,6 @@ abstract class AppLocalizations {
   /// **'I updated, continue'**
   String get startupUpdateAction;
 
-  /// No description provided for @onboardingSlide1Title.
-  ///
-  /// In en, this message translates to:
-  /// **'Feel the Music,\nSee the Light.'**
-  String get onboardingSlide1Title;
-
-  /// No description provided for @onboardingSlide1Tagline.
-  ///
-  /// In en, this message translates to:
-  /// **'Your phone hears the beat and turns it into a synchronized light show.'**
-  String get onboardingSlide1Tagline;
-
-  /// No description provided for @onboardingSlide2Title.
-  ///
-  /// In en, this message translates to:
-  /// **'Sync with\nthe Crowd.'**
-  String get onboardingSlide2Title;
-
-  /// No description provided for @onboardingSlide2Tagline.
-  ///
-  /// In en, this message translates to:
-  /// **'Connect with friends instantly. No internet needed—just pure synchronized energy.'**
-  String get onboardingSlide2Tagline;
-
-  /// No description provided for @onboardingSlide3Title.
-  ///
-  /// In en, this message translates to:
-  /// **'Let\'s go.'**
-  String get onboardingSlide3Title;
-
   /// No description provided for @introMicNote.
   ///
   /// In en, this message translates to:
@@ -573,12 +543,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bright flashing lights — take care if you are sensitive to light.'**
   String get introFlashNotice;
-
-  /// No description provided for @onboardingGrantMic.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow microphone'**
-  String get onboardingGrantMic;
 
   /// No description provided for @privacyResetTitle.
   ///
@@ -2602,18 +2566,6 @@ abstract class AppLocalizations {
   /// **'No connection'**
   String get netHeadOffline;
 
-  /// No description provided for @onboardingSoundTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Set up\nsound?'**
-  String get onboardingSoundTitle;
-
-  /// No description provided for @onboardingSoundTagline.
-  ///
-  /// In en, this message translates to:
-  /// **'Your phone plays a few clicks and measures its own delay, so the lights hit the beat. A few seconds, somewhere quiet.'**
-  String get onboardingSoundTagline;
-
   /// No description provided for @eventErrNanWifiOff.
   ///
   /// In en, this message translates to:
@@ -2715,12 +2667,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Return or reopen Crowd to continue.'**
   String get errorSurfaceBody;
-
-  /// Primary CTA button on the final onboarding slide
-  ///
-  /// In en, this message translates to:
-  /// **'Get started'**
-  String get onboardingGetStarted;
 
   /// Accessibility label for the vertical brightness slider in custom color picker
   ///

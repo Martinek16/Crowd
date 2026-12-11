@@ -32,6 +32,18 @@ runner for a Sideloadly install with a free Apple ID.
 **Revert:** `tools/cfg_write.sh set tjh_oct_hold_ms=0 tjh_oct_stable_ms=-1`
 **Outcome:** still measuring (not installed yet)
 
+### 2026-12-10 — Release blockers: org_* tables locked, dead onboarding strings (issue-101)
+**What:** `supabase/20261210_lock_org_tables.sql` drops the open `using (true)` policies on the
+five `org_*` tables and revokes anon/authenticated access; nine unused `onboarding*` strings
+removed from all locales. Sentry stays off on purpose (no `SENTRY_DSN`, owner's choice).
+**Why:** anyone with the APK's anon key could read/write/delete `org_*`; the strings were left
+from the removed first-launch screens.
+**Flag / key:** none (backend privileges, l10n).
+**A/B expectation:** none — no runtime behaviour change (org feature is disabled, tables empty).
+**Revert:** rollback block at the end of the migration; `git revert` of the commit.
+**Outcome:** applied to production 2026-12-10 together with
+`20260928_anon_dsp_version_config_readonly.sql` (anon can no longer write `dsp_version_config`).
+
 ### 2026-12-09 — 1.0.0+152: dark levers for config-only tuning on one iPhone (issue-92)
 **What:** TempoJumpHold (`tjh_*`) after tc_consensus; `brt_max_step` cap on auto-brightness
 writes; in-session A/B (`alt_period_min` + `alt_b`); `bpm_jump` voters + `tc`, `tjh` events,
