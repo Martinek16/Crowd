@@ -15,14 +15,19 @@ anywhere; foldable hinge, tablet and landscape layouts were already fine. Five f
    only when one word cannot fit; used by `CrowdPageHeader` and the Settings row label. The
    Settings detail ("Bahasa Indonesia") now ellipsizes before the label loses its room.
 3. Effect names under the Setup previews ellipsized ("Osnov…", "Pulsati…", "Bliska…");
-   they now scale down to fit (`setup_cards.dart` only — PR 7 owns `setup_screen.dart`).
+   all four now shrink by the factor the longest name needs, so the row keeps one size
+   (`setup_cards.dart` only — PR 7 owns `setup_screen.dart`).
 4. "Help make Crowd better" title cut at two lines in de/fr/it/pt/id: three lines allowed.
 5. Dark mode: the unselected palette swatch border was the card fill, so the black half of
    the black/white palette vanished. Unselected swatches get the faint ink hairline the
    effect cards already use.
 
 UI layout only, no runtime show behaviour: no flag, no eval. Revert: `git revert <merge sha>`.
-Tests: `home_pages_test.dart` "no mid-word breaks" (fails on main for id/sl/de at 1.3x).
+Fitting is measured (bisection, merged onto the inherited text style), not solved once:
+Android 14+ scales text non-linearly. Review: qa-specialist PASS (3 minor, fixed: non-linear
+scaler), brand-ui-designer: uniform effect-name size (done).
+Tests: `home_pages_test.dart` "no mid-word breaks" (the widget cases fail on main for
+id/sl/de at 1.3x) + a non-linear scaler case.
 
 ## Seen, not changed
 - Android 16 (targetSdk 36) ignores the portrait lock on screens >= 600 dp, so tablets and

@@ -515,6 +515,19 @@ void main() {
       },
     );
 
+    test('fitWidest still fits under a non-linear (Android 14+) scaler', () {
+      const style = TextStyle(fontSize: 30);
+      final scaler = _NonLinearScaler();
+      final full = widestLine(['Pertunjukanmu'], style, scaler);
+      final f = fitWidest(['Pertunjukanmu'], style, scaler, full * 0.6);
+      final shrunk = widestLine(
+        ['Pertunjukanmu'],
+        style.copyWith(fontSize: 30 * f),
+        scaler,
+      );
+      expect(shrunk, lessThanOrEqualTo(full * 0.6));
+    });
+
     for (final locale in const ['id', 'sl', 'de']) {
       testWidgets('Settings labels stay on one line in $locale at 1.3x', (
         tester,
@@ -559,4 +572,17 @@ void main() {
       });
     }
   });
+}
+
+/// Scales small text up more than large text, like Android 14+ font scaling.
+class _NonLinearScaler extends TextScaler {
+  @override
+  double scale(double fontSize) => fontSize + 12 * (1 - fontSize / 60);
+
+  @override
+  double get textScaleFactor => 1.3;
+
+  @override
+  TextScaler clamp({double minScaleFactor = 0, double maxScaleFactor = 99}) =>
+      this;
 }

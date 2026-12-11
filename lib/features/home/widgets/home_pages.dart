@@ -249,9 +249,11 @@ class WordSafeText extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
+        // Measured as Text will draw it: merged onto the inherited style,
+        // which can carry letter spacing the given style leaves unset.
         final f = fitLongestWord(
           text,
-          style,
+          DefaultTextStyle.of(context).style.merge(style),
           MediaQuery.textScalerOf(context),
           c.maxWidth,
         );
@@ -266,13 +268,13 @@ class WordSafeText extends StatelessWidget {
   }
 }
 
-/// The width of the widest single word of [text] laid out in [style].
-double longestWordWidth(String text, TextStyle style, TextScaler scaler) {
+/// The width of the widest of [texts], each laid out on one line in [style].
+double widestLine(Iterable<String> texts, TextStyle style, TextScaler scaler) {
   var widest = 0.0;
-  for (final word in text.split(RegExp(r'\s+'))) {
-    if (word.isEmpty) continue;
+  for (final text in texts) {
+    if (text.isEmpty) continue;
     final p = TextPainter(
-      text: TextSpan(text: word, style: style),
+      text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: 1,
@@ -281,6 +283,41 @@ double longestWordWidth(String text, TextStyle style, TextScaler scaler) {
     p.dispose();
   }
   return widest;
+}
+
+/// The width of the widest single word of [text] laid out in [style].
+double longestWordWidth(String text, TextStyle style, TextScaler scaler) =>
+    widestLine(text.split(RegExp(r'\s+')), style, scaler);
+
+/// The factor (<= 1) a font size has to shrink by so every one of [texts]
+/// fits on one line of [maxWidth].
+///
+/// Searched by measuring rather than solved once: Android 14+ scales small
+/// text up more than large text, so a font made 20 % smaller comes out less
+/// than 20 % narrower. Only runs when the text does not fit as it is.
+double fitWidest(
+  Iterable<String> texts,
+  TextStyle style,
+  TextScaler scaler,
+  double maxWidth,
+) {
+  if (!maxWidth.isFinite || maxWidth <= 0) return 1.0;
+  final size = style.fontSize ?? 14;
+  bool fits(double f) =>
+      widestLine(texts, style.copyWith(fontSize: size * f), scaler) <=
+      maxWidth - 1; // 1 px slack: a line exactly as wide as the box can wrap
+  if (fits(1.0)) return 1.0;
+  // Bisection: the largest factor that fits, to within 1 %.
+  var lo = 0.25, hi = 1.0;
+  for (var i = 0; i < 7; i++) {
+    final mid = (lo + hi) / 2;
+    if (fits(mid)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
 }
 
 /// The factor (<= 1) a font size has to shrink by so the longest single word
@@ -292,12 +329,7 @@ double fitLongestWord(
   TextStyle style,
   TextScaler scaler,
   double maxWidth,
-) {
-  if (!maxWidth.isFinite || maxWidth <= 0) return 1.0;
-  final widest = longestWordWidth(text, style, scaler);
-  if (widest <= maxWidth) return 1.0;
-  return maxWidth / widest * 0.98;
-}
+) => fitWidest(text.split(RegExp(r'\s+')), style, scaler, maxWidth);
 
 /// The back arrow: a 48×48 target with the glyph pushed to the gutter, so the
 /// icon — not its padding — lines up with the title and the content below.
@@ -936,7 +968,9 @@ class _SettingRow extends StatelessWidget {
               // have their room.
               final labelWord = longestWordWidth(
                 label,
-                CrowdTokens.body.copyWith(fontSize: 14, height: 19 / 14),
+                DefaultTextStyle.of(context).style.merge(
+                  CrowdTokens.body.copyWith(fontSize: 14, height: 19 / 14),
+                ),
                 MediaQuery.textScalerOf(context),
               );
               final roomForDetail =
