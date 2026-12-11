@@ -1,5 +1,5 @@
 # Unsigned iOS build for installing without a Mac (issue-101).
-# Run by hand (Actions -> ios-ipa -> Run workflow). The .ipa it uploads is NOT signed:
+# Run by hand (Actions -> ios-ipa -> Run workflow) or by pushing an `ios-*` tag. The .ipa it uploads is NOT signed:
 # Sideloadly on Windows signs it with a free Apple ID and installs it over USB
 # (the free signature expires after 7 days; re-sign from Sideloadly).
 # Free Apple IDs cannot carry the Wi-Fi Aware / multicast / hotspot entitlements, and an
@@ -10,8 +10,12 @@
 # (gitignored; the same values every release build carries).
 name: ios-ipa
 
+# A workflow_dispatch job can only be started once the file is on the default branch, so a
+# tag push starts it from any branch: git tag ios-153 && git push origin ios-153
 on:
   workflow_dispatch:
+  push:
+    tags: ['ios-*']
 
 concurrency:
   group: ios-ipa-${{ github.ref }}
