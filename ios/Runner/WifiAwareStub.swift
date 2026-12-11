@@ -184,12 +184,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
         do {
             let listener = try NWListener(using: params, on: nanPort)
-            listener.service = NWListener.Service(
-                name: serviceInfo ?? "CrowdSync",
-                type: nanServiceType,
-                domain: nil,
-                txtRecord: serviceInfo.map { NWTXTRecord(["info": $0]).data }
-            )
+            listener.service = Self.makeService(type: nanServiceType, info: serviceInfo)
             listener.newConnectionHandler = { [weak self] conn in
                 self?.handleIncomingConnection(conn)
             }
@@ -267,12 +262,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         do {
             let listener = try NWListener(using: .tcp, on: 4447)
             // Room info in the TXT record so Android NsdManager reads it on resolve.
-            listener.service = NWListener.Service(
-                name: serviceInfo ?? "CrowdSync",
-                type: nanServiceType,
-                domain: nil,
-                txtRecord: serviceInfo.map { NWTXTRecord(["info": $0]).data }
-            )
+            listener.service = Self.makeService(type: nanServiceType, info: serviceInfo)
             // Registration only — reject all TCP connections (data goes via UDP 4444)
             listener.newConnectionHandler = { conn in conn.cancel() }
             listener.stateUpdateHandler = { state in
@@ -436,6 +426,17 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
 
     // MARK: - NWParameters factory
+
+    /// Bonjour service named after the room, with the room info in its TXT record
+    /// (iOS 16+: `NWTXTRecord` has no Data form before; older versions advertise the name only).
+    private static func makeService(type: String, info: String?) -> NWListener.Service {
+        let name = info ?? "CrowdSync"
+        if #available(iOS 16.0, *), let info {
+            return NWListener.Service(name: name, type: type, domain: nil,
+                                      txtRecord: NWTXTRecord(["info": info]))
+        }
+        return NWListener.Service(name: name, type: type)
+    }
 
     /// The "info" entry of a Bonjour TXT record, if any.
     private static func txtInfo(_ metadata: NWBrowser.Result.Metadata) -> String? {
