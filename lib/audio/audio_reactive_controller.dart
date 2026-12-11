@@ -36,6 +36,13 @@ class AudioReactiveController {
     _performanceManager = PerformanceManager(_bridge);
   }
 
+  /// issue-106: when true, mic frames are only published on [featuresStream]
+  /// and never fed to the analyzer. A group guest uses the shared analyzer for
+  /// the HOST's features, so its own mic (acoustic-lag measurement) must not
+  /// touch that state. Process-wide controller: the screen that sets it resets
+  /// it on dispose.
+  bool featuresOnly = false;
+
   /// Current readiness state.
   AudioReadinessState get state => _state;
 
@@ -265,6 +272,7 @@ class AudioReactiveController {
     switch (event) {
       case FeatureEvent(:final features):
         _featuresController.add(features);
+        if (featuresOnly) break;
         // Process through analyzer and emit enriched data
         final analyzed = _analyzer.analyze(features);
         _analyzedController.add(analyzed);

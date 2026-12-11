@@ -331,6 +331,9 @@ does not move). All dark; see `work/issue-104.md`.
 | `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |
 | `brt_os_floor` | 0 | [0, 0.8] | issue-105: panel brightness floor (fraction of the cap); the rest of the dim is painted into the colours |
 | `grp_invert_enabled` | 0 | `>= 0.5` = on | Shows "Half opposite" on the setup screen (cached config) and arms it in the show (`settingsSync` byte 16) |
+| `alag_enabled` | 0 | `>= 0.5` = on | issue-106: group guests open the mic (permission asked then) and measure their acoustic lag behind the host; telemetry only (`alag` event) |
+| `alag_window` | 64 | [16, 256] | Onset samples in the median window |
+| `alag_edge_k` | 2.5 | [1, 6] | Onset edge threshold, deviations above the running mean |
 
 ### `brt_*` — screen brightness in steps (`brightness_steps.dart`)
 

@@ -139,6 +139,13 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   (`swapFirstTwoColors`). issue-105: `content_dim.dart` splits a wanted brightness into a
   panel floor (`brt_os_floor`) and a painted gain; `DeviceStatePlugin.setShowBarsHidden`
   hides the system bars on Android 16 (`ui_native_bars`).
+  issue-106 (dark `alag_enabled`): a group guest normally never opens its mic; with the flag
+  it asks for the mic, starts the shared `AudioReactiveController` with `featuresOnly = true`
+  (mic frames are published on `featuresStream` and never reach the analyzer, which on a guest
+  analyses the HOST's features), and `acoustic_lag.dart` (`AcousticLag`) compares its own onset
+  edges, mapped into host time by the clock sync, with the host's next beat
+  (`hostTimeMs + msToNextBeat` from each syncTick). The session-end `alag` event carries the
+  median/IQR; nothing is drawn from it yet.
 
 ## 6. Config flow
 

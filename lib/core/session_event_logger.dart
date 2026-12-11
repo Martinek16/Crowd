@@ -1900,6 +1900,16 @@ class SessionEventLogger {
     });
   }
 
+  /// issue-106: acoustic-lag session summary of a group guest (`alag_*`).
+  /// Written directly into [_events] like [logSyncSummary], so it does not
+  /// depend on sync telemetry being enabled.
+  void logAcousticLag(Map<String, Object> summary) {
+    if (_startMs == null || summary.isEmpty) return;
+    final ts = _nowMs();
+    final t = ts >= _startMs! ? ts - _startMs! : 0;
+    _events.add({'e': 'alag', ...summary, 't': t});
+  }
+
   /// Count one blocked swap candidate by block reason. See class header for
   /// reason keys. Aggregated like [logSwap] — no per-event log entry.
   // ── GridEngine metrics (§13). Empty until the engine is wired ───────────

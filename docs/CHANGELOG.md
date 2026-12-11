@@ -18,6 +18,21 @@ Entry format:
 
 ---
 
+### 2026-12-11 — Guest acoustic-lag measurement (issue-106)
+**What:** with `alag_enabled`, a group guest asks for the mic, listens without touching its
+analyzer, and measures how much later it hears the beat than the host (`AcousticLag`). Session
+end writes an `alag` event: `alag_med_ms`, `alag_iqr_ms`, `alag_n`, `alag_edges`, `alag_drop`,
+`alag_clk`, `alag_rtt`, `cap_lat`. Nothing visible changes.
+**Why:** groundwork for "Prostor" (light wave from the stage) and per-guest sound-delay
+compensation; first prove the number is precise enough (owner, 2026-12-11: guests use the mic
+only when the host picks Prostor).
+**Flag / key:** `alag_enabled` (default 0), `alag_window` (64), `alag_edge_k` (2.5).
+**A/B expectation:** field test, 2 guests at ~2 m and ~20 m from the speaker: `alag_med_ms`
+differs by ~50 ms, IQR well under that. Per-model input latency (10–40 ms) is removed in the
+webapp, not in the app.
+**Revert:** `alag_enabled=0`.
+**Outcome:** still measuring
+
 ### 2026-12-11 — Android 16 full screen, panel-brightness floor (issue-105)
 **What:** `setShowBarsHidden` (DeviceStatePlugin, API >= 36) hides the system bars during the
 show; `brt_os_floor` keeps the panel at or above a floor and paints the rest of the dim.

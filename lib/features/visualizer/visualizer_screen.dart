@@ -28,6 +28,8 @@ import '../../audio/grid_shadow.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../audio/clock_sync.dart';
+import '../../audio/acoustic_lag.dart';
+import '../../core/permissions_service.dart';
 import '../../audio/grid_offset_probe.dart';
 import '../../audio/time_sync.dart';
 import '../../audio/swap_quality_monitor.dart';
@@ -392,6 +394,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool? _wifiAwareSupported;
   String? _deviceId;
   String? _lastSyncCtx;
+
+  // issue-106 (dark `alag_enabled`): a guest listens with its own mic only to
+  // measure how much later it hears the beat than the host. Nothing visible.
+  final AcousticLag _acousticLag = AcousticLag();
+  StreamSubscription<AudioFeatures>? _lagSub;
+  bool _lagStarting = false;
 
   /// Effective host-clock source: two-way when ready, one-way otherwise.
   bool get _hostClockReady => _timeSync.ready || _clockSync.ready;
@@ -1449,6 +1457,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // gates both sides: the host answers pings, the client sends them.
     _timeSync.applyRemoteConfig(cfg);
     _groupRepo.timeSyncPongEnabled = _timeSync.enabled;
+    _acousticLag.applyRemoteConfig(cfg);
+    if (widget.role == VisualizerRole.client && _acousticLag.enabled) {
+      unawaited(_startLagCapture());
+    }
     if (widget.role == VisualizerRole.client && _timeSync.enabled) {
       _startTimeSyncPings();
     }
@@ -2466,10 +2478,45 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
+  /// issue-106: start the guest's own mic for the acoustic-lag measurement.
+  /// Asks for the mic only here (guests join without it). The analyzer is not
+  /// fed ([AudioReactiveController.featuresOnly]); simulated fallback audio is
+  /// never measured.
+  Future<void> _startLagCapture() async {
+    if (_lagSub != null || _lagStarting || _isDisposed) return;
+    _lagStarting = true;
+    try {
+      final ok = await PermissionsService.ensureMic(
+        context: mounted ? context : null,
+      );
+      if (!ok || _isDisposed) return;
+      _audioController.featuresOnly = true;
+      await _audioController.start();
+      if (_isDisposed) return;
+      if (_audioController.isUsingFallback) {
+        await _audioController.stop();
+        return;
+      }
+      _lagSub = _audioController.featuresStream.listen((f) {
+        final t = f.timestamp;
+        _acousticLag.onFrame(
+          localMs: t,
+          hostMs: _hostClockReady ? _hostClockTime(t) : null,
+          onset: f.onset,
+        );
+      });
+    } catch (e) {
+      AppLogger.w('Visualizer', 'alag mic start failed: $e');
+    } finally {
+      _lagStarting = false;
+    }
+  }
+
   /// Start audio capture.
   /// Permission is expected to be granted before navigating here.
   Future<void> _startAudio() async {
     if (widget.role != VisualizerRole.client) {
+      _audioController.featuresOnly = false;
       // Double-check permission (edge case: revoked while app was backgrounded)
       final status = await Permission.microphone.status;
       if (!status.isGranted) {
@@ -2544,6 +2591,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // Cancel stale subscription first, then re-subscribe to the now-live stream.
       await _udpSubscription?.cancel();
       _udpSubscription = _groupRepo.packets.listen(_onUdpPacket);
+      if (_acousticLag.enabled) unawaited(_startLagCapture());
     }
 
     // Host mode: restart UDP transport if it was stopped (e.g. app backgrounded).
@@ -2710,6 +2758,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_renderTicker.isActive) _renderTicker.stop();
       _analyzedSubscription?.cancel();
       _analyzedSubscription = null;
+      _lagSub?.cancel();
+      _lagSub = null;
       _audioController.stop();
       _brightnessRecheckTimer?.cancel();
       // Cancel heartbeat timeout — backgrounding is not a connection failure
@@ -2874,6 +2924,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         ),
       });
     }
+    if (widget.role == VisualizerRole.client &&
+        _acousticLag.enabled &&
+        _sessionEventLogger.isStarted) {
+      _sessionEventLogger.logAcousticLag({
+        ..._acousticLag.summary(),
+        'alag_clk': _timeSync.ready ? 'ts2' : 'oneway',
+        'alag_rtt': double.parse(
+          (_timeSync.ready ? _timeSync.rttMs : _clockSync.rttMs)
+              .toStringAsFixed(1),
+        ),
+        'cap_lat': double.parse(
+          _audioController.lastCaptureLatencyMs.toStringAsFixed(1),
+        ),
+      });
+    }
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
         : null;
@@ -3020,6 +3085,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _appStateSubscription?.close();
     _groupStateSubscription?.close();
     _analyzedSubscription?.cancel();
+    _lagSub?.cancel();
+    _lagSub = null;
+    _audioController.featuresOnly = false;
     _settingsSubscription?.cancel();
     _udpSubscription?.cancel();
     _silenceSubscription?.cancel();
@@ -4524,6 +4592,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             // time, so derive the offset from the stream we already receive
             // reliably — no fragile ping/pong round-trip, no extra traffic.
             _clockSync.addOneWaySample(grid.hostTimeMs, localRecvMs);
+            // issue-106: the host's next beat in host time, from its raw
+            // msToNextBeat (not the anchor, which drifts with hgs off).
+            if (_acousticLag.enabled && msToNextBeat > 0) {
+              _acousticLag.onHostReference(
+                hostNextBeatMs: grid.hostTimeMs + msToNextBeat,
+                beatMs: 60000 / bpm,
+                localRecvMs: localRecvMs,
+                locked: beatClockState != BeatConfidence.searching &&
+                    bpmConfidence >= 0.35,
+              );
+            }
             _clientSwapScheduler.updateGrid(
               bpm: bpm.toDouble(),
               anchorHostMs: grid.anchorHostMs,
