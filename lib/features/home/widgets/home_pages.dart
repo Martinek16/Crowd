@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/gestures.dart';
@@ -225,7 +226,7 @@ class CrowdPageHeader extends StatelessWidget {
       children: [
         const _BackButton(),
         Expanded(
-          child: Text(
+          child: WordSafeText(
             title,
             style: CrowdTokens.pageTitle.copyWith(color: t.text),
           ),
@@ -234,6 +235,68 @@ class CrowdPageHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Text that wraps between words but never inside one: when its longest word
+/// is wider than the line it shrinks the font just enough for that word.
+class WordSafeText extends StatelessWidget {
+  const WordSafeText(this.text, {super.key, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final f = fitLongestWord(
+          text,
+          style,
+          MediaQuery.textScalerOf(context),
+          c.maxWidth,
+        );
+        return Text(
+          text,
+          style: f == 1.0
+              ? style
+              : style.copyWith(fontSize: (style.fontSize ?? 14) * f),
+        );
+      },
+    );
+  }
+}
+
+/// The width of the widest single word of [text] laid out in [style].
+double longestWordWidth(String text, TextStyle style, TextScaler scaler) {
+  var widest = 0.0;
+  for (final word in text.split(RegExp(r'\s+'))) {
+    if (word.isEmpty) continue;
+    final p = TextPainter(
+      text: TextSpan(text: word, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    if (p.width > widest) widest = p.width;
+    p.dispose();
+  }
+  return widest;
+}
+
+/// The factor (<= 1) a font size has to shrink by so the longest single word
+/// of [text] fits in [maxWidth]. A title may wrap between words, but a word
+/// that is wider than the line on its own ("Pertunjukanmu" at large text on a
+/// 320 dp phone) would otherwise be broken mid-word.
+double fitLongestWord(
+  String text,
+  TextStyle style,
+  TextScaler scaler,
+  double maxWidth,
+) {
+  if (!maxWidth.isFinite || maxWidth <= 0) return 1.0;
+  final widest = longestWordWidth(text, style, scaler);
+  if (widest <= maxWidth) return 1.0;
+  return maxWidth / widest * 0.98;
 }
 
 /// The back arrow: a 48×48 target with the glyph pushed to the gutter, so the
@@ -867,8 +930,26 @@ class _SettingRow extends StatelessWidget {
             builder: (context, constraints) {
               final textScale = MediaQuery.textScalerOf(context).scale(1.0);
               final stackDetail = textScale >= 1.5 && detail != null;
-              final maxDetailWidth = (constraints.maxWidth * 0.44)
-                  .clamp(96.0, 220.0);
+              // The detail ("Bahasa Indonesia") ellipsizes before the label
+              // has to break a word ("Bahas / a"): it gets what is left once
+              // the label's longest word, the icon, the chevron and the gaps
+              // have their room.
+              final labelWord = longestWordWidth(
+                label,
+                CrowdTokens.body.copyWith(fontSize: 14, height: 19 / 14),
+                MediaQuery.textScalerOf(context),
+              );
+              final roomForDetail =
+                  constraints.maxWidth -
+                  2 * CrowdTokens.s16 -
+                  2 * 22 -
+                  2 * CrowdTokens.s12 -
+                  labelWord -
+                  2;
+              final maxDetailWidth = math.min(
+                (constraints.maxWidth * 0.44).clamp(96.0, 220.0),
+                math.max(48.0, roomForDetail),
+              );
               return Container(
                 constraints: const BoxConstraints(minHeight: 52),
                 padding: const EdgeInsets.symmetric(
@@ -885,7 +966,7 @@ class _SettingRow extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
+                                WordSafeText(
                                   label,
                                   style: CrowdTokens.body.copyWith(
                                     color: t.text,
@@ -904,7 +985,7 @@ class _SettingRow extends StatelessWidget {
                                 ),
                               ],
                             )
-                          : Text(
+                          : WordSafeText(
                               label,
                               style: CrowdTokens.body.copyWith(
                                 color: t.text,

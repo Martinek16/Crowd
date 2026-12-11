@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,10 +68,7 @@ Widget _audioPageHarness({bool showDevTools = false}) {
     locale: const Locale('en'),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    home: AudioPage(
-      showDevTools: showDevTools,
-      supportsCalibration: true,
-    ),
+    home: AudioPage(showDevTools: showDevTools, supportsCalibration: true),
   );
 }
 
@@ -253,15 +251,16 @@ void main() {
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 
-    testWidgets('reports all three statuses before anything has been measured', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_audioPageHarness());
-      await tester.pumpAndSettle();
-      expect(find.text('No show yet'), findsOneWidget);
-      expect(find.text('Not yet'), findsOneWidget);
-      expect(find.text('Not measured'), findsOneWidget);
-    });
+    testWidgets(
+      'reports all three statuses before anything has been measured',
+      (tester) async {
+        await tester.pumpWidget(_audioPageHarness());
+        await tester.pumpAndSettle();
+        expect(find.text('No show yet'), findsOneWidget);
+        expect(find.text('Not yet'), findsOneWidget);
+        expect(find.text('Not measured'), findsOneWidget);
+      },
+    );
 
     testWidgets('keeps the audio summary, explanation and reset on one page', (
       tester,
@@ -495,5 +494,69 @@ void main() {
         expect(find.text('Stop sharing?'), findsOneWidget);
       },
     );
+  });
+
+  // issue-107: on a 320 dp phone at 1.3x text a word wider than its room was
+  // broken mid-word ("Pertunjukanm / u", "Bahas / a").
+  group('no mid-word breaks', () {
+    test(
+      'fitLongestWord shrinks only when one word is wider than the line',
+      () {
+        const style = TextStyle(fontSize: 30);
+        const scaler = TextScaler.linear(1.3);
+        final word = longestWordWidth('Pertunjukanmu', style, scaler);
+        expect(fitLongestWord('Pertunjukanmu', style, scaler, word + 1), 1.0);
+        final f = fitLongestWord('Pertunjukanmu', style, scaler, word / 2);
+        expect(f, lessThan(0.5));
+        expect(f, greaterThan(0.45));
+        // Two short words wrap; they are not shrunk.
+        expect(fitLongestWord('Tu show', style, scaler, word / 2), 1.0);
+        expect(fitLongestWord('x', style, scaler, double.infinity), 1.0);
+      },
+    );
+
+    for (final locale in const ['id', 'sl', 'de']) {
+      testWidgets('Settings labels stay on one line in $locale at 1.3x', (
+        tester,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+            child: MaterialApp(
+              locale: Locale(locale),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const MediaQuery(
+                data: MediaQueryData(
+                  size: Size(320, 568),
+                  textScaler: TextScaler.linear(1.3),
+                ),
+                child: SettingsPage(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(SettingsPage)),
+        );
+        // A one-word label laid out on more than one line was split mid-word.
+        for (final label in [l10n.settingsLanguage, l10n.settingsDarkMode]) {
+          if (label.trim().contains(' ')) continue;
+          final p = tester.renderObject<RenderParagraph>(find.text(label));
+          final lines = p.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: label.length),
+          );
+          final tops = lines.map((b) => b.top.round()).toSet();
+          expect(tops, hasLength(1), reason: '"$label" broke mid-word');
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

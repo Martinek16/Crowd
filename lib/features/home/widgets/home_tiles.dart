@@ -158,7 +158,7 @@ class StartTile extends StatelessWidget {
                       ),
                       Text(
                         meta,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: CrowdTokens.tileMeta.copyWith(
                           color: t.onAccentStart,
@@ -287,13 +287,13 @@ class NearbyTile extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: CrowdTokens.tileLabel.copyWith(color: fg),
                   ),
                   Text(
                     meta,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: CrowdTokens.tileMeta.copyWith(color: fg),
                   ),
@@ -850,9 +850,11 @@ class BetaTile extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.optionLabel.copyWith(color: foreground),
+                      style: CrowdTokens.optionLabel.copyWith(
+                        color: foreground,
+                      ),
                     ),
                   ),
                   const SizedBox(width: CrowdTokens.s16),
