@@ -424,6 +424,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
 | `fe_flash_every_n` | DEFAULT |  |  | visualizer_effects | Dart default |
+| `ui_native_bars` | ACTIVE |  |  | visualizer_screen | issue-105, Dart default 1 (kill 0) |
+| `brt_os_floor` | DARK |  |  | visualizer_screen, content_dim | issue-105, default 0 |
 | `fe_blink` | DARK |  |  | flash_blink | issue-104, default 0 |
 | `fe_blink_on_ms` | DARK |  |  | flash_blink | issue-104, default 0 |
 | `fe_blink_drop_beats` | DARK |  |  | flash_blink | issue-104, default 0 |

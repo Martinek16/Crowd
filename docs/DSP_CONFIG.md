@@ -329,6 +329,8 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_blink_drop_beats` | 4 | [0, 8] | Beats blinked in a row after a drop edge |
 | `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
 | `val_enabled` | 0 | `>= 0.5` = on | Flow becomes "Val": bar-phase colour wipe (A first half of the bar, B second) |
+| `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |
+| `brt_os_floor` | 0 | [0, 0.8] | issue-105: panel brightness floor (fraction of the cap); the rest of the dim is painted into the colours |
 | `grp_invert_enabled` | 0 | `>= 0.5` = on | Shows "Half opposite" on the setup screen (cached config) and arms it in the show (`settingsSync` byte 16) |
 
 ### `brt_*` — screen brightness in steps (`brightness_steps.dart`)

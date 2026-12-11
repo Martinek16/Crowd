@@ -48,6 +48,7 @@ import '../../platform/beat_click_service.dart';
 import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
+import 'content_dim.dart';
 import 'flash_blink.dart';
 import 'visualizer_effects.dart';
 import 'brightness_env.dart';
@@ -627,6 +628,38 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   late final bool _inInvertedHalf =
       widget.role == VisualizerRole.client && Random().nextBool();
   bool _grpInvertEnabled = false;
+
+  /// Native bar hiding on Android 16 (issue-105). Default ON: it restores the
+  /// full-screen show the code already asks for; `ui_native_bars=0` kills it.
+  bool _nativeBarsHide = true;
+
+  /// Panel-brightness floor (issue-105, dark `brt_os_floor`, 0 = off) as a
+  /// fraction of the cap; below it the dim goes into the colours
+  /// ([_contentGain]) so cameras do not catch PWM bands.
+  double _brtOsFloor = 0.0;
+  double _contentGain = 1.0;
+  List<Color>? _dimSource;
+  double _dimGain = 1.0;
+  bool _dimInverted = false;
+  List<Color> _dimColors = const [];
+
+  /// The colours handed to the painter: "Half opposite" swap, then the
+  /// content dim. Cached so a steady show allocates nothing per frame.
+  List<Color> get _paintColors {
+    final base = _showInverted
+        ? swapFirstTwoColors(_safeEffectColors)
+        : _safeEffectColors;
+    if (_contentGain >= 0.999 || _currentEffect is FlashEffect) return base;
+    if (!identical(_dimSource, _safeEffectColors) ||
+        _dimGain != _contentGain ||
+        _dimInverted != _showInverted) {
+      _dimSource = _safeEffectColors;
+      _dimGain = _contentGain;
+      _dimInverted = _showInverted;
+      _dimColors = [for (final c in base) ContentDim.scale(c, _contentGain)];
+    }
+    return _dimColors;
+  }
 
   /// True when this phone shows the other colour (and blinks between the
   /// host's blinks in Flash).
@@ -1445,6 +1478,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _feTorchSync = cfgBool(cfg, 'fe_torch_sync') ?? _feTorchSync;
+    final osFloor = (cfg['brt_os_floor'] as num?)?.toDouble();
+    if (osFloor != null) _brtOsFloor = osFloor.clamp(0.0, 0.8);
+    final nativeBars = cfgBool(cfg, 'ui_native_bars');
+    if (nativeBars != null && nativeBars != _nativeBarsHide) {
+      _nativeBarsHide = nativeBars;
+      unawaited(_deviceStateChannel.setShowBarsHidden(nativeBars));
+    }
     _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
@@ -2079,8 +2119,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     BetaTelemetryService.onVisualBrightness(value);
     if (!_brightnessSteps.admit(value)) return;
     _lastWrittenBrightness = value;
+    // brt_os_floor (issue-105): the panel stays at or above the floor and the
+    // rest of the dim is painted. Telemetry above keeps the effective value.
+    final (panel, gain) = _currentStyle == EffectStyle.flash
+        ? (value, 1.0)
+        : ContentDim.split(value, _brtOsFloor * _maxBrightness);
+    _contentGain = gain;
     try {
-      ScreenBrightness.instance.setApplicationScreenBrightness(value);
+      ScreenBrightness.instance.setApplicationScreenBrightness(panel);
     } catch (_) {
       // Brightness control is not available on every device — non-critical.
     }
@@ -2672,6 +2718,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _udpTransport.stop();
       }
     } else if (state == AppLifecycleState.resumed) {
+      if (_nativeBarsHide) {
+        unawaited(_deviceStateChannel.setShowBarsHidden(true));
+      }
       if (!_isBackgrounded) return;
       _isBackgrounded = false;
       _hasPermissionError = false;
@@ -2736,6 +2785,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   void _enterFullscreen() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    // Android 16 ignores immersiveSticky for apps targeting API 36: hide the
+    // bars natively too (issue-105). No-op elsewhere. Kill: ui_native_bars=0.
+    if (_nativeBarsHide) unawaited(_deviceStateChannel.setShowBarsHidden(true));
     // Keep portrait only — orientation is locked app-wide
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -2961,6 +3013,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _closeSession();
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    unawaited(_deviceStateChannel.setShowBarsHidden(false));
     WakelockPlus.disable();
     _appStateSubscription?.close();
     _groupStateSubscription?.close();
@@ -5143,6 +5196,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         DeviceOrientation.portraitDown,
       ]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await _deviceStateChannel.setShowBarsHidden(false);
       // Wait one frame for UI to stabilize
       await Future.delayed(const Duration(milliseconds: 50));
     } catch (_) {
@@ -5236,9 +5290,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         size: Size.infinite,
                         painter: VisualizerPainter(
                           settings: settings,
-                          colors: _showInverted
-                              ? swapFirstTwoColors(_safeEffectColors)
-                              : _safeEffectColors,
+                          colors: _paintColors,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _paintDeltaMs > 0

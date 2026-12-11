@@ -18,6 +18,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -125,6 +127,9 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 }
                 result.success(null)
             }
+            "setShowBarsHidden" -> {
+                result.success(setShowBarsHidden(call.argument<Boolean>("hidden") == true))
+            }
             "hasDndPermission" -> {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 result.success(nm.isNotificationPolicyAccessGranted)
@@ -151,6 +156,30 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     }
 
     // --- Visualizer mute + DND ---
+
+    /**
+     * Hide / show the status and navigation bars through WindowInsetsController
+     * (issue-105). An app targeting API 36 runs edge-to-edge on Android 16 and
+     * the system ignores Flutter's SystemUiMode.immersiveSticky there, so the
+     * show had both bars drawn over it. Only on API 36+ devices: below that the
+     * Flutter mode still works and is left alone. Returns true when applied.
+     */
+    private fun setShowBarsHidden(hidden: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        val controller = activity?.window?.insetsController ?: return false
+        return try {
+            if (hidden) {
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsets.Type.systemBars())
+            } else {
+                controller.show(WindowInsets.Type.systemBars())
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     private fun muteForVisualizer() {
         // 1. Mute audio streams (wrapped: devices already in DND without

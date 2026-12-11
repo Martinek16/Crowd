@@ -136,7 +136,9 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   rings; `val_wipe.dart` (`ValWipe`, `val_enabled`) replaces Flow's tide with a bar-phase
   colour wipe inside `BarsEffect`; "Half opposite" (`grp_invert_enabled`, `settingsSync`
   byte 16) swaps A/B at the painter for a random half of the guests
-  (`swapFirstTwoColors`).
+  (`swapFirstTwoColors`). issue-105: `content_dim.dart` splits a wanted brightness into a
+  panel floor (`brt_os_floor`) and a painted gain; `DeviceStatePlugin.setShowBarsHidden`
+  hides the system bars on Android 16 (`ui_native_bars`).
 
 ## 6. Config flow
 

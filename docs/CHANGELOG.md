@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+### 2026-12-11 — Android 16 full screen, panel-brightness floor (issue-105)
+**What:** `setShowBarsHidden` (DeviceStatePlugin, API >= 36) hides the system bars during the
+show; `brt_os_floor` keeps the panel at or above a floor and paints the rest of the dim.
+**Why:** Android 16 ignores `immersiveSticky` for API-36 apps; low panel brightness = PWM bands
+on crowd videos.
+**Flag / key:** `ui_native_bars` (default 1, kill 0), `brt_os_floor` (default 0).
+**A/B expectation:** bands on a 1/250 s video down with `brt_os_floor=0.5`; effective brightness
+unchanged.
+**Revert:** keys to 0.
+**Outcome:** still measuring
+
 ### 2026-12-11 — Effects: Flash short blink, sharp Pulse, Val, Half opposite (issue-104)
 **What:** Four dark modes: `fe_blink` (Flash ~120 ms torch blink on chosen beats, dark between,
 off without a pulse), `pe_sharp` (Pulse: hard-edged rings, max 2, no blur), `val_enabled` (Flow
