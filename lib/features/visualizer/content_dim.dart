@@ -8,7 +8,8 @@ import 'dart:ui';
 /// shorter the ON pulses, and a phone camera filming the crowd catches dark
 /// bands across the screens (rolling shutter against PWM). The show used to
 /// run the panel at 15–22 % in quiet parts. With a floor the panel never goes
-/// below [floor] and the remaining dim multiplies the colours instead, so the
+/// below [floor] and the remaining dim is painted over the frame
+/// ([modulateGrey], applied by `VisualizerPainter` after the effect), so the
 /// light the eye gets is the same while the panel keeps a long duty cycle.
 /// OLED power follows pixel level, so the battery cost is close to unchanged.
 ///
@@ -25,13 +26,12 @@ class ContentDim {
     return (f, f <= 0 ? 1.0 : v / f);
   }
 
-  /// [c] with its linear-light intensity multiplied by [gain] (0..1), so the
-  /// emitted light scales like a panel dim would. Hue is kept; alpha too.
-  static Color scale(Color c, double gain) {
-    final g = gain.clamp(0.0, 1.0);
-    if (g >= 0.999) return c;
-    double ch(double v) => _encode(_decode(v) * g);
-    return Color.from(alpha: c.a, red: ch(c.r), green: ch(c.g), blue: ch(c.b));
+  /// Grey for a `BlendMode.modulate` pass that multiplies the painted frame's
+  /// linear light by about [gain]: modulate multiplies the stored (sRGB
+  /// encoded) values, so the grey is the encoded form of [gain].
+  static Color modulateGrey(double gain) {
+    final v = _encode(gain.clamp(0.0, 1.0));
+    return Color.from(alpha: 1.0, red: v, green: v, blue: v);
   }
 
   static double _decode(double v) => v <= 0.04045

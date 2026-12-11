@@ -638,27 +638,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// ([_contentGain]) so cameras do not catch PWM bands.
   double _brtOsFloor = 0.0;
   double _contentGain = 1.0;
-  List<Color>? _dimSource;
-  double _dimGain = 1.0;
-  bool _dimInverted = false;
-  List<Color> _dimColors = const [];
+  List<Color>? _swapSource;
+  List<Color> _swapped = const [];
 
-  /// The colours handed to the painter: "Half opposite" swap, then the
-  /// content dim. Cached so a steady show allocates nothing per frame.
+  /// The colours handed to the painter: swapped for the "Half opposite" half,
+  /// cached on the source list so a steady show allocates nothing per frame.
   List<Color> get _paintColors {
-    final base = _showInverted
-        ? swapFirstTwoColors(_safeEffectColors)
-        : _safeEffectColors;
-    if (_contentGain >= 0.999 || _currentEffect is FlashEffect) return base;
-    if (!identical(_dimSource, _safeEffectColors) ||
-        _dimGain != _contentGain ||
-        _dimInverted != _showInverted) {
-      _dimSource = _safeEffectColors;
-      _dimGain = _contentGain;
-      _dimInverted = _showInverted;
-      _dimColors = [for (final c in base) ContentDim.scale(c, _contentGain)];
+    final src = _safeEffectColors;
+    if (!_showInverted) return src;
+    if (!identical(_swapSource, src)) {
+      _swapSource = src;
+      _swapped = swapFirstTwoColors(src);
     }
-    return _dimColors;
+    return _swapped;
   }
 
   /// True when this phone shows the other colour (and blinks between the
@@ -1479,7 +1471,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _feTorchSync = cfgBool(cfg, 'fe_torch_sync') ?? _feTorchSync;
     final osFloor = (cfg['brt_os_floor'] as num?)?.toDouble();
-    if (osFloor != null) _brtOsFloor = osFloor.clamp(0.0, 0.8);
+    if (osFloor != null) {
+      final f = osFloor.clamp(0.0, 0.8);
+      // A changed floor resets the painted gain at once; the next admitted
+      // write sets it again (BrightnessSteps.admit may drop writes).
+      if (f != _brtOsFloor) _contentGain = 1.0;
+      _brtOsFloor = f;
+    }
     final nativeBars = cfgBool(cfg, 'ui_native_bars');
     if (nativeBars != null && nativeBars != _nativeBarsHide) {
       _nativeBarsHide = nativeBars;
@@ -5291,6 +5289,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         painter: VisualizerPainter(
                           settings: settings,
                           colors: _paintColors,
+                          dimGain: _currentEffect is FlashEffect
+                              ? 1.0
+                              : _contentGain,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _paintDeltaMs > 0

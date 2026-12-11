@@ -11,11 +11,14 @@ against the code (main + issue-104 branch).
    ignored on Android 16, so status and navigation bars drew over the show. `DeviceStatePlugin`
    `setShowBarsHidden` hides `systemBars()` via `WindowInsetsController`
    (swipe shows them transiently), only on API >= 36; called on enter, on resume, restored on
-   exit/dispose. Default ON because it restores what `_enterFullscreen` already asks for.
+   exit/dispose. Default ON because it restores what `_enterFullscreen` already asks for (owner to accept:
+   the kill switch only acts after the config fetch).
 2. **Panel-brightness floor** (`brt_os_floor`, dark, 0–0.8 of the cap). The show ran the panel
    at 15–22 % in quiet parts; OLED PWM at low brightness makes dark bands on phone videos.
-   With the floor the panel stays >= floor and the rest of the dim multiplies the colours in
-   linear light (`content_dim.dart`). Telemetry/show log keep the effective value. Not in Flash.
+   With the floor the panel stays >= floor and the rest of the dim is one `BlendMode.modulate`
+   pass over the finished frame (`ContentDim.modulateGrey`, in `VisualizerPainter`), so pulses,
+   blooms, rings and wipes all dim alike. Effects and the FlashLimiter seam still see the
+   undimmed colours. Telemetry/show log keep the effective value. Not in Flash.
 
 ## Checked, no change needed
 | Point | Finding |

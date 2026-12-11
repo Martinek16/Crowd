@@ -2,9 +2,14 @@
 // and gain must equal the wanted value, off must be a no-op, the scale must
 // never brighten a colour or shift its hue.
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/content_dim.dart';
+import 'package:crowd/features/visualizer/visualizer_effects.dart';
+import 'package:crowd/features/visualizer/visualizer_painter.dart';
 
 double _lin(double v) =>
     v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
@@ -36,22 +41,43 @@ void main() {
     expect(gain, 1.0);
   });
 
-  test('scale multiplies linear light, keeps alpha, never brightens', () {
-    const c = Color(0xFFF26838);
-    final half = ContentDim.scale(c, 0.5);
-    expect(_relLum(half), closeTo(_relLum(c) * 0.5, 0.01));
-    expect(half.a, c.a);
-    expect(half.r, lessThanOrEqualTo(c.r));
-    expect(half.g, lessThanOrEqualTo(c.g));
-    expect(half.b, lessThanOrEqualTo(c.b));
-    expect(ContentDim.scale(c, 1.0), c);
-    expect(ContentDim.scale(c, 0.0).r, 0.0);
-  });
+  test('painter dims every painted pixel by ~gain in linear light', () async {
+    Future<Color> render(double gain) async {
+      final rec = ui.PictureRecorder();
+      final canvas = Canvas(rec);
+      VisualizerPainter(
+        settings: VisualizerSettings(
+            palette: ColorPalette.nature, style: EffectStyle.basic),
+        colors: const [Color(0xFFF26838), Color(0xFF0F95B0)],
+        lastFeatures: null,
+        currentEffect: _Fill(),
+        dimGain: gain,
+      ).paint(canvas, const Size(4, 4));
+      final img = await rec.endRecording().toImage(4, 4);
+      final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final p = data!.buffer.asUint8List();
+      return Color.fromARGB(p[3], p[0], p[1], p[2]);
+    }
 
-  test('scale keeps the hue', () {
-    const c = Color(0xFF0F95B0);
-    final h0 = HSVColor.fromColor(c).hue;
-    final h1 = HSVColor.fromColor(ContentDim.scale(c, 0.3)).hue;
-    expect(h1, closeTo(h0, 2.0));
+    final full = await render(1.0);
+    expect(full, const Color(0xFFF26838));
+    final half = await render(0.5);
+    expect(_relLum(half), closeTo(_relLum(full) * 0.5, 0.03));
+    final hFull = HSVColor.fromColor(full).hue;
+    expect(HSVColor.fromColor(half).hue, closeTo(hFull, 3.0));
   });
+}
+
+/// Fills the frame with colour A, nothing else.
+class _Fill extends VisualizerEffect {
+  @override
+  void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {}
+  @override
+  void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings,
+      double deltaTimeMs) {
+    c.drawRect(Offset.zero & s, Paint()..color = a);
+  }
+
+  @override
+  void reset() {}
 }
