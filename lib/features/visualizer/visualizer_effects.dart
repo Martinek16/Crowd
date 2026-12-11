@@ -5302,15 +5302,27 @@ class FlashEffect extends VisualizerEffect {
   // vocals / speech instead of blind 1500 ms keep-alive blinking.
   bool _noPulseOff = false;
 
-  // Short-blink cadence (issue-104, dark `fe_blink`): snap ON for ~120 ms on
-  // the chosen beats, dark in between, instead of the 50 % duty toggle.
+  // Dip cadence (issue-104, dark `fe_blink`): torch ON most of the time with
+  // a short OFF dip on chosen beats, instead of the 50 % duty toggle.
   final FlashBlink _blink = FlashBlink();
-  // Last host torch bit a follower saw, so only the host's rising edge blinks.
+  // Last host torch bit a follower saw, so a host dip (falling edge) is seen.
   bool _hostOnPrev = false;
+  // Follower: when the host bit went OFF; a short OFF is a dip, a long one
+  // means the host is dark (silence) and the follower goes dark too.
+  int? _hostOffSinceMs;
+  // Dip mode: whether the torch should be ON outside a dip.
+  bool _wantBase = false;
+  // End of the current dip, null when not dipping.
+  int? _dipUntilMs;
+  // A drop dip returns brighter.
+  bool _dropOnReturn = false;
+  int _lastSlowDipMs = 0;
+  // Without a pulse the torch stays ON with one dip this often (never-freeze).
+  static const int noPulseDipGapMs = 3000;
 
   bool get noPulseOff => _noPulseOff;
 
-  /// True while the short-blink cadence (`fe_blink`) is on.
+  /// True while the dip cadence (`fe_blink`) is on.
   bool get blinkEnabled => _blink.enabled;
 
   @visibleForTesting
@@ -5351,38 +5363,97 @@ class FlashEffect extends VisualizerEffect {
     active = false;
   }
 
-  /// Blink mode housekeeping, run first on every audio frame: ends a blink
-  /// after [FlashBlink.onMs] (turning OFF is always allowed: it completes a
-  /// flash, it never starts one) and fires a scheduled follower blink.
+  /// Dip mode housekeeping, run on every audio frame after the frame set
+  /// [_wantBase]: ends a dip that is over, fires a scheduled follower dip, and
+  /// brings the torch to its base state. Every edge passes the seam's 334 ms
+  /// floor; a blocked edge simply waits for a later frame.
   void _blinkTick(int nowMs) {
     if (!_blink.enabled) return;
-    // `nowMs < _lastToggleMs`: time went backwards (clock switch or reset) —
-    // end the blink now rather than hold the torch until time catches up.
-    if (_screenOn &&
-        (nowMs - _lastToggleMs >= _blink.onMs || nowMs < _lastToggleMs)) {
-      _screenOn = false;
-      _dropFlash = false;
+    // Time went backwards (clock switch or reset): end any dip and restart
+    // the toggle floor from now, rather than wait until time catches up.
+    if (nowMs < _lastToggleMs) {
+      _dipUntilMs = null;
+      _blink.clearSchedule();
       _lastToggleMs = nowMs;
       safetySeam.recordTorchToggle(nowMs);
     }
-    if (_blink.takeDue(nowMs)) _blinkOn(nowMs, drop: false);
+    final until = _dipUntilMs;
+    if (until != null && nowMs >= until) _dipUntilMs = null;
+    if (_blink.takeDue(nowMs)) _startDip(nowMs, drop: false);
+    if (_dipUntilMs == null) {
+      if (_wantBase && !_screenOn) {
+        _torchOn(nowMs);
+      } else if (!_wantBase && _screenOn) {
+        // Turning OFF for silence completes a flash, it never starts one.
+        _screenOn = false;
+        _dropFlash = false;
+        _lastToggleMs = nowMs;
+        safetySeam.recordTorchToggle(nowMs);
+      }
+    }
     active = _screenOn;
   }
 
-  /// Start one blink. The ON edge goes through the seam's hard 334 ms floor
-  /// (measured from the previous OFF); a blocked beat is simply skipped.
-  void _blinkOn(int nowMs, {required bool drop}) {
-    if (_screenOn) return;
+  void _torchOn(int nowMs) {
+    if (nowMs - _lastToggleMs < VisualSafetySeam.hardMinTorchGapMs) return;
     if (!safetySeam.admitTorchToggle(nowMs,
         minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {
       return;
     }
     _screenOn = true;
-    _dropFlash = drop;
+    _dropFlash = _dropOnReturn;
+    _dropOnReturn = false;
     _lastToggleMs = nowMs;
     _togglePending = false;
-    active = true;
+  }
+
+  /// Start one OFF dip of [FlashBlink.offMs]. Skipped when the torch is not
+  /// ON or the seam's floor blocks it (a missed accent, never a strobe).
+  void _startDip(int nowMs, {required bool drop}) {
+    if (!_screenOn || _dipUntilMs != null) return;
+    if (nowMs - _lastToggleMs < VisualSafetySeam.hardMinTorchGapMs) return;
+    if (!safetySeam.admitTorchToggle(nowMs,
+        minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {
+      return;
+    }
+    _screenOn = false;
+    _dropFlash = false;
+    _dropOnReturn = drop;
+    _lastToggleMs = nowMs;
+    _dipUntilMs = nowMs + _blink.offMs;
+    active = false;
     BetaTelemetryService.onColorSwap();
+  }
+
+  /// One audio frame in dip mode, from either analysis path.
+  void _blinkFrame(
+    int nowMs, {
+    required bool silent,
+    required bool pulse,
+    bool beat = false,
+    bool downbeat = false,
+    bool drop = false,
+    double bpm = 0,
+  }) {
+    if (silent) {
+      _wantBase = false;
+      _dipUntilMs = null;
+      _blink.clearSchedule();
+    } else {
+      _wantBase = true;
+      if (!pulse) {
+        if (nowMs - _lastSlowDipMs >= noPulseDipGapMs && _screenOn) {
+          _lastSlowDipMs = nowMs;
+          _startDip(nowMs, drop: false);
+        }
+      } else if ((beat || drop) &&
+          _blink.onBeat(
+              bpm: bpm, energy: _energy, downbeat: downbeat, drop: drop)) {
+        _lastSlowDipMs = nowMs;
+        _startDip(nowMs, drop: drop);
+      }
+    }
+    _blinkTick(nowMs);
   }
 
   /// Consume a unified MS-07 [MusicalFrame]. When [noPulseOff] (`fe_no_pulse_off`)
@@ -5392,12 +5463,26 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
-    _blinkTick(nowMs);
+
+    if (_blink.enabled) {
+      _energy += ((frame.isSilent ? 0.0 : frame.energy) - _energy) *
+          (frame.isSilent ? 0.06 : 0.15);
+      _blinkFrame(
+        nowMs,
+        silent: frame.isSilent,
+        pulse: frame.isConfidentPulse,
+        beat: frame.beatEdge,
+        downbeat: frame.downbeatEdge,
+        drop: frame.dropEdge,
+        bpm: frame.bpm,
+      );
+      return;
+    }
 
     if (frame.isSilent) {
       _energy += (0.0 - _energy) * 0.06;
       _silentMs += dt;
-      if (_noPulseOff || _blink.enabled || (_silentMs > 1500 && _screenOn)) {
+      if (_noPulseOff || (_silentMs > 1500 && _screenOn)) {
         _forceOff(nowMs);
       } else {
         active = _screenOn;
@@ -5408,26 +5493,12 @@ class FlashEffect extends VisualizerEffect {
     _energy += (frame.energy - _energy) * 0.15;
 
     if (!frame.isConfidentPulse) {
-      if (_noPulseOff || _blink.enabled) {
+      if (_noPulseOff) {
         _forceOff(nowMs);
       } else {
         _keepAliveToggle(nowMs);
         active = _screenOn;
       }
-      return;
-    }
-
-    if (_blink.enabled) {
-      if ((frame.beatEdge || frame.dropEdge) &&
-          _blink.onBeat(
-            bpm: frame.bpm,
-            energy: _energy,
-            downbeat: frame.downbeatEdge,
-            drop: frame.dropEdge,
-          )) {
-        _blinkOn(nowMs, drop: frame.dropEdge);
-      }
-      active = _screenOn;
       return;
     }
 
@@ -5456,25 +5527,36 @@ class FlashEffect extends VisualizerEffect {
   /// the local un-bypassable toggle floor (`>= 334 ms` / `<= 3 Hz`).
   /// Returns true only when the torch state actually changed.
   ///
-  /// Blink mode (`fe_blink`): only the host's rising edge matters — the
-  /// follower blinks for its own [FlashBlink.onMs] and ends the blink itself,
-  /// so a lost OFF packet can never hold the torch on. [delayMs] > 0 (the
-  /// inverted half of a group, issue-104) blinks that much later, halfway
-  /// between two host blinks.
+  /// Dip mode (`fe_blink`): the follower is ON while the host is ON and dips
+  /// on the host's falling edge for its own [FlashBlink.offMs]. A host OFF
+  /// longer than a dip means the host is dark, and the follower goes dark.
+  /// [delayMs] > 0 (the inverted half of a group, issue-104) dips that much
+  /// later, halfway between two host dips, and stays ON through the host's.
   bool applyExternalTorchState(bool wantedOn, int nowMs, {int delayMs = 0}) {
     if (_blink.enabled) {
       final before = _screenOn;
-      _blinkTick(nowMs);
-      final rising = wantedOn && !_hostOnPrev;
+      final falling = !wantedOn && _hostOnPrev;
       _hostOnPrev = wantedOn;
-      if (rising) {
+      if (wantedOn) {
+        _hostOffSinceMs = null;
+      } else if (falling) {
+        _hostOffSinceMs = nowMs;
+      }
+      final off = _hostOffSinceMs;
+      _wantBase = wantedOn ||
+          (off != null && nowMs >= off && nowMs - off < _blink.offMs + 300);
+      if (falling) {
         if (delayMs > 0) {
           _blink.schedule(nowMs + delayMs);
         } else {
-          _blinkOn(nowMs, drop: false);
+          _startDip(nowMs, drop: false);
         }
       }
-      active = _screenOn;
+      if (!_wantBase) {
+        _dipUntilMs = null;
+        _blink.clearSchedule();
+      }
+      _blinkTick(nowMs);
       return _screenOn != before;
     }
     if (wantedOn == _screenOn) return false;
@@ -5508,13 +5590,16 @@ class FlashEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
-    _blinkTick(nowMs);
 
     // Silence watchdog: when the music stops, decay energy and after 1.5 s
     // force the flash OFF — the torch must never stay lit in silence.
     if (a.raw.rms < 0.005) {
       _energy += (0.0 - _energy) * 0.06;
       _silentMs += dt;
+      if (_blink.enabled) {
+        _blinkFrame(nowMs, silent: true, pulse: false);
+        return;
+      }
       if (_silentMs > 1500 && _screenOn) {
         _screenOn = false;
         _lastToggleMs = nowMs;
@@ -5541,7 +5626,11 @@ class FlashEffect extends VisualizerEffect {
         (a.beatClockState != BeatConfidence.searching &&
             a.bpmConfidence >= _trustConfMin);
     if (!gridTrusted) {
-      if (_noPulseOff || _blink.enabled) {
+      if (_blink.enabled) {
+        _blinkFrame(nowMs, silent: false, pulse: false);
+        return;
+      }
+      if (_noPulseOff) {
         _forceOff(nowMs);
       } else {
         _keepAliveToggle(nowMs);
@@ -5560,7 +5649,11 @@ class FlashEffect extends VisualizerEffect {
       // something moving — so it must not pump the stride even when the grid
       // around it is trusted. Same handling as an untrusted grid.
       if (_trustGateEnabled && a.isFallbackPulse) {
-        if (_noPulseOff || _blink.enabled) {
+        if (_blink.enabled) {
+          _blinkFrame(nowMs, silent: false, pulse: false);
+          return;
+        }
+        if (_noPulseOff) {
           _forceOff(nowMs);
         } else {
           _keepAliveToggle(nowMs);
@@ -5572,15 +5665,15 @@ class FlashEffect extends VisualizerEffect {
         final trustedDownbeat = a.isDownbeat &&
             a.beatClockState != BeatConfidence.searching &&
             a.bpmConfidence >= 0.35;
-        if (_blink.onBeat(
-          bpm: a.bpm,
-          energy: _energy,
+        _blinkFrame(
+          nowMs,
+          silent: false,
+          pulse: true,
+          beat: true,
           downbeat: trustedDownbeat,
           drop: a.isDropEdge,
-        )) {
-          _blinkOn(nowMs, drop: a.isDropEdge);
-        }
-        active = _screenOn;
+          bpm: a.bpm,
+        );
         return;
       }
       _beatCount++;
@@ -5665,6 +5758,11 @@ class FlashEffect extends VisualizerEffect {
     _lastFrameMs = 0;
     _silentMs = 0;
     _hostOnPrev = false;
+    _hostOffSinceMs = null;
+    _wantBase = false;
+    _dipUntilMs = null;
+    _dropOnReturn = false;
+    _lastSlowDipMs = 0;
     _blink.reset();
   }
 }

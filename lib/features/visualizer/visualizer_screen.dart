@@ -3598,13 +3598,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _feTorchSync &&
         _syncHostTorchValid &&
         effNow is FlashEffect) {
-      // Half opposite: in blink mode the other half blinks halfway between the
-      // host's blinks; the legacy 50 % toggle simply runs inverted.
+      // Half opposite: in dip mode the other half dips halfway between the
+      // host's dips; the legacy 50 % toggle simply runs inverted.
       final inv = _showInverted;
       final blink = effNow.blinkEnabled;
       effNow.applyExternalTorchState(
         inv && !blink ? !_syncHostTorchOn : _syncHostTorchOn,
-        // Blink mode times its own OFF, so it needs the same clock as the
+        // Dip mode times its own dips, so it needs the same clock as the
         // effect's other paths; the legacy toggle keeps wall time as before.
         blink ? audioNowMs : nowMs,
         delayMs: inv && blink

@@ -1,6 +1,6 @@
 // issue-104: Flash short blink, Pulse sharp rings, Val wipe, Half opposite.
 // Written to break the new modes: rates under WCAG 2.3.1, no-pulse stays dark
-// or still, a lost OFF packet never holds the torch, two phones on one grid
+// or still, a dark host makes the follower dark, two phones on one grid
 // agree on Val's colour.
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -76,132 +76,171 @@ int _drive(
 }
 
 void main() {
-  group('FlashBlink cadence', () {
+  group('FlashBlink dip cadence', () {
     test('stride follows tempo, quiet music halves the rate', () {
-      expect(FlashBlink.strideFor(90, 0.7), 1);
-      expect(FlashBlink.strideFor(120, 0.7), 2);
-      expect(FlashBlink.strideFor(140, 0.7), 2);
-      expect(FlashBlink.strideFor(150, 0.7), 4);
-      expect(FlashBlink.strideFor(0, 0.7), 2);
-      expect(FlashBlink.strideFor(90, 0.1), 2);
-      expect(FlashBlink.strideFor(120, 0.1), 4);
-      expect(FlashBlink.strideFor(170, 0.1), 4);
+      expect(FlashBlink.strideFor(90, 0.7), 2);
+      expect(FlashBlink.strideFor(120, 0.7), 4);
+      expect(FlashBlink.strideFor(170, 0.7), 4);
+      expect(FlashBlink.strideFor(0, 0.7), 4);
+      expect(FlashBlink.strideFor(90, 0.1), 4);
+      expect(FlashBlink.strideFor(120, 0.1), 8);
     });
 
-    test('blinks are anchored to the downbeat', () {
+    test('dips are anchored to the downbeat, once a bar at 120 BPM', () {
       final b = FlashBlink();
-      // Two off-grid beats before the first downbeat, then a bar.
+      // Two off-grid beats before the first downbeat, then two bars.
       b.onBeat(bpm: 120, energy: 0.7, downbeat: false, drop: false);
       b.onBeat(bpm: 120, energy: 0.7, downbeat: false, drop: false);
-      final bar = [
-        for (var i = 0; i < 4; i++)
-          b.onBeat(bpm: 120, energy: 0.7, downbeat: i == 0, drop: false),
+      final bars = [
+        for (var i = 0; i < 8; i++)
+          b.onBeat(bpm: 120, energy: 0.7, downbeat: i % 4 == 0, drop: false),
       ];
-      expect(bar, [true, false, true, false]);
+      expect(bars, [true, false, false, false, true, false, false, false]);
     });
 
-    test('a drop blinks every beat for one bar, then back to the stride', () {
+    test('a drop dips every 2nd beat for one bar, then back to the stride', () {
       final b = FlashBlink();
       final out = [
         for (var i = 0; i < 8; i++)
-          b.onBeat(bpm: 170, energy: 0.9, downbeat: i % 4 == 0, drop: i == 0),
+          b.onBeat(bpm: 128, energy: 0.9, downbeat: i % 4 == 0, drop: i == 0),
       ];
-      expect(out, [true, true, true, true, true, false, false, false]);
+      expect(out, [true, false, true, false, true, false, false, false]);
     });
 
-    test('remote config is clamped', () {
+    test('remote config is clamped; a dip is never shorter than the floor', () {
       final b = FlashBlink()
-        ..applyRemoteConfig({'fe_blink': 1, 'fe_blink_on_ms': 5});
+        ..applyRemoteConfig({'fe_blink': 1, 'fe_blink_off_ms': 5});
       expect(b.enabled, isTrue);
-      expect(b.onMs, 60);
-      b.applyRemoteConfig({'fe_blink_on_ms': 9999});
-      expect(b.onMs, 300);
+      expect(b.offMs, FlashBlink.minOffMs);
+      b.applyRemoteConfig({'fe_blink_off_ms': 9999});
+      expect(b.offMs, 800);
       b.applyRemoteConfig({'fe_blink': 0.2});
       expect(b.enabled, isFalse);
     });
 
-    test('half period sits between two blinks', () {
-      expect(FlashBlink.halfPeriodMs(120, 0.7), 500); // stride 2 × 500 ms / 2
+    test('half period sits between two dips', () {
+      expect(FlashBlink.halfPeriodMs(120, 0.7), 1000); // stride 4 × 500 ms / 2
       expect(FlashBlink.halfPeriodMs(0, 0.7), 0);
     });
   });
 
-  group('FlashEffect blink mode', () {
+  group('FlashEffect dip mode', () {
     FlashEffect blinkFlash() =>
         FlashEffect()..applyRemoteConfig({'fe_blink': 1, 'fe_no_pulse_off': 0});
 
-    test('ON is short: off again after ~onMs, dark most of the time', () {
+    test('mostly ON: short dips, lit most of the time', () {
       final fx = blinkFlash();
       var onFrames = 0;
       var frames = 0;
+      var dips = 0;
+      var prev = false;
       _drive((f) {
         fx.onMusicalFrame(f, _settings);
         frames++;
         if (fx.active) onFrames++;
+        if (prev && !fx.active) dips++;
+        prev = fx.active;
       }, bpm: 120);
-      expect(onFrames, greaterThan(0));
-      // 120 ms per 1000 ms period => ~12 % duty; the legacy toggle was 50 %.
-      expect(onFrames / frames, lessThan(0.2));
+      // 4 bars at 120 BPM: one dip a bar, ~350 ms of 2000 ms dark.
+      expect(dips, inInclusiveRange(3, 4));
+      expect(onFrames / frames, greaterThan(0.75));
     });
 
-    test('never more than 3 ON edges in any 1 s window, even on drops at 200 BPM',
-        () {
+    test('never more than 3 OFF edges in any 1 s window, drops at 200 BPM', () {
       final fx = blinkFlash();
+      final offEdges = <int>[];
       final onEdges = <int>[];
       var prev = false;
-      // A drop every bar at 200 BPM: per-beat blinks are requested at 300 ms.
       for (var bar = 0; bar < 6; bar++) {
         _drive((f) {
           fx.onMusicalFrame(f, _settings);
-          if (fx.active && !prev) onEdges.add(f.nowMs);
+          if (prev && !fx.active) offEdges.add(f.nowMs);
+          if (!prev && fx.active) onEdges.add(f.nowMs);
           prev = fx.active;
         }, bpm: 200, bars: 1, startMs: 1000 + bar * 1200, dropAtStart: true);
       }
-      expect(onEdges.length, greaterThan(4));
-      for (var i = 3; i < onEdges.length; i++) {
-        expect(onEdges[i] - onEdges[i - 3], greaterThanOrEqualTo(1000),
-            reason: '4 ON edges inside 1 s at ${onEdges[i - 3]}');
+      expect(offEdges.length, greaterThan(4));
+      for (var i = 3; i < offEdges.length; i++) {
+        expect(offEdges[i] - offEdges[i - 3], greaterThanOrEqualTo(1000),
+            reason: '4 dips inside 1 s at ${offEdges[i - 3]}');
+      }
+      final edges = [...offEdges, ...onEdges]..sort();
+      for (var i = 1; i < edges.length; i++) {
+        expect(edges[i] - edges[i - 1], greaterThanOrEqualTo(334));
       }
     });
 
-    test('no pulse keeps the torch off even with fe_no_pulse_off = 0', () {
+    test('no pulse: ON with a slow dip, never frozen', () {
+      final fx = blinkFlash();
+      var dips = 0;
+      var onFrames = 0;
+      var prev = fx.active;
+      for (var t = 1000; t < 10000; t += 10) {
+        fx.onMusicalFrame(_frame(t, pulse: false), _settings);
+        if (prev && !fx.active) dips++;
+        if (fx.active) onFrames++;
+        prev = fx.active;
+      }
+      expect(dips, inInclusiveRange(2, 3));
+      expect(onFrames, greaterThan(750)); // ~88 % lit
+    });
+
+    test('silence turns the torch off', () {
       final fx = blinkFlash();
       _drive((f) => fx.onMusicalFrame(f, _settings), bpm: 120, bars: 1);
-      for (var t = 5000; t < 9000; t += 10) {
-        fx.onMusicalFrame(_frame(t, pulse: false, beat: t % 500 == 0), _settings);
-        expect(fx.active, isFalse, reason: 'lit at $t without a pulse');
+      fx.onMusicalFrame(_frame(5000, silent: true), _settings);
+      for (var t = 5010; t < 7000; t += 10) {
+        fx.onMusicalFrame(_frame(t, silent: true), _settings);
+        expect(fx.active, isFalse, reason: 'lit in silence at $t');
       }
     });
 
-    test('follower: a lost OFF packet never holds the torch on', () {
+    test('follower: mirrors host ON, dips on the host dip, dark when host is', () {
       final fx = blinkFlash();
-      expect(fx.applyExternalTorchState(true, 1000), isTrue);
+      fx.applyExternalTorchState(true, 1000);
       expect(fx.active, isTrue);
-      // Host bit stuck at ON (OFF packet lost) for 2 s.
-      for (var t = 1010; t < 3000; t += 10) {
+      // Host dips 350 ms.
+      fx.applyExternalTorchState(false, 2000);
+      expect(fx.active, isFalse);
+      for (var t = 2010; t < 2350; t += 10) {
+        fx.applyExternalTorchState(false, t);
+      }
+      fx.applyExternalTorchState(true, 2350);
+      fx.applyExternalTorchState(true, 2360);
+      expect(fx.active, isTrue);
+      // Host goes dark (silence) for 2 s: follower goes dark too.
+      fx.applyExternalTorchState(false, 4000);
+      for (var t = 4010; t < 6000; t += 10) {
+        fx.applyExternalTorchState(false, t);
+      }
+      expect(fx.active, isFalse);
+    });
+
+    test('follower in the other half dips halfway between host dips', () {
+      final fx = blinkFlash();
+      fx.applyExternalTorchState(true, 500, delayMs: 1000);
+      expect(fx.active, isTrue);
+      var firstOff = -1;
+      for (var t = 1000; t < 2200; t += 10) {
+        // Host dips 1000..1350.
+        final hostOn = t < 1000 || t >= 1350;
+        fx.applyExternalTorchState(hostOn, t, delayMs: 1000);
+        if (!fx.active && firstOff < 0) firstOff = t;
+      }
+      expect(firstOff, inInclusiveRange(2000, 2010));
+    });
+
+    test('time going backwards ends a dip instead of holding the torch dark',
+        () {
+      final fx = blinkFlash();
+      fx.applyExternalTorchState(true, 49000);
+      fx.applyExternalTorchState(false, 50000);
+      expect(fx.active, isFalse);
+      // Clock switch: the next frames read much smaller timestamps.
+      for (var t = 1000; t < 1400; t += 10) {
         fx.applyExternalTorchState(true, t);
       }
-      expect(fx.active, isFalse);
-    });
-
-    test('follower in the other half blinks halfway between host blinks', () {
-      final fx = blinkFlash();
-      fx.applyExternalTorchState(true, 1000, delayMs: 500);
-      expect(fx.active, isFalse);
-      var firstOn = -1;
-      for (var t = 1010; t < 1700; t += 10) {
-        fx.applyExternalTorchState(t < 1120, t, delayMs: 500);
-        if (fx.active && firstOn < 0) firstOn = t;
-      }
-      expect(firstOn, inInclusiveRange(1500, 1510));
-    });
-
-    test('time going backwards ends a blink instead of holding the torch', () {
-      final fx = blinkFlash();
-      expect(fx.applyExternalTorchState(true, 50000), isTrue);
-      // Clock switch: the next frame reads a much smaller timestamp.
-      fx.applyExternalTorchState(true, 1000);
-      expect(fx.active, isFalse);
+      expect(fx.active, isTrue);
     });
 
     test('legacy toggle unchanged when fe_blink is off', () {
@@ -214,6 +253,7 @@ void main() {
         if (fx.active) onFrames++;
       }, bpm: 120);
       expect(onFrames / frames, greaterThan(0.3));
+      expect(onFrames / frames, lessThan(0.7));
     });
   });
 
