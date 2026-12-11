@@ -6,8 +6,8 @@
 # unsigned build embeds none, so group mode over Wi-Fi Aware is not available in this
 # install; the solo show is. A paid account would use TestFlight instead.
 #
-# Needs the repository secret DART_DEFINES_PROD_JSON = contents of dart_defines/prod.json
-# (gitignored; the same values every release build carries).
+# Uses the tracked dart_defines/prod.json (client keys only, issue-108). The repository secret
+# DART_DEFINES_PROD_JSON, if set, overrides it.
 name: ios-ipa
 
 # A workflow_dispatch job can only be started once the file is on the default branch, so a
@@ -36,18 +36,33 @@ jobs:
           flutter-version: 3.41.1
           channel: stable
           cache: true
-      - name: Write dart defines from the secret
+      - name: Dart defines (tracked file, secret overrides)
         env:
           PROD_JSON: ${{ secrets.DART_DEFINES_PROD_JSON }}
         run: |
-          if [ -z "$PROD_JSON" ]; then
-            echo "::error::repository secret DART_DEFINES_PROD_JSON is missing"
-            exit 1
+          if [ -n "$PROD_JSON" ]; then
+            printf '%s' "$PROD_JSON" > dart_defines/prod.json
           fi
-          mkdir -p dart_defines
-          printf '%s' "$PROD_JSON" > dart_defines/prod.json
-          python3 -c "import json; json.load(open('dart_defines/prod.json'))"
+          test -f dart_defines/prod.json || { echo "::error::dart_defines/prod.json missing"; exit 1; }
+          python3 -c "import json; d=json.load(open('dart_defines/prod.json')); assert d.get('SUPABASE_URL') and d.get('SUPABASE_KEY')"
       - run: flutter pub get
+      # The free-Apple-ID path (scripts/ios_mac_install.sh) swaps entitlements and bundle id
+      # through ios/Flutter/Signing.xcconfig. Check both the default and the override resolve.
+      - name: Check signing settings resolve
+        run: |
+          flutter build ios --config-only --release --no-codesign --dart-define-from-file=dart_defines/prod.json
+          [ -d ios/Pods ] || (cd ios && pod install)
+          show() { (cd ios && xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release -showBuildSettings 2>/dev/null) | grep -E '^ +(CODE_SIGN_ENTITLEMENTS|PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM) =' | sort -u; }
+          D=$(show); echo "$D"
+          echo "$D" | grep -q 'CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements'
+          echo "$D" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER = com.crowd.lightshow$'
+          printf 'DEVELOPMENT_TEAM = ABCDE12345\nCROWD_ENTITLEMENTS = Runner/RunnerFree.entitlements\nCROWD_BUNDLE_ID = com.crowd.lightshow.abcde12345\n' > ios/Flutter/Signing.xcconfig
+          F=$(show); echo "$F"
+          echo "$F" | grep -q 'CODE_SIGN_ENTITLEMENTS = Runner/RunnerFree.entitlements'
+          echo "$F" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER = com.crowd.lightshow.abcde12345'
+          echo "$F" | grep -q 'DEVELOPMENT_TEAM = ABCDE12345'
+          rm ios/Flutter/Signing.xcconfig
+          bash -n scripts/ios_mac_install.sh
       - name: Build unsigned Runner.app
         run: |
           SHA=$(git rev-parse --short HEAD)
@@ -62,7 +77,6 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app out/Payload/
           (cd out && zip -qry "Crowd-${VER}-${SHA}.ipa" Payload)
           ls -l out/*.ipa
-          rm -f dart_defines/prod.json
       - uses: actions/upload-artifact@v4
         with:
           name: crowd-ios-unsigned

@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+### 2026-12-11 — Clean clone builds on a Mac, free Apple ID (issue-108)
+**What:** `dart_defines/prod.json` is tracked (client keys only); `scripts/ios_mac_install.sh`
+builds and installs on a USB iPhone signed with a free Apple ID (empty entitlements, team-unique
+bundle id via gitignored `ios/Flutter/Signing.xcconfig`); `BUILD_MAC.md`. Default iOS build
+settings unchanged.
+**Why:** owner hands the repo to Claude on his Mac; no separate keys or setup.
+**Flag / key:** none (build plumbing).
+**A/B expectation:** none.
+**Revert:** revert the commit (and re-ignore `dart_defines/prod.json`).
+**Outcome:** —
+
 ### 2026-12-11 — Guest acoustic-lag measurement (issue-106)
 **What:** with `alag_enabled`, a group guest asks for the mic, listens without touching its
 analyzer, and measures how much later it hears the beat than the host (`AcousticLag`). Session

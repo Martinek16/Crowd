@@ -1,2 +1,9 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+
+// Runner signing defaults (the full app: Wi-Fi Aware, multicast, hotspot entitlements).
+// A free Apple ID cannot sign those, so scripts/ios_mac_install.sh writes the gitignored
+// Signing.xcconfig below with the team, an empty entitlements file and a unique bundle id.
+CROWD_ENTITLEMENTS = Runner/Runner.entitlements
+CROWD_BUNDLE_ID = com.crowd.lightshow
+#include? "Signing.xcconfig"

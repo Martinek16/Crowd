@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- For signing with a free Apple ID (scripts/ios_mac_install.sh). Personal teams cannot
+     carry Wi-Fi Aware / multicast / hotspot, so group mode over Wi-Fi Aware is off in such
+     a build; the solo show works. -->
+<dict/>
+</plist>

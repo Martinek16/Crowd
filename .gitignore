@@ -44,10 +44,12 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Local secrets / dart-define environment variables
+# dart-define files. prod.json is tracked: it holds only client keys that ship inside every
+# APK/IPA anyway (Supabase URL + anon key, PostHog project key), so a clean clone builds.
+# NEVER put the Supabase service_role key or any server secret in dart_defines/ (it lives
+# in the untracked .env.local).
 .dart_defines
 dart_defines/dev.json
-dart_defines/prod.json
 
 # Release signing secrets
 android/key.properties
