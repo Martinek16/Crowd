@@ -1,13 +1,13 @@
 // issue-104: Flash short blink, Pulse sharp rings, Val wipe, Half opposite.
 // Written to break the new modes: rates under WCAG 2.3.1, no-pulse stays dark
-// or still, a dark host makes the follower dark, two phones on one grid
+// or still, the inverted half holds the opposite state, two phones on one grid
 // agree on Val's colour.
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/common/models.dart';
-import 'package:crowd/features/visualizer/flash_blink.dart';
+import 'package:crowd/features/visualizer/flash_stride.dart';
 import 'package:crowd/features/visualizer/val_wipe.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:crowd/features/visualizer/visualizer_painter.dart';
@@ -76,174 +76,110 @@ int _drive(
 }
 
 void main() {
-  group('FlashBlink dip cadence', () {
-    test('stride follows tempo, quiet music halves the rate', () {
-      expect(FlashBlink.strideFor(90, 0.7), 2);
-      expect(FlashBlink.strideFor(120, 0.7), 4);
-      expect(FlashBlink.strideFor(170, 0.7), 4);
-      expect(FlashBlink.strideFor(0, 0.7), 4);
-      expect(FlashBlink.strideFor(90, 0.1), 4);
-      expect(FlashBlink.strideFor(120, 0.1), 8);
+  group('FlashStride tempo-adaptive hold', () {
+    test('hold is the fewest of 1, 2, 4 beats lasting >= 800 ms', () {
+      expect(FlashStride.strideFor(60, 800), 1); // 1000 ms
+      expect(FlashStride.strideFor(74, 800), 1); // 811 ms
+      expect(FlashStride.strideFor(90, 800), 2); // 1333 ms
+      expect(FlashStride.strideFor(128, 800), 2); // 938 ms
+      expect(FlashStride.strideFor(150, 800), 2); // 800 ms
+      expect(FlashStride.strideFor(174, 800), 4); // 1379 ms
+      expect(FlashStride.strideFor(0, 800), 2);
+      for (var bpm = 40.0; bpm <= 220; bpm += 1) {
+        final hold = FlashStride.strideFor(bpm, 800) * 60000 / bpm;
+        expect(hold, inInclusiveRange(800, 1700), reason: 'bpm $bpm');
+      }
     });
 
-    test('dips are anchored to the downbeat, once a bar at 120 BPM', () {
-      final b = FlashBlink();
-      // Two off-grid beats before the first downbeat, then two bars.
-      b.onBeat(bpm: 120, energy: 0.7, downbeat: false, drop: false);
-      b.onBeat(bpm: 120, energy: 0.7, downbeat: false, drop: false);
+    test('ON from the downbeat, every 2nd beat at 128 BPM', () {
+      final b = FlashStride();
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
       final bars = [
         for (var i = 0; i < 8; i++)
-          b.onBeat(bpm: 120, energy: 0.7, downbeat: i % 4 == 0, drop: false),
+          b.onBeat(bpm: 128, downbeat: i % 4 == 0, drop: false),
       ];
-      expect(bars, [true, false, false, false, true, false, false, false]);
+      expect(bars, [true, true, false, false, true, true, false, false]);
     });
 
-    test('a drop dips every 2nd beat for one bar, then back to the stride', () {
-      final b = FlashBlink();
+    test('one bar ON, one bar OFF above 150 BPM', () {
+      final b = FlashStride();
       final out = [
-        for (var i = 0; i < 8; i++)
-          b.onBeat(bpm: 128, energy: 0.9, downbeat: i % 4 == 0, drop: i == 0),
+        for (var i = 0; i < 12; i++)
+          b.onBeat(bpm: 174, downbeat: i % 4 == 0, drop: false),
       ];
-      expect(out, [true, false, true, false, true, false, false, false]);
+      expect(out.sublist(0, 4), everyElement(isTrue));
+      expect(out.sublist(4, 8), everyElement(isFalse));
+      expect(out.sublist(8, 12), everyElement(isTrue));
     });
 
-    test('remote config is clamped; a dip is never shorter than the floor', () {
-      final b = FlashBlink()
-        ..applyRemoteConfig({'fe_blink': 1, 'fe_blink_off_ms': 5});
+    test('a missed downbeat does not invert the pattern for good', () {
+      final b = FlashStride();
+      final out = [
+        for (var i = 0; i < 12; i++)
+          // Downbeat of bar 2 is missed.
+          b.onBeat(bpm: 128, downbeat: i % 4 == 0 && i != 4, drop: false),
+      ];
+      expect(out, [true, true, false, false, true, true, false, false,
+          true, true, false, false]);
+    });
+
+    test('a drop restarts the pattern ON', () {
+      final b = FlashStride();
+      b.onBeat(bpm: 128, downbeat: true, drop: false);
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
+      expect(b.onBeat(bpm: 128, downbeat: false, drop: false), isFalse);
+      expect(b.onBeat(bpm: 128, downbeat: false, drop: true), isTrue);
+    });
+
+    test('remote config is clamped', () {
+      final b = FlashStride()
+        ..applyRemoteConfig({'fe_tempo_stride': 1, 'fe_tempo_min_hold_ms': 5});
       expect(b.enabled, isTrue);
-      expect(b.offMs, FlashBlink.minOffMs);
-      b.applyRemoteConfig({'fe_blink_off_ms': 9999});
-      expect(b.offMs, 800);
-      b.applyRemoteConfig({'fe_blink': 0.2});
+      expect(b.minHoldMs, 700);
+      b.applyRemoteConfig({'fe_tempo_min_hold_ms': 9999});
+      expect(b.minHoldMs, 1500);
+      b.applyRemoteConfig({'fe_tempo_stride': 0.2});
       expect(b.enabled, isFalse);
-    });
-
-    test('half period sits between two dips', () {
-      expect(FlashBlink.halfPeriodMs(120, 0.7), 1000); // stride 4 × 500 ms / 2
-      expect(FlashBlink.halfPeriodMs(0, 0.7), 0);
     });
   });
 
-  group('FlashEffect dip mode', () {
-    FlashEffect blinkFlash() =>
-        FlashEffect()..applyRemoteConfig({'fe_blink': 1, 'fe_no_pulse_off': 0});
+  group('FlashEffect tempo-adaptive hold', () {
+    FlashEffect strideFlash() => FlashEffect()
+      ..applyRemoteConfig({'fe_tempo_stride': 1, 'fe_no_pulse_off': 0});
 
-    test('mostly ON: short dips, lit most of the time', () {
-      final fx = blinkFlash();
-      var onFrames = 0;
-      var frames = 0;
-      var dips = 0;
-      var prev = false;
-      _drive((f) {
-        fx.onMusicalFrame(f, _settings);
-        frames++;
-        if (fx.active) onFrames++;
-        if (prev && !fx.active) dips++;
-        prev = fx.active;
-      }, bpm: 120);
-      // 4 bars at 120 BPM: one dip a bar, ~350 ms of 2000 ms dark.
-      expect(dips, inInclusiveRange(3, 4));
-      expect(onFrames / frames, greaterThan(0.75));
-    });
-
-    test('never more than 3 OFF edges in any 1 s window, drops at 200 BPM', () {
-      final fx = blinkFlash();
-      final offEdges = <int>[];
-      final onEdges = <int>[];
-      var prev = false;
-      for (var bar = 0; bar < 6; bar++) {
+    List<int> holds(FlashEffect fx, double bpm, {bool drops = false}) {
+      final edges = <int>[];
+      var prev = fx.active;
+      for (var bar = 0; bar < 8; bar++) {
+        final beatMs = 60000 / bpm;
         _drive((f) {
           fx.onMusicalFrame(f, _settings);
-          if (prev && !fx.active) offEdges.add(f.nowMs);
-          if (!prev && fx.active) onEdges.add(f.nowMs);
+          if (fx.active != prev) edges.add(f.nowMs);
           prev = fx.active;
-        }, bpm: 200, bars: 1, startMs: 1000 + bar * 1200, dropAtStart: true);
+        },
+            bpm: bpm,
+            bars: 1,
+            startMs: 1000 + (bar * 4 * beatMs).round(),
+            dropAtStart: drops && bar.isEven);
       }
-      expect(offEdges.length, greaterThan(4));
-      for (var i = 3; i < offEdges.length; i++) {
-        expect(offEdges[i] - offEdges[i - 3], greaterThanOrEqualTo(1000),
-            reason: '4 dips inside 1 s at ${offEdges[i - 3]}');
-      }
-      final edges = [...offEdges, ...onEdges]..sort();
-      for (var i = 1; i < edges.length; i++) {
-        expect(edges[i] - edges[i - 1], greaterThanOrEqualTo(334));
-      }
+      return [for (var i = 1; i < edges.length; i++) edges[i] - edges[i - 1]];
+    }
+
+    for (final bpm in [60.0, 90.0, 128.0, 150.0, 174.0, 200.0]) {
+      test('$bpm BPM: every state held >= 700 ms, no momentary flash', () {
+        final h = holds(strideFlash(), bpm);
+        expect(h.length, greaterThan(3));
+        expect(h.reduce((a, b) => a < b ? a : b), greaterThanOrEqualTo(700));
+        expect(h.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(1800));
+      });
+    }
+
+    test('drops at 200 BPM keep holds >= 700 ms (WCAG)', () {
+      final h = holds(strideFlash(), 200, drops: true);
+      expect(h.reduce((a, b) => a < b ? a : b), greaterThanOrEqualTo(700));
     });
 
-    test('no pulse: ON with a slow dip, never frozen', () {
-      final fx = blinkFlash();
-      var dips = 0;
-      var onFrames = 0;
-      var prev = fx.active;
-      for (var t = 1000; t < 10000; t += 10) {
-        fx.onMusicalFrame(_frame(t, pulse: false), _settings);
-        if (prev && !fx.active) dips++;
-        if (fx.active) onFrames++;
-        prev = fx.active;
-      }
-      expect(dips, inInclusiveRange(2, 3));
-      expect(onFrames, greaterThan(750)); // ~88 % lit
-    });
-
-    test('silence turns the torch off', () {
-      final fx = blinkFlash();
-      _drive((f) => fx.onMusicalFrame(f, _settings), bpm: 120, bars: 1);
-      fx.onMusicalFrame(_frame(5000, silent: true), _settings);
-      for (var t = 5010; t < 7000; t += 10) {
-        fx.onMusicalFrame(_frame(t, silent: true), _settings);
-        expect(fx.active, isFalse, reason: 'lit in silence at $t');
-      }
-    });
-
-    test('follower: mirrors host ON, dips on the host dip, dark when host is', () {
-      final fx = blinkFlash();
-      fx.applyExternalTorchState(true, 1000);
-      expect(fx.active, isTrue);
-      // Host dips 350 ms.
-      fx.applyExternalTorchState(false, 2000);
-      expect(fx.active, isFalse);
-      for (var t = 2010; t < 2350; t += 10) {
-        fx.applyExternalTorchState(false, t);
-      }
-      fx.applyExternalTorchState(true, 2350);
-      fx.applyExternalTorchState(true, 2360);
-      expect(fx.active, isTrue);
-      // Host goes dark (silence) for 2 s: follower goes dark too.
-      fx.applyExternalTorchState(false, 4000);
-      for (var t = 4010; t < 6000; t += 10) {
-        fx.applyExternalTorchState(false, t);
-      }
-      expect(fx.active, isFalse);
-    });
-
-    test('follower in the other half dips halfway between host dips', () {
-      final fx = blinkFlash();
-      fx.applyExternalTorchState(true, 500, delayMs: 1000);
-      expect(fx.active, isTrue);
-      var firstOff = -1;
-      for (var t = 1000; t < 2200; t += 10) {
-        // Host dips 1000..1350.
-        final hostOn = t < 1000 || t >= 1350;
-        fx.applyExternalTorchState(hostOn, t, delayMs: 1000);
-        if (!fx.active && firstOff < 0) firstOff = t;
-      }
-      expect(firstOff, inInclusiveRange(2000, 2010));
-    });
-
-    test('time going backwards ends a dip instead of holding the torch dark',
-        () {
-      final fx = blinkFlash();
-      fx.applyExternalTorchState(true, 49000);
-      fx.applyExternalTorchState(false, 50000);
-      expect(fx.active, isFalse);
-      // Clock switch: the next frames read much smaller timestamps.
-      for (var t = 1000; t < 1400; t += 10) {
-        fx.applyExternalTorchState(true, t);
-      }
-      expect(fx.active, isTrue);
-    });
-
-    test('legacy toggle unchanged when fe_blink is off', () {
+    test('legacy toggle unchanged when fe_tempo_stride is off', () {
       final fx = FlashEffect()..applyRemoteConfig({'fe_no_pulse_off': 0});
       var onFrames = 0;
       var frames = 0;
@@ -252,8 +188,24 @@ void main() {
         frames++;
         if (fx.active) onFrames++;
       }, bpm: 120);
-      expect(onFrames / frames, greaterThan(0.3));
-      expect(onFrames / frames, lessThan(0.7));
+      expect(onFrames / frames, inInclusiveRange(0.3, 0.7));
+    });
+
+    test('follower: the other half holds the opposite state', () {
+      final host = strideFlash();
+      final plain = strideFlash();
+      final inverted = strideFlash();
+      var agree = 0;
+      var opposite = 0;
+      _drive((f) {
+        host.onMusicalFrame(f, _settings);
+        plain.applyExternalTorchState(host.active, f.nowMs);
+        inverted.applyExternalTorchState(!host.active, f.nowMs);
+        if (plain.active == host.active) agree++;
+        if (inverted.active != plain.active) opposite++;
+      }, bpm: 128, bars: 8);
+      expect(agree, greaterThan(1400));
+      expect(opposite, greaterThan(1400));
     });
   });
 

@@ -49,7 +49,6 @@ import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'content_dim.dart';
-import 'flash_blink.dart';
 import 'visualizer_effects.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
@@ -3598,21 +3597,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _feTorchSync &&
         _syncHostTorchValid &&
         effNow is FlashEffect) {
-      // Half opposite: in dip mode the other half dips halfway between the
-      // host's dips; the legacy 50 % toggle simply runs inverted.
-      final inv = _showInverted;
-      final blink = effNow.blinkEnabled;
+      // Half opposite: the other half holds the opposite state, so half the
+      // crowd is lit while the other half is dark.
       effNow.applyExternalTorchState(
-        inv && !blink ? !_syncHostTorchOn : _syncHostTorchOn,
-        // Dip mode times its own dips, so it needs the same clock as the
-        // effect's other paths; the legacy toggle keeps wall time as before.
-        blink ? audioNowMs : nowMs,
-        delayMs: inv && blink
-            ? FlashBlink.halfPeriodMs(
-                musicalFrame?.bpm ?? gated.bpm,
-                musicalFrame?.energy ?? 0.5,
-              )
-            : 0,
+        _showInverted ? !_syncHostTorchOn : _syncHostTorchOn,
+        nowMs,
       );
     } else if (musicalFrame != null && effNow is PulseEffectV2) {
       effNow.onMusicalFrame(musicalFrame, settings);

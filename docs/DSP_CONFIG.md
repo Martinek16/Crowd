@@ -317,16 +317,15 @@ the key count.
 `kAbsMinIntervalMs` (334 ms) and the saturated-red ratio (0.8) are deliberately **not** keys.
 They are `const` in Dart — the `se_beat_refractory = 0` incident is the reason.
 
-### Effect looks — `fe_blink*`, `pe_sharp`, `val_enabled`, `grp_invert_enabled` (issue-104)
+### Effect looks — `fe_tempo_*`, `pe_sharp`, `val_enabled`, `grp_invert_enabled` (issue-104)
 
 Parsed by the effects' own `applyRemoteConfig` (not the `DspParams` registry, so `remote_cfg n`
 does not move). All dark; see `work/issue-104.md`.
 
 | Key | Dart default | Clamp | What it does |
 |---|---|---|---|
-| `fe_blink` | 0 | `>= 0.5` = on | Flash: torch ON, an OFF dip of `fe_blink_off_ms` on accents (every 2nd beat < 100 BPM, once a bar on the downbeat from 100 BPM, doubled when energy < 0.3, cap 8); no pulse = ON with a dip every 3 s; silence = off. A/B: Flash `swap_count`/min down |
-| `fe_blink_off_ms` | 350 | [334, 800] | Length of one dip (floor = the seam's 334 ms torch gap) |
-| `fe_blink_drop_beats` | 4 | [0, 8] | After a drop edge, dips every 2nd beat for this many beats; the ON after a drop dip is brighter |
+| `fe_tempo_stride` | 0 | `>= 0.5` = on | Flash: ON/OFF changes on the beat and is held for the fewest of 1, 2, 4 beats lasting `fe_tempo_min_hold_ms` (every beat < 75 BPM, every 2nd 75–150, a bar > 150); ON from the downbeat; a drop restarts ON. Silence / no pulse unchanged (legacy). A/B: Flash `swap_count`/min steadier across tempos |
+| `fe_tempo_min_hold_ms` | 800 | [700, 1500] | Shortest held state |
 | `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
 | `val_enabled` | 0 | `>= 0.5` = on | Flow becomes "Val": bar-phase colour wipe (A first half of the bar, B second) |
 | `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |

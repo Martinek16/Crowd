@@ -29,17 +29,17 @@ unchanged.
 **Revert:** keys to 0.
 **Outcome:** still measuring
 
-### 2026-12-11 — Effects: Flash short blink, sharp Pulse, Val, Half opposite (issue-104)
-**What:** Four dark modes: `fe_blink` (Flash torch ON most of the time with a ~350 ms OFF dip on
-accents: once a bar from 100 BPM, every 2nd beat below; slow dip without a pulse; off in silence.
-Reworked the same day from a short-blink version after owner review), `pe_sharp` (Pulse: hard-edged rings, max 2, no blur), `val_enabled` (Flow
+### 2026-12-11 — Effects: Flash tempo-adaptive hold, sharp Pulse, Val, Half opposite (issue-104)
+**What:** Four dark modes: `fe_tempo_stride` (Flash changes ON/OFF on the beat and holds it: every beat
+< 75 BPM, every 2nd beat 75–150, one bar ON / one bar OFF > 150; ON from the downbeat. Replaces
+the short-blink and short-dip versions the owner rejected the same day: no momentary flashes), `pe_sharp` (Pulse: hard-edged rings, max 2, no blur), `val_enabled` (Flow
 replaced by a bar-grid colour wipe), `grp_invert_enabled` ("Half opposite" group switch,
 `settingsSync` byte 16). Details: work/issue-104.md.
 **Why:** Owner 2026-12-11: Flash read as a flashlight, Pulse as blur, Flow as wobble; a phone in
 a crowd is one pixel, so whole-screen change is what reads.
-**Flag / key:** `fe_blink`, `fe_blink_off_ms`, `fe_blink_drop_beats`, `pe_sharp`, `val_enabled`,
+**Flag / key:** `fe_tempo_stride`, `fe_tempo_min_hold_ms`, `pe_sharp`, `val_enabled`,
 `grp_invert_enabled` — all default 0.
-**A/B expectation:** Flash swap_count/min down with `fe_blink=1`; the rest is a visual judgement.
+**A/B expectation:** Flash swap_count/min steadier across tempos with `fe_tempo_stride=1`; the rest is a visual judgement.
 **Revert:** set the keys to 0.
 **Outcome:** still measuring
 
