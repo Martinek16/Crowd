@@ -276,7 +276,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         methodChannel = FlutterMethodChannel(name: "crowd/audio_reactive", binaryMessenger: messenger)
         eventChannel = FlutterEventChannel(name: "crowd/audio_reactive_stream", binaryMessenger: messenger)
 
-        methodChannel?.setMethodCallDelegate(self)
+        methodChannel?.setMethodCallHandler { [weak self] call, result in
+            guard let self else { result(nil); return }
+            self.handle(call, result: result)
+        }
         eventChannel?.setStreamHandler(self)
     }
 

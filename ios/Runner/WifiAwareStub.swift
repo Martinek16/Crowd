@@ -6,7 +6,7 @@ import Network
 // Wi-Fi Aware (NAN) implementation for Crowd.
 //
 // Hardware support: iPhone 12+ (A14 Bionic chip supports Wi-Fi Aware / NAN).
-// iOS 26+: Uses NWInterface.InterfaceType.wifiAware for explicit NAN interface binding.
+// All iOS versions: DTLS NWParameters (see makeNanParameters; the iOS 26 wifiAware branch never compiled).
 // iOS 14.1+ (iPhone 12+, pre-iOS 26): Uses DTLS NWParameters without interface
 //   constraint — the OS automatically selects the NAN interface on capable hardware.
 //
@@ -164,7 +164,6 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     private func isNanSupported() -> Bool {
         // Wi-Fi Aware hardware is present on iPhone 12+ (A14 Bionic and later).
-        // iOS 26+ uses explicit NWInterface.InterfaceType.wifiAware.
         // iOS 14.1–25: uses DTLS NWParameters without interface constraint;
         //   the OS selects the NAN interface automatically on capable hardware.
         if #available(iOS 14.1, *) {
@@ -175,7 +174,6 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     // MARK: - NAN Listener (host/advertiser)
     // Works on all supported iOS versions (14.1+).
-    // iOS 26+: bound explicitly to the wifiAware interface.
     // iOS 14.1–25: DTLS without constraint; OS picks NAN on capable hardware.
 
     private func startNanListener(serviceName: String, serviceInfo: String?) {
@@ -188,7 +186,9 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             let listener = try NWListener(using: params, on: nanPort)
             listener.service = NWListener.Service(
                 name: serviceInfo ?? "CrowdSync",
-                type: nanServiceType
+                type: nanServiceType,
+                domain: nil,
+                txtRecord: serviceInfo.map { NWTXTRecord(["info": $0]).data }
             )
             listener.newConnectionHandler = { [weak self] conn in
                 self?.handleIncomingConnection(conn)
@@ -207,10 +207,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 default: break
                 }
             }
-            // Advertise room info in TXT record so NAN browsers can read it.
-            if let info = serviceInfo {
-                listener.advertisedTXTRecord = NWTXTRecord(["info": info])
-            }
+            // Room info rides in the service's TXT record (set above) for NAN browsers.
             listener.start(queue: ioQueue)
             nanListener = listener
             NSLog("[Crowd/NAN] Listener started (iOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
@@ -229,7 +226,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         nanBrowser?.cancel()
         nanBrowser = nil
 
-        let params = makeNanParameters()  // UDP on iOS 26+ for Android interop; DTLS on older
+        let params = makeNanParameters()  // DTLS on every iOS version
         let desc = NWBrowser.Descriptor.bonjour(type: nanServiceType, domain: "local.")
         let browser = NWBrowser(for: desc, using: params)
 
@@ -239,15 +236,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 let peerId = String(format: "%x", result.endpoint.debugDescription.hashValue)
                 return [
                     "id": peerId,
-                    "serviceInfo": result.metadata.flatMap { m -> String? in
-                        if case .bonjour(let txt) = m,
-                           let outerOpt = txt.dictionary["info"],
-                           let data = outerOpt,
-                           let str = String(data: data, encoding: .utf8) {
-                            return str
-                        }
-                        return nil
-                    } as Any?,
+                    "serviceInfo": Self.txtInfo(result.metadata) as Any,
                     "discoveredAt": Int(Date().timeIntervalSince1970 * 1000),
                 ]
             }
@@ -277,14 +266,13 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
         do {
             let listener = try NWListener(using: .tcp, on: 4447)
+            // Room info in the TXT record so Android NsdManager reads it on resolve.
             listener.service = NWListener.Service(
                 name: serviceInfo ?? "CrowdSync",
-                type: nanServiceType
+                type: nanServiceType,
+                domain: nil,
+                txtRecord: serviceInfo.map { NWTXTRecord(["info": $0]).data }
             )
-            // Include room info in TXT record so Android NsdManager reads it on resolve.
-            if let info = serviceInfo {
-                listener.advertisedTXTRecord = NWTXTRecord(["info": info])
-            }
             // Registration only — reject all TCP connections (data goes via UDP 4444)
             listener.newConnectionHandler = { conn in conn.cancel() }
             listener.stateUpdateHandler = { state in
@@ -312,14 +300,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
             for result in results {
-                let serviceInfo = result.metadata.flatMap { m -> String? in
-                    if case .bonjour(let txt) = m {
-                        return txt.dictionary["info"]
-                            .flatMap { $0 }
-                            .flatMap { String(data: $0, encoding: .utf8) }
-                    }
-                    return nil
-                }
+                let serviceInfo = Self.txtInfo(result.metadata)
                 // Emit mdnsRoom to Flutter — join goes via UDP broadcast (no IP needed)
                 DispatchQueue.main.async { [weak self] in
                     self?.dataEventSink?([
@@ -456,16 +437,18 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     // MARK: - NWParameters factory
 
+    /// The "info" entry of a Bonjour TXT record, if any.
+    private static func txtInfo(_ metadata: NWBrowser.Result.Metadata) -> String? {
+        if case .bonjour(let txt) = metadata { return txt.dictionary["info"] }
+        return nil
+    }
+
     private func makeNanParameters() -> NWParameters {
-        // iOS 26+: bind explicitly to the Wi-Fi Aware (NAN) interface.
-        // Use UDP (not DTLS) so iOS 26+ NAN speaks the same raw UDP protocol as Android NAN,
-        // enabling cross-platform Android↔iOS NAN data paths.
-        if #available(iOS 26.0, *) {
-            let params = NWParameters.udp
-            params.requiredInterfaceType = .wifiAware
-            return params
-        }
-        // iOS 14.1–25 (iPhone 12+): DTLS without interface constraint.
+        // An iOS 26 branch bound to `NWInterface.InterfaceType.wifiAware`, which does not
+        // exist in the iOS 26 SDK (Xcode 26.3): it never compiled (issue-101). Apple's
+        // Wi-Fi Aware API is the separate WiFiAware framework; until it is adopted every
+        // iOS version takes the path below.
+        // iOS 14.1+ (iPhone 12+): DTLS without interface constraint.
         // OS selects NAN interface automatically on A14+ hardware.
         // iOS-only NAN — Android NAN uses raw UDP which is incompatible with DTLS.
         return NWParameters.dtls

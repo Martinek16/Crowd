@@ -15,6 +15,7 @@
 		B1C2D3E4F5A6B7C800000001 /* DeviceStatePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5A6B7C800000002 /* DeviceStatePlugin.swift */; };
 		C1D2E3F4A5B6C7D800000001 /* AudioStatePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D2E3F4A5B6C7D800000002 /* AudioStatePlugin.swift */; };
 		D1E2F3A4B5C6D7E800000001 /* WifiAwareStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E2F3A4B5C6D7E800000002 /* WifiAwareStub.swift */; };
+		E1F2A3B4C5D6E7F800000001 /* BlePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D6E7F800000002 /* BlePlugin.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -63,6 +64,7 @@
 		B1C2D3E4F5A6B7C800000002 /* DeviceStatePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStatePlugin.swift; sourceTree = "<group>"; };
 		C1D2E3F4A5B6C7D800000002 /* AudioStatePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioStatePlugin.swift; sourceTree = "<group>"; };
 		D1E2F3A4B5C6D7E800000002 /* WifiAwareStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WifiAwareStub.swift; sourceTree = "<group>"; };
+		E1F2A3B4C5D6E7F800000002 /* BlePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlePlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -128,6 +130,7 @@
 			B1C2D3E4F5A6B7C800000002 /* DeviceStatePlugin.swift */,
 			C1D2E3F4A5B6C7D800000002 /* AudioStatePlugin.swift */,
 			D1E2F3A4B5C6D7E800000002 /* WifiAwareStub.swift */,
+			E1F2A3B4C5D6E7F800000002 /* BlePlugin.swift */,
 			74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -286,6 +289,7 @@
 				B1C2D3E4F5A6B7C800000001 /* DeviceStatePlugin.swift in Sources */,
 				C1D2E3F4A5B6C7D800000001 /* AudioStatePlugin.swift in Sources */,
 				D1E2F3A4B5C6D7E800000001 /* WifiAwareStub.swift in Sources */,
+				E1F2A3B4C5D6E7F800000001 /* BlePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
