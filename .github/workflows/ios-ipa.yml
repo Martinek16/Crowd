@@ -1,4 +1,4 @@
-# Unsigned iOS build for installing without a Mac (issue-101).
+# Unsigned iOS build for installing without a Mac (issue-102).
 # Run by hand (Actions -> ios-ipa -> Run workflow) or by pushing an `ios-*` tag. The .ipa it uploads is NOT signed:
 # Sideloadly on Windows signs it with a free Apple ID and installs it over USB
 # (the free signature expires after 7 days; re-sign from Sideloadly).

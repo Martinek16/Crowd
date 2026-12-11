@@ -1,4 +1,4 @@
-# issue-101 — 1.0.0+153: octave hold + an iPhone build without a Mac
+# issue-102 — 1.0.0+153: octave hold + an iPhone build without a Mac
 
 ## Situation (owner, 2026-12-11)
 No Mac at hand, free Apple account for now. 1.0.0+152 (issue-92) was never installed: the

@@ -28,7 +28,7 @@
 /// Scope (`tjh_scope`): 0 = 3:2, 2:3, 4:3, 3:4 only (the non-octave aliases no
 /// other guard prices); 1 = those + ×2 / ½; 2 = every change > 15 %.
 ///
-/// OCTAVES (`tjh_oct_hold_ms`, `tjh_oct_stable_ms`, issue-101, dark: 0 / -1 =
+/// OCTAVES (`tjh_oct_hold_ms`, `tjh_oct_stable_ms`, issue-102, dark: 0 / -1 =
 /// same as the general values). iPhone session 96533e53: 18 of 20 jumps in
 /// 3.5 min were 88 <-> 174 BPM every 5-10 s. With the field setting (hold 2 s,
 /// stable 20 s) neither side ever stands 20 s, so the ping-pong is never even a
@@ -66,7 +66,7 @@ class TempoJumpHold {
 
   /// Longest hold any candidate of the current excursion asked for: the
   /// 2 x hold ceiling is one per excursion, so an alias blip late in an
-  /// octave excursion still has to hold (issue-101 review).
+  /// octave excursion still has to hold (issue-102 review).
   double _excHoldMs = 0;
 
   /// Since when the source has been back near [_pub] inside an excursion.

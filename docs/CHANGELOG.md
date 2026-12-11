@@ -18,7 +18,7 @@ Entry format:
 
 ---
 
-### 2026-12-11 — 1.0.0+153: octave hold + iPhone build without a Mac (issue-101)
+### 2026-12-11 — 1.0.0+153: octave hold + iPhone build without a Mac (issue-102)
 **What:** TempoJumpHold gives octave candidates (scope >= 1) their own stability and hold
 (`tjh_oct_stable_ms`, `tjh_oct_hold_ms`; inherit by default), one 2 x hold ceiling per excursion;
 `remote_cfg.tjho` / `tjhs`. `.github/workflows/ios-ipa.yml`: unsigned .ipa on a GitHub macOS

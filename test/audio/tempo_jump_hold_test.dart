@@ -86,7 +86,7 @@ void main() {
     expect(h.onFrame(nowMs: 20000, bpm: 160), 160);
   });
 
-  group('octave hold (issue-101)', () {
+  group('octave hold (issue-102)', () {
     // iPhone 96533e53: 88 <-> 174 every 5-10 s. Field row: scope 1, hold 2 s,
     // stable 20 s.
     const field = {'tjh_scope': 1, 'tjh_hold_ms': 2000, 'tjh_stable_ms': 20000};

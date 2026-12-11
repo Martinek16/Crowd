@@ -446,7 +446,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     private func makeNanParameters() -> NWParameters {
         // An iOS 26 branch bound to `NWInterface.InterfaceType.wifiAware`, which does not
-        // exist in the iOS 26 SDK (Xcode 26.3): it never compiled (issue-101). Apple's
+        // exist in the iOS 26 SDK (Xcode 26.3): it never compiled (issue-102). Apple's
         // Wi-Fi Aware API is the separate WiFiAware framework; until it is adopted every
         // iOS version takes the path below.
         // iOS 14.1+ (iPhone 12+): DTLS without interface constraint.

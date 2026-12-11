@@ -801,7 +801,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `swq_min_conf` | DEFAULT |  |  | swap_quality_monitor | Dart default |
 | `swq_tol_ms` | DEFAULT |  |  | swap_quality_monitor | Dart default |
 
-### `tjh_*` (6) — issue-92, octave keys issue-101
+### `tjh_*` (6) — issue-92, octave keys issue-102
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
