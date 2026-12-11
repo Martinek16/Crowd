@@ -47,6 +47,9 @@ gate on busy8. Decision: ship dark (default = 152 behaviour, gate passes trivial
 in-session A/B with 6 s / 8 s decides, field evidence over synthetic (feedback: synthetic eval is
 not enough). Not promoted live.
 
+**Eval gate** (`make eval-compare BRANCH=feat/v153`, default config): 64.77 -> 64.77, every
+track +0.00, PASS — the dark default is identical to main. `verify.py`: analyze clean, 1866 tests.
+
 **Review (qa-specialist).** MAJOR fixed: the 2 x hold ceiling was taken from the current
 candidate's class but measured from the excursion start, so an alias blip late in an octave
 excursion was adopted at once. Now one ceiling per excursion (longest hold asked for); break-it
