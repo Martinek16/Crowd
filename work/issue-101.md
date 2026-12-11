@@ -73,3 +73,15 @@ Needs the repository secret `DART_DEFINES_PROD_JSON` (contents of the gitignored
 Not available in this install: Wi-Fi Aware / multicast / hotspot entitlements (a free Apple
 ID cannot carry them; an unsigned build embeds none), so group mode over Wi-Fi Aware is off;
 the solo show is not affected. Untested until the first install.
+
+## 3. The iOS sources never compiled (found by the first cloud build, 2026-12-11)
+Xcode 26.3 on the macos-15 runner: `FlutterMethodChannel.setMethodCallDelegate` (since the initial
+commit), `NWListener.advertisedTXTRecord`, optional-style `flatMap` on `NWBrowser.Result.Metadata`,
+`NWInterface.InterfaceType.wifiAware`, and `BlePlugin.swift` missing from the Xcode project. So
+1.0.0+151 was built on a Mac from a copy with local fixes that never reached the repository; what
+those fixes were is unknown. Fixed in the repository: `setMethodCallHandler` -> `handle`; TXT record
+through `NWListener.Service` (iOS 16+, name only before); `txtInfo` helper; BlePlugin added to the
+project; the iOS 26 `.wifiAware` branch removed (DTLS on every version — the API it used does not exist).
+Third build green: `Crowd-1.0.0_153-98e3f95.ipa` (com.crowd.lightshow 1.0.0 (153), min iOS 13.0).
+Untested on a device: the native group-mode paths (NAN, BLE) changed in ways the owner's 151 build may
+not share; solo show paths (AudioReactivePlugin) changed only in the method-channel registration.
