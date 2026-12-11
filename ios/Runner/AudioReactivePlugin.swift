@@ -400,8 +400,14 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
     private func start(result: FlutterResult?) {
         if isRunning {
-            result?(nil)
-            return
+            if audioEngine.isRunning {
+                result?(nil)
+                return
+            }
+            // issue-103: an interruption stopped the engine and no resume came, so
+            // isRunning still claims capture. Tear down and start fresh instead of
+            // answering "already running" to every watchdog restart.
+            stop()
         }
 
         let session = AVAudioSession.sharedInstance()
@@ -473,10 +479,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
                 audioEngine.stop()
             }
         case .ended:
-            // Interruption ended — check if we should resume
-            let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-            let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
-            if options.contains(.shouldResume) && isRunning {
+            // issue-103: resume regardless of .shouldResume. iOS often leaves it out
+            // (Siri, alarms, another app's session), and a capture-only show has no
+            // playback the user would not want back; without this the mic stayed off.
+            if isRunning {
                 // Re-activate session and restart engine
                 DispatchQueue.main.async { [weak self] in
                     self?.restartAfterInterruption()
@@ -506,6 +512,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     }
 
     private func restartAfterInterruption() {
+        // issue-103: .ended now always lands here. A route-change restart may already
+        // have brought the engine back; a second installTap on bus 0 would crash.
+        guard isRunning, !audioEngine.isRunning else { return }
+        audioEngine.inputNode.removeTap(onBus: 0)
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setActive(true)
