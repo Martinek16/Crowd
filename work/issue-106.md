@@ -20,12 +20,12 @@ with `hgs_enabled` off); `logSyncSummary` is gated on sync telemetry, so a separ
 
 ## Known confounds (not corrected in the app)
 Per-device mic input latency 10–40 ms (Android partly compensated by native timestamps, iOS
-not); one-way clock bias a few ms (turn on `ts_enabled` for the test); reverberant onset smear
+not); one-way clock bias a few ms (turn on `ts2_enabled` for the test); reverberant onset smear
 far from speakers. Corrected per model in the webapp from `cap_lat` + model; raw ms only.
 
 ## Field test
 Host near the speaker. Two guests, same model if possible: one ~2 m, one ~20 m from the
-speaker, 10 min of steady 4/4 music, `alag_enabled=1` (+ `ts_enabled=1`). Then swap the two
+speaker, 10 min of steady 4/4 music, `alag_enabled=1` (+ `ts2_enabled=1`). Then swap the two
 guests' positions for 10 min (cancels per-phone latency). Pass: `alag_med_ms` difference
 between positions ≈ 50 ms ± 10, IQR < 25 ms.
 
