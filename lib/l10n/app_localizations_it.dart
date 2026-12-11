@@ -1296,6 +1296,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get groupPublicOnSub => 'I telefoni vicini lo vedono e possono unirsi';
 
   @override
+  String get groupInvertLabel => 'Metà invertita';
+
+  @override
+  String get groupInvertOffSub => 'Tutti i telefoni brillano uguale';
+
+  @override
+  String get groupInvertOnSub => 'Metà dei telefoni brilla nell\'altro colore';
+
+  @override
   String get groupGuestEffectsOffSub => 'Gli ospiti mostrano il tuo effetto';
 
   @override

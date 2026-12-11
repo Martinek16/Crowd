@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../common/models.dart';
 import '../../../audio/audio_features.dart';
+import 'content_dim.dart';
 import 'visualizer_effects.dart';
 
 class VisualizerPainter extends CustomPainter {
@@ -10,12 +11,20 @@ class VisualizerPainter extends CustomPainter {
   final VisualizerEffect? currentEffect;
   final double deltaTimeMs;
 
+  /// Painted share of the brightness dim (issue-105, `brt_os_floor`); 1 = none.
+  /// Applied AFTER the effect, so every pixel it drew — pulses, blooms, rings,
+  /// wipes — dims by the same linear-light factor.
+  final double dimGain;
+
+  static final Paint _dimPaint = Paint()..blendMode = BlendMode.modulate;
+
   VisualizerPainter({
     required this.settings,
     required this.colors,
     required this.lastFeatures,
     this.currentEffect,
     this.deltaTimeMs = 16.67,
+    this.dimGain = 1.0,
   });
 
   @override
@@ -31,6 +40,10 @@ class VisualizerPainter extends CustomPainter {
     // `SwapEffect.drawGate`, the last common point before pixels, where it sees
     // the actual value and every path that produces one.
     currentEffect?.paint(canvas, size, colorA, colorB, settings, deltaTimeMs);
+    if (dimGain < 0.999) {
+      _dimPaint.color = ContentDim.modulateGrey(dimGain);
+      canvas.drawRect(Offset.zero & size, _dimPaint);
+    }
   }
 
   @override
@@ -41,4 +54,11 @@ class VisualizerPainter extends CustomPainter {
     // wrapped in RepaintBoundary. So the repaint rate is controlled externally.
     return true;
   }
+}
+
+/// The palette as the other half of a "Half opposite" group sees it
+/// (issue-104): colours A and B trade places, any further colours stay.
+List<Color> swapFirstTwoColors(List<Color> colors) {
+  if (colors.length < 2) return colors;
+  return [colors[1], colors[0], ...colors.skip(2)];
 }

@@ -131,6 +131,20 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   `fe_no_pulse_off` and syncs hardware torch state across groups via `syncTick` byte 75
   bits `0..2` (`fe_torch_sync`, backward-compatible bit 0). Dead `_BeatFlashPainter` was
   removed.
+  issue-104 (all dark): `flash_stride.dart` (`FlashStride`, `fe_tempo_stride`) picks the
+  held ON/OFF state per beat in `FlashEffect` (1, 2 or 4 beats by tempo); `PulseEffectV2` `pe_sharp` paints hard-edged
+  rings; "Half opposite" (`grp_invert_enabled`, `settingsSync`
+  byte 16) swaps A/B at the painter for a random half of the guests
+  (`swapFirstTwoColors`). issue-105: `content_dim.dart` splits a wanted brightness into a
+  panel floor (`brt_os_floor`) and a painted gain; `DeviceStatePlugin.setShowBarsHidden`
+  hides the system bars on Android 16 (`ui_native_bars`).
+  issue-106 (dark `alag_enabled`): a group guest normally never opens its mic; with the flag
+  it asks for the mic, starts the shared `AudioReactiveController` with `featuresOnly = true`
+  (mic frames are published on `featuresStream` and never reach the analyzer, which on a guest
+  analyses the HOST's features), and `acoustic_lag.dart` (`AcousticLag`) compares its own onset
+  edges, mapped into host time by the clock sync, with the host's next beat
+  (`hostTimeMs + msToNextBeat` from each syncTick). The session-end `alag` event carries the
+  median/IQR; nothing is drawn from it yet.
 
 ## 6. Config flow
 

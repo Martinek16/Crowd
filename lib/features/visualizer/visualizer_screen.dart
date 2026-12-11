@@ -28,6 +28,8 @@ import '../../audio/grid_shadow.dart';
 import '../../audio/silence_detector.dart';
 import '../../audio/audio_reactive_controller.dart';
 import '../../audio/clock_sync.dart';
+import '../../audio/acoustic_lag.dart';
+import '../../core/permissions_service.dart';
 import '../../audio/grid_offset_probe.dart';
 import '../../audio/time_sync.dart';
 import '../../audio/swap_quality_monitor.dart';
@@ -48,6 +50,7 @@ import '../../platform/beat_click_service.dart';
 import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
+import 'content_dim.dart';
 import 'visualizer_effects.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
@@ -392,6 +395,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   String? _deviceId;
   String? _lastSyncCtx;
 
+  // issue-106 (dark `alag_enabled`): a guest listens with its own mic only to
+  // measure how much later it hears the beat than the host. Nothing visible.
+  final AcousticLag _acousticLag = AcousticLag();
+  StreamSubscription<AudioFeatures>? _lagSub;
+  bool _lagStarting = false;
+  // Ask for the mic once per show: a refusal is final for this show (no
+  // repeated prompts or settings snackbars on every config apply / resume).
+  bool _lagPermAsked = false;
+  // This screen switched the process-wide controller to featuresOnly, so only
+  // it may switch it back.
+  bool _lagOwnsFeaturesOnly = false;
+  double _lagCapLatMs = 0;
+
   /// Effective host-clock source: two-way when ready, one-way otherwise.
   bool get _hostClockReady => _timeSync.ready || _clockSync.ready;
   double _hostClockTime(num localMs) => _timeSync.ready
@@ -614,9 +630,52 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // the latest v0x03+ sync tick (MS-07 extends byte 75 bits 1..2 backward-compatibly).
   bool? _syncHostShowingA;
   bool _syncHostTorchOn = false;
+  // Wall time the host torch bit last changed. The inverted Flash half only
+  // shows the opposite state while the host is cycling; a host bit that
+  // stands still (silence: OFF) must not leave the other half lit.
+  int _syncHostTorchChangedMs = 0;
+  static const int _invertHoldStaleMs = 2500;
   bool _syncHostTorchValid = false;
   bool _feTorchSync = false;
   bool _lastHostFlashActive = false;
+
+  // ── "Half opposite" (issue-104, dark `grp_invert_enabled`) ─────────────
+  // The host's choice: host from its session, guests from settingsSync byte
+  // 16. Each guest falls in one half at random for the whole show; the host
+  // is always in the plain half, so its torch and colour stay the reference.
+  bool _invertHalfOn = false;
+  late final bool _inInvertedHalf =
+      widget.role == VisualizerRole.client && Random().nextBool();
+  bool _grpInvertEnabled = false;
+
+  /// Native bar hiding on Android 16 (issue-105). Default ON: it restores the
+  /// full-screen show the code already asks for; `ui_native_bars=0` kills it.
+  bool _nativeBarsHide = true;
+
+  /// Panel-brightness floor (issue-105, dark `brt_os_floor`, 0 = off) as a
+  /// fraction of the cap; below it the dim goes into the colours
+  /// ([_contentGain]) so cameras do not catch PWM bands.
+  double _brtOsFloor = 0.0;
+  double _contentGain = 1.0;
+  List<Color>? _swapSource;
+  List<Color> _swapped = const [];
+
+  /// The colours handed to the painter: swapped for the "Half opposite" half,
+  /// cached on the source list so a steady show allocates nothing per frame.
+  List<Color> get _paintColors {
+    final src = _safeEffectColors;
+    if (!_showInverted) return src;
+    if (!identical(_swapSource, src)) {
+      _swapSource = src;
+      _swapped = swapFirstTwoColors(src);
+    }
+    return _swapped;
+  }
+
+  /// True when this phone shows the other colour (and blinks between the
+  /// host's blinks in Flash).
+  bool get _showInverted =>
+      _grpInvertEnabled && _invertHalfOn && _inInvertedHalf;
 
   /// Shared pure-Dart musical conductor for `Pulse`, `Flow`, and `Flash` (MS-07,
   /// dark-launched under `mc_enabled`).
@@ -859,6 +918,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     CrashReporter.setRole(widget.role.name);
     _guestEffectsAllowed = widget.session?.allowGuestEffects ?? false;
     _guestPhase = widget.session?.initialGuestPhase ?? 0;
+    _invertHalfOn = widget.session?.invertHalf ?? false;
     _allowedHostAddress = widget.session?.hostAddress;
     // Cache provider references before any async work
     _audioController = ref.read(audioControllerProvider);
@@ -1404,6 +1464,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // gates both sides: the host answers pings, the client sends them.
     _timeSync.applyRemoteConfig(cfg);
     _groupRepo.timeSyncPongEnabled = _timeSync.enabled;
+    _acousticLag.applyRemoteConfig(cfg);
+    if (widget.role == VisualizerRole.client && _acousticLag.enabled) {
+      unawaited(_startLagCapture());
+    }
     if (widget.role == VisualizerRole.client && _timeSync.enabled) {
       _startTimeSyncPings();
     }
@@ -1429,6 +1493,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
     _feTorchSync = cfgBool(cfg, 'fe_torch_sync') ?? _feTorchSync;
+    final osFloor = (cfg['brt_os_floor'] as num?)?.toDouble();
+    if (osFloor != null) {
+      final f = osFloor.clamp(0.0, 0.8);
+      // A changed floor resets the painted gain at once; the next admitted
+      // write sets it again (BrightnessSteps.admit may drop writes).
+      if (f != _brtOsFloor) _contentGain = 1.0;
+      _brtOsFloor = f;
+    }
+    final nativeBars = cfgBool(cfg, 'ui_native_bars');
+    if (nativeBars != null && nativeBars != _nativeBarsHide) {
+      _nativeBarsHide = nativeBars;
+      unawaited(_deviceStateChannel.setShowBarsHidden(nativeBars));
+    }
+    _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
@@ -2062,8 +2140,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     BetaTelemetryService.onVisualBrightness(value);
     if (!_brightnessSteps.admit(value)) return;
     _lastWrittenBrightness = value;
+    // brt_os_floor (issue-105): the panel stays at or above the floor and the
+    // rest of the dim is painted. Telemetry above keeps the effective value.
+    final (panel, gain) = _currentStyle == EffectStyle.flash
+        ? (value, 1.0)
+        : ContentDim.split(value, _brtOsFloor * _maxBrightness);
+    _contentGain = gain;
     try {
-      ScreenBrightness.instance.setApplicationScreenBrightness(value);
+      ScreenBrightness.instance.setApplicationScreenBrightness(panel);
     } catch (_) {
       // Brightness control is not available on every device — non-critical.
     }
@@ -2401,10 +2485,67 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
+  /// issue-106: start the guest's own mic for the acoustic-lag measurement.
+  /// Asks for the mic only here (guests join without it). The analyzer is not
+  /// fed ([AudioReactiveController.featuresOnly]); simulated fallback audio is
+  /// never measured.
+  Future<void> _startLagCapture() async {
+    if (_lagSub != null || _lagStarting || _isDisposed || _isBackgrounded) {
+      return;
+    }
+    _lagStarting = true;
+    try {
+      final bool ok;
+      if (_lagPermAsked) {
+        ok = (await PermissionsService.micStatus()).isGranted;
+      } else {
+        _lagPermAsked = true;
+        ok = await PermissionsService.ensureMic(
+          context: mounted ? context : null,
+        );
+      }
+      if (!ok || _isDisposed || _isBackgrounded) return;
+      _audioController.featuresOnly = true;
+      _lagOwnsFeaturesOnly = true;
+      await _audioController.start();
+      // Left or backgrounded while capture was coming up: the dispose/pause
+      // stop() ran before start() finished, so release the mic here.
+      if (_isDisposed || _isBackgrounded || _audioController.isUsingFallback) {
+        await _audioController.stop();
+        if (_isDisposed) _releaseFeaturesOnly();
+        return;
+      }
+      _lagSub = _audioController.featuresStream.listen((f) {
+        // Simulated fallback audio (native failure mid-show) is never measured.
+        if (_audioController.isUsingFallback) return;
+        final cap = _audioController.lastCaptureLatencyMs;
+        if (cap > 0) _lagCapLatMs = cap;
+        final t = f.timestamp;
+        _acousticLag.onFrame(
+          localMs: t,
+          hostMs: _hostClockReady ? _hostClockTime(t) : null,
+          onset: f.onset,
+        );
+      });
+    } catch (e) {
+      AppLogger.w('Visualizer', 'alag mic start failed: $e');
+    } finally {
+      _lagStarting = false;
+    }
+  }
+
+  void _releaseFeaturesOnly() {
+    if (_lagOwnsFeaturesOnly) {
+      _audioController.featuresOnly = false;
+      _lagOwnsFeaturesOnly = false;
+    }
+  }
+
   /// Start audio capture.
   /// Permission is expected to be granted before navigating here.
   Future<void> _startAudio() async {
     if (widget.role != VisualizerRole.client) {
+      _audioController.featuresOnly = false;
       // Double-check permission (edge case: revoked while app was backgrounded)
       final status = await Permission.microphone.status;
       if (!status.isGranted) {
@@ -2479,6 +2620,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // Cancel stale subscription first, then re-subscribe to the now-live stream.
       await _udpSubscription?.cancel();
       _udpSubscription = _groupRepo.packets.listen(_onUdpPacket);
+      if (_acousticLag.enabled) unawaited(_startLagCapture());
     }
 
     // Host mode: restart UDP transport if it was stopped (e.g. app backgrounded).
@@ -2645,6 +2787,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_renderTicker.isActive) _renderTicker.stop();
       _analyzedSubscription?.cancel();
       _analyzedSubscription = null;
+      _lagSub?.cancel();
+      _lagSub = null;
       _audioController.stop();
       _brightnessRecheckTimer?.cancel();
       // Cancel heartbeat timeout — backgrounding is not a connection failure
@@ -2655,6 +2799,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _udpTransport.stop();
       }
     } else if (state == AppLifecycleState.resumed) {
+      if (_nativeBarsHide) {
+        unawaited(_deviceStateChannel.setShowBarsHidden(true));
+      }
       if (!_isBackgrounded) return;
       _isBackgrounded = false;
       _hasPermissionError = false;
@@ -2719,6 +2866,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   void _enterFullscreen() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    // Android 16 ignores immersiveSticky for apps targeting API 36: hide the
+    // bars natively too (issue-105). No-op elsewhere. Kill: ui_native_bars=0.
+    if (_nativeBarsHide) unawaited(_deviceStateChannel.setShowBarsHidden(true));
     // Keep portrait only — orientation is locked app-wide
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -2801,6 +2951,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'room': _groupRepo.roomStatus.toMap(
           host: widget.role == VisualizerRole.host,
         ),
+      });
+    }
+    if (widget.role == VisualizerRole.client &&
+        _acousticLag.enabled &&
+        _sessionEventLogger.isStarted) {
+      _sessionEventLogger.logAcousticLag({
+        ..._acousticLag.summary(),
+        'alag_clk': _timeSync.ready ? 'ts2' : 'oneway',
+        'alag_rtt': double.parse(
+          (_timeSync.ready ? _timeSync.rttMs : _clockSync.rttMs)
+              .toStringAsFixed(1),
+        ),
+        'cap_lat': double.parse(_lagCapLatMs.toStringAsFixed(1)),
       });
     }
     final sessionEvents = _sessionEventLogger.isStarted
@@ -2944,10 +3107,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _closeSession();
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    unawaited(_deviceStateChannel.setShowBarsHidden(false));
     WakelockPlus.disable();
     _appStateSubscription?.close();
     _groupStateSubscription?.close();
     _analyzedSubscription?.cancel();
+    _lagSub?.cancel();
+    _lagSub = null;
+    _releaseFeaturesOnly();
     _settingsSubscription?.cancel();
     _udpSubscription?.cancel();
     _silenceSubscription?.cancel();
@@ -3530,7 +3697,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _feTorchSync &&
         _syncHostTorchValid &&
         effNow is FlashEffect) {
-      effNow.applyExternalTorchState(_syncHostTorchOn, nowMs);
+      // Half opposite: the other half holds the opposite state, so half the
+      // crowd is lit while the other half is dark — but only while the host
+      // is cycling. A host bit that has not changed for longer than the
+      // longest hold (silence) turns the other half OFF too.
+      final hostCycling = DateTime.now().millisecondsSinceEpoch -
+              _syncHostTorchChangedMs <
+          _invertHoldStaleMs;
+      effNow.applyExternalTorchState(
+        _showInverted
+            ? (!_syncHostTorchOn && hostCycling)
+            : _syncHostTorchOn,
+        nowMs,
+      );
     } else if (musicalFrame != null && effNow is PulseEffectV2) {
       effNow.onMusicalFrame(musicalFrame, settings);
     } else if (musicalFrame != null && effNow is BarsEffect) {
@@ -3856,11 +4035,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   /// Serialize current settings and broadcast to all clients (host only).
-  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8][BrandAmp:U8] = 16 bytes.
+  /// Wire format: [Palette:U8][Style:U8][C1:U32LE][C2:U32LE][C3:U32LE][AllowGuestEffects:U8][BrandAmp:U8][InvertHalf:U8] = 17 bytes.
+  /// Byte 16 = 1 when the host chose "Half opposite" (issue-104); older
+  /// clients read at most 16 bytes and ignore it.
   /// Byte 15 = round(brandAmplitude*100) clamped 3..10 (chroma delta 0.03–0.10);
   /// older clients ignore it (they read only the first 15 bytes).
   void _sendSettingsSync(VisualizerSettings s) {
-    final buf = Uint8List(16);
+    // Byte 16 only when "Half opposite" is on: flags-off packets stay 16 bytes.
+    final buf = Uint8List(_invertHalfOn ? 17 : 16);
     final view = ByteData.view(buf.buffer);
     buf[0] = s.palette.index;
     buf[1] = s.style.index;
@@ -3869,6 +4051,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     view.setUint32(10, s.customColor3?.toARGB32() ?? 0, Endian.little);
     buf[14] = _guestEffectsAllowed ? 1 : 0;
     buf[15] = (_brandAmplitude * 100).round().clamp(3, 10);
+    if (_invertHalfOn) buf[16] = 1;
     _groupRepo.sendSyncPacket(
       BinaryPacket(type: PacketType.settingsSync, payload: buf),
     );
@@ -3898,6 +4081,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final amp = payload[15];
       if (amp >= 3 && amp <= 10) _brandAmplitude = amp / 100.0;
     }
+    // Byte 16: host's "Half opposite" choice (issue-104).
+    _invertHalfOn = payload.length >= 17 && payload[16] == 1;
 
     // The host's picks drive this show but are not the guest's own: nothing
     // here is stored (issue-26).
@@ -4399,6 +4584,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         if (payload.length > swapIdx) {
           final b75 = decodeSyncTickByte75(payload[swapIdx]);
           _syncHostShowingA = b75.showingA;
+          if (b75.torchOn != _syncHostTorchOn) {
+            _syncHostTorchChangedMs = DateTime.now().millisecondsSinceEpoch;
+          }
           _syncHostTorchOn = b75.torchOn;
           _syncHostTorchValid = b75.torchStateValid;
         }
@@ -4431,6 +4619,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             // time, so derive the offset from the stream we already receive
             // reliably — no fragile ping/pong round-trip, no extra traffic.
             _clockSync.addOneWaySample(grid.hostTimeMs, localRecvMs);
+            // issue-106: the host's next beat in host time, from its raw
+            // msToNextBeat (not the anchor, which drifts with hgs off).
+            if (_acousticLag.enabled && msToNextBeat > 0) {
+              _acousticLag.onHostReference(
+                hostNextBeatMs: grid.hostTimeMs + msToNextBeat,
+                beatMs: 60000 / bpm,
+                localRecvMs: localRecvMs,
+                locked: beatClockState != BeatConfidence.searching &&
+                    bpmConfidence >= 0.35,
+              );
+            }
             _clientSwapScheduler.updateGrid(
               bpm: bpm.toDouble(),
               anchorHostMs: grid.anchorHostMs,
@@ -5105,6 +5304,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         DeviceOrientation.portraitDown,
       ]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await _deviceStateChannel.setShowBarsHidden(false);
       // Wait one frame for UI to stabilize
       await Future.delayed(const Duration(milliseconds: 50));
     } catch (_) {
@@ -5198,7 +5398,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         size: Size.infinite,
                         painter: VisualizerPainter(
                           settings: settings,
-                          colors: _safeEffectColors,
+                          colors: _paintColors,
+                          dimGain: _currentEffect is FlashEffect
+                              ? 1.0
+                              : _contentGain,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _paintDeltaMs > 0

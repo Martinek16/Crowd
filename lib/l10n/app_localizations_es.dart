@@ -1292,6 +1292,16 @@ class AppLocalizationsEs extends AppLocalizations {
   String get groupPublicOnSub => 'Los móviles cercanos lo ven y pueden unirse';
 
   @override
+  String get groupInvertLabel => 'Mitad al revés';
+
+  @override
+  String get groupInvertOffSub => 'Todos los móviles brillan igual';
+
+  @override
+  String get groupInvertOnSub =>
+      'La mitad de los móviles brilla en el otro color';
+
+  @override
   String get groupGuestEffectsOffSub => 'Los invitados muestran tu efecto';
 
   @override

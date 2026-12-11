@@ -44,6 +44,11 @@ class GroupSession {
   /// so telemetry correlates all client `app_sessions` with the host show.
   final String? groupSessionId;
 
+  /// Host's "Half opposite" choice (issue-104, dark `grp_invert_enabled`):
+  /// half the guests show the other palette colour. Not on the beacon; it
+  /// reaches guests in `settingsSync` byte 16.
+  final bool invertHalf;
+
   GroupSession({
     required this.roomId,
     required this.role,
@@ -64,6 +69,7 @@ class GroupSession {
     this.hostAddress,
     this.liveOnStart = true,
     this.groupSessionId,
+    this.invertHalf = false,
   });
 
   bool get isHost => role == VisualizerRole.host;

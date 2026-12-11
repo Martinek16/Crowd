@@ -1276,6 +1276,15 @@ class AppLocalizationsHr extends AppLocalizations {
       'Mobiteli u blizini je vide i mogu se pridružiti';
 
   @override
+  String get groupInvertLabel => 'Polovica obrnuto';
+
+  @override
+  String get groupInvertOffSub => 'Svi mobiteli svijetle jednako';
+
+  @override
+  String get groupInvertOnSub => 'Pola mobitela svijetli u drugoj boji';
+
+  @override
   String get groupGuestEffectsOffSub => 'Gosti prikazuju tvoj efekt';
 
   @override

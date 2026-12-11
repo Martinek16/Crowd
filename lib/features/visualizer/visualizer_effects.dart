@@ -44,6 +44,7 @@ import 'main_beat_gate.dart';
 import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
 import 'visual_safety_seam.dart';
+import 'flash_stride.dart';
 import 'visual_state_machine.dart';
 
 // Shared exponential approximation helper (avoids import of dart:math exp everywhere)
@@ -4206,8 +4207,33 @@ class PulseEffectV2 extends VisualizerEffect {
   // Flash can never consume each other's beats. Shared logic, separate state.
   final BeatAnticipator _anticipator = BeatAnticipator();
 
+  // ── Sharp ring mode (issue-104, dark `pe_sharp`) ──────────────────────
+  // Owner 2026-12-11: the soft gradient rings + centre bloom read as blur up
+  // close and as nothing from a distance (a phone 5 m away is one pixel, only
+  // its whole-screen brightness reads). Sharp mode: one thick, hard-edged
+  // ring of colour B per main beat on a plain colour-A background, at most
+  // two on screen; the bar's first beat starts as a full disc that floods the
+  // screen. Every beat up to 140 BPM, every 2nd above; a drop rings every beat
+  // for one bar; no pulse = one slow dim ring every few seconds.
+  bool _sharp = false;
+  int _sharpBeatInBar = -1;
+  int _sharpBeatCount = 0;
+  int _sharpDropLeft = 0;
+  int _lastSharpSpawnMs = -100000;
+  double _sharpEnergy = 0.5;
+
+  /// Floor between two sharp rings. A ring is a large-area luminance change,
+  /// so it is held well under WCAG 2.3.1's 3 per second (<= 2.5/s).
+  static const int sharpMinSpawnGapMs = 400;
+  static const int sharpMaxRings = 2;
+
+  @visibleForTesting
+  bool get debugSharp => _sharp;
+
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final sharp = (cfg['pe_sharp'] as num?)?.toDouble();
+    if (sharp != null) _sharp = sharp >= 0.5;
     _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
     _impactDecayK = (cfg['pe_impact_decay_k'] as num?)?.toDouble() ?? _impactDecayK;
     _speed        = (cfg['pe_speed']     as num?)?.toDouble() ?? _speed;
@@ -4230,6 +4256,17 @@ class PulseEffectV2 extends VisualizerEffect {
     _subBass += (frame.subBass - _subBass) * 0.10;
 
     if (frame.isSilent) return;
+
+    if (_sharp) {
+      _sharpEnergy += (frame.energy - _sharpEnergy) * 0.15;
+      if (!frame.isConfidentPulse) {
+        _sharpAmbient(frame.nowMs);
+      } else if (frame.beatEdge || frame.dropEdge) {
+        _sharpBeat(frame.nowMs,
+            bpm: frame.bpm, downbeat: frame.downbeatEdge, drop: frame.dropEdge);
+      }
+      return;
+    }
 
     if (!frame.isConfidentPulse) {
       if (frame.nowMs - _lastAmbientRingMs >= _ambientRingIntervalMs &&
@@ -4265,6 +4302,49 @@ class PulseEffectV2 extends VisualizerEffect {
         beatStrength: intensity,
       );
     }
+  }
+
+  /// No pulse: one slow, dim ring every [_ambientRingIntervalMs].
+  void _sharpAmbient(int nowMs) {
+    if (nowMs - _lastAmbientRingMs < _ambientRingIntervalMs ||
+        _waves.isNotEmpty) {
+      return;
+    }
+    _lastAmbientRingMs = nowMs;
+    _waves.add(_PulseWave(nowMs, 0.45, 2400, 0.6, false, 0.2, 1.0, 2.0));
+  }
+
+  /// One beat (or drop) edge in sharp mode. Spawns a ring on the chosen beats.
+  void _sharpBeat(int nowMs,
+      {required double bpm, required bool downbeat, required bool drop}) {
+    if (drop) _sharpDropLeft = 4;
+    if (downbeat) {
+      _sharpBeatInBar = 0;
+    } else if (_sharpBeatInBar >= 0) {
+      _sharpBeatInBar++;
+    }
+    final pos = _sharpBeatInBar >= 0 ? _sharpBeatInBar : _sharpBeatCount;
+    _sharpBeatCount++;
+    final inDrop = _sharpDropLeft > 0;
+    if (inDrop) _sharpDropLeft--;
+    final stride = !inDrop && bpm > 140 ? 2 : 1;
+    if (pos % stride != 0) return;
+    if (nowMs - _lastSharpSpawnMs < sharpMinSpawnGapMs) return;
+    _lastSharpSpawnMs = nowMs;
+    final beatMs = bpm > 0 ? 60000 / bpm : 500.0;
+    // <= 2 x the spawn floor, so a third ring never has to evict a live one.
+    final lifeMs = (beatMs * stride).round().clamp(300, 2 * sharpMinSpawnGapMs);
+    final accent = downbeat || inDrop;
+    final strength = _sharpEnergy.clamp(0.0, 1.0);
+    // Half-thickness in units of 1/8 of the short side: quiet music draws a
+    // thinner ring, loud music a full quarter-screen band.
+    final bandScale = (0.6 + 0.4 * strength) * (accent ? 1.3 : 1.0);
+    while (_waves.length >= sharpMaxRings) {
+      _waves.removeAt(0);
+    }
+    _waves.add(_PulseWave(
+        nowMs, 1.0, lifeMs, bandScale, accent, strength, 1.0, 2.0));
+    BetaTelemetryService.onColorSwap();
   }
 
   void _updateWaveSizing({
@@ -4376,6 +4456,26 @@ class PulseEffectV2 extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     if (a.raw.rms < 0.005) return;
 
+    if (_sharp) {
+      _sharpEnergy += (a.energyLevel - _sharpEnergy) * 0.15;
+      final locked = a.beatClockState != BeatConfidence.searching;
+      final edge = _anticipator.step(
+        msToNextBeat: a.msToNextBeat,
+        nowMs: nowMs.toDouble(),
+        locked: locked,
+        reactiveEdge: beatTrigger(a),
+      );
+      if (!locked || a.bpmConfidence < 0.28 || a.isFallbackPulse) {
+        _sharpAmbient(nowMs);
+      } else if (edge || a.isDropEdge) {
+        _sharpBeat(nowMs,
+            bpm: a.bpm,
+            downbeat: a.isDownbeat && a.bpmConfidence >= 0.35,
+            drop: a.isDropEdge);
+      }
+      return;
+    }
+
     // Smooth centroid — bass (low) = thick rings, treble (high) = thin rings
     _centroid += (a.spectralCentroid - _centroid) * _centroidLerp;
 
@@ -4454,6 +4554,10 @@ class PulseEffectV2 extends VisualizerEffect {
     _lastColorB = b;
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
+    if (_sharp) {
+      _paintSharp(c, s, a, b, deltaTimeMs, seamNowMs);
+      return;
+    }
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
     _vsm.advance(deltaTimeMs);
     _impactFlash *= _expDecay(_impactDecayK, dt);
@@ -4563,8 +4667,53 @@ class PulseEffectV2 extends VisualizerEffect {
     });
   }
 
+  /// Sharp mode: plain colour-A background, hard-edged colour-B rings, no
+  /// gradients, no bloom. A ring grows from the centre past the screen edge,
+  /// fast first and slower at the end (ease-out). While its inner edge is
+  /// still at the centre it is drawn as a full disc, which is what floods the
+  /// screen on the bar's first beat.
+  void _paintSharp(Canvas c, Size s, Color a, Color b, double deltaTimeMs,
+      int seamNowMs) {
+    _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
+    c.drawRect(Offset.zero & s, _bgPaint);
+    final center = Offset(s.width * 0.5, s.height * 0.5);
+    final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
+    final unit = s.shortestSide * 0.125 * _thickness;
+    final safeB = FlashLimiter.clampSafeRed(b);
+    final stepMs = deltaTimeMs.clamp(0.0, 100.0);
+    _ringPaint
+      ..shader = null
+      ..maskFilter = null;
+    _waves.removeWhere((wave) {
+      wave.ageMs += stepMs;
+      final progress = (wave.ageMs / wave.lifetimeMs).clamp(0.0, 1.0);
+      if (progress >= 1.0) return true;
+      final half = unit * wave.bandScale;
+      final eased = 1.0 - pow(1.0 - progress, wave.ease).toDouble();
+      final r = eased * (exitR + half);
+      _ringPaint.color =
+          safeB.withValues(alpha: wave.intensity.clamp(0.0, 1.0));
+      if (r - half <= 0) {
+        _ringPaint.style = PaintingStyle.fill;
+        c.drawCircle(center, r + half, _ringPaint);
+      } else {
+        _ringPaint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = half * 2;
+        c.drawCircle(center, r, _ringPaint);
+      }
+      return false;
+    });
+    _ringPaint.style = PaintingStyle.fill;
+  }
+
   @override
   void reset() {
+    _sharpBeatInBar = -1;
+    _sharpBeatCount = 0;
+    _sharpDropLeft = 0;
+    _lastSharpSpawnMs = -100000;
+    _sharpEnergy = 0.5;
     _waves.clear();
     _maxWaves = 3;
     _lifetimeMs = 800;
@@ -5086,7 +5235,14 @@ class FlashEffect extends VisualizerEffect {
   // vocals / speech instead of blind 1500 ms keep-alive blinking.
   bool _noPulseOff = false;
 
+  // Tempo-adaptive hold (issue-104, dark `fe_tempo_stride`): the state on
+  // each beat follows the beat position, held 1, 2 or 4 beats by tempo.
+  final FlashStride _stride = FlashStride();
+
   bool get noPulseOff => _noPulseOff;
+
+  /// True while the tempo-adaptive hold (`fe_tempo_stride`) is on.
+  bool get tempoStrideEnabled => _stride.enabled;
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -5103,6 +5259,7 @@ class FlashEffect extends VisualizerEffect {
     final noPulseOff = (cfg['fe_no_pulse_off'] as num?)?.toDouble();
     if (noPulseOff != null) _noPulseOff = noPulseOff >= 0.5;
     _anticipator.applyRemoteConfig(cfg);
+    _stride.applyRemoteConfig(cfg);
     _trustConfMin =
         ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
             .clamp(0.0, 0.9);
@@ -5153,6 +5310,17 @@ class FlashEffect extends VisualizerEffect {
       return;
     }
 
+    if (_stride.enabled) {
+      if (frame.beatEdge || frame.dropEdge) {
+        _strideBeat(nowMs,
+            bpm: frame.bpm,
+            downbeat: frame.downbeatEdge,
+            drop: frame.dropEdge);
+      }
+      active = _screenOn;
+      return;
+    }
+
     if (frame.beatEdge || frame.dropEdge) {
       _beatCount++;
       final downbeatAnchor = frame.downbeatEdge && !_screenOn;
@@ -5172,6 +5340,33 @@ class FlashEffect extends VisualizerEffect {
     }
 
     active = _screenOn;
+  }
+
+  /// Tempo-adaptive hold: move to the state [FlashStride] picks for this
+  /// beat. Holds are >= 700 ms by the stride rule; the seam still checks the
+  /// configured floor, and a blocked change waits for the next beat.
+  void _strideBeat(int nowMs,
+      {required double bpm, required bool downbeat, required bool drop}) {
+    final want = _stride.onBeat(bpm: bpm, downbeat: downbeat, drop: drop);
+    if (want == _screenOn) return;
+    // Slack for beat jitter (a hold may land a little under its nominal
+    // 800 ms), but never under 700 ms.
+    final gap = max(700, _minToggleGapMs - 100);
+    // Time went backwards (clock switch): restart the floor from now instead
+    // of freezing until time catches up.
+    if (nowMs < _lastToggleMs) {
+      _lastToggleMs = nowMs - gap;
+      safetySeam.recordTorchToggle(nowMs - gap);
+    }
+    if (nowMs - _lastToggleMs < gap ||
+        !safetySeam.admitTorchToggle(nowMs, minGapMs: gap)) {
+      return;
+    }
+    _screenOn = want;
+    _dropFlash = want && drop;
+    _lastToggleMs = nowMs;
+    _togglePending = false;
+    BetaTelemetryService.onColorSwap();
   }
 
   /// Apply an external host torch state (e.g. from group `syncTick`) through
@@ -5268,6 +5463,16 @@ class FlashEffect extends VisualizerEffect {
         }
         return;
       }
+      if (_stride.enabled) {
+        _strideBeat(nowMs,
+            bpm: a.bpm,
+            downbeat: a.isDownbeat &&
+                a.beatClockState != BeatConfidence.searching &&
+                a.bpmConfidence >= 0.35,
+            drop: a.isDropEdge);
+        active = _screenOn;
+        return;
+      }
       _beatCount++;
       // Downbeat anchoring: when the screen is dark and the bar's strong beat
       // lands, turn ON now (gap permitting) even off-stride — over time the
@@ -5346,6 +5551,7 @@ class FlashEffect extends VisualizerEffect {
     _dropFlash = false;
     _togglePending = false;
     _beatCount = 0;
+    _stride.reset();
     _lastToggleMs = 0;
     _lastFrameMs = 0;
     _silentMs = 0;

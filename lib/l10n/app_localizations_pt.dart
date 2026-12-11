@@ -1289,6 +1289,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get groupPublicOnSub => 'Celulares por perto veem e podem entrar';
 
   @override
+  String get groupInvertLabel => 'Metade invertida';
+
+  @override
+  String get groupInvertOffSub => 'Todos os celulares brilham igual';
+
+  @override
+  String get groupInvertOnSub => 'Metade dos celulares brilha na outra cor';
+
+  @override
   String get groupGuestEffectsOffSub => 'Os convidados mostram o seu efeito';
 
   @override

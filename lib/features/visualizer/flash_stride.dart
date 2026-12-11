@@ -1,0 +1,94 @@
+/// Tempo-adaptive ON/OFF hold for the Flash effect (issue-104, dark
+/// `fe_tempo_stride`).
+///
+/// Motivation: the legacy Flash toggles every 2nd qualifying beat with a
+/// 700 ms floor. At slow tempos that holds each state for up to ~1.7 s, and
+/// above ~170 BPM the 2-beat hold (< 700 ms) is blocked by the floor, so the
+/// toggle slips onto the next beat and the pattern goes irregular. Owner
+/// direction 2026-12-11 (thread "Izboljšaj svetlobne efekte", after rejecting
+/// both short blinks and short dips): no momentary ON or OFF at all — the
+/// light changes state on the beat and HOLDS it, like a stage light chase,
+/// and it must suit both slow and fast music.
+///
+/// Rule: hold each state for the fewest beats (1, 2 or 4) that last at least
+/// [minHoldMs] (default 800 ms):
+///   - below 75 BPM: every beat (0.8–1.2 s holds),
+///   - 75–150 BPM: every 2nd beat (0.8–1.6 s),
+///   - above 150 BPM: every 4th beat, i.e. one bar ON, one bar OFF (≥ 1.2 s).
+/// The state is a pure function of the beat position since the downbeat
+/// (ON from the downbeat), so the pattern sits on the bar, a missed beat
+/// cannot invert it for good, and two phones on one grid agree. A drop on a
+/// downbeat restarts the pattern ON. Bars are assumed 4/4 (3/4 stays safe,
+/// with uneven holds).
+///
+/// Safety: every toggle still goes through `VisualSafetySeam.admitTorchToggle`
+/// and holds are >= 700 ms, so at most ~1.4 changes per second (WCAG 2.3.1
+/// allows 3 flashes per second).
+///
+/// Pure Dart, injected beats, deterministic.
+class FlashStride {
+  bool _enabled = false;
+  int _minHoldMs = 800;
+
+  /// Beat in the current bar; -1 until the first downbeat is seen, then the
+  /// position is counted from [_beatCount] instead.
+  int _beatInBar = -1;
+  int _bar = 0;
+  int _beatCount = 0;
+
+  bool get enabled => _enabled;
+  int get minHoldMs => _minHoldMs;
+
+  /// Keys: `fe_tempo_stride` (>= 0.5 on), `fe_tempo_min_hold_ms` (700–1500).
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    final en = (cfg['fe_tempo_stride'] as num?)?.toDouble();
+    if (en != null) _enabled = en >= 0.5;
+    final hold = (cfg['fe_tempo_min_hold_ms'] as num?)?.toInt();
+    if (hold != null) _minHoldMs = hold.clamp(700, 1500);
+  }
+
+  /// Beats per held state at [bpm]: the fewest of 1, 2, 4 lasting at least
+  /// [minHoldMs]. Unknown tempo = 2.
+  static int strideFor(double bpm, int minHoldMs) {
+    if (bpm <= 0) return 2;
+    final beatMs = 60000 / bpm;
+    for (final n in const [1, 2, 4]) {
+      if (n * beatMs >= minHoldMs) return n;
+    }
+    return 4;
+  }
+
+  /// Call once per beat (or drop) edge. Returns the state the light should
+  /// hold from this beat: true = ON.
+  bool onBeat({
+    required double bpm,
+    required bool downbeat,
+    required bool drop,
+  }) {
+    // A drop restarts the pattern only when it lands on a downbeat: a drop
+    // mid-bar reset to 0 would make the next real downbeat flip early.
+    if ((drop && downbeat) || (downbeat && _beatInBar < 0)) {
+      _beatInBar = 0;
+      _bar = 0;
+    } else if (downbeat) {
+      _beatInBar = 0;
+      _bar++;
+    } else if (_beatInBar >= 0) {
+      _beatInBar++;
+      // A missed downbeat: roll over as 4/4 rather than count forever.
+      if (_beatInBar >= 4) {
+        _beatInBar = 0;
+        _bar++;
+      }
+    }
+    final pos = _beatInBar >= 0 ? _bar * 4 + _beatInBar : _beatCount;
+    _beatCount++;
+    return (pos ~/ strideFor(bpm, _minHoldMs)).isEven;
+  }
+
+  void reset() {
+    _beatInBar = -1;
+    _bar = 0;
+    _beatCount = 0;
+  }
+}

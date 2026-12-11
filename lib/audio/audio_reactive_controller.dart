@@ -36,6 +36,13 @@ class AudioReactiveController {
     _performanceManager = PerformanceManager(_bridge);
   }
 
+  /// issue-106: when true, mic frames are only published on [featuresStream]
+  /// and never fed to the analyzer. A group guest uses the shared analyzer for
+  /// the HOST's features, so its own mic (acoustic-lag measurement) must not
+  /// touch that state. Process-wide controller: the screen that sets it resets
+  /// it on dispose.
+  bool featuresOnly = false;
+
   /// Current readiness state.
   AudioReadinessState get state => _state;
 
@@ -206,6 +213,7 @@ class AudioReactiveController {
     _simulatedSubscription = _simulatedSource!.stream.listen(
       (features) {
         _featuresController.add(features);
+        if (featuresOnly) return;
         final analyzed = _analyzer.analyze(features);
         _analyzedController.add(analyzed);
       },
@@ -248,7 +256,9 @@ class AudioReactiveController {
       // Without this, VenueCalibrator retains isCalibrated=true and the 5s
       // ambient scan never runs again — the second session inherits the wrong
       // noise floor and sensitivity from the previous venue.
-      _analyzer.reset();
+      // featuresOnly (guest mic): the analyzer belongs to the host feed and
+      // never saw these frames, so it must not be wiped either.
+      if (!featuresOnly) _analyzer.reset();
       _lastAdaptiveOsfThresh = 0.0;
       _lastCaptureLatencyMs = 0.0;
       _lastDspOnlyMs = 0.0;
@@ -265,6 +275,7 @@ class AudioReactiveController {
     switch (event) {
       case FeatureEvent(:final features):
         _featuresController.add(features);
+        if (featuresOnly) break;
         // Process through analyzer and emit enriched data
         final analyzed = _analyzer.analyze(features);
         _analyzedController.add(analyzed);

@@ -75,6 +75,21 @@ class DeviceStateChannel {
     }
   }
 
+  /// Hide (or show again) the status and navigation bars natively. Needed on
+  /// Android 16 (API 36), where `SystemUiMode.immersiveSticky` is ignored
+  /// (issue-105). Returns false where it does nothing (iOS, Android < 16).
+  Future<bool> setShowBarsHidden(bool hidden) async {
+    try {
+      final ok = await _methodChannel
+          .invokeMethod<bool>('setShowBarsHidden', {'hidden': hidden});
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Restore volumes saved by [muteForVisualizer].
   Future<void> unmuteForVisualizer() async {
     try {

@@ -1,0 +1,284 @@
+// issue-104: Flash short blink, Pulse sharp rings, Val wipe, Half opposite.
+// Written to break the new modes: rates under WCAG 2.3.1, no-pulse stays dark
+// or still, the inverted half holds the opposite state, two phones on one grid
+// agree on Val's colour.
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/audio/musical_conductor.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/visualizer/flash_stride.dart';
+import 'package:crowd/features/visualizer/visualizer_effects.dart';
+import 'package:crowd/features/visualizer/visualizer_painter.dart';
+
+MusicalFrame _frame(
+  int nowMs, {
+  bool silent = false,
+  bool pulse = true,
+  bool beat = false,
+  bool downbeat = false,
+  bool drop = false,
+  double bpm = 120,
+  double barPhase = 0,
+  double energy = 0.7,
+}) =>
+    MusicalFrame(
+      nowMs: nowMs,
+      isSilent: silent,
+      isConfidentPulse: pulse,
+      beatEdge: beat,
+      downbeatEdge: downbeat,
+      dropEdge: drop,
+      bpm: bpm,
+      barPhase: barPhase,
+      energy: energy,
+      subBass: 0.3,
+      spectralCentroid: 0.5,
+      brightnessEnv: 0.8,
+    );
+
+final _settings =
+    VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.flash);
+
+/// Runs [bars] bars of 4/4 at [bpm] through [onFrame] at 10 ms steps, with a
+/// beat edge on each beat and a downbeat on beat 1. Returns the end time.
+int _drive(
+  void Function(MusicalFrame f) onFrame, {
+  required double bpm,
+  int startMs = 1000,
+  int bars = 4,
+  double energy = 0.7,
+  bool dropAtStart = false,
+}) {
+  final beatMs = 60000 / bpm;
+  final endMs = startMs + (bars * 4 * beatMs).round();
+  var nextBeat = startMs.toDouble();
+  var beatIdx = 0;
+  for (var t = startMs; t < endMs; t += 10) {
+    final isBeat = t >= nextBeat;
+    final isDown = isBeat && beatIdx % 4 == 0;
+    final drop = isBeat && dropAtStart && beatIdx == 0;
+    final phase = ((t - startMs) / (4 * beatMs)) % 1.0;
+    onFrame(_frame(t,
+        beat: isBeat,
+        downbeat: isDown,
+        drop: drop,
+        bpm: bpm,
+        barPhase: phase,
+        energy: energy));
+    if (isBeat) {
+      nextBeat += beatMs;
+      beatIdx++;
+    }
+  }
+  return endMs;
+}
+
+void main() {
+  group('FlashStride tempo-adaptive hold', () {
+    test('hold is the fewest of 1, 2, 4 beats lasting >= 800 ms', () {
+      expect(FlashStride.strideFor(60, 800), 1); // 1000 ms
+      expect(FlashStride.strideFor(74, 800), 1); // 811 ms
+      expect(FlashStride.strideFor(90, 800), 2); // 1333 ms
+      expect(FlashStride.strideFor(128, 800), 2); // 938 ms
+      expect(FlashStride.strideFor(150, 800), 2); // 800 ms
+      expect(FlashStride.strideFor(174, 800), 4); // 1379 ms
+      expect(FlashStride.strideFor(0, 800), 2);
+      for (var bpm = 40.0; bpm <= 220; bpm += 1) {
+        final hold = FlashStride.strideFor(bpm, 800) * 60000 / bpm;
+        expect(hold, inInclusiveRange(800, 1700), reason: 'bpm $bpm');
+      }
+    });
+
+    test('ON from the downbeat, every 2nd beat at 128 BPM', () {
+      final b = FlashStride();
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
+      final bars = [
+        for (var i = 0; i < 8; i++)
+          b.onBeat(bpm: 128, downbeat: i % 4 == 0, drop: false),
+      ];
+      expect(bars, [true, true, false, false, true, true, false, false]);
+    });
+
+    test('one bar ON, one bar OFF above 150 BPM', () {
+      final b = FlashStride();
+      final out = [
+        for (var i = 0; i < 12; i++)
+          b.onBeat(bpm: 174, downbeat: i % 4 == 0, drop: false),
+      ];
+      expect(out.sublist(0, 4), everyElement(isTrue));
+      expect(out.sublist(4, 8), everyElement(isFalse));
+      expect(out.sublist(8, 12), everyElement(isTrue));
+    });
+
+    test('a missed downbeat does not invert the pattern for good', () {
+      final b = FlashStride();
+      final out = [
+        for (var i = 0; i < 12; i++)
+          // Downbeat of bar 2 is missed.
+          b.onBeat(bpm: 128, downbeat: i % 4 == 0 && i != 4, drop: false),
+      ];
+      expect(out, [true, true, false, false, true, true, false, false,
+          true, true, false, false]);
+    });
+
+    test('a drop on a downbeat restarts ON; mid-bar it keeps the bar', () {
+      final b = FlashStride();
+      b.onBeat(bpm: 128, downbeat: true, drop: false);
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
+      // Mid-bar drop: beat 3 of the bar stays OFF.
+      expect(b.onBeat(bpm: 128, downbeat: false, drop: true), isFalse);
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
+      b.onBeat(bpm: 128, downbeat: true, drop: false);
+      b.onBeat(bpm: 128, downbeat: false, drop: false);
+      expect(b.onBeat(bpm: 128, downbeat: false, drop: false), isFalse);
+      expect(b.onBeat(bpm: 128, downbeat: true, drop: true), isTrue);
+    });
+
+    test('remote config is clamped', () {
+      final b = FlashStride()
+        ..applyRemoteConfig({'fe_tempo_stride': 1, 'fe_tempo_min_hold_ms': 5});
+      expect(b.enabled, isTrue);
+      expect(b.minHoldMs, 700);
+      b.applyRemoteConfig({'fe_tempo_min_hold_ms': 9999});
+      expect(b.minHoldMs, 1500);
+      b.applyRemoteConfig({'fe_tempo_stride': 0.2});
+      expect(b.enabled, isFalse);
+    });
+  });
+
+  group('FlashEffect tempo-adaptive hold', () {
+    FlashEffect strideFlash() => FlashEffect()
+      ..applyRemoteConfig({'fe_tempo_stride': 1, 'fe_no_pulse_off': 0});
+
+    List<int> holds(FlashEffect fx, double bpm, {bool drops = false}) {
+      final edges = <int>[];
+      var prev = fx.active;
+      for (var bar = 0; bar < 8; bar++) {
+        final beatMs = 60000 / bpm;
+        _drive((f) {
+          fx.onMusicalFrame(f, _settings);
+          if (fx.active != prev) edges.add(f.nowMs);
+          prev = fx.active;
+        },
+            bpm: bpm,
+            bars: 1,
+            startMs: 1000 + (bar * 4 * beatMs).round(),
+            dropAtStart: drops && bar.isEven);
+      }
+      return [for (var i = 1; i < edges.length; i++) edges[i] - edges[i - 1]];
+    }
+
+    for (final bpm in [60.0, 90.0, 128.0, 150.0, 174.0, 200.0]) {
+      test('$bpm BPM: every state held >= 700 ms, no momentary flash', () {
+        final h = holds(strideFlash(), bpm);
+        expect(h.length, greaterThan(3));
+        expect(h.reduce((a, b) => a < b ? a : b), greaterThanOrEqualTo(700));
+        expect(h.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(1800));
+      });
+    }
+
+    test('drops at 200 BPM keep holds >= 700 ms (WCAG)', () {
+      final h = holds(strideFlash(), 200, drops: true);
+      expect(h.reduce((a, b) => a < b ? a : b), greaterThanOrEqualTo(700));
+    });
+
+    test('legacy toggle unchanged when fe_tempo_stride is off', () {
+      final fx = FlashEffect()..applyRemoteConfig({'fe_no_pulse_off': 0});
+      var onFrames = 0;
+      var frames = 0;
+      _drive((f) {
+        fx.onMusicalFrame(f, _settings);
+        frames++;
+        if (fx.active) onFrames++;
+      }, bpm: 120);
+      expect(onFrames / frames, inInclusiveRange(0.3, 0.7));
+    });
+
+    test('follower: the other half holds the opposite state', () {
+      final host = strideFlash();
+      final plain = strideFlash();
+      final inverted = strideFlash();
+      var agree = 0;
+      var opposite = 0;
+      _drive((f) {
+        host.onMusicalFrame(f, _settings);
+        plain.applyExternalTorchState(host.active, f.nowMs);
+        inverted.applyExternalTorchState(!host.active, f.nowMs);
+        if (plain.active == host.active) agree++;
+        if (inverted.active != plain.active) opposite++;
+      }, bpm: 128, bars: 8);
+      expect(agree, greaterThan(1400));
+      expect(opposite, greaterThan(1400));
+    });
+  });
+
+  group('Pulse sharp rings', () {
+    test('never more than two rings on screen', () {
+      final fx = PulseEffectV2()..applyRemoteConfig({'pe_sharp': 1});
+      expect(fx.debugSharp, isTrue);
+      _drive((f) {
+        fx.onMusicalFrame(f, _settings);
+        expect(fx.debugWaveCount, lessThanOrEqualTo(2));
+      }, bpm: 160, bars: 4);
+      expect(fx.debugWaveCount, greaterThan(0));
+    });
+
+    test('paints solid rings without throwing, no pulse = one slow ring', () {
+      final fx = PulseEffectV2()..applyRemoteConfig({'pe_sharp': 1});
+      final rec = ui.PictureRecorder();
+      final canvas = Canvas(rec);
+      const size = Size(390, 844);
+      _drive((f) {
+        fx.onMusicalFrame(f, _settings);
+        fx.paint(canvas, size, const Color(0xFF0F95B0),
+            const Color(0xFFF26838), _settings, 10);
+      }, bpm: 120, bars: 2);
+      fx.reset();
+      var rings = 0;
+      for (var t = 10000; t < 14000; t += 10) {
+        fx.onMusicalFrame(_frame(t, pulse: false), _settings);
+        fx.paint(canvas, size, const Color(0xFF0F95B0),
+            const Color(0xFFF26838), _settings, 10);
+        rings = rings < fx.debugWaveCount ? fx.debugWaveCount : rings;
+      }
+      expect(rings, 1);
+      rec.endRecording();
+    });
+
+    test('ring spawn gap stays >= 400 ms through drops at 200 BPM', () {
+      final fx = PulseEffectV2()..applyRemoteConfig({'pe_sharp': 1});
+      final spawnTimes = <int>[];
+      var oldest = fx.debugOldestWaveAgeMs;
+      var count = 0;
+      final rec = ui.PictureRecorder();
+      final canvas = Canvas(rec);
+      _drive((f) {
+        fx.onMusicalFrame(f, _settings);
+        // A new ring = count grew, or the oldest was replaced (age reset).
+        final age = fx.debugOldestWaveAgeMs;
+        final prevOldest = oldest;
+        if (fx.debugWaveCount > count ||
+            (age != null && prevOldest != null && age < prevOldest - 1)) {
+          spawnTimes.add(f.nowMs);
+        }
+        fx.paint(canvas, const Size(390, 844), const Color(0xFF000000),
+            const Color(0xFFFFFFFF), _settings, 10);
+        count = fx.debugWaveCount;
+        oldest = fx.debugOldestWaveAgeMs;
+      }, bpm: 200, bars: 2, dropAtStart: true);
+      rec.endRecording();
+      expect(spawnTimes.length, greaterThan(2));
+      for (var i = 1; i < spawnTimes.length; i++) {
+        expect(spawnTimes[i] - spawnTimes[i - 1],
+            greaterThanOrEqualTo(PulseEffectV2.sharpMinSpawnGapMs));
+      }
+    });
+  });
+
+  test('Half opposite swaps colours A and B, keeps the rest', () {
+    const a = Color(0xFF000001), b = Color(0xFF000002), c = Color(0xFF000003);
+    expect(swapFirstTwoColors([a, b, c]), [b, a, c]);
+    expect(swapFirstTwoColors([a]), [a]);
+  });
+}

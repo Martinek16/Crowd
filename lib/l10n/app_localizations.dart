@@ -2422,6 +2422,24 @@ abstract class AppLocalizations {
   /// **'Phones nearby see it and can join'**
   String get groupPublicOnSub;
 
+  /// No description provided for @groupInvertLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Half opposite'**
+  String get groupInvertLabel;
+
+  /// No description provided for @groupInvertOffSub.
+  ///
+  /// In en, this message translates to:
+  /// **'All phones shine the same'**
+  String get groupInvertOffSub;
+
+  /// No description provided for @groupInvertOnSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Half the phones shine the other colour'**
+  String get groupInvertOnSub;
+
   /// No description provided for @groupGuestEffectsOffSub.
   ///
   /// In en, this message translates to:

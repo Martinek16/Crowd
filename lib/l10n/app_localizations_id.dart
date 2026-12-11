@@ -1281,6 +1281,15 @@ class AppLocalizationsId extends AppLocalizations {
       'Ponsel di sekitar melihatnya dan bisa bergabung';
 
   @override
+  String get groupInvertLabel => 'Separuh terbalik';
+
+  @override
+  String get groupInvertOffSub => 'Semua ponsel menyala sama';
+
+  @override
+  String get groupInvertOnSub => 'Separuh ponsel menyala dengan warna lain';
+
+  @override
   String get groupGuestEffectsOffSub => 'Tamu menampilkan efekmu';
 
   @override

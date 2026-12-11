@@ -1296,6 +1296,16 @@ class AppLocalizationsDe extends AppLocalizations {
       'Handys in der Nähe sehen sie und können beitreten';
 
   @override
+  String get groupInvertLabel => 'Hälfte umgekehrt';
+
+  @override
+  String get groupInvertOffSub => 'Alle Handys leuchten gleich';
+
+  @override
+  String get groupInvertOnSub =>
+      'Die Hälfte der Handys leuchtet in der anderen Farbe';
+
+  @override
   String get groupGuestEffectsOffSub => 'Gäste zeigen deinen Effekt';
 
   @override
