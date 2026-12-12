@@ -19,6 +19,7 @@ import 'attack_detector.dart';
 import 'beat_explanation.dart';
 import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
+import 'tempo_support_gate.dart';
 import 'tempo_jump_hold.dart';
 import 'tempo_range_fold.dart';
 import 'tempo_dwell.dart';
@@ -838,6 +839,9 @@ class AudioAnalyzer {
   /// `trf_enabled` — see [TempoRangeFold]. Public for the telemetry poll.
   final TempoRangeFold rangeFold = TempoRangeFold();
 
+  /// `tsg_enabled` — see [TempoSupportGate]. Public for the telemetry poll.
+  final TempoSupportGate supportGate = TempoSupportGate();
+
   /// (bank, ioi, bex, period) BPM the consensus saw on the last frame.
   (double, double, double, double) _lastVoters = (0, 0, 0, 0);
   (double, double, double, double) get lastTempoVoters => _lastVoters;
@@ -1416,6 +1420,8 @@ class AudioAnalyzer {
       }
       // issue-111: a fold octave from the last song must not carry into the next.
       rangeFold.reset();
+      // issue-115: nor may the last song's tempo hold back the next one's.
+      supportGate.reset();
     }
 
     _bexFrames++;
@@ -1635,6 +1641,27 @@ class AudioAnalyzer {
     // jump only once the jump has held. Last word, after tc_consensus.
     effectiveBpm = jumpHold.onFrame(
         nowMs: features.timestamp.toDouble(), bpm: effectiveBpm);
+
+    // tsg_enabled (issue-115, dark): a lone detector may not move the tempo
+    // while the current one has more detectors behind it. Skipped while the
+    // half-tempo guard has folded (the voters are unfolded then). Bit-exact off.
+    if (supportGate.enabled) {
+      if (htgFold == 1.0) {
+        effectiveBpm = supportGate.onFrame(
+          nowMs: features.timestamp.toDouble(),
+          bpm: effectiveBpm,
+          voters: <double>[
+            features.nativeTempoBpm ?? 0.0,
+            features.nativeBankBpm ?? 0.0,
+            _beatDetector.isRailed ? 0.0 : _beatDetector.bpm,
+            _bexResult?.bpm ?? 0.0,
+            _periodClarity >= _consensus.periodMinClarity ? _periodBpm : 0.0,
+          ],
+        );
+      } else {
+        supportGate.reset();
+      }
+    }
 
     // trf_enabled (issue-111, dark): no later stage may publish a tempo outside
     // the detector rails; fold it back by octaves. Bit-exact when off or in range.
@@ -2487,6 +2514,7 @@ class AudioAnalyzer {
     _consensus.applyRemoteConfig(cfg);
     jumpHold.applyRemoteConfig(cfg);
     rangeFold.applyRemoteConfig(cfg);
+    supportGate.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
@@ -2536,6 +2564,7 @@ class AudioAnalyzer {
     _consensus.reset();
     jumpHold.reset();
     rangeFold.reset();
+    supportGate.reset();
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;

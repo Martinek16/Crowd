@@ -62,6 +62,12 @@ the previous one:
       (44 -> 88, 211 -> 105.6). Only the IOI detector is bounded by the rails; bex, consensus
       and the holds are not. Bit-exact when off or in range, except a 3 % hysteresis at the rail
       it just crossed; skipped while htg is folded.
+   9b. **`tsg_enabled`** (TempoSupportGate, issue-115, dark) — between `tjh_*` and `trf`: a change
+      of more than `tsg_jump` to a tempo at most one detector reports (native tempo, bank, IOI,
+      BEX, periodicity) is held back while the published tempo has more detectors behind it and
+      has had two at least once since adoption; the held value follows its backers. Adopted after
+      `tsg_grace_ms` without that backing or at `tsg_max_hold_ms`. Skipped while htg is folded;
+      reset on a track-gap flush. Bit-exact when off.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase
