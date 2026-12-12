@@ -57,6 +57,11 @@ the previous one:
       `tjh_stable_ms` yields to a 3:2 / 4:3 jump (scope 0) only once the jump held `tjh_hold_ms`.
       Octave jumps (scope >= 1) can use their own `tjh_oct_stable_ms` / `tjh_oct_hold_ms`
       (issue-102, dark: inherit) against the 88 <-> 174 ping-pong.
+   10. **`trf_enabled`** (TempoRangeFold, issue-111, dark) — after everything: a published tempo
+      outside the detector rails (`bpm_range_min` / `bpm_range_max`) is folded back by octaves
+      (44 -> 88, 211 -> 105.6). Only the IOI detector is bounded by the rails; bex, consensus
+      and the holds are not. Bit-exact when off or in range, except a 3 % hysteresis at the rail
+      it just crossed; skipped while htg is folded.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase
