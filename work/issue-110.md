@@ -62,6 +62,17 @@
   Network.framework instead of Dart sockets; free account allows it, larger change.
 - Free-account iPhone joining an Android host's hotspot: only by hand in Settings (no entitlement).
 
+## Review round 1 (qa-specialist: FAIL, fixed)
+- NAN publish replaced the LAN Bonjour TXT (no `ip`): Kotlin/Swift keep `mdnsHostInfo` from
+  `startMdnsHost` and reuse it in a later publish.
+- Bonjour rooms aged out because Home stops rescanning while a room is shown: the browse restarts
+  every ~9 s on the 3 s refresh tick and on `refreshDiscovery`.
+- iOS: a second `startWifiListener` re-bound TCP 4447 (can fail silently): a running listener now
+  only updates its advertisement; `.failed` is logged and forgotten.
+- iOS `disconnect` (stale-guest prune) tore down Bonjour too: now NAN links only.
+- Minor: code join no longer adopts the TXT address as host before a JOIN_ACK; IPv6 and
+  link-local addresses are not used.
+
 ## Verification
 Tests: `connection_plan_test.dart`, `group_repository_lan_direct_test.dart`,
 `connection_prompts_test.dart`, additions in `connectivity_checker_test.dart` and

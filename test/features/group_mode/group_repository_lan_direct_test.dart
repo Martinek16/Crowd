@@ -164,6 +164,7 @@ void main() {
       expect(pick('', {'ip': '192.168.1'}), '');
       expect(pick('', {'ip': 'evil.example'}), '');
       expect(pick('', {'ip': 42}), '');
+      expect(pick('', {'ip': '169.254.3.4'}), '');
       expect(pick('', {}), '');
       expect(
         GroupRepository.mdnsHostAddress('', 'not json', useTxtIp: true),
@@ -284,6 +285,12 @@ void main() {
       // An unknown code stays broadcast-only.
       r.sendJoinRequestByCode('ZZZ999');
       expect(udp.unicastOf(PacketType.joinRequest), ['192.168.1.20']);
+      // The unauthenticated TXT address is not adopted as the host before a
+      // JOIN_ACK: heartbeats stay broadcast-only.
+      r.sendSyncPacket(
+        BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
+      );
+      expect(udp.unicastOf(PacketType.heartbeat), isEmpty);
       await r.stop();
     });
 
@@ -323,6 +330,27 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(rooms, hasLength(2));
       await sub.cancel();
+      await r.stop();
+    });
+
+    test('refreshDiscovery restarts the Bonjour browse', () async {
+      final r = repo(lanDirect: true);
+      await r.startDiscovery();
+      expect(nan.mdnsBrowseCalls, 1);
+      await r.refreshDiscovery();
+      expect(nan.mdnsBrowseCalls, 2);
+      await r.stop();
+    });
+
+    test('an IPv6-only Bonjour host is not used for a code join', () async {
+      final r = repo(lanDirect: true);
+      await r.startDiscovery();
+      // Android resolved an iPhone to IPv6 and the TXT record has no ip.
+      nan.bonjourRoom({
+        'roomId': 'room_ABC234',
+        'name': 'R',
+      }, hostIp: 'fe80::1');
+      expect(r.mdnsHostFor('ABC234'), isNull);
       await r.stop();
     });
 

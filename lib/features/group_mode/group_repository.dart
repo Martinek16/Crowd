@@ -231,11 +231,13 @@ class GroupRepository {
   /// the last native sighting. The browsers report a service once (Android
   /// resolves it once; iOS fires on change), so the room TTL in
   /// `GroupController` would drop a live room after 8 s. Discovery re-stamps
-  /// rooms seen within [_mdnsRoomMaxAgeMs]; Home restarts discovery at least
-  /// every 12 s, which re-reports every live service.
+  /// rooms seen within [_mdnsRoomMaxAgeMs], and restarts the native browse
+  /// about every 9 s (and on every `refreshDiscovery`), which re-reports
+  /// every live service.
   final Map<String, ({DiscoveredRoom room, int seenMs})> _mdnsRooms = {};
   static const int _mdnsRoomMaxAgeMs = 20000;
   static const int _maxMdnsRooms = 16;
+  int _mdnsBrowseTicks = 0;
 
   /// Host: this phone's LAN IPv4 for the Bonjour TXT record. Injected by
   /// tests; production reads the network interfaces.
@@ -590,6 +592,13 @@ class GroupRepository {
     _nanRoomRefreshTimer = Timer.periodic(_nanRoomRefreshEvery, (_) async {
       if (_hostSession != null) return;
       restampMdnsRooms();
+      // Android NSD resolves a service once and the iOS browser reports only
+      // changes, and Home stops rescanning while a room is shown: restart the
+      // browse every third tick (~9 s) so a live host keeps being reported
+      // inside the 20 s cache window.
+      if (_lanDirect && ++_mdnsBrowseTicks % 3 == 0) {
+        unawaited(_startMdnsBrowse());
+      }
       if (!_nanAvailable) return;
       final snapshot = await _wifiAware.getSnapshot();
       if (!_clientDiscovering) return;
@@ -642,6 +651,10 @@ class GroupRepository {
       }
     }
     if (!_clientDiscovering || _hostSession != null) return;
+    if (_lanDirect) {
+      await _startMdnsBrowse();
+      if (!_clientDiscovering || _hostSession != null) return;
+    }
 
     await _ble.startScanning();
     if (!_clientDiscovering || _hostSession != null) return;
@@ -932,7 +945,9 @@ class GroupRepository {
     final hit = _mdnsRooms[_normCode(eventCode)];
     if (hit == null || _nowMs() - hit.seenMs > _mdnsRoomMaxAgeMs) return null;
     final ip = hit.room.hostAddress;
-    return ip.isEmpty ? null : ip;
+    return InternetAddress.tryParse(ip)?.type == InternetAddressType.IPv4
+        ? ip
+        : null;
   }
 
   /// The address to reach a Bonjour/NSD host at. A resolved IPv4 wins; the
@@ -958,7 +973,8 @@ class GroupRepository {
       final ip = (jsonDecode(serviceInfo) as Map)['ip'];
       if (ip is String &&
           InternetAddress.tryParse(ip)?.type == InternetAddressType.IPv4 &&
-          ConnectivityChecker.isPrivateIpv4(ip)) {
+          ConnectivityChecker.isPrivateIpv4(ip) &&
+          !ip.startsWith('169.254.')) {
         return ip;
       }
     } catch (_) {}
@@ -1946,7 +1962,8 @@ class GroupRepository {
     // this room, send the code straight to its host as well.
     final known = _lanDirect ? mdnsHostFor(eventCode) : null;
     if (known != null) {
-      updateHostAddress(known);
+      // Not recorded as the host address: the TXT record is unauthenticated,
+      // so heartbeats go unicast only after a room-verified JOIN_ACK.
       try {
         _transport.send(joinPacket, InternetAddress(known), 4444);
       } catch (_) {}
@@ -2302,6 +2319,7 @@ class GroupRepository {
     _netLowLatency = false;
     _lanDirect = false;
     _mdnsRooms.clear();
+    _mdnsBrowseTicks = 0;
     _nanLinkedPeerIds = {};
     _nanAvailable = false;
     _clientDiscovering = false;
