@@ -72,13 +72,10 @@ class TempoSupportGate {
 
   /// While holding: when the candidate came back near the held tempo (-1 =
   /// it is away). A hold ends as suppressed only once the candidate has stayed
-  /// near for [nearMs]: a one-frame flicker back must not restart the grace
-  /// and max-hold clocks of the same excursion (QA probe: a wrong 124 kept for
-  /// 64 s by a one-frame flicker every 2 s).
+  /// near for [graceMs], so the grace and max-hold clocks belong to the whole
+  /// excursion: a short return (QA probes: one frame every 2 s, then 0.6 s
+  /// every 2.4 s) must not restart them and keep a wrong tempo forever.
   double _nearSinceMs = -1;
-
-  /// Debounce for ending a hold on the candidate's return.
-  static const double nearMs = 500;
 
   /// Last finished hold, for the telemetry row.
   double lastFrom = 0;
@@ -136,7 +133,7 @@ class TempoSupportGate {
     if ((bpm / _out - 1).abs() <= jumpTol) {
       if (holding) {
         if (_nearSinceMs < 0) _nearSinceMs = nowMs;
-        if (nowMs - _nearSinceMs >= nearMs) _endHold(nowMs, bpm, adopt: false);
+        if (nowMs - _nearSinceMs >= graceMs) _endHold(nowMs, bpm, adopt: false);
       }
       _out = bpm;
       if (!_earned && _support(bpm, voters) >= 2) _earned = true;

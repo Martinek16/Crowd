@@ -35,9 +35,9 @@ void main() {
       expect(out, closeTo(124.5, 0.6), reason: 't=$t');
     }
     expect(g.holding, isTrue);
-    // The chain comes back: the hold ends (after the 500 ms return debounce)
+    // The chain comes back: the hold ends (once it stayed back for grace)
     // without ever publishing 92.7.
-    for (var t = 11000.0; t < 11600; t += 16) {
+    for (var t = 11000.0; t < 13600; t += 16) {
       expect(g.onFrame(nowMs: t, bpm: 124.5, voters: _v(0, 124, 124, 0, 125)), 124.5);
     }
     expect(g.holding, isFalse);
@@ -134,7 +134,7 @@ void main() {
   });
 
   test('ping-pong between a backed tempo and a lone alias never publishes the alias', () {
-    final g = _on();
+    final g = _on({'tsg_max_hold_ms': 120000});
     for (var t = 0.0; t < 2000; t += 16) {
       g.onFrame(nowMs: t, bpm: 86, voters: _v(86, 86, 175.3, 0, 0));
     }
@@ -148,8 +148,30 @@ void main() {
         expect(g.onFrame(nowMs: t, bpm: 86, voters: _v(86, 86, 175.3, 0, 0)), 86);
       }
     }
+    // One excursion: the 1 s returns are shorter than grace.
     expect(g.adopted, 0);
-    expect(g.suppressed, 20);
+    expect(g.holding, isTrue);
+    for (; t < 45000; t += 16) {
+      g.onFrame(nowMs: t, bpm: 86, voters: _v(86, 86, 175.3, 0, 0));
+    }
+    expect(g.holding, isFalse);
+    expect(g.suppressed, 1);
+  });
+
+  test('0.6 s returns every 2.4 s do not keep an unbacked tempo (QA round 2)', () {
+    final g = _on();
+    for (var t = 0.0; t < 2000; t += 16) {
+      g.onFrame(nowMs: t, bpm: 124, voters: _v(124, 124, 0, 0, 0));
+    }
+    var firstAt100 = -1.0;
+    for (var t = 2000.0; t < 62000; t += 16) {
+      final phase = (t - 2000) % 2400;
+      final near = phase >= 1800; // 1.8 s at 100, then 0.6 s back at 124
+      final out = g.onFrame(nowMs: t, bpm: near ? 124 : 100, voters: _v(0, 0, 100, 0, 0));
+      if (!near && out == 100 && firstAt100 < 0) firstAt100 = t;
+    }
+    expect(firstAt100, greaterThan(0));
+    expect(firstAt100, lessThan(2000 + 2500 + 2400 + 100)); // grace + one cycle
   });
 
   test('a one-frame flicker back does not restart the excursion clocks (QA probe)', () {

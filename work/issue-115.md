@@ -66,3 +66,8 @@ hold now counts the whole excursion; `tsg_grace_ms` >= 500 and `tsg_max_hold_ms`
 B arm `tsg_enabled=1` (in-session `alt_b`, 5-min blocks). Expect `bpm_jump`/min down ~35 % in B,
 `tsg` events with k=s outnumbering k=a, lock % and swap cadence unchanged.
 Needs a build from main containing this change. Revert: `tsg_enabled=0`.
+
+QA round 2 (CHANGES_REQUIRED): a 500 ms return debounce is shorter than grace, so 0.6 s returns
+every 2.4 s still restarted the clocks. Fixed: a hold ends on the candidate's return only after it
+stayed near for `tsg_grace_ms` — grace is the single "returned for real" threshold and max hold
+bounds the whole excursion. Re-run (v6): corpus 65.50, worst -1.28, phone traces 0.85/min.
