@@ -393,7 +393,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     }
 
     public func onCancel(withArguments arguments: Any?) -> FlutterError? {
-        stop()
+        // issue-109: only drop the sink, as Android does. Capture stops on the
+        // explicit "stop" call. Flutter's EventChannel also sends a cancel right
+        // before a re-listen, which used to stop the engine just after a start.
         self.eventSink = nil
         return nil
     }
@@ -498,9 +500,17 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else { return }
 
         switch reason {
+        case .categoryChange:
+            // issue-109: our own setCategory in start() posts this too. Restarting
+            // on it re-ran setCategory, posted it again and wiped the DSP state on
+            // every start. Only react when someone else really changed the category.
+            let session = AVAudioSession.sharedInstance()
+            guard isRunning, session.category != .playAndRecord else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.restartAudio()
+            }
         case .newDeviceAvailable,       // headphones / BT connected
-             .oldDeviceUnavailable,     // headphones / BT disconnected
-             .categoryChange:           // session category changed externally
+             .oldDeviceUnavailable:     // headphones / BT disconnected
             guard isRunning else { return }
             // Restart on the main queue so the engine reconfigures with the new route.
             DispatchQueue.main.async { [weak self] in

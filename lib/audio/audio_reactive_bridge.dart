@@ -6,6 +6,16 @@ import '../performance/performance_metrics.dart';
 
 /// Bridge to native audio processing via MethodChannel and EventChannel.
 class AudioReactiveBridge {
+  AudioReactiveBridge({this.startTimeout = defaultStartTimeout});
+
+  /// issue-109: the first iOS start (session activation + engine start on a
+  /// cold audio stack) measured over 2 s on an iPhone, and the old 2 s limit
+  /// dropped the show to simulated audio while the mic came up a moment later.
+  static const defaultStartTimeout = Duration(seconds: 8);
+
+  /// How long `start` waits for the native side before giving up.
+  final Duration startTimeout;
+
   static const _methodChannel = MethodChannel('crowd/audio_reactive');
   static const _eventChannel = EventChannel('crowd/audio_reactive_stream');
 
@@ -27,8 +37,11 @@ class AudioReactiveBridge {
     try {
       await _methodChannel
           .invokeMethod('start', config)
-          .timeout(const Duration(seconds: 2));
+          .timeout(startTimeout);
     } on TimeoutException {
+      // The native start may still finish later: stop it, so no capture keeps
+      // running behind the simulated fallback. The call queues behind start.
+      _methodChannel.invokeMethod('stop').catchError((_) => null).ignore();
       throw AudioBridgeException(
         'Native audio not available (timeout). Platform may not support audio capture.',
       );

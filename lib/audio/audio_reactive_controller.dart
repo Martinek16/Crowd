@@ -326,6 +326,11 @@ class AudioReactiveController {
 
   /// Dispose resources.
   void dispose() {
+    // issue-109: cancelling the event stream no longer stops iOS capture
+    // (Android never did), so stop the native side explicitly.
+    if (_state != AudioReadinessState.idle && !_isUsingFallback) {
+      _bridge.stop().catchError((_) {}).ignore();
+    }
     _eventSubscription?.cancel().ignore();
     _simulatedSubscription?.cancel().ignore();
     _simulatedSource?.dispose();
