@@ -48,6 +48,12 @@ class BeatAnticipator {
   bool get enabled => _enabled;
   double get leadMs => _leadMs;
 
+  /// True when the last edge [step] returned was fired ahead of the beat (by
+  /// [leadMs]); false when it was a reactive edge at the beat itself.
+  /// Telemetry only: lets an event be placed on the beat it was meant for.
+  bool get lastFireAnticipated => _lastFireAnticipated;
+  bool _lastFireAnticipated = false;
+
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['ant_enabled'] as num?)?.toDouble();
     if (en != null) _enabled = en >= 0.5;
@@ -72,13 +78,17 @@ class BeatAnticipator {
     required bool locked,
     required bool reactiveEdge,
   }) {
-    if (!_enabled) return reactiveEdge;
+    if (!_enabled) {
+      if (reactiveEdge) _lastFireAnticipated = false;
+      return reactiveEdge;
+    }
 
     // No trusted grid → the forward estimate cannot be trusted either.
     // Fall back to reactive firing (still better than nothing).
     if (!locked || msToNextBeat <= 0) {
       if (reactiveEdge && _gapOk(nowMs)) {
         _lastFireMs = nowMs;
+        _lastFireAnticipated = false;
         return true;
       }
       return false;
@@ -91,6 +101,7 @@ class BeatAnticipator {
     if (msToNextBeat <= _leadMs && _gapOk(nowMs)) {
       _lastFireMs = nowMs;
       _echoUntilMs = nowMs + _leadMs + _echoMarginMs;
+      _lastFireAnticipated = true;
       return true;
     }
 
@@ -100,6 +111,7 @@ class BeatAnticipator {
     if (reactiveEdge && _gapOk(nowMs)) {
       _lastFireMs = nowMs;
       _echoUntilMs = -1.0;
+      _lastFireAnticipated = false;
       return true;
     }
     return false;
@@ -111,5 +123,6 @@ class BeatAnticipator {
   void reset() {
     _lastFireMs = -1.0;
     _echoUntilMs = -1.0;
+    _lastFireAnticipated = false;
   }
 }
