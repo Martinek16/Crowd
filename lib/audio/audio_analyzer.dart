@@ -1636,8 +1636,12 @@ class AudioAnalyzer {
 
     // trf_enabled (issue-110, dark): no later stage may publish a tempo outside
     // the detector rails; fold it back by octaves. Bit-exact when off or in range.
-    effectiveBpm = rangeFold.fold(effectiveBpm,
-        minBpm: _beatDetector.minBpm, maxBpm: _beatDetector.maxBpm);
+    // Skipped while the half-tempo guard has folded: htg owns the octave then,
+    // and its release check rebuilds the raw tempo as effectiveBpm / htgFold.
+    if (htgFold == 1.0) {
+      effectiveBpm = rangeFold.fold(effectiveBpm,
+          minBpm: _beatDetector.minBpm, maxBpm: _beatDetector.maxBpm);
+    }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase =

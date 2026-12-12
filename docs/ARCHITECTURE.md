@@ -60,7 +60,8 @@ the previous one:
    10. **`trf_enabled`** (TempoRangeFold, issue-110, dark) — after everything: a published tempo
       outside the detector rails (`bpm_range_min` / `bpm_range_max`) is folded back by octaves
       (44 -> 88, 211 -> 105.6). Only the IOI detector is bounded by the rails; bex, consensus
-      and the holds are not. Stateless; bit-exact in range or when off.
+      and the holds are not. Bit-exact when off or in range, except a 3 % hysteresis at the rail
+      it just crossed; skipped while htg is folded.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase

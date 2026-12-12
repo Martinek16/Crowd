@@ -10,7 +10,11 @@ value. At 44 BPM the colour cadence ran at half the music for ~3 min.
 ## Change
 `lib/audio/tempo_range_fold.dart` (`trf_enabled`, dark): after `jumpHold.onFrame` in
 `AudioAnalyzer`, an out-of-range published tempo is folded by octaves into the rails (nearer
-rail only if the band is narrower than an octave). Stateless, bit-exact in range / off.
+rail only if the band is narrower than an octave). Bit-exact when off or in range, except a
+3 % hysteresis at the rail it just folded across (octave kept so a tempo wobbling 79.9/80.1
+cannot flap 2x; QA review round 1). Skipped while the half-tempo guard is folded (htg owns the
+octave then; its release check divides the published tempo by its fold).
+Trade-off: genuinely slow music (60-79 BPM) publishes at double tempo (metrical reading).
 Telemetry: `trf` event {n, bpm} (protected from the event cap), `trf` in `remote_cfg`.
 
 ## Not in this change
@@ -21,7 +25,9 @@ native trace replay. Out of scope here.
 ## Tests
 `test/audio/tempo_range_fold_test.dart`: off by default, field values, in-range bit-exact,
 no-tempo pass-through, extreme values, narrow rails, broken rails, config parsing, reset,
-analyzer fan-out.
+analyzer fan-out, rail wobble at 80 and 192, 44 -> 88 memory release, hysteresis release.
+No analyzer frame-level test (the analyzer has none for tjh either); htg skip is a one-line
+guard, UNVERIFIED by test.
 
 ## Eval
 Dark flag, off arm bit-exact, so the eval gate is unaffected with the flag off. `make eval`

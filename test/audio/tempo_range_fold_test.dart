@@ -90,4 +90,54 @@ void main() {
     a.applyRemoteConfig({'trf_enabled': 0});
     expect(a.rangeFold.enabled, isFalse);
   });
+
+  test('wobble on the lower rail (79.9 <-> 80.1) does not flap 2x', () {
+    final t = _on();
+    final out = [for (var i = 0; i < 200; i++) _f(t, i.isEven ? 79.9 : 80.1)];
+    for (var i = 1; i < out.length; i++) {
+      expect(out[i] / out[i - 1], inInclusiveRange(0.98, 1.02), reason: 'frame $i');
+    }
+    expect(out.first, closeTo(159.8, 1e-9));
+  });
+
+  test('wobble on the upper rail (191.8 <-> 192.3) does not flap 2x', () {
+    final t = _on();
+    final out = [for (var i = 0; i < 200; i++) _f(t, i.isEven ? 192.3 : 191.8)];
+    for (var i = 1; i < out.length; i++) {
+      expect(out[i] / out[i - 1], inInclusiveRange(0.98, 1.02), reason: 'frame $i');
+    }
+  });
+
+  test('field case 44 -> 88: once the source itself is right, it is published as is', () {
+    final t = _on();
+    expect(_f(t, 44), 88);
+    expect(_f(t, 88), 88); // not 176: 88 is far from the rail, memory drops
+    expect(_f(t, 211.3), closeTo(105.65, 1e-9));
+    expect(_f(t, 105), 105); // not 52.5
+  });
+
+  test('octave memory is released past the hysteresis band', () {
+    final t = _on();
+    expect(_f(t, 79), 158);
+    expect(_f(t, 82), 164); // inside 80..82.4: kept
+    expect(_f(t, 83), 83); // past it: released
+    expect(_f(t, 81), 81); // no memory any more
+  });
+
+  test('no octave memory when the band is narrower than an octave', () {
+    final t = _on();
+    expect(_f(t, 70, 80, 120), inInclusiveRange(80, 120));
+    expect(_f(t, 81, 80, 120), 81);
+  });
+
+  test('reset and flag toggle clear the octave memory', () {
+    final t = _on();
+    _f(t, 79);
+    t.reset();
+    expect(_f(t, 81), 81);
+    _f(t, 79);
+    t.applyRemoteConfig({'trf_enabled': 0});
+    t.applyRemoteConfig({'trf_enabled': 1});
+    expect(_f(t, 81), 81);
+  });
 }

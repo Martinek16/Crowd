@@ -15,8 +15,12 @@
 /// rail, double while below the lower one. When the rails are narrower than an
 /// octave a value can jump over the band; it is then clamped to the nearer
 /// rail as a last resort (a grid must never run outside the range the rest of
-/// the pipeline was tuned for). Stateless apart from the counter, so it cannot
-/// lurch: in range the tempo passes through bit-exactly.
+/// the pipeline was tuned for). In range the tempo passes through bit-exactly,
+/// except within [TempoRangeFold.hyst] of the rail it was just folded across,
+/// where the octave is kept so a tempo wobbling on a rail cannot flap 2×.
+///
+/// Trade-off: genuinely slow music (60-79 BPM) publishes at double tempo, a
+/// metrical reading the rest of the pipeline already treats as the same beat.
 ///
 /// Pure Dart, no clock.
 library;
@@ -29,21 +33,49 @@ class TempoRangeFold {
   /// Frames on which the fold changed the tempo (telemetry only).
   int folds = 0;
 
+  /// Hysteresis at a rail: after folding up from below `min`, the octave is
+  /// kept while the tempo stays below `min × (1 + h)`; after folding down from
+  /// above `max`, while it stays above `max × (1 − h)`. Without it a source
+  /// wobbling 79.9 ↔ 80.1 published 159.8 ↔ 80.1 frame to frame (QA probe).
+  static const double hyst = 0.03;
+
+  /// Octave factor of the last fold (1 = none). The only state.
+  double _factor = 1;
+
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['trf_enabled'] as num?)?.toDouble();
-    if (en != null) enabled = en >= 0.5;
+    if (en != null) {
+      final on = en >= 0.5;
+      if (on != enabled) _factor = 1;
+      enabled = on;
+    }
   }
 
-  /// No evidence to clear: the fold decides from the current frame alone.
-  /// [folds] is a session counter for telemetry and survives clock regressions.
-  void reset() {}
+  /// Forgets the octave memory. [folds] is a session counter and survives.
+  void reset() {
+    _factor = 1;
+  }
 
   /// The tempo to publish for [bpm] given the rails [minBpm]..[maxBpm].
   /// 0 / negative / non-finite (no tempo) passes through unchanged.
   double fold(double bpm, {required double minBpm, required double maxBpm}) {
     if (!enabled || !bpm.isFinite || bpm <= 0) return bpm;
     if (!(minBpm > 0) || !(maxBpm > minBpm)) return bpm;
-    if (bpm >= minBpm && bpm <= maxBpm) return bpm;
+    if (bpm >= minBpm && bpm <= maxBpm) {
+      // In range: keep the last octave only while still hugging its rail, and
+      // only when the band holds a full octave (else memory could leave it).
+      final octave = maxBpm >= 2 * minBpm;
+      if (octave && _factor > 1 && bpm < minBpm * (1 + hyst)) {
+        folds++;
+        return bpm * _factor;
+      }
+      if (octave && _factor < 1 && bpm > maxBpm * (1 - hyst)) {
+        folds++;
+        return bpm * _factor;
+      }
+      _factor = 1;
+      return bpm;
+    }
     var b = bpm;
     // Octave count from logs, not a bounded loop: a loop with a fixed bound
     // left 1e-6 BPM far below the rail (the test caught it).
@@ -55,13 +87,17 @@ class TempoRangeFold {
     if (!b.isFinite) {
       // A value so extreme the power overflowed: the rail on its side.
       b = bpm < minBpm ? minBpm : maxBpm;
+      _factor = 1;
     } else if (b < minBpm || b > maxBpm) {
       // Band narrower than an octave: the fold jumped over it. Last resort,
       // the rail nearer in octaves (b is above max, b / 2 below min, or the
-      // mirror case after halving).
+      // mirror case after halving). No octave memory in a narrow band.
       final hi = b > maxBpm ? b : b * 2;
       final lo = hi / 2;
       b = math.log(hi / maxBpm) < math.log(minBpm / lo) ? maxBpm : minBpm;
+      _factor = 1;
+    } else {
+      _factor = b / bpm;
     }
     folds++;
     return b;
