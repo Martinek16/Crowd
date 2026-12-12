@@ -213,6 +213,64 @@ void main() {
     });
   });
 
+  group('Flash black screen (issue-112, fe_screen_black)', () {
+    Future<int> maxPixel(FlashEffect fx) async {
+      // Render a frame at every 10 ms step and return the brightest channel
+      // seen; with the flag on every frame must stay pure black.
+      var maxCh = 0;
+      var torchEdges = 0;
+      var prev = fx.active;
+      final frames = <ui.Picture>[];
+      _drive((f) {
+        fx.onMusicalFrame(f, _settings);
+        if (fx.active != prev) torchEdges++;
+        prev = fx.active;
+        final rec = ui.PictureRecorder();
+        fx.paint(Canvas(rec), const Size(2, 2), const Color(0xFF0F95B0),
+            const Color(0xFFF26838), _settings, 10);
+        frames.add(rec.endRecording());
+      }, bpm: 128, bars: 4);
+      expect(torchEdges, greaterThan(3), reason: 'torch must still flash');
+      for (final pic in frames) {
+        final img = await pic.toImage(2, 2);
+        final d = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final p = d!.buffer.asUint8List();
+        for (var i = 0; i < p.length; i += 4) {
+          for (var k = 0; k < 3; k++) {
+            if (p[i + k] > maxCh) maxCh = p[i + k];
+          }
+        }
+      }
+      return maxCh;
+    }
+
+    test('flag on: screen stays solid black while the torch flashes',
+        () async {
+      final fx = FlashEffect()
+        ..applyRemoteConfig({'fe_screen_black': 1, 'fe_no_pulse_off': 0});
+      expect(fx.screenBlack, isTrue);
+      expect(await maxPixel(fx), 0);
+    });
+
+    test('flag off (default): the white screen flash is unchanged', () async {
+      final fx = FlashEffect()..applyRemoteConfig({'fe_no_pulse_off': 0});
+      expect(fx.screenBlack, isFalse);
+      expect(await maxPixel(fx), greaterThan(60));
+    });
+
+    test('bad values keep the default; 0 turns it back off', () {
+      final fx = FlashEffect()
+        ..applyRemoteConfig({'fe_screen_black': double.nan});
+      expect(fx.screenBlack, isFalse);
+      fx.applyRemoteConfig({'fe_screen_black': 'yes'});
+      expect(fx.screenBlack, isFalse);
+      fx.applyRemoteConfig({'fe_screen_black': 0.7});
+      expect(fx.screenBlack, isTrue);
+      fx.applyRemoteConfig({'fe_screen_black': 0});
+      expect(fx.screenBlack, isFalse);
+    });
+  });
+
   group('Pulse sharp rings', () {
     test('never more than two rings on screen', () {
       final fx = PulseEffectV2()..applyRemoteConfig({'pe_sharp': 1});

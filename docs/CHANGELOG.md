@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-12 — Flash: black screen, torch only (issue-112, dark)
+**What:** `fe_screen_black` makes FlashEffect paint only black; the torch alone carries the light.
+**Why:** Owner 2026-12-12: in Flash the screen must be off, fully black and unchanging.
+**Flag / key:** `fe_screen_black` (default 0).
+**A/B expectation:** visual only; torch cadence and swap_count unchanged.
+**Revert:** `fe_screen_black=0` in the live dsp_config row.
+**Outcome:** still measuring
+
 ### 2026-12-12 — Published tempo folded back inside the tempo rails (issue-111, dark)
 **What:** new `lib/audio/tempo_range_fold.dart`, applied in `AudioAnalyzer` right after
 `tjh_*`: a published tempo above `bpm_range_max` is halved, below `bpm_range_min` doubled,
