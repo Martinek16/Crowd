@@ -21,7 +21,9 @@ abstract final class CrowdConfirm {
     required String title,
     required String body,
     required String confirmLabel,
-    required String cancelLabel,
+
+    /// Null shows the confirm button alone: a notice with one way out.
+    required String? cancelLabel,
 
     /// Paints the confirm button in [CrowdTokens.error]. For actions that
     /// delete or switch something off — never for a plain "continue".
@@ -63,7 +65,7 @@ class _ConfirmSheet extends StatelessWidget {
   final String title;
   final String body;
   final String confirmLabel;
-  final String cancelLabel;
+  final String? cancelLabel;
   final bool destructive;
 
   @override
@@ -87,15 +89,17 @@ class _ConfirmSheet extends StatelessWidget {
             // corners via unified CrowdButton.
             Row(
               children: [
-                Expanded(
-                  child: CrowdButton(
-                    label: cancelLabel,
-                    fillColor: t.optionCard,
-                    onFillColor: t.text,
-                    onTap: () => Navigator.pop(context, false),
+                if (cancelLabel case final cancel?) ...[
+                  Expanded(
+                    child: CrowdButton(
+                      label: cancel,
+                      fillColor: t.optionCard,
+                      onFillColor: t.text,
+                      onTap: () => Navigator.pop(context, false),
+                    ),
                   ),
-                ),
-                const SizedBox(width: CrowdTokens.s12),
+                  const SizedBox(width: CrowdTokens.s12),
+                ],
                 Expanded(
                   child: CrowdButton(
                     label: confirmLabel,

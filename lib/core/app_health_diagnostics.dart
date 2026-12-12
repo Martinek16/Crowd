@@ -180,6 +180,15 @@ class AppHealthDiagnostics {
   /// Invite QR fragments (`net_qr_hotspot_enabled`, default OFF).
   bool qrHotspotEnabled = false;
 
+  /// Dark-launch flag (issue-110): Bonjour/NSD + unicast LAN path that works
+  /// on a free-Apple-ID iPhone (`net_lan_direct_enabled`, default OFF).
+  bool lanDirectEnabled = false;
+
+  /// Dark-launch flag (issue-110): one-tap prompts that turn Wi-Fi on and ask
+  /// for Do Not Disturb access before a show (`app_conn_guidance_enabled`,
+  /// default OFF).
+  bool connGuidanceEnabled = false;
+
   /// True once `HeroBackground` stopped its animation loop due to UI jank.
   bool animPausedForJank = false;
 
@@ -294,6 +303,14 @@ class AppHealthDiagnostics {
     if (qrHotspot != null) {
       qrHotspotEnabled = qrHotspot;
     }
+    final lanDirect = _parseBoolFlag(cfg['net_lan_direct_enabled']);
+    if (lanDirect != null) {
+      lanDirectEnabled = lanDirect;
+    }
+    final setupPrompts = _parseBoolFlag(cfg['app_conn_guidance_enabled']);
+    if (setupPrompts != null) {
+      connGuidanceEnabled = setupPrompts;
+    }
   }
 
   /// Compact serializable snapshot for `SessionReport` (`app_sessions.report.app_health`).
@@ -330,6 +347,8 @@ class AppHealthDiagnostics {
     fastDiscoveryEnabled = true;
     androidHotspotJoinEnabled = false;
     qrHotspotEnabled = false;
+    lanDirectEnabled = false;
+    connGuidanceEnabled = false;
     animPausedForJank = false;
     _appStartMs = null;
     _bootstrapDoneMs = null;

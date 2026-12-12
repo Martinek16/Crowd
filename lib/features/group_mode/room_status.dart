@@ -26,6 +26,10 @@ class RoomStatus {
   /// 'hotspot' | 'hotspot_failed' | 'peripheral' | 'skipped_on_wifi'
   String? ble;
 
+  /// issue-110 LAN Bonjour bridge: 'published' | 'published_noip' | 'failed';
+  /// null when `net_lan_direct_enabled` is off.
+  String? mdns;
+
   int? _discoveryStartMs;
 
   /// 'udp' | 'nan' | 'ble' | 'mdns' — the channel of the first room seen
@@ -44,6 +48,7 @@ class RoomStatus {
     public = isPublic;
     nan = null;
     ble = null;
+    mdns = null;
   }
 
   /// Called after every channel step; the last call marks the room ready.
@@ -84,6 +89,7 @@ class RoomStatus {
       if (public != null) 'pub': public! ? 1 : 0,
       'nan': ?nan,
       'ble': ?ble,
+      'mdns': ?mdns,
       if (start != null && ready != null && ready >= start)
         'up_ms': ready - start,
     };

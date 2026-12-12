@@ -230,6 +230,17 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 val instantMode = call.argument<Boolean>("instantMode") ?: false
                 publish(serviceName, serviceInfo, instantMode, result)
             }
+            // issue-110: Bonjour/NSD bridge without Wi-Fi Aware, so a phone
+            // without NAN (or with NAN off) is still visible to an iPhone on
+            // the same LAN. `stop` (cleanup) ends both.
+            "startMdnsHost" -> {
+                startNsdRegistration(call.argument<String>("serviceInfo"))
+                result.success(true)
+            }
+            "startMdnsBrowse" -> {
+                startNsdDiscovery()
+                result.success(true)
+            }
             "subscribe" -> {
                 val serviceName = call.argument<String>("serviceName") ?: ""
                 val instantMode = call.argument<Boolean>("instantMode") ?: false

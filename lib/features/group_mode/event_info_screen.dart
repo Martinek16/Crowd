@@ -16,6 +16,7 @@ import '../../core/app_health_diagnostics.dart';
 import '../../core/connectivity_checker.dart';
 import '../../core/logger.dart';
 import '../../core/supabase_service.dart';
+import 'connection_prompts.dart';
 import 'discovered_room.dart';
 import 'group_repository.dart';
 import 'group_session.dart';
@@ -142,7 +143,23 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     super.dispose();
   }
 
+  bool _askingDnd = false;
+
   Future<void> _connect() async {
+    if (!mounted || _isConnecting || _askingDnd) return;
+    // issue-110: ask once for Do Not Disturb before the first show.
+    if (AppHealthDiagnostics.instance.connGuidanceEnabled) {
+      _askingDnd = true;
+      try {
+        await maybeAskDoNotDisturb(
+          context,
+          prefs: ref.read(sharedPreferencesProvider),
+          channel: ref.read(deviceStateChannelProvider),
+        );
+      } finally {
+        _askingDnd = false;
+      }
+    }
     if (!mounted || _isConnecting) return;
 
     final l10n = AppLocalizations.of(context);

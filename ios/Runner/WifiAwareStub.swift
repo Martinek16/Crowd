@@ -120,6 +120,17 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             isBrowsing = true; emitState()
             result(true)
 
+        // issue-110: Bonjour bridge without the NAN path, so a free-Apple-ID
+        // build (no multicast entitlement, no broadcast) still finds rooms and
+        // is found on a shared LAN. `stop` ends both.
+        case "startMdnsHost":
+            startWifiListener(serviceInfo: args?["serviceInfo"] as? String)
+            result(true)
+
+        case "startMdnsBrowse":
+            startWifiBrowser()
+            result(true)
+
         case "connect":
             result(true)
 
@@ -430,12 +441,15 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     /// Bonjour service named after the room, with the room info in its TXT record
     /// (iOS 16+: `NWTXTRecord` has no Data form before; older versions advertise the name only).
     private static func makeService(type: String, info: String?) -> NWListener.Service {
-        let name = info ?? "CrowdSync"
+        // The room JSON goes in the TXT record. A Bonjour instance name is at
+        // most 63 bytes and the JSON is longer, so it is not used as the name
+        // where a TXT record is available (issue-110); Bonjour renames on a
+        // clash ("CrowdSync (2)").
         if #available(iOS 16.0, *), let info {
-            return NWListener.Service(name: name, type: type, domain: nil,
+            return NWListener.Service(name: "CrowdSync", type: type, domain: nil,
                                       txtRecord: NWTXTRecord(["info": info]))
         }
-        return NWListener.Service(name: name, type: type)
+        return NWListener.Service(name: info ?? "CrowdSync", type: type)
     }
 
     /// The "info" entry of a Bonjour TXT record, if any.

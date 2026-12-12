@@ -231,6 +231,31 @@ Two default-OFF dark-launch flags in `AppHealthDiagnostics` (`net_android_hotspo
   `EventInfoScreen` logs `wifi_isolated_suspect` (via `Analytics.groupJoinFailed`) when a 30 s Wi-Fi join timeout
   sees 0 UDP packets, while 6 s / 15 s resends promote to newly discovered matching NAN peers (`joinRoom`).
 
+### Connection plan & free-Apple-ID iPhone LAN path (issue-110)
+
+An iPhone signed with a free Apple ID (Sideloadly / `RunnerFree.entitlements`) has no Wi-Fi Aware, no
+multicast and no hotspot-configuration entitlement. Without multicast iOS refuses UDP broadcast in both
+directions, so the room beacon, broadcast JOIN and broadcast JOIN_ACK never arrive. Bonjour for the declared
+`_crowd-sync._udp` type and UDP unicast need no entitlement.
+- **`net_lan_direct_enabled`** (`AppHealthDiagnostics`, default OFF): `GroupRepository` starts the Bonjour/NSD
+  bridge itself (`WifiAwareChannel.startMdnsHost` / `startMdnsBrowse`) instead of only after a NAN publish /
+  subscribe succeeded; the host adds its LAN IPv4 (`ConnectivityChecker.localLanIpv4`) to the TXT JSON as `ip`;
+  `_handleMdnsRoom` uses it when the browser gives no IPv4 (`mdnsHostAddress`, private IPv4 only); Bonjour rooms are
+  cached (max 16, 20 s since the last native sighting) and re-stamped on the 3 s refresh so the 8 s room TTL keeps
+  them; guest→host heartbeats, pings, rejoins and code joins also go by unicast. Host→guest already unicasts.
+- **`ConnectionPlan`** (`lib/features/group_mode/connection_plan.dart`, pure Dart): from a `ConnectionProbe`
+  (iOS?, on LAN, Android radio on, NAN available, data-path arm, may broadcast — `ConnectivityChecker.maySendBroadcast`,
+  lan-direct flag) it lists the routes that can work, best first (`lanBroadcast`, `lanDirect`, `nanData`,
+  `nanMessage`, `hotspot`), the `LinkTier` the setup card shows, and one `ConnFix` (`none`, `turnOnWifi`,
+  `joinSameNetwork`). `SetupScreen._checkSignal` uses it in place of `linkTier()`. Transports are still all
+  started in parallel; the plan decides what the person is told, not which channel carries packets.
+- **`app_conn_guidance_enabled`** (default OFF): `connection_prompts.dart` shows the fix as a plain dialog (Android
+  radio off → system Wi-Fi panel via `enableWifi`), Home shows "can't see other phones" for an iPhone without a LAN
+  (it used to count cellular as a network and sat on "searching"), and before the first show (host Start, guest
+  Connect) asks once for Do Not Disturb access (Android: `requestDndAccess`, after which `muteForVisualizer`
+  enables DND itself; iOS: a tip, apps cannot set Focus). `CrowdConfirm` accepts a null cancel label for one-button
+  notices.
+
 ## 7. Privacy, GDPR Erasure & Supabase RLS (`MS-09`)
 
 * **Strict opt-in parity:** Both `Analytics` (`Posthog().enable()` / `disable()`) and

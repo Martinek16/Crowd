@@ -18,6 +18,20 @@ Entry format:
 
 ---
 
+### 2026-12-12 — iPhone group join without a paid account + plain connection guidance (issue-110)
+**What:** Bonjour/NSD bridge independent of Wi-Fi Aware, host IPv4 in the TXT record, guest→host unicast
+(`net_lan_direct_enabled`); pure-Dart `ConnectionPlan` drives the setup tier and one plain step; one-tap
+Wi-Fi switch, "same network" and one-time Do Not Disturb dialogs, Home "can't see other phones" on an iPhone
+without a LAN (`app_conn_guidance_enabled`); connection sheet copy rewritten without Wi-Fi/internet jargon in
+9 locales; iOS Bonjour instance name no longer the >63-byte room JSON.
+**Why:** a free-Apple-ID iPhone cannot broadcast (no multicast entitlement), so it never found or joined a room
+even on a shared Wi-Fi; an iPhone with Wi-Fi on but no network showed no option at all (owner, 2026-12-12).
+**Flag / key:** `net_lan_direct_enabled`, `app_conn_guidance_enabled` (both default 0).
+**A/B expectation:** with `net_lan_direct_enabled=1`, iPhone guest sessions show `room.seen = mdns` and reach
+JOIN_ACK on a shared network (before: never); Android sessions unchanged.
+**Revert:** set both keys to 0 (`tools/cfg_write.sh set net_lan_direct_enabled=0 app_conn_guidance_enabled=0`).
+**Outcome:** —
+
 ### 2026-12-11 — Clean clone builds on a Mac, free Apple ID (issue-108)
 **What:** `dart_defines/prod.json` is tracked (client keys only); `scripts/ios_mac_install.sh`
 builds and installs on a USB iPhone signed with a free Apple ID (empty entitlements, team-unique

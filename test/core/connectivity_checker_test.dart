@@ -119,4 +119,54 @@ void main() {
       expect(broadcasts, ['192.168.44.255', '192.168.42.255']);
     });
   });
+
+  group('issue-110 LAN helpers', () {
+    test('localLanIpv4 picks the Wi-Fi address, never cellular or link-local', () async {
+      final ip = await ConnectivityChecker.localLanIpv4(
+        listInterfaces: () async => [
+          _FakeNetworkInterface('rmnet_data0', ['10.20.30.40']),
+          _FakeNetworkInterface('en0', ['169.254.3.4']),
+          _FakeNetworkInterface('en0', ['192.168.1.20']),
+        ],
+      );
+      expect(ip, '192.168.1.20');
+    });
+
+    test('localLanIpv4 is null with no LAN, a public IP, or an error', () async {
+      expect(
+        await ConnectivityChecker.localLanIpv4(
+          listInterfaces: () async => [
+            _FakeNetworkInterface('rmnet_data0', ['10.20.30.40']),
+            _FakeNetworkInterface('wlan0', ['8.8.8.8']),
+            _FakeNetworkInterface('en0', ['169.254.3.4']),
+          ],
+        ),
+        isNull,
+      );
+      expect(
+        await ConnectivityChecker.localLanIpv4(
+          listInterfaces: () async => throw const SocketException('x'),
+        ),
+        isNull,
+      );
+    });
+
+    test('maySendBroadcast: bytes sent -> true; 0 or a throw -> false', () async {
+      expect(
+        await ConnectivityChecker.maySendBroadcast(send: () async => 1),
+        isTrue,
+      );
+      expect(
+        await ConnectivityChecker.maySendBroadcast(send: () async => 0),
+        isFalse,
+      );
+      // iOS without the multicast entitlement: "No route to host".
+      expect(
+        await ConnectivityChecker.maySendBroadcast(
+          send: () async => throw const SocketException('No route to host'),
+        ),
+        isFalse,
+      );
+    });
+  });
 }
