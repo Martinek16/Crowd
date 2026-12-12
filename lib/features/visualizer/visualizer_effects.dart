@@ -167,6 +167,20 @@ abstract class VisualizerEffect {
   /// This effect is no longer on screen. Release anything [onActivated] took;
   /// the object itself stays cached and must remain reusable.
   void onDeactivated() {}
+
+  /// Telemetry only (issue-112): one visible beat event of a non-Basic effect
+  /// — a Pulse ring, a Flash on/off change. [path] tags where it came from
+  /// (`pu` ring, `fx` Flash beat toggle, `fxk` Flash keep-alive toggle);
+  /// [leadMs] is how far ahead of its beat it was fired on purpose (the
+  /// anticipator lead, 0 for a reactive edge). SwapEffect reports through its
+  /// own swap hooks and never calls this. Decides nothing; null = no-op.
+  void Function(String path, double leadMs)? onVisualEvent;
+
+  @protected
+  void emitVisualEvent(String path, double leadMs) {
+    final cb = onVisualEvent;
+    if (cb != null) cb(path, leadMs);
+  }
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -4316,7 +4330,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
   /// One beat (or drop) edge in sharp mode. Spawns a ring on the chosen beats.
   void _sharpBeat(int nowMs,
-      {required double bpm, required bool downbeat, required bool drop}) {
+      {required double bpm,
+      required bool downbeat,
+      required bool drop,
+      double leadMs = 0}) {
     if (drop) _sharpDropLeft = 4;
     if (downbeat) {
       _sharpBeatInBar = 0;
@@ -4345,6 +4362,7 @@ class PulseEffectV2 extends VisualizerEffect {
     _waves.add(_PulseWave(
         nowMs, 1.0, lifeMs, bandScale, accent, strength, 1.0, 2.0));
     BetaTelemetryService.onColorSwap();
+    emitVisualEvent('pu', leadMs);
   }
 
   void _updateWaveSizing({
@@ -4394,7 +4412,8 @@ class PulseEffectV2 extends VisualizerEffect {
       {bool accent = false,
       bool force = false,
       double? beatStrength,
-      bool boostFlash = true}) {
+      bool boostFlash = true,
+      double leadMs = 0}) {
     // Never cull a ring that is still travelling — that would make it vanish
     // mid-screen and look like a stutter. If we are already at the cap, just
     // skip this beat; the on-screen rings finish their journey naturally.
@@ -4439,6 +4458,7 @@ class PulseEffectV2 extends VisualizerEffect {
     // SwapEffect fed swap_count, so every Pulse session scored 0/1.2 on the
     // webapp's "Swap activity" dimension with a false "Screen frozen" failure.
     BetaTelemetryService.onColorSwap();
+    emitVisualEvent('pu', leadMs);
     // Center bloom only on strong hits and downbeats — a bloom on every soft
     // ripple doubled the visual events per beat and read as busy. Soft hits
     // get just their small ring; the bloom stays reserved for moments that
@@ -4471,7 +4491,10 @@ class PulseEffectV2 extends VisualizerEffect {
         _sharpBeat(nowMs,
             bpm: a.bpm,
             downbeat: a.isDownbeat && a.bpmConfidence >= 0.35,
-            drop: a.isDropEdge);
+            drop: a.isDropEdge,
+            leadMs: edge && _anticipator.lastFireAnticipated
+                ? _anticipator.leadMs
+                : 0);
       }
       return;
     }
@@ -4533,7 +4556,8 @@ class PulseEffectV2 extends VisualizerEffect {
           a.bpmConfidence >= 0.35;
       _spawnWave(nowMs, _vsm.intensity,
           accent: isAccent,
-          beatStrength: a.beatIntensity > 0 ? a.beatIntensity : null);
+          beatStrength: a.beatIntensity > 0 ? a.beatIntensity : null,
+          leadMs: _anticipator.lastFireAnticipated ? _anticipator.leadMs : 0);
     }
   }
 
@@ -5336,6 +5360,7 @@ class FlashEffect extends VisualizerEffect {
         _lastToggleMs = nowMs;
         _togglePending = false;
         BetaTelemetryService.onColorSwap();
+        emitVisualEvent('fx', 0);
       }
     }
 
@@ -5346,7 +5371,10 @@ class FlashEffect extends VisualizerEffect {
   /// beat. Holds are >= 700 ms by the stride rule; the seam still checks the
   /// configured floor, and a blocked change waits for the next beat.
   void _strideBeat(int nowMs,
-      {required double bpm, required bool downbeat, required bool drop}) {
+      {required double bpm,
+      required bool downbeat,
+      required bool drop,
+      double leadMs = 0}) {
     final want = _stride.onBeat(bpm: bpm, downbeat: downbeat, drop: drop);
     if (want == _screenOn) return;
     // Slack for beat jitter (a hold may land a little under its nominal
@@ -5367,6 +5395,7 @@ class FlashEffect extends VisualizerEffect {
     _lastToggleMs = nowMs;
     _togglePending = false;
     BetaTelemetryService.onColorSwap();
+    emitVisualEvent('fx', leadMs);
   }
 
   /// Apply an external host torch state (e.g. from group `syncTick`) through
@@ -5398,6 +5427,7 @@ class FlashEffect extends VisualizerEffect {
     _lastToggleMs = nowMs;
     _togglePending = false;
     BetaTelemetryService.onColorSwap();
+    emitVisualEvent('fxk', 0);
   }
 
   @override
@@ -5463,13 +5493,16 @@ class FlashEffect extends VisualizerEffect {
         }
         return;
       }
+      final flashLeadMs =
+          _anticipator.lastFireAnticipated ? _anticipator.leadMs : 0.0;
       if (_stride.enabled) {
         _strideBeat(nowMs,
             bpm: a.bpm,
             downbeat: a.isDownbeat &&
                 a.beatClockState != BeatConfidence.searching &&
                 a.bpmConfidence >= 0.35,
-            drop: a.isDropEdge);
+            drop: a.isDropEdge,
+            leadMs: flashLeadMs);
         active = _screenOn;
         return;
       }
@@ -5502,6 +5535,7 @@ class FlashEffect extends VisualizerEffect {
         // Flash's visual-delivery event (each on/off state change) — feeds the
         // same swap_count telemetry Basic uses so scoring sees the activity.
         BetaTelemetryService.onColorSwap();
+        emitVisualEvent('fx', flashLeadMs);
       }
     }
 

@@ -18,6 +18,20 @@ Entry format:
 
 ---
 
+### 2026-12-12 — Pulse / Flash events measured like Basic swaps (issue-112, dark)
+**What:** `VisualizerEffect.onVisualEvent`: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive
+`fxk`) go through `logSwap` / `logSwapPhase` / SwapQualityMonitor and a new
+`lib/audio/effect_event_probe.dart` (heard-onset `hoffr*`). `BeatAnticipator.lastFireAnticipated`.
+Webapp (crowd-webapp, rules 15) judges these per effect and gives no rating when the light was
+not measured.
+**Why:** Pulse session 82805145 read 10/10 with On the beat / Even rhythm / Right speed
+measured in 0 %.
+**Flag / key:** `efx_tel_enabled` (default 0 in Dart, absent in the live row).
+**A/B expectation:** telemetry only; Pulse/Flash beat_sample gains sgap, swap_interval_cv,
+sphase, hoffr50. Visual unchanged.
+**Revert:** `efx_tel_enabled` = 0.
+**Outcome:** still measuring.
+
 ### 2026-12-12 — Published tempo folded back inside the tempo rails (issue-111, dark)
 **What:** new `lib/audio/tempo_range_fold.dart`, applied in `AudioAnalyzer` right after
 `tjh_*`: a published tempo above `bpm_range_max` is halved, below `bpm_range_min` doubled,

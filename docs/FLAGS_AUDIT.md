@@ -915,6 +915,12 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `tx_ring` | DEFAULT |  | P | visualizer_effects | Dart default |
 | `tx_takeover_hold_ms` | DEFAULT |  | P | visualizer_effects | Dart default |
 
+### `efx_*` (1)
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `efx_tel_enabled` | DEFAULT |  | - | effect_event_probe, visualizer_screen | issue-112, telemetry only, dark |
+
 ### `ugoff_*` (2)
 
 | key | class | value | dup | read by | note |
