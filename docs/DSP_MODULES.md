@@ -120,6 +120,7 @@ This section used to list what was still pending. On 1.4.7 only `ts2_` is pendin
 |---|---|---|---|
 | `grid_phase_bias.dart` | `bc_bias_enabled` | Integral term for persistent phase deviation: EMA goff → per-beat phase nudge. Locked only, requires a minimum sample count, freezes on stale data. | 1.3.0, lost in 1.3.1, restored in 1.3.2 |
 | `grid_offset_probe.dart` | `ugoff_enabled` | Measures the grid↔music offset, independent of the effect. | Same |
+| `effect_event_probe.dart` | `efx_tel_enabled` | Was a Pulse ring / Flash change heard on the beat (`hoffr*`); the screen also routes those events through the swap telemetry. | Same |
 | `tempo_octave_arbiter.dart` | `toa_enabled` | Time hysteresis for octave folding (1/3, 1/2, 2/3, 1.5, 2, 3). The challenger must dominate for 8 s, then a 30 s cooldown. | 1.4.4, 2026-08-05 — BPM jumps −85 % |
 | `tempo_floor_guard.dart` | `tfg_enabled` | Suppresses tempo collapse toward the lower bound during breakdowns. | 1.4.x |
 | `swap_quality_monitor.dart` | `swq_enabled` | Swap quality telemetry: deviation (early / on time / late in ms) and a histogram of spacing in beats. Measurement only. | 1.4.1, 2026-07-30 |

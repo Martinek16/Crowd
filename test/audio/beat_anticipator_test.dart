@@ -144,5 +144,38 @@ void main() {
               msToNextBeat: 10, nowMs: 1010, locked: true, reactiveEdge: false),
           isTrue);
     });
+
+    // issue-112: telemetry needs to know which edges were anticipated.
+    test('lastFireAnticipated: true for an early fire, false for reactive', () {
+      final a = _on();
+      expect(a.lastFireAnticipated, isFalse);
+      expect(
+          a.step(msToNextBeat: 50, nowMs: 1000, locked: true, reactiveEdge: false),
+          isTrue);
+      expect(a.lastFireAnticipated, isTrue);
+      // Unlocked reactive fire.
+      expect(
+          a.step(msToNextBeat: 0, nowMs: 2000, locked: false, reactiveEdge: true),
+          isTrue);
+      expect(a.lastFireAnticipated, isFalse);
+      // Locked, beat far away, reactive fallback.
+      a.step(msToNextBeat: 50, nowMs: 3000, locked: true, reactiveEdge: false);
+      expect(a.lastFireAnticipated, isTrue);
+      expect(
+          a.step(msToNextBeat: 400, nowMs: 4000, locked: true, reactiveEdge: true),
+          isTrue);
+      expect(a.lastFireAnticipated, isFalse);
+      a.step(msToNextBeat: 50, nowMs: 5000, locked: true, reactiveEdge: false);
+      a.reset();
+      expect(a.lastFireAnticipated, isFalse);
+    });
+
+    test('lastFireAnticipated stays false when disabled', () {
+      final a = BeatAnticipator();
+      expect(
+          a.step(msToNextBeat: 50, nowMs: 1000, locked: true, reactiveEdge: true),
+          isTrue);
+      expect(a.lastFireAnticipated, isFalse);
+    });
   });
 }

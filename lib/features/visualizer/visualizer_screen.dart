@@ -1,4 +1,5 @@
 import '../../audio/session_clock.dart';
+import '../../audio/effect_event_probe.dart';
 import '../../audio/analyzed_noise_gate.dart';
 import 'dart:async';
 import 'dart:convert' as dart_convert;
@@ -384,6 +385,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // the same offset measurement as SwapEffect's goff but for ALL effects, so
   // timing quality is visible for flow/pulse/flash too. Purely additive.
   final GridOffsetProbe _gridOffsetProbe = GridOffsetProbe();
+
+  // issue-112 (dark `efx_tel_enabled`): Pulse rings and Flash changes reported
+  // through the same swap telemetry Basic uses (sgap, swap_interval_cv,
+  // sphase, swq) plus their own heard-onset probe (hoffr), so the webapp's
+  // On the beat / Even rhythm / Right speed checks measure them too. The
+  // frame an effect is fed with is kept for the event callback, which runs
+  // synchronously inside that same dispatch.
+  final EffectEventProbe _efxProbe = EffectEventProbe();
+  AnalyzedAudio? _efxAudio;
+  int _efxNowMs = 0;
 
   // Group sync quality, spec M0 (issue-23): per-beat host times, unsynced
   // time by reason, channel counts, join-to-sync, and the debug beat click.
@@ -1235,6 +1246,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final sessionColors = resolveColors(_appState.settings);
     _lastLoggedPalette = _appState.settings.palette.telemetryId;
     _gridOffsetProbe.reset();
+    _efxProbe.reset();
+    _efxAudio = null;
     unawaited(_startShowLog());
     _sessionEventLogger.start(
       effect: _appState.settings.style.name,
@@ -1375,6 +1388,43 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // gate blocks grid_swap telemetry when no boundary crossings are logged.
       _startGridDiag();
     }
+  }
+
+  /// issue-112: one visible Pulse ring / Flash change, reported like a Basic
+  /// swap so the same per-window checks can judge it. Keep-alive toggles
+  /// (`fxk`) are counted only, never timed. Off (`efx_tel_enabled`
+  /// 0) or outside a fed frame ⇒ nothing. Group clients following the host's
+  /// torch bit do not come through here (that path never runs the effect's
+  /// beat logic), so only phones that decide their own events are measured.
+  void _onEffectVisualEvent(String path, double leadMs) {
+    if (!_efxProbe.enabled) return;
+    final a = _efxAudio;
+    final cur = _currentEffect;
+    if (a == null || (cur is! PulseEffectV2 && cur is! FlashEffect)) return;
+    _sessionEventLogger.logSwap(path);
+    // A keep-alive toggle (Flash `fxk`) fires only on an untrusted grid, at an
+    // arbitrary phase — like Basic's watchdog it is counted as a change (the
+    // webapp calls it forced) but never timed against the beat.
+    if (path == 'fxk') return;
+    _sessionEventLogger.logSwapPhase(
+      a.beatPhase,
+      isDownbeat: swapOnDownbeat(
+        phase: a.beatPhase,
+        beatInBar: a.beatInBar,
+        beatsPerBar: a.beatsPerBar,
+      ),
+      snrBucket:
+          a.clarity >= 0.65 ? 'loud' : (a.clarity <= 0.35 ? 'quiet' : 'mid'),
+    );
+    _swapQuality.recordSwap(
+      phase: a.beatPhase,
+      bpm: a.bpm,
+      conf: a.bpmConfidence,
+      locked: a.beatClockState == BeatConfidence.locked,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _efxProbe.noteEvent(
+        nowMs: _efxNowMs.toDouble(), leadMs: leadMs, path: path);
   }
 
   /// Fetches the merged remote DSP config and fans it out to every module that
@@ -1544,6 +1594,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     );
     // Effect-independent grid-offset probe (dark launch `ugoff_enabled`).
     _gridOffsetProbe.applyRemoteConfig(cfg);
+    _efxProbe.applyRemoteConfig(cfg);
     // Camera-visible hidden brand — remote kill-switch (default ON) + chroma
     // amplitude (0.03–0.10). Absent columns keep the Dart defaults so the
     // feature can be disabled or tuned fleet-wide without an app release.
@@ -3711,6 +3762,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // core untouched; Pulse/Flow/Flash consume MusicalFrame when enabled;
     // group clients with fe_torch_sync follow host syncTick bit 1).
     final effNow = _currentEffect;
+    if (_efxProbe.enabled &&
+        (effNow is PulseEffectV2 || effNow is FlashEffect)) {
+      _efxAudio = gated;
+      _efxNowMs = audioNowMs;
+      for (final h in _efxProbe.onFrame(
+        nowMs: audioNowMs.toDouble(),
+        osf: gated.raw.nativeOsf ?? gated.gatedOsf,
+        silent: gated.raw.rms < 0.004,
+      )) {
+        _sessionEventLogger.logSwapHearing(
+            h.path, h.onset, h.regular, h.offsetMs, h.regularOffsetMs);
+      }
+    }
     if (widget.role == VisualizerRole.client &&
         _feTorchSync &&
         _syncHostTorchValid &&
@@ -5032,6 +5096,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             safetyClockMs: () => SessionClock.nowMs,
           );
           if (_remoteConfig != null) pulse.applyRemoteConfig(_remoteConfig!);
+          pulse.onVisualEvent = _onEffectVisualEvent;
           return pulse;
         case EffectStyle.flow:
           final flow = BarsEffect(
@@ -5043,6 +5108,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         case EffectStyle.flash:
           final flash = FlashEffect(safetySeam: _safetySeam);
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
+          flash.onVisualEvent = _onEffectVisualEvent;
           return flash;
       }
     });
@@ -5051,6 +5117,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // matters only in that the outgoing one is released before the incoming
     // one takes over; when they are the same object neither call runs.
     if (!identical(outgoing, _currentEffect)) {
+      // issue-112: events still pending from the previous effect would resolve
+      // against a stale onset history; start the heard-onset probe clean.
+      _efxProbe.reset();
       outgoing?.onDeactivated();
       _currentEffect?.onActivated();
     }

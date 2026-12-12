@@ -18,13 +18,27 @@ Entry format:
 
 ---
 
-### 2026-12-12 — Flash: black screen, torch only (issue-112, dark)
+### 2026-12-12 — Flash: black screen, torch only (issue-113, dark)
 **What:** `fe_screen_black` makes FlashEffect paint only black; the torch alone carries the light.
 **Why:** Owner 2026-12-12: in Flash the screen must be off, fully black and unchanging.
 **Flag / key:** `fe_screen_black` (default 0).
 **A/B expectation:** visual only; torch cadence and swap_count unchanged.
 **Revert:** `fe_screen_black=0` in the live dsp_config row.
 **Outcome:** still measuring
+
+### 2026-12-12 — Pulse / Flash events measured like Basic swaps (issue-112, dark)
+**What:** `VisualizerEffect.onVisualEvent`: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive
+`fxk`) go through `logSwap` / `logSwapPhase` / SwapQualityMonitor and a new
+`lib/audio/effect_event_probe.dart` (heard-onset `hoffr*`). `BeatAnticipator.lastFireAnticipated`.
+Webapp (crowd-webapp, rules 15) judges these per effect and gives no rating when the light was
+not measured.
+**Why:** Pulse session 82805145 read 10/10 with On the beat / Even rhythm / Right speed
+measured in 0 %.
+**Flag / key:** `efx_tel_enabled` (default 0 in Dart, absent in the live row).
+**A/B expectation:** telemetry only; Pulse/Flash beat_sample gains sgap, swap_interval_cv,
+sphase, hoffr50. Visual unchanged.
+**Revert:** `efx_tel_enabled` = 0.
+**Outcome:** still measuring.
 
 ### 2026-12-12 — Published tempo folded back inside the tempo rails (issue-111, dark)
 **What:** new `lib/audio/tempo_range_fold.dart`, applied in `AudioAnalyzer` right after
@@ -81,6 +95,7 @@ webapp, not in the app.
 **Revert:** `alag_enabled=0`.
 **Outcome:** still measuring
 
+
 ### 2026-12-11 — Android 16 full screen, panel-brightness floor (issue-105)
 **What:** `setShowBarsHidden` (DeviceStatePlugin, API >= 36) hides the system bars during the
 show; `brt_os_floor` keeps the panel at or above a floor and paints the rest of the dim.
@@ -91,6 +106,7 @@ on crowd videos.
 unchanged.
 **Revert:** keys to 0.
 **Outcome:** still measuring
+
 
 ### 2026-12-11 — Effects: Flash tempo-adaptive hold, sharp Pulse, Half opposite (issue-104)
 **What:** Three dark modes (Val removed after owner review, a Basic look-alike; its replacement is issue-106): `fe_tempo_stride` (Flash changes ON/OFF on the beat and holds it: every beat
@@ -104,6 +120,7 @@ a crowd is one pixel, so whole-screen change is what reads.
 **A/B expectation:** Flash swap_count/min steadier across tempos with `fe_tempo_stride=1`; the rest is a visual judgement.
 **Revert:** set the keys to 0.
 **Outcome:** still measuring
+
 
 ### 2026-12-11 — UI fits every screen: no cut-off labels, no mid-word breaks (issue-107)
 **What:** Home tile labels/subtitles get two lines; `WordSafeText` (page headers, Settings
@@ -172,6 +189,7 @@ Never committed, by choice: `.swarm/`, `ruvector.db`, `docs/*.docx` (personal), 
 **A/B expectation:** long sessions: `beat_sample` coverage → ~100 %; iOS `frame_p95_ms` no longer constant 16.7 (it now includes build+raster, so values rise on every device); `frame_drop_pct` semantics change from "ticker interval > 33.3 ms" to "frame span > 33.3 ms". A 4 h `events` upload is ~4.4 MB (2.75 KB per `beat_sample`); the largest that has landed so far is 1.9 MB — untested beyond that.
 **Revert:** `git revert <sha>` (work/issue-95.md)
 **Outcome:** still measuring
+
 
 ### 2026-12-06 — 1.0.0+151: Eval-Compare Gate, GDPR Caller-Role Guard, iOS Native DSP v2 Parity & Control Center Logout (Issue 88)
 **What:**
@@ -3877,6 +3895,7 @@ lever was added for it.
 **Revert:** `update public.dsp_version_config set se_phase_guard_enabled = 0 where app_version = '1.4.9';`
 
 **Outcome:** still measuring
+
 
 ### 2026-08-17 — the field build is 1.4.9: the live row moves back, the tuning comes with it
 

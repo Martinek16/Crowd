@@ -213,7 +213,7 @@ void main() {
     });
   });
 
-  group('Flash black screen (issue-112, fe_screen_black)', () {
+  group('Flash black screen (issue-113, fe_screen_black)', () {
     Future<int> maxPixel(FlashEffect fx) async {
       // Render a frame at every 10 ms step and return the brightest channel
       // seen; with the flag on every frame must stay pure black.

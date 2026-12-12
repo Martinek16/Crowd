@@ -327,7 +327,7 @@ does not move). All dark; see `work/issue-104.md`.
 | Key | Dart default | Clamp | What it does |
 |---|---|---|---|
 | `fe_tempo_stride` | 0 | `>= 0.5` = on | Flash: ON/OFF changes on the beat and is held for the fewest of 1, 2, 4 beats lasting `fe_tempo_min_hold_ms` (every beat < 75 BPM, every 2nd 75–150, a bar > 150); ON from the downbeat; a drop restarts ON. Silence / no pulse unchanged (legacy). A/B: Flash `swap_count`/min steadier across tempos |
-| `fe_screen_black` | 0 | `>= 0.5` = on | Flash: the screen stays solid black, only the torch flashes (no white screen flash, no afterglow). Off = legacy white screen flash. issue-112 |
+| `fe_screen_black` | 0 | `>= 0.5` = on | Flash: the screen stays solid black, only the torch flashes (no white screen flash, no afterglow). Off = legacy white screen flash. issue-113 |
 | `fe_tempo_min_hold_ms` | 800 | [700, 1500] | Shortest held state |
 | `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
 | `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |
@@ -336,6 +336,7 @@ does not move). All dark; see `work/issue-104.md`.
 | `alag_enabled` | 0 | `>= 0.5` = on | issue-106: group guests open the mic (permission asked then) and measure their acoustic lag behind the host; telemetry only (`alag` event) |
 | `alag_window` | 64 | [16, 256] | Onset samples in the median window |
 | `alag_edge_k` | 2.5 | [1, 6] | Onset edge threshold, deviations above the running mean |
+| `efx_tel_enabled` | 0 | `>= 0.5` = on | issue-112: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive `fxk` counted only) go through the swap telemetry (`sgap`, `swap_interval_cv`, `sphase`, `swq`) and `effect_event_probe` (`hoffr*`), so the webapp's beat / rhythm / speed checks measure them; telemetry only |
 
 ### `brt_*` — screen brightness in steps (`brightness_steps.dart`)
 
