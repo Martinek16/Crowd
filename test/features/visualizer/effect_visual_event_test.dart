@@ -1,6 +1,8 @@
 // issue-112: Pulse and Flash report each visible beat event through
 // VisualizerEffect.onVisualEvent, exactly once per event, with the right path
 // tag — and never when nothing changed on screen. Basic does not use the hook.
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
@@ -12,6 +14,57 @@ MusicalFrame _f(int t,
         nowMs: t, isSilent: false, isConfidentPulse: pulse, beatEdge: beat,
         downbeatEdge: down, dropEdge: false, bpm: bpm, barPhase: 0, energy: 0.7,
         subBass: 0.3, spectralCentroid: 0.5, brightnessEnv: 0.8);
+
+/// 60 fps frames at 120 BPM on a locked grid through onAnalyzedAudio (the
+/// path that runs the anticipator). Returns the events and the beat count.
+(List<(String, double)>, int) _drive(VisualizerEffect fx, VisualizerSettings st,
+    {int beats = 40}) {
+  final events = <(String, double)>[];
+  fx.onVisualEvent = (p, l) => events.add((p, l));
+  const beatMs = 500.0;
+  const frameMs = 1000.0 / 60.0;
+  var t = 0.0;
+  var prevPhase = 0.0;
+  var n = 0;
+  while (t < beats * beatMs) {
+    final phase = (t % beatMs) / beatMs;
+    final onGrid = phase < prevPhase;
+    if (onGrid) n++;
+    prevPhase = phase;
+    fx.onAnalyzedAudio(
+      AnalyzedAudio(
+        raw: AudioFeatures(
+          env: 0.6,
+          onset: onGrid ? 0.9 : 0.0,
+          bands: const [0.4, 0.3, 0.2, 0.1, 0.1, 0.1],
+          rms: 0.08,
+          peak: 0.3,
+          timestamp: t.round(),
+        ),
+        normalizedEnv: 0.6,
+        normalizedOnset: onGrid ? 0.9 : 0.0,
+        normalizedRms: 0.5,
+        bpm: 120,
+        bpmConfidence: 0.85,
+        beatPhase: phase,
+        isBeat: onGrid,
+        spectralCentroid: 0.5,
+        energyLevel: 0.6,
+        energyProfile: EnergyProfile.intense,
+        gainFactor: 1.0,
+        gatedOnset: onGrid ? 0.9 : 0.0,
+        msToNextBeat: beatMs - (t % beatMs),
+        beatClockState: BeatConfidence.locked,
+        clarity: 0.9,
+        gridTrust: 0.9,
+      ),
+      t.round(),
+      st,
+    );
+    t += frameMs;
+  }
+  return (events, n);
+}
 
 void main() {
   final flashS =
@@ -72,5 +125,58 @@ void main() {
       px.onMusicalFrame(_f(t, pulse: false), pulseS);
     }
     expect(paths, isEmpty);
+  });
+
+  group('anticipator lead reaches the hook (onAnalyzedAudio path)', () {
+    test('Pulse, anticipator on: every ring carries the configured lead', () {
+      final px = PulseEffectV2()
+        ..applyRemoteConfig({'ant_enabled': 1, 'ant_lead_ms': 75});
+      // Smooth Pulse skips beats while its ring cap is full, so the count is
+      // not one per beat — but never more than one per beat.
+      final (ev, beats) = _drive(px, pulseS);
+      expect(ev, isNotEmpty);
+      expect(ev.length, lessThanOrEqualTo(beats + 1));
+      expect(ev.every((e) => e.$1 == 'pu' && e.$2 == 75), isTrue);
+    });
+
+    test('Pulse, anticipator off: reactive rings carry lead 0', () {
+      final px = PulseEffectV2()..applyRemoteConfig({'ant_enabled': 0});
+      final (ev, beats) = _drive(px, pulseS);
+      expect(ev, isNotEmpty);
+      expect(ev.length, lessThanOrEqualTo(beats + 1));
+      expect(ev.every((e) => e.$2 == 0), isTrue);
+    });
+
+    test('Pulse sharp, anticipator on: lead carried, stride 1 at 120 BPM', () {
+      final px = PulseEffectV2()
+        ..applyRemoteConfig({'ant_enabled': 1, 'ant_lead_ms': 60, 'pe_sharp': 1});
+      final (ev, beats) = _drive(px, pulseS);
+      expect(ev.length, greaterThan(beats ~/ 2));
+      expect(ev.every((e) => e.$1 == 'pu' && e.$2 == 60), isTrue);
+    });
+
+    test('Flash, anticipator on: every beat toggle carries the lead', () {
+      final fx = FlashEffect()
+        ..applyRemoteConfig(
+            {'ant_enabled': 1, 'ant_lead_ms': 75, 'fe_no_pulse_off': 0});
+      final (ev, _) = _drive(fx, flashS);
+      final beatEv = ev.where((e) => e.$1 == 'fx').toList();
+      expect(beatEv, isNotEmpty);
+      expect(beatEv.every((e) => e.$2 == 75), isTrue);
+    });
+
+    test('Flash tempo stride, anticipator on: lead carried', () {
+      final fx = FlashEffect()
+        ..applyRemoteConfig({
+          'ant_enabled': 1,
+          'ant_lead_ms': 75,
+          'fe_no_pulse_off': 0,
+          'fe_tempo_stride': 1,
+        });
+      final (ev, _) = _drive(fx, flashS);
+      final beatEv = ev.where((e) => e.$1 == 'fx').toList();
+      expect(beatEv, isNotEmpty);
+      expect(beatEv.every((e) => e.$2 == 75), isTrue);
+    });
   });
 }

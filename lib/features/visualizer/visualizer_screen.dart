@@ -1390,25 +1390,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
-  /// Fetches the merged remote DSP config and fans it out to every module that
-  /// reads one. Safe to call again mid-session: every applyRemoteConfig is a
-  /// plain assignment of clamped values, and the ts2 ping timer documents its
-  /// own restart as safe.
-  ///
-  /// `cfg_refresh_min` (0 = off, else 1–60 minutes) re-runs this on a timer, so
-  /// a lever can be moved while the music plays instead of costing an APK and
-  /// an evening. The interval comes from the config itself, so the refresh can
-  /// also be switched off remotely.
   /// issue-112: one visible Pulse ring / Flash change, reported like a Basic
-  /// swap so the same per-window checks can judge it. Off (`efx_tel_enabled`
+  /// swap so the same per-window checks can judge it. Keep-alive toggles
+  /// (`fxk`) are counted only, never timed. Off (`efx_tel_enabled`
   /// 0) or outside a fed frame ⇒ nothing. Group clients following the host's
   /// torch bit do not come through here (that path never runs the effect's
   /// beat logic), so only phones that decide their own events are measured.
   void _onEffectVisualEvent(String path, double leadMs) {
     if (!_efxProbe.enabled) return;
     final a = _efxAudio;
-    if (a == null || _currentEffect is SwapEffect) return;
+    final cur = _currentEffect;
+    if (a == null || (cur is! PulseEffectV2 && cur is! FlashEffect)) return;
     _sessionEventLogger.logSwap(path);
+    // A keep-alive toggle (Flash `fxk`) fires only on an untrusted grid, at an
+    // arbitrary phase — like Basic's watchdog it is counted as a change (the
+    // webapp calls it forced) but never timed against the beat.
+    if (path == 'fxk') return;
     _sessionEventLogger.logSwapPhase(
       a.beatPhase,
       isDownbeat: swapOnDownbeat(
@@ -1430,6 +1427,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         nowMs: _efxNowMs.toDouble(), leadMs: leadMs, path: path);
   }
 
+  /// Fetches the merged remote DSP config and fans it out to every module that
+  /// reads one. Safe to call again mid-session: every applyRemoteConfig is a
+  /// plain assignment of clamped values, and the ts2 ping timer documents its
+  /// own restart as safe.
+  ///
+  /// `cfg_refresh_min` (0 = off, else 1–60 minutes) re-runs this on a timer, so
+  /// a lever can be moved while the music plays instead of costing an APK and
+  /// an evening. The interval comes from the config itself, so the refresh can
+  /// also be switched off remotely.
   /// The owner's letter for an [EgState] — `eg_state` reads A/B/C/D, not the
   /// Dart enum names.
   static String _egLetter(EgState s) => const ['A', 'B', 'C', 'D'][s.index];
@@ -3756,7 +3762,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // core untouched; Pulse/Flow/Flash consume MusicalFrame when enabled;
     // group clients with fe_torch_sync follow host syncTick bit 1).
     final effNow = _currentEffect;
-    if (_efxProbe.enabled && effNow != null && effNow is! SwapEffect) {
+    if (_efxProbe.enabled &&
+        (effNow is PulseEffectV2 || effNow is FlashEffect)) {
       _efxAudio = gated;
       _efxNowMs = audioNowMs;
       for (final h in _efxProbe.onFrame(
@@ -5110,6 +5117,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // matters only in that the outgoing one is released before the incoming
     // one takes over; when they are the same object neither call runs.
     if (!identical(outgoing, _currentEffect)) {
+      // issue-112: events still pending from the previous effect would resolve
+      // against a stale onset history; start the heard-onset probe clean.
+      _efxProbe.reset();
       outgoing?.onDeactivated();
       _currentEffect?.onActivated();
     }
