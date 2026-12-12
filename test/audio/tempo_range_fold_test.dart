@@ -140,4 +140,23 @@ void main() {
     t.applyRemoteConfig({'trf_enabled': 1});
     expect(_f(t, 81), 81);
   });
+
+  test('a no-tempo frame (song gap) clears the octave memory', () {
+    final t = _on();
+    expect(_f(t, 70), 140); // song A
+    _f(t, 0); // gap
+    expect(_f(t, 81), 81); // song B in the hysteresis window, not 162
+    expect(_f(t, 200), 100);
+    _f(t, -1);
+    expect(_f(t, 190), 190);
+  });
+
+  test('memory never publishes outside the rails (factor 4 / 0.25)', () {
+    final t = _on();
+    expect(_f(t, 30), 120); // factor 4
+    final v = _f(t, 81); // 81 * 4 = 324 would leave the rails
+    expect(v, inInclusiveRange(80, 192));
+    expect(_f(t, 700), 175); // factor 0.25
+    expect(_f(t, 190), inInclusiveRange(80, 192)); // 47.5 would leave them
+  });
 }

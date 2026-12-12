@@ -59,19 +59,25 @@ class TempoRangeFold {
   /// The tempo to publish for [bpm] given the rails [minBpm]..[maxBpm].
   /// 0 / negative / non-finite (no tempo) passes through unchanged.
   double fold(double bpm, {required double minBpm, required double maxBpm}) {
-    if (!enabled || !bpm.isFinite || bpm <= 0) return bpm;
+    if (!enabled) return bpm;
+    if (!bpm.isFinite || bpm <= 0) {
+      _factor = 1; // no tempo: the next one starts without octave memory
+      return bpm;
+    }
     if (!(minBpm > 0) || !(maxBpm > minBpm)) return bpm;
     if (bpm >= minBpm && bpm <= maxBpm) {
       // In range: keep the last octave only while still hugging its rail, and
       // only when the band holds a full octave (else memory could leave it).
       final octave = maxBpm >= 2 * minBpm;
-      if (octave && _factor > 1 && bpm < minBpm * (1 + hyst)) {
+      final kept = bpm * _factor;
+      final inRails = kept >= minBpm && kept <= maxBpm;
+      if (octave && inRails && _factor > 1 && bpm < minBpm * (1 + hyst)) {
         folds++;
-        return bpm * _factor;
+        return kept;
       }
-      if (octave && _factor < 1 && bpm > maxBpm * (1 - hyst)) {
+      if (octave && inRails && _factor < 1 && bpm > maxBpm * (1 - hyst)) {
         folds++;
-        return bpm * _factor;
+        return kept;
       }
       _factor = 1;
       return bpm;

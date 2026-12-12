@@ -1414,6 +1414,8 @@ class AudioAnalyzer {
         _bpHold.reset();
         _bpWasHolding = false;
       }
+      // issue-110: a fold octave from the last song must not carry into the next.
+      rangeFold.reset();
     }
 
     _bexFrames++;
@@ -1641,6 +1643,8 @@ class AudioAnalyzer {
     if (htgFold == 1.0) {
       effectiveBpm = rangeFold.fold(effectiveBpm,
           minBpm: _beatDetector.minBpm, maxBpm: _beatDetector.maxBpm);
+    } else {
+      rangeFold.reset(); // the octave memory must not outlive an htg episode
     }
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
