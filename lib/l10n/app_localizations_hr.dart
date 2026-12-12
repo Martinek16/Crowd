@@ -1323,34 +1323,33 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'Na Wi-Fi mreži si. Telefoni na istoj mreži pridružuju se preko nje. Neke mreže za goste to blokiraju.';
+      'Telefoni na istoj mreži kao ovaj sami pronađu show. Neke mreže za goste to blokiraju.';
 
   @override
   String get netGoodBody =>
-      'Wi-Fi je uključen, mreža nije potrebna. Prvih nekoliko telefona dobije brzu izravnu vezu, ostali sporiju. Samo Android telefoni, u blizini.';
+      'Mreža nije potrebna: telefoni s ovim razgovaraju izravno. Prvih nekoliko je najbrže. Samo Android telefoni u blizini.';
 
   @override
   String get netPoorBody =>
-      'Wi-Fi je uključen, mreža nije potrebna. Telefoni s tvojim razgovaraju izravno, ali sporo. Samo nekoliko Android telefona, u blizini.';
+      'Mreža nije potrebna: telefoni s ovim razgovaraju izravno, ali sporo. Samo nekoliko Android telefona u blizini.';
 
   @override
   String get netOfflineBody2 =>
-      'Nema Wi-Fi mreže ni izravne veze, pa većina telefona ne dolazi do tvojeg. Show i dalje radi na ovom telefonu.';
+      'Drugi telefoni ovaj još ne pronalaze. Show i dalje radi na ovom telefonu.';
 
   @override
   String get netImproveTitle => 'Kako poboljšati';
 
   @override
-  String get netTipsExcellent =>
-      'Neka se gosti spoje na istu Wi-Fi mrežu.\nOstanite blizu usmjerivača.';
+  String get netTipsExcellent => 'Gosti neka budu na istoj mreži kao ti.';
 
   @override
   String get netTipsLink =>
-      'Spoji se na Wi-Fi zajedno s gostima — radi i bez interneta. Tada je veza odlična.\nTelefoni neka budu blizu tvojeg.\nDopusti Crowdu »Uređaji u blizini«.';
+      'Za više gostiju neka svi telefoni budu na jednoj mreži: doma, u lokalu ili na pristupnoj točki jednog telefona.\nTelefoni neka budu blizu tvojeg.\nDopusti Crowdu »Uređaji u blizini«.';
 
   @override
   String get netTipsOffline =>
-      'Uključi Wi-Fi — ne moraš se spojiti na mrežu.\nIli se spoji na Wi-Fi zajedno s gostima.';
+      'Svi telefoni neka budu na jednoj mreži: doma, u lokalu ili na pristupnoj točki jednog telefona.';
 
   @override
   String get netHeadChecking => 'Provjeravam vezu…';
@@ -1428,4 +1427,48 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Kôd';
+
+  @override
+  String get connFixRadioTitle => 'Neka te drugi telefoni pronađu';
+
+  @override
+  String get connFixRadioBody =>
+      'Dodirni Uključi i u prozoru koji se otvori upali prekidač. Ništa drugo ne treba birati.';
+
+  @override
+  String get connFixRadioAction => 'Uključi';
+
+  @override
+  String get actionNotNow => 'Ne sada';
+
+  @override
+  String get connFixSameTitle => 'Telefoni se još ne vide';
+
+  @override
+  String get connFixSameBody =>
+      'Neka svi telefoni budu na istoj mreži: doma, u lokalu, ili na jednom telefonu upali pristupnu točku i spoji ostale na nju.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'iPhone pronalazi druge telefone samo preko zajedničke mreže. Na svim telefonima otvori Postavke i odaberi istu: doma, u lokalu ili pristupnu točku jednog telefona.';
+
+  @override
+  String get dndPromptTitle => 'Bez ometanja tijekom showa';
+
+  @override
+  String get dndPromptBody =>
+      'Crowd može utišati pozive i obavijesti dok svjetla rade i poslije ih opet uključiti. Dodirni Dopusti i u popisu uključi Crowd.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'Da ništa ne iskoči preko svjetala, prije showa povuci prema dolje iz gornjeg desnog kuta i dodirni mjesec (Ne uznemiravaj).';
+
+  @override
+  String get dndPromptAllow => 'Dopusti';
+
+  @override
+  String get homeNearbyNoPhones => 'Ne vidim druge telefone';
+
+  @override
+  String get homeNearbyHowTo => 'Dodirni za upute';
 }

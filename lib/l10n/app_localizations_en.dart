@@ -1315,34 +1315,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'You are on a Wi-Fi network. Phones on the same network join through it. Some guest Wi-Fis block this.';
+      'Phones on the same network as this one find the show by themselves. Some guest networks block this.';
 
   @override
   String get netGoodBody =>
-      'Wi-Fi is on, no network needed. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.';
+      'No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.';
 
   @override
   String get netPoorBody =>
-      'Wi-Fi is on, no network needed. Phones talk to yours directly, but slowly. Only a few Android phones, close by.';
+      'No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.';
 
   @override
   String get netOfflineBody2 =>
-      'No Wi-Fi and no direct link, so most phones cannot reach yours. The show still runs on this phone.';
+      'Other phones can\'t find this one yet. The show still runs on this phone.';
 
   @override
   String get netImproveTitle => 'Make it better';
 
   @override
-  String get netTipsExcellent =>
-      'Ask guests to join the same Wi-Fi.\nStay close to the router.';
+  String get netTipsExcellent => 'Guests use the same network as you.';
 
   @override
   String get netTipsLink =>
-      'Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.';
+      'For more guests, put every phone on one network: at home, at the venue, or one phone\'s hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.';
 
   @override
   String get netTipsOffline =>
-      'Turn on Wi-Fi — you don’t have to join a network.\nOr join a Wi-Fi with your guests.';
+      'Put every phone on one network: at home, at the venue, or one phone\'s hotspot.';
 
   @override
   String get netHeadChecking => 'Checking connection…';
@@ -1419,4 +1418,48 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Code';
+
+  @override
+  String get connFixRadioTitle => 'Let other phones find you';
+
+  @override
+  String get connFixRadioBody =>
+      'Tap Turn on, then flip the switch in the window that opens. You don\'t need to choose anything else.';
+
+  @override
+  String get connFixRadioAction => 'Turn on';
+
+  @override
+  String get actionNotNow => 'Not now';
+
+  @override
+  String get connFixSameTitle => 'Phones can\'t see each other yet';
+
+  @override
+  String get connFixSameBody =>
+      'Put every phone on the same network: at home, at the venue, or turn on the hotspot on one phone and join it from the others.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'An iPhone finds other phones only through a shared network. Open Settings on every phone and pick the same one: at home, at the venue, or one phone\'s hotspot.';
+
+  @override
+  String get dndPromptTitle => 'No interruptions during the show';
+
+  @override
+  String get dndPromptBody =>
+      'Crowd can silence calls and notifications while the lights run, and turn them back on afterwards. Tap Allow, then switch Crowd on in the list.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'So nothing pops up over the lights, swipe down from the top-right corner and tap the moon (Do Not Disturb) before the show.';
+
+  @override
+  String get dndPromptAllow => 'Allow';
+
+  @override
+  String get homeNearbyNoPhones => 'Can\'t see other phones';
+
+  @override
+  String get homeNearbyHowTo => 'Tap to see what to do';
 }

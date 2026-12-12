@@ -1343,34 +1343,33 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'Sei su una rete Wi-Fi. I telefoni sulla stessa rete si collegano tramite essa. Alcune Wi-Fi per ospiti lo bloccano.';
+      'I telefoni sulla stessa rete di questo trovano lo show da soli. Alcune reti ospiti lo bloccano.';
 
   @override
   String get netGoodBody =>
-      'Wi-Fi attivo, nessuna rete necessaria. I primi telefoni hanno un link diretto veloce, gli altri uno più lento. Solo Android, vicini.';
+      'Nessuna rete necessaria: i telefoni parlano direttamente con questo. I primi sono i più veloci. Solo telefoni Android vicini.';
 
   @override
   String get netPoorBody =>
-      'Wi-Fi attivo, nessuna rete necessaria. I telefoni parlano direttamente con il tuo, ma lentamente. Solo pochi Android, vicini.';
+      'Nessuna rete necessaria: i telefoni parlano direttamente con questo, ma lentamente. Solo pochi telefoni Android vicini.';
 
   @override
   String get netOfflineBody2 =>
-      'Niente Wi-Fi né link diretto: la maggior parte dei telefoni non raggiunge il tuo. Lo show funziona comunque su questo telefono.';
+      'Gli altri telefoni non trovano ancora questo. Lo show funziona comunque su questo telefono.';
 
   @override
   String get netImproveTitle => 'Come migliorarla';
 
   @override
-  String get netTipsExcellent =>
-      'Chiedi agli ospiti di usare la stessa Wi-Fi.\nRestate vicini al router.';
+  String get netTipsExcellent => 'Gli ospiti usano la tua stessa rete.';
 
   @override
   String get netTipsLink =>
-      'Collegati a una Wi-Fi con gli ospiti, anche senza internet. Così diventa Ottima.\nTieni i telefoni vicini al tuo.\nConsenti “Dispositivi nelle vicinanze” a Crowd.';
+      'Per più ospiti, metti tutti i telefoni su una rete: a casa, nel locale o l\'hotspot di un telefono.\nTieni i telefoni vicini al tuo.\nConsenti “Dispositivi nelle vicinanze” a Crowd.';
 
   @override
   String get netTipsOffline =>
-      'Attiva il Wi-Fi, non serve collegarsi a una rete.\nOppure collegati a una Wi-Fi con gli ospiti.';
+      'Metti tutti i telefoni su una rete: a casa, nel locale o l\'hotspot di un telefono.';
 
   @override
   String get netHeadChecking => 'Verifica connessione…';
@@ -1450,4 +1449,48 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Codice';
+
+  @override
+  String get connFixRadioTitle => 'Fatti trovare dagli altri telefoni';
+
+  @override
+  String get connFixRadioBody =>
+      'Tocca Attiva, poi accendi l\'interruttore nella finestra che si apre. Non serve scegliere altro.';
+
+  @override
+  String get connFixRadioAction => 'Attiva';
+
+  @override
+  String get actionNotNow => 'Non ora';
+
+  @override
+  String get connFixSameTitle => 'I telefoni non si vedono ancora';
+
+  @override
+  String get connFixSameBody =>
+      'Metti tutti i telefoni sulla stessa rete: a casa, nel locale, oppure attiva l\'hotspot su un telefono e collega gli altri.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'Un iPhone trova altri telefoni solo tramite una rete condivisa. Apri Impostazioni su ogni telefono e scegli la stessa: a casa, nel locale o l\'hotspot di un telefono.';
+
+  @override
+  String get dndPromptTitle => 'Nessuna interruzione durante lo show';
+
+  @override
+  String get dndPromptBody =>
+      'Crowd può silenziare chiamate e notifiche mentre le luci sono accese e riattivarle dopo. Tocca Consenti, poi attiva Crowd nell\'elenco.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'Perché nulla compaia sopra le luci, prima dello show scorri in basso dall\'angolo in alto a destra e tocca la luna (Non disturbare).';
+
+  @override
+  String get dndPromptAllow => 'Consenti';
+
+  @override
+  String get homeNearbyNoPhones => 'Nessun altro telefono visibile';
+
+  @override
+  String get homeNearbyHowTo => 'Tocca per sapere cosa fare';
 }

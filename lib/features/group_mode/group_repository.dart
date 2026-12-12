@@ -207,6 +207,42 @@ class GroupRepository {
   final bool Function() _qrHotspotEnabled;
   bool get qrHotspotEnabled => _qrHotspotEnabled();
 
+  // issue-110: dark-launch flag `net_lan_direct_enabled` (default OFF).
+  // An iPhone signed with a free Apple ID has no multicast entitlement, so it
+  // can neither send nor receive UDP broadcast (Apple TN "Local Network
+  // Privacy FAQ-3"): the room beacon, the broadcast JOIN and the broadcast
+  // JOIN_ACK all vanish, and a free-account iPhone never finds or joins a
+  // room even on a shared Wi-Fi. Bonjour for a declared service type and UDP
+  // unicast need no entitlement. With the flag on:
+  //   1. host and guest run the Bonjour/NSD bridge independent of Wi-Fi
+  //      Aware (before, Android only advertised it after a NAN publish
+  //      succeeded, so a phone without NAN was invisible to an iPhone);
+  //   2. the host writes its LAN IPv4 into the TXT record (`ip`), because the
+  //      iOS browser reports a service, not an address;
+  //   3. a guest that knows the host's IPv4 sends heartbeats, pings and
+  //      rejoins by unicast too (broadcast stays as the fallback).
+  // Host->guest already unicasts to every joined guest. Paid-account and
+  // Android builds are unaffected apart from one extra unicast per packet.
+  final bool Function() _lanDirectEnabled;
+  bool _lanDirect = false;
+  bool get lanDirect => _lanDirect;
+
+  /// Rooms found over Bonjour/NSD, by uppercase room id, with the time of
+  /// the last native sighting. The browsers report a service once (Android
+  /// resolves it once; iOS fires on change), so the room TTL in
+  /// `GroupController` would drop a live room after 8 s. Discovery re-stamps
+  /// rooms seen within [_mdnsRoomMaxAgeMs], and restarts the native browse
+  /// about every 9 s (and on every `refreshDiscovery`), which re-reports
+  /// every live service.
+  final Map<String, ({DiscoveredRoom room, int seenMs})> _mdnsRooms = {};
+  static const int _mdnsRoomMaxAgeMs = 20000;
+  static const int _maxMdnsRooms = 16;
+  int _mdnsBrowseTicks = 0;
+
+  /// Host: this phone's LAN IPv4 for the Bonjour TXT record. Injected by
+  /// tests; production reads the network interfaces.
+  final Future<String?> Function() _localLanIpv4;
+
   ({String ssid, String passphrase})? _activeHotspotCredentials;
   ({String ssid, String passphrase})? get activeHotspotCredentials =>
       _activeHotspotCredentials;
@@ -246,6 +282,8 @@ class GroupRepository {
     bool Function()? netLowLatencyEnabled,
     bool Function()? androidHotspotJoinEnabled,
     bool Function()? qrHotspotEnabled,
+    bool Function()? lanDirectEnabled,
+    Future<String?> Function()? localLanIpv4,
     Future<List<String>> Function()? subnetBroadcasts,
     int Function()? nowMs,
   }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false),
@@ -253,6 +291,8 @@ class GroupRepository {
        _androidHotspotJoinEnabled =
            androidHotspotJoinEnabled ?? (() => false),
        _qrHotspotEnabled = qrHotspotEnabled ?? (() => false),
+       _lanDirectEnabled = lanDirectEnabled ?? (() => false),
+       _localLanIpv4 = localLanIpv4 ?? ConnectivityChecker.localLanIpv4,
        _subnetBroadcastsLoader =
            subnetBroadcasts ?? ConnectivityChecker.localSubnetBroadcasts,
        _clock = nowMs ?? _wallMs;
@@ -507,6 +547,7 @@ class GroupRepository {
     roomStatus.discoveryStarted(SessionClock.nowMs);
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
+    _lanDirect = _lanDirectEnabled();
     await _refreshSubnetBroadcasts();
     // Start UDP transport for join/ack and fallback sync
     if (!_transport.isRunning) await _transport.startClient();
@@ -538,6 +579,9 @@ class GroupRepository {
     // re-run it when Wi-Fi comes back on mid-session).
     _clientDiscovering = true;
     await _startClientNan();
+    if (_lanDirect && _clientDiscovering && _hostSession == null) {
+      await _startMdnsBrowse();
+    }
 
     // NAN rooms arrive only when the native state changes, and a passive
     // subscriber hears a host once — so a live NAN room never refreshed its
@@ -546,7 +590,16 @@ class GroupRepository {
     // that left stays listed until discovery restarts.)
     _nanRoomRefreshTimer?.cancel();
     _nanRoomRefreshTimer = Timer.periodic(_nanRoomRefreshEvery, (_) async {
-      if (!_nanAvailable || _hostSession != null) return;
+      if (_hostSession != null) return;
+      restampMdnsRooms();
+      // Android NSD resolves a service once and the iOS browser reports only
+      // changes, and Home stops rescanning while a room is shown: restart the
+      // browse every third tick (~9 s) so a live host keeps being reported
+      // inside the 20 s cache window.
+      if (_lanDirect && ++_mdnsBrowseTicks % 3 == 0) {
+        unawaited(_startMdnsBrowse());
+      }
+      if (!_nanAvailable) return;
       final snapshot = await _wifiAware.getSnapshot();
       if (!_clientDiscovering) return;
       for (final peer in snapshot.peers) {
@@ -598,6 +651,10 @@ class GroupRepository {
       }
     }
     if (!_clientDiscovering || _hostSession != null) return;
+    if (_lanDirect) {
+      await _startMdnsBrowse();
+      if (!_clientDiscovering || _hostSession != null) return;
+    }
 
     await _ble.startScanning();
     if (!_clientDiscovering || _hostSession != null) return;
@@ -615,6 +672,7 @@ class GroupRepository {
     roomStatus.hostStarted(SessionClock.nowMs, isPublic: session.isPublic);
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
+    _lanDirect = _lanDirectEnabled();
     await _refreshSubnetBroadcasts();
     basicLink.start(session.roomId, isHost: true, nowMs: SessionClock.nowMs);
     _startBasicTimer();
@@ -682,6 +740,7 @@ class GroupRepository {
     // Publish via Wi-Fi Aware (auto-starts NAN host responder on Android).
     // Extracted so the radio-state listener can re-publish on Wi-Fi recovery.
     await _startHostNan(session);
+    if (_lanDirect) await _startMdnsHost(session);
 
     // Android: if no local network, start LocalOnlyHotspot + BLE advertising
     // so iOS clients can discover and join automatically.
@@ -806,6 +865,120 @@ class GroupRepository {
     if (available) return; // attach failed for another reason — not radio-off
     _nanWarningEmitted = true;
     _emitNetworkWarning('eventErrNanWifiOff');
+  }
+
+  // ─── Bonjour/NSD bridge without Wi-Fi Aware (issue-110) ───────────────────
+
+  /// Host: advertise the room over Bonjour (iOS) / NSD (Android) on the LAN,
+  /// with this phone's IPv4 in the TXT record. Independent of Wi-Fi Aware.
+  Future<void> _startMdnsHost(GroupSession session) async {
+    try {
+      final ip = await _localLanIpv4();
+      if (_hostSession == null) return;
+      final info = utf8.decode(
+        _fitNanPayload(
+          {
+            'roomId': session.roomId,
+            'name': session.eventName,
+            'isLocked': session.isLocked,
+            'isPublic': session.isPublic,
+            if (session.maxGuests != null) 'maxGuests': session.maxGuests,
+            if (DeviceAvatar.cachedSeed != null)
+              'avatar': DeviceAvatar.cachedSeed,
+            'members': memberCount,
+            'ip': ?ip,
+          },
+          'name',
+          headerBytes: 0,
+        ),
+      );
+      await _wifiAware.startMdnsHost(serviceInfo: info);
+      roomStatus.mdns = ip == null ? 'published_noip' : 'published';
+      AppLogger.i('GroupRepo', 'LAN Bonjour host published (ip=$ip)');
+    } on UnimplementedError {
+      // Test fakes without the bridge.
+    } catch (e) {
+      roomStatus.mdns = 'failed';
+      AppLogger.w('GroupRepo', 'LAN Bonjour host failed: $e');
+    }
+  }
+
+  /// Guest: browse Bonjour/NSD for rooms on the LAN. Independent of NAN.
+  Future<void> _startMdnsBrowse() async {
+    try {
+      await _wifiAware.startMdnsBrowse();
+      AppLogger.d('GroupRepo', 'LAN Bonjour browse started');
+    } on UnimplementedError {
+      // Test fakes without the bridge.
+    } catch (e) {
+      AppLogger.w('GroupRepo', 'LAN Bonjour browse failed: $e');
+    }
+  }
+
+  void _rememberMdnsRoom(DiscoveredRoom room) {
+    final key = _normCode(room.roomId);
+    if (!_mdnsRooms.containsKey(key) && _mdnsRooms.length >= _maxMdnsRooms) {
+      _mdnsRooms.remove(_mdnsRooms.keys.first);
+    }
+    _mdnsRooms[key] = (room: room, seenMs: _nowMs());
+  }
+
+  /// Re-emit Bonjour rooms still inside [_mdnsRoomMaxAgeMs] with a fresh
+  /// `lastSeen`, and forget older ones.
+  @visibleForTesting
+  void restampMdnsRooms() {
+    if (_mdnsRooms.isEmpty || _discoveryController.isClosed) return;
+    final now = _nowMs();
+    _mdnsRooms.removeWhere((_, v) => now - v.seenMs > _mdnsRoomMaxAgeMs);
+    for (final v in _mdnsRooms.values) {
+      _emitRoom(v.room.copyWith(lastSeen: DateTime.now()), 'mdns');
+    }
+  }
+
+  static String _normCode(String id) {
+    final up = id.toUpperCase();
+    return up.startsWith('ROOM_') ? up.substring(5) : up;
+  }
+
+  /// The IPv4 of the host Bonjour found for [eventCode], if any.
+  String? mdnsHostFor(String eventCode) {
+    final hit = _mdnsRooms[_normCode(eventCode)];
+    if (hit == null || _nowMs() - hit.seenMs > _mdnsRoomMaxAgeMs) return null;
+    final ip = hit.room.hostAddress;
+    return InternetAddress.tryParse(ip)?.type == InternetAddressType.IPv4
+        ? ip
+        : null;
+  }
+
+  /// The address to reach a Bonjour/NSD host at. A resolved IPv4 wins; the
+  /// iOS browser reports none (empty) and Android may resolve an iPhone to
+  /// an IPv6 the IPv4 socket cannot use, so with [useTxtIp] a private IPv4
+  /// from the TXT record's `ip` fills in. Anything else is ignored: the TXT
+  /// record is written by whoever is on the network, so only a private LAN
+  /// address is accepted.
+  @visibleForTesting
+  static String mdnsHostAddress(
+    String resolved,
+    String? serviceInfo, {
+    required bool useTxtIp,
+  }) {
+    final parsed = InternetAddress.tryParse(resolved);
+    if (parsed != null && parsed.type == InternetAddressType.IPv4) {
+      return resolved;
+    }
+    if (!useTxtIp || serviceInfo == null || serviceInfo.isEmpty) {
+      return resolved;
+    }
+    try {
+      final ip = (jsonDecode(serviceInfo) as Map)['ip'];
+      if (ip is String &&
+          InternetAddress.tryParse(ip)?.type == InternetAddressType.IPv4 &&
+          ConnectivityChecker.isPrivateIpv4(ip) &&
+          !ip.startsWith('169.254.')) {
+        return ip;
+      }
+    } catch (_) {}
+    return resolved;
   }
 
   void _emitNetworkWarning(String message) {
@@ -1237,8 +1410,12 @@ class GroupRepository {
   // hostIp is a real IP (Android NSD resolved iOS host) or empty string
   // (iOS WiFi browser — no IP, join goes via UDP broadcast fallback).
   void _handleMdnsRoom(Map<dynamic, dynamic> event) {
-    final hostIp = event['hostIp'] as String? ?? '';
     final serviceInfo = event['serviceInfo'] as String?;
+    final hostIp = mdnsHostAddress(
+      event['hostIp'] as String? ?? '',
+      serviceInfo,
+      useTxtIp: _lanDirect,
+    );
     final serviceName =
         event['serviceName'] as String?; // Android NSD service instance name
 
@@ -1263,6 +1440,7 @@ class GroupRepository {
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
+          if (_lanDirect) _rememberMdnsRoom(room);
           _emitRoom(room, 'mdns');
           AppLogger.d(
             'GroupRepo',
@@ -1780,6 +1958,16 @@ class GroupRepository {
       type: PacketType.joinRequest,
       payload: payload,
     );
+    // A free-account iPhone cannot broadcast: when Bonjour already found
+    // this room, send the code straight to its host as well.
+    final known = _lanDirect ? mdnsHostFor(eventCode) : null;
+    if (known != null) {
+      // Not recorded as the host address: the TXT record is unauthenticated,
+      // so heartbeats go unicast only after a room-verified JOIN_ACK.
+      try {
+        _transport.send(joinPacket, InternetAddress(known), 4444);
+      } catch (_) {}
+    }
     _sendBroadcast(joinPacket);
     AppLogger.d('GroupRepo', 'Sent JOIN by code: $eventCode');
   }
@@ -1832,7 +2020,7 @@ class GroupRepository {
         // known, send unicast first so TimeSync avoids 802.11 broadcast DTIM
         // buffering, plus broadcast fallback so APs with client isolation still
         // deliver heartbeats and pings.
-        if (_netLowLatency && _hostUdpAddress != null) {
+        if ((_netLowLatency || _lanDirect) && _hostUdpAddress != null) {
           _transport.sendBytes(bytes, _hostUdpAddress!, 4444);
         }
         _sendBroadcastBytes(bytes);
@@ -2034,7 +2222,7 @@ class GroupRepository {
       type: PacketType.joinRequest,
       payload: payload,
     );
-    if (_netLowLatency && _hostUdpAddress != null) {
+    if ((_netLowLatency || _lanDirect) && _hostUdpAddress != null) {
       _transport.send(joinPacket, _hostUdpAddress!, 4444);
     }
     // Broadcast fallback
@@ -2129,6 +2317,9 @@ class GroupRepository {
     _hostNanPeerId = null;
     _nanDataPath = false;
     _netLowLatency = false;
+    _lanDirect = false;
+    _mdnsRooms.clear();
+    _mdnsBrowseTicks = 0;
     _nanLinkedPeerIds = {};
     _nanAvailable = false;
     _clientDiscovering = false;

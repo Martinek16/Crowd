@@ -113,6 +113,9 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     // ─── Sprint 5: mDNS bridge (NsdManager) ──────────────────────────────────
     private var nsdManager: NsdManager? = null
     private var nsdRegistrationListener: NsdManager.RegistrationListener? = null
+    // issue-110: the TXT payload set by `startMdnsHost` (it carries the host's
+    // LAN IPv4). A later NAN publish must not replace it with the NAN payload.
+    private var mdnsHostInfo: String? = null
     private var nsdDiscoveryListener: NsdManager.DiscoveryListener? = null
     private val resolvedNsdPeers = ConcurrentHashMap<String, String>()  // serviceName → hostIp
 
@@ -229,6 +232,18 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 val serviceInfo = call.argument<String>("serviceInfo")
                 val instantMode = call.argument<Boolean>("instantMode") ?: false
                 publish(serviceName, serviceInfo, instantMode, result)
+            }
+            // issue-110: Bonjour/NSD bridge without Wi-Fi Aware, so a phone
+            // without NAN (or with NAN off) is still visible to an iPhone on
+            // the same LAN. `stop` (cleanup) ends both.
+            "startMdnsHost" -> {
+                mdnsHostInfo = call.argument<String>("serviceInfo")
+                startNsdRegistration(mdnsHostInfo)
+                result.success(true)
+            }
+            "startMdnsBrowse" -> {
+                startNsdDiscovery()
+                result.success(true)
             }
             "subscribe" -> {
                 val serviceName = call.argument<String>("serviceName") ?: ""
@@ -438,7 +453,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                     logDataPathCapacity("publish")
                     // No data path here: Dart requests one per guest via `connect`.
                     // Sprint 5: also register via mDNS for Android↔iOS interop on WiFi
-                    startNsdRegistration(serviceInfo)
+                    startNsdRegistration(mdnsHostInfo ?: serviceInfo)
                 }
                 override fun onServiceDiscovered(
                     peerHandle: PeerHandle, serviceSpecificInfo: ByteArray?, matchFilter: List<ByteArray>?
@@ -1021,6 +1036,7 @@ class WifiAwarePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private fun cleanup() {
         // A publish/subscribe still pending must not come alive after a stop.
         publishGen++; subscribeGen++
+        mdnsHostInfo = null
         stopNsdRegistration()
         stopNsdDiscovery()
         disconnectNan()

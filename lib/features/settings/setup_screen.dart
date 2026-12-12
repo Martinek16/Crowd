@@ -25,6 +25,8 @@ import '../../core/connectivity_checker.dart';
 import '../../core/crash_reporter.dart';
 import '../../core/device/device_avatar.dart';
 import '../../core/permissions_service.dart';
+import '../group_mode/connection_plan.dart';
+import '../group_mode/connection_prompts.dart';
 import '../group_mode/group_controller.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
@@ -35,6 +37,8 @@ import '../home/widgets/home_pages.dart';
 import '../home/widgets/home_tiles.dart';
 import '../visualizer/visualizer_screen.dart';
 import 'setup_cards.dart';
+
+export '../group_mode/connection_plan.dart' show LinkTier;
 
 /// Everything the host decides before the show starts, on one page.
 ///
@@ -105,7 +109,7 @@ const int celebrationMaxGuests = 50;
 ///
 /// `hasWifiNetwork` cannot tell a router from a phone hotspot, nor see AP
 /// client isolation, so [excellent] is what the phone can know, not a promise.
-enum LinkTier { checking, excellent, good, poor, offline }
+// [LinkTier] lives in connection_plan.dart (issue-110) and is re-exported.
 
 LinkTier linkTier({
   required bool onWifi,
@@ -181,6 +185,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// and on resume — never mid-edit, so the badge cannot change under a
   /// finger that is doing something else.
   LinkTier _tier = LinkTier.checking;
+
+  /// The one step the connection plan asks of the person (issue-110).
+  ConnFix _fix = ConnFix.none;
 
   /// The Wi-Fi the phone is on, when the system will say. Null is the normal
   /// answer on iOS and on any Android without location on — the status line
@@ -297,22 +304,38 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Future<void> _checkSignal() async {
     // Real Wi-Fi/LAN (a private IPv4 on wlan/en), not cellular: UDP broadcast
     // only reaches peers on a shared LAN, so a cellular-only phone is not the
-    // strong case however many bars the system shows.
+    // strong case however many bars the system shows. issue-110: the probe
+    // also asks whether this build may broadcast at all (a free-Apple-ID
+    // iPhone may not) and, on Android, whether the radio is on; the plan
+    // turns that into the tier and the one step to show.
     try {
+      final isIos = Platform.isIOS;
       final hasWifi = await ConnectivityChecker.hasWifiNetwork();
       final ssid = hasWifi ? await ConnectivityChecker.currentSsid() : null;
+      final radio = isIos ? null : await ConnectivityChecker.wifiRadioOn();
       // Wi-Fi Aware only matters without Wi-Fi; iOS has none to offer.
       final nan =
           !hasWifi &&
-          Platform.isAndroid &&
+          !isIos &&
           await ref.read(wifiAwareChannelProvider).isAvailable();
+      // Only an iPhone can lack broadcast; probing costs one datagram.
+      final broadcast = !(isIos && hasWifi) ||
+          await ConnectivityChecker.maySendBroadcast();
       if (!mounted) return;
-      setState(() {
-        _tier = linkTier(
-          onWifi: hasWifi,
+      final plan = planConnection(
+        ConnectionProbe(
+          isIos: isIos,
+          onLan: hasWifi,
+          wifiRadioOn: radio,
           nanAvailable: nan,
           nanDataPath: ref.read(groupRepositoryProvider).nanDataPathEnabled,
-        );
+          canBroadcast: broadcast,
+          lanDirect: AppHealthDiagnostics.instance.lanDirectEnabled,
+        ),
+      );
+      setState(() {
+        _tier = plan.tier;
+        _fix = plan.fix;
         _ssid = ssid;
         if (_tier != LinkTier.offline && _tier != LinkTier.checking) {
           _networkWarningKey = null;
@@ -325,9 +348,22 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       if (running != null && running.maxGuests != _tierCap) {
         _configDirty = true;
       }
+      _maybePromptFix();
     } catch (_) {
       if (mounted) setState(() => _tier = LinkTier.offline);
     }
+  }
+
+  /// issue-110 (`app_conn_guidance_enabled`): when the room is public and the
+  /// plan has a step, ask once per screen visit with a plain dialog. Android
+  /// radio off -> one tap opens the system switch.
+  bool _fixPrompted = false;
+  void _maybePromptFix() {
+    if (_fixPrompted || !_isPublic) return;
+    if (!AppHealthDiagnostics.instance.connGuidanceEnabled) return;
+    if (_fix == ConnFix.none) return;
+    _fixPrompted = true;
+    unawaited(showConnectionFixDialog(context, _fix));
   }
 
   @override
@@ -451,6 +487,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final session = _session();
     ref.read(pendingGroupSessionProvider.notifier).state = session;
     await ref.read(groupControllerProvider.notifier).startHosting(session);
+    if (isPublic) _maybePromptFix();
   }
 
   /// Marks the live config stale. Every group field funnels through this, so a
@@ -484,6 +521,14 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (!granted) {
       if (mounted) setState(() => _isStarting = false);
       return;
+    }
+    // issue-110: ask once for Do Not Disturb before the first show.
+    if (mounted && AppHealthDiagnostics.instance.connGuidanceEnabled) {
+      await maybeAskDoNotDisturb(
+        context,
+        prefs: ref.read(sharedPreferencesProvider),
+        channel: ref.read(deviceStateChannelProvider),
+      );
     }
 
     final session = _session();
@@ -1184,8 +1229,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       LinkTier.excellent => (l10n.netExcellentBody, l10n.netTipsExcellent),
       LinkTier.good => (l10n.netGoodBody, l10n.netTipsLink),
       LinkTier.poor => (l10n.netPoorBody, l10n.netTipsLink),
-      LinkTier.offline => (l10n.netOfflineBody2, l10n.netTipsOffline),
+      LinkTier.offline => (
+        l10n.netOfflineBody2,
+        // issue-110: an iPhone has no way without a shared network, so the
+        // Android tip ("turn on Wi-Fi, no network needed") was wrong there.
+        Platform.isIOS ? l10n.connFixSameBodyIos : l10n.netTipsOffline,
+      ),
     };
+    final showRadioButton =
+        _fix == ConnFix.turnOnWifi &&
+        AppHealthDiagnostics.instance.connGuidanceEnabled;
     // On Wi-Fi the network's name is the useful detail, when the system gives
     // it. The ceiling is the enforced one; offline says nobody can find this
     // phone, so a number there would contradict it.
@@ -1304,6 +1357,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       ],
                     ),
                   ),
+              ],
+              if (showRadioButton) ...[
+                const SizedBox(height: CrowdTokens.s8),
+                CrowdButton(
+                  label: l10n.connFixRadioAction,
+                  variant: CrowdButtonVariant.primary,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    unawaited(ConnectivityChecker.turnOnWifi());
+                  },
+                ),
               ],
             ],
           ),

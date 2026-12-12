@@ -54,6 +54,10 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     // Stored browse service name for auto-reconnect after connection loss
     private var lastBrowseServiceName: String = ""
 
+    // issue-110: TXT payload set by `startMdnsHost` (carries the host's LAN IPv4);
+    // a later `publish` keeps it instead of the NAN payload.
+    private var mdnsHostInfo: String? = nil
+
     // MARK: - Plugin registration
 
     public static func register(with registrar: FlutterPluginRegistrar) {
@@ -109,7 +113,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             let serviceName = args?["serviceName"] as? String ?? ""
             let serviceInfo = args?["serviceInfo"] as? String
             startNanListener(serviceName: serviceName, serviceInfo: serviceInfo)
-            startWifiListener(serviceInfo: serviceInfo)
+            startWifiListener(serviceInfo: mdnsHostInfo ?? serviceInfo)
             isAdvertising = true; emitState()
             result(true)
 
@@ -120,11 +124,25 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             isBrowsing = true; emitState()
             result(true)
 
+        // issue-110: Bonjour bridge without the NAN path, so a free-Apple-ID
+        // build (no multicast entitlement, no broadcast) still finds rooms and
+        // is found on a shared LAN. `stop` ends both.
+        case "startMdnsHost":
+            mdnsHostInfo = args?["serviceInfo"] as? String
+            startWifiListener(serviceInfo: mdnsHostInfo)
+            result(true)
+
+        case "startMdnsBrowse":
+            startWifiBrowser()
+            result(true)
+
         case "connect":
             result(true)
 
         case "disconnect":
-            disconnectAll()
+            // NAN links only: Dart prunes a stale guest with this, and that must
+            // not take down the Bonjour advertisement or browse (issue-110).
+            disconnectNan()
             result(nil)
 
         case "startHostNan":
@@ -256,8 +274,13 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     // TCP, no interface constraint — registers mDNS so Android NsdManager finds us.
 
     private func startWifiListener(serviceInfo: String?) {
-        wifiListener?.cancel()
-        wifiListener = nil
+        // A running listener only gets its advertisement updated: cancel() is
+        // asynchronous, and binding TCP 4447 again right away can fail with
+        // "address in use", leaving no Bonjour at all (issue-110).
+        if let running = wifiListener {
+            running.service = Self.makeService(type: nanServiceType, info: serviceInfo)
+            return
+        }
 
         do {
             let listener = try NWListener(using: .tcp, on: 4447)
@@ -265,9 +288,20 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             listener.service = Self.makeService(type: nanServiceType, info: serviceInfo)
             // Registration only — reject all TCP connections (data goes via UDP 4444)
             listener.newConnectionHandler = { conn in conn.cancel() }
-            listener.stateUpdateHandler = { state in
-                if case .ready = state {
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                switch state {
+                case .ready:
                     NSLog("[Crowd/WiFi] mDNS service registered on WiFi")
+                case .failed(let err):
+                    NSLog("[Crowd/WiFi] mDNS listener failed: \(err)")
+                    // Forget it so the next startMdnsHost / publish builds a new one.
+                    DispatchQueue.main.async {
+                        guard let self, let listener, self.wifiListener === listener else { return }
+                        listener.cancel()
+                        self.wifiListener = nil
+                    }
+                default:
+                    break
                 }
             }
             listener.start(queue: ioQueue)
@@ -430,12 +464,15 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     /// Bonjour service named after the room, with the room info in its TXT record
     /// (iOS 16+: `NWTXTRecord` has no Data form before; older versions advertise the name only).
     private static func makeService(type: String, info: String?) -> NWListener.Service {
-        let name = info ?? "CrowdSync"
+        // The room JSON goes in the TXT record. A Bonjour instance name is at
+        // most 63 bytes and the JSON is longer, so it is not used as the name
+        // where a TXT record is available (issue-110); Bonjour renames on a
+        // clash ("CrowdSync (2)").
         if #available(iOS 16.0, *), let info {
-            return NWListener.Service(name: name, type: type, domain: nil,
+            return NWListener.Service(name: "CrowdSync", type: type, domain: nil,
                                       txtRecord: NWTXTRecord(["info": info]))
         }
-        return NWListener.Service(name: name, type: type)
+        return NWListener.Service(name: info ?? "CrowdSync", type: type)
     }
 
     /// The "info" entry of a Bonjour TXT record, if any.
@@ -458,13 +495,18 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     // MARK: - Teardown
 
     private func disconnectAll() {
+        wifiListener?.cancel(); wifiListener = nil
+        wifiBrowser?.cancel(); wifiBrowser = nil
+        disconnectNan()
+    }
+
+    /// NAN connections, listener and browser only; the Bonjour bridge stays.
+    private func disconnectNan() {
         let snapshot = nanConnections
         snapshot.forEach { $0.cancel() }
         nanConnections.removeAll()
         nanListener?.cancel(); nanListener = nil
         nanBrowser?.cancel(); nanBrowser = nil
-        wifiListener?.cancel(); wifiListener = nil
-        wifiBrowser?.cancel(); wifiBrowser = nil
         connectedPeer = nil; nanPeerIpv6 = nil
         nanClientIpv6List.removeAll()
         nanReady = false
@@ -472,6 +514,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
 
     private func stopAll() {
+        mdnsHostInfo = nil
         disconnectAll()
         isAdvertising = false; isBrowsing = false
         discoveredPeers.removeAll(); lastError = nil

@@ -1336,34 +1336,33 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'Estás numa rede Wi-Fi. Os telemóveis na mesma rede ligam-se por ela. Algumas redes de convidados bloqueiam isto.';
+      'Os telemóveis na mesma rede que este encontram o espetáculo sozinhos. Algumas redes de convidados bloqueiam isto.';
 
   @override
   String get netGoodBody =>
-      'Wi-Fi ligado, sem rede. Os primeiros telemóveis têm uma ligação direta rápida, os restantes uma mais lenta. Só Android, por perto.';
+      'Não é preciso rede: os telemóveis falam diretamente com este. Os primeiros são os mais rápidos. Só telemóveis Android por perto.';
 
   @override
   String get netPoorBody =>
-      'Wi-Fi ligado, sem rede. Os telemóveis falam diretamente com o teu, mas devagar. Só alguns Android, por perto.';
+      'Não é preciso rede: os telemóveis falam diretamente com este, mas devagar. Só alguns telemóveis Android por perto.';
 
   @override
   String get netOfflineBody2 =>
-      'Sem Wi-Fi nem ligação direta, a maioria dos telemóveis não chega ao teu. O espetáculo continua neste telemóvel.';
+      'Os outros telemóveis ainda não encontram este. O espetáculo continua neste telemóvel.';
 
   @override
   String get netImproveTitle => 'Como melhorar';
 
   @override
-  String get netTipsExcellent =>
-      'Pede aos convidados para usarem a mesma Wi-Fi.\nFiquem perto do router.';
+  String get netTipsExcellent => 'Os convidados usam a mesma rede que tu.';
 
   @override
   String get netTipsLink =>
-      'Liga-te a uma Wi-Fi com os convidados, mesmo sem internet. Assim fica Excelente.\nMantém os telemóveis perto do teu.\nPermite “Dispositivos próximos” ao Crowd.';
+      'Para mais convidados, põe todos os telemóveis numa rede: em casa, no local ou o hotspot de um telemóvel.\nMantém os telemóveis perto do teu.\nPermite “Dispositivos próximos” ao Crowd.';
 
   @override
   String get netTipsOffline =>
-      'Liga o Wi-Fi; não precisas de te ligar a uma rede.\nOu liga-te a uma Wi-Fi com os convidados.';
+      'Põe todos os telemóveis numa rede: em casa, no local ou o hotspot de um telemóvel.';
 
   @override
   String get netHeadChecking => 'A verificar ligação…';
@@ -1443,4 +1442,48 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Código';
+
+  @override
+  String get connFixRadioTitle => 'Deixa os outros telemóveis encontrar-te';
+
+  @override
+  String get connFixRadioBody =>
+      'Toca em Ligar e ativa o interruptor na janela que abrir. Não precisas de escolher mais nada.';
+
+  @override
+  String get connFixRadioAction => 'Ligar';
+
+  @override
+  String get actionNotNow => 'Agora não';
+
+  @override
+  String get connFixSameTitle => 'Os telemóveis ainda não se veem';
+
+  @override
+  String get connFixSameBody =>
+      'Põe todos os telemóveis na mesma rede: em casa, no local, ou ativa o hotspot num telemóvel e liga os outros a ele.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'Um iPhone só encontra outros telemóveis através de uma rede partilhada. Abre Definições em cada telemóvel e escolhe a mesma: em casa, no local ou o hotspot de um telemóvel.';
+
+  @override
+  String get dndPromptTitle => 'Sem interrupções durante o espetáculo';
+
+  @override
+  String get dndPromptBody =>
+      'O Crowd pode silenciar chamadas e notificações enquanto as luzes correm e voltar a ligá-las depois. Toca em Permitir e ativa o Crowd na lista.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'Para nada aparecer sobre as luzes, antes do espetáculo desliza para baixo a partir do canto superior direito e toca na lua (Não incomodar).';
+
+  @override
+  String get dndPromptAllow => 'Permitir';
+
+  @override
+  String get homeNearbyNoPhones => 'Não se veem outros telemóveis';
+
+  @override
+  String get homeNearbyHowTo => 'Toca para ver o que fazer';
 }

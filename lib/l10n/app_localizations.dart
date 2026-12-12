@@ -2509,25 +2509,25 @@ abstract class AppLocalizations {
   /// No description provided for @netExcellentBody.
   ///
   /// In en, this message translates to:
-  /// **'You are on a Wi-Fi network. Phones on the same network join through it. Some guest Wi-Fis block this.'**
+  /// **'Phones on the same network as this one find the show by themselves. Some guest networks block this.'**
   String get netExcellentBody;
 
   /// No description provided for @netGoodBody.
   ///
   /// In en, this message translates to:
-  /// **'Wi-Fi is on, no network needed. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.'**
+  /// **'No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.'**
   String get netGoodBody;
 
   /// No description provided for @netPoorBody.
   ///
   /// In en, this message translates to:
-  /// **'Wi-Fi is on, no network needed. Phones talk to yours directly, but slowly. Only a few Android phones, close by.'**
+  /// **'No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.'**
   String get netPoorBody;
 
   /// No description provided for @netOfflineBody2.
   ///
   /// In en, this message translates to:
-  /// **'No Wi-Fi and no direct link, so most phones cannot reach yours. The show still runs on this phone.'**
+  /// **'Other phones can\'t find this one yet. The show still runs on this phone.'**
   String get netOfflineBody2;
 
   /// No description provided for @netImproveTitle.
@@ -2539,19 +2539,19 @@ abstract class AppLocalizations {
   /// No description provided for @netTipsExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Ask guests to join the same Wi-Fi.\nStay close to the router.'**
+  /// **'Guests use the same network as you.'**
   String get netTipsExcellent;
 
   /// No description provided for @netTipsLink.
   ///
   /// In en, this message translates to:
-  /// **'Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.'**
+  /// **'For more guests, put every phone on one network: at home, at the venue, or one phone\'s hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.'**
   String get netTipsLink;
 
   /// No description provided for @netTipsOffline.
   ///
   /// In en, this message translates to:
-  /// **'Turn on Wi-Fi — you don’t have to join a network.\nOr join a Wi-Fi with your guests.'**
+  /// **'Put every phone on one network: at home, at the venue, or one phone\'s hotspot.'**
   String get netTipsOffline;
 
   /// No description provided for @netHeadChecking.
@@ -2697,6 +2697,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Code'**
   String get inviteCodePrefix;
+
+  /// Dialog title (issue-110): Android Wi-Fi radio is off; avoid the words Wi-Fi/internet
+  ///
+  /// In en, this message translates to:
+  /// **'Let other phones find you'**
+  String get connFixRadioTitle;
+
+  /// Dialog body: tapping the button opens the system Wi-Fi panel with one switch
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Turn on, then flip the switch in the window that opens. You don\'t need to choose anything else.'**
+  String get connFixRadioBody;
+
+  /// Button that opens the system Wi-Fi switch
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get connFixRadioAction;
+
+  /// Dismiss button for an optional prompt
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get actionNotNow;
+
+  /// Dialog title: phones are not on a shared network
+  ///
+  /// In en, this message translates to:
+  /// **'Phones can\'t see each other yet'**
+  String get connFixSameTitle;
+
+  /// Android/default body: put phones on one network
+  ///
+  /// In en, this message translates to:
+  /// **'Put every phone on the same network: at home, at the venue, or turn on the hotspot on one phone and join it from the others.'**
+  String get connFixSameBody;
+
+  /// iPhone body: an iPhone needs a shared network
+  ///
+  /// In en, this message translates to:
+  /// **'An iPhone finds other phones only through a shared network. Open Settings on every phone and pick the same one: at home, at the venue, or one phone\'s hotspot.'**
+  String get connFixSameBodyIos;
+
+  /// Do Not Disturb prompt title before the first show
+  ///
+  /// In en, this message translates to:
+  /// **'No interruptions during the show'**
+  String get dndPromptTitle;
+
+  /// Android: grant Do Not Disturb access in the system list
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd can silence calls and notifications while the lights run, and turn them back on afterwards. Tap Allow, then switch Crowd on in the list.'**
+  String get dndPromptBody;
+
+  /// iOS: apps cannot set Focus; tells where Do Not Disturb is
+  ///
+  /// In en, this message translates to:
+  /// **'So nothing pops up over the lights, swipe down from the top-right corner and tap the moon (Do Not Disturb) before the show.'**
+  String get dndPromptBodyIos;
+
+  /// Button that opens the Do Not Disturb access list
+  ///
+  /// In en, this message translates to:
+  /// **'Allow'**
+  String get dndPromptAllow;
+
+  /// Home nearby card label when no phones can be found
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t see other phones'**
+  String get homeNearbyNoPhones;
+
+  /// Home nearby card subtitle: tap opens a how-to dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to see what to do'**
+  String get homeNearbyHowTo;
 }
 
 class _AppLocalizationsDelegate
