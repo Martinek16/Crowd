@@ -841,6 +841,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // issue-115 tsg telemetry.
   int _lastTsgSuppressed = 0;
   int _lastTsgAdopted = 0;
+  int _lastTsgLogMs = -1000000;
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
   int _lastBankVetoLogMs = 0;
@@ -3600,13 +3601,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _lastTjhSuppressed = tjh.suppressed;
       _lastTjhAdopted = tjh.adopted;
     }
+    // issue-115: at most one `tsg` row per 2 s; it carries the totals, and an
+    // adoption (the rarer, visible outcome) wins the kind when both moved.
     final tsg = _audioController.analyzer.supportGate;
-    if (tsg.suppressed != _lastTsgSuppressed || tsg.adopted != _lastTsgAdopted) {
+    if ((tsg.suppressed != _lastTsgSuppressed || tsg.adopted != _lastTsgAdopted) &&
+        nowMs - _lastTsgLogMs >= 2000) {
+      _lastTsgLogMs = nowMs;
       _sessionEventLogger.logTempoSupportGate(
-        kind: tsg.suppressed != _lastTsgSuppressed ? 's' : 'a',
+        kind: tsg.adopted != _lastTsgAdopted ? 'a' : 's',
         from: tsg.lastFrom,
         to: tsg.lastTo,
         heldMs: tsg.lastHeldMs,
+        suppressedTotal: tsg.suppressed,
+        adoptedTotal: tsg.adopted,
       );
       _lastTsgSuppressed = tsg.suppressed;
       _lastTsgAdopted = tsg.adopted;

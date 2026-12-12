@@ -840,11 +840,15 @@ class SessionEventLogger {
   /// issue-115 — a `tsg_*` hold ended: the lone candidate went back or was
   /// confirmed (`k` = 's'), or was adopted after the held tempo lost its
   /// backing (`k` = 'a'); [from] is the held tempo, [to] the candidate.
+  /// Rate-limited by the caller, so `ns` / `na` carry the session totals and
+  /// no hold goes uncounted.
   void logTempoSupportGate({
     required String kind,
     required double from,
     required double to,
     required double heldMs,
+    required int suppressedTotal,
+    required int adoptedTotal,
   }) {
     _log({
       'e': 'tsg',
@@ -852,6 +856,8 @@ class SessionEventLogger {
       'from': double.parse(from.toStringAsFixed(1)),
       'to': double.parse(to.toStringAsFixed(1)),
       'ms': heldMs.round(),
+      'ns': suppressedTotal,
+      'na': adoptedTotal,
     });
   }
 

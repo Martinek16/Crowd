@@ -49,7 +49,7 @@ class TempoSupportGate {
   /// the candidate before the candidate is adopted.
   double graceMs = 2500;
 
-  /// `tsg_max_hold_ms`: no hold lasts longer than this (0 = no cap).
+  /// `tsg_max_hold_ms`: no hold (one excursion) lasts longer than this.
   double maxHoldMs = 30000;
 
   /// Holds that ended with the candidate gone back near the held tempo, or
@@ -69,6 +69,16 @@ class TempoSupportGate {
   bool _earned = false;
   double _holdStartMs = -1;
   double _lastBackedMs = -1;
+
+  /// While holding: when the candidate came back near the held tempo (-1 =
+  /// it is away). A hold ends as suppressed only once the candidate has stayed
+  /// near for [nearMs]: a one-frame flicker back must not restart the grace
+  /// and max-hold clocks of the same excursion (QA probe: a wrong 124 kept for
+  /// 64 s by a one-frame flicker every 2 s).
+  double _nearSinceMs = -1;
+
+  /// Debounce for ending a hold on the candidate's return.
+  static const double nearMs = 500;
 
   /// Last finished hold, for the telemetry row.
   double lastFrom = 0;
@@ -96,6 +106,7 @@ class TempoSupportGate {
     }
     _holdStartMs = -1;
     _lastBackedMs = -1;
+    _nearSinceMs = -1;
   }
 
   /// Feed every frame with the tempo the chain wants to publish and the
@@ -112,6 +123,7 @@ class TempoSupportGate {
       if (holding) {
         _holdStartMs = -1;
         _lastBackedMs = -1;
+        _nearSinceMs = -1;
       }
       _out = 0;
       _earned = false;
@@ -122,7 +134,10 @@ class TempoSupportGate {
       return bpm;
     }
     if ((bpm / _out - 1).abs() <= jumpTol) {
-      if (holding) _endHold(nowMs, bpm, adopt: false);
+      if (holding) {
+        if (_nearSinceMs < 0) _nearSinceMs = nowMs;
+        if (nowMs - _nearSinceMs >= nearMs) _endHold(nowMs, bpm, adopt: false);
+      }
       _out = bpm;
       if (!_earned && _support(bpm, voters) >= 2) _earned = true;
       return bpm;
@@ -137,6 +152,7 @@ class TempoSupportGate {
       _holdStartMs = nowMs;
       _lastBackedMs = nowMs;
     }
+    _nearSinceMs = -1;
     if (_support(_out, voters) > sc) _lastBackedMs = nowMs;
     // The held tempo follows the detectors that back it, so a hold cannot
     // freeze a slightly-off reading (real_guitar_strum_heart_on_redial: 96.5
@@ -151,7 +167,7 @@ class TempoSupportGate {
     }
     if (n > 0) _out = sum / n;
     final unbacked = nowMs - _lastBackedMs >= graceMs;
-    final tooLong = maxHoldMs > 0 && nowMs - _holdStartMs >= maxHoldMs;
+    final tooLong = nowMs - _holdStartMs >= maxHoldMs;
     if (unbacked || tooLong) {
       _endHold(nowMs, bpm, adopt: true);
       _adopt(bpm, voters);
@@ -172,6 +188,7 @@ class TempoSupportGate {
     _earned = false;
     _holdStartMs = -1;
     _lastBackedMs = -1;
+    _nearSinceMs = -1;
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -186,8 +203,8 @@ class TempoSupportGate {
     final t = (cfg['tsg_tol'] as num?)?.toDouble();
     if (t != null && t.isFinite) tol = t.clamp(0.01, 0.1);
     final g = (cfg['tsg_grace_ms'] as num?)?.toDouble();
-    if (g != null && g.isFinite) graceMs = g.clamp(0.0, 20000.0);
+    if (g != null && g.isFinite) graceMs = g.clamp(500.0, 20000.0);
     final m = (cfg['tsg_max_hold_ms'] as num?)?.toDouble();
-    if (m != null && m.isFinite) maxHoldMs = m.clamp(0.0, 120000.0);
+    if (m != null && m.isFinite) maxHoldMs = m.clamp(1000.0, 120000.0);
   }
 }

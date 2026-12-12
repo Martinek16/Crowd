@@ -51,6 +51,16 @@ Phone traces = the six field goldens in tools/results (test-day runs 1, 2, A2, f
 c32; 197 min of real songs through a phone mic), published-tempo changes > 15 % between 1 s rows,
 music only. Every trace improved (run1 1.18 -> 0.47, 63f 2.38 -> 1.40/min).
 Eval gate: total >= base and no track regresses by more than 2 points — PASS for v4.
+Caveat (QA): the corpus gain is one track (synth_ballad_72 +13.1); the other 77 net about -1.9.
+The corpus mostly says "does no harm"; the evidence for the goal is the phone-trace jump rate.
+A real tempo change only one detector sees is published ~2.5 s later (grace).
+
+QA round 1 (CHANGES_REQUIRED): a one-frame flicker back near the held tempo ended the hold and
+restarted the grace / max-hold clocks, so a wrong tempo could stay forever. Fixed: a hold ends on
+the candidate's return only after it stayed near for 500 ms (`TempoSupportGate.nearMs`); max
+hold now counts the whole excursion; `tsg_grace_ms` >= 500 and `tsg_max_hold_ms` >= 1000 (no
+"0 = no cap"); `tsg` rows at most every 2 s with session totals `ns` / `na`. Re-run (v5): corpus
+65.50, worst -1.28, phone traces 0.85/min — unchanged.
 
 ## A/B
 B arm `tsg_enabled=1` (in-session `alt_b`, 5-min blocks). Expect `bpm_jump`/min down ~35 % in B,

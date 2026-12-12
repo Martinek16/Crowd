@@ -23,7 +23,8 @@ Entry format:
 `trf`: a change > `tsg_jump` (12 %) to a tempo at most one detector reports (native tempo, bank,
 IOI, BEX, periodicity) is held while the published tempo has more detectors behind it and earned
 two once; the held value follows its backers; adopted after `tsg_grace_ms` (2.5 s) without that
-backing or at `tsg_max_hold_ms` (30 s). Event `tsg` {k s/a, from, to, ms}; `tsg` in `remote_cfg`.
+backing or at `tsg_max_hold_ms` (30 s per excursion). Event `tsg` {k s/a, from, to, ms, ns, na}
+at most every 2 s; `tsg` in `remote_cfg`.
 **Why:** iPhone 1.0.0+154, 13 sessions: 60 % of 594 `bpm_jump`s went to a value one voter reported
 (160 to the Dart IOI alone) — the "85 <-> 170" trips to 2/3 / 4/3 of the true tempo.
 **Flag / key:** `tsg_enabled` (default 0 in Dart, absent in the live row).

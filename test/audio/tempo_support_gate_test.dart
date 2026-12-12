@@ -35,8 +35,11 @@ void main() {
       expect(out, closeTo(124.5, 0.6), reason: 't=$t');
     }
     expect(g.holding, isTrue);
-    // The chain comes back: the hold ends without ever publishing 92.7.
-    expect(g.onFrame(nowMs: 11000, bpm: 124.5, voters: _v(0, 124, 124, 0, 125)), 124.5);
+    // The chain comes back: the hold ends (after the 500 ms return debounce)
+    // without ever publishing 92.7.
+    for (var t = 11000.0; t < 11600; t += 16) {
+      expect(g.onFrame(nowMs: t, bpm: 124.5, voters: _v(0, 124, 124, 0, 125)), 124.5);
+    }
     expect(g.holding, isFalse);
     expect(g.suppressed, 1);
     expect(g.adopted, 0);
@@ -149,6 +152,41 @@ void main() {
     expect(g.suppressed, 20);
   });
 
+  test('a one-frame flicker back does not restart the excursion clocks (QA probe)', () {
+    final g = _on();
+    for (var t = 0.0; t < 2000; t += 16) {
+      g.onFrame(nowMs: t, bpm: 124, voters: _v(124, 124, 0, 0, 0));
+    }
+    // The real tempo moves to 100; only the IOI sees it, nobody backs 124.
+    // The chain flickers back to 124 for ONE frame every 2 s.
+    var firstAt100 = -1.0;
+    var i = 0;
+    for (var t = 2000.0; t < 66000; t += 16, i++) {
+      final flicker = i % 125 == 124;
+      final out = g.onFrame(
+          nowMs: t, bpm: flicker ? 124 : 100, voters: _v(0, 0, 100, 0, 0));
+      if (!flicker && out == 100 && firstAt100 < 0) firstAt100 = t;
+    }
+    expect(firstAt100, inInclusiveRange(4500, 4600)); // grace, not forever
+    expect(g.adopted, greaterThanOrEqualTo(1));
+  });
+
+  test('a backed tempo flickering away is still capped by max hold per excursion', () {
+    final g = _on({'tsg_max_hold_ms': 5000});
+    for (var t = 0.0; t < 2000; t += 16) {
+      g.onFrame(nowMs: t, bpm: 128, voters: _v(128, 128, 0, 0, 0));
+    }
+    var adoptedAt = -1.0;
+    var i = 0;
+    for (var t = 2000.0; t < 12000; t += 16, i++) {
+      final flicker = i % 60 == 59; // one frame back every ~1 s
+      final out = g.onFrame(
+          nowMs: t, bpm: flicker ? 128 : 96, voters: _v(128, 128, 96, 0, 0));
+      if (out == 96 && adoptedAt < 0) adoptedAt = t;
+    }
+    expect(adoptedAt, inInclusiveRange(7000, 7100));
+  });
+
   test('no tempo (0, NaN, infinity) passes and drops any hold', () {
     final g = _on();
     for (var t = 0.0; t < 2000; t += 16) {
@@ -187,7 +225,10 @@ void main() {
     expect(g.jumpTol, 0.5);
     expect(g.tol, 0.01);
     expect(g.graceMs, 20000);
-    expect(g.maxHoldMs, 0);
+    expect(g.maxHoldMs, 1000); // never "no cap"
+    g.applyRemoteConfig({'tsg_grace_ms': 0});
+    expect(g.graceMs, 500); // 0 would make the gate a no-op that still logs
+    g.applyRemoteConfig({'tsg_grace_ms': 1e9});
     g.applyRemoteConfig({'tsg_jump': double.nan, 'tsg_grace_ms': double.infinity});
     expect(g.jumpTol, 0.5);
     expect(g.graceMs, 20000);
