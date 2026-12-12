@@ -823,6 +823,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // BeatClock same-tempo-prior locks seen so far (-1 = not yet read).
   int _lastPriorLocks = -1;
   int _lastTjhSuppressed = 0;
+  // issue-110 trf telemetry: -1 = not polled yet.
+  int _lastTrfFolds = -1;
+  int _lastTrfLogMs = -1000000;
   int _lastTjhAdopted = 0;
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
@@ -1631,6 +1634,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // issue-102: octave hold (0 = inherits tjh_hold_ms).
         'tjho': cfgNum('tjh_oct_hold_ms'),
         'tjhs': cfgNum('tjh_oct_stable_ms'),
+        // issue-110: published tempo folded back inside the rails.
+        'trf': cfgNum('trf_enabled'),
         'bms': cfgNum('brt_max_step'),
         // Named in the 1.6.3 verification (V5) and not otherwise loggable:
         // neither is in this map, so a claim about either had to come from the
@@ -3514,6 +3519,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           tc: _audioController.analyzer.lastConsensusAgreed,
         );
       }
+    }
+    // issue-110: a published tempo folded back inside the rails. Logged on the
+    // first fold of an episode, then at most every 10 s while it keeps folding.
+    final trfFolds = _audioController.analyzer.rangeFold.folds;
+    if (trfFolds != _lastTrfFolds) {
+      if (_lastTrfFolds >= 0 && nowMs - _lastTrfLogMs >= 10000) {
+        _lastTrfLogMs = nowMs;
+        _sessionEventLogger.logBarEvent('trf', {
+          'n': trfFolds,
+          'bpm': double.parse(analyzed.bpm.toStringAsFixed(1)),
+        });
+      }
+      _lastTrfFolds = trfFolds;
     }
     final tjh = _audioController.analyzer.jumpHold;
     if (tjh.suppressed != _lastTjhSuppressed || tjh.adopted != _lastTjhAdopted) {

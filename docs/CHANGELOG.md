@@ -18,6 +18,20 @@ Entry format:
 
 ---
 
+### 2026-12-12 — Published tempo folded back inside the tempo rails (issue-110, dark)
+**What:** new `lib/audio/tempo_range_fold.dart`, applied in `AudioAnalyzer` right after
+`tjh_*`: a published tempo above `bpm_range_max` is halved, below `bpm_range_min` doubled,
+until it is inside (nearer rail if the band is narrower than an octave). Event `trf`
+{n, bpm} at most every 10 s while folding; `trf` in the `remote_cfg` summary.
+**Why:** iPhone session 25996a56 (1.0.0+154) published 44 BPM for ~3 min (25:13-28:00) and
+211 BPM once while the rails are 80-192; the rails only bound the IOI detector.
+**Flag / key:** `trf_enabled` (default 0 in Dart, absent in the live row).
+**A/B expectation:** B arm: no `bpm_jump` row with `to` outside 80-192; fewer cadence-drop
+findings in the windows where the tempo left the rails; `trf` events count how often it fires.
+Off arm bit-exact.
+**Revert:** `trf_enabled` = 0 (or remove the key).
+**Outcome:** still measuring.
+
 ### 2026-12-11 — Clean clone builds on a Mac, free Apple ID (issue-108)
 **What:** `dart_defines/prod.json` is tracked (client keys only); `scripts/ios_mac_install.sh`
 builds and installs on a USB iPhone signed with a free Apple ID (empty entitlements, team-unique

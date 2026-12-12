@@ -20,6 +20,7 @@ import 'beat_explanation.dart';
 import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
 import 'tempo_jump_hold.dart';
+import 'tempo_range_fold.dart';
 import 'tempo_dwell.dart';
 import 'octave_release.dart';
 import 'bank_veto.dart';
@@ -834,6 +835,9 @@ class AudioAnalyzer {
   /// `tjh_*` — see [TempoJumpHold]. Public for the telemetry poll.
   final TempoJumpHold jumpHold = TempoJumpHold();
 
+  /// `trf_enabled` — see [TempoRangeFold]. Public for the telemetry poll.
+  final TempoRangeFold rangeFold = TempoRangeFold();
+
   /// (bank, ioi, bex, period) BPM the consensus saw on the last frame.
   (double, double, double, double) _lastVoters = (0, 0, 0, 0);
   (double, double, double, double) get lastTempoVoters => _lastVoters;
@@ -1629,6 +1633,11 @@ class AudioAnalyzer {
     // jump only once the jump has held. Last word, after tc_consensus.
     effectiveBpm = jumpHold.onFrame(
         nowMs: features.timestamp.toDouble(), bpm: effectiveBpm);
+
+    // trf_enabled (issue-110, dark): no later stage may publish a tempo outside
+    // the detector rails; fold it back by octaves. Bit-exact when off or in range.
+    effectiveBpm = rangeFold.fold(effectiveBpm,
+        minBpm: _beatDetector.minBpm, maxBpm: _beatDetector.maxBpm);
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase =
@@ -2469,6 +2478,7 @@ class AudioAnalyzer {
     _bankVeto.applyRemoteConfig(cfg);
     _consensus.applyRemoteConfig(cfg);
     jumpHold.applyRemoteConfig(cfg);
+    rangeFold.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
@@ -2517,6 +2527,7 @@ class AudioAnalyzer {
     _bankVeto.reset();
     _consensus.reset();
     jumpHold.reset();
+    rangeFold.reset();
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;

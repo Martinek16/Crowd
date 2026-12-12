@@ -256,6 +256,8 @@ class SessionEventLogger {
     'beat_sample',
     // issue-92: tempo-hold decisions (152, dark lever).
     'tjh',
+    // issue-110: tempo folded back inside the rails (dark lever).
+    'trf',
     // State changes — each debounced or hysteretic at its source.
     'bpm_state_change',
     'calm_on',

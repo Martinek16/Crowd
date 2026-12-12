@@ -821,6 +821,12 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `tjh_oct_hold_ms` | NEVER-ENABLED | 0 | T | tempo_jump_hold | octave hold (scope >= 1); 0 = tjh_hold_ms |
 | `tjh_oct_stable_ms` | NEVER-ENABLED | -1 | T | tempo_jump_hold | octave stability; < 0 = tjh_stable_ms |
 
+### `trf_*` (1) — issue-110
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `trf_enabled` | NEVER-ENABLED | 0 | T | tempo_range_fold | fold a published tempo outside bpm_range_min/max back in by octaves |
+
 ### `alt_*` (2) — issue-92
 
 | key | class | value | dup | read by | note |
