@@ -73,6 +73,11 @@
 - Minor: code join no longer adopts the TXT address as host before a JOIN_ACK; IPv6 and
   link-local addresses are not used.
 
+Round 2: PASS. Notes: iOS flag-off now also differs slightly (a stale-guest `disconnect` keeps
+Bonjour; a repeat `publish` updates the running listener) — bug fixes, not parity. Updating
+`NWListener.service` on a running listener is to be confirmed on a device; if iOS ignored it the
+first TXT (already the LAN one) stays.
+
 ## Verification
 Tests: `connection_plan_test.dart`, `group_repository_lan_direct_test.dart`,
 `connection_prompts_test.dart`, additions in `connectivity_checker_test.dart` and
