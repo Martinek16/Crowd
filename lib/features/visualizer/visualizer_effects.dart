@@ -5263,6 +5263,12 @@ class FlashEffect extends VisualizerEffect {
   // each beat follows the beat position, held 1, 2 or 4 beats by tempo.
   final FlashStride _stride = FlashStride();
 
+  // Black screen (issue-113, dark `fe_screen_black`): owner 2026-12-12 —
+  // "zaslon izklopljen, čisto črn brez da se spreminja". With it on, Flash
+  // paints only black; the torch alone carries the light. Off keeps the
+  // white screen flash that the front camera / crowd photos pick up.
+  bool _screenBlack = false;
+
   bool get noPulseOff => _noPulseOff;
 
   // Grace for `fe_no_pulse_off` (issue-114, dark `fe_no_pulse_grace_ms`, 0 =
@@ -5294,6 +5300,9 @@ class FlashEffect extends VisualizerEffect {
     }
   }
 
+  /// True while `fe_screen_black` keeps the screen solid black.
+  bool get screenBlack => _screenBlack;
+
   /// True while the tempo-adaptive hold (`fe_tempo_stride`) is on.
   bool get tempoStrideEnabled => _stride.enabled;
 
@@ -5314,6 +5323,10 @@ class FlashEffect extends VisualizerEffect {
     final grace = (cfg['fe_no_pulse_grace_ms'] as num?)?.toDouble();
     if (grace != null && grace.isFinite) {
       _noPulseGraceMs = grace.round().clamp(0, 20000);
+    }
+    final screenBlack = cfg['fe_screen_black'];
+    if (screenBlack is num && !screenBlack.isNaN) {
+      _screenBlack = screenBlack >= 0.5;
     }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
@@ -5567,6 +5580,12 @@ class FlashEffect extends VisualizerEffect {
       double deltaTimeMs) {
     // Solid black base.
     c.drawRect(Offset.zero & s, _blackPaint);
+    if (_screenBlack) {
+      // Torch-only Flash: nothing but black, no afterglow left to fade in
+      // when the flag flips off mid-session.
+      _lum = 0.0;
+      return;
+    }
 
     // Luminance envelope: instant attack (strobe punch preserved), short
     // exponential afterglow on release (~250 ms tail) — reads as a real lamp
