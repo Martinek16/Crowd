@@ -330,6 +330,7 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_screen_black` | 0 | `>= 0.5` = on | Flash: the screen stays solid black, only the torch flashes (no white screen flash, no afterglow). Off = legacy white screen flash. issue-113 |
 | `fe_tempo_min_hold_ms` | 800 | [700, 1500] | Shortest held state |
 | `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
+| `fe_no_pulse_grace_ms` | 0 | [0, 20000] | issue-114: Flash with `fe_no_pulse_off`: NO PULSE within this long after the last trusted beat runs the slow keep-alive instead of going dark; silence unchanged |
 | `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |
 | `brt_os_floor` | 0 | [0, 0.8] | issue-105: panel brightness floor (fraction of the cap); the rest of the dim is painted into the colours |
 | `grp_invert_enabled` | 0 | `>= 0.5` = on | Shows "Half opposite" on the setup screen (cached config) and arms it in the show (`settingsSync` byte 16) |

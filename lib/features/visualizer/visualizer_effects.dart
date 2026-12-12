@@ -5271,6 +5271,35 @@ class FlashEffect extends VisualizerEffect {
 
   bool get noPulseOff => _noPulseOff;
 
+  // Grace for `fe_no_pulse_off` (issue-114, dark `fe_no_pulse_grace_ms`, 0 =
+  // off). Field 2026-12-12, Flash session ed76d48e (36 min, loud music): 19
+  // stretches of 6-22 s dark or still while the music played — the conductor
+  // dropped CONFIDENT PULSE on brief tempo uncertainty and no-pulse-off turned
+  // the torch off at once. Within the grace after the last trusted beat the
+  // slow keep-alive runs instead; only a no-pulse that outlasts it goes dark.
+  // Silence is not affected: it still turns the torch off.
+  int _noPulseGraceMs = 0;
+  int _lastConfidentMs = -1;
+
+  /// A frame without a trusted pulse (not silence).
+  void _onNoPulse(int nowMs) {
+    final inGrace = _noPulseGraceMs > 0 &&
+        _lastConfidentMs >= 0 &&
+        nowMs >= _lastConfidentMs &&
+        nowMs - _lastConfidentMs < _noPulseGraceMs;
+    if (_noPulseOff && !inGrace) {
+      _forceOff(nowMs);
+    } else {
+      if (inGrace) {
+        // No drop burst or pending stride hit may outlive the beat it was for.
+        _dropFlash = false;
+        _togglePending = false;
+      }
+      _keepAliveToggle(nowMs);
+      active = _screenOn;
+    }
+  }
+
   /// True while `fe_screen_black` keeps the screen solid black.
   bool get screenBlack => _screenBlack;
 
@@ -5291,6 +5320,10 @@ class FlashEffect extends VisualizerEffect {
     if (trustGate != null) _trustGateEnabled = trustGate >= 0.5;
     final noPulseOff = (cfg['fe_no_pulse_off'] as num?)?.toDouble();
     if (noPulseOff != null) _noPulseOff = noPulseOff >= 0.5;
+    final grace = (cfg['fe_no_pulse_grace_ms'] as num?)?.toDouble();
+    if (grace != null && grace.isFinite) {
+      _noPulseGraceMs = grace.round().clamp(0, 20000);
+    }
     final screenBlack = cfg['fe_screen_black'];
     if (screenBlack is num && !screenBlack.isNaN) {
       _screenBlack = screenBlack >= 0.5;
@@ -5338,14 +5371,10 @@ class FlashEffect extends VisualizerEffect {
     _energy += (frame.energy - _energy) * 0.15;
 
     if (!frame.isConfidentPulse) {
-      if (_noPulseOff) {
-        _forceOff(nowMs);
-      } else {
-        _keepAliveToggle(nowMs);
-        active = _screenOn;
-      }
+      _onNoPulse(nowMs);
       return;
     }
+    _lastConfidentMs = nowMs;
 
     if (_stride.enabled) {
       if (frame.beatEdge || frame.dropEdge) {
@@ -5479,12 +5508,7 @@ class FlashEffect extends VisualizerEffect {
         (a.beatClockState != BeatConfidence.searching &&
             a.bpmConfidence >= _trustConfMin);
     if (!gridTrusted) {
-      if (_noPulseOff) {
-        _forceOff(nowMs);
-      } else {
-        _keepAliveToggle(nowMs);
-        active = _screenOn;
-      }
+      _onNoPulse(nowMs);
       return;
     }
 
@@ -5498,14 +5522,10 @@ class FlashEffect extends VisualizerEffect {
       // something moving — so it must not pump the stride even when the grid
       // around it is trusted. Same handling as an untrusted grid.
       if (_trustGateEnabled && a.isFallbackPulse) {
-        if (_noPulseOff) {
-          _forceOff(nowMs);
-        } else {
-          _keepAliveToggle(nowMs);
-          active = _screenOn;
-        }
+        _onNoPulse(nowMs);
         return;
       }
+      _lastConfidentMs = nowMs;
       final flashLeadMs =
           _anticipator.lastFireAnticipated ? _anticipator.leadMs : 0.0;
       if (_stride.enabled) {
@@ -5598,6 +5618,7 @@ class FlashEffect extends VisualizerEffect {
     active = false;
     _screenOn = false;
     _anticipator.reset();
+    _lastConfidentMs = -1;
     _energy = 0.0;
     _lum = 0.0;
     _peakHold = 0.5;

@@ -429,6 +429,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `fe_tempo_stride` | DARK |  |  | flash_stride | issue-104, default 0 |
 | `fe_screen_black` | DARK |  |  | visualizer_effects (FlashEffect) | issue-113, default 0 |
 | `fe_tempo_min_hold_ms` | DARK |  |  | flash_stride | issue-104, default 800 |
+| `fe_no_pulse_grace_ms` | DARK |  |  | visualizer_effects | issue-114, default 0 (suggested 8000) |
 | `pe_sharp` | DARK |  |  | visualizer_effects | issue-104, default 0 |
 | `grp_invert_enabled` | DARK |  |  | visualizer_screen, setup_screen | issue-104, default 0 |
 | `alag_enabled` | DARK |  |  | acoustic_lag, visualizer_screen | issue-106, default 0 |
