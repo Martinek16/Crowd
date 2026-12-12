@@ -2,6 +2,8 @@
 // right after trusted beats must not turn the torch off (slow keep-alive
 // instead); one that outlasts the grace must; silence must still go dark at
 // once; grace 0 must be today's behaviour exactly.
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
@@ -65,7 +67,18 @@ void main() {
   test('grace 4 s: a 12 s NO PULSE goes dark after the grace and stays dark',
       () {
     final fx = _fx(4000);
-    _run(fx, 12000);
+    var t = 1000;
+    for (var i = 0; i < 20; i++) {
+      fx.onMusicalFrame(_f(t, beat: true, down: i % 4 == 0), _s);
+      t += 500;
+    }
+    final lastBeat = t - 500;
+    var onAfterGrace = 0;
+    for (final end = t + 12000; t < end; t += 50) {
+      fx.onMusicalFrame(_f(t, pulse: false), _s);
+      if (t - lastBeat >= 4000 && fx.active) onAfterGrace += 50;
+    }
+    expect(onAfterGrace, 0);
     expect(fx.active, isFalse);
   });
 
@@ -127,5 +140,36 @@ void main() {
     final fx3 = _fx(-1)..applyRemoteConfig({'fe_no_pulse_grace_ms': 1e9});
     final (on, _, _) = _run(fx3, 6000);
     expect(on, greaterThan(1500));
+  });
+
+  test('analyzed path: an untrusted grid inside the grace keeps breathing', () {
+    AnalyzedAudio a(int t, {required bool trusted, bool beat = false}) =>
+        AnalyzedAudio(
+          raw: AudioFeatures(
+              env: 0.6, onset: beat ? 0.9 : 0, bands: const [0.4, 0.3, 0.2, 0.1, 0.1, 0.1],
+              rms: 0.08, peak: 0.3, timestamp: t),
+          normalizedEnv: 0.6, normalizedOnset: beat ? 0.9 : 0, normalizedRms: 0.5,
+          bpm: 120, bpmConfidence: trusted ? 0.85 : 0.1, beatPhase: 0, isBeat: beat,
+          spectralCentroid: 0.5, energyLevel: 0.6, energyProfile: EnergyProfile.intense,
+          gainFactor: 1.0, gatedOnset: beat ? 0.9 : 0, msToNextBeat: 0,
+          beatClockState: trusted ? BeatConfidence.locked : BeatConfidence.searching,
+          clarity: 0.9, gridTrust: 0.9,
+        );
+    int runOn(int grace) {
+      final fx = _fx(grace)..applyRemoteConfig({'fe_tempo_stride': 0});
+      var t = 1000;
+      for (var i = 0; i < 20; i++) {
+        fx.onAnalyzedAudio(a(t, trusted: true, beat: true), t, _s);
+        t += 500;
+      }
+      var on = 0;
+      for (final end = t + 5000; t < end; t += 50) {
+        fx.onAnalyzedAudio(a(t, trusted: false), t, _s);
+        if (fx.active) on += 50;
+      }
+      return on;
+    }
+    expect(runOn(0), 0);
+    expect(runOn(8000), greaterThan(1500));
   });
 }

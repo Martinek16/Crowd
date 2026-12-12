@@ -23,3 +23,8 @@ dark after grace, toggle gap, silence, cold start, reset, clamps).
 
 ## Revert
 `fe_no_pulse_grace_ms` = 0.
+
+## Trade-off (QA)
+Speech or vocals right after music now get the slow keep-alive (1.5 s on/off) for up to the
+grace instead of a dark torch — the blinking `fe_no_pulse_off` was added to avoid. Watch it in
+the field; lower the grace if it shows.

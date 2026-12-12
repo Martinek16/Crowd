@@ -5284,6 +5284,11 @@ class FlashEffect extends VisualizerEffect {
     if (_noPulseOff && !inGrace) {
       _forceOff(nowMs);
     } else {
+      if (inGrace) {
+        // No drop burst or pending stride hit may outlive the beat it was for.
+        _dropFlash = false;
+        _togglePending = false;
+      }
       _keepAliveToggle(nowMs);
       active = _screenOn;
     }
