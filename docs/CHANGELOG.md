@@ -18,6 +18,15 @@ Entry format:
 
 ---
 
+### 2026-12-12 — Flash keeps breathing through brief tempo uncertainty (issue-114, dark)
+**What:** `FlashEffect` `fe_no_pulse_grace_ms`: with `fe_no_pulse_off` on, NO PULSE within the
+grace after the last trusted beat runs the slow keep-alive instead of turning the torch off.
+**Why:** Flash session ed76d48e: 19 dark/still stretches of 6-22 s during loud music.
+**Flag / key:** `fe_no_pulse_grace_ms` (default 0, clamp 0-20000; suggested 8000).
+**A/B expectation:** fewer Flash `swap_drought` findings in music; silence unchanged.
+**Revert:** `fe_no_pulse_grace_ms` = 0.
+**Outcome:** still measuring.
+
 ### 2026-12-12 — Pulse / Flash events measured like Basic swaps (issue-112, dark)
 **What:** `VisualizerEffect.onVisualEvent`: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive
 `fxk`) go through `logSwap` / `logSwapPhase` / SwapQualityMonitor and a new
