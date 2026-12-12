@@ -1328,34 +1328,33 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'Kamu di jaringan Wi-Fi. Ponsel di jaringan yang sama bergabung lewat situ. Beberapa Wi-Fi tamu memblokirnya.';
+      'Ponsel di jaringan yang sama dengan ponsel ini menemukan show sendiri. Beberapa jaringan tamu memblokirnya.';
 
   @override
   String get netGoodBody =>
-      'Wi-Fi menyala, tanpa jaringan. Beberapa ponsel pertama dapat tautan langsung cepat, sisanya lebih lambat. Hanya ponsel Android, di dekatmu.';
+      'Tidak perlu jaringan: ponsel bicara langsung dengan ponsel ini. Beberapa yang pertama paling cepat. Hanya ponsel Android di sekitar.';
 
   @override
   String get netPoorBody =>
-      'Wi-Fi menyala, tanpa jaringan. Ponsel berbicara langsung dengan ponselmu, tapi lambat. Hanya beberapa ponsel Android, di dekatmu.';
+      'Tidak perlu jaringan: ponsel bicara langsung dengan ponsel ini, tapi lambat. Hanya beberapa ponsel Android di sekitar.';
 
   @override
   String get netOfflineBody2 =>
-      'Tanpa Wi-Fi dan tautan langsung, sebagian besar ponsel tidak bisa menjangkau ponselmu. Pertunjukan tetap jalan di ponsel ini.';
+      'Ponsel lain belum bisa menemukan ponsel ini. Pertunjukan tetap jalan di ponsel ini.';
 
   @override
   String get netImproveTitle => 'Cara memperbaiki';
 
   @override
-  String get netTipsExcellent =>
-      'Minta tamu bergabung ke Wi-Fi yang sama.\nTetap dekat dengan router.';
+  String get netTipsExcellent => 'Tamu memakai jaringan yang sama denganmu.';
 
   @override
   String get netTipsLink =>
-      'Gabung ke Wi-Fi bersama tamu — tetap jalan tanpa internet. Jadinya Sangat baik.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
+      'Untuk lebih banyak tamu, taruh semua ponsel di satu jaringan: di rumah, di lokasi, atau hotspot salah satu ponsel.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
 
   @override
   String get netTipsOffline =>
-      'Nyalakan Wi-Fi — tidak perlu bergabung ke jaringan.\nAtau gabung ke Wi-Fi bersama tamu.';
+      'Taruh semua ponsel di satu jaringan: di rumah, di lokasi, atau hotspot salah satu ponsel.';
 
   @override
   String get netHeadChecking => 'Memeriksa koneksi…';
@@ -1434,4 +1433,48 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Kode';
+
+  @override
+  String get connFixRadioTitle => 'Biarkan ponsel lain menemukanmu';
+
+  @override
+  String get connFixRadioBody =>
+      'Ketuk Nyalakan, lalu geser sakelar di jendela yang terbuka. Tidak perlu memilih apa pun lagi.';
+
+  @override
+  String get connFixRadioAction => 'Nyalakan';
+
+  @override
+  String get actionNotNow => 'Nanti';
+
+  @override
+  String get connFixSameTitle => 'Ponsel belum saling melihat';
+
+  @override
+  String get connFixSameBody =>
+      'Taruh semua ponsel di jaringan yang sama: di rumah, di lokasi, atau nyalakan hotspot di satu ponsel dan sambungkan yang lain ke sana.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'iPhone hanya menemukan ponsel lain lewat jaringan bersama. Buka Pengaturan di setiap ponsel dan pilih yang sama: di rumah, di lokasi, atau hotspot salah satu ponsel.';
+
+  @override
+  String get dndPromptTitle => 'Tanpa gangguan selama show';
+
+  @override
+  String get dndPromptBody =>
+      'Crowd bisa membisukan panggilan dan notifikasi selama lampu menyala, lalu menyalakannya lagi. Ketuk Izinkan, lalu aktifkan Crowd di daftar.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'Agar tidak ada yang muncul di atas lampu, sebelum show geser ke bawah dari pojok kanan atas dan ketuk bulan (Jangan Ganggu).';
+
+  @override
+  String get dndPromptAllow => 'Izinkan';
+
+  @override
+  String get homeNearbyNoPhones => 'Tidak terlihat ponsel lain';
+
+  @override
+  String get homeNearbyHowTo => 'Ketuk untuk melihat caranya';
 }

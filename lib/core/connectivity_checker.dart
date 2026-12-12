@@ -58,6 +58,60 @@ class ConnectivityChecker {
     }
   }
 
+  /// The first private IPv4 on a Wi-Fi/LAN interface, or null. The host
+  /// writes it into its Bonjour TXT record (issue-110) so an iPhone, whose
+  /// browser reports a service but no address, can reach it by unicast.
+  static Future<String?> localLanIpv4({
+    Future<List<NetworkInterface>> Function()? listInterfaces,
+  }) async {
+    try {
+      final loader =
+          listInterfaces ??
+          () => NetworkInterface.list(
+            type: InternetAddressType.IPv4,
+            includeLoopback: false,
+          );
+      for (final iface in await loader()) {
+        if (!isLocalLanInterfaceName(iface.name)) continue;
+        for (final addr in iface.addresses) {
+          // Link-local 169.254/16 is skipped: it is what an interface holds
+          // while it has no network, not an address a guest can route to.
+          if (isPrivateIpv4(addr.address) &&
+              !addr.address.startsWith('169.254.')) {
+            return addr.address;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Whether this app may send UDP broadcast. False on an iPhone signed
+  /// without the multicast entitlement (any free Apple ID build): iOS 16+
+  /// refuses the send with "No route to host". Probes with one empty
+  /// datagram to the discard port (9), so nothing on port 4444 sees it.
+  /// [send] is injected by tests.
+  static Future<bool> maySendBroadcast({
+    Future<int> Function()? send,
+  }) async {
+    try {
+      final sender = send ?? _probeBroadcast;
+      return await sender() > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<int> _probeBroadcast() async {
+    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    try {
+      socket.broadcastEnabled = true;
+      return socket.send([0], InternetAddress('255.255.255.255'), 9);
+    } finally {
+      socket.close();
+    }
+  }
+
   /// True when [rawName] identifies a local Wi-Fi, Ethernet, hotspot,
   /// Bluetooth PAN (`bt-pan`, `bnep*`), or USB tethering (`rndis*`, `usb*`)
   /// interface — strictly excluding cellular (`rmnet*`, `ccmni*`, `pdp*`) and
@@ -87,6 +141,29 @@ class ConnectivityChecker {
     } catch (_) {
       return null;
     }
+  }
+
+  static const _platform = MethodChannel('com.crowd.lightshow/platform');
+
+  /// Android: whether the Wi-Fi radio is on, network joined or not (issue-110).
+  /// Null on iOS (no API for apps) and on any error.
+  static Future<bool?> wifiRadioOn() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _platform.invokeMethod<bool>('isWifiEnabled');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Android: switch the Wi-Fi radio on. Android 10+ cannot do it silently,
+  /// so this opens the system's small Wi-Fi panel over the app (one switch);
+  /// Android 9 and older switch it directly. No-op elsewhere.
+  static Future<void> turnOnWifi() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _platform.invokeMethod<Object?>('enableWifi');
+    } catch (_) {}
   }
 
   /// True for RFC1918 private ranges and 169.254/16 link-local.

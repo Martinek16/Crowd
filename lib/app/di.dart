@@ -157,6 +157,7 @@ final groupRepositoryProvider = Provider((ref) {
     androidHotspotJoinEnabled: () =>
         AppHealthDiagnostics.instance.androidHotspotJoinEnabled,
     qrHotspotEnabled: () => AppHealthDiagnostics.instance.qrHotspotEnabled,
+    lanDirectEnabled: () => AppHealthDiagnostics.instance.lanDirectEnabled,
   );
   ref.onDispose(() async {
     await repo.stop();

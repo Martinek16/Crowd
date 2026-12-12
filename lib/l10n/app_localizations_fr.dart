@@ -1346,34 +1346,34 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'Tu es sur un réseau Wi-Fi. Les téléphones du même réseau le rejoignent. Certains Wi-Fi invités le bloquent.';
+      'Les téléphones sur le même réseau que celui-ci trouvent le show tout seuls. Certains réseaux invités le bloquent.';
 
   @override
   String get netGoodBody =>
-      'Wi-Fi activé, aucun réseau requis. Les premiers téléphones ont un lien direct rapide, les autres un plus lent. Android seulement, à proximité.';
+      'Pas besoin de réseau : les téléphones parlent directement à celui-ci. Les premiers sont les plus rapides. Téléphones Android à proximité uniquement.';
 
   @override
   String get netPoorBody =>
-      'Wi-Fi activé, aucun réseau requis. Les téléphones parlent directement au tien, mais lentement. Quelques Android seulement, à proximité.';
+      'Pas besoin de réseau : les téléphones parlent directement à celui-ci, mais lentement. Seulement quelques téléphones Android à proximité.';
 
   @override
   String get netOfflineBody2 =>
-      'Ni Wi-Fi ni lien direct : la plupart des téléphones ne joignent pas le tien. Le show tourne quand même sur ce téléphone.';
+      'Les autres téléphones ne trouvent pas encore celui-ci. Le show tourne quand même sur ce téléphone.';
 
   @override
   String get netImproveTitle => 'Pour l’améliorer';
 
   @override
   String get netTipsExcellent =>
-      'Demande aux invités de rejoindre le même Wi-Fi.\nRestez près du routeur.';
+      'Les invités utilisent le même réseau que toi.';
 
   @override
   String get netTipsLink =>
-      'Rejoins un Wi-Fi avec tes invités, même sans internet. Elle devient alors Excellente.\nGarde les téléphones près du tien.\nAutorise « Appareils à proximité » pour Crowd.';
+      'Pour plus d\'invités, mets tous les téléphones sur un même réseau : à la maison, sur place ou le partage de connexion d\'un téléphone.\nGarde les téléphones près du tien.\nAutorise « Appareils à proximité » pour Crowd.';
 
   @override
   String get netTipsOffline =>
-      'Active le Wi-Fi, inutile de rejoindre un réseau.\nOu rejoins un Wi-Fi avec tes invités.';
+      'Mets tous les téléphones sur un même réseau : à la maison, sur place ou le partage de connexion d\'un téléphone.';
 
   @override
   String get netHeadChecking => 'Vérification de la connexion…';
@@ -1453,4 +1453,48 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Code';
+
+  @override
+  String get connFixRadioTitle => 'Laisse les autres téléphones te trouver';
+
+  @override
+  String get connFixRadioBody =>
+      'Touche Activer, puis bascule l\'interrupteur dans la fenêtre qui s\'ouvre. Rien d\'autre à choisir.';
+
+  @override
+  String get connFixRadioAction => 'Activer';
+
+  @override
+  String get actionNotNow => 'Plus tard';
+
+  @override
+  String get connFixSameTitle => 'Les téléphones ne se voient pas encore';
+
+  @override
+  String get connFixSameBody =>
+      'Mets tous les téléphones sur le même réseau : à la maison, sur place, ou active le partage de connexion sur un téléphone et connecte les autres dessus.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'Un iPhone ne trouve d\'autres téléphones que via un réseau commun. Ouvre Réglages sur chaque téléphone et choisis le même : à la maison, sur place ou le partage de connexion d\'un téléphone.';
+
+  @override
+  String get dndPromptTitle => 'Aucune interruption pendant le show';
+
+  @override
+  String get dndPromptBody =>
+      'Crowd peut couper les appels et les notifications pendant les lumières, puis les remettre après. Touche Autoriser, puis active Crowd dans la liste.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'Pour que rien ne s\'affiche sur les lumières, avant le show glisse vers le bas depuis le coin supérieur droit et touche la lune (Ne pas déranger).';
+
+  @override
+  String get dndPromptAllow => 'Autoriser';
+
+  @override
+  String get homeNearbyNoPhones => 'Aucun autre téléphone visible';
+
+  @override
+  String get homeNearbyHowTo => 'Touche pour savoir quoi faire';
 }

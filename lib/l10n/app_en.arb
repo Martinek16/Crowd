@@ -604,14 +604,14 @@
       }
     }
   },
-  "netExcellentBody": "You are on a Wi-Fi network. Phones on the same network join through it. Some guest Wi-Fis block this.",
-  "netGoodBody": "Wi-Fi is on, no network needed. The first few phones get a fast direct link, the rest a slower one. Android phones only, close by.",
-  "netPoorBody": "Wi-Fi is on, no network needed. Phones talk to yours directly, but slowly. Only a few Android phones, close by.",
-  "netOfflineBody2": "No Wi-Fi and no direct link, so most phones cannot reach yours. The show still runs on this phone.",
+  "netExcellentBody": "Phones on the same network as this one find the show by themselves. Some guest networks block this.",
+  "netGoodBody": "No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.",
+  "netPoorBody": "No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.",
+  "netOfflineBody2": "Other phones can't find this one yet. The show still runs on this phone.",
   "netImproveTitle": "Make it better",
-  "netTipsExcellent": "Ask guests to join the same Wi-Fi.\nStay close to the router.",
-  "netTipsLink": "Join a Wi-Fi with your guests — it works without internet too. That makes it Excellent.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.",
-  "netTipsOffline": "Turn on Wi-Fi — you don’t have to join a network.\nOr join a Wi-Fi with your guests.",
+  "netTipsExcellent": "Guests use the same network as you.",
+  "netTipsLink": "For more guests, put every phone on one network: at home, at the venue, or one phone's hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.",
+  "netTipsOffline": "Put every phone on one network: at home, at the venue, or one phone's hotspot.",
   "netHeadChecking": "Checking connection…",
   "netHeadExcellent": "Excellent connection",
   "netHeadGood": "Good connection",
@@ -656,5 +656,57 @@
   "inviteCodePrefix": "Code",
   "@inviteCodePrefix": {
     "description": "Short label before the 6-character join code when sharing an invite"
+  },
+  "connFixRadioTitle": "Let other phones find you",
+  "@connFixRadioTitle": {
+    "description": "Dialog title (issue-110): Android Wi-Fi radio is off; avoid the words Wi-Fi/internet"
+  },
+  "connFixRadioBody": "Tap Turn on, then flip the switch in the window that opens. You don't need to choose anything else.",
+  "@connFixRadioBody": {
+    "description": "Dialog body: tapping the button opens the system Wi-Fi panel with one switch"
+  },
+  "connFixRadioAction": "Turn on",
+  "@connFixRadioAction": {
+    "description": "Button that opens the system Wi-Fi switch"
+  },
+  "actionNotNow": "Not now",
+  "@actionNotNow": {
+    "description": "Dismiss button for an optional prompt"
+  },
+  "connFixSameTitle": "Phones can't see each other yet",
+  "@connFixSameTitle": {
+    "description": "Dialog title: phones are not on a shared network"
+  },
+  "connFixSameBody": "Put every phone on the same network: at home, at the venue, or turn on the hotspot on one phone and join it from the others.",
+  "@connFixSameBody": {
+    "description": "Android/default body: put phones on one network"
+  },
+  "connFixSameBodyIos": "An iPhone finds other phones only through a shared network. Open Settings on every phone and pick the same one: at home, at the venue, or one phone's hotspot.",
+  "@connFixSameBodyIos": {
+    "description": "iPhone body: an iPhone needs a shared network"
+  },
+  "dndPromptTitle": "No interruptions during the show",
+  "@dndPromptTitle": {
+    "description": "Do Not Disturb prompt title before the first show"
+  },
+  "dndPromptBody": "Crowd can silence calls and notifications while the lights run, and turn them back on afterwards. Tap Allow, then switch Crowd on in the list.",
+  "@dndPromptBody": {
+    "description": "Android: grant Do Not Disturb access in the system list"
+  },
+  "dndPromptBodyIos": "So nothing pops up over the lights, swipe down from the top-right corner and tap the moon (Do Not Disturb) before the show.",
+  "@dndPromptBodyIos": {
+    "description": "iOS: apps cannot set Focus; tells where Do Not Disturb is"
+  },
+  "dndPromptAllow": "Allow",
+  "@dndPromptAllow": {
+    "description": "Button that opens the Do Not Disturb access list"
+  },
+  "homeNearbyNoPhones": "Can't see other phones",
+  "@homeNearbyNoPhones": {
+    "description": "Home nearby card label when no phones can be found"
+  },
+  "homeNearbyHowTo": "Tap to see what to do",
+  "@homeNearbyHowTo": {
+    "description": "Home nearby card subtitle: tap opens a how-to dialog"
   }
 }

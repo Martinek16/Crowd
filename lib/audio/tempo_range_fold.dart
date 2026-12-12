@@ -1,5 +1,5 @@
 /// Folds a published tempo that left the tempo rails back inside them by
-/// octaves (`trf_enabled`, issue-110, 2026-12-12). Dark: off.
+/// octaves (`trf_enabled`, issue-111, 2026-12-12). Dark: off.
 ///
 /// FIELD. 1.0.0+154, iPhone 12, session 25996a56 (32 min): the published tempo
 /// sat at 44.0 BPM from 25:13 to 28:00 (adopted from the bex voter, voters

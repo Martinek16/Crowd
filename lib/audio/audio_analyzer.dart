@@ -1414,7 +1414,7 @@ class AudioAnalyzer {
         _bpHold.reset();
         _bpWasHolding = false;
       }
-      // issue-110: a fold octave from the last song must not carry into the next.
+      // issue-111: a fold octave from the last song must not carry into the next.
       rangeFold.reset();
     }
 
@@ -1636,7 +1636,7 @@ class AudioAnalyzer {
     effectiveBpm = jumpHold.onFrame(
         nowMs: features.timestamp.toDouble(), bpm: effectiveBpm);
 
-    // trf_enabled (issue-110, dark): no later stage may publish a tempo outside
+    // trf_enabled (issue-111, dark): no later stage may publish a tempo outside
     // the detector rails; fold it back by octaves. Bit-exact when off or in range.
     // Skipped while the half-tempo guard has folded: htg owns the octave then,
     // and its release check rebuilds the raw tempo as effectiveBpm / htgFold.

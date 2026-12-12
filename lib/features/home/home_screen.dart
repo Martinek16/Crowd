@@ -24,6 +24,8 @@ import '../../core/device/device_checker.dart';
 import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
 import '../../platform/network_lock_service.dart';
+import '../group_mode/connection_plan.dart';
+import '../group_mode/connection_prompts.dart';
 import '../group_mode/discovered_room.dart';
 import '../group_mode/event_info_screen.dart';
 import '../group_mode/group_controller.dart';
@@ -187,7 +189,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (!mounted) return;
     _nearby.setPermissionGranted(granted);
 
-    final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
+    final hasNetwork = await _hasUsableNetwork();
     if (!mounted) return;
     setState(() {
       _lastHasNetwork = hasNetwork;
@@ -204,13 +206,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await _groupController.startDiscovery();
   }
 
+  /// Whether nearby shows can be found from here. Any IPv4 used to count,
+  /// cellular included, so an iPhone with Wi-Fi on but no network sat on
+  /// "searching" forever with no hint (owner report, 2026-12-12). An iPhone
+  /// has no Wi-Fi Aware: without a shared network it finds nothing, so with
+  /// `app_conn_guidance_enabled` it needs a real Wi-Fi/LAN (issue-110).
+  Future<bool> _hasUsableNetwork() async {
+    if (Platform.isIOS && AppHealthDiagnostics.instance.connGuidanceEnabled) {
+      return ConnectivityChecker.hasWifiNetwork();
+    }
+    return ConnectivityChecker.hasLocalNetwork();
+  }
+
+  /// issue-110: with guidance on, tapping "can't see other phones" says the
+  /// one thing to do — on Android one tap turns the radio on.
+  Future<void> _showNoNetworkHelp() async {
+    final radio = await ConnectivityChecker.wifiRadioOn();
+    if (!mounted) return;
+    final fix = planConnection(
+      ConnectionProbe(
+        isIos: Platform.isIOS,
+        onLan: false,
+        wifiRadioOn: radio,
+        // Discovery is already running every channel; if Wi-Fi Aware could
+        // see anyone the card would not be in this state.
+      ),
+    ).fix;
+    await showConnectionFixDialog(context, fix);
+  }
+
   Future<void> _refreshDiscovery({required bool fullNan}) async {
     if (!mounted) return;
     final granted = await PermissionsService.hasNanBle;
     if (!mounted) return;
     _nearby.setPermissionGranted(granted);
 
-    final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
+    final hasNetwork = await _hasUsableNetwork();
     if (!mounted) return;
     setState(() {
       _lastHasNetwork = hasNetwork;
@@ -276,6 +307,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _onNearby() async {
     final now = DateTime.now().millisecondsSinceEpoch;
     switch (_nearby.state) {
+      case NearbyState.noNetwork
+          when AppHealthDiagnostics.instance.connGuidanceEnabled:
+        await _showNoNetworkHelp();
+        return;
       case NearbyState.searching:
       case NearbyState.noNetwork:
         if (!AppHealthDiagnostics.instance.fastDiscoveryEnabled) return;
@@ -507,9 +542,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           found: false,
         );
       case NearbyState.noNetwork:
+        final guide = AppHealthDiagnostics.instance.connGuidanceEnabled;
         return (
-          label: l10n.homeNearbyOffline,
-          meta: l10n.homeNearbyOfflineMeta,
+          label: guide ? l10n.homeNearbyNoPhones : l10n.homeNearbyOffline,
+          meta: guide ? l10n.homeNearbyHowTo : l10n.homeNearbyOfflineMeta,
           found: false,
         );
       case NearbyState.searching:

@@ -821,7 +821,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `tjh_oct_hold_ms` | NEVER-ENABLED | 0 | T | tempo_jump_hold | octave hold (scope >= 1); 0 = tjh_hold_ms |
 | `tjh_oct_stable_ms` | NEVER-ENABLED | -1 | T | tempo_jump_hold | octave stability; < 0 = tjh_stable_ms |
 
-### `trf_*` (1) — issue-110
+### `trf_*` (1) — issue-111
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|

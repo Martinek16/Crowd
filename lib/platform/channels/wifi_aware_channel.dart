@@ -203,6 +203,41 @@ class WifiAwareChannel {
     }
   }
 
+  /// issue-110: advertise a room over Bonjour (iOS) / NSD (Android) on the
+  /// current LAN, independent of Wi-Fi Aware. Replaces any earlier
+  /// advertisement; `stop` ends it. False when the build has no bridge.
+  Future<bool> startMdnsHost({required String serviceInfo}) async {
+    try {
+      final result = await _methodChannel.invokeMethod<bool>('startMdnsHost', {
+        'serviceInfo': serviceInfo,
+      }).timeout(const Duration(seconds: 3));
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
+  /// issue-110: browse Bonjour / NSD for rooms on the LAN, independent of
+  /// Wi-Fi Aware. Rooms arrive on [nanDataStream] as `mdnsRoom` events.
+  Future<bool> startMdnsBrowse() async {
+    try {
+      final result = await _methodChannel
+          .invokeMethod<bool>('startMdnsBrowse')
+          .timeout(const Duration(seconds: 3));
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
   /// Request a NAN data path to [peerId] (one per peer; the PSK is derived
   /// from [roomId] on both sides). Resolves true when the request was issued,
   /// or a link to that peer already exists. False below API 29, when no data

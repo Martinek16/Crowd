@@ -1344,34 +1344,33 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get netExcellentBody =>
-      'Du bist in einem WLAN. Handys im selben Netz treten darüber bei. Manche Gäste-WLANs blockieren das.';
+      'Handys im selben Netzwerk wie dieses finden die Show von selbst. Manche Gästenetzwerke blockieren das.';
 
   @override
   String get netGoodBody =>
-      'WLAN ist an, kein Netz nötig. Die ersten Handys bekommen eine schnelle Direktverbindung, die übrigen eine langsamere. Nur Android-Handys, in der Nähe.';
+      'Kein Netzwerk nötig: Handys sprechen direkt mit diesem. Die ersten paar sind am schnellsten. Nur Android-Handys in der Nähe.';
 
   @override
   String get netPoorBody =>
-      'WLAN ist an, kein Netz nötig. Handys sprechen direkt mit deinem, aber langsam. Nur wenige Android-Handys, in der Nähe.';
+      'Kein Netzwerk nötig: Handys sprechen direkt mit diesem, aber langsam. Nur wenige Android-Handys in der Nähe.';
 
   @override
   String get netOfflineBody2 =>
-      'Kein WLAN und keine Direktverbindung, die meisten Handys erreichen deins nicht. Die Show läuft trotzdem auf diesem Handy.';
+      'Andere Handys finden dieses noch nicht. Die Show läuft auf diesem Handy trotzdem.';
 
   @override
   String get netImproveTitle => 'So wird es besser';
 
   @override
-  String get netTipsExcellent =>
-      'Gäste ins selbe WLAN holen.\nIn der Nähe des Routers bleiben.';
+  String get netTipsExcellent => 'Gäste nutzen dasselbe Netzwerk wie du.';
 
   @override
   String get netTipsLink =>
-      'Geh mit deinen Gästen ins selbe WLAN — auch ohne Internet. Dann ist sie sehr gut.\nHandys nah an deinem halten.\nCrowd „Geräte in der Nähe“ erlauben.';
+      'Für mehr Gäste alle Handys in ein Netzwerk: zu Hause, vor Ort oder der Hotspot eines Handys.\nHandys nah an deinem halten.\nCrowd „Geräte in der Nähe“ erlauben.';
 
   @override
   String get netTipsOffline =>
-      'WLAN einschalten — du musst keinem Netz beitreten.\nOder mit den Gästen ins selbe WLAN gehen.';
+      'Alle Handys in ein Netzwerk: zu Hause, vor Ort oder der Hotspot eines Handys.';
 
   @override
   String get netHeadChecking => 'Verbindung wird geprüft …';
@@ -1451,4 +1450,48 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get inviteCodePrefix => 'Code';
+
+  @override
+  String get connFixRadioTitle => 'Lass andere Handys dich finden';
+
+  @override
+  String get connFixRadioBody =>
+      'Tippe auf Einschalten und lege im Fenster, das sich öffnet, den Schalter um. Sonst musst du nichts auswählen.';
+
+  @override
+  String get connFixRadioAction => 'Einschalten';
+
+  @override
+  String get actionNotNow => 'Nicht jetzt';
+
+  @override
+  String get connFixSameTitle => 'Die Handys sehen sich noch nicht';
+
+  @override
+  String get connFixSameBody =>
+      'Bring alle Handys ins selbe Netzwerk: zu Hause, vor Ort, oder schalte auf einem Handy den Hotspot ein und verbinde die anderen damit.';
+
+  @override
+  String get connFixSameBodyIos =>
+      'Ein iPhone findet andere Handys nur über ein gemeinsames Netzwerk. Öffne auf jedem Handy die Einstellungen und wähle dasselbe: zu Hause, vor Ort oder den Hotspot eines Handys.';
+
+  @override
+  String get dndPromptTitle => 'Keine Störungen während der Show';
+
+  @override
+  String get dndPromptBody =>
+      'Crowd kann Anrufe und Mitteilungen stummschalten, solange die Lichter laufen, und danach wieder einschalten. Tippe auf Erlauben und schalte Crowd in der Liste ein.';
+
+  @override
+  String get dndPromptBodyIos =>
+      'Damit nichts über die Lichter springt: vor der Show von oben rechts nach unten wischen und auf den Mond (Nicht stören) tippen.';
+
+  @override
+  String get dndPromptAllow => 'Erlauben';
+
+  @override
+  String get homeNearbyNoPhones => 'Keine anderen Handys zu sehen';
+
+  @override
+  String get homeNearbyHowTo => 'Tippen, um zu sehen, was zu tun ist';
 }

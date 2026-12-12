@@ -304,5 +304,38 @@ void main() {
       expect(diag.androidHotspotJoinEnabled, isFalse);
       expect(diag.qrHotspotEnabled, isFalse);
     });
+
+    test('issue-110 flags default OFF, parse like the others, and reset', () {
+      final diag = AppHealthDiagnostics.instance;
+      addTearDown(diag.reset);
+      expect(diag.lanDirectEnabled, isFalse);
+      expect(diag.connGuidanceEnabled, isFalse);
+      diag.applyRemoteConfig({
+        'net_lan_direct_enabled': 1,
+        'app_conn_guidance_enabled': '1',
+      });
+      expect(diag.lanDirectEnabled, isTrue);
+      expect(diag.connGuidanceEnabled, isTrue);
+      // Garbage is ignored, not read as off.
+      diag.applyRemoteConfig({
+        'net_lan_direct_enabled': 'x',
+        'app_conn_guidance_enabled': double.infinity,
+      });
+      expect(diag.lanDirectEnabled, isTrue);
+      expect(diag.connGuidanceEnabled, isTrue);
+      diag.applyRemoteConfig({
+        'net_lan_direct_enabled': 0,
+        'app_conn_guidance_enabled': 0.4,
+      });
+      expect(diag.lanDirectEnabled, isFalse);
+      expect(diag.connGuidanceEnabled, isFalse);
+      diag.applyRemoteConfig({
+        'net_lan_direct_enabled': 1,
+        'app_conn_guidance_enabled': 1,
+      });
+      diag.reset();
+      expect(diag.lanDirectEnabled, isFalse);
+      expect(diag.connGuidanceEnabled, isFalse);
+    });
   });
 }
