@@ -258,6 +258,8 @@ class SessionEventLogger {
     'tjh',
     // issue-111: tempo folded back inside the rails (dark lever).
     'trf',
+    // issue-115: a lone detector's tempo held back (dark lever).
+    'tsg',
     // State changes — each debounced or hysteretic at its source.
     'bpm_state_change',
     'calm_on',
@@ -828,6 +830,24 @@ class SessionEventLogger {
   }) {
     _log({
       'e': 'tjh',
+      'k': kind,
+      'from': double.parse(from.toStringAsFixed(1)),
+      'to': double.parse(to.toStringAsFixed(1)),
+      'ms': heldMs.round(),
+    });
+  }
+
+  /// issue-115 — a `tsg_*` hold ended: the lone candidate went back or was
+  /// confirmed (`k` = 's'), or was adopted after the held tempo lost its
+  /// backing (`k` = 'a'); [from] is the held tempo, [to] the candidate.
+  void logTempoSupportGate({
+    required String kind,
+    required double from,
+    required double to,
+    required double heldMs,
+  }) {
+    _log({
+      'e': 'tsg',
       'k': kind,
       'from': double.parse(from.toStringAsFixed(1)),
       'to': double.parse(to.toStringAsFixed(1)),

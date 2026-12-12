@@ -18,6 +18,20 @@ Entry format:
 
 ---
 
+### 2026-12-12 — A lone detector may not move the published tempo (issue-115, dark)
+**What:** new `lib/audio/tempo_support_gate.dart`, applied in `AudioAnalyzer` after `tjh_*`, before
+`trf`: a change > `tsg_jump` (12 %) to a tempo at most one detector reports (native tempo, bank,
+IOI, BEX, periodicity) is held while the published tempo has more detectors behind it and earned
+two once; the held value follows its backers; adopted after `tsg_grace_ms` (2.5 s) without that
+backing or at `tsg_max_hold_ms` (30 s). Event `tsg` {k s/a, from, to, ms}; `tsg` in `remote_cfg`.
+**Why:** iPhone 1.0.0+154, 13 sessions: 60 % of 594 `bpm_jump`s went to a value one voter reported
+(160 to the Dart IOI alone) — the "85 <-> 170" trips to 2/3 / 4/3 of the true tempo.
+**Flag / key:** `tsg_enabled` (default 0 in Dart, absent in the live row).
+**A/B expectation:** B arm: `bpm_jump`/min down ~35 % (offline 1.34 -> 0.85 on six phone traces);
+lock and swap cadence unchanged. Offline corpus 65.35 -> 65.50, no track below -2.
+**Revert:** `tsg_enabled` = 0 (or remove the key).
+**Outcome:** still measuring.
+
 ### 2026-12-12 — Flash: black screen, torch only (issue-113, dark)
 **What:** `fe_screen_black` makes FlashEffect paint only black; the torch alone carries the light.
 **Why:** Owner 2026-12-12: in Flash the screen must be off, fully black and unchanging.

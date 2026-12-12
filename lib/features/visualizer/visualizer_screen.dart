@@ -838,6 +838,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   int _lastTrfFolds = -1;
   int _lastTrfLogMs = -1000000;
   int _lastTjhAdopted = 0;
+  // issue-115 tsg telemetry.
+  int _lastTsgSuppressed = 0;
+  int _lastTsgAdopted = 0;
   int _lastOctReleases = -1;
   int _lastBankVetoes = -1;
   int _lastBankVetoLogMs = 0;
@@ -1687,6 +1690,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'tjhs': cfgNum('tjh_oct_stable_ms'),
         // issue-111: published tempo folded back inside the rails.
         'trf': cfgNum('trf_enabled'),
+        // issue-115: lone-detector tempo jumps held back.
+        'tsg': cfgNum('tsg_enabled'),
         'bms': cfgNum('brt_max_step'),
         // Named in the 1.6.3 verification (V5) and not otherwise loggable:
         // neither is in this map, so a claim about either had to come from the
@@ -3594,6 +3599,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       );
       _lastTjhSuppressed = tjh.suppressed;
       _lastTjhAdopted = tjh.adopted;
+    }
+    final tsg = _audioController.analyzer.supportGate;
+    if (tsg.suppressed != _lastTsgSuppressed || tsg.adopted != _lastTsgAdopted) {
+      _sessionEventLogger.logTempoSupportGate(
+        kind: tsg.suppressed != _lastTsgSuppressed ? 's' : 'a',
+        from: tsg.lastFrom,
+        to: tsg.lastTo,
+        heldMs: tsg.lastHeldMs,
+      );
+      _lastTsgSuppressed = tsg.suppressed;
+      _lastTsgAdopted = tsg.adopted;
     }
     if (analyzed.bpm > 0 && !_isSilent) _lastLoggedBpm = analyzed.bpm;
 

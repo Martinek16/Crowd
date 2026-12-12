@@ -829,6 +829,16 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 |---|---|---|---|---|---|
 | `trf_enabled` | NEVER-ENABLED | 0 | T | tempo_range_fold | fold a published tempo outside bpm_range_min/max back in by octaves |
 
+### `tsg_*` (5) — issue-115
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `tsg_enabled` | NEVER-ENABLED | 0 | T | tempo_support_gate | hold a jump to a tempo only one detector reports |
+| `tsg_jump` | DEFAULT | 0.12 | T | tempo_support_gate | smallest ratio change the gate looks at (0.05-0.5) |
+| `tsg_tol` | DEFAULT | 0.04 | T | tempo_support_gate | a detector supports a tempo within this ratio (0.01-0.1) |
+| `tsg_grace_ms` | DEFAULT | 2500 | T | tempo_support_gate | adopt once the held tempo had no more backing this long (0-20000) |
+| `tsg_max_hold_ms` | DEFAULT | 30000 | T | tempo_support_gate | cap on one hold, 0 = none (0-120000) |
+
 ### `alt_*` (2) — issue-92
 
 | key | class | value | dup | read by | note |
