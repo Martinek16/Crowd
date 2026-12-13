@@ -18,6 +18,15 @@ Entry format:
 
 ---
 
+### 2026-12-13 — iPhone: no Bluetooth alert on every open (issue-122)
+**What:** iOS BLE managers created with ShowPowerAlert = false. pubspec 1.0.0+157.
+**Why:** with Bluetooth off for new connections, iOS asked on every app open (home starts
+discovery, which creates the BLE central manager).
+**Flag / key:** none.
+**A/B expectation:** none; no show behaviour change.
+**Revert:** revert the issue-122 commit.
+**Outcome:** waiting for the next IPA.
+
 ### 2026-12-13 — iPhone field traces: Documents shared, folder marker (issue-121)
 **What:** `Info.plist` `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`; `FieldTrace`
 arms on a `trace_on` file or folder. Ships in 1.0.0+156.

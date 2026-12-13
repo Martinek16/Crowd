@@ -72,7 +72,13 @@ class BlePlugin: NSObject {
     private func startScanning() {
         seenRoomIds.removeAll()
         if centralManager == nil {
-            centralManager = CBCentralManager(delegate: self, queue: nil)
+            // No system "turn on Bluetooth" alert (issue-122): home starts discovery
+            // on every open, and with Bluetooth off for new connections iOS showed
+            // "Crowd would like to use Bluetooth for new connections" each time. An
+            // iPhone finds shows over Wi-Fi/LAN; BLE only adds Android-hosted ones.
+            centralManager = CBCentralManager(
+                delegate: self, queue: nil,
+                options: [CBCentralManagerOptionShowPowerAlertKey: false])
         } else if centralManager?.state == .poweredOn {
             centralManager?.scanForPeripherals(withServices: [serviceUUID], options: nil)
         }
@@ -138,7 +144,9 @@ class BlePlugin: NSObject {
             service.characteristics = [characteristic]
             self.iosHostService = service
 
-            self.peripheralManager = CBPeripheralManager(delegate: self, queue: self.peripheralQueue)
+            self.peripheralManager = CBPeripheralManager(
+                delegate: self, queue: self.peripheralQueue,
+                options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
             NSLog("[Crowd/BLE] iOS host BLE peripheral initializing…")
         }
     }
