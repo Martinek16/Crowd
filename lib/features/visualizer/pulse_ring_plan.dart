@@ -141,7 +141,13 @@ class PulseRingPlanner {
     _beatCount++;
     // Re-chosen only at the bar line (or every 4 beats with no downbeat).
     if (!_strideSet || pos % 4 == 0) {
-      _stride = strideFor(bpm);
+      final want = strideFor(bpm);
+      // Hysteresis: back to every beat only below ~140 BPM, so a song near
+      // 150 BPM does not flip the density every bar.
+      final beatMs = bpm > 0 ? 60000 / bpm : 600.0;
+      if (!_strideSet || want == 2 || beatMs >= minSpawnGapMs + 30) {
+        _stride = want;
+      }
       _strideSet = true;
     }
     final inDrop = _dropLeft > 0;

@@ -98,6 +98,19 @@ void main() {
       expect(strides.last, 2);
     });
 
+    test('stride hysteresis: 148–152 BPM wobble does not flip every bar', () {
+      final p = _p();
+      var t = 0;
+      final strides = <int>[];
+      for (var i = 0; i < 32; i++) {
+        final bpm = (i ~/ 4).isEven ? 152.0 : 148.0;
+        p.onBeat(t, bpm: bpm, downbeat: i % 4 == 0, drop: false);
+        if (i % 4 == 0) strides.add(p.stride);
+        t += (60000 / bpm).round();
+      }
+      expect(strides.skip(1).toSet().length, 1, reason: '$strides');
+    });
+
     test('fill: missed beat after 1.25 × spacing; NO PULSE; silence 2 s', () {
       final p = _p();
       _run(p, 120, 0.5, beats: 4, t0: 0); // last ring at 1500, spacing 500

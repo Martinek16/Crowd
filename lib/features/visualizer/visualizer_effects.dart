@@ -4050,6 +4050,11 @@ class PulseEffectV2 extends VisualizerEffect {
   int _sharpBeatInBar = -1;
   int _sharpBeatCount = 0;
   int _sharpDropLeft = 0;
+  bool _peStrideBarLock = false;
+  int _peStrideHoldMs = 4000;
+  int _peActiveStride = 0;
+  int _peCandStride = 0;
+  int _peCandSinceMs = -1;
   int _lastSharpSpawnMs = -100000;
   double _sharpEnergy = 0.5;
 
@@ -4074,6 +4079,20 @@ class PulseEffectV2 extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final sharp = (cfg['pe_sharp'] as num?)?.toDouble();
     if (sharp != null) _sharp = sharp >= 0.5;
+    final peLock = (cfg['pe_stride_bar_lock'] as num?)?.toDouble();
+    if (peLock != null && peLock.isFinite) {
+      final on = peLock >= 0.5;
+      if (on != _peStrideBarLock) {
+        _peActiveStride = 0;
+        _peCandStride = 0;
+        _peCandSinceMs = -1;
+      }
+      _peStrideBarLock = on;
+    }
+    final peHold = (cfg['pe_stride_hold_ms'] as num?)?.toDouble();
+    if (peHold != null && peHold.isFinite) {
+      _peStrideHoldMs = peHold.round().clamp(0, 20000);
+    }
     _plan.applyRemoteConfig(cfg);
     _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
     _impactDecayK = (cfg['pe_impact_decay_k'] as num?)?.toDouble() ?? _impactDecayK;
@@ -4232,7 +4251,32 @@ class PulseEffectV2 extends VisualizerEffect {
     _sharpBeatCount++;
     final inDrop = _sharpDropLeft > 0;
     if (inDrop) _sharpDropLeft--;
-    final stride = !inDrop && bpm > 140 ? 2 : 1;
+    final int stride;
+    if (_peStrideBarLock) {
+      if (_peActiveStride <= 0) {
+        _peActiveStride = bpm > 140 ? 2 : 1;
+        _peCandStride = _peActiveStride;
+        _peCandSinceMs = nowMs;
+      }
+      final want = !bpm.isFinite || bpm <= 0
+          ? _peActiveStride
+          : (_peActiveStride == 1
+              ? (bpm > 145.6 ? 2 : 1)
+              : (bpm < 134.4 ? 1 : 2));
+      if (want != _peCandStride) {
+        _peCandStride = want;
+        _peCandSinceMs = nowMs;
+      }
+      final heldEnough = _peCandSinceMs < 0 ||
+          nowMs < _peCandSinceMs ||
+          (nowMs - _peCandSinceMs >= _peStrideHoldMs);
+      if (downbeat && _peCandStride != _peActiveStride && heldEnough) {
+        _peActiveStride = _peCandStride;
+      }
+      stride = inDrop ? 1 : _peActiveStride;
+    } else {
+      stride = !inDrop && bpm > 140 ? 2 : 1;
+    }
     if (pos % stride != 0) return;
     if (nowMs - _lastSharpSpawnMs < sharpMinSpawnGapMs) return;
     _lastSharpSpawnMs = nowMs;
@@ -4634,6 +4678,9 @@ class PulseEffectV2 extends VisualizerEffect {
     _sharpBeatInBar = -1;
     _sharpBeatCount = 0;
     _sharpDropLeft = 0;
+    _peActiveStride = 0;
+    _peCandStride = 0;
+    _peCandSinceMs = -1;
     _lastSharpSpawnMs = -100000;
     _sharpEnergy = 0.5;
     _plan.reset();
@@ -5404,7 +5451,12 @@ class FlashEffect extends VisualizerEffect {
       required bool downbeat,
       required bool drop,
       double leadMs = 0}) {
-    final want = _stride.onBeat(bpm: bpm, downbeat: downbeat, drop: drop);
+    final want = _stride.onBeat(
+      bpm: bpm,
+      downbeat: downbeat,
+      drop: drop,
+      nowMs: nowMs,
+    );
     if (want == _screenOn) return;
     // Slack for beat jitter (a hold may land a little under its nominal
     // 800 ms), but never under 700 ms.

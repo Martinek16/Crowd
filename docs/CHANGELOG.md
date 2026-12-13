@@ -18,6 +18,16 @@ Entry format:
 
 ---
 
+### 2026-12-13 — 1.0.0+160: bar-locked stride for Flash/Pulse + Flash brightness guard (issue-126, dark)
+**What:** (1) `FlashStride` (`fe_stride_bar_lock`, default 0) + `fe_stride_hold_ms` (default 4000): ±4 % BPM hysteresis + hold + downbeat-only stride switches so mid-bar tempo jumps never create 3- or 5-beat gaps. (2) `PulseEffectV2` (`pe_stride_bar_lock`, default 0) + `pe_stride_hold_ms` (default 4000): ±4 % hysteresis around 140 BPM + hold + downbeat-only switch. (3) `VisualizerScreen`: post-`await` `EffectStyle.flash` guard in `_setupBrightness` / `_startBrightnessRecheck`; `remote_cfg` logs `fesl`, `pesl`. (4) Live `dsp_config` row 30: `shc_lead_auto=1`, `alt_period_min=0`, `alt_b={}`.
+**Why:** `1.0.0+159` (`cff819d7`, `6c0a7602`) cut `off_beat` in half via `shc_lead_auto=1`, leaving mid-bar stride flips (`s3`, `s5plus`) as the remaining `Uneven rhythm` source in Flash and Pulse.
+**Flag / key:** `fe_stride_bar_lock` (0), `fe_stride_hold_ms` (4000), `pe_stride_bar_lock` (0), `pe_stride_hold_ms` (4000).
+**A/B expectation:** `s3` and `s5plus` drop toward 0 in Flash and Pulse; `Uneven rhythm` drops; `Basic` unchanged.
+**Revert:** `fe_stride_bar_lock=0`, `pe_stride_bar_lock=0` (or revert commit).
+**Outcome:** still measuring.
+
+---
+
 ### 2026-12-13 — Pulse: two rings, never empty; Flash fade by loudness; per-effect sensitivity (issue-125)
 **What:** `pe_adapt` redefined: a ring every beat, life 2 × spacing (two rings always), fill rings
 in missed beats / NO PULSE / silence. `FlashFade` fade length by loudness. New sensitivity keys

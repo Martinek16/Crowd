@@ -1835,6 +1835,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'cwf': cfgNum('bc_confirm_window_frac'),
         'nll': cfgNum('net_low_latency_enabled'),
         'nfd': cfgNum('net_fast_discovery_enabled'),
+        'fesl': cfgNum('fe_stride_bar_lock'),
+        'pesl': cfgNum('pe_stride_bar_lock'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);
@@ -1952,6 +1954,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       await _loadDeviceBrightnessFactor();
       // Compute battery/thermal cap and SwapEffect quality multiplier.
       await _recomputeBrightnessCap();
+      if (!mounted || _isDisposed || _currentStyle == EffectStyle.flash) return;
       // Seed both the energy average and smoothBrightness to the midpoint of
       // the palette-aware range so the first frame isn't jarring.
       final (seedFloor, seedCeiling) = _brightnessRange();
@@ -2062,7 +2065,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_isDisposed || !mounted || _currentStyle == EffectStyle.flash) return;
       try {
         await _recomputeBrightnessCap();
-        if (_isDisposed) return;
+        if (_isDisposed || !mounted || _currentStyle == EffectStyle.flash) return;
         // Auto-brightness OFF won't re-apply on its own, so push the updated
         // manual level now. When ON, _updateAutoBrightness re-clamps to the
         // new palette-aware range on the next frame automatically.
