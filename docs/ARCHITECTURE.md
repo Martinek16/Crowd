@@ -105,6 +105,10 @@ the frame. Live (1.6.7 + v2):
    paths are held (wd/txm stay), grid edges count as heard and `blh` hits (only while the grid does not lead) need ≥ 4 beats since the last colour
    change. `bl_heard` must allow the
    edge. → swap `bl`. Out of scope it **coasts** on the last tempo for up to 8 s (`bl_coast_ms`).
+   The chain itself — BarCadence, the phase trackers, the selector, the anti-phase test,
+   PhaseResolver, KickEdge, coast and searching reset — lives in
+   [`ShowClock`](../lib/audio/show_clock.dart) (issue-123); SwapEffect drives it with
+   `tickBasic` and keeps the colour decisions, snaps and telemetry.
 10. Otherwise ColorMetronome stride + phase-guard park → `cm`/`cmp`/`cg`; otherwise the chain's
     FIRE with stride/fold/min-gap/phase guard → `uc`/`ucm`. Per `swap_hearing_probe.dart`,
     `bl` was 99.6 % of swaps on 2b6e9cd5 / 858272d3, so 10 is rarely reached.

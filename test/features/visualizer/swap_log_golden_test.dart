@@ -21,7 +21,6 @@ import 'dart:io';
 import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
-import 'package:crowd/audio/beat_clock.dart' show BeatConfidence;
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';

@@ -17,10 +17,8 @@ import '../../audio/signal_memory.dart';
 import '../../audio/unified_beat_chain.dart';
 import '../../audio/color_metronome.dart';
 import '../../audio/bar_cadence.dart';
-import '../../audio/antiphase_guard.dart';
-import '../../audio/onset_phase_tracker.dart';
-import '../../audio/phase_resolver.dart';
 import '../../audio/phase_source_selector.dart';
+import '../../audio/show_clock.dart';
 import '../../audio/density_heard.dart';
 import '../../audio/pulse_state.dart';
 import '../../audio/heard_gate.dart';
@@ -484,6 +482,16 @@ double freeRunAdvance({
 }
 
 class SwapEffect extends VisualizerEffect {
+  /// [clock]: the screen's shared [ShowClock] (issue-123), so Pulse and Flash
+  /// read the beat Basic swaps on; a private one otherwise (eval, replay).
+  SwapEffect({ShowClock? clock}) : _clock = clock ?? ShowClock();
+
+  /// Basic's beat chain: BarCadence, the phase trackers, the anti-phase test,
+  /// PhaseResolver. Basic drives it; see [ShowClock.tickBasic].
+  final ShowClock _clock;
+  ShowClock get showClock => _clock;
+  BarCadence get _barCadence => _clock.barCadence;
+
   final BasicShow basicShow = BasicShow();
   BasicShow? groupBasicShow;
   int Function()? groupBasicTime;
@@ -1005,18 +1013,9 @@ class SwapEffect extends VisualizerEffect {
   /// to [beatPhase].  When [searching], trust [flywheelPhase] (PLL phase is
   /// often garbage).  In [drifting], prefer [beatPhase] once confidence is
   /// warm enough, else fall back to the flywheel.
-  double _beatAlignmentPhase(AnalyzedAudio a) =>
-      _usesBeatPhase(a) ? a.beatPhase : a.flywheelPhase;
+  double _beatAlignmentPhase(AnalyzedAudio a) => ShowClock.alignmentPhase(a);
 
-  bool _usesBeatPhase(AnalyzedAudio a) {
-    if (a.beatClockState == BeatConfidence.searching) return false;
-    // When locked, always use beatPhase — the PLL grid is authoritative.
-    // The old 0.42 bar caused flywheelPhase to be used at avg_conf 0.25–0.32,
-    // which lets the flywheel drift onto backbeats and produce off-beat swaps
-    // (the exact symptom the comment above warns about).
-    if (a.beatClockState == BeatConfidence.locked) return true;
-    return a.bpmConfidence >= 0.34;
-  }
+  bool _usesBeatPhase(AnalyzedAudio a) => ShowClock.usesBeatPhase(a);
 
   /// Which phase BarCadence was fed ([onBlSwap]). `beatPhase` IS the native
   /// PLL phase unless `aa_unified_clock` hands it to the Dart BeatClock; the
@@ -1320,7 +1319,7 @@ class SwapEffect extends VisualizerEffect {
       final quietFrac = (1.0 - (_lastAudioRms / _quietRmsThresh)).clamp(0.0, 1.0);
       lead += quietFrac * _quietLeadBoostMs;
     }
-    if (_softAttackLeadMs > 0.0 && _phaseSel.source != 'bass' && _phaseSel.source != 'b01') {
+    if (_softAttackLeadMs > 0.0 && _clock.phaseSource != 'bass' && _clock.phaseSource != 'b01') {
       lead += _softAttackLeadMs;
     }
     return lead;
@@ -1651,8 +1650,7 @@ class SwapEffect extends VisualizerEffect {
   /// While it is in charge, the metronome tick, the chain's colour and the
   /// phase-guard park are all bypassed; the chain still pulses the brightness.
   /// Dark launch OFF.
-  final BarCadence _barCadence =
-      BarCadence()..strideCap = true..symmetryGuard = true;
+  // BarCadence (strideCap, symmetryGuard on) lives in [_clock].
 
   // ── fast_start (2026-09-26, dark) ────────────────────────────────────────
   // Offline start-up (live 1.6.7 config): the Dart IOI tempo is there after
@@ -1728,13 +1726,14 @@ class SwapEffect extends VisualizerEffect {
   bool barCadenceLeads(int nowMs) {
     if (!(_barLock && _metronome.enabled)) return false;
     if (_fsActive && _fsStarted) return true;
-    if (_barActiveMs < 0) return false;
+    final activeMs = _clock.activeMs;
+    if (activeMs < 0) return false;
     // In scope now (this or the previous frame) — even before the flywheel
     // has seen its first beat and counts as running.
-    if (nowMs - _barActiveMs <= 100) return true;
+    if (nowMs - activeMs <= 100) return true;
     // Coasting on the last tempo.
     final window = _barCadence.coastMs > 1000 ? _barCadence.coastMs : 1000;
-    return _barCadence.running && nowMs - _barActiveMs <= window;
+    return _barCadence.running && nowMs - activeMs <= window;
   }
 
   /// fast_start is still holding colour A: no Dart tempo yet, deadline open.
@@ -1747,63 +1746,18 @@ class SwapEffect extends VisualizerEffect {
     }
     return true;
   }
-  // Last frame BarCadence was in charge — the start of a `bl_coast_ms` window.
-  int _barActiveMs = -1;
-  bool _barWasInScope = false;
   bool _pulseCap = false; // pulse_cap
-  int _barSeeds = 0;
-  // The current anti-phase test was armed at the end of a coast, so the
-  // flywheel phase is a real memory of the old grid and may break a tie.
-  bool _apFromCoast = false;
-  String _apWhy = 'enter';
   int _apFlips = 0;
   int _prFlips = 0; // bl_pr: PhaseResolver.flips already reported
   // Coast / re-adaptation telemetry.
-  bool _barCoasting = false;
-  int _barCoastStartMs = -1;
   int _barResumes = 0;
-  int _barLossMs = -1; // grid lost (left scope or a gap); -1 = not pending
   // src_mismatch episode (native PLL tempo vs arbiter tempo), counted even
   // with bl_src_consistency off so the field shows how often it happens.
   int _srcMismatchSinceMs = -1;
   double _srcMismatchRatio = 0;
   final List<int> _barRecentSwaps = <int>[];
-  final AntiphaseGuard _antiphase = AntiphaseGuard();
-  final OnsetPhaseTracker _onsetPhase = OnsetPhaseTracker();
-  // Shadow candidates for the onset signal (2026-09-26), never steer:
-  // gated OSF, native isBeat impulses, native raw bass magnitude.
-  final OnsetPhaseTracker _opOsf = OnsetPhaseTracker()..useRise = false;
-  final OnsetPhaseTracker _opNatBeat = OnsetPhaseTracker()..useRise = false;
-  final OnsetPhaseTracker _opBass = OnsetPhaseTracker();
-
-  /// `bl_op_warm` (2026-09-30, dark): feed the phase trackers from the first
-  /// frame with a tempo, not only once BarCadence is in scope. Measured
-  /// (eval, b1 / t2): in scope at ~3.5 s, the trackers then need 4 beats of
-  /// history, so until ~5.8 s the phase came from the native PLL, 190–230 ms
-  /// off — the first stable swap came after 6–8 s (work/issue-5.md). The
-  /// trackers reset themselves on a > 3 % tempo change, so they are not reset
-  /// on "searching" either while this is on.
-  bool _opWarm = false;
-
-  void _feedPhaseTrackers(AnalyzedAudio a, int nowMs) {
-    final tNow = nowMs.toDouble();
-    _onsetPhase.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
-    _opOsf.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.gatedOsf);
-    _opNatBeat.onFrame(
-        nowMs: tNow,
-        bpm: a.bpm,
-        energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
-    _opBass.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
-    if (_phaseRes.enabled) {
-      _phaseRes.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
-    }
-  }
-  // bl_phase_live: which of the above (or the PLL, or nobody) drives BarCadence.
-  final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
-  // bl_pr: the any-onset leaders (nb, osf) sit on the "and" half the time on
-  // phone audio; PhaseResolver picks their side from the broadband attack.
-  // The PLL side stays _antiphase's (bc_antiphase).
-  final PhaseResolver _phaseRes = PhaseResolver();
+  // The phase trackers, the anti-phase test, PhaseSourceSelector and
+  // PhaseResolver live in [_clock] (issue-123).
   // bl_heard: no heard onset, no BarCadence swap.
   final HeardGate _heard = HeardGate();
   bool _heardOnset = false;
@@ -1813,8 +1767,6 @@ class SwapEffect extends VisualizerEffect {
   // bl_dh_rate: how often BarCadence swaps follows the heard pulse. The
   // clarity and the shadow level are measured always (telemetry).
   final DensityHeard _density = DensityHeard();
-  bool _onsetWasTrusted = false;
-  final KickEdge _kickEdge = KickEdge();
   bool _barLock = false;
   /// `bl_heard_grid_lock` (issue-47): when true, forbids blh forced swaps
   /// while BarCadence actively leads the grid in CONFIDENT PULSE.
@@ -2215,43 +2167,16 @@ class SwapEffect extends VisualizerEffect {
     if (parkParity != null) _parkKeepParity = parkParity >= 0.5;
     // Metronomic colour cadence 2026-08-16. Enable: cm_enabled=1.0.
     _metronome.applyRemoteConfig(cfg);
-    _barCadence.applyRemoteConfig(cfg);
-    final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
-    if (sgGuard != null) {
-      _barCadence.symmetryGuard = sgGuard >= 0.5;
-    } else {
-      _barCadence.symmetryGuard = true;
-    }
-    final slowBpmOverride = (cfg['bl_slow_bpm'] as num?)?.toDouble();
-    if (slowBpmOverride != null) {
-      _barCadence.slowBpm = slowBpmOverride.clamp(60.0, 200.0);
-    }
-    final fastBpmOverride = (cfg['bl_fast_bpm'] as num?)?.toDouble();
-    if (fastBpmOverride != null) {
-      _barCadence.fastBpm = fastBpmOverride.clamp(60.0, 220.0);
-    }
-    final strideCapOverride = (cfg['bl_stride_cap'] as num?)?.toDouble();
-    if (strideCapOverride != null) {
-      _barCadence.strideCap = strideCapOverride >= 0.5;
-    } else {
-      _barCadence.strideCap = true;
-    }
+    // BarCadence, the trackers, the anti-phase test, PhaseResolver,
+    // PhaseSourceSelector, KickEdge, bl_op_warm.
+    _clock.applyRemoteConfig(cfg);
     final blhLock = (cfg['bl_heard_grid_lock'] as num?)?.toDouble();
     if (blhLock != null) _blhGridLock = blhLock >= 0.5;
-    final prefStride2 = (cfg['bl_prefer_stride_2'] as num?)?.toDouble();
-    if (prefStride2 != null) {
-      _barCadence.preferStride2 = prefStride2 >= 0.5;
-    }
     final fs = (cfg['fast_start'] as num?)?.toDouble();
     if (fs != null) _fastStart = fs >= 0.5;
-    _antiphase.applyRemoteConfig(cfg);
-    // Ratio from bc_antiphase_ratio; ON/OFF only from its own key — the
-    // guard's own parser reads bc_antiphase, which is 1 on the live row.
-    _phaseRes.applyRemoteConfig(cfg);
     _heard.applyRemoteConfig(cfg);
     _density.applyRemoteConfig(cfg);
     _pulseState.applyRemoteConfig(cfg);
-    _opWarm = cfgBool(cfg, 'bl_op_warm') ?? _opWarm;
     _silentAdaptive = cfgBool(cfg, 'se_silent_adaptive') ?? _silentAdaptive;
     final calmDim = cfgDouble(cfg, 'calm_dim');
     if (calmDim != null && calmDim.isFinite) _calmDim = calmDim.clamp(0.4, 1.0);
@@ -2259,11 +2184,8 @@ class SwapEffect extends VisualizerEffect {
     if (calmEnergy != null && calmEnergy.isFinite) {
       _calmEnergyThresh = calmEnergy.clamp(0.0, 0.80);
     }
-    _onsetPhase.applyRemoteConfig(cfg);
-    _phaseSel.applyRemoteConfig(cfg);
     final pc = (cfg['pulse_cap'] as num?)?.toDouble();
     if (pc != null) _pulseCap = pc >= 0.5;
-    _kickEdge.applyRemoteConfig(cfg);
     final barLock = (cfg['cm_bar_lock'] as num?)?.toDouble();
     if (barLock != null) _barLock = barLock >= 0.5;
     // Textural novelty 2026-06-29 — beat-less segment-length swap path. Default
@@ -2575,26 +2497,27 @@ class SwapEffect extends VisualizerEffect {
       _barResumes = _barCadence.resumes;
       if (cb != null) {
         cb('coast_end', {
-          'ms': _barCoasting ? nowMs - _barCoastStartMs : 0,
+          'ms': _clock.coastedMs,
           'how': _barCadence.lastResumeNewSong ? 'new' : 'same',
         });
       }
     }
-    _barCoasting = false;
-    if (_antiphase.flips != _apFlips) {
-      _apFlips = _antiphase.flips;
+    final antiphase = _clock.antiphase;
+    if (antiphase.flips != _apFlips) {
+      _apFlips = antiphase.flips;
       if (cb != null) {
         cb('antiphase_flip', {
-          'r': double.parse(_antiphase.lastRatio.toStringAsFixed(2)),
-          'v': _antiphase.lastVotes,
-          'why': _apWhy,
+          'r': double.parse(antiphase.lastRatio.toStringAsFixed(2)),
+          'v': antiphase.lastVotes,
+          'why': _clock.apWhy,
         });
       }
     }
-    if (_phaseRes.flips != _prFlips) {
-      _prFlips = _phaseRes.flips;
+    final phaseRes = _clock.phaseResolver;
+    if (phaseRes.flips != _prFlips) {
+      _prFlips = phaseRes.flips;
       if (cb != null) {
-        cb('pr_flip', {'k': _phaseRes.k, 'n': _prFlips, 'src': _phaseRes.leader});
+        cb('pr_flip', {'k': phaseRes.k, 'n': _prFlips, 'src': phaseRes.leader});
       }
     }
   }
@@ -2602,7 +2525,8 @@ class SwapEffect extends VisualizerEffect {
   /// `bl_regular`: after a loss of the grid, the time until four consecutive
   /// BarCadence swaps sit a whole stride apart (±10 %) again.
   void _barNoteSwap(int nowMs) {
-    if (_barLossMs < 0) {
+    final lossMs = _clock.lossMs;
+    if (lossMs < 0) {
       _barRecentSwaps.clear();
       return;
     }
@@ -2616,8 +2540,8 @@ class SwapEffect extends VisualizerEffect {
       final g = _barRecentSwaps[i] - _barRecentSwaps[i - 1];
       if ((g - want).abs() > 0.1 * want) return;
     }
-    onBarEvent?.call('bl_regular', {'ms': nowMs - _barLossMs});
-    _barLossMs = -1;
+    onBarEvent?.call('bl_regular', {'ms': nowMs - lossMs});
+    _clock.clearLoss();
     _barRecentSwaps.clear();
   }
 
@@ -3167,7 +3091,7 @@ class SwapEffect extends VisualizerEffect {
       _pgPending = false;
     }
     _prevBeatClockState = a.beatClockState;
-    if (_opWarm && a.bpm > 0) _feedPhaseTrackers(a, nowMs);
+    if (_clock.opWarm && a.bpm > 0) _clock.feedTrackers(a, nowMs);
     final bool onsetEdge = a.gatedOnset >= 0.5 && _prevGatedOnset < 0.5;
     _prevGatedOnset = a.gatedOnset;
     final double effDensityBpm = a.bpm > 0 ? a.bpm : a.dartBpm;
@@ -3533,164 +3457,61 @@ class SwapEffect extends VisualizerEffect {
 
     // cm_bar_lock: the grid phase itself says when, BarCadence says which beat.
     // Nothing is parked, so nothing can be released a beat late.
+    // The chain itself (phase choice, anti-phase test, coast, searching
+    // reset) is [ShowClock.tickBasic]; the colour decisions stay here.
     if (_barLock && _metronome.enabled) {
       final state = a.beatClockState;
       final inScope = state != BeatConfidence.searching &&
           pgGuardScope(state: state, driftingEnabled: _cmDrifting) &&
           a.bpmConfidence >= _metronome.minConf &&
           !_evidence.isSilent;
-      // A (re)lock or the end of a coast: test which half of the beat the
-      // grid is on before trusting it (bc_antiphase).
-      // Also after a frame gap (the rms gate skips silent frames, so a break
-      // never shows up as a state change here) and after BarCadence re-seeds
-      // on a new tempo — a hard cut keeps the clock locked throughout.
+      // Stride inputs and the tempo check are read only in scope; nothing
+      // between here and BarCadence.onFrame touches them.
+      final pllOk = inScope && _srcAgree(a, nowMs);
       if (inScope) {
-        final gap = _barActiveMs >= 0 && nowMs - _barActiveMs > 1000;
-        final back = !_barWasInScope || gap;
-        if (gap && _barLossMs < 0) _barLossMs = _barActiveMs;
-        if (back || _barCadence.seeds != _barSeeds) {
-          _apWhy = back ? (gap ? 'gap' : 'enter') : 'seed';
-          _antiphase.arm();
-          // Only a real coast carries a memory worth siding with: on speech
-          // the flywheel merely lags a wandering grid, and siding with it
-          // flipped golden n3_speech.dev0 (cadence 1.00 -> 0.86).
-          _apFromCoast = back && _barCadence.running;
-        }
+        _barCadence.sectionStride = sectionStrideEnabled;
+        _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
+        _barCadence.strideOverride = sectionStrideOverride;
       }
-      _barSeeds = _barCadence.seeds;
-      _barWasInScope = inScope;
-      if (inScope) {
+      final edge = _clock.tickBasic(
+        a: a,
+        nowMs: nowMs,
+        inScope: inScope,
+        pllOk: pllOk,
+        leadMs: _appliedFireLeadMs,
+        calm: _calmNow,
+      );
+      if (_clock.mode == ShowClockMode.inScope) {
         // fast_start: the grid has the flywheel now. No wait for the chain's
         // beat-less debounce any more — while BarCadence leads, the beat-less
         // path may not swap at all ([barCadenceLeads]). Waiting for it held
         // +82 (db56b7f2) in the fast start for a whole 22-min session, on a
         // Dart IOI tempo 20 % off the published one.
         _fsHanded = true;
-        _barActiveMs = nowMs;
         _pgPending = false;
-        if (_kickEdge.onFrame(a.raw.bands, nowMs.toDouble())) {
-          _barCadence.onKick(
-              nowMs: nowMs.toDouble(), leadMs: _appliedFireLeadMs);
-        }
-        final bands = a.raw.bands;
-        // Always runs: shadow telemetry (op_*) even with bl_onset_phase off.
-        // With bl_op_warm the trackers are fed from the first frame instead.
-        if (!_opWarm) _feedPhaseTrackers(a, nowMs);
-        // bl_phase_live: the onset trackers lead when one is confident; the
-        // native PLL only while it is live; otherwise nobody (free flywheel).
-        // Off: the +77 path below, untouched.
-        final live = _phaseSel.enabled;
-        final liveSrc = live
-            ? _phaseSel.select(
-                nowMs: nowMs.toDouble(),
-                bpm: a.bpm,
-                pllOk: _phaseSel.pllLive(
-                  nativeConf: a.raw.nativeTempoConf ?? 0.0,
-                  pllBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
-                  bpm: a.bpm,
-                ),
-                nativeConf: a.raw.nativeTempoConf ?? 0.0,
-                conf: {
-                  'nb': _opNatBeat.confidence,
-                  'b01': _onsetPhase.confidence,
-                  'osf': _opOsf.confidence,
-                  'bass': _opBass.confidence,
-                },
-              )
-            : '';
-        final entered = _phaseSel.takeEntered();
-        final trackerSwitched = _phaseSel.takeTrackerSwitched();
-        final bassBacked = liveSrc == 'bass' || liveSrc == 'b01';
-        if (live && entered) {
-          _barCadence.snapNextObservation();
-        } else if (live &&
-            _phaseSel.trackerSnapEnabled &&
-            trackerSwitched &&
-            bassBacked) {
-          _barCadence.snapNextObservation(phaseOnly: true);
-        }
-        final onsetSteer =
-            !live && _onsetPhase.enabled && _onsetPhase.steering;
-        if (onsetSteer && !_onsetWasTrusted) {
-          _barCadence.snapNextObservation();
-        }
-        _onsetWasTrusted = onsetSteer;
-        final pllPhase = _antiphase.onFrame(
-          phase: _beatAlignmentPhase(a),
-          bpm: a.bpm,
-          energy: bands.length >= 2 ? bands[0] + bands[1] : 0.0,
-          flywheelPhase: _apFromCoast
-              ? _barCadence.flywheelPhase(
-                  nowMs.toDouble(), _appliedFireLeadMs)
-              : null,
-        );
-        // Onset phase while it is confident; otherwise the +77 path (PLL
-        // phase through the anti-phase test), never a free run.
-        final liveTracker = switch (liveSrc) {
-          'nb' => _opNatBeat,
-          'b01' => _onsetPhase,
-          'osf' => _opOsf,
-          'bass' => _opBass,
-          _ => null,
-        };
-        var gridPhase = liveTracker != null
-            ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
-            : (onsetSteer ? _onsetPhase.phase : pllPhase);
-        if (_phaseRes.enabled && live) {
-          _phaseRes.noteLeader(liveSrc, a.bpm);
-          if (PhaseResolver.applies(liveSrc)) {
-            gridPhase = _phaseRes.resolve(
-                nowMs: nowMs.toDouble(), bpm: a.bpm, leaderPhase: gridPhase);
-          }
-          // A side change is a pure phase step: never period evidence.
-          if (_phaseRes.takeFlipped() && !_calmNow) {
-            _barCadence.snapNextObservation(phaseOnly: true);
-          }
-        }
-        final pllOk = _srcAgree(a, nowMs);
-        _barCadence.sectionStride = sectionStrideEnabled;
-        _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
-        _barCadence.strideOverride = sectionStrideOverride;
-        final pllTrusted = live
-            ? liveSrc != PhaseSourceSelector.none
-            : onsetSteer || !_barCadence.srcConsistency || pllOk;
-        final edge = _barCadence.onFrame(
-          pllTrusted: pllTrusted,
-          nowMs: nowMs.toDouble(),
-          phase: gridPhase,
-          bpm: a.bpm,
-          leadMs: _appliedFireLeadMs,
-          beatInBar: a.beatInBar,
-          beatsPerBar: a.beatsPerBar,
-          jumpAllowed: a.bpmConfidence >=
-              (_calmNow
-                  ? min(_barCadence.jumpMinConf, 0.50)
-                  : _barCadence.jumpMinConf),
-          accentCycle: a.accentCycle,
-          accentPhase: a.accentPhase,
-          accentContrast: a.accentContrast,
-        );
+        final live = _clock.live;
+        final liveSrc = _clock.liveSrc;
+        final onsetSteer = _clock.onsetSteer;
+        final pllTrusted = _clock.pllTrusted;
         _noteCadence(_barCadence.stride);
         _barBeatCheck();
         _barTelemetry(nowMs);
         if (edge) {
           _barNoteSwap(nowMs);
-          var d = _onsetPhase.phase - _beatAlignmentPhase(a);
+          final onsetPhase = _clock.onsetPhase;
+          var d = onsetPhase.phase - _beatAlignmentPhase(a);
           d -= d.roundToDouble();
-          onOnsetPhase?.call(d, _onsetPhase.confidence, onsetSteer);
+          onOnsetPhase?.call(d, onsetPhase.confidence, onsetSteer);
           onPllPhase?.call(_beatAlignmentPhase(a));
           onOnsetCandidates?.call({
-            'b01': _onsetPhase.confidence,
-            'osf': _opOsf.confidence,
-            'nb': _opNatBeat.confidence,
-            'bass': _opBass.confidence,
+            'b01': onsetPhase.confidence,
+            'osf': _clock.opOsf.confidence,
+            'nb': _clock.opNatBeat.confidence,
+            'bass': _clock.opBass.confidence,
           });
           // forced: skips the pulse refractory — the swap IS the beat, and a
           // chain pulse a few ms earlier must not cancel it. The absolute
           // colour floor still applies.
-          // In the calm path the edge is the tempo grid itself; a quiet part
-          // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
-          // Silence (silentFrame or isSilent) or an onset drought > 1 calm bar
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           final heard = _calmNow ||
@@ -3718,22 +3539,15 @@ class SwapEffect extends VisualizerEffect {
       // bl_coast_ms: no grid for a moment (searching, low confidence) — the
       // flywheel keeps the last tempo instead of handing the colour back to
       // the old path. Only after the window runs out does it reset.
-      if (_barCadence.coastMs > 0 &&
-          _barCadence.running &&
-          _barActiveMs >= 0 &&
-          nowMs - _barActiveMs < _barCadence.coastMs) {
+      if (_clock.mode == ShowClockMode.coast) {
         _pgPending = false;
-        if (!_barCoasting) {
-          _barCoasting = true;
-          _barCoastStartMs = nowMs;
-          if (_barLossMs < 0) _barLossMs = nowMs;
+        if (_clock.coastStarted) {
           onBarEvent?.call('coast_start', {
             'bpm': double.parse(_barCadence.anchorBpm.toStringAsFixed(1)),
           });
         }
-        final coastEdge = _barCadence.coast(nowMs.toDouble());
         _barBeatCheck();
-        if (coastEdge) {
+        if (edge) {
           // In the calm path the edge is the tempo grid itself; a quiet part
           // has no onsets to hear (sl_dyn QUIET would freeze otherwise).
           // bl_dh_rate keeps bl_heard here: a coasting grid in a room gone
@@ -3751,29 +3565,11 @@ class SwapEffect extends VisualizerEffect {
         }
         return;
       }
-      if (_barCoasting) {
-        _barCoasting = false;
+      if (_clock.coastExpiredMs >= 0) {
         onBarEvent?.call('coast_end', {
-          'ms': nowMs - _barCoastStartMs,
+          'ms': _clock.coastExpiredMs,
           'how': 'expired',
         });
-      }
-      if (_barWasInScope && _barLossMs < 0) _barLossMs = nowMs;
-      if (state == BeatConfidence.searching) {
-        _barCadence.reset();
-        _antiphase.reset();
-        if (!_opWarm) {
-          _onsetPhase.reset();
-          _opOsf.reset();
-          _opNatBeat.reset();
-          _opBass.reset();
-          _phaseRes.reset();
-        }
-        _phaseRes.clearSide();
-        _phaseSel.reset();
-        _onsetWasTrusted = false;
-      } else {
-        _barCadence.pause();
       }
     }
 

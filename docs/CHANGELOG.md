@@ -18,6 +18,18 @@ Entry format:
 
 ---
 
+### 2026-12-13 — ShowClock: Basic's beat chain as one object (issue-123, step 1)
+**What:** BarCadence, the four onset phase trackers, PhaseSourceSelector, PhaseResolver, the
+anti-phase test, KickEdge and the in-scope / coast / searching bookkeeping moved out of
+`SwapEffect` into `lib/audio/show_clock.dart`; SwapEffect drives it at the same call site
+(`tickBasic`). New: a clock jump back > 1 s resets the chain (was: the schedule sat in the future).
+**Why:** phase 1B — Pulse and Flash must read the SAME phase-anchored, lead-compensated beat as
+Basic; the issue-117 copy drifts in phase (Flash off-beat 30 % -> 79 %, acdf315c).
+**Flag / key:** none (pure move).
+**A/B expectation:** none — swap log on the goldens bit-identical (swap_log_golden_test).
+**Revert:** `git revert` of the step-1 commit.
+**Outcome:** —
+
 ### 2026-12-13 — Phase 1A: in-session A/B `egb_enabled` (dsp_config row 25)
 **What:** row 25 via `cfg_write.sh set`: `egb_enabled` 0 (new key, base arm A), `alt_period_min`
 0 → 5, `alt_b` `{}` → `{egb_enabled: 1}`. Everything else identical to row 24.
