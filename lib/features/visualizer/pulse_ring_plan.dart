@@ -66,6 +66,10 @@ class PulseRingPlanner {
   static const int maxRings = 3;
   static const double _tauMs = 2000;
 
+  /// At the ring cap, the oldest ring may make room only from 70 % of its
+  /// life — a drop's every-beat rings must not pop a long ring mid-screen.
+  static bool mayEvict(double ageMs, int lifeMs) => ageMs >= 0.7 * lifeMs;
+
   bool get enabled => _enabled;
   double get energy => _energy;
   int get stride => _stride;

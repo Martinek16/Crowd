@@ -337,7 +337,7 @@ does not move). All dark; see `work/issue-104.md`.
 | `alag_enabled` | 0 | `>= 0.5` = on | issue-106: group guests open the mic (permission asked then) and measure their acoustic lag behind the host; telemetry only (`alag` event) |
 | `alag_window` | 64 | [16, 256] | Onset samples in the median window |
 | `alag_edge_k` | 2.5 | [1, 6] | Onset edge threshold, deviations above the running mean |
-| `fe_fade` | 0 | `>= 0.5` = on | issue-119: Flash on a dimmable torch (iOS, Android 13+): flash on every main beat (every 2nd above ~133 BPM), quadratic fade over `fe_fade_beats`; host sends a 200 ms torch bit per attack, followers fade locally. No dimming = legacy |
+| `fe_fade` | 0 | `>= 0.5` = on | issue-119: Flash on a dimmable torch (iOS, Android 13+): flash on every main beat (every 2nd above ~133 BPM), quadratic fade over `fe_fade_beats`; host sends a 350 ms torch bit per attack, followers fade locally (the inverted half fades 350 ms after the host, not opposite; all group phones should share the flag). No dimming = legacy |
 | `fe_fade_beats` | 1.5 | [0.75, 3] | Fade length in beats |
 | `fe_fade_min_ms` / `fe_fade_max_ms` | 450 / 1600 | [300, 1000] / [800, 3000] | Fade length clamp |
 | `fe_fade_gap_ms` | 400 | [334, 1000] | Shortest gap between attacks (≤ 2.5/s); deliberately below `fe_min_toggle_gap_ms` (a fade attack is not an on/off toggle), the seam's 334 ms floor still applies |

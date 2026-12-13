@@ -4178,6 +4178,10 @@ class PulseEffectV2 extends VisualizerEffect {
   int get debugWaveCount => _waves.length;
 
   @visibleForTesting
+  int? get debugOldestWaveLifeMs =>
+      _waves.isEmpty ? null : _waves.first.lifetimeMs;
+
+  @visibleForTesting
   double? get debugOldestWaveAgeMs =>
       _waves.isEmpty ? null : _waves.first.ageMs;
 
@@ -4355,7 +4359,7 @@ class PulseEffectV2 extends VisualizerEffect {
       // drop's every-beat rings must not pop a long ring mid-screen.
       if (_waves.length >= PulseRingPlanner.maxRings) {
         final o = _waves.first;
-        if (o.ageMs < 0.7 * o.lifetimeMs) return;
+        if (!PulseRingPlanner.mayEvict(o.ageMs, o.lifetimeMs)) return;
         while (_waves.length >= PulseRingPlanner.maxRings) {
           _waves.removeAt(0);
         }
@@ -5308,15 +5312,18 @@ class FlashEffect extends VisualizerEffect {
   int _lastAttackMs = -1;
 
   /// The torch bit a group host sends (issue-119). Legacy: the torch state.
-  /// Fade mode: true only for the first 200 ms after each attack — the fade
+  /// Fade mode: true only for the first 350 ms after each attack — the fade
   /// rarely reaches 0 between beats, so the torch state alone would give the
-  /// followers no edge to start their own fade on.
+  /// followers no edge to start their own fade on. 350 ms > the seam's
+  /// 334 ms floor, so a legacy follower (flag off) can also turn off again;
+  /// < the 400 ms attack gap, so every attack is a new edge. The inverted
+  /// half fades from the host's falling edge, 350 ms later (not opposite).
   bool get syncTorchBit {
     if (!fadeActive) return active;
     return _screenOn &&
         _lastAttackMs >= 0 &&
         _lastFrameMs >= _lastAttackMs &&
-        _lastFrameMs - _lastAttackMs < 200;
+        _lastFrameMs - _lastAttackMs < 350;
   }
 
   /// True while the fade mode drives the torch (flag on AND dimmable torch).
