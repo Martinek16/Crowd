@@ -18,6 +18,21 @@ Entry format:
 
 ---
 
+### 2026-12-13 — Show log for Pulse/Flash; Flash fade; adaptive Pulse rings (issue-118/119/120)
+**What:** Pulse rings (`swap:pu` + `life`, `s`) and Flash torch changes (`swap:fx`/`fxk`, `torch`)
+in the show log (issue-118). Flash beat flash + slow fade on a dimmable torch (issue-119, native
+`torchLevelSteps`/`setTorchLevel`). Sharp Pulse rings spaced, timed and eased by tempo + energy,
+density chosen on the bar line (issue-120).
+**Why:** the webapp's show-log panel was empty for Pulse/Flash; owner: Flash hold "odd", Pulse
+"wooden"; first scores Pulse 7,3–7,6/10, Flash 7,7/10.
+**Flag / key:** issue-118 under `efx_tel_enabled` + `showlog_enabled`; `fe_fade` (+`fe_fade_beats`,
+`fe_fade_min_ms`, `fe_fade_max_ms`, `fe_fade_gap_ms`); `pe_adapt` (+`pe_adapt_quiet_gap_ms`,
+`pe_adapt_loud_gap_ms`). All new flags default 0.
+**A/B expectation:** owner judges by eye; webapp panel: Flash one `fx` per beat ≤ 150 BPM,
+Pulse stride changes only at bar lines; "too fast" 0 for both.
+**Revert:** `fe_fade` = 0, `pe_adapt` = 0.
+**Outcome:** still measuring
+
 ### 2026-12-13 — Flash: silence ends the no-pulse grace; keep-alives out of swap gaps; 1.0.0+155 (issue-116)
 **What:** `FlashEffect` clears the `fe_no_pulse_grace_ms` grace after 1.5 s of silence;
 `SessionEventLogger.logSwap(timed: false)` for Flash `fxk` (counted, not a gap); build 155.
