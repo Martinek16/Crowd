@@ -388,4 +388,102 @@ void main() {
       expect(_feed(v, 256, (_) => 128, fromMs: 10000, toMs: 18500), 128);
     });
   });
+
+  // issue-124: TempoConsensus confirms 1-4 s after the veto, so a 200 ms
+  // window never sees its override and the cooldown never starts.
+  group('issue-124: bank_veto_override_ms', () {
+    /// iPhone 5b10ff3b shape: the chain publishes 168, the bank holds 84.
+    /// The consensus outvotes a published 84 once it has stood for
+    /// [confirmMs] (its candidate confirms that late). Returns the number of
+    /// published-tempo changes in 60 s.
+    int run(Map<String, dynamic> extra, {double confirmMs = 2000}) {
+      final veto = BankVeto()
+        ..applyRemoteConfig({
+          'bank_veto': 1,
+          'nb_v2': 1,
+          'bank_veto_down': 1,
+          'bank_veto_cooldown_ms': 10000,
+          ...extra,
+        });
+      var adopted = 168.0; // the dwell follows every adoption
+      var published = 168.0;
+      var since84 = -1.0;
+      var changes = 0;
+      for (var t = 0.0; t < 68000; t += 20) {
+        var eff = adopted;
+        final v = veto.onFrame(
+            nowMs: t, publishedBpm: eff, bankBpm: 84, bankConf: 0.3);
+        if (v != null) {
+          eff = v;
+          adopted = v;
+        }
+        if (eff < 100) {
+          if (since84 < 0) since84 = t;
+          if (t - since84 >= confirmMs) {
+            eff = 168;
+            adopted = 168;
+            veto.notifyOverridden(t, agreedBpm: 168);
+            // Its candidate is not confirmed for the next veto (field:
+            // 2659.54 s override, 2659.56 s veto again on 2026-09-29_runA2,
+            // the consensus silent until 2680.82 s).
+            since84 = -1;
+          }
+        } else {
+          since84 = -1;
+        }
+        if (t >= 8000 && eff != published) changes++;
+        published = eff;
+      }
+      return changes;
+    }
+
+    test('legacy 200 ms: the cooldown never starts, 82 <-> 168 every 2 s', () {
+      expect(run(const {}), greaterThanOrEqualTo(50));
+    });
+
+    test('window over the confirmation time: one cooldown per override', () {
+      final legacy = run(const {});
+      final fixed = run(const {'bank_veto_override_ms': 5000});
+      expect(fixed, lessThanOrEqualTo(10), reason: '2 changes per ~12 s');
+      expect(fixed * 5, lessThan(legacy));
+      // Confirmation slower than the window: legacy behaviour.
+      expect(
+          run(const {'bank_veto_override_ms': 1000}, confirmMs: 2000), legacy);
+    });
+
+    test('an override that keeps the vetoed tempo is no conflict', () {
+      final v = BankVeto()
+        ..applyRemoteConfig({
+          'bank_veto': 1,
+          'nb_v2': 1,
+          'bank_veto_cooldown_ms': 10000,
+          'bank_veto_override_ms': 5000,
+        });
+      expect(_feed(v, 256, (_) => 128, toMs: 9000), 128);
+      v.notifyOverridden(9500, agreedBpm: 129);
+      expect(v.backoffs, 0);
+      expect(_feed(v, 256, (_) => 128, fromMs: 9500, toMs: 9600), 128);
+      v.notifyOverridden(9700, agreedBpm: 256);
+      expect(v.backoffs, 1);
+      expect(_feed(v, 256, (_) => 128, fromMs: 9700, toMs: 19000), isNull,
+          reason: 'cooling down');
+      // A consensus overriding every frame does not extend the cooldown.
+      v.notifyOverridden(12000, agreedBpm: 256);
+      expect(v.backoffs, 1);
+    });
+
+    test('key: clamped 200-20000, NaN / null / missing keep the value', () {
+      final v = BankVeto();
+      expect(v.overrideWindowMs, 200);
+      v.applyRemoteConfig({'bank_veto_override_ms': 1e9});
+      expect(v.overrideWindowMs, 20000);
+      v.applyRemoteConfig({'bank_veto_override_ms': -5});
+      expect(v.overrideWindowMs, 200);
+      v.applyRemoteConfig({'bank_veto_override_ms': 4000});
+      v.applyRemoteConfig({'bank_veto_override_ms': double.nan});
+      v.applyRemoteConfig({'bank_veto_override_ms': null});
+      v.applyRemoteConfig({});
+      expect(v.overrideWindowMs, 4000);
+    });
+  });
 }

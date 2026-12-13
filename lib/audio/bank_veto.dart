@@ -30,6 +30,19 @@ class BankVeto {
   /// Default 0 (OFF).
   double cooldownMs = 0.0;
 
+  /// `bank_veto_override_ms` (issue-124, dark): how long after a veto a
+  /// [TempoConsensus] override still counts as overriding it. Legacy 200 ms
+  /// (the default, bit-exact): a veto is only ever overridden in the frame
+  /// it fires, but [TempoConsensus] confirms a new pair only after
+  /// `tc_fast_ms` / `tc_agree_ms` (1-4 s live) — so when the veto lands
+  /// while the consensus is unconfirmed, its later override is never seen
+  /// as one, the cooldown never starts, and the two trade the published
+  /// tempo (82 <-> 168 at ~84 BPM, iPhone 5b10ff3b on 158: 47-97 jumps/h).
+  /// Above 200 the override must also move the tempo off the vetoed value
+  /// (|agreed / veto - 1| > 4 %), so a consensus that agrees with the veto
+  /// never blocks it.
+  double overrideWindowMs = 200.0;
+
   /// `bank_veto_oct` (issue-19): accept ×2 / ½ only, never 3:2 / 2:3 / 4:3 /
   /// 3:4 — every loss of the full veto on phone clips was a non-octave
   /// adoption of a bank alias (edm_detection crowd 3:4, strum far 3:2,
@@ -57,30 +70,50 @@ class BankVeto {
   double _ref = 0;
   double _sinceMs = -1;
   double _lastVetoMs = -1;
+  double _lastVetoBpm = 0;
+  int _backoffs = 0;
   double _backoffUntilMs = -1;
   int _vetoes = 0;
 
   /// How many times the published tempo was handed to the bank.
   int get vetoes => _vetoes;
 
+  /// How many times an override started the cooldown.
+  int get backoffs => _backoffs;
+
   void reset() {
     _ref = 0;
     _sinceMs = -1;
     _lastVetoMs = -1;
+    _lastVetoBpm = 0;
     _backoffUntilMs = -1;
   }
 
   /// Record that a downstream authority (`TempoConsensus`) overrode the veto.
   /// When [cooldownMs] > 0 and this veto fired within 200 ms, back off for
   /// [cooldownMs] instead of strobing frame-by-frame.
-  void notifyOverridden(double nowMs) {
-    if (cooldownMs > 0 &&
-        _lastVetoMs >= 0 &&
-        nowMs >= _lastVetoMs &&
-        nowMs - _lastVetoMs <= 200.0) {
-      _backoffUntilMs = nowMs + cooldownMs;
-      _sinceMs = nowMs;
+  /// [agreedBpm] is the tempo the consensus published (unfolded); it is
+  /// only read when [overrideWindowMs] is above the legacy 200 ms.
+  void notifyOverridden(double nowMs, {double agreedBpm = 0}) {
+    if (!(cooldownMs > 0) || _lastVetoMs < 0 || nowMs < _lastVetoMs) return;
+    final dt = nowMs - _lastVetoMs;
+    if (overrideWindowMs <= 200.0) {
+      if (dt > 200.0) return;
+    } else {
+      if (dt > overrideWindowMs) return;
+      // An "override" that keeps the vetoed tempo is no conflict.
+      if (_lastVetoBpm > 0 &&
+          agreedBpm > 0 &&
+          (agreedBpm / _lastVetoBpm - 1).abs() <= _ratioTol) {
+        return;
+      }
+      // One cooldown per veto: a consensus that keeps overriding every frame
+      // must not push the end of the cooldown forward forever.
+      if (_backoffUntilMs >= 0 && nowMs < _backoffUntilMs) return;
     }
+    _backoffUntilMs = nowMs + cooldownMs;
+    _sinceMs = nowMs;
+    _backoffs++;
   }
 
   /// Feed one frame. Returns the bank tempo to publish, or null.
@@ -110,6 +143,7 @@ class BankVeto {
     final harmonic = ratios.any((m) => (r / m - 1).abs() <= _ratioTol);
     if (!harmonic) return null;
     _lastVetoMs = nowMs;
+    _lastVetoBpm = _ref;
     _vetoes++;
     return _ref;
   }
@@ -129,5 +163,7 @@ class BankVeto {
     if (s != null) stableMs = s.clamp(2000.0, 30000.0);
     final cd = (cfg['bank_veto_cooldown_ms'] as num?)?.toDouble();
     if (cd != null) cooldownMs = cd.clamp(0.0, 60000.0);
+    final ow = (cfg['bank_veto_override_ms'] as num?)?.toDouble();
+    if (ow != null && ow.isFinite) overrideWindowMs = ow.clamp(200.0, 20000.0);
   }
 }

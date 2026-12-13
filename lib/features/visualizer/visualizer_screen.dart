@@ -1790,6 +1790,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'bkvo': cfgNum('bank_veto_oct'),
         'bkvd': cfgNum('bank_veto_down'),
         'bkvcd': cfgNum('bank_veto_cooldown_ms'),
+        'bkvow': cfgNum('bank_veto_override_ms'),
         'bph': cfgNum('bp_tempo_hold'),
         // bph_v2 is parsed inside BpTempoHold, so `n` cannot show it arrived.
         'bph2': cfgNum('bph_v2'),

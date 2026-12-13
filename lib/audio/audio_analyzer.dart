@@ -828,6 +828,7 @@ class AudioAnalyzer {
   /// `bank_veto`: the v2 bank overrules a harmonic-wrong published tempo.
   final BankVeto _bankVeto = BankVeto();
   int get bankVetoes => _bankVeto.vetoes;
+  int get bankVetoBackoffs => _bankVeto.backoffs;
 
   /// `tc_consensus`: two agreeing detectors outvote the published tempo.
   final TempoConsensus _consensus = TempoConsensus();
@@ -1623,7 +1624,11 @@ class AudioAnalyzer {
       effectiveBpm = foldedAgreed;
       if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
       _dwell.adopt(foldedAgreed);
-      _bankVeto.notifyOverridden(features.timestamp.toDouble());
+      // In the published (folded) domain, where the veto acted.
+      _bankVeto.notifyOverridden(
+        features.timestamp.toDouble(),
+        agreedBpm: foldedAgreed,
+      );
       if (_bpHold.noStaleJump) _bpHold.adopt(foldedAgreed);
       rawSourceBpmForHtg = agreed;
     }
