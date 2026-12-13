@@ -338,6 +338,7 @@ does not move). All dark; see `work/issue-104.md`.
 | `alag_window` | 64 | [16, 256] | Onset samples in the median window |
 | `alag_edge_k` | 2.5 | [1, 6] | Onset edge threshold, deviations above the running mean |
 | `efx_tel_enabled` | 0 | `>= 0.5` = on | issue-112: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive `fxk` counted only) go through the swap telemetry (`sgap`, `swap_interval_cv`, `sphase`, `swq`) and `effect_event_probe` (`hoffr*`), so the webapp's beat / rhythm / speed checks measure them; telemetry only |
+| `egb_enabled` | 0 | `>= 0.5` = on | issue-117: with `mc_enabled`, Pulse / Flash beat edges come from `EffectBeatGrid` (a private BarCadence flywheel, `bl_*` config, phased by the last heard native tick) instead of `a.isBeat`; off = bit-exact |
 
 ### `brt_*` — screen brightness in steps (`brightness_steps.dart`)
 
