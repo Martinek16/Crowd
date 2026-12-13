@@ -344,6 +344,30 @@ class ShowClock {
     return edge;
   }
 
+  /// Basic's fast start (before its scope): the flywheel runs on the Dart
+  /// tempo with no jumps. Published like any tick, so a switch to Pulse or
+  /// Flash mid fast start sees no stale beat count. Returns true on a beat.
+  bool tickFastStart({
+    required AnalyzedAudio a,
+    required int nowMs,
+    required double phase,
+    required double bpm,
+    required double leadMs,
+  }) {
+    _guardJump(nowMs);
+    _lastTickMs = nowMs;
+    _mode = ShowClockMode.none;
+    final edge = _bar.onFrame(
+      nowMs: nowMs.toDouble(),
+      phase: phase,
+      bpm: bpm,
+      leadMs: leadMs,
+      jumpAllowed: false,
+    );
+    _publish(a, nowMs, leadMs);
+    return edge;
+  }
+
   /// One frame while Basic is NOT on screen (Pulse / Flash / Flow). Basic's
   /// in-scope rule, no colour snaps, no calm (NO PULSE is the conductor's).
   /// A [silent] frame never reaches the chain, as Basic's rms gate returns

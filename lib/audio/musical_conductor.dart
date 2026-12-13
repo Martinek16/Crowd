@@ -146,42 +146,47 @@ class MusicalConductor {
         a.beatClockState != BeatConfidence.searching &&
         a.bpmConfidence >= _calmConfMin;
     final pulseOk = !_pulseState.enabled || _pulseState.pulse;
-    // Standalone clock: no beat comes outside Basic's scope (cm_min_conf),
-    // so a "confident" frame there would hold the effect still. It reads as
-    // NO PULSE instead, whose ambient motion keeps the screen alive (R1).
-    final clockLeads = !(shc && tickClock) || (clockNow && clock.leading);
-    final isConfidentPulse =
-        !isSilent && gridConfident && pulseOk && clockLeads;
+    final isConfidentPulse = !isSilent && gridConfident && pulseOk;
+
+    // ShowClock is preferred while it leads (in scope or coasting) this
+    // frame; otherwise the previous source carries on — EffectBeatGrid when
+    // egb_enabled, else the native tick. Between the conductor's own
+    // confidence gate (0.30) and Basic's scope (cm_min_conf 0.5) the clock
+    // gives no beat, and the show must never be darker than without it
+    // (with fe_no_pulse_off a NO PULSE frame turns Flash off).
+    final useClock = shc && clockNow && clock.leading;
 
     final bool beatEdge;
     final bool downbeatEdge;
     final bool dropEdge;
-    if (shc || _grid.enabled) {
+    if (useClock || _grid.enabled) {
       // One steady beat: the flywheel is fed on every frame the grid is in
       // scope (also through a missing pulse, so it keeps the phase), and an
       // edge is shown only while the pulse is confident. The downbeat is the
       // flywheel's own bar count, and a drop waits for the next grid beat:
       // an edge between two grid beats would itself be the uneven gap.
-      // ShowClock (shc) was ticked above or by Basic; EffectBeatGrid here.
-      final gridBeat = shc
-          ? !isSilent && clockNow && clock.beatThisFrame
-          : !isSilent &&
-                _grid.onFrame(
-                  nowMs: nowMs.toDouble(),
-                  trusted: gridConfident,
-                  phase:
-                      a.beatClockState == BeatConfidence.locked ||
-                          a.bpmConfidence >= 0.34
-                      ? a.beatPhase
-                      : a.flywheelPhase,
-                  bpm: a.bpm,
-                  bpmConfidence: a.bpmConfidence,
-                  leadMs: 0,
-                  beatInBar: a.beatInBar,
-                  beatsPerBar: a.beatsPerBar,
-                  nativeBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
-                  tick: a.isBeat && !a.isFallbackPulse,
-                );
+      // EffectBeatGrid is fed whenever it is on, also while the clock leads,
+      // so it is warm when it has to take over.
+      final egbBeat =
+          _grid.enabled &&
+          !isSilent &&
+          _grid.onFrame(
+            nowMs: nowMs.toDouble(),
+            trusted: gridConfident,
+            phase:
+                a.beatClockState == BeatConfidence.locked ||
+                    a.bpmConfidence >= 0.34
+                ? a.beatPhase
+                : a.flywheelPhase,
+            bpm: a.bpm,
+            bpmConfidence: a.bpmConfidence,
+            leadMs: 0,
+            beatInBar: a.beatInBar,
+            beatsPerBar: a.beatsPerBar,
+            nativeBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
+            tick: a.isBeat && !a.isFallbackPulse,
+          );
+      final gridBeat = useClock ? !isSilent && clock.beatThisFrame : egbBeat;
       if (isConfidentPulse && a.isDropEdge) _dropPendingMs = nowMs;
       // A drop not shown within a second (no grid beat) is stale.
       if (!isConfidentPulse ||
@@ -190,7 +195,8 @@ class MusicalConductor {
         _dropPendingMs = -1;
       }
       beatEdge = isConfidentPulse && gridBeat;
-      downbeatEdge = beatEdge && (shc ? clock.onDownbeat : _grid.onDownbeat);
+      downbeatEdge =
+          beatEdge && (useClock ? clock.onDownbeat : _grid.onDownbeat);
       dropEdge = beatEdge && _dropPendingMs >= 0;
       if (dropEdge) _dropPendingMs = -1;
     } else {
@@ -238,7 +244,7 @@ class MusicalConductor {
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
-      bpm: shc && clock.bpm > 0
+      bpm: useClock && clock.bpm > 0
           ? clock.bpm.clamp(0.0, 300.0)
           : (_grid.enabled && _grid.bpm > 0
                 ? _grid.bpm.clamp(0.0, 300.0)
@@ -248,7 +254,7 @@ class MusicalConductor {
       subBass: subBass,
       spectralCentroid: centroid,
       brightnessEnv: _smoothBrt.clamp(0.0, 1.0),
-      leadMs: shc ? clock.leadMs : 0.0,
+      leadMs: useClock ? clock.leadMs : 0.0,
     );
     _lastFrame = frame;
     return frame;

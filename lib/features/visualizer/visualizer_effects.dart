@@ -484,7 +484,16 @@ double freeRunAdvance({
 class SwapEffect extends VisualizerEffect {
   /// [clock]: the screen's shared [ShowClock] (issue-123), so Pulse and Flash
   /// read the beat Basic swaps on; a private one otherwise (eval, replay).
-  SwapEffect({ShowClock? clock}) : _clock = clock ?? ShowClock();
+  ///
+  /// The telemetry counters start from the clock's: a SwapEffect recreated on
+  /// a clock that already ran (memory-pressure eviction) must not report the
+  /// clock's old resumes and flips as fresh coast_end / antiphase_flip /
+  /// pr_flip events.
+  SwapEffect({ShowClock? clock}) : _clock = clock ?? ShowClock() {
+    _barResumes = _clock.barCadence.resumes;
+    _apFlips = _clock.antiphase.flips;
+    _prFlips = _clock.phaseResolver.flips;
+  }
 
   /// Basic's beat chain: BarCadence, the phase trackers, the anti-phase test,
   /// PhaseResolver. Basic drives it; see [ShowClock.tickBasic].
@@ -1698,12 +1707,12 @@ class SwapEffect extends VisualizerEffect {
       _barCadence.sectionStride = sectionStrideEnabled;
       _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
       _barCadence.strideOverride = sectionStrideOverride;
-      if (_barCadence.onFrame(
-        nowMs: nowMs.toDouble(),
+      if (_clock.tickFastStart(
+        a: a,
+        nowMs: nowMs,
         phase: startPhase,
         bpm: startBpm,
         leadMs: _appliedFireLeadMs,
-        jumpAllowed: false,
       )) {
         _fsStarted = true;
         _barNoteSwap(nowMs);

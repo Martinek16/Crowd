@@ -154,7 +154,8 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   With `shc_enabled` (issue-123, dark, precedence) they come from the screen's
   [`ShowClock`](../lib/audio/show_clock.dart) — Basic's own chain; while Basic is not on screen
   the conductor ticks it standalone (`update(tickClock: true)`), the edge comes the clock's lead
-  early and the effects report that lead (`MusicalFrame.leadMs`) to the hearing probe.
+  early and the effects report that lead (`MusicalFrame.leadMs`) to the hearing probe. Where
+  the clock does not lead (out of Basic's scope, not coasting) the previous source carries on.
   issue-118/119/120: Pulse rings and Flash torch changes go into the show log
   (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
   Flash a beat flash with a slow fade on a dimmable torch — platform channel

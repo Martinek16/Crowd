@@ -98,13 +98,16 @@ String _replayGolden(File f, Map<String, dynamic> cfg) {
 }
 
 /// Scripted clock walk: every branch of the moved chain (in scope, coast,
-/// pause, searching reset, gap re-arm, reseed, drop snap).
-String _replayScripted(Map<String, dynamic> cfg, {ShowClock? clock}) {
+/// pause, searching reset, gap re-arm, reseed, drop snap). [fromMs]/[toMs]
+/// cut a slice of it (a fresh SwapEffect joining a clock mid-walk); the
+/// first [coldMs] are searching at low confidence (Basic's fast start).
+String _replayScripted(Map<String, dynamic> cfg,
+    {ShowClock? clock, int fromMs = 0, int toMs = 70000, int coldMs = 0}) {
   final log = <String>[];
   var t = 0;
   final eff = _instrument(
       SwapEffect(clock: clock)..applyRemoteConfig(cfg), log, () => t);
-  for (t = 0; t < 70000; t += 21) {
+  for (t = fromMs; t < toMs; t += 21) {
     final double bpm;
     final BeatConfidence state;
     var conf = 0.9;
@@ -137,6 +140,8 @@ String _replayScripted(Map<String, dynamic> cfg, {ShowClock? clock}) {
       bpm = 96;
       state = BeatConfidence.locked; // tempo cut: reseed
     }
+    final cold = t < coldMs;
+    if (cold) conf = 0.2;
     final beatMs = 60000.0 / bpm;
     final ph = ((t / beatMs) + phaseOff) % 1.0;
     final kick = music && ph < 0.08;
@@ -180,7 +185,7 @@ String _replayScripted(Map<String, dynamic> cfg, {ShowClock? clock}) {
         energyLevel: music ? 0.6 : 0.0,
         energyProfile: EnergyProfile.intense,
         gainFactor: 1.0,
-        beatClockState: state,
+        beatClockState: cold ? BeatConfidence.searching : state,
         beatInBar: beatIdx % 4,
         beatsPerBar: 4,
         isDownbeat: kick && beatIdx % 4 == 0,
@@ -238,6 +243,7 @@ Map<String, String> _runAll() {
       put('${arm.key}/$name', _replayGolden(g, arm.value));
     }
     put('${arm.key}/scripted', _replayScripted(arm.value));
+    put('${arm.key}/scripted_cold', _replayScripted(arm.value, coldMs: 4000));
   }
   put('defaults/scripted', _replayScripted(const {}));
   return out;
@@ -273,5 +279,26 @@ void main() {
       expect(_replayScripted(cfg, clock: shared), private,
           reason: 'shc_enabled=$on');
     }
+  });
+
+  // QA (issue-123): memory-pressure eviction recreates the SwapEffect on the
+  // screen's clock, which keeps its resumes and flips. The new effect must
+  // report only what happens after it joined, not the clock's history.
+  test('a SwapEffect recreated on a used clock reports no stale events', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final cfg = {..._liveCfg(), 'bl_pr': 1};
+    final clock = ShowClock()..applyRemoteConfig(cfg);
+    int count(String log, String ev) =>
+        log.split('\n').where((l) => l.contains(' ev $ev ')).length;
+    // The coast that starts at 22 s ends (a resume) at 37 s.
+    _replayScripted(cfg, clock: clock, toMs: 45003);
+    final resumes0 = clock.barCadence.resumes;
+    final ap0 = clock.antiphase.flips;
+    final pr0 = clock.phaseResolver.flips;
+    expect(resumes0, greaterThan(0), reason: 'no history to leak');
+    final log = _replayScripted(cfg, clock: clock, fromMs: 45003);
+    expect(count(log, 'coast_end'), clock.barCadence.resumes - resumes0);
+    expect(count(log, 'antiphase_flip'), clock.antiphase.flips - ap0);
+    expect(count(log, 'pr_flip'), clock.phaseResolver.flips - pr0);
   });
 }

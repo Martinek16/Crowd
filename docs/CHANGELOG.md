@@ -38,8 +38,13 @@ standalone. Edges are the clock's lead early and Pulse / Flash report that lead
 Flash 39.0 -> 28.4 % (Basic 31.3 %); uneven 5.1 -> 6.1 % / 8.2 -> 9.7 % (Basic 11.4 %).
 **Flag / key:** `shc_enabled` (dark, 0). Live config not written.
 **A/B expectation (shc B vs egb A, Pulse / Flash sessions):** off-the-beat share down toward
-Basic's (field: Pulse 12.7 %, Flash 79 % in A); uneven rhythm stays low; NO PULSE share may rise a
-little. Basic unchanged.
+Basic's (field: Pulse 12.7 %, Flash 79 % in A); uneven rhythm stays low; NO PULSE share unchanged.
+Basic unchanged.
+**QA follow-up:** where the clock does not lead (confidence 0.30-0.5) the previous source
+(EffectBeatGrid, else the native tick) keeps the edges instead of NO PULSE, so Flash never goes
+darker than with egb (`fe_no_pulse_off` = 1 live); a SwapEffect recreated after eviction seeds
+its coast/flip counters from the clock; Basic's fast start ticks through `ShowClock.tickFastStart`
+(published, Basic's log identical).
 **Revert:** `shc_enabled` = 0.
 **Outcome:** —
 

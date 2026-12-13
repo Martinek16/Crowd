@@ -291,19 +291,23 @@ void main() {
       return (mc, clock);
     }
 
-    test('shc on: edges from the clock, with its lead; egb not fed', () {
+    test('shc on: while the clock leads, edges come from it, with its lead',
+        () {
       final (mc, clock) = make({...both, 'shc_enabled': 1});
       final edges = <int>[];
       for (var t = 0; t < 20000; t += 16) {
         final fr = mc.update(f(t), t, tickClock: true)!;
+        if (!clock.leading) {
+          expect(fr.leadMs, 0, reason: 'egb carries on at t=$t');
+          continue;
+        }
+        expect(fr.leadMs, clock.leadMs);
+        expect(fr.beatEdge, clock.beatThisFrame, reason: 't=$t');
         if (fr.beatEdge) {
           edges.add(t);
-          expect(clock.beatThisFrame, isTrue);
           expect(fr.leadMs, clock.staticLeadMs);
           expect(fr.leadMs, greaterThan(0));
           expect(fr.bpm, clock.bpm);
-        } else {
-          expect(fr.leadMs, clock.leadMs);
         }
       }
       expect(edges.length, greaterThan(20));
@@ -311,7 +315,6 @@ void main() {
       final gaps = [for (var i = 1; i < late.length; i++) late[i] - late[i - 1]];
       expect(gaps.every((g) => g > 440 && g < 560), isTrue,
           reason: gaps.toString());
-      expect(mc.beatGrid.pos, -1, reason: 'EffectBeatGrid never ran');
     });
 
     test('shc off: egb_enabled keeps its edges, lead 0, clock untouched', () {
@@ -332,24 +335,45 @@ void main() {
       final (mc, clock) = make({...both, 'shc_enabled': 1});
       for (var t = 0; t < 10000; t += 16) {
         final fr = mc.update(f(t), t)!;
-        expect(fr.beatEdge, isFalse, reason: 'no tick this frame');
+        expect(fr.leadMs, 0, reason: 'the clock did not tick this frame');
       }
       expect(clock.lastTickMs, -1);
       expect(clock.barCadence.beats, 0);
     });
 
-    test('outside the clock scope a frame is NO PULSE, not a still one', () {
-      // conf 0.40: the conductor's own gate (0.30) says confident, Basic's
-      // scope (cm_min_conf 0.5) does not — no beat would ever come.
-      final (mc, clock) = make({...both, 'shc_enabled': 1});
-      for (var t = 0; t < 10000; t += 16) {
-        final a = _frame(nowMs: t, bpm: 120, bpmConf: 0.40,
-            beatPhase: (t / 500) % 1.0);
-        final fr = mc.update(a, t, tickClock: true)!;
-        expect(fr.isConfidentPulse, isFalse);
+    // conf 0.40: the conductor's own gate (0.30) says confident, Basic's
+    // scope (cm_min_conf 0.5) does not, so the clock never leads. The show
+    // must not go darker than without the clock: the previous source (egb,
+    // else the native tick) keeps the beats coming.
+    for (final egb in [1, 0]) {
+      for (final shc in [1, 0]) {
+        test('outside the clock scope beats keep coming (shc $shc, egb $egb)',
+            () {
+          final (mc, clock) = make(
+              {'mc_enabled': 1, 'egb_enabled': egb, 'shc_enabled': shc});
+          var edges = 0;
+          for (var t = 0; t < 10000; t += 16) {
+            final a = _frame(
+                nowMs: t,
+                rms: t % 500 < 100 ? 0.12 : 0.06,
+                bpm: 120,
+                bpmConf: 0.40,
+                isBeat: t % 500 < 16,
+                beatPhase: (t / 500) % 1.0,
+                beatInBar: (t ~/ 500) % 4);
+            final fr = mc.update(a, t, tickClock: true)!;
+            // After the adaptive noise gate has opened.
+            if (t >= 2000) {
+              expect(fr.isConfidentPulse, isTrue, reason: 't=$t');
+            }
+            expect(fr.leadMs, 0);
+            if (fr.beatEdge) edges++;
+          }
+          expect(clock.leading, isFalse);
+          expect(edges, greaterThan(10));
+        });
       }
-      expect(clock.leading, isFalse);
-    });
+    }
 
     test('a drop waits for the clock beat', () {
       final (mc, _) = make({...both, 'shc_enabled': 1});

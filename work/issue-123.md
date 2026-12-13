@@ -56,15 +56,17 @@ cv > 0.2 (>= 4 events)). Scratch harness, not committed.
 | Flash egb -> shc | 39.0 % -> 28.4 % | 8.2 % -> 9.7 % | 0 … +20 -> -10 … +10 ms |
 
 Off-beat drops on every trace (Pulse 6/6, Flash 6/6) to Basic's level; uneven rises 1-1.5 points
-and stays under Basic's. Event counts unchanged (21673 -> 21600 Pulse), so the NO PULSE gate on
-"clock not leading" rarely bites on this material. iPhone traces: none, UNVERIFIED there. The
+and stays under Basic's. Event counts 21673 -> 21600 Pulse (replay of commit 1f42ba0, before the
+fallback below). iPhone traces: none, UNVERIFIED there. The
 replay's off-beat rule approximates the webapp's; compare arms, not absolute levels.
 
 Unit tests: test/audio/show_clock_test.dart (double tick, clock jump back, Basic -> standalone ->
 Basic same beat instants, onsets on the "and": ShowClock median 30 ms or less from the kick where
 EffectBeatGrid is > 200 ms off, lead timing, static lead clamps, Basic's scope, NaN / negative,
-missing keys, re-anchor after a gap); musical_conductor_test (flag precedence, Basic on screen
-never ticks it, NO PULSE outside the clock scope, drop waits for the clock beat);
+missing keys, re-anchor after a gap, fast start publishes); musical_conductor_test (flag
+precedence, Basic on screen never ticks it, beats keep coming outside the clock scope with the
+flag on and off, egb on and off, drop waits for the clock beat); swap_log_golden_test (SwapEffect
+recreated on a used clock reports no stale coast_end / antiphase_flip / pr_flip);
 effect_visual_event_test (frame.leadMs reported by Pulse, Pulse sharp / adapt, Flash, stride, fade).
 
 ## Deviations from the design (each with its reason)
@@ -74,9 +76,17 @@ effect_visual_event_test (frame.leadMs reported by Pulse, Pulse sharp / adapt, F
 - Same-`nowMs` idempotence: `tickStandalone` is a no-op after any tick at that `nowMs`;
   `tickBasic` keeps its legacy behaviour for a repeated timestamp (bit-identity; Basic is the only
   driver while it is on screen). A clock jump back > 1 s resets in both.
-- With the flag, a standalone frame is CONFIDENT PULSE only while the clock leads (in scope or
-  coasting): between the conductor's 0.30 and Basic's `cm_min_conf` 0.5 no beat comes, and a
-  confident frame without edges would hold Pulse / Flash still (R1). It reads as NO PULSE.
+- ShowClock is preferred, never worse than before: it gives the edges only while it leads (in
+  scope or coasting). Between the conductor's 0.30 and Basic's `cm_min_conf` 0.5 it gives none,
+  so the previous source carries on (EffectBeatGrid with `egb_enabled`, else the native tick),
+  and CONFIDENT PULSE is the conductor's own gate as before. (Commit 1f42ba0 read such frames as
+  NO PULSE instead, which with live `fe_no_pulse_off` = 1 turned Flash off where egb still
+  flashes; QA follow-up.) EffectBeatGrid is fed every frame it is on, so it is warm.
+- Basic's fast start ticks the clock through `tickFastStart` (published like any tick), so a
+  switch to Pulse mid fast start sees no stale beat; Basic's log unchanged (cold-start arm of
+  swap_log_golden_test recorded on 1f42ba0, identical after).
+- A SwapEffect recreated on the shared clock (memory-pressure eviction) seeds its telemetry
+  counters from the clock.
 - `bl_symmetry_guard` / `bl_stride_cap` keep SwapEffect's "missing = ON" rule (bit-identity), not
   "missing keeps state".
 - Coast telemetry events stay in SwapEffect; the clock reports `coastStarted` / `coastedMs` /
@@ -87,6 +97,9 @@ effect_visual_event_test (frame.leadMs reported by Pulse, Pulse sharp / adapt, F
 ## Risks
 - Bar position anchors on the published phase (EffectBeatGrid's rule): with the PLL on the "and"
   the downbeat accent may land one beat off. Pulse / Flash stride only.
+- Source switch: when the clock stops leading, EffectBeatGrid takes over on its own phase (0 ms
+  lead vs the clock's ~70); a beat edge can come ~70 ms after the clock's last one once at the
+  hand-over. Fed every frame, so no cold start.
 - Standalone lead lacks the closed loop: on a phone whose adaptive lead runs ~85-90 ms the
   standalone edge sits ~15-20 ms later than Basic's (`se_fire_lead_ms` 70 live).
 
@@ -105,8 +118,8 @@ Live config NOT written.
 - Off the beat (`|hoffr50| > 70 ms` windows) back toward Basic's level (Pulse 12.7 % -> ~4 %,
   Flash 79 % -> well under 30 %).
 - Uneven rhythm stays low (Pulse ~27 %, Flash ~8 %) — same flywheel period.
-- NO PULSE share may rise a little: with the flag the conductor's confident pulse also needs the
-  clock to lead (in scope or coasting), as Basic's does.
+- NO PULSE share unchanged (the conductor's own gate); in the 0.30-0.5 confidence band the
+  edges come from EffectBeatGrid as in A.
 - Basic unchanged (swap logs identical with the flag 0 and 1 while Basic is on screen).
 
 ## Revert

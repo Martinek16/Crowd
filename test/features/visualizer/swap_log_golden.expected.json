@@ -10,6 +10,7 @@
   "live/click120_ph6": "1637:7a374141af1c873e",
   "live/click120_ph7": "1638:9d0862e03812fed1",
   "live/scripted": "3821:47e1831ca233e74e",
+  "live/scripted_cold": "3797:993b9f51970f557e",
   "live_alt/click120_kick": "3295:890703cbd11160c1",
   "live_alt/click120_kick_hat8": "3313:7296c005671863bd",
   "live_alt/click120_ph0": "1639:9c22f58cb17c1f71",
@@ -21,6 +22,7 @@
   "live_alt/click120_ph6": "1637:6fa9f8ece2265fa1",
   "live_alt/click120_ph7": "1638:1cd7785ca1017822",
   "live_alt/scripted": "3829:f541fe919c07f259",
+  "live_alt/scripted_cold": "3801:22d6e5a8649daf2c",
   "live_nocoast/click120_kick": "3299:78e814a23ad29e1c",
   "live_nocoast/click120_kick_hat8": "3314:1836248f43921be4",
   "live_nocoast/click120_ph0": "1638:e1fcec69fe867f67",
@@ -32,5 +34,6 @@
   "live_nocoast/click120_ph6": "1637:7a374141af1c873e",
   "live_nocoast/click120_ph7": "1638:9d0862e03812fed1",
   "live_nocoast/scripted": "3786:3f93ee86f076700f",
+  "live_nocoast/scripted_cold": "3762:fa77b520bb336dd8",
   "defaults/scripted": "3480:f415bd0d4b852609"
 }

@@ -242,6 +242,28 @@ void main() {
       expect(c.activeMs, active);
     });
 
+    // QA (issue-123): Basic's fast start drove the flywheel past the publish
+    // step, so the first standalone tick after a switch to Pulse reported
+    // the fast start's beats as one fresh beat.
+    test('fast start publishes: a switch to Pulse sees no stale beat', () {
+      final c = ShowClock()..applyRemoteConfig(live);
+      var t = 0;
+      for (; t < 3003; t += 21) {
+        final before = c.barCadence.beats;
+        final a = frame(t, state: BeatConfidence.searching, conf: 0.2);
+        c.tickFastStart(
+            a: a, nowMs: t, phase: a.beatPhase, bpm: 120, leadMs: 70);
+        expect(c.beatThisFrame, c.barCadence.beats != before, reason: 't=$t');
+        expect(c.leading, isFalse);
+      }
+      expect(c.barCadence.beats, greaterThan(2), reason: 'fast start ran');
+      for (final end = t + 3000; t < end; t += 21) {
+        final before = c.barCadence.beats;
+        solo(c, t, frame(t));
+        expect(c.beatThisFrame, c.barCadence.beats != before, reason: 't=$t');
+      }
+    });
+
     test('phase continuity Basic -> standalone -> Basic: same beats', () {
       // The same frames, one clock driven by Basic throughout, one handed to
       // the standalone tick for the middle 10 s (an effect switch and back).
