@@ -13,8 +13,9 @@ import 'logger.dart';
 /// produced a doubled tempo) can only be guessed from 10 s beat_sample means.
 ///
 /// ARMED BY A FILE, like the beat probe: `adb shell touch
-/// /sdcard/Android/data/com.crowd.lightshow/files/trace_on`. A user device
-/// never has it. Output: `trace_<n>.jsonl` in the same directory, rotated at
+/// /sdcard/Android/data/com.crowd.lightshow/files/trace_on`. On iOS: a
+/// `trace_on` folder in the app's Documents (Files app or the Windows Apple
+/// Devices app, issue-121). A user device never has it. Output: `trace_<n>.jsonl` in the same directory, rotated at
 /// [maxBytes]; only the newest [keepFiles] are kept, so a long session cannot
 /// fill the phone. Pull + replay: `tools/run_field_trace.sh`.
 class FieldTrace {
@@ -38,6 +39,14 @@ class FieldTrace {
 
   bool get armed => _armed;
 
+  /// True when `trace_on` exists in [dirPath] as a file OR a folder. A folder
+  /// counts because the iPhone Files app can create one (On My iPhone > Crowd >
+  /// New Folder) but not an empty file, so the owner can arm a trace on the
+  /// phone itself (issue-121; `UIFileSharingEnabled` in Info.plist).
+  static bool markerPresent(String dirPath) =>
+      FileSystemEntity.typeSync('$dirPath/$_marker') !=
+      FileSystemEntityType.notFound;
+
   void _armOnce() {
     if (_checked) return;
     _checked = true;
@@ -47,7 +56,7 @@ class FieldTrace {
             ? await getExternalStorageDirectory()
             : await getApplicationDocumentsDirectory();
         if (dir == null) return;
-        if (!File('${dir.path}/$_marker').existsSync()) return;
+        if (!markerPresent(dir.path)) return;
         _dir = dir;
         // Continue after the highest existing index; never overwrite.
         for (final f in dir.listSync().whereType<File>()) {

@@ -18,6 +18,15 @@ Entry format:
 
 ---
 
+### 2026-12-13 — iPhone field traces: Documents shared, folder marker (issue-121)
+**What:** `Info.plist` `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`; `FieldTrace`
+arms on a `trace_on` file or folder. Ships in 1.0.0+156.
+**Why:** the offline replay had only Samsung traces while every show runs on the iPhone 12.
+**Flag / key:** none — armed by the `trace_on` marker in the app's Documents (debug tool).
+**A/B expectation:** none; no behaviour change without the marker.
+**Revert:** revert the issue-121 commit.
+**Outcome:** waiting for the first iPhone trace.
+
 ### 2026-12-13 — 1.0.0+156; in-session A/B off (dsp_config row 24)
 **What:** pubspec 1.0.0+156 (first build with PR #19). New live row 24 via `cfg_write.sh set`:
 `alt_b` `{tsg_enabled: 1}` → `{}`, `alt_period_min` 5 → 0; the other 260 keys are identical to row 23.
