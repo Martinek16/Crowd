@@ -31,6 +31,16 @@ Basic; the issue-117 copy drifts in phase (Flash off-beat 30 % -> 79 %, acdf315c
 **Step 2:** the screen owns the one instance and injects it (`SwapEffect(clock:)`); key
 `shc_enabled` (dark, 0) parsed into it. Swap log identical with the flag 0 and 1 and with a
 private clock while Basic is on screen (swap_log_golden_test).
+**Step 3:** with `shc_enabled` (and `mc_enabled`) the conductor's beat edges come from the
+ShowClock (precedence over `egb_enabled`); while Basic is not on screen the conductor ticks it
+standalone. Edges are the clock's lead early and Pulse / Flash report that lead
+(`MusicalFrame.leadMs`). Replay, six Android field traces: off-beat windows Pulse 40.3 -> 30.2 %,
+Flash 39.0 -> 28.4 % (Basic 31.3 %); uneven 5.1 -> 6.1 % / 8.2 -> 9.7 % (Basic 11.4 %).
+**Flag / key:** `shc_enabled` (dark, 0). Live config not written.
+**A/B expectation (shc B vs egb A, Pulse / Flash sessions):** off-the-beat share down toward
+Basic's (field: Pulse 12.7 %, Flash 79 % in A); uneven rhythm stays low; NO PULSE share may rise a
+little. Basic unchanged.
+**Revert:** `shc_enabled` = 0.
 **Outcome:** —
 
 ### 2026-12-13 — Phase 1A: in-session A/B `egb_enabled` (dsp_config row 25)

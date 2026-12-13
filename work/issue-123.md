@@ -35,6 +35,61 @@ PhaseResolver, KickEdge and the in-scope / coast / searching bookkeeping.
    gate). Pulse / Flash fire on its edge, which is already `leadMs` before the beat, and report
    that lead to the hearing probe (`emitVisualEvent(path, frame.leadMs)`).
 
+## Evidence
+**Step 1 — bit-identical.** `swap_log_golden_test`: 34 logs (10 native goldens x 3 configs +
+scripted walk x 4) hash-equal to the pre-move recording; a 1e-9 phase perturbation fails it.
+`eval-compare` 26d6ea8 vs origin/main (3369bda): total 65.35 -> 65.35, 0 track deltas, and all
+156 `events.run*.jsonl` (78 tracks x 2 runs) byte-identical.
+
+**Step 2.** Shared clock with `shc_enabled` 0 and 1 gives the same scripted-walk log as a private
+clock (swap_log_golden_test).
+
+**Step 3 — offline replay** (six Android phone field traces in `eval/field/traces`, ~3.3 h, row
+24 config + `egb_enabled` 1; analyzer -> noise gate -> conductor -> effect -> EffectEventProbe;
+per 10 s window: off-beat = |median regular-onset offset| > 70 ms (>= 3 measured), uneven = gap
+cv > 0.2 (>= 4 events)). Scratch harness, not committed.
+
+| | off-beat windows | uneven windows | hoffr50 p50 (per trace) |
+|---|---|---|---|
+| Basic (reference) | 31.3 % | 11.4 % | -7 … +22 ms |
+| Pulse egb -> shc | 40.3 % -> 30.2 % | 5.1 % -> 6.1 % | 0 … +20 -> -9 … +10 ms |
+| Flash egb -> shc | 39.0 % -> 28.4 % | 8.2 % -> 9.7 % | 0 … +20 -> -10 … +10 ms |
+
+Off-beat drops on every trace (Pulse 6/6, Flash 6/6) to Basic's level; uneven rises 1-1.5 points
+and stays under Basic's. Event counts unchanged (21673 -> 21600 Pulse), so the NO PULSE gate on
+"clock not leading" rarely bites on this material. iPhone traces: none, UNVERIFIED there. The
+replay's off-beat rule approximates the webapp's; compare arms, not absolute levels.
+
+Unit tests: test/audio/show_clock_test.dart (double tick, clock jump back, Basic -> standalone ->
+Basic same beat instants, onsets on the "and": ShowClock median 30 ms or less from the kick where
+EffectBeatGrid is > 200 ms off, lead timing, static lead clamps, Basic's scope, NaN / negative,
+missing keys, re-anchor after a gap); musical_conductor_test (flag precedence, Basic on screen
+never ticks it, NO PULSE outside the clock scope, drop waits for the clock beat);
+effect_visual_event_test (frame.leadMs reported by Pulse, Pulse sharp / adapt, Flash, stride, fade).
+
+## Deviations from the design (each with its reason)
+- The standalone tick runs inside `MusicalConductor.update(tickClock: true)` instead of just
+  before it: silence comes from the conductor's noise gate, which is updated inside update().
+  The screen passes `tickClock: _currentEffect is! SwapEffect`.
+- Same-`nowMs` idempotence: `tickStandalone` is a no-op after any tick at that `nowMs`;
+  `tickBasic` keeps its legacy behaviour for a repeated timestamp (bit-identity; Basic is the only
+  driver while it is on screen). A clock jump back > 1 s resets in both.
+- With the flag, a standalone frame is CONFIDENT PULSE only while the clock leads (in scope or
+  coasting): between the conductor's 0.30 and Basic's `cm_min_conf` 0.5 no beat comes, and a
+  confident frame without edges would hold Pulse / Flash still (R1). It reads as NO PULSE.
+- `bl_symmetry_guard` / `bl_stride_cap` keep SwapEffect's "missing = ON" rule (bit-identity), not
+  "missing keeps state".
+- Coast telemetry events stay in SwapEffect; the clock reports `coastStarted` / `coastedMs` /
+  `coastExpiredMs` for them.
+- Standalone lead = static parts only (`ponytail: ASSUMED` in `ShowClock.staticLeadMs`; upgrade:
+  move AdaptiveFireLead into ShowClock).
+
+## Risks
+- Bar position anchors on the published phase (EffectBeatGrid's rule): with the PLL on the "and"
+  the downbeat accent may land one beat off. Pulse / Flash stride only.
+- Standalone lead lacks the closed loop: on a phone whose adaptive lead runs ~85-90 ms the
+  standalone edge sits ~15-20 ms later than Basic's (`se_fire_lead_ms` 70 live).
+
 ## Keys
 | key | default | range | meaning |
 |---|---|---|---|

@@ -9,11 +9,15 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 MusicalFrame _f(int t,
-        {bool pulse = true, bool beat = false, bool down = false, double bpm = 120}) =>
+        {bool pulse = true,
+        bool beat = false,
+        bool down = false,
+        double bpm = 120,
+        double lead = 0}) =>
     MusicalFrame(
         nowMs: t, isSilent: false, isConfidentPulse: pulse, beatEdge: beat,
         downbeatEdge: down, dropEdge: false, bpm: bpm, barPhase: 0, energy: 0.7,
-        subBass: 0.3, spectralCentroid: 0.5, brightnessEnv: 0.8);
+        subBass: 0.3, spectralCentroid: 0.5, brightnessEnv: 0.8, leadMs: lead);
 
 /// 60 fps frames at 120 BPM on a locked grid through onAnalyzedAudio (the
 /// path that runs the anticipator). Returns the events and the beat count.
@@ -178,5 +182,49 @@ void main() {
       expect(beatEv, isNotEmpty);
       expect(beatEv.every((e) => e.$2 == 75), isTrue);
     });
+  });
+
+  // issue-123: with shc_enabled the conductor's edge is already the
+  // ShowClock's lead early; the effect must report that lead (0 would make the
+  // hearing probe read a correct early event as ~lead late) and must not add
+  // its own anticipation on top (the conductor path never runs it).
+  group('MusicalFrame.leadMs is reported (ShowClock edges)', () {
+    List<(String, double)> run(VisualizerEffect fx, VisualizerSettings st) {
+      final ev = <(String, double)>[];
+      fx.onVisualEvent = (p, l) => ev.add((p, l));
+      for (var i = 0; i < 16; i++) {
+        final t = 1000 + i * 500;
+        if (fx is PulseEffectV2) {
+          fx.onMusicalFrame(_f(t, beat: true, down: i % 4 == 0, lead: 82), st);
+        } else if (fx is FlashEffect) {
+          fx.onMusicalFrame(_f(t, beat: true, down: i % 4 == 0, lead: 82), st);
+        }
+      }
+      return ev;
+    }
+
+    final cases = <String, VisualizerEffect Function()>{
+      'Pulse': () => PulseEffectV2()..applyRemoteConfig({'ant_enabled': 1}),
+      'Pulse sharp': () => PulseEffectV2()
+        ..applyRemoteConfig({'pe_sharp': 1, 'ant_enabled': 1}),
+      'Pulse sharp adapt': () => PulseEffectV2()
+        ..applyRemoteConfig({'pe_sharp': 1, 'pe_adapt': 1}),
+      'Flash': () => FlashEffect()
+        ..applyRemoteConfig({'fe_no_pulse_off': 0, 'ant_enabled': 1}),
+      'Flash stride': () => FlashEffect()
+        ..applyRemoteConfig({'fe_no_pulse_off': 0, 'fe_tempo_stride': 1}),
+      'Flash fade': () => FlashEffect()
+        ..applyRemoteConfig({'fe_no_pulse_off': 0, 'fe_fade': 1})
+        ..setTorchDimmable(true),
+    };
+    for (final c in cases.entries) {
+      test('${c.key}: every beat event carries frame.leadMs exactly', () {
+        final fx = c.value();
+        final st = fx is FlashEffect ? flashS : pulseS;
+        final ev = run(fx, st).where((e) => e.$1 == 'pu' || e.$1 == 'fx');
+        expect(ev, isNotEmpty);
+        expect(ev.every((e) => e.$2 == 82), isTrue, reason: ev.toString());
+      });
+    }
   });
 }

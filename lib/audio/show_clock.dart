@@ -29,6 +29,15 @@ import 'phase_source_selector.dart';
 /// the same call sites with the same inputs ([tickBasic]); the swap log on the
 /// goldens is bit-identical (test/features/visualizer/swap_log_golden_test).
 ///
+/// While another effect is on screen and `shc_enabled` is on, the
+/// MusicalConductor drives it with [tickStandalone]: Basic's in-scope rule
+/// (`cm_min_conf`, `cm_drifting`) without its colour snaps, silence from the
+/// conductor's noise gate. The same objects keep running, so the phase
+/// carries across an effect switch both ways. Every tick publishes the beat
+/// outputs ([beatThisFrame], [lastBeatMs], [pos], [onDownbeat], [bpm],
+/// [leadMs], [source], [nextBeatMs]); a beat edge comes [leadMs] before the
+/// beat it names, as Basic's swaps do.
+///
 /// Pure Dart, injected time (`nowMs`), no wall clock.
 class ShowClock {
   final BarCadence _bar = BarCadence()
@@ -76,6 +85,34 @@ class ShowClock {
   /// (MusicalConductor). Basic drives and reads it whatever the flag says.
   bool _enabled = false;
 
+  // Basic's scope inputs for the standalone tick, with their owners' clamps
+  // (SwapEffect `cm_drifting`, ColorMetronome `cm_min_conf`).
+  bool _scopeDrifting = false;
+  double _scopeMinConf = 0.5;
+
+  // The static parts of Basic's fire lead (SwapEffect.sharedFireLeadMs +
+  // deviceLeadOffsetMs, bounded like SwapEffect.boundedLead), same keys and
+  // clamps.
+  double _fireLeadMs = 40;
+  double _softAttackLeadMs = 0;
+  bool _latCalEnabled = true;
+  double _latCalMaxMs = 150;
+  double _minLeadMs = -80;
+  // AdaptiveFireLead.maxLeadMs, not remote.
+  static const double _maxLeadMs = 120;
+  double _calLatencyLeadRawMs = 0;
+
+  // Published beat (every tick).
+  bool _beatThisFrame = false;
+  int _lastBeats = 0;
+  int _pos = -1;
+  int _bpb = 4;
+  bool _anchored = false;
+  int _pubSeeds = 0;
+  int _pubResumes = 0;
+  int _lastPublishMs = -1;
+  double _leadMs = 0;
+
   // What the last tick decided (read by Basic right after it).
   ShowClockMode _mode = ShowClockMode.none;
   bool _live = false;
@@ -87,6 +124,69 @@ class ShowClock {
   int _coastExpiredMs = -1;
 
   bool get enabled => _enabled;
+
+  /// This device's measured input latency (ms); the screen sets it as it sets
+  /// SwapEffect's. Non-finite reads as 0.
+  set calibrationLatencyLeadMs(double v) {
+    _calLatencyLeadRawMs = v.isFinite ? v : 0.0;
+  }
+
+  /// The lead the standalone tick fires with (ms).
+  ///
+  /// ponytail: ASSUMED — the static part of Basic's lead only:
+  /// `se_fire_lead_ms` + `bl_soft_attack_lead_ms` (non-bass source) + the
+  /// device calibration, bounded [`afl_min_lead_ms`, 120]. Basic's
+  /// closed-loop AdaptiveFireLead (goff EMA, Basic-only state) is not in it,
+  /// so on the field the standalone edge may sit ~10-20 ms later than Basic's.
+  /// Upgrade path: move AdaptiveFireLead into ShowClock and feed it goff
+  /// samples from the conductor's onset edges.
+  double get staticLeadMs {
+    var lead = _fireLeadMs;
+    if (_softAttackLeadMs > 0.0 &&
+        _phaseSel.source != 'bass' &&
+        _phaseSel.source != 'b01') {
+      lead += _softAttackLeadMs;
+    }
+    if (_latCalEnabled) {
+      lead += _calLatencyLeadRawMs.clamp(-30.0, _latCalMaxMs);
+    }
+    return lead.clamp(_minLeadMs, _maxLeadMs);
+  }
+
+  /// A flywheel beat was published by the tick at [lastTickMs].
+  bool get beatThisFrame => _beatThisFrame;
+
+  /// When the last beat is heard (its fire instant + [leadMs]), -1 none.
+  double get lastBeatMs => _bar.lastBeatMs;
+
+  /// Beats since the bar-aligned anchor (0 = a downbeat), -1 before any.
+  int get pos => _pos;
+
+  /// The beat just published starts a bar (anchored count only).
+  bool get onDownbeat => _anchored && _pos % _bpb == 0;
+
+  /// The flywheel's smoothed tempo (0 before the first seed).
+  double get bpm => _bar.anchorBpm;
+
+  /// The lead the last tick fired with (ms).
+  double get leadMs => _leadMs;
+
+  /// What steers the phase: a tracker (`bass`, `b01`, `osf`, `nb`), `pll`,
+  /// `free`, `op` (bl_onset_phase), `fly` (coasting), '' (not leading).
+  String get source => switch (_mode) {
+    ShowClockMode.none => '',
+    ShowClockMode.coast => 'fly',
+    ShowClockMode.inScope =>
+      _live ? _liveSrc : (_onsetSteer ? 'op' : PhaseSourceSelector.pll),
+  };
+
+  /// When the next beat is due to be heard (ms), -1 when not running.
+  double get nextBeatMs => _bar.running ? _bar.nextFireMs + _leadMs : -1;
+
+  int get lastTickMs => _lastTickMs;
+
+  /// The chain led on the last tick: in scope or coasting.
+  bool get leading => _mode != ShowClockMode.none;
 
   /// The flywheel. Basic sets its stride inputs (`sectionStride`,
   /// `overrideCapMs`, `strideOverride`, `calm`) and colour snaps on it.
@@ -131,6 +231,14 @@ class ShowClock {
   /// clock is configured whichever effect was created first.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _enabled = cfgBool(cfg, 'shc_enabled') ?? _enabled;
+    _scopeDrifting = cfgBool(cfg, 'cm_drifting') ?? _scopeDrifting;
+    _scopeMinConf = _num(cfg, 'cm_min_conf', 0.0, 1.0) ?? _scopeMinConf;
+    _fireLeadMs = _num(cfg, 'se_fire_lead_ms', 0.0, 120.0) ?? _fireLeadMs;
+    _softAttackLeadMs =
+        _num(cfg, 'bl_soft_attack_lead_ms', 0.0, 50.0) ?? _softAttackLeadMs;
+    _latCalEnabled = cfgBool(cfg, 'se_lat_cal_enabled') ?? _latCalEnabled;
+    _latCalMaxMs = _num(cfg, 'se_lat_cal_max_ms', 0.0, 400.0) ?? _latCalMaxMs;
+    _minLeadMs = _num(cfg, 'afl_min_lead_ms', -80.0, 120.0) ?? _minLeadMs;
     _bar.applyRemoteConfig(cfg);
     final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
     if (sgGuard != null) {
@@ -166,15 +274,30 @@ class ShowClock {
     _kickEdge.applyRemoteConfig(cfg);
   }
 
+  static double? _num(
+    Map<String, dynamic> cfg,
+    String key,
+    double lo,
+    double hi,
+  ) {
+    final v = cfgDouble(cfg, key);
+    return v == null || !v.isFinite ? null : v.clamp(lo, hi);
+  }
+
   void feedTrackers(AnalyzedAudio a, int nowMs) {
     final tNow = nowMs.toDouble();
     _onsetPhase.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
     _opOsf.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.gatedOsf);
     _opNatBeat.onFrame(
-        nowMs: tNow,
-        bpm: a.bpm,
-        energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0);
-    _opBass.onFrame(nowMs: tNow, bpm: a.bpm, energy: a.raw.nativeBassRaw ?? 0.0);
+      nowMs: tNow,
+      bpm: a.bpm,
+      energy: (a.raw.nativeIsBeat ?? false) ? 1.0 : 0.0,
+    );
+    _opBass.onFrame(
+      nowMs: tNow,
+      bpm: a.bpm,
+      energy: a.raw.nativeBassRaw ?? 0.0,
+    );
     if (_phaseRes.enabled) {
       _phaseRes.onBands(nowMs: tNow, bpm: a.bpm, bands: a.raw.bands);
     }
@@ -209,13 +332,99 @@ class ShowClock {
   }) {
     _guardJump(nowMs);
     _lastTickMs = nowMs;
-    return _run(
-        a: a,
-        nowMs: nowMs,
-        inScope: inScope,
-        pllOk: pllOk,
-        leadMs: leadMs,
-        calm: calm);
+    final edge = _run(
+      a: a,
+      nowMs: nowMs,
+      inScope: inScope,
+      pllOk: pllOk,
+      leadMs: leadMs,
+      calm: calm,
+    );
+    _publish(a, nowMs, leadMs);
+    return edge;
+  }
+
+  /// One frame while Basic is NOT on screen (Pulse / Flash / Flow). Basic's
+  /// in-scope rule, no colour snaps, no calm (NO PULSE is the conductor's).
+  /// A [silent] frame never reaches the chain, as Basic's rms gate returns
+  /// before it. A second tick at the same [nowMs] (by either driver) is a
+  /// no-op. Returns [beatThisFrame].
+  bool tickStandalone({
+    required int nowMs,
+    required AnalyzedAudio a,
+    required bool silent,
+    required double leadMs,
+  }) {
+    if (nowMs == _lastTickMs) return false;
+    if (silent) {
+      _beatThisFrame = false;
+      return false;
+    }
+    _guardJump(nowMs);
+    _lastTickMs = nowMs;
+    final lead = leadMs.isFinite ? leadMs : 0.0;
+    final state = a.beatClockState;
+    final inScope =
+        state != BeatConfidence.searching &&
+        (state == BeatConfidence.locked ||
+            (_scopeDrifting && state == BeatConfidence.drifting)) &&
+        a.bpmConfidence >= _scopeMinConf;
+    if (_opWarm && a.bpm > 0) feedTrackers(a, nowMs);
+    final pllOk =
+        inScope &&
+        BarCadence.tempiAgree(
+          a.raw.nativePllBpm ?? a.nativeBpmRaw,
+          a.bpm,
+          _bar.srcTol,
+        );
+    _run(
+      a: a,
+      nowMs: nowMs,
+      inScope: inScope,
+      pllOk: pllOk,
+      leadMs: lead,
+      calm: false,
+    );
+    _publish(a, nowMs, lead);
+    return _beatThisFrame;
+  }
+
+  /// Every flywheel beat (grid, free run, coast) with its bar position. The
+  /// bar count is anchored once on a downbeat and never realigned
+  /// mid-pattern (a realign IS an uneven gap); a stretch out of the lead, a
+  /// frame gap > 1 s, a reseed or a coast resume re-anchors it.
+  void _publish(AnalyzedAudio a, int nowMs, double leadMs) {
+    _leadMs = leadMs;
+    _beatThisFrame = false;
+    if (_mode == ShowClockMode.none ||
+        (_lastPublishMs >= 0 && nowMs - _lastPublishMs > 1000)) {
+      _anchored = false;
+    }
+    _lastPublishMs = nowMs;
+    if (_bar.seeds != _pubSeeds || _bar.resumes != _pubResumes) {
+      _pubSeeds = _bar.seeds;
+      _pubResumes = _bar.resumes;
+      _anchored = false;
+    }
+    final beats = _bar.beats;
+    if (beats == _lastBeats) return;
+    _lastBeats = beats;
+    _beatThisFrame = true;
+    // The beat fires a lead before the edge, so the bar position that counts
+    // is the UPCOMING beat's (bar_cadence `_onBeat` uses the same rule).
+    final bpb = a.beatsPerBar > 0 ? a.beatsPerBar : 4;
+    _bpb = bpb;
+    final upcoming = a.beatInBar < 0
+        ? -1
+        : (a.beatPhase > 0.5 ? a.beatInBar + 1 : a.beatInBar) % bpb;
+    if (!_anchored && upcoming == 0) {
+      // Never realigned mid-pattern; only (re)anchored after a gap, reseed
+      // or resume, where the beats in between were not counted anyway.
+      _anchored = true;
+      _pos = 0;
+    } else {
+      _pos++;
+    }
   }
 
   /// A clock switch (audio <-> wall time) moved time back by more than a
@@ -307,8 +516,9 @@ class ShowClock {
         phase: alignmentPhase(a),
         bpm: a.bpm,
         energy: bands.length >= 2 ? bands[0] + bands[1] : 0.0,
-        flywheelPhase:
-            _apFromCoast ? _bar.flywheelPhase(nowMs.toDouble(), leadMs) : null,
+        flywheelPhase: _apFromCoast
+            ? _bar.flywheelPhase(nowMs.toDouble(), leadMs)
+            : null,
       );
       // Onset phase while it is confident; otherwise the +77 path (PLL
       // phase through the anti-phase test), never a free run.
@@ -326,7 +536,10 @@ class ShowClock {
         _phaseRes.noteLeader(liveSrc, a.bpm);
         if (PhaseResolver.applies(liveSrc)) {
           gridPhase = _phaseRes.resolve(
-              nowMs: nowMs.toDouble(), bpm: a.bpm, leaderPhase: gridPhase);
+            nowMs: nowMs.toDouble(),
+            bpm: a.bpm,
+            leaderPhase: gridPhase,
+          );
         }
         // A side change is a pure phase step: never period evidence.
         if (_phaseRes.takeFlipped() && !calm) {
@@ -344,7 +557,8 @@ class ShowClock {
         leadMs: leadMs,
         beatInBar: a.beatInBar,
         beatsPerBar: a.beatsPerBar,
-        jumpAllowed: a.bpmConfidence >=
+        jumpAllowed:
+            a.bpmConfidence >=
             (calm ? min(_bar.jumpMinConf, 0.50) : _bar.jumpMinConf),
         accentCycle: a.accentCycle,
         accentPhase: a.accentPhase,
@@ -430,6 +644,16 @@ class ShowClock {
     _coastStarted = false;
     _coastedMs = 0;
     _coastExpiredMs = -1;
+    _beatThisFrame = false;
+    // BarCadence keeps its lifetime beat count across reset().
+    _lastBeats = _bar.beats;
+    _pos = -1;
+    _bpb = 4;
+    _anchored = false;
+    _pubSeeds = _bar.seeds;
+    _pubResumes = _bar.resumes;
+    _lastPublishMs = -1;
+    _leadMs = 0;
   }
 }
 

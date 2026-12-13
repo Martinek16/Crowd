@@ -4,6 +4,7 @@
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
+import 'package:crowd/audio/show_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AnalyzedAudio _frame({
@@ -263,6 +264,106 @@ void main() {
       for (var i = 1; i < down.length; i++) {
         expect(down[i] - down[i - 1], 4);
       }
+    });
+  });
+
+  group('MusicalConductor + ShowClock (issue-123, shc_enabled)', () {
+    const both = {'mc_enabled': 1, 'egb_enabled': 1};
+    // 120 BPM grid, kicks on the beat, native ticks at a 2/3-tempo PLL.
+    AnalyzedAudio f(int t, {bool drop = false}) => _frame(
+          nowMs: t,
+          rms: t % 500 < 100 ? 0.12 : 0.06,
+          bands: t % 500 < 60
+              ? const [0.9, 0.8, 0.2, 0.2, 0.1, 0.1]
+              : const [0.1, 0.1, 0.2, 0.2, 0.1, 0.1],
+          bpm: 120,
+          isBeat: t % 750 < 16,
+          isDropEdge: drop,
+          beatPhase: (t / 500) % 1.0,
+          beatInBar: (t ~/ 500) % 4,
+        );
+
+    (MusicalConductor, ShowClock) make(Map<String, dynamic> cfg) {
+      final clock = ShowClock()..applyRemoteConfig(cfg);
+      final mc = MusicalConductor()
+        ..applyRemoteConfig(cfg)
+        ..showClock = clock;
+      return (mc, clock);
+    }
+
+    test('shc on: edges from the clock, with its lead; egb not fed', () {
+      final (mc, clock) = make({...both, 'shc_enabled': 1});
+      final edges = <int>[];
+      for (var t = 0; t < 20000; t += 16) {
+        final fr = mc.update(f(t), t, tickClock: true)!;
+        if (fr.beatEdge) {
+          edges.add(t);
+          expect(clock.beatThisFrame, isTrue);
+          expect(fr.leadMs, clock.staticLeadMs);
+          expect(fr.leadMs, greaterThan(0));
+          expect(fr.bpm, clock.bpm);
+        } else {
+          expect(fr.leadMs, clock.leadMs);
+        }
+      }
+      expect(edges.length, greaterThan(20));
+      final late = edges.where((t) => t > 6000).toList();
+      final gaps = [for (var i = 1; i < late.length; i++) late[i] - late[i - 1]];
+      expect(gaps.every((g) => g > 440 && g < 560), isTrue,
+          reason: gaps.toString());
+      expect(mc.beatGrid.pos, -1, reason: 'EffectBeatGrid never ran');
+    });
+
+    test('shc off: egb_enabled keeps its edges, lead 0, clock untouched', () {
+      final (mc, clock) = make({...both, 'shc_enabled': 0});
+      var n = 0;
+      for (var t = 0; t < 20000; t += 16) {
+        final fr = mc.update(f(t), t, tickClock: true)!;
+        expect(fr.leadMs, 0);
+        if (fr.beatEdge) n++;
+      }
+      expect(n, greaterThan(20));
+      expect(mc.beatGrid.pos, greaterThanOrEqualTo(0));
+      expect(clock.lastTickMs, -1);
+    });
+
+    test('Basic on screen (tickClock false): the conductor never ticks it',
+        () {
+      final (mc, clock) = make({...both, 'shc_enabled': 1});
+      for (var t = 0; t < 10000; t += 16) {
+        final fr = mc.update(f(t), t)!;
+        expect(fr.beatEdge, isFalse, reason: 'no tick this frame');
+      }
+      expect(clock.lastTickMs, -1);
+      expect(clock.barCadence.beats, 0);
+    });
+
+    test('outside the clock scope a frame is NO PULSE, not a still one', () {
+      // conf 0.40: the conductor's own gate (0.30) says confident, Basic's
+      // scope (cm_min_conf 0.5) does not — no beat would ever come.
+      final (mc, clock) = make({...both, 'shc_enabled': 1});
+      for (var t = 0; t < 10000; t += 16) {
+        final a = _frame(nowMs: t, bpm: 120, bpmConf: 0.40,
+            beatPhase: (t / 500) % 1.0);
+        final fr = mc.update(a, t, tickClock: true)!;
+        expect(fr.isConfidentPulse, isFalse);
+      }
+      expect(clock.leading, isFalse);
+    });
+
+    test('a drop waits for the clock beat', () {
+      final (mc, _) = make({...both, 'shc_enabled': 1});
+      var drops = 0;
+      for (var t = 0; t < 20000; t += 16) {
+        final fr = mc.update(f(t, drop: t == 10000), t, tickClock: true)!;
+        if (fr.dropEdge) {
+          drops++;
+          expect(fr.beatEdge, isTrue);
+          expect(t, greaterThanOrEqualTo(10000));
+          expect(t, lessThan(10600));
+        }
+      }
+      expect(drops, 1);
     });
   });
 }

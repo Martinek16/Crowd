@@ -151,6 +151,10 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   Its beat edges are `a.isBeat` (the native PLL tick); with `egb_enabled` (issue-117, dark)
   they come from [`EffectBeatGrid`](../lib/audio/effect_beat_grid.dart), a private BarCadence
   flywheel phased by the last heard tick, so Pulse / Flash keep Basic's steady period.
+  With `shc_enabled` (issue-123, dark, precedence) they come from the screen's
+  [`ShowClock`](../lib/audio/show_clock.dart) — Basic's own chain; while Basic is not on screen
+  the conductor ticks it standalone (`update(tickClock: true)`), the edge comes the clock's lead
+  early and the effects report that lead (`MusicalFrame.leadMs`) to the hearing probe.
   issue-118/119/120: Pulse rings and Flash torch changes go into the show log
   (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
   Flash a beat flash with a slow fade on a dimmable torch — platform channel

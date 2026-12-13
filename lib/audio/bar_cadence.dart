@@ -423,6 +423,10 @@ class BarCadence {
   String get strideWhy => _strideWhy;
   String _strideWhy = '';
 
+  /// The next fire instant (ms; the beat minus the lead), −1 when not
+  /// scheduled. Read-only, for ShowClock.nextBeatMs.
+  double get nextFireMs => _nextMs;
+
   /// When the grid phase last crossed the fire point (ms), −1 before the
   /// first. The flywheel fires on its own between crossings.
   double get lastObservedMs => _lastEdgeMs;

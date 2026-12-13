@@ -695,7 +695,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Shared pure-Dart musical conductor for `Pulse`, `Flow`, and `Flash` (MS-07,
   /// dark-launched under `mc_enabled`).
-  final MusicalConductor _conductor = MusicalConductor();
+  late final MusicalConductor _conductor = MusicalConductor()
+    ..showClock = _showClock;
 
   /// The show's one beat (issue-123): Basic drives it, Pulse and Flash read it
   /// under `shc_enabled`. Survives effect switches and cache evictions; reset
@@ -989,6 +990,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       LatencyCalibrationStore.loadOffsetMs().then((v) {
         if (!mounted) return;
         _latCalLeadMs = v;
+        _showClock.calibrationLatencyLeadMs = v;
         for (final effect in _effectCache.values) {
           if (effect is SwapEffect) effect.calibrationLatencyLeadMs = v;
         }
@@ -3778,7 +3780,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Shared MS-07 MusicalConductor snapshot (null while mc_enabled = 0).
     final audioNowMs = _audioClock ? gated.raw.timestamp : nowMs;
-    final musicalFrame = _conductor.update(gated, audioNowMs);
+    // Basic drives the ShowClock itself (SwapEffect.onAnalyzedAudio below);
+    // any other effect on screen lets the conductor tick it.
+    final musicalFrame = _conductor.update(gated, audioNowMs,
+        tickClock: _currentEffect is! SwapEffect);
 
     // Brightness. Group clients follow the host's synced level so the whole
     // group shows the same colour at the same brightness (same shade); everyone

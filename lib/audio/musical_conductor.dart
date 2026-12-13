@@ -5,6 +5,7 @@ import 'beat_clock.dart' show BeatConfidence;
 import 'effect_beat_grid.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_state.dart';
+import 'show_clock.dart';
 
 /// Immutable per-frame musical snapshot produced by [MusicalConductor] and
 /// consumed by visual effects (`Pulse`, `Flow`, `Flash`) so they share one
@@ -23,6 +24,11 @@ class MusicalFrame {
   final double spectralCentroid;
   final double brightnessEnv;
 
+  /// How long before the beat [beatEdge] fires (ms): the ShowClock's lead
+  /// with `shc_enabled`, else 0. Effects report it with their visual event
+  /// so the hearing probe does not read a correctly early event as late.
+  final double leadMs;
+
   const MusicalFrame({
     required this.nowMs,
     required this.isSilent,
@@ -36,6 +42,7 @@ class MusicalFrame {
     required this.subBass,
     required this.spectralCentroid,
     required this.brightnessEnv,
+    this.leadMs = 0,
   });
 }
 
@@ -55,6 +62,11 @@ class MusicalConductor {
   /// issue-117 (dark `egb_enabled`): beat edges from Basic's steady flywheel
   /// instead of `a.isBeat` (the native PLL tick). See [EffectBeatGrid].
   final EffectBeatGrid _grid = EffectBeatGrid();
+
+  /// issue-123 (dark `shc_enabled`, read from the clock): the screen's
+  /// [ShowClock] — Basic's own chain, phase trackers and anti-phase test
+  /// included. Precedence over [EffectBeatGrid].
+  ShowClock? showClock;
   int _dropPendingMs = -1;
 
   bool _enabled = false;
@@ -100,11 +112,27 @@ class MusicalConductor {
 
   /// Advance conductor state for one analyzed frame at [nowMs].
   /// Returns `null` while disabled (`mc_enabled = 0`).
-  MusicalFrame? update(AnalyzedAudio a, int nowMs) {
+  ///
+  /// [tickClock]: Basic is not on screen, so this frame drives [showClock]
+  /// (standalone tick, silence from this gate). While Basic is on screen it
+  /// drives the clock itself and this must be false.
+  MusicalFrame? update(AnalyzedAudio a, int nowMs, {bool tickClock = false}) {
     if (!_enabled) return null;
 
     _noiseGate.update(a.raw.rms, nowMs.toDouble());
     final isSilent = !_noiseGate.isOpen;
+
+    final clock = showClock;
+    final shc = clock != null && clock.enabled;
+    if (shc && tickClock) {
+      clock.tickStandalone(
+        nowMs: nowMs,
+        a: a,
+        silent: isSilent,
+        leadMs: clock.staticLeadMs,
+      );
+    }
+    final clockNow = shc && clock.lastTickMs == nowMs;
 
     if (!isSilent) {
       _pulseState.onFrame(
@@ -118,35 +146,42 @@ class MusicalConductor {
         a.beatClockState != BeatConfidence.searching &&
         a.bpmConfidence >= _calmConfMin;
     final pulseOk = !_pulseState.enabled || _pulseState.pulse;
-    final isConfidentPulse = !isSilent && gridConfident && pulseOk;
+    // Standalone clock: no beat comes outside Basic's scope (cm_min_conf),
+    // so a "confident" frame there would hold the effect still. It reads as
+    // NO PULSE instead, whose ambient motion keeps the screen alive (R1).
+    final clockLeads = !(shc && tickClock) || (clockNow && clock.leading);
+    final isConfidentPulse =
+        !isSilent && gridConfident && pulseOk && clockLeads;
 
     final bool beatEdge;
     final bool downbeatEdge;
     final bool dropEdge;
-    if (_grid.enabled) {
+    if (shc || _grid.enabled) {
       // One steady beat: the flywheel is fed on every frame the grid is in
       // scope (also through a missing pulse, so it keeps the phase), and an
       // edge is shown only while the pulse is confident. The downbeat is the
       // flywheel's own bar count, and a drop waits for the next grid beat:
       // an edge between two grid beats would itself be the uneven gap.
-      final gridBeat =
-          !isSilent &&
-          _grid.onFrame(
-            nowMs: nowMs.toDouble(),
-            trusted: gridConfident,
-            phase:
-                a.beatClockState == BeatConfidence.locked ||
-                    a.bpmConfidence >= 0.34
-                ? a.beatPhase
-                : a.flywheelPhase,
-            bpm: a.bpm,
-            bpmConfidence: a.bpmConfidence,
-            leadMs: 0,
-            beatInBar: a.beatInBar,
-            beatsPerBar: a.beatsPerBar,
-            nativeBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
-            tick: a.isBeat && !a.isFallbackPulse,
-          );
+      // ShowClock (shc) was ticked above or by Basic; EffectBeatGrid here.
+      final gridBeat = shc
+          ? !isSilent && clockNow && clock.beatThisFrame
+          : !isSilent &&
+                _grid.onFrame(
+                  nowMs: nowMs.toDouble(),
+                  trusted: gridConfident,
+                  phase:
+                      a.beatClockState == BeatConfidence.locked ||
+                          a.bpmConfidence >= 0.34
+                      ? a.beatPhase
+                      : a.flywheelPhase,
+                  bpm: a.bpm,
+                  bpmConfidence: a.bpmConfidence,
+                  leadMs: 0,
+                  beatInBar: a.beatInBar,
+                  beatsPerBar: a.beatsPerBar,
+                  nativeBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
+                  tick: a.isBeat && !a.isFallbackPulse,
+                );
       if (isConfidentPulse && a.isDropEdge) _dropPendingMs = nowMs;
       // A drop not shown within a second (no grid beat) is stale.
       if (!isConfidentPulse ||
@@ -155,7 +190,7 @@ class MusicalConductor {
         _dropPendingMs = -1;
       }
       beatEdge = isConfidentPulse && gridBeat;
-      downbeatEdge = beatEdge && _grid.onDownbeat;
+      downbeatEdge = beatEdge && (shc ? clock.onDownbeat : _grid.onDownbeat);
       dropEdge = beatEdge && _dropPendingMs >= 0;
       if (dropEdge) _dropPendingMs = -1;
     } else {
@@ -203,14 +238,17 @@ class MusicalConductor {
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
-      bpm: _grid.enabled && _grid.bpm > 0
-          ? _grid.bpm.clamp(0.0, 300.0)
-          : (a.bpm.isFinite ? a.bpm.clamp(0.0, 300.0) : 0.0),
+      bpm: shc && clock.bpm > 0
+          ? clock.bpm.clamp(0.0, 300.0)
+          : (_grid.enabled && _grid.bpm > 0
+                ? _grid.bpm.clamp(0.0, 300.0)
+                : (a.bpm.isFinite ? a.bpm.clamp(0.0, 300.0) : 0.0)),
       barPhase: barPhase,
       energy: energy,
       subBass: subBass,
       spectralCentroid: centroid,
       brightnessEnv: _smoothBrt.clamp(0.0, 1.0),
+      leadMs: shc ? clock.leadMs : 0.0,
     );
     _lastFrame = frame;
     return frame;

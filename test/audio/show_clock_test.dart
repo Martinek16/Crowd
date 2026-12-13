@@ -1,5 +1,6 @@
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/effect_beat_grid.dart';
 import 'package:crowd/audio/show_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -63,9 +64,13 @@ const live = <String, dynamic>{
   'bc_antiphase': 1,
 };
 
-bool basic(ShowClock c, int t, AnalyzedAudio a, {bool inScope = true}) =>
-    c.tickBasic(
-        a: a, nowMs: t, inScope: inScope, pllOk: true, leadMs: 70, calm: false);
+/// What SwapEffect does per frame: warm trackers (bl_op_warm) fed earlier in
+/// the frame, then the chain.
+bool basic(ShowClock c, int t, AnalyzedAudio a, {bool inScope = true}) {
+  if (c.opWarm && a.bpm > 0) c.feedTrackers(a, t);
+  return c.tickBasic(
+      a: a, nowMs: t, inScope: inScope, pllOk: true, leadMs: 70, calm: false);
+}
 
 void main() {
   group('ShowClock — Basic driver', () {
@@ -106,11 +111,17 @@ void main() {
         for (final bpm in [double.nan, double.infinity, -120.0, 0.0]) {
           expect(basic(c, t, frame(t, bpm: bpm)), isFalse);
         }
-        // A NaN phase at a good tempo.
-        expect(basic(c, t, frame(t, phaseOff: double.nan)), isFalse);
       }
       expect(c.barCadence.beats, beatsBefore);
       expect(c.barCadence.running, isFalse);
+      // A NaN published phase at a good tempo: the onset trackers may still
+      // carry the beat, but nothing non-finite reaches the schedule.
+      for (var t = 3000; t < 9000; t += 21) {
+        basic(c, t, frame(t, phaseOff: double.nan));
+        expect(c.barCadence.lastBeatMs.isFinite, isTrue);
+        expect(c.nextBeatMs.isFinite, isTrue);
+        expect(c.barCadence.anchorBpm.isFinite, isTrue);
+      }
     });
 
     test('time jumping back more than a second starts over', () {
@@ -196,6 +207,247 @@ void main() {
       expect(c.barCadence.running, isFalse);
       expect(c.barCadence.coastMs, 8000, reason: 'config survives');
       expect(c.opWarm, isTrue);
+    });
+  });
+
+  group('ShowClock — standalone (Pulse / Flash on screen)', () {
+    bool solo(ShowClock c, int t, AnalyzedAudio a,
+            {bool silent = false, double lead = 70}) =>
+        c.tickStandalone(nowMs: t, a: a, silent: silent, leadMs: lead);
+
+    test('a second tick at the same nowMs is a no-op', () {
+      final c = ShowClock()..applyRemoteConfig(live);
+      var t = 0;
+      for (; t < 8000; t += 21) {
+        solo(c, t, frame(t));
+      }
+      // Find a beat frame, then tick it again.
+      while (!solo(c, t, frame(t))) {
+        t += 21;
+      }
+      final beats = c.barCadence.beats;
+      final pos = c.pos;
+      expect(c.beatThisFrame, isTrue);
+      expect(solo(c, t, frame(t)), isFalse, reason: 'second call');
+      expect(c.barCadence.beats, beats);
+      expect(c.pos, pos);
+      expect(c.beatThisFrame, isTrue, reason: 'outputs of the frame stand');
+      // Basic ticked this frame first: the standalone tick is a no-op too.
+      t += 21;
+      basic(c, t, frame(t));
+      final seeds = c.barCadence.seeds;
+      final active = c.activeMs;
+      expect(solo(c, t, frame(t)), isFalse);
+      expect(c.barCadence.seeds, seeds);
+      expect(c.activeMs, active);
+    });
+
+    test('phase continuity Basic -> standalone -> Basic: same beats', () {
+      // The same frames, one clock driven by Basic throughout, one handed to
+      // the standalone tick for the middle 10 s (an effect switch and back).
+      final a = ShowClock()..applyRemoteConfig(live);
+      final b = ShowClock()..applyRemoteConfig(live);
+      final beatsA = <double>[];
+      final beatsB = <double>[];
+      for (var t = 0; t < 30000; t += 21) {
+        final f = frame(t, phaseOff: 0.1);
+        basic(a, t, f);
+        if (a.beatThisFrame) beatsA.add(a.lastBeatMs);
+        if (t >= 10000 && t < 20000) {
+          solo(b, t, f);
+        } else {
+          basic(b, t, f);
+        }
+        if (b.beatThisFrame) beatsB.add(b.lastBeatMs);
+      }
+      expect(beatsB.length, beatsA.length);
+      for (var i = 0; i < beatsA.length; i++) {
+        expect(beatsB[i], closeTo(beatsA[i], 1e-6), reason: 'beat $i');
+      }
+      // And no uneven gap at either switch.
+      for (var i = 1; i < beatsB.length; i++) {
+        if (beatsB[i] < 4000) continue;
+        expect(beatsB[i] - beatsB[i - 1], closeTo(500, 25));
+      }
+    });
+
+    test('onsets on the "and": ShowClock on the kick, EffectBeatGrid not', () {
+      // The PLL (published phase, native ticks) runs half a beat off the
+      // kicks — the acdf315c pattern. The heard bass is on the kick.
+      AnalyzedAudio onAnd(int t) {
+        final f = frame(t, phaseOff: 0.5);
+        final ph = f.beatPhase;
+        final tick = ph < 0.08;
+        return AnalyzedAudio(
+          raw: AudioFeatures(
+            env: f.raw.env,
+            onset: f.raw.onset,
+            bands: f.raw.bands,
+            rms: f.raw.rms,
+            peak: f.raw.peak,
+            timestamp: t,
+            nativeIsBeat: tick,
+            nativeBassRaw: f.raw.nativeBassRaw,
+            nativePllBpm: 120,
+            nativeTempoConf: 0.9,
+            nativeBeatPhase: ph,
+          ),
+          normalizedEnv: 0.5,
+          normalizedOnset: f.normalizedOnset,
+          normalizedRms: 0.5,
+          bpm: 120,
+          bpmConfidence: 0.9,
+          beatPhase: ph,
+          flywheelPhase: ph,
+          isBeat: tick,
+          gatedOnset: f.gatedOnset,
+          gatedOsf: f.gatedOsf,
+          msToNextBeat: (1.0 - ph) * 500,
+          spectralCentroid: 0.5,
+          energyLevel: 0.6,
+          energyProfile: EnergyProfile.intense,
+          gainFactor: 1.0,
+          beatClockState: BeatConfidence.locked,
+          beatInBar: f.beatInBar,
+          beatsPerBar: 4,
+        );
+      }
+
+      double offKick(double ms) {
+        final r = ms % 500.0; // kicks at whole multiples of 500 ms
+        return r < 250 ? r : r - 500;
+      }
+
+      final c = ShowClock()..applyRemoteConfig(live);
+      final egb = EffectBeatGrid()..applyRemoteConfig({'egb_enabled': 1});
+      final clockOff = <double>[];
+      final egbOff = <double>[];
+      for (var t = 0; t < 30000; t += 21) {
+        final f = onAnd(t);
+        solo(c, t, f, lead: 0);
+        if (t > 15000 && c.beatThisFrame) clockOff.add(offKick(c.lastBeatMs));
+        final e = egb.onFrame(
+          nowMs: t.toDouble(),
+          trusted: true,
+          phase: f.beatPhase,
+          bpm: 120,
+          bpmConfidence: 0.9,
+          leadMs: 0,
+          beatInBar: f.beatInBar,
+          beatsPerBar: 4,
+          nativeBpm: 120,
+          tick: f.isBeat,
+        );
+        if (t > 15000 && e) egbOff.add(offKick(t.toDouble()));
+      }
+      double med(List<double> v) {
+        final s = v.map((x) => x.abs()).toList()..sort();
+        return s[s.length ~/ 2];
+      }
+
+      expect(clockOff.length, greaterThan(20));
+      expect(med(clockOff), lessThan(30), reason: 'ShowClock on the kick');
+      expect(med(egbOff), greaterThan(200), reason: 'the copy on the "and"');
+    });
+
+    test('lead: the edge comes leadMs before the beat it names', () {
+      final c = ShowClock()..applyRemoteConfig(live);
+      final early = <double>[];
+      for (var t = 0; t < 20000; t += 21) {
+        if (solo(c, t, frame(t), lead: 80) && t > 8000) {
+          early.add(c.lastBeatMs - t);
+        }
+      }
+      expect(early, isNotEmpty);
+      for (final e in early) {
+        expect(e, closeTo(80, 21), reason: 'fired a lead early, within a frame');
+      }
+      expect(c.leadMs, 80);
+    });
+
+    test('static lead: fire lead + soft attack + calibration, bounded', () {
+      final c = ShowClock();
+      expect(c.staticLeadMs, 40, reason: 'Dart default se_fire_lead_ms');
+      c.applyRemoteConfig({'se_fire_lead_ms': 70});
+      expect(c.staticLeadMs, 70);
+      c.applyRemoteConfig({'bl_soft_attack_lead_ms': 20});
+      expect(c.staticLeadMs, 90, reason: 'no bass source yet');
+      c.calibrationLatencyLeadMs = 50;
+      expect(c.staticLeadMs, 120, reason: 'bounded at the loop ceiling');
+      c.applyRemoteConfig({'se_lat_cal_enabled': 0});
+      expect(c.staticLeadMs, 90);
+      c.applyRemoteConfig({'se_fire_lead_ms': 999, 'bl_soft_attack_lead_ms': -3});
+      expect(c.staticLeadMs, 120, reason: 'clamped keys');
+      c.calibrationLatencyLeadMs = double.nan;
+      c.applyRemoteConfig({'se_lat_cal_enabled': 1, 'se_fire_lead_ms': 0});
+      expect(c.staticLeadMs, 0, reason: 'NaN calibration reads as 0');
+      c.applyRemoteConfig({'afl_min_lead_ms': 30});
+      expect(c.staticLeadMs, 30, reason: 'floor');
+    });
+
+    test('standalone scope is Basic\'s: cm_min_conf, cm_drifting, silence', () {
+      final c = ShowClock()..applyRemoteConfig({...live, 'cm_min_conf': 0.6});
+      solo(c, 0, frame(0, conf: 0.55));
+      expect(c.mode, ShowClockMode.none, reason: 'below cm_min_conf');
+      solo(c, 21, frame(21, state: BeatConfidence.drifting));
+      expect(c.mode, ShowClockMode.none, reason: 'drifting needs cm_drifting');
+      c.applyRemoteConfig({'cm_drifting': 1});
+      solo(c, 42, frame(42, state: BeatConfidence.drifting));
+      expect(c.mode, ShowClockMode.inScope);
+      // Silence: the frame never reaches the chain (Basic's rms gate).
+      final active = c.activeMs;
+      expect(solo(c, 63, frame(63), silent: true), isFalse);
+      expect(c.activeMs, active);
+      expect(c.lastTickMs, 42);
+      c.applyRemoteConfig({'cm_min_conf': 7});
+      solo(c, 84, frame(84));
+      expect(c.mode, isNot(ShowClockMode.inScope), reason: 'clamped to 1.0');
+    });
+
+    test('NaN and negative input in standalone never fires or throws', () {
+      final c = ShowClock()..applyRemoteConfig(live);
+      for (var t = 0; t < 3000; t += 21) {
+        for (final bpm in [double.nan, -100.0, 0.0]) {
+          expect(solo(c, t, frame(t, bpm: bpm, conf: double.nan)), isFalse);
+          t += 1;
+        }
+        expect(solo(c, t, frame(t), lead: double.nan), isFalse);
+      }
+      expect(c.barCadence.beats, 0);
+      expect(c.leadMs, 0, reason: 'a NaN lead reads as 0');
+    });
+
+    test('re-anchor after a gap: bar count restarts on the next downbeat', () {
+      final c = ShowClock()..applyRemoteConfig(live);
+      var t = 0;
+      var downbeats = 0;
+      for (; t < 10000; t += 21) {
+        solo(c, t, frame(t));
+        if (c.beatThisFrame && c.onDownbeat) downbeats++;
+      }
+      expect(downbeats, greaterThan(1));
+      // 2 s of silence.
+      for (; t < 12000; t += 21) {
+        solo(c, t, frame(t), silent: true);
+      }
+      // Back: the anti-phase test re-arms ('gap'), and the first beats
+      // before the next downbeat are not counted as a bar.
+      var first = true;
+      var sawAnchor = false;
+      for (; t < 16000; t += 21) {
+        solo(c, t, frame(t));
+        if (first) {
+          expect(c.apWhy, 'gap');
+          first = false;
+        }
+        if (c.beatThisFrame && !sawAnchor) {
+          if (c.onDownbeat) {
+            expect(c.pos, 0);
+            sawAnchor = true;
+          }
+        }
+      }
+      expect(sawAnchor, isTrue);
     });
   });
 }

@@ -4089,8 +4089,13 @@ class PulseEffectV2 extends VisualizerEffect {
       if (!frame.isConfidentPulse) {
         _sharpAmbient(frame.nowMs);
       } else if (frame.beatEdge || frame.dropEdge) {
+        // frame.leadMs: the edge is already that early (ShowClock); the
+        // conductor path never runs this effect's own BeatAnticipator.
         _sharpBeat(frame.nowMs,
-            bpm: frame.bpm, downbeat: frame.downbeatEdge, drop: frame.dropEdge);
+            bpm: frame.bpm,
+            downbeat: frame.downbeatEdge,
+            drop: frame.dropEdge,
+            leadMs: frame.leadMs);
       }
       return;
     }
@@ -4115,7 +4120,8 @@ class PulseEffectV2 extends VisualizerEffect {
     );
 
     if (frame.dropEdge) {
-      _spawnWave(frame.nowMs, 1.0, accent: true, force: true, boostFlash: false);
+      _spawnWave(frame.nowMs, 1.0,
+          accent: true, force: true, boostFlash: false, leadMs: frame.leadMs);
       _triggerImpactFlash(1.0, frame.nowMs);
     }
 
@@ -4127,6 +4133,7 @@ class PulseEffectV2 extends VisualizerEffect {
         _vsm.intensity,
         accent: frame.downbeatEdge,
         beatStrength: intensity,
+        leadMs: frame.leadMs,
       );
     }
   }
@@ -5291,7 +5298,8 @@ class FlashEffect extends VisualizerEffect {
         _fadeBeat(nowMs,
             bpm: frame.bpm,
             downbeat: frame.downbeatEdge,
-            drop: frame.dropEdge);
+            drop: frame.dropEdge,
+            leadMs: frame.leadMs);
       }
       active = _screenOn;
       return;
@@ -5301,7 +5309,8 @@ class FlashEffect extends VisualizerEffect {
         _strideBeat(nowMs,
             bpm: frame.bpm,
             downbeat: frame.downbeatEdge,
-            drop: frame.dropEdge);
+            drop: frame.dropEdge,
+            leadMs: frame.leadMs);
       }
       active = _screenOn;
       return;
@@ -5322,7 +5331,7 @@ class FlashEffect extends VisualizerEffect {
         _lastToggleMs = nowMs;
         _togglePending = false;
         BetaTelemetryService.onColorSwap();
-        emitVisualEvent('fx', 0);
+        emitVisualEvent('fx', frame.leadMs);
       }
     }
 
