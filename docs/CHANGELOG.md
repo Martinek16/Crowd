@@ -18,6 +18,16 @@ Entry format:
 
 ---
 
+### 2026-12-13 — 1.0.0+159 = PR #20 only; live row 28 locks shc_enabled=1
+**What:** Version bump to 1.0.0+159 (contains PR #20: ShowClock shared closed-loop lead `shc_lead_auto`, group SyncTick ShowClock beat, `bank_veto_override_ms`; all dark). Live `dsp_config` row 28 = row 27 + `shc_enabled=1`, `alt_period_min=0`, `alt_b={}` (row 27 A/B winner locked, no A/B running).
+**Why:** Owner plan 2026-12-13: one version = one A/B + one build. eval-compare PR #20 vs main on 78 corpus traces: 65.35 = 65.35, events byte-identical (also with shc_enabled=1, shc_lead_auto=1).
+**Flag / key:** `shc_enabled` (1 live), `shc_lead_auto` (0; planned 159 A/B alt_b {"shc_lead_auto":1}, 5-min blocks).
+**A/B expectation:** Pulse/Flash off-beat share down (25 % → ≤ 10 %), webapp score up; Basic unchanged.
+**Revert:** reactivate row 27 (row 28 inactive).
+**Outcome:** still measuring (unverified on phone).
+
+---
+
 ### 2026-12-13 — ShowClock step 4 + bank_veto late override (issue-123, issue-124; not built)
 **What:** (1) `remote_cfg` carries `egb`, `shc`, `shcl`, `bkvow`. (2) `AdaptiveFireLead` moved
 into `ShowClock` (one loop for the show; SwapEffect uses it unchanged); dark `shc_lead_auto`:
