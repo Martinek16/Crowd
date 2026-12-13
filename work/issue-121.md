@@ -15,11 +15,14 @@ the phone: Documents was not exposed.
   not an empty file, so a trace can be armed on the phone itself.
 
 ## How to record (owner)
-1. Files > On My iPhone > Crowd > New Folder `trace_on` (or copy a `trace_on` file in via Apple
-   Devices > iPhone > Files > Crowd).
+The Files app on the iPhone hides an app folder until the app has written a real file into
+Documents, and a fresh install writes none. So the first time goes over the cable:
+1. iPhone on the Windows PC by cable > Apple Devices (or iTunes) > Files / File Sharing > Crowd >
+   drag in a file or folder named `trace_on`.
 2. Kill and restart Crowd (the marker is read once per app run), play the show.
-3. Take `trace_<n>.jsonl` off the phone (Apple Devices > Files > Crowd, or share from Files).
-4. Delete the `trace_on` folder when done. 12 MB per ~7 min, the newest 10 files are kept.
+3. Take `trace_<n>.jsonl` off the phone the same way. From the first trace on, the Crowd folder
+   also shows in Files on the iPhone (On My iPhone > Crowd), where `trace_on` can be a folder.
+4. Delete `trace_on` when done. 12 MB per ~7 min, the newest 10 files are kept.
 
 ## Side effects
 - Also visible in Files: `supabase_outbox/` (pending telemetry) and the beat-probe files. A user
