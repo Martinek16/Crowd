@@ -4096,6 +4096,26 @@ class PulseEffectV2 extends VisualizerEffect {
     _centroid += (frame.spectralCentroid - _centroid) * _centroidLerp;
     _subBass += (frame.subBass - _subBass) * 0.10;
 
+    if (adaptActive) {
+      // issue-125: never an empty screen — beats, missed beats, NO PULSE and
+      // silence all keep two rings moving at the tempo.
+      _plan.observe(frame.nowMs, frame.isSilent ? 0.0 : frame.energy);
+      if (frame.isSilent) {
+        _adaptFill(frame.nowMs, PulseFill.silent);
+      } else if (!frame.isConfidentPulse) {
+        _adaptFill(frame.nowMs, PulseFill.noPulse);
+      } else if (frame.beatEdge || frame.dropEdge) {
+        _sharpBeat(frame.nowMs,
+            bpm: frame.bpm,
+            downbeat: frame.downbeatEdge,
+            drop: frame.dropEdge,
+            leadMs: frame.leadMs);
+      } else {
+        _adaptFill(frame.nowMs, PulseFill.beat);
+      }
+      return;
+    }
+
     if (frame.isSilent) return;
 
     if (_sharp) {
@@ -4153,6 +4173,31 @@ class PulseEffectV2 extends VisualizerEffect {
     }
   }
 
+  /// pe_adapt: add a planned ring. At the cap the oldest ring goes only once
+  /// it is mostly done, so no ring pops mid-screen. False = not added.
+  bool _addPlanned(int nowMs, PulseRingPlan plan) {
+    if (_waves.length >= PulseRingPlanner.maxRings) {
+      final o = _waves.first;
+      if (!PulseRingPlanner.mayEvict(o.ageMs, o.lifetimeMs)) return false;
+      while (_waves.length >= PulseRingPlanner.maxRings) {
+        _waves.removeAt(0);
+      }
+    }
+    _waves.add(_PulseWave(nowMs, plan.intensity, plan.lifeMs, plan.bandScale,
+        plan.accent, _plan.energy, 1.0, plan.ease));
+    return true;
+  }
+
+  /// pe_adapt: a ring when the screen would otherwise run empty (missed
+  /// beat, NO PULSE, silence). Not a beat event: no telemetry.
+  void _adaptFill(int nowMs, PulseFill mode) {
+    // "Empty" a little early, so the next ring is out before the last one
+    // leaves (a 1-frame blank is still blank).
+    final emptySoon = _waves.every((w) => w.lifetimeMs - w.ageMs < 120);
+    final plan = _plan.fill(nowMs, mode, screenEmpty: emptySoon);
+    if (plan != null) _addPlanned(nowMs, plan);
+  }
+
   /// No pulse: one slow, dim ring every [_ambientRingIntervalMs].
   void _sharpAmbient(int nowMs) {
     if (nowMs - _lastAmbientRingMs < _ambientRingIntervalMs ||
@@ -4172,18 +4217,7 @@ class PulseEffectV2 extends VisualizerEffect {
     if (adaptActive) {
       final plan =
           _plan.onBeat(nowMs, bpm: bpm, downbeat: downbeat, drop: drop);
-      if (plan == null) return;
-      // At the cap, evict the oldest ring only once it is mostly done — a
-      // drop's every-beat rings must not pop a long ring mid-screen.
-      if (_waves.length >= PulseRingPlanner.maxRings) {
-        final o = _waves.first;
-        if (!PulseRingPlanner.mayEvict(o.ageMs, o.lifetimeMs)) return;
-        while (_waves.length >= PulseRingPlanner.maxRings) {
-          _waves.removeAt(0);
-        }
-      }
-      _waves.add(_PulseWave(nowMs, plan.intensity, plan.lifeMs,
-          plan.bandScale, plan.accent, _plan.energy, 1.0, plan.ease));
+      if (plan == null || !_addPlanned(nowMs, plan)) return;
       BetaTelemetryService.onColorSwap();
       emitVisualEvent('pu', leadMs);
       return;
@@ -4328,7 +4362,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
-    if (a.raw.rms < 0.005) return;
+    if (a.raw.rms < 0.005) {
+      if (adaptActive) _adaptFill(nowMs, PulseFill.silent);
+      return;
+    }
 
     if (_sharp) {
       _sharpEnergy += (a.energyLevel - _sharpEnergy) * 0.15;
@@ -4341,7 +4378,11 @@ class PulseEffectV2 extends VisualizerEffect {
         reactiveEdge: beatTrigger(a),
       );
       if (!locked || a.bpmConfidence < 0.28 || a.isFallbackPulse) {
-        _sharpAmbient(nowMs);
+        if (adaptActive) {
+          _adaptFill(nowMs, PulseFill.noPulse);
+        } else {
+          _sharpAmbient(nowMs);
+        }
       } else if (edge || a.isDropEdge) {
         _sharpBeat(nowMs,
             bpm: a.bpm,
@@ -4350,6 +4391,8 @@ class PulseEffectV2 extends VisualizerEffect {
             leadMs: edge && _anticipator.lastFireAnticipated
                 ? _anticipator.leadMs
                 : 0);
+      } else if (adaptActive) {
+        _adaptFill(nowMs, PulseFill.beat);
       }
       return;
     }

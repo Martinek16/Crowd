@@ -18,6 +18,18 @@ Entry format:
 
 ---
 
+### 2026-12-13 — Pulse: two rings, never empty; Flash fade by loudness; per-effect sensitivity (issue-125)
+**What:** `pe_adapt` redefined: a ring every beat, life 2 × spacing (two rings always), fill rings
+in missed beats / NO PULSE / silence. `FlashFade` fade length by loudness. New sensitivity keys
+`pe_adapt_energy_gain`, `fe_fade_energy_gain` (0–2, default 1). Removed `pe_adapt_quiet_gap_ms`,
+`pe_adapt_loud_gap_ms` (never set live).
+**Why:** owner 2026-12-13 16:20 on build 159: Pulse must never be empty, two rings at the tempo;
+Flash flash + slow fade with brightness from the music; each effect "not too much, not too little".
+**Flag / key:** `pe_adapt` (+`pe_sharp`), `fe_fade` — both 0 live.
+**A/B expectation:** owner judges by eye on 160.
+**Revert:** `pe_adapt` = 0, `fe_fade` = 0.
+**Outcome:** still measuring
+
 ### 2026-12-13 — 1.0.0+159 = PR #20 only; live row 28 locks shc_enabled=1
 **What:** Version bump to 1.0.0+159 (contains PR #20: ShowClock shared closed-loop lead `shc_lead_auto`, group SyncTick ShowClock beat, `bank_veto_override_ms`; all dark). Live `dsp_config` row 28 = row 27 + `shc_enabled=1`, `alt_period_min=0`, `alt_b={}` (row 27 A/B winner locked, no A/B running).
 **Why:** Owner plan 2026-12-13: one version = one A/B + one build. eval-compare PR #20 vs main on 78 corpus traces: 65.35 = 65.35, events byte-identical (also with shc_enabled=1, shc_lead_auto=1).
