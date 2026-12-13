@@ -192,11 +192,14 @@ run {
 // is the one that must refuse to exist without credentials. Only KEY NAMES are
 // read and printed here — never a value.
 gradle.taskGraph.whenReady {
-    // The AAB task itself (bundleRelease, bundle<Flavor>Release). Not contains():
-    // assembleRelease runs bundleReleaseResources / bundleReleaseClassesToRuntimeJar,
-    // which made every release APK look like a Play Store bundle and fail here.
-    val buildingBundleRelease = allTasks.any { t ->
-        t.name.startsWith("bundle") && t.name.endsWith("Release")
+    // Decide by what the build was ASKED for (`flutter build appbundle` requests
+    // bundleRelease, `flutter build apk` assembleRelease), not by the task graph:
+    // assembleRelease also runs bundleReleaseResources and the plugins'
+    // bundleLib*Release tasks, which made every release APK look like a Play
+    // Store bundle and fail here since issue-84.
+    val buildingBundleRelease = gradle.startParameter.taskNames.any { n ->
+        val name = n.substringAfterLast(':')
+        name.startsWith("bundle") && name.contains("Release")
     }
     val buildingRelease = allTasks.any { t ->
         (t.name.startsWith("assemble") || t.name.startsWith("bundle")) &&
