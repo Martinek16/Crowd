@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'audio_analyzer.dart' show AnalyzedAudio;
 import 'beat_clock.dart' show BeatConfidence;
+import 'effect_beat_grid.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_state.dart';
 
@@ -51,6 +52,11 @@ class MusicalConductor {
   final NoiseFloorGate _noiseGate = NoiseFloorGate();
   final PulseState _pulseState = PulseState();
 
+  /// issue-117 (dark `egb_enabled`): beat edges from Basic's steady flywheel
+  /// instead of `a.isBeat` (the native PLL tick). See [EffectBeatGrid].
+  final EffectBeatGrid _grid = EffectBeatGrid();
+  int _dropPendingMs = -1;
+
   bool _enabled = false;
   double _calmConfMin = 0.30;
 
@@ -62,6 +68,7 @@ class MusicalConductor {
   double get calmConfMin => _calmConfMin;
   NoiseFloorGate get noiseGate => _noiseGate;
   PulseState get pulseState => _pulseState;
+  EffectBeatGrid get beatGrid => _grid;
   MusicalFrame? get lastFrame => _lastFrame;
 
   /// Remote keys `mc_*` plus forwarded `calm_*` config. Clamped to safe
@@ -88,6 +95,7 @@ class MusicalConductor {
     }
 
     _pulseState.applyRemoteConfig(cfg);
+    _grid.applyRemoteConfig(cfg);
   }
 
   /// Advance conductor state for one analyzed frame at [nowMs].
@@ -106,22 +114,65 @@ class MusicalConductor {
       );
     }
 
-    final gridConfident = a.beatClockState != BeatConfidence.searching &&
+    final gridConfident =
+        a.beatClockState != BeatConfidence.searching &&
         a.bpmConfidence >= _calmConfMin;
     final pulseOk = !_pulseState.enabled || _pulseState.pulse;
     final isConfidentPulse = !isSilent && gridConfident && pulseOk;
 
-    final beatEdge = isConfidentPulse && a.isBeat && !a.isFallbackPulse;
-    final downbeatEdge = beatEdge && a.isDownbeat;
-    final dropEdge = isConfidentPulse && a.isDropEdge;
+    final bool beatEdge;
+    final bool downbeatEdge;
+    final bool dropEdge;
+    if (_grid.enabled) {
+      // One steady beat: the flywheel is fed on every frame the grid is in
+      // scope (also through a missing pulse, so it keeps the phase), and an
+      // edge is shown only while the pulse is confident. The downbeat is the
+      // flywheel's own bar count, and a drop waits for the next grid beat:
+      // an edge between two grid beats would itself be the uneven gap.
+      final gridBeat =
+          !isSilent &&
+          _grid.onFrame(
+            nowMs: nowMs.toDouble(),
+            trusted: gridConfident,
+            phase:
+                a.beatClockState == BeatConfidence.locked ||
+                    a.bpmConfidence >= 0.34
+                ? a.beatPhase
+                : a.flywheelPhase,
+            bpm: a.bpm,
+            bpmConfidence: a.bpmConfidence,
+            leadMs: 0,
+            beatInBar: a.beatInBar,
+            beatsPerBar: a.beatsPerBar,
+            nativeBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
+            tick: a.isBeat && !a.isFallbackPulse,
+          );
+      if (isConfidentPulse && a.isDropEdge) _dropPendingMs = nowMs;
+      // A drop not shown within a second (no grid beat) is stale.
+      if (!isConfidentPulse ||
+          nowMs < _dropPendingMs ||
+          nowMs - _dropPendingMs > 1000) {
+        _dropPendingMs = -1;
+      }
+      beatEdge = isConfidentPulse && gridBeat;
+      downbeatEdge = beatEdge && _grid.onDownbeat;
+      dropEdge = beatEdge && _dropPendingMs >= 0;
+      if (dropEdge) _dropPendingMs = -1;
+    } else {
+      _dropPendingMs = -1;
+      beatEdge = isConfidentPulse && a.isBeat && !a.isFallbackPulse;
+      downbeatEdge = beatEdge && a.isDownbeat;
+      dropEdge = isConfidentPulse && a.isDropEdge;
+    }
 
     final beatsPerBar = a.beatsPerBar > 0 ? a.beatsPerBar : 4;
     final rawBarPhase = (a.beatInBar + a.beatPhase) / beatsPerBar;
     final barPhase = ((rawBarPhase % 1.0) + 1.0) % 1.0;
 
     final energy = a.energyLevel.clamp(0.0, 1.0);
-    final subBass =
-        a.raw.bands.isNotEmpty ? a.raw.bands[0].clamp(0.0, 1.0) : 0.0;
+    final subBass = a.raw.bands.isNotEmpty
+        ? a.raw.bands[0].clamp(0.0, 1.0)
+        : 0.0;
     final centroid = a.spectralCentroid.clamp(0.0, 1.0);
 
     // Smooth brt_env envelope: fast attack (τ 400 ms), slow release (τ 4000 ms).
@@ -129,12 +180,15 @@ class MusicalConductor {
     if (isSilent) {
       targetBrt = 0.18;
     } else {
-      final presence = isConfidentPulse ? a.bpmConfidence.clamp(0.0, 1.0) : 0.15;
+      final presence = isConfidentPulse
+          ? a.bpmConfidence.clamp(0.0, 1.0)
+          : 0.15;
       final env = (0.6 * energy + 0.4 * presence).clamp(0.0, 1.0);
       targetBrt = (0.65 + 0.35 * env).clamp(0.18, 1.0);
     }
-    final dtMs =
-        _lastMs < 0 ? 33.0 : (nowMs - _lastMs).clamp(1, 1000).toDouble();
+    final dtMs = _lastMs < 0
+        ? 33.0
+        : (nowMs - _lastMs).clamp(1, 1000).toDouble();
     _lastMs = nowMs;
     final tau = targetBrt > _smoothBrt ? 400.0 : 4000.0;
     _smoothBrt += (targetBrt - _smoothBrt) * (1.0 - math.exp(-dtMs / tau));
@@ -146,7 +200,12 @@ class MusicalConductor {
       beatEdge: beatEdge,
       downbeatEdge: downbeatEdge,
       dropEdge: dropEdge,
-      bpm: a.bpm.isFinite ? a.bpm.clamp(0.0, 300.0) : 0.0,
+      // With the grid on, the flywheel's smoothed tempo: the effects pick
+      // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
+      // raw published bpm wobbling across a threshold flips the stride.
+      bpm: _grid.enabled && _grid.bpm > 0
+          ? _grid.bpm.clamp(0.0, 300.0)
+          : (a.bpm.isFinite ? a.bpm.clamp(0.0, 300.0) : 0.0),
       barPhase: barPhase,
       energy: energy,
       subBass: subBass,
@@ -161,6 +220,8 @@ class MusicalConductor {
   void reset() {
     _noiseGate.reset();
     _pulseState.reset();
+    _grid.reset();
+    _dropPendingMs = -1;
     _lastMs = -1;
     _smoothBrt = 0.65;
     _lastFrame = null;
