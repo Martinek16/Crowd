@@ -157,6 +157,23 @@ void main() {
       expect(c.barCadence.slowBpm, 60);
     });
 
+    test('shc_enabled: dark by default, >= 0.5 on, missing key keeps it', () {
+      final c = ShowClock();
+      expect(c.enabled, isFalse);
+      c.applyRemoteConfig({'shc_enabled': 0.49});
+      expect(c.enabled, isFalse);
+      c.applyRemoteConfig({'shc_enabled': 0.5});
+      expect(c.enabled, isTrue);
+      c.applyRemoteConfig(const {});
+      expect(c.enabled, isTrue);
+      c.applyRemoteConfig({'shc_enabled': null});
+      expect(c.enabled, isTrue);
+      c.applyRemoteConfig({'shc_enabled': 'x'});
+      expect(c.enabled, isTrue);
+      c.applyRemoteConfig({'shc_enabled': 0});
+      expect(c.enabled, isFalse);
+    });
+
     test('symmetry guard and stride cap fall back ON as in SwapEffect', () {
       final c = ShowClock()
         ..applyRemoteConfig({'bl_symmetry_guard': 0, 'bl_stride_cap': 0});

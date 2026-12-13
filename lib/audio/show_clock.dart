@@ -72,6 +72,10 @@ class ShowClock {
   int _lossMs = -1; // grid lost (left scope or a gap); -1 = not pending
   int _lastTickMs = -1;
 
+  /// `shc_enabled` (dark, default OFF): Pulse and Flash read this clock
+  /// (MusicalConductor). Basic drives and reads it whatever the flag says.
+  bool _enabled = false;
+
   // What the last tick decided (read by Basic right after it).
   ShowClockMode _mode = ShowClockMode.none;
   bool _live = false;
@@ -81,6 +85,8 @@ class ShowClock {
   bool _coastStarted = false;
   int _coastedMs = 0;
   int _coastExpiredMs = -1;
+
+  bool get enabled => _enabled;
 
   /// The flywheel. Basic sets its stride inputs (`sectionStride`,
   /// `overrideCapMs`, `strideOverride`, `calm`) and colour snaps on it.
@@ -121,7 +127,10 @@ class ShowClock {
   /// The clock's own keys. A missing or non-numeric key keeps its value,
   /// except `bl_symmetry_guard` / `bl_stride_cap`, which fall back to ON as
   /// they did in SwapEffect (the flywheel is tuned exactly like Basic's).
+  /// Applied by the screen AND by SwapEffect (same map, idempotent), so the
+  /// clock is configured whichever effect was created first.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    _enabled = cfgBool(cfg, 'shc_enabled') ?? _enabled;
     _bar.applyRemoteConfig(cfg);
     final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
     if (sgGuard != null) {

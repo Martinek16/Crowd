@@ -21,6 +21,7 @@ import 'dart:io';
 import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/show_clock.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
@@ -98,10 +99,11 @@ String _replayGolden(File f, Map<String, dynamic> cfg) {
 
 /// Scripted clock walk: every branch of the moved chain (in scope, coast,
 /// pause, searching reset, gap re-arm, reseed, drop snap).
-String _replayScripted(Map<String, dynamic> cfg) {
+String _replayScripted(Map<String, dynamic> cfg, {ShowClock? clock}) {
   final log = <String>[];
   var t = 0;
-  final eff = _instrument(SwapEffect()..applyRemoteConfig(cfg), log, () => t);
+  final eff = _instrument(
+      SwapEffect(clock: clock)..applyRemoteConfig(cfg), log, () => t);
   for (t = 0; t < 70000; t += 21) {
     final double bpm;
     final BeatConfidence state;
@@ -256,4 +258,20 @@ void main() {
         .cast<String, String>();
     expect(got, want);
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  // issue-123 step 2: the screen injects its shared clock and parses
+  // `shc_enabled` into it. While Basic is on screen nothing else ticks it, so
+  // the flag must not change one decision.
+  test('shared clock, shc_enabled 0 and 1: same log as a private clock', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final live = _liveCfg();
+    final private = _replayScripted(live);
+    for (final on in [0, 1]) {
+      final cfg = {...live, 'shc_enabled': on};
+      final shared = ShowClock()..applyRemoteConfig(cfg);
+      expect(shared.enabled, on == 1);
+      expect(_replayScripted(cfg, clock: shared), private,
+          reason: 'shc_enabled=$on');
+    }
+  });
 }

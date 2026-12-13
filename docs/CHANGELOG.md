@@ -28,6 +28,9 @@ Basic; the issue-117 copy drifts in phase (Flash off-beat 30 % -> 79 %, acdf315c
 **Flag / key:** none (pure move).
 **A/B expectation:** none — swap log on the goldens bit-identical (swap_log_golden_test).
 **Revert:** `git revert` of the step-1 commit.
+**Step 2:** the screen owns the one instance and injects it (`SwapEffect(clock:)`); key
+`shc_enabled` (dark, 0) parsed into it. Swap log identical with the flag 0 and 1 and with a
+private clock while Basic is on screen (swap_log_golden_test).
 **Outcome:** —
 
 ### 2026-12-13 — Phase 1A: in-session A/B `egb_enabled` (dsp_config row 25)

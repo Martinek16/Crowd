@@ -345,6 +345,7 @@ does not move). All dark; see `work/issue-104.md`.
 | `pe_adapt_quiet_gap_ms` / `pe_adapt_loud_gap_ms` | 1100 / 380 | [700, 2000] / [400, 700] | Target ring spacing at quiet / loud |
 | `efx_tel_enabled` | 0 | `>= 0.5` = on | issue-112: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive `fxk` counted only) go through the swap telemetry (`sgap`, `swap_interval_cv`, `sphase`, `swq`) and `effect_event_probe` (`hoffr*`), so the webapp's beat / rhythm / speed checks measure them; telemetry only |
 | `egb_enabled` | 0 | `>= 0.5` = on | issue-117: with `mc_enabled`, Pulse / Flash beat edges come from `EffectBeatGrid` (a private BarCadence flywheel, `bl_*` config, phased by the last heard native tick) instead of `a.isBeat`; off = bit-exact |
+| `shc_enabled` | 0 | `>= 0.5` = on | issue-123: with `mc_enabled`, Pulse / Flash beat edges come from the screen's `ShowClock` — Basic's own chain (phase trackers, anti-phase test, PhaseResolver), fired a lead before the beat; precedence over `egb_enabled`. Basic unchanged either way |
 
 ### `brt_*` — screen brightness in steps (`brightness_steps.dart`)
 

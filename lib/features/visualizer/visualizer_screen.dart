@@ -39,6 +39,7 @@ import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
 import '../../audio/musical_conductor.dart';
+import '../../audio/show_clock.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/crash_reporter.dart';
 import '../../core/supabase_outbox.dart';
@@ -696,6 +697,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// dark-launched under `mc_enabled`).
   final MusicalConductor _conductor = MusicalConductor();
 
+  /// The show's one beat (issue-123): Basic drives it, Pulse and Flash read it
+  /// under `shc_enabled`. Survives effect switches and cache evictions; reset
+  /// only with the session.
+  final ShowClock _showClock = ShowClock();
+
   // Host's screen brightness (0..1 of OS brightness) from the latest v0x04+
   // sync tick. Group clients drive their screen to this exact level so the
   // whole group shows the same colour at the same brightness (a fullscreen
@@ -1320,6 +1326,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     _adaptiveThresh.reset();
     _conductor.reset();
+    _showClock.reset();
     _adaptiveThresh.onThresholdChanged = (thresh, dir) {
       if (_sessionEventLogger.isStarted) {
         _sessionEventLogger.logThresholdAdaptation(
@@ -1579,6 +1586,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
+    _showClock.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
     _holdToExitEnabled = cfgBool(cfg, 'ui_hold_exit') ?? _holdToExitEnabled;
@@ -4991,7 +4999,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _currentEffect = _effectCache.putIfAbsent(style, () {
       switch (style) {
         case EffectStyle.basic:
-          final swap = SwapEffect();
+          final swap = SwapEffect(clock: _showClock);
           // Group clients follow the host's authoritative swap state instead of
           // running their own local swap gauntlet — keeps the whole group on
           // the same colour at the same time.

@@ -108,7 +108,9 @@ the frame. Live (1.6.7 + v2):
    The chain itself — BarCadence, the phase trackers, the selector, the anti-phase test,
    PhaseResolver, KickEdge, coast and searching reset — lives in
    [`ShowClock`](../lib/audio/show_clock.dart) (issue-123); SwapEffect drives it with
-   `tickBasic` and keeps the colour decisions, snaps and telemetry.
+   `tickBasic` and keeps the colour decisions, snaps and telemetry. The screen owns the one
+   instance (`SwapEffect(clock:)`, reset with the session, never on an effect switch); eval and
+   replay give SwapEffect a private one.
 10. Otherwise ColorMetronome stride + phase-guard park → `cm`/`cmp`/`cg`; otherwise the chain's
     FIRE with stride/fold/min-gap/phase guard → `uc`/`ucm`. Per `swap_hearing_probe.dart`,
     `bl` was 99.6 % of swaps on 2b6e9cd5 / 858272d3, so 10 is rarely reached.

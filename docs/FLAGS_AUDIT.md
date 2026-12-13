@@ -837,6 +837,12 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 |---|---|---|---|---|---|
 | `egb_enabled` | NEVER-ENABLED | 0 | - | effect_beat_grid, musical_conductor | Pulse / Flash beat edges from a steady flywheel instead of `a.isBeat` |
 
+### `shc_*` (1) — issue-123
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `shc_enabled` | NEVER-ENABLED | 0 | - | show_clock, musical_conductor | Pulse / Flash read Basic's beat chain (ShowClock); precedence over `egb_enabled` |
+
 ### `tsg_*` (5) — issue-115
 
 | key | class | value | dup | read by | note |
