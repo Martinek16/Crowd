@@ -45,6 +45,7 @@ import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
 import 'visual_safety_seam.dart';
 import 'flash_fade.dart';
+import 'pulse_ring_plan.dart';
 import 'flash_stride.dart';
 import 'visual_state_machine.dart';
 
@@ -4245,6 +4246,10 @@ class PulseEffectV2 extends VisualizerEffect {
   @visibleForTesting
   bool get debugSharp => _sharp;
 
+  // Tempo- and energy-shaped rings (issue-120, dark `pe_adapt`, sharp only).
+  final PulseRingPlanner _plan = PulseRingPlanner();
+  bool get adaptActive => _sharp && _plan.enabled;
+
   /// Telemetry (issue-118): the newest ring's lifetime (ms) and strength
   /// (0–1), read by the show log right after a `pu` event. 0 when none.
   int get lastRingLifeMs => _waves.isEmpty ? 0 : _waves.last.lifetimeMs;
@@ -4254,6 +4259,7 @@ class PulseEffectV2 extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final sharp = (cfg['pe_sharp'] as num?)?.toDouble();
     if (sharp != null) _sharp = sharp >= 0.5;
+    _plan.applyRemoteConfig(cfg);
     _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
     _impactDecayK = (cfg['pe_impact_decay_k'] as num?)?.toDouble() ?? _impactDecayK;
     _speed        = (cfg['pe_speed']     as num?)?.toDouble() ?? _speed;
@@ -4279,6 +4285,7 @@ class PulseEffectV2 extends VisualizerEffect {
 
     if (_sharp) {
       _sharpEnergy += (frame.energy - _sharpEnergy) * 0.15;
+      _plan.observe(frame.nowMs, frame.energy);
       if (!frame.isConfidentPulse) {
         _sharpAmbient(frame.nowMs);
       } else if (frame.beatEdge || frame.dropEdge) {
@@ -4340,6 +4347,19 @@ class PulseEffectV2 extends VisualizerEffect {
       required bool downbeat,
       required bool drop,
       double leadMs = 0}) {
+    if (adaptActive) {
+      final plan =
+          _plan.onBeat(nowMs, bpm: bpm, downbeat: downbeat, drop: drop);
+      if (plan == null) return;
+      while (_waves.length >= PulseRingPlanner.maxRings) {
+        _waves.removeAt(0);
+      }
+      _waves.add(_PulseWave(nowMs, plan.intensity, plan.lifeMs,
+          plan.bandScale, plan.accent, _plan.energy, 1.0, plan.ease));
+      BetaTelemetryService.onColorSwap();
+      emitVisualEvent('pu', leadMs);
+      return;
+    }
     if (drop) _sharpDropLeft = 4;
     if (downbeat) {
       _sharpBeatInBar = 0;
@@ -4484,6 +4504,7 @@ class PulseEffectV2 extends VisualizerEffect {
 
     if (_sharp) {
       _sharpEnergy += (a.energyLevel - _sharpEnergy) * 0.15;
+      _plan.observe(nowMs, a.energyLevel);
       final locked = a.beatClockState != BeatConfidence.searching;
       final edge = _anticipator.step(
         msToNextBeat: a.msToNextBeat,
@@ -4744,6 +4765,7 @@ class PulseEffectV2 extends VisualizerEffect {
     _sharpDropLeft = 0;
     _lastSharpSpawnMs = -100000;
     _sharpEnergy = 0.5;
+    _plan.reset();
     _waves.clear();
     _maxWaves = 3;
     _lifetimeMs = 800;
