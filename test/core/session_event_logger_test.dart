@@ -592,4 +592,35 @@ void main() {
       expect(chg['plugged'], 'ac');
     });
   });
+
+  test('issue-116: an untimed swap (Flash fxk) is counted but not a gap', () {
+    var now = 1000;
+    final logger = SessionEventLogger(clockNowMs: () => now);
+    logger.start(effect: 'flash', palette: 'nature', role: 'solo');
+    for (var i = 0; i < 10; i++) {
+      now += 1000;
+      logger.logSwap('fx');
+      now += 300;
+      logger.logSwap('fxk', timed: false);
+    }
+    final events = logger.finish();
+    expect(events.where((e) => e['e'] == 'swap').length, 20);
+    final end = events.lastWhere((e) => e.containsKey('sgap_ms_p50'));
+    expect(end['sgap_ms_p50'], 1300);
+  });
+
+  test('issue-116: keep-alives after a long gap do not spam swap_drought', () {
+    var now = 1000;
+    final logger = SessionEventLogger(clockNowMs: () => now);
+    logger.start(effect: 'flash', palette: 'nature', role: 'solo');
+    logger.logSwap('fx');
+    for (var i = 0; i < 20; i++) {
+      now += 1500;
+      logger.logSwap('fxk', timed: false);
+    }
+    now += 1000;
+    logger.logSwap('fx');
+    final events = logger.finish();
+    expect(events.where((e) => e['e'] == 'swap_drought').length, 1);
+  });
 }

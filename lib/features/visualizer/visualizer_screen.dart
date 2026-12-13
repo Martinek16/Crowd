@@ -1405,10 +1405,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final a = _efxAudio;
     final cur = _currentEffect;
     if (a == null || (cur is! PulseEffectV2 && cur is! FlashEffect)) return;
-    _sessionEventLogger.logSwap(path);
     // A keep-alive toggle (Flash `fxk`) fires only on an untrusted grid, at an
-    // arbitrary phase — like Basic's watchdog it is counted as a change (the
-    // webapp calls it forced) but never timed against the beat.
+    // arbitrary phase — counted as a change (the webapp calls it forced) but
+    // never timed against the beat, and kept out of the swap gaps (issue-116).
+    _sessionEventLogger.logSwap(path, timed: path != 'fxk');
     if (path == 'fxk') return;
     _sessionEventLogger.logSwapPhase(
       a.beatPhase,

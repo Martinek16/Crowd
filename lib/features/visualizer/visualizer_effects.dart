@@ -5360,6 +5360,9 @@ class FlashEffect extends VisualizerEffect {
     if (frame.isSilent) {
       _energy += (0.0 - _energy) * 0.06;
       _silentMs += dt;
+      // A real silence ends the no-pulse grace (issue-116): speech or applause
+      // after a short pause must not get the keep-alive meant for a song.
+      if (_silentMs > 1500) _lastConfidentMs = -1;
       if (_noPulseOff || (_silentMs > 1500 && _screenOn)) {
         _forceOff(nowMs);
       } else {
@@ -5482,6 +5485,7 @@ class FlashEffect extends VisualizerEffect {
     if (a.raw.rms < 0.005) {
       _energy += (0.0 - _energy) * 0.06;
       _silentMs += dt;
+      if (_silentMs > 1500) _lastConfidentMs = -1;
       if (_silentMs > 1500 && _screenOn) {
         _screenOn = false;
         _lastToggleMs = nowMs;
