@@ -27,7 +27,10 @@ flywheel) before the shared ShowClock (phase 1B).
 **A/B expectation:** Pulse/Flash "uneven rhythm" share from 88–92 % toward < 25 % in B; "off the
 beat" may rise in B (no lead compensation, replay 0.14 → 0.24). Basic unchanged.
 **Revert:** `tools/cfg_write.sh rollback` (reactivates row 24).
-**Outcome:** still measuring.
+**Outcome:** B kept (2026-12-13). Pulse c850bb1e: non-integer ring gaps 48 % → 4 %, uneven
+consecutive gaps 73 % → 7 %; Flash acdf315c: 59 % → 6 %, 73 % → 2 % (show log, locked only).
+Off-the-beat not measured. Row 26: `egb_enabled` 1 for everyone, A/B off, until ShowClock
+(phase 1B). Revert: `tools/cfg_write.sh rollback` (reactivates row 25).
 
 ### 2026-12-13 — iPhone: no Bluetooth alert on every open (issue-122)
 **What:** iOS BLE managers created with ShowPowerAlert = false. pubspec 1.0.0+157.
