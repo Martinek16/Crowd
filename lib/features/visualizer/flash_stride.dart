@@ -30,6 +30,18 @@ class FlashStride {
   bool _enabled = false;
   int _minHoldMs = 800;
 
+  /// `fe_stride_bar_lock` (issue-126, dark): lock the stride per bar and
+  /// require [holdMs] of steady tempo outside a 4 % hysteresis band before
+  /// switching at the next downbeat. Eliminates 3- and 5-beat gaps when BPM
+  /// wobbles or jumps mid-bar.
+  bool _barLock = false;
+  int _holdMs = 4000;
+  int _activeStride = 0;
+  int _candStride = 0;
+  int _candSinceMs = -1;
+  int _holdBeats = 0;
+  bool _state = true;
+
   /// Beat in the current bar; -1 until the first downbeat is seen, then the
   /// position is counted from [_beatCount] instead.
   int _beatInBar = -1;
@@ -38,13 +50,33 @@ class FlashStride {
 
   bool get enabled => _enabled;
   int get minHoldMs => _minHoldMs;
+  bool get barLock => _barLock;
+  int get holdMs => _holdMs;
+  int get activeStride => _activeStride;
 
-  /// Keys: `fe_tempo_stride` (>= 0.5 on), `fe_tempo_min_hold_ms` (700–1500).
+  /// Keys: `fe_tempo_stride` (>= 0.5 on), `fe_tempo_min_hold_ms` (700–1500),
+  /// `fe_stride_bar_lock` (>= 0.5 on), `fe_stride_hold_ms` (0–20000).
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['fe_tempo_stride'] as num?)?.toDouble();
     if (en != null) _enabled = en >= 0.5;
     final hold = (cfg['fe_tempo_min_hold_ms'] as num?)?.toInt();
     if (hold != null) _minHoldMs = hold.clamp(700, 1500);
+    final bl = (cfg['fe_stride_bar_lock'] as num?)?.toDouble();
+    if (bl != null && bl.isFinite) {
+      final on = bl >= 0.5;
+      if (on != _barLock) {
+        _activeStride = 0;
+        _candStride = 0;
+        _candSinceMs = -1;
+        _holdBeats = 0;
+        _state = true;
+      }
+      _barLock = on;
+    }
+    final shm = (cfg['fe_stride_hold_ms'] as num?)?.toDouble();
+    if (shm != null && shm.isFinite) {
+      _holdMs = shm.round().clamp(0, 20000);
+    }
   }
 
   /// Beats per held state at [bpm]: the fewest of 1, 2, 4 lasting at least
@@ -58,12 +90,28 @@ class FlashStride {
     return 4;
   }
 
+  /// Stride with ±4 % hysteresis around the 1↔2 and 2↔4 BPM thresholds.
+  static int _hysteresisStride(double bpm, int minHoldMs, int current) {
+    if (bpm <= 0 || !bpm.isFinite) return current > 0 ? current : 2;
+    if (current <= 0) return strideFor(bpm, minHoldMs);
+    final t12 = 60000.0 / minHoldMs; // 75 BPM at 800 ms
+    final t24 = 120000.0 / minHoldMs; // 150 BPM at 800 ms
+    if (current == 1) return bpm > t12 * 1.04 ? (bpm > t24 * 1.04 ? 4 : 2) : 1;
+    if (current == 2) {
+      if (bpm < t12 * 0.96) return 1;
+      if (bpm > t24 * 1.04) return 4;
+      return 2;
+    }
+    return bpm < t24 * 0.96 ? (bpm < t12 * 0.96 ? 1 : 2) : 4;
+  }
+
   /// Call once per beat (or drop) edge. Returns the state the light should
   /// hold from this beat: true = ON.
   bool onBeat({
     required double bpm,
     required bool downbeat,
     required bool drop,
+    int nowMs = 0,
   }) {
     // A drop restarts the pattern only when it lands on a downbeat: a drop
     // mid-bar reset to 0 would make the next real downbeat flip early.
@@ -81,14 +129,69 @@ class FlashStride {
         _bar++;
       }
     }
+    if (_barLock) {
+      return _onBeatBarLocked(bpm: bpm, downbeat: downbeat, drop: drop, nowMs: nowMs);
+    }
     final pos = _beatInBar >= 0 ? _bar * 4 + _beatInBar : _beatCount;
     _beatCount++;
     return (pos ~/ strideFor(bpm, _minHoldMs)).isEven;
+  }
+
+  bool _onBeatBarLocked({
+    required double bpm,
+    required bool downbeat,
+    required bool drop,
+    required int nowMs,
+  }) {
+    if (_activeStride <= 0) {
+      _activeStride = strideFor(bpm, _minHoldMs);
+      _candStride = _activeStride;
+      _candSinceMs = nowMs;
+      _holdBeats = 0;
+      _state = true;
+      return _state;
+    }
+    final want = _hysteresisStride(bpm, _minHoldMs, _activeStride);
+    if (want != _candStride) {
+      _candStride = want;
+      _candSinceMs = nowMs;
+    }
+    final heldEnough = _candSinceMs < 0 ||
+        nowMs < _candSinceMs ||
+        (nowMs - _candSinceMs >= _holdMs);
+
+    if (drop && downbeat) {
+      if (want != _activeStride && heldEnough) _activeStride = want;
+      _state = true;
+      _holdBeats = 1;
+      return _state;
+    }
+
+    // Only adopt a new stride on a downbeat after it has held for holdMs.
+    if (downbeat && _candStride != _activeStride && heldEnough) {
+      _activeStride = _candStride;
+      _state = true;
+      _holdBeats = 1;
+      return _state;
+    }
+
+    if (_holdBeats >= _activeStride) {
+      _state = !_state;
+      _holdBeats = 1;
+    } else {
+      _holdBeats++;
+    }
+    return _state;
   }
 
   void reset() {
     _beatInBar = -1;
     _bar = 0;
     _beatCount = 0;
+    _activeStride = 0;
+    _candStride = 0;
+    _candSinceMs = -1;
+    _holdBeats = 0;
+    _state = true;
   }
 }

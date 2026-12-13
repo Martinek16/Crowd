@@ -461,6 +461,17 @@ Configured in `dsp_config.params`. Clamped numeric flags (`>= 0.5` = on, range 0
 | `drop_band_combo` | 0.0 | 1.0 | Fuses band 0 (20–60 Hz) and band 1 (60–250 Hz kick fundamental) in `AudioAnalyzer` for `MusicalSectionDetector` and `DropRecoveryController`. Overcomes severe mobile microphone low-frequency attenuation (< 80 Hz) so post-breakdown drop impacts fire reliably. |
 | `bl_symmetry_guard` | 0.0 | 1.0 | In `BarCadence`, pushes `_nextMs` forward by $\ge 0.85 \times \text{period} - \text{lead}$ and resets stride counter on any external swap (`blh`, `wk`, `wd`). Eliminates rapid sub-beat bounce back to Color 1 and guarantees 50/50 display symmetry. |
 
+### `fe_stride_bar_lock`, `pe_stride_bar_lock` — bar-locked effect stride (Issue 126, 1.0.0+160)
+
+Configured in `dsp_config.params` (parsed directly by `FlashStride` and `PulseEffectV2`, logged as `fesl` / `pesl` in `remote_cfg`).
+
+| key | default | clamp | proposed B arm | what / telemetry |
+|---|---|---|---|---|
+| `fe_stride_bar_lock` | 0.0 (OFF) | >= 0.5 | 1.0 | Locks Flash stride switches to bar downbeats after a stable hold (`fe_stride_hold_ms`) with ±4 % BPM hysteresis around stride thresholds (1↔2, 2↔4). Eliminates mid-bar 3-beat and 5+-beat stride hops (`s3`, `s5plus`). |
+| `fe_stride_hold_ms` | 4000 | 0..20000 | 4000 | Minimum ms a new Flash target stride must hold continuously before switching at the next downbeat. |
+| `pe_stride_bar_lock` | 0.0 (OFF) | >= 0.5 | 1.0 | Locks Pulse sharp-mode stride (1↔2 around 140 BPM) to bar downbeats after `pe_stride_hold_ms` with ±4 % BPM hysteresis (`134.4..145.6`). Eliminates uneven rhythm on 138–142 BPM wobble. |
+| `pe_stride_hold_ms` | 4000 | 0..20000 | 4000 | Minimum ms a new Pulse target stride must hold continuously before switching at the next downbeat. |
+
 ### Microphone meter calibration
 
 The thresholds in `_SignalMeter` and the defaults in `soundQuality()` are calibrated on the **measured**
