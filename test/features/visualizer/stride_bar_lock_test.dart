@@ -73,7 +73,9 @@ void main() {
         prevK = k;
       }
 
-      // Legacy produces odd/uneven beat gaps (e.g. 3 beats); bar-locked keeps 2-beat gaps.
+      // Legacy produces odd/uneven beat gaps (e.g. 3 beats); bar-locked keeps
+      // exact 2-beat gaps starting at beat 2 (downbeats 0, 4, 8... stay ON).
+      expect(lockedToggleBeats.first, 2);
       final lockedGaps = [
         for (var j = 1; j < lockedToggleBeats.length; j++)
           lockedToggleBeats[j] - lockedToggleBeats[j - 1],
@@ -138,6 +140,68 @@ void main() {
       s.reset();
       expect(s.activeStride, 0);
     });
+
+    test('4->2 downbeat step-down toggles cleanly without 5+ beat hold', () {
+      final s = FlashStride()
+        ..applyRemoteConfig({
+          'fe_tempo_stride': 1,
+          'fe_stride_bar_lock': 1,
+          'fe_stride_hold_ms': 1000,
+        });
+      // Bar 0 at 170 BPM -> stride 4, beats 0..3 all ON.
+      final states = <bool>[];
+      for (var i = 0; i < 4; i++) {
+        states.add(
+          s.onBeat(bpm: 170, downbeat: i == 0, drop: false, nowMs: i * 353),
+        );
+      }
+      expect(states, [true, true, true, true]);
+      expect(s.activeStride, 4);
+
+      // Bar 1 (beats 4..7) drops to 128 BPM (4 beats = 1872 ms > 1000 ms hold).
+      // Bar 1 stays at stride 4 (all OFF); bar 2 downbeat (beat 8) switches to stride 2.
+      for (var i = 4; i < 8; i++) {
+        states.add(
+          s.onBeat(
+              bpm: 128, downbeat: i == 4, drop: false, nowMs: 1412 + (i - 4) * 468),
+        );
+      }
+      expect(states.sublist(4, 8), [false, false, false, false]);
+      expect(s.activeStride, 4);
+
+      // Bar 2 (beats 8..11): downbeat switches to stride 2 -> ON, ON, OFF, OFF.
+      for (var i = 8; i < 12; i++) {
+        states.add(
+          s.onBeat(
+              bpm: 128, downbeat: i == 8, drop: false, nowMs: 3284 + (i - 8) * 468),
+        );
+      }
+      expect(s.activeStride, 2);
+      expect(states.sublist(8, 12), [true, true, false, false]);
+
+      // Immediate 4->2 switch on beat 4 downbeat transitions to OFF (no 6-beat ON).
+      final s2 = FlashStride()
+        ..applyRemoteConfig({
+          'fe_tempo_stride': 1,
+          'fe_stride_bar_lock': 1,
+          'fe_stride_hold_ms': 0,
+        });
+      final states2 = <bool>[];
+      for (var i = 0; i < 4; i++) {
+        states2.add(
+          s2.onBeat(bpm: 170, downbeat: i == 0, drop: false, nowMs: i * 353),
+        );
+      }
+      expect(states2, [true, true, true, true]);
+      for (var i = 4; i < 8; i++) {
+        states2.add(
+          s2.onBeat(
+              bpm: 128, downbeat: i == 4, drop: false, nowMs: 1412 + (i - 4) * 468),
+        );
+      }
+      expect(s2.activeStride, 2);
+      expect(states2.sublist(4, 8), [false, false, true, true]);
+    });
   });
 
   group('PulseEffectV2 pe_stride_bar_lock', () {
@@ -184,6 +248,95 @@ void main() {
         );
       }
       expect(events - before, 2);
+    });
+
+    test('off by default: bit-identical to legacy sharp stride', () {
+      final a = PulseEffectV2()..applyRemoteConfig({'pe_sharp': 1});
+      final b = PulseEffectV2()
+        ..applyRemoteConfig({'pe_sharp': 1, 'pe_stride_bar_lock': 0});
+      final settings = VisualizerSettings(
+        palette: ColorPalette.nature,
+        style: EffectStyle.pulse,
+      );
+      var evA = 0;
+      var evB = 0;
+      a.onVisualEvent = (_, _) => evA++;
+      b.onVisualEvent = (_, _) => evB++;
+      for (var i = 0; i < 12; i++) {
+        final f = _frame(1000 + i * 430,
+            bpm: i.isEven ? 138.0 : 145.0, downbeat: i % 4 == 0);
+        a.onMusicalFrame(f, settings);
+        b.onMusicalFrame(f, settings);
+      }
+      expect(evA, evB);
+      expect(evA, greaterThan(0));
+    });
+
+    test('NaN/negative clamps, reset(), drop burst, and 400 ms floor preserved',
+        () {
+      final pulse = PulseEffectV2()
+        ..applyRemoteConfig({
+          'pe_sharp': 1,
+          'pe_stride_bar_lock': double.nan,
+          'pe_stride_hold_ms': -500,
+        });
+      final settings = VisualizerSettings(
+        palette: ColorPalette.nature,
+        style: EffectStyle.pulse,
+      );
+      pulse.applyRemoteConfig({
+        'pe_sharp': 1,
+        'pe_stride_bar_lock': 1,
+        'pe_stride_hold_ms': 999999,
+      });
+
+      var events = 0;
+      pulse.onVisualEvent = (_, _) => events++;
+
+      // Lock into stride 2 at 160 BPM (410 ms spacing > 400 ms floor).
+      for (var i = 0; i < 4; i++) {
+        pulse.onMusicalFrame(
+          _frame(1000 + i * 410, bpm: 160.0, downbeat: i == 0),
+          settings,
+        );
+      }
+      expect(events, 2);
+
+      // Photosensitivity floor: two beats 200 ms apart (< 400 ms) must not both spawn.
+      final beforeFloor = events;
+      pulse.onMusicalFrame(
+        _frame(4000, bpm: 120.0, downbeat: true),
+        settings,
+      );
+      pulse.onMusicalFrame(
+        _frame(4200, bpm: 120.0, downbeat: false),
+        settings,
+      );
+      expect(events - beforeFloor, 1);
+
+      // reset() clears locked stride 2 so 120 BPM immediately starts at stride 1.
+      pulse.reset();
+      events = 0;
+      for (var i = 0; i < 4; i++) {
+        pulse.onMusicalFrame(
+          _frame(10000 + i * 500, bpm: 120.0, downbeat: i == 0),
+          settings,
+        );
+      }
+      expect(events, 4);
+
+      // Drop burst overrides stride 2 so even at 160 BPM a drop fires immediately.
+      pulse.reset();
+      events = 0;
+      pulse.onMusicalFrame(
+        _frame(20000, bpm: 160.0, downbeat: true),
+        settings,
+      );
+      pulse.onMusicalFrame(
+        _frame(20450, bpm: 160.0, downbeat: false, drop: true),
+        settings,
+      );
+      expect(events, 2);
     });
   });
 }

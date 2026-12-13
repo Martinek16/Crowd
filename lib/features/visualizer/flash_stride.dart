@@ -147,7 +147,7 @@ class FlashStride {
       _activeStride = strideFor(bpm, _minHoldMs);
       _candStride = _activeStride;
       _candSinceMs = nowMs;
-      _holdBeats = 0;
+      _holdBeats = 1;
       _state = true;
       return _state;
     }
@@ -168,9 +168,11 @@ class FlashStride {
     }
 
     // Only adopt a new stride on a downbeat after it has held for holdMs.
+    // Toggle state rather than forcing true so a 4->2 step-down after 4 ON
+    // beats transitions cleanly to 2 OFF instead of a 6-beat ON hold.
     if (downbeat && _candStride != _activeStride && heldEnough) {
       _activeStride = _candStride;
-      _state = true;
+      _state = !_state;
       _holdBeats = 1;
       return _state;
     }
