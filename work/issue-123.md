@@ -153,8 +153,10 @@ Live config NOT written.
   grid_descriptor_test (bit collides with nothing). Not tested: the screen payload builder itself
   (no widget harness); Basic hosts are excluded by the gate.
 - **Basic parity:** swap_log_golden_test's 34 decision-log hashes are identical on this branch
-  and origin/main in the cloud (the test's stored hashes do not match in the cloud on either —
-  an environment difference, not this change). Corpus `make eval` not run: required before
+  and origin/main. The stored hashes were recorded on Windows; on Linux (CI, cloud) libm gives
+  other last bits on click120_ph0-5 (same line counts), so the test failed on main there too. Linux
+  now has its own recording (`swap_log_golden.expected.linux.json`), made with origin/main
+  f7ef39f's lib/ and passing on this branch. Corpus `make eval` not run: required before
   `shc_lead_auto` is enabled.
 - **Known risk for the group test (QA):** a client's frame bpm is the analyzer's (byte 44), the
   host's is the clock's, and Flash counts beats locally for its stride, so a lost beat packet can
