@@ -493,6 +493,10 @@ class SwapEffect extends VisualizerEffect {
     _barResumes = _clock.barCadence.resumes;
     _apFlips = _clock.antiphase.flips;
     _prFlips = _clock.phaseResolver.flips;
+    // A SwapEffect started its lead loop fresh before the loop moved into the
+    // clock (memory-pressure eviction included). Keep that unless the show
+    // shares one loop across effects (shc_lead_auto).
+    if (!_clock.leadAuto) _clock.adaptiveLead.reset();
   }
 
   /// Basic's beat chain: BarCadence, the phase trackers, the anti-phase test,
@@ -1255,7 +1259,9 @@ class SwapEffect extends VisualizerEffect {
   // goff drifts uncorrected through the session (-39 -> -92 ms observed).
   // se_lead_auto_enabled=0 turns it back off remotely.
   bool _leadAutoEnabled = true;
-  final AdaptiveFireLead _adaptiveLead = AdaptiveFireLead();
+  // Lives in the ShowClock since issue-123 step 4 (one loop for the show);
+  // fed and read here exactly as the private instance was.
+  AdaptiveFireLead get _adaptiveLead => _clock.adaptiveLead;
   // Quiet-level fire lead boost to cancel shallow-onset acoustic lag.
   // Dark-launch OFF (enabled remotely via afl_quiet_boost=1).
   bool _quietLeadBoostEnabled = false;

@@ -389,5 +389,142 @@ void main() {
       }
       expect(drops, 1);
     });
+
+    // issue-123 step 4: group SyncTick — the host sends its ShowClock beat,
+    // the client fires on it.
+    test('hostBeats: the host isBeat is the edge, no clock tick, egb unfed',
+        () {
+      final (mc, clock) = make({...both, 'shc_enabled': 1});
+      var n = 0;
+      for (var t = 0; t < 12000; t += 16) {
+        final a = f(t);
+        final fr = mc.update(a, t, tickClock: true, hostBeats: true)!;
+        expect(fr.leadMs, 0);
+        expect(fr.beatEdge, fr.isConfidentPulse && a.isBeat, reason: 't=$t');
+        if (fr.beatEdge) n++;
+      }
+      expect(n, greaterThan(10));
+      expect(clock.lastTickMs, -1, reason: 'the client clock stays idle');
+      expect(mc.beatGrid.pos, -1, reason: 'EffectBeatGrid not fed');
+    });
+
+    test('hostBeats: a drop waits for the host beat, as on the host', () {
+      final (mc, _) = make({...both, 'shc_enabled': 1});
+      for (var t = 0; t < 4000; t += 16) {
+        mc.update(f(t), t, hostBeats: true);
+      }
+      // f(): host beats where t % 750 < 16. Drop between two beats.
+      final dropT = 4000 + 200; // 4500 is the next host beat
+      var t = 4000;
+      var sawDrop = -1;
+      for (; t < 5000; t += 4) {
+        final fr = mc.update(f(t, drop: t == dropT), t, hostBeats: true)!;
+        if (t == dropT) expect(fr.dropEdge, isFalse, reason: 'not between');
+        if (fr.dropEdge) sawDrop = t;
+      }
+      expect(sawDrop, 4500);
+    });
+
+    test('syncFields: next HEARD beat, wall/audio bases, stale and idle', () {
+      final (mc, clock) = make({...both, 'shc_enabled': 1});
+      expect(
+          clock.syncFields(tickAudioMs: 0, tickWallMs: 0, wallNowMs: 0),
+          isNull,
+          reason: 'never ticked');
+      const wall0 = 1765000000000; // wall epoch far from the audio clock's
+      var checkedEdge = false;
+      for (var t = 0; t < 20000; t += 16) {
+        mc.update(f(t), t, tickClock: true);
+        if (!clock.leading || clock.lastTickMs != t) continue;
+        final w = wall0 + t;
+        final sf = clock.syncFields(
+            tickAudioMs: t, tickWallMs: w, wallNowMs: w + 12);
+        if (sf == null) {
+          // In scope before the flywheel has its first seed: nothing to send.
+          expect(clock.barCadence.running, isFalse, reason: 't=$t');
+          continue;
+        }
+        final beatMs = 60000 / clock.bpm;
+        expect(sf.msToNext, inInclusiveRange(0, beatMs));
+        expect(sf.phase, closeTo(1 - sf.msToNext / beatMs, 1e-9));
+        if (clock.beatThisFrame && clock.lastBeatMs > t + 12) {
+          // Between the fire edge and the beat it names: that beat, not the
+          // one after it (nextBeatMs has already moved on).
+          expect(sf.msToNext, closeTo(clock.lastBeatMs - t - 12, 1e-6));
+          expect(sf.msToNext, lessThan(clock.leadMs + 1));
+          checkedEdge = true;
+        }
+        expect(
+            clock.syncFields(
+                tickAudioMs: t, tickWallMs: w, wallNowMs: w + 2000),
+            isNull,
+            reason: 'tick older than a beat');
+        expect(
+            clock.syncFields(
+                tickAudioMs: t - 16, tickWallMs: w, wallNowMs: w),
+            isNull,
+            reason: 'not the last tick');
+      }
+      expect(checkedEdge, isTrue);
+      clock.reset();
+      expect(
+          clock.syncFields(tickAudioMs: -1, tickWallMs: 0, wallNowMs: 0),
+          isNull);
+    });
+
+    test('closed loop: every host beat reaches the client once, loss only',
+        () {
+      for (final lossPct in [0, 10]) {
+        final (host, hostClock) = make({...both, 'shc_enabled': 1});
+        final (client, clientClock) = make({...both, 'shc_enabled': 1});
+        var seed = 7;
+        bool lost() {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          return seed % 100 < lossPct;
+        }
+
+        var lastSend = -1000;
+        var hostEdges = 0, sentEdges = 0, clientEdges = 0, extra = 0;
+        for (var t = 0; t < 30000; t += 16) {
+          final a = f(t);
+          final hf = host.update(a, t, tickClock: true)!;
+          final edge = hostClock.lastTickMs == t && hostClock.beatThisFrame;
+          if (edge && hf.isConfidentPulse) hostEdges++;
+          // Throttled 33 ms send, forced on a clock beat.
+          if (!edge && t - lastSend < 33) continue;
+          lastSend = t;
+          if (lost()) continue;
+          final sf = hostClock.syncFields(
+              tickAudioMs: t, tickWallMs: t, wallNowMs: t);
+          final pkt = _frame(
+            nowMs: t,
+            rms: a.raw.rms,
+            bands: a.raw.bands,
+            bpm: 120,
+            isBeat: sf != null && edge,
+            isDownbeat: sf != null && edge && hostClock.onDownbeat,
+            beatPhase: sf?.phase ?? a.beatPhase,
+          );
+          final cf = client.update(pkt, t + 8, tickClock: true,
+              hostBeats: sf != null)!;
+          if (edge && hf.isConfidentPulse && sf != null) sentEdges++;
+          if (cf.beatEdge) {
+            clientEdges++;
+            if (!edge) extra++;
+          }
+        }
+        expect(extra, 0, reason: 'loss $lossPct %');
+        expect(hostEdges, greaterThan(40));
+        expect(clientEdges, sentEdges, reason: 'loss $lossPct %');
+        if (lossPct == 0) expect(clientEdges, hostEdges);
+        if (lossPct > 0) {
+          expect(clientEdges, lessThan(hostEdges));
+          expect(clientEdges / hostEdges, greaterThan(0.8));
+        }
+        // Packets without the bit (host clock not leading yet) run the
+        // client's own path as before; that is all its clock ever saw.
+        expect(clientClock.lastTickMs, lessThan(30000));
+      }
+    });
   });
 }

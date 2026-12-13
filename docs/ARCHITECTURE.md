@@ -156,6 +156,12 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   the conductor ticks it standalone (`update(tickClock: true)`), the edge comes the clock's lead
   early and the effects report that lead (`MusicalFrame.leadMs`) to the hearing probe. Where
   the clock does not lead (out of Basic's scope, not coasting) the previous source carries on.
+  The ShowClock owns Basic's closed-loop fire lead (`AdaptiveFireLead`, issue-123 step 4); with
+  `shc_lead_auto` (dark) the standalone tick feeds it goff samples and fires with Basic's full
+  lead. In a group the host (shc, non-Basic effect) sends the clock's beat in the syncTick
+  (`syncFields`, flags bit `kShowClockBeatFlag` 0x10, a forced send on each beat) and a client
+  with shc fires on the host's `isBeat` (`MusicalConductor.update(hostBeats: true)`) instead of
+  ticking its own clock.
   issue-118/119/120: Pulse rings and Flash torch changes go into the show log
   (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
   Flash a beat flash with a slow fade on a dimmable torch — platform channel

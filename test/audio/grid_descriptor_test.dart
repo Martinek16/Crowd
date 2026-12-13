@@ -80,6 +80,47 @@ void main() {
       }
     });
 
+    test('ShowClock beat bit (issue-123) collides with no other bit', () {
+      expect(kShowClockBeatFlag & (0x01 | 0x02 | kClockStateFlagMask), 0);
+      for (final state in BeatConfidence.values) {
+        for (final base in const [0x00, 0x01, 0x02, 0x03]) {
+          final flags = base | encodeClockStateBits(state) | kShowClockBeatFlag;
+          expect(decodeClockStateBits(flags), state);
+          expect(flags & 0x03, base);
+          expect(flags & kShowClockBeatFlag, isNot(0));
+        }
+      }
+    });
+
+    test('writeShowClockBeat: offsets and flags as the client parses them',
+        () {
+      final buf = Uint8List(100)..fillRange(0, 100, 0xAB);
+      final before = Uint8List.fromList(buf);
+      final base = 0x02 | 0x01 | encodeClockStateBits(BeatConfidence.locked);
+      var flags = writeShowClockBeat(buf,
+          phase: 0.75, msToNext: 125, isBeat: true, downbeat: false, flags: base);
+      final bd = ByteData.sublistView(buf);
+      expect(bd.getFloat32(48, Endian.little), 0.75); // beatPhase (44 + 4)
+      expect(buf[60], 1); // isBeat (44 + 16)
+      expect(bd.getFloat32(62, Endian.little), 125); // msToNextBeat (ext 0)
+      expect(bd.getFloat32(66, Endian.little), 0.75); // flywheelPhase (ext 4)
+      expect(flags & 0x01, 0, reason: 'analyzer downbeat replaced');
+      expect(flags & 0x02, 0x02, reason: 'drop bit kept');
+      expect(decodeClockStateBits(flags), BeatConfidence.locked);
+      expect(flags & kShowClockBeatFlag, kShowClockBeatFlag);
+      for (var i = 0; i < 100; i++) {
+        if ((i >= 48 && i < 52) || i == 60 || (i >= 62 && i < 70)) continue;
+        expect(buf[i], before[i], reason: 'byte $i untouched');
+      }
+      flags = writeShowClockBeat(buf,
+          phase: 0, msToNext: 0, isBeat: true, downbeat: true, flags: 0);
+      expect(flags, kShowClockBeatFlag | 0x01);
+      flags = writeShowClockBeat(buf,
+          phase: 0, msToNext: 0, isBeat: false, downbeat: true, flags: 0);
+      expect(flags, kShowClockBeatFlag, reason: 'downbeat only on a beat');
+      expect(buf[60], 0);
+    });
+
     test('an old host (bits 2..3 clear) decodes as searching, not locked', () {
       // BeatConfidence.locked is enum index 0, so a raw-index encoding would
       // make a legacy payload claim a locked grid. Wire 0 must mean "absent".

@@ -27,7 +27,13 @@ import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _expectedPath = 'test/features/visualizer/swap_log_golden.expected.json';
+// The hashes pin doubles to the last bit, and libm differs by platform: the
+// Windows recording (bb8b12b) and Linux (CI, cloud) differ on click120_ph0-5
+// with identical line counts. Linux has its own recording, made on
+// origin/main f7ef39f's behaviour (branch and main logs byte-identical).
+final _expectedPath = Platform.isLinux
+    ? 'test/features/visualizer/swap_log_golden.expected.linux.json'
+    : 'test/features/visualizer/swap_log_golden.expected.json';
 
 final _settings =
     VisualizerSettings(palette: ColorPalette.energy, style: EffectStyle.basic);

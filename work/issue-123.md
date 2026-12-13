@@ -1,7 +1,8 @@
 # issue-123 — ShowClock: one beat for Basic, Pulse and Flash (phase 1B, steps 1-3)
 
-Status: steps 1-3 on `feat/show-clock`; `shc_enabled` dark (0). Steps 4 (SyncTick) and 5 (delete
-EffectBeatGrid) not started.
+Status: steps 1-3 in main (1.0.0+158), `shc_enabled` in A/B on row 27. Step 4 (telemetry tags,
+shared fire lead, group SyncTick) on `claude/project-thread-t1jyef`, not built. Step 5 (delete
+EffectBeatGrid) waits until the owner confirms `shc_enabled` on the phone.
 
 ## Symptom (field, build 156, iPhone 12, in-session A/B of issue-117)
 The private flywheel copy (`EffectBeatGrid`, `egb_enabled`) fixed Pulse/Flash's uneven rhythm —
@@ -124,3 +125,43 @@ Live config NOT written.
 
 ## Revert
 `shc_enabled` = 0 (config). Code: `git revert` of the issue-123 commits.
+
+## Step 4 (owner plan phase 1B, 2026-12-13)
+- **Telemetry:** `remote_cfg` carries `egb` (`egb_enabled`), `shc` (`shc_enabled`), `shcl`
+  (`shc_lead_auto`). The modules parse their own keys, so `n` could not show them.
+- **Shared fire lead:** `AdaptiveFireLead` lives in ShowClock (`adaptiveLead`); SwapEffect feeds
+  and reads that object exactly as its own (swap_log_golden_test unchanged). The clock applies the
+  loop's keys with SwapEffect's clamps. Dark `shc_lead_auto`: the standalone tick samples goff
+  (Basic's rule: gated-onset edge or OnsetPeakGoff) into the same loop and fires with
+  `standaloneLeadMs` = adaptive lead (`se_lead_auto_enabled`) + soft attack + calibration, bounded
+  [`afl_min_lead_ms`, 120]. Not in it: Basic's quiet boost (`afl_quiet_boost`, 0 live) and the
+  group shared lead. A SwapEffect created on the clock resets the loop unless `shc_lead_auto`
+  (legacy: a new SwapEffect, e.g. after a memory eviction, started from `se_fire_lead_ms`).
+  Session reset clears it (screen). Tests: show_clock_test group "shared closed-loop lead".
+- **Group SyncTick (technical-architect design, followed):** host with `shc_enabled`,
+  `mc_enabled`, a non-Basic effect and a fresh clock tick sends the clock's beat: beatPhase /
+  flywheelPhase = 1 - msToNext/beat, msToNextBeat to the next HEARD beat (`ShowClock.syncFields`,
+  audio-to-wall base by the tick's delta), isBeat = the clock's edge, downbeat = its count, flags
+  bit 0x10 (`kShowClockBeatFlag`, written by the pure `writeShowClockBeat`); a clock beat forces
+  that frame's send. bpm stays the
+  analyzer's (it steers the shared swap grid). A client with `shc_enabled` and the bit set fires
+  on the host's isBeat (`MusicalConductor.update(hostBeats: true)`, lead 0, own clock idle); a
+  drop waits for the host's next beat, as on the host.
+  Without the bit (old host, Basic host, shc off, clock not leading) everything is as before.
+  Tests: musical_conductor_test (hostBeats, syncFields edge/bases/stale, closed loop host ->
+  client with 0 % and 10 % loss: client edges = delivered host edges, none extra),
+  grid_descriptor_test (bit collides with nothing). Not tested: the screen payload builder itself
+  (no widget harness); Basic hosts are excluded by the gate.
+- **Basic parity:** swap_log_golden_test's 34 decision-log hashes are identical on this branch
+  and origin/main. The stored hashes were recorded on Windows; on Linux (CI, cloud) libm gives
+  other last bits on click120_ph0-5 (same line counts), so the test failed on main there too. Linux
+  now has its own recording (`swap_log_golden.expected.linux.json`), made with origin/main
+  f7ef39f's lib/ and passing on this branch. Corpus `make eval` not run: required before
+  `shc_lead_auto` is enabled.
+- **Known risk for the group test (QA):** a client's frame bpm is the analyzer's (byte 44), the
+  host's is the clock's, and Flash counts beats locally for its stride, so a lost beat packet can
+  shift the client's every-2nd-beat parity until the next downbeat. Check in the 2-phone test.
+- **Unverified:** no phone has run any of step 4. Group test is the owner's phase 3.
+  A client is one packet flight behind the host (no lead compensation). `_acousticLag`
+  (issue-106, off) would see the clock's beat as its reference.
+
