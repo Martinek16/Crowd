@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+### 2026-12-13 — 1.0.0+156; in-session A/B off (dsp_config row 24)
+**What:** pubspec 1.0.0+156 (first build with PR #19). New live row 24 via `cfg_write.sh set`:
+`alt_b` `{tsg_enabled: 1}` → `{}`, `alt_period_min` 5 → 0; the other 260 keys are identical to row 23.
+**Why:** clean baseline for the next field tests. Three 155 shows with both arms showed no visible
+effect of `tsg` on the share of bad windows (~39 % vs ~41 %). Row 23 had been edited in place, so its
+history was lost; from now on every config change is a new row.
+**Flag / key:** `alt_b`, `alt_period_min` (`tsg_enabled` stays 0 in A).
+**A/B expectation:** none — no B arm until the next test.
+**Revert:** `tools/cfg_write.sh rollback` (reactivates row 23).
+**Outcome:** baseline.
+
 ### 2026-12-13 — Show log for Pulse/Flash; Flash fade; adaptive Pulse rings (issue-118/119/120)
 **What:** Pulse rings (`swap:pu` + `life`, `s`) and Flash torch changes (`swap:fx`/`fxk`, `torch`)
 in the show log (issue-118). Flash beat flash + slow fade on a dimmable torch (issue-119, native
