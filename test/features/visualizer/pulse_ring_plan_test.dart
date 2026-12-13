@@ -149,6 +149,31 @@ void main() {
       expect(fx.lastRingLifeMs, inInclusiveRange(600, 1000));
     });
 
+    test('a drop never evicts a ring before 70 % of its life (no pop)', () {
+      final fx = PulseEffectV2()
+        ..applyRemoteConfig({'pe_sharp': 1, 'pe_adapt': 1});
+      // Quiet slow music: long rings.
+      for (var i = 0; i < 8; i++) {
+        fx.onMusicalFrame(f(i * 860, beat: true, down: i % 4 == 0, e: 0.05), s);
+      }
+      final before = fx.debugWaveCount;
+      expect(before, greaterThan(0));
+      // A drop: every beat for 4 beats, rings not aged by paint here.
+      for (var i = 0; i < 4; i++) {
+        final t = 8 * 860 + i * 860;
+        fx.onMusicalFrame(
+            MusicalFrame(
+                nowMs: t, isSilent: false, isConfidentPulse: true,
+                beatEdge: true, downbeatEdge: i == 0, dropEdge: i == 0,
+                bpm: 70, barPhase: 0, energy: 0.9, subBass: 0.3,
+                spectralCentroid: 0.5, brightnessEnv: 0.8),
+            s);
+        expect(fx.debugWaveCount, lessThanOrEqualTo(3));
+      }
+      // Ages are only advanced by paint; unaged rings at the cap are kept.
+      expect(fx.debugOldestWaveAgeMs, 0);
+    });
+
     test('flag off: sharp Pulse unchanged (same events, same ring lives)', () {
       List<(String, int)> trace(PulseEffectV2 fx) {
         final out = <(String, int)>[];

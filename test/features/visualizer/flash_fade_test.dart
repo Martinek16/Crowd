@@ -67,7 +67,7 @@ void main() {
         prev = l;
       }
       // 120 BPM, 1.5 beats = 750 ms.
-      expect(f.level(1749), greaterThan(0));
+      expect(f.level(1500), greaterThan(0));
       expect(f.level(1750), 0);
     });
 
@@ -217,6 +217,42 @@ void main() {
           reason: 'gap 400 ms');
       expect(fx.applyExternalTorchState(false, 1400), isFalse);
       expect(fx.applyExternalTorchState(true, 1500), isTrue);
+    });
+
+    test('group host: the sync bit has an edge on every attack (QA major)',
+        () {
+      final fx = _fx();
+      var rises = 0;
+      var prev = false;
+      final beatMs = 500;
+      for (var t = 1000; t < 9000; t += 16) {
+        final beat = (t - 1000) % beatMs < 16;
+        fx.onMusicalFrame(
+            _f(t, beat: beat, down: beat && (t - 1000) % 2000 < 16), _s);
+        final bit = fx.syncTorchBit;
+        if (bit && !prev) rises++;
+        prev = bit;
+      }
+      expect(rises, inInclusiveRange(15, 16));
+    });
+
+    test('135–150 BPM: every 2nd beat, evenly (no jitter drops)', () {
+      for (final bpm in [135.0, 142.0, 150.0]) {
+        final (_, attacks) = _play(_fx(), bpm, 8000);
+        final gaps = [
+          for (var i = 1; i < attacks.length; i++) attacks[i] - attacks[i - 1]
+        ];
+        final beatMs = 60000 / bpm;
+        for (final g in gaps) {
+          expect(g, closeTo(2 * beatMs, 20), reason: '$bpm BPM');
+        }
+      }
+    });
+
+    test('flag off: syncTorchBit is the torch state', () {
+      final fx = _fx(fade: false);
+      _play(fx, 120, 3000);
+      expect(fx.syncTorchBit, fx.active);
     });
 
     test('reset clears the fade', () {

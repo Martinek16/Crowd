@@ -142,6 +142,12 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   `fe_no_pulse_off` and syncs hardware torch state across groups via `syncTick` byte 75
   bits `0..2` (`fe_torch_sync`, backward-compatible bit 0). Dead `_BeatFlashPainter` was
   removed.
+  issue-118/119/120: Pulse rings and Flash torch changes go into the show log
+  (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
+  Flash a beat flash with a slow fade on a dimmable torch — platform channel
+  `torchLevelSteps` / `setTorchLevel` (`TorchService.levelSteps/setLevel`), the screen drives
+  the level, `FlashEffect.syncTorchBit` is the group host bit; `pulse_ring_plan.dart`
+  (`PulseRingPlanner`, dark `pe_adapt`) shapes sharp Pulse rings by tempo and energy.
   issue-104 (all dark): `flash_stride.dart` (`FlashStride`, `fe_tempo_stride`) picks the
   held ON/OFF state per beat in `FlashEffect` (1, 2 or 4 beats by tempo); `PulseEffectV2` `pe_sharp` paints hard-edged
   rings; "Half opposite" (`grp_invert_enabled`, `settingsSync`

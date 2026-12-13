@@ -4351,8 +4351,14 @@ class PulseEffectV2 extends VisualizerEffect {
       final plan =
           _plan.onBeat(nowMs, bpm: bpm, downbeat: downbeat, drop: drop);
       if (plan == null) return;
-      while (_waves.length >= PulseRingPlanner.maxRings) {
-        _waves.removeAt(0);
+      // At the cap, evict the oldest ring only once it is mostly done — a
+      // drop's every-beat rings must not pop a long ring mid-screen.
+      if (_waves.length >= PulseRingPlanner.maxRings) {
+        final o = _waves.first;
+        if (o.ageMs < 0.7 * o.lifetimeMs) return;
+        while (_waves.length >= PulseRingPlanner.maxRings) {
+          _waves.removeAt(0);
+        }
       }
       _waves.add(_PulseWave(nowMs, plan.intensity, plan.lifeMs,
           plan.bandScale, plan.accent, _plan.energy, 1.0, plan.ease));
@@ -5299,6 +5305,20 @@ class FlashEffect extends VisualizerEffect {
   double _fadeLevel = 0;
   bool _extTorchLast = false;
 
+  int _lastAttackMs = -1;
+
+  /// The torch bit a group host sends (issue-119). Legacy: the torch state.
+  /// Fade mode: true only for the first 200 ms after each attack — the fade
+  /// rarely reaches 0 between beats, so the torch state alone would give the
+  /// followers no edge to start their own fade on.
+  bool get syncTorchBit {
+    if (!fadeActive) return active;
+    return _screenOn &&
+        _lastAttackMs >= 0 &&
+        _lastFrameMs >= _lastAttackMs &&
+        _lastFrameMs - _lastAttackMs < 200;
+  }
+
   /// True while the fade mode drives the torch (flag on AND dimmable torch).
   bool get fadeActive => _fade.enabled && _torchDimmable;
 
@@ -5329,6 +5349,7 @@ class FlashEffect extends VisualizerEffect {
     }
     _fade.attack(nowMs,
         bpm: bpm, energy: _energy, downbeat: downbeat, drop: drop);
+    _lastAttackMs = nowMs;
     _fadeLevel = _fade.level(nowMs);
     _screenOn = true;
     _dropFlash = drop;
@@ -5582,6 +5603,7 @@ class FlashEffect extends VisualizerEffect {
     if (fadeActive) {
       // Fade mode: a soft, slow glow instead of a hard toggle.
       _fade.attack(nowMs, bpm: 0, peak: 0.45);
+      _lastAttackMs = nowMs;
       _fadeLevel = _fade.level(nowMs);
       _screenOn = true;
       _dropFlash = false;
@@ -5771,6 +5793,7 @@ class FlashEffect extends VisualizerEffect {
     _fade.reset();
     _fadeLevel = 0;
     _extTorchLast = false;
+    _lastAttackMs = -1;
     _lastToggleMs = 0;
     _lastFrameMs = 0;
     _silentMs = 0;

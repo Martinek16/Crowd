@@ -3844,8 +3844,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _showLog?.colourIs(effNow.torchOn ? 1 : 0, 'torch');
     }
     if (widget.role == VisualizerRole.host && effNow is FlashEffect) {
-      if (effNow.active != _lastHostFlashActive) {
-        _lastHostFlashActive = effNow.active;
+      if (effNow.syncTorchBit != _lastHostFlashActive) {
+        _lastHostFlashActive = effNow.syncTorchBit;
         _swapPendingSend = true;
       }
     }
@@ -4607,7 +4607,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     _syncPayloadBuf[75] = encodeSyncTickByte75(
       showingA: showingA,
-      torchOn: eff is FlashEffect && eff.active,
+      torchOn: eff is FlashEffect && eff.syncTorchBit,
       torchStateValid: eff is FlashEffect,
     );
 

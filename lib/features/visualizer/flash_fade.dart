@@ -16,7 +16,7 @@ import 'dart:math' as math;
 /// beat instead of switching.
 ///
 /// Rule:
-///   - main beat = every beat up to 150 BPM, every 2nd beat above (the
+///   - main beat = every beat up to ~133 BPM, every 2nd beat above (the
 ///     stride counts from the downbeat, so the 2nd-beat pattern sits on the
 ///     bar);
 ///   - attack level = 0.55 + 0.45 · energy (downbeat +0.15, drop = 1.0);
@@ -65,8 +65,11 @@ class FlashFade {
     if (gap != null && gap.isFinite) _minGapMs = gap.round().clamp(334, 1000);
   }
 
-  /// Beats between main-beat flashes at [bpm]: 1 up to 150 BPM, else 2.
-  static int strideFor(double bpm) => bpm > 150 ? 2 : 1;
+  /// Beats between main-beat flashes at [bpm]: 1 while a beat is at least
+  /// [minGapMs] + 50 ms long (≈ 133 BPM at the default 400 ms), else 2 — so
+  /// beat jitter never lets the gap drop single beats.
+  int strideFor(double bpm) =>
+      bpm > 0 && 60000 / bpm < _minGapMs + 50 ? 2 : 1;
 
   /// Fade length for one attack at [bpm] with [stride].
   int fadeMsFor(double bpm, int stride) {
@@ -115,7 +118,10 @@ class FlashFade {
     if (age < 0) return _peak; // clock stepped back: hold, never jump dark
     if (age >= _fadeMs) return 0;
     final x = 1.0 - age / _fadeMs;
-    return _peak * x * x;
+    final l = _peak * x * x;
+    // Below half of an 8-step driver level the torch is off anyway; report 0
+    // so the effect's on/off state matches the light (show log, sync).
+    return l < 1 / 16 ? 0 : l;
   }
 
   /// Off now (silence, no pulse).
