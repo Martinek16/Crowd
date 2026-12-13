@@ -172,4 +172,40 @@ void main() {
     expect(runOn(0), 0);
     expect(runOn(8000), greaterThan(1500));
   });
+
+  test('issue-116: 2 s silence then speech (NO PULSE) inside 8 s goes dark', () {
+    final fx = _fx(8000);
+    var t = 1000;
+    for (var i = 0; i < 20; i++) {
+      fx.onMusicalFrame(_f(t, beat: true, down: i % 4 == 0), _s);
+      t += 500;
+    }
+    for (final end = t + 2000; t < end; t += 50) {
+      fx.onMusicalFrame(_f(t, pulse: false, silent: true), _s);
+    }
+    var onMs = 0;
+    for (final end = t + 4000; t < end; t += 50) {
+      fx.onMusicalFrame(_f(t, pulse: false), _s);
+      if (fx.active) onMs += 50;
+    }
+    expect(onMs, 0);
+  });
+
+  test('issue-116: a sub-1.5 s dip keeps the grace', () {
+    final fx = _fx(8000);
+    var t = 1000;
+    for (var i = 0; i < 20; i++) {
+      fx.onMusicalFrame(_f(t, beat: true, down: i % 4 == 0), _s);
+      t += 500;
+    }
+    for (final end = t + 1000; t < end; t += 50) {
+      fx.onMusicalFrame(_f(t, pulse: false, silent: true), _s);
+    }
+    var onMs = 0;
+    for (final end = t + 4000; t < end; t += 50) {
+      fx.onMusicalFrame(_f(t, pulse: false), _s);
+      if (fx.active) onMs += 50;
+    }
+    expect(onMs, greaterThan(1000));
+  });
 }

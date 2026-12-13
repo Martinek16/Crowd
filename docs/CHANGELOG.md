@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+### 2026-12-13 — Flash: silence ends the no-pulse grace; keep-alives out of swap gaps; 1.0.0+155 (issue-116)
+**What:** `FlashEffect` clears the `fe_no_pulse_grace_ms` grace after 1.5 s of silence;
+`SessionEventLogger.logSwap(timed: false)` for Flash `fxk` (counted, not a gap); build 155.
+**Why:** after a song, a short pause then speech still got the slow keep-alive for up to 8 s;
+keep-alive toggles at arbitrary phase lowered Flash's swap-regularity score.
+**Flag / key:** none new; grace kill switch stays `fe_no_pulse_grace_ms`=0.
+**A/B expectation:** Flash sessions: fewer slow blinks after songs end; `swap_interval_cv` lower.
+Two external tempo findings were verified but not shipped (offline worse) — see work/issue-116.md.
+**Revert:** revert the commit.
+**Outcome:** still measuring.
+
 ### 2026-12-12 — A lone detector may not move the published tempo (issue-115, dark)
 **What:** new `lib/audio/tempo_support_gate.dart`, applied in `AudioAnalyzer` after `tjh_*`, before
 `trf`: a change > `tsg_jump` (12 %) to a tempo at most one detector reports (native tempo, bank,

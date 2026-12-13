@@ -1768,7 +1768,11 @@ class SessionEventLogger {
     (parked ? _swapBarPg : _swapBar)[beatInBar]++;
   }
 
-  void logSwap(String path, {String kind = 'swap'}) {
+  /// [timed] false (Flash keep-alive `fxk`, issue-116): counted as a change,
+  /// but kept out of the swap gaps (`sgap`, `swap_interval_cv`) and the
+  /// drought / burst checks — it fires at
+  /// an arbitrary phase on an untrusted grid, so it says nothing about rhythm.
+  void logSwap(String path, {String kind = 'swap', bool timed = true}) {
     if (!isStarted) return;
     _swapPaths[path] = (_swapPaths[path] ?? 0) + 1;
     _log({
@@ -1779,6 +1783,13 @@ class SessionEventLogger {
 
     // ── Anomaly detection (per-swap, rate-limited) ──────────────────────────
     final nowMs = _nowMs();
+
+    // Untimed (Flash keep-alive): no drought / burst / gap — the real-swap
+    // clock is left alone, so a keep-alive every 1.5 s cannot spam droughts.
+    if (!timed) {
+      _noteVisualEvent(nowMs);
+      return;
+    }
 
     // Drought: if previous swap was >8s ago, emit a swap_drought with the gap.
     // First swap of session is excluded (_lastSwapMs < 0). Drought captures
